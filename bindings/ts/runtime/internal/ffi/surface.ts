@@ -7,8 +7,10 @@
 
 export {
 	type ArchiveFingerprint,
+	archiveLoader,
 	ffi,
 	lazySymbols,
+	libcPath,
 	NULL,
 	type Ptr,
 	requireArchiveFingerprint,
@@ -26,5 +28,5 @@ export * from "../constants.ts";
 // The binding-internal seam (`../../internal/seam.ts`): the pointer and
 // error-slot helpers a companion transport marshals through. The public `.`
 // entry never exports these.
-export { ab, outPointer, readErrorSlot } from "../seam.ts";
+export { outPointer, readErrorSlot } from "../seam.ts";
 export { FfiDiagnostic } from "../../transport/diagnostic.ts";

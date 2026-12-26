@@ -17,7 +17,6 @@ import {
 	openDriverServer,
 } from "@glowcap/runtime/transport";
 import {
-	ab,
 	CLOSED,
 	ffi,
 	INVALID_ARGUMENT,
@@ -333,9 +332,9 @@ function installNetlayer(
 			const out = new Uint8Array(8);
 			const code = webrtcS().glowcap_webrtc_netlayer_provide_offer(
 				raw,
-				ab(peer),
+				peer,
 				BigInt(peer.length),
-				ab(offer),
+				offer,
 				BigInt(offer.length),
 				out,
 			);
@@ -345,12 +344,12 @@ function installNetlayer(
 		provideAnswer: (exchange, sdp) => {
 			if (raw === NULL) return INVALID_ARGUMENT;
 			const bytes = utf8.encode(sdp);
-			return webrtcS().glowcap_webrtc_netlayer_provide_answer(raw, exchange, ab(bytes), BigInt(bytes.length));
+			return webrtcS().glowcap_webrtc_netlayer_provide_answer(raw, exchange, bytes, BigInt(bytes.length));
 		},
 		provideCandidate: (exchange, ice) => {
 			if (raw === NULL) return INVALID_ARGUMENT;
 			const bytes = utf8.encode(ice);
-			return webrtcS().glowcap_webrtc_netlayer_provide_candidate(raw, exchange, ab(bytes), BigInt(bytes.length));
+			return webrtcS().glowcap_webrtc_netlayer_provide_candidate(raw, exchange, bytes, BigInt(bytes.length));
 		},
 		failExchange: (exchange) => {
 			if (raw === NULL) return INVALID_ARGUMENT;
@@ -454,7 +453,7 @@ function installNetlayer(
 		writePointer(view, WEBRTC_CONFIG_SIGNALING_OFF + WEBRTC_SIGNALING_DONE_OFF, done.pointer);
 
 		const out = new Uint8Array(8);
-		webrtcCheck(webrtcS().glowcap_webrtc_netlayer_new(ab(record), out), "open netlayer");
+		webrtcCheck(webrtcS().glowcap_webrtc_netlayer_new(record, out), "open netlayer");
 		raw = outPointer(out);
 		// The netlayer has copied the config, so the borrowed buffers may go.
 		keep.length = 0;
@@ -463,7 +462,7 @@ function installNetlayer(
 		// reference.
 		try {
 			const packageBytes = new Uint8Array(TRANSPORT_PROVIDER_SIZE);
-			webrtcCheck(webrtcS().glowcap_webrtc_transport_provider(raw, ab(packageBytes)), "build provider");
+			webrtcCheck(webrtcS().glowcap_webrtc_transport_provider(raw, packageBytes), "build provider");
 			loop.installProvider((register) => register(packageBytes));
 			// The driver may call the callbacks until it is released, whether by
 			// `close()` or a background failure, so they stay open until then.
@@ -532,7 +531,7 @@ export type ListenOptions =
 export class Server extends DriverServer {
 	readonly #book: ExchangeBook;
 
-	constructor(bound: { listener: DriverListener; ownedLoop?: DriverLoop }, book: ExchangeBook) {
+	constructor(bound: { listener: DriverListener; ownedLoop: DriverLoop | undefined }, book: ExchangeBook) {
 		super(bound);
 		this.#book = book;
 	}

@@ -10,7 +10,7 @@
 import { selectorBuffer, selectorLength } from "./internal/selector.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
-import { ab, outU64 } from "./internal/seam.ts";
+import { outU64 } from "./internal/seam.ts";
 import { INVALID_ARGUMENT, UNSUPPORTED_VALUE } from "@glowcap/abi";
 import { checkHost, FetchFailed, GlowcapError, retainSecondaryFailure } from "./errors.ts";
 import { encodeArgs, forEachPromise, refStruct } from "./abi_value.ts";
@@ -82,7 +82,7 @@ function projectVow(
 			hostRaw,
 			source,
 			key,
-			ab(out),
+			out,
 		));
 	} else {
 		const bytes = utf8Encoder.encode(key);
@@ -90,9 +90,9 @@ function projectVow(
 		checkHost(fn(
 			hostRaw,
 			source,
-			ab(bytes),
+			bytes,
 			BigInt(bytes.length),
-			ab(out),
+			out,
 		));
 	}
 	return outU64(out);
@@ -177,16 +177,16 @@ export async function fetchLike(
 	operation: FetchFailed["operation"],
 	mint: (
 		session: Ptr,
-		swiss: BufferSource,
+		swiss: Uint8Array,
 		len: bigint,
-		out: BufferSource,
+		out: Uint8Array,
 	) => number,
 	trackGc: boolean,
 ): Promise<Ref> {
 	h.guardOpen();
 	h.drainGc();
 	const out = new Uint8Array(8);
-	checkHost(mint(h.ptr, ab(swiss), BigInt(swiss.length), ab(out)));
+	checkHost(mint(h.ptr, swiss, BigInt(swiss.length), out));
 	const vow = outU64(out);
 	const result = await awaitMinted(h, vow, trackGc);
 	return finishFetch(result, operation, h.hostOwner);
@@ -233,7 +233,7 @@ export function promiseFor(
  * to any value, not only a capability. */
 export function listenFar(h: PromiseFactoryHandle, target: Ref): RemotePromise {
 	const out = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_session_listen(h.ptr, ab(refStruct(target)), ab(out)));
+	checkHost(hostS.glowcap_host_session_listen(h.ptr, refStruct(target), out));
 	const vow = outU64(out);
 	return promiseFor(h, vow, false);
 }
@@ -242,7 +242,7 @@ export function listenFar(h: PromiseFactoryHandle, target: Ref): RemotePromise {
 export function retainPromiseId(hostRaw: Ptr, hostOwner: object, promise: RemotePromise): bigint {
 	const vow = promise.farVow(hostOwner);
 	const out = new Uint8Array(8);
-	checkHost(hostS.glowcap_host_vow_capability(hostRaw, vow, ab(out)));
+	checkHost(hostS.glowcap_host_vow_capability(hostRaw, vow, out));
 	return outU64(out);
 }
 
@@ -320,19 +320,19 @@ export function sendFar(
 				sourceVow,
 				verbBytes,
 				selectorLength(verbBytes),
-				ab(argsBuf),
+				argsBuf,
 				BigInt(args.length),
-				ab(out),
+				out,
 			));
 		} else {
 			checkHost(hostS.glowcap_host_session_send(
 				h.ptr,
-				ab(refStruct(target)),
+				refStruct(target),
 				verbBytes,
 				selectorLength(verbBytes),
-				ab(argsBuf),
+				argsBuf,
 				BigInt(args.length),
-				ab(out),
+				out,
 			));
 		}
 	});

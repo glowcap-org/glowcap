@@ -30,6 +30,12 @@ async function rejection(source: WasmSource): Promise<unknown> {
 }
 
 export async function proveResponseLoading(wasmBytes: Uint8Array<ArrayBuffer>): Promise<void> {
+	// A valid empty Wasm module has no Host ABI.
+	const empty = await rejection(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+	if (!(empty instanceof Error) || !empty.message.includes("missing Wasm memory")) {
+		fail("the loader did not identify a missing Host memory");
+	}
+
 	const missing = new Response("not found", { status: 404, statusText: "Not Found" });
 	Object.defineProperty(missing, "url", { value: "https://example.invalid/glowcap_host.wasm" });
 	const httpError = await rejection(Promise.resolve(missing));

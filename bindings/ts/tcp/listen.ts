@@ -129,7 +129,7 @@ function listenProfile(
 		seed,
 		codec: options.codec,
 		async open(loop, adopt, ownedLoop) {
-			installTcpProvider(loop, { stream: options.stream, profiles: [profile] });
+			installTcpProvider(loop, { ...(options.stream && { stream: options.stream }), profiles: [profile] });
 			const listener = adopt(
 				await DriverListener.open(loop, transport, addressDesignator(bindHost, port), options.signal),
 			);

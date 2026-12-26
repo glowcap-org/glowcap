@@ -18,7 +18,7 @@ import { checkHost, GlowcapError, hostError } from "../errors.ts";
 import { drainFinalizerRetries } from "../finalizer_retry.ts";
 import { refStruct } from "../abi_value.ts";
 import { hostS } from "../internal/ffi/host.ts";
-import { ab, outU64 } from "../internal/seam.ts";
+import { outU64 } from "../internal/seam.ts";
 import { NULL } from "../internal/ffi/runtime.ts";
 import { RemotePromise, retainPromiseId } from "../promise.ts";
 import { settled } from "../settled.ts";
@@ -196,7 +196,7 @@ export abstract class HostDrive extends HostApplication {
 	retain(ref: Ref | RemotePromise): Ref {
 		if (ref instanceof RemotePromise) return hostGc(this).adoptRef(retainPromiseId(this.raw, this, ref));
 		const out = new Uint8Array(8);
-		checkHost(hostS.glowcap_host_ref_retain(this.raw, ab(refStruct(ref)), ab(out)));
+		checkHost(hostS.glowcap_host_ref_retain(this.raw, refStruct(ref), out));
 		return hostGc(this).adoptRef(outU64(out));
 	}
 

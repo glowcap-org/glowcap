@@ -18,7 +18,6 @@ import { Context } from "../context.ts";
 import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
-import { ab } from "../internal/seam.ts";
 import { bareLocator } from "../locator.ts";
 import { handshakeBudgetMs } from "../pump.ts";
 import { type Channel, Session } from "../session.ts";
@@ -332,7 +331,7 @@ Deno.test("a read that fails after the partner aborted the session is no failure
 		// The partner's abort ends the session, and nothing here asked for a close.
 		const body = "<8'op:abort4\"gone>";
 		const abort = new TextEncoder().encode(`${body.length}:${body}`);
-		checkHost(hostS.glowcap_host_session_feed_packet(accepted.raw, ab(abort), BigInt(abort.length)));
+		checkHost(hostS.glowcap_host_session_feed_packet(accepted.raw, abort, BigInt(abort.length)));
 		await accepted.host.tryActions();
 		read.reject(new Error("the read failed"));
 		await new Promise((resolve) => setTimeout(resolve, 1));

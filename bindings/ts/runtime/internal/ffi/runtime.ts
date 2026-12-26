@@ -60,6 +60,21 @@ export interface SymbolDef {
 	outBuffers?: readonly number[];
 }
 
+// Preserve the generated signature all the way to the caller. Only the
+// adapter translates between these values and its runtime's native pointers.
+type FfiValue<T> = T extends "pointer" | "usize" | "i64" | "u64" ? bigint
+	: T extends "buffer" ? Uint8Array | null
+	: T extends "void" ? void
+	: T extends "bool" ? boolean
+	: number;
+type Arguments<P extends SymbolDef["parameters"]> = { -readonly [K in keyof P]: FfiValue<P[K]> };
+type ResultOf<D extends SymbolDef> = FfiValue<D["result"]>;
+type Archive<D extends Record<string, SymbolDef>> = {
+	[K in keyof D]: (
+		...args: Arguments<D[K]["parameters"]>
+	) => D[K] extends { nonblocking: true } ? ResultOf<D[K]> | Promise<ResultOf<D[K]>> : ResultOf<D[K]>;
+};
+
 /** A loaded archive's callable symbols. A `pointer` parameter takes a `Ptr`
  * (`bigint`); a `buffer` parameter takes a `Uint8Array` (or `null`); a `pointer`
  * result comes back as a `Ptr`. */
@@ -263,25 +278,49 @@ export function requireArchiveFingerprint(symbols: Symbols, contract: ArchiveFin
 	}
 }
 
-/** A lazily-opened archive: the library is `dlopen`ed on first symbol access,
- * not at module load, so a symbol table can be declared before the runtime is
- * ready (Bun) and a browser bundle carries no eager `dlopen` at import time.
- * `pathFn` is resolved on first open too (it reads `ffi.libSuffix()`, which
- * needs the runtime ready). Deno and the browser open on the first real call,
- * which is already past import. */
-export function lazySymbols(
+/** libc for the POSIX descriptor operations used by native transports. */
+export function libcPath(): string {
+	return ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6";
+}
+
+/** Open once on demand. A failed fingerprint check must leave no cached calls. */
+export function archiveLoader<const D extends Record<string, SymbolDef>>(
+	pathFn: () => string,
+	defs: D,
+	contract?: ArchiveFingerprint & { symbol: keyof D },
+): () => Archive<D>;
+export function archiveLoader(
 	pathFn: () => string,
 	defs: Record<string, SymbolDef>,
 	contract?: ArchiveFingerprint,
-): Symbols {
+): () => Symbols {
 	let opened: Symbols | undefined;
-	const open = (): Symbols => {
+	return () => {
 		if (opened !== undefined) return opened;
 		const symbols = ffi.dlopen(pathFn(), defs);
 		if (contract !== undefined) requireArchiveFingerprint(symbols, contract);
 		opened = symbols;
 		return symbols;
 	};
+}
+
+/** A lazily-opened archive: the library is `dlopen`ed on first symbol access,
+ * not at module load, so a symbol table can be declared before the runtime is
+ * ready (Bun) and a browser bundle carries no eager `dlopen` at import time.
+ * `pathFn` is resolved on first open too (it reads `ffi.libSuffix()`, which
+ * needs the runtime ready). Deno and the browser open on the first real call,
+ * which is already past import. */
+export function lazySymbols<const D extends Record<string, SymbolDef>>(
+	pathFn: () => string,
+	defs: D,
+	contract?: ArchiveFingerprint & { symbol: keyof D },
+): Archive<D>;
+export function lazySymbols(
+	pathFn: () => string,
+	defs: Record<string, SymbolDef>,
+	contract?: ArchiveFingerprint,
+): Symbols {
+	const open = archiveLoader(pathFn, defs, contract);
 	const unopened: Symbols = {};
 	return new Proxy(unopened, {
 		get: (_t, prop) => Reflect.get(open(), prop),

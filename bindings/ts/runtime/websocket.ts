@@ -12,7 +12,6 @@ import type { Timer } from "./timer.ts";
 import { recordProcessBindingFailure } from "./context.ts";
 import { retainSecondaryFailure } from "./errors.ts";
 import { cancellationError } from "./internal/cancellation.ts";
-import { ab } from "./internal/seam.ts";
 import { settled } from "./settled.ts";
 import {
 	BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES,
@@ -312,7 +311,7 @@ export function webSocketChannel(
 						? data
 						: data.subarray(offset, offset + wsSendHighWaterBytes);
 					offset += chunk.byteLength;
-					ws.send(ab(chunk));
+					ws.send(chunk);
 					await waitForBufferedLow();
 				} while (offset < bytes);
 			}).finally(() => {

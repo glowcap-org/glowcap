@@ -140,7 +140,7 @@ function wsByteIo(socket: WebSocket, options?: WebSocketRelayOptions): WsByteIo 
 		);
 	}
 	const channel: WebSocketByteChannel = byteWebSocketChannel(socket, {
-		closeTimeoutMs: options?.closeTimeoutMs,
+		...(options?.closeTimeoutMs !== undefined && { closeTimeoutMs: options.closeTimeoutMs }),
 		inboundHighWaterBytes,
 	});
 	return {

@@ -12,7 +12,6 @@ import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
-import { ab } from "../internal/seam.ts";
 import { encodeCloseOptions, lifecycleClosed, monotonicNowMs } from "../lifecycle.ts";
 import { bareLocator } from "../locator.ts";
 import { type Channel, Session } from "../session.ts";
@@ -34,7 +33,7 @@ Deno.test("a pending dial can drain its own cancellation before acknowledging re
 			started.resolve();
 			await beginCancel.promise;
 			// Queue core cancellation without starting a competing Host close drain.
-			checkHost(hostS.glowcap_host_close(owner.raw, ab(encodeCloseOptions()), monotonicNowMs()));
+			checkHost(hostS.glowcap_host_close(owner.raw, encodeCloseOptions(), monotonicNowMs()));
 			await owner.kickActions();
 			aborted = signal?.aborted === true;
 			drained.resolve();
@@ -51,7 +50,7 @@ Deno.test("a pending dial can drain its own cancellation before acknowledging re
 		assert(aborted, "the cancellation did not reach the worker");
 
 		const state = new Uint8Array(4);
-		checkHost(hostS.glowcap_host_close_progress(host.raw, monotonicNowMs(), ab(state)));
+		checkHost(hostS.glowcap_host_close_progress(host.raw, monotonicNowMs(), state));
 		assert(!lifecycleClosed(new DataView(state.buffer).getUint32(0, true)), "close acknowledged a live worker");
 	} finally {
 		beginCancel.resolve();

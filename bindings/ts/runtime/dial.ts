@@ -7,7 +7,7 @@ import { checkHost, GlowcapError } from "./errors.ts";
 import { Host } from "./host.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { L } from "./internal/layout.ts";
-import { ab, outPointer } from "./internal/seam.ts";
+import { outPointer } from "./internal/seam.ts";
 import { type Locator, OwnedLocator } from "./locator.ts";
 import { HANDSHAKE_TIMEOUT_MS } from "./pump.ts";
 import { Session } from "./session.ts";
@@ -120,8 +120,8 @@ export async function runDialTicket(
 			routeIndex,
 			null,
 			0n,
-			ab(view),
-			ab(count),
+			view,
+			count,
 		);
 		if (rc === BUFFER_TOO_SMALL) {
 			const capacity = Number(L.getUsize(new DataView(count.buffer), 0));
@@ -132,16 +132,16 @@ export async function runDialTicket(
 				host.raw,
 				ticket,
 				routeIndex,
-				ab(hints),
+				hints,
 				BigInt(capacity),
-				ab(view),
-				ab(count),
+				view,
+				count,
 			);
 		}
 		checkHost(rc);
 		const locator = locatorAt(view);
 		const source = new Uint8Array(L.ptrSize);
-		checkHost(hostS.glowcap_host_pending_dial_introducer(host.raw, ticket, routeIndex, ab(source)));
+		checkHost(hostS.glowcap_host_pending_dial_introducer(host.raw, ticket, routeIndex, source));
 		const sourcePtr = outPointer(source);
 		const introducer = sourcePtr === NULL ? null : host.getSession(sourcePtr) ?? null;
 		session = await dialExporter(locator, host, { ticket, routeIndex }, signal, introducer);
@@ -150,7 +150,7 @@ export async function runDialTicket(
 		const committed = await submitDialReport(host, signal, () => {
 			const raw = established.raw;
 			if (raw === NULL) throw new GlowcapError(CLOSED, "the session has been released");
-			return hostS.glowcap_host_dialed(host.raw, ticket, routeIndex, raw, ab(adopted));
+			return hostS.glowcap_host_dialed(host.raw, ticket, routeIndex, raw, adopted);
 		});
 		if (!committed || adopted[0] === 0) {
 			await session.closeTransport();
@@ -189,8 +189,7 @@ export async function runDialTicket(
 		await submitDialReport(
 			host,
 			signal,
-			() =>
-				hostS.glowcap_host_dial_failed(host.raw, ticket, routeIndex, cause, ab(reason), BigInt(reason.length)),
+			() => hostS.glowcap_host_dial_failed(host.raw, ticket, routeIndex, cause, reason, BigInt(reason.length)),
 		);
 		host.signalCloseActivity();
 	}

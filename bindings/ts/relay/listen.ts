@@ -44,7 +44,7 @@ async function ensureRelayProvider(loop: DriverLoop, options: RelayListenOptions
 	await installProvider(loop, {
 		relayUrl: options.relayUrl,
 		registerUrl: options.registerUrl,
-		trust: options.trust,
+		...(options.trust && { trust: options.trust }),
 	});
 }
 

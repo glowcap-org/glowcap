@@ -320,7 +320,7 @@ Deno.test("allocator callback exceptions stay inside the Context boundary", () =
 });
 
 Deno.test("Runtime reuses one connector Host and clears its authority on close", async () => {
-	const seen: Array<{ host: Host; options?: Uint8Array }> = [];
+	const seen: Array<{ host: Host; options: Uint8Array | undefined }> = [];
 	const connector = new Connector(["test"], (host, _locator, request) => {
 		seen.push({ host, options: request.transportOptions });
 		return Promise.resolve(fakeSession(seen.length));

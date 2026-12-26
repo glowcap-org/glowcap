@@ -8,7 +8,17 @@ import {
 } from "@glowcap/abi";
 import { assertDeepEquals } from "../../test/assert.ts";
 
-class FakeDataChannel extends EventTarget {
+class FakeDataChannel extends EventTarget implements RTCDataChannel {
+	readonly id = 1;
+	readonly label = "test";
+	readonly maxPacketLifeTime = null;
+	readonly maxRetransmits = null;
+	readonly negotiated = false;
+	readonly ordered = true;
+	readonly protocol = "";
+	onbufferedamountlow = null;
+	onclosing = null;
+	onopen = null;
 	binaryType: BinaryType = "blob";
 	bufferedAmount = 0;
 	bufferedAmountLowThreshold = 0;
@@ -18,8 +28,9 @@ class FakeDataChannel extends EventTarget {
 	onclose: (() => void) | null = null;
 	onerror: (() => void) | null = null;
 
-	send(data: Uint8Array): void {
-		this.sent.push(new Uint8Array(data));
+	send(data: unknown): void {
+		if (!(data instanceof Uint8Array)) throw new TypeError("expected a byte packet");
+		this.sent.push(data.slice());
 	}
 
 	deliver(data: unknown): void {
@@ -49,15 +60,23 @@ async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
 
 Deno.test("rtcChannel writes one DataChannel message per packet", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	await channel.write(new Uint8Array([1, 2, 3]));
 	await channel.write(new Uint8Array([4]));
 	assertDeepEquals(dc.sent.map((frame) => [...frame]), [[1, 2, 3], [4]]);
 });
 
+Deno.test("rtcChannel refuses a shared buffer before handing it to the browser", async () => {
+	const dc = new FakeDataChannel();
+	const channel = rtcChannel(dc);
+	const error = await rejectionOf(channel.write(new Uint8Array(new SharedArrayBuffer(8))));
+	if (!(error instanceof TypeError)) throw error;
+	assertDeepEquals(dc.sent, []);
+});
+
 Deno.test("rtcChannel bounds concurrent outbound writes", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	dc.bufferedAmount = WEBRTC_DATA_CHANNEL_QUEUE_BYTES + 1;
 	const queued: Promise<void>[] = [];
 	for (
@@ -76,7 +95,7 @@ Deno.test("rtcChannel bounds concurrent outbound writes", async () => {
 Deno.test("rtcChannel releases its owner once even after the peer closes", async () => {
 	const dc = new FakeDataChannel();
 	let releases = 0;
-	const channel = rtcChannel(dc as unknown as RTCDataChannel, () => releases++);
+	const channel = rtcChannel(dc, () => releases++);
 	dc.close();
 	await channel.close();
 	await channel.close();
@@ -85,7 +104,7 @@ Deno.test("rtcChannel releases its owner once even after the peer closes", async
 
 Deno.test("rtcChannel releases write slots after delivery", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	const packet = new Uint8Array([1]);
 	const writes = Array.from({ length: queueLimit }, () => channel.write(packet));
 	const error = await rejectionOf(channel.write(packet));
@@ -97,7 +116,7 @@ Deno.test("rtcChannel releases write slots after delivery", async () => {
 
 Deno.test("rtcChannel releases the admitted bytes when a sent buffer moves", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	const packets = WEBRTC_DATA_CHANNEL_QUEUE_BYTES / TRANSPORT_WEBRTC_MAX_PACKET_BYTES;
 	const data = new Uint8Array(TRANSPORT_WEBRTC_MAX_PACKET_BYTES);
 	dc.bufferedAmount = WEBRTC_DATA_CHANNEL_QUEUE_BYTES + 1;
@@ -112,7 +131,7 @@ Deno.test("rtcChannel releases the admitted bytes when a sent buffer moves", asy
 
 Deno.test("rtcChannel rejects outbound packets over the WebRTC transport cap", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	const error = await rejectionOf(channel.write(new Uint8Array(TRANSPORT_WEBRTC_MAX_PACKET_BYTES + 1)));
 	if (!String(error).includes("transport cap")) throw error;
 	assertDeepEquals(dc.sent.length, 0);
@@ -120,7 +139,7 @@ Deno.test("rtcChannel rejects outbound packets over the WebRTC transport cap", a
 
 Deno.test("rtcChannel rejects a write when the channel closes before drain", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	dc.bufferedAmount = WEBRTC_DATA_CHANNEL_QUEUE_BYTES + 1;
 	const written = channel.write(new Uint8Array([1]));
 	dc.close();
@@ -130,7 +149,7 @@ Deno.test("rtcChannel rejects a write when the channel closes before drain", asy
 
 Deno.test("rtcChannel reads one DataChannel message per packet", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	dc.deliver(new Uint8Array([9, 8]).buffer);
 	dc.deliver(new Uint8Array([7]).buffer);
 	assertDeepEquals([...(await channel.read() ?? new Uint8Array())], [9, 8]);
@@ -141,7 +160,7 @@ Deno.test("rtcChannel reads one DataChannel message per packet", async () => {
 
 Deno.test("rtcChannel rejects non-binary messages", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	dc.deliver("not bytes");
 	const error = await rejectionOf(channel.read());
 	if (!String(error).includes("expected binary")) throw error;
@@ -149,7 +168,7 @@ Deno.test("rtcChannel rejects non-binary messages", async () => {
 
 Deno.test("rtcChannel rejects inbound packets over the WebRTC transport cap", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	dc.deliver(new Uint8Array(TRANSPORT_WEBRTC_MAX_PACKET_BYTES + 1).buffer);
 	const error = await rejectionOf(channel.read());
 	if (!String(error).includes("transport cap")) throw error;
@@ -157,7 +176,7 @@ Deno.test("rtcChannel rejects inbound packets over the WebRTC transport cap", as
 
 Deno.test("rtcChannel bounds queued inbound bytes", async () => {
 	const dc = new FakeDataChannel();
-	const channel = rtcChannel(dc as unknown as RTCDataChannel);
+	const channel = rtcChannel(dc);
 	const accepted = WEBRTC_DATA_CHANNEL_QUEUE_BYTES / TRANSPORT_WEBRTC_MAX_PACKET_BYTES;
 	for (let i = 0; i < accepted; i += 1) {
 		dc.deliver(new Uint8Array(TRANSPORT_WEBRTC_MAX_PACKET_BYTES).buffer);

@@ -23,7 +23,7 @@ import { Host } from "./host.ts";
 import { checkDriver } from "./internal/driver_failure.ts";
 import { loopS } from "./internal/ffi/driver.ts";
 import { ffi, type Ptr } from "./internal/ffi/runtime.ts";
-import { ab, outPointer } from "./internal/seam.ts";
+import { outPointer } from "./internal/seam.ts";
 import { type Codec, DEFAULT_CODEC } from "./value.ts";
 
 export { DriverListener } from "./driver_loop/listener.ts";
@@ -99,7 +99,7 @@ export class DriverLoop extends DriverLoopConnections {
 		checkDriver(loopS.glowcap_driver_take_host(
 			host.raw,
 			ffi.pointerOf(options),
-			ab(out),
+			out,
 		));
 		const loop = new DriverLoop(outPointer(out), host);
 		try {

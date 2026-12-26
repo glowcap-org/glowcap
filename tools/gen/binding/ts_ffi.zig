@@ -445,30 +445,24 @@ const iroh_ffi_preamble =
     \\// shared FFI runtime (`@glowcap/runtime/ffi`). Nothing here is public; `mod.ts` is
     \\// the ergonomic surface over it.
     \\
-    \\import { ffi, libFile, libPath, requireArchiveFingerprint, type Symbols } from "@glowcap/runtime/ffi";
+    \\import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
     \\import { IROH_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
     \\
     \\
 ;
 
 const iroh_ffi_postamble =
-    "} as const;\n\n" ++
-    "let irohSyms: Symbols | null = null;\n\n" ++
-    "// Open the iroh ABI library on first use. It is optional — absent unless built\n" ++
-    "// with cargo — so a clear error names how to produce it rather than a raw\n" ++
-    "// dlopen failure.\n" ++
-    "export function irohS(): Symbols {\n" ++
-    "\tif (irohSyms !== null) return irohSyms;\n" ++
+    "} as const;\n" ++
+    "\n" ++
+    "const open = archiveLoader(() => libPath(\"glowcap_net_transport_iroh\"), irohSymbolDefs, {\n" ++
+    "\tsymbol: \"glowcap_iroh_archive_fingerprint\",\n" ++
+    "\texpected: IROH_ARCHIVE_FINGERPRINT,\n" ++
+    "\tarchive: \"glowcap_net_transport_iroh\",\n" ++
+    "});\n" ++
+    "\n" ++
+    "export function irohS() {\n" ++
     "\ttry {\n" ++
-    "\t\tirohSyms = ffi.dlopen(\n" ++
-    "\t\t\tlibPath(\"glowcap_net_transport_iroh\"),\n" ++
-    "\t\t\tirohSymbolDefs,\n" ++
-    "\t\t);\n" ++
-    "\t\trequireArchiveFingerprint(irohSyms, {\n" ++
-    "\t\t\tsymbol: \"glowcap_iroh_archive_fingerprint\",\n" ++
-    "\t\t\texpected: IROH_ARCHIVE_FINGERPRINT,\n" ++
-    "\t\t\tarchive: \"glowcap_net_transport_iroh\",\n" ++
-    "\t\t});\n" ++
+    "\t\treturn open();\n" ++
     "\t} catch (e) {\n" ++
     "\t\tthrow new Error(\n" ++
     "\t\t\t`iroh transport unavailable: could not load ${\n" ++
@@ -478,7 +472,6 @@ const iroh_ffi_postamble =
     "\t\t\t\t(e instanceof Error ? e.message : String(e)),\n" ++
     "\t\t);\n" ++
     "\t}\n" ++
-    "\treturn irohSyms;\n" ++
     "}\n";
 
 pub fn generateIrohFfi(gpa: std.mem.Allocator) ![]u8 {
@@ -512,30 +505,24 @@ const webrtc_ffi_preamble =
     \\// This loader opens *only* the WebRTC archive, through the core's shared FFI
     \\// runtime (`@glowcap/runtime/ffi`). Nothing here is public.
     \\
-    \\import { ffi, libFile, libPath, requireArchiveFingerprint, type Symbols } from "@glowcap/runtime/ffi";
+    \\import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
     \\import { WEBRTC_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
     \\
     \\
 ;
 
 const webrtc_ffi_postamble =
-    "} as const;\n\n" ++
-    "let webrtcSyms: Symbols | null = null;\n\n" ++
-    "// Open the WebRTC ABI library on first use. It is optional — absent unless built\n" ++
-    "// with cargo — so a clear error names how to produce it rather than a raw\n" ++
-    "// dlopen failure.\n" ++
-    "export function webrtcS(): Symbols {\n" ++
-    "\tif (webrtcSyms !== null) return webrtcSyms;\n" ++
+    "} as const;\n" ++
+    "\n" ++
+    "const open = archiveLoader(() => libPath(\"glowcap_net_transport_webrtc\"), webrtcSymbolDefs, {\n" ++
+    "\tsymbol: \"glowcap_webrtc_archive_fingerprint\",\n" ++
+    "\texpected: WEBRTC_ARCHIVE_FINGERPRINT,\n" ++
+    "\tarchive: \"glowcap_net_transport_webrtc\",\n" ++
+    "});\n" ++
+    "\n" ++
+    "export function webrtcS() {\n" ++
     "\ttry {\n" ++
-    "\t\twebrtcSyms = ffi.dlopen(\n" ++
-    "\t\t\tlibPath(\"glowcap_net_transport_webrtc\"),\n" ++
-    "\t\t\twebrtcSymbolDefs,\n" ++
-    "\t\t);\n" ++
-    "\t\trequireArchiveFingerprint(webrtcSyms, {\n" ++
-    "\t\t\tsymbol: \"glowcap_webrtc_archive_fingerprint\",\n" ++
-    "\t\t\texpected: WEBRTC_ARCHIVE_FINGERPRINT,\n" ++
-    "\t\t\tarchive: \"glowcap_net_transport_webrtc\",\n" ++
-    "\t\t});\n" ++
+    "\t\treturn open();\n" ++
     "\t} catch (e) {\n" ++
     "\t\tthrow new Error(\n" ++
     "\t\t\t`webrtc transport unavailable: could not load ${\n" ++
@@ -545,7 +532,6 @@ const webrtc_ffi_postamble =
     "\t\t\t\t(e instanceof Error ? e.message : String(e)),\n" ++
     "\t\t);\n" ++
     "\t}\n" ++
-    "\treturn webrtcSyms;\n" ++
     "}\n";
 
 pub fn generateWebrtcFfi(gpa: std.mem.Allocator) ![]u8 {

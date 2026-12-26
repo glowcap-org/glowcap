@@ -8,7 +8,6 @@
  */
 
 import type { Channel } from "@glowcap/runtime";
-import { ab } from "@glowcap/runtime/ffi";
 import {
 	BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES,
 	TRANSPORT_WEBRTC_MAX_PACKET_BYTES,
@@ -26,6 +25,11 @@ type PendingRead = {
 	resolve(value: Uint8Array | null): void;
 	reject(error: unknown): void;
 };
+
+// RTCDataChannel.send accepts an ArrayBuffer view, never shared memory.
+function sendable(data: Uint8Array): data is Uint8Array<ArrayBuffer> {
+	return data.buffer instanceof ArrayBuffer;
+}
 
 function binaryPacket(data: unknown): Uint8Array | null {
 	if (data instanceof ArrayBuffer) return new Uint8Array(data);
@@ -134,6 +138,7 @@ export function rtcChannel(
 			});
 		},
 		async write(data: Uint8Array): Promise<void> {
+			if (!sendable(data)) throw new TypeError("webrtc: packet requires an ArrayBuffer");
 			const bytes = data.byteLength;
 			if (bytes > TRANSPORT_WEBRTC_MAX_PACKET_BYTES) {
 				throw new Error("webrtc: packet exceeds transport cap");
@@ -151,7 +156,7 @@ export function rtcChannel(
 					throw closedWith ?? new Error("webrtc: data channel closed");
 				}
 				if (data.byteLength !== bytes) throw new TypeError("webrtc: write buffer changed size");
-				dc.send(ab(data));
+				dc.send(data);
 				await waitForDrain();
 			}).finally(() => {
 				pendingWrites--;

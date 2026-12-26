@@ -23,7 +23,7 @@ import { checkDriver, closeDriverListener } from "../internal/driver_failure.ts"
 import { loopS } from "../internal/ffi/driver.ts";
 import { type Ptr } from "../internal/ffi/runtime.ts";
 import { L } from "../internal/layout.ts";
-import { ab, outU64 } from "../internal/seam.ts";
+import { outU64 } from "../internal/seam.ts";
 import { type Locator, OwnedLocator, parseLocator, withOwnedLocator } from "../locator.ts";
 import { Session } from "../session.ts";
 import { encodeTransportOperationOptions } from "./options.ts";
@@ -48,7 +48,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 			parsed,
 			(owned) =>
 				checkDriver(
-					loopS.glowcap_driver_dial(this._h, owned.borrowView(), options, ab(out)),
+					loopS.glowcap_driver_dial(this._h, owned.borrowView(), options, out),
 				),
 		);
 		const operationId = outU64(out);
@@ -90,12 +90,12 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		const out = new Uint8Array(8);
 		checkDriver(loopS.glowcap_driver_listen(
 			this._h,
-			ab(t),
+			t,
 			BigInt(t.length),
-			ab(d),
+			d,
 			BigInt(d.length),
 			null,
-			ab(out),
+			out,
 		));
 		const listener = outU64(out);
 		this._listeners.add(listener);
@@ -137,7 +137,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	listenerLocator(listener: bigint): Locator {
 		this._guardHandle();
 		const out = new Uint8Array(L.LOCATOR_VIEW_SIZE);
-		checkDriver(loopS.glowcap_driver_listener_locator(this._h, listener, ab(out)));
+		checkDriver(loopS.glowcap_driver_listener_locator(this._h, listener, out));
 		const owned = OwnedLocator.cloneView(out);
 		try {
 			return owned.value();
@@ -156,9 +156,9 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 			const code = loopS.glowcap_driver_listener_restoration_state(
 				this._h,
 				listener,
-				ab(out),
+				out,
 				BigInt(out.length),
-				ab(count),
+				count,
 			);
 			const needed = Number(L.getUsize(new DataView(count.buffer), 0));
 			if (code === BUFFER_TOO_SMALL) {

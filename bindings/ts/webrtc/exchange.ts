@@ -222,7 +222,7 @@ export async function bringUp(
 			})
 			: source;
 		checkLive();
-		const connection = new RtcPeer({ offerer: negotiation.offerer, iceServers });
+		const connection = new RtcPeer({ offerer: negotiation.offerer, iceServers: iceServers ?? [] });
 		peer = connection;
 		checkLive();
 		receivingCandidates = true;

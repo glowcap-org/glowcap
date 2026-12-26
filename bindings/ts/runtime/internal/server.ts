@@ -16,7 +16,7 @@ export class DriverServer {
 	readonly #ownedLoop: DriverLoop | null;
 	#closePromise: Promise<void> | null = null;
 
-	constructor(bound: { listener: DriverListener; ownedLoop?: DriverLoop }) {
+	constructor(bound: { listener: DriverListener; ownedLoop: DriverLoop | undefined }) {
 		this.#listener = bound.listener;
 		this.#ownedLoop = bound.ownedLoop ?? null;
 	}
@@ -141,7 +141,7 @@ export function prepareListenerLoop(
 			ownsLoop: false,
 		};
 	}
-	return { loop: DriverLoop.open({ seed, codec }), ownsLoop: true };
+	return { loop: DriverLoop.open({ ...(seed && { seed }), ...(codec && { codec }) }), ownsLoop: true };
 }
 
 /** Open a driver-owned server for one transport. `prepareListenerLoop`

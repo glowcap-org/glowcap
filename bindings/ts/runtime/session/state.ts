@@ -24,7 +24,6 @@ import type { Host } from "../host.ts";
 import { recordProcessBindingFailure } from "../context.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
-import { ab } from "../internal/seam.ts";
 import { L } from "../internal/layout.ts";
 import {
 	closeFailure,
@@ -457,7 +456,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	#beginClose(encoded: Uint8Array): void {
-		checkHost(hostS.glowcap_host_session_close(this.#ptr, ab(encoded), monotonicNowMs()));
+		checkHost(hostS.glowcap_host_session_close(this.#ptr, encoded, monotonicNowMs()));
 		this.#closing = true;
 		// The close call escalates pending-work policy while a close driver may
 		// already be parked; wake it so it re-reads progress.
@@ -476,7 +475,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				const rc = hostS.glowcap_host_session_close_progress(
 					this.#ptr,
 					monotonicNowMs(),
-					ab(state),
+					state,
 				);
 				if (rc !== 0 && rc !== TIMEOUT) checkHost(rc);
 				lifecycleClosed(new DataView(state.buffer).getUint32(0, true));

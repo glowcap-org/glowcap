@@ -11,7 +11,6 @@
 // buffer drain could never run there.
 
 import { hostS } from "./internal/ffi/host.ts";
-import { ab } from "./internal/seam.ts";
 import { L } from "./internal/layout.ts";
 import {
 	HOST_ACTION_FAIL,
@@ -156,7 +155,7 @@ export async function runAction(host: Host, action: HostAction): Promise<void> {
 		needGiftId: (a) => {
 			answerGiftId(
 				() => crypto.getRandomValues(new Uint8Array(32)),
-				(id) => checkHost(hostS.glowcap_host_provide_gift_id(host.raw, a.ticket, ab(id), 32n)),
+				(id) => checkHost(hostS.glowcap_host_provide_gift_id(host.raw, a.ticket, id, 32n)),
 				() => checkHost(hostS.glowcap_host_gift_id_failed(host.raw, a.ticket)),
 			);
 		},

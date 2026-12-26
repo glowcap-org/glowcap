@@ -22,18 +22,37 @@
 
 import type { FfiCallback, FfiType, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "@glowcap/runtime/adapter";
 import { type AbiLayout, layoutFromWasmDescriptor, StagingAllocationError } from "@glowcap/runtime/adapter";
-import { INVALID_ARGUMENT } from "@glowcap/abi";
+import { INVALID_ARGUMENT, WASM_LAYOUT_STRUCTS } from "@glowcap/abi";
 
 /** The wasm exports the adapter itself drives; every `glowcap_*` symbol the
  * runtime asks for is looked up dynamically on the same exports object. */
-type WasmExports = {
-	memory: WebAssembly.Memory;
+type HostFunctions = {
 	glowcap_wasm_alloc: (len: number) => number;
 	glowcap_wasm_free: (ptr: number, len: number) => void;
 	glowcap_wasm_abi_layout: (out: number, cap: number) => number;
 	glowcap_wasm_behavior_trampoline_addr: () => number;
 	glowcap_wasm_hosted_free_trampoline_addr: () => number;
-} & Record<string, CallableFunction>;
+};
+
+const arities: { [K in keyof HostFunctions]: Parameters<HostFunctions[K]>["length"] } = {
+	glowcap_wasm_alloc: 1,
+	glowcap_wasm_free: 2,
+	glowcap_wasm_abi_layout: 2,
+	glowcap_wasm_behavior_trampoline_addr: 0,
+	glowcap_wasm_hosted_free_trampoline_addr: 0,
+};
+
+function requireHost(
+	exports: WebAssembly.Exports,
+): asserts exports is WebAssembly.Exports & HostFunctions & { memory: WebAssembly.Memory } {
+	if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("glowcap web: missing Wasm memory");
+	for (const [name, arity] of Object.entries(arities)) {
+		const fn = exports[name];
+		if (typeof fn !== "function" || fn.length !== arity) {
+			throw new Error("glowcap web: incompatible Wasm export " + name);
+		}
+	}
+}
 
 /** What `makeWebAdapter` hands back: the runtime adapter plus the behavior and
  * hosted-free functions the module's imports forward to (`mod.ts` wires their
@@ -55,11 +74,28 @@ export interface WebAdapter {
 /** Build the runtime adapter over an instantiated wasm module. `mod.ts` owns
  * instantiation and supplies the two hosted-object imports that forward to the
  * callbacks registered through `makeCallback`. */
-export function makeWebAdapter(
-	exports: WasmExports,
-	descriptorWords: Uint32Array,
-): WebAdapter {
-	const layout: AbiLayout = layoutFromWasmDescriptor(descriptorWords);
+export function makeWebAdapter(raw: WebAssembly.Exports): WebAdapter {
+	requireHost(raw);
+	const exports = raw;
+	// Read the module's self-described wasm32 struct layout (probe the word
+	// count, then fill).
+	const count = exports.glowcap_wasm_abi_layout(0, 0) >>> 0;
+	const expected = WASM_LAYOUT_STRUCTS.reduce((n, row) => n + 3 + row.fields.length, 0);
+	if (count !== expected) throw new Error("glowcap web: layout descriptor size disagrees with the manifest");
+	const byteLen = count * 4;
+	const ptr = exports.glowcap_wasm_alloc(byteLen) >>> 0;
+	if (ptr === 0) throw new Error("glowcap web: descriptor allocation failed");
+	let words: Uint32Array;
+	try {
+		if ((exports.glowcap_wasm_abi_layout(ptr, count) >>> 0) !== count) {
+			throw new Error("glowcap web: layout descriptor returned a short blob");
+		}
+		words = new Uint32Array(exports.memory.buffer.slice(ptr, ptr + byteLen));
+	} finally {
+		exports.glowcap_wasm_free(ptr, byteLen);
+	}
+
+	const layout: AbiLayout = layoutFromWasmDescriptor(words);
 
 	// A memory view must be re-taken after any call that can grow memory.
 	const u8 = () => new Uint8Array(exports.memory.buffer);

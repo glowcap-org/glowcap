@@ -32,7 +32,7 @@ import { HostGc } from "../gc.ts";
 import type { HostOptions } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
-import { ab, outPointer, outU32, outU64 } from "../internal/seam.ts";
+import { outPointer, outU32, outU64 } from "../internal/seam.ts";
 import type { DriverLoopHandle, Session } from "../session.ts";
 import { traceAttachHost, traceDetachHost } from "../trace.ts";
 import { type BehaviorEntry, insideTurn } from "../trampoline.ts";
@@ -141,7 +141,7 @@ export abstract class HostState {
 	protected _terminalVowFailure: GlowcapError | null = null;
 	// FIFO of settled-but-unobserved vow ids, for the eviction cap.
 	protected readonly _unobserved: Set<bigint> = new Set();
-	protected _oldestUnobserved?: { iterator: SetIterator<bigint>; remaining: number };
+	protected _oldestUnobserved: { iterator: SetIterator<bigint>; remaining: number } | undefined;
 	// DIAL actions are asynchronous after the C queue has consumed them. Retain
 	// their executors until they report a terminal result; otherwise a detached
 	// promise can disappear while its ticket and half-open channel remain live.
@@ -269,7 +269,7 @@ export abstract class HostState {
 		try {
 			checkHost(hostS.glowcap_host_new_in(
 				contextRaw,
-				ab(seedWithRoot),
+				seedWithRoot,
 				64n,
 				BigInt(frameCap),
 				1,
@@ -278,7 +278,7 @@ export abstract class HostState {
 				featureMask(this.features),
 				localTurnBudget,
 				0,
-				ab(out),
+				out,
 			));
 		} catch (err) {
 			releaseContext(context);
@@ -291,7 +291,7 @@ export abstract class HostState {
 		this._raw = outPointer(out);
 		const diagnosticOut = new Uint8Array(8);
 		try {
-			checkHost(hostS.glowcap_host_diagnostic_id(this._raw, ab(diagnosticOut)));
+			checkHost(hostS.glowcap_host_diagnostic_id(this._raw, diagnosticOut));
 		} catch (err) {
 			const cleanupState: HostFinalizerState = {
 				raw: this._raw,
@@ -374,7 +374,7 @@ export abstract class HostState {
 
 	/** Pop the next embedder action into `out`, or answer WOULD_BLOCK. */
 	nextAction(out: Uint8Array): number {
-		return hostS.glowcap_host_next_action(this.raw, ab(out));
+		return hostS.glowcap_host_next_action(this.raw, out);
 	}
 
 	/** Whether terminal Host teardown has invalidated the FFI handle. */
@@ -501,7 +501,7 @@ export abstract class HostState {
 	 * recorded as a callerless failure. */
 	deferTurnToPromise(turn: Ptr, pending: PromiseLike<Argument | void>): boolean {
 		const out = new Uint8Array(8);
-		if (hostS.glowcap_host_turn_defer_if_answer(turn, ab(out)) !== OK) {
+		if (hostS.glowcap_host_turn_defer_if_answer(turn, out) !== OK) {
 			void Promise.resolve(pending).then(
 				undefined,
 				(error) => this.recordCallerlessFailure("behavior.refused-deferral", error),
@@ -538,7 +538,7 @@ export abstract class HostState {
 	refuseTellAtCap(turn: Ptr): GlowcapError | null {
 		if (this._toldRunning < BINDING_BEHAVIOR_TASK_CAP) return null;
 		const out = new Uint8Array(4);
-		if (hostS.glowcap_host_turn_has_answer(turn, ab(out)) !== OK || outU32(out) !== 0) return null;
+		if (hostS.glowcap_host_turn_has_answer(turn, out) !== OK || outU32(out) !== 0) return null;
 		return new GlowcapError(
 			WOULD_BLOCK,
 			`${BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running`,
@@ -555,7 +555,7 @@ export abstract class HostState {
 			this._breakResolver(resolver, error instanceof Error ? error.message : String(error));
 			return;
 		}
-		if (hostS.glowcap_host_resolver_fulfill_value(this._raw, resolver, ab(buf)) !== OK) {
+		if (hostS.glowcap_host_resolver_fulfill_value(this._raw, resolver, buf) !== OK) {
 			this._breakResolver(resolver, hostLastError() ?? "deferred settle refused");
 			return;
 		}

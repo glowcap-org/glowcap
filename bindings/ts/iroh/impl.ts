@@ -84,12 +84,11 @@ export function connector(config: IrohConfig): Connector {
 		const directAddresses = stringHint(loc, HINT_DIRECT_ADDRESSES) ?? "";
 		// A redeem that carries addresses dials them directly. Every other
 		// setting is the caller's and reaches the endpoint unchanged.
-		const { signal: _listenerSignal, ...endpoint } = config;
+		const { signal: configuredSignal, ...endpoint } = config;
 		if (request.redeem && directAddresses.length > 0) endpoint.reachability = Reachability.Direct;
-		const signals = [config.signal, request.signal].filter(
-			(value): value is AbortSignal => value != null,
-		);
-		const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+		const signal = configuredSignal && request.signal
+			? AbortSignal.any([configuredSignal, request.signal])
+			: configuredSignal ?? request.signal;
 		return await _connectIroh(
 			loc.designator,
 			directAddresses,
