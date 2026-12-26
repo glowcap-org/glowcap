@@ -158,7 +158,10 @@ pub export fn glowcap_inproc_netlayer_new_in(context: ?*GlowcapContext, out_netl
 fn netlayerNewIn(alloc: std.mem.Allocator, slot: *?*GlowcapInprocNetlayer) i32 {
     const payload = alloc.create(InprocNetlayerPayload) catch |err|
         return c.failInternal("inproc netlayer_new", err);
-    payload.threaded = c.io_threads.init(alloc);
+    payload.threaded = c.io_threads.init(alloc) catch |err| {
+        alloc.destroy(payload);
+        return c.failInternal("inproc netlayer_new", err);
+    };
     payload.calls = .{};
     payload.allocator = alloc;
     // `Network.init` captures `payload.threaded.io()`, which borrows

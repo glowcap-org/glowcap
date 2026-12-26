@@ -7,7 +7,13 @@ const posix = std.posix;
 
 const c = @import("c_abi_shared");
 
-fn embedderHandler(_: posix.SIG) callconv(.c) void {}
+var embedder_signals: std.atomic.Value(u32) = .init(0);
+
+/// Counts, so an optimized build cannot fold it into the backend's own empty
+/// handler and leave the two with one address.
+fn embedderHandler(_: posix.SIG) callconv(.c) void {
+    _ = embedder_signals.fetchAdd(1, .monotonic);
+}
 
 /// The address of the handler the process runs for `signal`.
 fn installed(signal: posix.SIG) usize {
@@ -16,7 +22,7 @@ fn installed(signal: posix.SIG) usize {
     return @intFromPtr(current.handler.handler);
 }
 
-test "releasing the older of two I/O backends keeps the handler the younger cancels with" {
+test "both signal handlers survive either backend release order" {
     if (posix.Sigaction == void) return error.SkipZigTest;
 
     const embedder: posix.Sigaction = .{
@@ -24,17 +30,29 @@ test "releasing the older of two I/O backends keeps the handler the younger canc
         .mask = posix.sigemptyset(),
         .flags = 0,
     };
-    var before: posix.Sigaction = undefined;
-    posix.sigaction(.IO, &embedder, &before);
-    defer posix.sigaction(.IO, &before, null);
+    for ([_]usize{ 0, 1 }) |first| {
+        var io: posix.Sigaction = undefined;
+        var pipe: posix.Sigaction = undefined;
+        posix.sigaction(.IO, &embedder, &io);
+        defer posix.sigaction(.IO, &io, null);
+        posix.sigaction(.PIPE, &embedder, &pipe);
+        defer posix.sigaction(.PIPE, &pipe, null);
 
-    var older = c.io_threads.init(std.testing.allocator);
-    var younger = c.io_threads.init(std.testing.allocator);
-    const cancelling = installed(.IO);
-    try std.testing.expect(cancelling != @intFromPtr(&embedderHandler));
-
-    older.deinit();
-    try std.testing.expectEqual(cancelling, installed(.IO));
-    younger.deinit();
-    try std.testing.expectEqual(cancelling, installed(.IO));
+        var backends = [_]std.Io.Threaded{
+            try c.io_threads.init(std.testing.allocator),
+            try c.io_threads.init(std.testing.allocator),
+        };
+        const cancel = installed(.IO);
+        const broken_pipe = installed(.PIPE);
+        for ([_]usize{ cancel, broken_pipe }) |handler| {
+            try std.testing.expect(handler != @intFromPtr(&embedderHandler));
+            try std.testing.expect(handler != @intFromPtr(posix.SIG.IGN));
+            try std.testing.expect(handler != @intFromPtr(posix.SIG.DFL));
+        }
+        for ([_]usize{ first, 1 - first }) |index| {
+            backends[index].deinit();
+            try std.testing.expectEqual(cancel, installed(.IO));
+            try std.testing.expectEqual(broken_pipe, installed(.PIPE));
+        }
+    }
 }

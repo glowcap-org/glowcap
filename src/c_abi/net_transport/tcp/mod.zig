@@ -169,7 +169,10 @@ fn netlayerNewIn(
 ) i32 {
     const payload = alloc.create(TcpNetlayerPayload) catch |err|
         return c.failInternal("tcp netlayer_new", err);
-    payload.threaded = c.io_threads.init(alloc);
+    payload.threaded = c.io_threads.init(alloc) catch |err| {
+        alloc.destroy(payload);
+        return c.failInternal("tcp netlayer_new", err);
+    };
     payload.allocator = alloc;
     payload.references = .init(1);
     payload.calls = .{};
