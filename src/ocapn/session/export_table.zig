@@ -224,12 +224,12 @@ pub const ExportTable = struct {
         self.ready_actor = index;
     }
 
-    pub const ActorCustodyChange = enum { retain, release };
+    pub const CustodyChange = enum { retain, release };
 
     /// Apply one ownership change to a projected occurrence. Its count cannot overflow:
     /// every occurrence is backed by a distinct retained tree slot and the
     /// retained tree budgets are byte counts that fit in the address space.
-    pub fn updateActorCustody(self: *ExportTable, position: Id, through_stamp: u64, comptime change: ActorCustodyChange) bool {
+    pub fn updateActorCustody(self: *ExportTable, position: Id, through_stamp: u64, comptime change: CustodyChange) bool {
         const row = self.projectedRow(position) orelse return false;
         const actor = &row.purpose.projected_actor;
         if (actor.stamp > through_stamp) return false;
@@ -244,18 +244,33 @@ pub const ExportTable = struct {
         return true;
     }
 
-    pub fn updateActorCustodyIn(self: *ExportTable, args: []const model.Argument, through_stamp: u64, comptime change: ActorCustodyChange) void {
+    /// The change for a tree inside the Session's stores, which holds
+    /// projected actors alone (`local_promise.Custody`).
+    pub fn updateActorCustodyIn(self: *ExportTable, args: []const model.Argument, through_stamp: u64, comptime change: CustodyChange) void {
         if (self.projected_count == 0) return;
+        updateCustodyIn(self, args, through_stamp, change, updateActorCustody);
+    }
+
+    /// Visit every occurrence of our exports in the trees under `args` and
+    /// apply `updateRow(owner, position, through_stamp, change)` to each. The
+    /// row operation decides which rows take custody.
+    pub fn updateCustodyIn(
+        owner: anytype,
+        args: []const model.Argument,
+        through_stamp: u64,
+        comptime change: CustodyChange,
+        comptime updateRow: anytype,
+    ) void {
         const Visit = struct {
-            table: *ExportTable,
+            owner: @TypeOf(owner),
             stamp: u64,
 
             fn apply(ctx: @This(), reference: model.Reference) bool {
-                if (reference == .near) _ = ctx.table.updateActorCustody(reference.near.export_position, ctx.stamp, change);
+                if (reference.exportPosition()) |position| _ = updateRow(ctx.owner, position, ctx.stamp, change);
                 return false;
             }
         };
-        _ = model.anyReference(args, Visit{ .table = self, .stamp = through_stamp }, Visit.apply);
+        _ = model.anyReference(args, Visit{ .owner = owner, .stamp = through_stamp }, Visit.apply);
     }
 
     /// Remove a queued row, including an unshared projection withdrawn by
@@ -289,6 +304,13 @@ pub const ExportTable = struct {
     pub fn wireHeld(self: *const ExportTable, position: Id) u64 {
         const total = self.count(position);
         return if (total == 0) 0 else total - 1;
+    }
+
+    /// Whether a partner's value may name `position`: the partner holds a wire
+    /// mention of it, and it is no resolver. One row read answers both.
+    pub fn valueHeld(self: *const ExportTable, position: Id) bool {
+        const row = self.rowPtr(position) orelse return false;
+        return row.count > 1 and !row.purpose.isCallback();
     }
 
     /// What `position`'s export is for, when it is a resolver: null for a

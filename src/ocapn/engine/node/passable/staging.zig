@@ -86,7 +86,8 @@ const Reserved = struct {
 /// One staging transaction for every Passable tree crossing a session
 /// boundary. `inventory` is the recipient session's
 /// inventory of the payload's tree, which measured it and listed its
-/// references, so no pass here walks the tree. Admission and reservation are
+/// references, so only the custody hold walks the tree (`local_custody`
+/// says why). Admission and reservation are
 /// the fallible half. Publication commits infallibly after the last refusal.
 /// A staged batch takes `failure_escrow` (`Batch.failure_escrow`), and a
 /// refusal that hands the payload back hands the escrow back with it.

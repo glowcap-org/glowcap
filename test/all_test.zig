@@ -527,6 +527,7 @@ comptime {
         _ = @import("c_abi/host/dial_plan_test.zig");
         _ = @import("c_abi/host/pending_dial_test.zig");
         _ = @import("c_abi/host/open_rollback_test.zig");
+        _ = @import("c_abi/host/gift_failure_test.zig");
         _ = @import("c_abi/host/handoff_test.zig");
         _ = @import("c_abi/host/stream_test.zig");
         _ = @import("c_abi/host/frame_admission_test.zig");

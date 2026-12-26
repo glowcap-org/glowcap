@@ -153,7 +153,7 @@ pub fn deinit(self: *Session) void {
     // A Node listener still waiting takes its hold with the rows it held.
     var exported = self.exports.iterator();
     while (exported.next()) |entry| switch (entry.row.purpose) {
-        .node_settling => |node| if (node.hold) |hold| hold.destroyListener(self.allocator),
+        .node_settling => |node| if (node == .hold) node.hold.destroyListener(self.allocator),
         else => {},
     };
     self.exports.deinit(self.allocator);
