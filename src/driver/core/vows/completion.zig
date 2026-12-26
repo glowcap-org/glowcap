@@ -88,7 +88,7 @@ pub fn holdDrained(self: *Host, action: host_action.HostAction, custody: Custody
     if (row.watcher) |watcher| if (capability_promise.vowPromiseAwaitsStaging(self, watcher))
         capability_promise.stageHeldSettlement(self, watcher, row);
     if (action == .settled and custody == .embedder)
-        lower.releaseValueCapabilitiesTerminalAt(self, &.{action.settled.value}, null);
+        lower.releaseValueCapabilitiesTerminal(self, &.{action.settled.value});
     if (row.handle_released) settlement.retireRow(self, row);
     return true;
 }
@@ -104,7 +104,7 @@ pub fn freeHeld(self: *Host, row: *settlement.VowRow, registry: enum { live, tor
     switch (held) {
         .none => {},
         .fulfilled => |fulfilled| {
-            if (retained) lower.releaseValueCapabilitiesTerminalAt(self, &.{fulfilled.value}, null);
+            if (retained) lower.releaseValueCapabilitiesTerminal(self, &.{fulfilled.value});
             var arena = fulfilled.storage.promote(self.allocator);
             arena.deinit();
         },

@@ -320,15 +320,24 @@ fn deferringBehavior(
 }
 
 fn optionalDeferringBehavior(ctx: ?*anyopaque, turn: ?*cd.GlowcapHostTurn, _: ?[*]const u8, _: usize, _: ?[*]const c.GlowcapArgument, _: usize, out: ?*c.GlowcapArgument) callconv(.c) i32 {
-    const resolver: *u64 = @ptrCast(@alignCast(ctx.?));
+    const seen: *OptionalDefer = @ptrCast(@alignCast(ctx.?));
     out.?.* = argBase();
-    return cd.glowcap_host_turn_defer_if_answer(turn, resolver);
+    const asked = cd.glowcap_host_turn_has_answer(turn, &seen.answer_before);
+    if (asked != c.GLOWCAP_OK) return asked;
+    const deferred = cd.glowcap_host_turn_defer_if_answer(turn, &seen.resolver);
+    if (deferred != c.GLOWCAP_OK) return deferred;
+    return cd.glowcap_host_turn_has_answer(turn, &seen.answer_after);
 }
 
+const OptionalDefer = struct { resolver: u64 = 99, answer_before: u32 = 99, answer_after: u32 = 99 };
+
 test "libglowcap_host optional deferral preserves calls and mints no resolver for tells" {
-    var resolver: u64 = 99;
-    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_turn_defer_if_answer(null, &resolver));
-    try std.testing.expectEqual(@as(u64, 0), resolver);
+    var seen: OptionalDefer = .{};
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_turn_defer_if_answer(null, &seen.resolver));
+    try std.testing.expectEqual(@as(u64, 0), seen.resolver);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_turn_has_answer(null, &seen.answer_before));
+    try std.testing.expectEqual(@as(u32, 0), seen.answer_before);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_turn_has_answer(null, null));
     const client = try newHost(0x75);
     defer _ = cd.glowcap_host_release(client);
     const server = try newHost(0x76);
@@ -338,24 +347,25 @@ test "libglowcap_host optional deferral preserves calls and mints no resolver fo
     const hosts = [_]?*cd.GlowcapHost{ client, server };
     const pair = try openPair(&hosts, client, server, "127.0.0.1:7033", &dials, &watches);
     var local: c.GlowcapReference = undefined;
-    try expectOk(cd.glowcap_host_session_publish(pair.b, "optional", 8, optionalDeferringBehavior, &resolver, null, &local));
+    try expectOk(cd.glowcap_host_session_publish(pair.b, "optional", 8, optionalDeferringBehavior, &seen, null, &local));
     var fetched = CapturedSettle{};
     var ticket: u64 = 0;
     try expectOk(cd.glowcap_host_session_fetch(pair.a, "optional", 8, &ticket));
     watches.add(client, ticket, &fetched);
     try pump(&hosts, &.{pair}, &dials, &watches);
     const target = try fetched.requireRef();
-    resolver = 99;
+    seen = .{};
     try expectOk(cd.glowcap_host_session_tell(pair.a, &target, "notify", 6, null, 0));
     try pump(&hosts, &.{pair}, &dials, &watches);
-    try std.testing.expectEqual(@as(u64, 0), resolver);
+    try std.testing.expectEqual(OptionalDefer{ .resolver = 0, .answer_before = 0, .answer_after = 0 }, seen);
     var sent = CapturedSettle{};
     try expectOk(cd.glowcap_host_session_send(pair.a, &target, "notify", 6, null, 0, &ticket));
     watches.add(client, ticket, &sent);
     try pump(&hosts, &.{pair}, &dials, &watches);
-    try std.testing.expect(!sent.fired and resolver != 0);
+    try std.testing.expect(!sent.fired and seen.resolver != 0);
+    try std.testing.expectEqual([2]u32{ 1, 1 }, [2]u32{ seen.answer_before, seen.answer_after });
     var answer = argBase();
-    try expectOk(cd.glowcap_host_resolver_fulfill(server, resolver, &answer));
+    try expectOk(cd.glowcap_host_resolver_fulfill(server, seen.resolver, &answer));
     try pump(&hosts, &.{pair}, &dials, &watches);
     try std.testing.expect(sent.fired);
 }

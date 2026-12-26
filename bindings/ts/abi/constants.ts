@@ -368,7 +368,7 @@ export const BINDING_WEBSOCKET_SEND_HIGH_WATER_BYTES = 1048576;
 export const BINDING_WEBSOCKET_DRAIN_POLL_MS = 4;
 /** A resource policy the language bindings own, with no C declaration behind it. WebSocket close deadline in milliseconds, the same policy as browser channel retirement. */
 export const BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS = 5000;
-/** A resource policy the language bindings own, with no C declaration behind it. Async behaviors one Host runs at once before it refuses another tell. */
+/** A resource policy the language bindings own, with no C declaration behind it. Async behaviors serving tells that one Host runs at once. At this count it refuses every tell before its behavior runs. Answered calls do not count toward it. */
 export const BINDING_BEHAVIOR_TASK_CAP = 65536;
 /** A resource policy the language bindings own, with no C declaration behind it. Retained inbound WebSocket bytes before the shared adapter closes the channel. */
 export const BINDING_WEBSOCKET_INBOUND_HIGH_WATER_BYTES = 1048576;
@@ -465,7 +465,7 @@ export const ABORT_DOMAIN_FOREIGN = 2;
 /** The C contract fingerprint of `libglowcap_ocapn`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const OCAPN_ARCHIVE_FINGERPRINT = 14772782998875676485n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const HOST_ARCHIVE_FINGERPRINT = 6287342248514547235n;
+export const HOST_ARCHIVE_FINGERPRINT = 16451437631324969201n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const DRIVER_ARCHIVE_FINGERPRINT = 2370009923873715598n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */

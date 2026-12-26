@@ -1,6 +1,6 @@
 import { INTERNAL } from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
-import { joinParker, replaceParkerLibc } from "../driver_loop/parker.ts";
+import { Parker } from "../driver_loop/parker.ts";
 import type { DriverListener } from "../driver_loop.ts";
 import { GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
@@ -14,7 +14,11 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
 	const host = new Host();
 	const loop = DriverLoop.takeHost(host);
 	const failure = new GlowcapError(INTERNAL, "driver loop failed");
-	(loop as unknown as { _failBackground(error: unknown): void })._failBackground(failure);
+	loop.stepNow = () => {
+		throw failure;
+	};
+	loop.scheduleStep();
+	await new Promise((resolve) => setTimeout(resolve, 0));
 	// A stub listener: admission is already stopped, and only the owned loop's
 	// retirement is under test.
 	const listener = { host, close: () => Promise.resolve() } as unknown as DriverListener;
@@ -33,19 +37,16 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
  * `-1` for good. The loop asks to leave after `steps` steps. */
 async function parkOver(results: number[], steps: number) {
 	const seen = { polls: 0, steps: 0, failures: [] as unknown[] };
-	replaceParkerLibc({
+	const parker = new Parker(() => ({
+		dup: () => -1,
 		poll: () => Promise.resolve(seen.polls++ < results.length ? results[seen.polls - 1] : -1),
 		close: () => 0,
-	});
-	try {
-		await joinParker(
-			{ parkWake: () => {}, parkWantsExit: () => seen.steps >= steps, stepFromPark: () => void seen.steps++ },
-			-1,
-			(error) => seen.failures.push(error),
-		);
-	} finally {
-		replaceParkerLibc(null);
-	}
+	}));
+	await parker.join(
+		{ parkWake: () => {}, parkWantsExit: () => seen.steps >= steps, stepFromPark: () => void seen.steps++ },
+		-1,
+		(error) => seen.failures.push(error),
+	);
 	return seen;
 }
 

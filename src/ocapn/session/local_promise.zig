@@ -310,13 +310,15 @@ pub const Custody = struct {
     /// payload. Turn abort is synchronous, so that payload cannot publish, and
     /// its release finds no row to change.
     pub fn update(owner: *Session, position: model.ExportPosition, stamp: u64, comptime change: Change) bool {
-        if (owner.exports.updateActorCustody(position, stamp, change)) return true;
-        const purpose = owner.exports.purposePtr(position) orelse return false;
-        if (purpose.* != .local_promise_answer) return false;
-        const projection = &purpose.local_promise_answer;
+        const row = owner.exports.mintedRowPtr(position) orelse return false;
+        const projection = switch (row.purpose) {
+            .projected_actor => return owner.exports.updateActorRow(position, row, stamp, change),
+            .local_promise_answer => |*projection| projection,
+            else => return false,
+        };
         // `allocate` mints the answer row with the projection.
-        const row = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
-        if (row.row_id > stamp) return false;
+        const answer = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
+        if (answer.row_id > stamp) return false;
         // A count that reaches its ceiling stays there: the row is held for
         // the Session's life, which costs one row and can free none early.
         const pinned = std.math.maxInt(@TypeOf(projection.outside_owners));

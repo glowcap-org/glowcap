@@ -126,12 +126,12 @@ fn runNestedSettlement(
     }
 
     const first_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xb3));
-    try node.provideGiftId(second, &first_id);
+    _ = try node.provideGiftId(second, &first_id);
     try std.testing.expect(recipient.session_state.peekResolutionNamed(answer) == null);
     try std.testing.expect(node.nextAction() == null);
 
     const second_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xb4));
-    try node.provideGiftId(first, &second_id);
+    _ = try node.provideGiftId(first, &second_id);
     try std.testing.expectEqual(@as(usize, 0), node.pendingGiftEffects());
     const original_payload = recipient.session_state.answerPayloadForTarget(original_target).?;
     const stored = recipient.session_state.answerPayloadResolution(original_payload).?;
@@ -420,8 +420,8 @@ test "settlement admission refusal leaves named answer and projection authority 
     const second = node.nextAction().?.need_gift_id.ticket;
     const first_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xc3));
     const second_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xc4));
-    try node.provideGiftId(first, &first_id);
-    try node.provideGiftId(second, &second_id);
+    _ = try node.provideGiftId(first, &first_id);
+    _ = try node.provideGiftId(second, &second_id);
     const terminal = node.nextAction().?.fail;
     try std.testing.expectEqual(recipient_id, terminal.dest.served_answer.recipient_peer);
     try std.testing.expectEqual(

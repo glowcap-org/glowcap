@@ -1003,6 +1003,13 @@ int32_t glowcap_host_turn_session(GlowcapHostTurn *turn, GlowcapHostSession **ou
    or drive on this host.
    The selector-presence contract is glowcap_host_session_send's. */
 int32_t glowcap_host_turn_forward(GlowcapHostTurn *turn, const GlowcapReference *target, const uint8_t *verb, size_t verb_len, const GlowcapArgument *args, size_t args_len, GlowcapArgument *out_reply);
+/* Write 1 to *out_has_answer when the call that runs this turn carries an
+   answer, or 0 for a tell. The turn is left as it was, so a behavior can refuse
+   a tell before it defers anything. A turn that has already deferred or
+   forwarded its answer still reports 1. Refusal zeros the output. A near call,
+   whose reply returns with the behavior, is refused as glowcap_host_turn_defer
+   refuses it. */
+int32_t glowcap_host_turn_has_answer(GlowcapHostTurn *turn, uint32_t *out_has_answer);
 /* Atomically defer this turn's answer onto a fresh resolver vow (ADR-0014).
    *out_resolver_id receives the one-shot settle authority used by
    glowcap_host_resolver_fulfill / _break. All rows and the forward listener are

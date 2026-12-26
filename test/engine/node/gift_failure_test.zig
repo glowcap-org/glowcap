@@ -98,7 +98,7 @@ test "mixed object and promise projections publish only after gift entropy" {
     try std.testing.expectEqual(engine.StepOutcome.idle, try recipient.step());
     try std.testing.expectEqual(engine.StepOutcome.idle, try home.step());
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x84));
-    try node.provideGiftId(ticket, &gift_id);
+    _ = try node.provideGiftId(ticket, &gift_id);
 
     var flushes: usize = 0;
     while (node.nextAction()) |action| switch (action) {
@@ -242,7 +242,7 @@ test "inline gift entropy failure breaks only the answered message" {
     const failure = node.nextAction().?.fail;
     try std.testing.expectEqual(recipient_id, failure.dest.answer.recipient_peer);
     try std.testing.expectEqual(answer, failure.dest.answer.answer);
-    try std.testing.expectEqualStrings("GiftIdUnavailable", failure.reason.text);
+    try std.testing.expectEqualStrings("EntropyUnavailable", failure.reason.text);
     try std.testing.expect(recipient.sessionIsOpen());
     try std.testing.expect(node.nextAction() == null);
     try std.testing.expectEqual(engine.StepOutcome.idle, try exporter.step());
@@ -255,7 +255,7 @@ test "inline gift entropy failure breaks only the answered message" {
         .args = &.{.{ .reference = foreign }},
     } });
     const tell_ticket = node.nextAction().?.need_gift_id.ticket;
-    try std.testing.expectEqual(.unobserved, node.giftIdFailed(tell_ticket));
+    try std.testing.expectEqual(error.EntropyUnavailable, node.giftIdFailed(tell_ticket).unobserved);
     try std.testing.expectEqual(.stale, node.giftIdFailed(tell_ticket));
     try std.testing.expect(node.nextAction() == null);
 }
@@ -399,7 +399,7 @@ test "inline gift recipient refusal publishes no prepared deposit" {
     // its rewritten message. None of those preparations may become visible.
     recipient.outbound_budget = 1;
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0xa3));
-    try node.provideGiftId(ticket, &gift_id);
+    _ = try node.provideGiftId(ticket, &gift_id);
     const failure = node.nextAction().?.fail;
     try std.testing.expectEqual(recipient_id, failure.dest.answer.recipient_peer);
     try std.testing.expectEqual(answer, failure.dest.answer.answer);
@@ -433,7 +433,7 @@ test "origination fails closed when the gift's home connection is gone" {
     const ask = node.nextAction().?;
     node.removePeer(elsewhere);
     const gift_id = @as([32]u8, @splat(0xAB));
-    try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
+    _ = try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
     const action = node.nextAction().?;
     try std.testing.expectEqual(here, action.fail.dest.served_answer.recipient_peer);
     try std.testing.expectEqual(
@@ -477,7 +477,7 @@ test "recipient admission failure publishes no orphan deposit" {
     // leave a real deposit queued here with no give that could ever name it.
     node.peer(recipient).?.outbound_budget = 1;
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x6d));
-    try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
+    _ = try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
     const failed = node.nextAction().?;
     try std.testing.expectEqual(recipient, failed.fail.dest.served_answer.recipient_peer);
     try std.testing.expectEqual(
@@ -511,7 +511,7 @@ test "gift-id entropy failure settles the claimed handoff instead of stranding i
         failed.fail.dest.served_answer.answer.name,
     );
     try std.testing.expectEqualStrings(
-        "GiftIdUnavailable",
+        "EntropyUnavailable",
         failed.fail.reason.text,
     );
 

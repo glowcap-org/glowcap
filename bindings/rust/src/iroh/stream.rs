@@ -145,7 +145,7 @@ impl AsyncRead for Stream {
 						)));
 					}
 					ReadGate::Failed(failure) => {
-						return Poll::Ready(Err(io::Error::other(failure.to_string())));
+						return Poll::Ready(Err(io::Error::other(failure)));
 					}
 				}
 			}

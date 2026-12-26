@@ -286,17 +286,13 @@ pub fn releaseCapabilityRetains(self: *Host, retained: []const capability.Ref) v
     }
 }
 
-pub fn releaseValueCapabilitiesTerminalAt(
-    self: *Host,
-    values: []const value_mod.Value,
-    closing_peer: ?engine.PeerHandle,
-) void {
+pub fn releaseValueCapabilitiesTerminal(self: *Host, values: []const value_mod.Value) void {
     for (values) |*value| switch (value.*) {
-        .capability => |ref| identity.releaseCapabilityTerminalNested(self, ref, closing_peer),
-        .list, .set => |items| releaseValueCapabilitiesTerminalAt(self, items, closing_peer),
-        .tagged => |tagged| releaseValueCapabilitiesTerminalAt(self, tagged.value, closing_peer),
+        .capability => |ref| identity.releaseCapabilityTerminalNested(self, ref, null),
+        .list, .set => |items| releaseValueCapabilitiesTerminal(self, items),
+        .tagged => |tagged| releaseValueCapabilitiesTerminal(self, tagged.value),
         .@"struct" => |entries| for (entries) |entry|
-            releaseValueCapabilitiesTerminalAt(self, &.{entry.value}, closing_peer),
+            releaseValueCapabilitiesTerminal(self, &.{entry.value}),
         else => {},
     };
 }

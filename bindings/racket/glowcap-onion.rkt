@@ -36,18 +36,20 @@
 ;; Tor tells a hidden service nothing about who dialed it, so a partner's claimed
 ;; location on that side is unverified.
 ;;
-;; Every call that reaches Tor parks the calling thread for as long as a circuit
-;; takes, which is seconds. Both handles hand back the socket they sit on through
+;; Listening and dialing park for as long as Tor takes to answer, which is seconds,
+;; and that park stops the whole place, not one thread. Marking a foreign call
+;; `#:blocking?` keeps the collector cooperative during it. It does not hand the
+;; scheduler to another Racket thread. So a program that must keep serving while a
+;; circuit is being built puts the dial in a place of its own.
+;;
+;; Reading and writing a frame runs on an OS thread of its own, so it parks only the
+;; Racket thread that asked, and releasing the connection from another thread ends
+;; it. A Racket built without OS threads runs the call on the place's thread, and
+;; then it stops the whole place too. Both handles also hand back the socket they sit on through
 ;; `onion-listener-readiness-fd` and `onion-connection-readiness-fd`, so a caller
 ;; with its own loop can `sync` on it and only accept or read when that will
 ;; return. An onion connection is an ordinary socket, which is why a real
 ;; descriptor is available here.
-;;
-;; That park stops the whole place, not one thread. Marking a foreign call
-;; `#:blocking?` keeps the collector cooperative during it; it does not hand the
-;; scheduler to another Racket thread. So a program that must keep serving while a
-;; circuit is being built waits on the readiness descriptor instead of calling
-;; through, or puts the blocking call in a place of its own.
 
 (require ffi/unsafe
          ffi/unsafe/port
@@ -176,9 +178,7 @@
     (onion-netlayer
      (make-ffi-parent h (lambda (raw) (check/onion (glowcap_onion_netlayer_release raw)))
                          glowcap_onion_netlayer_shutdown)))
-  (register-finalizer
-   nl
-   (lambda (q) (run-ffi-finalizer! "onion-netlayer.finalize" (lambda () (onion-netlayer-release! q)) #:layer 'transport)))
+  (register-transport-finalizer! nl "onion-netlayer.finalize" onion-netlayer-release!)
   nl)
 
 ;; Install one configured onion package into an FFI driver. Registration
@@ -401,9 +401,7 @@
                        (make-semaphore 0)
                        nl))
      onion-listener-release!))
-  (register-finalizer
-   lst
-   (lambda (q) (run-ffi-finalizer! "onion-listener.finalize" (lambda () (onion-listener-release! q)) #:layer 'transport)))
+  (register-transport-finalizer! lst "onion-listener.finalize" onion-listener-release!)
   lst)
 
 ;; Dial the onion service `service-id` through the configured Tor. One that is not
@@ -421,9 +419,7 @@
        (check/onion rc)
        (onion-connection h (make-semaphore 1) (make-semaphore 1) nl))
      onion-connection-release!))
-  (register-finalizer
-   cn
-   (lambda (q) (run-ffi-finalizer! "onion-connection.finalize" (lambda () (onion-connection-release! q)) #:layer 'transport)))
+  (register-transport-finalizer! cn "onion-connection.finalize" onion-connection-release!)
   cn)
 
 ;; Block until Tor forwards a circuit to this service. The partner's claimed
@@ -431,37 +427,20 @@
 ;; dialed it.
 (define (onion-listener-accept lst [codec DEFAULT-CODEC-SYMBOL]
                                [max-frame RAW-TRANSPORT-DEFAULT-FRAME-CAP])
-  (call-with-semaphore
-   (onion-listener-accept-gate lst)
+  (define nl (onion-listener-netlayer lst))
+  (ffi-parent-accept-child
+   (onion-netlayer-owner nl) 'onion-listener-accept
+   #:accept-gate (onion-listener-accept-gate lst)
+   #:closing (onion-listener-closing lst)
+   #:readiness-fd (lambda () (onion-listener-readiness-fd/locked lst))
+   #:accept
    (lambda ()
-     ;; Readiness plus accept has one consumer. A sibling accepter parks as a
-     ;; green thread instead of entering C on an edge another accepter spent.
-     (define fd (onion-listener-readiness-fd/locked lst))
-     (define ready (unsafe-file-descriptor->semaphore fd 'read))
-     (unless ready (error 'onion-listener-accept "onion listener fd ~a is not pollable" fd))
-     (define outcome
-       (sync (handle-evt ready (lambda (_) 'ready))
-             (handle-evt (semaphore-peek-evt (onion-listener-closing lst))
-                         (lambda (_) 'closing))))
-     (when (eq? outcome 'closing)
-       (error 'onion-listener-accept "listener is closed"))
-     ;; No break may fall between the accept and the adoption that owns its
-     ;; connection.
-     (parameterize-break #f
-       (define-values (rc h)
-         (glowcap_onion_accept (onion-listener-handle lst) (codec-id codec) max-frame))
-       (check/onion rc)
-       (define nl (onion-listener-netlayer lst))
-       (define cn
-         (ffi-parent-adopt-or-release!
-          (onion-netlayer-owner nl)
-          (onion-connection h (make-semaphore 1) (make-semaphore 1) nl)
-          onion-connection-release!
-          'onion-listener-accept))
-       (register-finalizer
-        cn
-        (lambda (q) (run-ffi-finalizer! "onion-connection.finalize" (lambda () (onion-connection-release! q)) #:layer 'transport)))
-       cn))))
+     (define-values (rc h)
+       (glowcap_onion_accept (onion-listener-handle lst) (codec-id codec) max-frame))
+     (check/onion rc)
+     (onion-connection h (make-semaphore 1) (make-semaphore 1) nl))
+   #:release onion-connection-release!
+   #:finalizer "onion-connection.finalize"))
 
 ;; Wait up to `timeout-ms` for `onion-listener-accept` to be able to make
 ;; progress. #f on timeout. Lets an accept loop check a stop flag instead of
@@ -521,9 +500,8 @@
          (onion-netlayer-forget! (onion-listener-netlayer lst) lst)
          (check/onion release-code))))))
 
-;; Block for one whole frame's bytes, or `eof` on a graceful end of stream. Prefer
-;; watching `onion-connection-readiness-fd` first; this parks when nothing has
-;; arrived.
+;; Park the calling thread for one whole frame's bytes, or `eof` on a graceful end
+;; of stream. Other threads in the place keep running.
 (define (onion-connection-read-frame cn)
   (call-with-semaphore
    (onion-connection-read-gate cn)
@@ -531,11 +509,11 @@
      (define h (onion-connection-handle cn))
      (unless h (error 'onion-connection-read-frame "connection is closed"))
      (define mf (make-GlowcapManagedFrame #f 0 0 #f (make-vector 8 0)))
-     (define code (glowcap_onion_conn_read_frame h mf))
+     (define-values (code diagnostic) (glowcap_onion_conn_read_frame h mf))
      (cond
        [(= code ERR-CLOSED) eof]
        [else
-        (check/onion code)
+        (check-with code (lambda () diagnostic))
         (dynamic-wind
          void
          (lambda ()
@@ -549,13 +527,14 @@
      (define h (onion-connection-handle cn))
      (unless h (error 'onion-connection-write-frame! "connection is closed"))
      (define buf (pin-immobile frame))
-     (define rc (glowcap_onion_conn_write_frame
-                 h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))
+     (define-values (rc diagnostic)
+       (glowcap_onion_conn_write_frame
+        h (make-GlowcapFrame buf (bytes-length frame) FRAME-SHAPE-BYTE)))
      ;; The frame cstruct is retained as the call's argument, but it carries
      ;; only `buf`'s raw address; the sink keeps the pinned payload live for
      ;; the blocking write.
      (void/reference-sink buf)
-     (check/onion rc))))
+     (check-with rc (lambda () diagnostic)))))
 
 (define (onion-connection-release! cn)
   (when (onion-connection-handle cn)

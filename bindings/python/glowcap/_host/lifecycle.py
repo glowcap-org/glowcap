@@ -10,7 +10,7 @@ from .. import _constants as _abi
 from .. import _trace
 from .._abi_value import _arg_to_c
 from .._errors import GlowcapError, _check_host, _host_last_error
-from .._failure import _LAYERS, FailureLayer, _record_runtime_failure
+from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_host import _host
 from .._ffi_ocapn import _byte_buf
 from .._lifecycle import _UNSET, PendingWork, _close_options, _lifecycle_closed, _monotonic_ms
@@ -96,20 +96,18 @@ class _LifecycleMixin(HostMixinBase):
             return ()
         return self._context.take_failures()
 
-    def _record_callerless_failure(
-        self, operation: str, error: BaseException, *, layer: int = _abi.FAILURE_LAYER_APPLICATION_OBSERVER
-    ) -> None:
+    def _record_callerless_failure(self, operation: str, error: BaseException) -> None:
         """Retain a failure with no deterministic return recipient."""
         context = self._context
         if context is None:
-            _record_runtime_failure(_LAYERS[layer], operation, error)
+            _record_runtime_failure(FailureLayer.APPLICATION_OBSERVER, operation, error)
             return
         result = getattr(error, "code", _abi.ERR_INTERNAL)
         if not isinstance(result, int):
             result = _abi.ERR_INTERNAL
         try:
             context._report_failure(
-                layer=layer,
+                layer=_abi.FAILURE_LAYER_APPLICATION_OBSERVER,
                 scope=_abi.FAILURE_SCOPE_HOST,
                 scope_id=self._diagnostic_id,
                 operation=operation,
@@ -121,7 +119,7 @@ class _LifecycleMixin(HostMixinBase):
             # Recording is observational, but failure of the preferred owner is
             # not permission to lose either fact. The process queue survives a
             # dead/broken Context and uses the same bounded schema.
-            _record_runtime_failure(_LAYERS[layer], operation, error)
+            _record_runtime_failure(FailureLayer.APPLICATION_OBSERVER, operation, error)
             _record_runtime_failure(FailureLayer.BINDING, f"{operation}.diagnostic", recorder_error)
 
     def _driver_failed(self, error: GlowcapError) -> None:

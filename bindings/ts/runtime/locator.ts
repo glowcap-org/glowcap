@@ -86,8 +86,25 @@ function checkedWireForm(locator: Locator): HintWireForm {
 
 /** A peer locator paired with its opaque authority-bearing swissnum. */
 export interface SturdyRef {
-	locator: Locator;
-	swissnum: Uint8Array<ArrayBuffer>;
+	readonly locator: Locator;
+	/** The capability to reach the object. On a parsed sturdyref it is an
+	 * accessor over a private field, so inspecting, logging, or spreading the
+	 * sturdyref does not carry it. */
+	readonly swissnum: Uint8Array<ArrayBuffer>;
+}
+
+class ParsedSturdyRef implements SturdyRef {
+	readonly locator: Locator;
+	readonly #swissnum: Uint8Array<ArrayBuffer>;
+
+	constructor(locator: Locator, swissnum: Uint8Array<ArrayBuffer>) {
+		this.locator = locator;
+		this.#swissnum = swissnum;
+	}
+
+	get swissnum(): Uint8Array<ArrayBuffer> {
+		return this.#swissnum;
+	}
 }
 
 /** Internal owner for the opaque locator handle exported by
@@ -389,10 +406,7 @@ export function parseSturdyRef(uri: string, captpVersion: CaptpVersion): SturdyR
 		const ptrOut = new Uint8Array(L.ptrSize);
 		const lenOut = new Uint8Array(L.ptrSize);
 		check(s.glowcap_sturdyref_swissnum(raw, ab(ptrOut), ab(lenOut)));
-		return {
-			locator,
-			swissnum: ab(readBytes(outPointer(ptrOut), outUsize(lenOut))),
-		};
+		return new ParsedSturdyRef(locator, ab(readBytes(outPointer(ptrOut), outUsize(lenOut))));
 	} finally {
 		s.glowcap_sturdyref_release(raw);
 	}

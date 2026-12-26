@@ -62,8 +62,8 @@ if TYPE_CHECKING:
     from .._session import Session
     from .._trampoline import _BehaviorEntry
     from .._transport import Connector
-from .._ffi_host import _host
-from .._ffi_ocapn import _byte_buf
+    from .._value import Argument
+from .._ffi_host import _host, _host_key_material
 from .._gc import HostGc, bind_host
 
 _ERR_CLOSED = _abi.ERR_CLOSED
@@ -75,8 +75,13 @@ _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
 _HOST_FRAME_CAP = _abi.DEFAULT_FRAME_CAP
 
 
-def _discard_unstarted(pending: Awaitable[object]) -> None:
-    """Close a coroutine nothing will await, so it runs none of its body."""
+def _discard_refused(pending: Awaitable[object]) -> None:
+    """End an awaitable the Host refuses to await. A coroutine is closed, so it
+    runs none of its body. A Task or Future the behavior returned is
+    cancelled, as Host shutdown cancels one it admitted."""
+    if asyncio.isfuture(pending):
+        pending.cancel()
+        return
     close = getattr(pending, "close", None)
     if close is not None:
         close()
@@ -193,6 +198,8 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # Host-owned async behavior settlements, retained because the event
         # loop holds tasks only weakly.
         self._behavior_tasks: set[asyncio.Task] = set()
+        # How many of those tasks serve a tell, the ones the task cap bounds.
+        self._told_running = 0
         # Exact terminal occurrences in observation order. The shared helper
         # bounds retained objects while preserving the total count.
         self._failure_ledger = TerminalFailures()
@@ -254,31 +261,25 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
             bind_host(self._gc, self)
             return
         out = ctypes.c_void_p()
-        # The durable identity followed by a session-key root drawn here, at
-        # this binding's entropy boundary, because the library draws none
-        # (ADR-0028). The root is fresh per process, so every CapTP session
-        # signs with its own key and a restart cannot recreate a prior
-        # session's handoff names; the durable half is ``seed``,
-        # since a keyed locator's designator derives from it.
-        sbuf, sptr = _byte_buf(self._seed + secrets.token_bytes(32))
         assert context is not None
         context_raw = context._acquire_handle()
         try:
-            _check_host(
-                _host.glowcap_host_new_in(
-                    context_raw,
-                    sptr,
-                    64,
-                    frame_cap,
-                    1,
-                    _codec_id(codec),
-                    _captp_version_id(captp_version),
-                    _feature_mask(features),
-                    local_turn_budget,
-                    0,
-                    ctypes.byref(out),
+            with _host_key_material(self._seed) as material:
+                _check_host(
+                    _host.glowcap_host_new_in(
+                        context_raw,
+                        material,
+                        len(material),
+                        frame_cap,
+                        1,
+                        _codec_id(codec),
+                        _captp_version_id(captp_version),
+                        _feature_mask(features),
+                        local_turn_budget,
+                        0,
+                        ctypes.byref(out),
+                    )
                 )
-            )
         except BaseException:
             context._release_handle()
             raise
@@ -445,6 +446,30 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         if not self.schedule_on_loop(scheduled):
             self._trace_refresh_pending = True
 
+    def _refuse_tell_at_cap(self, turn: int, args: list[Argument]) -> GlowcapError | None:
+        """Binding-internal: refuse a tell before its behavior runs while
+        ``BINDING_BEHAVIOR_TASK_CAP`` told behaviors are still running. A
+        behavior can act before it returns an awaitable, so a refusal after
+        the call would leave effects behind. An answered call holds a row the
+        session's answer cap counts. A tell holds nothing, so only this bound
+        keeps a partner that tells faster than the behaviors finish from
+        growing the task set without limit. The refusal is recorded, and the
+        references the tell carried are released. None admits the turn. The
+        library refuses the question for a near call, whose caller waits for
+        the return."""
+        if self._told_running < _abi.BINDING_BEHAVIOR_TASK_CAP:
+            return None
+        has_answer = ctypes.c_uint32(0)
+        if _host.glowcap_host_turn_has_answer(turn, ctypes.byref(has_answer)) != _abi.OK or has_answer.value:
+            return None
+        refusal = GlowcapError(
+            _abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running"
+        )
+        self._record_callerless_failure("tell.behavior", refusal)
+        for value in args:
+            self._gc.discard_argument(value)
+        return refusal
+
     def _defer_turn_to_awaitable(self, turn: int, pending: Awaitable[object]) -> bool:
         """Binding-internal (the trampoline's async-behavior arm): defer
         ``turn``'s answer onto a fresh resolver vow and settle it when
@@ -454,32 +479,19 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         contract) breaks the answer with the refusal's reason instead of
         stranding it. A tell has no answer, so its awaitable runs as its own
         task and a failure is recorded as callerless. False when the deferral
-        itself refused."""
+        itself refused, and ``pending`` is then closed or cancelled."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            _discard_unstarted(pending)
+            _discard_refused(pending)
             return False
 
         resolver_out = ctypes.c_uint64(0)
         if _host.glowcap_host_turn_defer_if_answer(turn, ctypes.byref(resolver_out)) != _abi.OK:
-            _discard_unstarted(pending)
+            _discard_refused(pending)
             return False
         resolver = resolver_out.value
         if resolver == 0:
-            # An answered call holds a row the session's answer cap counts. A
-            # tell holds nothing, so only this bound keeps a partner that
-            # tells faster than the behavior finishes from growing the task
-            # set without limit.
-            if len(self._behavior_tasks) >= _abi.BINDING_BEHAVIOR_TASK_CAP:
-                _discard_unstarted(pending)
-                self._record_callerless_failure(
-                    "tell.behavior",
-                    GlowcapError(
-                        _abi.WOULD_BLOCK, f"{_abi.BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running"
-                    ),
-                )
-                return False
 
             async def run_told() -> None:
                 try:
@@ -489,7 +501,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
                 except Exception as error:
                     self._record_callerless_failure("tell.behavior", error)
 
-            self._own_behavior_task(loop.create_task(run_told()))
+            self._own_behavior_task(loop.create_task(run_told()), told=True)
             return True
 
         async def settle() -> None:
@@ -506,12 +518,17 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         self._own_behavior_task(loop.create_task(settle()))
         return True
 
-    def _own_behavior_task(self, task: asyncio.Task) -> None:
-        """Retain one admitted async behavior settlement through shutdown."""
+    def _own_behavior_task(self, task: asyncio.Task, *, told: bool = False) -> None:
+        """Retain one admitted async behavior through shutdown. ``told`` counts
+        it against the task cap until it finishes."""
         self._behavior_tasks.add(task)
+        if told:
+            self._told_running += 1
 
         def done(finished: asyncio.Task) -> None:
             self._behavior_tasks.discard(finished)
+            if told:
+                self._told_running -= 1
             if finished.cancelled():
                 return
             error = finished.exception()

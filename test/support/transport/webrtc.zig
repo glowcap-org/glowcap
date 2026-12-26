@@ -249,7 +249,7 @@ fn drainHostActions(host: *Host, session: *HostSession) !bool {
             },
             .need_gift_id => |n| {
                 const gift_id = @as([32]u8, @splat(0x5a));
-                try host.provideGiftId(n.ticket, &gift_id);
+                _ = try host.provideGiftId(n.ticket, &gift_id);
                 moved = true;
             },
             .resume_work => moved = true,

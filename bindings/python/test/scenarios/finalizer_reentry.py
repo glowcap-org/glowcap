@@ -43,9 +43,9 @@ def run() -> None:
             host_gc.park_vow(3)
         with journal._lock:
             journal.record(FailureLayer.BINDING, "held", RuntimeError("held"))
-        with _host_finalizer._deferred_finalizer_lock:
+        with _host_finalizer._deferred_finalizer_states._lock:
             _host_finalizer._defer_finalizer_state(host_state)
-        with _driver_finalizer._deferred_driver_finalizers_lock:
+        with _driver_finalizer._deferred_driver_finalizers._lock:
             _driver_finalizer._defer_live_driver_release(driver_state, "test.release", lambda error: None)
 
     worker = threading.Thread(target=finalize_under_each_lock, daemon=True)

@@ -23,6 +23,17 @@ const Foreign = struct {
         self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
     }
 
+    fn provideGift(self: *Foreign) void {
+        const gift_id: [32]u8 = @splat(0x5a);
+        self.code = host.glowcap_host_provide_gift_id(self.target, 1, &gift_id, gift_id.len);
+        self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
+    }
+
+    fn failGift(self: *Foreign) void {
+        self.code = host.glowcap_host_gift_id_failed(self.target, 1);
+        self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
+    }
+
     fn expectWrongThread(self: *const Foreign) !void {
         try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, self.code);
         const text = self.last_error[0..@min(self.last_error_len, self.last_error.len)];
@@ -46,6 +57,14 @@ test "libglowcap_host: a verb off the owning thread is refused WrongThread" {
     const tracer = try std.Thread.spawn(.{}, Foreign.popTrace, .{&trace});
     tracer.join();
     try trace.expectWrongThread();
+
+    // A stale ticket is a success on the owning thread, and still refused here.
+    inline for (.{ Foreign.provideGift, Foreign.failGift }) |verb| {
+        var gift: Foreign = .{ .target = owned };
+        const giver = try std.Thread.spawn(.{}, verb, .{&gift});
+        giver.join();
+        try gift.expectWrongThread();
+    }
 
     // The owner keeps driving after the refusal.
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, host.glowcap_host_next_action(owned, &action));

@@ -35,7 +35,7 @@ class DriverLoopState(Protocol):
     _unclaimed_sessions: dict[int, tuple[bool, GlowcapError | None]]
     _session_closes: dict[int, asyncio.Future[None]]
     _wrapper: Host | None
-    _seed_material: bytes | None
+    _identity: bytes | None
     _codec: str
     _released: bool
     _release_attempted: bool

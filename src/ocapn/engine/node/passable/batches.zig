@@ -298,7 +298,7 @@ pub fn unclaimProjectionLeases(self: *Node, batch: *Batch) void {
     };
 }
 
-pub fn fail(self: *Node, batch_id: passable.BatchId, err: anyerror) Node.GiftFailureDelivery {
+pub fn fail(self: *Node, batch_id: passable.BatchId, err: anyerror) Node.GiftOutcome {
     var batch = takeForTerminal(self, batch_id) orelse return .stale;
     var delivered = false;
     if (self.peer(batch.recipient_peer)) |recipient| {
@@ -330,7 +330,7 @@ pub fn fail(self: *Node, batch_id: passable.BatchId, err: anyerror) Node.GiftFai
     }
     queueLeaseReleases(self, &batch);
     batch.deinit(self);
-    return if (delivered) .delivered else .unobserved;
+    return if (delivered) .delivered else .{ .unobserved = err };
 }
 
 /// Settle the batch's inbound-answer target with its escrowed break. The

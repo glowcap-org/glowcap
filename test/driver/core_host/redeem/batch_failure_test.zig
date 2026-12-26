@@ -112,7 +112,7 @@ fn replayBatch(profile: model.CaptpVersion, codec: model.CodecId, close_introduc
     while (try gifter.nextAction()) |action| switch (action) {
         .need_gift_id => |needed| {
             const gift_id: [32]u8 = @splat(0x80 + gifts);
-            try gifter.provideGiftId(needed.ticket, &gift_id);
+            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
             gifts += 1;
         },
         .flush => {},

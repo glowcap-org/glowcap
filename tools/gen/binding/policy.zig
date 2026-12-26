@@ -51,7 +51,7 @@ pub const browser_channel_close_timeout_ms: Policy = .{ .value = relay_tcp_dial_
 
 pub const websocket_close_timeout_ms: Policy = .{ .value = browser_channel_close_timeout_ms.value, .doc = "WebSocket close deadline in milliseconds, the same policy as browser channel retirement." };
 
-pub const behavior_task_cap: Policy = .{ .value = 65_536, .doc = "Async behaviors one Host runs at once before it refuses another tell." };
+pub const behavior_task_cap: Policy = .{ .value = 65_536, .doc = "Async behaviors serving tells that one Host runs at once. At this count it refuses every tell before its behavior runs. Answered calls do not count toward it." };
 
 pub const websocket_inbound_high_water_bytes: Policy = .{ .value = 1024 * 1024, .doc = "Retained inbound WebSocket bytes before the shared adapter closes the channel." };
 pub const browser_channel_max_queued_messages: Policy = .{ .value = 256, .doc = "Maximum pending messages per direction in a browser channel adapter." };

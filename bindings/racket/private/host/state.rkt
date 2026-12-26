@@ -405,6 +405,21 @@
                    (lambda (e) (release-hosted-id! id) (raise e))])
     (spawn (cast id _intptr _pointer) hosted-free)))
 
+;; Retain `tramp` for Host `m` and run `publish`, which binds a name to it. The
+;; Host never owns a published trampoline (its free callback is #f), so the
+;; retained one is the only thing keeping the name's behavior alive. Breaks stay
+;; off from the retain through the commit, so whatever `publish` raises is a
+;; refusal that bound nothing, and only then is the trampoline retired. The wait
+;; for the Host lock comes first and still honors a break.
+(define (call-with-publication m tramp publish)
+  (call-with-host m
+    (lambda ()
+      (parameterize-break #f
+        (host-retain! m tramp)
+        (with-handlers ([(lambda (_) #t)
+                         (lambda (e) (host-retire! m tramp) (raise e))])
+          (publish))))))
+
 ;; ── Session registry ──────────────────────────────────────────────────────────
 (define (session-key ptr) (cast ptr _pointer _uintptr))
 (define (host-register-session! m ptr c) (hash-set! (host-sessions m) (session-key ptr) c))

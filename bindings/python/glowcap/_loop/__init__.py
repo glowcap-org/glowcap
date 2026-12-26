@@ -23,7 +23,7 @@ from .._driver_event import LoopEvent as LoopEvent
 from .._driver_failure import _add_provider
 from .._errors import GlowcapError, TerminalFailures, _check_host, _retain_cleanup_failure
 from .._ffi_driver import _driver, _TransportProvider
-from .._ffi_host import _host
+from .._ffi_host import _host, _host_key_material
 from .._listener import ListenerOwner
 from .._locator import Locator
 from .._trampoline import _enter_host_deliver, _exit_deliver
@@ -68,7 +68,7 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         self._unclaimed_sessions: dict[int, tuple[bool, GlowcapError | None]] = {}
         self._session_closes: dict[int, asyncio.Future[None]] = {}
         self._wrapper: Host | None = None
-        self._seed_material: bytes | None = None
+        self._identity: bytes | None = None
         self._codec = _DEFAULT_CODEC
         self._released = False
         self._release_attempted = False
@@ -121,37 +121,37 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         settle_ms: int = _c.DRIVER_DEFAULT_SETTLE_MS,
         busy_poll_ns: int = _c.DRIVER_DEFAULT_BUSY_POLL_NS,
     ) -> DriverLoop:
-        """Create the loop. ``seed`` is the host constructor's 64-byte
-        contract (durable identity, then a fresh session-key root). ``None``
-        draws both halves fresh."""
+        """Create the loop. ``seed`` is the Host's 32-byte durable identity,
+        and ``None`` draws a fresh one."""
         options = _driver_options(
             wire_buffer_bytes, max_pending_opens, handshake_ms, listener_setup_ms, settle_ms, busy_poll_ns
         )
         _c_uint("frame_cap", frame_cap, ctypes.c_size_t)
-        material = seed if seed is not None else secrets.token_bytes(64)
-        if len(material) != 64:
-            raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "seed must be 64 bytes")
+        identity = seed if seed is not None else secrets.token_bytes(32)
+        if len(identity) != 32:
+            raise GlowcapError(_c.ERR_INVALID_ARGUMENT, "seed must be 32 bytes")
         from .._context import Context
 
         context = Context()
         context_raw = context._acquire_handle()
         host = ctypes.c_void_p(None)
         try:
-            _check_host(
-                _host.glowcap_host_new_in(
-                    context_raw,
-                    material,
-                    len(material),
-                    frame_cap,
-                    1,
-                    _codec_id(codec),
-                    _c.DEFAULT_CAPTP_VERSION,
-                    _c.DEFAULT_FEATURES,
-                    0,
-                    0,
-                    ctypes.byref(host),
+            with _host_key_material(identity) as material:
+                _check_host(
+                    _host.glowcap_host_new_in(
+                        context_raw,
+                        material,
+                        len(material),
+                        frame_cap,
+                        1,
+                        _codec_id(codec),
+                        _c.DEFAULT_CAPTP_VERSION,
+                        _c.DEFAULT_FEATURES,
+                        0,
+                        0,
+                        ctypes.byref(host),
+                    )
                 )
-            )
         except BaseException:
             context._release_handle()
             raise
@@ -168,7 +168,7 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
             raise
         assert slot.value is not None
         loop = cls(slot.value, host.value, context)
-        loop._seed_material = material
+        loop._identity = identity
         loop._codec = codec
         return loop
 

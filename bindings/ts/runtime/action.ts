@@ -146,18 +146,7 @@ export async function runAction(host: Host, action: HostAction): Promise<void> {
 		needGiftId: (a) => {
 			answerGiftId(
 				() => crypto.getRandomValues(new Uint8Array(32)),
-				(id) => {
-					try {
-						checkHost(hostS.glowcap_host_provide_gift_id(host.raw, a.ticket, ab(id), 32n));
-					} catch (error) {
-						if (!(error instanceof GlowcapError)) throw error;
-						// The library breaks the answer of a handoff it could not
-						// send. A refusal here is the cause of a send that had no
-						// answer, so it belongs to that send and not to whichever
-						// call happens to run this drain.
-						host.recordCallerlessBindingFailure("handoff.gift", error);
-					}
-				},
+				(id) => checkHost(hostS.glowcap_host_provide_gift_id(host.raw, a.ticket, ab(id), 32n)),
 				() => checkHost(hostS.glowcap_host_gift_id_failed(host.raw, a.ticket)),
 			);
 		},
