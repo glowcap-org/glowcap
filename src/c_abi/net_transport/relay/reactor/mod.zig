@@ -302,20 +302,26 @@ pub fn Machine(
             if (published) runtime.signalReady();
         }
 
+        /// The close joins the listener's registration, which can be inside
+        /// a name lookup or a TLS handshake, so it runs off the runtime lock
+        /// the driver's calls spin on. Only this thread retires a stopped
+        /// listener, and `stop_listen` frees it only once it is retired.
         fn reapStoppedListener(runtime: *Runtime) void {
             runtime.mutex.lock();
-            defer runtime.mutex.unlock();
-            switch (runtime.listener) {
+            const stopped: ?*ListenerState = switch (runtime.listener) {
                 .active => |listener| if (listener.stopped.load(.acquire) and
-                    !listener.retired.load(.acquire))
-                {
-                    if (closeListenerLocked(listener)) |failure| listener.noteFailure(failure);
-                    listener.retired.store(true, .release);
-                    _ = listener.events.fetchOr(ev_listen, .acq_rel);
-                    runtime.signalReady();
-                },
-                .empty, .starting => {},
-            }
+                    !listener.retired.load(.acquire)) listener else null,
+                .empty, .starting => null,
+            };
+            runtime.mutex.unlock();
+            const listener = stopped orelse return;
+            const failure = closeListenerLocked(listener);
+            runtime.mutex.lock();
+            defer runtime.mutex.unlock();
+            if (failure) |reported| listener.noteFailure(reported);
+            listener.retired.store(true, .release);
+            _ = listener.events.fetchOr(ev_listen, .acq_rel);
+            runtime.signalReady();
         }
 
         fn reapCancelledListenerSetup(runtime: *Runtime) void {
