@@ -3,7 +3,8 @@
 ;; only provider registration and transport occupancy; this module owns loading
 ;; the TCP archive and installing its complete profile package.
 
-(require "ffi-driver.rkt"
+(require "constructor-lease.rkt"
+         "ffi-driver.rkt"
          "ffi-tcp.rkt"
          "errors.rkt"
          "constants.rkt"
@@ -19,18 +20,22 @@
          tcp-connector)
 
 (define (driver-loop-add-tcp! lp [config #f])
-  (define-values (rc tcp-handle)
-    (glowcap_tcp_netlayer_new
-     (tcp-config->c (or config (make-tcp-config)))))
-  (check-with rc (lambda () (read-last-error glowcap_tcp_last_error)))
-  (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (e) (glowcap_tcp_netlayer_release tcp-handle) (raise e))])
-    (check-with (glowcap_tcp_transport_provider tcp-handle package)
-                (lambda () (read-last-error glowcap_tcp_last_error)))
-    (driver-loop-add-provider! lp package)
-      ;; Registration retained the package; release the constructor's lease.
-    (glowcap_tcp_netlayer_release tcp-handle)))
+  (define (check/tcp rc)
+    (check-with rc (lambda () (read-last-error glowcap_tcp_last_error))))
+  (call-with-constructor-lease
+   "tcp-provider.finalize"
+   (lambda ()
+     (define-values (rc tcp-handle)
+       (glowcap_tcp_netlayer_new
+        (tcp-config->c (or config (make-tcp-config)))))
+     (check/tcp rc)
+     tcp-handle)
+   glowcap_tcp_netlayer_release
+   (lambda (tcp-handle)
+     (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
+     (check/tcp (glowcap_tcp_transport_provider tcp-handle package))
+     ;; Registration retains the package before the lease is released.
+     (driver-loop-add-provider! lp package))))
 
 ;; One TCP archive owns the cleartext TCP profiles. Noise-TCP stays native-only
 ;; here: the byte-fed TCP socket has no Noise sealing layer and must not claim
