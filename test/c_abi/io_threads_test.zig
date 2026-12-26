@@ -7,6 +7,14 @@ const posix = std.posix;
 
 const c = @import("c_abi_shared");
 
+var embedder_signals: std.atomic.Value(u32) = .init(0);
+
+/// Counts, so an optimized build cannot fold it into the backend's own empty
+/// handler and leave the two with one address.
+fn embedderHandler(_: posix.SIG) callconv(.c) void {
+    _ = embedder_signals.fetchAdd(1, .monotonic);
+}
+
 /// The address of the handler the process runs for `signal`.
 fn installed(signal: posix.SIG) usize {
     var current: posix.Sigaction = undefined;
@@ -17,10 +25,8 @@ fn installed(signal: posix.SIG) usize {
 test "both signal handlers survive either backend release order" {
     if (posix.Sigaction == void) return error.SkipZigTest;
 
-    // A second empty function can be folded into Threaded's own handler
-    // in optimized builds. SIG_IGN has a distinct, fixed disposition.
     const embedder: posix.Sigaction = .{
-        .handler = .{ .handler = posix.SIG.IGN },
+        .handler = .{ .handler = embedderHandler },
         .mask = posix.sigemptyset(),
         .flags = 0,
     };
@@ -39,6 +45,7 @@ test "both signal handlers survive either backend release order" {
         const cancel = installed(.IO);
         const broken_pipe = installed(.PIPE);
         for ([_]usize{ cancel, broken_pipe }) |handler| {
+            try std.testing.expect(handler != @intFromPtr(&embedderHandler));
             try std.testing.expect(handler != @intFromPtr(posix.SIG.IGN));
             try std.testing.expect(handler != @intFromPtr(posix.SIG.DFL));
         }
