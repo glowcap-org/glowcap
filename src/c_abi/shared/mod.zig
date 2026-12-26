@@ -31,6 +31,7 @@ pub const library_options: @import("std").Options = .{
 comptime {
     _ = @import("archive_pin.zig");
 }
+pub const io_threads = @import("io_threads.zig");
 
 /// Failure provenance and interpretation use the same fields in every archive.
 pub const BreakCause = @import("foundation").break_cause.BreakCause;

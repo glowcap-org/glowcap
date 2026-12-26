@@ -11,9 +11,13 @@
 //! installed libc-linked ELF archive to this, and macOS runs the same entry
 //! without an install check.
 //!
+//! The same backend leaves its signal handlers installed, and they are code in
+//! the archive too (`io_threads.zig`).
+//!
 //! Only a dynamic library that links libc emits the entry: libc is where the
-//! loader's verbs live, and every thread-owning archive links it (`build.zig`
-//! names why). A libc-free archive runs nothing after its last call returns.
+//! loader's verbs live, and every archive that owns a backend links it
+//! (`build.zig` names why). A libc-free archive runs nothing after its last
+//! call returns.
 //! A static archive is part of its executable, and a test or tool that
 //! imports this module as code owns no mapping of its own.
 

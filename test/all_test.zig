@@ -574,6 +574,7 @@ comptime {
         _ = @import("c_abi/relay_provider/buffered_accept_test.zig");
         _ = @import("c_abi/relay_provider/readiness_test.zig");
         _ = @import("c_abi/relay_provider/reactor_failure_test.zig");
+        _ = @import("c_abi/io_threads_test.zig");
         _ = @import("c_abi/tcp_provider_options_test.zig");
         _ = @import("c_abi/tcp_provider_shutdown_test.zig");
         _ = @import("c_abi/tcp_profiles_test.zig");
