@@ -208,6 +208,7 @@ test "a stream stops inside a frame only in a prefix or short of a promised body
         for (0..wire.len + 1) |split| {
             const parts = [_][]const u8{ wire[0..split], "", wire[split..] };
             try std.testing.expectEqual(expected, stream_framing.streamEnd(&parts, max));
+            try std.testing.expectEqual(expected.ready, stream_framing.firstFrameReady(&parts, max));
         }
     }
 }

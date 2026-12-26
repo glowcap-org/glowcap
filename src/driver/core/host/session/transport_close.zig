@@ -74,18 +74,23 @@ pub const Verdict = struct {
 /// has not fed.
 pub fn transportVerdict(session: *const HostSession, how: TransportEnd, frames_unwritten: u32, unfed: []const u8) Verdict {
     if (ended.failed(session)) return .{ .end = .session };
-    const stream = if (how == .ended or (how != .abandoned and unfed.len != 0))
-        streamEnd(session, unfed)
+    // Only EOF needs the suffix. On a transport failure the first ready
+    // frame decides input debt, and accepted work may already decide it.
+    const recorded = discardRecorded(session.served.port.peer);
+    const abandoned = how == .abandoned;
+    const is_closing = closing(session);
+    const check_input = !recorded and !abandoned and !is_closing and session.canServeInput();
+    const owed = check_input and session.owesInput();
+    const stream = if (how == .ended)
+        streamEnd(session, unfed, .all)
+    else if (check_input and !owed and unfed.len != 0)
+        streamEnd(session, unfed, .first)
     else
         foundation.stream_framing.StreamEnd{};
     const truncated = how == .ended and stream.cut;
-    // A discard already recorded keeps the consequence recorded with it.
-    const recorded = discardRecorded(session.served.port.peer);
-    const abandoned = how == .abandoned;
-    const input = !recorded and !abandoned and !closing(session) and
-        (session.owesInput() or (stream.ready and session.canServeInput()));
+    const input = owed or (check_input and stream.ready);
     // Of the closes, only a finish still owes output (`discardsOutput`).
-    const output = !recorded and (!abandoned or closing(session)) and discardsOutput(session, frames_unwritten);
+    const output = !recorded and (!abandoned or is_closing) and discardsOutput(session, frames_unwritten);
     if (truncated or recorded or input or output)
         return .{
             .end = if (how == .ended or abandoned) .session else .transport_discarded,
@@ -96,7 +101,7 @@ pub fn transportVerdict(session: *const HostSession, how: TransportEnd, frames_u
     return .{ .end = switch (how) {
         .ended, .abandoned => .clean,
         .write_failed => .transport,
-        .read_failed => if (closing(session) and !ended.is(session, .read_failed)) .clean else .transport,
+        .read_failed => if (is_closing and !ended.is(session, .read_failed)) .clean else .transport,
     } };
 }
 
@@ -109,17 +114,22 @@ pub fn transportVerdict(session: *const HostSession, how: TransportEnd, frames_u
 /// answers for it as input it owes (`HostSession.owesInput`). A message-framed
 /// session receives only whole packets.
 pub fn endCutsFrame(session: *const HostSession, unfed: []const u8) bool {
-    return streamEnd(session, unfed).cut;
+    return streamEnd(session, unfed, .all).cut;
 }
 
-fn streamEnd(session: *const HostSession, unfed: []const u8) foundation.stream_framing.StreamEnd {
+fn streamEnd(session: *const HostSession, unfed: []const u8, comptime scope: enum { first, all }) foundation.stream_framing.StreamEnd {
     if (closing(session)) return .{};
     if (session.wire_framing != .byte_stream) return .{ .ready = unfed.len != 0 };
     if (session.sealed) |channel| {
         if (unfed.len != 0 or channel.canMoveInbound()) return .{ .ready = true };
         if (channel.hasStagedInbound()) return .{ .cut = true };
     }
-    return foundation.stream_framing.streamEnd(&.{ session.feed_tail.bytes(), unfed }, session.served.port.peer.limits().max_frame_bytes);
+    const parts = [_][]const u8{ session.feed_tail.bytes(), unfed };
+    const limit = session.served.port.peer.limits().max_frame_bytes;
+    return switch (scope) {
+        .first => .{ .ready = foundation.stream_framing.firstFrameReady(&parts, limit) },
+        .all => foundation.stream_framing.streamEnd(&parts, limit),
+    };
 }
 
 /// Apply the core-owned terminal consequences of an adapter-observed physical

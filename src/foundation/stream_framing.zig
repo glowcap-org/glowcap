@@ -75,12 +75,23 @@ pub const StreamEnd = struct {
 
 /// Scan the retained tail and any later reads without joining their storage.
 pub fn streamEnd(parts: []const []const u8, max_body_bytes: usize) StreamEnd {
+    return scanFrames(parts, max_body_bytes, .all);
+}
+
+/// A failed transport owes any complete or refused input. Nothing after
+/// the first such frame can change that answer.
+pub fn firstFrameReady(parts: []const []const u8, max_body_bytes: usize) bool {
+    return scanFrames(parts, max_body_bytes, .first).ready;
+}
+
+fn scanFrames(parts: []const []const u8, max_body_bytes: usize, comptime scope: enum { first, all }) StreamEnd {
     var ready = false;
     var body_left: usize = 0;
     var prefix: PrefixReader = .{};
     for (parts) |part| {
         var rest = part;
         while (rest.len != 0) {
+            if (scope == .first and ready) return .{ .ready = true };
             if (body_left != 0) {
                 const skip = @min(body_left, rest.len);
                 body_left -= skip;

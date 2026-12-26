@@ -509,6 +509,7 @@ pub const HostSession = struct {
     pub const owesDrive = @import("session/transport_close.zig").owesDrive;
     pub const owesOutput = @import("session/transport_close.zig").owesOutput;
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;
+    pub const TransportVerdict = @import("session/transport_close.zig").Verdict;
     pub const transportVerdict = @import("session/transport_close.zig").transportVerdict;
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
