@@ -299,7 +299,8 @@ fn residentInitError(err: webrtc.Resident.InitError) i32 {
 }
 
 /// Borrow the netlayer's single read-only readiness fd. Register it once. Do
-/// not close it.
+/// not close it. Events are recorded from the first call to this or to
+/// `glowcap_webrtc_netlayer_drain_ready`, so borrow it before creating peers.
 pub export fn glowcap_webrtc_netlayer_readiness_fd(netlayer: ?*GlowcapWebrtcNetlayer) i32 {
     c.lastErrorClear();
     const payload = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;

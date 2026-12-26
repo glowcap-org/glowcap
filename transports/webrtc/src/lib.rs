@@ -32,13 +32,14 @@ mod close;
 mod conn;
 mod constants_gen;
 mod peer_connection;
+mod readiness;
 mod signaling;
 
 use channel::*;
 use close::*;
+use readiness::Subscription;
 
 use std::collections::VecDeque;
-use std::os::fd::AsRawFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -311,11 +312,11 @@ struct EndpointInner {
 	/// completed. This owner survives them and makes endpoint release their one
 	/// deterministic completion/failure barrier.
 	close_tasks: Arc<TaskBarrier>,
-	/// The signaling/raw-peer subscription. Its event stream remains independent
-	/// from the generic driver's subscription so neither consumer can steal the
-	/// other's wake or readiness record.
-	readiness: Arc<Readiness>,
-	driver_readiness: Mutex<Option<Arc<Readiness>>>,
+	/// The subscription of a caller that drives peers itself, and the generic
+	/// driver's. They are independent so neither consumer can steal the other's
+	/// wake or readiness record.
+	readiness: Subscription,
+	driver_readiness: Subscription,
 	next_peer_id: AtomicUsize,
 	/// ICE server records every peer this endpoint creates offers to ICE. Empty
 	/// is host candidates only, which reaches a peer on the same host or the same
@@ -333,19 +334,7 @@ impl EndpointInner {
 
 	fn signal(&self, subject: usize, events: u32) {
 		self.readiness.signal(subject, events);
-		if let Ok(slot) = self.driver_readiness.lock()
-			&& let Some(readiness) = slot.as_ref()
-		{
-			readiness.signal(subject, events);
-		}
-	}
-
-	fn driver_readiness(&self) -> Option<Arc<Readiness>> {
-		let mut slot = self.driver_readiness.lock().ok()?;
-		if slot.is_none() {
-			*slot = Readiness::new();
-		}
-		slot.clone()
+		self.driver_readiness.signal(subject, events);
 	}
 }
 
@@ -459,8 +448,8 @@ pub struct GlowcapWebrtcPeer {
 
 impl GlowcapWebrtcEndpoint {
 	/// Build one endpoint from a caller's configuration: copy its ICE-server
-	/// views into owned records, then create the readiness channel and the
-	/// runtime every peer shares. `None` when any of the three is refused.
+	/// views into owned records, then create the runtime every peer shares.
+	/// `None` when either is refused.
 	///
 	/// # Safety
 	/// `cfg` satisfies the contract of `ice_servers_from_config`.
@@ -468,7 +457,6 @@ impl GlowcapWebrtcEndpoint {
 		// SAFETY: this function's `# Safety` contract lends the whole tree `cfg` describes for this call.
 		// `ice_servers_from_config` returns owned `RTCIceServer` values, so nothing borrows it afterward.
 		let ice_servers = unsafe { ice_servers_from_config(cfg) }?;
-		let readiness = Readiness::new()?;
 		let workers = if cfg.worker_threads == 0 {
 			WORKER_THREADS
 		} else {
@@ -484,8 +472,8 @@ impl GlowcapWebrtcEndpoint {
 			inner: Arc::new(EndpointInner {
 				rt: RuntimeOwner::new(rt),
 				close_tasks: Arc::new(TaskBarrier::new()),
-				readiness,
-				driver_readiness: Mutex::new(None),
+				readiness: Subscription::default(),
+				driver_readiness: Subscription::default(),
 				next_peer_id: AtomicUsize::new(1),
 				ice_servers,
 				include_loopback: cfg.include_loopback_candidates != 0,
@@ -518,102 +506,6 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_new(
 	.ok()
 	.flatten()
 	.map_or(std::ptr::null_mut(), Box::into_raw)
-}
-
-/// Borrow the endpoint's readiness fd. It remains valid until endpoint free.
-///
-/// # Safety
-/// `endpoint` must be a live endpoint handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_readiness_fd(endpoint: *const GlowcapWebrtcEndpoint) -> i32 {
-	// SAFETY: the handle contract `borrowed` states.
-	unsafe { borrowed(endpoint, -1, |endpoint| endpoint.inner.readiness.reader.as_raw_fd()) }
-}
-
-/// Drain up to `out_cap` endpoint readiness records without allocation.
-///
-/// # Safety
-/// `endpoint` must be live. When `out_cap` is nonzero, `out` must address that
-/// many aligned, writable records that nothing else accesses during the call.
-/// A null `out` or zero capacity drains nothing and answers 0. A non-null
-/// `out` with an unrepresentable capacity is refused with `ERR`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_drain_ready(
-	endpoint: *const GlowcapWebrtcEndpoint,
-	out: *mut GlowcapWebrtcReadyEvent,
-	out_cap: usize,
-) -> isize {
-	// Outside the `unsafe` block below, so the caller-buffer projection is still
-	// marked where it happens rather than absorbed into the handle's block.
-	let drain = |endpoint: &GlowcapWebrtcEndpoint| {
-		if out.is_null() || out_cap == 0 {
-			return 0;
-		}
-		// SAFETY: the caller declares `out_cap` aligned, writable records at `out` for the call; the slots are the only
-		// reference to them and are dropped when this closure returns.
-		let Some(dest) = (unsafe { caller_out(out, out_cap) }) else {
-			return ERR as isize;
-		};
-		endpoint.inner.readiness.drain(dest) as isize
-	};
-	// SAFETY: the handle contract `borrowed` states.
-	unsafe { borrowed(endpoint, ERR as isize, drain) }
-}
-
-/// Borrow an independent readiness descriptor for a generic driver provider.
-/// The subscription is created lazily so raw-only endpoints pay no second
-/// queue. Events published after this call are copied into both subscriptions.
-///
-/// # Safety
-/// `endpoint` must be a live endpoint handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_driver_readiness_fd(
-	endpoint: *const GlowcapWebrtcEndpoint,
-) -> i32 {
-	// SAFETY: the handle contract `borrowed` states.
-	unsafe {
-		borrowed(endpoint, -1, |endpoint| {
-			endpoint
-				.inner
-				.driver_readiness()
-				.map(|readiness| readiness.reader.as_raw_fd())
-				.unwrap_or(-1)
-		})
-	}
-}
-
-/// Drain the generic driver's independent readiness subscription.
-///
-/// # Safety
-/// `endpoint` must be live. When `out_cap` is nonzero, `out` must address that
-/// many aligned, writable records that nothing else accesses during the call.
-/// A null `out` or zero capacity drains nothing and answers 0. A non-null
-/// `out` with an unrepresentable capacity is refused with `ERR`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(
-	endpoint: *const GlowcapWebrtcEndpoint,
-	out: *mut GlowcapWebrtcReadyEvent,
-	out_cap: usize,
-) -> isize {
-	// Outside the `unsafe` block below, so the caller-buffer projection is still
-	// marked where it happens rather than absorbed into the handle's block.
-	let drain = |endpoint: &GlowcapWebrtcEndpoint| {
-		if out.is_null() || out_cap == 0 {
-			return 0;
-		}
-		// SAFETY: the caller declares `out_cap` aligned, writable records at `out` for the call; the slots are the only
-		// reference to them and are dropped when this closure returns.
-		let Some(dest) = (unsafe { caller_out(out, out_cap) }) else {
-			return ERR as isize;
-		};
-		let readiness = match endpoint.inner.driver_readiness() {
-			Some(readiness) => readiness,
-			None => return ERR as isize,
-		};
-		readiness.drain(dest) as isize
-	};
-	// SAFETY: the handle contract `borrowed` states.
-	unsafe { borrowed(endpoint, ERR as isize, drain) }
 }
 
 /// Release an endpoint after every peer created from it is released. Waits for

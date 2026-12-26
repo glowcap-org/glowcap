@@ -4,8 +4,10 @@ use super::*;
 use crate::ffi_handles::drain_records;
 
 use crate::conn::*;
+use crate::readiness::*;
 use crate::signaling::*;
 use std::io::{Read, Write};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 mod farewell;
@@ -61,8 +63,8 @@ fn test_shared(
 		endpoint: Arc::new(EndpointInner {
 			rt: RuntimeOwner::new(rt),
 			close_tasks: Arc::new(TaskBarrier::new()),
-			readiness,
-			driver_readiness: Mutex::new(None),
+			readiness: Subscription(OnceLock::from(readiness)),
+			driver_readiness: Subscription::default(),
 			next_peer_id: AtomicUsize::new(id + 1),
 			ice_servers: Vec::new(),
 			include_loopback: true,
@@ -211,7 +213,7 @@ fn signaling_and_driver_readiness_are_independent_subscriptions() {
 		Arc::new(Notify::new()),
 		signaling.clone(),
 	);
-	let driver = shared.endpoint.driver_readiness().unwrap();
+	let driver = shared.endpoint.driver_readiness.open().unwrap().clone();
 
 	shared.endpoint.signal(7, EV_CANDIDATE | EV_OPEN);
 	let event = drain_records(&signaling, 1);
@@ -220,6 +222,39 @@ fn signaling_and_driver_readiness_are_independent_subscriptions() {
 	let event = drain_records(&driver, 1);
 	assert_eq!(event.len(), 1);
 	assert_eq!(event[0].events, EV_CANDIDATE | EV_OPEN);
+}
+
+/// A driver-managed endpoint reads only the driver's subscription. The other one
+/// must not collect a record for every peer while nothing drains it.
+#[test]
+fn an_endpoint_queues_events_only_for_a_consumer_that_asked() {
+	let config = GlowcapWebrtcEndpointConfig {
+		ice_servers: std::ptr::null(),
+		ice_server_count: 0,
+		include_loopback_candidates: 1,
+		worker_threads: 1,
+	};
+	let endpoint = test_endpoint_new(&config);
+	assert!(!endpoint.is_null());
+	let mut event = GlowcapWebrtcReadyEvent::from((0, 0));
+	// SAFETY: `endpoint` is the non-null live handle just returned (asserted above), `event` is a valid local of one
+	// record, and the endpoint is freed once.
+	unsafe {
+		assert!(glowcap_webrtc_sidecar_endpoint_driver_readiness_fd(endpoint) >= 0);
+		(*endpoint).inner.signal(7, EV_OPEN);
+		assert_eq!(
+			glowcap_webrtc_sidecar_endpoint_drain_driver_ready(endpoint, &mut event, 1),
+			1
+		);
+		assert_eq!(event.subject, 7);
+
+		assert!(glowcap_webrtc_sidecar_endpoint_readiness_fd(endpoint) >= 0);
+		assert_eq!(glowcap_webrtc_sidecar_endpoint_drain_ready(endpoint, &mut event, 1), 0);
+		(*endpoint).inner.signal(9, EV_OPEN);
+		assert_eq!(glowcap_webrtc_sidecar_endpoint_drain_ready(endpoint, &mut event, 1), 1);
+		assert_eq!(event.subject, 9);
+		assert_eq!(glowcap_webrtc_sidecar_endpoint_free(endpoint), OK);
+	}
 }
 
 #[test]

@@ -387,6 +387,8 @@ pub const Resident = struct {
 
     /// Borrowed, read-only OS readiness fd. Register it once and call
     /// `drainReady` whenever it wakes. The resident owns it until `deinit`.
+    /// The first call opens the subscription, so borrow it before creating
+    /// peers: an event published earlier is not recorded.
     pub fn readinessFd(self: *const Resident) i32 {
         return glowcap_webrtc_sidecar_endpoint_readiness_fd(self.endpoint);
     }
@@ -402,9 +404,9 @@ pub const Resident = struct {
         return @intCast(count);
     }
 
-    /// Borrow the generic driver's independent subscription. Calling this
-    /// lazily creates the second sidecar queue. Raw signaling continues to use
-    /// `readinessFd`/`drainReady` and cannot lose events to the driver.
+    /// Borrow the generic driver's independent subscription, which opens the
+    /// same way. A caller that drives peers itself keeps `readinessFd` and
+    /// `drainReady`, and neither consumer takes the other's events.
     pub fn driverReadinessFd(self: *const Resident) i32 {
         return glowcap_webrtc_sidecar_endpoint_driver_readiness_fd(self.endpoint);
     }
