@@ -279,20 +279,24 @@
 (define (open-iroh-endpoint config [seed #f])
   (refuse-wait-in-turn 'open-iroh-endpoint)
   (define-values (nl _seed) (iroh-netlayer-new config seed))
-  (define e (iroh-endpoint nl (make-iroh-loop nl) (iroh-config-reachability config)))
   ;; Release fallback: a caller that drops the endpoint without closing it still
   ;; gets the readiness loop thread stopped (a live GC root that would otherwise
   ;; pin the whole graph forever) and the endpoint fd released. The loop thread
   ;; roots only the loop, never `e`, so `e` stays collectable and this fires; the
-  ;; close is idempotent, so it is harmless after an explicit one.
-  (register-finalizer
-   e
-   (lambda (q)
-     ;; Collection has no caller to receive the retained loop failure. Explicit
-     ;; close remains its observing barrier; the finalizer only guarantees
-     ;; release and must not raise on the collector's thread.
-     (run-ffi-finalizer! "iroh-endpoint.finalize" (lambda () (iroh-endpoint-close! q)) #:layer 'transport)))
-  e)
+  ;; close is idempotent, so it is harmless after an explicit one. The thread
+  ;; starts in the section that registers the fallback, so a caller killed
+  ;; here leaves no thread without one.
+  (call-as-atomic
+   (lambda ()
+     (define e (iroh-endpoint nl (make-iroh-loop nl) (iroh-config-reachability config)))
+     (register-finalizer
+      e
+      (lambda (q)
+        ;; Collection has no caller to receive the retained loop failure. Explicit
+        ;; close remains its observing barrier; the finalizer only guarantees
+        ;; release and must not raise on the collector's thread.
+        (run-ffi-finalizer! "iroh-endpoint.finalize" (lambda () (iroh-endpoint-close! q)) #:layer 'transport)))
+     e)))
 
 ;; Internal projections of the readiness loop for the binding's tests.
 (define (iroh-endpoint-record-failure! e error)

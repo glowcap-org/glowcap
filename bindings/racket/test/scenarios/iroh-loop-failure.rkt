@@ -10,6 +10,7 @@
                   iroh-endpoint-record-failure! iroh-endpoint-pending-dials)
          "../../private/constants.rkt"
          (only-in "../../private/errors.rkt" exn:fail:glowcap? exn:fail:glowcap-code)
+         (only-in "../../private/iroh/netlayer.rkt" iroh-netlayer-new)
          "support.rkt"
          (only-in racket/udp udp-open-socket udp-bind! udp-addresses udp-close))
 
@@ -157,3 +158,22 @@
   (iroh-endpoint-close! client)
   (iroh-endpoint-close! server))
 (printf "racket test OK: an iroh endpoint outlives the custodian that opened it\n")
+
+;; A caller killed between the endpoint's creation and its adoption leaves the
+;; handle with no one to close it. Collection then releases the endpoint and
+;; the descriptors it holds.
+(let ()
+  (define (open-descriptors) (length (directory-list "/dev/fd")))
+  (define before (open-descriptors))
+  (let-values ([(netlayer _seed) (iroh-netlayer-new (make-iroh-config IROH-REACH-DIRECT))])
+    (expect (> (open-descriptors) before) "the endpoint opened no descriptor to count")
+    (void netlayer))
+  (define deadline (+ (current-inexact-milliseconds) 10000))
+  (let loop ()
+    (collect-garbage)
+    (unless (<= (open-descriptors) before)
+      (expect (< (current-inexact-milliseconds) deadline)
+              "an iroh endpoint no one adopted stayed open after collection")
+      (sleep 0.05)
+      (loop))))
+(printf "racket test OK: an iroh endpoint no one adopted is released by collection\n")
