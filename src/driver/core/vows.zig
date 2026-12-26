@@ -103,12 +103,21 @@ pub const VowReservation = struct {
 /// pending row is refused `AlreadyListening`. A completed public vow is
 /// refused `AlreadySettled` but remains a valid pipeline target until release.
 pub fn vowOn(self: *Host, vow_id: u64, listener: actors.Listener) !void {
+    try observeVow(self, vow_id, .{ .listener = listener });
+}
+
+/// The blocking driver needs the session that owns the final resolution.
+pub fn vowOnHomed(self: *Host, vow_id: u64, observer: settlement.Observer.Homed) !void {
+    try observeVow(self, vow_id, .{ .homed = observer });
+}
+
+fn observeVow(self: *Host, vow_id: u64, observer: settlement.Observer) !void {
     const resolved = try resolveVowSession(self, vow_id);
     if (resolved.row.settled) return error.AlreadySettled;
     if (resolved.row.inner != .none) return error.AlreadyListening;
     if (settlement.ownsWireAnswer(resolved.row, resolved.session))
         resolved.row.observer_release = try resolved.session.served.port.peer.reserveAnswerRelease();
-    resolved.row.inner = .{ .listener = listener };
+    resolved.row.inner = observer;
 }
 
 /// Prepare the same row-owned release when a deferred vow acquires its real

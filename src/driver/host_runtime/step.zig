@@ -3,6 +3,7 @@
 const std = @import("std");
 
 const engine = @import("engine");
+const actors = @import("actors");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
@@ -54,6 +55,59 @@ pub fn pumpUntilFlag(self: *HostRuntime, session: *driver_core.HostSession, flag
     try Internal.pumpUntilProbe(self, &probe, self.budgetDeadline(budget));
 }
 
+pub const VowProbe = struct {
+    runtime: *HostRuntime,
+    id: u64,
+    listener: actors.Listener,
+    fired: bool = false,
+    home: ?engine.PeerHandle = null,
+
+    fn fire(ctx: *anyopaque, home: ?engine.PeerHandle, resolution: actors.Resolution) void {
+        const self: *VowProbe = @ptrCast(@alignCast(ctx));
+        self.home = home;
+        self.fired = true;
+        self.listener.func(self.listener.ctx, resolution);
+    }
+
+    pub fn peer(self: *VowProbe) ?engine.PeerHandle {
+        if (self.fired) return self.home;
+        const row = self.runtime.core.vows.get(self.id) orelse return null;
+        return row.peer();
+    }
+
+    pub fn done(self: *VowProbe) bool {
+        if (!self.fired) return false;
+        const wire = self.runtime.wires.get(self.home orelse return true) orelse return true;
+        return wire.closed or wire.link.pending == null;
+    }
+
+    pub fn resumeSkip(_: *VowProbe) ?*driver_core.HostSession {
+        return null;
+    }
+
+    pub fn attend(self: *VowProbe) !void {
+        if (self.fired) return;
+        const wire = self.runtime.wires.get(self.peer() orelse return) orelse return;
+        if (!wire.attended) try self.runtime.attendSession(wire.session);
+    }
+};
+
+/// The wait owns its stack observation until it fires or is canceled. A
+/// deferred vow can acquire a different home while the pump runs.
+pub fn awaitSessionVow(self: *HostRuntime, session: *driver_core.HostSession, wait: driver_core.Host.Wait, listener: actors.Listener) !?engine.PeerHandle {
+    try self.refuseReentry();
+    self.enterDriver();
+    defer self.leaveDriver();
+    if (!self.sessionEventIsLive(session.peer_handle, session)) return driver_core.Error.SessionNotOwned;
+    var probe = VowProbe{ .runtime = self, .id = undefined, .listener = listener };
+    probe.id = try self.core.observeWait(session, wait, .{ .ctx = &probe, .func = VowProbe.fire });
+    defer if (!probe.fired) self.core.cancelObservedVow(probe.id, &probe);
+    try self.attendSession(session);
+    try probe.attend();
+    try Internal.pumpUntilProbe(self, &probe, self.budgetDeadline(self.opts.settle));
+    return probe.home;
+}
+
 /// One bounded pump step for a view's `stepReadable`/`serve` loops: drain
 /// actions, wait up to `timeout_ms`, feed one readable wire. Reports progress
 /// from `session`'s perspective. Null means the wait ended with nothing to
@@ -61,6 +115,7 @@ pub fn pumpUntilFlag(self: *HostRuntime, session: *driver_core.HostSession, flag
 /// (`parkBoundMs`).
 pub fn stepSession(self: *HostRuntime, session: *driver_core.HostSession, timeout_ms: i32) !?net.Progress {
     try self.refuseReentry();
+    if (session.host != self.core) return driver_core.Error.SessionNotOwned;
     self.enterDriver();
     defer self.leaveDriver();
     try progressDueCloses(self);
@@ -74,6 +129,7 @@ pub fn stepSession(self: *HostRuntime, session: *driver_core.HostSession, timeou
     try Internal.advancePendingOpens(self);
     Internal.advancePendingListeners(self);
     const session_wire = self.wires.get(session.peer_handle) orelse return .closed;
+    if (session_wire.session != session) return driver_core.Error.SessionNotOwned;
     if (session_wire.closed) return .closed;
     const index = try Internal.waitAnySource(self, Internal.parkBoundMs(self, timeout_ms, null), false) orelse {
         try progressDueCloses(self);
@@ -81,7 +137,7 @@ pub fn stepSession(self: *HostRuntime, session: *driver_core.HostSession, timeou
         const wire = self.wires.get(session.peer_handle) orelse return .closed;
         return if (wire.closed) .closed else null;
     };
-    const fed = try Internal.serviceResident(self, index, session);
+    const fed = try Internal.serviceResident(self, index, .{ .fixed = session.peer_handle });
     _ = try Internal.attempt(self, .operational, .turn);
     const wire = self.wires.get(session.peer_handle) orelse return .closed;
     if (wire.closed) return .closed;

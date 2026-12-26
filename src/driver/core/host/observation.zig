@@ -5,7 +5,10 @@
 //! drive progress or leave it parked for listener installation. Vow tables,
 //! capability identity, routing, and the pump remain their independent owners.
 
+const std = @import("std");
 const model = @import("model");
+const settlement = @import("../vows/settlement.zig");
+const delivery = @import("delivery.zig");
 
 const host_mod = @import("../host.zig");
 const capability = @import("../capability.zig");
@@ -16,6 +19,40 @@ const host_pump = @import("pump.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
 
+/// Blocking verbs never return a handle for retry. Reserve their observer
+/// before publishing a new wire question. Existing promises and local listen
+/// records already have a row and can enroll directly.
+pub const Wait = union(enum) {
+    existing: u64,
+    fetch: []const u8,
+    call: struct {
+        target: capability.Ref,
+        verb: ?[]const u8,
+        args: []const @import("../value.zig").Value,
+        scratch: std.mem.Allocator,
+    },
+};
+
+pub fn observeWait(self: *Host, session: *HostSession, wait: Wait, observer: settlement.Observer.Homed) !u64 {
+    return switch (wait) {
+        .existing => |id| blk: {
+            try vows.vowOnHomed(self, id, observer);
+            break :blk id;
+        },
+        .fetch => |name| fetchWithProgress(self, session, name, false, observer),
+        .call => |call| delivery.sendObservedValuesAdmitted(
+            self,
+            session,
+            call.target,
+            call.verb,
+            call.args,
+            call.scratch,
+            .{ .forward = observer },
+            .application,
+        ),
+    };
+}
+
 /// Fetch the partner capability published as `name`, minting a host vow for the
 /// outcome: observe it in-process with `vowOn`, or drain its `settled`/`failed`
 /// completion from the action queue. A fulfilled far capability settles
@@ -24,16 +61,16 @@ const HostSession = host_mod.HostSession;
 /// re-gifts it routes to the right exporter. Top-level: refused from inside a
 /// callback.
 pub fn fetch(self: *Host, session: *HostSession, name: []const u8) !u64 {
-    return fetchWithProgress(self, session, name, true);
+    return fetchWithProgress(self, session, name, true, null);
 }
 
 /// `fetch` with progress deferred until the caller has installed its
 /// in-process listener. See `queueSend`.
 pub fn queueFetch(self: *Host, session: *HostSession, name: []const u8) !u64 {
-    return fetchWithProgress(self, session, name, false);
+    return fetchWithProgress(self, session, name, false, null);
 }
 
-fn fetchWithProgress(self: *Host, session: *HostSession, name: []const u8, drive_now: bool) !u64 {
+fn fetchWithProgress(self: *Host, session: *HostSession, name: []const u8, drive_now: bool, observer: ?settlement.Observer.Homed) !u64 {
     try self.refuseReentry();
     try self.admitApplicationOperation();
     try self.admitSessionOperation(session);
@@ -41,6 +78,10 @@ fn fetchWithProgress(self: *Host, session: *HostSession, name: []const u8, drive
     try self.checkOutboundAdmission(session);
     var reservation = try vows.reserveVow(self, session, .far, .fetch, .owned);
     defer reservation.deinit();
+    if (observer) |recipient| {
+        reservation.getRow().observer_release = try session.served.port.peer.reserveAnswerRelease();
+        reservation.getRow().inner = .{ .homed = recipient };
+    }
     const vow = try session.served.sendBootstrapFetch(&self.vat, name);
     const id = reservation.commit(vow);
     self.node.exporterApplicationOwned(session.peer_handle);

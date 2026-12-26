@@ -64,6 +64,7 @@ const SessionOpenProbe = struct {
 /// bound), read and feed, repeat. `Error.WaitTimedOut` on deadline.
 /// `Error.ConnectionClosed` when the probe's own session closes first.
 pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, deadline_ms: ?i64) !void {
+    const moving: ?*step.VowProbe = if (@TypeOf(probe) == *step.VowProbe) probe else null;
     self.readTurnClock();
     defer self.turn_ms = null;
     while (true) {
@@ -79,6 +80,7 @@ pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, deadline_ms: ?i64) !vo
         try applySettleMailbox(self);
         _ = try held_input.resumeFeedTails(self, probe.resumeSkip());
         try step.progressProbeWork(self, .turn);
+        if (moving) |vow| try vow.attend();
         if (self.terminal_failure) |failure| return failure.chain.cause;
         if (probe.done()) return;
         if (wireClosed(self, probe)) return Error.ConnectionClosed;
@@ -87,6 +89,7 @@ pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, deadline_ms: ?i64) !vo
         // residents prepare their descriptors.
         try drainReadyWake(self);
         try step.progressProbeWork(self, .park);
+        if (moving) |vow| try vow.attend();
         if (self.terminal_failure) |failure| return failure.chain.cause;
         if (probe.done()) return;
         if (wireClosed(self, probe)) return Error.ConnectionClosed;
@@ -98,16 +101,29 @@ pub fn pumpUntilProbe(self: *HostRuntime, probe: anytype, deadline_ms: ?i64) !vo
         const woke = try waitPreparedSource(self, limit, false);
         self.readTurnClock();
         const index = woke orelse continue;
-        const owned_session = if (probe.peer()) |peer|
-            if (self.wires.get(peer)) |wire| wire.session else null
-        else
-            null;
-        _ = try resident_pump.serviceResident(self, index, owned_session);
+        const owner: ?ReadOwner = if (moving) |vow|
+            .{ .vow = vow }
+        else if (probe.peer()) |handle| .{ .fixed = handle } else null;
+        _ = try resident_pump.serviceResident(self, index, owner);
         // A service is a turn of its own, so the next remaining-budget read
         // at the loop top counts the time it took.
         self.readTurnClock();
     }
 }
+
+/// A resident batch can move a deferred vow between sessions. Resolve its
+/// owner at the failed read, before closing the wire can settle the vow.
+pub const ReadOwner = union(enum) {
+    fixed: engine.PeerHandle,
+    vow: *step.VowProbe,
+
+    fn peer(self: ReadOwner) ?engine.PeerHandle {
+        return switch (self) {
+            .fixed => |handle| handle,
+            .vow => |probe| probe.peer(),
+        };
+    }
+};
 
 const FeedOutcome = union(enum) { fed: usize, closed };
 
@@ -125,7 +141,7 @@ const FeedOutcome = union(enum) { fed: usize, closed };
 /// waits for memory. Every failure leaves the wire closed,
 /// because a read that failed after consuming its bytes must not feed the
 /// next.
-pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSession) !FeedOutcome {
+pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?ReadOwner) !FeedOutcome {
     const fed = resident_pump.readAndFeed(self, wire) catch |err| switch (err) {
         error.ConnectionLost, error.TruncatedFrame => |e| {
             carrier.closeWireForFailedRead(self, wire, e);
@@ -133,8 +149,9 @@ pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSess
         },
         error.EndOfStream => return finishAtEndOfStream(self, wire),
         else => |e| {
+            const for_own = if (own) |owner| wire.session.peer_handle == owner.peer() else false;
             Internal.closeWire(self, wire, e);
-            if (own != null and wire.session == own.?) return e;
+            if (for_own) return e;
             return .closed;
         },
     };

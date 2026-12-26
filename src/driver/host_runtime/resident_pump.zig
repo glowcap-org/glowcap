@@ -4,7 +4,7 @@ const std = @import("std");
 
 const foundation = @import("foundation");
 const net = @import("net");
-const driver_core = @import("driver_core");
+const ReadOwner = @import("pump.zig").ReadOwner;
 
 const carrier = @import("carrier.zig");
 const held_input = @import("held_input.zig");
@@ -36,8 +36,9 @@ fn ensureProviderCause(self: *HostRuntime) void {
 /// awaiting dials, readable connections feed the core, writable ones resume
 /// retained outbound, and closed ones close their wires. `own` carries the
 /// calling wait's session so a sibling's dispatch refusal closes the sibling
-/// instead of aborting the caller, exactly as stream `feedReadable` holds.
-pub fn serviceResident(self: *HostRuntime, resident_index: usize, own: ?*driver_core.HostSession) !usize {
+/// instead of aborting the caller. A probe supplies its current peer when a
+/// read refuses, since an earlier feed in this batch can move its vow.
+pub fn serviceResident(self: *HostRuntime, resident_index: usize, own: ?ReadOwner) !usize {
     const resident = self.residents.items[resident_index].resident;
     var own_fed: usize = 0;
     const events = resident.drainReady(&self.event_scratch) catch |err| {
@@ -74,7 +75,7 @@ fn handleResidentEvent(
     self: *HostRuntime,
     resident_index: usize,
     event: net.multiplexed_resident.ReadyEvent,
-    own: ?*driver_core.HostSession,
+    own: ?ReadOwner,
 ) !usize {
     const er = net.multiplexed_resident;
     if (event.events & er.ev_listen != 0) {
@@ -196,7 +197,7 @@ fn handleResidentEvent(
     var own_fed: usize = 0;
     if (event.events & er.ev_readable != 0) {
         if (event.events & er.ev_closed != 0) wire.link.resident_closed = true;
-        const for_own = own != null and wire.session == own.?;
+        const for_own = if (own) |owner| owner == .fixed and wire.session.peer_handle == owner.fixed else false;
         switch (try Internal.feedReadable(self, wire, own)) {
             .fed => |fed| own_fed = if (for_own) fed else 0,
             .closed => return 0,

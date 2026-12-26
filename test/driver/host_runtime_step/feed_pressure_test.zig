@@ -380,7 +380,7 @@ fn feedTrial(attended: bool, owned: bool, k: usize, holds: *usize) !bool {
     rig.resident.offer(&chunk);
     const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
     failing.fail_index = failing.alloc_index + k;
-    const outcome = HostRuntime.testing.feedReadable(&rig.runtime, wire, if (owned) rig.session else null);
+    const outcome = HostRuntime.testing.feedReadable(&rig.runtime, wire, if (owned) .{ .fixed = rig.session.peer_handle } else null);
     const reached = failing.induced;
     failing.fail_index = disabled;
     rig.resident.inbound = &.{};

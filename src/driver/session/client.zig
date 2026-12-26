@@ -3,8 +3,8 @@
 //! This is the application-facing client half of the blocking HostRuntime
 //! facade. Session owns one claimed Host wire and, for one-call construction,
 //! one lease on the heap-stable runtime beneath it. Promise values borrow that
-//! Session authority. All blocking waits keep their listener stack alive until
-//! the Host settles or breaks it.
+//! Session authority. A blocking wait removes its stack observer
+//! before returning, including on timeout or cancellation.
 
 const std = @import("std");
 
@@ -15,6 +15,7 @@ const net = @import("net");
 const driver_core = @import("driver_core");
 
 const host_runtime = @import("../host_runtime.zig");
+const runtime_step = @import("../host_runtime/step.zig");
 
 const driver = @import("../mod.zig");
 const Settled = driver.Settled;
@@ -33,7 +34,6 @@ const connect_mod = @import("connect.zig");
 /// `actors.Vow`'s one-shot listener contract.
 pub const Promise = struct {
     owner: *Session,
-    home: *driver_core.HostSession,
     id: u64,
 
     pub fn send(self: Promise, verb: ?[]const u8, args: []const Value) !Promise {
@@ -46,6 +46,7 @@ pub const Promise = struct {
         return self.owner.tellToPromise(self, verb, args);
     }
 
+    /// A wait interrupted after it starts observing consumes this promise.
     pub fn settle(self: Promise, arena: std.mem.Allocator) !Reply {
         return self.owner.settlePromise(self, arena);
     }
@@ -272,7 +273,7 @@ pub const Session = struct {
         self.enterCall();
         defer self.leaveCall();
         const id = try self.runtime.core.queueFetch(self.hs, name);
-        return .{ .owner = self, .home = self.hs, .id = id };
+        return .{ .owner = self, .id = id };
     }
 
     /// Chain fetch-then-send without blocking (see `Served.beginSendNamed`).
@@ -330,10 +331,10 @@ pub const Session = struct {
         self.enterCall();
         defer self.leaveCall();
         var capture = driver.FetchCapture{};
-        const id = try self.runtime.core.fetch(self.hs, name);
-        try self.awaitVowId(id, .{ .ctx = &capture, .func = driver.FetchCapture.record });
+        const producer = try runtime_step.awaitSessionVow(self.runtime, self.hs, .{ .fetch = name }, .{ .ctx = &capture, .func = driver.FetchCapture.record });
+        const home = if (producer) |handle| self.runtime.core.sessionForPeer(handle) else null;
         return switch (capture.outcome orelse return Error.ConnectionClosed) {
-            .capability => |captured| self.runtime.core.liftCapability(self.hs, captured.reference()),
+            .capability => |captured| self.runtime.core.liftCapability(home orelse return Error.ConnectionClosed, captured.reference()),
             .broken => Error.FetchBroken,
             .not_a_capability => Error.FetchNotACapability,
         };
@@ -344,7 +345,7 @@ pub const Session = struct {
     pub fn fetchSettled(self: *Session, name: []const u8, arena: std.mem.Allocator) !Reply {
         self.enterCall();
         defer self.leaveCall();
-        return self.replyVowId(self.hs, try self.runtime.core.fetch(self.hs, name), arena);
+        return self.awaitReply(.{ .fetch = name }, arena);
     }
 
     /// Eventual-send to `target` and block until the reply settles,
@@ -355,10 +356,15 @@ pub const Session = struct {
     /// (`ForeignArgument`). A partner that leaves before the reply settles
     /// breaks it with the wire's close reason.
     pub fn call(self: *Session, target: Capability, verb: ?[]const u8, args: []const Value, arena: std.mem.Allocator) !Reply {
+        try self.runtime.refuseReentry();
         self.enterCall();
         defer self.leaveCall();
-        const promise = try self.queueSend(target, verb, args);
-        return self.replyVowId(promise.home, promise.id, arena);
+        return self.awaitReply(.{ .call = .{
+            .target = target,
+            .verb = verb,
+            .args = args,
+            .scratch = self.scratch(),
+        } }, arena);
     }
 
     /// Eventual-send to `target`, returning its Promise without blocking.
@@ -367,14 +373,8 @@ pub const Session = struct {
     pub fn send(self: *Session, target: Capability, verb: ?[]const u8, args: []const Value) !Promise {
         self.enterCall();
         defer self.leaveCall();
-        return self.queueSend(target, verb, args);
-    }
-
-    /// Lower one owning-tier delivery and commit it through the Host's routing,
-    /// vow, and pending-work authority without driving local settlement.
-    fn queueSend(self: *Session, target: Capability, verb: ?[]const u8, args: []const Value) !Promise {
         const id = try self.runtime.core.queueSendValues(self.hs, target, verb, args, self.scratch());
-        return .{ .owner = self, .home = try self.runtime.core.vowSession(id), .id = id };
+        return .{ .owner = self, .id = id };
     }
 
     /// Listen on the promise `target` names, returning a Promise for its
@@ -395,22 +395,23 @@ pub const Session = struct {
     /// Listen on the promise `target` names and block until it settles,
     /// lifting the outcome into `arena`.
     pub fn listenSettled(self: *Session, target: Capability, arena: std.mem.Allocator) !Reply {
+        try self.runtime.refuseReentry();
         self.enterCall();
         defer self.leaveCall();
         const promise = try self.queueListenTo(target);
-        return self.replyVowId(promise.home, promise.id, arena);
+        return self.replyVowId(promise.id, arena);
     }
 
     fn queueListenTo(self: *Session, target: Capability) !Promise {
         const id = try self.runtime.core.queueListenToCapability(self.hs, target);
-        return .{ .owner = self, .home = try self.runtime.core.vowSession(id), .id = id };
+        return .{ .owner = self, .id = id };
     }
 
     fn sendToPromise(self: *Session, promise: Promise, verb: ?[]const u8, args: []const Value) !Promise {
         self.enterCall();
         defer self.leaveCall();
         const id = try self.runtime.core.queueVowSendValues(promise.id, verb, args, self.scratch());
-        return .{ .owner = self, .home = promise.home, .id = id };
+        return .{ .owner = self, .id = id };
     }
 
     fn tellToPromise(self: *Session, promise: Promise, verb: ?[]const u8, args: []const Value) !void {
@@ -432,15 +433,16 @@ pub const Session = struct {
     }
 
     fn settlePromise(self: *Session, promise: Promise, arena: std.mem.Allocator) !Reply {
+        try self.runtime.refuseReentry();
         self.enterCall();
         defer self.leaveCall();
-        return self.replyVowId(promise.home, promise.id, arena);
+        return self.replyVowId(promise.id, arena);
     }
 
     /// The blocking settle every `Reply`-returning verb shares. A reply that
     /// arrived while another verb pumped is held on the vow row and read
     /// from there.
-    fn replyVowId(self: *Session, hs: *driver_core.HostSession, id: u64, arena: std.mem.Allocator) !Reply {
+    fn replyVowId(self: *Session, id: u64, arena: std.mem.Allocator) !Reply {
         switch (try self.runtime.core.vowTakeHeld(id, arena)) {
             .taken => |held| return held,
             .pending => {},
@@ -454,9 +456,14 @@ pub const Session = struct {
                 }
             },
         }
+        return self.awaitReply(.{ .existing = id }, arena);
+    }
+
+    fn awaitReply(self: *Session, wait: driver_core.Host.Wait, arena: std.mem.Allocator) !Reply {
         var capture = driver.SettleCapture{ .arena = arena };
-        try self.awaitVowIdOn(hs, id, .{ .ctx = &capture, .func = driver.SettleCapture.fire });
-        return self.replyFromSettled(hs, arena, try capture.finish());
+        const producer = try runtime_step.awaitSessionVow(self.runtime, self.hs, wait, .{ .ctx = &capture, .func = driver.SettleCapture.fire });
+        const home = if (producer) |handle| self.runtime.core.sessionForPeer(handle) else null;
+        return self.replyFromSettled(home, arena, try capture.finish());
     }
 
     /// Lift an already-captured wire settlement on this session into a
@@ -468,46 +475,14 @@ pub const Session = struct {
         return self.replyFromSettled(self.hs, arena, settled);
     }
 
-    fn replyFromSettled(self: *Session, hs: *driver_core.HostSession, arena: std.mem.Allocator, settled: Settled) !Reply {
+    fn replyFromSettled(self: *Session, home: ?*driver_core.HostSession, arena: std.mem.Allocator, settled: Settled) !Reply {
         return switch (settled) {
-            .fulfilled => |arg| .{ .fulfilled = try self.runtime.core.liftValue(hs, arena, arg, .partner) },
+            .fulfilled => |arg| .{ .fulfilled = try self.runtime.core.liftValue(home orelse return Error.ConnectionClosed, arena, arg, .partner) },
             .broken => |reason| .{ .broken = reason },
             // `Session` redeems a give inside the wait it settles under;
             // one that still surfaces is a broken introduction, not a value.
             .give => .{ .broken = engine.Broken.unnamed("unredeemed handoff give") },
         };
-    }
-
-    /// Register `listener` on host vow `id` behind a settle flag and block
-    /// until it fires. The flag lives on this frame for the wait, so the
-    /// listener's ctx outlives every fire. No pre-pump flush: `core.fetch` and the vow verbs
-    /// pump their own send before returning the id.
-    fn awaitVowId(self: *Session, id: u64, listener: actors.Listener) !void {
-        return self.awaitVowIdOn(self.hs, id, listener);
-    }
-
-    fn awaitVowIdOn(self: *Session, hs: *driver_core.HostSession, id: u64, listener: actors.Listener) !void {
-        var flag = driver.SettleFlag{ .inner = listener };
-        try self.runtime.core.vowOn(id, .{ .ctx = &flag, .func = driver.SettleFlag.fire });
-        try self.pumpWait(hs, &flag.done);
-    }
-
-    /// The one blocking wait every stack-capture verb runs. On any pump
-    /// failure the session's far vows break *before* the error unwinds, so a
-    /// listener whose ctx is this frame's stack fires while the frame is
-    /// alive. A later break firing it into a dead frame is the memory bug,
-    /// not the timeout.
-    fn pumpWait(self: *Session, hs: *driver_core.HostSession, flag: *const bool) !void {
-        self.attendAndPump(hs, flag) catch |err| {
-            hs.served.port.breakFarVows(hs.served.closeReason("wait failed"));
-            return err;
-        };
-    }
-
-    fn attendAndPump(self: *Session, hs: *driver_core.HostSession, flag: *const bool) !void {
-        try self.runtime.attendSession(self.hs);
-        if (hs != self.hs) try self.runtime.attendSession(hs);
-        try self.runtime.pumpUntilFlag(hs, flag, self.runtime.opts.settle);
     }
 
     /// Fire-and-forget eventual-send (see `Served.tell`), routed exactly as

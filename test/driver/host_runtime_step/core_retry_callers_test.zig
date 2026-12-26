@@ -11,6 +11,7 @@ const glowcap = @import("glowcap");
 const driver = glowcap.driver;
 const HostRuntime = driver.HostRuntime;
 const support = @import("retry_support.zig");
+const Sibling = @import("sibling.zig").Sibling;
 const Sink = support.Sink;
 const buildRig = support.buildRig;
 const breakPendingFetch = support.breakPendingFetch;
@@ -31,7 +32,7 @@ test "a blocking settle over queued work answers OutOfMemory while memory is sho
     // completion, and the reply is the application's to read once drained.
     try runtime.core.breakFarVows(rig.session, "transport gone");
     try std.testing.expect(runtime.core.hasRunnableWork());
-    const promise: driver.Promise = .{ .owner = view, .home = rig.session, .id = id };
+    const promise: driver.Promise = .{ .owner = view, .id = id };
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
@@ -50,6 +51,130 @@ test "a blocking settle over queued work answers OutOfMemory while memory is sho
     const reply = try promise.settle(arena.allocator());
     try std.testing.expect(reply == .broken);
     try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_retry_due_ms);
+}
+
+const DeferLocalAnswer = struct {
+    resolver: *u64,
+
+    pub fn handle(self: *DeferLocalAnswer, turn: *driver.HostTurn, _: ?[]const u8, _: driver.Args) !driver.Value {
+        self.resolver.* = try turn.deferAnswer();
+        return .void;
+    }
+};
+
+test "stepSession rejects a foreign session with the same node-local peer handle" {
+    const local = try buildRig();
+    defer local.destroy();
+    const other = try buildRig();
+    defer other.destroy();
+    try std.testing.expectEqual(local.session.peer_handle, other.session.peer_handle);
+    try std.testing.expectError(error.SessionNotOwned, local.runtime.stepSession(other.session, 0));
+}
+
+test "blocking fetch and call timeouts leave no private vow or stack observer" {
+    const rig = try buildRig();
+    defer rig.destroy();
+    const runtime = &rig.runtime;
+    const view = try driver.Session.adopt(runtime, rig.session);
+    defer view.deinit();
+    runtime.opts.settle = .{ .ms = 0 };
+    const initial = runtime.core.vows.count();
+    try std.testing.expectError(error.WaitTimedOut, view.fetch("unanswered"));
+    try std.testing.expectEqual(initial, runtime.core.vows.count());
+
+    var resolver: u64 = 0;
+    const target = try view.spawn(DeferLocalAnswer, .{ .resolver = &resolver });
+    defer runtime.core.releaseCapabilityTerminal(target);
+    try std.testing.expectError(error.WaitTimedOut, view.call(target, null, &.{}, std.testing.allocator));
+    // Only the actor's independent producer should survive the wait.
+    const producer = runtime.core.resolver_index.get(resolver) orelse return error.MissingResolver;
+    try std.testing.expectEqual(initial + 1, runtime.core.vows.count());
+    try std.testing.expect(runtime.core.vows.get(producer.row.id) == producer.row);
+    try runtime.core.resolverFulfill(resolver, .{ .integer = 12 });
+    try std.testing.expectEqual(initial, runtime.core.vows.count());
+}
+
+test "Session settle timeout removes its local observer and leaves the sibling vow pending" {
+    const rig = try buildRig();
+    defer rig.destroy();
+    const runtime = &rig.runtime;
+    const view = try driver.Session.adopt(runtime, rig.session);
+    defer view.deinit();
+    runtime.opts.settle = .{ .ms = 0 };
+    var resolver: u64 = 0;
+    const target = try view.spawn(DeferLocalAnswer, .{ .resolver = &resolver });
+    defer runtime.core.releaseCapabilityTerminal(target);
+    const unrelated = try view.beginFetch("unanswered");
+    const waiting = try view.send(target, null, &.{});
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectError(error.WaitTimedOut, waiting.settle(arena.allocator()));
+    try std.testing.expect(resolver != 0);
+    try std.testing.expectError(error.NoSuchVow, runtime.core.vowSession(waiting.id));
+    try std.testing.expect(try runtime.core.vowTakeHeld(unrelated.id, arena.allocator()) == .pending);
+    try runtime.core.resolverFulfill(resolver, .{ .integer = 12 });
+    try unrelated.release();
+}
+
+const MovedVow = struct {
+    id: u64,
+    home: *driver.core.HostSession,
+    reply: glowcap.ocapn.model.Reference,
+
+    fn cancel(_: *driver.core.Host, _: u64, _: u64) error{}!void {}
+    fn cancelTerminal(_: *driver.core.Host, _: u64, _: u64) void {}
+
+    fn settle(sink: *Sink) void {
+        sink.on_take = null;
+        const self: *const MovedVow = @ptrCast(@alignCast(sink.probe_ctx.?));
+        const core = sink.runtime.core;
+        core.moveDeferredVow(self.id, self.home);
+        core.fireVow(self.id, .{ .fulfilled = .{ .reference = self.reply } });
+    }
+};
+
+test "Session settle lifts a deferred reply on the vow's new home" {
+    const rig = try buildRig();
+    const sibling = try Sibling.attach(rig, true);
+    defer {
+        rig.destroy();
+        sibling.destroy();
+    }
+    const runtime = &rig.runtime;
+    const core = runtime.core;
+    const view = try driver.Session.adopt(runtime, rig.session);
+    defer view.deinit();
+
+    const Actor = @import("harness.zig").Treasure;
+    const target = try view.spawn(Actor, .{});
+    defer core.releaseCapabilityTerminal(target);
+    var prepared = try core.prepareCapability(sibling.session, target);
+    defer prepared.deinit();
+    var moved: MovedVow = .{
+        .id = try core.mintDeferredVow(rig.session, .{
+            .owner = 0,
+            .func = MovedVow.cancel,
+            .terminal_func = MovedVow.cancelTerminal,
+        }),
+        .home = sibling.session,
+        .reply = prepared.commit(),
+    };
+    var sink = Sink{ .runtime = runtime, .on_take = MovedVow.settle, .probe_ctx = &moved };
+    const prior_sink = runtime.drive.stepped.completion_sink;
+    sink.install();
+    defer runtime.drive.stepped.completion_sink = prior_sink;
+    // The unrelated completion makes the test's producer run in the wait.
+    _ = try core.fetch(rig.session, "unanswered");
+    try core.breakFarVows(rig.session, "test completion");
+
+    const promise: driver.Promise = .{ .owner = view, .id = moved.id };
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const reply = try promise.settle(arena.allocator());
+    try std.testing.expect(reply == .fulfilled and reply.fulfilled == .capability);
+    defer core.releaseCapabilityTerminal(reply.fulfilled.capability);
+    try std.testing.expect(target.eql(reply.fulfilled.capability));
 }
 
 fn deferRelease(sink: *Sink) void {
