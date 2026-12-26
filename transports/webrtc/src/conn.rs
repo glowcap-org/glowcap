@@ -46,7 +46,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_conn_try_receive_packet(
 		let Some(dst) = (unsafe { caller_out(buf, len) }) else {
 			return ERR as isize;
 		};
-		let mut guard = peer.shared.inbound.0.lock().unwrap();
+		let mut guard = peer.shared.inbound.lock().unwrap();
 		if guard.packets.is_empty() {
 			return terminal_read_result(&guard);
 		}

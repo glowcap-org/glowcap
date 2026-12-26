@@ -41,7 +41,7 @@ use std::collections::VecDeque;
 use std::os::fd::AsRawFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use bytes::BytesMut;
 use tokio::sync::{Notify, watch};
@@ -175,8 +175,9 @@ const MAX_ICE_URL_BYTES: usize = constants_gen::MAX_ICE_URL_BYTES;
 const MAX_ICE_CREDENTIAL_BYTES: usize = constants_gen::MAX_ICE_CREDENTIAL_BYTES;
 
 /// Inbound packets staged from polled data-channel messages, drained by
-/// C-facing reads. Terminal state wakes parked readers. `failed` decides
+/// C-facing reads. `failed` decides
 /// whether an empty terminal read is EOF or `ERR`.
+#[derive(Default)]
 struct Inbound {
 	packets: VecDeque<BytesMut>,
 	/// The charge of every staged packet, at most `INBOUND_BUFFER_BOUND`.
@@ -203,12 +204,14 @@ impl Inbound {
 
 /// Channel establishment state read by the non-blocking open check. `closed`
 /// and `failed` are the peer's single terminal transition and cause.
+#[derive(Default)]
 struct OpenGate {
 	open: bool,
 	closed: bool,
 	failed: bool,
 }
 
+#[derive(Default)]
 struct Outbound {
 	/// Packets accepted from C try-writers but not yet handed to WebRTC. The C
 	/// ABI is synchronous, while `DataChannel::send` still awaits the crate's
@@ -282,26 +285,52 @@ struct PeerShared {
 	/// answerer. Blocking writers clone it for direct `DataChannel::send`.
 	/// Try-writers use the bounded outbound staging queue.
 	dc: Mutex<Option<Arc<dyn DataChannel>>>,
-	inbound: Arc<(Mutex<Inbound>, Condvar)>,
+	inbound: Mutex<Inbound>,
 	/// Signalled whenever a C read frees space in `inbound`, so the channel
 	/// poller can resume after pausing at `INBOUND_BUFFER_BOUND`.
-	drained: Arc<Notify>,
-	outbound: Arc<Mutex<Outbound>>,
+	drained: Notify,
+	outbound: Mutex<Outbound>,
 	/// Signalled when C try-write admits bytes, and when close releases a drain
 	/// task waiting for work.
-	outbound_ready: Arc<Notify>,
+	outbound_ready: Notify,
 	/// Signalled when the drain task has handed every admitted packet to WebRTC.
 	outbound_sent: Notify,
 	/// Whether ICE last reported a working path to the partner.
 	partner_reachable: AtomicBool,
 	/// Turns true once the peer's close is over, which ends its channel tasks.
 	retired: watch::Sender<bool>,
-	open: Arc<Mutex<OpenGate>>,
+	open: Mutex<OpenGate>,
 	/// Locally gathered ICE candidates, serialized as JSON, awaiting the caller
 	/// to drain and ferry to the far peer.
-	local_candidates: Arc<Mutex<CandidateQueue>>,
+	local_candidates: Mutex<CandidateQueue>,
 	remote_candidates: Mutex<RemoteCandidates>,
 }
+
+impl PeerShared {
+	fn new(endpoint: Arc<EndpointInner>, id: usize) -> Self {
+		Self {
+			endpoint,
+			id,
+			close_started: AtomicBool::new(false),
+			pc: Mutex::new(None),
+			dc: Mutex::new(None),
+			inbound: Mutex::default(),
+			drained: Notify::new(),
+			outbound: Mutex::default(),
+			outbound_ready: Notify::new(),
+			outbound_sent: Notify::new(),
+			partner_reachable: AtomicBool::new(false),
+			retired: watch::Sender::new(false),
+			open: Mutex::default(),
+			local_candidates: Mutex::new(CandidateQueue::new()),
+			remote_candidates: Mutex::new(RemoteCandidates {
+				description_set: false,
+				early: CandidateQueue::new(),
+			}),
+		}
+	}
+}
+
 /// One shared WebRTC runtime and readiness namespace. Peers retain this inner
 /// value so a misuse that releases the endpoint first cannot strand runtime
 /// tasks, though the public contract still requires peers to be released first.
