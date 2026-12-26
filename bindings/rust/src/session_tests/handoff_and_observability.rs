@@ -241,8 +241,12 @@ async fn the_live_trace_produces_the_timeline_schema() {
 		.run_until(async {
 			let events: Rc<RefCell<Vec<crate::TraceEvent>>> = Rc::new(RefCell::new(Vec::new()));
 			let sink_events = Rc::clone(&events);
+			// A sink may release a Host while another Host replays its sessions.
+			let spare: Rc<RefCell<Option<Host>>> = Rc::new(RefCell::new(None));
+			let sink_spare = Rc::clone(&spare);
 			let uninstall = crate::enable_trace(
 				Box::new(move |ev| {
+					drop(sink_spare.borrow_mut().take());
 					sink_events.borrow_mut().push(ev.clone());
 					panic!("trace sink failure must stay observer-only");
 				}),
@@ -279,7 +283,9 @@ async fn the_live_trace_produces_the_timeline_schema() {
 			// tap names.
 			crate::annotate_session(&session, Some("greeter-server"));
 			let before_label = events.borrow().last().unwrap().sim_t_ns;
+			*spare.borrow_mut() = Some(Host::new_host());
 			crate::set_trace_label(Some("renamed"));
+			assert!(spare.borrow().is_none(), "the replay reached the sink");
 			let renamed = events.borrow().last().unwrap().clone();
 			assert_eq!(renamed.a_label.as_deref(), Some("renamed"));
 			assert!(

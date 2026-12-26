@@ -62,7 +62,7 @@ impl Capabilities {
 fn reader(state: &State, session: &Session, blob: &Blob) -> Result<Ref, glowcap::Error> {
 	let shared = Rc::downgrade(&state.shared());
 	let blob = blob.clone();
-	session.spawn_owned(move |verb, args| {
+	session.spawn(move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
 		let shared = shared.upgrade().ok_or("room file owner is closed")?;
 		read(&shared, &blob, verb, args)
@@ -223,9 +223,7 @@ pub(super) fn facet(
 					.map_err(seat::refusal)?;
 				state.upload_admitted.notify_one();
 				let minted = (|| {
-					let upload = session
-						.spawn_owned(upload(shared.clone(), key))
-						.map_err(|e| e.to_string())?;
+					let upload = session.spawn(upload(shared.clone(), key)).map_err(|e| e.to_string())?;
 					if verb == rooms_application::room::receipt::ATTACH {
 						let blob = state.rooms.upload_blob(key).ok_or("the admitted upload has no blob")?;
 						let blob = Minter::new(&state, &session).blob(&blob).map_err(|e| e.to_string())?;

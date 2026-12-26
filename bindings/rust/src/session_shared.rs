@@ -536,7 +536,8 @@ impl SessionShared {
 				args_len,
 			)
 		}))?;
-		self.host.schedule_kick()
+		self.host.schedule_kick_or_record();
+		Ok(())
 	}
 
 	// ── Distributed GC (ADR-0025), on by default and set per Host ──────────────

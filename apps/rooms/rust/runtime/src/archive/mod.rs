@@ -290,7 +290,7 @@ impl<P: Platform> Receiver<P> {
 		state.live()?;
 		let permit = state.facet_permit(&facet)?;
 		let receiver = self.clone();
-		Ok(session.spawn_owned(move |verb, args| {
+		Ok(session.spawn(move |verb, args| {
 			let _held = &permit;
 			receiver
 				.receive(&facet, &authority, verb, args)

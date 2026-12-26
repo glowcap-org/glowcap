@@ -77,7 +77,7 @@ async fn retained_references_survive_explicit_release_and_retire_their_own_occur
 				let retired = Rc::new(Cell::new(false));
 				let marker = Retired(Rc::clone(&retired));
 				let target = session
-					.spawn_owned(move |_, _| {
+					.spawn(move |_, _| {
 						let _root = &marker;
 						Ok(17.into())
 					})

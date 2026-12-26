@@ -27,25 +27,6 @@ impl Drop for ConnPtr {
 	}
 }
 
-// Per-connection readiness state. A loop connection is single-owner (one task
-// drives it), so at most one task waits to read and one to write; a `*_ready`
-// flag holds an edge that arrived before its waiter so no wakeup is lost.
-#[derive(Default)]
-pub(super) struct ConnSlot {
-	pub(super) read_waker: Option<Waker>,
-	pub(super) write_waker: Option<Waker>,
-	pub(super) readable: bool,
-	pub(super) writable: bool,
-	pub(super) closed: bool,
-}
-
-#[derive(Default)]
-pub(super) struct LoopState {
-	pub(super) conns: HashMap<usize, ConnSlot>,
-	dials: HashMap<usize, oneshot::Sender<Result<usize>>>,
-	closed: bool,
-}
-
 /// The per-netlayer readiness dispatcher for the iroh loop surface (ADR-0019).
 ///
 /// It registers the netlayer's single readiness fd with tokio's reactor (an
@@ -54,15 +35,14 @@ pub(super) struct LoopState {
 /// accept) waiting on each. Everything runs on one reactor task, no thread per
 /// connection, and because the drain touches only the endpoint, never a
 /// per-connection buffer, a connection can be released at any time without racing
-/// a read. A requested shutdown wakes every waiter. Explicit owners join the
-/// task before releasing the endpoint, so the drain can never touch a freed
-/// endpoint. This is the Rust
-/// sibling of the Deno binding's `IrohLoop` and Zig's
-/// `driver.HostRuntime` over `iroh.MultiplexedAdapter`: one reactor
-/// multiplexes many connections.
+/// a read. Every waiter wakes when the task ends, with the cause unless a shutdown
+/// was requested. Explicit owners join the task before releasing the endpoint,
+/// so the drain can never touch a freed endpoint. This is the Rust sibling of
+/// the Deno binding's `IrohLoop` and Zig's `driver.HostRuntime` over
+/// `iroh.MultiplexedAdapter`: one reactor multiplexes many connections.
 pub(crate) struct IrohLoop {
 	netlayer: Arc<NetlayerRaw>,
-	pub(super) state: Mutex<LoopState>,
+	pub(super) state: Arc<Mutex<LoopState>>,
 	task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 	stop: AtomicBool,
 	next_request: AtomicUsize,
@@ -92,19 +72,23 @@ impl IrohLoop {
 			.map_err(|_| Error::from_code(sys::ERR_IO))?;
 		let iloop = Arc::new(IrohLoop {
 			netlayer,
-			state: Mutex::new(LoopState::default()),
+			state: Arc::new(Mutex::new(LoopState::default())),
 			task: Mutex::new(None),
 			stop: AtomicBool::new(false),
 			next_request: AtomicUsize::new(1),
 			notify: Notify::new(),
 		});
 		let runner = Arc::clone(&iloop);
+		// Made before the spawn, so a task cancelled before its first poll still
+		// ends the loop.
+		let end = DispatcherEnd::new(Arc::clone(&iloop.state));
 		let handle = tokio::spawn(async move {
 			// SAFETY: `owned` is this loop's own dup, open until the `AsyncFd` drops it.
-			match unsafe { AsyncFd::register(owned) } {
+			let outcome = match unsafe { AsyncFd::register(owned) } {
 				Ok(afd) => runner.run(afd).await,
-				Err(_) => runner.wake_all_closed(),
-			}
+				Err(error) => Err(readiness_failure(error.into())),
+			};
+			end.finish(outcome);
 		});
 		*lock_iroh(&iloop.task, "iroh-loop-task-lock-poison") = Some(handle);
 		Ok(iloop)
@@ -114,9 +98,7 @@ impl IrohLoop {
 		// SAFETY: `conn` is the `usize` form of a `*mut GlowcapIrohConn` its `Stream` still owns through `ConnPtr`, so
 		// it is live for the call; the callee returns the identity by value.
 		let key = unsafe { ffi::glowcap_iroh_conn_id(conn as *mut GlowcapIrohConn) };
-		lock_iroh(&self.state, "iroh-loop-state-lock-poison")
-			.conns
-			.insert(key, ConnSlot::default());
+		lock_iroh(&self.state, "iroh-loop-state-lock-poison").admit_conn(key);
 	}
 
 	pub(super) fn unregister(&self, key: usize) {
@@ -133,9 +115,7 @@ impl IrohLoop {
 			.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| next.checked_add(1))
 			.map_err(|_| Error::from_code(sys::ERR_INTERNAL))?;
 		let (sender, receiver) = oneshot::channel();
-		lock_iroh(&self.state, "iroh-loop-state-lock-poison")
-			.dials
-			.insert(request_id, sender);
+		lock_iroh(&self.state, "iroh-loop-state-lock-poison").admit_dial(request_id, sender)?;
 		// SAFETY: `self.netlayer.raw` is the `GlowcapIrohNetlayer` handle the `Arc<NetlayerRaw>` keeps alive; explicit
 		// owners join the dispatcher task before releasing it; `node_id` and `hints` are borrowed `str`s whose pointers
 		// and lengths stay live for the call, and the callee parses them before returning.
@@ -169,11 +149,12 @@ impl IrohLoop {
 
 	// The dispatcher task: park on the readiness fd, and on each wake drain the
 	// queue and route records to their waiters. The drain touches the netlayer
-	// (`Arc`-kept-alive), never a per-connection buffer.
-	async fn run(self: Arc<Self>, afd: AsyncFd<OwnedFd>) {
+	// (`Arc`-kept-alive), never a per-connection buffer. It returns `Ok` only
+	// after a requested shutdown.
+	async fn run(self: Arc<Self>, afd: AsyncFd<OwnedFd>) -> Result<()> {
 		loop {
 			if self.stop.load(Ordering::Acquire) {
-				break;
+				return Ok(());
 			}
 			tokio::select! {
 				biased;
@@ -189,18 +170,19 @@ impl IrohLoop {
 						// spurious wake whose drain reads short. Then drain until
 						// a short count.
 						g.clear_ready();
-						self.drain();
+						self.drain()?;
 					}
-					Err(_) => break,
+					Err(error) => return Err(readiness_failure(error)),
 				},
 			}
 		}
-		self.wake_all_closed();
 	}
 
 	// Drain the ready-queue in batches until a short count, routing each record
-	// to its waiter (collected, woken after the lock is released).
-	fn drain(&self) {
+	// to its waiter (collected, woken after the lock is released). A refused
+	// drain ends the dispatcher: the fd's edge is already cleared, so the records
+	// still queued might never signal again.
+	fn drain(&self) -> Result<()> {
 		let nl = self.netlayer.raw;
 		let mut buf = [GlowcapIrohReadyEvent { subject: 0, events: 0 }; DRAIN_READY_CAP];
 		loop {
@@ -211,8 +193,8 @@ impl IrohLoop {
 				// `DRAIN_READY_CAP` events, which is the capacity passed, and `count` is a local out-parameter; only
 				// the single dispatcher task drains, as the header requires.
 				unsafe { ffi::glowcap_iroh_netlayer_drain_ready(nl, buf.as_mut_ptr(), DRAIN_READY_CAP, &mut count) };
-			if rc != sys::OK || count == 0 {
-				break;
+			if rc != sys::OK {
+				return Err(Error::with_transport_detail(rc, iroh_last_error()));
 			}
 			for ev in buf.iter().take(count) {
 				if ev.events & GLOWCAP_IROH_EV_CONNECT != 0 {
@@ -253,32 +235,8 @@ impl IrohLoop {
 				wakers.wake_all();
 			}
 			if count < DRAIN_READY_CAP {
-				break;
+				return Ok(());
 			}
-		}
-	}
-
-	fn wake_all_closed(&self) {
-		let mut wakers: Vec<Waker> = Vec::new();
-		let mut dials = Vec::new();
-		{
-			let mut st = lock_iroh(&self.state, "iroh-loop-state-lock-poison");
-			st.closed = true;
-			for slot in st.conns.values_mut() {
-				slot.closed = true;
-				wakers.extend(slot.read_waker.take());
-				wakers.extend(slot.write_waker.take());
-			}
-			dials.extend(st.dials.drain().map(|(_, sender)| sender));
-		}
-		for sender in dials {
-			// A failed send means the dial future was cancelled. Its FFI
-			// request was cancelled above or reached its sole terminal event, and
-			// this map no longer owns a connection handle.
-			drop(sender.send(Err(Error::from_code(sys::ERR_CLOSED))));
-		}
-		for w in wakers {
-			w.wake();
 		}
 	}
 
@@ -302,7 +260,7 @@ impl IrohLoop {
 				ffi::glowcap_iroh_netlayer_cancel_connect(self.netlayer.raw, request_id);
 			}
 		}
-		self.wake_all_closed();
+		end_loop(&self.state, None);
 		self.notify.notify_waiters();
 	}
 
@@ -316,7 +274,7 @@ impl IrohLoop {
 		// and the close registration runs this on a multi-thread runtime.
 		let handle = lock_iroh(&self.task, "iroh-loop-task-lock-poison").take();
 		if let Some(h) = handle {
-			h.await.map_err(|_| Error::from_code(sys::ERR_INTERNAL))?;
+			join_iroh_task(h, "iroh readiness task").await?;
 		}
 		Ok(())
 	}
@@ -328,134 +286,5 @@ impl IrohLoop {
 		if let Some(h) = lock_iroh(&self.task, "iroh-loop-task-lock-poison").take() {
 			h.abort();
 		}
-	}
-}
-
-fn remove_conn_wakers(st: &mut LoopState, key: usize) -> ReadyWakers {
-	let mut wakers = ReadyWakers::default();
-	if let Some(mut slot) = st.conns.remove(&key) {
-		wakers.push(slot.read_waker.take());
-		wakers.push(slot.write_waker.take());
-	}
-	wakers
-}
-
-// One drained record is coalesced by subject before Rust sees it, so it can
-// wake one accept waiter or one connection's read/write pair.
-#[derive(Default)]
-struct ReadyWakers([Option<Waker>; 2]);
-
-impl ReadyWakers {
-	fn push(&mut self, waker: Option<Waker>) {
-		if let Some(waker) = waker {
-			if self.0[0].is_none() {
-				self.0[0] = Some(waker);
-			} else {
-				assert!(
-					self.0[1].is_none(),
-					"one iroh readiness record can wake at most two tasks"
-				);
-				self.0[1] = Some(waker);
-			}
-		}
-	}
-
-	fn wake_all(self) {
-		for waker in self.0.into_iter().flatten() {
-			waker.wake();
-		}
-	}
-}
-
-// Route one readiness record to its waiter (collected, woken after the lock is
-// released). An accept record carries a null connection.
-fn dispatch(st: &mut LoopState, conn_key: usize, events: u32, wakers: &mut ReadyWakers) {
-	if events & GLOWCAP_IROH_EV_ACCEPT != 0 {
-		// The server's `accept` claims the connection, so no task waits on
-		// this record.
-		return;
-	}
-	if let Some(slot) = st.conns.get_mut(&conn_key) {
-		if events & GLOWCAP_IROH_EV_CLOSED != 0 {
-			slot.closed = true;
-		}
-		if events & (GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_CLOSED) != 0 {
-			slot.readable = true;
-			wakers.push(slot.read_waker.take());
-		}
-		if events & (GLOWCAP_IROH_EV_WRITABLE | GLOWCAP_IROH_EV_CLOSED) != 0 {
-			slot.writable = true;
-			wakers.push(slot.write_waker.take());
-		}
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-	use std::sync::Arc;
-	use std::task::Wake;
-
-	struct CountWake(Arc<AtomicUsize>);
-
-	impl Wake for CountWake {
-		fn wake(self: Arc<Self>) {
-			self.0.fetch_add(1, Ordering::Relaxed);
-		}
-	}
-
-	fn count_waker(count: &Arc<AtomicUsize>) -> Waker {
-		Waker::from(Arc::new(CountWake(Arc::clone(count))))
-	}
-
-	#[test]
-	fn unregister_wakes_read_and_write_waiters() {
-		let count = Arc::new(AtomicUsize::new(0));
-		let mut state = LoopState::default();
-		state.conns.insert(
-			7,
-			ConnSlot {
-				read_waker: Some(count_waker(&count)),
-				write_waker: Some(count_waker(&count)),
-				..ConnSlot::default()
-			},
-		);
-
-		remove_conn_wakers(&mut state, 7).wake_all();
-
-		assert_eq!(count.load(Ordering::Relaxed), 2);
-		assert!(!state.conns.contains_key(&7));
-	}
-
-	#[test]
-	fn dispatch_wakes_read_and_write_waiters() {
-		let count = Arc::new(AtomicUsize::new(0));
-		let mut state = LoopState::default();
-		state.conns.insert(
-			9,
-			ConnSlot {
-				read_waker: Some(count_waker(&count)),
-				write_waker: Some(count_waker(&count)),
-				..ConnSlot::default()
-			},
-		);
-
-		let mut wakers = ReadyWakers::default();
-		dispatch(
-			&mut state,
-			9,
-			GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_WRITABLE,
-			&mut wakers,
-		);
-
-		assert_eq!(count.load(Ordering::Relaxed), 0);
-		let slot = state.conns.get(&9).expect("registered conn");
-		assert!(slot.readable);
-		assert!(slot.writable);
-		assert!(slot.read_waker.is_none());
-		assert!(slot.write_waker.is_none());
-
-		wakers.wake_all();
-		assert_eq!(count.load(Ordering::Relaxed), 2);
 	}
 }

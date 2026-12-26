@@ -62,7 +62,7 @@ async fn scenario() {
 	let voucher = Rc::new(RefCell::new(Argument::Bytes(vec![1, 2, 3])));
 	let (recorded, answer) = (calls.clone(), voucher.clone());
 	let first_name = accepted
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			assert_eq!(verb, "voucher");
 			recorded
@@ -72,7 +72,7 @@ async fn scenario() {
 		})
 		.unwrap();
 	let second_name = accepted
-		.spawn_owned(|verb, _| {
+		.spawn(|verb, _| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			assert_eq!(verb, "voucher");
 			Ok(Argument::Bytes(vec![9]))
@@ -136,7 +136,7 @@ async fn scenario() {
 	arrived.recv().await.unwrap();
 	let id = directory.member_registration("bob").await.unwrap();
 	directory.request_direct("bob", &id).await.unwrap();
-	let inbox = client.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+	let inbox = client.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 	directory.offer_inbox("bob", &id, "opening", &inbox).await.unwrap();
 	assert_eq!(registration.name_voucher().await.unwrap(), Some(vec![1, 2, 3]));
 	assert_eq!(json!(*calls.borrow()), fixture["calls"]);

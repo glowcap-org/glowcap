@@ -137,9 +137,9 @@ async fn a_full_work_queue_refuses_a_signaling_offer_and_an_inbox_offer_before_c
 			.register("Carol", "ocapn://silent.webrtc", None)
 			.await
 			.unwrap();
-		let silent = carol.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let silent = carol.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 		carol_dir.signaling().offer_signaling(&silent).await.unwrap();
-		let reply = bob.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let reply = bob.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 		let offer = || {
 			bob.session().send(
 				bob_dir.reference(),
@@ -361,7 +361,7 @@ async fn a_saved_publication_costs_one_read_whether_or_not_it_names_a_room() {
 		}
 		let spent = link(&publication).await.expect_err("the read allowance is spent");
 		assert_eq!(code(&spent), Some(FailureCode::RateLimited), "{spent}");
-		let inbox = reader.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let inbox = reader.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 		let spent = reader
 			.session()
 			.send(

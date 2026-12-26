@@ -259,7 +259,7 @@ async fn attempt<D: Deadline>(
 	}));
 	let weak = Rc::downgrade(&inbox);
 	let owner = state.clone();
-	let root = client.session.spawn_owned(move |verb, args| {
+	let root = client.session.spawn(move |verb, args| {
 		let state = owner.upgrade().ok_or("the name registration has ended")?;
 		if state.borrow().custody.ended() {
 			return Err("the name registration has ended".into());

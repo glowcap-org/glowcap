@@ -100,7 +100,7 @@ async fn run() -> Result<(), String> {
 	let captured = Rc::clone(&seen);
 	let callback = client
 		.session()
-		.spawn_owned(move |_, _| {
+		.spawn(move |_, _| {
 			captured.set(captured.get() + 1);
 			Ok(Argument::String("callback".into()))
 		})

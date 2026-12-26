@@ -126,7 +126,7 @@ async fn stalled_source_leaves_reads_flowing(runtime: Rc<Runtime>, client: &Clie
 	let source_host = client.session().host();
 	let root = client
 		.session()
-		.spawn_owned(move |_, _| {
+		.spawn(move |_, _| {
 			*pending.borrow_mut() = Some(source_host.defer_turn().map_err(|e| e.to_string())?);
 			Ok(Argument::Void)
 		})
@@ -210,7 +210,7 @@ async fn aborted(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Pat
 	let source_host = client.session().host();
 	let root = client
 		.session()
-		.spawn_owned(move |_, _| {
+		.spawn(move |_, _| {
 			*pending.borrow_mut() = Some(source_host.defer_turn().map_err(|e| e.to_string())?);
 			Ok(Argument::Void)
 		})
@@ -265,7 +265,7 @@ async fn scoped_sources(client: &Client<HostPlatform>) {
 	let received = held.clone();
 	let receiver = client
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			if verb != "putFiles" {
 				return Err("fixture method".into());
@@ -338,7 +338,7 @@ async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: O
 	let content = bytes.clone();
 	let root = client
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			let [Argument::Integer(offset), Argument::Integer(length)] = args else {
 				return Err("source arguments".into());
@@ -458,7 +458,7 @@ async fn pressure(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Pa
 	let source_host = client.session().host();
 	let root = client
 		.session()
-		.spawn_owned(move |_, _| {
+		.spawn(move |_, _| {
 			let reply = source_host.defer_turn().map_err(|e| e.to_string())?;
 			pending.borrow_mut().push(reply);
 			Ok(Argument::Void)

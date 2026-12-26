@@ -487,21 +487,20 @@ unsafe extern "C" fn on_ffi_event(ctx: *mut c_void, event: *const ffi::GlowcapTr
 /// partner knows it by and the only one two producers can agree on.
 pub fn enable_trace(sink: TraceSink, self_label: Option<&str>) -> impl FnOnce() + use<> {
 	let installation = Rc::new(());
-	let hosts = STATE.with(|state| {
+	// A replaced sink leaves the registry before it drops: what it captured may release a Host, which borrows
+	// the registry again.
+	let (replaced, cookies) = STATE.with(|state| {
 		let mut state = state.borrow_mut();
 		state.installation = Some(Rc::clone(&installation));
-		state.sink = Some(Rc::from(sink));
+		let replaced = state.sink.replace(Rc::from(sink));
 		state.self_label = self_label.map(str::to_string);
 		state.t0 = Instant::now();
-		state.hosts.iter().map(|h| (h.raw, h.cookie)).collect::<Vec<_>>()
+		(replaced, state.hosts.iter().map(|h| h.cookie).collect())
 	});
-	for (raw, cookie) in hosts {
-		// SAFETY: `raw` is a handle `attach_host` registered, live until `detach_host`; `on_ffi_event` matches the
-		// callback signature, and `cookie` is an integer ctx the callback never dereferences.
-		unsafe { ffi::glowcap_host_set_trace(raw, Some(on_ffi_event), cookie as *mut c_void) };
-	}
+	drop(replaced);
+	install_tap(cookies);
 	move || {
-		let hosts = STATE.with(|state| {
+		let retired = STATE.with(|state| {
 			let mut state = state.borrow_mut();
 			if !state
 				.installation
@@ -511,16 +510,32 @@ pub fn enable_trace(sink: TraceSink, self_label: Option<&str>) -> impl FnOnce() 
 				return None;
 			}
 			state.installation = None;
-			state.sink = None;
-			Some(state.hosts.iter().map(|h| h.raw).collect::<Vec<_>>())
+			Some((state.sink.take(), state.hosts.iter().map(|h| h.raw).collect::<Vec<_>>()))
 		});
-		let Some(hosts) = hosts else {
+		let Some((sink, hosts)) = retired else {
 			return;
 		};
+		// Clearing a tap calls nothing back, so every handle read above is still registered.
 		for raw in hosts {
 			// SAFETY: `raw` is a handle `attach_host` registered, live until `detach_host`; a null callback clears the
 			// tap, and the null ctx is never read.
 			unsafe { ffi::glowcap_host_set_trace(raw, None, std::ptr::null_mut()) };
+		}
+		drop(sink);
+	}
+}
+
+/// Install the tap on each Host in `cookies` that is still registered. Installing replays the Host's active
+/// sessions into the sink, and a sink may release a Host, so each handle is read from the registry just
+/// before its own call.
+fn install_tap(cookies: Vec<usize>) {
+	for cookie in cookies {
+		let raw = STATE.with(|state| state.borrow().hosts.iter().find(|h| h.cookie == cookie).map(|h| h.raw));
+		if let Some(raw) = raw {
+			// SAFETY: `raw` is a handle `attach_host` registered and `detach_host` has not removed, read with no
+			// callback since; `on_ffi_event` matches the callback signature, and `cookie` is an integer ctx the
+			// callback never dereferences.
+			unsafe { ffi::glowcap_host_set_trace(raw, Some(on_ffi_event), cookie as *mut c_void) };
 		}
 	}
 }
@@ -577,64 +592,4 @@ pub(crate) fn detach_host(raw: *mut ffi::GlowcapHost) {
 }
 
 #[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn an_old_uninstall_cannot_disable_its_replacement() {
-		let uninstall_old = enable_trace(Box::new(|_| {}), None);
-		let uninstall_current = enable_trace(Box::new(|_| {}), None);
-		uninstall_old();
-		STATE.with(|state| assert!(state.borrow().sink.is_some()));
-		uninstall_current();
-		STATE.with(|state| assert!(state.borrow().sink.is_none()));
-	}
-
-	#[test]
-	fn trace_cookies_wrap_without_using_zero() {
-		let mut state = TraceState {
-			sink: None,
-			installation: None,
-			self_label: None,
-			t0: Instant::now(),
-			hosts: Vec::new(),
-			next_cookie: usize::MAX,
-		};
-		assert_eq!(allocate_trace_cookie(&mut state), usize::MAX);
-		assert_eq!(allocate_trace_cookie(&mut state), 1);
-	}
-
-	#[test]
-	fn malformed_ffi_trace_is_contained_and_reported() {
-		let context = Rc::new(crate::ContextInner::new().unwrap());
-		let cookie = STATE.with(|state| {
-			let mut state = state.borrow_mut();
-			let cookie = allocate_trace_cookie(&mut state);
-			state.sink = Some(Rc::new(|_| {}));
-			state.hosts.push(TracedHost {
-				raw: std::ptr::null_mut(),
-				cookie,
-				designator: "test".into(),
-				context: Rc::clone(&context),
-				diagnostic_id: 17,
-			});
-			cookie
-		});
-		// SAFETY: `GlowcapTraceEvent` is a plain C struct of integers and null pointers; all-zero is a valid value.
-		let mut event: ffi::GlowcapTraceEvent = unsafe { core::mem::zeroed() };
-		event.kind = u32::MAX;
-		// SAFETY: `event` is a live local borrowed for the call, which the callback only reads; `cookie` is the integer
-		// ctx it expects, never dereferenced.
-		unsafe { on_ffi_event(cookie as *mut c_void, &event) };
-		let failure = context.next_failure().unwrap().expect("decoder failure is retained");
-		assert_eq!(failure.operation, "trace.decode");
-		assert_eq!(failure.scope, crate::FailureScope::Host);
-		assert_eq!(failure.scope_id, 17);
-		assert!(failure.primary_message.contains("unknown trace event kind"));
-		STATE.with(|state| {
-			let mut state = state.borrow_mut();
-			state.sink = None;
-			state.hosts.retain(|host| host.cookie != cookie);
-		});
-	}
-}
+mod tests;

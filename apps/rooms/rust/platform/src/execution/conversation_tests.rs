@@ -86,7 +86,7 @@ async fn scenario() {
 	};
 	let line_record = record("line", calls.clone());
 	let line = accepted
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			line_record(verb, args);
 			match verb {
@@ -101,7 +101,7 @@ async fn scenario() {
 	let (tx, mut acknowledgements) = tokio::sync::mpsc::channel(1);
 	let (seen, discarded, delayed, actor_host) = (bytes.clone(), discard_count.clone(), delay.clone(), host.clone());
 	let upload = accepted
-		.spawn_owned(move |verb, args| match verb.ok_or("fixture requires a method")? {
+		.spawn(move |verb, args| match verb.ok_or("fixture requires a method")? {
 			"write" => {
 				assert_eq!(args.len(), 1);
 				let chunk = args[0].as_bytes().unwrap();
@@ -126,7 +126,7 @@ async fn scenario() {
 	let upload_ref = upload.clone();
 	let seat_record = record("seat", calls.clone());
 	let seat = accepted
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			seat_record(verb, args);
 			match verb {

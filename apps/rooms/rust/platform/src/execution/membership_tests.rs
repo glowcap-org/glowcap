@@ -73,7 +73,7 @@ async fn membership_scenario() {
 		let (seen, goodbye, started, actor_host) =
 			(calls.clone(), goodbye.clone(), goodbye_started.clone(), host.clone());
 		let seat = accepted
-			.spawn_owned(move |verb, args| {
+			.spawn(move |verb, args| {
 				let verb = verb.ok_or("fixture requires a method")?;
 				seen.borrow_mut().push((name, verb.to_owned()));
 				match verb {
@@ -98,7 +98,7 @@ async fn membership_scenario() {
 		let subject = if name == "alpha" {
 			Some(
 				accepted
-					.spawn_owned(|verb, args| {
+					.spawn(|verb, args| {
 						let verb = verb.ok_or("fixture requires a method")?;
 						assert_eq!(verb, membership::SET_SUBJECT);
 						let args: Vec<_> = args.iter().map(Argument::as_str).collect();

@@ -16,7 +16,7 @@ pub(super) async fn run(archive: &ClientArchive<HostPlatform>, client: &Client<H
 	let served = bytes.clone();
 	let source = client
 		.session()
-		.spawn_owned(move |verb, args| {
+		.spawn(move |verb, args| {
 			let verb = verb.ok_or("fixture requires a method")?;
 			let [Argument::Integer(offset), Argument::Integer(length)] = args else {
 				return Err("source arguments".into());

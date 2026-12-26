@@ -65,7 +65,7 @@ pub(in crate::server) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[
 					.map_err(|e| e.to_string())?
 					.ok_or("IRC gateway is reachable only over a session")?;
 				session
-					.spawn_owned(connection(shared.clone(), network))
+					.spawn(connection(shared.clone(), network))
 					.map(Argument::Reference)
 					.map_err(|e| e.to_string())
 			}

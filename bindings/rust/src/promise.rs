@@ -245,7 +245,8 @@ pub(crate) fn tell_target(
 					args_len,
 				)
 			}))?;
-			shared.host.schedule_kick()
+			shared.host.schedule_kick_or_record();
+			Ok(())
 		}
 	}
 }

@@ -156,7 +156,7 @@ impl<D: Deadline + Clone + 'static> Session<D> {
 		let observer = self
 			.client
 			.session()
-			.spawn_owned(move |verb, args| {
+			.spawn(move |verb, args| {
 				let callback = weak.upgrade().ok_or("Rooms session observer retired")?;
 				let mut callback = callback.try_borrow_mut().map_err(|_| "Rooms observer was reentered")?;
 				match verb {

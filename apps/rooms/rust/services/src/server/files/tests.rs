@@ -28,7 +28,7 @@ async fn reissuing_retired_line_files_does_not_grow_reader_inventory() {
 		let minted = Cell::new(0);
 		let mint = || {
 			minted.set(minted.get() + 1);
-			session.spawn_owned(|_, _| Ok(Argument::Void))
+			session.spawn(|_, _| Ok(Argument::Void))
 		};
 		let mut expired = Vec::new();
 		for _ in 0..16 {

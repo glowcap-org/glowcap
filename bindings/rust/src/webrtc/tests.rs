@@ -65,7 +65,17 @@ struct Recorder {
 	/// A loopback authority: each local candidate hands an offer back to this
 	/// netlayer from inside the callback.
 	loopback: RefCell<Option<std::rc::Weak<State>>>,
+	/// What the authority does from inside `on_candidate`, before it returns.
+	while_subscribing: Cell<Subscribing>,
 	offer: Offer,
+}
+
+#[derive(Clone, Copy)]
+enum Subscribing {
+	Nothing,
+	/// The library ends the exchange on a candidate the authority already held.
+	Ends,
+	Panics,
 }
 
 impl Recorder {
@@ -79,6 +89,7 @@ impl Recorder {
 			reject_answers: Cell::new(false),
 			reject_candidates: Cell::new(false),
 			loopback: RefCell::new(None),
+			while_subscribing: Cell::new(Subscribing::Nothing),
 			offer,
 		})
 	}
@@ -125,8 +136,16 @@ impl SignalingAuthority for Recorder {
 		Ok(())
 	}
 
-	fn on_candidate(&self, _exchange: u64, _target: Target<'_>, _sink: Box<dyn Fn(String)>) -> Box<dyn FnOnce()> {
+	fn on_candidate(&self, exchange: u64, _target: Target<'_>, _sink: Box<dyn Fn(String)>) -> Box<dyn FnOnce()> {
 		self.subscribed.set(self.subscribed.get() + 1);
+		match self.while_subscribing.get() {
+			Subscribing::Nothing => {}
+			Subscribing::Ends => {
+				let state = self.loopback.borrow().as_ref().and_then(std::rc::Weak::upgrade).unwrap();
+				done(state.ctx(), exchange);
+			}
+			Subscribing::Panics => panic!("the authority panicked while subscribing"),
+		}
 		let disposed = Rc::clone(&self.disposed);
 		Box::new(move || disposed.set(disposed.get() + 1))
 	}
@@ -334,11 +353,11 @@ fn trampolines_carry_one_exchange_from_offer_to_done() {
 }
 
 #[test]
-fn a_dial_outside_a_local_set_is_refused_and_unsubscribed() {
+fn a_dial_outside_a_local_set_is_refused_before_it_subscribes() {
 	let _record = failure_record();
 	let (recorder, _verbs, state) = state(Offer::Pending);
 	assert_eq!(offer(state.ctx(), 1, "peer", "sdp"), 1);
-	assert_eq!(recorder.disposed.get(), 1);
+	assert_eq!(recorder.subscribed.get(), 0, "a dial with no task subscribes to nothing");
 	assert_eq!(state.open_exchanges(), 0);
 }
 
@@ -483,6 +502,36 @@ fn an_accepted_offer_subscribes_the_offerer_until_done() {
 	assert_eq!(state.open_exchanges(), 0);
 	done(ctx, ACCEPT);
 	assert_eq!(recorder.disposed.get(), 1, "a second done disposes nothing");
+}
+
+#[test]
+fn an_exchange_that_ends_while_subscribing_leaves_no_row_and_no_subscription() {
+	let (recorder, _verbs, state) = state(Offer::Pending);
+	*recorder.loopback.borrow_mut() = Some(Rc::downgrade(&state));
+	recorder.while_subscribing.set(Subscribing::Ends);
+	assert_eq!(state.provide_offer("offerer", "offer-sdp").unwrap(), ACCEPT);
+	assert_eq!(state.open_exchanges(), 0, "the row would outlive its exchange");
+	assert_eq!(recorder.disposed.get(), 1);
+
+	on_local_set(async {
+		assert_eq!(offer(state.ctx(), 1, "peer", "sdp"), 0);
+		assert_eq!(state.open_exchanges(), 0);
+		assert_eq!(recorder.disposed.get(), 2);
+		tokio::task::yield_now().await;
+		assert!(recorder.offers.borrow().is_empty(), "an ended dial sends no offer");
+	});
+}
+
+#[test]
+fn an_authority_that_panics_while_subscribing_refuses_the_dial_and_sends_no_offer() {
+	let (recorder, _verbs, state) = state(Offer::Pending);
+	recorder.while_subscribing.set(Subscribing::Panics);
+	on_local_set(async {
+		assert_eq!(offer(state.ctx(), 1, "peer", "sdp"), 1);
+		assert_eq!(state.open_exchanges(), 0);
+		tokio::task::yield_now().await;
+		assert!(recorder.offers.borrow().is_empty());
+	});
 }
 
 #[test]

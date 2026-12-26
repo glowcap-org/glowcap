@@ -163,9 +163,9 @@ reference).
   Cancelling the session that started a local call may close that call before
   its answer arrives.
 
-`spawn_owned` gives an actor a shared Rust-owned local root: the last `Ref` clone
-queues its release, independently of distributed GC. Ordinary `spawn` requires
-explicit release.
+`Session::spawn` and `Host::spawn` return a `Ref` that owns the actor's local
+root: dropping the last clone queues its release, independently of distributed
+GC. An actor a partner still holds stays alive until the partner drops it.
 
 ### Hosting sessions
 

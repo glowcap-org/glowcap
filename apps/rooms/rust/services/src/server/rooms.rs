@@ -252,7 +252,7 @@ fn subscribe(
 	// filed; a refusal drops them unfilled and nothing is orphaned.
 	let membership = Rc::new(Cell::new(None));
 	let seat = session
-		.spawn_owned(seat::seat(shared.clone(), entrance.room.clone(), membership.clone()))
+		.spawn(seat::seat(shared.clone(), entrance.room.clone(), membership.clone()))
 		.map_err(|e| e.to_string())?;
 	// A participant is handed the subject facet and the files facet; an
 	// observer holds neither, and a client draws its controls from what it
@@ -261,7 +261,7 @@ fn subscribe(
 		rooms_application::room::policy::MembershipKind::Participant => (
 			Some(
 				session
-					.spawn_owned(lines::subject(
+					.spawn(lines::subject(
 						shared.clone(),
 						entrance.room.clone(),
 						membership.clone(),
@@ -270,7 +270,7 @@ fn subscribe(
 			),
 			Some(
 				session
-					.spawn_owned(files::facet(shared.clone(), entrance.room.clone(), membership.clone()))
+					.spawn(files::facet(shared.clone(), entrance.room.clone(), membership.clone()))
 					.map_err(|e| e.to_string())?,
 			),
 		),
@@ -395,13 +395,13 @@ pub(super) fn directory_verb(
 				.session(connection)
 				.ok_or("a room is reachable only over a session")?;
 			let room = session
-				.spawn_owned(entrance(shared.clone(), opening.entrance))
+				.spawn(entrance(shared.clone(), opening.entrance))
 				.map_err(|e| e.to_string())?;
 			match opening.bootstrap {
 				None => Ok(Argument::Reference(room)),
 				Some(bootstrap) => {
 					let bootstrap = session
-						.spawn_owned(authority::bootstrap(shared.clone(), bootstrap.name, bootstrap.managed))
+						.spawn(authority::bootstrap(shared.clone(), bootstrap.name, bootstrap.managed))
 						.map_err(|e| e.to_string())?;
 					Ok(Argument::List(vec![
 						Argument::Reference(room),
@@ -427,12 +427,12 @@ pub(super) fn directory_verb(
 			let session = || selection::session(&state, connection);
 			match selection::select(&state, by)? {
 				Selected::Foreign(room) => return Ok(Argument::Reference(room)),
-				Selected::Irc(publication) => session()?.spawn_owned(super::irc::rooms::entrance(
+				Selected::Irc(publication) => session()?.spawn(super::irc::rooms::entrance(
 					shared.clone(),
 					publication,
 					rooms_application::room::policy::MembershipKind::Participant,
 				)),
-				Selected::Local(found) => session()?.spawn_owned(entrance(shared.clone(), found)),
+				Selected::Local(found) => session()?.spawn(entrance(shared.clone(), found)),
 			}
 			.map(Argument::Reference)
 			.map_err(|e| e.to_string())
@@ -483,6 +483,6 @@ pub(super) fn invitation_entrance(
 	entrance: Entrance,
 ) -> Result<Ref, String> {
 	session
-		.spawn_owned(self::entrance(shared.clone(), entrance))
+		.spawn(self::entrance(shared.clone(), entrance))
 		.map_err(|e| e.to_string())
 }

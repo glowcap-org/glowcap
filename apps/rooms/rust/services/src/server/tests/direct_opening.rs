@@ -33,7 +33,7 @@ async fn rooms_server_one_introduction_call_waits_for_its_inbox() {
 			.id;
 		let mut bob_name = bob_dir.registration();
 		let bob_id = bob_name.register("Bob", "127.0.0.1:9", None).await.unwrap().id;
-		let inbox = alice.session().spawn_owned(|_, _| Ok("one opening".into())).unwrap();
+		let inbox = alice.session().spawn(|_, _| Ok("one opening".into())).unwrap();
 		let introducing = introduce(&bob, &bob_dir, &alice_id, "one-opening");
 		let asked = alice_name.next().await.unwrap().unwrap();
 		assert_eq!(asked.registration, bob_id);
@@ -110,7 +110,7 @@ async fn held_introductions_at_their_cap_leave_room_for_the_offer_that_settles_o
 			.await
 			.unwrap()
 			.id;
-		let inbox = alice.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let inbox = alice.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 		let mut callers = Vec::new();
 		let mut waiting = Vec::new();
 		for caller in 0..MAX_OUTSTANDING / MAX_PER_CALLER {
@@ -269,7 +269,7 @@ async fn introduction_capacity_refusal_preserves_admission_and_retirement_settle
 			.id;
 		let mut bob_name = bob_dir.registration();
 		let bob_id = bob_name.register("Bob", "127.0.0.1:9", None).await.unwrap().id;
-		let inbox = alice.session().spawn_owned(|_, _| Ok(Argument::Void)).unwrap();
+		let inbox = alice.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 		let mut waiting = std::collections::VecDeque::new();
 		for index in 0..32 {
 			let opening = index.to_string();
