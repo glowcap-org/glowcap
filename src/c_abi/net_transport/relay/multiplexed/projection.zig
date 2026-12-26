@@ -366,6 +366,8 @@ pub fn Projection(
                 const failure = listener.claimFailure() orelse foundation.FailureChain.init(error.ConnectionLost);
                 return c.transport_provider.failProviderChain(out_failure, GLOWCAP_ERR_IO, failure, failure_projection.release);
             }
+            // Taking the arrival restores the reactor's interest in the next.
+            if (!listener.accept_armed.swap(true, .acq_rel)) listener.runtime.signalControl();
             const acceptable = listener.raw.waitAcceptable(0) catch |err| {
                 const failure = listener.raw.takeFailure() orelse foundation.FailureChain.init(err);
                 return c.transport_provider.failProviderChain(out_failure, GLOWCAP_ERR_IO, failure, failure_projection.release);

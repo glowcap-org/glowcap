@@ -138,10 +138,14 @@ test "relay C accept publishes payload buffered by the registered listener" {
         table.finish_listen.?(table.ctx, route_id, &listener, &failure),
     );
     _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_ACCEPT);
+    // One arrival is one record: nothing repeats while it waits to be taken.
+    try harness.expectQuiet(io, table, 10);
 
     var conn: u64 = 0;
     try std.testing.expectEqual(c.GLOWCAP_OK, table.finish_accept.?(listener, &conn, &failure));
     _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_READABLE);
+    // The same holds for input that waits to be read.
+    try harness.expectQuiet(io, table, 10);
     var payload: [11]u8 = undefined;
     try std.testing.expectEqual(
         @as(isize, payload.len),

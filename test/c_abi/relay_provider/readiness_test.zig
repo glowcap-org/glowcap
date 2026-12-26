@@ -89,3 +89,25 @@ test "relay readiness exposes a malformed buffered frame immediately" {
     try std.testing.expect(!rejected.signal_ready);
     try std.testing.expectEqualStrings("ProtocolViolation", state.claimFailure().?.primaryName());
 }
+
+test "relay read interest is dropped by a published READABLE and restored by the next read" {
+    var buffer: [2048]u8 = undefined;
+    var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .blocked = false };
+    carrier.reader = .fixed(&.{ 0x82, 1, 'x' });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+    var state = State.init(.{ .stream = &stream });
+    const in = std.posix.POLL.IN;
+    try std.testing.expectEqual(@as(?c_short, in), state.pollInterestLocked());
+
+    _ = state.reactLocked(in);
+    // The driver has not read, so the same input must not wake the reactor.
+    try std.testing.expectEqual(@as(?c_short, 0), state.pollInterestLocked());
+
+    var dest: [1]u8 = undefined;
+    const read = state.tryReadLocked(&dest);
+    try std.testing.expectEqual(@as(isize, 1), read.count);
+    try std.testing.expect(read.signal_control);
+    try std.testing.expectEqual(@as(?c_short, in), state.pollInterestLocked());
+    try std.testing.expect(!state.tryReadLocked(&dest).signal_control);
+}
