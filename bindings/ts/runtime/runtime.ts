@@ -1,5 +1,5 @@
 import { dialWithConnector } from "./dial.ts";
-import { DriverLoop } from "./driver_loop.ts";
+import { DriverLoop, loopTierAvailable, loopUnavailable } from "./driver_loop.ts";
 import { GlowcapError, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
 import type { HostOptions } from "./host.ts";
@@ -74,10 +74,13 @@ export class Runtime {
 	}
 
 	/** Open one Host with the explicitly selected transports. An adopted Host
-	 * becomes owned by this Runtime and closes with it. */
+	 * becomes owned by this Runtime and closes with it. Providers run on the
+	 * driver loop, so a runtime that cannot park one refuses them before it
+	 * creates or adopts a Host. */
 	static async open(options: RuntimeOptions): Promise<Runtime> {
 		await ensureRuntimeReady();
 		const { adoptHost, providers, handshakeTimeoutMs: budget = HANDSHAKE_TIMEOUT_MS } = options;
+		if (providers != null && !loopTierAvailable()) throw loopUnavailable("transport providers");
 		const handshakeTimeoutMs = handshakeBudgetMs(budget);
 		const host = adoptHost ?? new Host(options.seed, options);
 		try {

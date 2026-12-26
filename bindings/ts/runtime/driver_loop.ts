@@ -17,7 +17,9 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
+import { INVALID_ARGUMENT } from "@glowcap/abi";
 import { type DriverLoopOptions, encodeDriverOptions } from "./driver_loop/options.ts";
+import { GlowcapError } from "./errors.ts";
 import { Host, type HostOptions } from "./host.ts";
 import { checkDriver } from "./internal/driver_failure.ts";
 import { loopS } from "./internal/ffi/driver.ts";
@@ -36,6 +38,12 @@ export function loopTierAvailable(): boolean {
 	} catch {
 		return false; // runtime not ready: the caller's own FFI use will say so
 	}
+}
+
+/** The refusal every surface that needs a parked loop shares on a runtime that
+ * cannot park one. `what` names the refused surface in the plural. */
+export function loopUnavailable(what: string): GlowcapError {
+	return new GlowcapError(INVALID_ARGUMENT, `${what} require a runtime that can park the loop`);
 }
 
 /** The generic registrar surface transport archives consume. Package
