@@ -6,6 +6,7 @@ use crate::ffi_handles::drain_records;
 use crate::conn::*;
 use crate::signaling::*;
 use std::io::{Read, Write};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 mod farewell;
@@ -18,168 +19,100 @@ fn test_endpoint_new(config: *const GlowcapWebrtcEndpointConfig) -> *mut Glowcap
 	unsafe { glowcap_webrtc_sidecar_endpoint_new(config) }
 }
 
-fn full_inbound() -> Arc<(Mutex<Inbound>, Condvar)> {
-	Arc::new((
-		Mutex::new(Inbound {
-			packets: VecDeque::new(),
-			charged_bytes: INBOUND_BUFFER_BOUND,
-			closed: false,
-			failed: false,
-		}),
-		Condvar::new(),
-	))
-}
-
-fn empty_inbound() -> Inbound {
-	Inbound {
-		packets: VecDeque::new(),
-		charged_bytes: 0,
-		closed: false,
-		failed: false,
-	}
-}
-
 fn assert_no_signal_text(ptr: *const u8, len: usize) {
 	// SAFETY: `signal_text` refuses a null pointer or an oversized length before it borrows anything; for any other
 	// pair this helper's callers pass the pointer and length of a local array or `Vec` that is live for the call.
 	assert!(unsafe { signal_text(ptr, len) }.is_none());
 }
 
-fn test_shared(
-	id: usize,
-	inbound: Arc<(Mutex<Inbound>, Condvar)>,
-	open: Arc<Mutex<OpenGate>>,
-	drained: Arc<Notify>,
-	readiness: Arc<Readiness>,
-) -> Arc<PeerShared> {
+fn test_shared(id: usize) -> Arc<PeerShared> {
 	let rt = tokio::runtime::Builder::new_multi_thread()
 		.worker_threads(1)
 		.enable_all()
 		.build()
 		.unwrap();
-	Arc::new(PeerShared {
-		endpoint: Arc::new(EndpointInner {
-			rt: RuntimeOwner::new(rt),
-			close_tasks: Arc::new(TaskBarrier::new()),
-			readiness,
-			driver_readiness: Mutex::new(None),
-			next_peer_id: AtomicUsize::new(id + 1),
-			ice_servers: Vec::new(),
-			include_loopback: true,
-		}),
-		id,
-		close_started: AtomicBool::new(false),
-		pc: Mutex::new(None),
-		dc: Mutex::new(None),
-		inbound,
-		drained,
-		outbound: Arc::new(Mutex::new(Outbound {
-			packets: VecDeque::new(),
-			queued_bytes: 0,
-			closed: false,
-		})),
-		outbound_ready: Arc::new(Notify::new()),
-		outbound_sent: Notify::new(),
-		partner_reachable: AtomicBool::new(false),
-		retired: watch::Sender::new(false),
-		open,
-		local_candidates: Arc::new(Mutex::new(CandidateQueue::new())),
-		remote_candidates: Mutex::new(RemoteCandidates {
-			description_set: false,
-			early: CandidateQueue::new(),
-		}),
-	})
-}
-
-#[tokio::test]
-async fn a_full_buffer_makes_the_next_message_wait_for_the_reader() {
-	// Without this the far peer could send for as long as it liked and the
-	// buffer would keep growing, so one partner could exhaust our memory.
-	let inbound = full_inbound();
-	let drained = Arc::new(Notify::new());
-
-	let waiting = tokio::spawn({
-		let inbound = inbound.clone();
-		let drained = drained.clone();
-		async move { await_inbound_room(&inbound, &drained, 1).await }
+	let endpoint = Arc::new(EndpointInner {
+		rt: RuntimeOwner::new(rt),
+		close_tasks: Arc::new(TaskBarrier::new()),
+		readiness: Readiness::new().unwrap(),
+		driver_readiness: Mutex::new(None),
+		next_peer_id: AtomicUsize::new(id + 1),
+		ice_servers: Vec::new(),
+		include_loopback: true,
 	});
-
-	// Still parked: nothing has read yet.
-	tokio::time::sleep(Duration::from_millis(50)).await;
-	assert!(!waiting.is_finished());
-
-	// A receive frees space, exactly as `conn_try_receive_packet` does.
-	inbound.0.lock().unwrap().charged_bytes -= 1024;
-	drained.notify_one();
-	assert!(waiting.await.unwrap());
+	Arc::new(PeerShared::new(endpoint, id))
 }
 
-#[tokio::test]
-async fn a_message_waits_until_the_whole_message_fits_under_the_inbound_bound() {
-	let inbound = Arc::new((
-		Mutex::new(Inbound {
-			packets: VecDeque::new(),
-			charged_bytes: INBOUND_BUFFER_BOUND - Inbound::charge(16) + 8,
-			closed: false,
-			failed: false,
-		}),
-		Condvar::new(),
-	));
-	let drained = Arc::new(Notify::new());
+#[derive(Default)]
+struct Woken(AtomicBool);
 
-	let waiting = tokio::spawn({
-		let inbound = inbound.clone();
-		let drained = drained.clone();
-		async move { await_inbound_room(&inbound, &drained, 16).await }
-	});
-
-	tokio::time::sleep(Duration::from_millis(50)).await;
-	assert!(!waiting.is_finished());
-
-	inbound.0.lock().unwrap().charged_bytes -= 8;
-	drained.notify_one();
-	assert!(waiting.await.unwrap());
+impl Wake for Woken {
+	fn wake(self: Arc<Self>) {
+		self.0.store(true, Ordering::Relaxed);
+	}
 }
 
-#[tokio::test]
-async fn an_oversized_message_cannot_enter_inbound_staging() {
-	let inbound = Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new()));
-	let drained = Notify::new();
-
-	assert!(!await_inbound_room(&inbound, &drained, INBOUND_BUFFER_BOUND + 1).await);
+impl Woken {
+	fn take(&self) -> bool {
+		self.0.swap(false, Ordering::Relaxed)
+	}
 }
 
-#[tokio::test]
-async fn closing_releases_a_message_that_was_waiting_for_room() {
-	// Otherwise the handler parks forever on a channel nobody will drain.
-	let inbound = full_inbound();
-	let drained = Arc::new(Notify::new());
+#[test]
+fn a_message_waits_until_the_whole_message_fits_under_the_inbound_bound() {
+	let shared = test_shared(7);
+	let charge = Inbound::charge(16);
+	shared.inbound.lock().unwrap().charged_bytes = INBOUND_BUFFER_BOUND;
+	let mut waiting = std::pin::pin!(stage_inbound(&shared, BytesMut::zeroed(16)));
+	let woken = Arc::new(Woken::default());
+	let waker = Waker::from(woken.clone());
+	let mut cx = Context::from_waker(&waker);
+	assert!(waiting.as_mut().poll(&mut cx).is_pending());
 
-	let waiting = tokio::spawn({
-		let inbound = inbound.clone();
-		let drained = drained.clone();
-		async move { await_inbound_room(&inbound, &drained, 1).await }
-	});
+	// One byte short is still full for this packet.
+	shared.inbound.lock().unwrap().charged_bytes -= charge - 1;
+	shared.drained.notify_one();
+	assert!(woken.take());
+	assert!(waiting.as_mut().poll(&mut cx).is_pending());
+	shared.inbound.lock().unwrap().charged_bytes -= 1;
+	shared.drained.notify_one();
+	assert!(woken.take());
+	assert_eq!(waiting.poll(&mut cx), Poll::Ready(Admission::Readable));
+	let state = shared.inbound.lock().unwrap();
+	assert_eq!(state.charged_bytes, INBOUND_BUFFER_BOUND);
+	assert_eq!(state.packets.len(), 1);
+}
 
-	tokio::time::sleep(Duration::from_millis(50)).await;
-	assert!(!waiting.is_finished());
-
-	let open = Arc::new(Mutex::new(OpenGate {
-		open: false,
-		closed: false,
-		failed: false,
-	}));
-	let readiness = Readiness::new().unwrap();
-	let shared = test_shared(7, inbound.clone(), open, drained, readiness);
+#[test]
+fn closing_releases_a_message_that_was_waiting_for_room() {
+	let shared = test_shared(7);
+	shared.inbound.lock().unwrap().charged_bytes = INBOUND_BUFFER_BOUND;
+	let mut waiting = std::pin::pin!(stage_inbound(&shared, BytesMut::zeroed(1)));
+	let woken = Arc::new(Woken::default());
+	let waker = Waker::from(woken.clone());
+	let mut cx = Context::from_waker(&waker);
+	assert!(waiting.as_mut().poll(&mut cx).is_pending());
 	publish_peer_closed(&shared);
-	assert!(!waiting.await.unwrap());
+	assert!(woken.take());
+	assert_eq!(waiting.poll(&mut cx), Poll::Ready(Admission::Discarded));
+	assert!(shared.inbound.lock().unwrap().packets.is_empty());
 }
 
-#[tokio::test]
-async fn a_buffer_with_room_does_not_wait() {
-	let inbound = Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new()));
-	let drained = Notify::new();
-	assert!(await_inbound_room(&inbound, &drained, 1).await);
+#[test]
+fn inbound_staging_refuses_oversize_and_only_queues_whole_nonempty_packets() {
+	let shared = test_shared(7);
+	let mut cx = Context::from_waker(Waker::noop());
+	for (size, outcome) in [
+		(MAX_PACKET_BYTES + 1, Admission::Oversized),
+		(0, Admission::Discarded),
+		(MAX_PACKET_BYTES, Admission::Readable),
+	] {
+		let stage = std::pin::pin!(stage_inbound(&shared, BytesMut::zeroed(size)));
+		assert_eq!(stage.poll(&mut cx), Poll::Ready(outcome));
+	}
+	let state = shared.inbound.lock().unwrap();
+	assert_eq!(state.charged_bytes, Inbound::charge(MAX_PACKET_BYTES));
+	assert_eq!(state.packets.len(), 1);
 }
 
 #[test]
@@ -199,22 +132,12 @@ fn readiness_coalesces_bits_per_stable_peer() {
 
 #[test]
 fn signaling_and_driver_readiness_are_independent_subscriptions() {
-	let signaling = Readiness::new().unwrap();
-	let shared = test_shared(
-		7,
-		Arc::new((Mutex::new(Inbound { ..empty_inbound() }), Condvar::new())),
-		Arc::new(Mutex::new(OpenGate {
-			open: false,
-			closed: false,
-			failed: false,
-		})),
-		Arc::new(Notify::new()),
-		signaling.clone(),
-	);
+	let shared = test_shared(7);
+	let signaling = &shared.endpoint.readiness;
 	let driver = shared.endpoint.driver_readiness().unwrap();
 
 	shared.endpoint.signal(7, EV_CANDIDATE | EV_OPEN);
-	let event = drain_records(&signaling, 1);
+	let event = drain_records(signaling, 1);
 	assert_eq!(event.len(), 1);
 	assert_eq!(event[0].events, EV_CANDIDATE | EV_OPEN);
 	let event = drain_records(&driver, 1);
@@ -251,7 +174,7 @@ fn the_exported_readiness_half_cannot_be_written() {
 
 #[test]
 fn inbound_packet_read_preserves_boundaries() {
-	let mut state = empty_inbound();
+	let mut state = Inbound::default();
 	state.push(BytesMut::from(&b"abc"[..]));
 	let mut short = [std::mem::MaybeUninit::<u8>::uninit(); 2];
 	assert_eq!(take_inbound_packet(&mut state, &mut short), BUFFER_TOO_SMALL as isize);
@@ -271,7 +194,7 @@ fn one_byte_messages_fill_the_inbound_bound_by_their_packet_charge() {
 	// The far peer picks the message size. Counting payload alone would admit
 	// one packet per byte of the bound, each with its own queue entry and heap
 	// block.
-	let mut state = empty_inbound();
+	let mut state = Inbound::default();
 	while state.has_room(1) {
 		state.push(BytesMut::from(&b"x"[..]));
 	}
@@ -291,11 +214,7 @@ fn loopback_binding_is_additive() {
 
 #[test]
 fn outbound_admits_whole_packets_only() {
-	let mut state = Outbound {
-		packets: VecDeque::new(),
-		queued_bytes: 0,
-		closed: false,
-	};
+	let mut state = Outbound::default();
 	let too_large = vec![9u8; MAX_PACKET_BYTES + 1];
 	assert_eq!(enqueue_outbound(&mut state, &too_large), BUFFER_TOO_SMALL as isize);
 
