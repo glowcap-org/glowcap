@@ -44,9 +44,10 @@ pub(crate) struct IrohLoop {
 	netlayer: Arc<NetlayerRaw>,
 	pub(super) state: Arc<Mutex<LoopState>>,
 	task: Mutex<Option<tokio::task::JoinHandle<()>>>,
-	stop: AtomicBool,
+	/// Turns true once shutdown is requested. A watch keeps the value, so a
+	/// dispatcher that starts waiting after the request still sees it.
+	stop: watch::Sender<bool>,
 	next_request: AtomicUsize,
-	notify: Notify,
 }
 
 impl IrohLoop {
@@ -74,9 +75,8 @@ impl IrohLoop {
 			netlayer,
 			state: Arc::new(Mutex::new(LoopState::default())),
 			task: Mutex::new(None),
-			stop: AtomicBool::new(false),
+			stop: watch::Sender::new(false),
 			next_request: AtomicUsize::new(1),
-			notify: Notify::new(),
 		});
 		let runner = Arc::clone(&iloop);
 		// Made before the spawn, so a task cancelled before its first poll still
@@ -156,13 +156,12 @@ impl IrohLoop {
 	// (`Arc`-kept-alive), never a per-connection buffer. It returns `Ok` only
 	// after a requested shutdown.
 	async fn run(self: Arc<Self>, afd: AsyncFd<OwnedFd>) -> Result<()> {
+		let mut stop = self.stop.subscribe();
 		loop {
-			if self.stop.load(Ordering::Acquire) {
-				return Ok(());
-			}
 			tokio::select! {
 				biased;
-				_ = self.notify.notified() => continue, // shutdown asked; re-check stop
+				// The sender lives in `self`, so this wait ends only on a request.
+				_ = stop.wait_for(|stop| *stop) => return Ok(()),
 				guard = afd.readable() => match guard {
 					Ok(mut g) => {
 						// Clear the reactor's readiness BEFORE draining. The other
@@ -250,7 +249,7 @@ impl IrohLoop {
 	/// await point, never mid-`drain`, and the netlayer's `Arc` outlives the task,
 	/// so a freed endpoint is never drained.
 	fn request_shutdown(&self) {
-		self.stop.store(true, Ordering::Release);
+		self.stop.send_replace(true);
 		let requests: Vec<usize> = lock_iroh(&self.state, "iroh-loop-state-lock-poison")
 			.dials
 			.keys()
@@ -265,7 +264,6 @@ impl IrohLoop {
 			}
 		}
 		end_loop(&self.state, None);
-		self.notify.notify_waiters();
 	}
 
 	/// Request shutdown and join the dispatcher. Explicit owners use this
