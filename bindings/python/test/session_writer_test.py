@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from glowcap import Host, Locator, PendingWork, _pump, tcp
 from glowcap import _constants as _abi
@@ -15,6 +15,7 @@ from glowcap._errors import GlowcapError
 from glowcap._host_action_gen import Close, Flush
 from glowcap._session import Session
 from glowcap._session.writer import Outbound
+from held_channel import accept, dial, held_pair, retire, turns
 
 
 class _Owner:
@@ -26,14 +27,13 @@ class _Owner:
         self.events: list[str] = []
         self.tasks: list[asyncio.Task[None]] = []
 
-    async def flush_outbound(self) -> bool:
+    async def flush_outbound(self) -> None:
         self.events.append("flush")
         if self.gate is not None:
             await self.gate.wait()
         if self.failure is not None:
             self.events.append("retired")
             raise self.failure
-        return True
 
     def close_transport(self) -> None:
         self.events.append("close_transport")
@@ -78,79 +78,9 @@ class _SilentTransport:
         pass
 
 
-class _HeldChannel:
-    """One end of an in-memory stream. Once ``held`` is set, its writes collect
-    there, while ``unread`` is set, a write waits for the partner to read, once ``stuck`` is set, a write waits for the channel to close, and
-    once ``broken`` is set, a write raises it. ``close`` ends both reads."""
-
-    designator_scheme = _abi.DESIGNATOR_SCHEME_ADDRESS
-
-    def __init__(self) -> None:
-        self.inbound: asyncio.Queue[bytes | None] = asyncio.Queue()
-        self.partner: _HeldChannel | None = None
-        self.held: bytearray | None = None
-        self.unread: asyncio.Event | None = None
-        self.stuck = False
-        self.broken: OSError | None = None
-        self.closed = asyncio.Event()
-
-    async def read(self):
-        return await self.inbound.get()
-
-    def deliver_and_end(self) -> None:
-        """Hand the partner every held byte and the end of this stream at once."""
-        assert self.held is not None and self.partner is not None
-        self.partner.inbound.put_nowait(bytes(self.held))
-        self.partner.inbound.put_nowait(None)
-        self.held.clear()
-
-    async def write(self, data):
-        if self.broken is not None:
-            raise self.broken
-        if self.stuck:
-            await self.closed.wait()
-            raise OSError("channel closed")
-        if self.unread is not None:
-            await self.unread.wait()
-        if self.held is not None:
-            self.held += data
-        else:
-            self.partner.inbound.put_nowait(bytes(data))
-
-    def close(self):
-        self.closed.set()
-        if self.unread is not None:
-            self.unread.set()
-        self.inbound.put_nowait(None)
-        if self.partner is not None:
-            self.partner.inbound.put_nowait(None)
-
-
-def _held_pair() -> tuple[_HeldChannel, _HeldChannel]:
-    server_end, client_end = _HeldChannel(), _HeldChannel()
-    server_end.partner, client_end.partner = client_end, server_end
-    return server_end, client_end
-
-
-_ADDRESS = tcp.address_designator("127.0.0.1", 9015)
-
-
-def _accept(host: Host, channel: _HeldChannel):
-    return Session.establish_accepted(host, "tcp", _ADDRESS, channel, verified_channel_key=None)
-
-
-def _dial(host: Host, channel: _HeldChannel):
-    locator = Locator(_abi.TRANSPORT_TCP, _ADDRESS, {}, "boolean-false")
-    return Session.establish_dialed_locator(host, locator, channel, verified_channel_key=None)
-
-
-async def _retire(hosts: tuple[Host, ...], ends: tuple[_HeldChannel, ...], pending: list[asyncio.Future]) -> None:
-    """End a pair whatever its test left behind. A failure under test reaches
-    these joins too, and it must not replace the assertion that found it."""
-    for end in ends:
-        end.close()
-    await asyncio.gather(*(host.close() for host in hosts), return_exceptions=True)
-    await asyncio.gather(*pending, return_exceptions=True)
+# One reply of this passes an outbound mark of its length. Every other frame
+# these tests send stays under that mark.
+_FILLED = "x" * 4096
 
 
 class EndOfStreamTest(unittest.TestCase):
@@ -160,8 +90,8 @@ class EndOfStreamTest(unittest.TestCase):
     def test_a_reply_and_its_tells_are_written_after_the_partner_ends_its_stream(self) -> None:
         async def run() -> None:
             server, client = Host(), Host()
-            server_end, client_end = _held_pair()
-            accepted, dialed = await asyncio.gather(_accept(server, server_end), _dial(client, client_end))
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
             pending: list[asyncio.Future] = []
             try:
 
@@ -189,7 +119,7 @@ class EndOfStreamTest(unittest.TestCase):
                 self.assertEqual(heard, [0, 1, 2, 3, 4])
                 self.assertEqual(accepted.terminal_failures, ())
             finally:
-                await _retire((server, client), (server_end, client_end), pending)
+                await retire((server, client), (server_end, client_end), pending)
 
         asyncio.run(run())
 
@@ -202,12 +132,12 @@ class EndOfStreamTest(unittest.TestCase):
             # Any queued reply is at the high-water mark, so each write opens
             # room for the next held call.
             server.set_session_limits(outbound_high_water_bytes=1)
-            server_end, client_end = _held_pair()
+            server_end, client_end = held_pair()
             client_end.held = bytearray()
-            accepting = asyncio.ensure_future(_accept(server, server_end))
+            accepting = asyncio.ensure_future(accept(server, server_end))
             pending: list[asyncio.Future] = [accepting]
             try:
-                dialed = await asyncio.wait_for(_dial(client, client_end), 3)
+                dialed = await asyncio.wait_for(dial(client, client_end), 3)
                 fetches = [asyncio.ensure_future(dialed.fetch(name)) for name in names]
                 pending += fetches
                 await asyncio.sleep(0)
@@ -219,49 +149,189 @@ class EndOfStreamTest(unittest.TestCase):
                 await asyncio.wait_for(asyncio.gather(*fetches), 3)
                 self.assertEqual(accepted.terminal_failures, ())
             finally:
-                await _retire((server, client), (server_end, client_end), pending)
+                await retire((server, client), (server_end, client_end), pending)
 
         asyncio.run(run())
 
-    def test_output_the_partner_never_takes_fails_serve(self) -> None:
-        async def run(broken: OSError | None) -> None:
+    def test_the_failure_that_ends_a_session_carries_the_work_it_discarded(self) -> None:
+        async def run(high_water: int | None, cause: str, ended: str) -> None:
             server, client = Host(), Host()
-            server.publish("name", lambda _verb, _args: None)
-            server_end, client_end = _held_pair()
-            accepted, dialed = await asyncio.gather(_accept(server, server_end), _dial(client, client_end))
+            if high_water is not None:
+                server.set_session_limits(outbound_high_water_bytes=high_water)
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
             pending: list[asyncio.Future] = []
             try:
                 client_end.held = bytearray()
-                pending.append(asyncio.ensure_future(dialed.fetch("name")))
+                pending += [asyncio.ensure_future(dialed.fetch(f"name-{index}")) for index in range(6)]
                 await asyncio.sleep(0)
                 await dialed.written(dialed.request_flush())
-                server_end.broken = broken
-                server_end.stuck = broken is None
-                client_end.deliver_and_end()
+                asked = accepted.fetch("unanswered")
+                pending.append(asyncio.ensure_future(asked))
+                lost = OSError(ended) if ended != "deadline passed" else None
+                server_end.broken = lost if ended == "write failed" else None
+                server_end.stuck = True
+                server_end.inbound.put_nowait(bytes(client_end.held))
+                server_end.inbound.put_nowait(lost if ended == "read failed" else None)
 
                 with (
                     patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20),
                     self.assertRaises((OSError, GlowcapError)) as caught,
                 ):
                     await asyncio.wait_for(accepted.serve(), 3)
-                if broken is None:
-                    self.assertEqual(getattr(caught.exception, "code", None), _abi.ERR_TIMEOUT)
+                failure = caught.exception
+                if lost is None:
+                    self.assertEqual(getattr(failure, "code", None), _abi.ERR_TIMEOUT)
                 else:
-                    self.assertIs(caught.exception, broken)
-                self.assertEqual(accepted.terminal_failures, (caught.exception,))
+                    self.assertIs(failure, lost)
+                self.assertEqual(accepted.terminal_failures, (failure,))
+                (verdict,) = getattr(failure, "secondary", ())
+                self.assertEqual(verdict.code, _abi.ERR_SESSION)
+                self.assertIn(cause, str(verdict))
                 self.assertTrue(accepted.released)
                 self.assertTrue(server_end.closed.is_set())
+                # The retirement also settles what this side was waiting for.
+                with self.assertRaises(GlowcapError):
+                    await asyncio.wait_for(pending[-1], 3)
             finally:
-                await _retire((server, client), (server_end, client_end), pending)
+                await retire((server, client), (server_end, client_end), pending)
 
-        for broken in (OSError("write refused"), None):
-            with self.subTest("write failed" if broken else "deadline passed"):
-                asyncio.run(run(broken))
+        # At a mark of one byte the first reply holds the fetches behind it as
+        # input. Without a mark every fetch is answered and its reply queued.
+        for high_water, cause in ((1, "ReceivedInputDiscarded"), (None, "QueuedOutputDiscarded")):
+            for ended in ("deadline passed", "read failed", "write failed"):
+                with self.subTest(cause, ended=ended):
+                    asyncio.run(run(high_water, cause, ended))
 
+    def test_a_write_that_fails_under_a_finishing_close_settles_it(self) -> None:
+        async def run() -> None:
+            server, client = Host(), Host()
+            server.set_session_limits(outbound_high_water_bytes=1)
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            pending: list[asyncio.Future] = [accepted.serve()]
+            try:
+                # The close waits for the fetches held behind the parked reply.
+                server_end.stuck = True
+                pending += [asyncio.ensure_future(dialed.fetch("late")) for _ in range(3)]
+                await turns()
+                closing = asyncio.ensure_future(accepted.close(pending=PendingWork.FINISH, grace_ms=None))
+                pending.append(closing)
+                await turns()
+                self.assertFalse(accepted.close_delivered, "the close did not wait for its held input")
+                server_end.closed.set()
+                with self.assertRaisesRegex(OSError, "channel closed"):
+                    await asyncio.wait_for(closing, 3)
+            finally:
+                await retire((server, client), (server_end, client_end), pending)
 
-# One reply of this passes an outbound mark of its length. Every other frame
-# these tests send stays under that mark.
-_FILLED = "x" * 4096
+        asyncio.run(run())
+
+    def test_a_read_that_fails_under_a_finishing_close_ends_it(self) -> None:
+        async def run(unwritten: bool, waiting: bool) -> None:
+            server, client = Host(), Host()
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            served = accepted.serve()
+            pending: list[asyncio.Future] = [served]
+            lost = OSError("read failed")
+            try:
+                if unwritten:
+                    server_end.stuck = True
+                    pending += [asyncio.ensure_future(dialed.fetch("late")) for _ in range(3)]
+                    await turns()
+                if waiting:
+                    # The close waits for this call, which the lost channel ends.
+                    pending.append(asyncio.ensure_future(accepted.fetch("unanswered")))
+                    await turns()
+                closing = asyncio.ensure_future(accepted.close(pending=PendingWork.FINISH, grace_ms=None))
+                pending.append(closing)
+                await turns()
+                self.assertEqual(accepted.close_delivered, not waiting)
+                server_end.inbound.put_nowait(lost)
+                if not unwritten:
+                    await asyncio.wait_for(asyncio.gather(closing, served), 3)
+                    self.assertEqual(accepted.terminal_failures, ())
+                    return
+                for ended in (closing, served):
+                    with self.assertRaises((OSError, GlowcapError)) as caught:
+                        await asyncio.wait_for(ended, 3)
+                    self.assertIs(caught.exception, lost)
+                (verdict,) = getattr(lost, "secondary", ())
+                self.assertEqual(verdict.code, _abi.ERR_SESSION)
+                self.assertIn("QueuedOutputDiscarded", str(verdict))
+            finally:
+                await retire((server, client), (server_end, client_end), pending)
+
+        for unwritten, waiting in ((False, True), (True, True), (True, False)):
+            with (
+                self.subTest(unwritten=unwritten, waiting=waiting),
+                patch.object(_abi, "DRIVER_TRANSPORT_CLOSE_MS", 20),
+            ):
+                asyncio.run(run(unwritten, waiting))
+
+    def test_a_write_the_partner_reads_late_still_carries_every_reply(self) -> None:
+        async def run(reply: str, calls: int) -> None:
+            server, client = Host(), Host()
+            server.set_session_limits(outbound_high_water_bytes=len(_FILLED))
+            server.publish("filler", lambda _verb, _args: reply)
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            pending: list[asyncio.Future] = []
+            try:
+                served = accepted.serve()
+                filler = await asyncio.wait_for(dialed.fetch("filler"), 3)
+                client_end.held = bytearray()
+                pending += [dialed.send(filler, "run", []) for _ in range(calls)]
+                await client.kick_actions()
+                await dialed.written(dialed.request_flush())
+                server_end.unread = asyncio.Event()
+                # The write parks first, and the stream ends while it waits.
+                for chunk in (bytes(client_end.held), None):
+                    server_end.inbound.put_nowait(chunk)
+                    await turns()
+                self.assertFalse(served.done(), "serve ended while its write was parked")
+                server_end.unread.set()
+                await asyncio.wait_for(served, 3)
+                self.assertEqual(await asyncio.wait_for(asyncio.gather(*pending), 3), [reply] * calls)
+                self.assertEqual(accepted.terminal_failures, ())
+            finally:
+                await retire((server, client), (server_end, client_end), pending)
+
+        # The parked write holds the only reply, then calls are held behind it.
+        for reply, calls in (("done", 1), (_FILLED, 6)):
+            with self.subTest(calls=calls):
+                asyncio.run(run(reply, calls))
+
+    def test_a_tell_the_ending_session_accepts_is_written(self) -> None:
+        async def run(turn: int) -> bool:
+            server, client = Host(), Host()
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
+            try:
+                heard: list[object] = []
+                client.publish("listener", lambda _verb, args: heard.append(args[0]))
+                served, reading = accepted.serve(), dialed.serve()
+                listener = await asyncio.wait_for(accepted.fetch("listener"), 3)
+                server_end.inbound.put_nowait(None)
+                for _ in range(turn):
+                    await asyncio.sleep(0)
+                sent = not accepted.is_closing
+                if sent:
+                    server.tell(listener, "progress", [turn])
+                await asyncio.wait_for(served, 3)
+                await asyncio.wait_for(reading, 3)
+                self.assertEqual(heard, [turn] if sent else [])
+                return sent
+            finally:
+                await retire((server, client), (server_end, client_end), [])
+
+        # Send at each event loop turn between the end of the stream and the
+        # close, so the last one falls just before the transport is reported.
+        turn = 0
+        while asyncio.run(run(turn)):
+            turn += 1
+        self.assertGreater(turn, 0)
 
 
 class HeldInputTest(unittest.TestCase):
@@ -284,8 +354,8 @@ class HeldInputTest(unittest.TestCase):
 
             server.publish("filler", lambda _verb, _args: _FILLED)
             server.publish("worker", work_later if deferred else work)
-            server_end, client_end = _held_pair()
-            accepted, dialed = await asyncio.gather(_accept(server, server_end), _dial(client, client_end))
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
             pending: list[asyncio.Future] = []
             try:
                 accepted.serve()
@@ -303,7 +373,7 @@ class HeldInputTest(unittest.TestCase):
                 server_end.unread.set()
                 self.assertEqual(await asyncio.wait_for(asyncio.gather(*pending), 3), [_FILLED, "worked"])
             finally:
-                await _retire((server, client), (server_end, client_end), pending)
+                await retire((server, client), (server_end, client_end), pending)
 
         for deferred in (False, True):
             with self.subTest(deferred=deferred):
@@ -315,8 +385,8 @@ class HeldInputTest(unittest.TestCase):
             server.set_session_limits(outbound_high_water_bytes=len(_FILLED))
             server.publish("filler", lambda _verb, _args: _FILLED)
             client.publish("oracle", lambda _verb, _args: "answered")
-            server_end, client_end = _held_pair()
-            accepted, dialed = await asyncio.gather(_accept(server, server_end), _dial(client, client_end))
+            server_end, client_end = held_pair()
+            accepted, dialed = await asyncio.gather(accept(server, server_end), dial(client, client_end))
             pending: list[asyncio.Future] = []
             try:
                 accepted.serve()
@@ -342,81 +412,12 @@ class HeldInputTest(unittest.TestCase):
                 server_end.unread.set()
                 self.assertEqual(await asyncio.wait_for(pending[0], 3), _FILLED)
             finally:
-                await _retire((server, client), (server_end, client_end), pending)
+                await retire((server, client), (server_end, client_end), pending)
 
         asyncio.run(run())
 
 
 class SessionWriterTest(unittest.TestCase):
-    def test_an_end_of_stream_that_discards_work_fails_serve_after_teardown(self) -> None:
-        async def run(high_water: int | None, cause: str) -> None:
-            server, client = Host(), Host()
-            if high_water is not None:
-                server.set_session_limits(outbound_high_water_bytes=high_water)
-            server_end, client_end = _HeldChannel(), _HeldChannel()
-            server_end.partner, client_end.partner = client_end, server_end
-            address = tcp.address_designator("127.0.0.1", 9015)
-            accepted, dialed = await asyncio.gather(
-                Session.establish_accepted(server, "tcp", address, server_end, verified_channel_key=None),
-                Session.establish_dialed_locator(
-                    client,
-                    Locator(_abi.TRANSPORT_TCP, address, {}, "boolean-false"),
-                    client_end,
-                    verified_channel_key=None,
-                ),
-            )
-            fetches: list[asyncio.Future] = []
-            try:
-                client_end.held = bytearray()
-                fetches = [asyncio.ensure_future(dialed.fetch(f"name-{index}")) for index in range(6)]
-                await asyncio.sleep(0)
-                await dialed.written(dialed.request_flush())
-                server_end.stuck = True
-                server_end.inbound.put_nowait(bytes(client_end.held))
-                server_end.inbound.put_nowait(None)
-
-                # Between the report and the transport close, the pump wakes a
-                # parked close and drains the actions the retirement queued.
-                teardown: list[str] = []
-                kick, signal = server.kick_actions, server.signal_close_activity
-
-                def note(step: str) -> None:
-                    if accepted.is_closing and not server_end.closed.is_set():
-                        teardown.append(step)
-
-                async def noted_kick() -> None:
-                    note("kick_actions")
-                    await kick()
-
-                def noted_signal() -> None:
-                    note("signal_close_activity")
-                    signal()
-
-                with (
-                    patch.object(server, "kick_actions", noted_kick),
-                    patch.object(server, "signal_close_activity", noted_signal),
-                    # Nothing drains here, so the Host still holds the work
-                    # when the pump reports the transport closed.
-                    patch.object(_pump, "_write_queued_output", AsyncMock()),
-                    self.assertRaises(GlowcapError) as caught,
-                ):
-                    await asyncio.wait_for(accepted.serve(), 3)
-                self.assertEqual(caught.exception.code, _abi.ERR_SESSION)
-                self.assertIn(cause, str(caught.exception))
-                self.assertEqual(teardown[:2], ["signal_close_activity", "kick_actions"])
-                self.assertTrue(server_end.closed.is_set())
-            finally:
-                server_end.close()
-                client_end.close()
-                await asyncio.gather(server.close(), client.close(), return_exceptions=True)
-                await asyncio.gather(*fetches, return_exceptions=True)
-
-        # At a mark of one byte the first reply holds the fetches behind it as
-        # input. Without a mark every fetch is answered and its reply queued.
-        for high_water, cause in ((1, "ReceivedInputDiscarded"), (None, "QueuedOutputDiscarded")):
-            with self.subTest(cause):
-                asyncio.run(run(high_water, cause))
-
     def test_finish_preserves_a_new_sealed_channel_failure(self) -> None:
         async def run() -> None:
             host, remote = Host(), Host()

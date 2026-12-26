@@ -106,6 +106,8 @@ pub(crate) struct ChannelWire {
 	pub(crate) writer: tokio::sync::Mutex<Option<crate::channel::Writer>>,
 	close: RefCell<Option<Box<dyn crate::ChannelClose>>>,
 	close_started: Cell<bool>,
+	// The Host has taken the report that this channel is gone.
+	close_reported: Cell<bool>,
 	pub(crate) retiring: Cell<bool>,
 	// Cancelling a partial frame poisons subsequent writes, even after unlocking.
 	pub(crate) torn: Cell<bool>,
@@ -181,6 +183,7 @@ impl SessionShared {
 				writer: tokio::sync::Mutex::new(Some(writer)),
 				close: RefCell::new(close),
 				close_started: Cell::new(false),
+				close_reported: Cell::new(false),
 				retiring: Cell::new(false),
 				torn: Cell::new(false),
 				outbound: crate::pump::writer::Outbound::new(),
@@ -334,10 +337,11 @@ impl SessionShared {
 	// ── Teardown ────────────────────────────────────────────────────────────────
 
 	/// Close just this session, without touching the host's other sessions:
-	/// stop the transport, then retire the host's entry and free the host
-	/// handle (its still-parked far vows break inside the release), so no
-	/// foreign call touches a freed session. A release refused inside a
-	/// behavior callback is parked for the next drain, never dropped.
+	/// stop the transport, tell the Host it is gone, then retire the host's
+	/// entry and free the host handle (its still-parked far vows break inside
+	/// the release), so no foreign call touches a freed session. A release
+	/// refused inside a behavior callback is parked for the next drain, never
+	/// dropped.
 	pub(crate) fn close_transport(self: &Rc<SessionShared>) {
 		self.closing.set(true);
 		if let Some(channel) = self.channel() {
@@ -371,6 +375,7 @@ impl SessionShared {
 			self.release_pending.set(false);
 			return Ok(());
 		}
+		self.report_transport_closed()?;
 		if !self.retire_channel()? {
 			return Ok(()); // the owned retirement task resumes this release
 		}

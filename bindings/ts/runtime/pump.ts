@@ -12,7 +12,6 @@
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { ab, outPointer, outUsize, readBytes, releaseManagedFrame } from "./internal/seam.ts";
-import { enterDeliver, exitDeliver, type TurnHostOwner } from "./trampoline.ts";
 import {
 	type AbortDetail,
 	abortDomainLabel,
@@ -34,7 +33,6 @@ import {
 } from "@glowcap/abi";
 import { lifecycleClosed } from "./lifecycle.ts";
 
-const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
 /** Live state and callbacks `Session` owns that the pump needs. Session builds
@@ -45,21 +43,30 @@ export interface PumpHandle {
 	readonly released: boolean;
 	/** True once the keyed handshake completed (`glowcap_host_session_is_open`). */
 	readonly sessionOpen: boolean;
-	/** Host identity that owns the Vat entered by this delivery. */
-	readonly deliverHost: TurnHostOwner;
 	/** The Session `#closing` flag alone (not `#released`). */
 	closingFlag: boolean;
 	/** Teardown has begun: `closingFlag || released`. */
 	readonly closing: boolean;
 	/** Exact first byte-channel failure retained by the owning Session. */
 	readonly wireFailure: { readonly error: unknown } | null;
-	/** Record that nothing more arrives from the partner. A write that fails
-	 * once the core has also ended the session is then not a new failure. */
-	markInboundEnded(): void;
-	/** End every wait on the writer at the close deadline. */
+	/** Start the deadline that ends the session's last work. */
 	startCloseDeadline(): void;
+	/** Wait for `work`, or reject at the close deadline if one is running. */
+	withinCloseDeadline(work: Promise<void>): Promise<void>;
 	/** Retain an exact terminal failure discovered by this pump. */
 	recordWireFailure(error: unknown): void;
+	/** Attach a later failure to the one that ended this session, or make it
+	 * that failure when none came first. */
+	recordWireConsequence(error: unknown): void;
+	/** Retain a failure that ended the inbound loop. A read cancelled by our own
+	 * transport close, or one that fails after the core ended the session, is a
+	 * clean shutdown. Under a close still waiting for work, the failure counts
+	 * only when it costs output the close had promised to send. */
+	recordReadFailure(error: unknown): void;
+	/** Tell the core once that this session's transport is gone. The input or
+	 * output it reports discarding is recorded as a consequence of `cause`, or
+	 * of the failure already retained. */
+	reportTransportClosed(cause?: unknown): void;
 	/** Retain an outbound failure before retiring the damaged stream. */
 	recordOutboundFailure(error: unknown): void;
 	/** The core delivered CLOSE, and the writer owns the transport close. */
@@ -68,8 +75,9 @@ export interface PumpHandle {
 	requestFlush(): number;
 	/** Wait until that pass has finished. */
 	written(covering: number): Promise<void>;
-	/** The latest finished pass that took any frame. */
-	readonly lastWritingPass: number;
+	/** Whether the writer or a pending action drain may still have output for
+	 * this session. */
+	readonly outputPending: boolean;
 	/** Resolves once the session's writer has exited. */
 	readonly writerExited: Promise<void>;
 	/** Session-owned metadata reused by the writer's one drain at a time. */
@@ -84,8 +92,6 @@ export interface PumpHandle {
 	kickActions(): Promise<void>;
 	/** Start an action drain without waiting for it. The Host retains its failure. */
 	scheduleKick(): void;
-	/** Teardown barrier: drain current effects and join all admitted drains. */
-	settleActions(): Promise<void>;
 	/** Wake any parked close driver after an FFI verb that can advance
 	 * close-relevant state returns (`Host.signalCloseActivity`). */
 	signalCloseActivity(): void;
@@ -171,100 +177,73 @@ export function runHandshake(h: PumpHandle, budget: HandshakeBudget): Promise<vo
  * feed), and drain the action queue. Resolves when the connection closes
  * cleanly; rejects on a transport or protocol error. */
 export async function serveLoop(h: PumpHandle): Promise<void> {
-	let failed = false;
-	let failure: unknown;
 	try {
 		await resumeFeed(h);
 		while (true) {
 			if (h.released || h.closeDelivered) break;
 			const chunk = await h.read();
-			// Leave the read loop, then run the shared transport-closed and
-			// release choreography below. Returning here would resolve serve()
-			// while the Host still indexed a dead session.
+			// Leave the read loop, then run the shared release choreography
+			// below. Returning here would resolve serve() while the Host still
+			// indexed a dead session.
 			if (chunk === null) {
-				h.markInboundEnded();
-				await finishOutput(h);
+				h.startCloseDeadline();
+				await h.withinCloseDeadline(finishOutput(h));
 				break; // clean EOF
 			}
 			if (h.closeDelivered) break;
 			await feed(h, chunk);
 		}
 	} catch (err) {
-		// A read cancelled by our own close, or one that fails after the core
-		// ended the session, is a clean shutdown; any other failure is a real
-		// fault a caller's `serve().catch(...)` should see.
-		h.markInboundEnded();
-		if (!h.closeDelivered && !h.closing) {
-			h.recordWireFailure(err);
-			failed = true;
-			failure = err;
-		}
+		h.recordReadFailure(err);
 	}
 
-	// Preserve a feed/read failure as primary. On a clean EOF, failure to tell
-	// the core that the wire disappeared is itself the serve failure; it must
-	// not look like a successful end of stream. An application-driven close
-	// already has its own result path, so its redundant report remains cleanup.
-	// A delivered CLOSE already retired the session and its writer started the
-	// transport close, so serve() joins that close and reports its failure.
+	// The first failure is the one serve() reports, and it retains those that
+	// follow. A delivered CLOSE already retired the session and its writer
+	// started the transport close, so serve() joins that close.
 	if (h.closeDelivered) {
 		await h.writerExited;
 		try {
 			await h.closeTransport();
 		} catch (err) {
-			if (!failed) {
-				h.recordWireFailure(err);
-				failed = true;
-				failure = err;
-			}
+			h.recordWireConsequence(err);
 		}
 	} else if (!h.released) {
 		const wasClosing = h.closing;
 		h.closingFlag = true;
-		const msg = utf8Encoder.encode("connection closed");
-		// The core retires the session whatever the report returns, so each
-		// step runs even when an earlier one failed. The first failure is the
-		// one serve() reports, and it retains the ones that follow.
-		const steps: Array<() => void | Promise<void>> = [
-			() => checkHost(hostS.glowcap_host_session_transport_closed(h.ptr, ab(msg), BigInt(msg.length))),
-			// The physical loss retires close-relevant session state; wake
-			// any parked close driver.
-			() => h.signalCloseActivity(),
-			() => h.settleActions(),
-			() => h.closeTransport(),
-		];
+		h.reportTransportClosed();
+		// The physical loss retires close-relevant session state; wake any
+		// parked close driver.
+		h.signalCloseActivity();
+		// The report queued the CLOSE and the broken calls' failures. Drain
+		// them before the release, for no longer than the close may take.
+		h.startCloseDeadline();
+		const steps = [() => h.withinCloseDeadline(h.kickActions()), () => h.closeTransport()];
 		for (const step of steps) {
 			try {
 				await step();
 			} catch (err) {
-				if (wasClosing) continue;
-				if (failed) {
-					retainSecondaryFailure(failure, err);
-					continue;
-				}
-				h.recordWireFailure(err);
-				failed = true;
-				failure = err;
+				// An application close reports its own result, and it joins the
+				// transport close, so under one only a failed drain is lost here.
+				if (!wasClosing) h.recordWireConsequence(err);
 			}
 		}
 	}
 
-	if (failed) throw failure;
 	if (h.wireFailure !== null) throw h.wireFailure.error;
 }
 
-/** Write everything the Host queued before the partner ended its stream. The
- * partner ended only its own direction and may still be reading, so the
- * transport is not closed yet. Written frames make room for work outbound
- * pressure held back, so drain and write again until a drain leaves the writer
- * nothing to take. The waits end at the session's close deadline. */
+/** Write everything the Host queued before the partner ended its stream, then
+ * report the transport closed. The partner ended only its own direction and may
+ * still be reading. A taken frame can release input or work that queues more,
+ * so the rounds end only when no drain is pending and the writer has nothing to do.
+ * The report follows that check without suspending, so nothing can be queued
+ * between them. */
 async function finishOutput(h: PumpHandle): Promise<void> {
-	h.startCloseDeadline();
-	while (!h.released && !h.closeDelivered) {
-		const writingPass = h.lastWritingPass;
-		await h.settleActions();
+	while (true) {
+		await h.kickActions();
+		if (h.released || h.closeDelivered) return;
+		if (!h.outputPending) return h.reportTransportClosed();
 		await h.written(h.requestFlush());
-		if (h.lastWritingPass === writingPass) return;
 	}
 }
 
@@ -274,25 +253,9 @@ async function finishOutput(h: PumpHandle): Promise<void> {
 export async function feed(h: PumpHandle, chunk: Uint8Array): Promise<void> {
 	while (true) {
 		if (h.released) return;
-		// Behaviors fire synchronously inside this call, so name the arriving Port for
-		// the trampoline across it. Saved and restored (not cleared) to mirror the
-		// trampoline's currentTurn idiom and stay correct if feed were ever entered
-		// re-entrantly; at this sole synchronous entry prev is null, so the restore
-		// is equivalent to clearing. A redeem dial's own handshake feed is not
-		// nested inside this bracket: the action drain that runs it (kickActions)
-		// fires after exitDeliver, as a separate top-level feed.
 		const inputWasClosed = inputAlreadyClosed(h);
-		const prevDeliver = enterDeliver(h.deliverHost);
-		let rc: number;
-		try {
-			rc = hostS.glowcap_host_session_feed_packet(
-				h.ptr,
-				ab(chunk),
-				BigInt(chunk.length),
-			);
-		} finally {
-			exitDeliver(prevDeliver);
-		}
+		// Behaviors run synchronously inside this call.
+		const rc = hostS.glowcap_host_session_feed_packet(h.ptr, ab(chunk), BigInt(chunk.length));
 		// Parked releases drain before the refusal check, matching the Python
 		// and Rust pumps, so a mid-feed close's C release never waits behind a
 		// refused feed's raise.
@@ -328,13 +291,7 @@ async function resumeFeed(h: PumpHandle): Promise<void> {
 	while (true) {
 		if (h.released) return;
 		const inputWasClosed = inputAlreadyClosed(h);
-		const prevDeliver = enterDeliver(h.deliverHost);
-		let rc: number;
-		try {
-			rc = hostS.glowcap_host_session_resume_feed(h.ptr);
-		} finally {
-			exitDeliver(prevDeliver);
-		}
+		const rc = hostS.glowcap_host_session_resume_feed(h.ptr);
 		h.drainParkedReleases();
 		h.signalCloseActivity();
 		// Cancellation can seal ingress before its CLOSE action is delivered.
@@ -353,13 +310,9 @@ async function resumeFeed(h: PumpHandle): Promise<void> {
  * close. FINISH still admits input that can fail. The u32 projection is
  * call-scoped storage, named in the memory ledger, with no per-session field. */
 function inputAlreadyClosed(h: PumpHandle): boolean {
-	return h.closing && coreEndedSession(h.ptr);
-}
-
-/** Whether the core has ended this session and is only tearing it down. */
-export function coreEndedSession(ptr: Ptr): boolean {
+	if (!h.closing) return false;
 	const state = new Uint8Array(4);
-	const rc = hostS.glowcap_host_session_lifecycle_state(ptr, ab(state));
+	const rc = hostS.glowcap_host_session_lifecycle_state(h.ptr, ab(state));
 	if (rc !== OK && rc !== TIMEOUT) checkHost(rc);
 	const lifecycle = new DataView(state.buffer).getUint32(0, true);
 	return lifecycleClosed(lifecycle) || lifecycle === LIFECYCLE_TERMINATING;
@@ -449,16 +402,14 @@ export async function raiseFeedRefusal(
 }
 
 /** Drain every transport-ready packet on this CapTP session and write its
- * prefix/body pair in order, resolving whether any frame left the core. Only
- * the session's writer calls this, so one drain runs at a time. Byte-stream
- * sessions receive an outer-frame prefix; message-framed sessions receive an
- * empty prefix. */
-export async function flushOutbound(h: PumpHandle): Promise<boolean> {
-	let wrote = false;
+ * prefix/body pair in order. Only the session's writer calls this, so one
+ * drain runs at a time. Byte-stream sessions receive an outer-frame prefix.
+ * Message-framed sessions receive an empty prefix. */
+export async function flushOutbound(h: PumpHandle): Promise<void> {
 	try {
 		const { managedFrame: mf, prefix, prefixLen } = h.outboundScratch;
 		while (true) {
-			if (h.released) return wrote;
+			if (h.released) return;
 			const rc = hostS.glowcap_host_session_take_packet(
 				h.ptr,
 				ab(mf),
@@ -466,7 +417,7 @@ export async function flushOutbound(h: PumpHandle): Promise<boolean> {
 				BigInt(prefix.length),
 				ab(prefixLen),
 			);
-			if (rc === WOULD_BLOCK) return wrote;
+			if (rc === WOULD_BLOCK) return;
 			checkHost(rc);
 			let frame: Uint8Array;
 			try {
@@ -478,7 +429,6 @@ export async function flushOutbound(h: PumpHandle): Promise<boolean> {
 			} finally {
 				releaseManagedFrame(mf);
 			}
-			wrote = true;
 			// The take may have made room for held input, which the next drain
 			// runs. A partner slow to read this frame must not delay it.
 			h.scheduleKick();

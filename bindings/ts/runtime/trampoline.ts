@@ -30,7 +30,7 @@ import { checkHost, GlowcapError, hostLastError, VowBroken } from "./errors.ts";
 import { type Argument, type Behavior, Forward, liveRefId, Ref, refFromId } from "./value.ts";
 import { encodeArgs, readArgArray, refStruct } from "./abi_value.ts";
 import { type PromiseFactoryHandle, RemotePromise, sendFar, withFarArgs } from "./promise.ts";
-import { type BehaviorEntry, entryFor, releaseFfiBehavior } from "./behavior_registry.ts";
+import { type BehaviorEntry, entryFor, releaseFfiBehavior, type TurnHostOwner } from "./behavior_registry.ts";
 
 export {
 	type BehaviorEntry,
@@ -83,41 +83,40 @@ function chaseLocalForwards(
 }
 
 /** Run the hosted object registered under `id` for `(verb, args)` and chase
- * its result through the locally hosted `Forward` prefix. This is the shared prefix
- * of every local dispatch (the trampoline, a local `send`, a local `tell`),
- * the Rust binding's `run_hosted`. A non-null `turn` runs the behavior and
- * the chase under that turn's context, so a turn-time `spawn` works and the
- * action drain defers. Undefined when nothing is registered under `id`. Each
- * caller keeps its own terminal for a surviving `Forward` (far, promise, or
- * an unknown near id): the trampoline defers it through the host's
- * turn-forward, a local send onto the forwarded send's reply, a local tell as
+ * its result through the locally hosted `Forward` prefix. A local `send` and a
+ * local `tell` share it. Undefined when nothing is registered under `id`. A
+ * surviving `Forward` (far, promise, or an unknown near id) is the caller's: a
+ * local send settles from the forwarded send's reply, and a local tell becomes
  * a far tell. */
 function runHosted(
 	id: bigint,
 	verb: string | null,
 	args: Argument[],
-	turn: Ptr | null = null,
 ): { result: BehaviorResult } | undefined {
 	const entry = entryFor(id);
 	if (entry === undefined) return undefined;
-	if (turn === null) {
-		return { result: chaseLocalForwards(entry, entry.run(verb, args)) };
-	}
+	return { result: chaseLocalForwards(entry, entry.run(verb, args)) };
+}
+
+/** Run `entry` as the FFI turn `turn` of the Host that registered it, so a
+ * turn-time `spawn` works and the action drain defers. The trampoline settles a
+ * surviving `Forward` through the host's turn-forward. */
+function runTurn(entry: BehaviorEntry, verb: string | null, args: Argument[], turn: Ptr): BehaviorResult {
 	// Every actor belongs to the Host Vat, so its turn belongs to whichever Port
 	// delivered this call. The turn itself is the authority for that Port; the
 	// binding only maps its borrowed session handle to the public wrapper.
 	const outSession = new Uint8Array(8);
 	checkHost(hostS.glowcap_host_turn_session(turn, ab(outSession)));
-	const session = activeDeliver?.turnSession(outPointer(outSession)) ?? null;
-	activeDeliver?.trackTurnArguments(session, args);
+	const session = entry.host.turnSession(outPointer(outSession));
+	entry.host.trackTurnArguments(session, args);
 	const prev = currentTurn;
 	currentTurn = {
 		turn,
 		session,
-		hostOwner: activeDeliver ?? null,
+		hostOwner: entry.host,
 	};
 	try {
-		return { result: chaseLocalForwards(entry, entry.run(verb, args)) };
+		return chaseLocalForwards(entry, entry.run(verb, args));
 	} finally {
 		currentTurn = prev;
 	}
@@ -280,32 +279,7 @@ export async function dispatchTell(
 // any turn. `Session.spawn` reads it to pick the turn-time spawn over the
 // top-level one (which the host refuses inside a callback); `Host.kickActions`
 // reads it to defer action drains to the enclosing verb's unwind.
-let currentTurn: { turn: Ptr; session: object | null; hostOwner: object | null } | null = null;
-
-// The Host whose drive is running, bracketed around either a byte-fed feed or a
-// multi-session driver step. The callback turn supplies the ingress session;
-// the Host maps that borrowed handle onto the binding's public wrapper.
-export interface TurnHostOwner {
-	turnSession(ptr: Ptr): object | null;
-	trackTurnArguments(session: object | null, args: Argument[]): void;
-	deferTurnToPromise(turn: Ptr, pending: PromiseLike<Argument | void>): boolean;
-	refuseTellAtCap(turn: Ptr, args: Argument[]): Error | null;
-}
-
-let activeDeliver: TurnHostOwner | null = null;
-
-/** Enter a Host drive that may invoke behavior callbacks. The callback turn
- * identifies its own ingress session. Returns the prior owner to restore. */
-export function enterDeliver(hostOwner: TurnHostOwner): TurnHostOwner | null {
-	const prev = activeDeliver;
-	activeDeliver = hostOwner;
-	return prev;
-}
-
-/** Leave the current feed, restoring the enclosing one (or null). Binding-internal. */
-export function exitDeliver(prev: TurnHostOwner | null): void {
-	activeDeliver = prev;
-}
+let currentTurn: { turn: Ptr; session: object | null; hostOwner: object } | null = null;
 
 /** The connection the running hosted turn arrived on, or null outside
  * any turn. `Session.currentSession()` casts it to the public `Session` type.
@@ -347,19 +321,15 @@ function turnBreak(turn: Ptr, message: string): number {
 // local prefix already composed by `runHosted`) defers through the host's
 // turn-forward.
 function settleReply(
+	host: TurnHostOwner,
 	turn: Ptr,
 	result: BehaviorResult,
 	outReply: Ptr,
 ): number {
 	if (isThenable(result)) {
 		// An async behavior: defer this turn's answer onto a resolver vow and
-		// settle it when the promise does (ADR-0014). The deferral needs the
-		// owning Host, which the enclosing feed bracket carries.
-		const owner = activeDeliver ?? undefined;
-		if (owner === undefined || typeof owner.deferTurnToPromise !== "function") {
-			return turnBreak(turn, "async behavior outside FFI Host progress");
-		}
-		if (!owner.deferTurnToPromise(turn, result)) {
+		// settle it when the promise does (ADR-0014).
+		if (!host.deferTurnToPromise(turn, result)) {
 			return turnBreak(turn, hostLastError() ?? "deferral refused");
 		}
 		// The behavior's own reply is a void placeholder; the real answer
@@ -414,11 +384,11 @@ function trampoline(
 	try {
 		const verb = readSelector(verbPtr, verbLen);
 		const args = readArgArray(argsPtr, BigInt(argsLen));
-		const refusal = activeDeliver?.refuseTellAtCap(turn, args) ?? null;
+		const entry = entryFor(BigInt(ctx));
+		if (entry === undefined) return turnBreak(turn, "no such hosted object");
+		const refusal = entry.host.refuseTellAtCap(turn, args);
 		if (refusal !== null) return turnBreak(turn, refusal.message);
-		const hosted = runHosted(BigInt(ctx), verb, args, turn);
-		if (hosted === undefined) return turnBreak(turn, "no such hosted object");
-		return settleReply(turn, hosted.result, outReply);
+		return settleReply(entry.host, turn, runTurn(entry, verb, args, turn), outReply);
 	} catch (err) {
 		return turnBreak(turn, err instanceof Error ? err.message : String(err));
 	}
@@ -508,7 +478,7 @@ export interface HostingHandle {
 	/** Own the retain a fresh capability carries. */
 	adoptOwnedRef(id: bigint): Ref;
 	/** Host identity used to select turn-time spawn on whichever Port arrived. */
-	readonly hostOwner: object;
+	readonly hostOwner: TurnHostOwner;
 }
 
 /** The entry for `behavior` as an actor of this connection, so a Forward
@@ -518,6 +488,7 @@ function actorEntry(h: HostingHandle, behavior: Behavior): BehaviorEntry {
 	const hosted = h.hosted;
 	return {
 		run: behavior,
+		host: h.hostOwner,
 		resolveLocal: (refId: bigint): BehaviorEntry | undefined => {
 			const id = hosted.get(refId);
 			return id === undefined ? undefined : entryFor(id);

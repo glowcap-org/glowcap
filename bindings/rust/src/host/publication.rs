@@ -6,6 +6,7 @@ impl Host {
 	/// Atomically defer the current behavior turn onto a fresh resolver vow
 	/// (off-turn settlement, ADR-0014). The returned [`Resolver`] is the
 	/// one-shot settle authority. Refusal publishes neither half of the pair.
+	/// A tell has no answer to defer, so it is refused.
 	pub fn defer_turn(&self) -> Result<Resolver> {
 		let turn = current_turn_for(Rc::as_ptr(&self.shared) as usize).ok_or_else(|| {
 			Error::with_transport_detail(
@@ -24,7 +25,9 @@ impl Host {
 		})
 	}
 
-	/// Defer a call that has an answer. Tells return None and mint no resolver.
+	/// Defer a call that has an answer. Tells return None and mint no resolver,
+	/// so work a told behavior leaves running must report its own failure. The
+	/// Host records only a failure the behavior returns or panics with.
 	/// Both paths use the current Host turn's actual delivery provenance.
 	pub fn defer_turn_if_answer(&self) -> Result<Option<Resolver>> {
 		let turn = current_turn_for(Rc::as_ptr(&self.shared) as usize).ok_or_else(|| {

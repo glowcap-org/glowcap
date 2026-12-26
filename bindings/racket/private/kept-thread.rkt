@@ -19,7 +19,11 @@
 (provide kept-thread kept-thread-starts-with!)
 
 (define kept (make-custodian-at-root))
-(define starting-values '())
+;; An atomic section lends its thread an error printer that works only inside that
+;; section, so a thread started there would lose the message of every error it
+;; formats. Each kept thread prints with the one this module loaded under.
+(define starting-values
+  (list (cons error-value->string-handler (error-value->string-handler))))
 
 (define (kept-thread-starts-with! parameter value)
   (set! starting-values (cons (cons parameter value) starting-values)))
@@ -36,3 +40,20 @@
              (parameterize ([current-custodian creates-under]) (thunk))
              (parameterize ([(caar rest) (cdar rest)])
                (start (cdr rest)))))))))
+
+(module+ test
+  (require rackunit
+           (only-in ffi/unsafe/atomic call-as-atomic))
+
+  (test-case "a thread started in an atomic section reports its own errors"
+    (define raised (box #f))
+    (define started
+      (call-as-atomic
+       (lambda ()
+         (kept-thread
+          (lambda ()
+            (set-box! raised
+                      (with-handlers ([exn:fail? exn-message])
+                        (raise-argument-error 'write "open-port?" 'closed))))))))
+    (check-not-false (sync/timeout 5 started))
+    (check-regexp-match #rx"open-port\\?" (unbox raised))))

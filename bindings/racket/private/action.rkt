@@ -203,13 +203,14 @@
           ;; closed what it opened. Waiting for it here would hold the
           ;; draining thread behind a worker whose break waits on C. The Host
           ;; ignores a second report of one attempt.
-          (call-with-host/allow-released
-           m
-           (lambda ()
-             (define worker (hash-ref (host-dial-workers m) attempt #f))
-             (if worker
-                 (cancel-dial-worker! worker)
-                 (check/host (glowcap_host_dial_cancelled (host-ptr m) ticket route-index))))))))
+          (define running?
+            (call-with-host/allow-released
+             m
+             (lambda ()
+               (define worker (hash-ref (host-dial-workers m) attempt #f))
+               (when worker (cancel-dial-worker! worker))
+               (and worker #t))))
+          (unless running? (report-dial-cancelled! m ticket route-index)))))
     'need-gift-id
     (lambda (act)
       (host-park-gift-ticket! m (cadr act))
@@ -271,10 +272,7 @@
   ;; The FFI drain resumes queued Host work before its first external
   ;; action and may synchronously invoke a behavior.
   (define-values (called-back? parked more? failure)
-    (call-noting-callbacks
-     (lambda ()
-       (parameterize ([current-deliver-owner m])
-         (park-host-actions! m)))))
+    (call-noting-callbacks (lambda () (park-host-actions! m))))
   (define first-failure failure)
   (define fires
     (for/fold ([fires '()]) ([a (in-list parked)])

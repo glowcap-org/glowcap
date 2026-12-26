@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from .._action import _Handlers, _park_actions, _run_action
 from .._errors import _check_host
 from .._ffi_host import _host
-from .._trampoline import _enter_host_deliver, _exit_deliver, _inside_turn
+from .._trampoline import _inside_turn
 from .finalizer import _drain_deferred_finalizer_states, _parked_releases
 from .state import HostMixinBase
 
@@ -31,6 +31,8 @@ async def _next_loop_turn() -> None:
 
 
 class _ProgressMixin(HostMixinBase):
+    _waiting_drain: asyncio.Task[None] | None
+
     @functools.cached_property
     def action_handlers(self) -> _Handlers:
         """The one executor for this Host's popped actions."""
@@ -93,9 +95,10 @@ class _ProgressMixin(HostMixinBase):
 
     def schedule_kick(self) -> None:
         """Kick the action drain from a synchronous verb: schedule it as its
-        own task, retained until done. Binding-internal. On a loop-adopted
-        host the driver loop is the one drain, so the kick becomes a
-        scheduled loop step."""
+        own task, retained until done. A drain that has not started yet covers
+        every kick before it, so a burst shares one. Binding-internal. On a
+        loop-adopted host the driver loop is the one drain, so the kick becomes
+        a scheduled loop step."""
         if self._driver_loop is not None:
             self._driver_loop.schedule_step()
             return
@@ -104,12 +107,22 @@ class _ProgressMixin(HostMixinBase):
         if self._schedule_cleanup(self.schedule_kick):
             return
         self._assert_owner()
+        waiting = self._waiting_drain
+        if waiting is not None and not waiting.done():
+            return
         try:
-            task = asyncio.get_running_loop().create_task(self.kick_actions())
+            loop = asyncio.get_running_loop()
         except RuntimeError:
             # No running loop (a sync teardown path); the next verb drains.
             return
-        self._own_action_drain(task)
+        self._waiting_drain = loop.create_task(self._run_waiting_drain())
+        self._own_action_drain(self._waiting_drain)
+
+    async def _run_waiting_drain(self) -> None:
+        # Work queued once this drain runs may land behind its last look at
+        # the queue, so a kick from here on schedules another.
+        self._waiting_drain = None
+        await self.kick_actions()
 
     def _own_action_drain(self, task: asyncio.Task) -> None:
         """Retain a detached action drain and consume its terminal result."""
@@ -275,11 +288,7 @@ class _ProgressMixin(HostMixinBase):
                     return
                 # The FFI drain resumes queued Host work before its first
                 # external action and may synchronously invoke a behavior.
-                prior = _enter_host_deliver(self)
-                try:
-                    parked, yielded, drain_failure = _park_actions(self)
-                finally:
-                    _exit_deliver(prior)
+                parked, yielded, drain_failure = _park_actions(self)
                 if not parked and not yielded and drain_failure is None:
                     return
                 first_failure: Exception | None = drain_failure

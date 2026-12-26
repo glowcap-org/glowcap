@@ -27,7 +27,7 @@
 (struct session
   (async vat host ffi pending-writes outbound outbound-frame outbound-prefix
          release-pending? close-result
-         closing-state wire-failure read-ended? transport-close-claim
+         closing-state wire-failure read-ended? transport-reported? transport-close-claim
          ;; #f until a close is armed, then its `close-wait`.
          close-deadline
          retained-partner-abort))
@@ -57,6 +57,17 @@
   (box-cas-strong! (session-wire-failure c) #f error)
   (unbox (session-wire-failure c)))
 
+;; Keep a failure met while ending a session. The session's first failure stays the
+;; cause and this one becomes its consequence, or the cause when there is none.
+(define (record-session-wire-consequence! c error)
+  (call-as-atomic
+   (lambda ()
+     (define cause (unbox (session-wire-failure c)))
+     (cond
+       [(not cause) (set-box! (session-wire-failure c) error)]
+       [(eq? cause error) (void)]
+       [else (set-box! (session-wire-failure c) (retain-cleanup-failure cause error))]))))
+
 ;; A write that fails once this side has begun closing the transport is that
 ;; close's doing. The partner ending its own stream excuses no failure.
 (define (record-session-outbound-failure! c error)
@@ -83,7 +94,7 @@
     (unless (park 'session-close! #:ms timeout-ms (semaphore-peek-evt (close-wait-done wait)))
       (dynamic-wind
        void
-       (lambda () (set-close-wait-missed! wait (abort-unread-close! c)))
+       (lambda () (set-close-wait-missed! wait (abort-overdue-close! c)))
        (lambda () (semaphore-post (close-wait-done wait))))))
   (call-as-atomic
    (lambda ()
@@ -102,24 +113,24 @@
          (park 'session-close! (semaphore-peek-evt (close-wait-done wait)))
          (close-wait-missed wait))))
 
-;; End the transport under a write the partner never read or a close of its own
-;; that never finished, and return the failure, which names the one it was.
-(define (abort-unread-close! c)
+;; End the transport of a close that missed its deadline, and return the failure.
+;; It names what did not finish: the transport's own close, the output still being
+;; written, or the work the session runs once its output is written.
+(define (abort-overdue-close! c)
   (define failure
     (make-glowcap-error
      ERR-TIMEOUT
-     (if (claim-taken? (session-transport-close-claim c))
-         "the channel did not finish closing before its deadline"
-         "the partner did not read the session's close before its deadline")))
+     (cond
+       [(claim-taken? (session-transport-close-claim c))
+        "the channel did not finish closing before its deadline"]
+       [(outbound-settled? (session-outbound c))
+        "the session's remaining work, such as a listener, did not finish before its close deadline"]
+       [else "the session's queued output was not written before its close deadline"])))
   (record-session-wire-failure! c failure)
   (define transport (async-connection-transport (session-async c)))
   (when (abortable-transport? transport)
     (with-handlers ([raised-failure?
-                     ;; The timeout above stays the reported cause, so this
-                     ;; loses only a second failure of the same close.
-                     (lambda (error)
-                       (record-session-wire-failure! c error)
-                       (void))])
+                     (lambda (error) (record-session-wire-consequence! c error))])
       ((abortable-transport-abort! transport))))
   (close-session-transport! c)
   failure)
@@ -137,9 +148,7 @@
   (parameterize-break #f
     (when (take-claim! claim)
       (with-handlers ([raised-failure?
-                       (lambda (error)
-                         (record-session-wire-failure! c error)
-                         (void))])
+                       (lambda (error) (record-session-wire-consequence! c error))])
         ((async-transport-close! (async-connection-transport (session-async c)))))
       ;; Only the closer posts, so a kill must not separate the two.
       (call-as-atomic

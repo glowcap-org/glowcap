@@ -58,3 +58,9 @@ mod close_deadline;
 
 #[path = "session_tests/far_promises.rs"]
 mod far_promises;
+
+#[path = "session_tests/verb_turns.rs"]
+mod verb_turns;
+
+#[path = "session_tests/told_failures.rs"]
+mod told_failures;

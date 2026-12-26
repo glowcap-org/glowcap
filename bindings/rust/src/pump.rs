@@ -98,6 +98,7 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 			"the connection's read half is already taken".to_string(),
 		));
 	};
+	let mut read_failed = false;
 	let mut outcome: Result<()> = async {
 		resume_feed(&shared).await?;
 		loop {
@@ -113,13 +114,15 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 						Ok(Some(_)) if shared.close_delivered() => return Ok(()),
 						Ok(Some(chunk)) => feed(&shared, chunk).await?,
 						// A read cancelled by our own close, or one that fails
-						// after the core ended the session, is a clean
-						// shutdown; any other failure ends the loop and the
-						// teardown below breaks the vows.
+						// once the session is closing with nothing left to
+						// write, is a clean shutdown. Any other failure ends
+						// the loop and the teardown below breaks the vows.
 						Err(error) => {
-							if shared.closing() || shared.close_delivered() {
+							let closing = shared.closing() || shared.close_delivered();
+							if closing && !writer::write_waits(&shared).await? {
 								return Ok(());
 							}
+							read_failed = true;
 							return Err(io_err(error));
 						}
 					}
@@ -130,34 +133,21 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 	.await;
 	// A feed refusal already wrote the typed op:abort for the partner. Preserve
 	// that primary error while teardown carries the local consequence.
-	// The wire is gone: report the physical fact so the core retires the
-	// session and settles pending work, then release the connection.
+	// The wire is gone: the close reports it to the core, which retires the
+	// session and settles pending work, and then releases the connection.
 	// Idempotent with an application `close()`. A delivered CLOSE already
-	// retired the session, and its writer owns the transport close.
-	if !shared.released.get() && !channel.retiring.get() && !shared.close_delivered() {
-		shared.closing.set(true);
+	// retired the session, and its writer owns the transport close unless a
+	// failed read shows that its last frames cannot be written.
+	if !shared.released.get() && !channel.retiring.get() && (read_failed || !shared.close_delivered()) {
 		if let Err(error) = &outcome {
 			shared.record_wire_failure(error.clone());
 		}
-		let message = b"connection closed";
-		// SAFETY: `shared.ptr.get()` is this `SessionShared`'s `GlowcapHostSession` handle, live because
-		// `shared.released` is false (checked above) and only the session's teardown releases it; `message` is a
-		// `'static` byte string whose pointer and length stay live for the call.
-		let reported = check_host(unsafe {
-			ffi::glowcap_host_session_transport_closed(shared.ptr.get(), message.as_ptr(), message.len())
-		});
-		// The first failure is the cause, so what the Host reports discarding
-		// after one is its consequence.
-		if let Err(error) = reported {
-			shared.record_wire_consequence(error);
-		}
-		// Route the break's FAIL completions before the release retires the
-		// connection.
+		shared.close_transport();
+		// Route the broken calls' FAIL completions before `serve` returns.
 		if let Err(error) = shared.host.kick_actions().await {
 			shared.record_wire_consequence(error);
 		}
 		outcome = shared.terminal_result();
-		shared.close_transport();
 	}
 	outcome
 }
@@ -358,8 +348,7 @@ fn last_abort(shared: &SessionShared) -> Result<Option<AbortInfo>> {
 /// partial frame on the wire. The partner's framing cannot recover from that, so the
 /// session is marked torn and refuses to write again rather than appending to
 /// a stream nobody can parse.
-/// Returns whether any frame left the core.
-pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
+pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<()> {
 	let channel = shared.pump()?;
 	if channel.torn.get() {
 		return Err(Error::from_code(sys::ERR_CLOSED));
@@ -373,7 +362,7 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
 	let mut in_flight = None;
 	loop {
 		if shared.released.get() {
-			return Ok(false);
+			return Ok(());
 		}
 		// SAFETY: `GlowcapManagedFrame` is a plain C struct of integers, null pointers, and an `Option` function
 		// pointer; all-zero is a valid value, and the callee fills it before it is read.
@@ -399,7 +388,7 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
 		check_host(rc)?;
 		let frame = FrameGuard(raw);
 		let Some(sink) = guard.inner.as_mut() else {
-			return Ok(false); // the transport is gone; the frame is released
+			return Ok(()); // the transport is gone; the frame is released
 		};
 		// The take made room that held input may be waiting for, and only a
 		// drain runs that input. Scheduled before the write, it does not wait
@@ -412,7 +401,6 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
 		}
 		write_or_closed(shared, sink, &prefix[..prefix_len], frame.bytes()).await?;
 	}
-	let wrote = in_flight.is_some();
 	if let Some(in_flight) = in_flight {
 		// Only this drain's transferred packets own a flush. An empty action
 		// drain may race transport EOF; touching the retired writer then would
@@ -422,7 +410,7 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<bool> {
 		}
 		in_flight.finished();
 	}
-	Ok(wrote)
+	Ok(())
 }
 
 async fn write_or_closed(

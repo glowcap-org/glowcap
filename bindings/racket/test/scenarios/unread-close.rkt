@@ -25,7 +25,7 @@
                 (sleep 0.001)
                 (loop (if (sync/timeout 0 out) 0 (add1 full))))))))
 
-(define unread-message #rx"the partner did not read the session's close before its deadline")
+(define unread-message #rx"the session's queued output was not written before its close deadline")
 (define (timeout-failure? outcome)
   (and (exn:fail:glowcap? outcome)
        (= (exn:fail:glowcap-code outcome) ERR-TIMEOUT)

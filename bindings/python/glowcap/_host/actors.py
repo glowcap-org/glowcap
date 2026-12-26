@@ -35,7 +35,7 @@ class _ActorMixin(HostMixinBase):
         """
         turn = _current_host_turn(self)
         raw = self.raw if turn is None else None
-        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None), ffi_owned=True)
+        ctx = self._register_behavior(_BehaviorEntry(run=behavior, resolve_local=None))
         try:
             if turn is not None:
                 ref_id = _turn_spawn(turn, ctx, _HOSTED_FREE)

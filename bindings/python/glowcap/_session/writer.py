@@ -18,10 +18,10 @@ from .._errors import GlowcapError
 class WriterOwner(Protocol):
     """What the writer drives on its Session."""
 
-    async def flush_outbound(self) -> bool:
-        """Take and write every queued frame, returning whether any left the
-        core. Each taken frame starts an action drain before its write. A raise
-        has already retained its cause and retired the session."""
+    async def flush_outbound(self) -> None:
+        """Take and write every queued frame. Each taken frame starts an action
+        drain before its write. A raise has already retained its cause and
+        retired the session."""
         ...
 
     def close_transport(self) -> None: ...
@@ -43,7 +43,6 @@ class Outbound:
         "_stopped",
         "_started",
         "_finished",
-        "_wrote",
         "_progress",
         "_close_result",
         "_task",
@@ -57,7 +56,6 @@ class Outbound:
         self._stopped = False
         self._started = 0
         self._finished = 0
-        self._wrote = 0
         self._progress = asyncio.Event()
         self._close_result: int | None = None
         self._task: asyncio.Task[None] | None = None
@@ -69,9 +67,10 @@ class Outbound:
         return self._close_result is not None
 
     @property
-    def write_passes(self) -> int:
-        """How many passes have written a frame."""
-        return self._wrote
+    def writing(self) -> bool:
+        """Whether a pass is running or has been requested. While neither is
+        true, no frame the core announced waits to be written."""
+        return self._wake.is_set() or self._finished < self._started
 
     async def exited(self) -> None:
         """Return once no writer runs."""
@@ -139,8 +138,7 @@ class Outbound:
                 closing = self._phase == "closing"
                 self._started += 1
                 try:
-                    if await self._owner.flush_outbound():
-                        self._wrote += 1
+                    await self._owner.flush_outbound()
                 except Exception:
                     # flush_outbound retained the exact cause and retired the
                     # session.

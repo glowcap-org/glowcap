@@ -3,134 +3,24 @@
 // At the end of the partner's stream, everything queued is written before the
 // session reports closed and the channel closes. Output that cannot be written,
 // and received input the Host discards, fail the serve loop.
-import { DESIGNATOR_SCHEME_ADDRESS, DRIVER_TRANSPORT_CLOSE_MS, SESSION, TIMEOUT } from "@glowcap/abi";
+import { CLOSED, SESSION, TIMEOUT } from "@glowcap/abi";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
-import { bareLocator } from "../locator.ts";
 import { type Channel, currentSession, Session } from "../session.ts";
 import { settled } from "../settled.ts";
 import { Ref } from "../value.ts";
 import { webSocketChannel } from "../websocket.ts";
 import { assert } from "../../test/assert.ts";
-import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
-
-const TELLS = 5;
-
-/** An open session pair, the accepted side of which has published "service".
- * A call to it tells the caller's object `TELLS` times and then replies. */
-interface Rig {
-	readonly accepted: Session;
-	readonly dialed: Session;
-	readonly acceptSide: Channel;
-	readonly dialSide: Channel;
-	readonly service: Ref;
-	/** Every tell the caller's object heard, in order. */
-	readonly heard: unknown[];
-	readonly acceptedServing: Promise<PromiseSettledResult<void>>;
-	readonly dialedServing: Promise<PromiseSettledResult<void>>;
-}
-
-async function outcome(serving: Promise<void>): Promise<PromiseSettledResult<void>> {
-	const [result] = await Promise.allSettled([serving]);
-	return result;
-}
-
-async function withRig(
-	check: (rig: Rig) => Promise<void>,
-	wrapAccepted: (channel: Channel) => Channel = (channel) => channel,
-	outboundHighWaterBytes?: number,
-): Promise<void> {
-	const exporter = new Host();
-	const dialer = new Host();
-	if (outboundHighWaterBytes != null) exporter.setSessionLimits({ outboundHighWaterBytes });
-	exporter.publish("service", (_verb, args) => {
-		const [caller] = args;
-		assert(caller instanceof Ref, "the call carried no object to tell");
-		for (let index = 0; index < TELLS; index++) exporter.tell(caller, "note", [BigInt(index)]);
-		return "done";
-	});
-	try {
-		const [dialSide, inner] = channelPair(1 << 16);
-		const acceptSide = wrapAccepted(inner);
-		const designator = "127.0.0.1:9018";
-		const [accepted, dialed] = await Promise.all([
-			Session.establishAccepted(exporter, {
-				transport: "tcp",
-				designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
-				serverDesignator: designator,
-				channel: acceptSide,
-				verifiedChannelKey: null,
-			}, 5_000),
-			Session.establishDialedLocator(dialer, bareLocator("tcp", designator), dialSide, 5_000, null),
-		]);
-		const acceptedServing = outcome(accepted.serve());
-		const dialedServing = outcome(dialed.serve());
-		const service = await dialed.fetch("service");
-		assert(service instanceof Ref, "the fetch settled without a capability");
-		await check({ accepted, dialed, acceptSide, dialSide, service, heard: [], acceptedServing, dialedServing });
-	} finally {
-		// best-effort: the test already asserted each session's own outcome.
-		await exporter.close().catch(() => {});
-		await dialer.close().catch(() => {});
-	}
-}
-
-/** Hold what the dialed side writes until it includes `marker`, then call
- * `ready` and deliver it all as one chunk. */
-function deliverTogether({ dialSide }: Rig, marker: string, ready = () => {}): void {
-	const held: number[] = [];
-	const write = dialSide.write;
-	dialSide.write = (data) => {
-		held.push(...data);
-		if (!new TextDecoder().decode(Uint8Array.from(held)).includes(marker)) return Promise.resolve();
-		dialSide.write = write;
-		ready();
-		return write(Uint8Array.from(held));
-	};
-}
-
-/** Deliver what the dialed side writes through `marker` as one chunk, and end
- * the stream right behind it. */
-function endBehind(rig: Rig, marker: string, ended = () => {}): void {
-	deliverTogether(rig, marker, () => {
-		// The accepted side is already parked in a read, which takes the chunk.
-		// The read after it is the end of the stream.
-		rig.acceptSide.read = () => {
-			ended();
-			return Promise.resolve(null);
-		};
-	});
-}
-
-/** Hold the first write that includes `marker`, and every later one, until
- * `resume`, as a reader that has stopped does. */
-function holdWrites(channel: Channel, marker = ""): { readonly parked: Promise<void>; resume(): void } {
-	const parked = Promise.withResolvers<void>();
-	const resumed = Promise.withResolvers<void>();
-	let stopped = false;
-	const write = channel.write;
-	channel.write = async (data) => {
-		stopped ||= new TextDecoder().decode(data).includes(marker);
-		if (stopped) {
-			parked.resolve();
-			await resumed.promise;
-		}
-		await write(data);
-	};
-	return { parked: parked.promise, resume: () => resumed.resolve() };
-}
-
-/** Send one call and end the caller's stream right behind its last byte. */
-function callThenEnd(rig: Rig, ended?: () => void): Promise<PromiseSettledResult<unknown>> {
-	const { dialed, heard, service } = rig;
-	endBehind(rig, "last-argument", ended);
-	const inbox = dialed.spawn((_verb, args) => {
-		heard.push(args[0]);
-		return null;
-	});
-	const reply = dialed.send(service, "call", [inbox, "last-argument"]);
-	return Promise.allSettled([reply]).then(([result]) => result);
-}
+import { within, withVirtualClock } from "../../test/channel_pair.ts";
+import {
+	callThenEnd,
+	deliverTogether,
+	endBehind,
+	holdWrites,
+	outcome,
+	type Rig,
+	withRig,
+} from "../../test/ending_rig.ts";
 
 /** Whether `bytes` ends exactly at a frame boundary. */
 function endsWhole(bytes: readonly number[]): boolean {
@@ -328,54 +218,309 @@ Deno.test("an answer held at the outbound mark settles while the partner is not 
 	);
 });
 
-Deno.test("a write that fails after the partner ended its stream fails serve and close", async () => {
+Deno.test("a partner that reads again after its stream ended gets every reply", async () => {
+	// At the one-byte mark each reply also waits for the one before it.
+	for (const outboundHighWaterBytes of [undefined, 1]) {
+		await withRig(
+			async (rig) => {
+				const { accepted, acceptSide, dialed } = rig;
+				const names = Array.from({ length: 6 }, (_, index) => `name-${index}`);
+				for (const name of names) accepted.host.publish(name, () => name);
+				const ended = Promise.withResolvers<void>();
+				const unread = holdWrites(acceptSide);
+				endBehind(rig, "name-5", () => ended.resolve());
+				const fetched = Promise.allSettled(names.map((name) => dialed.fetch(name)));
+				await within(Promise.all([unread.parked, ended.promise]), 2_000, "the unread write and the end");
+				// The serve loop reaches its last round while the write waits.
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				unread.resume();
+				const answers = await within(fetched, 2_000, "every reply");
+				const served = await within(rig.acceptedServing, 2_000, "serve past the partner's end");
+				const answered = answers.filter((answer) => answer.status === "fulfilled").length;
+				assert(answered === names.length, `the partner read ${answered} of ${names.length} replies`);
+				assert(served.status === "fulfilled", "serve rejected a fully delivered end of stream");
+			},
+			undefined,
+			outboundHighWaterBytes,
+		);
+	}
+});
+
+Deno.test("a finishing close settles when its session fails first", async () => {
+	// The close waits for the fetches held behind the parked first reply.
+	for (const how of ["the write failed", "the deadline passed", "the read failed"]) {
+		await withRig(
+			async (rig) => {
+				const { accepted, acceptSide, dialed } = rig;
+				const lost = new Error(how);
+				const parked = Promise.withResolvers<void>();
+				const fail = Promise.withResolvers<never>();
+				void settled(fail.promise);
+				acceptSide.write = () => {
+					parked.resolve();
+					return fail.promise;
+				};
+				const closeChannel = acceptSide.close;
+				const inbound = Promise.withResolvers<void>();
+				acceptSide.close = () => {
+					fail.reject(lost);
+					inbound.resolve();
+					return closeChannel();
+				};
+				endBehind(rig, "name-2", () => inbound.promise);
+				const fetches = Array.from({ length: 3 }, (_, index) => dialed.fetch(`name-${index}`));
+				const fetched = Promise.allSettled(fetches);
+				await within(parked.promise, 2_000, "the first reply's write");
+				let finished = false;
+				const closing = outcome(accepted.close({ pending: "finish", graceMs: null })).finally(() =>
+					finished = true
+				);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				assert(!finished, `${how}: the close did not wait for its held input`);
+				await withVirtualClock(async () => {
+					if (how === "the write failed") fail.reject(lost);
+					else if (how === "the read failed") inbound.reject(lost);
+					else inbound.resolve();
+					const closed = await within(closing, 60_000, `the finishing close: ${how}`);
+					const served = await within(rig.acceptedServing, 60_000, `serve: ${how}`);
+					for (const [verb, result] of [["close", closed], ["serve", served]] as const) {
+						assert(result.status === "rejected", `${verb} hid that ${how}`);
+						const reason: unknown = result.reason;
+						const timedOut = reason instanceof GlowcapError && reason.code === TIMEOUT;
+						assert(
+							how === "the deadline passed" ? timedOut : reason === lost,
+							`${verb}, ${how}: ${reason}`,
+						);
+						// The failed read also cost the replies the close had promised.
+						if (how !== "the read failed") continue;
+						const verdicts = secondaryFailures(lost).map(String);
+						assert(
+							verdicts.length === 1 && verdicts[0].includes("QueuedOutputDiscarded"),
+							`${verb} reported ${verdicts} beside the failed read`,
+						);
+					}
+				});
+				await dialed.close();
+				await within(fetched, 2_000, "the unanswered fetches");
+			},
+			undefined,
+			1,
+		);
+	}
+});
+
+Deno.test("a read that fails under a finishing close with nothing to write is clean", async () => {
 	await withRig(async (rig) => {
-		const failure = new Error("the partner reset its read side");
-		// The refusal comes back after the serve loop has read the end.
-		rig.acceptSide.write = async () => {
-			await new Promise((resolve) => setTimeout(resolve, 5));
-			throw failure;
-		};
-		const call = callThenEnd(rig);
-		const served = await within(rig.acceptedServing, 2_000, "serve past a failed write");
-		assert(served.status === "rejected" && served.reason === failure, "serve hid the failed write");
-		const closed = await outcome(within(rig.accepted.close(), 2_000, "close after a failed write"));
-		assert(closed.status === "rejected" && closed.reason === failure, "close hid the failed write");
-		await within(call, 2_000, "the unanswered call");
+		const { accepted, dialed } = rig;
+		dialed.host.publish("ask", () => new Promise<null>(() => {}));
+		accepted.host.publish("last", () => "last");
+		const ask = await accepted.fetch("ask");
+		const asking = outcome(Promise.resolve(accepted.send(ask, "ask", [])).then(() => {}));
+		const inbound = Promise.withResolvers<void>();
+		endBehind(rig, "last", () => inbound.promise);
+		await within(dialed.fetch("last"), 2_000, "the last reply");
+		let finished = false;
+		const closing = outcome(accepted.close({ pending: "finish", graceMs: null })).finally(() => finished = true);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		assert(!finished, "the close did not wait for the unanswered call");
+		inbound.reject(new Error("the read failed"));
+		const closed = await within(closing, 2_000, "the finishing close");
+		assert(closed.status === "fulfilled", "the close reported a read that lost no output");
+		const served = await within(rig.acceptedServing, 2_000, "serve");
+		assert(served.status === "fulfilled", "serve reported a read that lost no output");
+		const asked = await within(asking, 2_000, "the unanswered call");
+		assert(asked.status === "rejected", "the call outlived its session");
 	});
 });
 
-Deno.test("a partner that ends its stream and never reads is reported at the close deadline", async () => {
+/** End the stream, tell the partner `microtasks` or one more event loop turn
+ * later, and report whether the ending session accepted the tell. */
+async function tellAfterEnd(microtasks: number, nextTurn: boolean): Promise<boolean> {
+	let sent = false;
 	await withRig(async (rig) => {
-		const { acceptSide } = rig;
-		const parked = Promise.withResolvers<void>();
-		const stopped = Promise.withResolvers<void>();
-		const closeChannel = acceptSide.close;
-		acceptSide.write = async () => {
-			parked.resolve();
-			await stopped.promise;
-			throw new Error("channel closed");
-		};
-		acceptSide.close = () => {
-			stopped.resolve();
-			return closeChannel();
-		};
-		await withVirtualClock(async () => {
-			const call = callThenEnd(rig);
-			await within(parked.promise, 2_000, "the first unread write");
-			const served = await within(rig.acceptedServing, 3_000, "serve past the close deadline");
-			assert(
-				served.status === "rejected" && served.reason instanceof GlowcapError && served.reason.code === TIMEOUT,
-				"serve hid output the partner never read",
-			);
-			await within(call, 2_000, "the unanswered call");
+		const { accepted, dialed } = rig;
+		dialed.host.publish("inbox", (_verb, args) => {
+			rig.heard.push(args[0]);
+			return null;
 		});
+		accepted.host.publish("last", () => "last");
+		const inbox = await accepted.fetch("inbox");
+		assert(inbox instanceof Ref, "the fetch settled without a capability");
+		const ended = Promise.withResolvers<void>();
+		endBehind(rig, "last", () => ended.resolve());
+		const last = dialed.fetch("last");
+		await ended.promise;
+		if (nextTurn) await new Promise((resolve) => setTimeout(resolve, 0));
+		for (let index = 0; index < microtasks; index++) await null;
+		try {
+			accepted.host.tell(inbox, "note", ["late"]);
+			sent = true;
+		} catch (error) {
+			assert(error instanceof GlowcapError && error.code === CLOSED, `the tell was refused: ${error}`);
+		}
+		const at = `${microtasks} microtasks${nextTurn ? " into the next turn" : ""} after the end`;
+		const served = await within(rig.acceptedServing, 2_000, "serve past the partner's end");
+		assert(served.status === "fulfilled", `${at}: ${served.status === "rejected" ? served.reason : ""}`);
+		await within(last, 2_000, "the last reply");
+		await within(rig.dialedServing, 2_000, "the partner's own read end");
+		assert(rig.heard.length === (sent ? 1 : 0), `${at}: the partner heard ${rig.heard.length} tells`);
+	});
+	return sent;
+}
+
+Deno.test("a tell the ending session accepts is written", async () => {
+	// Tell at each turn from the end of the stream to the close, so the last
+	// one falls just before the transport is reported closed.
+	for (const nextTurn of [false, true]) {
+		let microtasks = 0;
+		while (await tellAfterEnd(microtasks, nextTurn)) microtasks++;
+		assert(nextTurn || microtasks > 1, "no tell followed the end of the stream");
+	}
+});
+
+/** A Host whose action drains each last until `hold` settles. */
+class BusyHost extends Host {
+	hold: (() => Promise<void>) | null = null;
+
+	protected override async _drainActions(): Promise<void> {
+		await super._drainActions();
+		await this.hold?.();
+	}
+}
+
+Deno.test("a steady supply of other drains does not delay a clean end", async () => {
+	const host = new BusyHost();
+	await withRig(
+		async (rig) => {
+			const call = callThenEnd(rig);
+			// Each drain outlives the start of the next, so one is always running.
+			host.hold = () => new Promise((resolve) => setTimeout(resolve, 10));
+			const supply = setInterval(() => host.scheduleKick(), 2);
+			try {
+				const served = await within(rig.acceptedServing, 2_000, "serve beside a busy Host");
+				assert(served.status === "fulfilled", "other drains failed a clean end of stream");
+				const reply = await within(call, 2_000, "the call's reply");
+				assert(reply.status === "fulfilled" && rig.heard.length === 5, "the partner lost output");
+			} finally {
+				clearInterval(supply);
+				host.hold = null;
+			}
+		},
+		undefined,
+		undefined,
+		host,
+	);
+});
+
+Deno.test("the failure that ends a session carries the work it discarded", async () => {
+	// At the one-byte mark the first reply holds the fetches behind it as input.
+	// Without a mark every fetch is answered and its reply queued.
+	const marks = [[1, "ReceivedInputDiscarded"], [undefined, "QueuedOutputDiscarded"]] as const;
+	for (const [mark, cause] of marks) {
+		for (const how of ["the deadline passed", "the read failed", "the write failed"]) {
+			await withRig(
+				async (rig) => {
+					const { accepted, acceptSide, dialed } = rig;
+					const at = `${cause}, ${how}`;
+					// The one-byte mark refuses the session's own calls.
+					let asked: Promise<PromiseSettledResult<void>> | null = null;
+					if (mark == null) {
+						dialed.host.publish("silent", () => new Promise<null>(() => {}));
+						const silent = await accepted.fetch("silent");
+						assert(silent instanceof Ref, "the fetch settled without a capability");
+						asked = outcome(accepted.send(silent, "ask", []).then(() => {}));
+						await new Promise((resolve) => setTimeout(resolve, 5));
+					}
+
+					const lost = new Error(how);
+					const stopped = Promise.withResolvers<void>();
+					let closes = 0;
+					const closeChannel = acceptSide.close;
+					acceptSide.close = () => {
+						closes++;
+						stopped.resolve();
+						return closeChannel();
+					};
+					acceptSide.write = async () => {
+						if (how === "the write failed") await new Promise((resolve) => setTimeout(resolve, 5));
+						else await stopped.promise;
+						throw lost;
+					};
+					endBehind(rig, "name-5", () => {
+						if (how === "the read failed") throw lost;
+					});
+					const fetches = Array.from({ length: 6 }, (_, index) => dialed.fetch(`name-${index}`));
+					const fetched = Promise.allSettled(fetches);
+					await withVirtualClock(async () => {
+						const served = await within(rig.acceptedServing, 60_000, `serve: ${at}`);
+						assert(served.status === "rejected", `${at}: serve reported a clean end`);
+						const failure: unknown = served.reason;
+						if (how === "the deadline passed") {
+							assert(failure instanceof GlowcapError && failure.code === TIMEOUT, `${at}: ${failure}`);
+						} else assert(failure === lost, `${at}: serve replaced the failure with ${failure}`);
+						const verdicts = secondaryFailures(failure).filter((later) =>
+							later instanceof GlowcapError && later.code === SESSION
+						);
+						assert(
+							verdicts.length === 1 && String(verdicts[0]).includes(cause),
+							`${at}: discarded ${secondaryFailures(failure)}`,
+						);
+						const closed = await outcome(within(accepted.close(), 60_000, `close: ${at}`));
+						assert(
+							closed.status === "rejected" && closed.reason === failure,
+							`${at}: close hid the failure`,
+						);
+						if (asked !== null) {
+							const answer = await within(asked, 60_000, `the unanswered call: ${at}`);
+							assert(answer.status === "rejected", `${at}: the unanswered call settled`);
+						}
+					});
+					assert(closes === 1, `${at}: ${closes} channel closes`);
+					await dialed.close();
+					await within(fetched, 2_000, "the unanswered fetches");
+				},
+				undefined,
+				mark,
+			);
+		}
+	}
+});
+
+Deno.test("a drain that keeps going holds an ended session only to its close deadline", async () => {
+	await withRig(async (rig) => {
+		const { host } = rig.accepted;
+		let running = true;
+		let turns = 0;
+		const looping: Ref = host.spawn(() => {
+			turns++;
+			if (running) host.tell(looping, "again", []);
+			return null;
+		});
+		const call = callThenEnd(rig, () => host.tell(looping, "again", []));
+		try {
+			await withVirtualClock(async () => {
+				const served = await within(rig.acceptedServing, 60_000, "serve beside an endless drain");
+				assert(
+					served.status === "rejected" && served.reason instanceof GlowcapError &&
+						served.reason.code === TIMEOUT,
+					"serve hid the deadline that ended it",
+				);
+			});
+			// The close ran some of these turns itself, and none lost its tell.
+			const before = turns;
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert(turns > before, "closing the session stopped another object's tells");
+		} finally {
+			running = false;
+		}
+		await within(call, 2_000, "the call");
 	});
 });
 
-Deno.test("a local close during the final writes stays clean", async () => {
-	// The close already gave up what the partner has not read, so a write that
-	// then fails is no new failure.
+Deno.test("a local close during the final writes reports only a write that fails", async () => {
+	// The close gives up on answers, not on frames already being written, so a
+	// write that fails under it is still reported.
+	const failure = new Error("the partner reset its read side");
 	for (const fails of [false, true]) {
 		await withRig(async (rig) => {
 			const { accepted, acceptSide } = rig;
@@ -385,7 +530,7 @@ Deno.test("a local close during the final writes stays clean", async () => {
 			acceptSide.write = async (data) => {
 				parked.resolve();
 				await resume.promise;
-				if (fails) throw new Error("the partner reset its read side");
+				if (fails) throw failure;
 				await write(data);
 			};
 			const ended = Promise.withResolvers<void>();
@@ -396,119 +541,21 @@ Deno.test("a local close during the final writes stays clean", async () => {
 			resume.resolve();
 			const closed = await within(closing, 2_000, "close during the final writes");
 			const served = await within(rig.acceptedServing, 2_000, "serve after a local close");
-			assert(closed.status === "fulfilled", "a local close reported a failure");
-			assert(served.status === "fulfilled", "serve reported a local close as a failure");
+			for (const [verb, result] of [["close", closed], ["serve", served]] as const) {
+				assert((result.status === "rejected") === fails, `${verb} with a failed write: ${fails}`);
+				assert(result.status === "fulfilled" || result.reason === failure, `${verb} replaced the failed write`);
+			}
 			await within(call, 2_000, "the call a close cut short");
 		});
 	}
 });
 
-Deno.test("a read failure ends the session at once and retains the output it discards", async () => {
-	await withRig(async (rig) => {
-		const { acceptSide } = rig;
-		const failure = new Error("the partner reset the connection");
-		const stopped = Promise.withResolvers<void>();
-		const closeChannel = acceptSide.close;
-		acceptSide.write = () => stopped.promise.then(() => Promise.reject(new Error("channel closed")));
-		acceptSide.close = () => {
-			stopped.resolve();
-			return closeChannel();
-		};
-		const call = callThenEnd(rig, () => {
-			throw failure;
-		});
-		const served = await within(rig.acceptedServing, 2_000, "serve past a failed read");
-		assert(served.status === "rejected" && served.reason === failure, "serve replaced the failed read");
-		const [discarded] = secondaryFailures(failure);
-		assert(
-			discarded instanceof GlowcapError && discarded.code === SESSION,
-			`the output the failed read discarded was reported as ${String(discarded)}`,
-		);
-		await within(call, 2_000, "the unanswered call");
-	});
-});
-
-Deno.test("an end of stream that discards received input fails serve after teardown", async () => {
-	await withVirtualClock(async () => {
-		const server = new Host();
-		const client = new Host();
-		// Any queued reply is at the high-water mark, so the first fetch answered
-		// holds the ones behind it.
-		server.setSessionLimits({ outboundHighWaterBytes: 1 });
-		const fetches: Promise<unknown>[] = [];
-		try {
-			const [dialSide, acceptSide] = channelPair(1 << 16);
-			const designator = "127.0.0.1:9017";
-			const [accepted, dialed] = await Promise.all([
-				Session.establishAccepted(server, {
-					transport: "tcp",
-					designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
-					serverDesignator: designator,
-					channel: acceptSide,
-					verifiedChannelKey: null,
-				}, 5_000),
-				Session.establishDialedLocator(client, bareLocator("tcp", designator), dialSide, 5_000, null),
-			]);
-			// Collect six fetches, then deliver them in one read and end the stream.
-			const held: number[] = [];
-			const collected = Promise.withResolvers<void>();
-			dialSide.write = (data) => {
-				held.push(...data);
-				if (new TextDecoder().decode(Uint8Array.from(held)).includes("name-5")) collected.resolve();
-				return Promise.resolve();
-			};
-			for (let index = 0; index < 6; index++) fetches.push(dialed.fetch(`name-${index}`).catch(() => {}));
-			await within(collected.promise, 1_000, "six fetches written");
-			const chunks: Array<Uint8Array | null> = [Uint8Array.from(held), null];
-			acceptSide.read = () => Promise.resolve(chunks.shift() ?? null);
-			const stopped = Promise.withResolvers<void>();
-			acceptSide.write = () => stopped.promise.then(() => Promise.reject(new Error("channel closed")));
-			let closes = 0;
-			const closeChannel = acceptSide.close;
-			acceptSide.close = () => {
-				closes++;
-				stopped.resolve();
-				return closeChannel();
-			};
-			// The drain that follows the report settles what the retirement broke.
-			let drained = false;
-			const started = performance.now();
-			const settleActions = server.settleActions;
-			server.settleActions = async () => {
-				await settleActions.call(server);
-				if (closes === 0 && performance.now() - started >= DRIVER_TRANSPORT_CLOSE_MS) drained = true;
-			};
-
-			const [served] = await Promise.allSettled([within(accepted.serve(), 3_000, "serve past its stream")]);
-			assert(
-				served.status === "rejected" && served.reason instanceof GlowcapError && served.reason.code === TIMEOUT,
-				"serve hid replies the partner never read",
-			);
-			// The unread replies held the input behind them, so its loss is retained
-			// on the failure that caused it.
-			const [discarded] = secondaryFailures(served.reason);
-			assert(
-				discarded instanceof GlowcapError && discarded.code === SESSION &&
-					discarded.message.includes("ReceivedInputDiscarded"),
-				`the discarded input was reported as ${String(discarded)}`,
-			);
-			assert(drained, "the failed report skipped the action drain");
-			assert(closes === 1, `the failed report left ${closes} channel closes`);
-		} finally {
-			await server.close().catch(() => {});
-			await client.close().catch(() => {});
-			await Promise.all(fetches);
-		}
-	});
-});
-
 Deno.test("a WebSocket that closes cleanly over queued output fails serve", async () => {
 	// A Close frame ends both directions, so what the Host still holds can only
 	// be reported. This socket relays the session's bytes until it closes.
-	let end = () => {};
 	await withRig(
 		async (rig) => {
-			const call = callThenEnd(rig, () => end());
+			const call = callThenEnd(rig);
 			const served = await within(rig.acceptedServing, 2_000, "serve past a closed WebSocket");
 			assert(
 				served.status === "rejected" && String(served.reason).includes("WebSocket closed"),
@@ -517,9 +564,7 @@ Deno.test("a WebSocket that closes cleanly over queued output fails serve", asyn
 			await within(call, 2_000, "the unanswered call");
 		},
 		(inner) => {
-			const socket = new RelayedSocket(inner);
-			end = () => socket.end();
-			const webSocket: unknown = socket;
+			const webSocket: unknown = new RelayedSocket(inner);
 			assert(isWebSocket(webSocket), "the relayed socket lacks the WebSocket surface");
 			return webSocketChannel(webSocket);
 		},
@@ -548,7 +593,7 @@ class RelayedSocket {
 	async #relay(): Promise<void> {
 		while (true) {
 			const chunk = await this.#inner.read();
-			if (chunk == null) return;
+			if (chunk == null) return this.end();
 			this.onmessage?.(new MessageEvent("message", { data: chunk.slice().buffer }));
 		}
 	}

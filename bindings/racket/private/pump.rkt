@@ -55,7 +55,6 @@
 (provide (all-from-out "drain-effects.rkt")
          with-session-drain
          drain-host!
-         current-deliver-owner
          HANDSHAKE-TIMEOUT-MS
          pending-writes-clear!
          await-session-written!
@@ -73,12 +72,7 @@
          current-pump-deadline
          session-last-abort
          break-far-vows-bytes!
-         transport-closed-bytes!)
-
-;; The Session or Host whose FFI progress call is running. Hosted callbacks
-;; fire synchronously inside that call; the turn itself then identifies the
-;; exact ingress Session.
-(define current-deliver-owner (make-parameter #f))
+         report-transport-closed!)
 
 ;; Wait until the writer has finished pass `covering`, within the pump's
 ;; deadline when one is set. A writer that exited first retired the session,
@@ -184,11 +178,15 @@
    (session-host c)
    (lambda ()
      (guard-open 'session-last-abort c)
-     (define out (make-GlowcapLastAbort 0 0 #f 0 #f 0 #f 0 #f 0 #f 0 0))
-     (define rc (glowcap_host_session_last_abort (session-ptr c) out))
-     (cond
-       [(= rc WOULD-BLOCK) #f]
-       [else (check/host rc) (abort-info<-c out)]))))
+     (read-last-abort c))))
+
+;; The caller holds the Host lock over a live handle.
+(define (read-last-abort c)
+  (define out (make-GlowcapLastAbort 0 0 #f 0 #f 0 #f 0 #f 0 #f 0 0))
+  (define rc (glowcap_host_session_last_abort (session-ptr c) out))
+  (cond
+    [(= rc WOULD-BLOCK) #f]
+    [else (check/host rc) (abort-info<-c out)]))
 
 ;; Host FFI for breaking far vows parked on `c`. Caller owns the
 ;; `with-session-drain` window so queued completions drain in order.
@@ -196,11 +194,25 @@
   (check/host (glowcap_host_session_break_far_vows
                (session-ptr c) (pin-immobile bs) (bytes-length bs))))
 
-;; Host FFI for reporting that `c` lost its transport. Caller owns the
-;; `with-session-drain` window so terminal FAIL completions drain in order.
-(define (transport-closed-bytes! c bs)
-  (check/host (glowcap_host_session_transport_closed
-               (session-ptr c) (pin-immobile bs) (bytes-length bs))))
+;; Report that `c` lost its transport. The caller is in the locked half of a drain
+;; bracket, so terminal FAIL completions drain in order. What the library discards
+;; is recorded in this same section, and a repeated report would answer it again,
+;; so only the first one asks.
+(define (report-transport-closed! c)
+  (unless (unbox (session-transport-reported? c))
+    (set-box! (session-transport-reported? c) #t)
+    (define message #"connection closed")
+    (define rc
+      (glowcap_host_session_transport_closed
+       (session-ptr c) (pin-immobile message) (bytes-length message)))
+    (unless (= rc OK)
+      (define text (host-last-error))
+      (define cause (host-last-error-cause))
+      ;; tolerant: without its abort record the failure still says what was
+      ;; discarded, and only its short name as a consequence is lost.
+      (define abort (with-handlers ([raised-failure? (lambda (_) #f)]) (read-last-abort c)))
+      (record-session-wire-consequence!
+       c (make-glowcap-error rc (failure-display rc text cause) #:abort abort #:cause cause)))))
 
 ;; Feed freshly read bytes into the host through the core's stream delimiter
 ;; (`glowcap_host_session_feed_bytes`): the session's codec splits each
@@ -251,8 +263,7 @@
         (guard-retained 'session-serve c)
         (define input-was-closed? (input-already-closed? c))
         (define-values (callback-failure rc)
-          (call-latching-callbacks
-           (lambda () (parameterize ([current-deliver-owner c]) (feed)))))
+          (call-latching-callbacks feed))
         (define refusal
           (and (not callback-failure)
                (not (= rc OK))
@@ -412,15 +423,8 @@
                 (not (outbound-settled? (session-outbound c))))
             (values fx #f)]
            [else
-            (define failure
-              (with-handlers ([raised-failure? values])
-                (transport-closed-bytes! c #"connection closed")
-                #f))
-            (values (merge-drain-effects
-                     fx
-                     (merge-drain-effects (drain-effects '() #f #t failure)
-                                          (drain-host-actions! m)))
-                    #t)])]))))
+            (report-transport-closed! c)
+            (values (merge-drain-effects fx (drain-host-actions! m)) #t)])]))))
 
 ;; Mark the transport lost and owe the session's end on the Host, for this
 ;; thread's drain claim. Returns the fire that ends it. If this thread ends first,
@@ -437,15 +441,13 @@
 
 ;; End a session whose transport is lost. `abandon-session!` marks it closed in
 ;; the last step, together with the release of its handle. Each step before that
-;; is safe to repeat: the library answers a repeated report with the same verdict,
-;; so a successor records the failure the first caller would have, and the
-;; transport closes once. Breaks wait until all three have run.
+;; is safe to repeat: the report records its answer as it is made, and the transport
+;; closes once. A failure in here is a consequence of any the session already has.
+;; Breaks wait until all three have run.
 (define (end-lost-session! c)
   (define (attempt step)
     (with-handlers ([raised-failure?
-                     (lambda (error)
-                       (record-session-wire-failure! c error)
-                       (void))])
+                     (lambda (error) (record-session-wire-consequence! c error))])
       (step)))
   (unless (session-closed? c)
     (parameterize-break #f
@@ -453,9 +455,7 @@
       ;; preserves their drain order.
       (attempt
        (lambda ()
-         (with-session-drain c
-           (lambda ()
-             (transport-closed-bytes! c #"connection closed")))))
+         (with-session-drain c (lambda () (report-transport-closed! c)))))
       ;; A closed transport is terminal, not only a promise notification. Retire the
       ;; FFI session so the Host's strong session registry cannot retain one
       ;; dead row per disconnected partner.

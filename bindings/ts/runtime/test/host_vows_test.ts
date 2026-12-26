@@ -12,8 +12,10 @@ import { Host } from "../host.ts";
 import { bareLocator, formatSturdyRef, parseSturdyRef } from "../locator.ts";
 import { awaitMinted, finishFetch, type PromiseFactoryHandle, promiseFor, RemotePromise } from "../promise.ts";
 import { type Channel, type LoopChannel, Session } from "../session.ts";
-import { Forward, type Ref, refFromId } from "../value.ts";
+import { type Argument, Forward, Ref, refFromId } from "../value.ts";
 import { assert, assertDeepEquals, assertEquals, assertRejects, deferred } from "../../test/assert.ts";
+import { within } from "../../test/channel_pair.ts";
+import { type Rig, withRig } from "../../test/ending_rig.ts";
 
 async function assertRejectsCode(promise: Promise<unknown>, code: number): Promise<void> {
 	const error = await assertRejects(() => promise);
@@ -419,7 +421,7 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 		host.tell(actor, "wait");
 		host.tell(actor, "refused");
 		host.tell(sync, "refused sync");
-		await host.settleActions();
+		await host.kickActions();
 		assertDeepEquals(started, ["wait"]);
 		assertEquals(host.toldRunning, BINDING_BEHAVIOR_TASK_CAP);
 		const failures = host.takeFailures();
@@ -446,7 +448,7 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		assertEquals(host.toldRunning, BINDING_BEHAVIOR_TASK_CAP - 1);
 		host.tell(actor, "admitted");
-		await host.settleActions();
+		await host.kickActions();
 		assertEquals(started.at(-1), "admitted");
 	} finally {
 		await host.close();
@@ -532,7 +534,7 @@ Deno.test("a gift id that cannot be drawn is journaled by the C Host", async () 
 		};
 		// A tell has no answer to break, so the failure has only the journal.
 		await session.tell(target, "keep", [gift]);
-		await gifter.settleActions();
+		await gifter.kickActions();
 		const failures = gifter.takeFailures();
 		assertDeepEquals(failures.map((f) => [f.operation, f.layer, f.primaryName]), [
 			["handoff.gift", "core", "EntropyUnavailable"],
@@ -541,4 +543,73 @@ Deno.test("a gift id that cannot be drawn is journaled by the C Host", async () 
 		crypto.getRandomValues = draw;
 		for (const host of [gifter, exporter, recipient]) await host.close().catch(() => {});
 	}
+});
+
+Deno.test("a behavior runs as its Host's turn whichever verb runs it", async () => {
+	// Each verb runs the queued tell before it returns, or leaves it to the next
+	// drain. The behavior then tells and awaits as it would under any drain.
+	const verbs: Record<string, (rig: Rig, far: Ref) => unknown> = {
+		"the action drain": () => null,
+		"Session.fetch": ({ accepted }) => accepted.fetch("inbox"),
+		"Session.send": ({ accepted }, far) => accepted.send(far, "note", []),
+		"Session.tell": ({ accepted }, far) => accepted.tell(far, "note", []),
+		"Session.listen": ({ accepted }, far) => accepted.listen(far),
+		"Host.send": ({ accepted }, far) => accepted.host.send(far, "note", []),
+		"Host.tell": ({ accepted }, far) => accepted.host.tell(far, "note", []),
+		"Session.breakFarPromises": ({ accepted }) => accepted.breakFarPromises("gone"),
+		"Session.release": ({ accepted }, far) => {
+			accepted.release(far);
+			accepted.host.drainGc();
+		},
+		"Session.close": ({ accepted }) => accepted.close(),
+	};
+	for (const [verb, call] of Object.entries(verbs)) {
+		await withRig(async (rig) => {
+			const { host } = rig.accepted;
+			rig.dialed.publish("inbox", () => null);
+			const far = await rig.accepted.fetch("inbox");
+			const heard = Promise.withResolvers<Argument>();
+			const inbox = host.spawn((_verb, args) => {
+				heard.resolve(args[0]);
+				return null;
+			});
+			const relay = host.spawn((_verb, args) => {
+				host.tell(inbox, "note", args);
+				return Promise.resolve("relayed");
+			});
+			const relayed = host.send(relay, "relay", ["through"]);
+			const called = Promise.allSettled([call(rig, far)]);
+			assertEquals(await within(relayed, 2_000, `the async reply under ${verb}`), "relayed");
+			assertEquals(await within(heard.promise, 2_000, `the tell under ${verb}`), "through");
+			await called;
+		});
+	}
+});
+
+Deno.test("a told behavior that fails leaves one record", async () => {
+	await withRig(async (rig) => {
+		const { accepted, dialed } = rig;
+		const { host } = accepted;
+		const thrower = accepted.spawn(() => {
+			throw new Error("it failed");
+		});
+		const rejecter = accepted.spawn(() => Promise.reject(new Error("it failed")));
+		const forwarder = accepted.spawn(() => new Forward(thrower, "note", []));
+		for (const [how, actor] of Object.entries({ thrower, rejecter, forwarder })) {
+			host.publish(how, () => actor);
+			const far = await dialed.send(await dialed.fetch(how), "get", []);
+			assert(far instanceof Ref, `the ${how} did not cross`);
+			const tells: Record<string, () => unknown> = {
+				"Host.tell": () => host.tell(actor, "note", []),
+				"a Session.tell in process": () => accepted.tell(actor, "note", []),
+				"a partner's tell": () => dialed.tell(far, "note", []),
+			};
+			for (const [via, tell] of Object.entries(tells)) {
+				await tell();
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				const records = host.takeFailures().map((f) => `${f.operation}, ${f.layer}: ${f.primaryMessage}`);
+				assertDeepEquals([how, via, records], [how, via, ["tell.behavior, application-observer: it failed"]]);
+			}
+		}
+	});
 });

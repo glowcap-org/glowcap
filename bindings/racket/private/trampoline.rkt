@@ -35,9 +35,9 @@
 ;; Session + pump for the local-send await path (session requires this module;
 ;; `late-require` breaks the cycle).
 (late-require
- ["session/state.rkt" (session? session-vat session-host session-ptr)]
+ ["session/state.rkt" (session-vat session-host session-ptr)]
  ["host/state.rkt" (host-record-callerless-failure!)]
- ["pump.rkt" (pump-until current-deliver-owner)]
+ ["pump.rkt" (pump-until)]
  ["host/state.rkt" (call-with-host host-session-for-ptr
                                    call-with-hosted-registration call-with-publication)]
  ["promise.rkt" (await-vow session-far-send)]
@@ -142,29 +142,27 @@
 ;; failure: the callback latches it and returns ERR-INTERNAL, and the feed that ran
 ;; it raises the exact failure into the Session owner once C returns, instead of
 ;; reporting it to the partner as the behavior's result.
-(define (serve-foreign-call v turn verb-ptr verb-len args-ptr args-len out-reply run)
+(define (serve-foreign-call weak-host v turn verb-ptr verb-len args-ptr args-len out-reply run)
   (run-c-callback "host.behavior" ERR-INTERNAL
                   (lambda ()
-                    (serve-foreign-call/latched v turn verb-ptr verb-len args-ptr args-len
+                    (serve-foreign-call/latched weak-host v turn verb-ptr verb-len args-ptr args-len
                                                 out-reply run))))
 
-(define (serve-foreign-call/latched v turn verb-ptr verb-len args-ptr args-len out-reply run)
+(define (serve-foreign-call/latched weak-host v turn verb-ptr verb-len args-ptr args-len
+                                    out-reply run)
   (define method (decode-verb verb-ptr verb-len))
   (define args (args<-c args-ptr args-len))
-  ;; An FFI callback can only run synchronously inside the pump's feed
-  ;; bracket. The arriving Session supplies routing; never retain the Port
-  ;; that happened to create this Host-owned actor.
-  (define carrier (current-deliver-owner))
-  (unless carrier (error "hosted callback ran outside FFI Host progress"))
-  ;; A callback can arrive on an internal redeemed session with no public
-  ;; wrapper. The turn still supplies exact Host identity; per-session policy
-  ;; exists only when the Host registry already owns a wrapper.
+  ;; Almost every library verb resumes queued Host work, so a turn can start inside
+  ;; any of them, also inside a call to this Host from another Host's behavior. The
+  ;; registration names the Host, and the caller of the verb keeps it alive.
+  (define owner (weak-box-value weak-host))
+  (unless owner (error "a hosted behavior outlived its Host"))
+  ;; The turn names the session that delivered the call. Work the application
+  ;; queued itself has none, and an internal redeemed session has no wrapper here.
+  ;; Per-session policy exists only for a session with one.
   (define-values (session-rc session-ptr*) (glowcap_host_turn_session turn))
   (check/host session-rc)
-  (define owner (if (session? carrier) (session-host carrier) carrier))
-  (define arriving
-    (or (host-session-for-ptr owner session-ptr*)
-        (and (session? carrier) carrier)))
+  (define arriving (and session-ptr* (host-session-for-ptr owner session-ptr*)))
   (when arriving (track-arguments! arriving args))
   (define outcome
     (with-handlers ([converts-to-broken? (lambda (error) (cons 'broken error))])
@@ -177,10 +175,12 @@
 
 ;; The GlowcapHostBehavior for a vat actor: each wire
 ;; deliver runs the actor's current cell through `run-turn` (so `bcom` and
-;; time-travel apply) with the vat current, as a local `$` would.
-(define (make-actor-trampoline v actor-id)
+;; time-travel apply) with the vat current, as a local `$` would. A trampoline holds
+;; its Host `m` weakly, because the table of spawned actors outlives every Host.
+(define (make-actor-trampoline m v actor-id)
+  (define weak-host (make-weak-box m))
   (lambda (_ctx turn verb-ptr verb-len args-ptr args-len out-reply)
-    (serve-foreign-call v turn verb-ptr verb-len args-ptr args-len out-reply
+    (serve-foreign-call weak-host v turn verb-ptr verb-len args-ptr args-len out-reply
                         (lambda (method args)
                           (run-turn (actor-ref v actor-id) method args)))))
 
@@ -190,10 +190,11 @@
 ;; behavior lives in a cell here so a `bcom` return still swaps it; a `forward`
 ;; return reaches only far targets (there is no Racket vat to resolve a local
 ;; one against).
-(define (make-publication-trampoline behavior)
+(define (make-publication-trampoline m behavior)
+  (define weak-host (make-weak-box m))
   (define cell (box behavior))
   (lambda (_ctx turn verb-ptr verb-len args-ptr args-len out-reply)
-    (serve-foreign-call #f turn verb-ptr verb-len args-ptr args-len out-reply
+    (serve-foreign-call weak-host #f turn verb-ptr verb-len args-ptr args-len out-reply
                         (lambda (method args)
                           (define result (apply (unbox cell) method args))
                           (cond
@@ -313,7 +314,7 @@
   (define-values (actor install!)
     (with-vat v (prepare-actor constructor args)))
   (define m (session-host c))
-  (define tramp (make-actor-trampoline v (actor-ref-id actor)))
+  (define tramp (make-actor-trampoline m v (actor-ref-id actor)))
   (cond
     [name
      (define nb (string->bytes/utf-8 name))

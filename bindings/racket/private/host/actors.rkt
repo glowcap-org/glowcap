@@ -45,7 +45,7 @@
 ;; Once the reference and every exported copy are gone, the actor is collected
 ;; and the Host drops its behavior. A refused spawn raises and hosts nothing.
 (define (host-spawn m behavior)
-  (define tramp (make-publication-trampoline behavior))
+  (define tramp (make-publication-trampoline m behavior))
   (define turn (host-turn m))
   (call-with-hosted-registration m tramp void
     (lambda (ctx free)

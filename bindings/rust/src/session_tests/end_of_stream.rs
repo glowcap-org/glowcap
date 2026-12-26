@@ -131,6 +131,81 @@ async fn output_a_drain_produces_after_the_end_is_written_too() {
 		.await;
 }
 
+/// A tell goes out at each scheduler turn between the end of the stream and the
+/// close, so the last one falls just before the transport is reported closed.
+#[tokio::test]
+async fn a_tell_the_ending_session_accepts_is_written() {
+	LocalSet::new()
+		.run_until(async {
+			let mut turns = 0;
+			// A local task takes its turns in the queue the session's tasks share.
+			while tokio::task::spawn_local(tell_after(turns)).await.unwrap() {
+				turns += 1;
+			}
+			assert!(turns > 1, "no tell followed the end of the stream");
+		})
+		.await;
+}
+
+/// Let every task that is ready run once. `yield_now` waits longer, until the
+/// `LocalSet` has run a whole batch of turns.
+pub(super) async fn next_turn() {
+	let mut yielded = false;
+	std::future::poll_fn(|cx| {
+		if std::mem::replace(&mut yielded, true) {
+			return std::task::Poll::Ready(());
+		}
+		cx.waker().wake_by_ref();
+		std::task::Poll::Pending
+	})
+	.await;
+}
+
+/// End the stream, tell the partner `turns` scheduler turns later unless the
+/// session has closed, and return whether the tell went out.
+async fn tell_after(turns: usize) -> bool {
+	let (server, client) = (Host::new_host(), Host::new_host());
+	server
+		.publish(LAST_CALL, || Box::new(|_, _| Ok("here".into())))
+		.unwrap();
+	let heard = Rc::new(Cell::new(0));
+	let hearing = Rc::clone(&heard);
+	client
+		.publish("inbox", move || {
+			let hearing = Rc::clone(&hearing);
+			Box::new(move |_, _| {
+				hearing.set(hearing.get() + 1);
+				Ok(crate::Argument::Void)
+			})
+		})
+		.unwrap();
+	let ending = connect_ending(&client, &server, LAST_CALL).await;
+	let inbox = ending.accepted.fetch("inbox").await.unwrap();
+	ending.end.set(End::Reading);
+	let last = tokio::task::spawn_local({
+		let dialed = Rc::clone(&ending.dialed);
+		async move { dialed.fetch(LAST_CALL).await }
+	});
+	for _ in 0..turns {
+		next_turn().await;
+	}
+	let open = !ending.accepted.shared.closing.get();
+	if open {
+		server.tell(&inbox, "note", &[]).unwrap();
+	}
+	let served = ending.accepted.serve().await;
+	assert!(served.is_ok(), "after {turns} turns: {served:?}");
+	last.await.unwrap().unwrap();
+	// The partner's own late write may fail against the closed stream.
+	let _ = ending.dialed.serve().await;
+	assert_eq!(heard.get(), usize::from(open), "after {turns} turns");
+	server.close(crate::PendingWork::Cancel).await.unwrap();
+	client.close(crate::PendingWork::Cancel).await.unwrap();
+	open
+}
+
+/// The failed write is the cause, and the frames behind it that the Host
+/// discarded are its consequence.
 #[tokio::test]
 async fn a_write_that_fails_after_the_end_fails_serve() {
 	LocalSet::new()
@@ -139,6 +214,9 @@ async fn a_write_that_fails_after_the_end_fails_serve() {
 			let failure = burst.ending.accepted.serve().await.unwrap_err();
 			assert_eq!(failure.kind(), ErrorKind::Io, "{failure}");
 			assert!(failure.to_string().contains("the partner is gone"), "{failure}");
+			let later: Vec<_> = failure.secondary_errors().iter().map(ToString::to_string).collect();
+			assert_eq!(later.len(), 1, "{failure:?}");
+			assert!(later[0].contains("QueuedOutputDiscarded"), "{failure:?}");
 			assert_eq!(burst.ending.accepted.closed().await.unwrap_err(), failure);
 			(&mut burst.reply).await.unwrap().unwrap_err();
 			burst.close().await;
@@ -153,7 +231,7 @@ async fn frames_unread_at_the_close_deadline_fail_serve() {
 	LocalSet::new()
 		.run_until(async {
 			for end in [End::Stalled, End::Unflushed] {
-				let burst = burst(end).await;
+				let mut burst = burst(end).await;
 				let deadline = Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64);
 				let started = tokio::time::Instant::now();
 				let failure = tokio::time::timeout(deadline * 4, burst.ending.accepted.serve())
@@ -162,12 +240,64 @@ async fn frames_unread_at_the_close_deadline_fail_serve() {
 					.unwrap_err();
 				assert!(started.elapsed() < deadline * 3 / 2, "{:?}", started.elapsed());
 				assert_eq!(failure.code(), sys::ERR_TIMEOUT, "{failure}");
-				let discarded = failure.secondary_errors().iter().any(|later| {
-					later.code() == sys::ERR_SESSION && later.to_string().contains("QueuedOutputDiscarded")
-				});
-				assert_eq!(discarded, end == End::Stalled, "{failure:?}");
+				// The writer has also ended its pass once the reply settles.
+				// The transport that finished no flush still delivered it.
+				let reply = (&mut burst.reply).await.unwrap();
+				assert_eq!(reply.is_ok(), end == End::Unflushed, "{reply:?}");
+				let settled = burst.ending.accepted.closed().await.unwrap_err();
+				for failure in [failure, settled] {
+					let later: Vec<_> = failure.secondary_errors().iter().map(ToString::to_string).collect();
+					assert_eq!(later.len(), usize::from(end == End::Stalled), "{failure:?}");
+					assert!(
+						later.iter().all(|error| error.contains("QueuedOutputDiscarded")),
+						"{failure:?}"
+					);
+				}
 				burst.close().await;
 			}
+		})
+		.await;
+}
+
+/// An object that keeps sending to itself keeps an action drain going. The
+/// drains after the end of the stream share the close deadline with the writes.
+#[tokio::test(start_paused = true)]
+async fn a_drain_that_keeps_going_after_the_end_stops_at_the_close_deadline() {
+	LocalSet::new()
+		.run_until(async {
+			let burst = burst(End::Stalled).await;
+			let deadline = Duration::from_millis(sys::DRIVER_TRANSPORT_CLOSE_MS as u64);
+			tokio::time::sleep(deadline / 5).await;
+			let shared = Rc::clone(&burst.ending.accepted.shared);
+			assert!(!shared.closing.get(), "the writes left still have time");
+			let running = Rc::new(Cell::new(true));
+			let own: Rc<std::cell::RefCell<Option<Ref>>> = Rc::default();
+			let looping = burst
+				.server
+				.spawn({
+					let (host, own, running) = (burst.server.clone(), Rc::clone(&own), Rc::clone(&running));
+					move |_, _| {
+						if let Some(own) = own.borrow().as_ref().filter(|_| running.get()) {
+							host.tell(own, "again", &[]).map_err(|error| error.to_string())?;
+						}
+						Ok(crate::Argument::Void)
+					}
+				})
+				.unwrap();
+			*own.borrow_mut() = Some(looping.clone());
+			burst.server.tell(&looping, "again", &[]).unwrap();
+			burst.ending.turn(End::Reading);
+			// The looping drain keeps the runtime busy, so the paused clock
+			// moves only when the test moves it.
+			for _ in 0..3 {
+				tokio::time::advance(deadline / 2).await;
+			}
+			assert!(shared.closing.get(), "the drain outlived the close deadline");
+			running.set(false);
+			own.borrow_mut().take();
+			let failure = shared.terminal_result().unwrap_err();
+			assert_eq!(failure.code(), sys::ERR_TIMEOUT, "{failure}");
+			burst.close().await;
 		})
 		.await;
 }

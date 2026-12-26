@@ -161,6 +161,11 @@ export abstract class HostState {
 	// every admitted drain under Host teardown so none can resume after FFI
 	// Host storage is released.
 	protected readonly _actionDrains: Set<Promise<void>> = new Set();
+	// A drain is admitted but has not looked at the action queue yet, or it
+	// yielded with work left and will look again.
+	protected _drainWaiting = false;
+	// Batches of popped actions that have not all run.
+	protected _runningBatches = 0;
 	// Async behaviors a tell started that have not settled. No answer bounds
 	// them, so `refuseTellAtCap` does.
 	protected _toldRunning = 0;
@@ -527,6 +532,7 @@ export abstract class HostState {
 			() => void this._toldRunning--,
 			(error) => {
 				this._toldRunning--;
+				// The turn ended before this rejection, so the Host never sees it.
 				this.recordCallerlessFailure("tell.behavior", error);
 			},
 		);
@@ -536,8 +542,8 @@ export abstract class HostState {
 	/** Refuse a tell before its behavior runs while `BINDING_BEHAVIOR_TASK_CAP`
 	 * told behaviors are still running. An async function runs up to its first
 	 * `await` before it returns, so a refusal after the call would leave
-	 * effects behind. The refusal is recorded, and the references the tell
-	 * carried are released. Null admits the turn: the Host is below the cap,
+	 * effects behind. The trampoline breaks the turn with the refusal, which
+	 * the Host records, and the references the tell carried are released. Null admits the turn: the Host is below the cap,
 	 * or a caller holds the answer. The library refuses the question for a
 	 * near call, whose caller waits for the return. Binding-internal. */
 	refuseTellAtCap(turn: Ptr, args: Argument[]): GlowcapError | null {
@@ -548,7 +554,6 @@ export abstract class HostState {
 			WOULD_BLOCK,
 			`${BINDING_BEHAVIOR_TASK_CAP} async behaviors are already running`,
 		);
-		this.recordCallerlessFailure("tell.behavior", refusal);
 		for (const value of args) this.discardGcArgument(value);
 		return refusal;
 	}

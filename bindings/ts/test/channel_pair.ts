@@ -60,16 +60,23 @@ class Pipe {
 	}
 }
 
-export function channelPair(capacity: number): [Channel, Channel] {
+/** A channel whose write side can end alone. The partner reads what is
+ * buffered and then the end of the stream. */
+export interface PairedChannel extends Channel {
+	endWrites(): void;
+}
+
+export function channelPair(capacity: number): [PairedChannel, PairedChannel] {
 	const forward = new Pipe(capacity);
 	const backward = new Pipe(capacity);
-	const end = (inbound: Pipe, outbound: Pipe): Channel => ({
+	const end = (inbound: Pipe, outbound: Pipe): PairedChannel => ({
 		read: () => inbound.read(),
 		write: (data) => outbound.write(data),
 		close: () => {
 			inbound.close();
 			outbound.close();
 		},
+		endWrites: () => outbound.close(),
 	});
 	return [end(backward, forward), end(forward, backward)];
 }

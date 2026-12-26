@@ -4,7 +4,7 @@ A Host spawns, sends to, and tells actors with no session, and a callback's
 Host verbs join its turn. A refused Host send returns a failed future, and a
 spawned actor's behavior entry leaves when the actor is collected, and
 Hosts spawning on two threads at once never share a behavior id. A told
-async behavior runs with no answer, and its failure reaches the Host's
+behavior has no answer, so its failure is recorded once in the Host's
 failure journal. A session breaks the far promises still waiting on its
 partner and stays usable, and a driver-owned session refuses the break. A
 partner's op:abort stays readable after its session is released.
@@ -18,6 +18,7 @@ import threading
 from unittest.mock import patch
 
 from glowcap import (
+    FailureLayer,
     Forward,
     GlowcapError,
     Host,
@@ -32,6 +33,7 @@ from glowcap import (
 )
 from glowcap import _constants as _abi
 from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_INVALID_ARGUMENT, TRANSPORT_TCP
+from held_channel import accept, dial, held_pair, retire, turns
 
 from scenarios.runtime import run_managed, tcp_connect
 
@@ -194,33 +196,41 @@ def concurrent_spawns_take_their_own_ids() -> None:
     assert not (ids["a"] & ids["b"]), "two concurrent spawns took the same behavior id"
 
 
-async def told_async_behavior_runs_and_reports() -> None:
-    host = Host()
-    ran = asyncio.Event()
+async def told_behavior_failures_are_each_recorded_once() -> None:
+    """A tell has no answer to break, so its behavior's failure is recorded on
+    its Host, once, whether it raises in the turn or after it."""
+    server, client = Host(), Host()
+    ends = held_pair()
+    pending: list[asyncio.Future] = []
 
-    async def notice(verb, _args):
+    def raises(_verb, _args):
+        raise RuntimeError("told behavior failed")
+
+    async def rejects(_verb, _args):
         await asyncio.sleep(0)
-        ran.set()
-        if verb == "fail":
-            raise RuntimeError("told behavior failed")
+        raise RuntimeError("told behavior failed")
+
+    async def runs(_verb, _args):
+        await asyncio.sleep(0)
 
     try:
-        target = host.spawn(notice)
-        host.tell(target, "ok")
-        await asyncio.wait_for(ran.wait(), 5)
-        ran.clear()
-        host.tell(target, "fail")
-        await asyncio.wait_for(ran.wait(), 5)
-        for _ in range(10):
-            failures = host.take_failures()
-            if failures:
-                break
-            await asyncio.sleep(0)
-        assert len(failures) == 1, failures
-        assert failures[0].operation == "tell.behavior", failures[0]
-        assert failures[0].primary_message == "told behavior failed", failures[0]
+        accepted, dialed = await asyncio.gather(accept(server, ends[0]), dial(client, ends[1]))
+        pending += [accepted.serve(), dialed.serve()]
+        for name, behavior, expected in (("raises", raises, 1), ("rejects", rejects, 1), ("runs", runs, 0)):
+            server.publish(name, behavior)
+            far = await asyncio.wait_for(dialed.fetch(name), 5)
+            for teller, target in ((server, server.spawn(behavior)), (client, far)):
+                teller.tell(target, "go")
+                await turns()
+                failures = server.take_failures()
+                assert len(failures) == expected, (name, failures)
+                for failure in failures:
+                    assert failure.operation == "tell.behavior", failure
+                    assert failure.layer is FailureLayer.APPLICATION_OBSERVER, failure
+                    assert failure.primary_message == "told behavior failed", failure
+                assert client.take_failures() == (), name
     finally:
-        await host.close()
+        await retire((server, client), ends, pending)
 
 
 async def told_async_behaviors_are_bounded() -> None:
@@ -459,8 +469,8 @@ def run() -> None:
     print("python test OK: Hosts spawning on two threads took their own behavior ids")
     run_managed(driver_owned_session_refuses_break())
     print("python test OK: a driver-owned session refused the far-promise break")
-    asyncio.run(told_async_behavior_runs_and_reports())
-    print("python test OK: a told async behavior ran and reported its failure as callerless")
+    asyncio.run(told_behavior_failures_are_each_recorded_once())
+    print("python test OK: a told behavior's failure was recorded once, in its turn or after it")
     asyncio.run(told_async_behaviors_are_bounded())
     print("python test OK: a Host refused told async behaviors past its task cap")
     asyncio.run(session_spawned_entries_leave_at_collection())

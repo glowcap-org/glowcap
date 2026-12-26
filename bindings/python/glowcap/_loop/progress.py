@@ -13,7 +13,7 @@ from .._driver_failure import _driver_event_failure
 from .._errors import GlowcapError, _vow_failure
 from .._ffi_driver import _driver, _DriverEvent
 from .._host_action_gen import HOST_ACTION_SETTLE, Fail, Settle, decode
-from .._trampoline import _enter_host_deliver, _exit_deliver, _inside_turn
+from .._trampoline import _inside_turn
 from .errors import _check
 from .state import DriverLoopMixinBase
 
@@ -102,17 +102,9 @@ class _ProgressMixin(DriverLoopMixinBase):
         self._rearm_progress_timer()
 
     def _step_ffi(self, timeout_ms: int) -> bool:
-        """One FFI step, bracketed as the deliver it is: behaviors fire
-        inside it, and the trampoline reads the bracket to latch their turns
-        to this loop's wrapper Host. ``False`` is successful quiescence."""
-        if self._wrapper is None:
-            rc = _driver.glowcap_driver_step(self._h, timeout_ms)
-        else:
-            prior = _enter_host_deliver(self._wrapper)
-            try:
-                rc = _driver.glowcap_driver_step(self._h, timeout_ms)
-            finally:
-                _exit_deliver(prior)
+        """One FFI step, inside which behaviors run. ``False`` is successful
+        quiescence."""
+        rc = _driver.glowcap_driver_step(self._h, timeout_ms)
         if rc == _c.WOULD_BLOCK:
             return False
         _check(rc)

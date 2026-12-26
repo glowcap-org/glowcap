@@ -299,7 +299,7 @@
               (with-handlers ([exn:break? (lambda (_) (set-box! escaped #t))]) (thunk)))))
   (expect (sync/timeout 5 worker) "the publishing worker ends")
   (unbox escaped))
-(define break-publish-tramp (make-publication-trampoline (lambda _ (void))))
+(define break-publish-tramp (make-publication-trampoline break-publish-host (lambda _ (void))))
 (expect (break-escapes?
          (lambda ()
            (call-with-publication break-publish-host break-publish-tramp

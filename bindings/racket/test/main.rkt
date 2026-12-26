@@ -33,6 +33,7 @@
          "scenarios/ended-sessions.rkt"
          "scenarios/ended-streams.rkt"
          "scenarios/behavior-turns.rkt"
+         "scenarios/verb-turns.rkt"
          "scenarios/unread-close.rkt")
 
 (close-test-runtimes!)

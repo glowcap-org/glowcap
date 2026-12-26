@@ -14,6 +14,7 @@ from glowcap._constants import ERR_INVALID_ARGUMENT, ERR_IO, HOST_DURABLE_ENTROP
 from glowcap._ffi_host import _host, _host_key_material
 from glowcap._loop import DriverLoop
 from glowcap._trampoline import _entry_for
+from held_channel import accept, dial, held_pair, retire, turns
 
 
 def _key_material_is_cleared() -> None:
@@ -286,3 +287,73 @@ def _a_host_clears_the_key_material_it_was_made_from() -> None:
             roots.add(material.raw[32:])
         assert material.raw == bytes(64), "the key material outlived the Host's construction"
     assert len(roots) == 2 and bytes(32) not in roots, "a session-key root was not drawn fresh"
+
+
+async def _a_burst_of_kicks_shares_one_waiting_drain() -> None:
+    """Kicks coalesce only until the drain they share starts."""
+    host = Host()
+    drains = 0
+    kick = host.kick_actions
+
+    async def counted() -> None:
+        nonlocal drains
+        drains += 1
+        if drains == 1:
+            host.schedule_kick()
+        await kick()
+
+    host.kick_actions = counted
+    try:
+        for _ in range(40):
+            host.schedule_kick()
+        await host._join_action_drains()
+        assert drains == 2, f"40 kicks and one from inside their drain ran {drains} drains"
+        # A drain cancelled before it starts covers nothing after it.
+        host.schedule_kick()
+        for task in host._action_drains:
+            task.cancel()
+        await host._join_action_drains()
+        host.schedule_kick()
+        await host._join_action_drains()
+        assert drains == 3, "a cancelled drain kept the next kick from draining"
+    finally:
+        host.kick_actions = kick
+        await host.close()
+
+
+async def _a_behavior_tells_from_any_call_that_runs_it() -> None:
+    """A verb called before the drain runs the turns queued ahead of it, and a
+    behavior it runs can still use its Host."""
+    calls = {
+        "session.close_transport": lambda session, _far: session.close_transport(),
+        "session.fetch": lambda session, _far: session.fetch("service"),
+        "session.send": lambda session, far: session.send(far, "call", []),
+        "session.tell": lambda session, far: session.tell(far, "call", []),
+        "host.send": lambda session, far: session.host.send(far, "call", []),
+        "host.tell": lambda session, far: session.host.tell(far, "call", []),
+        "session.close": lambda session, _far: session.close(),
+    }
+    for name, call in calls.items():
+        server, client = Host(), Host()
+        ends = held_pair()
+        pending: list[asyncio.Future] = []
+        heard: list[str] = []
+        try:
+            session, dialed = await asyncio.gather(accept(server, ends[0]), dial(client, ends[1]))
+            pending += [session.serve(), dialed.serve()]
+            client.publish("service", lambda _verb, _args: None)
+            far = await asyncio.wait_for(session.fetch("service"), 3)
+            listener = server.spawn(lambda verb, _args, heard=heard: heard.append(verb))
+            behavior = server.spawn(lambda _verb, _args, to=listener, host=server: host.tell(to, "heard", []))
+
+            async def ask(session=session, far=far, call=call, host=server, behavior=behavior) -> None:
+                host.tell(behavior, "run", [])
+                result = call(session, far)
+                if result is not None:
+                    await result
+
+            pending.append(asyncio.ensure_future(ask()))
+            await turns()
+            assert heard == ["heard"], f"{name}: the behavior's tell was lost: {heard}"
+        finally:
+            await retire((server, client), ends, pending)

@@ -362,45 +362,42 @@
        (define-values (called-back? fx)
          (call-noting-callbacks
           (lambda ()
-            (parameterize ([current-deliver-owner (driver-loop-host lp)])
-              (define-values (earlier left)
-                (if events? (take-ready-events! m lp SECTION-ITEMS) (values no-drain-effects SECTION-ITEMS)))
-              (let step-loop ([fx earlier] [left left] [taken 0])
-                (cond
-                  ;; Parked releases left over go first, for the reason above.
-                  [(or (zero? left) (positive? (host-pending-release-count m)))
-                   (continue-loop-drain fx m lp (- steps taken) #t)]
-                  [(= taken steps)
-                   (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
-                   fx]
-                  [(= taken SECTION-STEPS) (continue-loop-drain fx m lp (- steps taken) #f)]
-                  [else
-                   ;; The step is the deliver: behaviors fire inside it, and
-                   ;; the trampoline latches their turns to this loop's wrapper
-                   ;; host through the carrier. A callback failure ends the
-                   ;; drain once the step has finished and its events are
-                   ;; taken, and it travels with their effects. The wake has the
-                   ;; park thread step on.
-                   (define-values (latched rc)
-                     (call-latching-callbacks
-                      (lambda () (glowcap_driver_step (driver-loop-handle lp) 0))))
-                   (cond
-                     [latched
-                      (set! callback-failure latched)
-                      (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
-                      (host-drain-parked-releases! m)
-                      (define-values (events _left) (take-ready-events! m lp left))
-                      (merge-drain-effects fx events)]
-                     [(= rc WOULD-BLOCK) fx]
-                     [else
-                      (check/driver rc)
-                      (set! stepped? #t)
-                      ;; A behavior may have parked its own session release
-                      ;; during this step. Retire it before another wire turn
-                      ;; can run.
-                      (host-drain-parked-releases! m)
-                      (define-values (events now-left) (take-ready-events! m lp left))
-                      (step-loop (merge-drain-effects fx events) now-left (add1 taken))])]))))))
+            (define-values (earlier left)
+              (if events? (take-ready-events! m lp SECTION-ITEMS) (values no-drain-effects SECTION-ITEMS)))
+            (let step-loop ([fx earlier] [left left] [taken 0])
+              (cond
+                ;; Parked releases left over go first, for the reason above.
+                [(or (zero? left) (positive? (host-pending-release-count m)))
+                 (continue-loop-drain fx m lp (- steps taken) #t)]
+                [(= taken steps)
+                 (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
+                 fx]
+                [(= taken SECTION-STEPS) (continue-loop-drain fx m lp (- steps taken) #f)]
+                [else
+                 ;; Behaviors run inside the step. A callback failure ends the
+                 ;; drain once the step has finished and its events are
+                 ;; taken, and it travels with their effects. The wake has the
+                 ;; park thread step on.
+                 (define-values (latched rc)
+                   (call-latching-callbacks
+                    (lambda () (glowcap_driver_step (driver-loop-handle lp) 0))))
+                 (cond
+                   [latched
+                    (set! callback-failure latched)
+                    (check/driver (glowcap_driver_wake (driver-loop-handle lp)))
+                    (host-drain-parked-releases! m)
+                    (define-values (events _left) (take-ready-events! m lp left))
+                    (merge-drain-effects fx events)]
+                   [(= rc WOULD-BLOCK) fx]
+                   [else
+                    (check/driver rc)
+                    (set! stepped? #t)
+                    ;; A behavior may have parked its own session release
+                    ;; during this step. Retire it before another wire turn
+                    ;; can run.
+                    (host-drain-parked-releases! m)
+                    (define-values (events now-left) (take-ready-events! m lp left))
+                    (step-loop (merge-drain-effects fx events) now-left (add1 taken))])])))))
        (drain-effects (drain-effects-fires fx) (drain-effects-resume fx)
                       (or released? stepped? called-back? (drain-effects-popped? fx))
                       callback-failure))]))
