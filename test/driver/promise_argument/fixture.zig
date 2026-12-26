@@ -181,6 +181,10 @@ pub const Fixture = struct {
         return self.pair.b.served.port.peer.session_state.inbound_answers.host_promises;
     }
 
+    pub fn liftedAnswerBytes(self: *Fixture) u32 {
+        return self.pair.b.served.port.peer.session_state.inbound_answers.host_data_bytes;
+    }
+
     pub fn pump(self: *Fixture) !void {
         try self.client().stepToIdle();
         try host_pair.pumpToQuiescence(&.{self.pair});

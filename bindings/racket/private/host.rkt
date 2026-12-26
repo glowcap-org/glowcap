@@ -92,6 +92,10 @@
     (glowcap_host_new_in context sbuf 64 HOST-FRAME-CAP 1 (codec-id selected-codec)
                         (captp-version-id selected-captp-version) (feature-mask features)
                         local-turn-budget 0))
+  ;; The Host copied both halves and moves its root forward at each session,
+  ;; so this copy of the root is cleared.
+  (memset sbuf 0 64)
+  (bytes-fill! seed+root 0)
   (with-handlers ([(lambda (_) #t)
                    (lambda (error)
                      (glowcap_context_release context)

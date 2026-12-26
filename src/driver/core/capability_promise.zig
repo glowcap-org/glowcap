@@ -9,8 +9,9 @@
 //! lives in `capability_promise/row.zig`, the answer subscription in
 //! `capability_promise/answer.zig`, the vow watcher in
 //! `capability_promise/vow.zig`, the queued operations in
-//! `capability_promise/operations.zig`, and the walk over a chain of settled
-//! promises in `capability_promise/chain.zig`.
+//! `capability_promise/operations.zig`, the walk over a chain of settled
+//! promises in `capability_promise/chain.zig`, and the bounds on reading
+//! settled data in `capability_promise/settled_data.zig`.
 
 const std = @import("std");
 const identity = @import("host/capabilities/identity.zig");
@@ -26,6 +27,7 @@ const promise_operations = @import("capability_promise/operations.zig");
 const promise_projection = @import("capability_promise/projection.zig");
 const promise_row = @import("capability_promise/row.zig");
 const promise_vow = @import("capability_promise/vow.zig");
+const settled_data = @import("capability_promise/settled_data.zig");
 const host_mod = @import("host.zig");
 const host_pump = @import("host/pump.zig");
 
@@ -49,6 +51,7 @@ pub const chainEnd = promise_chain.chainEnd;
 pub const pendingEnd = promise_chain.pendingEnd;
 const chainRefusal = promise_chain.chainRefusal;
 pub const resolvedRef = promise_chain.resolvedRef;
+pub const SettledRoom = settled_data.Room;
 pub const queueSendValues = promise_operations.queueSendValues;
 pub const queueTellValues = promise_operations.queueTellValues;
 pub const queueListen = promise_operations.queueListen;
@@ -468,7 +471,7 @@ pub fn retireProvisionalData(self: *Host, id: capability.PromiseId) void {
     const row = self.capability_promises.getPtr(id) orelse unreachable;
     var settled = row.state.fulfilled_data;
     discardDrained(self, id, row);
-    settled.arena.deinit();
+    promise_answer.discardData(self, &settled);
 }
 
 /// Mark a promise whose application identity was rolled back or finally

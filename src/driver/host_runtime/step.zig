@@ -90,8 +90,8 @@ pub fn stepSession(self: *HostRuntime, session: *driver_core.HostSession, timeou
 /// One host-wide pump step (ADR-0024): apply the settle mailbox, drain actions,
 /// wait up to `timeout_ms` for any ready source, service it, and drain again.
 /// Null means nothing held could resume and the wait ended with nothing to
-/// service. `.idle` means a source was serviced or held input resumed,
-/// without a counted frame. A resident feed reports through its
+/// service. `.idle` means a source was serviced, held input resumed, or the
+/// drain yielded core work to the embedder's reactor, without a counted frame. A resident feed reports through its
 /// sinks, while a wire closure surfaces through the close observer. When work
 /// remains only in userland buffers, the step posts the readiness wake so a
 /// parked embedder re-enters instead of stranding it. `LoopTerminal` means
@@ -152,9 +152,20 @@ fn stepAnyOwned(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ Loop
     self.readTurnClock();
     defer self.turn_ms = null;
     const open_wires = self.open_wire_count;
+    const close_was_pending = self.closeOutcome() == .pending;
     progressCloses(self) catch |err| return turnFailure(self, err);
     if (self.terminal_failure != null) return error.LoopTerminal;
-    if (self.closeOutcome() != .pending) return null;
+    if (self.closeOutcome() != .pending) {
+        // No later step reaches the park that reads the wake, so a wake
+        // posted before the close completed is consumed here. Left unread it
+        // would hold the readiness descriptor raised for good.
+        drainReadinessWake(self);
+        if (self.terminal_failure != null) return error.LoopTerminal;
+        // The step that completes the close answers progress once, so an
+        // embedder that waits on step activity observes the close without
+        // polling for it.
+        return if (close_was_pending) .idle else null;
+    }
     Internal.applySettleMailbox(self) catch |err| return turnFailure(self, err);
     // Input the sweep moved is progress no source reports, so a step that
     // services nothing else still answers `.idle` for it.
@@ -264,7 +275,7 @@ fn crossedRetry(previous: ?i64, current: ?i64, before: i64, now: i64) bool {
 fn finishTurn(self: *HostRuntime, progress: ?net.Progress) error{LoopTerminal}!?net.Progress {
     if (self.terminal_failure == null) nudgeIfWorkRemains(self);
     if (self.terminal_failure != null) return error.LoopTerminal;
-    return progress;
+    return progress orelse if (actions.yieldedWorkRemains(self)) .idle else null;
 }
 
 fn turnFailure(self: *HostRuntime, err: anyerror) error{ LoopTerminal, Canceled } {

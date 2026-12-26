@@ -8,6 +8,7 @@ const engine = @import("engine");
 const capability = @import("../capability.zig");
 const host_mod = @import("../host.zig");
 const promise_row = @import("row.zig");
+const settled_data = @import("settled_data.zig");
 
 const Host = host_mod.Host;
 const Row = promise_row.Row;
@@ -56,12 +57,17 @@ pub fn pendingEnd(self: *const Host, ref: capability.Ref) ?capability.PromiseId 
 
 /// Why `id` may not settle to `ref`: the chain from `ref` comes back to `id`,
 /// a loop nothing outside it settles, or one more hop would carry it past
-/// `max_resolution_chain`. Every settle to a capability passes here first, so
-/// no fulfilled row joins a cycle or an over-long chain from its tail.
+/// `max_resolution_chain`. A chain that ends at data comes back when the data
+/// holds `id` (`settled_data.refusal`). Every settle to a capability passes
+/// here first, so no fulfilled row joins a cycle or an over-long chain from
+/// its tail.
 pub fn chainRefusal(self: *const Host, id: capability.PromiseId, ref: capability.Ref) ?[]const u8 {
     const end = chainEnd(self, ref) orelse return engine.resolution_chain.chain_limit_message;
-    if (self.capabilities.resolve(end.ref)) |target| if (target == .deferred and target.deferred == id)
-        return engine.resolution_chain.cycle_message;
+    if (self.capabilities.resolve(end.ref)) |target| if (target == .deferred) {
+        if (target.deferred == id) return engine.resolution_chain.cycle_message;
+        if (self.capability_promises.getPtr(target.deferred)) |row| if (settled_data.heldData(row)) |data|
+            if (settled_data.refusal(self, id, data)) |message| return message;
+    };
     if (end.hops >= self.opts.limits.max_resolution_chain) return engine.resolution_chain.chain_limit_message;
     return null;
 }

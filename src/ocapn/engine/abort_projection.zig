@@ -134,6 +134,7 @@ pub fn classify(err: anyerror) Classification {
         error.DepositedGiftCapExceeded,
         error.PendingWithdrawCapExceeded,
         error.LiftedAnswerCapExceeded,
+        error.LiftedAnswerBytesExceeded,
         error.ShorteningChainTooLong,
         error.NestingTooDeep,
         error.CompareBudgetExhausted,

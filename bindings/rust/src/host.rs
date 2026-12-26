@@ -237,8 +237,10 @@ impl HostShared {
 		// (ADR-0028). The root is fresh per process, so every CapTP session
 		// signs with its own key and a restart cannot recreate a prior
 		// session's handoff names; the durable half is the caller's
-		// seed, since a keyed locator's designator derives from it.
-		let mut seed_with_root = [0u8; 64];
+		// seed, since a keyed locator's designator derives from it. The Host
+		// copies both halves and moves its root forward at each session, so
+		// this copy of the root is wiped when it leaves scope.
+		let mut seed_with_root = crate::secret::Wiped([0u8; 64]);
 		seed_with_root[..32].copy_from_slice(&seed);
 		getrandom::fill(&mut seed_with_root[32..]).map_err(|error| {
 			Error::with_detail(

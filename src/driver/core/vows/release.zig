@@ -115,12 +115,12 @@ pub fn release(self: *Host, vow_id: u64) !void {
     // A handle released while a promise watched the row is gone to the
     // application, so a second release finds nothing, as with a retired row.
     if (row.handle_released) return;
+    if (!row.public()) return error.SessionlessVow;
     if (row.inner != .none) return error.AlreadyListening;
     // A row settled by its fire has a completion queued for the drain, or
     // drained already. A row this release cancels has neither.
     const fired = row.settled;
     if (row.role == .owning) {
-        if (row.role.owning.destination != .public) return error.SessionlessVow;
         // A watching promise still wants the answer, so the row stays for
         // its reply's publish with the handle gone (ADR-0068).
         if (row.watcher != null) {
