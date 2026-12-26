@@ -7,6 +7,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
+const metrics = @import("../support/alloc_metrics.zig");
 const core = glowcap.driver.core;
 const model = glowcap.ocapn.model;
 const value_views = core.value_views;
@@ -167,4 +168,27 @@ test "served Host reply lends containers without turn storage and near reply kee
     const refused = refusing.handle(&turn, .{ .verb = "get", .reference_slots = 0 }).refused;
     try std.testing.expectEqualStrings("Revoked", refused.carried.name());
     try std.testing.expect(refused.broken().cause.isApplication());
+}
+
+const RequestedBytes = struct {
+    bytes: usize = 0,
+    pub fn include(self: *@This(), len: usize, _: usize, count: usize) !void {
+        self.bytes = try std.math.add(usize, self.bytes, try std.math.mul(usize, len, count));
+    }
+};
+
+test "Host value copy demand includes every heterogeneous leaf and spine" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var traffic: metrics.AllocationTraffic(RequestedBytes) = .{ .backing = arena.allocator() };
+    const input = [_]Value{.{ .@"struct" = &.{
+        .{ .key = "label", .value = .{ .tagged = .{ .tag = "tag", .value = &.{ .{ .bytes = "bytes" }, .{ .string = "text" }, .{ .set = &.{.{ .symbol = "symbol" }} } } } } },
+        .{ .key = "number", .value = .{ .big_integer = .{ .negative = true, .digits = "12345678901234567890" } } },
+        .{ .key = "failure", .value = .{ .@"error" = .{ .message = "diagnostic" } } },
+    } }};
+    const copy = try traffic.allocator().alloc(Value, input.len);
+    for (copy, input) |*out, value| out.* = try core.copyValue(Value, traffic.allocator(), value);
+    try std.testing.expectEqual(try core.valueCopyBytes(&input), traffic.demand.bytes);
+    try std.testing.expectEqualDeep(input[0], copy[0]);
+    try std.testing.expect(copy[0].@"struct"[0].key.ptr != input[0].@"struct"[0].key.ptr);
 }

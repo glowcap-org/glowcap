@@ -627,26 +627,3 @@ test "core host owning local reply uses its value tree as the capability receipt
     try std.testing.expectEqual(ref, call.result().ready.list[1].capability);
     try std.testing.expectEqual(@as(?u64, 3), host.capabilities.retainCount(ref));
 }
-
-const RequestedBytes = struct {
-    bytes: usize = 0,
-    pub fn include(self: *@This(), len: usize, _: usize, count: usize) !void {
-        self.bytes = try std.math.add(usize, self.bytes, try std.math.mul(usize, len, count));
-    }
-};
-
-test "core host owning local value copy demand includes every heterogeneous leaf and spine" {
-    var arena = std.heap.ArenaAllocator.init(a);
-    defer arena.deinit();
-    var traffic: metrics.AllocationTraffic(RequestedBytes) = .{ .backing = arena.allocator() };
-    const input = [_]driver.Value{.{ .@"struct" = &.{
-        .{ .key = "label", .value = .{ .tagged = .{ .tag = "tag", .value = &.{ .{ .bytes = "bytes" }, .{ .string = "text" }, .{ .set = &.{.{ .symbol = "symbol" }} } } } } },
-        .{ .key = "number", .value = .{ .big_integer = .{ .negative = true, .digits = "12345678901234567890" } } },
-        .{ .key = "failure", .value = .{ .@"error" = .{ .message = "diagnostic" } } },
-    } }};
-    const copy = try traffic.allocator().alloc(driver.Value, input.len);
-    for (copy, input) |*out, value| out.* = try driver.copyValue(driver.Value, traffic.allocator(), value);
-    try std.testing.expectEqual(try driver.valueCopyBytes(&input), traffic.demand.bytes);
-    try std.testing.expectEqualDeep(input[0], copy[0]);
-    try std.testing.expect(copy[0].@"struct"[0].key.ptr != input[0].@"struct"[0].key.ptr);
-}
