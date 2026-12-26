@@ -1,3 +1,4 @@
+import { within } from "../../test/channel_pair.ts";
 import * as tcp from "../mod.ts";
 import {
 	FEATURE_FULL,
@@ -310,27 +311,14 @@ Deno.test("an empty profile list is refused when the provider installs", async (
 
 Deno.test("aborting a driver dial ends the connect that waits on it", async () => {
 	// A listener that accepts and never speaks holds the dial in its handshake.
-	const silent = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-	const accepted: Deno.Conn[] = [];
-	const accepting = (async () => {
-		for await (const conn of silent) accepted.push(conn);
-	})().catch(() => {});
+	using silent = Deno.listen({ hostname: "127.0.0.1", port: 0 });
 	await using runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
-	try {
-		const aborting = new AbortController();
-		const reason = new Error("the caller left");
-		const connect = runtime.connect(locator("127.0.0.1", silent.addr.port), { signal: aborting.signal });
-		const outcome = connect.then(() => "connected", (error) => error);
-		const timer = setTimeout(() => aborting.abort(reason), 50);
-		const { promise: waited, resolve: stillWaiting } = Promise.withResolvers<string>();
-		const bound = setTimeout(() => stillWaiting("still waiting"), 2_000);
-		const observed = await Promise.race([outcome, waited]);
-		clearTimeout(timer);
-		clearTimeout(bound);
-		assert(observed === reason, `the aborted connect ended as ${observed}`);
-	} finally {
-		silent.close();
-		await accepting;
-		for (const conn of accepted) conn.close();
-	}
+	const aborting = new AbortController();
+	const reason = new Error("the caller left");
+	const connect = runtime.connect(locator("127.0.0.1", silent.addr.port), { signal: aborting.signal });
+	const outcome = connect.then(() => "connected", (error) => error);
+	using peer = await within(silent.accept(), 2_000, "driver dial");
+	assert(await within(peer.read(new Uint8Array(1)), 2_000, "handshake") === 1);
+	aborting.abort(reason);
+	assert(await within(outcome, 2_000, "driver cancellation") === reason);
 });

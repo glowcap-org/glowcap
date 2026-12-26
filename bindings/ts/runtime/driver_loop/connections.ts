@@ -65,7 +65,6 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 			const onAbort = (): void => {
 				if (this._pendingDials.delete(operationId)) reject(cancellationError(signal));
 			};
-			signal.addEventListener("abort", onAbort, { once: true });
 			this._pendingDials.set(operationId, {
 				resolve: (session) => {
 					signal.removeEventListener("abort", onAbort);
@@ -76,6 +75,8 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 					reject(error);
 				},
 			});
+			if (signal.aborted) onAbort();
+			else signal.addEventListener("abort", onAbort, { once: true });
 		});
 		this.scheduleStep();
 		return pending;
