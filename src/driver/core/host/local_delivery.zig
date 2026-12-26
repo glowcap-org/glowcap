@@ -406,13 +406,9 @@ pub fn cancel(host: *host_mod.Host) void {
     host.vat.cancelLocalIngress("HostClosing") catch unreachable;
     // Terminal settlement has no application callback and removes only
     // existing rows: no growth or relocation can invalidate this traversal.
-    // Copy the id before removal and visit each occupied bucket once.
-    var entries = host.resolver_index.iterator();
+    var entries = host.resolver_index.valueIterator();
     while (entries.next()) |entry| {
-        const row = host.vows.get(entry.value_ptr.vow_id) orelse unreachable;
-        if (row.role == .owning_resolver) {
-            const id = entry.key_ptr.*;
-            @import("../vows/resolvers.zig").terminateOwned(host, id);
-        }
+        if (entry.row.role == .owning_resolver)
+            @import("../vows/resolvers.zig").terminateOwned(host, entry.*);
     }
 }

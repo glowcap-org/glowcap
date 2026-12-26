@@ -35,7 +35,9 @@ const VowRow = settlement.VowRow;
 const AnswerRelease = settlement.AnswerRelease;
 const PendingCancel = settlement.PendingCancel;
 
-pub const ResolverIndexEntry = struct { vow_id: u64, vat_resolver: u64 };
+/// The Host owns each vow row at a stable address. Resolver retirement
+/// removes this borrowed pointer before freeing the row.
+pub const ResolverIndexEntry = struct { row: *VowRow, vat_resolver: u64 };
 pub const ResolvedVow = struct { row: *VowRow, session: *HostSession };
 
 const Projection = union(enum) { index: i64, untag: []const u8, get: []const u8 };
