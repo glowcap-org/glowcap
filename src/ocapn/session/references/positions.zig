@@ -216,7 +216,7 @@ pub fn abandonForeignRouteId(self: *Session, position: model.ImportPosition, rou
 }
 
 pub fn hostCapabilityFor(self: *const Session, position: model.ImportPosition) ?u64 {
-    return self.imports.hostRefOf(position);
+    return (self.imports.hostIdentityOf(position) orelse return null).ref;
 }
 
 pub fn hostImportIdentity(self: *const Session, position: model.ImportPosition) ?Session.HostImportIdentity {
