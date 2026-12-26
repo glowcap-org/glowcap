@@ -98,8 +98,7 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		const out = new Uint8Array(4);
 		checkDriver(loopS.glowcap_driver_readiness_fd(this._h, out));
 		const fd = new DataView(out.buffer).getInt32(0, true);
-		const dup = parker.duplicate(fd);
-		this._parkExited = parker.join(this, dup, (error) => this._failBackground(error));
+		this._parkExited = parker.join(this, fd, (error) => this._failBackground(error));
 		// Drain anything already pending before the first signal.
 		try {
 			this.stepNow();
