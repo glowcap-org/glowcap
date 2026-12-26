@@ -5,6 +5,7 @@
 ;; every lease, and only then releases the parent.
 
 (require ffi/unsafe
+         ffi/unsafe/atomic
          ffi/unsafe/port
          "finalizer-diagnostics.rkt")
 
@@ -88,38 +89,56 @@
        (error who "netlayer closed while operation was in flight")])))
 
 ;; Accept one connection from a listener child and return it adopted by
-;; `parent`, with its finalizer registered. `accept-gate` and `closing` are the
-;; listener's: the gate makes readiness plus accept one indivisible consumer
-;; operation, so a sibling accepter parks here as a green thread and re-arms
-;; readiness after this one. It never enters the blocking FFI call on a
-;; readiness edge already spent. `readiness-fd` returns the listener's
-;; descriptor or raises once the listener is closed, and `accept` makes the
-;; foreign call and wraps its connection.
+;; `parent`, with its finalizer registered. `accepts` and `closing` are the
+;; listener's: a box counting the connections it has accepted, and the semaphore
+;; its release posts. `readiness-fd` returns the listener's descriptor or raises
+;; once the listener is closed, and `accept` makes the foreign call and wraps its
+;; connection.
+;;
+;; The foreign accept blocks the place until a connection arrives, so it runs only
+;; once the descriptor is readable. An accepter parks holding nothing, and one
+;; atomic section holds the checks and the call, so a kill leaves the listener as
+;; it was and a release waits for no thread.
+;;
+;; One readable descriptor wakes every parked accepter, and one connection is all
+;; it promises. The first to accept moves the count, and the rest see it moved and
+;; watch the descriptor again.
 (define (ffi-parent-accept-child parent who
-                                 #:accept-gate accept-gate
+                                 #:accepts accepts
                                  #:closing closing
                                  #:readiness-fd readiness-fd
                                  #:accept accept
                                  #:release release-child
                                  #:finalizer finalizer-name)
-  (call-with-semaphore
-   accept-gate
-   (lambda ()
-     (define fd (readiness-fd))
-     (define ready (unsafe-file-descriptor->semaphore fd 'read))
-     (unless ready (error who "listener fd ~a is not pollable" fd))
-     (define outcome
-       (sync (handle-evt ready (lambda (_) 'ready))
-             (handle-evt (semaphore-peek-evt closing) (lambda (_) 'closing))))
-     (when (eq? outcome 'closing)
-       (error who "listener is closed"))
-     ;; No break may fall between the accept and the adoption that owns its
-     ;; connection.
-     (parameterize-break #f
-       (define child
-         (ffi-parent-adopt-or-release! parent (accept) release-child who))
-       (register-transport-finalizer! child finalizer-name release-child)
-       child))))
+  (let loop ()
+    (define seen (unbox accepts))
+    (define ready
+      (call-as-atomic
+       (lambda ()
+         (define fd (readiness-fd))
+         (or (unsafe-file-descriptor->semaphore fd 'read)
+             (error who "listener fd ~a is not pollable" fd)))))
+    (define outcome
+      (sync (handle-evt (semaphore-peek-evt ready) (lambda (_) 'ready))
+            (handle-evt (semaphore-peek-evt closing) (lambda (_) 'closing))))
+    (when (eq? outcome 'closing)
+      (error who "listener is closed"))
+    ;; No break may fall between the accept and the adoption that owns its
+    ;; connection.
+    (define child
+      (parameterize-break #f
+        (define accepted
+          (call-as-atomic
+           (lambda ()
+             (readiness-fd)
+             (and (= seen (unbox accepts))
+                  (begin (set-box! accepts (add1 seen))
+                         (accept))))))
+        (when accepted
+          (ffi-parent-adopt-or-release! parent accepted release-child who)
+          (register-transport-finalizer! accepted finalizer-name release-child))
+        accepted))
+    (or child (loop))))
 
 ;; Release `child` when the collector finds it unreachable. A finalizer has no
 ;; caller, so a failed release goes to the runtime failure journal under `name`.

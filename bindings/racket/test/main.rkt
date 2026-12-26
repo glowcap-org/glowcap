@@ -21,6 +21,7 @@
          "scenarios/close-input.rkt"
          "scenarios/callbacks-and-redeem.rkt"
          "scenarios/transports.rkt"
+         "scenarios/killed-callers.rkt"
          "scenarios/backpressure.rkt"
          "scenarios/unread-close.rkt")
 

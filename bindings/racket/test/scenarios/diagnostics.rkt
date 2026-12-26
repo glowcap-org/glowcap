@@ -457,8 +457,8 @@
         "sturdyref formatting round-trips opaque authority")
 
 ;; A listener close races with a parked accept in real servers during
-;; custodian shutdown. The close must wake the green thread and wait for its
-;; accept gate before freeing FFI authority.
+;; custodian shutdown. The close must wake the green thread, which then finds the
+;; listener closed and makes no FFI call.
 (define (expect-parked-accept-closes make-nl listen-one accept-one close-listener close-nl label)
   (define nl (make-nl))
   (define lst (listen-one nl))

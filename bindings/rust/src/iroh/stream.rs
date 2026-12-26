@@ -185,9 +185,10 @@ impl AsyncWrite for Stream {
 				// No byte fit: park on writability and retry this slice after the
 				// next writable record.
 				let mut st = lock_iroh(&me.iloop.state, "iroh-loop-state-lock-poison");
+				let ended = st.closed;
 				match st.conns.get_mut(&me.key) {
 					None => return Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "iroh session closed"))),
-					Some(slot) if slot.closed => {
+					Some(_) if ended => {
 						return Poll::Ready(Err(st.closed_write()));
 					}
 					Some(slot) if slot.writable => {

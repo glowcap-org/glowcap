@@ -18,8 +18,6 @@
 ;; address stored into a struct field would dangle when a collection moves the
 ;; block.
 (require ffi/unsafe
-         ffi/unsafe/os-async-channel
-         ffi/unsafe/os-thread
          "layouts-gen.rkt"
          ;; The trace record's digest is a fixed-width array, so its width is
          ;; the reflected constant rather than a number retyped here.
@@ -97,48 +95,6 @@
 ;; calling thread; worker-dispatched runtimes supply these three arguments.
 (define (call/without-diagnostic raw . args)
   (apply raw (append args (list #f 0 #f))))
-
-;; The longest transport diagnostic an off-place call keeps.
-(define OFF-PLACE-DIAGNOSTIC-CAP 512)
-
-;; Run the C transport call `raw`, which may wait on a partner, on its own OS
-;; thread and return `(values rc diagnostic)`. Marking a call `#:blocking?` only
-;; keeps the collector cooperative: made on a Racket thread it stops every green
-;; thread in the place, the close deadline's included. Here only the caller
-;; parks. The archive's last-error slot is thread-local, so the call reports its
-;; diagnostic through the optional caller buffer, #f when it left none.
-;;
-;; Every call pays for one OS thread, one channel and one diagnostic buffer. The
-;; thread ends with its call, so nothing has to retire it. A worker kept for each
-;; connection would need its release to stop it, and no custodian owns an OS
-;; thread: killing the caller mid-call leaves the connection's gate held, and a
-;; place can exit without running finalizers. Either would strand the worker for
-;; the life of the process.
-;;
-;; A Racket built without OS threads makes the call on the place's own thread,
-;; so every green thread stops until it returns.
-;;
-;; The C call still holds the handle and the buffers in `args`, so the caller's
-;; breaks wait for it to return. Shutting the handle down is what ends it early.
-;; The thunk names every buffer after the call because a killed caller drops its
-;; own references while C still reads the arguments and writes the diagnostic.
-(define (call/off-place raw . args)
-  (define text (out-immobile OFF-PLACE-DIAGNOSTIC-CAP))
-  (define text-len (out-cell _size 0))
-  (define (run)
-    (define rc (apply raw (append args (list text OFF-PLACE-DIAGNOSTIC-CAP text-len))))
-    (void/reference-sink args text text-len)
-    rc)
-  (define rc
-    (cond
-      [(os-thread-enabled?)
-       (define returned (make-os-async-channel))
-       (parameterize-break #f
-         (call-in-os-thread (lambda () (os-async-channel-put returned (run))))
-         (sync returned))]
-      [else (run)]))
-  (define len (min (ptr-ref text-len _size) (sub1 OFF-PLACE-DIAGNOSTIC-CAP)))
-  (values rc (and (positive? len) (bytes->string/utf-8 (bytes<-c text len) #\uFFFD))))
 
 (define-cstruct _GlowcapFrame ([bytes _pointer] [len _size] [shape _uint32]) #:malloc-mode 'atomic-interior)
 (define-cstruct _GlowcapManagedFrame

@@ -2,7 +2,8 @@
 ;; A dial with no deadline waits on the endpoint's readiness thread alone. When
 ;; that thread fails, a dial already pending ends with its failure, and so does
 ;; a dial that starts afterward. A closed endpoint ends both the same way, as
-;; closed. A connection's parked read ends with the loop's failure too.
+;; closed. A connection's parked read and a parked accept end with the loop's
+;; failure too.
 
 (require "../../glowcap-iroh.rkt"
          (only-in "../../private/iroh.rkt"
@@ -103,3 +104,30 @@
           "iroh loop failure: close did not report the failure")
   (iroh-endpoint-close! server))
 (printf "racket test OK: a failed iroh readiness loop fails its reads\n")
+
+(let ()
+  (define endpoint (open-iroh-endpoint (make-iroh-config IROH-REACH-DIRECT)))
+  (define injected (exn:fail "iroh readiness loop failed" (current-continuation-marks)))
+  (define (start-accept outcome)
+    (thread
+     (lambda ()
+       (set-box! outcome
+                 (with-handlers ([exn:fail? values])
+                   (iroh-endpoint-accept endpoint)
+                   'accepted)))))
+  ;; Two parked accepts, so the first must wake its sibling before it raises.
+  (define outcomes (list (box #f) (box #f)))
+  (define accepters (map start-accept outcomes))
+  (expect (not (apply sync/timeout 0.1 accepters)) "iroh loop failure: an accept ended on its own")
+  (void (iroh-endpoint-record-failure! endpoint injected))
+  (for ([accepter (in-list accepters)] [outcome (in-list outcomes)])
+    (expect (sync/timeout 5 accepter) "iroh loop failure: an accept kept waiting")
+    (expect (eq? (unbox outcome) injected)
+            (format "iroh loop failure: an accept ended as ~s" (unbox outcome))))
+  (define late (box #f))
+  (expect (sync/timeout 5 (start-accept late)) "iroh loop failure: a later accept kept waiting")
+  (expect (eq? (unbox late) injected)
+          (format "iroh loop failure: a later accept ended as ~s" (unbox late)))
+  (with-handlers ([exn:fail? void]) ; tolerant: close reports the injected failure again
+    (iroh-endpoint-close! endpoint)))
+(printf "racket test OK: a failed iroh readiness loop fails its accepts\n")
