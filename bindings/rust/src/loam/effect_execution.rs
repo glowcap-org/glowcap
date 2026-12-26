@@ -1,5 +1,6 @@
 //! Private receipt observation owns one Call result and independent projections.
 use super::{AttachmentInner, Continuation, check, invalid};
+use crate::value::{Projection, decode_argument};
 use crate::{Argument, Error, Result, SendArena, sys::loam as ffi};
 use std::rc::Rc;
 
@@ -88,9 +89,8 @@ impl EffectExecution {
 			1 => {
 				// SAFETY: `raw.value` was just filled by `glowcap_loam_effect_execution_result` on the live `self.raw`;
 				// its spines and leaves stay borrowed until the next result query or release, neither of which runs
-				// before `arg_from_sys` copies them into an owned `Argument`.
-				let value = unsafe { crate::arg_from_sys(&raw.value) }?;
-				crate::gc::track_owned_argument(&self.owner.host, &value);
+				// before `decode_argument` copies them into an owned `Argument`.
+				let value = unsafe { decode_argument(&raw.value, Projection::Owned(&self.owner.host)) }?;
 				Ok(EffectResult::Ready(value))
 			}
 			2 | 3 => {

@@ -268,11 +268,11 @@ pub(crate) use context::ContextInner;
 pub(crate) use context::check;
 pub use context::{Context, ContextAllocator, abi_version, last_error};
 mod value;
+#[cfg(feature = "async")]
+pub(crate) use value::arg_from_sys;
 #[cfg(any(feature = "async", feature = "tcp", feature = "inproc", feature = "onion"))]
 pub(crate) use value::owned_from_view;
 pub use value::{Argument, Ref};
-#[cfg(feature = "async")]
-pub(crate) use value::{arg_from_sys, args_from_sys};
 #[cfg(feature = "async")]
 mod send_arena;
 #[cfg(feature = "async")]

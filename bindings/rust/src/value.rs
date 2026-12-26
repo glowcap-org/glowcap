@@ -321,6 +321,17 @@ impl From<Vec<Argument>> for Argument {
 	}
 }
 
+/// Who owns each reference in a projected tree. A vow can acquire an
+/// automatic owner later, while a Loam call never transfers its retain.
+#[cfg(feature = "async")]
+#[derive(Clone, Copy)]
+pub(crate) enum Projection<'a> {
+	Manual,
+	Owned(&'a Rc<crate::host::HostShared>),
+	#[cfg(feature = "loam")]
+	Borrowed,
+}
+
 /// Project a received C argument tree into owned Rust values.
 ///
 /// # Safety
@@ -329,11 +340,16 @@ impl From<Vec<Argument>> for Argument {
 #[cfg(feature = "async")]
 pub(crate) unsafe fn arg_from_sys(c: &sys::GlowcapArgument) -> Result<Argument> {
 	// SAFETY: the caller supplies the live views required by the decoder.
-	unsafe { decode_argument(c, ReleaseState::Live) }
+	unsafe { decode_argument(c, Projection::Manual) }
 }
 
+/// Copy a tree and apply the caller's ownership policy at each reference.
+///
+/// # Safety
+/// All nested C views must remain valid for the copy. Each owned reference
+/// must transfer a distinct retain on the supplied Host.
 #[cfg(feature = "async")]
-unsafe fn decode_argument(c: &sys::GlowcapArgument, state: ReleaseState) -> Result<Argument> {
+pub(crate) unsafe fn decode_argument(c: &sys::GlowcapArgument, projection: Projection<'_>) -> Result<Argument> {
 	// SAFETY: every arm reads the view the caller's contract above declares
 	// live, so one block covers the whole projection rather than repeating that
 	// one sentence at a dozen leaves.
@@ -346,12 +362,17 @@ unsafe fn decode_argument(c: &sys::GlowcapArgument, state: ReleaseState) -> Resu
 			sys::ARG_STRING => Argument::String(text_from_sys(c)),
 			sys::ARG_SYMBOL => Argument::Symbol(text_from_sys(c)),
 			sys::ARG_ERROR => Argument::Error(text_from_sys(c)),
-			sys::ARG_REFERENCE => Argument::Reference(Ref::new(c.reference.id, state)),
-			sys::ARG_LIST => Argument::List(decode_arguments(c.items, c.items_len, state)?),
-			sys::ARG_SET => Argument::Set(decode_arguments(c.items, c.items_len, state)?),
+			sys::ARG_REFERENCE => Argument::Reference(match projection {
+				Projection::Manual => Ref::bare_id(c.reference.id),
+				Projection::Owned(host) => Ref::owned(host, c.reference.id),
+				#[cfg(feature = "loam")]
+				Projection::Borrowed => Ref::borrowed(&c.reference),
+			}),
+			sys::ARG_LIST => Argument::List(decode_arguments(c.items, c.items_len, projection)?),
+			sys::ARG_SET => Argument::Set(decode_arguments(c.items, c.items_len, projection)?),
 			sys::ARG_TAGGED => Argument::Tagged {
 				tag: text_from_sys(c),
-				value: decode_arguments(c.items, c.items_len, state)?,
+				value: decode_arguments(c.items, c.items_len, projection)?,
 			},
 			sys::ARG_KEYWORD => Argument::Keyword(text_from_sys(c)),
 			sys::ARG_VOID => Argument::Void,
@@ -360,7 +381,7 @@ unsafe fn decode_argument(c: &sys::GlowcapArgument, state: ReleaseState) -> Resu
 				digits: text_from_sys(c),
 			},
 			sys::ARG_INTEGERS => Argument::Integers(integers_from_sys(c)?),
-			sys::ARG_STRUCT => Argument::Struct(struct_from_sys(c.items, c.items_len, state)?),
+			sys::ARG_STRUCT => Argument::Struct(struct_from_sys(c.items, c.items_len, projection)?),
 			other => {
 				return Err(Error::with_detail(
 					sys::ERR_INTERNAL,
@@ -394,7 +415,7 @@ unsafe fn integers_from_sys(c: &sys::GlowcapArgument) -> Result<Vec<i64>> {
 unsafe fn struct_from_sys(
 	ptr: *const sys::GlowcapArgument,
 	len: usize,
-	state: ReleaseState,
+	projection: Projection<'_>,
 ) -> Result<Vec<(String, Argument)>> {
 	if !len.is_multiple_of(2) {
 		return Err(Error::with_detail(
@@ -421,7 +442,7 @@ unsafe fn struct_from_sys(
 		// inside the entries the caller declares valid at `ptr`; the key and value arguments carry the borrowed views
 		// that same contract declares live for the call, which `text_from_sys` and `arg_from_sys` read only during it
 		// and return as owned values.
-		entries.push(unsafe { (text_from_sys(key), decode_argument(&*ptr.add(i + 1), state)?) });
+		entries.push(unsafe { (text_from_sys(key), decode_argument(&*ptr.add(i + 1), projection)?) });
 	}
 	Ok(entries)
 }
@@ -476,20 +497,18 @@ pub(crate) unsafe fn owned_from_view(ptr: *const u8, len: usize) -> Vec<u8> {
 /// `ptr` must point to `len` valid `GlowcapArgument`s (or be null) whose
 /// borrowed views are live for the duration of the call.
 #[cfg(feature = "async")]
-pub(crate) unsafe fn args_from_sys(ptr: *const sys::GlowcapArgument, len: usize) -> Result<Vec<Argument>> {
-	// SAFETY: the caller supplies the live array required by the decoder.
-	unsafe { decode_arguments(ptr, len, ReleaseState::Live) }
-}
-
-#[cfg(feature = "async")]
-unsafe fn decode_arguments(ptr: *const sys::GlowcapArgument, len: usize, state: ReleaseState) -> Result<Vec<Argument>> {
+pub(crate) unsafe fn decode_arguments(
+	ptr: *const sys::GlowcapArgument,
+	len: usize,
+	projection: Projection<'_>,
+) -> Result<Vec<Argument>> {
 	if ptr.is_null() {
 		return Ok(Vec::new());
 	}
 	// SAFETY: the caller declares `len` valid arguments at `ptr`, and the null
 	// case returned above.
 	(0..len)
-		.map(|i| unsafe { decode_argument(&*ptr.add(i), state) })
+		.map(|i| unsafe { decode_argument(&*ptr.add(i), projection) })
 		.collect()
 }
 
@@ -498,19 +517,43 @@ unsafe fn decode_arguments(ptr: *const sys::GlowcapArgument, len: usize, state: 
 #[cfg(feature = "loam")]
 pub(crate) unsafe fn borrowed_argument(c: &sys::GlowcapArgument) -> Result<Argument> {
 	// SAFETY: the caller keeps the call arena live throughout the copy.
-	unsafe { decode_argument(c, ReleaseState::Borrowed) }
+	unsafe { decode_argument(c, Projection::Borrowed) }
 }
 
 #[cfg(feature = "loam")]
 pub(crate) unsafe fn borrowed_arguments(ptr: *const sys::GlowcapArgument, len: usize) -> Result<Vec<Argument>> {
 	// SAFETY: the caller keeps the invocation array and its views live throughout the copy.
-	unsafe { decode_arguments(ptr, len, ReleaseState::Borrowed) }
+	unsafe { decode_arguments(ptr, len, Projection::Borrowed) }
 }
 
 #[cfg(all(test, feature = "async"))]
 mod tests {
 	use super::*;
 	use crate::SendArena;
+
+	#[test]
+	fn decoding_assigns_one_release_right_per_nested_occurrence() {
+		let host = crate::Host::new_host();
+		let shared = host.shared();
+		let leaf = Argument::Reference(Ref::bare_id(7));
+		let original = Argument::Struct(vec![("pair".into(), Argument::List(vec![leaf.clone(), leaf]))]);
+		let mut arena = SendArena::default();
+		let raw = arena.one(&original).unwrap();
+		for projection in [Projection::Manual, Projection::Owned(&shared)] {
+			// SAFETY: original and arena keep the whole tree live through the copy.
+			let Argument::Struct(fields) = (unsafe { decode_argument(&raw, projection) }).unwrap() else {
+				panic!("missing fields")
+			};
+			let [Argument::Reference(first), Argument::Reference(second)] = fields[0].1.as_list().unwrap() else {
+				panic!("missing pair")
+			};
+			assert_eq!(first, second);
+			for reference in [first, second] {
+				assert_eq!(reference.is_tracked(), matches!(projection, Projection::Owned(_)));
+				assert_eq!(reference.begin_release().unwrap().id, 7);
+			}
+		}
+	}
 
 	#[cfg(feature = "loam")]
 	#[test]
