@@ -22,16 +22,21 @@ import {
 	refFromId,
 	setRefReleased,
 } from "../value.ts";
+import { GlowcapError } from "../errors.ts";
 import { assertEquals } from "../../test/assert.ts";
 
-function assertThrows(fn: () => unknown, message: string): void {
+function assertThrows(
+	fn: () => unknown,
+	message: string,
+	expected: typeof TypeError | typeof GlowcapError = TypeError,
+): void {
 	try {
 		fn();
 	} catch (err) {
-		if (err instanceof TypeError && err.message.includes(message)) return;
-		throw new Error(`expected TypeError containing "${message}", got ${String(err)}`);
+		if (err instanceof expected && err.message.includes(message)) return;
+		throw new Error(`expected ${expected.name} containing "${message}", got ${String(err)}`);
 	}
-	throw new Error(`expected TypeError containing "${message}"`);
+	throw new Error(`expected ${expected.name} containing "${message}"`);
 }
 
 Deno.test("codecId names only concrete built-in codecs", () => {
@@ -93,4 +98,16 @@ Deno.test("JavaScript callers cannot mint a Ref or retarget a live occurrence", 
 	assertEquals(ref.id, 17n);
 	setRefReleased(ref, true);
 	assertEquals(ref.released, true);
+});
+
+Deno.test("a replacement getter cannot revive a released occurrence", () => {
+	const ref = refFromId(17n);
+	setRefReleased(ref, true);
+	const descriptor = Object.getOwnPropertyDescriptor(Ref.prototype, "released")!;
+	try {
+		Object.defineProperty(Ref.prototype, "released", { get: () => false });
+		assertThrows(() => liveRefId(ref), "released", GlowcapError);
+	} finally {
+		Object.defineProperty(Ref.prototype, "released", descriptor);
+	}
 });

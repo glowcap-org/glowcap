@@ -267,6 +267,8 @@ export enum Reachability {
 }
 
 export let isReference: (v: unknown) => v is Ref;
+/** Local dispatch and ABI projection must both check the private release flag. */
+export let liveRefId: (ref: Ref) => bigint;
 export let setRefReleased: (ref: Ref, released: boolean) => void;
 
 // ── Capability layer: `Ref`, `Behavior`, and `Forward` over the one value
@@ -301,6 +303,13 @@ export class Ref {
 		// `refFromId` stays binding-internal without publishing a public
 		// factory on the exported class.
 		isReference = (v): v is Ref => typeof v === "object" && v !== null && #released in v;
+		liveRefId = (ref) => {
+			if (!isReference(ref)) throw new TypeError("expected a Host reference");
+			if (ref.#released) {
+				throw new GlowcapError(INVALID_ARGUMENT, "this capability was released and is no longer usable");
+			}
+			return ref.id;
+		};
 		setRefReleased = (ref, released) => {
 			ref.#released = released;
 		};
@@ -331,16 +340,6 @@ export class Ref {
  * FFI capability handle. */
 export function refFromId(id: bigint): Ref {
 	return mintRef(id);
-}
-
-/** Binding-internal use check shared by local dispatch and ABI projection.
- * Equality and release bookkeeping still read the immutable identity. */
-export function liveRefId(ref: Ref): bigint {
-	if (!isReference(ref)) throw new TypeError("expected a Host reference");
-	if (ref.released) {
-		throw new GlowcapError(INVALID_ARGUMENT, "this capability was released and is no longer usable");
-	}
-	return ref.id;
 }
 
 /** A behavior's tail-forward of its answer to another capability, the
