@@ -35,42 +35,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 			Some(id) => id,
 			None => return std::ptr::null_mut(),
 		};
-		let shared = Arc::new(PeerShared {
-			endpoint: endpoint.clone(),
-			id,
-			close_started: AtomicBool::new(false),
-			pc: Mutex::new(None),
-			dc: Mutex::new(None),
-			inbound: Arc::new((
-				Mutex::new(Inbound {
-					packets: VecDeque::new(),
-					charged_bytes: 0,
-					closed: false,
-					failed: false,
-				}),
-				Condvar::new(),
-			)),
-			drained: Arc::new(Notify::new()),
-			outbound: Arc::new(Mutex::new(Outbound {
-				packets: VecDeque::new(),
-				queued_bytes: 0,
-				closed: false,
-			})),
-			outbound_ready: Arc::new(Notify::new()),
-			outbound_sent: Notify::new(),
-			partner_reachable: AtomicBool::new(false),
-			retired: watch::Sender::new(false),
-			open: Arc::new(Mutex::new(OpenGate {
-				open: false,
-				closed: false,
-				failed: false,
-			})),
-			local_candidates: Arc::new(Mutex::new(CandidateQueue::new())),
-			remote_candidates: Mutex::new(RemoteCandidates {
-				description_set: false,
-				early: CandidateQueue::new(),
-			}),
-		});
+		let shared = Arc::new(PeerShared::new(endpoint.clone(), id));
 		let handler = Arc::new(PeerEvents {
 			shared: Arc::downgrade(&shared),
 		});

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Self
 from .. import _constants as _abi
 from .. import _trace
 from .._abi_value import _arg_to_c
-from .._errors import GlowcapError, _break_reason, _check_host, _host_last_error
+from .._errors import GlowcapError, _break_bytes, _break_reason, _check_host, _host_last_error
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_host import _host
 from .._lifecycle import _UNSET, PendingWork, _close_options, _lifecycle_closed, _monotonic_ms
@@ -166,7 +166,7 @@ class _LifecycleMixin(HostMixinBase):
 
     def _break_resolver(self, resolver: int, message: str) -> None:
         self._assert_owner()
-        self._gc.park_answer(resolver, message.encode())
+        self._gc.park_answer(resolver, _break_bytes(message))
         self.drain_gc()
 
     def _finish_release(self) -> None:

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -63,6 +64,17 @@ else:
 
 
 class BenchmarkFailureTest(unittest.TestCase):
+    racket: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # The temporary PATH is for the supervisor's children. Launch the
+        # supervisor itself with the real interpreter.
+        racket = shutil.which("racket")
+        if racket is None:
+            raise FileNotFoundError("Racket is required to test benchmark supervision")
+        cls.racket = racket
+
     @contextmanager
     def children(self, **settings):
         with tempfile.TemporaryDirectory() as temporary:
@@ -107,7 +119,7 @@ class BenchmarkFailureTest(unittest.TestCase):
             f"{expression})"
         )
         return subprocess.run(
-            ["racket", "-y", "-e", program], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=8
+            [self.racket, "-y", "-e", program], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=8
         )
 
     def test_failed_measurement_stops_without_retry_or_report(self):
@@ -116,7 +128,7 @@ class BenchmarkFailureTest(unittest.TestCase):
                 with self.subTest(mode=mode, metric=emit), self.children() as (calls, environment):
                     environment.update(FAIL_MODE=mode, EMIT_METRIC=emit)
                     result = subprocess.run(
-                        ["racket", "-y", "bench/goblins/bench.rkt", "--smoke", "--suite=echo"],
+                        [self.racket, "-y", "bench/goblins/bench.rkt", "--smoke", "--suite=echo"],
                         cwd=ROOT,
                         env=environment,
                         capture_output=True,

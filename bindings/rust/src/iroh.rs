@@ -324,11 +324,9 @@ impl Netlayer {
 		// transient faults on the runtime's `GLOWCAP_DISCOVERY_DIAL_*` budget
 		// (ADR-0018); a raw transport dial reports its first fault.
 		let conn = iloop.dial(node_id, direct_addresses).await?;
-		// Dial succeeded: ownership of the loop moves into the returned stream,
-		// whose `Drop` owns the shutdown, so disarm the cancel guard.
+		let stream = Stream::new(conn, iloop, self);
 		guard.armed = false;
-		iloop.register(conn);
-		Ok(Stream::new(conn as *mut GlowcapIrohConn, iloop, Some(self), true))
+		Ok(stream)
 	}
 }
 
@@ -426,24 +424,15 @@ use waiters::{
 	DispatcherEnd, Gate, LoopState, ReadyWakers, Side, dispatch, end_loop, readiness_failure, remove_conn_wakers,
 };
 
-/// A byte stream over one iroh QUIC connection: the iroh sibling of a
-/// `TcpStream` for the [`Session`] driver. Inbound bytes
-/// come from the sidecar's non-blocking `try_read`. The peer re-frames them.
-/// Outbound bytes go through `try_write`, re-arming on the next writable record
-/// when the sidecar buffer is full. Its readiness loop, not a parked blocking
-/// read, decides when bytes move. `close().await` is the explicit teardown
-/// barrier: a dialer (`owns_loop`) joins its loop and releases its ephemeral
-/// endpoint. An accepted stream leaves the server's loop and releases its
-/// connection. Dropping is only the last-resort fallback.
+/// One outgoing QUIC connection and its private readiness loop. The
+/// connection moves into the stream from the dial task. `close().await`
+/// joins the dispatcher, releases the connection, then releases the endpoint.
+/// Dropping the stream is the cancellation fallback.
 pub struct Stream {
 	conn: Option<ConnPtr>,
 	key: usize,
-	registered: bool,
 	iloop: Arc<IrohLoop>,
-	owns_loop: bool,
-	// A dialer's ephemeral endpoint, released after this stream's loop and
-	// connection are torn down.
-	owned_netlayer: Option<Netlayer>,
+	netlayer: Netlayer,
 }
 
 mod stream;

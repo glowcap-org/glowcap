@@ -392,11 +392,16 @@ test "relay C provider holds a connection's events until finish_connect hands ov
     try server_future.await(io);
     try harness.expectQuiet(io, table, 40);
 
+    // The first id on a fresh runtime is predictable. Guessing it must
+    // neither consume the tail nor take ownership of the pending dial.
+    var tail: [4]u8 = undefined;
+    const first_id = 1;
+    try std.testing.expectEqual(@as(isize, -1), table.try_read.?(table.ctx, first_id, &tail, tail.len));
     var conn: u64 = 0;
     var failure = c.transport_provider.emptyProviderFailure();
     try std.testing.expectEqual(c.GLOWCAP_OK, table.finish_connect.?(table.ctx, request_id, &conn, &failure));
+    try std.testing.expectEqual(@as(u64, first_id), conn);
     _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_READABLE);
-    var tail: [4]u8 = undefined;
     try std.testing.expectEqual(@as(isize, tail.len), table.try_read.?(table.ctx, conn, &tail, tail.len));
     try std.testing.expectEqualStrings("tail", &tail);
 
@@ -507,12 +512,12 @@ test "relay C dial cancellation retires an unclaimed connection through its requ
     try harness.startKeyedDial(table, request_id);
     var failure = c.transport_provider.emptyProviderFailure();
 
-    _ = try harness.waitForEvent(io, table, request_id, c.GLOWCAP_MULTIPLEXED_EV_CONNECT);
+    try harness.waitForConnect(io, table, request_id);
 
     // The first call transfers cancellation without joining the driver. The
     // second EV_CONNECT is the operation's joined teardown recipient.
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
-    _ = try harness.waitForEvent(io, table, request_id, c.GLOWCAP_MULTIPLEXED_EV_CONNECT);
+    try harness.waitForConnect(io, table, request_id);
     failure = c.transport_provider.emptyProviderFailure();
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
     try std.testing.expectEqual(@as(i32, 0), failure.result);

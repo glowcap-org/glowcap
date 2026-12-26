@@ -16,20 +16,14 @@
 //! a thread-owning archive has, and `docs/c-sdk.md` states it for embedders.
 //!
 //! The handler is code in this archive, so a shared archive that starts a
-//! backend must stay mapped. `archive_pin.zig` does that for an archive that
-//! links libc, and `init` refuses to compile in one that does not.
+//! backend must stay mapped even if its caller closes the library.
 
 const std = @import("std");
-const builtin = @import("builtin");
+const archive = @import("archive_pin.zig");
 
 /// Start one backend whose release leaves the process signal handlers alone.
-pub fn init(gpa: std.mem.Allocator) std.Io.Threaded {
-    comptime {
-        const unloadable = builtin.output_mode == .Lib and builtin.link_mode == .dynamic;
-        if (unloadable and !builtin.link_libc) @compileError(
-            "a shared archive that owns std.Io.Threaded leaves signal handlers in its own code; link libc so archive_pin.zig keeps it mapped",
-        );
-    }
+pub fn init(gpa: std.mem.Allocator) error{ArchiveNotResident}!std.Io.Threaded {
+    try archive.requireResident();
     var threaded: std.Io.Threaded = .init(gpa, .{});
     threaded.have_signal_handler = false;
     return threaded;

@@ -18,7 +18,8 @@ pub fn State(comptime Runtime: type) type {
         stopped: std.atomic.Value(bool) = .init(false),
         closed: std.atomic.Value(bool) = .init(false),
         failed: std.atomic.Value(bool) = .init(false),
-        retired: std.atomic.Value(bool) = .init(false),
+        /// Under the runtime lock. No reactor poll still borrows this listener.
+        retired: bool = false,
         events: std.atomic.Value(u32) = .init(0),
         /// False from a published ACCEPT until the driver's next
         /// `finish_accept`, so an arrival it has not taken cannot wake the

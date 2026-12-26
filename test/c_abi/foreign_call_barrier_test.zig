@@ -207,27 +207,31 @@ test "connection direction gates serialize peers and preserve full duplex" {
 }
 
 test "the call that drains a sealed barrier counts down under the gate" {
-    const Leaver = struct {
-        fn run(barrier: *c.ForeignCallBarrier, io: std.Io) void {
-            barrier.release(io);
+    // Stand in for the closer at the exact point release tries to take
+    // its gate. A scheduled thread might not run before a timed sample.
+    const Closer = struct {
+        barrier: c.ForeignCallBarrier = .{},
+        observed: ?usize = null,
+
+        fn handOff(ctx: ?*anyopaque, _: *const u32, _: u32) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx.?));
+            self.observed = self.barrier.state.load(.acquire);
+            self.barrier.gate.unlock(std.Io.failing);
         }
     };
-    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
-    defer threaded.deinit();
-    const io = threaded.io();
-    var barrier: c.ForeignCallBarrier = .{};
+    var closer: Closer = .{};
+    var table = std.Io.failing.vtable.*;
+    table.futexWaitUncancelable = Closer.handOff;
+    const io: std.Io = .{ .userdata = &closer, .vtable = &table };
+    const barrier = &closer.barrier;
     try std.testing.expect(barrier.acquire(io));
     try std.testing.expect(barrier.beginShutdown(io));
+    const sealed = barrier.state.load(.acquire);
 
-    // A closer in `wait` holds the gate whenever it reads the count. While
-    // this test holds it instead, the last call must still be counted, or a
-    // closer could see zero and free the barrier under that call's wake.
     barrier.gate.lockUncancelable(io);
-    var leaver = try io.concurrent(Leaver.run, .{ &barrier, io });
-    try std.Io.sleep(io, .fromMilliseconds(20), .real);
-    const counted = barrier.state.load(.acquire) & 1;
+    barrier.release(io);
+    try std.testing.expectEqual(@as(?usize, sealed), closer.observed);
+    try std.testing.expectEqual(sealed - 1, barrier.state.load(.acquire));
+    try std.testing.expect(barrier.gate.tryLock());
     barrier.gate.unlock(io);
-    leaver.await(io);
-    try std.testing.expectEqual(@as(usize, 1), counted);
-    barrier.wait(io);
 }

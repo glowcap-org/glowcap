@@ -425,6 +425,15 @@ test "a loop releases on another thread after the thread that drove it has exite
     // Release is terminal and takes the loop, as a finalizer needs.
     try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned_loop.raw, 0));
     var release_report = cdrv.GlowcapDriverFailure.init();
+    {
+        const attachment = try cd.embedding.borrowForAttachment(owned_loop.host);
+        defer attachment.release();
+        const busy = c.ReleaseResult.fromRaw(owned_loop.release(&release_report));
+        try std.testing.expectEqual(c.ReleaseResult.Ownership.retained, busy.ownership);
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, busy.failure);
+        // A refused release must not let this thread drive the retained loop.
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned_loop.raw, 0));
+    }
     const released = c.ReleaseResult.fromRaw(owned_loop.release(&release_report));
     try std.testing.expectEqual(c.ReleaseResult.Ownership.consumed, released.ownership);
     try std.testing.expectEqual(c.GLOWCAP_OK, released.failure);

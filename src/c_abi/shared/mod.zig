@@ -15,7 +15,7 @@
 //! The two artifacts therefore share no exported core symbol. They share the
 //! layout of these types, as a C consumer including both headers does.
 
-/// Process signal handlers and alternate signal stacks belong to the embedder.
+/// Segfault handlers and alternate signal stacks belong to the embedder.
 /// Each separately compiled archive otherwise contributes Zig's 256 KiB TLS
 /// signal stack to every OS thread, even threads created by another runtime.
 /// On pthread hosts that storage consumes the thread's stack allocation. Linking
@@ -26,8 +26,7 @@ pub const library_options: @import("std").Options = .{
     .signal_stack_size = null,
 };
 
-// A libc-linked shared archive stays mapped for its process lifetime: a dynamic
-// library emits the loader entry in `archive_pin.zig`, everything else nothing.
+// Include the loader entry even in shared archives without an I/O backend.
 comptime {
     _ = @import("archive_pin.zig");
 }

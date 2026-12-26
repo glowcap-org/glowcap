@@ -1,28 +1,17 @@
 use super::*;
 
-// One iroh connection pointer, released exactly once: when the owning
-// `Stream` drops. No sidecar call ever parks on the connection (the loop's
-// only blocking call touches the endpoint), so releasing it never races a parked
-// read: the teardown hazard the thread-per-connection path had.
+/// Own the connection from finish_connect through delivery and stream teardown.
 pub(super) struct ConnPtr(pub(super) *mut GlowcapIrohConn);
 
-// SAFETY: `Send` is required: an `Stream` moves between threads (the relay
-// pumps one inside `tokio::spawn` tasks on a multithreaded runtime), so
-// `glowcap_iroh_conn_try_read`/`try_write` run on whichever thread polls it and
-// `Drop`'s `glowcap_iroh_conn_release` on whichever thread drops it, not the
-// thread that dialed. That FFI use is defined because the sidecar connection is
-// internally synchronized (mutex-guarded stream state over iroh's `Send + Sync`
-// connection), and the pointer is single-owner (one `Stream` field), so the
-// release runs exactly once. Not `Sync`: no `&ConnPtr` is ever shared across
-// threads: the loop addresses the connection by its `key: usize`, never
-// through this pointer.
+// SAFETY: the sidecar synchronizes access internally. This move-only owner
+// can transfer between the dispatcher and stream tasks, never be shared.
+// The dispatcher drains only the endpoint, so release cannot race a read.
 unsafe impl Send for ConnPtr {}
 
 impl Drop for ConnPtr {
 	fn drop(&mut self) {
-		// SAFETY: `self.0` is the connection pointer from `glowcap_iroh_netlayer_finish_connect` or `try_accept`, owned
-		// by exactly one `ConnPtr` (one `Stream` field), so this `Drop` is its one release; the header says no call
-		// parks on the connection.
+		// SAFETY: this is the sole owner, including when a completed dial is
+		// dropped in the channel. The release function also accepts null.
 		unsafe { ffi::glowcap_iroh_conn_release(self.0) };
 	}
 }
@@ -94,10 +83,7 @@ impl IrohLoop {
 		Ok(iloop)
 	}
 
-	pub(super) fn register(&self, conn: usize) {
-		// SAFETY: `conn` is the `usize` form of a `*mut GlowcapIrohConn` its `Stream` still owns through `ConnPtr`, so
-		// it is live for the call; the callee returns the identity by value.
-		let key = unsafe { ffi::glowcap_iroh_conn_id(conn as *mut GlowcapIrohConn) };
+	pub(super) fn register(&self, key: usize) {
 		lock_iroh(&self.state, "iroh-loop-state-lock-poison").admit_conn(key);
 	}
 
@@ -109,7 +95,7 @@ impl IrohLoop {
 		wakers.wake_all();
 	}
 
-	pub(super) async fn dial(&self, node_id: &str, hints: &str) -> Result<usize> {
+	pub(super) async fn dial(&self, node_id: &str, hints: &str) -> Result<ConnPtr> {
 		let request_id = self
 			.next_request
 			.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| next.checked_add(1))
@@ -206,27 +192,17 @@ impl IrohLoop {
 					// dial recorded in `dials`, and `conn` is a local out-parameter the callee fills on success.
 					let rc = unsafe { ffi::glowcap_iroh_netlayer_finish_connect(nl, ev.subject, &mut conn) };
 					let result = if rc == sys::OK {
-						Ok(conn as usize)
+						Ok(ConnPtr(conn))
 					} else {
 						Err(Error::with_transport_detail(rc, iroh_last_error()))
 					};
-					if let Some(sender) = lock_iroh(&self.state, "iroh-loop-state-lock-poison")
+					// Wake the receiver outside the lock. If either end disappears,
+					// dropping the result releases an unclaimed connection.
+					let sender = lock_iroh(&self.state, "iroh-loop-state-lock-poison")
 						.dials
-						.remove(&ev.subject)
-					{
-						// A dropped dial future leaves the sender in the map until
-						// this sole terminal event retires it. If delivery finds
-						// the receiver gone, reclaim a successful connection here.
-						if let Err(Ok(abandoned_conn)) = sender.send(result) {
-							// SAFETY: `abandoned_conn` is the pointer `glowcap_iroh_netlayer_finish_connect` just
-							// filled, returned inside the failed `send`, so no receiver or `ConnPtr` owns it and this
-							// is its one release.
-							unsafe { ffi::glowcap_iroh_conn_release(abandoned_conn as *mut GlowcapIrohConn) };
-						}
-					} else if rc == sys::OK {
-						// SAFETY: `conn` was filled by the successful `glowcap_iroh_netlayer_finish_connect` above and
-						// no dial waiter exists for it, so nothing else owns it and this is its one release.
-						unsafe { ffi::glowcap_iroh_conn_release(conn) };
+						.remove(&ev.subject);
+					if let Some(sender) = sender {
+						let _ = sender.send(result);
 					}
 					continue;
 				}
@@ -237,7 +213,7 @@ impl IrohLoop {
 				}
 				wakers.wake_all();
 			}
-			if count < DRAIN_READY_CAP {
+			if count < DRAIN_READY_CAP || *self.stop.borrow() {
 				return Ok(());
 			}
 		}
@@ -250,19 +226,8 @@ impl IrohLoop {
 	/// so a freed endpoint is never drained.
 	fn request_shutdown(&self) {
 		self.stop.send_replace(true);
-		let requests: Vec<usize> = lock_iroh(&self.state, "iroh-loop-state-lock-poison")
-			.dials
-			.keys()
-			.copied()
-			.collect();
-		for request_id in requests {
-			// SAFETY: `self.netlayer.raw` is the `GlowcapIrohNetlayer` handle the `Arc<NetlayerRaw>` keeps alive;
-			// explicit owners join the dispatcher task before releasing it; `request_id` is a plain integer naming a
-			// dial this loop still tracks.
-			unsafe {
-				ffi::glowcap_iroh_netlayer_cancel_connect(self.netlayer.raw, request_id);
-			}
-		}
+		// Each unfinished dial owns a DialGuard. Dropping its sender wakes
+		// that owner, and cancelling the future runs the same guard.
 		end_loop(&self.state, None);
 	}
 

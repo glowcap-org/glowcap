@@ -22,6 +22,20 @@ import {
 } from "../errors.ts";
 import { assert } from "../../test/assert.ts";
 import { withCleanup } from "../cleanup.ts";
+import lint from "../../lint.ts";
+
+Deno.test("the binding lint checks the catch parameter regardless of spelling", () => {
+	const findings = Deno.lint.runPlugin(
+		lint,
+		"sample.ts",
+		[
+			"const error = 42; String(error);",
+			"try { run(); } catch (problem) { String( problem ); }",
+			"try { run(); } catch (err) { thrownText(err); }",
+		].join("\n"),
+	);
+	assert(findings.length === 1 && findings[0].id === "glowcap/thrown-text");
+});
 
 Deno.test("dial reports accept only fresh local route causes", () => {
 	for (const route of [RouteFailure.PeerUnreachable, RouteFailure.TransportUnavailable]) {

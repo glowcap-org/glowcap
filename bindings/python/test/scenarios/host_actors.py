@@ -98,20 +98,36 @@ class _Unprintable(Exception):
 
 
 async def unprintable_behavior_failure_breaks_the_answer() -> None:
-    """A behavior failure whose own text raises still breaks the answer with
-    its type name, and nothing unwinds through the ctypes callback."""
+    """Failure diagnostics cannot unwind through the ctypes callback."""
+
+    class HiddenName(type):
+        @property
+        def __name__(cls) -> str:
+            raise RuntimeError("no type name")
+
+    class Hidden(_Unprintable, metaclass=HiddenName):
+        pass
+
+    def behavior(verb, _args):
+        if verb == "unprintable":
+            raise _Unprintable()
+        if verb == "hidden":
+            raise Hidden()
+        if verb == "path":
+            raise ValueError("path \udcff")
+        return "ok"
+
     host = Host()
     try:
-
-        def behavior(_verb, _args):
-            raise _Unprintable()
-
-        try:
-            await asyncio.wait_for(host.send(host.spawn(behavior), "go"), 5)
-        except VowBroken as broken:
-            assert broken.reason == "_Unprintable", broken.reason
-        else:
-            raise AssertionError("a raising behavior answered")
+        actor = host.spawn(behavior)
+        for verb, expected in (("unprintable", "_Unprintable"), ("hidden", "Exception"), ("path", r"path \udcff")):
+            try:
+                await asyncio.wait_for(host.send(actor, verb), 5)
+            except VowBroken as broken:
+                assert broken.reason == expected, broken.reason
+            else:
+                raise AssertionError("a raising behavior answered")
+        assert await host.send(actor, "again") == "ok"
     finally:
         await host.close()
 

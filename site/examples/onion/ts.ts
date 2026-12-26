@@ -6,7 +6,7 @@ await using server = await listen({
 	socks: "/run/tor/socks",
 	control: "/run/tor/control",
 });
-const _serviceKey = server.serviceKey; // persist securely to restore this service
+// To restore this service later, save server.serviceKey in your secret store.
 // From here, the CapTP workflow is transport-independent.
 console.log(server.uri); // hand this locator to partners
 
