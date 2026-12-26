@@ -20,6 +20,7 @@
 import { thrownText } from "../thrown.ts";
 import { BUFFER_TOO_SMALL, CLOSED, IO } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
+import { cancellationError, throwIfCancelled } from "../internal/cancellation.ts";
 import { checkDriver, closeDriverListener } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { type Ptr } from "../internal/ffi/runtime.ts";
@@ -39,9 +40,12 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	/** Begin a nonblocking dial and await its session handle. The handshake advances
 	 * across steps (`driver.HostRuntime.startDial`), so loops on one
 	 * thread can dial each other and a stalled partner costs its budget,
-	 * never the loop. */
-	dial(locator: Locator | string, transportOptions?: Uint8Array): Promise<Ptr> {
+	 * never the loop. Aborting `signal` rejects the caller at once and gives up
+	 * its place: the driver has no verb that stops a dial, so the attempt runs
+	 * out its own budget, and a session it still opens is released unseen. */
+	dial(locator: Locator | string, transportOptions?: Uint8Array, signal?: AbortSignal): Promise<Ptr> {
 		this._guardHandle();
+		throwIfCancelled(signal);
 		const parsed = typeof locator === "string" ? parseLocator(locator) : locator;
 		const out = new Uint8Array(8);
 		const options = encodeTransportOperationOptions(transportOptions);
@@ -54,7 +58,24 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		);
 		const operationId = outU64(out);
 		const pending = new Promise<Ptr>((resolve, reject) => {
-			this._pendingDials.set(operationId, { resolve, reject });
+			if (signal == null) {
+				this._pendingDials.set(operationId, { resolve, reject });
+				return;
+			}
+			const onAbort = (): void => {
+				if (this._pendingDials.delete(operationId)) reject(cancellationError(signal));
+			};
+			signal.addEventListener("abort", onAbort, { once: true });
+			this._pendingDials.set(operationId, {
+				resolve: (session) => {
+					signal.removeEventListener("abort", onAbort);
+					resolve(session);
+				},
+				reject: (error) => {
+					signal.removeEventListener("abort", onAbort);
+					reject(error);
+				},
+			});
 		});
 		this.scheduleStep();
 		return pending;
@@ -329,8 +350,9 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	async connectSession(
 		locator: Locator | string,
 		transportOptions?: Uint8Array,
+		signal?: AbortSignal,
 	): Promise<Session> {
-		return this.adoptSession(await this.dial(locator, transportOptions));
+		return this.adoptSession(await this.dial(locator, transportOptions, signal));
 	}
 
 	/** Await the next accepted session, wrapped as the public `Session`. It is the
