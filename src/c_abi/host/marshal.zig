@@ -129,7 +129,7 @@ fn decodeHostReference(refs: *ReplyRefs, ref: shared.GlowcapReference) RefError!
 /// capability. An answer that carries authority takes the turn's
 /// forward-to-send path instead.
 fn refusePlainReference(_: void, _: shared.GlowcapReference) error{ForeignArgument}!model.Reference {
-    return driver_core.HostError.ForeignArgument;
+    return error.ForeignArgument;
 }
 
 /// Convert one capability-free C argument for a resolver settle, into the
