@@ -42,6 +42,8 @@ pub fn servedAnswerTarget(
     target: session.AnswerTarget,
     resolution: model.Resolution,
 ) !void {
+    // A reply the partner released is dropped, so it is never copied.
+    if (!outbound.answerTargetIsHeld(self, target)) return;
     return outbound.settleServedAnswerOwned(
         self,
         target,
@@ -71,6 +73,7 @@ pub fn servedAnswerTargetView(
     target: session.AnswerTarget,
     resolution: model.view.Resolution,
 ) !void {
+    if (!outbound.answerTargetIsHeld(self, target)) return;
     return outbound.settleServedAnswerOwned(
         self,
         target,

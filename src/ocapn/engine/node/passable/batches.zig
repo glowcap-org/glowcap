@@ -46,6 +46,9 @@ pub const Batch = struct {
     payload: passable.Outbound,
     payload_owned: bool = true,
     local_custody_owned: bool = false,
+    /// The class the payload was admitted under when it staged, which its
+    /// queueing keeps.
+    admission: engine.Peer.OutboundAdmission,
     export_stamp: u64 = 0,
     failure_target: ?passable.FailureTarget,
     /// A break reason the Node owes the inbound-answer target itself when the
@@ -463,7 +466,7 @@ fn enqueueOutbound(recipient: *engine.Peer, batch: *Batch, batch_id: passable.Ba
             try session_mod.validate.validateSend(&recipient.session_state, message, inventory);
             recipient.cancelInlinePassableStaging(batch.staging_reservation.?);
             batch.staging_reservation = null;
-            const send_result = outbound.enqueueInventoried(recipient, message, inventory, .producer);
+            const send_result = outbound.enqueueInventoried(recipient, message, inventory, batch.admission);
             batch.payload_owned = false;
             try send_result;
         },

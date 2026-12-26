@@ -360,9 +360,9 @@ pub export fn glowcap_driver_next_event(raw: ?*c.GlowcapDriverLoop, out: ?*c.Glo
             if (closed.failure) |failure| failure.project(slot);
         },
         .completion => |action| {
-            slot.kind = c.GLOWCAP_DRIVER_EVENT_COMPLETION;
             const code = ch.embedding.projectCompletion(inst.host_handle, action, &slot.action);
             if (code != GLOWCAP_OK) return keepRefusedEvent(inst, code);
+            slot.kind = c.GLOWCAP_DRIVER_EVENT_COMPLETION;
             inst.handed_completion = action;
         },
     }

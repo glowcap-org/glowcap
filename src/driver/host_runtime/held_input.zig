@@ -140,8 +140,9 @@ pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !
 /// The core stops consuming at the frame that opens a session, so frames
 /// that coalesced behind the handshake hello wait in its tail, and no poll
 /// will report them, because they already left the kernel. A wire's input
-/// moves oldest first. Parked bytes replay first, then the core's held
-/// input resumes, and then the read a hold left in the resident finishes.
+/// moves oldest first. Parked bytes replay first, then the events the core
+/// accepted and the bytes it holds resume (`HostSession.resumeFeed`), and
+/// then the read a hold left in the resident finishes.
 /// A wire whose session is at its outbound waterline moves nothing
 /// (`heldForPressure`).
 /// A refusal closes that wire like any

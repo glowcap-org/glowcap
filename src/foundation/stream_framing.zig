@@ -161,8 +161,7 @@ fn complete(
         // At maximum width the next byte either ends the prefix or fails.
         std.debug.assert(prefix.used <= prefix_buffer_bytes);
         used = prefix.used - mark;
-        if (spill.buf.len < prefix_buffer_bytes)
-            try spill.ensureUnusedCapacityPrecise(allocator, prefix_buffer_bytes - mark);
+        try spill.ensureUnusedCapacityPrecise(allocator, prefix_buffer_bytes - mark);
         spill.absorbBytesAssumeCapacity(chunk[0..used]);
     }
     switch (status) {

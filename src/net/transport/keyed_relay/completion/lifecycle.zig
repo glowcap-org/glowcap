@@ -234,7 +234,7 @@ pub fn Machine(
             }
         }
 
-        /// How long a turn may sleep before the oldest graceful close is due.
+        /// How long a turn may sleep before the oldest waiting close is due.
         pub fn closeGraceWaitMs(backend: *const Backend) ?i32 {
             const c = backend.close_graces.first(&backend.conns) orelse return null;
             const remaining = c.close.grace_due_ms - clock.nowMonotonicMs();

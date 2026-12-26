@@ -26,11 +26,12 @@ pub fn stageOutbound(
     recipient_peer: PeerHandle,
     semantic: *passable.Outbound,
     inventory: session_mod.Inventory,
+    asked: engine.Peer.OutboundAdmission,
 ) engine.node_services.OutboundStagingError!bool {
     const recipient = self.peer(recipient_peer) orelse return error.RouteNotLowerable;
     const failure_target = semantic.failureTarget(&recipient.session_state);
     var no_escrow: ?[]u8 = null;
-    return stage(self, recipient_peer, semantic, inventory, failure_target, &no_escrow);
+    return stage(self, recipient_peer, semantic, inventory, asked, failure_target, &no_escrow);
 }
 
 /// What admission measured and reserved for one staging transaction before
@@ -96,13 +97,14 @@ pub fn stage(
     recipient_peer: PeerHandle,
     payload: *passable.Outbound,
     inventory: session_mod.Inventory,
+    asked: engine.Peer.OutboundAdmission,
     failure_target: ?passable.FailureTarget,
     failure_escrow: *?[]u8,
 ) engine.node_services.OutboundStagingError!bool {
     const recipient = self.peer(recipient_peer) orelse return error.RouteNotLowerable;
     const admission = try admit(self, recipient, recipient_peer, payload, inventory) orelse return false;
-    var reserved = try reserve(self, recipient, recipient_peer, payload, inventory, admission);
-    const batch_id = publish(self, recipient_peer, payload, failure_target, failure_escrow, admission, &reserved);
+    var reserved = try reserve(self, recipient, recipient_peer, payload, inventory, asked, admission);
+    const batch_id = publish(self, recipient_peer, payload, asked, failure_target, failure_escrow, admission, &reserved);
     if (reserved.gifts.len == 0) try finishEmpty(self, recipient, batch_id, payload, failure_escrow);
     return true;
 }
@@ -176,6 +178,7 @@ fn reserve(
     recipient_peer: PeerHandle,
     payload: *passable.Outbound,
     inventory: session_mod.Inventory,
+    asked: engine.Peer.OutboundAdmission,
     admission: Admission,
 ) !Reserved {
     const counts = admission.counts;
@@ -185,10 +188,7 @@ fn reserve(
         .payload = payload,
         .staging_reservation = try recipient.reserveInlinePassableStaging(
             admission.message_charge,
-            switch (payload.*) {
-                .answer_settlement => |settlement| settlement.admission,
-                .message => .producer,
-            },
+            payload.admission(asked),
         ),
     };
     errdefer reserved.abandon(self);
@@ -223,6 +223,7 @@ fn publish(
     self: *Node,
     recipient_peer: PeerHandle,
     payload: *passable.Outbound,
+    asked: engine.Peer.OutboundAdmission,
     failure_target: ?passable.FailureTarget,
     failure_escrow: *?[]u8,
     admission: Admission,
@@ -237,6 +238,7 @@ fn publish(
         .recipient_peer = recipient_peer,
         .allocator = recipient.allocator,
         .payload = payload.*,
+        .admission = payload.admission(asked),
         .local_custody_owned = true,
         .export_stamp = reserved.export_stamp,
         .failure_target = failure_target,

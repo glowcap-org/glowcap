@@ -34,7 +34,7 @@ pub const Route = union(enum) {
     /// A next-profile shortening callback naming a promise of this side,
     /// whose source has no settling consumer. It records the promise and
     /// surfaces nothing.
-    own_shortening_callback: model.ExportPosition,
+    own_shortening_callback,
     /// A Node-only settling callback. It remains a deliver event for the Host's
     /// Node composition hook, while session authority retires it as one-shot.
     node_resolver_callback: model.ExportPosition,
@@ -137,7 +137,7 @@ pub const OwnShortening = struct {
             .route = if (shortening.node != null)
                 .{ .node_resolver_callback = peer.session_state.promiseSettlingListenerExport(source) orelse return error.UnexpectedMessage }
             else
-                .{ .own_shortening_callback = resolver },
+                .own_shortening_callback,
             .own_shortening = shortening,
         };
     }

@@ -105,6 +105,8 @@ pub const PreparedStage = struct {
             .fresh => |fresh| commit_fresh: {
                 if (existingFor(node, fresh.identity) != null) return error.ConflictingDialPlan;
                 const state = &node.redeems.dials;
+                // Nobody is left to cancel a dial opened now.
+                if (state.cancel_requested) return error.ConflictingDialPlan;
                 try state.pending.ensureUnusedCapacity(node.allocator, 1);
                 try state.by_identity.ensureUnusedCapacity(node.allocator, 1);
                 const initial = attempts.State.initial(fresh);

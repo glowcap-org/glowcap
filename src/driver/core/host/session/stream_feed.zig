@@ -187,7 +187,7 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
     session.flow.feed_resume_pending = false;
     if (!session.canResumeStreamInput()) return;
     const was_open = session.served.port.peer.sessionIsOpen();
-    host_pump.dispatchUnderLatch(self, session, struct {
+    resumeDispatch(self, session, struct {
         gpa: std.mem.Allocator,
         c: *HostSession,
         was_open: bool,
@@ -195,17 +195,38 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
             try feedStreamChunk(s.gpa, s.c, &.{}, s.was_open);
         }
     }{ .gpa = self.allocator, .c = session, .was_open = was_open }) catch |err| {
+        // Pressure on a live session moved no authority: the owned tail
+        // remains the retry source.
+        if (host_pump.retriesLater(err) and session.canServeInput()) session.flow.feed_resume_pending = true;
+        return err;
+    };
+}
+
+/// Serve the events `session` accepted before now, up to its outbound
+/// waterline, as their own Host drive. An event is taken before it runs, so a
+/// refusal leaves only the events behind it.
+pub fn resumeEvents(self: *Host, session: *HostSession) HostError!void {
+    return resumeDispatch(self, session, struct {
+        c: *HostSession,
+        pub fn call(s: @This()) !void {
+            try s.c.served.driveFed(&s.c.host.vat);
+        }
+    }{ .c = session });
+}
+
+/// Run `body`, a drive of input the session already retained, and project its
+/// failure. No caller owns that input, so a cause other than pressure ends the
+/// session with the cause recorded. `OutOfMemory` and `OutboundBackpressure` on
+/// a session that can still serve input are retryable.
+fn resumeDispatch(self: *Host, session: *HostSession, body: anytype) HostError!void {
+    host_pump.dispatchUnderLatch(self, session, body) catch |err| {
         if (session.sessionClosed() and host_pump.retriesLater(err)) {
             host_pump.endSession(self, session, err);
             return if (err == error.OutOfMemory) HostError.OutOfMemory else HostError.SessionCondemned;
         }
         return switch (err) {
-            // No authority moved: the owned tail remains the retry source.
             // `dispatchUnderLatch` has already queued the next FLUSH wake.
-            error.OutOfMemory => retry: {
-                session.flow.feed_resume_pending = true;
-                break :retry HostError.OutOfMemory;
-            },
+            error.OutOfMemory => HostError.OutOfMemory,
             // The event was removed before its application turn could be
             // served, so replay would duplicate protocol authority. Fail the
             // session closed and surface the resource cause to the drainer.
@@ -214,14 +235,10 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
                 host_pump.condemnAndClose(self, session, .resource_exhausted, "retained stream dispatch failed under memory pressure");
                 break :committed_oom HostError.OutOfMemory;
             },
-            // Backpressure preserves the same owned suffix. It is distinct
-            // from allocation pressure so a direct core consumer can drain
-            // and retry according to the public Host error contract.
-            error.OutboundBackpressure => retry: {
-                session.flow.feed_resume_pending = true;
-                break :retry session.refusePressured();
-            },
-            // A retained frame has no caller left that can own an arbitrary
+            // Distinct from allocation pressure so a direct core consumer can
+            // drain and retry according to the public Host error contract.
+            error.OutboundBackpressure => session.refusePressured(),
+            // Retained input has no caller left that can own an arbitrary
             // dispatch error. Preserve the concrete cause in the peer's abort
             // and terminal state. The stream projection reports that state.
             else => terminal: {

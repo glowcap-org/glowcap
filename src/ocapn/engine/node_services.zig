@@ -17,6 +17,7 @@ const node_mod = @import("node.zig");
 const Node = node_mod.Node;
 const Internal = node_mod.Internal;
 const PeerHandle = @import("peer_handle.zig").PeerHandle;
+const OutboundAdmission = @import("peer/outbound/budget.zig").Admission;
 
 pub const LoweringError = error{RouteNotLowerable};
 /// A staged batch encodes its carrier when it finishes (ADR-0064), so the
@@ -150,8 +151,8 @@ pub const NodeServices = struct {
     /// Transfer an owned semantic payload into Node staging when one of its
     /// Passable values needs cross-session projection. `true` means the Node
     /// adopted the complete payload. `false` leaves it with the caller.
-    pub fn stageOutbound(self: NodeServices, outbound: *passable.Outbound, inventory: session.Inventory) OutboundStagingError!bool {
-        return Internal.stageOutbound(self.node, self.peer_handle, outbound, inventory);
+    pub fn stageOutbound(self: NodeServices, outbound: *passable.Outbound, inventory: session.Inventory, asked: OutboundAdmission) OutboundStagingError!bool {
+        return Internal.stageOutbound(self.node, self.peer_handle, outbound, inventory, asked);
     }
 
     /// Withdraw the staged carrier and return any answer its turn must break.

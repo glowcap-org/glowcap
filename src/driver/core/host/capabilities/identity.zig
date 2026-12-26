@@ -456,10 +456,8 @@ pub fn releaseCapability(self: *Host, ref: capability.Ref, delta: u64) !void {
         // The GC message, import decrement, and Host retain release already
         // committed, so this reports consumed success and never invites a
         // retry.
-        .flush => |peer_handle| if (self.sessions.get(peer_handle)) |session|
-            host_pump.finishCommittedSend(self, session)
-        else
-            host_pump.finishCommittedVerb(self, "capability release cleanup failed"),
+        // `releaseRetains` names only a session it just found.
+        .flush => |peer_handle| host_pump.finishCommittedSend(self, self.sessions.get(peer_handle) orelse unreachable),
         .cleanup => |id| {
             capability_promise.abandon(self, id);
             host_pump.finishCommittedVerb(self, "capability release cleanup failed");

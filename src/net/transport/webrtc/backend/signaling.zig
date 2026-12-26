@@ -118,15 +118,6 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             self.signal_payloads.release(slot);
         }
 
-        pub fn reserveFdLocked(self: *Self) !Fd {
-            self.signal_mutex.lock();
-            defer self.signal_mutex.unlock();
-            const fd = self.next_fd;
-            if (fd == std.math.maxInt(Fd)) return error.OutOfFds;
-            self.next_fd += 1;
-            return fd;
-        }
-
         /// Reserve one inbox seat and one payload slot for a queued answer or
         /// candidate. `publishSignalIn` consumes both.
         pub fn reserveSignalPayload(self: *Self) !u8 {
@@ -154,10 +145,9 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             _ = self.inbound_exchanges.fetchAdd(1, .monotonic);
         }
 
-        /// Name the exchange a reserved adoption is about to publish. An fd is
-        /// never reused, so it is taken only once nothing before the
-        /// publication can still refuse.
-        fn mintAdoptFd(self: *Self) error{OutOfFds}!Fd {
+        /// Name a new exchange. An fd is never reused, so a caller takes one
+        /// as late as its own steps allow.
+        fn mintFd(self: *Self) error{OutOfFds}!Fd {
             self.signal_mutex.lock();
             defer self.signal_mutex.unlock();
             const fd = self.next_fd;
@@ -209,9 +199,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         /// completion fires when the channel opens. The answer and far candidates
         /// arrive through `provideAnswer` / `provideRemoteCandidate`.
         pub fn startDial(self: *Self, user_data: u64, target: ConnectTarget) !Fd {
-            const fd = try reserveFdLocked(
-                self,
-            );
+            const fd = try mintFd(self);
             var peer = self.resident.newPeer(true) catch return error.ConnectFailed;
             errdefer peer.deinit();
             // The dialed designator is the identity this channel's signaling is
@@ -245,7 +233,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             errdefer owned.deinit();
             try self.signal_wake_failure.check();
             try reserveAdopt(self);
-            const fd = mintAdoptFd(self) catch |err| {
+            const fd = mintFd(self) catch |err| {
                 abandonAdopt(self);
                 return err;
             };
@@ -276,7 +264,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             var answer_buf: [signaling_frame_bytes]u8 = undefined;
             var answer_len: usize = 0;
             const answer = try peer.createAnswer(&answer_buf, &answer_len);
-            const fd = try mintAdoptFd(self);
+            const fd = try mintFd(self);
             try self.signaling.sendAnswer(self.signaling.ctx, fd, designator, answer);
             // Publication consumes the reservation on every outcome.
             reserved = false;
@@ -382,7 +370,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         /// Publish an inbound exchange failure now or retain it for the next
         /// accept. The exchange holds its seat until then, so the stash has
         /// room. Requires one unused ready-queue seat.
-        pub fn queueAcceptFailure(self: *Self, cause: anyerror) void {
+        fn queueAcceptFailure(self: *Self, cause: anyerror) void {
             self.accept_stash.pushBackAssumeCapacity(.{ .failed = cause });
             takeAccept(self);
         }

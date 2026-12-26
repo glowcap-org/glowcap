@@ -93,8 +93,8 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             failure: ?anyerror = null,
             graceful: bool = false,
             shutdown_requested: bool = false,
-            /// Membership in the backend's queue of graceful closes, and the
-            /// monotonic time at which this one stops waiting.
+            /// Membership in the backend's queue of closes waiting on the
+            /// relay, and the monotonic time at which this one stops waiting.
             grace: RetryLinks = .{},
             grace_due_ms: i64 = 0,
         };
@@ -301,8 +301,8 @@ pub fn Types(comptime Platform: type, comptime Namespace: type) type {
             RelayConn,
             closeRetryLinks,
         );
-        /// Graceful closes in the order they began. Each gets the same grace,
-        /// so the head is always the next one due.
+        /// Closes waiting on the relay, in the order they began. Each gets
+        /// the same grace, so the head is always the next one due.
         pub const CloseGraceQueue = intrusive_queue.Queue(
             ConnId,
             RelayConn,

@@ -65,17 +65,9 @@ fn beginDeliverNamedValues(
     mode: pending_send.PendingSend.Mode,
 ) !void {
     try admitNamed(self, session);
-    pending.* = .{
-        .served = &session.served,
-        .vat = &self.vat,
-        .msg_arena = std.heap.ArenaAllocator.init(self.vat.allocator),
-        .mode = mode,
-        .terminal = terminal,
-        .completion = namedCompletion(session),
-    };
+    const arena = try pending.begin(&session.served, &self.vat, mode, verb, terminal);
     errdefer pending.msg_arena.deinit();
-    const arena = pending.msg_arena.allocator();
-    pending.verb = if (verb) |method| try arena.dupe(u8, method) else null;
+    pending.completion = namedCompletion(session);
     var retained: std.ArrayList(capability.Ref) = .empty;
     errdefer promise_values.rollbackRetains(self, retained.items);
     const held = try promise_values.cloneForSend(self, arena, values, &retained);
