@@ -3,6 +3,7 @@
 //! its ownership boundary.
 
 const std = @import("std");
+const wait = @import("../../support/wait.zig");
 const c = @import("c_abi_shared");
 const glowcap = @import("glowcap");
 const relay_archive = @import("c_abi_net_transport_relay");
@@ -29,7 +30,7 @@ pub fn keyedTable(provider: c.GlowcapTransportProvider) *const c.GlowcapMultiple
     unreachable;
 }
 
-pub fn drain(
+fn drain(
     table: *const c.GlowcapMultiplexedTransport,
     records: *[8]c.GlowcapMultiplexedReadyEvent,
 ) ![]c.GlowcapMultiplexedReadyEvent {
@@ -72,21 +73,37 @@ pub fn startKeyedDial(table: *const c.GlowcapMultiplexedTransport, request_id: u
     );
 }
 
-/// Wait for the dial's connect record. Until `finish_connect` hands over the
-/// connection id, the request is the only subject the caller can name, so
-/// any other record fails.
-pub fn waitForConnect(io: std.Io, table: *const c.GlowcapMultiplexedTransport, request_id: u64) !void {
-    var records: [8]c.GlowcapMultiplexedReadyEvent = undefined;
-    var rounds: usize = 0;
-    while (rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
-            try std.testing.expectEqual(request_id, event.subject);
-            try std.testing.expectEqual(c.GLOWCAP_MULTIPLEXED_EV_CONNECT, event.events);
-            return;
-        }
-        try std.Io.sleep(io, .fromMilliseconds(5), .real);
+/// The driver parks on this descriptor. Calling drain without a wake
+/// would hide a missed notification when a connection changes hands.
+fn nextBatch(
+    io: std.Io,
+    table: *const c.GlowcapMultiplexedTransport,
+    records: *[8]c.GlowcapMultiplexedReadyEvent,
+    deadline: std.Io.Clock.Timestamp,
+) ![]c.GlowcapMultiplexedReadyEvent {
+    var fds = [_]std.posix.pollfd{.{
+        .fd = table.readiness_fd.?(table.ctx),
+        .events = std.posix.POLL.IN,
+        .revents = 0,
+    }};
+    try std.testing.expect(fds[0].fd >= 0);
+    while (!wait.expired(io, deadline)) {
+        if (try std.posix.poll(&fds, 100) == 0) continue;
+        try std.testing.expect(fds[0].revents & std.posix.POLL.IN != 0);
+        const batch = try drain(table, records);
+        if (batch.len != 0) return batch;
     }
     return error.EventNotReady;
+}
+
+/// Until claim or cancellation the dial is the only subject in these
+/// fixtures. Check the whole batch, including records after EV_CONNECT.
+pub fn waitForConnect(io: std.Io, table: *const c.GlowcapMultiplexedTransport, request_id: u64) !void {
+    var records: [8]c.GlowcapMultiplexedReadyEvent = undefined;
+    const batch = try nextBatch(io, table, &records, wait.deadlineAfter(io, 2000));
+    try std.testing.expectEqual(@as(usize, 1), batch.len);
+    try std.testing.expectEqual(request_id, batch[0].subject);
+    try std.testing.expectEqual(c.GLOWCAP_MULTIPLEXED_EV_CONNECT, batch[0].events);
 }
 
 /// Drain for `rounds` polls and fail on any record. Use it while the caller
@@ -99,6 +116,8 @@ pub fn expectQuiet(io: std.Io, table: *const c.GlowcapMultiplexedTransport, roun
     }
 }
 
+/// Return one record so a later readiness transition cannot be mistaken
+/// for flags that were published together.
 pub fn waitForEvent(
     io: std.Io,
     table: *const c.GlowcapMultiplexedTransport,
@@ -106,36 +125,11 @@ pub fn waitForEvent(
     mask: u32,
 ) !u32 {
     var records: [8]c.GlowcapMultiplexedReadyEvent = undefined;
-    var observed: u32 = 0;
-    var rounds: usize = 0;
-    while (observed & mask == 0 and rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
-            if (event.subject == subject) observed |= event.events;
-        }
-        if (observed & mask == 0)
-            try std.Io.sleep(io, .fromMilliseconds(5), .real);
-    }
-    try std.testing.expect(observed & mask != 0);
-    return observed;
-}
-
-/// Wait for one published record carrying `mask`, without folding earlier
-/// records into it. Use this when the atomic composition of one readiness
-/// transition is the contract under test.
-pub fn waitForEventRecord(
-    io: std.Io,
-    table: *const c.GlowcapMultiplexedTransport,
-    subject: u64,
-    mask: u32,
-) !u32 {
-    var records: [8]c.GlowcapMultiplexedReadyEvent = undefined;
-    var rounds: usize = 0;
-    while (rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
+    const deadline = wait.deadlineAfter(io, 2000);
+    while (true) {
+        for (try nextBatch(io, table, &records, deadline)) |event| {
             if (event.subject == subject and event.events & mask != 0)
                 return event.events;
         }
-        try std.Io.sleep(io, .fromMilliseconds(5), .real);
     }
-    return error.EventNotReady;
 }
