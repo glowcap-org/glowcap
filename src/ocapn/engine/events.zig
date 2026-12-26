@@ -304,15 +304,17 @@ pub const Event = struct {
                 while (iter.nextRef() catch unreachable) |arg| walk.argument(arg);
             }
 
-            fn argument(walk: *@This(), arg: *const model.view.Argument) void {
+            fn fields(walk: *@This(), entries: model.view.StructEntries) void {
+                var iter = entries.iterator();
+                while (iter.nextRef() catch unreachable) |entry| walk.argument(&entry.value);
+            }
+
+            inline fn argument(walk: *@This(), arg: *const model.view.Argument) void {
                 switch (arg.*) {
                     .reference => |ref| walk.reference(ref),
                     .list, .set => |args| walk.arguments(args),
                     .tagged => |tag| walk.arguments(tag.value),
-                    .@"struct" => |entries| {
-                        var iter = entries.iterator();
-                        while (iter.nextRef() catch unreachable) |entry| walk.argument(&entry.value);
-                    },
+                    .@"struct" => |entries| walk.fields(entries),
                     else => {},
                 }
             }
