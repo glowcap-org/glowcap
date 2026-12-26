@@ -20,6 +20,8 @@ async def _iroh_read_returns_one_chunk() -> None:
     class Connection:
         def try_read_into(self, buf):
             value = next(reads, _ERR_CLOSED)
+            if value == ERR_IO:
+                raise GlowcapError(ERR_IO, "connection lost")
             if value < 0:
                 return value
             buf[0] = value
@@ -42,7 +44,8 @@ async def _iroh_read_returns_one_chunk() -> None:
     assert await channel.read() is None
     loop.unregister(conn)
 
-    reads = iter((WOULD_BLOCK, WOULD_BLOCK))
+    # A closed record only wakes the reader, and the library's answer decides.
+    reads = iter((WOULD_BLOCK, ERR_IO))
     loop.register(conn)
     asyncio.get_running_loop().call_soon(loop._dispatch, conn.key(), IROH_EV_CLOSED)
     try:

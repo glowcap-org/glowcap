@@ -288,7 +288,7 @@ pub fn releaseCapabilityRetains(self: *Host, retained: []const capability.Ref) v
 
 pub fn releaseValueCapabilitiesTerminal(self: *Host, values: []const value_mod.Value) void {
     for (values) |*value| switch (value.*) {
-        .capability => |ref| identity.releaseCapabilityTerminalNested(self, ref, null),
+        .capability => |ref| identity.releaseCapabilityTerminalNested(self, ref),
         .list, .set => |items| releaseValueCapabilitiesTerminal(self, items),
         .tagged => |tagged| releaseValueCapabilitiesTerminal(self, tagged.value),
         .@"struct" => |entries| for (entries) |entry|

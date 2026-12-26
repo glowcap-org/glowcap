@@ -240,7 +240,7 @@ pub fn fulfillLifted(self: *Host, id: capability.PromiseId, lifted: Host.Capabil
         const failure = Row.Failure.init(engine.Broken.unnamed(message));
         const row = self.capability_promises.getPtr(id) orelse return .done;
         row.state = .{ .breaking = failure };
-        self.releaseCapabilityTerminalNested(resolved, null);
+        self.releaseCapabilityTerminalNested(resolved);
         return breakPromise(self, id, failure.broken());
     }
     // Operations first: a listen settled in place runs an in-process
@@ -291,6 +291,15 @@ fn freeDrainedQueues(self: *Host, row: *Row) void {
 
 fn discardDrained(self: *Host, id: capability.PromiseId, row: *Row) void {
     freeDrainedQueues(self, row);
+    removeRow(self, id, row);
+}
+
+/// Take a row out of the registry, with what the row itself was charged.
+fn removeRow(self: *Host, id: capability.PromiseId, row: *const Row) void {
+    switch (row.origin) {
+        .answer => |answer| promise_answer.returnSeat(self, answer),
+        .inline_give, .vow => {},
+    }
     std.debug.assert(self.capability_promises.remove(id));
 }
 
@@ -299,7 +308,7 @@ pub fn completeFulfilled(self: *Host, id: capability.PromiseId, ref: capability.
     if (prepareFulfillment(self, id, row)) {
         row.state = .{ .fulfilled = ref };
     } else {
-        self.releaseCapabilityTerminalNested(ref, null);
+        self.releaseCapabilityTerminalNested(ref);
     }
     return .done;
 }
@@ -452,14 +461,14 @@ fn breakPromiseImpl(
     var operations = row.takeOperations();
     for (operations.unpopped()) |*op| self.promise_queues.remove(self.allocator, op.owner(), id);
     const abandoned = row.abandoned;
-    if (abandoned) std.debug.assert(self.capability_promises.remove(id));
+    if (abandoned) removeRow(self, id, row);
 
-    if (settling_ref) |ref| self.releaseCapabilityTerminalNested(ref, null);
+    if (settling_ref) |ref| self.releaseCapabilityTerminalNested(ref);
     if (settling_data) |*data| promise_answer.releaseData(self, data, origin_peer);
 
     for (operations.unpopped()) |pending| {
         var owned = pending;
-        retireOperationTerminal(self, &owned, failure.broken(), null);
+        retireOperationTerminal(self, &owned, failure.broken());
     }
     operations.deinit(self.allocator);
     return .done;
@@ -486,7 +495,7 @@ pub fn abandon(self: *Host, id: capability.PromiseId) void {
     var next: ?capability.PromiseId = id;
     while (next) |current| {
         const owed = retireAbandoned(self, current) orelse return;
-        next = identity.releaseLink(self, owed, null);
+        next = identity.releaseLink(self, owed);
     }
 }
 
@@ -576,7 +585,7 @@ fn retireOperationsOf(self: *Host, session: ?*HostSession, reason: []const u8) v
         const id = queue.id;
         const row = self.capability_promises.getPtr(id) orelse unreachable;
         var pending = row.withdraw(self, id, session, queue.count) orelse continue;
-        retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason), owner);
+        retireOperationTerminal(self, &pending, engine.Broken.unnamed(reason));
     }
 }
 

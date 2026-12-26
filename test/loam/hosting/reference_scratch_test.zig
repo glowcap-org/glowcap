@@ -111,7 +111,7 @@ test "loam many maximum URI saves share one scratch window through pending readi
         try pair_support.pumpToQuiescence(&.{pair});
         const held = fetched.result().ready.capability;
         const target = (try remote.publishedCapability(pair.b, "field")).?;
-        defer remote.releaseCapabilityTerminal(target, null);
+        defer remote.releaseCapabilityTerminal(target);
         // This new durable name points to the held object, but has never been
         // fetched by the source. The first save must wait for wire readiness.
         const swiss = try remote.publishDurableCapability(@splat(0x74), target);
@@ -170,7 +170,7 @@ test "loam cold foreign recipes retire URI scratch before readiness and each nex
     try pair_support.pumpToQuiescence(&.{pair});
     const held = fetched.result().ready.capability;
     const target = (try remote.publishedCapability(pair.b, "field")).?;
-    defer remote.releaseCapabilityTerminal(target, null);
+    defer remote.releaseCapabilityTerminal(target);
     const swiss = try remote.publishDurableCapability(@splat(0x77), target);
     const uri = try maximumUri(wire.tcpSturdyref("127.0.0.1:7932", swiss.slice()));
     var payload: [4097]u8 = undefined;

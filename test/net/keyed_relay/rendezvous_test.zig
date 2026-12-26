@@ -266,6 +266,8 @@ test "keyed-relay refuses malformed, typed, duplicate, and oversized relay hints
         };
         try std.testing.expectError(error.InvalidAddress, resident.dialRaw(locator));
         try std.testing.expectError(error.InvalidAddress, keyed_relay.DialResolver.resolve(locator));
+        // The refusal stays an invalid address to retry policy and names the hint to the caller.
+        try std.testing.expectEqualStrings("InvalidRelayHint", resident.dialRawOutcome(locator).failed.chain.primaryName());
     }
 
     var oversized: [keyed_relay.max_rendezvous_relay_hint_bytes + 1]u8 = undefined;

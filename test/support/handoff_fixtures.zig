@@ -63,3 +63,13 @@ pub fn receive() model.HandoffReceive {
         .signature = receive_signature[0..],
     };
 }
+
+/// Fail on a handoff that failed with no answer to hear it. A test that
+/// answers a gift-id request passes the outcome through here, so a handoff
+/// that could not be built fails the test where it happened.
+pub fn heard(outcome: glowcap.ocapn.engine.Node.GiftOutcome) !void {
+    switch (outcome) {
+        .stale, .provided, .delivered => {},
+        .unobserved => |cause| return cause,
+    }
+}

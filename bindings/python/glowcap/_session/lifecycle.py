@@ -48,6 +48,8 @@ class _LifecycleMixin:
         _transport_lost: bool
         _transport_close_started: bool
         _close_deadline: asyncio.TimerHandle | None
+        _close_expired: bool
+        _close_join: asyncio.Timeout | None
         _close_task: asyncio.Task[None] | None
         _retirement: asyncio.Event
         _outbound: Outbound
@@ -165,6 +167,20 @@ class _LifecycleMixin:
         except BaseException as error:
             self._record_terminal_failure(error)
 
+    async def _join_before_deadline(self, awaitable: Awaitable[None]) -> None:
+        """Observe one child that may wait on the partner, and cancel it once
+        the close deadline has recorded its failure."""
+        join = asyncio.timeout(0 if self._close_expired else None)
+        self._close_join = join
+        try:
+            async with join:
+                await awaitable
+        except BaseException as error:
+            if not (join.expired() and isinstance(error, TimeoutError)):
+                self._record_terminal_failure(error)
+        finally:
+            self._close_join = None
+
     async def _drain_loop_close_requests(self) -> None:
         """Join every policy escalation admitted while close was in flight."""
         while self._loop_close_tasks:
@@ -189,8 +205,8 @@ class _LifecycleMixin:
             self.close_transport()
         wait_closed = getattr(self._transport, "wait_closed", None)
         if wait_closed is not None:
-            await self._join_terminal_child(wait_closed())
-        await self._join_terminal_child(self._outbound.exited())
+            await self._join_before_deadline(wait_closed())
+        await self._join_before_deadline(self._outbound.exited())
         self._disarm_close_deadline()
         task = self._serve_task
         if task is not None and task is not asyncio.current_task():
@@ -404,7 +420,6 @@ class _LifecycleMixin:
         self.record_wire_failure(
             GlowcapError(_abi.ERR_TIMEOUT, "the partner did not read the session's close before its deadline")
         )
-        # A channel that declares no abort ends its parked write in ``close``.
         abort = getattr(self._transport, "abort", None)
         if abort is not None:
             try:
@@ -412,6 +427,10 @@ class _LifecycleMixin:
             except BaseException as error:
                 self.record_wire_failure(error)
         self.close_transport()
+        self._close_expired = True
+        if self._close_join is not None:
+            self._close_join.reschedule(asyncio.get_running_loop().time())
+        self._outbound.cancel()
 
     def close_transport(self) -> None:
         """Retire this session's transport and FFI handle exactly once."""

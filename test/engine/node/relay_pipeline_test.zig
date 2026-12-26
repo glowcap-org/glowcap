@@ -1,6 +1,7 @@
 //! Projected promise pipelines use the embedder's private local callable,
 //! while listeners still receive a directly redeemable handoff.
 const std = @import("std");
+const handoff_fixtures = @import("../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
@@ -129,10 +130,10 @@ fn relayPipeline(refuse: bool, source_loss: bool) !void {
         try std.testing.expectEqual(@as(usize, 1), node.peer(recipient).?.events.reservations);
         node.removePeer(recipient);
         try std.testing.expect(!node.hasPendingGift(ask.need_gift_id.ticket));
-        _ = try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
+        try handoff_fixtures.heard(try node.provideGiftId(ask.need_gift_id.ticket, &gift_id));
         return;
     }
-    _ = try node.provideGiftId(ask.need_gift_id.ticket, &gift_id);
+    try handoff_fixtures.heard(try node.provideGiftId(ask.need_gift_id.ticket, &gift_id));
 
     // The recipient's promise now settles with a signed give it can redeem by
     // dialing the exporter, which is the reachable outcome a break was not.

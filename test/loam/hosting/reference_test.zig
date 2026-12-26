@@ -21,7 +21,7 @@ test "loam save preparation waits for the exact inline handoff and preserves its
     var call: f.hosting.Call = .{ .memory = &memory, .attachment = fixture.attached, .view = try fixture.data.store.currentView(lease) };
     defer call.release();
     const working = try refs.Set.create(&call, call.view, &.{.{ .save = .{ .capability = alias } }});
-    fixture.host.releaseCapabilityTerminal(alias, null);
+    fixture.host.releaseCapabilityTerminal(alias);
     try std.testing.expect(try working.advance() == .waiting);
     try std.testing.expectEqual(@as(usize, 0), fixture.attached.reference_saves);
     const resolved = try fixture.host.retainLocalCapability(fixture.host.localActorFor(fixture.root).?);
@@ -50,18 +50,18 @@ test "loam settled handoff save validates the canonical foreign object against i
         defer remote.deinit();
         const pair = try pairs.openPair(&fixture.host, &remote, "127.0.0.1:7917");
         const target = try remote.spawn(pair.b, wire.Widget, .{});
-        defer remote.releaseCapabilityTerminal(target, null);
+        defer remote.releaseCapabilityTerminal(target);
         const swiss = try remote.publishDurableCapability(@splat(0x21), target);
         var fetched: CapturedRef = .{};
         try fixture.host.vowOn(try fixture.host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
         try pairs.pumpToQuiescence(&.{pair});
         const resolved = try fixture.host.liftCapability(pair.a, try fetched.require());
         const alias = try fixture.host.capabilities.retainTarget(a, .{ .deferred = @fromBackingInt(1) });
-        defer fixture.host.releaseCapabilityTerminal(alias, null);
+        defer fixture.host.releaseCapabilityTerminal(alias);
         const id = fixture.host.capabilities.resolve(alias).?.deferred;
         try fixture.host.capability_promises.put(a, id, .{ .origin = .{ .inline_give = pair.a.peer_handle }, .state = .{ .fulfilled = resolved } });
         const other = try remote.spawn(pair.b, wire.Widget, .{});
-        defer remote.releaseCapabilityTerminal(other, null);
+        defer remote.releaseCapabilityTerminal(other);
         const wrong = try remote.publishDurableCapability(@splat(0x22), other);
         const uri = try model.uri.writeSturdyref(a, wire.tcpSturdyref("127.0.0.1:7917", if (mismatch) wrong.slice() else swiss.slice()));
         defer a.free(uri);
@@ -122,14 +122,14 @@ test "loam reference declarations retain every save target before preparation ad
     defer store.release(lease) catch unreachable;
     const target = try fixture.attached.restore(lease);
     var target_owned = true;
-    defer if (target_owned) fixture.host.releaseCapabilityTerminal(target, null);
+    defer if (target_owned) fixture.host.releaseCapabilityTerminal(target);
     var memory: f.hosting.Call.Memory = undefined;
     memory.init(a, 1024 * 1024);
     defer memory.deinit();
     var call: f.hosting.Call = .{ .memory = &memory, .attachment = fixture.attached, .view = try store.currentView(lease) };
     defer call.release();
     const working = try refs.Set.create(&call, call.view, &.{ .{ .save = .{ .capability = fixture.root } }, .{ .save = .{ .capability = target } } });
-    fixture.host.releaseCapabilityTerminal(target, null);
+    fixture.host.releaseCapabilityTerminal(target);
     target_owned = false;
     try std.testing.expect(fixture.host.localActorFor(target) != null);
     try std.testing.expect(try working.advance() == .ready);
@@ -165,7 +165,7 @@ fn facetAllocation(allocator: std.mem.Allocator) !void {
     try fixture.initAllocator(allocator, .{});
     defer fixture.deinit();
     const facet = try fixture.attached.projectDependent(fixture.id, fixture.root);
-    fixture.host.releaseCapabilityTerminal(facet, null);
+    fixture.host.releaseCapabilityTerminal(facet);
     _ = try fixture.host.vat.near(fixture.host.localActorFor(fixture.root).?, .{ .verb = "get", .args = &.{} });
     try std.testing.expectEqual(@as(usize, 0), fixture.attached.dependent_facets);
 }
@@ -200,7 +200,7 @@ test "loam foreign promise save refuses before fetching a durable name" {
     const pair = try wire.openPair(a, &fixture.host, &remote, "127.0.0.1:7917", &dials);
     try pair.a.served.port.peer.importObject(7);
     const promise = try fixture.host.liftCapability(pair.a, .{ .far = model.FarRef.promise(7) });
-    defer fixture.host.releaseCapabilityTerminal(promise, null);
+    defer fixture.host.releaseCapabilityTerminal(promise);
     const uri = try model.uri.writeSturdyref(a, wire.tcpSturdyref("127.0.0.1:7917", "promise"));
     defer a.free(uri);
     if (refs.beginSave(fixture.attached, a, promise, uri)) |save| {
@@ -265,7 +265,7 @@ test "loam local recipe survives reverse attachment startup and collection while
     call.release();
     try store.release(lease);
     save.deinit();
-    host.releaseCapabilityTerminal(cap, null);
+    host.releaseCapabilityTerminal(cap);
     try target.destroy();
     target_open = false;
     try source.destroy();

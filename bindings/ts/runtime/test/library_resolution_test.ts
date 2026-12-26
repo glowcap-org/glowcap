@@ -7,6 +7,8 @@ import { bareNameRefused, findDevRoot, isCompleteCachePath } from "../internal/f
 import { ffi } from "../internal/ffi/runtime.ts";
 import { noteResolution, resolveNoting } from "../internal/ffi/resolution_notes.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
+import contract from "../internal/ffi/c-abi-resolve.json" with { type: "json" };
+import cases from "../../../../tools/c-abi/c-abi-resolve-cases.json" with { type: "json" };
 
 /** A path no library is at: its directory does not exist. */
 const missing = () => `/glowcap-absent-${crypto.randomUUID()}/libglowcap_absent.so`;
@@ -22,15 +24,25 @@ Deno.test("ambient cache paths are independent of the current drive and working 
 	assertEquals(isCompleteCachePath("cache", path.posix), false);
 });
 
+// The cases every binding's resolver answers alike.
 Deno.test("a module is in a checkout only at its own position in one", () => {
 	const here = import.meta.dirname;
 	assert(here != null, "this test runs from a file");
 	const checkout = path.resolve(here, "../../../..");
 	assertEquals(findDevRoot(), checkout);
-	assertEquals(findDevRoot(path.join(checkout, "bindings/ts/runtime/internal/ffi")), checkout);
-	// A directory the checkout merely contains is not the module's position.
-	assertEquals(findDevRoot(here), null);
-	assertEquals(findDevRoot(path.join(checkout, "bindings/ts")), null);
+	const siblings = Object.entries(contract.package_copies)
+		.filter(([binding]) => binding !== "ts")
+		.map(([, copy]) => path.dirname(copy));
+	for (const { id, package: location, checkout: found } of cases.checkout_cases) {
+		for (const sibling of location.includes("{sibling}") ? siblings : [""]) {
+			const position = location.replace("{position}", "bindings/ts/runtime/internal/ffi").replace(
+				"{sibling}",
+				sibling,
+			);
+			const outcome = findDevRoot(path.join(checkout, position));
+			assertEquals(`${id} ${sibling}: ${outcome}`, `${id} ${sibling}: ${found ? checkout : null}`);
+		}
+	}
 });
 
 Deno.test("a resolution note is a library-resolution event", () => {
@@ -81,8 +93,8 @@ Deno.test("a clean resolution of the same path leaves its load error as it was",
 	assert(!thrown.message.includes("library resolution noted"), "a stale note reached a clean resolution's load");
 });
 
-Deno.test("a bare library name is used only where the loader leaves out the working directory", () => {
-	assert(bareNameRefused("win32"), "Windows searches the working directory");
-	assert(bareNameRefused("darwin"), "macOS searches the working directory");
-	assert(!bareNameRefused("linux"), "Linux leaves the working directory out of its search");
+Deno.test("a bare library name is refused where the loader searches the working directory", () => {
+	for (const { os, refused } of cases.bare_name_cases) {
+		assert(bareNameRefused(os) === refused, `${os} was ${refused ? "admitted" : "refused"}`);
+	}
 });

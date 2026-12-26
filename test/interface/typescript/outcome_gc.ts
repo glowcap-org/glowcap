@@ -138,8 +138,13 @@ export async function outcomeGc(): Promise<void> {
 				);
 				const borrowed = client.spawn(() => "local root survived");
 				const local = client.spawn(() => borrowed);
+				// A spawned reference owns the one registration its spawn made.
+				const beforeLocalReply = Collector.registered.length;
 				await refused(reader_read(client, local).observe());
-				assert(!Collector.targets().includes(borrowed), "borrowed local root acquired reply ownership");
+				assert(
+					!Collector.registered.slice(beforeLocalReply).includes(borrowed),
+					"borrowed local root acquired reply ownership",
+				);
 				assert(
 					await client.send(borrowed, "read") === "local root survived",
 					"borrowed local root was retired",

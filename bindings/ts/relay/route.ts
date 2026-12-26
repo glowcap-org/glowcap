@@ -82,13 +82,14 @@ export function relayRoute(value: unknown): string {
 	} catch {
 		invalid("rendezvous-relay must be an absolute WebSocket URL");
 	}
-	if (url.protocol !== "ws:" && url.protocol !== "wss:") {
-		invalid("rendezvous-relay must use ws or wss");
-	}
-	if (url.username !== "" || url.password !== "" || url.hash !== "") {
+	// `URL` drops an empty userinfo and an empty port, so both are read from the
+	// authority as the caller spelled it.
+	const authority = /^wss?:\/\/([^/?#]*)/i.exec(value)?.[1];
+	if (authority == null) invalid("rendezvous-relay must use ws or wss");
+	if (authority.includes("@") || value.includes("#")) {
 		invalid("rendezvous-relay cannot carry credentials or a fragment");
 	}
-	if (url.port === "0") invalid("rendezvous-relay carries an invalid port");
+	if (url.port === "0" || authority.endsWith(":")) invalid("rendezvous-relay carries an invalid port");
 	validateHostname(url);
 	const queryAt = value.indexOf("?");
 	if (queryAt >= 0) {

@@ -5,14 +5,16 @@
 	"release_tag_template": "v{version}",
 	"cache_layout": "{cache_base}/{version}/{target}/lib",
 	"version_header": "include/glowcap_ocapn.h",
-	"package_copies": [
-		"bindings/rust/c-abi-resolve.json",
-		"bindings/python/glowcap/c-abi-resolve.json",
-		"bindings/ts/runtime/internal/ffi/c-abi-resolve.json",
-		"bindings/racket/private/c-abi-resolve.json"
-	],
+	"checkout_marker": "build.zig",
+	"package_copies": {
+		"rust": "bindings/rust/c-abi-resolve.json",
+		"python": "bindings/python/glowcap/c-abi-resolve.json",
+		"ts": "bindings/ts/runtime/internal/ffi/c-abi-resolve.json",
+		"racket": "bindings/racket/private/c-abi-resolve.json"
+	},
 	"marker_static": "libglowcap_ocapn.a",
 	"marker_shared_stem": "glowcap_ocapn",
+	"bare_name_refused_os": ["windows", "macos"],
 	"require_https": true,
 	"require_checksum": true,
 	"max_tarball_bytes": 536870912,

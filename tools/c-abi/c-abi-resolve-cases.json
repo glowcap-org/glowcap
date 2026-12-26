@@ -67,5 +67,18 @@
 			"cache_lib": "/fixture/cache/0.1.0/x86_64-linux/lib",
 			"sums_url": "https://example.test/releases/download/v0.1.0/SHA256SUMS"
 		}
+	],
+	"checkout_cases": [
+		{ "id": "its-own-position", "package": "{position}", "checkout": true },
+		{ "id": "another-binding's-position", "package": "{sibling}", "checkout": false },
+		{ "id": "installed-below-a-checkout", "package": "registry/src/glowcap-0.1.0", "checkout": false },
+		{ "id": "its-position-below-an-unmarked-root", "package": "vendor/{position}", "checkout": false },
+		{ "id": "below-its-own-position", "package": "{position}/vendor", "checkout": false },
+		{ "id": "the-checkout-itself", "package": ".", "checkout": false }
+	],
+	"bare_name_cases": [
+		{ "os": "linux", "refused": false },
+		{ "os": "macos", "refused": true },
+		{ "os": "windows", "refused": true }
 	]
 }

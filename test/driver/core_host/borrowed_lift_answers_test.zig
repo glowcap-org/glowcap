@@ -55,7 +55,7 @@ test "a forwarded near reply is lifted as borrowed and its refusal leaves the ca
     const reservation = try f.host.reserveFreshCapability(null);
     const actor = try f.host.vat.spawn(ReplyNamingUnheld, .{});
     const raw = f.host.adoptReservedLocalCapability(reservation, actor);
-    defer f.host.releaseCapabilityTerminal(raw, null);
+    defer f.host.releaseCapabilityTerminal(raw);
     const hop = try f.session.served.publish(&f.host.vat, "hop", driver.core.Hosting(Hop), .{ .inner = .{ .target = raw } });
 
     try f.peer().importObject(7);

@@ -40,11 +40,11 @@ test "loam dependent same attachment with independent owners forwards through bo
     registrations[0].admit_forward = AdmissionProbe.admit;
     host.service.contents = &registrations;
     const target = try host.restore(&backend, target_data.use);
-    defer host.host.releaseCapabilityTerminal(target, null);
+    defer host.host.releaseCapabilityTerminal(target);
     const target_control = try host.restore(&backend, target_data.control);
-    defer host.host.releaseCapabilityTerminal(target_control, null);
+    defer host.host.releaseCapabilityTerminal(target_control);
     const facet = try host.attached.projectDependent(source_data.use, target);
-    defer host.host.releaseCapabilityTerminal(facet, null);
+    defer host.host.releaseCapabilityTerminal(facet);
     for ([_]h.driver.Capability{ host.control, target_control }) |control| {
         const call = try host.host.callLocalCapability(a, facet, "get", &.{}, 256);
         defer call.deinit();
@@ -110,7 +110,7 @@ test "loam managed fields append from empty custody and refuse schema capacity a
     defer peer.deinit();
     const pair = try f.pairs.openPair(&host.host, &peer, "127.0.0.1:9792");
     const target = try host.restore(&backend, data.use);
-    defer host.host.releaseCapabilityTerminal(target, null);
+    defer host.host.releaseCapabilityTerminal(target);
     for (0..8) |_| {
         const call = try host.host.callCapability(a, pair.a, host.use, "append", &.{ .{ .integer = 0 }, .{ .capability = target } }, 4096);
         defer call.deinit();
@@ -178,7 +178,7 @@ fn foreignPreparation(comptime mode: PreparationCase) !void {
     // A held target remains valid without the optional enliven dedup cache.
     pair.a.served.port.peer.session_state.limits.max_sturdyref_cache_entries = 0;
     const original = try f.fetch(&source, &source_backend, &target, &target_backend, pair, name);
-    defer source.host.releaseCapabilityTerminal(original, null);
+    defer source.host.releaseCapabilityTerminal(original);
     const uri = try f.uri(a, name);
     defer a.free(uri);
     if (mode == .restore_finish) {
@@ -246,7 +246,7 @@ test "loam foreign fields preserve exact authority, nested forwarding and both g
     const name = try f.publication(&target, &target_backend, target_data.use, @splat(0x71));
     const pair = try f.pairs.openPair(&source.host, &target.host, "127.0.0.1:9791");
     const original = try f.fetch(&source, &source_backend, &target, &target_backend, pair, name);
-    defer source.host.releaseCapabilityTerminal(original, null);
+    defer source.host.releaseCapabilityTerminal(original);
     const uri = try f.uri(a, name);
     defer a.free(uri);
     const put = try f.send(&source, &source_backend, &target, &target_backend, pair, source.use, "put", &.{ .{ .integer = 0 }, .{ .capability = original }, .{ .string = uri } });
@@ -334,7 +334,7 @@ test "loam foreign fields preserve exact authority, nested forwarding and both g
     // Removal drops the local recipe only; the target's publication and held
     // exact capability retain their independent remote owner.
     const still_named = try f.fetch(&source, &source_backend, &target, &target_backend, pair, name);
-    defer source.host.releaseCapabilityTerminal(still_named, null);
+    defer source.host.releaseCapabilityTerminal(still_named);
     try std.testing.expect(still_named.eql(original));
 }
 
@@ -360,7 +360,7 @@ test "loam foreign save refuses a mismatched or missing durable reference withou
     const wrong = try f.publication(&target, &target_backend, target_data.control, @splat(0x73));
     const pair = try f.pairs.openPair(&source.host, &target.host, "127.0.0.1:9791");
     const original = try f.fetch(&source, &source_backend, &target, &target_backend, pair, name);
-    defer source.host.releaseCapabilityTerminal(original, null);
+    defer source.host.releaseCapabilityTerminal(original);
     const wrong_uri = try f.uri(a, wrong);
     defer a.free(wrong_uri);
     const before = source_store.metadata;
@@ -395,7 +395,7 @@ test "loam foreign save reports why its proof could not restore" {
     const name = try f.publication(&target, &target_backend, target_data.use, @splat(0x74));
     const pair = try f.pairs.openPair(&source.host, &target.host, "127.0.0.1:9791");
     const original = try f.fetch(&source, &source_backend, &target, &target_backend, pair, name);
-    defer source.host.releaseCapabilityTerminal(original, null);
+    defer source.host.releaseCapabilityTerminal(original);
     // The target never published this name, so the proof's restoration fails
     // at the target, and the caller learns that cause.
     const unpublished = try f.uri(a, h.driver.Host.DurableSwiss.fromEntropy(@splat(0x75)));
@@ -428,7 +428,7 @@ test "loam foreign save names a session that closed before its proof's restorati
     const name = try f.publication(&target, &target_backend, target_data.use, @splat(0x78));
     const pair = try f.pairs.openPair(&source.host, &target.host, "127.0.0.1:9791");
     const original = try f.fetch(&source, &source_backend, &target, &target_backend, pair, name);
-    defer source.host.releaseCapabilityTerminal(original, null);
+    defer source.host.releaseCapabilityTerminal(original);
     const uri = try f.uri(a, h.driver.Host.DurableSwiss.fromEntropy(@splat(0x79)));
     defer a.free(uri);
     while (try f.pairs.shuttle(pair)) {}
@@ -521,7 +521,7 @@ const SavedForeign = struct {
         const saved = try f.send(&self.source, &self.source_backend, &self.target, &self.target_backend, self.pair, self.source.use, "put", &.{ .{ .integer = 0 }, .{ .capability = original }, .{ .string = uri } });
         defer saved.deinit();
         try std.testing.expect(saved.result().ready.boolean);
-        self.source.host.releaseCapabilityTerminal(original, null);
+        self.source.host.releaseCapabilityTerminal(original);
         try self.source.attached.sleep(self.source.use);
     }
 

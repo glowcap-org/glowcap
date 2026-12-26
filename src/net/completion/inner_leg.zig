@@ -74,7 +74,6 @@ pub fn Lifecycle(
             if (c.inner_close != .closed) {
                 if (c.state != .closing) Access.onClosing(backend, inner, c, .abandoned);
                 c.state = .closing;
-                inner.shutdownFd(c.inner_fd);
                 if (c.inner_close == .open and c.pending.count() == 0) {
                     Access.clearOwedClose(backend, c);
                     inner.closeFd(c.inner_fd);
@@ -179,12 +178,16 @@ pub fn Lifecycle(
             });
         }
 
-        /// Submit the inner close, or owe it when the inner backend refuses
-        /// the submission under transient pressure.
+        /// Shut the inner descriptor down and submit its close, or owe the
+        /// close when the inner backend refuses the submission under transient
+        /// pressure. The shutdown comes first on every path, as the backend
+        /// contract orders it: a ring operation holds its socket past the
+        /// close, so only the shutdown ends a receive the far side never
+        /// answers.
         pub fn beginInnerClose(backend: *Backend, inner: *Inner, c: *Conn) void {
             if (c.inner_close != .open or Access.owesClose(backend, c)) return;
+            inner.shutdownFd(c.inner_fd);
             inner.submitClose(Access.closeUserData(c.id), c.inner_fd) catch {
-                inner.shutdownFd(c.inner_fd);
                 Access.oweClose(backend, c);
                 return;
             };

@@ -100,7 +100,7 @@ const State = struct {
     fn runRelease(node: *driver.Host.DeferredRelease) void {
         const self: *State = @alignCast(@fieldParentPtr("release_node", node));
         if (self.enliven) |enliven| enliven.deinit();
-        self.owner.host.releaseCapabilityTerminal(self.capability, null);
+        self.owner.host.releaseCapabilityTerminal(self.capability);
         if (self.bytes) |bytes| self.allocator.free(bytes);
         std.debug.assert(self.owner.reference_saves != 0);
         self.owner.reference_saves -= 1;

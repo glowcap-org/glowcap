@@ -99,7 +99,7 @@ const Owner = struct {
     }
 
     fn deinit(self: *Owner) void {
-        if (self.held) self.f.acceptor.releaseCapabilityTerminal(self.cap, null);
+        if (self.held) self.f.acceptor.releaseCapabilityTerminal(self.cap);
         self.arena.deinit();
         self.f.deinit();
     }
@@ -124,7 +124,7 @@ const Owner = struct {
     fn passBack(self: *Owner, position: u64) !u64 {
         try self.f.passBack(position);
         const back = Reader.kept orelse return error.NoPromise;
-        defer self.f.acceptor.releaseCapabilityTerminal(back, null);
+        defer self.f.acceptor.releaseCapabilityTerminal(back);
         return try self.f.promiseOf(back);
     }
 
@@ -210,7 +210,7 @@ test "an answer that resolves to a pending promise's projection settles to that 
     try o.init();
     defer o.deinit();
     const first = try o.chained();
-    defer o.f.acceptor.releaseCapabilityTerminal(first.cap, null);
+    defer o.f.acceptor.releaseCapabilityTerminal(first.cap);
     const lifted = o.f.liftedAnswers();
 
     try o.f.acceptor.resolverFulfillValue(first.resolver, .{ .capability = o.cap }, o.arena.allocator());
@@ -228,7 +228,7 @@ test "an answer that resolves to a settling promise still owing its projection s
     try o.init();
     defer o.deinit();
     const first = try o.chained();
-    defer o.f.acceptor.releaseCapabilityTerminal(first.cap, null);
+    defer o.f.acceptor.releaseCapabilityTerminal(first.cap);
     var first_listened: capture.CapturedString = .{};
     try o.f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &first_listened, .func = capture.CapturedString.record });
     _ = try o.project();
@@ -275,8 +275,8 @@ test "an answer that resolves to a settling promise whose data holds it breaks i
     try std.testing.expectEqualStrings(engine.resolution_chain.cycle_message, first_listened.brokenReason());
 
     // No row holds itself, so the application's releases retire both.
-    o.f.acceptor.releaseCapabilityTerminal(first.cap, null);
-    o.f.acceptor.releaseCapabilityTerminal(o.cap, null);
+    o.f.acceptor.releaseCapabilityTerminal(first.cap);
+    o.f.acceptor.releaseCapabilityTerminal(o.cap);
     o.held = false;
     try o.f.pump();
     try std.testing.expectEqual(0, o.f.acceptor.capability_promises.count());
@@ -289,7 +289,7 @@ test "an answer that resolves to a broken promise still owing its projection bre
     try o.init();
     defer o.deinit();
     const first = try o.chained();
-    defer o.f.acceptor.releaseCapabilityTerminal(first.cap, null);
+    defer o.f.acceptor.releaseCapabilityTerminal(first.cap);
     var first_listened: capture.CapturedRef = .{};
     try o.f.acceptor.vowOn(Reader.listen_vow, .{ .ctx = &first_listened, .func = capture.CapturedRef.record });
     try o.breakOwner();
@@ -319,7 +319,7 @@ test "a promise's owed projection moves with its answer to the promise that answ
     try other.init(&o);
     defer other.deinit();
     const a = try o.chained();
-    defer o.f.acceptor.releaseCapabilityTerminal(a.cap, null);
+    defer o.f.acceptor.releaseCapabilityTerminal(a.cap);
 
     // The first promise owes the other client a projection.
     try other.ask(&o, 40);
@@ -341,7 +341,7 @@ test "a promise's owed projection moves with its answer to the promise that answ
     // The other client passing it back lifts as the owner.
     try other.passBack(&o, position);
     const back = Reader.kept orelse return error.NoPromise;
-    defer o.f.acceptor.releaseCapabilityTerminal(back, null);
+    defer o.f.acceptor.releaseCapabilityTerminal(back);
     try std.testing.expectEqual(o.id, try o.f.promiseOf(back));
 
     try o.f.acceptor.resolverFulfill(o.owner_answer, .{ .string = "hello" });
@@ -357,7 +357,7 @@ test "a promise released while it owes a projection keeps the projection to its 
     defer o.deinit();
     _ = try o.project();
 
-    o.f.acceptor.releaseCapabilityTerminal(o.cap, null);
+    o.f.acceptor.releaseCapabilityTerminal(o.cap);
     o.held = false;
     const row = o.f.acceptor.capability_promises.get(@fromBackingInt(o.id)) orelse return error.RowDropped;
     try std.testing.expect(row.abandoned);
@@ -394,7 +394,7 @@ test "sends queued on a promise that settles to a pending promise follow it, can
     try o.init();
     defer o.deinit();
     const first = try o.chained();
-    defer o.f.acceptor.releaseCapabilityTerminal(first.cap, null);
+    defer o.f.acceptor.releaseCapabilityTerminal(first.cap);
 
     // Two sends wait in the first promise's row. Its settlement moves both to
     // the owner. One is cancelled there, and the owner's break retires the

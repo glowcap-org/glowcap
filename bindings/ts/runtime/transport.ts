@@ -138,7 +138,7 @@ export {
 } from "./locator.ts";
 export { Session } from "./session.ts";
 export { type Codec, codecId } from "./value.ts";
-export { openWebSocketChannel } from "./websocket.ts";
+export { dialWebSocketSession } from "./websocket_dial.ts";
 export {
 	consumedReleaseFailure,
 	FfiHandle,

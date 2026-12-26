@@ -16,7 +16,7 @@
 //! here, queued on a pending answer or waiting as an event, so a value never
 //! names a row the partner's release alone can free: a resolver is refused as
 //! a value (`validate/passable.zig`), and a projected actor's row and a local
-//! promise projection's wait for their local owners (`local_promise.Custody`).
+//! promise projection's wait for their local owners (`custody.zig`).
 //! The bootstrap position sits below the base and keeps its own row.
 //!
 //! An export row holds the binding of the authoritative `slot.Slot` for its
@@ -25,6 +25,7 @@
 //! also says what the export is for when it is a resolver (ADR-0038).
 const std = @import("std");
 const model = @import("model");
+const Custody = @import("custody.zig").Custody;
 const slot_ops = @import("slot.zig");
 const PositionSlab = @import("position_slab.zig").PositionSlab;
 const bootstrap_position = @import("mod.zig").bootstrap_position;
@@ -219,9 +220,7 @@ pub const ExportTable = struct {
         self.ready_actor = index;
     }
 
-    pub const CustodyChange = enum { retain, release };
-
-    fn updateActorCustody(self: *ExportTable, position: Id, through_stamp: u64, comptime change: CustodyChange) bool {
+    fn updateActorCustody(self: *ExportTable, position: Id, through_stamp: u64, comptime change: Custody.Change) bool {
         const row = self.mintedRowPtr(position) orelse return false;
         if (row.purpose != .projected_actor) return false;
         return self.updateActorRow(position, row, through_stamp, change);
@@ -231,7 +230,7 @@ pub const ExportTable = struct {
     /// caller holds. Its count cannot overflow: every occurrence is backed by
     /// a distinct retained tree slot and the retained tree budgets are byte
     /// counts that fit in the address space.
-    pub fn updateActorRow(self: *ExportTable, position: Id, row: *ExportRow, through_stamp: u64, comptime change: CustodyChange) bool {
+    pub fn updateActorRow(self: *ExportTable, position: Id, row: *ExportRow, through_stamp: u64, comptime change: Custody.Change) bool {
         const actor = &row.purpose.projected_actor;
         if (actor.stamp > through_stamp) return false;
         switch (change) {
@@ -246,8 +245,8 @@ pub const ExportTable = struct {
     }
 
     /// The change for a tree inside the Session's stores, which holds
-    /// projected actors alone (`local_promise.Custody`).
-    pub fn updateActorCustodyIn(self: *ExportTable, args: []const model.Argument, through_stamp: u64, comptime change: CustodyChange) void {
+    /// projected actors alone (`custody.zig`).
+    pub fn updateActorCustodyIn(self: *ExportTable, args: []const model.Argument, through_stamp: u64, comptime change: Custody.Change) void {
         if (self.projected_count == 0) return;
         updateCustodyIn(self, args, through_stamp, change, updateActorCustody);
     }
@@ -259,7 +258,7 @@ pub const ExportTable = struct {
         owner: anytype,
         args: []const model.Argument,
         through_stamp: u64,
-        comptime change: CustodyChange,
+        comptime change: Custody.Change,
         comptime updateRow: anytype,
     ) void {
         const Visit = struct {

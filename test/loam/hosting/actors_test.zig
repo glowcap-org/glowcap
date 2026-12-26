@@ -45,7 +45,7 @@ test "loam generic forwarded calls retain exact owning results through preparati
     var effects: usize = 0;
     const actor = try fixture.host.vat.spawn(f.driver.Hosting(ForwardTarget), .{ .inner = .{ .calls = &effects } });
     const target = try fixture.host.liftLocalActor(actor);
-    defer fixture.host.releaseCapabilityTerminal(target, null);
+    defer fixture.host.releaseCapabilityTerminal(target);
     var source: GenericForward = .{ .target = target };
     const behaviors = [_]f.hosting.Behavior{.{ .schema = 7, .context = &source, .invoke = GenericForward.invoke }};
     fixture.attached.behaviors = &behaviors;
@@ -81,7 +81,7 @@ test "loam forwarded calls carry the delivering session across the local hop" {
     var seen: ProvenanceTarget.Seen = .{};
     const actor = try fixture.host.vat.spawn(f.driver.Hosting(ProvenanceTarget), .{ .inner = .{ .seen = &seen } });
     const target = try fixture.host.liftLocalActor(actor);
-    defer fixture.host.releaseCapabilityTerminal(target, null);
+    defer fixture.host.releaseCapabilityTerminal(target);
     var source: GenericForward = .{ .target = target };
     const behaviors = [_]f.hosting.Behavior{.{ .schema = 7, .context = &source, .invoke = GenericForward.invoke }};
     fixture.attached.behaviors = &behaviors;
@@ -93,7 +93,7 @@ test "loam forwarded calls carry the delivering session across the local hop" {
     try caller.vowOn(try caller.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = CapturedRef.record });
     try pairs.pumpToQuiescence(&.{pair});
     const root = try caller.liftCapability(pair.a, try fetched.require());
-    defer caller.releaseCapabilityTerminal(root, null);
+    defer caller.releaseCapabilityTerminal(root);
     const call = try caller.callCapability(std.testing.allocator, pair.a, root, "echo", &.{.{ .integer = 7 }}, 4096);
     defer call.deinit();
     var slot: [1]f.hosting.Worker.Slot = undefined;
@@ -122,7 +122,7 @@ test "loam near forwarding refuses without losing the eventual effect" {
     var effects: usize = 0;
     const actor = try fixture.host.vat.spawn(f.driver.Hosting(ForwardTarget), .{ .inner = .{ .calls = &effects } });
     const target = try fixture.host.liftLocalActor(actor);
-    defer fixture.host.releaseCapabilityTerminal(target, null);
+    defer fixture.host.releaseCapabilityTerminal(target);
     var source: GenericForward = .{ .target = target };
     const behaviors = [_]f.hosting.Behavior{.{ .schema = 7, .context = &source, .invoke = GenericForward.invoke }};
     fixture.attached.behaviors = &behaviors;

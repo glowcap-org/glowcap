@@ -2,7 +2,11 @@
 
 use super::*;
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+/// Far more deliveries than one pass of the loop runs, so a timer that fires
+/// before the last one interrupted the storm.
+const STORM_DELIVERIES: u32 = 100_000;
 
 /// An actor that tells itself on every delivery keeps every zero-timeout
 /// step productive. The loop's stepping pass must still return to the
@@ -13,12 +17,13 @@ async fn a_loop_that_never_goes_idle_yields_to_other_local_tasks() {
 		.run_until(async {
 			let lp = LoopShared::open(sys::DRIVER_DEFAULT_HANDSHAKE_MS, sys::DRIVER_DEFAULT_SETTLE_MS).unwrap();
 			let host = crate::host::Host::from_shared(lp.wrapper_host().unwrap());
-			let storm_ends = Instant::now() + Duration::from_secs(2);
+			let delivered = Rc::new(Cell::new(0));
 			let own = Rc::new(RefCell::new(None::<crate::Ref>));
-			let (in_turn, target) = (host.clone(), own.clone());
+			let (in_turn, target, count) = (host.clone(), own.clone(), delivered.clone());
 			let actor = host
 				.spawn(move |_, _| {
-					if Instant::now() < storm_ends
+					count.set(count.get() + 1);
+					if count.get() < STORM_DELIVERIES
 						&& let Some(target) = target.borrow().as_ref()
 					{
 						in_turn.tell(target, "again", &[]).map_err(|e| e.to_string())?;
@@ -28,18 +33,16 @@ async fn a_loop_that_never_goes_idle_yields_to_other_local_tasks() {
 				.unwrap();
 			*own.borrow_mut() = Some(actor.clone());
 
-			let fired = Rc::new(Cell::new(None::<Instant>));
-			let observed = fired.clone();
-			let timer = tokio::task::spawn_local(async move {
-				tokio::time::sleep(Duration::from_millis(50)).await;
-				observed.set(Some(Instant::now()));
-			});
 			host.tell(&actor, "again", &[]).unwrap();
-			timer.await.unwrap();
-			let fired = fired.get().expect("the timer task ran");
-			assert!(fired < storm_ends, "the timer waited for the loop to go idle");
-
+			tokio::time::sleep(Duration::from_millis(1)).await;
+			let at_the_timer = delivered.get();
+			// Taking the actor's own reference ends the storm.
 			own.borrow_mut().take();
+			assert!(
+				(1..STORM_DELIVERIES).contains(&at_the_timer),
+				"the timer waited for the loop to go idle, after {at_the_timer} deliveries"
+			);
+
 			drop(actor);
 			lp.close();
 			while !lp.released.get() {

@@ -95,43 +95,37 @@ pub const Room = struct {
     }
 };
 
-/// One read of a value as what a send would lower, allocating and copying
-/// nothing.
-pub const Reading = struct {
-    host: *Host,
-    room: *Room,
+pub const FitRefusal = error{ ValueTooDeep, ValueTooLarge };
 
-    pub const Refusal = error{ ValueTooDeep, ValueTooLarge };
-
-    /// Whether `data` fits at `depth` once every promise inside it that
-    /// settled to data is read as that data. Each promise read through sits
-    /// inside a container, so the depth bounds the promises on one path too.
-    pub fn fits(self: Reading, data: *const Value, depth: usize) Refusal!void {
-        switch (data.*) {
-            .capability => |ref| {
-                const target = self.host.capabilities.resolve(ref) orelse return;
-                if (target != .deferred) return;
-                const inner = capability_promise.settledData(self.host, target.deferred) orelse return;
-                try self.room.read(inner);
-                try self.fits(inner, depth);
-            },
-            .integers => if (!model.mayHoldItems(depth)) return error.ValueTooDeep,
-            .list, .set => |items| {
-                if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-                for (items) |*item| try self.fits(item, depth + 1);
-            },
-            .tagged => |tagged| {
-                if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-                for (tagged.value) |*item| try self.fits(item, depth + 1);
-            },
-            .@"struct" => |entries| {
-                if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-                for (entries) |*entry| try self.fits(&entry.value, depth + 1);
-            },
-            .bytes, .symbol, .@"error", .string, .integer, .boolean, .void, .float64, .keyword, .big_integer => {},
-        }
+/// Whether `data` fits at `depth` once every promise inside it that settled
+/// to data is read as that data, as a send would lower it. Each promise read
+/// through sits inside a container, so the depth bounds the promises on one
+/// path too. It allocates and copies nothing.
+pub fn fits(host: *Host, room: *Room, data: *const Value, depth: usize) FitRefusal!void {
+    switch (data.*) {
+        .capability => |ref| {
+            const target = host.capabilities.resolve(ref) orelse return;
+            if (target != .deferred) return;
+            const inner = capability_promise.settledData(host, target.deferred) orelse return;
+            try room.read(inner);
+            try fits(host, room, inner, depth);
+        },
+        .integers => if (!model.mayHoldItems(depth)) return error.ValueTooDeep,
+        .list, .set => |items| {
+            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
+            for (items) |*item| try fits(host, room, item, depth + 1);
+        },
+        .tagged => |tagged| {
+            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
+            for (tagged.value) |*item| try fits(host, room, item, depth + 1);
+        },
+        .@"struct" => |entries| {
+            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
+            for (entries) |*entry| try fits(host, room, &entry.value, depth + 1);
+        },
+        .bytes, .symbol, .@"error", .string, .integer, .boolean, .void, .float64, .keyword, .big_integer => {},
     }
-};
+}
 
 /// The data a row stands for, settled or still finishing its settlement.
 pub fn heldData(row: *const Row) ?*const Value {

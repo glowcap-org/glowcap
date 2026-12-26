@@ -249,7 +249,7 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 						ConnectionError::ApplicationClosed(_) | ConnectionError::LocallyClosed
 					)))
 			);
-			let (closed_before_completion, partner_stopped) = {
+			let closed_before_completion = {
 				let mut out = nb.outbound.lock().unwrap();
 				let closed_before_completion = out.finish_batch(chunk, succeeded);
 				out.partner_stopped = clean_close && !closed_before_completion;
@@ -258,19 +258,15 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 					out.buf.clear();
 					out.buf.shrink_to(NB_STEADY_BYTES);
 				}
-				(closed_before_completion, out.partner_stopped)
+				closed_before_completion
 			};
 			if !succeeded {
-				// A departure is no fault. A bare `EV_CLOSED` would tell the loop
-				// the connection was lost while the reader may still be holding
-				// the partner's last bytes, often its own abort, so the reader
-				// reports the end in order. This writer signals `EV_WRITABLE`
-				// instead, for a host holding a refused write.
-				if partner_stopped {
-					nb.readiness.signal(nb.id, EV_WRITABLE);
-					return Ok(());
-				}
-				nb.readiness.signal(nb.id, EV_CLOSED);
+				// The reader alone reports the end of a connection, after the
+				// partner's last bytes and with the cause a read then answers.
+				// A record from this writer would arrive before either. It
+				// signals `EV_WRITABLE` for a host holding a refused write,
+				// and that host's next write answers the failure.
+				nb.readiness.signal(nb.id, EV_WRITABLE);
 				// Other live-write failures still fail the drain barrier; a
 				// local close retains its bounded best-effort farewell behavior.
 				return if clean_close || closed_before_completion {
@@ -307,7 +303,7 @@ async fn nb_writer(nb: Arc<NbConn>, mut send: SendStream) -> Result<(), ()> {
 /// with `endpoint_try_accept` instead of parking a thread in a blocking accept.
 async fn nb_acceptor(ep: Endpoint, connect_timeout: std::time::Duration, acc: Arc<AcceptState>) {
 	let mut establishing = admission::Establishing::new();
-	let admit = || acc.queue.lock().unwrap().admission();
+	let admit = |establishing| acc.queue.lock().unwrap().admission(establishing);
 	while let Some((generation, raw)) = establishing.next(&ep, connect_timeout, admit).await {
 		acc.queue.lock().unwrap().push(generation, raw);
 	}

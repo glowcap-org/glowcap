@@ -52,10 +52,10 @@ test "core host closed home: verbs naming a held capability report it closed" {
     // As an argument the reference is stale, toward a local or a live remote target.
     var counts: Counts = .initFill(0);
     const local = try spawn(&host, Target, .{ .counts = &counts });
-    defer host.releaseCapabilityTerminal(local, null);
+    defer host.releaseCapabilityTerminal(local);
     try other.served.port.peer.importObject(8);
     const live = try host.liftCapability(other, .{ .far = model.FarRef.object(8) });
-    defer host.releaseCapabilityTerminal(live, null);
+    defer host.releaseCapabilityTerminal(live);
     const argument = [_]core.Value{.{ .capability = remote }};
     try std.testing.expectError(error.UnknownCapability, host.sendApplicationValues(local, "poke", &argument, arena.allocator()));
     try std.testing.expectError(error.UnknownCapability, host.sendApplicationValues(live, "poke", &argument, arena.allocator()));
@@ -174,7 +174,7 @@ const Expected = struct {
 fn expectSessionless(host: *core.Host, target: core.Capability, expected: Expected) !void {
     var seen: Seen = .{};
     const probe = try spawn(host, Probe, .{ .target = target, .seen = &seen });
-    defer host.releaseCapabilityTerminal(probe, null);
+    defer host.releaseCapabilityTerminal(probe);
     const turn_call = try host.callLocalCapability(a, probe, "probe", &.{}, 4096);
     defer turn_call.deinit();
     try host.vat.drive();
@@ -185,7 +185,7 @@ fn expectSessionless(host: *core.Host, target: core.Capability, expected: Expect
 
     var told: Seen = .{};
     const forwarder = try spawn(host, Probe, .{ .target = target, .seen = &told, .forward_only = true });
-    defer host.releaseCapabilityTerminal(forwarder, null);
+    defer host.releaseCapabilityTerminal(forwarder);
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     try host.tellApplicationValues(forwarder, "probe", &.{}, arena.allocator());
@@ -222,7 +222,7 @@ test "core host closed home: a sessionless turn and a pending-work call report i
     const home = (try h.host_pair.openPair(&host, &exporter, "127.0.0.1:7924")).a;
     try home.served.port.peer.importObject(7);
     const remote = try host.liftCapability(home, .{ .far = model.FarRef.object(7) });
-    defer host.releaseCapabilityTerminal(remote, null);
+    defer host.releaseCapabilityTerminal(remote);
     try host.releaseSession(home);
 
     const closed = error.CapabilityClosed;
@@ -241,22 +241,22 @@ test "core host closed home: a promise fulfilled to the reference reports it clo
 
     var counts: Counts = .initFill(0);
     const gift = try spawn(&exporter, Target, .{ .counts = &counts });
-    defer exporter.releaseCapabilityTerminal(gift, null);
+    defer exporter.releaseCapabilityTerminal(gift);
     var giver_calls: usize = 0;
     var resolver: u64 = 0;
     const giver = try spawn(&exporter, Giver, .{ .gift = gift, .mode = .give, .calls = &giver_calls, .resolver = &resolver });
-    defer exporter.releaseCapabilityTerminal(giver, null);
+    defer exporter.releaseCapabilityTerminal(giver);
     const swiss = try exporter.publishDurableCapability(@splat(0x45), giver);
     var fetched: h.CapturedRef = .{};
     try host.vowOn(try host.fetch(pair.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
     try h.host_pair.pumpToQuiescence(&.{pair});
     const remote_giver = try host.liftCapability(pair.a, try fetched.require());
-    defer host.releaseCapabilityTerminal(remote_giver, null);
+    defer host.releaseCapabilityTerminal(remote_giver);
 
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     const promise = try host.vowCapability(try host.sendValues(pair.a, remote_giver, "give", &.{}, arena.allocator()));
-    defer host.releaseCapabilityTerminal(promise, null);
+    defer host.releaseCapabilityTerminal(promise);
     try h.host_pair.pumpToQuiescence(&.{pair});
     const row = host.capability_promises.get(host.capabilities.resolve(promise).?.deferred).?;
     try std.testing.expect(row.state == .fulfilled);
@@ -282,11 +282,11 @@ test "core host closed home: a sessionless promise target routes by its own stat
 
         var counts: Counts = .initFill(0);
         const gift = try spawn(&host, Target, .{ .counts = &counts });
-        defer host.releaseCapabilityTerminal(gift, null);
+        defer host.releaseCapabilityTerminal(gift);
         var giver_calls: usize = 0;
         var resolver: u64 = 0;
         const giver = try spawn(&host, Giver, .{ .gift = gift, .mode = mode, .calls = &giver_calls, .resolver = &resolver });
-        defer host.releaseCapabilityTerminal(giver, null);
+        defer host.releaseCapabilityTerminal(giver);
         var arena = std.heap.ArenaAllocator.init(a);
         defer arena.deinit();
         const vow = try host.sendValues(pair.a, giver, "give", &.{}, arena.allocator());
@@ -294,7 +294,7 @@ test "core host closed home: a sessionless promise target routes by its own stat
         // and the Host's next action drain finishes settling it.
         if (mode == .settle) try h.pumpToQuiescence(a, &.{ &host, &partner }, &.{pair}, &dials);
         const promise = try host.vowCapability(vow);
-        defer host.releaseCapabilityTerminal(promise, null);
+        defer host.releaseCapabilityTerminal(promise);
         if (mode != .settle) try h.pumpToQuiescence(a, &.{ &host, &partner }, &.{pair}, &dials);
 
         switch (mode) {

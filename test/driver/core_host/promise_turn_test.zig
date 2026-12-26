@@ -32,11 +32,11 @@ test "core host pending target: a failed turn withdraws what it queued over a se
     defer f.deinit();
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     const resting = f.pair.a.pendingOperations();
     var sent: u64 = 0;
     const relay = try spawn(&f.host, FailingSessionRelay, .{ .host = &f.host, .session = f.pair.a, .target = promise, .sent = &sent });
-    defer f.host.releaseCapabilityTerminal(relay, null);
+    defer f.host.releaseCapabilityTerminal(relay);
 
     const asked = try f.host.sendApplicationValues(relay, "go", &.{}, f.arena.allocator());
     try f.pump();
@@ -94,7 +94,7 @@ test "a nested failed turn cannot claim the outer turn's promise notifications" 
     defer f.deinit();
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     var state = State{ .f = &f, .target = promise };
     state.actor = try f.host.vat.spawn(Reenter, .{ .state = &state });
     // Reuse a committed batch, then commit again inside the failure notification.
@@ -131,7 +131,7 @@ test "a retired actor can queue a promise operation before the next turn resets 
     defer f.deinit();
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     const vat = &f.host.vat;
     const next = try vat.spawn(Probe, .{ .f = &f, .target = promise, .retire = false });
     const retiring = try vat.spawn(Probe, .{ .f = &f, .target = promise, .retire = true });

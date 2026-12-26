@@ -23,7 +23,7 @@ fn spawn(host: *driver.core.Host, comptime B: type) !driver.Capability {
 /// Ask an actor of `a`'s own, which holds its answer for `fulfill`.
 fn askLocal(t: *Trio) !u64 {
     const greeter = try spawn(&t.a, GreeterA);
-    defer t.a.releaseCapabilityTerminal(greeter, null);
+    defer t.a.releaseCapabilityTerminal(greeter);
     const vow = try t.a.sendApplicationValues(greeter, "greet", &.{}, t.arena.allocator());
     try t.pump();
     try std.testing.expectEqual(@as(usize, 1), GreeterA.ran);
@@ -74,7 +74,7 @@ test "a local vow that settles with a capability fulfills the promise to it" {
     try t.init();
     defer t.deinit();
     const target = try spawn(&t.a, Target);
-    defer t.a.releaseCapabilityTerminal(target, null);
+    defer t.a.releaseCapabilityTerminal(target);
 
     const vow = try askLocal(&t);
     const cap = try t.a.vowCapability(vow);
@@ -184,7 +184,7 @@ test "closing the session a local vow's promise was passed over fails that sessi
     try t.init();
     defer t.deinit();
     const target = try spawn(&t.a, Target);
-    defer t.a.releaseCapabilityTerminal(target, null);
+    defer t.a.releaseCapabilityTerminal(target);
 
     const vow = try askLocal(&t);
     const cap = try t.a.vowCapability(vow);
@@ -237,7 +237,7 @@ test "a local vow whose actor fails breaks its promise, with its handle held or 
         try t.init();
         defer t.deinit();
         const refuser = try spawn(&t.a, Refuser);
-        defer t.a.releaseCapabilityTerminal(refuser, null);
+        defer t.a.releaseCapabilityTerminal(refuser);
 
         const vow = try t.a.sendApplicationValues(refuser, "ask", &.{}, t.arena.allocator());
         const cap = try t.a.vowCapability(vow);

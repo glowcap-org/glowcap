@@ -112,8 +112,10 @@ network.
 
 A binding is inside a checkout only at its own path in one, such as
 `bindings/python/glowcap`, under a root that holds `build.zig` beside
-`include/glowcap_ocapn.h`. It searches no other directory above itself, so a
-directory that holds an installed package cannot supply its libraries.
+`include/glowcap_ocapn.h`. The contract names those two files, and its
+`package_copies` give each binding's path. A binding accepts its own path alone
+and searches no other directory above itself, so a directory that holds an
+installed package cannot supply its libraries.
 
 Downloads require HTTPS through redirects and a matching entry in `SHA256SUMS`.
 Extraction accepts regular files under `lib/` only. Links and path traversal are refused.

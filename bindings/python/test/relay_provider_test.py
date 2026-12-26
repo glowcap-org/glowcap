@@ -1,95 +1,83 @@
-"""Managed relay route projection: validate before I/O and preserve route bytes."""
+"""Relay provider dials: refusals, route selection and the handshake budget."""
 
 from __future__ import annotations
 
 import asyncio
-import json
-import ssl
 import unittest
-from pathlib import Path
-from unittest import mock
 
-from glowcap import relay
+from glowcap import Locator, Runtime, _constants, relay
 from glowcap._errors import GlowcapError
 
 DESIGNATOR = "ab" * 32
-TLS_ROOT = (Path(__file__).parents[3] / "test/net/fixtures/tls_root.pem").read_bytes()
-CORPUS = json.loads((Path(__file__).parents[3] / "test/net/fixtures/relay_routes.json").read_text())
 
 
-class RelayRouteTests(unittest.TestCase):
-    def test_managed_connector_refuses_alias_configuration(self) -> None:
-        config = relay.RelayConfig("ws://127.0.0.1:8080/relay", relay_alias_url="wss://relay.example.test/relay")
-        with self.assertRaisesRegex(GlowcapError, "relay archive.s provider"):
-            relay.connector(config)
-
-    def test_connector_trusts_only_the_configured_roots(self) -> None:
-        context = relay._trust_context(TLS_ROOT)
-        assert context is not None
-        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
-        self.assertTrue(context.check_hostname)
-        self.assertEqual(context.cert_store_stats()["x509_ca"], 1)
-        self.assertIsNone(relay._trust_context(None))
-
-    def test_connector_refuses_trust_it_cannot_read(self) -> None:
+class RelayDialTests(unittest.TestCase):
+    def test_a_provider_refuses_trust_it_cannot_read(self) -> None:
         for unreadable in (b"", b"not a certificate", b"\xff\xfe"):
-            with self.assertRaisesRegex(GlowcapError, "trust_pem"):
-                relay.connector(relay.RelayConfig("wss://relay.example.test/relay", trust_pem=unreadable))
+            with self.subTest(trust_pem=unreadable), self.assertRaises(GlowcapError) as refused:
+                relay.RelayRuntime(relay.RelayConfig("wss://relay.example.test/relay", trust_pem=unreadable)).release()
+            self.assertEqual(refused.exception.code, _constants.ERR_INVALID_ARGUMENT)
 
-    def test_connector_dials_with_its_configured_trust(self) -> None:
-        import websockets
+    def test_a_dial_refuses_a_locator_the_library_does_not_admit(self) -> None:
+        route = "ws://127.0.0.1:1/relay"
+        refused_locators = {
+            "route with a fragment": relay.keyed.locator(DESIGNATOR, "ws://127.0.0.1:1/#"),
+            "empty route": relay.keyed.locator(DESIGNATOR, ""),
+            "designator in capitals": relay.keyed.locator(DESIGNATOR.upper(), route),
+            "sealed name on the clear profile": relay.keyed.locator(DESIGNATOR + "cd" * 32, route),
+            "clear name on the sealed profile": relay.noise.locator(DESIGNATOR, route),
+        }
 
-        dialed: list[tuple[str, ssl.SSLContext | None]] = []
+        async def dial(locator: Locator) -> None:
+            provider = relay.provider(relay.RelayConfig.dial_only(route))
+            async with Runtime.open(providers=[provider], handshake_timeout_ms=2_000) as runtime:
+                await runtime.connect(locator)
 
-        async def record(url: str, *, max_size: int, ssl: ssl.SSLContext | None = None) -> None:
-            dialed.append((url, ssl))
-            raise ConnectionRefusedError
+        for name, locator in refused_locators.items():
+            with self.subTest(name), self.assertRaises(GlowcapError) as refused:
+                asyncio.run(asyncio.wait_for(dial(locator), 5))
+            self.assertEqual(refused.exception.code, _constants.ERR_INVALID_ARGUMENT)
+            if "route" in name:
+                self.assertIn("InvalidRelayHint", str(refused.exception))
 
-        pinned = relay.connector(relay.RelayConfig("wss://relay.example.test/relay", trust_pem=TLS_ROOT))
-        unpinned = relay.connector("wss://relay.example.test/relay")
-        for connector, scheme, roots in (
-            (pinned, "wss", 1),
-            (pinned, "WSS", 1),
-            (pinned, "ws", None),
-            (unpinned, "wss", None),
-        ):
-            with self.subTest(scheme=scheme, roots=roots):
-                dialed.clear()
-                route = f"{scheme}://relay.example.test/relay"
+    def test_a_silent_relay_ends_the_dial_at_its_handshake_budget(self) -> None:
+        """A locator with no hint dials the configured relay, and one with a
+        hint dials the route it names. Neither waits past the budget for a
+        relay that never answers the upgrade."""
+
+        async def dial(hinted: bool) -> bytes:
+            requests: asyncio.Queue[bytes] = asyncio.Queue()
+            held: list[asyncio.StreamWriter] = []
+
+            async def hold(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                held.append(writer)
+                requests.put_nowait(await reader.readline())
+
+            server = await asyncio.start_server(hold, "127.0.0.1", 0)
+            route = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/relay"
+            if hinted:
+                configured = "ws://127.0.0.1:1/relay"
                 locator = relay.keyed.locator(DESIGNATOR, route)
-                with mock.patch.object(websockets, "connect", record), self.assertRaises(ConnectionRefusedError):
-                    asyncio.run(connector.realize(None, locator, None, None, None))
-                ((url, trust),) = dialed
-                self.assertEqual(url, f"{route}?rendezvous={DESIGNATOR}")
-                self.assertEqual(trust and trust.cert_store_stats()["x509_ca"], roots)
+            else:
+                configured = route
+                locator = Locator(_constants.TRANSPORT_KEYED_RELAY, DESIGNATOR, {}, "map")
+            try:
+                async with Runtime.open(
+                    providers=[relay.provider(relay.RelayConfig.dial_only(configured))], handshake_timeout_ms=200
+                ) as runtime:
+                    with self.assertRaises(GlowcapError) as refused:
+                        await runtime.connect(locator)
+                self.assertEqual(refused.exception.code, _constants.ERR_TIMEOUT)
+                return requests.get_nowait()
+            finally:
+                server.close()
+                for writer in held:
+                    writer.close()
 
-    def test_dial_url_preserves_admitted_query_bytes(self) -> None:
-        route = "wss://Relay.Example.test/bridge?second=%2f&first=one"
-        self.assertEqual(relay._dial_url(route, DESIGNATOR), f"{route}&rendezvous={DESIGNATOR}")
-
-    def test_route_refuses_a_noncanonical_designator(self) -> None:
-        with self.assertRaises(Exception):
-            relay._dial_url("wss://relay.example.test/", "AB" * 32)
-
-    def test_a_sealed_name_is_admitted_on_the_sealed_profile_alone(self) -> None:
-        route = "wss://relay.example.test/"
-        sealed = DESIGNATOR + "cd" * 32
-        self.assertEqual(relay.noise.locator(sealed, route).designator, sealed)
-        with self.assertRaisesRegex(GlowcapError, "128 lowercase hexadecimal"):
-            relay.noise.locator(DESIGNATOR, route)
-        with self.assertRaisesRegex(GlowcapError, "64 lowercase hexadecimal"):
-            relay.keyed.locator(sealed, route)
-        self.assertEqual(relay._dial_url(route, sealed), f"{route}?rendezvous={DESIGNATOR}")
-
-    def test_route_matches_the_binding_neutral_ffi_corpus(self) -> None:
-        self.assertEqual(CORPUS["designator"], DESIGNATOR)
-        for case in CORPUS["accepted"]:
-            route = case["route"]
-            separator = "&" if "?" in route else "?"
-            self.assertEqual(relay._dial_url(route, DESIGNATOR), f"{route}{separator}rendezvous={DESIGNATOR}")
-        for route in CORPUS["rejected"]:
-            with self.subTest(route=route), self.assertRaises(Exception):
-                relay._dial_url(route, DESIGNATOR)
+        for hinted in (False, True):
+            with self.subTest(hinted=hinted):
+                request = asyncio.run(asyncio.wait_for(dial(hinted), 5))
+                self.assertEqual(request, f"GET /relay?rendezvous={DESIGNATOR} HTTP/1.1\r\n".encode())
 
 
 if __name__ == "__main__":

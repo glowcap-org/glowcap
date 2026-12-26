@@ -150,6 +150,12 @@ pub const Row = struct {
             /// the retain back. The payload's `host_promise` names this row
             /// while it is held, so the same answer lifts to one promise.
             payload: ?*engine.AnswerPayload,
+            /// What a row made for an answer that had already settled took
+            /// from its session's `max_lifted_answer_bytes` for the row
+            /// itself, returned when the row leaves. Zero for a row that
+            /// subscribed to a pending answer, which `max_lifted_answers`
+            /// counts.
+            seat_charge: u32 = 0,
         };
 
         pub const Vow = struct {

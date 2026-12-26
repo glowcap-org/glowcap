@@ -78,7 +78,7 @@ test "loam graph source facade rechecks cold scalar selection without field rest
     var calls: usize = 0;
     const actor = try host.host.vat.spawn(h.driver.Hosting(Target), .{ .inner = .{ .calls = &calls } });
     const target = try host.host.liftLocalActor(actor);
-    defer host.host.releaseCapabilityTerminal(target, null);
+    defer host.host.releaseCapabilityTerminal(target);
     var reader: Reader = .{ .target = target };
     const reads = [_]h.access.ContentBehavior{reader.behavior(writes[0].graph.?)};
     host.service.contents = &reads;

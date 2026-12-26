@@ -81,7 +81,7 @@ pub fn main(init: std.process.Init) !void {
         if (role == .use) {
             const pair = try f.pairs.openPair(&source.host, &target.host, "127.0.0.1:9791");
             const original = try f.fetch(&source, &source_db, &target, &target_db, pair, name(.original));
-            defer source.host.releaseCapabilityTerminal(original, null);
+            defer source.host.releaseCapabilityTerminal(original);
             var counter: u64 = 100;
             target.service.decode_derive = sharing.decode;
             target.service.entropy = .{ .context = &counter, .fill = sharing.entropy };
@@ -119,7 +119,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
     const cap = try f.fetch(&source, &source_db, &target, &target_db, pair, name(role));
-    defer source.host.releaseCapabilityTerminal(cap, null);
+    defer source.host.releaseCapabilityTerminal(cap);
     const uri = try f.uri(init.gpa, name(role));
     defer init.gpa.free(uri);
     const write = try source.host.callCapability(init.gpa, pair.a, source.use, "put", &.{ .{ .integer = 0 }, .{ .capability = cap }, .{ .string = uri } }, 4096);

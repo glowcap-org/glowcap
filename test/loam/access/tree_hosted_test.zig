@@ -116,7 +116,7 @@ test "loam hosted creation retries a postcommit export allocation refusal withou
     // durable endpoint, rather than that ephemeral name, is receipt identity.
     const replay_actor = port.refForExport(replayed.far.import_position.int()) orelse return error.NoReplayExport;
     const replay_capability = try tree.server.host.liftLocalActor(replay_actor);
-    defer tree.server.host.releaseCapabilityTerminal(replay_capability, null);
+    defer tree.server.host.releaseCapabilityTerminal(replay_capability);
     try std.testing.expect(endpoint.eql(try tree.server.attached.designated(replay_capability)));
     try std.testing.expectEqual(@as(i64, 0), try tree.count(&backend, child));
     try std.testing.expectEqual(committed.revision, store.metadata.revision);

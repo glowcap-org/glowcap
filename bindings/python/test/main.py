@@ -1,8 +1,7 @@
 """The Python binding's test suite over the Zig glowcap C ABI archives, through the idiomatic
 ``glowcap`` module: drive OCapN with plain Python values, no FFI in sight.
 The public ``connect`` / ``listen`` scenarios run over the driver loop
-archive (``libglowcap_driver``, ADR-0024). The keyed-relay byte seam is tested
-only through its explicit low-level adapter. This is the consumer ``zig build
+archive (``libglowcap_driver``, ADR-0024). This is the consumer ``zig build
 bindings`` runs."""
 
 from __future__ import annotations
@@ -113,6 +112,8 @@ def main() -> int:
             raise AssertionError("unknown FFI discriminant was normalized")
     asyncio.run(failures._integers_too_wide_for_their_c_field_are_refused())
     print("python test OK: integers too wide for their C field are refused")
+    host_lifecycle._a_host_clears_the_key_material_it_was_made_from()
+    print("python test OK: a Host clears the key material it was made from")
     failures._stale_archive_is_refused_before_use()
     failures._dial_reports_require_fresh_local_causes()
     failures._publication_miss_query_respects_provenance()
@@ -125,8 +126,6 @@ def main() -> int:
     asyncio.run(vow_lifetime.refused_observation_reclaims_a_delivered_result())
     asyncio.run(vow_lifetime.promise_adoption_releases_every_post_mint_failure())
     print("python test OK: a dropped promise abandons its local completion row")
-    asyncio.run(failures._websocket_close_failure_is_observable())
-    print("python test OK: WebSocket close retains its exact async failure")
     asyncio.run(failures._host_owns_async_behavior_settlement_failure())
     print("python test OK: Host shutdown owns async behavior settlement failure")
     asyncio.run(iroh_failures._iroh_read_returns_one_chunk())

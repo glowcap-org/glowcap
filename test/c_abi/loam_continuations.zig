@@ -111,7 +111,7 @@ pub fn check(owner: *c.embedding.Attachment, backend: *n.GlowcapLoamLmdb, probe:
     const source = host.capabilityFromRaw(probe.source.id);
     const actor = try host.vat.spawn(driver.Hosting(Target), .{ .inner = .{ .probe = probe, .source = source } });
     const target = try host.liftLocalActor(actor);
-    defer host.releaseCapabilityTerminal(target, null);
+    defer host.releaseCapabilityTerminal(target);
     probe.target = .{ .id = target.raw() };
     const receipt = try host.callLocalCapability(std.testing.allocator, source, "mutate", &.{ .{ .integer = 1 }, .{ .string = "reserve" } }, 4096);
     var receipt_owned = true;

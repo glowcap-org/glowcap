@@ -26,6 +26,9 @@ pub const FakeRuntime = struct {
     /// The most plaintext one pass-through receive step yields, the way an
     /// engine yields one small record of many it holds.
     receive_step_bytes: usize = std.math.maxInt(usize),
+    /// Bytes the client writes for itself on its next receive step, the way
+    /// an engine answers a refused renegotiation with an alert.
+    self_written: []const u8 = &.{},
     record: [record_bytes]u8 = undefined,
     record_start: usize = 0,
     record_end: usize = 0,
@@ -91,13 +94,17 @@ pub const FakeRuntime = struct {
         } };
     }
 
-    fn copyReceive(self: *const FakeRuntime, exchange: tls.engine.Exchange) tls.engine.Step {
+    fn copyReceive(self: *FakeRuntime, exchange: tls.engine.Exchange) tls.engine.Step {
         if (exchange.ciphertext_in.len == 0) return .{ .interest = .{ .read = true } };
         const count = @min(exchange.ciphertext_in.len, exchange.plaintext_out.len, self.receive_step_bytes);
         @memcpy(exchange.plaintext_out[0..count], exchange.ciphertext_in[0..count]);
+        const written = @min(self.self_written.len, exchange.ciphertext_out.len);
+        @memcpy(exchange.ciphertext_out[0..written], self.self_written[0..written]);
+        self.self_written = self.self_written[written..];
         return .{ .transfer = .{
             .ciphertext_consumed = count,
             .plaintext_produced = count,
+            .ciphertext_produced = written,
         } };
     }
 

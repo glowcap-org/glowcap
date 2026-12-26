@@ -188,14 +188,18 @@ impl<'a> Route<'a> {
 			}
 		}
 		let url = Url::new(input).map_err(|_| invalid("relay endpoint must be an absolute WebSocket URL"))?;
-		if !matches!(url.protocol().as_str(), "ws:" | "wss:")
-			|| !url.username().is_empty()
-			|| !url.password().is_empty()
+		// Url drops an empty userinfo and an empty port, so both are read from
+		// the authority as the caller spelled it.
+		let (scheme, rest) = input.split_once("://").unwrap_or_default();
+		let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+		if !(scheme.eq_ignore_ascii_case("ws") || scheme.eq_ignore_ascii_case("wss"))
+			|| authority.contains('@')
 			|| input.contains('#')
+			|| authority.ends_with(':')
 			|| url.port() == "0"
 		{
 			return Err(invalid(
-				"relay endpoint requires ws or wss without credentials, fragments or port zero",
+				"relay endpoint requires ws or wss without credentials, a fragment, an empty port or port zero",
 			));
 		}
 		let host = url.hostname();

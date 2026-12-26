@@ -26,7 +26,7 @@ test "core host pending target: a call waits on the promise and hears the settle
     defer f.deinit();
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
 
     const over_session = try f.host.callCapability(a, f.pair.a, promise, "session call", &.{}, 512);
     defer over_session.deinit();
@@ -53,10 +53,10 @@ test "core host pending target: a forward waits on the promise and answers its c
     defer f.deinit();
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     var refused: ?anyerror = null;
     const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
-    defer f.host.releaseCapabilityTerminal(forwarder, null);
+    defer f.host.releaseCapabilityTerminal(forwarder);
 
     // A turn with no session of its own.
     const local = try f.host.callLocalCapability(a, forwarder, "go", &.{}, 512);
@@ -67,7 +67,7 @@ test "core host pending target: a forward waits on the promise and answers its c
     try f.partner.vowOn(try f.partner.fetch(f.pair.b, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
     try f.pump();
     const remote = try f.partner.liftCapability(f.pair.b, try fetched.require());
-    defer f.partner.releaseCapabilityTerminal(remote, null);
+    defer f.partner.releaseCapabilityTerminal(remote);
     const wire = try f.partner.callCapability(a, f.pair.b, remote, "go", &.{}, 512);
     defer wire.deinit();
     try f.pump();
@@ -92,10 +92,10 @@ fn expectHandoff(destination_busy: bool) !void {
     defer f.deinit();
     var first_resolver: u64 = 0;
     const first = try f.pendingPromise(&first_resolver);
-    defer f.host.releaseCapabilityTerminal(first, null);
+    defer f.host.releaseCapabilityTerminal(first);
     var second_resolver: u64 = 0;
     const second = try f.pendingPromise(&second_resolver);
-    defer f.host.releaseCapabilityTerminal(second, null);
+    defer f.host.releaseCapabilityTerminal(second);
     const arena = f.arena.allocator();
 
     if (destination_busy) _ = try f.host.sendValues(f.pair.a, second, "held by the second", &.{}, arena);
@@ -164,19 +164,19 @@ test "core host pending target: a waiting call reads its answer on the session t
     var log: std.ArrayList([]const u8) = .empty;
     defer log.deinit(a);
     const minted = try spawn(&bystander, Target, .{ .log = &log });
-    defer bystander.releaseCapabilityTerminal(minted, null);
+    defer bystander.releaseCapabilityTerminal(minted);
     const minter = try spawn(&bystander, Minter, .{ .minted = minted });
-    defer bystander.releaseCapabilityTerminal(minter, null);
+    defer bystander.releaseCapabilityTerminal(minter);
     const swiss = try bystander.publishDurableCapability(@splat(0x47), minter);
     var fetched: h.CapturedRef = .{};
     try f.host.vowOn(try f.host.fetch(far.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
     try h.pumpToQuiescence(a, &.{ &f.host, &bystander }, &.{far}, &dials);
     const remote = try f.host.liftCapability(far.a, try fetched.require());
-    defer f.host.releaseCapabilityTerminal(remote, null);
+    defer f.host.releaseCapabilityTerminal(remote);
 
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     // The call waits on the promise's own session, not the bystander's.
     const call = try f.host.callCapability(a, f.pair.a, promise, "mint", &.{}, 512);
     defer call.deinit();
@@ -194,10 +194,10 @@ test "core host pending target: closing the promise's session fails what waits o
     defer f.deinit();
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     var refused: ?anyerror = null;
     const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
-    defer f.host.releaseCapabilityTerminal(forwarder, null);
+    defer f.host.releaseCapabilityTerminal(forwarder);
 
     const call = try f.host.callCapability(a, f.pair.a, promise, "call", &.{}, 512);
     defer call.deinit();
@@ -229,20 +229,20 @@ test "core host pending target: a released vow a promise still watches hears a f
         log.deinit(a);
     }
     const minted = try spawn(&bystander, Target, .{ .log = &log });
-    defer bystander.releaseCapabilityTerminal(minted, null);
+    defer bystander.releaseCapabilityTerminal(minted);
     const swiss = try bystander.publishDurableCapability(@splat(0x48), minted);
     var fetched: h.CapturedRef = .{};
     try f.host.vowOn(try f.host.fetch(far.a, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
     try h.pumpToQuiescence(a, &.{ &f.host, &bystander }, &.{far}, &dials);
     const remote = try f.host.liftCapability(far.a, try fetched.require());
-    defer f.host.releaseCapabilityTerminal(remote, null);
+    defer f.host.releaseCapabilityTerminal(remote);
 
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     const vow = try f.host.sendValues(f.pair.a, promise, "watched send", &.{}, f.arena.allocator());
     const watching = try f.host.vowCapability(vow);
-    defer f.host.releaseCapabilityTerminal(watching, null);
+    defer f.host.releaseCapabilityTerminal(watching);
     try f.host.vowRelease(vow);
 
     try f.host.resolverFulfillValue(resolver, .{ .capability = remote }, f.arena.allocator());
@@ -274,10 +274,10 @@ test "core host pending target: a promise that breaks or settles to data fails w
     inline for (.{ "broken", "data" }) |outcome| {
         var resolver: u64 = 0;
         const promise = try f.pendingPromise(&resolver);
-        defer f.host.releaseCapabilityTerminal(promise, null);
+        defer f.host.releaseCapabilityTerminal(promise);
         var refused: ?anyerror = null;
         const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
-        defer f.host.releaseCapabilityTerminal(forwarder, null);
+        defer f.host.releaseCapabilityTerminal(forwarder);
 
         const call = try f.host.callCapability(a, f.pair.a, promise, "call", &.{}, 512);
         defer call.deinit();
@@ -307,10 +307,10 @@ test "core host pending target: promise handoff merges two callers' queues befor
     const far = try h.host_pair.openPair(&f.host, &bystander, "127.0.0.1:7942");
     var first_resolver: u64 = 0;
     const first = try f.pendingPromise(&first_resolver);
-    defer f.host.releaseCapabilityTerminal(first, null);
+    defer f.host.releaseCapabilityTerminal(first);
     var second_resolver: u64 = 0;
     const second = try f.pendingPromise(&second_resolver);
-    defer f.host.releaseCapabilityTerminal(second, null);
+    defer f.host.releaseCapabilityTerminal(second);
 
     // Each caller reached a different queue first. The move must combine
     // both callers' counts and preserve the destination's earlier work.
@@ -334,13 +334,13 @@ test "core host pending target: closing a caller's session fails its call and le
     const far = try h.host_pair.openPair(&f.host, &bystander, "127.0.0.1:7942");
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
 
     // The departing caller has a private queue and shares another.
     // Closing must drain the first and preserve the other caller's work.
     var other_resolver: u64 = 0;
     const other = try f.pendingPromise(&other_resolver);
-    defer f.host.releaseCapabilityTerminal(other, null);
+    defer f.host.releaseCapabilityTerminal(other);
     for (0..64) |_| try f.host.tellValues(far.a, other, "withdrawn", &.{}, f.arena.allocator());
     const id = f.host.capabilities.resolve(other).?.deferred;
     const burst = f.host.capability_promises.getPtr(id).?.operations().list;
@@ -416,10 +416,10 @@ test "core host pending target: a forward from another session's turn waits and 
 
     var resolver: u64 = 0;
     const promise = try f.pendingPromise(&resolver);
-    defer f.host.releaseCapabilityTerminal(promise, null);
+    defer f.host.releaseCapabilityTerminal(promise);
     var refused: ?anyerror = null;
     const forwarder = try spawn(&f.host, Forwarder, .{ .target = promise, .refused = &refused });
-    defer f.host.releaseCapabilityTerminal(forwarder, null);
+    defer f.host.releaseCapabilityTerminal(forwarder);
 
     // The bystander calls the forwarder, so the turn runs on its session
     // while the promise belongs to the fixture's pair.
@@ -428,7 +428,7 @@ test "core host pending target: a forward from another session's turn waits and 
     try bystander.vowOn(try bystander.fetch(far.b, swiss.slice()), .{ .ctx = &fetched, .func = h.CapturedRef.record });
     try h.pumpToQuiescence(a, everyone, pairs, &dials);
     const remote = try bystander.liftCapability(far.b, try fetched.require());
-    defer bystander.releaseCapabilityTerminal(remote, null);
+    defer bystander.releaseCapabilityTerminal(remote);
     const wire = try bystander.callCapability(a, far.b, remote, "go", &.{}, 512);
     defer wire.deinit();
     try h.pumpToQuiescence(a, everyone, pairs, &dials);
@@ -447,10 +447,10 @@ test "core host pending target: a hand-on fails nothing past the queue bound, an
     defer f.deinit();
     var first_resolver: u64 = 0;
     const first = try f.pendingPromise(&first_resolver);
-    defer f.host.releaseCapabilityTerminal(first, null);
+    defer f.host.releaseCapabilityTerminal(first);
     var second_resolver: u64 = 0;
     const second = try f.pendingPromise(&second_resolver);
-    defer f.host.releaseCapabilityTerminal(second, null);
+    defer f.host.releaseCapabilityTerminal(second);
     const arena = f.arena.allocator();
 
     const call = try f.host.callCapability(a, f.pair.a, first, "moved call", &.{}, 512);

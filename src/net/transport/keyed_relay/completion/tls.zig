@@ -127,6 +127,9 @@ pub fn Machine(
 
         fn driveInner(backend: *Backend, c: *RelayConn) !void {
             const secure = backend.secure.get(c.id) orelse return;
+            // The plain carrier's rule in `Send.drive`: no write follows a
+            // queued close of the descriptor.
+            if (c.inner_close != .open) return;
             // Every pass that continues took ciphertext or plaintext from a
             // bounded buffer, or moved the connection one state on, so the
             // loop ends with the bytes this connection holds.
@@ -216,6 +219,19 @@ pub fn Machine(
                     if (!has(backend, c)) return;
                     if (c.state == .closing) return Access.advanceClose(backend, c);
                     continue;
+                }
+
+                // The TLS client can write bytes of its own, such as an
+                // alert, and they hold the send seat with no frame staged.
+                // A close or an application send that waited on them has no
+                // other completion to resume it.
+                if (c.state == .closing) return Access.advanceClose(backend, c);
+                if (c.external_send_ud != null) {
+                    try Access.stageSend(backend, c);
+                    // Staging drives the frame, and a failure there retires
+                    // the TLS client this loop reads.
+                    if (!has(backend, c) or c.state == .closing) return;
+                    if (c.ws_send_kind != .none) continue;
                 }
 
                 if (secure.receiveReady()) {
@@ -311,7 +327,13 @@ pub fn Machine(
 
         pub fn sent(backend: *Backend, c: *RelayConn, result: i32) !void {
             const secure = backend.secure.get(c.id) orelse return error.TlsStateMissing;
-            if (secure.lifecycle != .active) return;
+            if (secure.lifecycle != .active) {
+                // The client failed while this write was in flight, and a
+                // close asked for since then waits on the write. Nothing else
+                // would finish the row, so it goes to the socket close.
+                if (c.state == .closing) Access.beginPlatformClose(backend, c);
+                return;
+            }
             if (result <= 0) {
                 fail(backend, c, currentPhase(c, secure), error.TlsTransmitFailed);
                 return;

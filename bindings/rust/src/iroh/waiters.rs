@@ -35,16 +35,13 @@ pub(super) enum ReadGate {
 	Park,
 	/// Local teardown ended the connection.
 	End,
-	/// The connection closed and the library still holds no bytes and no end of stream.
-	Lost,
 	/// The dispatcher ended by itself, so no later record can arrive.
 	Failed(Error),
 }
 
 impl LoopState {
-	/// Decide a read that found nothing buffered. A recorded edge is spent on one more probe before a close
-	/// counts, because a close record also marks the slot readable and the library returns buffered bytes
-	/// ahead of its end of stream. Checking the close first would drop a final frame that arrived with it.
+	/// Decide a read that found nothing buffered. A recorded edge is spent on one more probe before the loop's
+	/// end counts, because the library returns buffered bytes ahead of its end of stream or its fault.
 	pub(super) fn read_gate(&mut self, key: usize, waker: &Waker) -> ReadGate {
 		match self.conns.get_mut(&key) {
 			None => ReadGate::End,
@@ -54,8 +51,7 @@ impl LoopState {
 			}
 			Some(slot) if slot.closed => match &self.failure {
 				Some(failure) => ReadGate::Failed(failure.clone()),
-				None if self.closed => ReadGate::End,
-				None => ReadGate::Lost,
+				None => ReadGate::End,
 			},
 			Some(slot) => {
 				slot.read_waker = Some(waker.clone());
@@ -212,7 +208,9 @@ impl ReadyWakers {
 }
 
 // Route one readiness record to its waiter (collected, woken after the lock is
-// released). An accept record carries a null connection.
+// released). An accept record carries a null connection. A close record only
+// wakes both waiters: the library answers their next try with buffered bytes,
+// a clean end, or the fault.
 pub(super) fn dispatch(st: &mut LoopState, conn_key: usize, events: u32, wakers: &mut ReadyWakers) {
 	if events & GLOWCAP_IROH_EV_ACCEPT != 0 {
 		// The server's `accept` claims the connection, so no task waits on
@@ -220,9 +218,6 @@ pub(super) fn dispatch(st: &mut LoopState, conn_key: usize, events: u32, wakers:
 		return;
 	}
 	if let Some(slot) = st.conns.get_mut(&conn_key) {
-		if events & GLOWCAP_IROH_EV_CLOSED != 0 {
-			slot.closed = true;
-		}
 		if events & (GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_CLOSED) != 0 {
 			slot.readable = true;
 			wakers.push(slot.read_waker.take());
@@ -325,7 +320,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_close_record_is_probed_before_it_ends_a_read() {
+	fn a_close_record_wakes_a_read_and_only_the_loops_end_ends_it() {
 		let count = Arc::new(AtomicUsize::new(0));
 		let waker = count_waker(&count);
 		let mut state = LoopState::default();
@@ -343,9 +338,10 @@ mod tests {
 		wakers.wake_all();
 		assert_eq!(count.load(Ordering::Relaxed), 1);
 		assert_eq!(state.read_gate(3, &waker), ReadGate::Probe);
-		assert_eq!(state.read_gate(3, &waker), ReadGate::Lost);
+		assert!(!state.conns[&3].closed);
+		assert_eq!(state.read_gate(3, &waker), ReadGate::Park);
 
-		state.closed = true;
+		drop(state.end(None));
 		assert_eq!(state.read_gate(3, &waker), ReadGate::End);
 		assert_eq!(state.read_gate(4, &waker), ReadGate::End);
 	}

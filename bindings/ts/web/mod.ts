@@ -80,6 +80,7 @@ export interface WebInitOptions extends WebRuntimeOptions {
 }
 
 type RuntimeModule = typeof import("@glowcap/runtime");
+type TransportModule = typeof import("@glowcap/runtime/transport");
 
 /** The runtime vocabulary plus the browser's managed default Runtime. */
 export type WebRuntime = RuntimeModule & {
@@ -191,10 +192,11 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 	registry[injected_adapter_key] = web.adapter;
 	try {
 		const runtimeApi = await import("@glowcap/runtime");
+		const { dialWebSocketSession } = await import("@glowcap/runtime/transport");
 		const openRuntime = async (runtimeOptions: WebRuntimeOptions = {}): Promise<Runtime> => {
 			return await runtimeApi.Runtime.open({
 				connectors: [
-					...browserConnectors(runtimeApi, options),
+					...browserConnectors(runtimeApi, dialWebSocketSession, options),
 					...(runtimeOptions.connectors ?? []),
 				],
 				profile: runtimeOptions.profile,
@@ -237,39 +239,10 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 
 function browserConnectors(
 	runtimeApi: RuntimeModule,
+	dialWebSocketSession: TransportModule["dialWebSocketSession"],
 	options: WebInitOptions,
 ): Connector[] {
 	const wsUrl = options.wsUrl ?? ((host: string, port: number) => `ws://${host}:${port}/`);
-	const establish = async (
-		host: Host,
-		locator: Locator,
-		request: ConnectorRequest,
-		url: string,
-		verifiedChannelKey: string | null = null,
-		handshakeAllowanceMs = 0,
-	) => {
-		const channel = await runtimeApi.openWebSocketChannel(url, undefined, request.signal);
-		try {
-			return await runtimeApi.abortable(
-				runtimeApi.Session.establishDialedLocator(
-					host,
-					locator,
-					channel,
-					request.handshakeTimeoutMs
-						? request.handshakeTimeoutMs + handshakeAllowanceMs
-						: request.handshakeTimeoutMs,
-					verifiedChannelKey,
-					request.pendingDial,
-				),
-				request.signal,
-				(error) => host.recordCallerlessBindingFailure("web.session.cancel.cleanup", error),
-				(session) => session.closeTransport(),
-			);
-		} catch (error) {
-			await runtimeApi.retainCleanupFailures(error, [() => channel.close()]);
-			throw error;
-		}
-	};
 	const tcp = new runtimeApi.Connector(
 		[runtimeApi.TRANSPORT_TCP, runtimeApi.TRANSPORT_KEYED_TCP],
 		async (host, locator, request) => {
@@ -283,7 +256,7 @@ function browserConnectors(
 				);
 			}
 			const { hostname, port } = runtimeApi.designatorHostPort(address);
-			return await establish(host, locator, request, wsUrl(hostname, port));
+			return await dialWebSocketSession(host, locator, request, wsUrl(hostname, port), null);
 		},
 	);
 	const connectors = [tcp];
@@ -291,13 +264,13 @@ function browserConnectors(
 		const viaRelay =
 			(verifiedChannelKey: (locator: Locator) => string | null, handshakeAllowanceMs = 0) =>
 			async (host: Host, locator: Locator, request: ConnectorRequest) =>
-				await establish(
+				await dialWebSocketSession(
 					host,
 					locator,
 					request,
 					options.relayUrl!(runtimeApi.formatLocatorUri(locator)),
 					verifiedChannelKey(locator),
-					handshakeAllowanceMs,
+					request.handshakeTimeoutMs ? request.handshakeTimeoutMs + handshakeAllowanceMs : null,
 				);
 		connectors.push(
 			// The relay dials iroh itself and its QUIC handshake proves the node

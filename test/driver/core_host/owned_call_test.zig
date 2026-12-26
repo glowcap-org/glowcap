@@ -36,7 +36,7 @@ const RetainingActor = struct {
             // next outer frame is opening. No borrowed cell may cross that.
             _ = self.host.vat.spawn(h.Widget, .{}) catch unreachable;
         };
-        self.host.releaseCapabilityTerminal(self.capability, null);
+        self.host.releaseCapabilityTerminal(self.capability);
         self.released.* = true;
     }
 };
@@ -96,7 +96,7 @@ test "core host: retired actor remote release waits for the outer Vat boundary" 
         defer dials.deinit(a);
         const pair = try h.openPair(a, &client, &server, "127.0.0.1:7917", &dials);
         const published = try server.sessionPublish(pair.b, "retired-target", h.Widget, .{});
-        defer server.releaseCapabilityTerminal(published, null);
+        defer server.releaseCapabilityTerminal(published);
         const fetched = try client.enlivenCapability(a, h.tcpSturdyref("127.0.0.1:7917", "retired-target"));
         defer fetched.deinit();
         try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
@@ -221,7 +221,7 @@ test "core host: owned call local routing, bounded projection, break and closed 
         const pair = try h.openPair(a, &client, &server, "127.0.0.1:7912", &dials);
         var calls: usize = 0;
         const target = try client.spawn(pair.a, driver.Hosting(Echo), .{ .inner = .{ .calls = &calls } });
-        defer client.releaseCapabilityTerminal(target, null);
+        defer client.releaseCapabilityTerminal(target);
         const owned = try client.callCapability(a, pair.a, target, if (mode == 2) "break" else "echo", &.{.{ .string = "more than one byte" }}, if (mode == 1) 1 else 4096);
         defer owned.deinit();
         if (mode == 3) try client.releaseSession(pair.a) else try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
@@ -244,7 +244,7 @@ test "core host: owned call cancellation requires no allocation and no callback 
     const pair = try h.openPair(a, &client, &server, "127.0.0.1:7913", &dials);
     var calls: usize = 0;
     const target = try client.spawn(pair.a, driver.Hosting(Echo), .{ .inner = .{ .calls = &calls } });
-    defer client.releaseCapabilityTerminal(target, null);
+    defer client.releaseCapabilityTerminal(target);
     const owned = try client.callCapability(failing.allocator(), pair.a, target, "echo", &.{.{ .integer = 7 }}, 64);
     failing.fail_index = failing.alloc_index;
     const before = failing.alloc_index;
@@ -272,7 +272,7 @@ fn refusedAdmission(allocator: std.mem.Allocator) !void {
     const pair = try h.openPair(a, &client, &server, "127.0.0.1:7915", &dials);
     var calls: usize = 0;
     const target = try client.spawn(pair.a, driver.Hosting(Echo), .{ .inner = .{ .calls = &calls } });
-    defer client.releaseCapabilityTerminal(target, null);
+    defer client.releaseCapabilityTerminal(target);
     const owned = try client.callCapability(allocator, pair.a, target, "echo", &.{.{ .string = "held reply" }}, 64);
     owned.deinit();
     try std.testing.expectEqual(@as(usize, 0), client.pendingVowCount());
@@ -319,7 +319,7 @@ const ForwardingListener = struct {
     fn forward(self: *ForwardingListener, resolution: glowcap.actors.Resolution) !void {
         if (resolution != .fulfilled) return error.UnexpectedBreak;
         const cap = try self.host.liftCapability(self.session, resolution.fulfilled.reference);
-        defer self.host.releaseCapabilityTerminal(cap, null);
+        defer self.host.releaseCapabilityTerminal(cap);
         self.child = try self.host.queueSendValues(self.session, self.target, "echo", &.{.{ .capability = cap }}, self.arena);
     }
 };
@@ -335,13 +335,13 @@ test "core host: deferred local listener can publish its returned occurrence" {
     var calls: usize = 0;
     var poke: u64 = 0;
     const remote = try server.sessionPublish(pair.b, "echo", driver.Hosting(Receiving), .{ .inner = .{ .calls = &calls, .poke = &poke } });
-    defer server.releaseCapabilityTerminal(remote, null);
+    defer server.releaseCapabilityTerminal(remote);
     const fetched = try client.enlivenCapability(a, h.tcpSturdyref("127.0.0.1:7916", "echo"));
     defer fetched.deinit();
     try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
     var resolver: u64 = 0;
     const worker = try client.spawn(pair.a, Deferring, .{ .host = &client, .session = pair.a, .resolver = &resolver });
-    defer client.releaseCapabilityTerminal(worker, null);
+    defer client.releaseCapabilityTerminal(worker);
     const answer = try client.sendCapability(pair.a, worker, .{ .verb = "work", .args = &.{} });
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
@@ -349,7 +349,7 @@ test "core host: deferred local listener can publish its returned occurrence" {
     try client.vowOn(answer, .{ .ctx = &listener, .func = ForwardingListener.complete });
     const actor = try client.vat.spawn(h.Widget, .{});
     const cap = try client.liftLocalActor(actor);
-    defer client.releaseCapabilityTerminal(cap, null);
+    defer client.releaseCapabilityTerminal(cap);
     const exports = pair.a.served.port.exports.count();
     try client.resolverFulfillValue(resolver, .{ .capability = cap }, arena.allocator());
     try std.testing.expect(listener.failure == null);
@@ -454,12 +454,12 @@ fn replayReservation(profile: glowcap.ocapn.model.CaptpVersion, codec: glowcap.o
     try std.testing.expectEqual(codec, pair.a.served.port.peer.session_state.codec);
     var calls: usize = 0;
     const actor = try server.sessionPublish(pair.b, "replay", driver.Hosting(Echo), .{ .inner = .{ .calls = &calls } });
-    defer server.releaseCapabilityTerminal(actor, null);
+    defer server.releaseCapabilityTerminal(actor);
     const fetched = try client.enlivenCapability(a, h.tcpSturdyref("127.0.0.1:7918", "replay"));
     defer fetched.deinit();
     try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
     const target = try fetched.take();
-    defer client.releaseCapabilityTerminal(target, null);
+    defer client.releaseCapabilityTerminal(target);
     try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
     const before = ReservationSnapshot.capture(&client, pair.a);
     try std.testing.expectEqual(@as(usize, 0), calls);
@@ -512,7 +512,7 @@ test "core host: selector refusal releases nested observations on local and wire
     const pair = try h.openPair(a, &client, &server, "127.0.0.1:7938", &dials);
     var calls: usize = 0;
     const local = try server.sessionPublish(pair.b, "echo", driver.Hosting(Echo), .{ .inner = .{ .calls = &calls } });
-    defer server.releaseCapabilityTerminal(local, null);
+    defer server.releaseCapabilityTerminal(local);
     const fetched = try client.enlivenCapability(a, h.tcpSturdyref("127.0.0.1:7938", "echo"));
     defer fetched.deinit();
     try h.pumpToQuiescence(a, &.{ &client, &server }, &.{pair}, &dials);
@@ -567,13 +567,13 @@ test "core host: an operation released inside a callback retires at that callbac
     const pair = try h.openPair(a, &client, &server, "127.0.0.1:7917", &dials);
     var calls: usize = 0;
     const remote = try server.sessionPublish(pair.b, "echo", driver.Hosting(Echo), .{ .inner = .{ .calls = &calls } });
-    defer server.releaseCapabilityTerminal(remote, null);
+    defer server.releaseCapabilityTerminal(remote);
     const target = try client.spawn(pair.a, driver.Hosting(Echo), .{ .inner = .{ .calls = &calls } });
-    defer client.releaseCapabilityTerminal(target, null);
+    defer client.releaseCapabilityTerminal(target);
 
     var resolver: u64 = 0;
     const worker = try client.spawn(pair.a, Deferring, .{ .host = &client, .session = pair.a, .resolver = &resolver });
-    defer client.releaseCapabilityTerminal(worker, null);
+    defer client.releaseCapabilityTerminal(worker);
     const answer = try client.sendCapability(pair.a, worker, .{ .verb = "work", .args = &.{} });
 
     const owned = try client.callCapability(a, pair.a, target, "echo", &.{.{ .integer = 7 }}, 64);

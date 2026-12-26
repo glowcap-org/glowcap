@@ -4,6 +4,7 @@
 //! dropped or a consumed withdrawal stays live. Physical dial and storage
 //! faults are out of reach.
 const std = @import("std");
+const handoff_fixtures = @import("../../../support/handoff_fixtures.zig");
 const glowcap = @import("glowcap");
 const h = @import("../harness.zig");
 const support = @import("../../../support/core_host.zig");
@@ -112,7 +113,7 @@ fn replayBatch(profile: model.CaptpVersion, codec: model.CodecId, close_introduc
     while (try gifter.nextAction()) |action| switch (action) {
         .need_gift_id => |needed| {
             const gift_id: [32]u8 = @splat(0x80 + gifts);
-            _ = try gifter.provideGiftId(needed.ticket, &gift_id);
+            try handoff_fixtures.heard(try gifter.provideGiftId(needed.ticket, &gift_id));
             gifts += 1;
         },
         .flush => {},
