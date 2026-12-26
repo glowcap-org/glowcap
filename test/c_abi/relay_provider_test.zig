@@ -507,12 +507,12 @@ test "relay C dial cancellation retires an unclaimed connection through its requ
     try harness.startKeyedDial(table, request_id);
     var failure = c.transport_provider.emptyProviderFailure();
 
-    _ = try harness.waitForEvent(io, table, request_id, c.GLOWCAP_MULTIPLEXED_EV_CONNECT);
+    try harness.waitForConnect(io, table, request_id);
 
     // The first call transfers cancellation without joining the driver. The
     // second EV_CONNECT is the operation's joined teardown recipient.
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
-    _ = try harness.waitForEvent(io, table, request_id, c.GLOWCAP_MULTIPLEXED_EV_CONNECT);
+    try harness.waitForConnect(io, table, request_id);
     failure = c.transport_provider.emptyProviderFailure();
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
     try std.testing.expectEqual(@as(i32, 0), failure.result);

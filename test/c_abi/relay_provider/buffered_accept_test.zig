@@ -163,7 +163,7 @@ test "relay C accept publishes payload buffered by the registered listener" {
     // The ping response wakes the control reactor. Its flush republishes both
     // write capacity and the binary frame already buffered behind the ping;
     // no further carrier byte is sent to manufacture a POLLIN edge.
-    const resumed = try harness.waitForEventRecord(
+    const resumed = try harness.waitForEvent(
         io,
         table,
         conn,
