@@ -53,10 +53,17 @@ class Locator(NamedTuple):
 
 
 class SturdyRef(NamedTuple):
-    """A peer locator paired with its opaque authority-bearing swissnum."""
+    """A peer locator paired with its opaque authority-bearing swissnum.
+
+    ``repr`` leaves the swissnum out, because whoever reads a log that holds
+    it can use the capability.
+    """
 
     locator: Locator
     swissnum: bytes
+
+    def __repr__(self) -> str:
+        return f"SturdyRef(locator={self.locator!r}, swissnum=<redacted>)"
 
 
 class _OwnedLocator:

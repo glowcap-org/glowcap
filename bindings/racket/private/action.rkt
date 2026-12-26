@@ -136,6 +136,7 @@
       ;; closes the transport and releases the shell. A writer that already
       ;; exited leaves that commit to a post-lock fire.
       (define c (host-session-for-ptr m (cadr act)))
+      (when c (arm-session-close-deadline! c))
       (if (and c (outbound-close-after-flush! (session-outbound c) (caddr act)))
           (cons (lambda () (finish-session-close! c (caddr act))) fires)
           fires))

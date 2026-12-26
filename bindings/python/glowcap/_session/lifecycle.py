@@ -47,6 +47,7 @@ class _LifecycleMixin:
         _close_request_signature: tuple[int, int, int] | None
         _transport_lost: bool
         _transport_close_started: bool
+        _close_deadline: asyncio.TimerHandle | None
         _close_task: asyncio.Task[None] | None
         _retirement: asyncio.Event
         _outbound: Outbound
@@ -190,6 +191,7 @@ class _LifecycleMixin:
         if wait_closed is not None:
             await self._join_terminal_child(wait_closed())
         await self._join_terminal_child(self._outbound.exited())
+        self._disarm_close_deadline()
         task = self._serve_task
         if task is not None and task is not asyncio.current_task():
             await self._join_terminal_child(task)
@@ -372,6 +374,45 @@ class _LifecycleMixin:
             except BaseException as error:
                 self.record_wire_failure(error)
 
+    def _arm_close_deadline(self) -> None:
+        """Bound how long a closing session waits on its partner.
+
+        The writer's last pass and the channel's own close both wait for the
+        partner to read. A partner that stops reading would hold the session,
+        its channel, and every close that joins them, so the wait ends at
+        ``DRIVER_TRANSPORT_CLOSE_MS``. A loop-backed session has no
+        byte channel here, and its driver keeps the same deadline."""
+        if self._close_deadline is not None or getattr(self._transport, "_driver_loop", None) is not None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # A synchronous release runs no writer and joins no close here.
+            return
+        self._close_deadline = loop.call_later(_abi.DRIVER_TRANSPORT_CLOSE_MS / 1000, self._abort_unread_close)
+
+    def _disarm_close_deadline(self) -> None:
+        deadline = self._close_deadline
+        if deadline is not None:
+            deadline.cancel()
+
+    def _abort_unread_close(self) -> None:
+        """The partner did not read this session's close within its deadline."""
+        terminal = self._terminal_task
+        if terminal is not None and terminal.done():
+            return
+        self.record_wire_failure(
+            GlowcapError(_abi.ERR_TIMEOUT, "the partner did not read the session's close before its deadline")
+        )
+        # A channel that declares no abort ends its parked write in ``close``.
+        abort = getattr(self._transport, "abort", None)
+        if abort is not None:
+            try:
+                abort()
+            except BaseException as error:
+                self.record_wire_failure(error)
+        self.close_transport()
+
     def close_transport(self) -> None:
         """Retire this session's transport and FFI handle exactly once."""
         if self._host._schedule_cleanup(self.close_transport):
@@ -379,6 +420,7 @@ class _LifecycleMixin:
         self._host._assert_owner()
         self._closing = True
         self._outbound.stop()
+        self._arm_close_deadline()
         if not self._transport_close_started:
             self._transport_close_started = True
             try:

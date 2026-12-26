@@ -15,9 +15,10 @@ from __future__ import annotations
 import asyncio
 import gc
 import threading
+from unittest.mock import patch
 
-import glowcap._host as host_module
 from glowcap import GlowcapError, Host, Locator, ObservationState, Observer, PartnerAbort, Ref, Symbol, VowBroken, tcp
+from glowcap import _constants as _abi
 from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_INVALID_ARGUMENT, TRANSPORT_TCP
 
 from scenarios.runtime import run_managed, tcp_connect
@@ -222,21 +223,19 @@ async def told_async_behaviors_are_bounded() -> None:
         started += 1
         await release.wait()
 
-    cap = host_module.BEHAVIOR_TASK_CAP
-    host_module.BEHAVIOR_TASK_CAP = 4
     try:
-        target = host.spawn(slow)
-        for _ in range(8):
-            host.tell(target, "go")
-        probe = host.spawn(lambda _verb, _args: None)
-        await asyncio.wait_for(host.send(probe, "after"), 5)
-        await asyncio.sleep(0)
-        assert started == 4, started
-        failures = host.take_failures()
-        assert len(failures) == 4, failures
-        assert all(failure.operation == "tell.behavior" for failure in failures), failures
+        with patch.object(_abi, "BINDING_BEHAVIOR_TASK_CAP", 4):
+            target = host.spawn(slow)
+            for _ in range(8):
+                host.tell(target, "go")
+            probe = host.spawn(lambda _verb, _args: None)
+            await asyncio.wait_for(host.send(probe, "after"), 5)
+            await asyncio.sleep(0)
+            assert started == 4, started
+            failures = host.take_failures()
+            assert len(failures) == 4, failures
+            assert all(failure.operation == "tell.behavior" for failure in failures), failures
     finally:
-        host_module.BEHAVIOR_TASK_CAP = cap
         release.set()
         await host.close()
 
@@ -270,17 +269,16 @@ class _MemoryChannel:
         return None
 
 
-async def break_far_promises_keeps_the_session() -> None:
+async def _memory_pair(server_host: Host, client_host: Host):
+    """Establish one byte-fed session between two Hosts, server side first."""
     from glowcap._session import Session
 
     client_channel = _MemoryChannel()
     server_channel = _MemoryChannel()
     client_channel.peer = server_channel
     server_channel.peer = client_channel
-    client_host = Host()
-    server_host = Host()
     designator = tcp.address_designator("127.0.0.1", 1)
-    server_session, session = await asyncio.gather(
+    return await asyncio.gather(
         Session.establish_accepted(server_host, TRANSPORT_TCP, designator, server_channel, verified_channel_key=None),
         Session.establish_dialed_locator(
             client_host,
@@ -289,6 +287,56 @@ async def break_far_promises_keeps_the_session() -> None:
             verified_channel_key=None,
         ),
     )
+
+
+async def session_spawned_entries_leave_at_collection() -> None:
+    """A session-spawned actor's behavior entry and local-composition row
+    leave when the released actor is collected."""
+    client_host = Host()
+    server_host = Host()
+    server_session, session = await _memory_pair(server_host, client_host)
+    try:
+        tick = server_host.spawn(lambda _verb, _args: None)
+        baseline = len(server_host._behavior_entries)
+        made = server_session.spawn(lambda _verb, _args: Symbol("made"))
+        made_id = made.id
+        assert len(server_host._behavior_entries) == baseline + 1
+        assert made_id in server_session.hosted
+        server_session.release(made)
+        left = await _settle_collection(server_host, tick, baseline)
+        assert left == baseline, "a collected session actor kept its entry"
+        assert made_id not in server_session.hosted, "a collected session actor kept its composition row"
+
+        # A factory's reply carries the only lasting hold on what it spawns,
+        # so the actor leaves once the partner lets go of it.
+        def factory_behavior(verb, _args):
+            return server_session.spawn(lambda _v, _a: Symbol("built")) if verb == "make" else None
+
+        server_session.publish("factory", factory_behavior)
+        server_session.serve()
+        session.serve()
+        factory = await session.fetch("factory")
+        baseline = len(server_host._behavior_entries)
+        for _ in range(3):
+            built = await asyncio.wait_for(session.send(factory, "make"), 5)
+            assert await asyncio.wait_for(session.send(built, "probe"), 5) == Symbol("built")
+            session.release(built)
+        for _ in range(20):
+            await asyncio.wait_for(session.send(factory, "idle"), 5)
+            left = await _settle_collection(server_host, tick, baseline)
+            if left == baseline:
+                break
+        assert left == baseline, f"{left - baseline} factory-made actors outlived their partner's release"
+    finally:
+        await session.close()
+        await server_session.close()
+        await asyncio.gather(client_host.close(), server_host.close())
+
+
+async def break_far_promises_keeps_the_session() -> None:
+    client_host = Host()
+    server_host = Host()
+    server_session, session = await _memory_pair(server_host, client_host)
     parked = asyncio.Event()
 
     async def hang(verb, _args):
@@ -370,6 +418,8 @@ def run() -> None:
     print("python test OK: a told async behavior ran and reported its failure as callerless")
     asyncio.run(told_async_behaviors_are_bounded())
     print("python test OK: a Host refused told async behaviors past its task cap")
+    asyncio.run(session_spawned_entries_leave_at_collection())
+    print("python test OK: a collected session actor released its behavior entry and composition row")
     asyncio.run(break_far_promises_keeps_the_session())
     print(
         "python test OK: breaking far promises failed the waiting send and kept the session, and a close left its partner abort"

@@ -143,13 +143,15 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			this._parkStop = true;
 			let wakeFailure: unknown | null = null;
 			try {
-				await loopS.glowcap_driver_wake(this._h);
+				checkDriver(loopS.glowcap_driver_wake(this._h));
 			} catch (error) {
 				// The bounded park still exits and must be joined before release;
 				// retain the wake refusal and report it after that ownership barrier.
 				wakeFailure = error;
 			}
-			if (this._parkExited != null) await this._parkExited;
+			// A loop that never parked still yields here, so `close` has stored
+			// this promise before the release below runs any callback.
+			await this._parkExited;
 			// The wrapper half first: its trace drain still reads the live handle.
 			// Driver release below then frees loop, sessions, and host together.
 			wrapper.prepareLoopTeardown();

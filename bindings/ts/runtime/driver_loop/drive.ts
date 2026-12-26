@@ -17,7 +17,15 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
-import { HOST_ACTION_FAIL, HOST_ACTION_SETTLE, INTERNAL, INVALID_ARGUMENT, OK, WOULD_BLOCK } from "@glowcap/abi";
+import {
+	BINDING_LOOP_STEP_BURST,
+	HOST_ACTION_FAIL,
+	HOST_ACTION_SETTLE,
+	INTERNAL,
+	INVALID_ARGUMENT,
+	OK,
+	WOULD_BLOCK,
+} from "@glowcap/abi";
 import { GlowcapError, vowFailure } from "../errors.ts";
 import { decodeDriverEvent, type LoopEvent } from "../internal/driver_event.ts";
 import { addDriverProvider, checkDriver, driverFailureError } from "../internal/driver_failure.ts";
@@ -107,12 +115,16 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 	}
 
 	/** Make this loop's readiness descriptor fire, so the shared parker's
-	 * current poll returns and its set rebuilds. Binding-internal. */
+	 * current poll returns and its set rebuilds. The wake is one nonblocking
+	 * send and completes here, so it never outlives the loop it names.
+	 * Binding-internal. */
 	parkWake(): void {
 		if (this._released) return;
-		void loopS.glowcap_driver_wake(this._h).catch((error: unknown) => {
+		try {
+			checkDriver(loopS.glowcap_driver_wake(this._h));
+		} catch (error) {
 			this._failBackground(error);
-		});
+		}
 	}
 
 	/** Schedule one loop step soon: how a wrapper verb's kick reaches the
@@ -145,11 +157,27 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		return this._scheduledStep ?? Promise.resolve();
 	}
 
-	/** Drain zero-timeout steps and events through quiescence on the driving
-	 * thread. Reaching WOULD_BLOCK permits the readiness edge to be cleared. */
+	/** The parker's pass. Its poll returned, so the runtime's event loop has
+	 * turned since the last pass and a spent one may run again. */
+	stepFromPark(): void {
+		this._passSpent = false;
+		this.stepNow();
+	}
+
+	/** Run zero-timeout steps and their events on the driving thread until the
+	 * loop is idle. While the parker is running, a pass also stops at
+	 * `BINDING_LOOP_STEP_BURST`: a partner or a local actor that keeps every
+	 * step productive would otherwise hold the thread, and a step scheduled
+	 * through a microtask never lets a timer or a socket run. A pass that
+	 * stops at the bound posts the loop's wake and leaves the rest to the
+	 * parker. Until the parker's next pass every other caller's pass does
+	 * nothing, so the loop runs one bounded pass for each turn of the
+	 * runtime's event loop. */
 	stepNow(): void {
 		if (this._terminalFailure != null) throw this._terminalFailure;
 		if (this._released || this._stepping || insideTurn()) return;
+		const parked = this._parkExited != null && !this.parkWantsExit();
+		if (parked && this._passSpent) return;
 		this._stepping = true;
 		// Whether any step observed work. This is the loop tier's one step/drain
 		// funnel, the park task, `scheduleStep`, the progress clock, and the close
@@ -160,7 +188,15 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		let progressed = false;
 		try {
 			const host = this._wrapper;
+			let steps = 0;
 			while (true) {
+				if (parked && steps === BINDING_LOOP_STEP_BURST) {
+					// Without the wake the parker may not run the rest, so a
+					// refusal fails this pass as a refused step does.
+					checkDriver(loopS.glowcap_driver_wake(this._h));
+					this._passSpent = true;
+					break;
+				}
 				// The head of the byte-fed kick, one tier up: run parked releases and
 				// reclaimed-import releases before every step, so a dropped `Ref`'s
 				// op:gc-exports flushes before another wire turn can run.
@@ -177,6 +213,7 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 				}
 				if (rc === WOULD_BLOCK) break;
 				checkDriver(rc);
+				steps += 1;
 				progressed = true;
 				const events = this._popEvents();
 				host?.drainParkedReleases();

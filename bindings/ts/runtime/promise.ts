@@ -151,9 +151,9 @@ export async function awaitMinted(
 
 /** Finish a native fetch without leaving rejected capability occurrences
  * ownerless. Valid results retain the fetching operation's release policy. */
-export function finishFetch(result: Argument, label: string, owner: UnexposedOutcomeOwner): Ref {
+export function finishFetch(result: Argument, operation: FetchFailed["operation"], owner: UnexposedOutcomeOwner): Ref {
 	if (isReference(result)) return result;
-	const failure = new FetchFailed(label);
+	const failure = new FetchFailed(operation);
 	try {
 		owner.discardGcArgument(result);
 	} catch (cleanup) {
@@ -165,11 +165,11 @@ export function finishFetch(result: Argument, label: string, owner: UnexposedOut
 /** The one mint/await/classify body under `fetch` and `enliven`: mint the
  * host vow with `mint`, drive the inbound loop for its completion, and
  * classify the settled value: anything but a live capability rejects with
- * `FetchFailed(label)`. */
+ * `FetchFailed(operation)`. */
 export async function fetchLike(
 	h: MintAwaitHandle,
 	swiss: Uint8Array,
-	label: string,
+	operation: FetchFailed["operation"],
 	mint: (
 		session: Ptr,
 		swiss: BufferSource,
@@ -184,7 +184,7 @@ export async function fetchLike(
 	checkHost(mint(h.ptr, ab(swiss), BigInt(swiss.length), ab(out)));
 	const vow = outU64(out);
 	const result = await awaitMinted(h, vow, trackGc);
-	return finishFetch(result, label, h.hostOwner);
+	return finishFetch(result, operation, h.hostOwner);
 }
 
 /** Adopt a freshly minted Host vow into one public wrapper. Registration,

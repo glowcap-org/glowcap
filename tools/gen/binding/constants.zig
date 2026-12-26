@@ -19,6 +19,7 @@ const co = @import("c_abi_net_transport_onion");
 const cr = @import("c_abi_net_transport_relay");
 const model = @import("model");
 const binding_policy = @import("binding_policy");
+
 const omissions = @import("constant_omissions.zig");
 
 const Output = @import("output").Output;
@@ -248,6 +249,7 @@ const constants = [_]Const{
     con("DRIVER_DEFAULT_HANDSHAKE_MS", cdr, "GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS", .uint, null),
     con("DRIVER_DEFAULT_LISTENER_SETUP_MS", cdr, "GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS", .uint, null),
     con("DRIVER_DEFAULT_SETTLE_MS", cdr, "GLOWCAP_DRIVER_DEFAULT_SETTLE_MS", .uint, null),
+    con("DRIVER_TRANSPORT_CLOSE_MS", cdr, "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS", .uint, null),
     con("DRIVER_DEFAULT_BUSY_POLL_NS", cdr, "GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS", .u64, null),
     con("DRIVER_MAX_BUSY_POLL_NS", cdr, "GLOWCAP_DRIVER_MAX_BUSY_POLL_NS", .u64, null),
     con("DRIVER_EVENT_OPENED", cdr, "GLOWCAP_DRIVER_EVENT_OPENED", .uint, null),
@@ -318,6 +320,7 @@ const constants = [_]Const{
     // Binding-only policy shared by async bindings.
     policy("BINDING_UNOBSERVED_OUTCOME_CAP", binding_policy.unobserved_outcome_cap.value, .usize),
     policy("BINDING_READINESS_DRAIN_CAP", binding_policy.readiness_drain_cap.value, .usize),
+    policy("BINDING_LOOP_STEP_BURST", binding_policy.loop_step_burst.value, .usize),
     policy("BINDING_STREAM_READ_CHUNK_BYTES", binding_policy.stream_read_chunk_bytes.value, .usize),
     con("BINDING_IROH_READ_CHUNK_BYTES", ci, "GLOWCAP_IROH_READ_CHUNK_BYTES", .usize, null),
     policy("BINDING_TRACE_PAYLOAD_CAP_BYTES", binding_policy.trace_payload_cap_bytes.value, .usize),
@@ -333,6 +336,7 @@ const constants = [_]Const{
     policy("BINDING_WEBSOCKET_DRAIN_POLL_MS", binding_policy.websocket_drain_poll_ms.value, .usize),
     policy("BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS", binding_policy.websocket_close_timeout_ms.value, .usize),
     policy("BINDING_BROWSER_CHANNEL_CLOSE_TIMEOUT_MS", binding_policy.browser_channel_close_timeout_ms.value, .usize),
+    policy("BINDING_BEHAVIOR_TASK_CAP", binding_policy.behavior_task_cap.value, .usize),
     policy("BINDING_WEBSOCKET_INBOUND_HIGH_WATER_BYTES", binding_policy.websocket_inbound_high_water_bytes.value, .usize),
     policy("BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES", binding_policy.browser_channel_max_queued_messages.value, .usize),
 };

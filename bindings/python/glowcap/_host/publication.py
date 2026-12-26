@@ -105,7 +105,7 @@ class _PublicationMixin(HostMixinBase):
                 self.raw, _captp_version_id(captp_version), ptr, len(swiss), ctypes.byref(out)
             )
         _check_host(code)
-        return await self._await_host_capability(out.value, sturdyref)
+        return await self._await_host_capability(out.value, "enliven")
 
     async def fetch_at(self, locator, name: str) -> Ref:
         """Fetch ``name`` at a typed locator through this Host's profile."""
@@ -118,13 +118,13 @@ class _PublicationMixin(HostMixinBase):
             _check_host(
                 _host.glowcap_host_fetch_at(self.raw, owned.borrow_view(), ptr, len(encoded), ctypes.byref(out))
             )
-        return await self._await_host_capability(out.value, name)
+        return await self._await_host_capability(out.value, "fetch")
 
-    async def _await_host_capability(self, vow: int, subject: str) -> Ref:
+    async def _await_host_capability(self, vow: int, operation: str) -> Ref:
         from .._promise import _await_minted, _classify_live_ref
 
         result = await _await_minted(self, vow, track_gc=False)
-        return _classify_live_ref(self._gc, result, subject)
+        return _classify_live_ref(self._gc, result, operation)
 
     def set_advertised_locator(self, locator) -> None:
         """Retain a validated clone of this Host's complete location."""
@@ -318,7 +318,9 @@ class _PublicationMixin(HostMixinBase):
 
     def _ffi_behavior_released(self, ctx: int) -> None:
         """The library freed an FFI-owned registration: its actor is gone."""
-        self._behavior_entries.pop(ctx, None)
+        entry = self._behavior_entries.pop(ctx, None)
+        if entry is not None and entry.hosted_id is not None and self._hosted.get(entry.hosted_id) == ctx:
+            del self._hosted[entry.hosted_id]
 
     def _unregister_behavior(self, ctx: int) -> None:
         """Undo a refused callback mint before it joins Host authority.

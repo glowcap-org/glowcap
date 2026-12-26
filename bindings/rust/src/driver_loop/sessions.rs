@@ -69,7 +69,7 @@ impl LoopShared {
 			if !self.listeners.borrow().contains(&listener) && !self.closing_listeners.borrow().contains(&listener) {
 				return Ok(());
 			}
-			self.schedule_step();
+			self.schedule_step()?;
 			notified.await;
 		}
 	}
@@ -100,7 +100,7 @@ impl LoopShared {
 		} else {
 			self.closing_listeners.borrow_mut().insert(listener);
 			self.note_step_activity();
-			self.schedule_step();
+			self.schedule_step_or_record();
 		}
 		Ok(())
 	}

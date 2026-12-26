@@ -299,6 +299,7 @@ pub const groups = [_]Group{
             kdr("DRIVER_DEFAULT_HANDSHAKE_MS", "GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS"),
             kdr("DRIVER_DEFAULT_LISTENER_SETUP_MS", "GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS"),
             kdr("DRIVER_DEFAULT_SETTLE_MS", "GLOWCAP_DRIVER_DEFAULT_SETTLE_MS"),
+            kdr("DRIVER_TRANSPORT_CLOSE_MS", "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS"),
             kdr("DRIVER_DEFAULT_BUSY_POLL_NS", "GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS"),
             kdr("DRIVER_MAX_BUSY_POLL_NS", "GLOWCAP_DRIVER_MAX_BUSY_POLL_NS"),
         },
@@ -468,6 +469,7 @@ pub const groups = [_]Group{
         .entries = &.{
             kp("BINDING_UNOBSERVED_OUTCOME_CAP", "unobserved_outcome_cap"),
             kp("BINDING_READINESS_DRAIN_CAP", "readiness_drain_cap"),
+            kp("BINDING_LOOP_STEP_BURST", "loop_step_burst"),
             kp("BINDING_STREAM_READ_CHUNK_BYTES", "stream_read_chunk_bytes"),
             kp("BINDING_TRACE_PAYLOAD_CAP_BYTES", "trace_payload_cap_bytes"),
             kp("BINDING_SECONDARY_FAILURE_CAP", "secondary_failure_cap"),
@@ -481,6 +483,7 @@ pub const groups = [_]Group{
             kp("BINDING_WEBSOCKET_SEND_HIGH_WATER_BYTES", "websocket_send_high_water_bytes"),
             kp("BINDING_WEBSOCKET_DRAIN_POLL_MS", "websocket_drain_poll_ms"),
             kp("BINDING_WEBSOCKET_CLOSE_TIMEOUT_MS", "websocket_close_timeout_ms"),
+            kp("BINDING_BEHAVIOR_TASK_CAP", "behavior_task_cap"),
             kp("BINDING_WEBSOCKET_INBOUND_HIGH_WATER_BYTES", "websocket_inbound_high_water_bytes"),
             kp("BINDING_BROWSER_CHANNEL_MAX_QUEUED_MESSAGES", "browser_channel_max_queued_messages"),
         },

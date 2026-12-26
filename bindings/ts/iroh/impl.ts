@@ -82,7 +82,10 @@ export function provider(config: IrohConfig): import("@glowcap/runtime").DriverP
 export function connector(config: IrohConfig): Connector {
 	return new Connector([TRANSPORT_IROH], async (host, loc, request) => {
 		const directAddresses = stringHint(loc, HINT_DIRECT_ADDRESSES) ?? "";
-		const reachability = request.redeem && directAddresses.length > 0 ? Reachability.Direct : config.reachability;
+		// A redeem that carries addresses dials them directly. Every other
+		// setting is the caller's and reaches the endpoint unchanged.
+		const { signal: _listenerSignal, ...endpoint } = config;
+		if (request.redeem && directAddresses.length > 0) endpoint.reachability = Reachability.Direct;
 		const signals = [config.signal, request.signal].filter(
 			(value): value is AbortSignal => value != null,
 		);
@@ -90,7 +93,7 @@ export function connector(config: IrohConfig): Connector {
 		return await _connectIroh(
 			loc.designator,
 			directAddresses,
-			reachability,
+			endpoint,
 			host,
 			request.handshakeTimeoutMs,
 			signal,
@@ -101,8 +104,8 @@ export function connector(config: IrohConfig): Connector {
 
 /** Binding-internal iroh dial behind the core's `connect(locator)`. Application
  * code dials through `connect(locator, { reachability, host })` only. The local
- * endpoint is ephemeral and released with the connection. `reachability` is
- * required. Needs the iroh ABI library (`zig build iroh-abi`).
+ * endpoint is ephemeral, opened with all of `config`, and released with the
+ * connection. Needs the iroh ABI library (`zig build iroh-abi`).
  *
  * `handshakeTimeoutMs` bounds the OCapN handshake only. The dial is one
  * transport attempt, finished by the time the channel exists, so a slow
@@ -112,14 +115,14 @@ export function connector(config: IrohConfig): Connector {
 export async function _connectIroh(
 	nodeId: string,
 	directAddresses: string,
-	reachability: Reachability,
+	config: IrohConfig,
 	host: Host = new Host(),
 	handshakeTimeoutMs: number | null = HANDSHAKE_TIMEOUT_MS,
 	signal?: AbortSignal,
 	pendingDial?: ConnectorRequest["pendingDial"],
 ): Promise<Session> {
 	if (signal?.aborted) throw new GlowcapError(CLOSED, "host released while dialing");
-	const netlayer = await IrohNetlayer.open({ reachability }, undefined, signal);
+	const netlayer = await IrohNetlayer.open(config, undefined, signal);
 	if (signal?.aborted) {
 		await netlayer.release();
 		throw new GlowcapError(CLOSED, "host released while dialing");

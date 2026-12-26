@@ -33,6 +33,11 @@
 ;; self-deadlock on the gate it already holds.
 (struct async-transport (write-frame! flush! read-some! close!))
 
+;; A transport whose `close!` can wait on a partner that reads nothing.
+;; `abort!` drops unwritten bytes, and it ends a write or close parked on them.
+;; A transport that declares none ends its parked write in `close!`.
+(struct abortable-transport async-transport (abort!))
+
 ;; The per-session pump state `session` builds on: the transport carrying
 ;; the bytes, the single-reader gate (`reader` boxes the thread
 ;; reading the stream, so two green threads never interleave reads), the
@@ -56,25 +61,37 @@
 ;; together (both yield to the scheduler); close shuts both ports.
 ;; Leave the ports on Racket's TCP default (`'block`): since 8.8.0.8 that mode
 ;; sets TCP_NODELAY. `'none` would re-enable Nagle; `flush!` is what pushes.
-(define (port-transport in out)
+;; `connection` is the custodian that owns socket ports. Closing a socket port
+;; can wait on the bytes it still holds, and a parked write then waits with it.
+;; The custodian's shutdown ends both. Pipe ports need none, since closing one
+;; ends its parked write.
+(define (port-transport in out #:custodian [connection #f])
   (define (read-avail)
     (define buf (make-bytes BINDING-STREAM-READ-CHUNK-BYTES))
     (define n (read-bytes-avail! buf in))
     (if (eof-object? n) eof (subbytes buf 0 n)))
-  (async-transport
-   (lambda (frame) (write-bytes frame out))
-   (lambda () (flush-output out))
-   (lambda (wake-evt)
-     ;; Bytes always beat wake: `sync` among ready events is nondeterministic,
-     ;; so a posted progress evt can starve an input port that already holds
-     ;; the partner's reply (CLIENT_TIMEOUT, serve still alive). Recheck after
-     ;; wake for the same reason: both can become ready together.
-     (cond
-       [(byte-ready? in) (read-avail)]
-       [else
-        (define ready (sync in wake-evt))
-        (cond
-          [(eq? ready in) (read-avail)]
-          [(byte-ready? in) (read-avail)]
-          [else 'woke])]))
-   (lambda () (close-output-port out) (close-input-port in))))
+  (define (write-frame! frame) (write-bytes frame out))
+  (define (flush!) (flush-output out))
+  (define (read-some! wake-evt)
+    ;; Bytes always beat wake: `sync` among ready events is nondeterministic,
+    ;; so a posted progress evt can starve an input port that already holds
+    ;; the partner's reply (CLIENT_TIMEOUT, serve still alive). Recheck after
+    ;; wake for the same reason: both can become ready together.
+    (cond
+      [(byte-ready? in) (read-avail)]
+      [else
+       (define ready (sync in wake-evt))
+       (cond
+         [(eq? ready in) (read-avail)]
+         [(byte-ready? in) (read-avail)]
+         [else 'woke])]))
+  (define (close-ports!) (close-output-port out) (close-input-port in))
+  (cond
+    [connection
+     (define (abort!) (custodian-shutdown-all connection))
+     ;; A live custodian stays registered with its parent, so an ordinary
+     ;; close shuts it down too.
+     (abortable-transport write-frame! flush! read-some!
+                          (lambda () (dynamic-wind void close-ports! abort!))
+                          abort!)]
+    [else (async-transport write-frame! flush! read-some! close-ports!)]))

@@ -98,7 +98,8 @@
 ;; collector reclaims it, so the partner can release the matching export.
 ;; Collection follows the collector's schedule; once parked, every release
 ;; remains owned until FFI commit. Fresh and cached session-enliven results
-;; each own an application retain. Locally minted capabilities stay outside this seam.
+;; each own an application retain. A spawned actor's reference is owned whether
+;; or not the session opted in, and a publication's is never tracked.
 ;; Returns the session for chaining.
 (define (session-with-gc! c)
   (hash-set! gc-enabled-connections c #t)

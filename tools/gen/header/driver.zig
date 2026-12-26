@@ -60,6 +60,7 @@ const Spec = struct {
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS", .doc = "Default GlowcapDriverOptions.handshake_ms." },
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS", .doc = "Default GlowcapDriverOptions.listener_setup_ms." },
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_SETTLE_MS", .doc = "Default GlowcapDriverOptions.settle_ms." },
+        .{ .name = "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS", .doc = "Milliseconds a closed session's partner has to read its final frames before the loop ends the transport." },
         .{ .name = "GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS", .doc = "Default GlowcapDriverOptions.busy_poll_ns." },
         .{ .name = "GLOWCAP_DRIVER_MAX_BUSY_POLL_NS", .doc = "Longest GlowcapDriverOptions.busy_poll_ns the loop adopts; a longer window is refused." },
         .{ .name = "GLOWCAP_DRIVER_EVENT_OPENED", .doc = "GlowcapDriverEvent.kind: dial or external adoption reached an open session." },
@@ -90,6 +91,7 @@ const emitted_consts = [_][]const u8{
     "GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS",
     "GLOWCAP_DRIVER_DEFAULT_LISTENER_SETUP_MS",
     "GLOWCAP_DRIVER_DEFAULT_SETTLE_MS",
+    "GLOWCAP_DRIVER_TRANSPORT_CLOSE_MS",
     "GLOWCAP_DRIVER_DEFAULT_BUSY_POLL_NS",
     "GLOWCAP_DRIVER_MAX_BUSY_POLL_NS",
     "GLOWCAP_DRIVER_EVENT_OPENED",
@@ -235,7 +237,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try E.emitFn(&b, gpa, "glowcap_driver_listener_select", &.{ "loop", "listener" }, "Select this listener locator as the Host's acceptable location. A connection\nthat arrives while the Host has no selected location is closed.");
     try E.emitFn(&b, gpa, "glowcap_driver_listener_close", &.{ "loop", "listener", "out_failure" }, "Stop one listener and remove its advertised locator without releasing the\nloop or accepted session handles. GLOWCAP_ERR_WOULD_BLOCK means stop is committed\nbut still pending: keep stepping, then retry after successful retirement or\nconsume LISTENER_FAILED for the exact asynchronous chain. out_failure must\nidentify the current version/layout and receives a synchronous stop/cancellation\nchain.");
     try E.emitFn(&b, gpa, "glowcap_driver_readiness_fd", &.{ "loop", "out_fd" }, "Return the loop-owned descriptor on which the embedder parks.");
-    try E.emitFn(&b, gpa, "glowcap_driver_step", &.{ "loop", "timeout_ms" }, "Advance listeners, in-flight opens, wires, Host actions, and handshakes.\nGLOWCAP_OK means immediate work was observed or an event remains queued;\nGLOWCAP_ERR_WOULD_BLOCK means the loop is drained after the requested wait.\nEdge-triggered embedders call until WOULD_BLOCK before clearing readiness.\nDrain events after every call that returns GLOWCAP_OK. After admission, any\nother result is terminal. Later steps and consuming release preserve its cause.\nA null handle, wrong thread, or reentrant call is refused before admission.");
+    try E.emitFn(&b, gpa, "glowcap_driver_step", &.{ "loop", "timeout_ms" }, "Advance listeners, in-flight opens, wires, Host actions, and handshakes.\nGLOWCAP_OK means immediate work was observed or an event remains queued;\nGLOWCAP_ERR_WOULD_BLOCK means the loop is drained after the requested wait.\nEdge-triggered embedders call until WOULD_BLOCK before clearing readiness,\nor stop early and post glowcap_driver_wake first.\nDrain events after every call that returns GLOWCAP_OK. After admission, any\nother result is terminal. Later steps and consuming release preserve its cause.\nA null handle, wrong thread, or reentrant call is refused before admission.");
     try E.emitFn(&b, gpa, "glowcap_driver_detach_thread", &.{"loop"}, "End the current thread's exclusive claim at a quiescent handoff boundary.");
     try E.emitFn(&b, gpa, "glowcap_driver_wake", &.{"loop"}, "Wake a parked loop from any thread. The caller keeps the loop alive until each\nwake returns and synchronizes every waking thread before release. A refusal\nduring release teardown neither extends the handle's lifetime nor makes\nconcurrent final destruction safe.");
     try E.emitFn(&b, gpa, "glowcap_driver_next_event", &.{ "loop", "out" }, "Pop one event, or GLOWCAP_ERR_WOULD_BLOCK. Borrowed views last until the\nnext pop.");

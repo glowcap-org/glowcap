@@ -292,6 +292,8 @@ class WebrtcSurfaceTests(unittest.TestCase):
         self.assertEqual(records[0].url_count, 1)
         self.assertEqual(records[0].username.len, 4)
         self.assertEqual(records[0].credential.len, 6)
+        self.assertNotIn("secret", repr(server))
+        self.assertNotIn("seed-bytes", repr(webrtc.ListenOptions(seed=b"seed-bytes")))
 
 
 if __name__ == "__main__":

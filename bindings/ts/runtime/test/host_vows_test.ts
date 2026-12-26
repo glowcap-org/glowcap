@@ -1,11 +1,12 @@
-import { CLOSED, INTERNAL, INVALID_ARGUMENT } from "@glowcap/abi";
+import { BINDING_BEHAVIOR_TASK_CAP, CLOSED, HOST_ACTION_NEED_GIFT_ID, INTERNAL, INVALID_ARGUMENT } from "@glowcap/abi";
+import { runAction } from "../action.ts";
 import { FetchFailed, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import type { CloseOptions } from "../lifecycle.ts";
 import { awaitMinted, finishFetch, type PromiseFactoryHandle, promiseFor, RemotePromise } from "../promise.ts";
 import { type LoopChannel, Session } from "../session.ts";
-import { refFromId } from "../value.ts";
-import { assert, assertRejects } from "../../test/assert.ts";
+import { Forward, refFromId } from "../value.ts";
+import { assert, assertDeepEquals, assertEquals, assertRejects, deferred } from "../../test/assert.ts";
 
 async function assertRejectsCode(promise: Promise<unknown>, code: number): Promise<void> {
 	const error = await assertRejects(() => promise);
@@ -66,7 +67,7 @@ Deno.test("fetch cleanup failure remains secondary to invalid native result", ()
 	const cleanup = new Error("tracking refused");
 	let failed: unknown = null;
 	try {
-		finishFetch([], "invalid publication", {
+		finishFetch([], "fetch", {
 			discardGcArgument() {
 				throw cleanup;
 			},
@@ -364,6 +365,54 @@ Deno.test("an invalid Host close preserves background failure delivery", async (
 	assert(observed === failure, "refused close suppressed the active Host's background failure");
 });
 
+Deno.test("a tell past the running-behavior cap is refused before its behavior starts", async () => {
+	const host = new Host();
+	// Stands in for all but one of a cap's worth of told behaviors still running.
+	const count = host as unknown as { _toldRunning: number };
+	count._toldRunning = BINDING_BEHAVIOR_TASK_CAP - 1;
+	try {
+		const gate = deferred();
+		const started: (string | null)[] = [];
+		const actor = host.spawn(async (verb) => {
+			started.push(verb);
+			if (verb === "wait") await gate.promise;
+			if (verb === "fail") throw new Error("async sentinel");
+			return 7n;
+		});
+		const proxy = host.spawn((_verb, args) => new Forward(actor, "forwarded", args));
+		const thrower = host.spawn(() => {
+			throw new Error("sync sentinel");
+		});
+		host.tell(actor, "wait");
+		host.tell(actor, "refused");
+		await host.settleActions();
+		assertDeepEquals(started, ["wait"]);
+		assertEquals(count._toldRunning, BINDING_BEHAVIOR_TASK_CAP);
+		const failures = host.takeFailures();
+		assert(
+			failures.length === 1 && failures[0].operation === "tell.behavior" &&
+				failures[0].primaryMessage.includes("async behaviors are already running"),
+			`the refused tell reported ${failures.map((f) => `${f.operation}: ${f.primaryMessage}`).join()}`,
+		);
+
+		// An answered call has a caller to bound it, so the cap never refuses one.
+		assertEquals(await host.send(actor, "answered"), 7n);
+		assertEquals(await host.send(proxy, "any"), 7n);
+		await assertRejects(() => host.send(actor, "fail"), "async sentinel");
+		await assertRejects(() => host.send(thrower, "any"), "sync sentinel");
+		assertEquals(count._toldRunning, BINDING_BEHAVIOR_TASK_CAP);
+
+		gate.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assertEquals(count._toldRunning, BINDING_BEHAVIOR_TASK_CAP - 1);
+		host.tell(actor, "admitted");
+		await host.settleActions();
+		assertEquals(started.at(-1), "admitted");
+	} finally {
+		await host.close();
+	}
+});
+
 Deno.test("an inspected Host prints neither its seed nor a durable name", async () => {
 	const host = new Host(new Uint8Array(32).fill(167));
 	try {
@@ -374,4 +423,15 @@ Deno.test("an inspected Host prints neither its seed nor a durable name", async 
 	} finally {
 		await host.close();
 	}
+});
+
+Deno.test("a refused gift id belongs to its Host", async () => {
+	const host = new Host();
+	await host.close();
+	// The released Host refuses the gift id, as a handoff whose send failed does.
+	await runAction(host, { kind: HOST_ACTION_NEED_GIFT_ID, ticket: 1n });
+	const failures = host.takeFailures();
+	assert(failures.length === 1, `one failure was retained: ${failures.length}`);
+	assert(failures[0].operation === "handoff.gift", `operation: ${failures[0].operation}`);
+	assert(failures[0].layer === "binding", `layer: ${failures[0].layer}`);
 });

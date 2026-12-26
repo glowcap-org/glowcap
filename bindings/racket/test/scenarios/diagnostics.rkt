@@ -436,6 +436,11 @@
    #:captp-version 'v1_0))
 (expect (string=? "onion" (locator-transport (sturdyref-locator parsed-sturdyref)))
         "sturdyref locator transport survives parsing")
+(let ([printed (format "~s ~a ~v" parsed-sturdyref parsed-sturdyref (list parsed-sturdyref))])
+  (expect (and (regexp-match? #rx"wy46gxdw" printed)
+               (regexp-match? #rx"swissnum=<redacted>" printed)
+               (not (regexp-match? #rx"#\"" printed)))
+          "a printed sturdyref names its locator and leaves its swissnum out"))
 (expect (bytes=? (sturdyref-swissnum parsed-sturdyref)
                  (bytes #x79 #x08 #xcf #xe2 #x74 #x76 #xf1 #xf7
                         #xd7 #xe5 #xea #x0d #x08 #xae #x43 #x58

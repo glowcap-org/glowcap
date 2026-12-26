@@ -44,8 +44,8 @@ export class IrohServer {
 /** The runtime's peer-id dial arm in a browser: open the configured relay's
  * WebSocket for the locator and establish the session over that byte pipe.
  * Signature mirrors the FFI `_connectIroh(nodeId, directAddresses,
- * reachability, host, handshakeTimeoutMs)`; reachability is the relay's concern
- * here, so it is accepted and unused. The handshake bound is not: a relay that
+ * config, host, handshakeTimeoutMs)`; the endpoint is the relay's concern
+ * here, so its configuration is accepted and unused. The handshake bound is not: a relay that
  * accepts this socket and then never bridges anything is exactly the silent
  * partner the bound exists for, widened by the far dial the relay runs on this
  * socket's behalf. A caller that asked for no bound still gets none.
@@ -65,7 +65,7 @@ export class IrohServer {
 export async function _connectIroh(
 	nodeId: string,
 	directAddresses: string,
-	_reachability: unknown,
+	_config: unknown,
 	host?: unknown,
 	handshakeTimeoutMs?: number | null,
 ): Promise<unknown> {

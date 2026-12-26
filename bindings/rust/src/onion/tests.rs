@@ -407,3 +407,31 @@ fn a_malformed_designator_is_refused_before_dialing() {
 	};
 	assert_ne!(code, crate::sys::OK);
 }
+
+#[test]
+fn a_config_prints_without_its_secrets() {
+	let config = Config {
+		socks: "127.0.0.1:9050",
+		control: "127.0.0.1:9051",
+		auth: Auth::Password("hunter2"),
+		service_key: b"ED25519-V3:restoring",
+		forward: "",
+	};
+	let printed = format!("{config:?} {:?}", Auth::Cookie(b"cookie-bytes"));
+	assert!(
+		printed.contains("9051") && printed.contains("Password(<redacted>)"),
+		"{printed}"
+	);
+	assert!(printed.contains("Cookie(<redacted>)"), "{printed}");
+	for secret in ["hunter2", "restoring", "cookie-bytes", "104, 117"] {
+		assert!(!printed.contains(secret), "{printed}");
+	}
+	let fresh = format!(
+		"{:?}",
+		Config {
+			service_key: b"",
+			..config
+		}
+	);
+	assert!(fresh.contains("service_key: <empty>"), "{fresh}");
+}

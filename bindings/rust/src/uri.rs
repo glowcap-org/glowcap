@@ -12,7 +12,9 @@
 use std::collections::BTreeMap;
 
 use core::ffi::{c_int, c_uchar};
+use core::fmt;
 
+use crate::redact::Redacted;
 use crate::{CaptpVersion, Error, Result, check, sys};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,11 +73,21 @@ impl Locator {
 }
 
 /// A parsed OCapN sturdyref. The swissnum is authority, so it never collapses
-/// into a peer [`Locator`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// into a peer [`Locator`]. Its `Debug` output leaves the swissnum out for the
+/// same reason: whoever reads a log that holds it can use the capability.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SturdyRef {
 	pub locator: Locator,
 	pub swissnum: Vec<u8>,
+}
+
+impl fmt::Debug for SturdyRef {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("SturdyRef")
+			.field("locator", &self.locator)
+			.field("swissnum", &Redacted::of(&self.swissnum))
+			.finish()
+	}
 }
 
 impl Locator {
@@ -389,6 +401,25 @@ mod tests {
 	use super::format_sturdyref;
 	use super::{HintValue, HintWireForm, Locator, parse_sturdyref};
 	use crate::CaptpVersion;
+
+	#[test]
+	fn a_sturdyref_prints_without_its_swissnum() {
+		let sturdyref = super::SturdyRef {
+			locator: Locator {
+				transport: "test".to_string(),
+				designator: "peer".to_string(),
+				hints: BTreeMap::new(),
+				hint_wire_form: HintWireForm::Map,
+			},
+			swissnum: b"authority".to_vec(),
+		};
+		let printed = format!("{sturdyref:?}");
+		assert!(printed.contains("peer") && printed.contains("<redacted>"), "{printed}");
+		assert!(
+			!printed.contains("authority") && !printed.contains("97, 117"),
+			"{printed}"
+		);
+	}
 
 	#[test]
 	fn string_hint_distinguishes_absence_from_a_type_mismatch() {

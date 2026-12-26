@@ -21,7 +21,7 @@ import {
 	SESSION_LIMIT_OPTIONS_ABI_VERSION,
 } from "@glowcap/abi";
 import { refStruct } from "../abi_value.ts";
-import { checkHost, GlowcapError } from "../errors.ts";
+import { checkHost, type FetchFailed, GlowcapError } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { L } from "../internal/layout.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
@@ -108,7 +108,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 					ab(out),
 				),
 		);
-		return await this.#awaitHostCapability(new DataView(out.buffer).getBigUint64(0, true), sturdyref);
+		return await this.#awaitHostCapability(new DataView(out.buffer).getBigUint64(0, true), "enliven");
 	}
 
 	/** Fetch a named publication at `locator`, selecting an existing session or
@@ -128,14 +128,14 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 					ab(out),
 				),
 			));
-		return await this.#awaitHostCapability(new DataView(out.buffer).getBigUint64(0, true), name);
+		return await this.#awaitHostCapability(new DataView(out.buffer).getBigUint64(0, true), "fetch");
 	}
 
-	async #awaitHostCapability(vow: bigint, subject: string): Promise<Ref> {
+	async #awaitHostCapability(vow: bigint, operation: FetchFailed["operation"]): Promise<Ref> {
 		this.vowMinted(vow);
 		try {
 			await this.kickActions();
-			return finishFetch(await this.awaitVow(vow), subject, this);
+			return finishFetch(await this.awaitVow(vow), operation, this);
 		} finally {
 			this._gc.parkVow(vow);
 		}
@@ -433,6 +433,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	/** FFI `HostedActor.free`: forget the JS owner exactly when its actor's
 	 * final alias/export/gift root is gone. */
 	ffiBehaviorReleased(ctx: bigint): void {
+		const hostedId = this._behaviorEntries.get(ctx)?.hostedId;
+		if (hostedId !== undefined && this.hosted.get(hostedId) === ctx) this.hosted.delete(hostedId);
 		this._behaviorEntries.delete(ctx);
 		this._finalizerState.behaviorIds.delete(ctx);
 		for (const [name, held] of this._publications) {
@@ -534,6 +536,13 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		this._sessionRetirements.add(retirement);
 		// The host close barrier joins `_sessionRetirements` and claims the result.
 		void settled(retirement);
+	}
+
+	/** Give a session's failed ending to the Host close that is waiting for it.
+	 * A session that ends while its Host stays open reports to its own callers.
+	 * Binding-internal. */
+	recordRetirementFailure(failure: unknown): void {
+		if (this._releaseStarted) this.recordBackgroundFailure(failure);
 	}
 
 	/** Stop tracking this released wrapper. FFI addresses may be recycled;

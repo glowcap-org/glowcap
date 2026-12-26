@@ -71,6 +71,7 @@ class Session(_LifecycleMixin, _VerbsMixin):
         self._close_request_signature: tuple[int, int, int] | None = None
         self._transport_lost = False
         self._transport_close_started = False
+        self._close_deadline: asyncio.TimerHandle | None = None
         # FFI byte-fed progress is a child effect of the terminal
         # coordinator and must outlive cancellation of any one close waiter.
         self._close_task: asyncio.Task[None] | None = None
@@ -307,6 +308,7 @@ class Session(_LifecycleMixin, _VerbsMixin):
         """Have the writer drain what the core queued ahead of a CLOSE
         action, then retire the session and settle an explicit close with
         ``result``. Binding-internal."""
+        self._arm_close_deadline()
         self._outbound.close_after_flush(result)
 
     def _writer_wrote(self) -> None:

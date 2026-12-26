@@ -52,6 +52,7 @@ from scenarios import (
     host_lifecycle,
     iroh_failures,
     lifecycle,
+    loop_fairness,
     reference_ownership,
     runtime,
     transports,
@@ -150,6 +151,8 @@ def main() -> int:
     print("python test OK: an interrupted iroh transport close runs every step in order")
     asyncio.run(failures._local_tell_failure_belongs_to_host())
     print("python test OK: local tell failure enters its Host diagnostic seam")
+    asyncio.run(failures._refused_gift_id_belongs_to_host())
+    print("python test OK: a refused gift id enters its Host diagnostic seam")
     failures._interrupt_during_lease_join_still_releases_once()
     print("python test OK: an interrupted lease join still releases the handle once")
     failures._netlayer_joins_children_after_failure()
@@ -161,6 +164,7 @@ def main() -> int:
     allocator_failures._callback_exceptions_are_contained()
     print("python test OK: allocator callback exceptions stay nonfatal and observable")
     driver_release.run()
+    loop_fairness.run()
     print("python test OK: refused live driver releases stay owned and recur")
     runtime.run_managed(runtime._missing_connector_retains_cause())
     runtime.run_managed(runtime._connector_install_is_transactional())
@@ -192,6 +196,8 @@ def main() -> int:
     )
     formatted_sturdyref = format_sturdyref(tcp.locator("127.0.0.1", 9045), b"durable:0123456789abcdef", "next")
     assert parse_sturdyref(formatted_sturdyref, "next").swissnum == b"durable:0123456789abcdef"
+    printed_sturdyref = repr(parse_sturdyref(formatted_sturdyref, "next"))
+    assert "9045" in printed_sturdyref and "durable" not in printed_sturdyref, printed_sturdyref
 
     try:
         Ref(1)

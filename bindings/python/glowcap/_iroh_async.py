@@ -34,7 +34,7 @@ def connector(config: IrohConfig) -> Connector:
         direct = locator.hints.get(HINT_DIRECT_ADDRESSES, "")
         if not isinstance(direct, str):
             raise GlowcapError(_ERR_INVALID_ARGUMENT, "iroh direct-addresses hint must be text")
-        channel, proof = await _open_byte_channel(locator.designator, direct, config.reachability)
+        channel, proof = await _open_byte_channel(locator.designator, direct, config)
         from ._session import Session
 
         return await Session.establish_dialed_locator(
@@ -394,15 +394,16 @@ class _IrohTransport:
 
 
 async def _open_byte_channel(
-    node_id: str, direct_addresses: str, reachability: int | Reachability, worker_threads: int | None = None
+    node_id: str, direct_addresses: str, config: IrohConfig
 ) -> tuple[_IrohTransport, str | None]:
-    """Open one runtime-owned iroh channel and return its remote proof.
+    """Open one runtime-owned iroh channel on an endpoint opened with all of
+    ``config``, and return its remote proof.
 
     One transport attempt. A dial staged through the driver loop retries
     transient faults on the runtime's ``GLOWCAP_DISCOVERY_DIAL_*`` budget
     (ADR-0018); a raw transport dial raises its first fault.
     """
-    netlayer = await IrohNetlayer.open(IrohConfig(reachability, worker_threads=worker_threads))
+    netlayer = await IrohNetlayer.open(config)
     loop = _IrohLoop(netlayer)
     loop.start()
     try:
@@ -438,7 +439,7 @@ async def dial_locator_for_relay(locator: str, reachability: int | Reachability)
     if not isinstance(direct_addresses, str):
         raise ValueError("iroh direct-addresses hint must be a string")
 
-    channel, _proof = await _open_byte_channel(node_id, direct_addresses, reachability, worker_threads=1)
+    channel, _proof = await _open_byte_channel(node_id, direct_addresses, IrohConfig(reachability, worker_threads=1))
     return channel
 
 

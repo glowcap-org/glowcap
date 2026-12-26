@@ -541,7 +541,7 @@
       (with-handlers ([exn:fail:glowcap? values])
         (dial-byte-transport (make-string 64 #\a)
                              (format "127.0.0.1:~a" silent-port)
-                             IROH-REACH-DIRECT)
+                             (make-iroh-config IROH-REACH-DIRECT))
         'connected)))
   (define elapsed (- (current-inexact-milliseconds) started))
   (expect (and (exn:fail:glowcap? failure)
@@ -594,3 +594,25 @@
   (thread-wait acceptor)
   (server-close! squatter))
 (printf "racket test OK: serving an already released session never reads its handle\n")
+
+;; An actor that tells itself keeps every driver step productive. A waiting
+;; send on the same Host still answers, because a drain is one bounded pass
+;; and the send reads its answer between passes.
+(let* ([storm-host (make-fresh-host)]
+       [storm-server (listen "127.0.0.1" 0 #:host storm-host)]
+       [storm-ends (+ (current-inexact-milliseconds) 2000)]
+       [own #f]
+       [probe (host-spawn storm-host (lambda (method . args) "answered"))])
+  (set! own
+        (host-spawn storm-host
+                    (lambda (method . args)
+                      (when (< (current-inexact-milliseconds) storm-ends)
+                        (host-tell storm-host own 'again))
+                      (void))))
+  (host-tell storm-host own 'again)
+  (expect (equal? "answered" (host-send storm-host probe 'ask)) "the storm Host answers a send")
+  (expect (< (current-inexact-milliseconds) (- storm-ends 1000))
+          "a waiting send returned only after the driver loop went idle")
+  (server-close! storm-server)
+  (host-close! storm-host))
+(printf "racket test OK: a driver loop that never goes idle still answers a waiting send\n")

@@ -1,9 +1,18 @@
 // One state owner for the public Session. The pump, writer, vow waits, and
 // hosting operations borrow this object directly; no per-operation adapters.
 
-import { CLOSED, HANDSHAKE_TIMEOUT_MS, HOST_OUTBOUND_PREFIX_CAP, INVALID_ARGUMENT, OK, TIMEOUT } from "@glowcap/abi";
+import {
+	CLOSED,
+	DRIVER_TRANSPORT_CLOSE_MS,
+	HANDSHAKE_TIMEOUT_MS,
+	HOST_OUTBOUND_PREFIX_CAP,
+	INVALID_ARGUMENT,
+	OK,
+	TIMEOUT,
+} from "@glowcap/abi";
 import { type AbortDetail, checkHost, GlowcapError, type PartnerAbort, retainSecondaryFailure } from "../errors.ts";
 import type { Host } from "../host.ts";
+import { recordProcessBindingFailure } from "../context.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { ab } from "../internal/seam.ts";
@@ -24,7 +33,7 @@ import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
 import { type BehaviorEntry, type HostingHandle, insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
-import type { Argument, SessionProfile } from "../value.ts";
+import type { Argument, Ref, SessionProfile } from "../value.ts";
 import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
 import { Outbound, type WriterOwner } from "./writer.ts";
 
@@ -60,6 +69,9 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	// Once inbound EOF/read/protocol failure owns teardown, a failed attempt to
 	// write cleanup onto that known-dead stream is secondary, not a new cause.
 	#transportLost = false;
+	// Armed when the core delivers this session's CLOSE and cleared when the
+	// writer commits it.
+	#closeDeadline: ReturnType<typeof setTimeout> | null = null;
 	// Fired synchronously at the transport-retirement boundary. Applications
 	// that own connection-indexed state use this instead of discovering a dead
 	// session through a later failed send.
@@ -163,8 +175,11 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	recordBackgroundFailure(failure: unknown): void {
 		this.#host.recordBackgroundFailure(failure);
 	}
-	registerBehavior(entry: BehaviorEntry): bigint {
-		return this.#host.registerHostedBehavior(entry);
+	registerBehavior(entry: BehaviorEntry, ffiOwned = false): bigint {
+		return this.#host.registerHostedBehavior(entry, ffiOwned);
+	}
+	adoptOwnedRef(id: bigint): Ref {
+		return this.#host.adoptOwnedRef(id);
 	}
 	unregisterBehavior(id: bigint): void {
 		this.#host.unregisterHostedBehavior(id);
@@ -259,6 +274,21 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	closeAfterFlush(result: number): void {
+		// The writer's last pass waits for the partner to read. A partner that
+		// stops reading would hold this session and every close that joins it,
+		// so the wait ends at the deadline and the channel's `close` stops the
+		// parked write. A loop-backed session's driver keeps the same deadline.
+		if (this.#closeDeadline === null && !isLoopChannel(this.#transport)) {
+			this.#closeDeadline = setTimeout(() => {
+				const failure = new GlowcapError(
+					TIMEOUT,
+					"the partner did not read the session's close before its deadline",
+				);
+				this.recordWireFailure(failure);
+				this.#host.recordRetirementFailure(failure);
+				void settled(this.closeTransport());
+			}, DRIVER_TRANSPORT_CLOSE_MS);
+		}
 		this.#outbound.closeAfterFlush(result);
 	}
 
@@ -442,6 +472,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	finishClose(result: number): void {
+		if (this.#closeDeadline !== null) clearTimeout(this.#closeDeadline);
 		const resolve = this.#closeResolve;
 		const reject = this.#closeReject;
 		this.#closeResolve = null;
@@ -463,6 +494,34 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		}
 	}
 
+	/** Close the channel now and settle with its outcome, or refuse with
+	 * TIMEOUT at the deadline: every close joins this promise, so a channel
+	 * whose own `close` never settles would hold them all. A refusal after the
+	 * deadline has no caller left and is recorded. A loop-backed session's
+	 * driver keeps the deadline instead. */
+	async #closeChannel(): Promise<void> {
+		const transport = this.#transport;
+		const closing = transport.close();
+		if (closing == null || isLoopChannel(transport)) return closing;
+		let expired = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const deadline = new Promise<void>((_resolve, reject) => {
+			timer = setTimeout(() => {
+				expired = true;
+				reject(new GlowcapError(TIMEOUT, "the channel did not finish closing before its deadline"));
+			}, DRIVER_TRANSPORT_CLOSE_MS);
+		});
+		const observed = closing.catch((error: unknown) => {
+			if (!expired) throw error;
+			recordProcessBindingFailure("session.channel.late-close", error);
+		});
+		try {
+			await Promise.race([observed, deadline]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	ffiOwnerDidRelease(): Promise<void> {
 		if (this.#released) return this.#transportClose ?? Promise.resolve();
 		this.#closing = true;
@@ -473,11 +532,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		this.#ptr = NULL;
 		this.#host.unregisterSession(ptr, this.#session);
 		if (this.#transportClose == null) {
-			try {
-				this.#transportClose = Promise.resolve(this.#transport.close());
-			} catch (error) {
-				this.#transportClose = Promise.reject(error);
-			}
+			this.#transportClose = this.#closeChannel();
 			this.#host.trackSessionRetirement(this.#transportClose);
 		}
 		this.#notifyCloseListeners();
@@ -497,11 +552,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		this.#closing = true;
 		this.#outbound.stop();
 		if (this.#transportClose == null) {
-			try {
-				this.#transportClose = Promise.resolve(this.#transport.close());
-			} catch (error) {
-				this.#transportClose = Promise.reject(error);
-			}
+			this.#transportClose = this.#closeChannel();
 			this.#host.trackSessionRetirement(this.#transportClose);
 			void settled(this.#transportClose);
 		}

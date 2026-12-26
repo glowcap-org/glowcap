@@ -56,8 +56,9 @@ export interface ListenerWaiter {
  *
  * Construct with `open` on the thread that will drive it, `start()` to park on
  * the readiness descriptor, and `close()` before dropping it. One thread
- * drives one loop; `glowcap_driver_wake` is the one cross-thread call, and the
- * park task is the only place it is needed here. */
+ * drives one loop. Only the park's `poll` leaves that thread, and it holds a dup
+ * of the readiness descriptor instead of the loop, so a release never meets a
+ * call still inside the loop. */
 export abstract class DriverLoopState implements DriverLoopHandle {
 	abstract stepNow(): void;
 	abstract scheduleStep(): void;
@@ -93,6 +94,9 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	protected _terminalRelease: TerminalDriverRelease | null = null;
 	protected _stepping = false;
 	protected _stepScheduled = false;
+	// A stepping pass reached `BINDING_LOOP_STEP_BURST` and posted the wake.
+	// The parker clears it once the runtime's event loop has turned.
+	protected _passSpent = false;
 	protected _scheduledStep: Promise<void> | null = null;
 	protected _parkExited: Promise<void> | null = null;
 	protected _closing: Promise<void> | null = null;

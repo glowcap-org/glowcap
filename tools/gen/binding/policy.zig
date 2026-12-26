@@ -10,6 +10,7 @@ pub const Policy = struct { value: usize, doc: []const u8 };
 pub const unobserved_outcome_cap: Policy = .{ .value = 1024, .doc = "Settled Host vow outcomes retained for a caller that has not awaited yet." };
 
 pub const readiness_drain_cap: Policy = .{ .value = 64, .doc = "Readiness records a binding pulls from a transport endpoint per drain call." };
+pub const loop_step_burst: Policy = .{ .value = 16, .doc = "Zero-timeout driver steps a binding runs in one pass before it posts the loop's wake and returns to its reactor, so a loop that never goes idle cannot starve the tasks beside it." };
 
 pub const stream_read_chunk_bytes: Policy = .{ .value = 64 * 1024, .doc = "Bytes one binding-owned byte-stream read asks its language runtime for." };
 
@@ -49,6 +50,8 @@ pub const websocket_drain_poll_ms: Policy = .{ .value = 4, .doc = "Poll interval
 pub const browser_channel_close_timeout_ms: Policy = .{ .value = relay_tcp_dial_timeout_ms.value, .doc = "Deadline in milliseconds for observing retirement of an embedder-owned browser channel." };
 
 pub const websocket_close_timeout_ms: Policy = .{ .value = browser_channel_close_timeout_ms.value, .doc = "WebSocket close deadline in milliseconds, the same policy as browser channel retirement." };
+
+pub const behavior_task_cap: Policy = .{ .value = 65_536, .doc = "Async behaviors one Host runs at once before it refuses another tell." };
 
 pub const websocket_inbound_high_water_bytes: Policy = .{ .value = 1024 * 1024, .doc = "Retained inbound WebSocket bytes before the shared adapter closes the channel." };
 pub const browser_channel_max_queued_messages: Policy = .{ .value = 256, .doc = "Maximum pending messages per direction in a browser channel adapter." };

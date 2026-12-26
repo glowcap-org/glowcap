@@ -1,5 +1,13 @@
 // Session writes over bounded channels, retirement callbacks, and task failures.
-import { CLOSED, CODEC, DESIGNATOR_SCHEME_ADDRESS, DESIGNATOR_SCHEME_KEY, FRAME_TOO_LARGE } from "@glowcap/abi";
+import {
+	CLOSED,
+	CODEC,
+	DESIGNATOR_SCHEME_ADDRESS,
+	DESIGNATOR_SCHEME_KEY,
+	DRIVER_TRANSPORT_CLOSE_MS,
+	FRAME_TOO_LARGE,
+	TIMEOUT,
+} from "@glowcap/abi";
 import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
@@ -135,6 +143,114 @@ Deno.test("a pending dial can drain its own cancellation before acknowledging re
 	}
 	const [outcome] = await fetched;
 	assert(outcome.status === "rejected", "the cancelled fetch settled successfully");
+});
+
+/**
+ * Host close must refuse with TIMEOUT and `message`. Timers set for the close
+ * deadline run after 20 ms instead, so the test does not wait the real bound.
+ */
+async function assertCloseTimesOut(host: Host, message: string): Promise<void> {
+	const realSetTimeout = globalThis.setTimeout;
+	const install = (value: unknown) =>
+		Object.defineProperty(globalThis, "setTimeout", { value, configurable: true, writable: true });
+	install((handler: () => void, delay?: number) =>
+		realSetTimeout(handler, delay === DRIVER_TRANSPORT_CLOSE_MS ? 20 : delay)
+	);
+	let closed: PromiseSettledResult<void>;
+	try {
+		[closed] = await within(Promise.allSettled([host.close()]), 3_000, "Host close past its deadline");
+	} finally {
+		install(realSetTimeout);
+	}
+	assert(closed.status === "rejected", "the Host close hid its missed deadline");
+	assert(
+		closed.reason instanceof GlowcapError && closed.reason.code === TIMEOUT &&
+			closed.reason.message.includes(message),
+		`the Host close reported ${String(closed.reason)}`,
+	);
+	assert(host.released, "the missed deadline left the Host unreleased");
+}
+
+/** Run `check` over an established session's dialing Host and channel. */
+async function withDialed(check: (dialer: Host, channel: Channel) => Promise<void>): Promise<void> {
+	const exporter = new Host();
+	const dialer = new Host();
+	try {
+		const [dialSide, acceptSide] = channelPair(4096);
+		const designator = "127.0.0.1:9014";
+		await Promise.all([
+			Session.establishAccepted(exporter, {
+				transport: "tcp",
+				designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
+				serverDesignator: designator,
+				channel: acceptSide,
+				verifiedChannelKey: null,
+			}, 5_000),
+			Session.establishDialedLocator(dialer, bareLocator("tcp", designator), dialSide, 5_000, null),
+		]);
+		await check(dialer, dialSide);
+	} finally {
+		await dialer.close().catch(() => {});
+		await exporter.close().catch(() => {});
+	}
+}
+
+Deno.test("a Host close reports an established partner that never reads", async () => {
+	await withDialed(async (dialer, channel) => {
+		const stopped = Promise.withResolvers<void>();
+		const closeChannel = channel.close;
+		channel.write = async () => {
+			await stopped.promise;
+			throw new Error("channel closed");
+		};
+		channel.close = () => {
+			stopped.resolve();
+			return closeChannel();
+		};
+		await assertCloseTimesOut(dialer, "the partner did not read the session's close");
+	});
+});
+
+Deno.test("a Host close reports a channel whose own close never settles", async () => {
+	await withDialed(async (dialer, channel) => {
+		const closeChannel = channel.close;
+		channel.close = () => {
+			closeChannel();
+			return new Promise<void>(() => {});
+		};
+		await assertCloseTimesOut(dialer, "the channel did not finish closing");
+	});
+});
+
+Deno.test("a Host close reports a partner that never reads its hello", async () => {
+	const host = new Host();
+	// The partner reads nothing: the hello parks, and only `close` ends it.
+	const parked = Promise.withResolvers<void>();
+	const stopped = Promise.withResolvers<null>();
+	const channel: Channel = {
+		read: () => stopped.promise,
+		write: async () => {
+			parked.resolve();
+			await stopped.promise;
+			throw new Error("channel closed");
+		},
+		close: () => stopped.resolve(null),
+	};
+	const establishing = Promise.allSettled([
+		Session.establishDialedLocator(host, bareLocator("tcp", "127.0.0.1:9013"), channel, null, null),
+	]);
+	try {
+		await within(parked.promise, 2_000, "hello write");
+		await assertCloseTimesOut(host, "the partner did not read the session's close");
+		const [established] = await within(establishing, 2_000, "establishment after close");
+		assert(
+			established.status === "rejected" && established.reason instanceof GlowcapError &&
+				established.reason.code === CLOSED,
+			"an unread channel established a session",
+		);
+	} finally {
+		stopped.resolve(null);
+	}
 });
 
 Deno.test("graceful finishing preserves a new sealed-channel failure", async () => {
