@@ -177,8 +177,7 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
     if (row.operationCount() >= queue_cap)
         return error.QueueCapExceeded;
     try row.operations().reserve(self.allocator, 1);
-    try staging.reserve(self);
-    const settlement = try capability_promise.Settlement.reserve(self, row);
+    const settlement = try staging.reserve(self, row);
     errdefer settlement.cancel(self);
     try self.promise_queues.add(self.allocator, if (source) |s| s.peer_handle else null, id);
     return settlement;

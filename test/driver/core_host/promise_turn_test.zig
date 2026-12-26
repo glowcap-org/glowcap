@@ -147,7 +147,9 @@ test "session accounting: a turn wakes a settling target once on commit and neve
         target: core.Capability,
 
         pub fn handle(self: *@This(), _: *actors.Turn, msg: actors.Delivery) !glowcap.ocapn.model.Argument {
+            const before = self.f.host.node.actions.promise_settlements;
             for (0..3) |_| try self.f.host.tellValues(self.f.pair.a, self.target, "held", &.{}, self.f.arena.allocator());
+            try std.testing.expectEqual(before + 1, self.f.host.node.actions.promise_settlements);
             if (msg.is("abort")) return error.TurnFailed;
             return .{ .void = {} };
         }

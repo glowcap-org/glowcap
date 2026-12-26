@@ -7,12 +7,14 @@ const actors = @import("actors");
 const engine = @import("engine");
 const capability = @import("../capability.zig");
 const Host = @import("../host.zig").Host;
+const Settlement = @import("../capability_promise.zig").Settlement;
+const Row = @import("row.zig").Row;
 const operations = @import("operations.zig");
 
 pub const TurnQueue = struct {
     const Entry = struct {
         id: capability.PromiseId,
-        settlement: @import("../capability_promise.zig").Settlement,
+        settlement: Settlement,
     };
 
     promises: std.ArrayList(Entry) = .empty,
@@ -85,8 +87,8 @@ pub const TurnQueue = struct {
 
 /// Reserve before publishing an operation. A turn that queues nothing
 /// needs no participant, and a later send in this turn reuses the first.
-pub fn reserve(host: *Host) !void {
-    if (host.vat.turn_depth == 0) return;
+pub fn reserve(host: *Host, row: *Row) !Settlement {
+    if (host.vat.turn_depth == 0) return Settlement.reserve(host, row);
     const queue = host.turn_queue orelse blk: {
         const queue = try host.allocator.create(TurnQueue);
         queue.* = .{};
@@ -100,4 +102,13 @@ pub fn reserve(host: *Host) !void {
         .abort_notify = TurnQueue.notify,
     });
     try queue.promises.ensureUnusedCapacity(host.allocator, 1);
+
+    // Each operation needs its own abort entry. The first entry owns the
+    // wake for the whole suffix, even if its own operation is canceled.
+    const pending = row.operations().unpopped();
+    if (pending.len != 0) {
+        const tail = pending[pending.len - 1].stage;
+        if (tail == .provisional and tail.provisional == queue) return .covered;
+    }
+    return Settlement.reserve(host, row);
 }

@@ -155,11 +155,12 @@ pub fn finishSettlement(self: *Host, id: capability.PromiseId) !host_pump.Action
 /// begun, earlier work may be parked on a different session. Reserve a wake
 /// for the new work and publish it only when its owner commits.
 pub const Settlement = enum {
-    awaiting_origin,
+    /// The origin or an earlier operation in this turn already owes the wake.
+    covered,
     reserved,
 
     pub fn reserve(host: *Host, row: *const Row) error{OutOfMemory}!Settlement {
-        if (row.state == .pending) return .awaiting_origin;
+        if (row.state == .pending) return .covered;
         try host.node.reservePromiseSettlement();
         return .reserved;
     }
