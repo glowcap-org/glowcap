@@ -461,6 +461,11 @@ Deno.test("a tell past the running-behavior cap is refused before its behavior s
 	}
 });
 
+// The peer handles this fetch after the tell, without entering another behavior.
+async function afterTell(dialed: Session): Promise<void> {
+	dialed.release(await within(dialed.fetch("service"), 2_000, "fetch after tell"));
+}
+
 Deno.test("a partner's tell past the running-behavior cap is recorded as would-block", async () => {
 	const host = new CountedHost();
 	await withRig(
@@ -468,7 +473,7 @@ Deno.test("a partner's tell past the running-behavior cap is recorded as would-b
 			host.toldRunning = BINDING_BEHAVIOR_TASK_CAP;
 			const lookups = host.turnLookups;
 			await dialed.tell(service, "note", []);
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await afterTell(dialed);
 			assertEquals(host.turnLookups, lookups);
 			host.toldRunning = 0;
 			const records = host.takeFailures().map((f) => [f.operation, f.primaryResult, f.primaryMessage]);
@@ -635,7 +640,7 @@ Deno.test("a told behavior that fails leaves one record", async () => {
 			};
 			for (const [via, tell] of Object.entries(tells)) {
 				await tell();
-				await new Promise((resolve) => setTimeout(resolve, 20));
+				await afterTell(dialed);
 				const records = host.takeFailures().map((f) => `${f.operation}, ${f.layer}: ${f.primaryMessage}`);
 				assertDeepEquals([how, via, records], [how, via, ["tell.behavior, application-observer: it failed"]]);
 			}

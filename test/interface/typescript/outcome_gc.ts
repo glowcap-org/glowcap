@@ -39,6 +39,9 @@ class Collector {
 	static targets(): object[] {
 		return this.instances.flatMap((registry) => registry.registrations.map((row) => row.target));
 	}
+	static refsSince(start: number): Ref[] {
+		return this.registered.slice(start).filter((value) => value instanceof Ref);
+	}
 	static collect(select: (target: object) => boolean): void {
 		for (const registry of this.instances) {
 			for (const row of [...registry.registrations]) {
@@ -105,12 +108,20 @@ export async function outcomeGc(): Promise<void> {
 					late instanceof GlowcapError && late.code === INVALID_ARGUMENT,
 					"late selection did not refuse explicitly",
 				);
-				const unobserved = client.send(target, "settled");
-				await client.send(target, "barrier");
-				const beforeUpgrade = refs().length;
-				unobserved.withGc().withGc();
-				assert(refs().length === beforeUpgrade + 1, "settled upgrade repeated or skipped tracking");
-				await unobserved;
+				async function checkSettledReply(selection: "explicit" | "default") {
+					const start = Collector.registered.length;
+					const reply = client.send(target, "settled");
+					await client.send(target, "barrier");
+					if (selection === "explicit") reply.withGc().withGc();
+					assert(Collector.refsSince(start).length === 0, "tracking registered an unread reply");
+					const result = await reply;
+					const added = Collector.refsSince(start);
+					assert(
+						added.length === 1 && added[0] === result && refs().includes(added[0]),
+						"delivery must register the returned wrapper exactly once",
+					);
+				}
+				await checkSettledReply("explicit");
 				const valid = await introducer_get_greeter(client, target).observe();
 				assert(refs().includes(valid), "valid generated capability lacks tracking");
 				assert(
@@ -155,11 +166,17 @@ export async function outcomeGc(): Promise<void> {
 				assert(refs().length === beforeForward + 1, "local Forward lost native reply tracking");
 				// These outcomes never cross the observation boundary. Their
 				// retains retire directly, without a second finalizer registration.
+				async function discardUnreadReply() {
+					const start = Collector.registered.length;
+					const ignored = client.send(target, "ignored");
+					await client.send(target, "barrier");
+					assert(Collector.targets().includes(ignored), "unread promise has no discard callback");
+					Collector.collect((value) => value === ignored);
+					client.host.drainGc();
+					assert(Collector.refsSince(start).length === 0, "unread reply acquired a finalizer");
+				}
+				await discardUnreadReply();
 				const beforeDiscard = Collector.registered.length;
-				const ignored = client.send(target, "ignored");
-				await client.send(target, "barrier");
-				Collector.collect((value) => value === ignored);
-				client.host.drainGc();
 				const lateArrival = client.send(target, "late arrival");
 				client.host.abandonVow(lateArrival.vow!);
 				await client.send(target, "barrier");
@@ -177,7 +194,7 @@ export async function outcomeGc(): Promise<void> {
 					assert(error instanceof GlowcapError && error.code === CLOSED, "eviction changed its refusal");
 				}
 				assert(
-					!Collector.registered.slice(beforeDiscard).some((value) => value instanceof Ref),
+					Collector.refsSince(beforeDiscard).length === 0,
 					"internal discard allocated finalizer registrations",
 				);
 				const replaced = client.send(target, "tuple");
@@ -233,20 +250,9 @@ export async function outcomeGc(): Promise<void> {
 					await client.send(target, "barrier");
 				}
 				client.withGc();
-				const automaticIgnored = client.send(target, "automatic ignored");
-				await client.send(target, "barrier");
-				const beforeTrackedDiscard = refs().length;
-				Collector.collect((value) => value === automaticIgnored);
-				client.host.drainGc();
-				assert(refs().length === beforeTrackedDiscard - 1, "discard retained its finalizer guard");
-				const automatic = client.send(target, "automatic");
-				await client.send(target, "barrier");
-				automatic.withGc().withGc();
-				const automaticResult = await automatic;
-				assert(
-					Collector.registered.filter((value) => value === automaticResult).length === 1,
-					"automatic outcome repeated a registration",
-				);
+				await discardUnreadReply();
+				await checkSettledReply("default");
+				await checkSettledReply("explicit");
 				client.send(target, "tuple");
 				await client.send(target, "barrier");
 				client.host.failPendingVows(new GlowcapError(CLOSED, "test terminal failure"));
