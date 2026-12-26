@@ -121,7 +121,7 @@ pub fn Projection(
             }
             for (runtime.connections.items) |conn| {
                 if (total == cap) break;
-                const events = conn.events.fetchAnd(0, .acq_rel);
+                const events = conn.takeEventsLocked();
                 if (events == 0) continue;
                 output.?[total] = .{ .subject = conn.id, .events = events };
                 total += 1;
@@ -143,7 +143,7 @@ pub fn Projection(
                 if (job.state != .running and !job.announced) return true;
             }
             for (runtime.connections.items) |conn| {
-                if (conn.events.load(.acquire) != 0) return true;
+                if (conn.hasEventsLocked()) return true;
             }
             return false;
         }
@@ -403,6 +403,7 @@ pub fn Projection(
                 return c.GLOWCAP_ACCEPT_ARRIVAL_FAILED;
             };
             slot.* = id;
+            if (conn.claimLocked()) listener.runtime.signalReady();
             listener.runtime.signalControl();
             return GLOWCAP_OK;
         }

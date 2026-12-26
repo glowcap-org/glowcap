@@ -26,6 +26,9 @@ pub const State = struct {
     raw: net.relay.RawConnection,
     io_mutex: net.sync.SpinLock = .{},
     events: std.atomic.Value(u32) = .init(0),
+    /// False until `finish_connect` or `finish_accept` hands this id to the
+    /// driver. The runtime lock guards it.
+    claimed: bool = false,
     closed: std.atomic.Value(bool) = .init(false),
     release_requested: std.atomic.Value(bool) = .init(false),
     release_complete: std.atomic.Value(bool) = .init(false),
@@ -44,6 +47,23 @@ pub const State = struct {
             else
                 0),
         };
+    }
+
+    /// Hand the id to the driver. True when events latched before the claim
+    /// now owe the driver a readiness wake.
+    pub fn claimLocked(self: *State) bool {
+        self.claimed = true;
+        return self.hasEventsLocked();
+    }
+
+    /// The driver cannot name a connection it was never handed, so events
+    /// stay latched here until the claim.
+    pub fn hasEventsLocked(self: *const State) bool {
+        return self.claimed and self.events.load(.acquire) != 0;
+    }
+
+    pub fn takeEventsLocked(self: *State) u32 {
+        return if (self.claimed) self.events.fetchAnd(0, .acq_rel) else 0;
     }
 
     pub fn noteFailure(self: *State, later: foundation.FailureChain) void {

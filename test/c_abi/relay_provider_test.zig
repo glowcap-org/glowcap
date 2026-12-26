@@ -12,7 +12,6 @@ const tls_server_pem = @embedFile("../net/fixtures/tls_server.pem");
 const harness = @import("relay_provider/harness.zig");
 const copiedTrustConfig = harness.copiedTrustConfig;
 const keyedTable = harness.keyedTable;
-const drain = harness.drain;
 
 fn serveTailThenClose(
     io: std.Io,
@@ -237,50 +236,12 @@ test "relay C provider preserves the final tail until explicit connection releas
         relay_archive.glowcap_relay_transport_provider(runtime, &provider),
     );
     const table = keyedTable(provider);
-    const identity = glowcap.crypto.SecretKey.fromSeed(
-        @as([glowcap.crypto.seed_bytes]u8, @splat(0x63)),
-    );
-    const designator = identity.publicKey().toDesignator();
-    const transport = "keyed-relay";
-    const locator: c.GlowcapLocatorView = .{
-        .abi_version = c.GLOWCAP_LOCATOR_VIEW_ABI_VERSION,
-        .struct_size = @sizeOf(c.GlowcapLocatorView),
-        .transport = transport.ptr,
-        .transport_len = transport.len,
-        .designator = &designator,
-        .designator_len = designator.len,
-        .hints = null,
-        .hint_count = 0,
-        .hint_wire_form = c.GLOWCAP_HINTS_MAP,
-    };
-
     const request_id: u64 = 77;
-    var failure = c.transport_provider.emptyProviderFailure();
-    try std.testing.expectEqual(
-        c.GLOWCAP_OK,
-        table.start_connect.?(table.ctx, request_id, &locator, null, null, &failure),
-    );
-
-    var records: [8]c.GlowcapMultiplexedReadyEvent = undefined;
-    var early_subject: u64 = 0;
-    var early_events: u32 = 0;
-    var connect_ready = false;
-    var rounds: usize = 0;
-    while (!connect_ready and rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
-            if (event.subject == request_id and event.events == c.GLOWCAP_MULTIPLEXED_EV_CONNECT)
-                connect_ready = true
-            else {
-                early_subject = event.subject;
-                early_events |= event.events;
-            }
-        }
-        if (!connect_ready) try std.Io.sleep(io, .fromMilliseconds(5), .real);
-    }
-    try std.testing.expect(connect_ready);
+    try harness.startKeyedDial(table, request_id);
+    try harness.waitForConnect(io, table, request_id);
 
     var conn: u64 = 0;
-    failure = c.transport_provider.emptyProviderFailure();
+    var failure = c.transport_provider.emptyProviderFailure();
     try std.testing.expectEqual(
         c.GLOWCAP_OK,
         table.finish_connect.?(table.ctx, request_id, &conn, &failure),
@@ -296,16 +257,7 @@ test "relay C provider preserves the final tail until explicit connection releas
     try std.testing.expectEqual(@as(i32, 0), failure.result);
     send_tail.store(true, .release);
 
-    var connection_events: u32 = if (early_subject == conn) early_events else 0;
-    rounds = 0;
-    while (connection_events & c.GLOWCAP_MULTIPLEXED_EV_READABLE == 0 and rounds < 400) : (rounds += 1) {
-        for (try drain(table, &records)) |event| {
-            if (event.subject == conn) connection_events |= event.events;
-        }
-        if (connection_events & c.GLOWCAP_MULTIPLEXED_EV_READABLE == 0)
-            try std.Io.sleep(io, .fromMilliseconds(5), .real);
-    }
-    try std.testing.expect(connection_events & c.GLOWCAP_MULTIPLEXED_EV_READABLE != 0);
+    _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_READABLE);
 
     try std.testing.expectEqual(@as(isize, tail.len), table.try_read.?(table.ctx, conn, &tail, tail.len));
     try std.testing.expectEqualStrings("tail", &tail);
@@ -342,6 +294,66 @@ test "relay C provider preserves the final tail until explicit connection releas
     try server_future.await(io);
 }
 
+test "relay C provider holds a connection's events until finish_connect hands over its id" {
+    if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
+        return error.SkipZigTest;
+
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    var server = try address.listen(io, .{ .reuse_address = true });
+    defer server.deinit(io);
+    var upgraded = std.atomic.Value(bool).init(false);
+    var send_tail = std.atomic.Value(bool).init(true);
+    var server_future = try io.concurrent(serveTailThenClose, .{ io, &server, &upgraded, &send_tail });
+    var server_joined = false;
+    errdefer if (!server_joined) wait.joinedUnwinding("server", server_future.cancel(io));
+
+    var url_store: [64]u8 = undefined;
+    const url = try std.mem.print(
+        &url_store,
+        "ws://localhost:{d}/relay",
+        .{server.socket.address.getPort()},
+    );
+    const config = copiedTrustConfig(url);
+    var runtime: ?*relay_archive.GlowcapRelayRuntime = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_runtime_new(&config, &runtime));
+    defer std.testing.expectEqual(
+        c.GLOWCAP_OK,
+        relay_archive.glowcap_relay_runtime_release(runtime, null, 0, null),
+    ) catch unreachable;
+
+    var provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_transport_provider(runtime, &provider));
+    const table = keyedTable(provider);
+    const request_id: u64 = 79;
+    try harness.startKeyedDial(table, request_id);
+    try harness.waitForConnect(io, table, request_id);
+
+    // The relay writes its tail and hangs up while the dial is still
+    // unclaimed. The caller holds no connection id yet, so nothing may
+    // publish under one.
+    server_joined = true;
+    try server_future.await(io);
+    try harness.expectQuiet(io, table, 40);
+
+    var conn: u64 = 0;
+    var failure = c.transport_provider.emptyProviderFailure();
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.finish_connect.?(table.ctx, request_id, &conn, &failure));
+    _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_READABLE);
+    var tail: [4]u8 = undefined;
+    try std.testing.expectEqual(@as(isize, tail.len), table.try_read.?(table.ctx, conn, &tail, tail.len));
+    try std.testing.expectEqualStrings("tail", &tail);
+
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.conn_close.?(table.ctx, conn, &failure));
+    _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_CLOSED);
+    failure = c.transport_provider.emptyProviderFailure();
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.conn_close.?(table.ctx, conn, &failure));
+    try std.testing.expectEqual(@as(i32, 0), failure.result);
+}
+
 test "relay C dial cancellation retires an unclaimed connection through its request id" {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
         return error.SkipZigTest;
@@ -374,28 +386,9 @@ test "relay C dial cancellation retires an unclaimed connection through its requ
     var provider: c.GlowcapTransportProvider = undefined;
     try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_transport_provider(runtime, &provider));
     const table = keyedTable(provider);
-    const identity = glowcap.crypto.SecretKey.fromSeed(
-        @as([glowcap.crypto.seed_bytes]u8, @splat(0x64)),
-    );
-    const designator = identity.publicKey().toDesignator();
-    const transport = "keyed-relay";
-    const locator: c.GlowcapLocatorView = .{
-        .abi_version = c.GLOWCAP_LOCATOR_VIEW_ABI_VERSION,
-        .struct_size = @sizeOf(c.GlowcapLocatorView),
-        .transport = transport.ptr,
-        .transport_len = transport.len,
-        .designator = &designator,
-        .designator_len = designator.len,
-        .hints = null,
-        .hint_count = 0,
-        .hint_wire_form = c.GLOWCAP_HINTS_MAP,
-    };
     const request_id: u64 = 78;
+    try harness.startKeyedDial(table, request_id);
     var failure = c.transport_provider.emptyProviderFailure();
-    try std.testing.expectEqual(
-        c.GLOWCAP_OK,
-        table.start_connect.?(table.ctx, request_id, &locator, null, null, &failure),
-    );
 
     _ = try harness.waitForEvent(io, table, request_id, c.GLOWCAP_MULTIPLEXED_EV_CONNECT);
 
