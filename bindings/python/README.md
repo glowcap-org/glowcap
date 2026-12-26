@@ -72,7 +72,7 @@ Save this as `server.py` and run `python server.py` in another terminal.
 ```python
 import asyncio
 
-from glowcap import Argument, tcp
+from glowcap import Argument, GlowcapError, tcp
 
 
 def greet(verb: str | None, args: list[Argument]) -> str:
@@ -86,12 +86,18 @@ async def main():
         server.host.publish("greeter", greet)
         print(server.uri, flush=True)
         async for accepted in server:
-            async with accepted as session:
-                await session.serve()
+            try:
+                async with accepted as session:
+                    await session.serve()
+            except GlowcapError as error:
+                print(f"session failed: {error}", flush=True)
 
 
 asyncio.run(main())
 ```
+
+`serve` raises when its session ends in failure. Catching it inside the loop
+keeps the server accepting the next one.
 
 ## Sessions and actors
 

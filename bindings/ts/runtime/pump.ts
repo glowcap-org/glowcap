@@ -216,22 +216,26 @@ export async function serveLoop(h: PumpHandle): Promise<void> {
 		const wasClosing = h.closing;
 		h.closingFlag = true;
 		const msg = utf8Encoder.encode("connection closed");
-		try {
-			checkHost(hostS.glowcap_host_session_transport_closed(
-				h.ptr,
-				ab(msg),
-				BigInt(msg.length),
-			));
+		// The core retires the session whatever the report returns, so each
+		// step runs even when an earlier one failed. The first failure is the
+		// one serve() reports.
+		const steps: Array<() => void | Promise<void>> = [
+			() => checkHost(hostS.glowcap_host_session_transport_closed(h.ptr, ab(msg), BigInt(msg.length))),
 			// The physical loss retires close-relevant session state; wake
 			// any parked close driver.
-			h.signalCloseActivity();
-			await h.settleActions();
-			await h.closeTransport();
-		} catch (err) {
-			if (!failed && !wasClosing) {
-				h.recordWireFailure(err);
-				failed = true;
-				failure = err;
+			() => h.signalCloseActivity(),
+			() => h.settleActions(),
+			() => h.closeTransport(),
+		];
+		for (const step of steps) {
+			try {
+				await step();
+			} catch (err) {
+				if (!failed && !wasClosing) {
+					h.recordWireFailure(err);
+					failed = true;
+					failure = err;
+				}
 			}
 		}
 	}

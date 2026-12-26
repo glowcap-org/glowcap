@@ -1,5 +1,5 @@
 import os
-from glowcap import Argument, tcp
+from glowcap import Argument, GlowcapError, tcp
 
 # Key designator, cleartext CapTP. Persist the 32-byte seed to keep the same key.
 seed = os.urandom(32)
@@ -16,5 +16,8 @@ async with await tcp.keyed.listen("127.0.0.1", 9099, seed=seed) as server:
 
     server.host.publish("greeter", greet)
     async for accepted in server:
-        async with accepted as session:
-            await session.serve()
+        try:
+            async with accepted as session:
+                await session.serve()
+        except GlowcapError as error:
+            print(f"session failed: {error}", flush=True)

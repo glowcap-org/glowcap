@@ -257,8 +257,12 @@ function greeter(verb: string | null, args: Argument[]): string {
 
 server.host.publish("greeter", greeter);
 for await (const accepted of server) {
-	await using session = accepted;
-	await session.serve();
+	try {
+		await using session = accepted;
+		await session.serve();
+	} catch (error) {
+		console.error("session failed:", error);
+	}
 }
 ```
 ```=html

@@ -1,5 +1,5 @@
 import os
-from glowcap import Argument, relay
+from glowcap import Argument, GlowcapError, relay
 
 # Register this key at the relay; Noise_XK seals every accepted CapTP stream.
 seed = os.urandom(32)  # load durable secret bytes in a real service
@@ -20,5 +20,8 @@ async with await relay.noise.listen(
 
     server.host.publish("greeter", greet)
     async for accepted in server:
-        async with accepted as session:
-            await session.serve()
+        try:
+            async with accepted as session:
+                await session.serve()
+        except GlowcapError as error:
+            print(f"session failed: {error}", flush=True)

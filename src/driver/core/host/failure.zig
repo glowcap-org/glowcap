@@ -220,6 +220,7 @@ pub const HostFailure = struct {
             error.NoExporterLocator,
             error.PeerIdentityUnverified,
             error.HandshakeAlreadyApplied,
+            error.ReceivedInputDiscarded,
             error.SendRejected,
             error.SturdyrefsNotNegotiated,
             error.MalformedKey,

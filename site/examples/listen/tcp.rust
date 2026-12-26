@@ -7,7 +7,9 @@ println!("{}", server.uri()?); // hand this locator to partners
 server.host().publish("greeter", || Box::new(greeter))?;
 loop {
     let session = server.accept().await?;
-    session.serve().await?;
+    if let Err(error) = session.serve().await {
+        eprintln!("session failed: {error}");
+    }
 }
 
 fn greeter(verb: Option<&str>, args: &[Argument]) -> Result<Argument, String> {

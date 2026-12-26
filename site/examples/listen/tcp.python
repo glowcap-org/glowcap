@@ -1,4 +1,4 @@
-from glowcap import Argument, tcp
+from glowcap import Argument, GlowcapError, tcp
 
 # Plain TCP binds the host and port you choose.
 async with await tcp.listen("127.0.0.1", 9099) as server:
@@ -14,5 +14,8 @@ async with await tcp.listen("127.0.0.1", 9099) as server:
 
     server.host.publish("greeter", greet)
     async for accepted in server:
-        async with accepted as session:
-            await session.serve()
+        try:
+            async with accepted as session:
+                await session.serve()
+        except GlowcapError as error:
+            print(f"session failed: {error}", flush=True)

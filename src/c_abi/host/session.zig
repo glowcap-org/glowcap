@@ -407,6 +407,14 @@ pub fn glowcap_host_session_break_far_vows(raw: ?*GlowcapHostSession, message: ?
     return GLOWCAP_OK;
 }
 
+/// Report that this session's transport is gone. Returns `GLOWCAP_ERR_SESSION`
+/// with the cause `ReceivedInputDiscarded` when the session still owed received
+/// input to the application. That input is discarded, and
+/// `glowcap_host_session_last_abort` names the same cause. A session or Host
+/// the application already asked to close does not report it. The session is
+/// retired on every outcome the Host reports for the close, including this one,
+/// so finish teardown. A repeated call returns the same result. Refused arguments, a call
+/// from inside a callback, and a call from the wrong thread retire nothing.
 pub fn glowcap_host_session_transport_closed(raw: ?*GlowcapHostSession, message: ?[*]const u8, message_len: usize) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;

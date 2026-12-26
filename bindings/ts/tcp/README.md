@@ -64,10 +64,17 @@ server.host.publish("greeter", (verb: string | null, args: Argument[]) => {
 	return `Hello, ${args[0]}`;
 });
 for await (const accepted of server) {
-	await using session = accepted;
-	await session.serve();
+	try {
+		await using session = accepted;
+		await session.serve();
+	} catch (error) {
+		console.error("session failed:", error);
+	}
 }
 ```
+
+`serve` rejects when its session ends in failure. Catching it inside the loop keeps the server
+accepting the next one.
 
 - `listen`, `keyed.listen`, and `noise.listen` return the same `Server`. Keyed and Noise
   listeners take an optional 32-byte `seed` that keeps the Host's identity across restarts.

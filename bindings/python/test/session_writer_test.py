@@ -81,7 +81,100 @@ class _SilentTransport:
         pass
 
 
+class _HeldChannel:
+    """One end of an in-memory stream. Once ``held`` is set, its writes collect
+    there, and once ``stuck`` is set, a write waits for the channel to close."""
+
+    designator_scheme = _abi.DESIGNATOR_SCHEME_ADDRESS
+
+    def __init__(self) -> None:
+        self.inbound: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self.partner: _HeldChannel | None = None
+        self.held: bytearray | None = None
+        self.stuck = False
+        self.closed = asyncio.Event()
+
+    async def read(self):
+        return await self.inbound.get()
+
+    async def write(self, data):
+        if self.stuck:
+            await self.closed.wait()
+            raise OSError("channel closed")
+        if self.held is not None:
+            self.held += data
+        else:
+            self.partner.inbound.put_nowait(bytes(data))
+
+    def close(self):
+        self.closed.set()
+        self.inbound.put_nowait(None)
+
+
 class SessionWriterTest(unittest.TestCase):
+    def test_an_end_of_stream_that_discards_received_input_fails_serve_after_teardown(self) -> None:
+        async def run() -> None:
+            server, client = Host(), Host()
+            # Any queued reply is at the high-water mark, so the first fetch
+            # answered holds the ones behind it.
+            server.set_session_limits(outbound_high_water_bytes=1)
+            server_end, client_end = _HeldChannel(), _HeldChannel()
+            server_end.partner, client_end.partner = client_end, server_end
+            address = tcp.address_designator("127.0.0.1", 9015)
+            accepted, dialed = await asyncio.gather(
+                Session.establish_accepted(server, "tcp", address, server_end, verified_channel_key=None),
+                Session.establish_dialed_locator(
+                    client,
+                    Locator(_abi.TRANSPORT_TCP, address, {}, "boolean-false"),
+                    client_end,
+                    verified_channel_key=None,
+                ),
+            )
+            fetches: list[asyncio.Future] = []
+            try:
+                client_end.held = bytearray()
+                fetches = [asyncio.ensure_future(dialed.fetch(f"name-{index}")) for index in range(6)]
+                await asyncio.sleep(0)
+                await dialed.written(dialed.request_flush())
+                server_end.stuck = True
+                server_end.inbound.put_nowait(bytes(client_end.held))
+                server_end.inbound.put_nowait(None)
+
+                # Between the report and the transport close, the pump wakes a
+                # parked close and drains the actions the retirement queued.
+                teardown: list[str] = []
+                kick, signal = server.kick_actions, server.signal_close_activity
+
+                def note(step: str) -> None:
+                    if accepted.is_closing and not server_end.closed.is_set():
+                        teardown.append(step)
+
+                async def noted_kick() -> None:
+                    note("kick_actions")
+                    await kick()
+
+                def noted_signal() -> None:
+                    note("signal_close_activity")
+                    signal()
+
+                with (
+                    patch.object(server, "kick_actions", noted_kick),
+                    patch.object(server, "signal_close_activity", noted_signal),
+                    self.assertRaises(GlowcapError) as caught,
+                ):
+                    await asyncio.wait_for(accepted.serve(), 3)
+                self.assertEqual(caught.exception.code, _abi.ERR_SESSION)
+                self.assertIn("ReceivedInputDiscarded", str(caught.exception))
+                self.assertEqual(teardown[:2], ["signal_close_activity", "kick_actions"])
+                self.assertTrue(server_end.closed.is_set())
+            finally:
+                server_end.close()
+                client_end.close()
+                await asyncio.gather(server.close(), client.close(), return_exceptions=True)
+                await asyncio.gather(*fetches, return_exceptions=True)
+
+        asyncio.run(run())
+
     def test_finish_preserves_a_new_sealed_channel_failure(self) -> None:
         async def run() -> None:
             host, remote = Host(), Host()

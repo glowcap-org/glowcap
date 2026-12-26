@@ -57,25 +57,32 @@ A review or an external requirement can still block a small change.
    [agent threads](planning/rooms-agent-threads.md) plans and
    [ADR-0077](decisions/adr/ADR-0077-agent-lines.md).
 
+5. **Run held calls after a partner closes.** A byte-fed session that loses
+   its transport discards received calls it had not run and reports
+   `ReceivedInputDiscarded`. Send calls to Goblins and to glowcap from a
+   partner that never reads and then closes, and compare how many run. If
+   Goblins runs them all, run them here before the session retires
+   ([plan to plan](planning/plan-to-plan.md)).
+
 ### Runtime and storage work
 
-5. **Isolate a panic during commit.** Hold unrelated actors active while a
+6. **Isolate a panic during commit.** Hold unrelated actors active while a
    managed owner commits. Prove recovery or explicit refusal, no premature
    publication and progress for independent owners. The retirement test
    injects a known failed write. A process kill stops every actor. Neither
    exercises this failure ([plan to plan](planning/plan-to-plan.md)).
-6. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
+7. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
    completion backends. Publish an onion service and connect to it using
    Unix sockets for both control and SOCKS. Preserve TCP operation
    ([plan to plan](planning/plan-to-plan.md)).
-7. **Measure access under load.** Follow the
+8. **Measure access under load.** Follow the
     [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
     and [missing load conditions](stability.md#measurement-coverage).
     Measure warm reads by depth, scope selection, descendant growth, reads
     under slow writes, churn and browser responsiveness. Revisit
     [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
     if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
-8. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
+9. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
     Give every load connection its own fresh identity and seal the stream
     between its socket and raw peer. Keep the product's duplicate-session
     refusal. Record the setup and completed run beside the
@@ -84,14 +91,14 @@ A review or an external requirement can still block a small change.
 
 ### Product and interface changes
 
-9. **Integrate Rooms content and access.** Deliver the shared access editor
+10. **Integrate Rooms content and access.** Deliver the shared access editor
     with recursive rooms, directory access, branching conversations and
     reorganization. Start with the policy catalog and room-owned grants.
     The [Rooms plan](planning/rooms.md) and
     [interaction contract](planning/rooms-design.md) define acceptance.
     Preserve the [session](rooms/session.md) and
     [committed effect](rooms/session-effects.md) guarantees.
-10. **Prove interface generation.** Generate clients and server checks from
+11. **Prove interface generation.** Generate clients and server checks from
     one canonical Syrup description covering capabilities, promises,
     ownership and retained mutations. Compare authoring options and their
     costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig

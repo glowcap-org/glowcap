@@ -169,7 +169,7 @@ Netlayer the bindings expose.
 > ```
 > **Python**
 > ```python
-> from glowcap import Argument, onion
+> from glowcap import Argument, GlowcapError, onion
 >
 > # glowcap starts no Tor. Name an already-running daemon's SOCKS (and control to host).
 > async with await onion.listen("/run/tor/socks", control="/run/tor/control") as server:

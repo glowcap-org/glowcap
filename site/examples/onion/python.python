@@ -1,4 +1,4 @@
-from glowcap import Argument, onion
+from glowcap import Argument, GlowcapError, onion
 
 # glowcap starts no Tor. Name an already-running daemon's SOCKS (and control to host).
 async with await onion.listen("/run/tor/socks", control="/run/tor/control") as server:
@@ -15,5 +15,8 @@ async with await onion.listen("/run/tor/socks", control="/run/tor/control") as s
 
     server.host.publish("greeter", greet)
     async for accepted in server:
-        async with accepted as session:
-            await session.serve()
+        try:
+            async with accepted as session:
+                await session.serve()
+        except GlowcapError as error:
+            print(f"session failed: {error}", flush=True)

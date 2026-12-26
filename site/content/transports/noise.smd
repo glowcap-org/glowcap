@@ -265,7 +265,7 @@ on the relay means registering: the peer publishes its key at the relay and wait
 > **Python**
 > ```python
 > import os
-> from glowcap import Argument, tcp
+> from glowcap import Argument, GlowcapError, tcp
 >
 > # Same bind as keyed-tcp; Noise_XK seals every accepted CapTP stream.
 > # Persist the 32-byte seed to keep the same key.
@@ -364,7 +364,7 @@ on the relay means registering: the peer publishes its key at the relay and wait
 > **Python**
 > ```python
 > import os
-> from glowcap import Argument, relay
+> from glowcap import Argument, GlowcapError, relay
 >
 > # Register this key at the relay; Noise_XK seals every accepted CapTP stream.
 > seed = os.urandom(32)  # load durable secret bytes in a real service
