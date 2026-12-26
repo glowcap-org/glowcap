@@ -250,6 +250,9 @@ pub fn build(b: *std.Build) void {
     // and it is what lets the archive pin itself resident (ADR-0024).
     tcp_abi_mod.linkSystemLibrary("c", .{});
     onion_abi_mod.linkSystemLibrary("c", .{});
+    // inproc starts no thread, but its I/O backend installs the process signal
+    // handlers, so it stays mapped like the others (`c_abi/shared/io_threads.zig`).
+    inproc_abi_mod.linkSystemLibrary("c", .{});
     // `libglowcap_host`: the byte-fed driver tier over the C ABI (ADR-0022).
     // Roots on its own layer module, importing `driver_core` (the sans-io serve
     // core it wraps) and the shared vocabulary leaf, so it exports only

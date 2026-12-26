@@ -1,6 +1,5 @@
 //! Own C loop adoption and the aggregate close, retire, and release barrier.
 
-const std = @import("std");
 const driver = @import("driver");
 const root = @import("../loop.zig");
 const events = @import("events.zig");
@@ -91,7 +90,7 @@ fn buildInstance(
     errdefer alloc.destroy(inst);
     inst.* = .{
         .allocator = alloc,
-        .threaded = std.Io.Threaded.init(alloc, .{}),
+        .threaded = shared.io_threads.init(alloc),
         .host_handle = host_handle,
         .runtime = undefined,
         .providers = undefined,

@@ -57,7 +57,7 @@ pub fn create(
     payload.calls = .{};
     payload.failure_mutex = .{};
     payload.terminal_failure = null;
-    payload.threaded = std.Io.Threaded.init(allocator, .{});
+    payload.threaded = c.io_threads.init(allocator);
     payload.resident = .{
         .io = payload.threaded.io(),
         .config = .{

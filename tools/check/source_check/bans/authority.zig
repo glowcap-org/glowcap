@@ -49,6 +49,18 @@ pub const session_end_owner: []const Ban = &.{
     },
 };
 
+/// One constructor starts a C ABI handle's I/O backend, so no handle's release
+/// restores process signal handlers under another handle.
+pub const io_threads_owner: []const Ban = &.{
+    .{
+        .where = .{ .tree = .{ .dir = "src/c_abi", .suffixes = &.{".zig"}, .exclude = &.{"src/c_abi/shared/io_threads.zig"} } },
+        .kind = .forbid,
+        .needles = &.{ "Threaded.init(", "Threaded = .init(" },
+        .check = "io-threads-owner",
+        .why = "start a C ABI handle's I/O backend through c_abi_shared.io_threads.init, the one constructor whose release leaves process signal handlers installed",
+    },
+};
+
 /// `IdIssuer` alone advances an id counter, so an id is spent only when its
 /// operation commits and the counter cannot overflow.
 pub const id_issuer_owner: []const Ban = &.{

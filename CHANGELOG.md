@@ -158,12 +158,9 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
-- Releasing a reference on the wrong Host no longer spends it in Rust or Racket.
-  In Racket, `host-release-reference!` and `session-release!` now raise
-  `ERR-NOT-FOUND` in this case. Give the reference back to the Host that issued it.
-- JavaScript callers now get the same checks as TypeScript callers when they
-  try to construct a `Ref` or change its identity. Obtain references through
-  the Host or Session that owns them.
+- Closing the older of two runtimes no longer lets the other one end the process. On Linux the close put the default SIGIO action back, so the next dial that timed out or was closed while connecting killed the program. glowcap now leaves its SIGIO and SIGPIPE handlers installed for the life of the process, and the in-memory transport library stays loaded like the other transport libraries. Closing the last runtime used to restore the handlers the program had. The [C SDK guide](docs/c-sdk.md#signals) says what a program with its own handlers does now.
+- Releasing a reference on the wrong Host no longer spends it in Rust or Racket. In Racket, `host-release-reference!` and `session-release!` now raise `ERR-NOT-FOUND` in this case. Give the reference back to the Host that issued it.
+- JavaScript callers now get the same checks as TypeScript callers when they try to construct a `Ref` or change its identity. Obtain references through the Host or Session that owns them.
 - A reply or a sturdyref fetch waiting on a session's outbound pressure now continues when that pressure clears without a frame being taken. Before, it waited until the embedder next took bytes for that session, which could be never.
 - A handoff or dial that joins a connection attempt nobody was waiting on any longer now races its second route at once. Before, it waited for the route already running to fail first. An application that refuses a WebRTC signaling exchange fails that dial once, where the driver dialed again up to four times.
 - A Host no longer keeps a capability it returned from a call when nobody receives the reply. A partner that asked for no answer, or released the answer before the reply, could make a Host hold one more object per call until the session closed.
