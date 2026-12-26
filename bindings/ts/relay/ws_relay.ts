@@ -8,6 +8,7 @@
 // `RelayChannel`, so a held registered socket (the cold-dial rendezvous,
 // ADR-0034) can be the far side of another socket's relay.
 
+import { thrownMessage } from "@glowcap/runtime/cleanup";
 import {
 	type ByteSink,
 	type ByteSource,
@@ -33,7 +34,7 @@ import { BINDING_WEBSOCKET_MESSAGE_CAP_BYTES } from "@glowcap/abi";
  * unexpected serving fault. `cause` carries the dial's own error. */
 export class RelayDialFailed extends Error {
 	constructor(reason: string, cause: unknown) {
-		super(`${reason}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+		super(`${reason}: ${thrownMessage(cause)}`, { cause });
 		this.name = "RelayDialFailed";
 	}
 }
@@ -74,7 +75,7 @@ export function relayFailureLogger(
 	};
 	return (err) => {
 		if (!(err instanceof RelayDialFailed)) {
-			log(`relay: unexpected error: ${err instanceof Error ? err.message : String(err)}`);
+			log(`relay: unexpected error: ${thrownMessage(err)}`);
 			return;
 		}
 		const line = `relay: dial failed: ${err.message}`;

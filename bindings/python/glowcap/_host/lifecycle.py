@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Self
 from .. import _constants as _abi
 from .. import _trace
 from .._abi_value import _arg_to_c
-from .._errors import GlowcapError, _check_host, _host_last_error
+from .._errors import GlowcapError, _break_reason, _check_host, _host_last_error
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_host import _host
 from .._lifecycle import _UNSET, PendingWork, _close_options, _lifecycle_closed, _monotonic_ms
@@ -156,7 +156,7 @@ class _LifecycleMixin(HostMixinBase):
         try:
             c_arg = _arg_to_c(value, keep)
         except Exception as error:
-            self._break_resolver(resolver, str(error) or type(error).__name__)
+            self._break_resolver(resolver, _break_reason(error))
             return
         if _host.glowcap_host_resolver_fulfill_value(raw, resolver, ctypes.byref(c_arg)) != _abi.OK:
             self._break_resolver(resolver, _host_last_error() or "deferred settle refused")

@@ -34,7 +34,7 @@ from dataclasses import dataclass
 
 from . import _constants as _abi
 from ._abi_value import _arg_from_c, _arg_to_c, _args_to_c, _ref_to_c
-from ._errors import GlowcapError, VowBroken, _check_host, _host_last_error
+from ._errors import GlowcapError, VowBroken, _break_reason, _check_host, _host_last_error
 from ._ffi_host import _host, _HostBehavior, _HostCtxFree, _selector_buf
 from ._ffi_ocapn import _Argument, _byte_buf, _Reference
 from ._promise import PromiseState, RemotePromise, _FarArguments, _send_far
@@ -196,7 +196,7 @@ def _send_local(session, ctx: int, verb: str | None, args: list) -> RemotePromis
         except GlowcapError:
             raise
         except Exception as error:
-            raise VowBroken(str(error) or type(error).__name__)
+            raise VowBroken(_break_reason(error))
 
     return RemotePromise(PromiseState.Local(begin))
 
@@ -350,14 +350,6 @@ def _trampoline_body(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_repl
             # tolerant: the Host breaks the answer with its generic reason;
             # only the behavior's own diagnostic text is lost.
             return _abi.ERR_INTERNAL
-
-
-def _break_reason(error: BaseException) -> str:
-    try:
-        return str(error) or type(error).__name__
-    except BaseException:
-        # tolerant: an exception whose text raises still names its type.
-        return type(error).__name__
 
 
 def _run_turn(ctx, turn, verb_ptr, verb_len, args_ptr, args_len, out_reply) -> int:

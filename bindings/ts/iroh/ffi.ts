@@ -14,6 +14,7 @@
 // the ergonomic surface over it.
 
 import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
+import { thrownMessage } from "@glowcap/runtime/cleanup";
 import { IROH_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
 
 const P = "pointer",
@@ -75,7 +76,7 @@ export function irohS() {
 				libFile("glowcap_net_transport_iroh")
 			} from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. ` +
 				"Build it with `zig build iroh-abi` (needs cargo). " +
-				(e instanceof Error ? e.message : String(e)),
+				thrownMessage(e),
 		);
 	}
 }

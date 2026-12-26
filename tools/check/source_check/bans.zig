@@ -195,6 +195,7 @@ const layers = @import("bans/layers.zig");
 const authority = @import("bans/authority.zig");
 const surfaces = @import("bans/surfaces.zig");
 const ts_double_cast = @import("bans/ts_double_cast.zig");
+const ts_thrown_text = @import("bans/ts_thrown_text.zig");
 const rooms = @import("bans/rooms.zig");
 const entropy = @import("bans/entropy.zig");
 const zig_deprecations = @import("bans/zig_deprecations.zig");
@@ -251,6 +252,7 @@ const rust_sidecar_ffi_safety = [_]Ban{
 
 pub const all: []const Ban =
     ts_double_cast.rows ++
+    ts_thrown_text.rows ++
     rooms.rows ++
     deno_dependency_reproducibility ++
     rust_sidecar_ffi_safety ++
@@ -424,6 +426,24 @@ test "bans: one constructor starts a C ABI handle's I/O backend" {
     try t.run(authority.io_threads_owner);
     try t.expectMessages(&.{
         "src/c_abi/shared/other.zig: contains `Threaded.init(` — start a C ABI handle's I/O backend through c_abi_shared.io_threads.init, the one constructor whose release leaves process signal handlers installed",
+    });
+}
+
+test "bans: one TypeScript module turns a thrown value into text" {
+    var t = try TestRun.init();
+    defer t.deinit();
+    const io = std.testing.io;
+    try t.tmp.dir.createDirPath(io, "bindings/ts/runtime");
+    try t.tmp.dir.writeFile(io, .{ .sub_path = "bindings/ts/runtime/thrown.ts", .data = "return String(error);\n" });
+    try t.tmp.dir.writeFile(io, .{
+        .sub_path = "bindings/ts/runtime/trampoline.ts",
+        .data = "return turnBreak(turn, err instanceof Error ? err.message : String(err));\n",
+    });
+    try t.run(ts_thrown_text.rows);
+    const why = "format a caught value through thrownMessage, thrownText, or describeThrown in runtime/thrown.ts, which cannot throw again";
+    try t.expectMessages(&.{
+        "bindings/ts/runtime/trampoline.ts: contains `.message : String(` — " ++ why,
+        "bindings/ts/runtime/trampoline.ts: contains `String(err)` — " ++ why,
     });
 }
 

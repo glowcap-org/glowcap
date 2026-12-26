@@ -169,15 +169,22 @@ async def _async_behavior_defers() -> None:
     break carrying the behavior's own words."""
     host = Host()
     entered = {
-        verb: asyncio.Event() for verb in ("work", "capability", "fail", "unsupported", "late-work", "late-fail")
+        verb: asyncio.Event()
+        for verb in ("work", "capability", "fail", "opaque-fail", "unsupported", "late-work", "late-fail")
     }
     resume = {verb: asyncio.Event() for verb in entered}
+
+    class Opaque(Exception):
+        def __str__(self) -> str:
+            raise RuntimeError("no text")
 
     async def work(verb, args):
         entered[verb].set()
         await resume[verb].wait()
         if verb in ("fail", "late-fail"):
             raise ValueError("worker gave up")
+        if verb == "opaque-fail":
+            raise Opaque()
         if verb == "unsupported":
             return object()
         if verb == "capability":
@@ -219,6 +226,12 @@ async def _async_behavior_defers() -> None:
             assert "worker gave up" in str(broke), f"async raise carries the reason, got {broke!s}"
         else:
             raise AssertionError("an async behavior's raise must break the caller")
+        try:
+            await invoke("opaque-fail")
+        except VowBroken as broke:
+            assert "Opaque" in str(broke), f"a raise with no text names its type, got {broke!s}"
+        else:
+            raise AssertionError("a raise whose text raises must still break the caller")
         try:
             await invoke("unsupported")
         except VowBroken as broke:

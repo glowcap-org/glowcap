@@ -144,6 +144,7 @@ export async function run(managed: Runtime): Promise<void> {
 			work: makeGate(),
 			capability: makeGate(),
 			fail: makeGate(),
+			opaqueFail: makeGate(),
 			unsupported: makeGate(),
 			lateWork: makeGate(),
 			lateFail: makeGate(),
@@ -158,6 +159,7 @@ export async function run(managed: Runtime): Promise<void> {
 				gate.markEntered();
 				await gate.blocked;
 				if (verb === "fail" || verb === "lateFail" || verb === "toldFail") throw new Error("worker gave up");
+				if (verb === "opaqueFail") throw Object.create(null);
 				if (verb === "unsupported") return { unsupported: true } as unknown as Argument;
 				if (verb === "capability") {
 					assert(deferredRef instanceof Ref, "accepted session owns deferred capability");
@@ -167,6 +169,10 @@ export async function run(managed: Runtime): Promise<void> {
 			})();
 			completions.push(completion);
 			return completion;
+		});
+		workerHost.publish("thrower", (verb) => {
+			if (verb === "throw") throw Object.create(null);
+			return "still serving";
 		});
 		const server = await tcp.listen("127.0.0.1", 0, { host: workerHost });
 		const port = server.port;
@@ -217,6 +223,22 @@ export async function run(managed: Runtime): Promise<void> {
 			assert(
 				broke.toLowerCase().includes("unsupported"),
 				`async marshal failure carries the reason, got "${broke}"`,
+			);
+			// A rejection or a throw that refuses conversion to text still breaks
+			// its own answer, and the Host goes on serving.
+			const thrower = await session.fetch("thrower");
+			for (const call of [() => invoke("opaqueFail"), () => session.send(thrower, "throw", [])]) {
+				let broken = false;
+				try {
+					await call();
+				} catch {
+					broken = true;
+				}
+				assert(broken, "an unformattable failure breaks its answer");
+			}
+			assert(
+				await session.send(thrower, "probe", []) === "still serving",
+				"the Host serves after an unformattable throw",
 			);
 			// A told async behavior has no answer to defer. Its rejection lands in
 			// the worker Host's failure journal rather than escaping unhandled.

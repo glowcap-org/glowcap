@@ -5,6 +5,7 @@
 // carries the signaling, so `RtcPeer` only produces and consumes the SDP and
 // candidate strings.
 
+import { thrownText } from "@glowcap/runtime/cleanup";
 import type { Channel } from "@glowcap/runtime";
 import {
 	WEBRTC_MAX_ICE_CANDIDATE_BYTES,
@@ -338,7 +339,7 @@ export class RtcPeer {
 	/** The peer failed. Its channel's reader gets `error` after the packets
 	 * already received, where a close gives it the end of the stream. */
 	#fail(error: unknown): void {
-		const failure = error instanceof Error ? error : new Error(String(error));
+		const failure = error instanceof Error ? error : new Error(thrownText(error));
 		this.#closeWithError(failure, failure);
 	}
 

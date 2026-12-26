@@ -17,6 +17,7 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
+import { thrownText } from "../thrown.ts";
 import { BUFFER_TOO_SMALL, CLOSED, IO } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
 import { checkDriver, closeDriverListener } from "../internal/driver_failure.ts";
@@ -127,7 +128,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		} catch (error) {
 			this._beginListenerClose(
 				listener,
-				error instanceof GlowcapError ? error : new GlowcapError(IO, String(error)),
+				error instanceof GlowcapError ? error : new GlowcapError(IO, thrownText(error)),
 			);
 		}
 		return pending;
@@ -202,7 +203,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		} catch (error) {
 			const failure = error instanceof GlowcapError
 				? error
-				: new GlowcapError(IO, `listener close: ${String(error)}`);
+				: new GlowcapError(IO, `listener close: ${thrownText(error)}`);
 			this._listenerCloses.delete(listener);
 			close.reject(failure);
 		}
@@ -296,7 +297,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		this._acceptWaiters.delete(listener);
 		if (close != null) {
 			if (failure instanceof GlowcapError) close.reject(failure);
-			else if (failure != null) close.reject(new GlowcapError(IO, `listener close: ${String(failure)}`));
+			else if (failure != null) close.reject(new GlowcapError(IO, `listener close: ${thrownText(failure)}`));
 			else if (rejectAccepts && reason != null) close.reject(reason);
 			else close.resolve();
 		}

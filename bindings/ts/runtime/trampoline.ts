@@ -19,6 +19,7 @@
 // composes in process, a far target defers the answer onto the forwarded
 // send's vow.
 
+import { thrownMessage } from "./thrown.ts";
 import { type Session, turnGc } from "./session.ts";
 import { checkWireText, encodeWireText } from "./internal/wire_text.ts";
 import { readSelector, selectorBuffer, selectorLength } from "./internal/selector.ts";
@@ -160,7 +161,7 @@ export function sendLocal(
 			return result === undefined ? null : result;
 		} catch (err) {
 			if (err instanceof GlowcapError) throw err;
-			throw new VowBroken(err instanceof Error ? err.message : String(err));
+			throw new VowBroken(thrownMessage(err));
 		}
 	};
 	return RemotePromise.local(begin);
@@ -403,7 +404,7 @@ function trampoline(
 		const args = gc ? gc.readTurnArguments(argsPtr, count) : readArgArray(argsPtr, count);
 		return settleReply(entry.host, turn, runTurn(entry, session, verb, args, turn), outReply);
 	} catch (err) {
-		return turnBreak(turn, err instanceof Error ? err.message : String(err));
+		return turnBreak(turn, thrownMessage(err));
 	}
 }
 

@@ -16,6 +16,7 @@
 			"@glowcap/relay": ["./relay/mod.ts"],
 			"@glowcap/runtime/adapter": ["./runtime/adapter.ts"],
 			"@glowcap/runtime/ffi": ["./runtime/ffi.ts"],
+			"@glowcap/runtime/cleanup": ["./runtime/cleanup.ts"],
 			"@glowcap/iroh": ["./iroh/mod.ts"],
 			"@glowcap/iroh/internal": ["./iroh/internal.ts"],
 			"@glowcap/web": ["./web/mod.ts"]
