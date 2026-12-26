@@ -28,6 +28,7 @@ import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
 import { retireDriverLoopFinalizer } from "./finalizer.ts";
+import { parker } from "./parker.ts";
 import { armProgressClock, clearProgressClock, driverStepWaitMs, waitForProgressClock } from "./progress_clock.ts";
 
 import { asGlowcapError, DriverLoopState, loopClosedError } from "./state.ts";
@@ -141,14 +142,8 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			this._progressTimer = clearProgressClock(this._progressTimer);
 			const wrapper = this._wrapper;
 			this._parkStop = true;
-			let wakeFailure: unknown | null = null;
-			try {
-				checkDriver(loopS.glowcap_driver_wake(this._h));
-			} catch (error) {
-				// The bounded park still exits and must be joined before release;
-				// retain the wake refusal and report it after that ownership barrier.
-				wakeFailure = error;
-			}
+			// The parker reads the flag as soon as its poll returns.
+			parker.wake();
 			// A loop that never parked still yields here, so `close` has stored
 			// this promise before the release below runs any callback.
 			await this._parkExited;
@@ -175,7 +170,6 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			}
 			await wrapper.finishLoopTeardown();
 			if (releaseOutcome.error !== null) throw releaseOutcome.error;
-			if (wakeFailure !== null) throw wakeFailure;
 			if (timedOut) {
 				throw finishGraceSpent();
 			}
