@@ -18,6 +18,7 @@
          "../errors.rkt"
          "../abi-value.rkt"
          "../trampoline.rkt"
+         "../turn.rkt"
          "../promise.rkt"
          "../gc.rkt"
          "../pump.rkt"

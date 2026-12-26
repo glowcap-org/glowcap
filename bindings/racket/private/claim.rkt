@@ -17,6 +17,7 @@
          claim-taken?
          claim-abandoned?
          take-claim!
+         take-or-watch-claim!
          reopen-claim!
          finish-claim!
          claim-change-evt)
@@ -58,12 +59,20 @@
      (and (claim-open? c)
           (begin (change-claim! c (current-thread)) #t)))))
 
+;; Take the claim for this thread and return #t, or return the event of its next
+;; change. A caller that would wait for the claim uses this, because the event
+;; belongs to the moment of the attempt. An event read after a failed attempt could
+;; miss the change that opened the claim in between.
+(define (take-or-watch-claim! c)
+  (call-as-atomic
+   (lambda () (or (take-claim! c) (claim-change-evt c)))))
+
 (define (reopen-claim! c) (change-claim! c #f))
 (define (finish-claim! c) (change-claim! c 'done))
 
 ;; Ready once the claim is taken, opened again, or finished, or once its holder
-;; dies. A waiter reads the claim again after any of them. A finished claim never
-;; changes.
+;; dies. A finished claim never changes. A watcher that does not want the claim
+;; reads this before the state it checks, and reads the claim again afterward.
 (define (claim-change-evt c)
   (call-as-atomic
    (lambda ()
@@ -106,6 +115,16 @@
       (change! c)
       (check-not-false (sync/timeout 0 watched)))
     (check-false (sync/timeout 0 (claim-change-evt c))))
+
+  (test-case "a failed attempt answers the event of the change that opens the claim"
+    (define c (make-claim))
+    (check-true (take-claim! c))
+    (define refused (take-or-watch-claim! c))
+    (check-true (evt? refused))
+    (check-false (sync/timeout 0 refused))
+    (reopen-claim! c)
+    (check-not-false (sync/timeout 0 refused))
+    (check-eq? (take-or-watch-claim! c) #t))
 
   (test-case "a dead holder's claim passes to the next caller"
     (define c (make-claim))

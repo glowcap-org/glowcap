@@ -25,6 +25,7 @@
          "trace.rkt"
          "abi-value.rkt"
          "trampoline.rkt"
+         (only-in "turn.rkt" inside-turn?)
          "host/state.rkt"
          "drain-effects.rkt"
          "kept-thread.rkt"

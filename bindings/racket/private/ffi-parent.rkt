@@ -13,7 +13,8 @@
          ffi/unsafe/port
          "errors.rkt"
          "finalizer-diagnostics.rkt"
-         "kept-thread.rkt")
+         "kept-thread.rkt"
+         "turn.rkt")
 
 (provide make-ffi-parent
          ffi-parent-open-child
@@ -75,6 +76,7 @@
                                  #:accept accept
                                  #:release release-child
                                  #:finalizer finalizer-name)
+  (refuse-wait-in-turn who)
   (let loop ()
     (define seen (unbox accepts))
     (define ready
@@ -129,6 +131,7 @@
 ;; whatever they are and raises the first failure. When it is gone by then, the
 ;; failure goes to the journal under "netlayer.release".
 (define (ffi-parent-release! parent)
+  (refuse-wait-in-turn 'netlayer-release!)
   (define breakable? (break-enabled))
   (parameterize-break #f
     (define claimed?

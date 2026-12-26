@@ -257,9 +257,9 @@ Releases before 0.1.10 are in the
 - Releasing an iroh netlayer always waits for a close already in progress, so a connected peer is told instead of timing out. It returns in about 0.1 seconds instead of 3 when nothing ever answered its dials.
 - Racket: killing or breaking a thread that is using a Host no longer loses sends, promise listeners, dial cancellations or closes. Another thread using the Host finishes them. Each listener starts at most once, and waiting threads wake when one is killed.
 - Racket: a killed `accept` or `server-close!` leaves its work to the next caller, including an `accept` that was already waiting. A session ends if the thread reading its bytes or dialing it is killed.
-- Racket: a behavior that calls another Host which is in use gets `WOULD-BLOCK`, and a call that would wait inside a behavior gets `ERR-INVALID-ARGUMENT`. Before, these calls could stop or freeze the process.
+- Racket: a behavior that calls another Host which is in use gets `WOULD-BLOCK`, and a call that would wait inside a behavior gets `ERR-INVALID-ARGUMENT`, also behind a caretaker. Before, these calls could stop or freeze the process. A refused spawn leaves no actor behind.
 - Racket: a thread started by a behavior can use the Host and can be broken, a listener that blocks can be broken, and breaking a send no longer ends its session.
-- Racket: a long drain lets other threads run, and idle threads waiting on one Host without a driver loop no longer keep a CPU core busy.
+- Racket: a long drain lets other threads run, and waiting threads and slow dials no longer keep a CPU core busy.
 - Racket: an interrupt that reaches a serving thread just after it read from the connection no longer drops what it read. The next thread to serve the session delivers it.
 - Racket: closing an iroh connection while a read or write was parked on it no longer calls into the released connection. The woken reader sees end of stream and the writer a closed-connection error.
 - Python, TypeScript, Racket: the iroh byte connector opens its endpoint with the whole configuration it was given. Before, it kept only the reachability and dropped the connect timeout, idle timeout, and worker thread count without saying so.

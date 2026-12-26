@@ -3,7 +3,7 @@
 ;; wire hosting: one actor, two doors. An actor spawned through a session
 ;; lives in the Racket vat as a closure cell; this module builds the
 ;; `GlowcapHostBehavior` trampoline the host invokes on each wire deliver, hosts
-;; spawn/publish mint (`register-hosted-actor!`), and owns the ADR-0016 proxy
+;; spawn/publish mint (`host-new-actor!`), and owns the ADR-0016 proxy
 ;; behavior constructors. The trampoline reads the actor's CURRENT closure out
 ;; of its cell per call (via `run-turn`), never capturing it, so `bcom` and
 ;; `vat-restore!` retarget wire delivers with zero host verbs (the time-travel
@@ -29,7 +29,8 @@
          "value.rkt"
          "abi-value.rkt"
          "vat.rkt"
-         "callback.rkt")
+         "callback.rkt"
+         "turn.rkt")
 
 ;; Session + pump for the local-send await path (session eagerly requires this
 ;; module; lazy-require breaks the cycle).
@@ -44,20 +45,6 @@
 
 (provide (all-defined-out))
 
-;; The turn context while a hosted actor's trampoline runs: the opaque
-;; `GlowcapHostTurn*`, owning Host, and optional public ingress Session, or #f
-;; outside any turn. `session-spawn`/`session-caretaker` read it to pick the
-;; turn-time spawn (`glowcap_host_turn_spawn`) over the top-level one, which
-;; the host refuses inside a callback; the pump reads it to defer action
-;; drains to the enclosing verb's unwind. A thread the behavior starts inherits
-;; `running-turn` and may outlive the turn, so the context counts only on the
-;; thread that runs it.
-(define running-turn (make-parameter #f))
-(struct turn-context (turn host session thread) #:transparent)
-(define (current-turn)
-  (define t (running-turn))
-  (and t (eq? (turn-context-thread t) (current-thread)) t))
-
 ;; The current turn pointer when it belongs to a Port on `c`'s Host, else #f.
 ;; A hosted actor may outlive the Port it was first projected through, and a
 ;; turn-time spawn needs only the Host-owned turn, not a Port handle.
@@ -67,18 +54,6 @@
        c
        (eq? (turn-context-host t) (session-host c))
        (turn-context-turn t)))
-
-;; Whether ANY hosted turn is running on this thread. The pump defers action
-;; drains while one is (the host refuses the driving verbs inside a callback;
-;; everything enqueued flushes when the enclosing call unwinds).
-(define (inside-turn?) (and (current-turn) #t))
-
-;; Every wait a Host verb would make calls this before the verb commits anything. A
-;; behavior runs in atomic mode, so no other thread could end its wait.
-(define (refuse-wait-in-turn who)
-  (when (inside-turn?)
-    (raise-glowcap who ERR-INVALID-ARGUMENT
-                   "a behavior cannot wait inside its turn; defer the turn or use another thread")))
 
 ;; The most recent reply's marshalled argument and its pinned buffers, retained
 ;; across the trampoline's return so the host's read of the reply sees live
@@ -107,20 +82,33 @@
   (and verb-ptr
        (string->symbol (bytes->string/utf-8 (bytes<-c verb-ptr verb-len) #\uFFFD))))
 
-;; Resolve a trampoline result into the turn's answer: a plain value marshals
-;; into the reply; a `forward` composes locally or defers through the host's
-;; turn-forward; a raise (handled by the caller) breaks with the message. The
-;; local chase is bounded by the hop cap (a caretaker forwarding to itself
-;; would spin this loop forever), so hop 257 breaks the answer with the cycle
-;; message instead.
-(define (settle-turn-reply c v turn result out-reply)
-  (define chased
-    (chase-local-actor-forwards
-     result
-     (lambda (target method args) (run-turn target method args))
-     ;; Wire path: map near-export positions to local actor-refs before the
-     ;; actor-ref? hop test. Host publication trampolines have no vat and use the identity.
-     #:resolve-target (lambda (t) (if v (vat-resolve-target v t) t))))
+;; Run a hosted behavior and every local behavior its answer forwards to, and
+;; return the first result that is not a local forward. All of them run as one
+;; turn on `context`, so a behavior reached through a caretaker is refused a wait,
+;; breaks the answer, and starts breakable threads exactly as one called directly
+;; does. The chase is bounded by the hop cap, and a longer one returns the cycle
+;; marker.
+;;
+;; C runs with breaks off, and a thread inherits that setting from the code that
+;; starts it. A thread that a behavior starts must be breakable, so application
+;; code runs with breaks on. The behavior itself stays whole, because atomic mode
+;; suspends breaks whatever that setting is. A break that arrives meanwhile lands
+;; after C has returned, once the driving thread has left atomic mode and allows
+;; breaks.
+(define (run-behaviors v context run)
+  (parameterize ([running-turn context])
+    (parameterize-break #t
+      (chase-local-actor-forwards
+       (run)
+       (lambda (target method args) (run-turn target method args))
+       ;; Map near-export positions to local actor-refs before the actor-ref? hop
+       ;; test. Host publication trampolines have no vat and use the identity.
+       #:resolve-target (lambda (t) (if v (vat-resolve-target v t) t))))))
+
+;; Settle the turn's answer from what `run-behaviors` returned: a plain value
+;; marshals into the reply, and a `forward` to a far target defers through the
+;; host's turn-forward. No application code runs here.
+(define (settle-turn-reply turn chased out-reply)
   (cond
     [(forward-cycle? chased) (turn-break! turn FORWARD-CYCLE-MESSAGE)]
     [(forward? chased)
@@ -145,7 +133,7 @@
     [else (write-reply! chased out-reply)]))
 
 ;; The shared trampoline body: decode the deliver, run the actor under the turn
-;; context, and settle the reply. Only the behavior call is application policy:
+;; context, and settle the reply. Only the behavior calls are application policy:
 ;; its raises (an attenuator's "Attenuated", a revoked caretaker's "Revoked",
 ;; an unknown-method error) cross the boundary as a broken answer. Decode,
 ;; routing, reply encoding, and FFI settlement failures remain binding/wire
@@ -179,16 +167,11 @@
   (define outcome
     (with-handlers ([converts-to-broken? (lambda (error) (cons 'broken error))])
       (cons 'ok
-            (parameterize ([running-turn (turn-context turn owner arriving (current-thread))])
-              ;; C runs with breaks off, and a thread inherits that setting from
-              ;; the code that starts it. A thread that a behavior starts must be
-              ;; breakable, so application code runs with breaks on. The behavior
-              ;; itself stays whole, because atomic mode holds a break back until
-              ;; C has returned.
-              (parameterize-break #t (run method args))))))
+            (run-behaviors v (turn-context turn owner arriving (current-thread))
+                           (lambda () (run method args))))))
   (case (car outcome)
     [(broken) (turn-break! turn (exn->message (cdr outcome)))]
-    [else (settle-turn-reply arriving v turn (cdr outcome) out-reply)]))
+    [else (settle-turn-reply turn (cdr outcome) out-reply)]))
 
 ;; The GlowcapHostBehavior for a vat actor: each wire
 ;; deliver runs the actor's current cell through `run-turn` (so `bcom` and
@@ -247,13 +230,13 @@
 
 ;; Near-hosted vs far send dispatch (blocking): resolve the target, then local
 ;; `session-send-local` or far mint + `await-vow`. Session keeps guard/drain.
-;; `await-vow` flushes the far-send batch before parking.
+;; `await-vow` flushes the far-send batch before parking. The caller has refused
+;; a behavior, because a local proxy may forward to a far target.
 (define (dispatch-send c target verb args)
   (define resolved (vat-resolve-target (session-vat c) target))
   (cond
     [(actor-ref? resolved) (session-send-local c resolved verb args)]
     [else
-     (refuse-wait-in-turn 'session-send)
      (define vow (session-far-send c resolved verb args #t))
      (await-vow c vow 'session-send verb #:release? #t)]))
 
@@ -311,17 +294,22 @@
           (forward (vat-resolve-target v target) method args)
           (error "Attenuated")))))
 
-;; Host `actor` on session `c`: build the trampoline that runs the actor's
-;; current cell on each wire deliver and bind it at a fresh Host identity, then
-;; record the identity in the vat so the opaque reference resolves in process.
+;; Construct an actor in session `c`'s vat and host it: build the trampoline that
+;; runs the actor's current cell on each wire deliver, bind it at a fresh Host
+;; identity, and record the identity in the vat so the opaque reference resolves in
+;; process. The actor joins the vat in the atomic section that registers it, so a
+;; refused or killed registration leaves no actor behind. The constructor runs
+;; first, outside the Host lock, because it is application code.
 ;; A spawn goes through the turn-time verb inside a hosted turn (a served
 ;; factory minting the capability it replies with) and returns an owned
 ;; reference: once it and every exported copy are gone, the library frees the
 ;; actor and its vat rows leave with it. A publication lives as long as its
 ;; Host. Session's `session-spawn` / `session-publish` / proxy factories wrap
 ;; this.
-(define (register-hosted-actor! c actor #:name [name #f])
+(define (host-new-actor! c constructor args #:name [name #f])
   (define v (session-vat c))
+  (define-values (actor install!)
+    (with-vat v (prepare-actor constructor args)))
   (define m (session-host c))
   (define tramp (make-actor-trampoline v (actor-ref-id actor)))
   (cond
@@ -333,6 +321,7 @@
            (glowcap_host_session_publish (session-ptr c) (pin-immobile nb) (bytes-length nb)
                                          tramp #f #f))
          (check/host rc)
+         (install!)
          (define id (GlowcapReference-id p))
          (bind-export! v actor id)
          (make-ref/internal id)))]
@@ -351,6 +340,7 @@
                (glowcap_host_turn_spawn turn tramp ctx free)
                (glowcap_host_session_spawn (session-ptr c) tramp ctx free)))
          (check/host rc)
+         (install!)
          (define id (GlowcapReference-id p))
          (bind-export! v actor id)
          (set-box! bound id)
@@ -366,10 +356,7 @@
   (define live (box #t))
   ;; An ordinary spawned actor whose behavior tail-forwards to the target, so
   ;; the proxy answers a local call as a partner's delivery does.
-  (define actor
-    (with-vat v
-      (spawn (caretaker-behavior v live target))))
-  (define proxy (register-hosted-actor! c actor))
+  (define proxy (host-new-actor! c (caretaker-behavior v live target) '()))
   (hash-set! (vat-revocables v) (ref-id proxy) live)
   proxy)
 
@@ -379,10 +366,7 @@
   (define v (session-vat c))
   (void (vat-resolve-target v target))
   (define allow (map (lambda (verb) (if (symbol? verb) (symbol->string verb) verb)) verbs))
-  (define actor
-    (with-vat v
-      (spawn (attenuate-behavior v allow target))))
-  (register-hosted-actor! c actor))
+  (host-new-actor! c (attenuate-behavior v allow target) '()))
 
 ;; Sever a caretaker `proxy` from `caretaker-proxy` / `session-caretaker`:
 ;; clear the live flag and drop the revocables row. Idempotent.

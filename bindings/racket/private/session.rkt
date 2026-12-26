@@ -37,6 +37,7 @@
          (combine-in "host.rkt" "host/state.rkt")
          "trace.rkt"
          "trampoline.rkt"
+         "turn.rkt"
          "pump.rkt"
          "action.rkt"
          "promise.rkt"
@@ -234,7 +235,7 @@
 
 ;; ── Spawning, publishing, and the proxy verbs ─────────────────────────────────
 
-;; Spawn/publish hosting mint (`register-hosted-actor!`) lives in
+;; Spawn/publish hosting mint (`host-new-actor!`) lives in
 ;; `trampoline.rkt`.
 
 ;; Spawn a local actor and return an owned Host capability to hand a partner.
@@ -244,14 +245,12 @@
 ;; once the collector or `session-release!` spends the reference and every
 ;; exported copy is gone.
 (define (session-spawn c constructor . args)
-  (define actor (with-vat (session-vat c) (apply spawn constructor args)))
-  (register-hosted-actor! c actor))
+  (host-new-actor! c constructor args))
 
 ;; Publish an actor fetchable by name (a swiss-number). Returns its opaque Host
 ;; capability.
 (define (session-publish c name constructor . args)
-  (define actor (with-vat (session-vat c) (apply spawn constructor args)))
-  (register-hosted-actor! c actor #:name name))
+  (host-new-actor! c constructor args #:name name))
 
 ;; The Host capability for the object published under `name`, or
 ;; #f when nothing is published there.
@@ -322,11 +321,13 @@
 
 ;; Resolve objects locally and promises through their Host settlement vow.
 (define (session-resolve c target)
+  (refuse-wait-in-turn 'session-resolve)
   (guard-open 'session-resolve c)
   (drain-gc! c)
   (resolve-reference c target))
 
 (define (session-send c target verb . args)
+  (refuse-wait-in-turn 'session-send)
   (guard-open 'session-send c)
   (drain-gc! c) ; flush any imports reclaimed since the last session op
   (dispatch-send c target verb args))
@@ -357,6 +358,7 @@
 ;; earlier redeem already dialed resolves to that live session with no second
 ;; session opened.
 (define (session-send-redeeming c target verb . args)
+  (refuse-wait-in-turn 'session-send-redeeming)
   (guard-open 'session-send-redeeming c)
   (drain-gc! c) ; flush any imports reclaimed since the last session op
   (define reply (dispatch-send c target verb args))
@@ -396,6 +398,7 @@
 ;; projection pumped the loop. Single-threaded: it pumps events itself, like
 ;; the rest of the binding.
 (define (session-await c a-vow)
+  (refuse-wait-in-turn 'session-await)
   (cond
     [(session-vow? a-vow) (await-vow c a-vow 'session-await "the vow")]
     [(local-vow? a-vow) (await-local-vow c a-vow 'session-await "the vow")]

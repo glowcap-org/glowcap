@@ -206,10 +206,15 @@ notification. `host-send-promise` returns the vow without waiting, and
 `exn:fail:glowcap` whose code is `WOULD-BLOCK`, committing nothing, while another plan's staged dial serves the same peer or a session reaching the peer is still handshaking, finishing, or cancelling. A retry succeeds once that dial settles or that session opens or ends.
 
 Inside a behavior, `host-spawn`, `host-tell`, and
-`host-send-promise` join its turn. Any call that waits, such as `host-send`,
-`host-await`, `session-send`, `accept`, or `runtime-connect`, raises
-`ERR-INVALID-ARGUMENT` before it queues anything. A behavior that needs an answer
-defers its turn instead.
+`host-send-promise` join its turn. A call that can wait for another thread or a
+partner, such as `host-send`, `session-send`, `session-await`, `session-resolve`,
+`accept`, or `runtime-connect`, raises `ERR-INVALID-ARGUMENT` before it starts
+anything, even when its answer is ready. The same holds in a behavior reached
+through a caretaker. A behavior that needs an answer defers its turn instead.
+
+Some raw netlayer calls are not refused: opening a TCP or onion connection or an
+onion listener, `onion-listener-wait`, and reading or writing a TCP frame. They
+hold up every Racket thread wherever you call them, so keep them out of behaviors.
 
 A behavior may also call `host-spawn`, `host-tell`, and `host-send-promise` on
 another Host. That work runs for the next thread that waits on or calls that Host.

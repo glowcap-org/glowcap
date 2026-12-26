@@ -16,14 +16,15 @@
                   close-options grace-unspecified make-fresh-host)
          (only-in "../../private/host/state.rkt"
                   call-with-host host-bump-progress! host-lock-waiter? host-loop-of host-ptr
-                  host-vows monotonic-ms)
+                  host-vows monotonic-ms SECTION-ITEMS)
          (only-in "../../private/loop/accept-queue.rkt" accept-queue-wait)
          (only-in "../../private/gc.rkt" drain-host-gc! park-vow-release!)
          (only-in "../../private/loop/stepper.rkt" driver-loop-dials driver-loop-listeners
-                  loop-background-failed! loop-listener-accepts)
+                  loop-background-failed! loop-listener-accepts next-failure-section)
          (only-in "../../private/promise.rkt" adopt-minted-vow! session-vow-id session-vow-listen!
                   session-vow-state)
          (only-in "../../private/pump.rkt" host-wait-until)
+         (only-in "../../private/session/state.rkt" session-released? session-wire-failure)
          "support.rkt"
          (only-in racket/tcp tcp-connect))
 
@@ -300,20 +301,26 @@
     (await "the end of the passive waiter" watching)))
 (printf "racket test OK: a passive waiter runs what a killed drain left\n")
 
-;; Run `work` while another thread samples `(measure)` each time it is scheduled, and
-;; return the samples. Work done in one atomic section leaves no sample between its
-;; start and its end.
+;; Run `work` while another thread samples `(measure)`, and return each value that
+;; thread saw. It never blocks, so the scheduler runs it whenever `work` leaves
+;; atomic mode for long enough to give another thread a turn. Work done in one atomic
+;; section leaves no sample between its start and its end. `work` starts only after
+;; the first sample, so the sampler is running before anything can change.
 (define (samples-during measure work)
   (define seen '())
+  (define sampled (make-semaphore 0))
   (define sampling
     (thread (lambda ()
               (let loop ()
-                (set! seen (cons (measure) seen))
-                (sleep 0)
+                (define now (measure))
+                (when (null? seen) (semaphore-post sampled))
+                (unless (and (pair? seen) (equal? now (car seen))) (set! seen (cons now seen)))
                 (loop)))))
-  (sleep 0)
+  (await "the first sample" sampled)
+  (define before (car seen))
   (work)
   (kill-thread sampling)
+  (expect (not (equal? before (measure))) "the work changed nothing the sampler reads")
   seen)
 
 ;; Section: a drain with much to do leaves atomic mode on the way, so other
@@ -352,18 +359,38 @@
   (sync-idle!)
   (expect (= ran many) "a turn ran twice")
 
+  ;; One session with each of three partners.
+  (define servers (for/list ([_ (in-range 3)]) (listen "127.0.0.1" 0)))
+  (define sessions
+    (for/list ([server (in-list servers)])
+      (runtime-connect runtime (tcp-locator "127.0.0.1" (server-port server)))))
   (define cut (exn:fail "cut" (current-continuation-marks)))
+  (define heard 0)
   (define failing
     (let ([actor (host-spawn m (lambda _ (host-defer-turn m) (void)))])
-      (for/list ([_ (in-range many)]) (host-send-promise m actor 'park))))
+      (for/list ([_ (in-range many)])
+        (define v (host-send-promise m actor 'park))
+        (session-vow-listen! v (lambda _ (set! heard (add1 heard))))
+        v)))
   (sync-idle!)
+  (define-values (first-sessions first-vows) (next-failure-section m))
+  (expect (and (= 3 (length first-sessions))
+               (for/and ([c (in-list sessions)]) (memq c first-sessions)))
+          (format "a section fails ~s sessions of 3" (length first-sessions)))
+  (expect (= SECTION-ITEMS (+ 3 (length first-vows))) "a section with room left out vows")
   (expect-parted! "a loop failure"
                   (samples-during (lambda () (hash-count (host-vows m)))
                                   (lambda () (loop-background-failed! (host-loop-of m) cut))))
   (expect (andmap (lambda (v) (pair? (session-vow-state v))) failing)
           "a loop failure left a vow pending")
+  (sync-idle!)
+  (expect (= heard many) (format "~s of ~s vow listeners heard the loop failure" heard many))
+  (for ([c (in-list sessions)])
+    (expect (and (session-released? c) (eq? cut (unbox (session-wire-failure c))))
+            "a loop failure left a session without its cause"))
   (void (within 5 "the runtime close"
-                (lambda () (with-handlers ([exn:fail? void]) (runtime-close! runtime))))))
+                (lambda () (with-handlers ([exn:fail? void]) (runtime-close! runtime)))))
+  (for-each server-close! servers))
 (printf "racket test OK: a long drain lets other threads run before it ends\n")
 
 ;; Section: an accept is killed while it waits for the Host lock to wrap an
@@ -416,6 +443,33 @@
   (expect (not dialed) "a server closed after a killed closer still listens")
   (void (within 5 "a close after the accept's" (lambda () (server-close! server)))))
 (printf "racket test OK: a parked accept finishes the close of a killed closer\n")
+
+;; Section: a listener that dials blocks the loop's own thread, so the dial is the
+;; only wait left on the Host. It still runs what a killed drain left.
+(let ()
+  (define server (listen "127.0.0.1" 0))
+  (define reached (make-semaphore 0))
+  (define proceed (make-semaphore 0))
+  (define-values (relay port)
+    (start-sniffing-relay (server-port server) void
+                          #:before-connect
+                          (lambda () (semaphore-post reached) (semaphore-wait proceed))))
+  (define runtime (open-tcp-runtime))
+  (define m (runtime-host runtime))
+  (define dialed (make-semaphore 0))
+  (define ran (make-semaphore 0))
+  (define locator (tcp-locator "127.0.0.1" port))
+  (leave-orphan! m (lambda () (runtime-connect runtime locator) (semaphore-post dialed)))
+  (await "the dial of the loop's own thread" reached)
+  (sync-idle!)
+  (leave-orphan! m (lambda () (semaphore-post ran)))
+  (await "the listener behind a killed one, with only a dial waiting" ran)
+  (expect (not (semaphore-try-wait? dialed)) "the dial settled before its partner answered")
+  (semaphore-post proceed)
+  (await "the dial" dialed)
+  (runtime-close! runtime)
+  (server-close! server))
+(printf "racket test OK: a waiting dial runs what a killed drain left\n")
 
 ;; Section: a dialing thread is killed before its handshake completes. The
 ;; session that opens afterward has no owner, so it is closed, and its partner
