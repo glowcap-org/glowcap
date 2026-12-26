@@ -7,7 +7,7 @@
 
 (require "../../glowcap-iroh.rkt"
          (only-in "../../private/iroh.rkt"
-                  iroh-endpoint-record-failure! iroh-endpoint-pending-dials)
+                  iroh-endpoint-record-failure! iroh-endpoint-pending-dials dial-byte-transport)
          "../../private/constants.rkt"
          (only-in "../../private/errors.rkt" exn:fail:glowcap? exn:fail:glowcap-code)
          (only-in "../../private/iroh/netlayer.rkt" iroh-netlayer-new)
@@ -159,21 +159,52 @@
   (iroh-endpoint-close! server))
 (printf "racket test OK: an iroh endpoint outlives the custodian that opened it\n")
 
-;; A caller killed between the endpoint's creation and its adoption leaves the
-;; handle with no one to close it. Collection then releases the endpoint and
-;; the descriptors it holds.
-(let ()
-  (define (open-descriptors) (length (directory-list "/dev/fd")))
-  (define before (open-descriptors))
-  (let-values ([(netlayer _seed) (iroh-netlayer-new (make-iroh-config IROH-REACH-DIRECT))])
-    (expect (> (open-descriptors) before) "the endpoint opened no descriptor to count")
-    (void netlayer))
+(define (open-descriptors) (length (directory-list "/dev/fd")))
+
+;; Collect until the process holds no more descriptors than `before`.
+(define (await-descriptors before what)
   (define deadline (+ (current-inexact-milliseconds) 10000))
   (let loop ()
     (collect-garbage)
     (unless (<= (open-descriptors) before)
-      (expect (< (current-inexact-milliseconds) deadline)
-              "an iroh endpoint no one adopted stayed open after collection")
+      (expect (< (current-inexact-milliseconds) deadline) what)
       (sleep 0.05)
       (loop))))
+
+;; A caller killed between the endpoint's creation and its adoption leaves the
+;; handle with no one to close it. Collection then releases the endpoint and
+;; the descriptors it holds.
+(let ()
+  (define before (open-descriptors))
+  (let-values ([(netlayer _seed) (iroh-netlayer-new (make-iroh-config IROH-REACH-DIRECT))])
+    (expect (> (open-descriptors) before) "the endpoint opened no descriptor to count")
+    (void netlayer))
+  (await-descriptors before "an iroh endpoint no one adopted stayed open after collection"))
 (printf "racket test OK: an iroh endpoint no one adopted is released by collection\n")
+
+;; A one-shot dial opens an endpoint of its own. A caller killed while that
+;; dial waits never reaches the cleanup, so the endpoint is released for it.
+(let ()
+  (define silent (udp-open-socket "127.0.0.1" #f))
+  (udp-bind! silent "127.0.0.1" 0)
+  (define-values (_addr silent-port _peer _peer-port) (udp-addresses silent #t))
+  (define before (open-descriptors))
+  (define dialer
+    (thread
+     (lambda ()
+       (dial-byte-transport (make-string 64 #\a)
+                            (format "127.0.0.1:~a" silent-port)
+                            (make-iroh-config IROH-REACH-DIRECT)))))
+  (define deadline (+ (current-inexact-milliseconds) 5000))
+  (let loop ()
+    (unless (> (open-descriptors) before)
+      (expect (thread-running? dialer) "the silent dial ended on its own")
+      (expect (< (current-inexact-milliseconds) deadline) "the dial opened no endpoint")
+      (sleep 0.005)
+      (loop)))
+  (sleep 0.1)
+  (expect (thread-running? dialer) "the silent dial ended on its own")
+  (kill-thread dialer)
+  (await-descriptors before "a killed iroh dial left its endpoint open")
+  (udp-close silent))
+(printf "racket test OK: a killed iroh dial releases the endpoint it opened\n")

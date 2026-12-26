@@ -25,6 +25,7 @@
          "../byte-channel.rkt"
          "../finalizer-diagnostics.rkt"
          "../host/state.rkt"
+         (only-in "../kept-thread.rkt" kept-thread)
          "../seam.rkt"
          "../transport.rkt"
          (only-in "../turn.rkt" park refuse-wait-in-turn)
@@ -221,16 +222,43 @@
   ;; reaches either the transport that owns it or the release below.
   (parameterize-break #f
     (define-values (netlayer _seed) (iroh-netlayer-new config seed))
-    (define lp (make-iroh-loop netlayer))
+    (define-values (lp settled) (start-dial-loop! netlayer))
     (with-handlers ([(lambda (_) #t)
                      (lambda (e)
                        (raise-after-cleanups
                         e
                         (list (lambda () (loop-stop! lp))
-                              (lambda () (iroh-netlayer-close/release! netlayer)))))])
+                              (lambda () (iroh-netlayer-close/release! netlayer))
+                              (lambda () (semaphore-post settled)))))])
       (define w (loop-dial! lp node-id direct-addresses caller-breaks?))
-      (values (iroh-loop-transport lp w netlayer #t)
-              (conn-verified-remote w)))))
+      (define transport (iroh-loop-transport lp w netlayer #t))
+      (semaphore-post settled)
+      (values transport (conn-verified-remote w)))))
+
+;; Start the readiness thread of a one-shot dial's endpoint. That thread holds
+;; the endpoint, so collection never reaches either while the dial waits. A
+;; second thread therefore watches the dialing thread, and releases both if it
+;; dies before it posts the returned semaphore. Stopping the loop and closing
+;; the endpoint both do nothing the second time, so a caller killed inside its
+;; own cleanup is covered too.
+(define (start-dial-loop! netlayer)
+  (define dialer (current-thread))
+  (define settled (make-semaphore 0))
+  (define lp
+    (call-as-atomic ; a kill leaves no readiness thread without its watcher
+     (lambda ()
+       (define lp (make-iroh-loop netlayer))
+       (kept-thread
+        (lambda ()
+          (park 'iroh (semaphore-peek-evt settled) (thread-dead-evt dialer))
+          (unless (semaphore-try-wait? settled)
+            ;; No caller is left to receive a failure from either release.
+            (run-ffi-finalizer! "iroh-dial.abandoned.loop" (lambda () (loop-stop! lp)) #:layer 'transport)
+            (run-ffi-finalizer! "iroh-dial.abandoned.endpoint"
+                                (lambda () (iroh-netlayer-close/release! netlayer))
+                                #:layer 'transport))))
+       lp)))
+  (values lp settled))
 
 ;; Dial an iroh `ocapn://` locator to a byte channel, completing NO CapTP
 ;; handshake: the relay only pipes bytes, and the two ends key the session end to
