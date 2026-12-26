@@ -56,20 +56,22 @@ pub fn Machine(
             return failure;
         }
 
-        pub fn destroyListenerSetup(
-            runtime: *Runtime,
-            setup: *ListenerSetup,
-        ) ?net.netlayer.ListenerCloseFailure {
-            const failure = if (setup.listener) |listener|
+        fn closeSetup(runtime: *Runtime, setup: *ListenerSetup) void {
+            const cleanup = if (setup.listener) |listener|
                 destroyListener(runtime, listener)
             else if (setup.raw) |raw|
                 raw.close()
             else
-                setup.failure;
+                null;
+            if (cleanup) |failure| foundation.latchFailure(&setup.failure, failure);
             setup.raw = null;
             setup.listener = null;
-            runtime.allocator.destroy(setup);
-            return failure;
+        }
+
+        pub fn destroyListenerSetup(runtime: *Runtime, setup: *ListenerSetup) ?net.netlayer.ListenerCloseFailure {
+            defer runtime.allocator.destroy(setup);
+            closeSetup(runtime, setup);
+            return setup.failure;
         }
 
         pub fn main(runtime: *Runtime) void {
@@ -304,10 +306,10 @@ pub fn Machine(
             defer runtime.mutex.unlock();
             switch (runtime.listener) {
                 .active => |listener| if (listener.stopped.load(.acquire) and
-                    !listener.retired.load(.acquire))
+                    !listener.retired)
                 {
                     if (closeListenerLocked(listener)) |failure| listener.noteFailure(failure);
-                    listener.retired.store(true, .release);
+                    listener.retired = true;
                     _ = listener.events.fetchOr(ev_listen, .acq_rel);
                     runtime.signalReady();
                 },
@@ -323,20 +325,8 @@ pub fn Machine(
             };
             runtime.mutex.unlock();
             if (setup) |value| {
-                var failure = value.failure;
-                if (value.listener) |listener| {
-                    if (destroyListener(runtime, listener)) |cleanup| {
-                        if (failure) |*first| first.noteChain(cleanup) else failure = cleanup;
-                    }
-                    value.listener = null;
-                } else if (value.raw) |raw| {
-                    if (raw.close()) |cleanup| {
-                        if (failure) |*first| first.noteChain(cleanup) else failure = cleanup;
-                    }
-                    value.raw = null;
-                }
+                closeSetup(runtime, value);
                 runtime.mutex.lock();
-                value.failure = failure;
                 value.state = .retired;
                 value.announced = false;
                 runtime.mutex.unlock();
@@ -344,20 +334,25 @@ pub fn Machine(
             }
         }
 
-        pub fn failRuntime(runtime: *Runtime) void {
+        fn failRuntime(runtime: *Runtime) void {
             const terminal = runtime.recordedFailure() orelse
                 foundation.FailureChain.init(error.ConnectionLost);
             runtime.mutex.lock();
             defer runtime.mutex.unlock();
             switch (runtime.listener) {
-                .starting => |setup| if (setup.state == .running) {
+                .starting => |setup| if (setup.state != .retired) {
+                    if (setup.state == .cancelled) setup.announced = false;
+                    foundation.latchFailure(&setup.failure, terminal);
                     setup.state = .failed;
-                    setup.failure = terminal;
                 },
-                .active => |listener| {
+                .active => |listener| if (!listener.retired) {
+                    // No later poll can finish a stop. Return the listener
+                    // to the driver, which closes it when it claims the result.
                     listener.noteFailure(terminal);
                     listener.failed.store(true, .release);
-                    _ = listener.events.fetchOr(ev_accept, .acq_rel);
+                    listener.retired = true;
+                    const event = if (listener.stopped.load(.acquire)) ev_listen else ev_accept;
+                    _ = listener.events.fetchOr(event, .acq_rel);
                 },
                 .empty => {},
             }
