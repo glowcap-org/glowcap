@@ -30,6 +30,16 @@ class _DriverFinalizerState:
         self.operation = "driver-loop.finalize.release"
         self.completion: Callable[[BaseException | None], None] | None = None
 
+    def reporting_context(self):
+        """The Context a failure with no caller is reported to.
+
+        A Host wrapper that adopted this driver took over the Context's
+        release, so the Context is reached through that wrapper's state.
+        """
+        if self.context is not None:
+            return self.context
+        return None if self.host_state is None else self.host_state.context
+
 
 _deferred_driver_finalizers: _DeferredReleases[_DriverFinalizerState] = _DeferredReleases()
 
@@ -44,9 +54,10 @@ def _release_driver_finalizer_state(state: _DriverFinalizerState) -> None:
             state.release_failure_reported = True
             error = outcome.error
             try:
-                if state.context is None:
+                context = state.reporting_context()
+                if context is None:
                     raise RuntimeError("driver finalizer has no surviving Context")
-                state.context._report_failure(
+                context._report_failure(
                     layer=_c.FAILURE_LAYER_BINDING,
                     scope=_c.FAILURE_SCOPE_CONTEXT,
                     **_report_fields(outcome, state.operation),
