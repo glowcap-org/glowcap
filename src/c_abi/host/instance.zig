@@ -79,17 +79,20 @@ pub const Instance = struct {
 
 /// A tell has no waiter, so its behavior's refusal belongs in the Context's
 /// journal (ADR-0031). The behavior's own break is the application's failure,
-/// and any other is this library's failure to run it.
-fn recordToldFailure(observer: *const actors.ToldFailureObserver, broken: foundation.break_cause.Broken) void {
+/// and any other is this library's failure to run it. The result is the number
+/// the behavior returned, or `GLOWCAP_ERR_INTERNAL` when it returned none the
+/// ABI defines.
+fn recordToldFailure(observer: *const actors.ToldFailureObserver, broken: foundation.break_cause.Broken, code: i32) void {
     const inst: *const Instance = @alignCast(@fieldParentPtr("told_failures", observer));
     const scope = inst.diagnostics.?;
     const refused = broken.cause.isApplication();
+    const named = code != shared.GLOWCAP_OK and shared.isStableFailureResult(code);
     scope.context.failures.record(.{
         .layer = if (refused) .application_observer else .core,
         .operation = "tell.behavior",
         .scope_kind = .host,
         .scope_id = scope.host_id,
-        .primary_result = shared.GLOWCAP_ERR_INTERNAL,
+        .primary_result = if (named) code else shared.GLOWCAP_ERR_INTERNAL,
         .primary_name = if (refused) @errorName(error.ForeignBehaviorBroke) else broken.detail,
         .primary_message = broken.detail,
     });

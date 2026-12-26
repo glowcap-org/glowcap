@@ -73,19 +73,22 @@ pub const EventualOutcome = union(enum) {
 pub fn callQueued(self: *Vat, source: Source, id: u64, msg: Queued, answer: ?u64) ?vat_mod.Outcome {
     var outcome: EventualOutcome = .pending;
     const result = callWithOrigin(self, source, id, Dispatch.fromQueued(msg), .{ .eventual = .{ .answer = answer, .outcome = &outcome } });
-    const settled: vat_mod.Outcome = switch (outcome) {
+    return switch (outcome) {
         .pending => if (result) |value| .{ .fulfilled = value } else |err| .{ .broken = Broken.unnamed(@errorName(err)) },
-        .deferred => return null,
+        .deferred => null,
         .discarded => .{ .fulfilled = .{ .void = {} } },
         .broken => |broken| .{ .broken = broken },
     };
-    if (answer == null and settled == .broken) reportTold(self, settled.broken);
-    return settled;
 }
 
 /// Hand a told turn's break to the observer, the only party left to hear it.
-pub fn reportTold(self: *const Vat, broken: Broken) void {
-    if (self.told_failure_observer) |observer| observer.func(observer, broken);
+fn reportTold(turn: *const Turn, broken: Broken) void {
+    if (turn.isTold()) if (turn.vat.told_failure_observer) |observer| observer.func(observer, broken, turn.refusal_code);
+}
+
+/// Report a tell whose turn never opened, so no frame closes to report it.
+pub fn reportUnopenedTell(self: *const Vat, err: Error) void {
+    if (self.told_failure_observer) |observer| observer.func(observer, Broken.unnamed(@errorName(err)), 0);
 }
 
 /// Free every reply a handler moved to the vat and not yet reclaimed. Called
@@ -242,17 +245,21 @@ pub fn closeTurnFrame(self: *Vat, id: u64) void {
 
 /// Close a frame whose handler returned: promote its staged become, then,
 /// at the outermost frame, commit the turn's staged sends and participants
-/// before the reply leaves (ADR-0058).
+/// before the reply leaves (ADR-0058). A told turn that broke its own call
+/// and returned is reported here, with its effects kept.
 pub fn commitFrame(self: *Vat, turn: *Turn) void {
     if (turn.pending_become) |box| boxed.promoteBecome(self, turn.self_id, box);
     if (self.turn_depth == 1) turn_commit.commit(self);
+    if (turn.broke) |broken| reportTold(turn, broken);
 }
 
 /// Close a frame whose handler failed: release its staged become, and at the
 /// outermost frame record `broken` so the turn's effects drop when it closes.
+/// A told turn's failure is reported here.
 pub fn failFrame(self: *Vat, turn: *Turn, broken: Broken) void {
     if (turn.pending_become) |box| releaseBox(self.allocator, box);
     if (self.turn_depth == 1) self.turn_failure = broken;
+    reportTold(turn, broken);
 }
 
 pub fn callLocal(self: *Vat, source: Source, id: u64, msg: Delivery) anyerror!model.Argument {
@@ -260,7 +267,10 @@ pub fn callLocal(self: *Vat, source: Source, id: u64, msg: Delivery) anyerror!mo
 }
 
 fn callWithOrigin(self: *Vat, source: Source, id: u64, msg: Dispatch, origin: @FieldType(Turn, "origin")) anyerror!model.Argument {
-    const opened = try openTurnFrame(self, id);
+    const opened = openTurnFrame(self, id) catch |err| {
+        if (origin == .eventual and origin.eventual.answer == null) reportUnopenedTell(self, err);
+        return err;
+    };
     const box = opened.box;
     const arena = opened.arena;
     defer closeTurnFrame(self, id);

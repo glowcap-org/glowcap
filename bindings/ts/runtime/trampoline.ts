@@ -24,7 +24,7 @@ import { readSelector, selectorBuffer, selectorLength } from "./internal/selecto
 import { hostS } from "./internal/ffi/host.ts";
 import { ffi, NULL, type Ptr } from "./internal/ffi/runtime.ts";
 import { ab, outPointer, outU64 } from "./internal/seam.ts";
-import { MAX_LOCAL_FORWARD_HOPS, OK } from "@glowcap/abi";
+import { MAX_LOCAL_FORWARD_HOPS, OK, WOULD_BLOCK } from "@glowcap/abi";
 import { FORWARD_CYCLE_MESSAGE } from "./internal/constants.ts";
 import { checkHost, GlowcapError, hostLastError, VowBroken } from "./errors.ts";
 import { type Argument, type Behavior, Forward, liveRefId, Ref, refFromId } from "./value.ts";
@@ -387,7 +387,12 @@ function trampoline(
 		const entry = entryFor(BigInt(ctx));
 		if (entry === undefined) return turnBreak(turn, "no such hosted object");
 		const refusal = entry.host.refuseTellAtCap(turn, args);
-		if (refusal !== null) return turnBreak(turn, refusal.message);
+		if (refusal !== null) {
+			// The Host records this code beside the break's text. A failed turn drops
+			// its sends, and this one made none, because its behavior never ran.
+			const rc = turnBreak(turn, refusal.message);
+			return rc === OK ? WOULD_BLOCK : rc;
+		}
 		return settleReply(entry.host, turn, runTurn(entry, verb, args, turn), outReply);
 	} catch (err) {
 		return turnBreak(turn, err instanceof Error ? err.message : String(err));
