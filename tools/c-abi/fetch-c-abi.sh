@@ -136,19 +136,21 @@ resolve_cache_base() {
 	return 1
 }
 
-# Download URL to DEST with a size cap. Uses strict TLS unless ALLOW_INSECURE
-# is set and the URL is not https.
+# Download URL to DEST with a size cap, giving up when the server is silent for
+# STALL seconds. Uses strict TLS unless ALLOW_INSECURE is set and the URL is
+# not https.
 download() {
 	url=$1
 	dest=$2
 	max_bytes=$3
 
 	if truthy "${GLOWCAP_ALLOW_INSECURE:-}" && ! printf '%s' "$url" | grep -q '^https://'; then
-		curl -q -fsSL --max-filesize "$max_bytes" -A "$UA" -o "$dest" "$url"
+		set --
 	else
-		curl -q -fsSL --proto =https --tlsv1.2 \
-			--max-filesize "$max_bytes" -A "$UA" -o "$dest" "$url"
+		set -- --proto =https --tlsv1.2
 	fi
+	curl -q -fsSL "$@" --connect-timeout "$STALL" --speed-limit 1 --speed-time "$STALL" \
+		--max-filesize "$max_bytes" -A "$UA" -o "$dest" "$url"
 }
 
 sha256_of() {
@@ -241,6 +243,7 @@ EXTRACT_PREFIX=$(contract extract_prefix)
 UA=$(contract user_agent)
 MAX_BYTES=$(contract max_tarball_bytes)
 MAX_SUMS=$(contract max_sums_bytes)
+STALL=$(contract stall_seconds)
 # Contract marker fields (marker_static / shared stem) drive cache readiness.
 MARKER_STATIC=$(jq -r .marker_static "$CONTRACT")
 MARKER_SHARED=$(shared_marker_name "$(jq -r .marker_shared_stem "$CONTRACT")")

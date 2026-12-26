@@ -23,6 +23,51 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def direct_downloaders(case, work, env, url, destination, *, stall_seconds):
+    """Return one command per binding that calls its production downloader on `url`."""
+    racket = work / "download.rkt"
+    racket.write_text(f"""#lang racket/base
+(require racket/system (submod (file {json.dumps(str(ROOT / "bindings/racket/private/lib-resolve.rkt"))}) download-test-support))
+(unless (curl-download (find-executable-path "curl") {json.dumps(url)}
+                       (string->path {json.dumps(str(destination))}) "glowcap-test" 1048576 {stall_seconds})
+  (exit 1))
+""")
+    rust = work / "download.rs"
+    rust.write_text(f"""#[path = {json.dumps(str(ROOT / "bindings/rust/release_download.rs"))}]
+mod release_download;
+fn main() {{
+    let args: Vec<String> = std::env::args().collect();
+    let done = release_download::download(&args[1], std::path::Path::new(&args[2]),
+                                          "glowcap-test", 1048576, {stall_seconds}, &[]).unwrap();
+    std::process::exit(if done {{ 0 }} else {{ 1 }});
+}}
+""")
+    binary = work / "rust-download"
+    compiled = subprocess.run(
+        ["rustc", str(rust), "-o", str(binary)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=15
+    )
+    case.assertEqual(compiled.returncode, 0, compiled.stderr)
+    typescript = f"""
+import {{ curlDownload }} from "./bindings/ts/runtime/internal/ffi/load.ts";
+if (!curlDownload(Deno.args[0], Deno.args[1], "glowcap-test", 1048576, {stall_seconds})) Deno.exit(1);
+"""
+    python = f"""
+import pathlib, runpy, sys
+loader = runpy.run_path("bindings/python/glowcap/_lib_resolve.py")
+try:
+    loader["_download"](sys.argv[1], pathlib.Path(sys.argv[2]), max_bytes=1048576,
+                        stall_seconds={stall_seconds}, user_agent="glowcap-test")
+except OSError:
+    sys.exit(1)
+"""
+    return {
+        "typescript": ["deno", "eval", typescript, url, str(destination)],
+        "racket": ["racket", str(racket)],
+        "rust": [str(binary), url, str(destination)],
+        "python": [sys.executable, "-c", python, url, str(destination)],
+    }
+
+
 class DownloadPolicy(unittest.TestCase):
     def test_shell_and_typescript_skip_an_unconfigured_cache(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -250,42 +295,8 @@ console.log(libPath("glowcap_ocapn"));
                 )
 
                 destination = work / "download"
-                commands["typescript"] = (
-                    [
-                        "deno",
-                        "eval",
-                        """
-import { curlDownload } from "./bindings/ts/runtime/internal/ffi/load.ts";
-if (!curlDownload(Deno.args[0], Deno.args[1], "glowcap-test", 1048576)) Deno.exit(1);
-""",
-                        url,
-                        str(destination),
-                    ],
-                    env,
-                    destination,
-                    content,
-                )
-                racket = work / "download.rkt"
-                racket.write_text(f"""#lang racket/base
-(require racket/system (submod (file {json.dumps(str(ROOT / "bindings/racket/private/lib-resolve.rkt"))}) download-test-support))
-(unless (curl-download (find-executable-path "curl") {json.dumps(url)}
-                       (string->path {json.dumps(str(destination))}) "glowcap-test" 1048576)
-  (exit 1))
-""")
-                commands["racket"] = (["racket", str(racket)], env, destination, content)
-                rust = work / "download.rs"
-                rust.write_text(f"""#[path = {json.dumps(str(ROOT / "bindings/rust/release_download.rs"))}]
-mod release_download;
-fn main() {{
-    let args: Vec<String> = std::env::args().collect();
-    assert!(release_download::download(&args[1], std::path::Path::new(&args[2]),
-                                      "glowcap-test", 1048576, &[]).unwrap());
-}}
-""")
-                binary = work / "rust-download"
-                compiled = run(["rustc", str(rust), "-o", str(binary)])
-                self.assertEqual(compiled.returncode, 0, compiled.stderr)
-                commands["rust"] = ([str(binary), url, str(destination)], env, destination, content)
+                for port, args in direct_downloaders(self, work, env, url, destination, stall_seconds=5).items():
+                    commands[port] = (args, env, destination, content)
                 for port, (args, environment, output, expected) in commands.items():
                     with self.subTest(port=port):
                         requests.clear()
@@ -299,6 +310,77 @@ fn main() {{
                         self.assertTrue(requests)
                         self.assertFalse(any(poisoned for _, poisoned in requests), requests)
         finally:
+            server.shutdown()
+            thread.join(timeout=2)
+            server.server_close()
+
+    def test_a_silent_mirror_ends_every_download(self):
+        release = threading.Event()
+        requests = []
+
+        class Silent(BaseHTTPRequestHandler):
+            def do_GET(self):
+                # Promise a body and never send it.
+                requests.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "1024")
+                self.end_headers()
+                self.wfile.flush()
+                release.wait()
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Silent)
+        server.daemon_threads = True
+        thread = threading.Thread(target=functools.partial(server.serve_forever, poll_interval=0.01))
+        thread.start()
+        running = {}
+        try:
+            with tempfile.TemporaryDirectory(prefix="glowcap-stall-") as temporary:
+                work = Path(temporary)
+                env = dict(os.environ, GLOWCAP_ALLOW_INSECURE="1", NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+                base = f"http://127.0.0.1:{server.server_port}"
+                commands = {
+                    port: (args, env)
+                    for port, args in direct_downloaders(
+                        self, work, env, f"{base}/archive", work / "download", stall_seconds=1
+                    ).items()
+                }
+                # The shell front reads its limit from the contract, so it gets a checkout whose contract is short.
+                checkout = work / "checkout"
+                (checkout / "bindings").mkdir(parents=True)
+                contract = json.loads((ROOT / "bindings/c-abi-resolve.json").read_text())
+                (checkout / "bindings/c-abi-resolve.json").write_text(json.dumps(dict(contract, stall_seconds=1)))
+                commands["shell"] = (
+                    ["sh", "tools/c-abi/fetch-c-abi.sh", "--version", "0.1.0", "--target", "x86_64-linux"],
+                    dict(
+                        env,
+                        GLOWCAP_DOWNLOAD="1",
+                        GLOWCAP_SKIP_DOWNLOAD="0",
+                        GLOWCAP_STRICT="1",
+                        GLOWCAP_CACHE_DIR=str(work / "cache"),
+                        GLOWCAP_REPO_ROOT=str(checkout),
+                        GLOWCAP_RELEASE_BASE_URL=base,
+                    ),
+                )
+                for port, (args, environment) in commands.items():
+                    running[port] = subprocess.Popen(
+                        args, cwd=ROOT, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                    )
+                for port, process in running.items():
+                    with self.subTest(port=port):
+                        try:
+                            self.assertNotEqual(process.wait(timeout=10), 0)
+                        except subprocess.TimeoutExpired:
+                            self.fail("the download waited on a silent server")
+                # Each downloader reached the server, so each refusal is the stall and nothing earlier.
+                self.assertEqual(len(requests), len(commands), requests)
+        finally:
+            for process in running.values():
+                process.kill()
+                process.wait(timeout=3)
+            release.set()
             server.shutdown()
             thread.join(timeout=2)
             server.server_close()

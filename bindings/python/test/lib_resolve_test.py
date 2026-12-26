@@ -49,7 +49,7 @@ class ReleaseTransportTest(unittest.TestCase):
         ):
             output = Path(directory) / "archive"
             try:
-                RESOLVE._download(start, output, max_bytes=32, user_agent="test")
+                RESOLVE._download(start, output, max_bytes=32, stall_seconds=5, user_agent="test")
             finally:
                 self.requests = requests
             self.assertEqual(output.read_bytes(), b"archive")
