@@ -7,6 +7,7 @@
 const std = @import("std");
 
 const completion = @import("../../../completion/loop.zig");
+const failure_projection = @import("../../../completion/failure_projection.zig");
 const carrier_failure = @import("../../../carrier_failure.zig");
 const protocol = @import("../../../websocket.zig").client_protocol;
 const buffers = @import("buffers.zig");
@@ -45,8 +46,7 @@ pub fn Machine(
                 .send => borrow_transferred = try onSend(backend, c, comp),
                 .close => {
                     if (comp.result < 0) {
-                        c.close.failure = comp.failure orelse error.CloseFailed;
-                        if (Access.isSecure(backend, c))
+                        if (Access.isSecure(backend, c)) {
                             Access.securePlatformFailed(
                                 backend,
                                 c,
@@ -54,6 +54,9 @@ pub fn Machine(
                                 comp,
                                 error.CloseFailed,
                             );
+                        } else if (c.close.failure == null) {
+                            c.close.failure = failure_projection.primary(comp, error.CloseFailed);
+                        }
                     }
                     c.inner_close = if (comp.result < 0) .failed else .closed;
                     Access.maybeFinish(backend, c);
@@ -149,8 +152,7 @@ pub fn Machine(
                 const phase = phaseFor(c, .send);
                 const transferred = Access.refuseExternalBorrowed(backend, c, comp, phase);
                 if (c.state == .closing) {
-                    c.close.failure = comp.failure orelse error.WriteFailed;
-                    Access.beginPlatformClose(backend, c);
+                    Access.failClose(backend, c, failure_projection.primary(comp, error.WriteFailed));
                 } else {
                     Access.endWith(
                         backend,
@@ -169,7 +171,7 @@ pub fn Machine(
                     buffers.clearSend(backend, c);
                     Access.advanceClose(backend, c);
                 } else {
-                    Access.driveSend(backend, c) catch Access.beginPlatformClose(backend, c);
+                    Access.driveSend(backend, c) catch |err| Access.failClose(backend, c, err);
                 }
                 return false;
             }

@@ -12,6 +12,39 @@ fn ignoreOffer(_: *anyopaque, _: i32, _: []const u8, _: []const u8) anyerror!voi
 fn ignoreAnswer(_: *anyopaque, _: i32, _: []const u8, _: []const u8) anyerror!void {}
 fn ignoreCandidate(_: *anyopaque, _: i32, _: []const u8) anyerror!void {}
 
+test "a WebRTC adoption with no accept to complete does not grow the ready queue" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var resident: webrtc.Resident = .{ .endpoint = @ptrFromInt(1) };
+    var backend = try webrtc.Backend.initBound(
+        failing.allocator(),
+        &resident,
+        .{ .ctx = undefined, .sendOffer = ignoreOffer, .sendAnswer = ignoreAnswer, .sendCandidate = ignoreCandidate },
+        1,
+        64,
+        .{ .establish_ms = 60_000 },
+    );
+    defer backend.deinit();
+
+    const fd = try backend.adoptAnswerer(.{ .peer = @ptrFromInt(1000) });
+    var completions: [1]net.completion.Completion = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try backend.poll(&completions, 0));
+    const adopt = backend.adopting.getPtr(fd) orelse return error.MissingAdoptRow;
+    // Fill every previously allocated completion seat, then refuse growth.
+    for (0..backend.ready.items.capacity) |i| backend.ready.appendAssumeCapacity(.{ .user_data = i, .result = 0 });
+    failing.fail_index = failing.alloc_index;
+    failing.resize_fail_index = failing.resize_index;
+
+    try std.testing.expectEqual(@as(usize, 1), try backend.peek(&completions));
+    try std.testing.expectEqual(@as(u64, 0), completions[0].user_data);
+    try std.testing.expectEqual(@as(usize, 1), backend.adopting.count());
+
+    adopt.due_ms = 0;
+    try std.testing.expectEqual(@as(usize, 1), try backend.peek(&completions));
+    try std.testing.expectEqual(@as(u64, 1), completions[0].user_data);
+    try std.testing.expectEqual(@as(usize, 0), backend.adopting.count());
+    try std.testing.expectEqual(@as(usize, 1), backend.accept_stash.len);
+}
+
 test "backend maps failed pre-open WebRTC peer distinctly from clean close" {
     stub.open_result = webrtc.result.err;
     stub.freed_peers = 0;

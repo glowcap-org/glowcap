@@ -146,6 +146,8 @@ pub fn Machines(
                 return Tls.prepareClose(backend, c, platform_failed);
             }
 
+            pub const noteCloseFailure = Tls.noteCloseFailure;
+
             pub fn hasBorrowedCarrierFailure(backend: *const Self, c: *const RelayConn) bool {
                 return Tls.hasBorrowedFailure(backend, c);
             }
@@ -245,13 +247,11 @@ pub fn Machines(
                 Lifecycle.endWithoutTls(backend, c, phase, cause);
             }
 
-            pub fn beginPlatformClose(backend: *Self, c: *RelayConn) void {
-                Lifecycle.beginPlatformClose(backend, c);
-            }
-
             pub fn advanceClose(backend: *Self, c: *RelayConn) void {
                 Lifecycle.advance(backend, c);
             }
+
+            pub const failClose = Lifecycle.failClose;
 
             pub fn maybeFinish(backend: *Self, c: *RelayConn) void {
                 Lifecycle.maybeFinish(backend, c);
