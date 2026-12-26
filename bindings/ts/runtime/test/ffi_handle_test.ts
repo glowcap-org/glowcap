@@ -3,6 +3,7 @@ import {
 	FfiHandle,
 	FfiParent,
 	type FfiRetirement,
+	MAX_WAITING_OPERATIONS,
 	SingleFlight,
 } from "../transport/ffi_handle.ts";
 import { assertDeepEquals, assertRejects } from "../../test/assert.ts";
@@ -42,6 +43,27 @@ Deno.test("SingleFlight refuses concurrent FFI operations without retaining them
 	finish();
 	await first;
 	await gate.run(() => Promise.resolve());
+});
+
+Deno.test("SingleFlight refuses the wait past the process limit and admits it once one returns", async () => {
+	const { promise: blocked, resolve: finish } = Promise.withResolvers<void>();
+	const { promise: firstBlocked, resolve: finishFirst } = Promise.withResolvers<void>();
+	const waiting = Array.from(
+		{ length: MAX_WAITING_OPERATIONS },
+		(_, index) => new SingleFlight(`read ${index}`).run(() => index === 0 ? firstBlocked : blocked),
+	);
+	const extra = new SingleFlight("extra read");
+	assertDeepEquals(
+		await assertRejects(() => extra.run(() => Promise.resolve())),
+		new Error(
+			"extra read refused: 24 transport reads and accepts are already waiting, the limit for one process",
+		),
+	);
+	finishFirst();
+	await waiting[0];
+	await extra.run(() => Promise.resolve());
+	finish();
+	await Promise.all(waiting);
 });
 
 Deno.test("FfiHandle waits for leases before releasing", async () => {

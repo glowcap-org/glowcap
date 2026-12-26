@@ -10,9 +10,19 @@ export function requireOffThreadFfi(transport: string, operation: string): void 
 	);
 }
 
+/** How many `SingleFlight` operations may wait in FFI at once in this
+ * process. Deno runs at most 32 off-thread calls at a time and queues the rest
+ * without telling the caller. A read or an accept waits for as long as its
+ * partner stays quiet, so those stop short of that limit. The threads left
+ * over serve writes, releases, and the driver loop's readiness wait. */
+export const MAX_WAITING_OPERATIONS = 24;
+
+let waitingOperations = 0;
+
 /** Admit one operation over a stateful FFI reader, writer, or listener.
  * Concurrent use has no useful ordering contract and is refused instead of
- * retaining an unbounded queue behind a potentially blocking FFI call. */
+ * retaining an unbounded queue behind a potentially blocking FFI call. The
+ * operation past `MAX_WAITING_OPERATIONS` is refused for the same reason. */
 export class SingleFlight {
 	#active = false;
 
@@ -22,17 +32,28 @@ export class SingleFlight {
 		if (this.#active) {
 			return Promise.reject(new Error(`${this.label} already has an operation in flight`));
 		}
+		if (waitingOperations === MAX_WAITING_OPERATIONS) {
+			return Promise.reject(
+				new Error(
+					`${this.label} refused: ${MAX_WAITING_OPERATIONS} transport reads and accepts are already waiting, ` +
+						"the limit for one process",
+				),
+			);
+		}
 		this.#active = true;
+		waitingOperations++;
+		const finish = () => {
+			this.#active = false;
+			waitingOperations--;
+		};
 		let result: Promise<T>;
 		try {
 			result = body();
 		} catch (error) {
-			this.#active = false;
+			finish();
 			return Promise.reject(error);
 		}
-		return result.finally(() => {
-			this.#active = false;
-		});
+		return result.finally(finish);
 	}
 }
 
