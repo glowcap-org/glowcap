@@ -4,6 +4,7 @@
 //! C declaration it mirrors or, for a binding policy value, the sentence
 //! `policy.zig` owns. `ts_abi.zig` prints the table.
 
+const std = @import("std");
 const c = @import("c_abi");
 const cd = @import("c_abi_host");
 const cdr = @import("c_abi_driver");
@@ -36,29 +37,40 @@ const Group = struct {
     entries: []const Const,
 };
 
-const BigConst = struct {
+const ArchiveFingerprint = struct {
+    module: type,
+    stem: []const u8,
+    lib: []const u8,
     ts: []const u8,
-    value: u64,
-    archive: []const u8,
-    /// The C declaration the value mirrors.
     decl: []const u8,
+    value: u64,
 };
 
-fn fingerprint(comptime M: type, comptime ts: []const u8, comptime decl: []const u8, comptime archive: []const u8) BigConst {
-    return .{ .ts = ts, .value = @field(M, decl), .archive = archive, .decl = decl };
+fn fingerprint(comptime M: type, comptime stem: []const u8, comptime lib: []const u8) ArchiveFingerprint {
+    comptime var buffer: [stem.len]u8 = undefined;
+    const ts = comptime std.ascii.upperString(&buffer, stem) ++ "_ARCHIVE_FINGERPRINT";
+    const decl = "GLOWCAP_" ++ ts;
+    return .{ .module = M, .stem = stem, .lib = lib, .ts = ts, .decl = decl, .value = @field(M, decl) };
 }
 
-pub const archive_fingerprints = [_]BigConst{
-    fingerprint(c, "OCAPN_ARCHIVE_FINGERPRINT", "GLOWCAP_OCAPN_ARCHIVE_FINGERPRINT", "libglowcap_ocapn"),
-    fingerprint(cd, "HOST_ARCHIVE_FINGERPRINT", "GLOWCAP_HOST_ARCHIVE_FINGERPRINT", "libglowcap_host"),
-    fingerprint(cdr, "DRIVER_ARCHIVE_FINGERPRINT", "GLOWCAP_DRIVER_ARCHIVE_FINGERPRINT", "libglowcap_driver"),
-    fingerprint(ct, "TCP_ARCHIVE_FINGERPRINT", "GLOWCAP_TCP_ARCHIVE_FINGERPRINT", "libglowcap_net_transport_tcp"),
-    fingerprint(cin, "INPROC_ARCHIVE_FINGERPRINT", "GLOWCAP_INPROC_ARCHIVE_FINGERPRINT", "libglowcap_net_transport_inproc"),
-    fingerprint(con, "ONION_ARCHIVE_FINGERPRINT", "GLOWCAP_ONION_ARCHIVE_FINGERPRINT", "libglowcap_net_transport_onion"),
-    fingerprint(ci, "IROH_ARCHIVE_FINGERPRINT", "GLOWCAP_IROH_ARCHIVE_FINGERPRINT", "libglowcap_net_transport_iroh"),
-    fingerprint(cr, "RELAY_ARCHIVE_FINGERPRINT", "GLOWCAP_RELAY_ARCHIVE_FINGERPRINT", "libglowcap_net_transport_relay"),
-    fingerprint(cw, "WEBRTC_ARCHIVE_FINGERPRINT", "GLOWCAP_WEBRTC_ARCHIVE_FINGERPRINT", "libglowcap_net_transport_webrtc"),
+pub const archive_fingerprints = [_]ArchiveFingerprint{
+    fingerprint(c, "ocapn", "glowcap_ocapn"),
+    fingerprint(cd, "host", "glowcap_host"),
+    fingerprint(cdr, "driver", "glowcap_driver"),
+    fingerprint(ct, "tcp", "glowcap_net_transport_tcp"),
+    fingerprint(cin, "inproc", "glowcap_net_transport_inproc"),
+    fingerprint(con, "onion", "glowcap_net_transport_onion"),
+    fingerprint(ci, "iroh", "glowcap_net_transport_iroh"),
+    fingerprint(cr, "relay", "glowcap_net_transport_relay"),
+    fingerprint(cw, "webrtc", "glowcap_net_transport_webrtc"),
 };
+
+pub fn archiveFor(comptime M: type) ArchiveFingerprint {
+    for (archive_fingerprints) |entry| {
+        if (entry.module == M) return entry;
+    }
+    @compileError("missing TypeScript archive fingerprint for " ++ @typeName(M));
+}
 
 fn mirrored(comptime ts: []const u8, comptime decl: []const u8, value: anytype) Const {
     return .{ .ts = ts, .value = @intCast(value), .tail = "Mirrors `" ++ decl ++ "`.", .decl = decl };

@@ -1,6 +1,6 @@
 import { IO } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
-import { archiveLoader, libcPath } from "../internal/ffi/runtime.ts";
+import { libcLoader } from "../internal/ffi/runtime.ts";
 
 /** How long one off-thread park waits before stepping anyway. A wake (or any
  * readiness) returns early. A loop that fails sets its exit flag without a
@@ -119,7 +119,7 @@ export class Parker {
 	}
 }
 
-export const parkerLibc = archiveLoader(libcPath, {
+export const parkerLibc = libcLoader({
 	dup: { parameters: ["i32"], result: "i32" },
 	close: { parameters: ["i32"], result: "i32" },
 	poll: { parameters: ["buffer", "usize", "i32"], result: "i32", nonblocking: true },

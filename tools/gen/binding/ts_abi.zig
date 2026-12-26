@@ -147,7 +147,7 @@ fn generateConstants(gpa: std.mem.Allocator) ![]u8 {
         try out.print(
             gpa,
             "/** The C contract fingerprint of `{s}`. The loader compares it with the library's own before the first call and refuses a stale companion. */\nexport const {s} = {d}n;\n",
-            .{ entry.archive, entry.ts, entry.value },
+            .{ "lib" ++ entry.lib, entry.ts, entry.value },
         );
     }
     for (texts) |t| {

@@ -10,7 +10,7 @@ export {
 	archiveLoader,
 	ffi,
 	lazySymbols,
-	libcPath,
+	libcLoader,
 	NULL,
 	type Ptr,
 	requireArchiveFingerprint,

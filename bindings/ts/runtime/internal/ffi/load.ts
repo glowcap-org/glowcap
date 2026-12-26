@@ -21,7 +21,7 @@
 // a `library-resolution` event in `takeRuntimeFailures()`, and the cause a
 // failed load of the resolved path names.
 
-import { archiveLoader, injectedAdapter, libcPath } from "./runtime.ts";
+import { injectedAdapter, libcLoader } from "./runtime.ts";
 import { noteResolution, resolveNoting } from "./resolution_notes.ts";
 import { archiveListingViolation } from "./archive_hygiene.ts";
 import { libFile } from "./surface.ts";
@@ -346,7 +346,7 @@ export function safeExtractPrefix(
 	return true;
 }
 
-const libc = archiveLoader(libcPath, { flock: { parameters: ["i32", "i32"], result: "i32" } });
+const libc = libcLoader({ flock: { parameters: ["i32", "i32"], result: "i32" } });
 
 // Never unlink the lock. All waiters must contend on the same inode.
 // Deno file handles are not OS descriptors. Bun exposes a POSIX descriptor.

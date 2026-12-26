@@ -3,7 +3,6 @@
 import { Socket } from "node:net";
 import { type Channel, GlowcapError } from "@glowcap/runtime";
 import {
-	archiveLoader,
 	CLOSED,
 	IROH_EV_ACCEPT,
 	IROH_EV_CLOSED,
@@ -11,7 +10,7 @@ import {
 	IROH_EV_READABLE,
 	IROH_EV_WRITABLE,
 	IROH_READY_EVENT_SIZE,
-	libcPath,
+	libcLoader,
 	WOULD_BLOCK,
 } from "@glowcap/runtime/ffi";
 import { BINDING_IROH_READ_CHUNK_BYTES, BINDING_READINESS_DRAIN_CAP } from "@glowcap/abi";
@@ -26,7 +25,7 @@ const DRAIN_READY_CAP = BINDING_READINESS_DRAIN_CAP;
 // `dup(2)` from libc, opened lazily. The readiness fd is owned by the netlayer;
 // the loop's `node:net` socket owns and closes *its own* dup on teardown, so the
 // netlayer's fd is never closed out from under it.
-const libc = archiveLoader(libcPath, { dup: { parameters: ["i32"], result: "i32" } });
+const libc = libcLoader({ dup: { parameters: ["i32"], result: "i32" } });
 function dupFd(fd: number): number {
 	const d = libc().dup(fd);
 	if (d < 0) throw new Error("dup of the iroh readiness fd failed");

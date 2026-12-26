@@ -12,6 +12,7 @@
 
 import { lazySymbols, libPath } from "@glowcap/runtime/ffi";
 import { RELAY_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
+
 const P = "pointer",
 	B = "buffer",
 	U = "usize",

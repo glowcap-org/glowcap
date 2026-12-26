@@ -278,30 +278,33 @@ export function requireArchiveFingerprint(symbols: Symbols, contract: ArchiveFin
 	}
 }
 
-/** libc for the POSIX descriptor operations used by native transports. */
-export function libcPath(): string {
-	return ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6";
+function loadOnce(open: () => Symbols): () => Symbols {
+	let opened: Symbols | undefined;
+	return () => opened ??= open();
+}
+
+/** POSIX descriptor calls use the system library, which has no Glowcap ABI. */
+export function libcLoader<const D extends Record<string, SymbolDef>>(defs: D): () => Archive<D>;
+export function libcLoader(defs: Record<string, SymbolDef>): () => Symbols {
+	return loadOnce(() => ffi.dlopen(ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6", defs));
 }
 
 /** Open once on demand. A failed fingerprint check must leave no cached calls. */
 export function archiveLoader<const D extends Record<string, SymbolDef>>(
 	pathFn: () => string,
 	defs: D,
-	contract?: ArchiveFingerprint & { symbol: keyof D },
+	contract: ArchiveFingerprint & { symbol: keyof D },
 ): () => Archive<D>;
 export function archiveLoader(
 	pathFn: () => string,
 	defs: Record<string, SymbolDef>,
-	contract?: ArchiveFingerprint,
+	contract: ArchiveFingerprint,
 ): () => Symbols {
-	let opened: Symbols | undefined;
-	return () => {
-		if (opened !== undefined) return opened;
+	return loadOnce(() => {
 		const symbols = ffi.dlopen(pathFn(), defs);
-		if (contract !== undefined) requireArchiveFingerprint(symbols, contract);
-		opened = symbols;
+		requireArchiveFingerprint(symbols, contract);
 		return symbols;
-	};
+	});
 }
 
 /** A lazily-opened archive: the library is `dlopen`ed on first symbol access,
@@ -313,12 +316,12 @@ export function archiveLoader(
 export function lazySymbols<const D extends Record<string, SymbolDef>>(
 	pathFn: () => string,
 	defs: D,
-	contract?: ArchiveFingerprint & { symbol: keyof D },
+	contract: ArchiveFingerprint & { symbol: keyof D },
 ): Archive<D>;
 export function lazySymbols(
 	pathFn: () => string,
 	defs: Record<string, SymbolDef>,
-	contract?: ArchiveFingerprint,
+	contract: ArchiveFingerprint,
 ): Symbols {
 	const open = archiveLoader(pathFn, defs, contract);
 	const unopened: Symbols = {};
