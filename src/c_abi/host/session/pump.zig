@@ -112,7 +112,8 @@ pub fn glowcap_host_session_resume_feed(raw: ?*GlowcapHostSession) callconv(.c) 
 /// then the owned `out_frame` bytes. Byte-stream sessions return their
 /// canonical outer prefix. Message-framed sessions return an empty prefix and
 /// one bare frame. Free `out_frame` through `glowcap_managed_frame_release`.
-/// Refused inside a callback.
+/// No behavior runs inside this call. A frame it returns can make room for
+/// held input, which the next action drain runs. Refused inside a callback.
 pub fn glowcap_host_session_take_packet(
     raw: ?*GlowcapHostSession,
     out_frame: ?*GlowcapManagedFrame,
@@ -128,7 +129,9 @@ pub fn glowcap_host_session_take_packet(
 /// `out_prefix[0..out_prefix_len]` and then the owned `out_frame` bytes. Clear
 /// sessions return their canonical outer Syrup prefix. Sealed sessions return
 /// an empty prefix because their payload is already wire-ready ciphertext.
-/// Free `out_frame` through `glowcap_managed_frame_release`.
+/// Free `out_frame` through `glowcap_managed_frame_release`. No behavior runs
+/// inside this call. A frame it returns can make room for held input, which
+/// the next action drain runs. Refused inside a callback.
 pub fn glowcap_host_session_take_outbound(
     raw: ?*GlowcapHostSession,
     out_frame: ?*GlowcapManagedFrame,

@@ -24,6 +24,7 @@ const capability_promise = @import("../capability_promise.zig");
 const operations = @import("operations.zig");
 const promise_chain = @import("chain.zig");
 const promise_values = @import("values.zig");
+const promise_pressure = @import("pressure.zig");
 const promise_projection = @import("projection.zig");
 const promise_row = @import("row.zig");
 const settled_data = @import("settled_data.zig");
@@ -231,10 +232,10 @@ fn liftPending(
     } } });
 }
 
-/// The `promise_settled` action: the answer a promise stands for has settled.
-/// Memory or outbound pressure leaves the action retryable, and a projection
-/// recipient's backpressure parks it as an inline give's settle does. Any other
-/// refusal met before the row changes state breaks the promise with it, since
+/// Settle a pending promise from the answer it stands for, which has settled.
+/// Memory pressure leaves the action retryable, and outbound pressure on the
+/// work that follows waits as an inline give's settle does. Any other refusal
+/// met before the row changes state breaks the promise with it, since
 /// repeating the action could not change the answer.
 pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     const row = self.capability_promises.getPtr(id) orelse return .done;
@@ -244,13 +245,6 @@ pub fn settle(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     };
     const session = self.sessions.get(answer.peer_handle) orelse return .done;
     const peer = session.served.port.peer;
-    switch (row.state) {
-        .pending => {},
-        .settling => |lifted| return capability_promise.fulfillLifted(self, id, lifted),
-        .settling_data => return finishData(self, id),
-        .breaking => return capability_promise.resumeBreak(self, id),
-        .fulfilled, .fulfilled_data, .broken => return .done,
-    }
     const payload = answer.payload orelse unreachable;
     switch (engine.resolution_chain.followAnswer(peer, answer.target, payload)) {
         .terminal => |terminal| switch (terminal.resolution) {
@@ -332,6 +326,7 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
     std.debug.assert(target_row.state.isPending());
     try operations.reserveMove(self, row, target_row);
     try target_row.projections.ensureUnusedCapacity(self.allocator, row.projections.items.len);
+    try capability_promise.settleAgain(self, target, target_row);
     const ref = try self.capabilities.retainTarget(self.allocator, .{ .deferred = target });
     target_row.abandoned = false;
     operations.moveQueuedReserved(self, id, row, target_row, target);
@@ -464,9 +459,9 @@ pub fn discardData(self: *Host, data: *Row.SettledData, origin_peer: ?engine.Pee
 /// Break each queued send and tell, fulfill each queued listen, project the
 /// data to every recipient owed it, then settle the row. Operations run first
 /// because a fulfilled listen may pass the promise on and owe one more
-/// projection. A recipient's backpressure parks with its projection still
-/// owed, and a listener or recipient the data cannot be lowered for hears the
-/// refusal as its break.
+/// projection. What outbound pressure refuses stays owed and waits on the
+/// session that refused it, and a listener or recipient the data cannot be
+/// lowered for hears the refusal as its break.
 pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcome {
     var row = self.capability_promises.getPtr(id) orelse return .done;
     const value = row.state.settling_data.value;
@@ -483,7 +478,11 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
             const pending = &row.operations().unpoppedMut()[0];
             switch (pending.action) {
                 .send, .tell => {
-                    try operations.releaseRetainedForSettle(self, pending);
+                    operations.releaseRetainedForSettle(self, pending) catch |err| {
+                        if (err != error.OutboundBackpressure) return err;
+                        try promise_pressure.wait(self, id, null, pending.retainedMessage().?.values);
+                        return .done;
+                    };
                     row = self.capability_promises.getPtr(id) orelse return .done;
                     var owned = row.removeOperation(self, id, 0);
                     operations.failAnswer(self, &owned, engine.Broken.unnamed(uncallable_reason));
@@ -503,6 +502,10 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                     // fire, so the lowering is a local borrow, as a resolver's
                     // local settlement is.
                     var prepared = self.prepareValues(source, scratch.allocator(), &.{value}) catch |err| {
+                        if (err == error.OutboundBackpressure) {
+                            try promise_pressure.wait(self, id, source.peer_handle, &.{value});
+                            return .done;
+                        }
                         if (host_pump.retriesLater(err)) return err;
                         row.advanceOperation(self, id);
                         if (self.vows.contains(vow_id)) self.fireVow(vow_id, .{ .broken = engine.Broken.unnamed(@errorName(err)) });
@@ -515,21 +518,18 @@ pub fn finishData(self: *Host, id: capability.PromiseId) !host_pump.ActionOutcom
                 },
             }
         }
-        while (capability_promise.nextOwedProjection(self, id, row)) |owed| {
+        var next = row.projections.items.len;
+        while (capability_promise.nextOwedProjection(self, id, row, &next)) |owed| {
             projectData(self, owed.recipient, owed.projection, value) catch |err| {
-                if (err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-                if (host_pump.retriesLater(err)) return err;
-                capability_promise.breakProjection(self, owed.recipient, owed.projection, engine.Broken.unnamed(@errorName(err))) catch |break_err| {
-                    if (break_err == error.OutboundBackpressure) return .{ .parked_on = owed.projection.peer_handle };
-                    if (host_pump.retriesLater(break_err)) return break_err;
-                    row = capability_promise.endProjection(self, id, row, owed.recipient, break_err) orelse return .done;
-                    continue;
-                };
+                row = try capability_promise.refuseProjection(self, id, row, &next, owed.recipient, value, err) orelse return .done;
+                continue;
             };
-            _ = promise_projection.removeAt(self, id, row, row.projections.items.len - 1);
+            _ = promise_projection.removeAt(self, id, row, next);
         }
         if (!row.hasOperations()) break;
     }
+    // Each projection left waits on the session that refused it.
+    if (row.projections.items.len != 0) return .done;
     capability_promise.finishOrigin(self, id, row);
     var data = row.state.settling_data;
     const origin_peer = row.origin.peer();

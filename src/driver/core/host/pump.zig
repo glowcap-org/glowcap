@@ -22,6 +22,7 @@ const HostSession = host_mod.HostSession;
 pub const markDirty = pump_schedule.markDirty;
 pub const requeueParkedNodeActions = pump_parked.requeue;
 pub const deinitParkedNodeActions = pump_parked.deinit;
+pub const holdsParkedAction = pump_parked.holdsAction;
 pub const scheduleDeferredSessionWork = pump_schedule.scheduleDeferredSessionWork;
 pub const scheduleFeedResume = pump_schedule.scheduleFeedResume;
 pub const hasInternalWork = pump_schedule.hasInternalWork;
@@ -34,6 +35,7 @@ pub const CondemnError = pump_condemn.CondemnError;
 pub const condemn = pump_condemn.condemn;
 pub const condemnAndClose = pump_condemn.condemnAndClose;
 pub const condemnDeferred = pump_condemn.condemnDeferred;
+pub const condemnUnsealed = pump_condemn.condemnUnsealed;
 pub const endSession = pump_condemn.endSession;
 pub const peerFailed = pump_condemn.peerFailed;
 const retireQuietly = pump_condemn.retireQuietly;
@@ -205,7 +207,8 @@ fn drainWork(self: *Host) !void {
                     if (progress == .drained and session.lifecyclePhase() == .finishing and
                         session.flow.enliven == .idle and
                         session.pendingOperations() == 0 and
-                        !self.parked_node_actions.contains(peer_handle))
+                        !self.parked_node_actions.contains(peer_handle) and
+                        !session.owesSettlement())
                     {
                         // An action returned from this session's parked row
                         // is owed until it runs. The finish waits for the
@@ -251,9 +254,11 @@ fn drainWork(self: *Host) !void {
     if (hasInternalWork(self)) try pump_schedule.queueResumeAction(self);
 }
 
-/// What executing one Node action concluded. A settle or break that could not
-/// reach its recipient because that session's outbound is full is not done
-/// and not failed: it parks on that recipient until its bytes move.
+/// What executing one Node action concluded. A served answer's break that
+/// could not reach its recipient because that session's outbound is full is not
+/// done and not failed: it parks on that recipient until its bytes move. A
+/// promise's settlement is done once what pressure refused waits on its own
+/// (`capability_promise/pressure.zig`).
 pub const ActionOutcome = union(enum) {
     done,
     parked_on: engine.PeerHandle,

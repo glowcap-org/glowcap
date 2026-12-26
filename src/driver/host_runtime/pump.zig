@@ -134,10 +134,7 @@ pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSess
             Internal.closeWire(self, wire, error.TruncatedFrame);
             return .closed;
         },
-        error.EndOfStream => {
-            Internal.closeWire(self, wire, null);
-            return .closed;
-        },
+        error.EndOfStream => return finishAtEndOfStream(self, wire),
         else => |e| {
             Internal.closeWire(self, wire, e);
             if (own != null and wire.session == own.?) return e;
@@ -145,6 +142,49 @@ pub fn feedReadable(self: *HostRuntime, wire: *Wire, own: ?*driver_core.HostSess
         },
     };
     return .{ .fed = fed };
+}
+
+/// Finish `wire` at the clean end of its partner's stream. The partner ended
+/// only its own direction, so what this side queued is offered to the window
+/// first. While the window takes all of it and the Host still has work to run
+/// for the session (`HostSession.owesDrive`), the end waits as a deferred read:
+/// the step's drain runs that work, and the sweep returns here to offer what it
+/// queued. The offer never waits for a full window to open.
+///
+/// A failed offer closes the wire with its own failure. Output that is left,
+/// a frame part written or anything the session still owes, can reach no one
+/// after the close. Unless the application is closing the session itself, the
+/// close is then `error.QueuedOutputDiscarded` (`HostSession.discardsOutput`)
+/// instead of clean.
+///
+/// A session still in its handshake has no such output, and no hello can open
+/// it once the partner's direction ended. Its wire closes clean with nothing
+/// offered, and the open it belongs to reports the closed connection. A
+/// session that already ended reports its own end, and its last frames still
+/// get the offer.
+fn finishAtEndOfStream(self: *HostRuntime, wire: *Wire) FeedOutcome {
+    const session = wire.session;
+    if (!session.sessionOpen() and !session.sessionClosed()) {
+        Internal.closeWire(self, wire, null);
+        return .closed;
+    }
+    Internal.writeOutbound(self, wire) catch |err| {
+        Internal.closeWire(self, wire, err);
+        return .closed;
+    };
+    if (wire.closed) return .closed;
+    const open = session.sessionOpen();
+    // The sweep returns to a deferred read of an unattended wire only after
+    // the resident's closed edge.
+    const revisited = wire.attended or wire.link.resident_closed;
+    if (open and revisited and wire.link.pending == null and session.owesDrive()) {
+        wire.link.read_deferred = true;
+        Internal.listHeldInput(self, wire);
+        return .{ .fed = 0 };
+    }
+    const discarded = session.discardsOutput(wire.link.pending != null);
+    Internal.closeWire(self, wire, if (discarded) error.QueuedOutputDiscarded else null);
+    return .closed;
 }
 
 fn wireClosed(self: *HostRuntime, probe: anytype) bool {

@@ -264,14 +264,15 @@ test "an answer that resolves to a settling promise still owing its projection s
     const lifted = o.f.liftedAnswers();
 
     // The first answer resolves to the projection the owner already owes, and
-    // the first promise settles to the owner while its settle is parked.
+    // the first promise settles to the owner while that projection waits for
+    // room. The listener on the first promise has room and hears the owner.
     try o.f.acceptor.resolverFulfillValue(first.resolver, .{ .capability = o.cap }, o.arena.allocator());
     try std.testing.expectEqual(o.id, try o.f.settledTo(first.id));
     try std.testing.expectEqual(lifted - 1, o.f.liftedAnswers());
-    try std.testing.expect(first_listened.len == 0);
+    try std.testing.expectEqualStrings("hello", first_listened.text());
+    try std.testing.expectEqual(@as(usize, 1), o.f.acceptor.parked_node_actions.count());
 
     try o.f.releaseLine();
-    try std.testing.expectEqualStrings("hello", first_listened.text());
     try o.expectNothingOwed();
     try o.f.expectServing();
 }

@@ -366,8 +366,10 @@ test "core host: feedBytes retains only the unapplied suffix after mid-chunk pre
         var outbound = outbound_value;
         outbound.payload.deinit();
     }
-    // Draining the first turn is the retry boundary: the core resumes its own
-    // retained tail, so no binding-only empty feed is needed for liveness.
+    // A take runs no behavior. It opened room, so the session's flush is
+    // queued again, and the drain that hands it out resumes the tail.
+    try std.testing.expectEqual(@as(usize, 1), hits);
+    try harness.resumeAtFlush(&host, pair.b);
     try std.testing.expectEqual(@as(usize, 2), hits);
     try host.feedBytes(pair.b, &.{});
     try std.testing.expectEqual(@as(usize, 2), hits);

@@ -1,6 +1,6 @@
 //! The transport-loss verbs of a byte-fed Host session: retiring the session
-//! when its adapter reports the byte channel gone, and the verdict on received
-//! input that retirement discards.
+//! when its adapter reports the byte channel gone, and the verdict on the
+//! received input and queued output that retirement discards.
 //!
 //! This is an internal owner. Consumers reach these verbs through `host.zig`.
 
@@ -20,27 +20,61 @@ const HostSession = host_mod.HostSession;
 /// retires routing authority, breaks pending work, and queues the idempotent
 /// close notification here.
 ///
-/// Retirement discards input the session still owes (`HostSession.owesInput`).
-/// Unless the application asked for the close, `ReceivedInputDiscarded` is then
+/// Retirement discards input the session still owes (`HostSession.owesInput`)
+/// and output it still holds (`discardsOutput`). Unless the application asked
+/// for the close, `ReceivedInputDiscarded` or `QueuedOutputDiscarded` is then
 /// the session's recorded failure and is returned once the session is retired.
-/// A repeated report returns it again, so a caller that lost the first answer
-/// learns the same outcome.
+/// When both are discarded the input is the failure and the output its first
+/// consequence, because only the input is unknown to the application. A
+/// repeated report returns the same failure, so a caller that lost the first
+/// answer learns the same outcome.
+///
+/// An answer not yet produced is not output, so a partner that ends its stream
+/// before a deferred call settles leaves a clean close. Until the session is
+/// released a settle of that call succeeds and reaches no one, and the release
+/// breaks a call still unsettled.
+///
+/// Frames the embedder took count as sent. Whether they were written is the
+/// embedder's own fact to report.
 pub fn transportClosed(self: *Host, session: *HostSession, message: []const u8) !void {
     try self.refuseReentry();
     try self.checkOwnedSession(session);
     const peer = session.served.port.peer;
-    if (self.lifecyclePhase() == .active and session.lifecyclePhase() == .active and session.owesInput())
+    const input = closedByTransport(self, session) and session.owesInput();
+    const output = discardsOutput(session, false);
+    if (input) {
         peer.recordFailure(error.ReceivedInputDiscarded);
-    if (!discardedInput(peer)) return retireTransport(self, session, message);
+        if (output) peer.recordSecondaryFailure(error.QueuedOutputDiscarded);
+    } else if (output) peer.recordFailure(error.QueuedOutputDiscarded);
+    const discarded = recordedDiscard(peer) orelse return retireTransport(self, session, message);
     retireTransport(self, session, message) catch |err| peer.recordSecondaryFailure(err);
-    return error.ReceivedInputDiscarded;
+    return discarded;
 }
 
-/// Whether this session's recorded failure is the input a transport close
-/// discarded. Only `transportClosed` records that cause.
-fn discardedInput(peer: *const engine.Peer) bool {
-    const recorded = peer.lastAbort() orelse return false;
-    return std.mem.eql(u8, recorded.error_name, @errorName(error.ReceivedInputDiscarded));
+/// Whether the end of `session`'s transport discards output it committed to
+/// send. `taken` says whether the caller holds frames it took and has not
+/// finished writing, which the session no longer counts. A session that has
+/// not opened holds only its hello, one that ended holds only its last frames,
+/// and one the application is closing reports how that close went, so none of
+/// them discards output here.
+pub fn discardsOutput(session: *const HostSession, taken: bool) bool {
+    return closedByTransport(session.host, session) and session.sessionOpen() and
+        (taken or session.owesOutput());
+}
+
+/// Whether the transport's end is what closes `session`, because the
+/// application asked neither the session nor the Host to close.
+fn closedByTransport(self: *const Host, session: *const HostSession) bool {
+    return self.lifecyclePhase() == .active and session.lifecyclePhase() == .active;
+}
+
+/// The discard this session's transport close recorded, or null when it
+/// discarded nothing. Only `transportClosed` records these causes on a Peer.
+fn recordedDiscard(peer: *const engine.Peer) ?error{ ReceivedInputDiscarded, QueuedOutputDiscarded } {
+    const recorded = peer.lastAbort() orelse return null;
+    inline for (.{ error.ReceivedInputDiscarded, error.QueuedOutputDiscarded }) |cause|
+        if (std.mem.eql(u8, recorded.error_name, @errorName(cause))) return cause;
+    return null;
 }
 
 /// `transportClosed` for the driver, which reports how the stream ended itself.

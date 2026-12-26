@@ -245,14 +245,13 @@ pub const Host = struct {
     /// deadline storage. Unbounded finish and cancel need no row. The session
     /// lifecycle carries those states directly.
     session_close_timing: host_close.SessionTimers = .{},
-    /// Node actions whose recipient could not take another outbound frame,
-    /// parked per recipient so one partner's flow control holds back only what
-    /// is bound for it (ADR-0017). A row enters when a send to that recipient
-    /// is refused with outbound pressure, on a queue seat reserved before the
-    /// action leaves the queue, and re-enters in its original order when that
-    /// recipient's outbound comes under its waterline or its session ends.
+    /// Work a session's outbound pressure refused, parked per refusing session
+    /// so one partner's flow control holds back only what needs its room
+    /// (ADR-0017). It enters on a queue seat reserved for its return, and
+    /// returns when that session's outbound comes under its waterline or the
+    /// session ends.
     /// Out of line, so a session under no pressure pays nothing.
-    parked_node_actions: std.AutoHashMapUnmanaged(engine.PeerHandle, std.ArrayList(engine.Node.Action)) = .empty,
+    parked_node_actions: std.AutoHashMapUnmanaged(engine.PeerHandle, @import("host/pump/parked.zig").Row) = .empty,
     /// Runtime-owned retry deadline for work a memory refusal left queued.
     memory_retry_due_ms: ?i64 = null,
     /// Held while a top-level verb fires callbacks or pumps.

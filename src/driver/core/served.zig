@@ -152,8 +152,8 @@ pub const Served = struct {
         drained,
         /// Work the next continuation can run now.
         more_pending,
-        /// Events wait behind the outbound waterline (`nextEvent`). Only the
-        /// outbound drain can move them, so running again now does nothing.
+        /// Events wait behind the outbound waterline (`nextEvent`). Only a
+        /// take that makes room can move them, so running again now does nothing.
         held,
     };
 

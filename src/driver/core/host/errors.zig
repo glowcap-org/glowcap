@@ -159,6 +159,10 @@ pub const HostError = error{
     /// The transport closed while the session still owed received input to the
     /// application. The session is retired and that input is discarded.
     ReceivedInputDiscarded,
+    /// The transport closed while the session still held output it had
+    /// committed to send to its partner. The session is retired and that output
+    /// is discarded.
+    QueuedOutputDiscarded,
     /// A transport extension was used before a provider registered its
     /// designation semantics. Unknown symbols never inherit address semantics.
     UnknownTransport,

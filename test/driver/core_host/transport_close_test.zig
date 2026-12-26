@@ -1,6 +1,7 @@
 //! What `Host.transportClosed` reports when an adapter says the transport is
 //! gone. A session that still owes received input to the application did not
-//! close cleanly, so the call names `ReceivedInputDiscarded`. Every other
+//! close cleanly, so the call names `ReceivedInputDiscarded`. One that still
+//! holds output for its partner names `QueuedOutputDiscarded`. Every other
 //! close is clean. The session is retired either way.
 
 const std = @import("std");
@@ -13,6 +14,16 @@ const stream_framing = glowcap.foundation.stream_framing;
 const Host = driver.core.Host;
 
 const frame_cap = harness.frame_cap;
+
+/// Defers its answer and records the resolver.
+const Later = struct {
+    resolver: *u64,
+
+    pub fn handle(self: *Later, turn: *driver.HostTurn, _: ?[]const u8, _: driver.Args) !driver.Value {
+        self.resolver.* = try turn.deferAnswer();
+        return .{ .void = {} };
+    }
+};
 
 /// An open pair whose server publishes `widget`. Nothing is held yet.
 const Rig = struct {
@@ -61,20 +72,35 @@ const Rig = struct {
         try std.testing.expect(rig.pair.b.owesInput() and !rig.pair.b.inboundResumable());
     }
 
-    fn expectDiscarded(rig: *Rig) !void {
+    /// Leave a send in the server session's outbound queue.
+    fn holdOutput(rig: *Rig) !void {
+        _ = try rig.server.fetch(rig.pair.b, "nothing");
+        try std.testing.expect(rig.pair.b.owesOutput());
+    }
+
+    /// Take what the server session queued, as a writer does.
+    fn takeOutput(rig: *Rig) !void {
+        while (try rig.pair.b.takeOutbound()) |frame_value| {
+            var frame = frame_value;
+            frame.deinit();
+        }
+    }
+
+    fn expectDiscarded(rig: *Rig, verdict: anyerror, consequence: ?[]const u8) !void {
         const session = rig.pair.b;
         const answered = rig.server.vat.local_ingress.pending_turns;
-        try std.testing.expectError(error.ReceivedInputDiscarded, rig.server.transportClosed(session, "transport gone"));
+        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone"));
         const cause = session.lastAbort() orelse return error.NoCauseRecorded;
-        try std.testing.expectEqualStrings("ReceivedInputDiscarded", cause.error_name);
-        try std.testing.expect(cause.secondary_error_name.name() == null);
+        try std.testing.expectEqualStrings(@errorName(verdict), cause.error_name);
+        try std.testing.expectEqualDeep(consequence, cause.secondary_error_name.name());
         // Retired, with nothing owed and nothing dispatched on the way out.
         try std.testing.expect(session.isTerminating());
         try std.testing.expect(!session.owesInput());
         try std.testing.expectEqual(answered, rig.server.vat.local_ingress.pending_turns);
         // A repeated report gives the same verdict.
-        try std.testing.expectError(error.ReceivedInputDiscarded, rig.server.transportClosed(session, "transport gone again"));
-        try std.testing.expect((session.lastAbort() orelse return error.NoCauseRecorded).secondary_error_name.name() == null);
+        try std.testing.expectError(verdict, rig.server.transportClosed(session, "transport gone again"));
+        const repeated = session.lastAbort() orelse return error.NoCauseRecorded;
+        try std.testing.expectEqual(cause.secondary_error_count, repeated.secondary_error_count);
     }
 
     fn expectClean(rig: *Rig) !void {
@@ -89,7 +115,7 @@ test "a transport close reports the whole frames it discards and retires the ses
     try rig.open();
     defer rig.deinit();
     try rig.holdBytes();
-    try rig.expectDiscarded();
+    try rig.expectDiscarded(error.ReceivedInputDiscarded, null);
 }
 
 test "a transport close reports the accepted events held behind the waterline and retires the session" {
@@ -97,7 +123,66 @@ test "a transport close reports the accepted events held behind the waterline an
     try rig.open();
     defer rig.deinit();
     try rig.holdEvent();
-    try rig.expectDiscarded();
+    try rig.takeOutput();
+    try rig.expectDiscarded(error.ReceivedInputDiscarded, null);
+}
+
+test "a transport close reports the queued output it discards and retires the session" {
+    var rig: Rig = undefined;
+    try rig.open();
+    defer rig.deinit();
+    try rig.holdOutput();
+    try rig.expectDiscarded(error.QueuedOutputDiscarded, null);
+}
+
+test "a transport close that discards input and output names the input and keeps the output as its consequence" {
+    var rig: Rig = undefined;
+    try rig.open();
+    defer rig.deinit();
+    try rig.holdOutput();
+    try rig.holdBytes();
+    try rig.expectDiscarded(error.ReceivedInputDiscarded, "QueuedOutputDiscarded");
+}
+
+test "a transport close after the writer took all the output is clean" {
+    var rig: Rig = undefined;
+    try rig.open();
+    defer rig.deinit();
+    try rig.holdOutput();
+    try rig.takeOutput();
+    try rig.expectClean();
+}
+
+test "a transport close on a session the application is closing is clean while output is queued" {
+    for ([_]driver.core.PendingWork{ .{ .finish = .unbounded }, .cancel }) |pending| {
+        var rig: Rig = undefined;
+        try rig.open();
+        defer rig.deinit();
+        try rig.holdOutput();
+        try rig.server.beginSessionClose(rig.pair.b, pending, 0);
+        try std.testing.expect(rig.pair.b.served.port.peer.hasOutbound());
+        try rig.expectClean();
+    }
+}
+
+test "a transport close on a Host the application is closing is clean while output is queued" {
+    var rig: Rig = undefined;
+    try rig.open();
+    defer rig.deinit();
+    try rig.holdOutput();
+    rig.server.beginClose(.{ .finish = .unbounded }, 0);
+    try std.testing.expect(rig.pair.b.owesOutput());
+    try rig.expectClean();
+}
+
+test "a transport close during the handshake is clean while the hello is queued" {
+    var host = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x63)), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+    const session = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7182", &.{});
+    try std.testing.expect(session.owesOutput() and !session.sessionOpen());
+    try host.transportClosed(session, "transport gone");
+    try std.testing.expect(session.isTerminating());
+    try std.testing.expect(session.lastAbort() == null);
 }
 
 test "a transport close with nothing owed is clean" {
@@ -132,12 +217,55 @@ test "a transport close on a Host the application is closing is clean while inpu
     try rig.expectClean();
 }
 
-test "the driver's retirement gives no verdict on held input" {
+test "the driver's retirement gives no verdict on held input or output" {
     var rig: Rig = undefined;
     try rig.open();
     defer rig.deinit();
     try rig.holdBytes();
+    try rig.holdOutput();
     try rig.server.retireTransport(rig.pair.b, "connection closed");
     try std.testing.expect(rig.pair.b.isTerminating());
     try std.testing.expect(rig.pair.b.lastAbort() == null);
+}
+
+test "a transport close before a deferred answer is produced is clean and leaves nothing pending" {
+    const Settle = enum { none, fulfill, fulfill_value, @"break", abandon };
+    for (std.enums.values(Settle)) |settle| {
+        var rig: Rig = undefined;
+        try rig.open();
+        defer rig.deinit();
+        const server = &rig.server;
+        const session = rig.pair.b;
+        var resolver: u64 = 0;
+        _ = try session.served.publish(&server.vat, "later", driver.core.Hosting(Later), .{ .inner = .{ .resolver = &resolver } });
+        const pairs = [_]harness.Pair{rig.pair};
+        const hosts = [_]*Host{ &rig.client, server };
+        var later: harness.CapturedRef = .{};
+        try rig.client.vowOn(try rig.client.fetch(rig.pair.a, "later"), .{ .ctx = &later, .func = harness.CapturedRef.record });
+        try harness.pumpToQuiescence(std.testing.allocator, &hosts, &pairs, &rig.dials);
+        _ = try rig.client.send(rig.pair.a, try later.require(), .{ .verb = "ask", .args = &.{} });
+        try harness.pumpToQuiescence(std.testing.allocator, &hosts, &pairs, &rig.dials);
+        try std.testing.expect(resolver != 0);
+
+        try std.testing.expect(!session.owesOutput());
+        try rig.expectClean();
+        // The deferred call lives until the session is released. A settle
+        // before that succeeds and reaches no one.
+        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer arena.deinit();
+        switch (settle) {
+            .none => {},
+            .fulfill => try server.resolverFulfill(resolver, .{ .string = "late" }),
+            .fulfill_value => try server.resolverFulfillValue(resolver, .{ .string = "late" }, arena.allocator()),
+            .@"break" => try server.resolverBreak(resolver, glowcap.ocapn.engine.Broken.unnamed("late")),
+            .abandon => try server.resolverAbandon(resolver, "late"),
+        }
+        try std.testing.expect(!session.owesOutput());
+        try server.releaseSession(session);
+        try std.testing.expectEqual(@as(usize, 0), server.resolver_index.count());
+        try std.testing.expectEqual(@as(usize, 0), server.vows.count());
+        try std.testing.expectEqual(@as(usize, 0), server.pending_operations);
+        try std.testing.expectError(error.AlreadySettled, server.resolverFulfill(resolver, .{ .string = "later still" }));
+        try server.resolverAbandon(resolver, "later still");
+    }
 }

@@ -17,9 +17,17 @@ pub fn isSessionFailure(err: anyerror) bool {
 }
 
 /// Whether a session failure is the partner hanging up, the ordinary end of a
-/// served session rather than a failure of it.
+/// served session rather than a failure of it. A partner may leave before it
+/// reads everything queued for it, or before its last calls are served.
 pub fn partnerLeft(err: anyerror) bool {
-    return err == error.ConnectionLost or err == error.TruncatedFrame;
+    return switch (err) {
+        error.ConnectionLost,
+        error.TruncatedFrame,
+        error.QueuedOutputDiscarded,
+        error.ReceivedInputDiscarded,
+        => true,
+        else => false,
+    };
 }
 
 /// Whether a failed `accept` costs only that arrival, so the loop accepts
@@ -52,6 +60,8 @@ test "a partner's failure costs one arrival while the listener listens" {
 test "a partner hanging up ends its session without failing it" {
     try std.testing.expect(partnerLeft(error.ConnectionLost));
     try std.testing.expect(partnerLeft(error.TruncatedFrame));
+    try std.testing.expect(partnerLeft(error.QueuedOutputDiscarded));
+    try std.testing.expect(partnerLeft(error.ReceivedInputDiscarded));
     try std.testing.expect(!partnerLeft(error.FrameTooLarge));
     try std.testing.expect(!partnerLeft(error.ProtocolAbort));
 }

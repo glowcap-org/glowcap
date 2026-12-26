@@ -124,6 +124,17 @@ pub fn deinitParked(allocator: std.mem.Allocator, dials: *std.ArrayList(ParkedDi
     dials.deinit(allocator);
 }
 
+/// Pop `host`'s actions through `session`'s flush, and resume its held input
+/// there, as an embedder that owns the drive does. Fails when no flush for
+/// `session` is queued.
+pub fn resumeAtFlush(host: *Host, session: *HostSession) !void {
+    while (try host.nextAction()) |action| switch (action) {
+        .flush => |flushed| if (flushed == session.peer_handle) return session.resumeAtDrain(),
+        else => {},
+    };
+    return error.NoFlushQueued;
+}
+
 /// Drain every host's action queue: gift-id requests are answered inline with
 /// deterministic bytes (entropy is the embedder's job), flush notices are
 /// no-ops here (the shuttle polls every queue anyway), and dial requests park

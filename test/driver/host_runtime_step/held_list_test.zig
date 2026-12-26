@@ -176,7 +176,7 @@ test "a redeem whose opening read left a fetch in the tail stays off the list un
     try rig.partner.feedInbox();
 }
 
-test "parked input stays off the list until the attend, and the next step moves what the replay left" {
+test "parked input stays off the list until the attend, and the flush that makes room lists what the replay left" {
     const fetches = 60;
     const rig = try Rig.createWith(std.testing.allocator, fetches, false, pressure_rig.waterline);
     defer rig.destroy();
@@ -189,11 +189,15 @@ test "parked input stays off the list until the attend, and the next step moves 
 
     // The replay feeds the parked input until the waterline, and the core
     // keeps the rest in its tail. The pressured wire stays off the list, and
-    // the flush the replay queued writes the replies and lists it.
+    // the flush the replay queued writes the replies and lists it. The write
+    // dispatches nothing itself, so the next step's sweep moves the tail.
     try rig.runtime.attendSession(rig.session);
     try std.testing.expect(rig.session.outboundPressured() and rig.session.inboundResumable());
     try std.testing.expect(!held.contains(wire));
     const tail = rig.session.feed_tail.len;
+    _ = try rig.stepQuiet();
+    try std.testing.expectEqual(tail, rig.session.feed_tail.len);
+    try std.testing.expect(held.contains(wire));
     _ = try rig.stepQuiet();
     try std.testing.expect(rig.session.feed_tail.len < tail);
 

@@ -58,7 +58,8 @@ pub const Target = union(enum) {
     /// opaque application identity and retain count.
     deferred: PromiseId,
 
-    fn peerHandle(self: Target) ?engine.PeerHandle {
+    /// The home session of a remote capability.
+    pub fn peerHandle(self: Target) ?engine.PeerHandle {
         return switch (self) {
             .local, .deferred => null,
             .remote => |remote| remote.peer_handle,

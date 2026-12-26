@@ -424,12 +424,15 @@ test "a sealed feed whose first record reaches the waterline keeps the next reco
     try std.testing.expectEqual(@as(usize, 0), pair.b.feed_tail.len);
     try std.testing.expectError(error.OutboundBackpressure, pair.b.resumeFeed());
 
-    // Draining the queue is the edge that makes room, so the drain opens the
-    // staged record with no further input from the partner.
+    // Taking the queue makes room and opens nothing. It queues the session's
+    // flush, and the drain that hands it out opens the staged record with no
+    // further input from the partner.
     while (try pair.b.takeStreamOutbound()) |taken| {
         var packet = taken;
         packet.payload.deinit();
     }
+    try std.testing.expect(pair.b.sealed.?.hasStagedInbound());
+    try harness.resumeAtFlush(&b, pair.b);
     try std.testing.expect(!pair.b.sealed.?.hasStagedInbound());
     try std.testing.expect(!pair.b.inboundResumable());
 }

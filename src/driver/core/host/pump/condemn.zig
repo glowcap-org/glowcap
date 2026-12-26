@@ -149,6 +149,18 @@ pub fn condemnDeferred(self: *Host, session: *HostSession, kind: model.AbortKind
     host_close.startSessionCancellation(self, session);
 }
 
+/// Condemn a sealed session whose taken frame could not be sealed. The frame
+/// left the queue and no plaintext may follow it, so the Peer closes with no
+/// abort. The rest is deferred as in `condemnDeferred`, because a take runs no
+/// listener and no behavior.
+pub fn condemnUnsealed(self: *Host, session: *HostSession, cause: anyerror) void {
+    if (session.lifecyclePhase().condemned()) return;
+    const peer = session.served.port.peer;
+    peer.recordFailure(cause);
+    if (!peer.sessionIsClosed()) peer.closeSession();
+    host_close.startSessionCancellation(self, session);
+}
+
 /// The pump's half of a cancelled session. One a deferred condemn closed
 /// breaks its vows with the cause recorded there, and its abort already left.
 pub fn finishCancellation(self: *Host, session: *HostSession) void {

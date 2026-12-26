@@ -119,6 +119,12 @@ it with a transport connection, and repeats three operations:
 3. take outbound frames with `glowcap_host_session_take_outbound`. Write the
    returned prefix bytes, then the frame bytes.
 
+A take runs no behavior. When it makes room for calls the session held, their
+work runs in the next drain, so drain again after a take that returned a frame.
+When the partner ends its stream, write every queued frame before you call
+`glowcap_host_session_transport_closed`. That call returns
+`GLOWCAP_ERR_SESSION` when it discards received input or queued output.
+
 `feed_bytes` accepts canonical Syrup byte strings (`length:body`) and owns split
 or coalesced input plus the bounded tail. Whole-frame `feed` and
 `take_outbound` stay bare for transports that already frame messages. If `feed`,

@@ -190,7 +190,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                     // A record's frames may have brought the session to its
                     // waterline, where the unsealed arm stops between frames.
                     // Stop between records too, and own the ciphertext the
-                    // outbound drain resumes.
+                    // next relief resumes.
                     if (s.c.outboundAtWaterline()) {
                         try s.parkSuffix(consumed);
                         host_pump.scheduleFeedResume(s.host, s.c);

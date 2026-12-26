@@ -221,6 +221,7 @@ pub const HostFailure = struct {
             error.PeerIdentityUnverified,
             error.HandshakeAlreadyApplied,
             error.ReceivedInputDiscarded,
+            error.QueuedOutputDiscarded,
             error.SendRejected,
             error.SturdyrefsNotNegotiated,
             error.MalformedKey,

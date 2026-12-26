@@ -16,6 +16,7 @@ const harness = @import("harness.zig");
 const residents = @import("../host_runtime_multiplexed/residents.zig");
 const raw_partner = @import("raw_partner.zig");
 const SteppedClock = @import("../../support/stepped_clock.zig").SteppedClock;
+const CapturedRef = @import("../../support/capture.zig").CapturedRef;
 const RawPartner = raw_partner.RawPartner;
 const Fixture = residents.ExternalAdoptionResident;
 const Treasure = harness.Treasure;
@@ -222,6 +223,29 @@ pub const Rig = struct {
             defer frame.deinit();
             try out.appendSlice(self.allocator, frame.bytes());
         }
+    }
+
+    /// Fetch what the runtime published as `name` through the partner, deliver the
+    /// release of that fetch's answer, so it cannot share a packet with the next
+    /// request, and leave `written` empty for what the runtime writes next.
+    pub fn fetchPublished(rig: *Rig, name: []const u8) !model.Reference {
+        const partner = rig.partner.host;
+        var fetched: CapturedRef = .{};
+        try partner.vowOn(try partner.fetch(rig.partner.session, name), .{ .ctx = &fetched, .func = CapturedRef.record });
+        var request: std.ArrayList(u8) = .empty;
+        defer request.deinit(rig.allocator);
+        try rig.takeFrames(&request);
+        rig.resident.offer(&.{request.items});
+        for (0..4) |_| _ = try rig.step();
+        try rig.feedPartner(rig.resident.written.items, rig.resident.write_ends.items);
+        request.clearRetainingCapacity();
+        try std.testing.expect(try partner.flushHeldReleases());
+        try rig.takeFrames(&request);
+        rig.resident.offer(&.{request.items});
+        for (0..4) |_| _ = try rig.step();
+        rig.resident.written.clearRetainingCapacity();
+        rig.resident.write_ends.clearRetainingCapacity();
+        return fetched.require();
     }
 
     /// Hand the partner's session `bytes`, cut at `ends` on a message-framed

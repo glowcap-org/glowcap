@@ -15,6 +15,7 @@ const capability_lower = @import("../host/capabilities/lower.zig");
 const capability_promise = @import("../capability_promise.zig");
 const host_delivery = @import("../host/delivery.zig");
 const host_pump = @import("../host/pump.zig");
+const promise_pressure = @import("pressure.zig");
 const promise_row = @import("row.zig");
 const promise_values = @import("values.zig");
 const staging = @import("staging.zig");
@@ -173,6 +174,7 @@ fn prepareOperationSlot(self: *Host, id: capability.PromiseId, source: ?*HostSes
         return error.QueueCapExceeded;
     try row.operations().reserve(self.allocator, 1);
     try staging.reserve(self);
+    try capability_promise.settleAgain(self, id, row);
     try self.promise_queues.add(self.allocator, if (source) |s| s.peer_handle else null, id);
 }
 
@@ -204,6 +206,7 @@ fn moveQueued(self: *Host, id: capability.PromiseId, onward: capability.PromiseI
     const from = self.capability_promises.getPtr(id) orelse return;
     const to = self.capability_promises.getPtr(onward) orelse unreachable;
     try reserveMove(self, from, to);
+    try capability_promise.settleAgain(self, onward, to);
     moveQueuedReserved(self, id, from, to, onward);
 }
 
@@ -302,6 +305,11 @@ pub fn releaseRetainedForSettle(self: *Host, pending: *Row.PendingOperation) hos
 /// pending. A directly settled listen may run an in-process vow listener, so
 /// the row is refetched after every operation instead of holding a pointer
 /// across code that may release this promise or rehash the Host tables.
+///
+/// Operations keep their order, so one that outbound pressure refuses holds
+/// the rest behind it and waits on the session that refused. It holds the
+/// promise's projections as well: a partner told what the promise settled to
+/// could reach the target ahead of a message it queued here.
 pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved: capability.Ref) !?host_pump.ActionOutcome {
     // Settled to a promise that is still pending: the work waits there.
     if (capability_promise.pendingEnd(self, resolved)) |onward| {
@@ -315,6 +323,7 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
         // The pump runs between turns, never inside one (`staging.zig`).
         std.debug.assert(pending.stage != .provisional);
         if (pending.stage == .queued) switch (dispatchQueued(self, id, current, pending, resolved) catch |err| {
+            if (err == error.OutboundBackpressure) return try awaitRoom(self, id, pending, resolved);
             if (host_pump.retriesLater(err)) return err;
             // The operation cannot reach what the promise settled to, as a
             // send to the capability itself could not. Its vow hears why.
@@ -326,11 +335,29 @@ pub fn dispatchQueuedOperations(self: *Host, id: capability.PromiseId, resolved:
             .settled_in_place => continue,
             .local_queue_full => return .local_queue_full,
         };
-        try releaseRetainedForSettle(self, pending);
+        releaseRetainedForSettle(self, pending) catch |err| {
+            if (err != error.OutboundBackpressure) return err;
+            return try awaitRoom(self, id, pending, resolved);
+        };
         finishTell(self, pending);
         pending.deinit();
         current.advanceOperation(self, id);
     }
+}
+
+/// Leave the refused operation at the head of its queue until the session that
+/// refused it has room: the one that carries it, which is its target's home or
+/// the session that queued it for a local target, or the home of a promise its
+/// message names.
+fn awaitRoom(self: *Host, id: capability.PromiseId, pending: *const Row.PendingOperation, resolved: capability.Ref) !host_pump.ActionOutcome {
+    const end = capability_promise.chainEnd(self, resolved);
+    const target = if (end) |held| self.capabilities.resolve(held.ref) else null;
+    const home = if (target) |live| live.peerHandle() else null;
+    try promise_pressure.wait(self, id, home orelse pending.source.peer(), switch (pending.action) {
+        .send, .tell => |*message| message.values,
+        .listen => &.{},
+    });
+    return .done;
 }
 
 /// A queued operation either went out on the capability's home session and

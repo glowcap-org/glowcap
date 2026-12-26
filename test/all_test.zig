@@ -308,6 +308,7 @@ comptime {
         _ = @import("driver/host_runtime_step/yield_test.zig");
         _ = @import("driver/host_runtime_step/outbound_pressure_test.zig");
         _ = @import("driver/host_runtime_step/attend_pressure_test.zig");
+        _ = @import("driver/host_runtime_step/close_owed_output_test.zig");
         _ = @import("driver/host_runtime_step/close_pressure_test.zig");
         _ = @import("driver/host_runtime_step/feed_pressure_test.zig");
         _ = @import("driver/host_runtime_step/core_retry_test.zig");
@@ -540,6 +541,7 @@ comptime {
         _ = @import("c_abi/host/stream_test.zig");
         _ = @import("c_abi/host/frame_admission_test.zig");
         _ = @import("c_abi/host/transport_close_test.zig");
+        _ = @import("c_abi/host/take_outbound_test.zig");
         _ = @import("c_abi/host/thread_affinity_test.zig");
         _ = @import("c_abi/host/trace_borrow_test.zig");
         _ = @import("c_abi/host/callback_test.zig");

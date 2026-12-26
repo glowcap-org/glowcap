@@ -3,7 +3,9 @@
 //! end. A stepped Host that leaves the read for later therefore leaves the
 //! close with it: the requests the partner sent before closing are still
 //! dispatched, and the close is clean. A closed bit with no readable bit is
-//! the resident's fault signal and closes at once.
+//! the resident's fault signal and closes at once. The replies and tells those
+//! requests queued are offered to the wire before a clean end closes it. Output
+//! the wire refuses makes the close a lost connection.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -12,7 +14,7 @@ const pressure_rig = @import("pressure_rig.zig");
 const Rig = pressure_rig.Rig;
 const max_rounds = pressure_rig.max_rounds;
 const net_would_block = glowcap.net.multiplexed_resident.would_block;
-const CapturedRef = @import("../../support/capture.zig").CapturedRef;
+const CapturedInt = @import("../../support/capture.zig").CapturedInt;
 const driver = glowcap.driver;
 
 /// Counts its calls and answers each with a reply that is a large share of
@@ -31,6 +33,52 @@ const Bulky = struct {
 
 const bulk_calls = 8;
 
+/// Tells the capability it is handed, then answers the call.
+const Teller = struct {
+    pub fn handle(_: *Teller, turn: *driver.HostTurn, verb: ?[]const u8, args: driver.Args) !driver.Value {
+        defer turn.releaseArguments(args);
+        if (!std.mem.eql(u8, verb orelse return error.NoSuchMethod, "relay")) return error.NoSuchMethod;
+        try turn.tell(try args.capability(0), "note", &.{});
+        return .{ .integer = 7 };
+    }
+};
+
+/// The partner's own object, which counts the notes it is told.
+const Notes = struct {
+    count: *usize,
+
+    pub fn handle(self: *Notes, _: *glowcap.actors.Turn, msg: glowcap.actors.Delivery) !glowcap.ocapn.model.Argument {
+        if (!msg.is("note")) return error.NoSuchMethod;
+        self.count.* += 1;
+        return .{ .void = {} };
+    }
+};
+
+/// One call to a `Teller`, with the partner's side of both its effects.
+const RelayCall = struct {
+    request: std.ArrayList(u8) = .empty,
+    notes: usize = 0,
+    reply: CapturedInt = .{},
+
+    /// Queue the call as one read of the resident. `self` stays in place
+    /// until the rig is gone, because the partner's object and vow point here.
+    fn offer(self: *RelayCall, rig: *Rig) !void {
+        try rig.runtime.publish("teller", Teller, .{});
+        const teller = try rig.fetchPublished("teller");
+        const host = rig.partner.host;
+        const session = rig.partner.session;
+        const notes = try session.served.publish(&host.vat, "notes", Notes, .{ .count = &self.notes });
+        const vow = try host.send(session, teller, .{ .verb = "relay", .args = &.{.{ .reference = notes.nearRef() }} });
+        try host.vowOn(vow, .{ .ctx = &self.reply, .func = CapturedInt.record });
+        try rig.takeFrames(&self.request);
+        rig.resident.offer(&.{self.request.items});
+    }
+
+    fn deinit(self: *RelayCall, allocator: std.mem.Allocator) void {
+        self.request.deinit(allocator);
+    }
+};
+
 /// Leave the session at its waterline behind a closed window with calls it
 /// accepted and has not run, and no held bytes. The calls are queued on the
 /// Peer at once, the state a settled answer leaves when it releases the calls
@@ -38,15 +86,7 @@ const bulk_calls = 8;
 fn holdAcceptedCalls(rig: *Rig, hits: *usize) !void {
     try rig.runtime.publish("bulky", Bulky, .{ .hits = hits });
     const partner = rig.partner.host;
-    var fetched: CapturedRef = .{};
-    try partner.vowOn(try partner.fetch(rig.partner.session, "bulky"), .{ .ctx = &fetched, .func = CapturedRef.record });
-    var request: std.ArrayList(u8) = .empty;
-    defer request.deinit(rig.allocator);
-    try rig.takeFrames(&request);
-    rig.resident.offer(&.{request.items});
-    for (0..4) |_| _ = try rig.step();
-    try rig.feedPartner(rig.resident.written.items, rig.resident.write_ends.items);
-    const bulky = try fetched.require();
+    const bulky = try rig.fetchPublished("bulky");
 
     rig.resident.write_open = false;
     const peer = rig.session.served.port.peer;
@@ -109,10 +149,9 @@ test "a close that arrives with the window reopening dispatches every held reque
     try std.testing.expectEqual(@as(usize, 0), rig.observed.close_tail);
     try std.testing.expectEqual(@as(usize, 0), rig.resident.inbound.len);
     // The session accepted one answer per request, and the partner never
-    // released one, so the count is the requests dispatched. The replies still
-    // queued when the end of stream closed the wire leave with it, as they do
-    // when the end arrives in a read that was never held.
+    // released one, so the count is the requests dispatched.
     try std.testing.expectEqual(fetches, rig.observed.close_inbound_answers);
+    try rig.expectAnswersInOrder();
 }
 
 test "a window that reopened silently releases the hold when the closed edge arrives with no writable bit" {
@@ -253,6 +292,81 @@ test "a clean end that arrives with the window reopening runs every call accepte
         try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
         try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
         try std.testing.expectEqual(@as(usize, bulk_calls), hits);
+
+        // Every reply left before the close.
+        try rig.feedPartner(rig.resident.written.items, rig.resident.write_ends.items);
+        var settled: usize = 0;
+        while (try rig.partner.host.nextAction()) |action| {
+            if (action != .settled) continue;
+            settled += 1;
+        }
+        try std.testing.expectEqual(@as(usize, bulk_calls), settled);
+    }
+}
+
+test "a read the sweep finishes at the end of the stream delivers its reply before a clean close" {
+    const rig = try Rig.create(std.testing.allocator, 2);
+    defer rig.destroy();
+    const held = try rig.holdBehindReservation();
+
+    // The window and the end of the stream both arrive with no record, and
+    // the relief lists the wire, so the sweep alone reads the held request
+    // and the end behind it.
+    rig.resident.write_open = true;
+    rig.resident.want_write = false;
+    rig.resident.read_result = 0;
+    rig.session.served.port.peer.cancelPendingReservation(held.reservation);
+    for (0..max_rounds) |_| {
+        _ = try rig.stepQuiet();
+        if (rig.observed.close_events != 0) break;
+    } else return error.NeverClosed;
+    try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+    try rig.expectAnswersInOrder();
+}
+
+test "a call and the partner's clean end in one record deliver the reply and the tell before a clean close" {
+    for ([_]pressure_rig.Spec{
+        .{ .fetches = 0 },
+        .{ .fetches = 0, .lending = true },
+        .{ .fetches = 0, .message = true },
+    }) |spec| {
+        var call: RelayCall = .{};
+        defer call.deinit(std.testing.allocator);
+        const rig = try Rig.build(std.testing.allocator, spec);
+        defer rig.destroy();
+        try call.offer(rig);
+        rig.resident.read_result = 0;
+        rig.resident.signal_closed = true;
+        try stepUntilClosed(rig);
+        try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+        try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+        try rig.feedPartner(rig.resident.written.items, rig.resident.write_ends.items);
+        try std.testing.expectEqual(@as(?i64, 7), call.reply.value);
+        try std.testing.expectEqual(@as(usize, 1), call.notes);
+    }
+}
+
+test "a clean end reports the discarded output when the wire takes none of the output its last call queued" {
+    for ([_]bool{ false, true }) |write_fails| {
+        var call: RelayCall = .{};
+        defer call.deinit(std.testing.allocator);
+        const rig = try Rig.create(std.testing.allocator, 0);
+        defer rig.destroy();
+        try call.offer(rig);
+        rig.resident.write_open = false;
+        rig.resident.write_fails = write_fails;
+        rig.resident.write_attempts = 0;
+        rig.resident.read_result = 0;
+        rig.resident.signal_closed = true;
+        try stepUntilClosed(rig);
+        for (0..8) |_| _ = try rig.step();
+        try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+        const expected: anyerror = if (write_fails) error.ConnectionLost else error.QueuedOutputDiscarded;
+        try std.testing.expectEqual(@as(?anyerror, expected), rig.observed.close_failure);
+        try std.testing.expectEqual(@as(usize, 0), rig.resident.written.items.len);
+        // The end offers the queue once and does not retry it.
+        try std.testing.expectEqual(@as(usize, 1), rig.resident.write_attempts);
     }
 }
 
@@ -270,4 +384,26 @@ test "a departure closes the connection lost when the window never reopens for t
     try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
     try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
     try std.testing.expect(hits < bulk_calls);
+}
+
+test "a clean end is clean for a session the application is finishing while its output cannot leave" {
+    var call: RelayCall = .{};
+    defer call.deinit(std.testing.allocator);
+    const rig = try Rig.create(std.testing.allocator, 0);
+    defer rig.destroy();
+    try call.offer(rig);
+    rig.resident.write_open = false;
+    _ = try rig.step();
+    // A question the partner never answers keeps the finish from completing.
+    _ = try rig.runtime.core.fetch(rig.session, "treasure");
+    try std.testing.expect(rig.session.owesOutput());
+    try rig.runtime.beginSessionClose(rig.session, .{ .finish = .unbounded });
+    _ = try rig.step();
+    try std.testing.expect(rig.session.sessionOpen() and rig.session.owesOutput());
+    try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+    rig.resident.read_result = 0;
+    rig.resident.signal_closed = true;
+    rig.resident.read_armed = true;
+    try stepUntilClosed(rig);
+    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
 }
