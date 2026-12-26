@@ -91,12 +91,16 @@ pub const SignalIn = union(enum) {
 pub const max_inbound_exchanges = 128;
 pub const max_signal_in = 256;
 
+/// Time an answered offer has to open its channel. Every listener that answers
+/// offers holds this bound, the browser's included.
+pub const accept_establish_ms: u32 = 30_000;
+
 /// What a caller may tune when it binds the backend.
 pub const Options = struct {
     /// Time an adopted answerer has to open its channel. An exchange still
     /// short of open at that point is closed and its accept fails with
     /// `TimedOut`, so a peer that offers and goes quiet cannot keep a seat.
-    establish_ms: u32 = 30_000,
+    establish_ms: u32 = accept_establish_ms,
 };
 
 pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: type) type {

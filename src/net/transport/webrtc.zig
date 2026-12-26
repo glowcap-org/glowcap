@@ -63,6 +63,7 @@ pub const max_pending_ice_candidates: usize = 256;
 /// not yet claimed. Each holds a peer connection, so an offer past it is
 /// refused instead of queued.
 pub const max_accepts_in_flight: usize = 64;
+pub const accept_establish_ms: usize = @import("webrtc/backend/signaling.zig").accept_establish_ms;
 pub const pending_ice_candidate_queue_bytes: usize = 64 * 1024;
 pub const data_channel_queue_bytes: usize = 1 * 1024 * 1024;
 pub const sctp_receive_buffer_bytes: usize = data_channel_queue_bytes;
