@@ -173,8 +173,16 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
 /// thread. No Host call may remain in flight or begin afterward.
 pub fn deinitAfterOwnershipTransfer(self: *Host) ?anyerror {
     std.debug.assert(!self.callback_latch.isHeld());
-    self.owner_tid = admission.initial_owner_thread_id;
+    transferOwnerForRelease(self);
     return deinitOutcome(self);
+}
+
+/// Give the Host to whichever thread runs its teardown. Release is terminal,
+/// so the caller's guarantee that no Host call is in flight or will begin is
+/// the whole transfer. A finalizer relies on it when the driving thread has
+/// already exited.
+pub fn transferOwnerForRelease(self: *Host) void {
+    self.owner_tid = admission.initial_owner_thread_id;
 }
 
 /// Validate terminal ownership transfer without claiming the ordinary driving

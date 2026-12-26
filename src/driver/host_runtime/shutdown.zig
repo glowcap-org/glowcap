@@ -128,6 +128,15 @@ pub fn refuseReentry(self: *HostRuntime) error{ ReenteredHost, WrongThread }!voi
     try self.core.refuseReentry();
 }
 
+/// Admit this runtime's release from any thread. Release is terminal, so the
+/// caller's guarantee that no call is in flight or will begin is the whole
+/// transfer, and the releasing thread owns the teardown. A finalizer relies on
+/// it when the thread that drove the runtime has exited.
+pub fn admitRelease(self: *HostRuntime) error{ReenteredHost}!void {
+    if (self.driver_depth != 0 or withinCallback(self)) return error.ReenteredHost;
+    self.core.transferOwnerForRelease();
+}
+
 /// Refuse a caller on a thread other than the claimed one, claiming nothing.
 /// For a verb `refuseReentry` cannot admit: one a callback may call, or a
 /// reader a setup thread may use before the loop's thread takes the Host.

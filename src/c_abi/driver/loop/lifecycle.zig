@@ -21,6 +21,7 @@ const claimHost = Internal.claimHost;
 const adoptionErrorCode = Internal.adoptionErrorCode;
 const adoptionOptions = Internal.adoptionOptions;
 const reentrancyCode = events.reentrancyCode;
+const releaseAdmissionCode = events.releaseAdmissionCode;
 const reserveSinkEvent = events.reserveSinkEvent;
 const releaseSinkEvent = events.releaseSinkEvent;
 const sinkTake = events.sinkTake;
@@ -213,7 +214,8 @@ pub export fn glowcap_driver_step_wait_ms(raw: ?*c.GlowcapDriverLoop, out_wait_m
 /// Release the loop and everything it owns: listeners, in-flight opens,
 /// queued events, every live wire, and then the wrapped host itself (with
 /// `glowcap_host_release`'s exact semantics). Do not release the host handle
-/// separately. Null is a no-op. Refused from inside a callback.
+/// separately. Null is a no-op. Refused from inside a callback. Any thread may
+/// call it once every other call on the loop has returned.
 pub export fn glowcap_driver_release(
     raw: ?*c.GlowcapDriverLoop,
     out_failure: ?*failure_output.GlowcapDriverFailure,
@@ -224,7 +226,7 @@ pub export fn glowcap_driver_release(
         .refused => |code| return shared.ReleaseResult.retained(code).raw(),
     };
     const inst = instanceFrom(raw) orelse return shared.ReleaseResult.consumed(GLOWCAP_OK).raw();
-    if (reentrancyCode(inst, "release")) |code|
+    if (releaseAdmissionCode(inst)) |code|
         return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, code, error.ReenteredHost)).raw();
     ch.embedding.checkAttachmentsReleased(inst.host_handle) catch |err|
         return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, GLOWCAP_ERR_INVALID_ARGUMENT, err)).raw();
