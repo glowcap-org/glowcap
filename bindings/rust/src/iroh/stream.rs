@@ -29,23 +29,15 @@ impl Stream {
 		Some(String::from_utf8_lossy(&buf[..len]).into_owned())
 	}
 
-	pub(super) fn new(
-		conn: *mut GlowcapIrohConn,
-		iloop: Arc<IrohLoop>,
-		owned_netlayer: Option<Netlayer>,
-		owns_loop: bool,
-	) -> Stream {
-		// SAFETY: `conn` is the connection handle its caller took from the iroh netlayer and hands to this `Stream`,
-		// which owns it from here; the callee only reads it to return its readiness identity, and returns 0 for a null
-		// handle.
-		let key = unsafe { ffi::glowcap_iroh_conn_id(conn) };
+	pub(super) fn new(conn: ConnPtr, iloop: Arc<IrohLoop>, netlayer: Netlayer) -> Stream {
+		// SAFETY: conn owns the live connection. A null test handle has id zero.
+		let key = unsafe { ffi::glowcap_iroh_conn_id(conn.0) };
+		iloop.register(key);
 		Stream {
-			conn: Some(ConnPtr(conn)),
+			conn: Some(conn),
 			key,
-			registered: true,
 			iloop,
-			owns_loop,
-			owned_netlayer,
+			netlayer,
 		}
 	}
 
@@ -58,32 +50,12 @@ impl Stream {
 		netlayer.connect_owned(node_id, direct_addresses).await
 	}
 
-	/// Tear down this stream and, for a dialer, its private endpoint. The
-	/// readiness loop is joined before the connection is released, and the
-	/// endpoint release task is awaited before this future completes.
-	pub async fn close(self) -> Result<()> {
-		let mut this = self;
-		let conn = this.conn.take();
-		let key = this.key;
-		let iloop = Arc::clone(&this.iloop);
-		let owns_loop = this.owns_loop;
-		let owned_netlayer = this.owned_netlayer.take();
-
-		let loop_result = if owns_loop {
-			iloop.shutdown_and_join().await
-		} else {
-			Ok(())
-		};
-		if this.registered {
-			iloop.unregister(key);
-			this.registered = false;
-		}
-		// The connection must be gone before an owned endpoint can be released.
-		drop(conn);
-		let release_result = match owned_netlayer {
-			Some(netlayer) => netlayer.release().await,
-			None => Ok(()),
-		};
+	/// Join the dispatcher before releasing its connection and endpoint.
+	pub async fn close(mut self) -> Result<()> {
+		let loop_result = self.iloop.shutdown_and_join().await;
+		self.iloop.unregister(self.key);
+		drop(self.conn.take());
+		let release_result = self.netlayer.release_shared().await;
 		match loop_result {
 			Ok(()) => release_result,
 			Err(primary) => Err(crate::retain_cleanup_failure(primary, release_result)),
@@ -93,22 +65,11 @@ impl Stream {
 
 impl Drop for Stream {
 	fn drop(&mut self) {
-		if self.owns_loop {
-			// The dialer owns the loop and netlayer: stop the dispatcher so it
-			// wakes its waiters and drops its netlayer `Arc`. The endpoint is
-			// released once both this stream and the task have dropped their Arc.
+		if let Some(conn) = self.conn.take() {
 			self.iloop.shutdown();
-		}
-		// Remove the routing entry on every path so an endpoint teardown can wait
-		// for the last connection, including a dialer's private loop slot.
-		if self.registered {
 			self.iloop.unregister(self.key);
-			self.registered = false;
+			drop(conn);
 		}
-		drop(self.conn.take());
-		// Leave the fields to Rust's declaration-order drop: ConnPtr is released
-		// before the owned endpoint Arc, so the fallback cannot release an
-		// endpoint while its connection is still live.
 	}
 }
 
@@ -241,11 +202,24 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn shutdown_before_the_first_dispatcher_poll_joins_without_readiness() {
+		let netlayer = Netlayer::new(Config::new(Reachability::Direct)).await.unwrap();
+		let iloop = IrohLoop::start(Arc::clone(&netlayer.raw)).unwrap();
+		// This runtime has one thread. The dispatcher cannot subscribe until
+		// shutdown first yields while joining it.
+		tokio::time::timeout(std::time::Duration::from_secs(5), iloop.shutdown_and_join())
+			.await
+			.expect("the dispatcher missed shutdown")
+			.unwrap();
+		netlayer.release().await.unwrap();
+	}
+
+	#[tokio::test]
 	async fn a_refused_read_or_write_keeps_the_library_code() {
 		let netlayer = Netlayer::new(Config::new(Reachability::Direct)).await.unwrap();
 		let iloop = IrohLoop::start(Arc::clone(&netlayer.raw)).unwrap();
 		// The library answers a null connection with its own code, which is not an I/O failure.
-		let mut stream = Stream::new(std::ptr::null_mut(), iloop, Some(netlayer), true);
+		let mut stream = Stream::new(ConnPtr(std::ptr::null_mut()), iloop, netlayer);
 		let mut bytes = [0u8; 8];
 		let read = poll_fn(|cx| Pin::new(&mut stream).poll_read(cx, &mut ReadBuf::new(&mut bytes)))
 			.await
