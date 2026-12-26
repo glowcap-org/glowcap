@@ -273,6 +273,8 @@ class HostGc:
         pass to the releases present at entry, because a finalizer may append
         while it runs."""
         with self._lock:
+            if not (self.pending or self.pending_vows or self.pending_answers):
+                return False
             h = self._h
             if h is None or h.released:
                 return False
