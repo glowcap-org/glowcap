@@ -321,6 +321,16 @@ class ReleaseBuild(unittest.TestCase):
             stored = [root / "zig-out" / name for name in ("release/product.tar.gz", "release/SHA256SUMS")]
             stored.append(root / "zig-out/glowcap-release/product.tar.gz")
             self.assertEqual((root / "output").read_text(), f"archives={BUILD.digest_of(root / 'zig-out', stored)}\n")
+            # A named directory reports every file it holds, as `stored` reads one back.
+            (root / "output").write_text("")
+            with mock.patch.dict(os.environ, GITHUB_OUTPUT=str(root / "output")):
+                BUILD.report(root / "zig-out/scratch")
+            scratch = BUILD.digest_of(root / "zig-out/scratch", [root / "zig-out/scratch/product.tar.gz"])
+            self.assertEqual((root / "output").read_text(), f"archives={scratch}\n")
+            kept = needs({"pypi-build": {"archives": scratch}})
+            self.assertEqual(invoke(root, "stored", "zig-out/scratch", "pypi-build", STORED=kept).returncode, 0)
+            (root / "zig-out/scratch/added.whl").write_bytes(b"added")
+            self.assertEqual(invoke(root, "stored", "zig-out/scratch", "pypi-build", STORED=kept).returncode, 1)
 
     def test_the_image_context_is_the_checked_artifacts_own_product(self):
         for label, directory, accepted in (

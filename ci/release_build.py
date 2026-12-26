@@ -15,8 +15,9 @@ devcontainer, so these are the steps its image would otherwise own:
     release_build.py browser-proof      install the pinned Playwright Chromium
                                         and prove the archives already built
                                         in it, without packing them again
-    release_build.py report             write the digest of what this host
-                                        stores to GITHUB_OUTPUT as `archives`
+    release_build.py report [DIR]       write the digest of what this host
+                                        stores, or of every file under DIR,
+                                        to GITHUB_OUTPUT as `archives`
     release_build.py stored DIR JOB     refuse a downloaded artifact that is
                                         not what JOB reported. STORED holds
                                         the calling job's `needs` as JSON
@@ -117,11 +118,12 @@ def digest_of(root, files):
     return hashlib.sha256("".join(sorted(lines)).encode()).hexdigest()
 
 
-def report():
-    root = ROOT / "zig-out"
-    files = [path for pattern in STORED for path in root.glob(pattern)]
+def report(directory=None):
+    root = directory or ROOT / "zig-out"
+    patterns = ("**/*",) if directory else STORED
+    files = [path for pattern in patterns for path in root.glob(pattern) if path.is_file()]
     if not files:
-        raise ValueError("this host built no archive to store")
+        raise ValueError(f"{root} holds nothing to store")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write(f"archives={digest_of(root, files)}\n")
 
@@ -162,7 +164,7 @@ def main(argv=None):
     commands.add_parser("archives").add_argument("target")
     commands.add_parser("browser-archives")
     commands.add_parser("browser-proof")
-    commands.add_parser("report")
+    commands.add_parser("report").add_argument("directory", nargs="?", type=Path)
     checking = commands.add_parser("stored")
     checking.add_argument("directory", type=Path)
     checking.add_argument("job")
@@ -176,7 +178,7 @@ def main(argv=None):
         elif args.command == "browser-archives":
             browser_archives()
         elif args.command == "report":
-            report()
+            report(args.directory)
         elif args.command == "stored":
             stored(args.directory, args.job)
         elif args.command == "stored-hosts":
