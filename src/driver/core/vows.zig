@@ -17,6 +17,7 @@ const value_mod = @import("value.zig");
 
 const host_mod = @import("host.zig");
 const host_pump = @import("host/pump.zig");
+const lower = @import("host/capabilities/lower.zig");
 const capability_promise = @import("capability_promise.zig");
 const settlement = @import("vows/settlement.zig");
 const session_rows = @import("vows/session_rows.zig");
@@ -198,11 +199,16 @@ pub fn vowTellValues(
     const resolved = try admitVowVerb(self, vow_id);
     var prepared = try self.prepareValues(resolved.session, arena, values);
     defer prepared.deinit();
-    try resolved.session.served.tellToAnswer(
-        &self.vat,
-        .{ .far = try pipelineAnswer(resolved.row, resolved.session) },
-        .{ .verb = verb, .args = prepared.values },
-    );
+    try lower.holdForTurn(self, &prepared);
+    {
+        prepared.beginStaging();
+        defer prepared.endStaging();
+        try resolved.session.served.tellToAnswer(
+            &self.vat,
+            .{ .far = try pipelineAnswer(resolved.row, resolved.session) },
+            .{ .verb = verb, .args = prepared.values },
+        );
+    }
     _ = prepared.commit();
     self.node.exporterApplicationOwned(resolved.session.peer_handle);
     host_pump.finishCommittedSend(self, resolved.session);
@@ -219,32 +225,36 @@ fn vowSendValuesWithProgress(
     const resolved = try admitVowVerb(self, vow_id);
     var prepared = try self.prepareValues(resolved.session, arena, values);
     defer prepared.deinit();
-    const id = try commitVowSend(self, resolved, .{ .verb = verb, .args = prepared.values }, drive_now);
+    try lower.holdForTurn(self, &prepared);
+    const id = try commitVowSend(self, resolved, .{ .verb = verb, .args = prepared.values }, &prepared);
     _ = prepared.commit();
+    host_pump.finishSend(self, resolved.session, drive_now);
     return id;
 }
 
 fn vowSendWithProgress(self: *Host, vow_id: u64, msg: actors.Message, drive_now: bool) !u64 {
     const resolved = try admitVowVerb(self, vow_id);
-    return commitVowSend(self, resolved, msg, drive_now);
+    const id = try commitVowSend(self, resolved, msg, null);
+    host_pump.finishSend(self, resolved.session, drive_now);
+    return id;
 }
 
+/// Put a pipelined send on its session. `staging` is the lease window of
+/// lowered values, so a capability from another session stays retained by
+/// the message that carries it. The caller pumps after its lowering commits.
 fn commitVowSend(
     self: *Host,
     resolved: ResolvedVow,
     msg: actors.Message,
-    drive_now: bool,
+    staging: ?*lower.PreparedValues,
 ) !u64 {
     const source = try pipelineAnswer(resolved.row, resolved.session);
     var reservation = try reserveVow(self, resolved.session, .far, .plain, .owned);
     defer reservation.deinit();
+    if (staging) |prepared| prepared.beginStaging();
+    defer if (staging) |prepared| prepared.endStaging();
     const vow = try resolved.session.served.sendToAnswer(&self.vat, .{ .far = source }, msg);
-    const id = reservation.commit(vow);
-    if (drive_now)
-        host_pump.finishCommittedSend(self, resolved.session)
-    else
-        host_pump.markDirty(self, resolved.session.peer_handle);
-    return id;
+    return reservation.commit(vow);
 }
 
 /// Pipeline an `op:index` projection against a far host vow, minting a new

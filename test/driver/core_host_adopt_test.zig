@@ -110,6 +110,14 @@ test "openAcceptedAdvertisedOver adopts an embedder-pinned peer: handshake, fetc
     while (pinned.pollEvent()) |event_value| {
         var event = event_value;
         defer event.deinit();
+        if (served_events == 0) {
+            // A call from inside a Host callback is refused before the event
+            // is touched, so the session stays up and the event serves after.
+            const hold = server.callback_latch.hold();
+            defer hold.release();
+            try std.testing.expectError(error.ReenteredHost, server.serveEvent(adopted, &event));
+            try std.testing.expect(!adopted.isTerminating());
+        }
         try server.serveEvent(adopted, &event);
         served_events += 1;
     }

@@ -6,6 +6,7 @@ const glowcap = @import("glowcap");
 const driver = glowcap.driver.core;
 const h = @import("harness.zig");
 const a = std.testing.allocator;
+const CountingHost = @import("../../support/c_abi_counting_alloc.zig").CountingHost;
 
 const Context = struct {
     host: *driver.Host,
@@ -313,4 +314,49 @@ test "libglowcap_host owning local C projection refusal retires unexposed observ
     // The allocator lives through its arena's teardown, before Host release.
     host.vat.turn_arena.deinit();
     host.vat.turn_arena = .init(a);
+}
+
+test "libglowcap_host hands a settled value again after memory pressure refused its projection" {
+    var counting: CountingHost = .{};
+    const spec = counting.spec();
+    var owner: ?*c.GlowcapContext = null;
+    try h.expectOk(c.glowcap_context_new_with_allocator(&spec, &owner));
+    defer c.glowcap_context_release(owner);
+    var raw: ?*cd.GlowcapHost = null;
+    const seed = h.hostSeed(0x7b);
+    try h.expectOk(cd.glowcap_host_new_in(owner, &seed, seed.len, h.frame_cap, 1, c.GLOWCAP_CODEC_SYRUP, c.GLOWCAP_CAPTP_V1_0, c.GLOWCAP_FEATURE_FULL, 0, 1, &raw));
+    defer _ = cd.glowcap_host_release(raw);
+    var borrow = try cd.embedding.borrowForAttachment(raw);
+    defer borrow.release();
+    const host = borrow.core();
+    var context: Context = .{ .host = host, .ref = undefined };
+    try h.expectOk(cd.glowcap_host_publish(raw, "local", 5, behavior, &context, null));
+    context.ref = try host.retainLocalCapability(host.publications.get(host.publication_secret, "local").?.actor);
+    defer host.releaseCapabilityTerminal(context.ref);
+    const target: c.GlowcapReference = .{ .id = context.ref.raw() };
+    const fields = [_]c.GlowcapArgument{ h.argRef(target), h.argRef(target) };
+    var list = h.argBase();
+    list.kind = c.GLOWCAP_ARG_LIST;
+    list.items = &fields;
+    list.items_len = fields.len;
+    var vow: u64 = 0;
+    try h.expectOk(cd.glowcap_host_send(raw, &target, "echo", 4, @ptrCast(&list), 1, &vow));
+
+    // The list's items need scratch memory the allocator refuses. The value
+    // stays queued, and the next call hands it out whole.
+    var action: cd.GlowcapHostAction = undefined;
+    try std.testing.expect((try host.peekAction()).? == .settled);
+    counting.fail_allocations = true;
+    const refused = cd.glowcap_host_next_action(raw, &action);
+    counting.fail_allocations = false;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, refused);
+    try h.expectOk(cd.glowcap_host_next_action(raw, &action));
+    try std.testing.expectEqual(cd.GLOWCAP_HOST_ACTION_SETTLE, action.kind);
+    try std.testing.expectEqual(vow, action.ticket);
+    try std.testing.expectEqual(@as(usize, 2), action.value.items_len);
+    for (action.value.items.?[0..action.value.items_len]) |item| {
+        try std.testing.expectEqual(target.id, item.reference.id);
+        try h.expectOk(cd.glowcap_host_ref_release(raw, &item.reference, 1));
+    }
+    try h.expectOk(cd.glowcap_host_vow_release(raw, vow));
 }

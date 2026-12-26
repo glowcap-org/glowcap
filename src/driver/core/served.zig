@@ -552,6 +552,13 @@ pub const Served = struct {
         const arena = pending.msg_arena.allocator();
         pending.verb = if (msg.verb) |method| try arena.dupe(u8, method) else null;
         pending.args = try model.cloneArgumentSlice(arena, msg.args);
+        try self.armNamedFetch(vat, pending, name);
+    }
+
+    /// Send the fetch a prepared `pending` chains from. Public only for the
+    /// sibling `Host` implementation, which prepares a message it holds as
+    /// values.
+    pub fn armNamedFetch(self: *Served, vat: *actors.Vat, pending: *pending_send.PendingSend, name: []const u8) !void {
         const listener = try self.port.reserveListener(vat, .far);
         const vow = try self.sendBootstrapFetch(vat, name);
         self.port.onReserved(vat, listener, vow, .{ .ctx = pending, .func = pending_send.PendingSend.onFetch });

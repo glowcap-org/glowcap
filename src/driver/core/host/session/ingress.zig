@@ -242,6 +242,9 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
 /// nested verb could re-enter the host mid-dispatch) and would skip the
 /// node pump that turns a served reply into a give.
 pub fn serveEvent(self: *Host, session: *HostSession, event: *engine.Event) !void {
+    // Refused before the event is touched, so the catch below only ever
+    // judges a serve that started.
+    try self.refuseReentry();
     try self.checkSession(session);
     try self.checkOutboundAdmission(session);
     host_pump.dispatchUnderLatch(self, session, struct {

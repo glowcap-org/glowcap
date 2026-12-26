@@ -433,7 +433,7 @@ test "core host: owned enliven cached acquisition survives allocator pressure be
         try std.testing.expect(pair.a.sessionOpen());
         while (try client.nextAction()) |action| {
             if (action != .settled or action.settled.vow_id != public) continue;
-            const capability = client.projectCompletion(action, {}, identityValue).settled.value.capability;
+            const capability = (try client.projectCompletion(action, {}, identityValue)).settled.value.capability;
             try client.releaseCapability(capability, 1);
             try client.vowRelease(public);
             return;
@@ -465,7 +465,7 @@ test "core host: releasing cached owned enliven preserves a transferred public c
     observed.deinit();
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
-    const projected = client.projectCompletion(completion, {}, identityValue);
+    const projected = try client.projectCompletion(completion, {}, identityValue);
     try std.testing.expect(projected == .settled);
     const held = projected.settled.value.capability;
     defer client.releaseCapability(held, 1) catch unreachable;

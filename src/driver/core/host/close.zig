@@ -277,7 +277,7 @@ pub fn beginSessionClose(
 /// Commit a terminal owner verdict while a behavior callback may still be
 /// running. The deferred work row makes `finishVerb` the only place that
 /// condemns the session, breaks vows, cancels ingress, and queues effects.
-fn startSessionCancellation(self: *Host, session: *HostSession) void {
+pub fn startSessionCancellation(self: *Host, session: *HostSession) void {
     session.control.phase = .cancel_pending;
     self.finishSessionOpen(session);
     host_pump.scheduleDeferredSessionWork(self, session.peer_handle);
