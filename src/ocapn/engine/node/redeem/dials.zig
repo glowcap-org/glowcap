@@ -79,7 +79,7 @@ pub const Dialing = struct {
 
     /// Whether nobody waits for this dial any longer. It then lives only
     /// until the routes already running report, and takes no new one.
-    pub fn abandoned(self: *const Dialing) bool {
+    fn abandoned(self: *const Dialing) bool {
         return self.waiters.items.len == 0 and !self.application_owned;
     }
 };
