@@ -77,7 +77,17 @@ pub const Value = union(enum) {
         return error{ValueTooDeep} || foundation.error_sets.Of(visit);
     }
 
-    fn forEachCapabilityAt(
+    // Recurse once per container. Inline the tag check in the loop so a
+    // run of scalar leaves needs no calls.
+    fn visitItems(items: anytype, ctx: anytype, comptime visit: anytype, depth: usize) VisitError(visit)!void {
+        const child_depth = try itemsDepth(depth);
+        for (items) |*item| {
+            const child = if (@TypeOf(item.*) == StructEntry) &item.value else item;
+            try child.forEachCapabilityAt(ctx, visit, child_depth);
+        }
+    }
+
+    inline fn forEachCapabilityAt(
         self: *const Value,
         ctx: anytype,
         comptime visit: anytype,
@@ -88,18 +98,9 @@ pub const Value = union(enum) {
             .integers => {
                 _ = try itemsDepth(depth);
             },
-            .list, .set => |items| {
-                const items_depth = try itemsDepth(depth);
-                for (items) |*item| try item.forEachCapabilityAt(ctx, visit, items_depth);
-            },
-            .tagged => |tag| {
-                const items_depth = try itemsDepth(depth);
-                for (tag.value) |*item| try item.forEachCapabilityAt(ctx, visit, items_depth);
-            },
-            .@"struct" => |items| {
-                const items_depth = try itemsDepth(depth);
-                for (items) |*item| try item.value.forEachCapabilityAt(ctx, visit, items_depth);
-            },
+            .list, .set => |items| try visitItems(items, ctx, visit, depth),
+            .tagged => |tag| try visitItems(tag.value, ctx, visit, depth),
+            .@"struct" => |items| try visitItems(items, ctx, visit, depth),
             .bytes,
             .symbol,
             .@"error",

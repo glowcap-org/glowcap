@@ -135,5 +135,11 @@ fn copyItem(comptime Item: type, allocator: std.mem.Allocator, item: anytype, de
     if (comptime @hasField(Item, "key")) {
         return .{ .key = try allocator.dupe(u8, item.key), .value = try copyAt(@FieldType(Item, "value"), allocator, item.value, depth) };
     }
+    // Inline leaves have no borrowed storage. Keep the common case in the
+    // sequence loop, leaving recursive conversion to copyAt.
+    if (comptime Item == Value and @TypeOf(item) == Value) switch (item) {
+        .integer, .float64, .boolean, .void, .capability => return item,
+        else => {},
+    };
     return copyAt(Item, allocator, item, depth);
 }
