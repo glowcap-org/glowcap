@@ -37,6 +37,9 @@ fn expectOk(rc: i32) !void {
 
 const glue = driver_provider.Glue(expectOk);
 
+const ServerShutdown = driver_provider.ShutdownWatch(.server);
+const ClientShutdown = driver_provider.ShutdownWatch(.client);
+
 fn addDriverProvider(loop: ?*cdrv.GlowcapDriverLoop, provider: *const cs.GlowcapTransportProvider) !void {
     var failure = cdrv.GlowcapDriverFailure.init();
     const rc = cdrv.glowcap_driver_add_provider(loop, provider, &failure);
@@ -188,9 +191,11 @@ pub fn main(init: std.process.Init) !void {
 
     var server_provider: cs.GlowcapTransportProvider = undefined;
     try expectOk(ci.glowcap_iroh_transport_provider(server_netlayer, &server_provider));
+    try ServerShutdown.install(&server_provider);
     try addDriverProvider(server_loop, &server_provider);
     var client_provider: cs.GlowcapTransportProvider = undefined;
     try expectOk(ci.glowcap_iroh_transport_provider(client_netlayer, &client_provider));
+    try ClientShutdown.install(&client_provider);
     try addDriverProvider(client_loop, &client_provider);
     // Each driver holds its endpoint from here, as the header directs, so
     // each close below ends its endpoint without a blocking release.
@@ -262,6 +267,8 @@ pub fn main(init: std.process.Init) !void {
     try expectOk(cdrv.glowcap_driver_listener_close(server_loop, listener, &listener_close_failure));
     // Each driver holds its netlayer's last reference and steps its close to CLOSED.
     try glue.closeDriver(client_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
+    try ClientShutdown.expectFinished();
     try glue.closeDriver(server_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
-    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table, and each driver reached CLOSED holding its endpoint's last reference\n", .{});
+    try ServerShutdown.expectFinished();
+    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table, and each driver's close shut its endpoint down before CLOSED\n", .{});
 }

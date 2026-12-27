@@ -385,8 +385,7 @@ impl EndpointInner {
 			return ERR;
 		};
 		let finished = self.shutdown.poll(&self.rt, || {
-			let tasks = self.close_tasks.clone();
-			(async move { tasks.idle().await }, move || driver.signal(0, EV_SHUTDOWN))
+			(self.close_tasks.settled(), move || driver.signal(0, EV_SHUTDOWN))
 		});
 		if finished { OK } else { WOULD_BLOCK }
 	}
@@ -573,10 +572,10 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_new(
 /// `OK`, and the release that follows an `OK` returns without waiting. When
 /// the task finishes it publishes `EV_SHUTDOWN` with subject 0, which no peer
 /// has, on the driver's readiness subscription and no other. Release every
-/// peer first, as for release. A peer created afterward is release's to wait
-/// for. A failure the wait finds is reported by release and not here. Answers
-/// `ERR` for a null handle, or when the driver's subscription cannot be
-/// created, and then nothing has started.
+/// peer first, as for release. A peer created after the first call is not
+/// waited for here and is release's to wait for. A failure the wait finds is
+/// reported by release and not here. Answers `ERR` for a null handle, or when
+/// the driver's subscription cannot be created, and then nothing has started.
 ///
 /// # Safety
 /// `endpoint` must be null or a live endpoint handle.

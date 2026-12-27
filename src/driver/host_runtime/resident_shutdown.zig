@@ -3,8 +3,9 @@
 //! A provider package's release joins whatever its resident still runs: a
 //! foreign runtime's close, writers sending their last bytes. The close asks
 //! each leased resident to end that work first and waits for its record, so
-//! the release that follows returns at once. A release that arrives while a
-//! shutdown is still pending joins the work as it always did.
+//! a release that follows finds it done. A resident that stood aside for
+//! another holder, or one whose shutdown is still pending, leaves the work
+//! for the release to join as it always did.
 
 const net = @import("net");
 

@@ -24,6 +24,9 @@ const Resident = struct {
     /// Whether `shutdown` had answered its last call before the release.
     settled_at_release: bool = false,
     settled: bool = false,
+    /// A runtime this resident fails as it hands over its record, as a
+    /// provider that breaks its contract inside a drained batch does.
+    fails_at_record: ?*driver.HostRuntime = null,
 
     const vtable = net.MultiplexedResident.VTable{
         .readiness_fd = readinessFd,
@@ -58,6 +61,7 @@ const Resident = struct {
         self.wake.drain() catch return error.ProviderContract;
         if (!self.record_ready or out.len == 0) return 0;
         self.record_ready = false;
+        if (self.fails_at_record) |failed| failed.noteTerminalFailure(error.ProviderContract);
         out[0] = .{ .subject = 0, .events = er.ev_shutdown };
         return 1;
     }
@@ -284,4 +288,36 @@ test "a record nobody asked for changes nothing" {
     _ = try scene.runtime.stepAny(0);
     try std.testing.expectEqual(@as(usize, 0), scene.resident.calls);
     try std.testing.expectEqual(driver.CloseOutcome.pending, scene.runtime.closeOutcome());
+}
+
+test "a terminal failure ends the wait for a shutdown record" {
+    var scene: Scene = undefined;
+    try scene.init(.package);
+    scene.runtime.beginClose(.cancel);
+    try scene.settleSteps();
+    try std.testing.expectEqual(driver.CloseOutcome.pending, scene.runtime.closeOutcome());
+
+    // The record arrives in the batch that fails the runtime, which calls
+    // no resident from then on.
+    scene.resident.fails_at_record = &scene.runtime;
+    try scene.resident.finish();
+    try std.testing.expectError(error.LoopTerminal, scene.runtime.stepAny(0));
+    try std.testing.expect(scene.runtime.closeOutcome() != .pending);
+    try std.testing.expectEqual(@as(usize, 1), scene.resident.calls);
+    scene.deinit();
+    try std.testing.expectEqual(@as(usize, 1), scene.resident.released);
+    try std.testing.expect(!scene.resident.settled_at_release);
+}
+
+test "a runtime that failed before its close asks no resident" {
+    var scene: Scene = undefined;
+    try scene.init(.package);
+    defer scene.deinit();
+
+    scene.runtime.noteTerminalFailure(error.ProviderContract);
+    scene.runtime.beginClose(.cancel);
+    // tolerant: a failed runtime's step reports the failure this test latched.
+    for (0..4) |_| _ = scene.runtime.stepAny(0) catch {};
+    try std.testing.expectEqual(@as(usize, 0), scene.resident.calls);
+    try std.testing.expect(scene.runtime.closeOutcome() != .pending);
 }

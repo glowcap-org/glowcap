@@ -55,8 +55,9 @@ pub fn leaveDriver(self: *HostRuntime) void {
         });
         Internal.publishResidentRecords(self);
         actions.nudgeYieldedWork(self);
-        // A verb outside a step can retire the close's last carrier. The
-        // step this wake brings asks the residents to shut down.
+        // A verb outside a step, or a release deferred to this turn's end,
+        // can retire the close's last carrier. The step this wake brings
+        // asks the residents to shut down.
         if (resident_shutdown.due(self)) self.wakeReadiness() catch |err| self.noteTerminalFailure(err);
     }
     self.core.releaseDriverOwnership();

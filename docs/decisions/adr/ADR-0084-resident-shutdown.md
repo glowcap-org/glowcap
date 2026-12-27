@@ -69,8 +69,9 @@ using. Beside one it reports `complete` and starts nothing, and the
 netlayer's last release closes the endpoint and waits. A caller that wants
 the close to carry that wait gives up its reference before the close begins.
 The WebRTC shutdown ends nothing. It waits for peers that are already
-closing, whoever else holds the netlayer, and stands aside only while a peer
-the caller made is unreleased, because that peer may never close.
+closing, whoever else holds the netlayer. It stands aside while the caller
+holds a peer the driver never closed, because that peer may never close, and
+it waits for no peer made after it was asked.
 
 A resident whose release joins only work it has already canceled offers no
 shutdown. The stream stack's release drains cancellations the kernel has

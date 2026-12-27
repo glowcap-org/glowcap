@@ -404,3 +404,62 @@ test "a shutdown record from a provider that offers no shutdown fails the loop" 
     _ = try resident.wake.nudge();
     try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned.raw, 0));
 }
+
+test "a malformed shutdown record fails the loop" {
+    const shutdown = typed.TypedResident.shutdown_event;
+    const shapes = [_]cdrv.GlowcapMultiplexedReadyEvent{
+        .{ .subject = 0, .events = shutdown | typed.TypedResident.readable_event },
+        .{ .subject = 1, .events = shutdown },
+    };
+    for (shapes) |shape| {
+        const owned = try harness.newEmptyLoop(0x86);
+        defer owned.deinit();
+        var resident = typed.TypedResident{
+            .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+            .opaque_hint = &.{},
+            .shutdown_offered = true,
+            .shutdown_record = true,
+            .shutdown_record_shape = shape,
+        };
+        defer resident.wake.deinit();
+        var table = resident.table();
+        const profile = harness.providerProfile("typed-test");
+        var provider = typed.typedProvider(&resident, &table, &profile);
+        try expectOk(harness.addProvider(owned.raw, &provider));
+        _ = try resident.wake.nudge();
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned.raw, 0));
+    }
+}
+
+test "a provider whose shutdown breaks its contract ends the asking" {
+    const owned = try harness.newEmptyLoop(0x87);
+    defer owned.deinit();
+    var broken = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_offered = true,
+        // No return code a shutdown may answer.
+        .shutdown_first_code = 1,
+    };
+    defer broken.wake.deinit();
+    var later = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_offered = true,
+    };
+    defer later.wake.deinit();
+    var broken_table = broken.table();
+    var later_table = later.table();
+    const broken_profile = harness.providerProfile("typed-test");
+    const later_profile = harness.providerProfile("typed-other");
+    var broken_provider = typed.typedProvider(&broken, &broken_table, &broken_profile);
+    var later_provider = typed.typedProvider(&later, &later_table, &later_profile);
+    try expectOk(harness.addProvider(owned.raw, &broken_provider));
+    try expectOk(harness.addProvider(owned.raw, &later_provider));
+
+    try expectOk(cdrv.glowcap_driver_close(owned.raw, &harness.close_cancel));
+    for (0..4) |_| _ = cdrv.glowcap_driver_step(owned.raw, 0);
+    try std.testing.expectEqual(@as(usize, 1), broken.shutdown_calls);
+    // A failed loop calls no provider, so the later one is never asked.
+    try std.testing.expectEqual(@as(usize, 0), later.shutdown_calls);
+}
