@@ -221,6 +221,8 @@ pub fn checkRoomsRequestDeadlines(
             const after = body[after_from..after_to];
             if (std.mem.find(u8, after, "Promise.race(") != null) continue;
             if (std.mem.find(u8, after, "setTimeout(") != null) continue;
+            // A send handed to a claim that takes its bound as an option.
+            if (std.mem.find(u8, after, "timeoutMs:") != null) continue;
             const line = std.mem.count(u8, body[0..found], "\n") + 1;
             try appendViolation(
                 gpa,

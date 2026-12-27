@@ -206,11 +206,13 @@ transports. Host options such as `seed`, `profile`, `codec`, `captp_version`,
 `features`, `context`, `frame_cap`, and `local_turn_budget` configure the Host it creates.
 `Runtime.open(adopt_host=host, ...)` transfers an existing Host into the
 Runtime on successful setup and takes no Host options. `await runtime.close()`
-then shuts that Host down for good. If an installer fails or is cancelled,
-you still own the supplied Host. It keeps its loop and any providers already
-installed. Retry with the remaining providers or close the Host. TCP can
-reuse an equivalent registration. Installing WebRTC again creates a different
-signaling endpoint, so leave it out of the retry if it already succeeded.
+then shuts that Host down for good.
+
+If an installer fails or is cancelled, you still own the supplied Host. It
+keeps its loop and any providers already installed. Retry with the remaining
+providers or close the Host. TCP can reuse an equivalent registration.
+Installing WebRTC again creates a different signaling endpoint, so leave it
+out of the retry if it already succeeded.
 
 `close(*, pending=PendingWork.CANCEL, grace_ms=...)` has the same shape on
 `Session`, `Runtime`, and `Host`. `PendingWork.FINISH` requires `grace_ms`, an

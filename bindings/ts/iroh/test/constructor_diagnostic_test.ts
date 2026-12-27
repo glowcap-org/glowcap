@@ -19,6 +19,7 @@ import { IrohChannel, IrohLoop } from "../channel.ts";
 import { IrohConnection } from "../ffi_archive.ts";
 import { alignedBlock } from "../../test/aligned_block.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
+import { within } from "../../test/channel_pair.ts";
 
 Deno.test("one iroh readiness signal can supply multiple bounded reads", async () => {
 	const reads = [WOULD_BLOCK, 1, 2, CLOSED];
@@ -91,14 +92,17 @@ Deno.test("a closed record waits for the sidecar's answer, and a failed iroh loo
 		},
 	});
 	let records = 2;
-	netlayer.drainReady = (buf) => {
+	const drain = netlayer.drainReady.bind(netlayer);
+	netlayer.drainReady = (buf, cap) => {
+		// The sidecar wakes again only once its own queue is empty.
+		drain(buf, cap);
 		if (records-- === 0) throw failure;
 		const view = new DataView(buf.buffer);
 		view.setBigUint64(0, 7n, true);
 		view.setUint32(8, IROH_EV_CLOSED, true);
 		return 1;
 	};
-	// A cancelled connect posts one real wakeup on the readiness fd.
+	// A cancelled connect queues one real record, which wakes the readiness fd.
 	let request = 100n;
 	const wake = () => {
 		netlayer.startConnect(++request, netlayer.nodeId(), "127.0.0.1:9");
@@ -112,10 +116,13 @@ Deno.test("a closed record waits for the sidecar's answer, and a failed iroh loo
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		assertEquals(probes.length, 2);
 		wake();
-		assertEquals((await first)?.[0], 1);
+		assertEquals((await within(first, 5_000, "the read after the closed record"))?.[0], 1);
 		const parked = channel.read().catch((error: unknown) => error);
 		wake();
-		assert(await parked === failure, "the parked read lost the loop's failure");
+		assert(
+			await within(parked, 5_000, "the read parked on a failed loop") === failure,
+			"the parked read lost the loop's failure",
+		);
 		assert(await channel.read().catch((error: unknown) => error) === failure, "a later read lost it");
 		assert(await channel.write(new Uint8Array(1)).catch((error: unknown) => error) === failure, "a write lost it");
 		assert(await loop.dial("a", "").catch((error: unknown) => error) === failure, "a dial lost it");
