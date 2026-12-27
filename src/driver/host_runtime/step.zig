@@ -410,7 +410,7 @@ pub fn terminalCleanupPending(self: *HostRuntime) bool {
         .finishing, .terminating => return true,
         // The core closes first. Each carrier still owes its session the close
         // that names the loop's failure.
-        .closed => return self.open_wire_count != 0,
+        .closed => return self.open_wire_count != 0 or self.closing_claims.count() != 0,
         .active => {},
     }
     var wires = self.wires.valueIterator();

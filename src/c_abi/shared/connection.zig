@@ -30,8 +30,7 @@ pub const ForeignCallBarrier = struct {
     /// C boundary. Admission and shutdown never wait on the release barrier.
     state: std.atomic.Value(usize) = .init(0),
 
-    pub fn acquire(self: *ForeignCallBarrier, io: std.Io) bool {
-        _ = io;
+    pub fn acquire(self: *ForeignCallBarrier) bool {
         var state = self.state.load(.acquire);
         while (true) {
             if (state & closing_bit != 0) return false;
@@ -44,19 +43,28 @@ pub const ForeignCallBarrier = struct {
         }
     }
 
+    /// Leave the barrier. The call that drains a sealed barrier counts down
+    /// while holding the gate, so the closer cannot observe zero, return from
+    /// `wait`, and free this barrier while that call still has the wake to
+    /// send. Every other release is one compare-and-swap and touches nothing
+    /// afterward.
     pub fn release(self: *ForeignCallBarrier, io: std.Io) void {
-        const previous = self.state.fetchSub(1, .release);
-        std.debug.assert(previous & active_mask != 0);
-        if (previous & active_mask != 1) return;
+        var state = self.state.load(.acquire);
+        while (state != (closing_bit | 1)) {
+            std.debug.assert(state & active_mask != 0);
+            state = self.state.cmpxchgWeak(state, state - 1, .release, .acquire) orelse return;
+        }
+        // Admission is sealed and this is the only active call, so the state
+        // cannot change before the store below.
         self.gate.lockUncancelable(io);
+        defer self.gate.unlock(io);
+        self.state.store(closing_bit, .release);
         self.drained.signal(io);
-        self.gate.unlock(io);
     }
 
     /// Seal admission. True exactly once, so the caller that wins performs the
     /// transport's idempotent wake without every concurrent closer repeating it.
-    pub fn beginShutdown(self: *ForeignCallBarrier, io: std.Io) bool {
-        _ = io;
+    pub fn beginShutdown(self: *ForeignCallBarrier) bool {
         return self.state.fetchOr(closing_bit, .acq_rel) & closing_bit == 0;
     }
 
@@ -84,44 +92,50 @@ pub const ConnDirectionGates = struct {
 /// larger than the read buffer accumulates in the connection's bounded spill
 /// (`net.Spill`) while it is in flight. Steady per-connection memory is
 /// therefore these two buffers, not `max_frame_bytes`.
-pub const connection_read_buf_bytes: usize = 16 * 1024;
-pub const connection_write_buf_bytes: usize = 64 * 1024;
+const connection_read_buf_bytes: usize = 16 * 1024;
+const connection_write_buf_bytes: usize = 64 * 1024;
 /// Default frame cap for direct blocking transport frame-shuttle APIs. Keeping
 /// this below the Host protocol default preserves small per-connection buffers
 /// unless the caller opts into larger frames.
 pub const raw_transport_default_frame_cap: usize = 4096;
 
-/// The buffer/payload lifecycle every stream-shaped transport archive's
-/// connection handles share (tcp, inproc, and onion). Iroh's loop connections
-/// carry no buffers. `Payload` declares `stream` (with `shutdown`/`deinit`),
-/// `operations`, `directions`, `read_buf`, `write_buf`, and `allocator`. A
-/// comptime helper,
-/// not an `export fn`, so each archive compiles its own copy and the shared leaf
-/// stays symbol-free.
-pub fn ConnLifecycle(comptime Payload: type) type {
+/// One framed connection owns its stream, the buffers the stream borrows,
+/// and admission for both directions. Each transport supplies its stream type
+/// and reports failures through its own archive's diagnostic slot.
+pub fn FramedConnection(comptime Stream: type) type {
     return struct {
-        const Stream = @TypeOf(@as(Payload, undefined).stream);
+        stream: Stream,
+        operations: ForeignCallBarrier = .{},
+        directions: ConnDirectionGates = .{},
+        read_buf: []u8,
+        write_buf: []u8,
+        allocator: std.mem.Allocator,
+
+        const Payload = @This();
+        const WriteResult = @typeInfo(@TypeOf(Stream.writeFrame)).@"fn".return_type.?;
+        pub const WriteError = @typeInfo(WriteResult).error_union.error_set;
         const ShutdownResult = @typeInfo(@TypeOf(Stream.shutdown)).@"fn".return_type.?;
 
         /// Allocate a connection payload and its buffers, leaving `.stream` for
         /// the caller to install once the connection is established. On any
-        /// failure before install, release it with `abort`.
+        /// failure before install, release it with `freeStorage`.
         pub fn begin(alloc: std.mem.Allocator, max_frame_bytes: usize) error{OutOfMemory}!*Payload {
             const read_buf = try alloc.alloc(u8, @min(max_frame_bytes, connection_read_buf_bytes));
             errdefer alloc.free(read_buf);
             const write_buf = try alloc.alloc(u8, @min(max_frame_bytes, connection_write_buf_bytes));
             errdefer alloc.free(write_buf);
             const payload = try alloc.create(Payload);
-            payload.read_buf = read_buf;
-            payload.write_buf = write_buf;
-            payload.allocator = alloc;
-            payload.operations = .{};
-            payload.directions = .{};
+            payload.* = .{
+                .stream = undefined,
+                .read_buf = read_buf,
+                .write_buf = write_buf,
+                .allocator = alloc,
+            };
             return payload;
         }
 
-        /// Release a payload whose `.stream` was never installed.
-        pub fn abort(payload: *Payload) void {
+        /// Free storage only while the stream is absent or after it has closed.
+        pub fn freeStorage(payload: *Payload) void {
             const alloc = payload.allocator;
             alloc.free(payload.read_buf);
             alloc.free(payload.write_buf);
@@ -131,7 +145,7 @@ pub fn ConnLifecycle(comptime Payload: type) type {
         /// Seal new operations and interrupt those already blocked in transport
         /// I/O without releasing storage.
         pub fn shutdown(payload: *Payload) ShutdownResult {
-            if (payload.operations.beginShutdown(payload.stream.io)) {
+            if (payload.operations.beginShutdown()) {
                 return payload.stream.shutdown();
             }
             return;
@@ -140,69 +154,27 @@ pub fn ConnLifecycle(comptime Payload: type) type {
         /// Release an established payload: interrupt I/O, join every admitted C
         /// call, then close the stream and free its buffers.
         pub fn destroy(payload: *Payload) ShutdownResult {
-            const alloc = payload.allocator;
             // The release is a barrier even when shutdown refuses: admitted
             // calls still join and every owned byte is reclaimed before the
             // exact shutdown result reaches the caller.
             defer {
                 payload.operations.wait(payload.stream.io);
                 payload.stream.deinit();
-                alloc.free(payload.read_buf);
-                alloc.free(payload.write_buf);
-                alloc.destroy(payload);
+                payload.freeStorage();
             }
             return shutdown(payload);
         }
-    };
-}
 
-/// The one body behind every stream-shaped `glowcap_*_conn_{read,write}_frame`
-/// (tcp and inproc). `Payload` declares `stream` (with `readFrame`/`writeFrame`)
-/// and `allocator`. A comptime helper, not an `export fn`, so each archive
-/// compiles its own copy and the shared leaf stays symbol-free. The archives
-/// keep their own exports (ADR-0022). `onConnectionLost` / `onWriteErr`
-/// parameterize the last-error message: tcp consults `lastReadError`/
-/// `lastWriteError`, inproc records a static cause.
-pub fn ConnFrameOps(comptime Payload: type) type {
-    return struct {
         pub fn readFrame(
             payload: *Payload,
             out_frame: *GlowcapManagedFrame,
             comptime onConnectionLost: fn (*Payload) void,
         ) i32 {
-            if (!payload.operations.acquire(payload.stream.io)) return GLOWCAP_ERR_CLOSED;
+            if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
             defer payload.operations.release(payload.stream.io);
             payload.directions.read.lockUncancelable(payload.stream.io);
             defer payload.directions.read.unlock(payload.stream.io);
-            const f = payload.stream.readFrame() catch |err| return frameReadErrorToCode(payload, err, onConnectionLost);
-            out_frame.* = frame.managed(f);
-            return GLOWCAP_OK;
-        }
-
-        pub fn writeFrame(
-            payload: *Payload,
-            frame_in: *const GlowcapFrame,
-            comptime onWriteErr: fn (*Payload, anyerror) void,
-        ) i32 {
-            if (!payload.operations.acquire(payload.stream.io)) return GLOWCAP_ERR_CLOSED;
-            defer payload.operations.release(payload.stream.io);
-            const bytes_ptr = frame_in.bytes orelse return GLOWCAP_ERR_NULL_POINTER;
-            payload.directions.write.lockUncancelable(payload.stream.io);
-            defer payload.directions.write.unlock(payload.stream.io);
-
-            payload.stream.writeFrame(bytes_ptr[0..frame_in.len]) catch |err| {
-                onWriteErr(payload, err);
-                return GLOWCAP_ERR_IO;
-            };
-            return GLOWCAP_OK;
-        }
-
-        fn frameReadErrorToCode(
-            payload: *Payload,
-            err: anytype,
-            comptime onConnectionLost: fn (*Payload) void,
-        ) i32 {
-            return switch (err) {
+            const f = payload.stream.readFrame() catch |err| return switch (err) {
                 error.Closed => GLOWCAP_ERR_CLOSED,
                 error.MalformedFrame => GLOWCAP_ERR_MALFORMED,
                 error.FrameTooLarge => GLOWCAP_ERR_FRAME_TOO_LARGE,
@@ -216,6 +188,26 @@ pub fn ConnFrameOps(comptime Payload: type) type {
                 },
                 error.OutOfMemory => GLOWCAP_ERR_INTERNAL,
             };
+            out_frame.* = frame.managed(f);
+            return GLOWCAP_OK;
+        }
+
+        pub fn writeFrame(
+            payload: *Payload,
+            frame_in: *const GlowcapFrame,
+            comptime onWriteErr: fn (*Payload, WriteError) void,
+        ) i32 {
+            if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
+            defer payload.operations.release(payload.stream.io);
+            const bytes_ptr = frame_in.bytes orelse return GLOWCAP_ERR_NULL_POINTER;
+            payload.directions.write.lockUncancelable(payload.stream.io);
+            defer payload.directions.write.unlock(payload.stream.io);
+
+            payload.stream.writeFrame(bytes_ptr[0..frame_in.len]) catch |err| {
+                onWriteErr(payload, err);
+                return GLOWCAP_ERR_IO;
+            };
+            return GLOWCAP_OK;
         }
     };
 }

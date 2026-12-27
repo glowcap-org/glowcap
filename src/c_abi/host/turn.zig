@@ -39,6 +39,7 @@ pub fn glowcap_host_turn_session(
     const t = turnFrom(turn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const slot = out_session orelse return GLOWCAP_ERR_NULL_POINTER;
     const host_turn = driver_core.HostTurn.fromActorTurn(t) catch |err| return errToCode(err);
+    host_turn.host.claimOwner() catch |err| return errToCode(err);
     slot.* = if (host_turn.deliveringSession()) |session| @ptrCast(session) else null;
     return GLOWCAP_OK;
 }
@@ -230,6 +231,7 @@ pub fn glowcap_host_turn_break(turn: ?*GlowcapHostTurn, message: ?[*]const u8, m
     shared.lastErrorClear();
     const t = turnFrom(turn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const msg = shared.sliceFromC(message, message_len) catch |err| return shared.marshalErrorToCode(err);
-    t.breakWith(msg) catch |err| return errToCode(err);
+    const host_turn = driver_core.HostTurn.fromActorTurn(t) catch |err| return errToCode(err);
+    host_turn.breakWith(msg) catch |err| return errToCode(err);
     return GLOWCAP_OK;
 }

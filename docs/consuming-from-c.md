@@ -311,7 +311,8 @@ Host from a thread other than the one driving it is refused with
 text names `WrongThread`. That is a last line rather than a lock: two calls
 racing each other are still a data race. A binding that exposes an event-loop owner
 should reject foreign-thread Host calls or marshal teardown back to the owning
-loop.
+loop. `glowcap_host_release` and `glowcap_driver_release` are terminal, so
+any thread may call one once every other call on the handle has returned.
 
 Stream transport connections are full-duplex: one frame read and one frame
 write may run concurrently, and the archive serializes calls within each

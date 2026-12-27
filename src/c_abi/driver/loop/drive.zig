@@ -95,10 +95,9 @@ pub export fn glowcap_driver_detach_thread(raw: ?*c.GlowcapDriverLoop) i32 {
     return GLOWCAP_OK;
 }
 
-/// Make a parked loop return from its wait, from any thread. It is the one
-/// cross-thread verb on this family. The wake channel exists from
-/// `glowcap_driver_take_host` on, so a loop pointer may be shared with a
-/// waking thread as soon as it is returned. The caller keeps the loop alive
+/// Make a parked loop return from its wait, from any thread. The wake channel
+/// exists from `glowcap_driver_take_host` on, so the caller may share the loop
+/// pointer with a waking thread as soon as it is returned. Keep the loop alive
 /// until each wake returns and synchronizes every waking thread before
 /// release. A refusal during release teardown neither extends the handle's
 /// lifetime nor makes concurrent final destruction safe.

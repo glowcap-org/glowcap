@@ -131,7 +131,7 @@ fn providerListenerRestorationState(
         return c.transport_provider.failProvider(out_failure, c.GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     len_slot.* = 0;
     const listener = rawListener(listener_raw);
-    if (!listener.operations.acquire(listener.owner.io()))
+    if (!listener.operations.acquire())
         return c.transport_provider.failProvider(out_failure, c.GLOWCAP_ERR_CLOSED, error.Closed);
     defer listener.operations.release(listener.owner.io());
     const state = listener.listener.serviceKey();
@@ -394,7 +394,7 @@ const providerCancelListen = c.transport_provider.cancelCallback(attempts.Listen
 
 fn providerListenerWaitAcceptable(_: ?*anyopaque, listener: ?*anyopaque, timeout_ms: i32, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const raw = rawListener(listener);
-    if (!raw.operations.acquire(raw.owner.io())) return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
+    if (!raw.operations.acquire()) return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
     defer raw.operations.release(raw.owner.io());
     return if (raw.listener.waitAcceptable(timeout_ms) catch |err| return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err))
         GLOWCAP_OK
@@ -404,7 +404,7 @@ fn providerListenerWaitAcceptable(_: ?*anyopaque, listener: ?*anyopaque, timeout
 
 fn providerListenerReadinessFd(_: ?*anyopaque, listener: ?*anyopaque) callconv(.c) i32 {
     const raw = rawListener(listener);
-    if (!raw.operations.acquire(raw.owner.io())) return -1;
+    if (!raw.operations.acquire()) return -1;
     defer raw.operations.release(raw.owner.io());
     return @intCast(raw.listener.readinessFd());
 }
@@ -416,7 +416,7 @@ fn providerListenerLocator(
     out_failure: ?*c.GlowcapProviderFailure,
 ) callconv(.c) i32 {
     const listener = rawListener(listener_raw);
-    if (!listener.operations.acquire(listener.owner.io()))
+    if (!listener.operations.acquire())
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
     defer listener.operations.release(listener.owner.io());
     return c.transport_provider.publishLocator(listener.owner.allocator, listener.locator, sink_ctx, sink, out_failure);
@@ -430,7 +430,7 @@ fn providerListenerAdvertise(
     out_failure: ?*c.GlowcapProviderFailure,
 ) callconv(.c) i32 {
     const listener = rawListener(listener_raw);
-    if (!listener.operations.acquire(listener.owner.io()))
+    if (!listener.operations.acquire())
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
     defer listener.operations.release(listener.owner.io());
     const view = locator_view orelse
@@ -453,7 +453,7 @@ fn providerListenerAdvertise(
 
 fn providerAccept(_: ?*anyopaque, listener_raw: ?*anyopaque, out_conn: ?*?*anyopaque, out_readiness_fd: ?*i32, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const listener = rawListener(listener_raw);
-    if (!listener.operations.acquire(listener.owner.io())) return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
+    if (!listener.operations.acquire()) return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
     defer listener.operations.release(listener.owner.io());
     const slot = out_conn orelse return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     const fd_slot = out_readiness_fd orelse return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
@@ -486,7 +486,7 @@ fn providerListenerClose(
 ) callconv(.c) i32 {
     const listener = rawListener(listener_raw);
     const owner = listener.owner;
-    if (listener.operations.beginShutdown(owner.io())) listener.listener.shutdown();
+    if (listener.operations.beginShutdown()) listener.listener.shutdown();
     listener.operations.wait(owner.io());
     const failure = listener.listener.deinit();
     model.freePeerLocator(owner.allocator, listener.locator);

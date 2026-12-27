@@ -4,6 +4,7 @@
 // Tor configuration and the generic provider package have separate owners.
 
 const std = @import("std");
+const model = @import("model");
 const net = @import("net");
 const c = @import("c_abi_shared");
 const contract = @import("../contract.zig");
@@ -22,14 +23,7 @@ const GLOWCAP_ERR_INVALID_ARGUMENT = c.GLOWCAP_ERR_INVALID_ARGUMENT;
 const GLOWCAP_ERR_CLOSED = c.GLOWCAP_ERR_CLOSED;
 const GLOWCAP_ERR_IO = c.GLOWCAP_ERR_IO;
 
-const Conn = struct {
-    stream: net.FrameStream,
-    operations: c.ForeignCallBarrier,
-    directions: c.ConnDirectionGates,
-    read_buf: []u8,
-    write_buf: []u8,
-    allocator: std.mem.Allocator,
-};
+const Conn = c.FramedConnection(net.FrameStream);
 
 const Listener = struct {
     listener: *net.onion.Listener,
@@ -38,17 +32,11 @@ const Listener = struct {
     allocator: std.mem.Allocator,
 };
 
-const conn_lifecycle = c.ConnLifecycle(Conn);
-const beginConn = conn_lifecycle.begin;
-const abortConn = conn_lifecycle.abort;
-const destroyConn = conn_lifecycle.destroy;
-const conn_frame_ops = c.ConnFrameOps(Conn);
-
 const ConnectJob = struct {
     netlayer: *runtime.Netlayer,
     payload: *Conn,
     service_id: []const u8,
-    codec: u32,
+    codec: model.CodecId,
     max_frame_bytes: usize,
     err: ?net.netlayer.DialError = null,
     done: net.OperationLatch = .{},
@@ -60,7 +48,7 @@ const ConnectJob = struct {
             job.netlayer.allocator,
             job.netlayer.resident.config.socks,
             job.service_id,
-            c.codecFromC(job.codec).?,
+            job.codec,
             job.max_frame_bytes,
             job.payload.read_buf,
             job.payload.write_buf,
@@ -106,29 +94,29 @@ fn onionConnect(
     out_conn: ?*?*GlowcapOnionConn,
 ) i32 {
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire(nl.resident.io)) return GLOWCAP_ERR_CLOSED;
+    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
     defer nl.calls.release(nl.resident.io);
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const id_ptr = service_id orelse return GLOWCAP_ERR_NULL_POINTER;
-    _ = c.framingOptionsFromC(codec, max_frame_bytes, "onion connect") catch
+    const codec_id = c.framingOptionsFromC(codec, max_frame_bytes, "onion connect") catch
         return GLOWCAP_ERR_INVALID_ARGUMENT;
 
-    const payload = beginConn(nl.allocator, max_frame_bytes) catch |err|
+    const payload = Conn.begin(nl.allocator, max_frame_bytes) catch |err|
         return c.failInternal("onion connect", err);
     var job: ConnectJob = .{
         .netlayer = nl,
         .payload = payload,
         .service_id = id_ptr[0..service_id_len],
-        .codec = codec,
+        .codec = codec_id,
         .max_frame_bytes = max_frame_bytes,
     };
     nl.tasks.start(ConnectJob.run, .{&job}) catch |err| {
-        abortConn(payload);
+        payload.freeStorage();
         return c.failTaskStart("connect: onion netlayer", err);
     };
     job.done.wait(nl.resident.io);
     if (job.err) |err| {
-        abortConn(payload);
+        payload.freeStorage();
         return failure_projection.dial(err);
     }
     slot.* = @ptrCast(payload);
@@ -181,7 +169,7 @@ fn onionListen(
     out_listener: ?*?*GlowcapOnionListener,
 ) i32 {
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire(nl.resident.io)) return GLOWCAP_ERR_CLOSED;
+    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
     defer nl.calls.release(nl.resident.io);
     const slot = out_listener orelse return GLOWCAP_ERR_NULL_POINTER;
 
@@ -295,20 +283,20 @@ fn onionAccept(
     mode: net.AcceptMode,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!lpayload.operations.acquire(lpayload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!lpayload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer lpayload.operations.release(lpayload.io);
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const codec_id = c.framingOptionsFromC(codec, max_frame_bytes, "onion accept") catch
         return GLOWCAP_ERR_INVALID_ARGUMENT;
 
-    const payload = beginConn(lpayload.allocator, max_frame_bytes) catch |err|
+    const payload = Conn.begin(lpayload.allocator, max_frame_bytes) catch |err|
         return c.failInternal("onion accept", err);
     const accepted = lpayload.listener.acceptFrameStream(mode, lpayload.allocator, codec_id, max_frame_bytes, payload.read_buf, payload.write_buf);
     payload.stream = (accepted catch |err| {
-        abortConn(payload);
+        payload.freeStorage();
         return failure_projection.accept(err);
     }) orelse {
-        abortConn(payload);
+        payload.freeStorage();
         return c.GLOWCAP_ERR_WOULD_BLOCK;
     };
     slot.* = @ptrCast(payload);
@@ -350,7 +338,7 @@ fn onionListenerWait(
     out_ready: ?*u32,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!lpayload.operations.acquire(lpayload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!lpayload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer lpayload.operations.release(lpayload.io);
     const slot = out_ready orelse return GLOWCAP_ERR_NULL_POINTER;
     const ready = lpayload.listener.waitAcceptable(timeout_ms) catch |err| {
@@ -399,7 +387,7 @@ pub fn listenerReadinessFd(
     out_fd: ?*i32,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!lpayload.operations.acquire(lpayload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!lpayload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer lpayload.operations.release(lpayload.io);
     const slot = out_fd orelse return GLOWCAP_ERR_NULL_POINTER;
     slot.* = @intCast(lpayload.listener.readinessFd());
@@ -419,7 +407,7 @@ pub fn listenerReadinessFd(
 pub fn connReadinessFd(conn: ?*GlowcapOnionConn, out_fd: ?*i32) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const slot = out_fd orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!payload.operations.acquire(payload.stream.io)) return GLOWCAP_ERR_CLOSED;
+    if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer payload.operations.release(payload.stream.io);
     slot.* = @intCast(payload.stream.reader.stream.socket.handle);
     return GLOWCAP_OK;
@@ -434,7 +422,7 @@ pub fn connReadinessFd(conn: ?*GlowcapOnionConn, out_fd: ?*i32) i32 {
 fn onionConnReadFrame(conn: ?*GlowcapOnionConn, out_frame: ?*GlowcapManagedFrame) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const slot = out_frame orelse return GLOWCAP_ERR_NULL_POINTER;
-    return conn_frame_ops.readFrame(payload, slot, onReadConnectionLost);
+    return payload.readFrame(slot, onReadConnectionLost);
 }
 
 pub fn connReadFrame(
@@ -459,7 +447,7 @@ pub fn connReadFrame(
 fn onionConnWriteFrame(conn: ?*GlowcapOnionConn, frame_in: ?*const GlowcapFrame) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const borrowed = frame_in orelse return GLOWCAP_ERR_NULL_POINTER;
-    return conn_frame_ops.writeFrame(payload, borrowed, onWriteErr);
+    return payload.writeFrame(borrowed, onWriteErr);
 }
 
 pub fn connWriteFrame(
@@ -487,13 +475,13 @@ pub fn connWriteFrame(
 /// join the runtime's operation leases, and only then release the handle.
 pub fn connShutdown(conn: ?*GlowcapOnionConn) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_OK;
-    conn_lifecycle.shutdown(payload) catch |err| return c.failIo("onion connection shutdown", err);
+    payload.shutdown() catch |err| return c.failIo("onion connection shutdown", err);
     return GLOWCAP_OK;
 }
 
 fn onionConnRelease(conn: ?*GlowcapOnionConn) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_OK;
-    destroyConn(payload) catch |err| return c.failIo("onion connection release", err);
+    payload.destroy() catch |err| return c.failIo("onion connection release", err);
     return GLOWCAP_OK;
 }
 
@@ -514,7 +502,7 @@ pub fn connRelease(
 /// channel is pre-opened with the listener and cannot fail at shutdown time.
 pub fn listenerShutdown(listener: ?*GlowcapOnionListener) void {
     const payload = listenerFromOpaque(listener) orelse return;
-    if (payload.operations.beginShutdown(payload.io)) payload.listener.shutdown();
+    if (payload.operations.beginShutdown()) payload.listener.shutdown();
 }
 
 /// Withdraw the service and release the listener. This is the only release in the
@@ -555,7 +543,7 @@ fn onReadConnectionLost(_: *Conn) void {
     c.setLastError("read_frame: onion stream failed", .{});
 }
 
-fn onWriteErr(_: *Conn, err: anyerror) void {
+fn onWriteErr(_: *Conn, err: Conn.WriteError) void {
     c.setLastError("write_frame: {s}", .{@errorName(err)});
 }
 

@@ -188,6 +188,7 @@ fn unlinkRetiringWire(self: *HostRuntime, wire: *Wire) void {
 /// teardown does, carrying the runtime's terminal cause. A resident's package
 /// release joins the physical operation.
 pub fn forceClosingCarriers(self: *HostRuntime, cause: OperationFailure) void {
+    releaseClosingClaims(self);
     var wires = self.wires.valueIterator();
     while (wires.next()) |wire| {
         if (wire.*.carrierClosed() or wire.*.session.lifecyclePhase() == .active) continue;
@@ -202,6 +203,20 @@ pub fn forceClosingCarriers(self: *HostRuntime, cause: OperationFailure) void {
         forceWireCarrierClose(self, wire);
         retiring = next;
     }
+}
+
+/// Consuming teardown and fail-stop cannot park. Ask once for any result
+/// already available, leaving any unfinished no-wait close with its provider.
+pub fn releaseClosingClaims(self: *HostRuntime) void {
+    if (self.closing_claims.count() == 0) return;
+    var keys = self.closing_claims.keyIterator();
+    while (keys.next()) |key| {
+        const resident = self.residents.items[key.resident].resident;
+        const outcome = resident.connAbortOutcome(key.conn, .no_wait) orelse
+            resident.connCloseOutcome(key.conn, .no_wait);
+        if (outcome == .failed) @import("failures.zig").reportUnadoptedClose(self, outcome.failed);
+    }
+    self.closing_claims.clearRetainingCapacity();
 }
 
 pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {

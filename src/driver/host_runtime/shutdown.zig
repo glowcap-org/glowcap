@@ -128,6 +128,22 @@ pub fn refuseReentry(self: *HostRuntime) error{ ReenteredHost, WrongThread }!voi
     try self.core.refuseReentry();
 }
 
+/// Admit this runtime's release from any thread. Release is terminal, so the
+/// caller's guarantee that no call is in flight or will begin is the whole
+/// transfer, and the releasing thread owns the teardown. A finalizer relies on
+/// it when the thread that drove the runtime has exited.
+pub fn admitRelease(self: *HostRuntime) error{ReenteredHost}!void {
+    if (self.driver_depth != 0 or withinCallback(self)) return error.ReenteredHost;
+    self.core.transferOwnerForRelease();
+}
+
+/// Refuse a caller on a thread other than the claimed one, claiming nothing.
+/// For a verb `refuseReentry` cannot admit: one a callback may call, or a
+/// reader a setup thread may use before the loop's thread takes the Host.
+pub fn checkOwner(self: *const HostRuntime) error{WrongThread}!void {
+    try self.core.checkOwnerIfClaimed();
+}
+
 pub fn withinCallback(self: *const HostRuntime) bool {
     return self.observer_callback_depth != 0 or self.core.withinCallback();
 }
@@ -234,7 +250,7 @@ pub fn closeOutcome(self: *const HostRuntime) CloseOutcome {
     if (self.retiring) return .pending;
     const complete = self.core.lifecyclePhase() == .closed and
         self.pending_opens.items.len == 0 and self.pending_listeners.items.len == 0 and
-        self.open_wire_count == 0;
+        self.open_wire_count == 0 and self.closing_claims.count() == 0;
     return self.core.closeOutcome(complete);
 }
 
@@ -305,6 +321,9 @@ fn deinitImpl(self: *HostRuntime, cancel_core: bool) void {
     if (cancel_core) beginClose(self, .cancel);
     Internal.closeOwnedListeners(self);
     Internal.detachClosingListeners(self);
+    // Reporting a ready failure may invoke an observer. Keep the session
+    // and wire tables intact until that call returns.
+    @import("carrier.zig").releaseClosingClaims(self);
     for (self.pending_opens.items) |row| switch (row.stage) {
         .resident_dial => |*dial| {
             if (dial.attempt.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);
@@ -340,6 +359,7 @@ fn deinitImpl(self: *HostRuntime, cancel_core: bool) void {
     std.debug.assert(self.open_wire_count == 0);
     std.debug.assert(self.claimed_session_handles == 0);
     self.wires.deinit(self.allocator);
+    self.closing_claims.deinit(self.allocator);
     self.resident_wires.deinit(self.allocator);
     self.allocator.free(self.resident_read_scratch);
     self.pending_resident_dials.deinit(self.allocator);

@@ -26,6 +26,7 @@ const crypto = @import("crypto");
 /// Live sessions, borrowed actions, and outstanding dial effects still have
 /// an external owner.
 pub const RuntimeAdoptionError = error{
+    WrongThread,
     ReenteredHost,
     HostClosing,
     HostNotQuiescent,
@@ -35,6 +36,7 @@ pub const RuntimeAdoptionError = error{
 /// executor that took a dial action must report its result before transfer,
 /// even after the action's payload is no longer borrowed.
 pub fn checkRuntimeAdoption(self: *const Host) RuntimeAdoptionError!void {
+    try admission.checkOwnerIfClaimed(self);
     if (self.callback_latch.isHeld()) return error.ReenteredHost;
     if (self.lifecyclePhase() != .active) return error.HostClosing;
     if (self.sessions.count() != 0 or self.last_action != null or self.retry_last_action or
@@ -171,8 +173,16 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
 /// thread. No Host call may remain in flight or begin afterward.
 pub fn deinitAfterOwnershipTransfer(self: *Host) ?anyerror {
     std.debug.assert(!self.callback_latch.isHeld());
-    self.owner_tid = admission.initial_owner_thread_id;
+    transferOwnerForRelease(self);
     return deinitOutcome(self);
+}
+
+/// Give the Host to whichever thread runs its teardown. Release is terminal,
+/// so the caller's guarantee that no Host call is in flight or will begin is
+/// the whole transfer. A finalizer relies on it when the driving thread has
+/// already exited.
+pub fn transferOwnerForRelease(self: *Host) void {
+    self.owner_tid = admission.initial_owner_thread_id;
 }
 
 /// Validate terminal ownership transfer without claiming the ordinary driving

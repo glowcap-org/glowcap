@@ -12,6 +12,14 @@ pub fn diagnosticId(host: ?*c.GlowcapHost, out_id: ?*u64) i32 {
     return shared.GLOWCAP_OK;
 }
 
+pub fn releaseOnDrop(host: ?*c.GlowcapHost, out_enabled: ?*u32) i32 {
+    const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const slot = out_enabled orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
+    slot.* = @intFromBool(inst.core.releaseOnDrop());
+    return shared.GLOWCAP_OK;
+}
+
 fn progress(inst: *instance.Instance, now_ms: i64) i32 {
     inst.core.progressClose(now_ms) catch |err| return host_error.errToCode(err);
     return shared.GLOWCAP_OK;
@@ -59,6 +67,7 @@ pub fn closeProgress(host: ?*c.GlowcapHost, now_ms: i64, out_state: ?*u32) i32 {
 
 pub fn closeWaitMs(host: ?*c.GlowcapHost, now_ms: i64, out_wait_ms: ?*i64) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
     if (!instance.embedderOwnsDrive(inst, "close_wait_ms")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const slot = out_wait_ms orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     slot.* = inst.core.closeWaitMs(now_ms);
@@ -67,6 +76,7 @@ pub fn closeWaitMs(host: ?*c.GlowcapHost, now_ms: i64, out_wait_ms: ?*i64) i32 {
 
 pub fn state(host: ?*c.GlowcapHost, out_state: ?*u32) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
     if (!instance.embedderOwnsDrive(inst, "lifecycle_state")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const slot = out_state orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     slot.* = project(inst);

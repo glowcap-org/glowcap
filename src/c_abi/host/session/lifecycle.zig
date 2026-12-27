@@ -101,6 +101,7 @@ pub fn glowcap_host_session_close_progress(
 pub fn glowcap_host_session_lifecycle_state(raw: ?*GlowcapHostSession, out_state: ?*u32) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(session.host)) |code| return code;
     const inst = instOf(session.host);
     if (!instance.embedderOwnsDrive(inst, "session_lifecycle_state")) return GLOWCAP_ERR_INVALID_ARGUMENT;
     const slot = out_state orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -256,6 +257,7 @@ pub fn glowcap_host_session_release(raw: ?*GlowcapHostSession) callconv(.c) i32 
 pub fn glowcap_host_session_is_open(raw: ?*GlowcapHostSession) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return 0;
+    if (instance.readerRefusal(session.host) != null) return 0;
     return if (session.wireLive()) 1 else 0;
 }
 
@@ -274,6 +276,7 @@ pub fn glowcap_host_session_profile(
     const version = out_captp_version orelse return GLOWCAP_ERR_NULL_POINTER;
     const codec = out_codec orelse return GLOWCAP_ERR_NULL_POINTER;
     const features = out_features orelse return GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(session.host)) |code| return code;
     if (session.isTerminating()) return GLOWCAP_ERR_CLOSED;
     const profile = session.settledProfile() orelse
         return if (session.sessionClosed()) GLOWCAP_ERR_CLOSED else GLOWCAP_ERR_WOULD_BLOCK;
@@ -294,6 +297,7 @@ pub fn glowcap_host_session_transport_name(
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
     const name = out_name orelse return GLOWCAP_ERR_NULL_POINTER;
     const len = out_name_len orelse return GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(session.host)) |code| return code;
     name.* = session.transport.ptr;
     len.* = session.transport.len;
     return GLOWCAP_OK;
@@ -309,6 +313,7 @@ pub fn glowcap_host_session_trace_id(
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
     const out = out_id orelse return GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(session.host)) |code| return code;
     out.* = session.peer_handle.int();
     return GLOWCAP_OK;
 }

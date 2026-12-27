@@ -106,7 +106,7 @@ pub fn startAdoptExternal(
             return;
         },
     };
-    defer if (claimed.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);
+    defer Internal.retireClaim(self, resident_index, &claimed);
     const conn_id = claimed.borrow() orelse return error.ProviderContract;
     const key = try runtime.connRemoteKey(conn_id) orelse return error.InvalidAddress;
 
@@ -625,7 +625,7 @@ fn resumeReadyResidentDial(self: *HostRuntime, row: *PendingOpen) RowOutcome {
             return retryOrFailResidentDial(self, row, resident_index, failure);
         },
     };
-    defer if (conn.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);
+    defer Internal.retireClaim(self, resident_index, &conn);
     const conn_id = conn.borrow() orelse {
         verdicts.failPendingOpen(self, row, error.ProviderContract);
         return .decided;

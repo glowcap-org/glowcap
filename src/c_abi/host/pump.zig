@@ -8,6 +8,7 @@
 const shared = @import("c_abi_shared");
 const c = @import("mod.zig");
 const instance = @import("instance.zig");
+const host_error = @import("error.zig");
 const embedder_pump = @import("embedder_pump.zig");
 
 const GlowcapHost = c.GlowcapHost;
@@ -48,6 +49,7 @@ pub fn glowcap_host_pump_drain(
         return GLOWCAP_ERR_NULL_POINTER;
     };
     if (!instance.embedderOwnsDrive(inst, "pump_drain")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    inst.core.claimOwner() catch |err| return host_error.errToCode(err);
     if (inst.draining) {
         shared.setLastError("host: pump_drain refused inside one of its own hooks", .{});
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;

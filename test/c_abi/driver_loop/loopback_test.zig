@@ -471,6 +471,12 @@ test "driver retirement requested in a behavior defers listener effects until ca
     try pair.settle(call_vow);
 
     try std.testing.expect(retirement.ran);
+    // The behavior may retire its own loop. Another thread asking during the
+    // behavior is refused, for a verb that mutates and for one that reads.
+    for (retirement.foreign) |asked| {
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, asked.code);
+        try std.testing.expect(asked.named_wrong_thread);
+    }
     try std.testing.expectEqual(c.GLOWCAP_OK, retirement.result);
     var stale_locator: cdrv.GlowcapLocatorView = undefined;
     try std.testing.expectEqual(

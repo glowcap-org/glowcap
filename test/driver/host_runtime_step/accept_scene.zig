@@ -134,10 +134,14 @@ pub const Provider = struct {
     }
 
     pub fn destroy(self: *Provider) void {
-        self.runtime.deinit();
-        self.arrivals.dropSlots();
-        self.resident.deinit();
-        self.threaded.deinit();
+        _ = self.destroyOutcome();
+    }
+
+    pub fn destroyOutcome(self: *Provider) ?driver.OperationFailure {
+        defer self.threaded.deinit();
+        defer self.resident.deinit();
+        defer self.arrivals.dropSlots();
+        return self.runtime.deinitOutcome();
     }
 
     /// The latched chain, and every later step reports the same cause.

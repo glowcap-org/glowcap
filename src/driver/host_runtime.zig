@@ -182,6 +182,8 @@ pub const HostRuntime = struct {
     /// subject. The runtime owns readiness. Each row owns one profile's
     /// listener handle and observation independently.
     resident_listeners: std.AutoHashMapUnmanaged(ResidentListenerKey, ResidentListener) = .empty,
+    /// Only refusals whose close outlived the claim allocate an entry.
+    closing_claims: std.AutoHashMapUnmanaged(ResidentConnKey, void) = .empty,
     /// Live resident connections routed by drained ready records.
     resident_wires: std.AutoHashMapUnmanaged(ResidentConnKey, *Wire) = .empty,
     /// The one buffer every resident wire reads into. A read feeds the core
@@ -423,16 +425,16 @@ pub const HostRuntime = struct {
     pub const hasTransport = runtime_providers.hasTransport;
     pub const transportName = runtime_providers.transportName;
 
-    pub const enterDriver = runtime_shutdown.enterDriver;
-
     pub const nowMs = runtime_clock.nowMs;
     pub const readTurnClock = runtime_clock.readTurnClock;
     pub const budgetDeadline = runtime_clock.budgetDeadline;
+    pub const enterDriver = runtime_shutdown.enterDriver;
     pub const leaveDriver = runtime_shutdown.leaveDriver;
     pub const detachThread = runtime_shutdown.detachThread;
     pub const deferSessionRelease = runtime_shutdown.deferSessionRelease;
-    const drainDeferredSessionReleases = runtime_shutdown.drainDeferredSessionReleases;
     pub const refuseReentry = runtime_shutdown.refuseReentry;
+    pub const admitRelease = runtime_shutdown.admitRelease;
+    pub const checkOwner = runtime_shutdown.checkOwner;
     pub const withinCallback = runtime_shutdown.withinCallback;
     pub const beginClose = runtime_shutdown.beginClose;
     pub const beginSessionClose = runtime_shutdown.beginSessionClose;
@@ -496,11 +498,6 @@ pub const HostRuntime = struct {
 
     pub const stepWaitMs = runtime_step.stepWaitMs;
     const progressCarrierCloseDeadlines = runtime_carrier.progressCarrierCloseDeadlines;
-
-    const bindWire = runtime_connections.bindWire;
-    const bindResidentWire = runtime_connections.bindResidentWire;
-    const adoptResidentConn = runtime_connections.adoptResidentConn;
-    const startAdoptedWire = runtime_connections.startAdoptedWire;
 
     const freeWire = runtime_carrier.freeWire;
     const dropWire = runtime_carrier.dropWire;
@@ -644,7 +641,8 @@ pub const Internal = struct {
     pub const forceWireCarrierClose = HostRuntime.forceWireCarrierClose;
     pub const freeWire = HostRuntime.freeWire;
     pub const releaseListenerProfile = HostRuntime.releaseListenerProfile;
-    pub const bindWire = HostRuntime.bindWire;
-    pub const adoptResidentConn = HostRuntime.adoptResidentConn;
-    pub const startAdoptedWire = HostRuntime.startAdoptedWire;
+    pub const bindWire = runtime_connections.bindWire;
+    pub const retireClaim = runtime_connections.retireClaim;
+    pub const adoptResidentConn = runtime_connections.adoptResidentConn;
+    pub const startAdoptedWire = runtime_connections.startAdoptedWire;
 };

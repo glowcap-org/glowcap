@@ -54,7 +54,7 @@ pub const Netlayer = struct {
     }
 
     pub fn shutdown(self: *Netlayer) void {
-        _ = self.calls.beginShutdown(self.io());
+        _ = self.calls.beginShutdown();
         self.tasks.shutdown();
     }
 

@@ -38,7 +38,7 @@ pub fn bindWire(
 /// The await drains core actions, so the session's flush can fire before its
 /// wire exists. A sealed dial's first handshake message waits in its channel,
 /// where no later flush would find it.
-pub fn bindResidentWire(
+fn bindResidentWire(
     self: *HostRuntime,
     session: *driver_core.HostSession,
     resident_index: usize,
@@ -55,7 +55,7 @@ pub fn bindResidentWire(
     };
     defer if (attempt.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);
     var conn = try awaitResidentConnect(self, resident_index, &attempt, self.opts.handshake);
-    defer if (conn.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);
+    defer Internal.retireClaim(self, resident_index, &conn);
     const conn_id = conn.borrow() orelse return error.ProviderContract;
     if (try resident.connRemoteKey(conn_id)) |key|
         session.served.port.peer.bindVerifiedChannelKey(key);
@@ -119,6 +119,18 @@ fn awaitResidentConnect(
         const limit: descriptor_wait.Wait = if (deadline_ms) |deadline| .{ .deadline = deadline } else .forever;
         const index = try pump.waitForSource(self, limit, false) orelse continue;
         _ = try Internal.serviceResident(self, index, null);
+    }
+}
+
+/// A successful adoption took the claim. For a refusal, keep only the
+/// resident identity until the provider has actually finished closing.
+pub fn retireClaim(self: *HostRuntime, index: usize, claim: *net.multiplexed_resident.ClaimedConnection) void {
+    const id = claim.borrow() orelse return;
+    switch (claim.deinit()) {
+        .complete => {},
+        .failed => |failure| @import("failures.zig").reportUnadoptedClose(self, failure),
+        .pending => self.closing_claims.put(self.allocator, .{ .resident = index, .conn = id }, {}) catch |err|
+            self.noteTerminalFailure(err),
     }
 }
 
