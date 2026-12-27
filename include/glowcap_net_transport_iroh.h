@@ -292,7 +292,8 @@ int32_t glowcap_iroh_conn_try_write(GlowcapIrohConn *conn, const uint8_t *buf, s
    glowcap_driver_add_provider, call glowcap_iroh_netlayer_release without
    calling glowcap_iroh_netlayer_close. The driver retains the endpoint it uses,
    and as its last holder ends it during the driver's close without blocking.
-   While you keep your reference, your own release ends the endpoint and waits.
+   While another reference remains when the close begins, whichever release is
+   last ends the endpoint and waits.
    If an equivalent provider was already installed, release frees the unused one. */
 int32_t glowcap_iroh_transport_provider(GlowcapIrohNetlayer *netlayer, GlowcapTransportProvider *out_provider);
 /* Read the calling thread's last iroh-transport error, the iroh sibling of

@@ -348,10 +348,11 @@ int32_t glowcap_webrtc_peer_release(GlowcapWebrtcPeer *peer);
    glowcap_webrtc_peer_id returns, dials through the connect verbs when the
    netlayer's signaling carries send_offer, and listens through the listen verbs
    when it carries send_answer. The driver retains the netlayer. If you call
-   glowcap_webrtc_netlayer_release before the driver's close begins, the driver
-   is the last holder and its close waits for the peers without blocking.
-   The handle stays usable for signaling until the driver is released. While
-   you keep your reference, your own release ends the endpoint and waits. */
+   glowcap_webrtc_netlayer_release before the driver's close begins and hold no
+   peer of your own, the driver is the last holder and its close waits for the
+   peers without blocking. The handle then stays usable for signaling until you
+   call glowcap_driver_release. While another reference remains when the close
+   begins, whichever release is last ends the endpoint and waits. */
 int32_t glowcap_webrtc_transport_provider(GlowcapWebrtcNetlayer *netlayer, GlowcapTransportProvider *out_provider);
 /* Read the calling thread's last webrtc-transport error, the webrtc sibling of
    glowcap_last_error, from libglowcap_net_transport_webrtc's own per-thread slot.

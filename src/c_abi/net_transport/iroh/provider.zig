@@ -322,8 +322,8 @@ fn multiplexedConnClose(ctx: ?*anyopaque, conn: u64, _: ?*c.GlowcapProviderFailu
     return GLOWCAP_OK;
 }
 
-/// The endpoint ends only for its last holder. While the caller keeps a
-/// reference, the endpoint is the caller's to end, and its release waits.
+/// The endpoint ends only for its last holder. While another holder remains
+/// nothing starts here, and whichever release is last waits.
 fn multiplexedShutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const adapter = MultiplexedAdapter.fromOpaque(ctx);
     if (adapter.payload.references.load(.acquire) != 1) return GLOWCAP_OK;

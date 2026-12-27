@@ -263,5 +263,5 @@ pub fn main(init: std.process.Init) !void {
     // Each close completes on its endpoint's shutdown record.
     try glue.closeDriver(client_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
     try glue.closeDriver(server_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
-    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table, and each close ended its endpoint\n", .{});
+    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table, and each driver closed as its endpoint's last holder\n", .{});
 }

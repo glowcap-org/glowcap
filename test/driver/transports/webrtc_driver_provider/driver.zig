@@ -348,5 +348,5 @@ pub fn main(init: std.process.Init) !void {
     answerer_netlayer_held = false;
     try expectOk(cw.glowcap_webrtc_netlayer_release(answerer_netlayer));
     try glue.closeDriver(answerer_loop, ch.GLOWCAP_LIFECYCLE_CLOSED);
-    std.debug.print("webrtc-driver-provider: OK - the generic driver dials and listens through the WebRTC provider, owns both byte paths and authenticated fetch provenance, cancels a dial it releases, and ends its endpoint in its close\n", .{});
+    std.debug.print("webrtc-driver-provider: OK - the generic driver dials and listens through the WebRTC provider, owns both byte paths and authenticated fetch provenance, cancels a dial it releases, and closes as its endpoint's last holder\n", .{});
 }
