@@ -178,7 +178,7 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 			[path, shown] as const,
 		).catch(async () => fail(`${path} did not show ${shown}: ${await tab.evaluate(() => location.href)}`));
 	await tab.locator("#deploymentOpsDoor .tag", { hasText: deployment.noReport }).waitFor()
-		.catch(() => fail("the way to Deployment does not say this host has none set up"));
+		.catch(() => fail("the way to Deployment does not say this host has no report"));
 	await tab.focus("#deploymentOpsDoor");
 	await tab.keyboard.press("Enter");
 	await arrived(under, "#opsBack");
