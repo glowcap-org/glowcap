@@ -51,7 +51,9 @@ pub fn Glue(comptime expectOk: anytype) type {
         /// Close a driver with CANCEL and step it until its lifecycle reads
         /// `closed_state`, the Host archive's `GLOWCAP_LIFECYCLE_CLOSED`,
         /// discarding the events the close produces. A provider that owes
-        /// the close a shutdown record and never sends it fails here.
+        /// the close a shutdown record and never sends it fails here. The
+        /// bound stays inside the proof's 30 second process deadline, so that
+        /// failure is named.
         pub fn closeDriver(loop: ?*cdrv.GlowcapDriverLoop, closed_state: u32) !void {
             const cancel: cdrv.GlowcapCloseOptions = .{
                 .abi_version = cdrv.GLOWCAP_CLOSE_OPTIONS_ABI_VERSION,
