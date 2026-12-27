@@ -110,7 +110,6 @@ Deno.test("one tag says how the deployment stands, the most pressing thing first
 		) as unknown as Report["conditions"];
 	assertEquals(standing({ report: undefined, seen: true, lost: false, stale: true }), null);
 	assertEquals(standing({ report: undefined, seen: true, lost: true, stale: true }), null);
-	assertEquals(standing({ report: null, seen: false, lost: false, stale: true })?.said, copy.notSetUp);
 	assertEquals(standing({ report: null, seen: true, lost: false, stale: true })?.said, copy.noReport);
 	assertEquals(said({}), copy.problems(1));
 	assertEquals(said({}, true, true), copy.notUpdating);

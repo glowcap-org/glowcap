@@ -11,8 +11,8 @@ const DOOR_READ_MS = 30_000;
 type Tone = "quiet" | "accent" | "warn" | "danger";
 
 /** Null while there is nothing to say yet. */
-export function standing({ report, seen, lost, stale }: ReportWatch): { said: string; tone?: Tone } | null {
-	if (report === null) return lost ? null : { said: seen ? copy.noReport : copy.notSetUp, tone: "quiet" };
+export function standing({ report, lost, stale }: ReportWatch): { said: string; tone?: Tone } | null {
+	if (report === null) return lost ? null : { said: copy.noReport, tone: "quiet" };
 	if (report === undefined) return null;
 	if (stale) return { said: copy.notUpdating, tone: "warn" };
 	if (report.active) return { said: copy.repairing };

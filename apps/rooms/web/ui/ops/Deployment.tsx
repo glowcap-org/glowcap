@@ -240,7 +240,7 @@ export function Deployment({ selection }: { selection: string }) {
 				{report === undefined && !lost && <OpsLoading what={copy.report} />}
 				{report === null && (
 					<div className="group well">
-						<p className="empty">{watch.seen ? copy.gone : copy.empty}</p>
+						<p className="empty">{copy.empty}</p>
 					</div>
 				)}
 				{approved && (
