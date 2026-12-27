@@ -277,6 +277,42 @@ test "a dial and an offer with one peer each run under their own id" {
     try std.testing.expectEqual(@as(usize, 3), fixture.signals.done_calls);
 }
 
+test "manual peers, dials and offers report the same creation refusal without starting an exchange" {
+    var fx = try Fixture.init(fixture.full_signaling);
+    defer fx.deinit();
+    const t = fx.table();
+    const listener = try listenReady(&fx);
+    const view = fx.locator();
+    defer stub.peer_new_result = webrtc.result.ok;
+    var exchange: u64 = 0;
+    const Case = struct { result: i32, code: i32, cause: []const u8, message: []const u8 };
+    for ([_]Case{
+        .{ .result = webrtc.result.would_block, .code = c.GLOWCAP_ERR_WOULD_BLOCK, .cause = "PeerBuildLimit", .message = "build slots" },
+        .{ .result = webrtc.result.signal_timeout, .code = c.GLOWCAP_ERR_TIMEOUT, .cause = "SignalTimeout", .message = "timed out" },
+        .{ .result = webrtc.result.err, .code = c.GLOWCAP_ERR_IO, .cause = "PeerCreateFailed", .message = "could not create" },
+    }) |case| {
+        stub.peer_new_result = case.result;
+        var peer: ?*webrtc_archive.GlowcapWebrtcPeer = @ptrFromInt(1);
+        try std.testing.expectEqual(case.code, webrtc_archive.glowcap_webrtc_peer_new(fx.netlayer, 1, &peer));
+        try std.testing.expect(peer == null);
+        try expectLastErrorContains(case.message);
+        try std.testing.expectEqual(case.code, provideOffer(&fx, &exchange));
+        try std.testing.expectEqual(0, exchange);
+        try expectLastErrorContains(case.message);
+        fx.failure = c.transport_provider.emptyProviderFailure();
+        try std.testing.expectEqual(case.code, t.start_connect.?(t.ctx, 1, &view, null, null, &fx.failure));
+        try std.testing.expectEqual(case.code, fx.failure.result);
+        try std.testing.expectEqualStrings(case.cause, fx.failure.primary_name.?[0..fx.failure.primary_name_len]);
+    }
+    try std.testing.expect(fixture.signals.offer_exchange == null and fixture.signals.answer_exchange == null);
+    try std.testing.expectEqual(0, fixture.signals.done_calls);
+    stub.peer_new_result = webrtc.result.ok;
+    try std.testing.expectEqual(c.GLOWCAP_OK, provideOffer(&fx, &exchange));
+    fx.failure = c.transport_provider.emptyProviderFailure();
+    try std.testing.expectEqual(c.GLOWCAP_OK, t.stop_listen.?(listener, &fx.failure));
+    try std.testing.expectEqual(1, fixture.signals.done_calls);
+}
+
 test "an expired WebRTC accept returns one timeout and leaves its listener live" {
     var fx = try Fixture.init(answering_signaling);
     defer fx.deinit();

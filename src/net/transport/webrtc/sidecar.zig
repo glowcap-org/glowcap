@@ -42,7 +42,7 @@ extern fn glowcap_webrtc_sidecar_endpoint_drain_ready(endpoint: *const CEndpoint
 extern fn glowcap_webrtc_sidecar_endpoint_driver_readiness_fd(endpoint: *const CEndpoint) i32;
 extern fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(endpoint: *const CEndpoint, out: [*]ReadyEvent, out_cap: usize) isize;
 extern fn glowcap_webrtc_sidecar_endpoint_free(endpoint: *CEndpoint) i32;
-extern fn glowcap_webrtc_sidecar_peer_new(endpoint: *CEndpoint, is_offerer: i32) ?*CPeer;
+extern fn glowcap_webrtc_sidecar_peer_create(endpoint: *CEndpoint, is_offerer: i32, out_peer: *?*CPeer) i32;
 extern fn glowcap_webrtc_sidecar_peer_create_offer(peer: *CPeer, out: [*]u8, cap: usize, out_len: *usize) i32;
 extern fn glowcap_webrtc_sidecar_peer_create_answer(peer: *CPeer, out: [*]u8, cap: usize, out_len: *usize) i32;
 extern fn glowcap_webrtc_sidecar_peer_set_remote(peer: *CPeer, sdp: [*]const u8, sdp_len: usize, is_offer: i32) i32;
@@ -63,7 +63,7 @@ extern fn glowcap_webrtc_sidecar_peer_free(peer: *CPeer) void;
 pub const result = struct {
     pub const ok: i32 = 0;
     pub const err: i32 = -1;
-    /// A non-blocking call cannot make progress yet.
+    /// No progress yet. A full peer build budget schedules no readiness event.
     pub const would_block: i32 = -2;
     /// A string out-parameter whose buffer was too small.
     pub const buffer_too_small: i32 = -3;
@@ -191,15 +191,20 @@ pub const Peer = struct {
     /// named no peer identity.
     authorized_remote: ?crypto.PeerKey = null,
 
-    pub const InitError = error{PeerCreateFailed};
+    pub const InitError = error{ PeerBuildLimit, SignalTimeout, PeerCreateFailed };
 
     /// Create a peer in one of the two signaling roles. The offerer creates the
     /// data channel and produces the SDP offer. The answerer receives the
     /// channel and produces the answer. The readiness path reads and writes
     /// session packets with `tryReceivePacket` / `trySendPacket`.
     fn init(resident: *Resident, is_offerer: bool) InitError!Peer {
-        const peer = glowcap_webrtc_sidecar_peer_new(resident.endpoint, @intFromBool(is_offerer)) orelse return error.PeerCreateFailed;
-        return .{ .peer = peer };
+        var peer: ?*CPeer = null;
+        return switch (glowcap_webrtc_sidecar_peer_create(resident.endpoint, @intFromBool(is_offerer), &peer)) {
+            result.ok => .{ .peer = peer orelse return error.PeerCreateFailed },
+            result.would_block => error.PeerBuildLimit,
+            result.signal_timeout => error.SignalTimeout,
+            else => error.PeerCreateFailed,
+        };
     }
 
     /// Stable resident-scoped identity carried by `ReadyEvent.subject`.

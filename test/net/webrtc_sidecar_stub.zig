@@ -15,6 +15,7 @@ pub var candidate_bytes_to_emit: usize = 0;
 pub var candidate_ok_past_cap: bool = false;
 pub var candidate_reads: usize = 0;
 pub var candidate_sent_bytes: usize = 0;
+pub var peer_new_result: i32 = webrtc.result.ok;
 pub var create_offer_result: i32 = webrtc.result.would_block;
 pub var create_answer_result: i32 = webrtc.result.would_block;
 pub var create_signal_len: usize = 0;
@@ -67,10 +68,12 @@ export fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(_: *const anyopaque
 export fn glowcap_webrtc_sidecar_endpoint_free(_: *anyopaque) callconv(.c) i32 {
     return 0;
 }
-export fn glowcap_webrtc_sidecar_peer_new(_: *anyopaque, _: i32) callconv(.c) ?*anyopaque {
-    const id = next_connection_id;
+export fn glowcap_webrtc_sidecar_peer_create(_: *anyopaque, _: i32, out_peer: *?*anyopaque) callconv(.c) i32 {
+    out_peer.* = null;
+    if (peer_new_result != webrtc.result.ok) return peer_new_result;
+    out_peer.* = @ptrFromInt(next_connection_id);
     next_connection_id += 1;
-    return @ptrFromInt(id);
+    return webrtc.result.ok;
 }
 export fn glowcap_webrtc_sidecar_peer_id(peer: *const anyopaque) callconv(.c) usize {
     return @intFromPtr(peer);

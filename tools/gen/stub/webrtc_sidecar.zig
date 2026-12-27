@@ -45,8 +45,8 @@ export fn glowcap_webrtc_sidecar_endpoint_free(endpoint: *anyopaque) i32 {
     _ = endpoint;
     @panic(msg);
 }
-export fn glowcap_webrtc_sidecar_peer_new(endpoint: *anyopaque, is_offerer: i32) ?*anyopaque {
-    _ = .{ endpoint, is_offerer };
+export fn glowcap_webrtc_sidecar_peer_create(endpoint: *anyopaque, is_offerer: i32, out_peer: *?*anyopaque) i32 {
+    _ = .{ endpoint, is_offerer, out_peer };
     @panic(msg);
 }
 export fn glowcap_webrtc_sidecar_peer_create_offer(peer: *anyopaque, out: [*]u8, cap: usize, out_len: *usize) i32 {
