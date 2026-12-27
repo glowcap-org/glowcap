@@ -411,7 +411,7 @@ Under **Changes to review**, choose **Review** for one item or **Review all** fo
 
 Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
 
-Only the host can replace the target, stop or remove a bot through configuration, or reset the deployment. A room coordinator can invite an approved candidate to their room.
+Only the host can replace the target, stop or remove a bot through configuration, or reset the deployment. **Change the configuration**, at the foot of the page, gives the host the commands for changing the target. A room coordinator can invite an approved candidate to their room.
 
 ### When a repair stops
 

@@ -2,6 +2,7 @@
 // operator can review.
 import type { ReactNode } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
+import { ToPlan } from "./Change.tsx";
 import { Entry, Fold, Reason, Section } from "./parts.tsx";
 import { type Branch, dependencies, type Row, work } from "./tree.ts";
 import type { Conditions } from "./report.ts";
@@ -69,7 +70,11 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 											return (
 												<Entry key={row.key} row={row} tag={false} act={one?.asker}>
 													<Reason row={row} />
-													{stop && <p className="entry-meta">{copy.host}</p>}
+													{stop && (
+														<p className="entry-meta">
+															{copy.host} <ToPlan />
+														</p>
+													)}
 													<Impact rows={affected(row)} />
 													{one?.question}
 													{answer(row.key)}

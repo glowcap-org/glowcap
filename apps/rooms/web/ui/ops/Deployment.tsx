@@ -16,6 +16,8 @@ import { dayToday } from "../../../lib/text/directory.ts";
 import { OpsLoading } from "./Loading.tsx";
 import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
+import { Change } from "./deployment/Change.tsx";
+import { Held } from "./deployment/Held.tsx";
 import { Plan } from "./deployment/Plan.tsx";
 import { Saved } from "./deployment/Saved.tsx";
 import { Entry, Fold, Reason, Section, Settings, StateTag } from "./deployment/parts.tsx";
@@ -234,68 +236,71 @@ export function Deployment({ selection }: { selection: string }) {
 				)}
 				{answer("")}
 			</OpsSubpageHead>
-			{report === undefined && !lost && <OpsLoading what={copy.report} />}
-			{report === null && (
-				<div className="group well">
-					<p className="empty">{copy.empty}</p>
-				</div>
-			)}
-			{approved && (
-				<Section id="deploymentApproved" title={copy.approved}>
-					<div className="deployment-work">
-						<div
-							className="entry"
-							onFocus={() => was.current.focused = true}
-							onBlur={() => was.current.focused = false}
-						>
-							<div className="entry-head">
-								<span
-									className={groups.some(({ key }) => key === approved.node)
-										? "group-label"
-										: "entry-name"}
-								>
-									{resource(approved.node, report.target, report.conditions)}
-									{own && <StateTag row={own} />}
-								</span>
-								<div className="actions">
-									<Button
-										variant="quiet"
-										busy={!!pending?.withdrawing && !pending.notice}
-										onClick={() => void request()}
-									>
-										{copy.withdraw}
-									</Button>
-								</div>
-							</div>
-							{own && <Reason row={own} />}
-							{doing.length > (own ? 1 : 0) && (
-								<ul className="entries deployment-work">
-									{doing.filter((row) => row !== own).map((row) => (
-										<Entry key={row.key} row={row}>
-											<Reason row={row} />
-										</Entry>
-									))}
-								</ul>
-							)}
-							<p className="hint guidance">{copy.stopping}</p>
-							{answer(approved.node)}
-						</div>
+			<div className="deployment-body">
+				{report === undefined && !lost && <OpsLoading what={copy.report} />}
+				{report === null && (
+					<div className="group well">
+						<p className="empty">{copy.empty}</p>
 					</div>
-				</Section>
-			)}
-			{target && (
-				<>
-					<Plan
-						groups={groups}
-						conditions={report.conditions}
-						repair={repair}
-						reviewing={review?.request === report.revision ? review.node : undefined}
-						approved={approved != null}
-						answer={answer}
-					/>
-					<Saved groups={groups} target={target} />
-				</>
-			)}
+				)}
+				{approved && (
+					<Section id="deploymentApproved" title={copy.approved}>
+						<div className="deployment-work">
+							<div
+								className="entry"
+								onFocus={() => was.current.focused = true}
+								onBlur={() => was.current.focused = false}
+							>
+								<div className="entry-head">
+									<span
+										className={groups.some(({ key }) => key === approved.node)
+											? "group-label"
+											: "entry-name"}
+									>
+										{resource(approved.node, report.target, report.conditions)}
+										{own && <StateTag row={own} />}
+									</span>
+									<div className="actions">
+										<Button
+											variant="quiet"
+											busy={!!pending?.withdrawing && !pending.notice}
+											onClick={() => void request()}
+										>
+											{copy.withdraw}
+										</Button>
+									</div>
+								</div>
+								{own && <Reason row={own} />}
+								{doing.length > (own ? 1 : 0) && (
+									<ul className="entries deployment-work">
+										{doing.filter((row) => row !== own).map((row) => (
+											<Entry key={row.key} row={row}>
+												<Reason row={row} />
+											</Entry>
+										))}
+									</ul>
+								)}
+								<p className="hint guidance">{copy.stopping}</p>
+								{answer(approved.node)}
+							</div>
+						</div>
+					</Section>
+				)}
+				{target && (
+					<>
+						<Plan
+							groups={groups}
+							conditions={report.conditions}
+							repair={repair}
+							reviewing={review?.request === report.revision ? review.node : undefined}
+							approved={approved != null}
+							answer={answer}
+						/>
+						<Saved groups={groups} target={target} />
+					</>
+				)}
+				{report !== undefined && <Held under={target != null}>{(held) => <Change held={held} />}</Held>}
+			</div>
 		</div>
 	);
 }

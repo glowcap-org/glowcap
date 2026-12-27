@@ -1,6 +1,7 @@
 // Everything the host saved: a row for each room and bot, which opens on its
 // settings, and the file itself at the foot.
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
+import { ToPlan } from "./Change.tsx";
 import { inventory, type Subject } from "./inventory.ts";
 import { Entry, Fold, Reason, Section, Settings, StateTag } from "./parts.tsx";
 import type { Branch } from "./tree.ts";
@@ -54,6 +55,11 @@ function SubjectRow({ subject, quiet, detail }: { subject: Subject; quiet: boole
 					<div className="deployment-values">
 						<Reason row={row} />
 						<Settings row={{ facts: row.facts, detail: detail ? row.detail : undefined }} />
+						{row.state === "removal" && (
+							<p className="entry-meta">
+								<ToPlan />
+							</p>
+						)}
 						{parts.length > 0 && (
 							<ul className="entries">
 								{parts.map((part) => (
@@ -98,7 +104,6 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 				</Section>
 			))}
 			<Section id="deploymentSaved" title={copy.saved}>
-				<p className="hint guidance">{copy.edit}</p>
 				<Fold className="deployment-row" summary={<span className="entry-name">{copy.source}</span>}>
 					{() => (
 						<pre

@@ -3,6 +3,8 @@ import { opsPageDeployment } from "./ops_catalog.ts";
 
 export const deploymentLead =
 	"The rooms and bots this host is set up to run, what has changed since, and the repairs you can approve.";
+const rooms = "glowcap apps rooms deployment";
+const configure = `${rooms} configure --dir "$PWD"`;
 export const deployment = {
 	title: opsPageDeployment,
 	report: "the deployment report",
@@ -11,20 +13,22 @@ export const deployment = {
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
-	host: "Ask the host administrator to review and apply this stop.",
+	host: "Only the host administrator can apply this stop.",
+	toPlan: "Show the step that prints the plan",
 	waiting: "Waiting for the host to accept the request.",
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
 	unknown: "No acknowledgment. Check the next report before retrying.",
 	lost: "The directory couldn’t return a report. Any results below are from the last check.",
 	lostFirst: "The directory couldn’t return a report. Rooms keeps asking.",
-	empty: "This directory has no report. Ask the host administrator to connect a deployment controller.",
+	empty:
+		"This directory has no report. After the host saves a change, it returns with the controller’s next check. If no controller is running, ask the host administrator to connect one.",
 	expired: "Rooms checked the deployment again. Review the latest changes before approving.",
 	interrupted: "The report stopped updating, so this review closed. Review the changes again once it is back.",
 	stale: "Last known state. Check the host controller before making changes.",
 	checked: (when: string) => `Last checked ${when}`,
 	on: (day: string, time: string) => `${day} at ${time}`,
-	notSetUp: "Not set up",
+	noReport: "No report",
 	notUpdating: "Not updating",
 	repairing: "Repair approved",
 	problems: (count: number) => count === 1 ? "1 needs attention" : `${count} need attention`,
@@ -56,7 +60,35 @@ export const deployment = {
 	approve: "Approve",
 	review: "Review",
 	saved: "Saved configuration",
-	edit: "The host sets the rooms, bots and access on this page with configure --register.",
+	change: "Change the configuration",
+	changeWhere:
+		"This page can restore what is saved. To save something different, the host administrator runs these commands on the host, in one terminal, from the deployment directory.",
+	copyCommand: (command: string) => `Copy ${command}`,
+	changeGuide: {
+		text: "Open the configuration guide",
+		href: "https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/configure.md",
+	},
+	changeSteps: [
+		{
+			say: "Copy the saved configuration and note its version.",
+			note:
+				"If it asks to overwrite target.json and someone needs the edit in that file, say no, move the file aside and run this again. If validate reports an error, this version cannot read the saved file. If there is no baseline.json, nothing is saved yet. The configuration guide covers both.",
+			command:
+				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
+		},
+		{
+			say: "Edit target.json, then save it with this command.",
+			note:
+				"Nothing running changes yet. The host refuses it if someone saved another version after you copied yours. If so, move your edit aside, repeat the first step and make your changes in the new copy.",
+			command: `${configure} --register target.json --if-current "$generation"`,
+		},
+		{
+			say: "To stop or remove a bot, or if no controller is running, print the plan.",
+			note:
+				"If nothing is blocked, it ends with the command that applies the whole plan. For any other change, review it on this page after the controller’s next check.",
+			command: configure,
+		},
+	],
 	thisChange: "this change",
 	changesTo: (name: string) => `the changes to ${name}`,
 	theseChanges: (count: number) => `these ${count} changes`,

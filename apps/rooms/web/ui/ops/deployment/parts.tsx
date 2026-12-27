@@ -1,6 +1,6 @@
 // What every row on the deployment page is drawn from: a section, an entry in
 // it, why the entry is not as saved, what the host saved for it, and a fold.
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { classNames } from "../../classes.ts";
 import { SectionTitle } from "../Section.tsx";
@@ -15,8 +15,9 @@ const TONE: Partial<Record<Row["state"], string>> = {
 	unchecked: "quiet",
 };
 
-export function Section({ id, title, count, aside, children }: {
+export function Section({ id, title, count, aside, ref, children }: {
 	id: string;
+	ref?: Ref<HTMLElement>;
 	title: string;
 	count?: number;
 	/** A short fact about every row, at the title's end. */
@@ -24,7 +25,7 @@ export function Section({ id, title, count, aside, children }: {
 	children: ReactNode;
 }) {
 	return (
-		<section className="ops-section" id={id} data-arrival="fade">
+		<section ref={ref} className="ops-section" id={id} data-arrival="fade">
 			<div className="deployment-title">
 				<SectionTitle count={count}>{title}</SectionTitle>
 				{aside && <span className="entry-meta">{aside}</span>}

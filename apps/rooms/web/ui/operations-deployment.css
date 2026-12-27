@@ -131,6 +131,12 @@
 	padding: 0;
 	line-height: 1.6;
 }
+/* Everything under the page's head, in the pane's own rhythm. */
+.deployment-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap-section);
+}
 /* One grid holds the page where it is wide enough: a column for names, then
    three for what is said of them. Steps, settings, and an open row's facts all
    start on these edges, so the eye runs straight down. */
@@ -354,7 +360,8 @@
 .deployment-row:last-child {
 	margin-block-end: calc(-1 * var(--gap-row));
 }
-.deployment-subjects:first-child {
+.deployment-subjects:first-child,
+.well > .deployment-row:first-child {
 	margin-block-start: calc(-1 * var(--gap-row));
 }
 /* The columns' names are not drawn here, so the first row begins the well. */
@@ -422,4 +429,51 @@
 	line-height: 1.5;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+/* The host's commands, one to a step. */
+.deployment-change {
+	display: grid;
+	gap: var(--gap-section);
+	margin: var(--gap-row) 0 0;
+	padding-inline-start: 1.5em;
+	font-size: var(--type-ui);
+	line-height: 1.6;
+}
+.deployment-change > li::marker {
+	font-weight: 700;
+	color: var(--ink-soft);
+}
+#deploymentChange .guidance,
+.deployment-change p {
+	max-width: 46rem;
+	text-wrap: pretty;
+}
+.deployment-change p {
+	margin: 0;
+}
+.deployment-change .copy-field {
+	margin-top: var(--gap-row);
+	/* Room for the reply under the last one. */
+	scroll-margin-block-end: var(--gap-section);
+}
+/* The step in hand stays marked, for a reader sent to it by a press or coming
+   back to it from the terminal. */
+.deployment-change .copy-field:focus {
+	border-color: color-mix(in srgb, var(--accent) 50%, var(--rule));
+	background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+}
+.deployment-change .copy-field:focus .copy-field-mark {
+	opacity: 1;
+}
+/* The reply stands in the gap under its command. Over it, it would cover the
+   end of the step on a phone. */
+.deployment-change .copy-said {
+	top: calc(100% - 2px);
+	bottom: auto;
+}
+.deployment-change .copy-field-text {
+	word-break: normal;
+}
+.deployment-word {
+	white-space: nowrap;
 }

@@ -15,7 +15,7 @@
 // drawn over the row after it either: it is let out as the two part.
 
 import { Component, type RefObject } from "react";
-import { fillIn, pace, still } from "../motion.ts";
+import { fillIn, move, pace, still, type Timing } from "../motion.ts";
 import { outOfMain } from "../../../lib/room/thread_line.ts";
 import type { Item } from "../conversation.ts";
 
@@ -24,9 +24,6 @@ import type { Item } from "../conversation.ts";
 export function followsLogEnd(pinned: boolean, grew: boolean, latest: Item | undefined): boolean {
 	return pinned || (grew && latest?.kind === "chat" && latest.mine && !outOfMain(latest.place));
 }
-
-/** How long a move takes and how it eases. */
-export type Timing = ReturnType<typeof pace>;
 
 /** One row as it stood, and what each of its parts said. */
 type Stood = { box: DOMRect; said: readonly string[] };
@@ -290,15 +287,6 @@ export function planned(log: Element, stood: LogStanding): Planned {
 				if (was != null && reflows(row)) reveal(row, was, box, timing);
 			}),
 	};
-}
-
-/** Draw `row` `by` from where it stands, and let it travel there. */
-export function move(row: Element, by: number, timing: Timing): void {
-	if (Math.abs(by) < 1) return;
-	row.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], {
-		...timing,
-		composite: "add",
-	});
 }
 
 /** Everything of a row past the one edge it is covered at is drawn, however

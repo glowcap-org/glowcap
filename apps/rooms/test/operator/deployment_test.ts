@@ -15,7 +15,7 @@ import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
 import { opsAddressOf } from "../../web/ui/ops/address.ts";
 import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/ops/panes.ts";
 import { deployment as copy } from "../../lib/text/deployment.ts";
-import { assertEquals } from "../assert.ts";
+import { assert, assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
 function fixture() {
@@ -110,7 +110,7 @@ Deno.test("one tag says how the deployment stands, the most pressing thing first
 		) as unknown as Report["conditions"];
 	assertEquals(standing({ report: undefined, lost: false, stale: true }), null);
 	assertEquals(standing({ report: undefined, lost: true, stale: true }), null);
-	assertEquals(standing({ report: null, lost: false, stale: true })?.said, copy.notSetUp);
+	assertEquals(standing({ report: null, lost: false, stale: true })?.said, copy.noReport);
 	assertEquals(said({}), copy.problems(1));
 	assertEquals(said({}, true, true), copy.notUpdating);
 	assertEquals(said({ active: { request: "a", node: "bot/desk" } }), copy.repairing);
@@ -261,7 +261,8 @@ Deno.test("a bot's repair tells each step once, and a withdrawal is no trouble",
 	};
 	const ack = { request: "a", node: "bot/desk", verified: false, reason };
 	const said = (withdrawn: boolean) =>
-		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, lost: false, stale: false })?.said;
+		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, lost: false, stale: false })
+			?.said;
 	assertEquals(said(false), copy.problems(1));
 	assertEquals(said(true) === copy.problems(1), false);
 });
@@ -470,4 +471,20 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 	assertEquals(removed()?.rows[0].detail, copy.omitted);
 	assertEquals(removed()?.changes, []);
 	assertEquals(parseReport({ ...report, offers: { [key]: true } }), undefined);
+});
+
+Deno.test("each glowcap call the page gives the host is one the configuration guide gives", () => {
+	const file = new URL("../../web/deploy/configure.md", import.meta.url);
+	const guide = Deno.readTextFileSync(file);
+	// The page's link opens the file these commands are checked against.
+	assert(
+		file.pathname.endsWith(new URL(copy.changeGuide.href).pathname.split("/blob/main")[1]),
+		"the page links to another file than the guide",
+	);
+	// Whole lines of the guide's code blocks and whole spans of its prose, so a
+	// command that lost a flag matches nothing.
+	const given = new Set([...guide.split("\n"), ...guide.matchAll(/`([^`\n]+)`/g).map(([, span]) => span)]);
+	const calls = copy.changeSteps.flatMap(({ command }) => command.match(/glowcap [^|)]*[^|) ]/g) ?? []);
+	assertEquals(calls.length, copy.changeSteps.length);
+	for (const call of calls) assert(given.has(call), `the guide has no ${call}`);
 });
