@@ -214,6 +214,7 @@ pub fn register(
         "conformance/goblins-peer/racket/rooms-dm.rkt",
         "bindings/racket/private/callback.rkt",
         "bindings/racket/private/claim.rkt",
+        "bindings/racket/private/constructor-lease.rkt",
         "bindings/racket/private/gc.rkt",
         "bindings/racket/private/webrtc/runtime-test.rkt",
         "bindings/racket/private/webrtc/surface.rkt",
