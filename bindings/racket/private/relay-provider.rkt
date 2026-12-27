@@ -3,6 +3,7 @@
 
 (require (only-in ffi/unsafe ctype-sizeof void/reference-sink)
          "constants.rkt"
+         "constructor-lease.rkt"
          "ffi-driver.rkt"
          "ffi-relay.rkt"
          "ffi-shared.rkt"
@@ -55,30 +56,24 @@
      (if trust-pem RELAY-TRUST-COPIED-PEM RELAY-TRUST-SYSTEM)
      trust-ptr (if trust-pem (bytes-length trust-pem) 0)
      alias-ptr (bytes-length alias-bs)))
-  (define-values (rc raw) (glowcap_relay_runtime_new config))
-  ;; The config cstruct is retained as the call's argument, but it carries
-  ;; only the pins' raw addresses; the sink keeps the URL and PEM buffers
-  ;; live for the whole constructor.
-  (void/reference-sink relay-ptr register-ptr trust-ptr alias-ptr)
-  (check-with rc (lambda () (read-last-error glowcap_relay_last_error)))
-  (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (e)
-                     (define cleanup
-                       (with-handlers ([raised-failure? values])
-                         (check-with (glowcap_relay_runtime_release raw)
-                                     (lambda () (read-last-error glowcap_relay_last_error)))
-                         #f))
-                     (raise (if cleanup
-                                (retain-cleanup-failure e cleanup)
-                                e)))])
-    (check-with (glowcap_relay_transport_provider raw package)
-                (lambda () (read-last-error glowcap_relay_last_error)))
-    (driver-loop-add-provider! lp package)
-    ;; Registration retained the package; release the constructor lease.
-    (check-with (glowcap_relay_runtime_release raw)
-                (lambda () (read-last-error glowcap_relay_last_error)))
-    (void)))
+  (define (check/relay rc)
+    (check-with rc (lambda () (read-last-error glowcap_relay_last_error))))
+  (call-with-constructor-lease
+   "relay-provider.finalize"
+   (lambda ()
+     (define-values (rc raw) (glowcap_relay_runtime_new config))
+     ;; The config cstruct is retained as the call's argument, but it carries
+     ;; only the pins' raw addresses; the sink keeps the URL and PEM buffers
+     ;; live for the whole constructor.
+     (void/reference-sink relay-ptr register-ptr trust-ptr alias-ptr)
+     (check/relay rc)
+     raw)
+   (lambda (raw) (check/relay (glowcap_relay_runtime_release raw)))
+   (lambda (raw)
+     (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
+     (check/relay (glowcap_relay_transport_provider raw package))
+     ;; Registration retains the package before the lease is released.
+     (driver-loop-add-provider! lp package))))
 
 (define (relay-provider #:relay-url relay-url
                         #:register-url [register-url ""]

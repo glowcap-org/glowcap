@@ -36,7 +36,7 @@
 (require "../late.rkt")
 (late-require [#:when-loaded "../loop.rkt" (driver-loop-add-provider! driver-loop-host)])
 
-(provide iroh-loop-provider-parts iroh-adopt-loop!
+(provide iroh-adopt-loop!
          make-iroh-config (struct-out iroh-config)
          IROH-REACH-DIRECT IROH-REACH-DISCOVERY IROH-REACH-DISCOVERY-NO-RELAY IROH-REACH-LOCAL-DISCOVERY
          dial-locator-for-relay
@@ -59,13 +59,13 @@
   (unless (= (bytes-length seed*) 32)
     (raise-glowcap 'iroh-adopt-loop! ERR-INVALID-ARGUMENT
                    "the iroh provider seed must be 32 bytes"))
-  (define-values (netlayer package close!)
-    (iroh-loop-provider-parts config seed*))
-  (with-handlers ([(lambda (_) #t) (lambda (e) (close!) (raise e))])
-    (driver-loop-add-provider! lp package)
-    ;; Registration retained the callback context. Drop only the constructor's
-    ;; reference; shutting it down would invalidate the provider driver owns.
-    (iroh-netlayer-release-construction! netlayer)))
+  (define-values (netlayer _seed) (iroh-netlayer-new config seed*))
+  (define (release!) (iroh-netlayer-release! netlayer))
+  (with-handlers ([raised-failure? (lambda (e) (raise-after-cleanups e (list release!)))])
+    (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
+    (check/iroh ((iroh-fn 'transport-provider) (iroh-netlayer-handle netlayer) package))
+    (driver-loop-add-provider! lp package))
+  (release!))
 
 (define READ-CHUNK BINDING-IROH-READ-CHUNK-BYTES)
 
@@ -73,10 +73,10 @@
 ;; Wrap a loop-driven iroh connection as a core transport. It moves raw bytes
 ;; through the non-blocking try-read / try-write, the shape the TCP port
 ;; transport uses, since the frame unit is identical; the readiness loop, not a
-;; parked read, decides when bytes are available. `owns-loop?` marks the dialer's
-;; pump, which minted its own netlayer and loop and tears both down on close; an
-;; accepted link borrows the server's loop and netlayer, so it passes #f.
-(define (iroh-loop-transport lp w owned-netlayer owns-loop?)
+;; parked read, decides when bytes are available. A one-shot dial owns its
+;; endpoint. Other connections borrow it and close only their own stream.
+(define (iroh-loop-transport endpoint w owns-endpoint?)
+  (define lp (iroh-endpoint-loop endpoint))
   (define read-buf (malloc READ-CHUNK 'atomic-interior))
   (define try-read (iroh-fn 'conn-try-read))
   (define try-write (iroh-fn 'conn-try-write))
@@ -137,24 +137,13 @@
                [else (check/iroh rc2)])])]
          [(= rc ERR-CLOSED) eof]
          [else (check/iroh rc)])))
-   ;; close!: release the connection, drop its routing entry (waking any parked
-   ;; waiter), and (for the dialer's owned loop) stop the loop and release
-   ;; the ephemeral netlayer, in that order, so no foreign call touches the
-   ;; endpoint after it is freed. Idempotent through a `closed?` guard and the
-   ;; shared `released?` box (loop-stop! may already have released the handle).
-   (let ([closed? (box #f)])
-     (lambda ()
-       (parameterize-break #f
-         (unless (unbox closed?)
-           (set-box! closed? #t)
-           (loop-drop! lp w)
-           (when owns-loop?
-             (dynamic-wind
-              void
-              (lambda () (loop-stop! lp))
-              (lambda ()
-                (when owned-netlayer
-                  (iroh-netlayer-close/release! owned-netlayer)))))))))))
+   ;; Both operations are idempotent. A one-shot endpoint sweeps its
+   ;; connection when it stops the loop.
+   (lambda ()
+     (parameterize-break #f
+       (if owns-endpoint?
+           (iroh-endpoint-close! endpoint)
+           (loop-drop! lp w))))))
 
 ;; ── raw byte channels ────────────────────────────────────────────────────────
 ;; An iroh connection with nothing running over it: raw bytes in, raw bytes out,
@@ -197,40 +186,20 @@
   (define-values (rc len) (conn-call w (iroh-fn 'conn-remote-node-id) buf IROH-NODE-ID-BYTES))
   (and (= rc OK) (bytes->string/utf-8 (subbytes buf 0 len))))
 
-;; Dial an endpoint by id (plus direct-address hints, which a discovery posture
-;; may leave empty) and answer the raw byte channel over it. `owned-netlayer` is
-;; the endpoint the channel's close should tear down, or #f when the caller keeps
-;; it and serves other connections from the same loop.
-(define (dial-channel-over lp owned-netlayer node-id direct-addresses reachability)
-  (refuse-wait-in-turn 'iroh-dial)
-  (define caller-breaks? (break-enabled))
-  (parameterize-break #f
-    (define w (loop-dial! lp node-id direct-addresses caller-breaks?))
-    (channel-over-transport (iroh-loop-transport lp w owned-netlayer (and owned-netlayer #t))
-                            (conn-verified-remote w))))
-
-;; Open the byte-fed Host's iroh transport. The transport owns the endpoint and
-;; readiness loop; the second value is the remote endpoint key QUIC proved.
-;; A CapTP connector supplies its Host seed so the endpoint authenticates the
-;; same identity the Host advertises. A raw relay may omit it for a fresh key.
-;; The endpoint opens with all of `config`.
+;; The transport keeps the endpoint alive through the handoff. The readiness
+;; thread holds only the loop, so a killed dialer or an abandoned transport
+;; leaves the same finalizer responsible for a one-shot endpoint.
 (define (dial-byte-transport node-id direct-addresses config #:seed [seed #f])
   (refuse-wait-in-turn 'iroh-dial)
   (define caller-breaks? (break-enabled))
-  ;; Only the parked wait inside the dial is breakable, so the endpoint always
-  ;; reaches either the transport that owns it or the release below.
   (parameterize-break #f
-    (define-values (netlayer _seed) (iroh-netlayer-new config seed))
-    (define lp (make-iroh-loop netlayer))
+    (define endpoint (open-iroh-endpoint config seed))
+    ;; A break during the dial also unwinds this ownership transfer.
     (with-handlers ([(lambda (_) #t)
                      (lambda (e)
-                       (raise-after-cleanups
-                        e
-                        (list (lambda () (loop-stop! lp))
-                              (lambda () (iroh-netlayer-close/release! netlayer)))))])
-      (define w (loop-dial! lp node-id direct-addresses caller-breaks?))
-      (values (iroh-loop-transport lp w netlayer #t)
-              (conn-verified-remote w)))))
+                       (raise-after-cleanups e (list (lambda () (iroh-endpoint-close! endpoint)))))])
+      (define w (loop-dial! (iroh-endpoint-loop endpoint) node-id direct-addresses caller-breaks?))
+      (values (iroh-loop-transport endpoint w #t) (conn-verified-remote w)))))
 
 ;; Dial an iroh `ocapn://` locator to a byte channel, completing NO CapTP
 ;; handshake: the relay only pipes bytes, and the two ends key the session end to
@@ -270,7 +239,7 @@
 ;; that: a foreign CapTP (a Spritely Goblins vat over a netlayer
 ;; written for it) frames them its own way. The keyed glowcap server below is
 ;; the other consumer, and it is this endpoint plus a CapTP host.
-(struct iroh-endpoint (netlayer loop reachability))
+(struct iroh-endpoint (netlayer loop))
 
 ;; Bind an iroh endpoint. `reachability` is required, an IROH-REACH-* posture, no
 ;; default. Optional `seed` is a 32-byte Ed25519 secret, so a caller that also
@@ -279,20 +248,24 @@
 (define (open-iroh-endpoint config [seed #f])
   (refuse-wait-in-turn 'open-iroh-endpoint)
   (define-values (nl _seed) (iroh-netlayer-new config seed))
-  (define e (iroh-endpoint nl (make-iroh-loop nl) (iroh-config-reachability config)))
   ;; Release fallback: a caller that drops the endpoint without closing it still
   ;; gets the readiness loop thread stopped (a live GC root that would otherwise
   ;; pin the whole graph forever) and the endpoint fd released. The loop thread
   ;; roots only the loop, never `e`, so `e` stays collectable and this fires; the
-  ;; close is idempotent, so it is harmless after an explicit one.
-  (register-finalizer
-   e
-   (lambda (q)
-     ;; Collection has no caller to receive the retained loop failure. Explicit
-     ;; close remains its observing barrier; the finalizer only guarantees
-     ;; release and must not raise on the collector's thread.
-     (run-ffi-finalizer! "iroh-endpoint.finalize" (lambda () (iroh-endpoint-close! q)) #:layer 'transport)))
-  e)
+  ;; close is idempotent, so it is harmless after an explicit one. The thread
+  ;; starts in the section that registers the fallback, so a caller killed
+  ;; here leaves no thread without one.
+  (call-as-atomic
+   (lambda ()
+     (define e (iroh-endpoint nl (make-iroh-loop nl)))
+     (register-finalizer
+      e
+      (lambda (q)
+        ;; Explicit close already delivered the loop's retained failure if
+        ;; it consumed the handle. Only unfinished teardown needs a recipient.
+        (when (iroh-netlayer-handle (iroh-endpoint-netlayer q))
+          (run-ffi-finalizer! "iroh-endpoint.finalize" (lambda () (iroh-endpoint-close! q)) #:layer 'transport))))
+     e)))
 
 ;; Internal projections of the readiness loop for the binding's tests.
 (define (iroh-endpoint-record-failure! e error)
@@ -339,7 +312,7 @@
       (define-values (rc w) (claim))
       (cond
         [(= rc OK)
-         (values (iroh-loop-transport lp w #f #f) (conn-verified-remote w))]
+         (values (iroh-loop-transport e w #f) (conn-verified-remote w))]
         [(= rc WOULD-BLOCK)
          (define gate (iroh-loop-accept-sema lp))
          (define closed (semaphore-peek-evt (iroh-loop-accept-closed lp)))
@@ -364,18 +337,21 @@
 ;; the same one `iroh-endpoint-node-id` publishes. Closing the channel closes
 ;; that one connection and leaves the endpoint serving.
 (define (iroh-endpoint-dial e node-id direct-addresses)
-  (dial-channel-over (iroh-endpoint-loop e) #f node-id direct-addresses
-                     (iroh-endpoint-reachability e)))
+  (refuse-wait-in-turn 'iroh-dial)
+  (define caller-breaks? (break-enabled))
+  (parameterize-break #f
+    (define w (loop-dial! (iroh-endpoint-loop e) node-id direct-addresses caller-breaks?))
+    (channel-over-transport (iroh-loop-transport e w #f) (conn-verified-remote w))))
 
 ;; Stop accepting, stop the readiness loop (joining its thread and releasing any
 ;; still-registered connection), and release the endpoint. Idempotent.
 (define (iroh-endpoint-close! e)
   (refuse-wait-in-turn 'iroh-endpoint-close!)
   (parameterize-break #f
-    (dynamic-wind
-     void
-     (lambda () (loop-stop! (iroh-endpoint-loop e)))
-     (lambda () (iroh-netlayer-close/release! (iroh-endpoint-netlayer e))))))
+    (define (release!) (iroh-netlayer-release! (iroh-endpoint-netlayer e)))
+    (with-handlers ([raised-failure? (lambda (error) (raise-after-cleanups error (list release!)))])
+      (loop-stop! (iroh-endpoint-loop e)))
+    (release!)))
 
 (module+ test
   (require (submod "readiness.rkt" test)))

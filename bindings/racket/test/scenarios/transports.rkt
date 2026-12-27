@@ -14,15 +14,8 @@
 ;; own node, vat, and keyed handshake); only the transport's (read, write) pair
 ;; differs, so the driving logic is shared.
 ;;
-;; The exchange is single-threaded. Unlike Racket's own
-;; scheduler-aware ports, these explicit C-ABI netlayers park the whole Racket
-;; place for the duration of a foreign read or write, so two connections cannot
-;; rendezvous across green threads in one place, and a session's writer thread
-;; cannot run while its partner reads. The script therefore orders every
-;; blocking read after the frame it waits for is already written: each read
-;; first flushes the partner session, both hellos leave before either side
-;; pumps its handshake, and each fetch/call leg feeds exactly the frame the
-;; previous leg wrote.
+;; Drive the exchange in wire order. Flush both hellos before pumping either
+;; handshake, then flush the sending session before reading each frame.
 (define (outer-frame-bytes frame)
   (bytes-append
    (string->bytes/utf-8 (format "~a:" (bytes-length frame)))
@@ -539,6 +532,11 @@
   ;; Now readiness reports arrival, so accept returns instead of parking.
   (expect (onion-listener-wait lst 2000)
           "onion: readiness reports the arriving circuit on the same descriptor")
+  (for ([invalid '(#f 0.5 -2147483649 2147483648)])
+    (expect (with-handlers ([exn:fail:contract? (lambda (_) #t)])
+              (onion-listener-wait lst invalid)
+              #f)
+            (format "onion: accepted invalid wait ~s" invalid)))
   (define accepted (onion-listener-accept lst))
   (expect (>= (onion-connection-readiness-fd accepted) 0)
           "onion: the accepted connection has its own readiness descriptor")

@@ -4,10 +4,12 @@
 ;; lease. The parent `iroh.rkt` owns readiness scheduling and application-facing
 ;; composition; it never duplicates these lifecycle rules.
 
-(require ffi/unsafe/atomic
+(require (only-in ffi/unsafe register-finalizer)
+         ffi/unsafe/atomic
          racket/random
          "../constants.rkt"
          "../ffi-iroh.rkt"
+         (only-in "../finalizer-diagnostics.rkt" run-ffi-finalizer!)
          "../seam.rkt"
          (only-in "../turn.rkt" call-waiting))
 
@@ -20,25 +22,26 @@
          iroh-netlayer-direct-addresses
          iroh-connect-starter
          iroh-netlayer-finish-connect
-         iroh-loop-provider-parts
-         iroh-netlayer-close/release!
-         iroh-netlayer-release-construction!)
+         iroh-netlayer-release!)
 
 ;; The diagnostic slot belongs to the iroh archive, not the core archive.
 (define (iroh-last-error) (read-last-error (iroh-fn 'last-error)))
 (define (check/iroh code) (check-with code iroh-last-error))
 
-;; Nulling the handle before release makes explicit close and finalizer fallback
-;; idempotent without a second lifecycle authority. The read and the null are
-;; one atomic section, so two concurrent closers release one handle once.
+;; Every constructor owns exactly one reference. A registered provider
+;; retains its own, so only the last release may shut down the endpoint.
 (struct iroh-netlayer (handle) #:mutable)
 
-(define (take-handle! netlayer)
-  (start-atomic)
-  (define handle (iroh-netlayer-handle netlayer))
-  (set-iroh-netlayer-handle! netlayer #f)
-  (end-atomic)
-  handle)
+(define (iroh-netlayer-release! netlayer)
+  (define release (iroh-fn 'netlayer-release))
+  (call-as-atomic
+   (lambda ()
+     (define handle (iroh-netlayer-handle netlayer))
+     (when handle
+       (define result (release handle))
+       (when (release-result-consumed? result)
+         (set-iroh-netlayer-handle! netlayer #f))
+       (check/iroh (release-result-code result))))))
 
 ;; Reachability is mandatory. False timeout/worker values select the provider's
 ;; documented defaults and are projected as zero at the C boundary.
@@ -59,13 +62,29 @@
      (or (iroh-config-connect-timeout-ms config) 0)
      (or (iroh-config-idle-timeout-ms config) 0)
      (or (iroh-config-worker-threads config) 0)))
-  (define-values (rc handle)
+  ;; The handle gets its fallback owner in the section that creates it, so a
+  ;; caller killed before it adopts the endpoint leaves one collection releases.
+  (define made
     (call-waiting
      'iroh
      (lambda ()
-       ((iroh-fn 'netlayer-new) (pin-immobile seed*) (bytes-length seed*) c-config))))
-  (check/iroh rc)
-  (values (iroh-netlayer handle) seed*))
+       ;; Resolved before the section, because the first use loads the archive
+       ;; and that can wait.
+       (define new (iroh-fn 'netlayer-new))
+       (call-as-atomic
+        (lambda ()
+          (define-values (rc handle) (new (pin-immobile seed*) (bytes-length seed*) c-config))
+          (define netlayer (and (= rc OK) (iroh-netlayer handle)))
+          (when netlayer (register-finalizer netlayer finalize-netlayer!))
+          (cons rc netlayer))))))
+  (check/iroh (car made))
+  (values (cdr made) seed*))
+
+;; Collection has no caller, so a refused release is recorded and never raised.
+(define (finalize-netlayer! netlayer)
+  (run-ffi-finalizer! "iroh-netlayer.finalize"
+                      (lambda () (iroh-netlayer-release! netlayer))
+                      #:layer 'transport))
 
 (define (iroh-netlayer-node-id netlayer)
   (define buffer (make-bytes IROH-NODE-ID-BYTES))
@@ -123,30 +142,3 @@
      (iroh-netlayer-handle netlayer) request-id))
   (check/iroh rc)
   conn)
-
-;; Construct one archive-owned provider package. The returned close procedure
-;; remains the rollback owner until the generic driver adopts the package.
-(define (iroh-loop-provider-parts config [seed #f])
-  (define-values (netlayer _seed) (iroh-netlayer-new config seed))
-  (define close! (lambda () (iroh-netlayer-close/release! netlayer)))
-  (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
-  (with-handlers ([(lambda (_) #t)
-                   (lambda (error)
-                     (close!)
-                     (raise error))])
-    (check/iroh
-     ((iroh-fn 'transport-provider) (iroh-netlayer-handle netlayer) package)))
-  (values netlayer package close!))
-
-(define (iroh-netlayer-close/release! netlayer)
-  (define handle (take-handle! netlayer))
-  (when handle
-    ((iroh-fn 'netlayer-close) handle)
-    ((iroh-fn 'netlayer-release) handle)))
-
-;; Successful provider registration retains its own package lease. Retiring the
-;; constructor's occurrence must not shut that shared endpoint down.
-(define (iroh-netlayer-release-construction! netlayer)
-  (define handle (take-handle! netlayer))
-  (when handle
-    ((iroh-fn 'netlayer-release) handle)))
