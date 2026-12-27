@@ -171,10 +171,18 @@ export interface DriverReleaseOutcome extends DriverCallOutcome {
 }
 
 export function driverRelease(operation: string, handle: Ptr): DriverReleaseOutcome {
-	let result = OK;
-	const outcome = driverCall(operation, (out) => {
-		result = loopS.glowcap_driver_release(handle, out);
-		return releaseResultCode(result);
-	});
-	return { ...outcome, consumed: releaseResultConsumed(result) };
+	// A call that throws before returning a status leaves the lease with
+	// the caller. Once native code answers, decoding cannot change ownership.
+	let consumed = false;
+	try {
+		const outcome = driverCall(operation, (out) => {
+			const result = loopS.glowcap_driver_release(handle, out);
+			consumed = releaseResultConsumed(result);
+			return releaseResultCode(result);
+		});
+		return { ...outcome, consumed };
+	} catch (cause) {
+		const error = asGlowcapError(cause, INTERNAL, operation);
+		return { code: error.code, failure: null, error, consumed };
+	}
 }

@@ -17,7 +17,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	/** Stop stepping and release the loop, sessions and host. A close begun
 	 * inside a behavior waits for the enclosing step to return. */
 	close(options: CloseOptions = {}): Promise<void> {
-		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
+		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure, "retry");
 		const encoded = encodeCloseOptions(options);
 		if (this._closing == null) {
 			this._beginClose(encoded);
@@ -37,7 +37,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	 * Host) remain open until their owners close them, as the byte-fed
 	 * server contract requires. Resolves at the eventual FFI release barrier. */
 	requestClose(): Promise<void> {
-		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
+		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure, "retry");
 		if (this._closing != null) return this._closing;
 		this._closeRequested = true;
 		checkDriver(loopS.glowcap_driver_retire(this._h));
@@ -50,8 +50,10 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		return this._closing;
 	}
 
-	async #failedClose(failure: GlowcapError): Promise<never> {
-		this._wrapper.drainParkedReleases();
+	// A new close call can retry a parked release. The close that parked it
+	// must report the refusal without draining its own retry.
+	async #failedClose(failure: GlowcapError, action: "retry" | "join"): Promise<never> {
+		if (action === "retry") this._wrapper.drainParkedReleases();
 		await this._parkExited;
 		await this._terminalRelease?.retirement;
 		throw failure;
@@ -167,7 +169,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			// Once released, only this close promise owns the teardown outcome.
 			// Preserve its exact cause instead of classifying it as a drive failure.
 			if (!this._released) this._failBackground(error);
-			if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
+			if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure, "join");
 			throw error;
 		}
 	}

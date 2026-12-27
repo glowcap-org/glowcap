@@ -50,6 +50,7 @@ Releases before 0.1.10 are in the
 - On Bun, `Runtime.open` refuses `providers` because its FFI would block the JavaScript thread. On Deno, the raw TCP, onion and in-process transports share a limit of 24 outstanding reads and listener waits per loaded binding. This limits how many FFI workers a quiet peer can occupy. Custom transports should replace `SingleFlight.run(() => handle.use(read))` with `handle.wait(read)`.
 - If you drive WebRTC peers yourself, borrow `glowcap_webrtc_netlayer_readiness_fd` before creating them. Events start with the first descriptor request or drain. An unused subscription no longer queues a record for every peer.
 - **Breaking:** Racket’s raw TCP `connection-read-frame` returns `eof` when the peer closes. Handle it the same way as an onion or in-process read. Call `connection-release!` outside a behavior.
+- **Breaking (Zig)** If you drive a multiplexed transport yourself, replace `resident.connClose(id)` with `resident.connCloseOutcome(id, .no_wait)`. `ClaimedConnection.deinit()` now returns the same `TeardownOutcome`. Save the ID before calling `deinit()`. While the result is `.pending`, call `connCloseOutcome` again when that ID reports `ev_writable` as writes drain or `ev_closed` when the provider finishes.
 - Multiplexed transport providers must hold connection events until `finish_connect`, `finish_accept` or `claim_external` gives the driver the connection ID. An early event could end unrelated sessions on the same loop.
 - Programs embedding glowcap should review [signal handling](docs/c-sdk.md#signals). The I/O backends leave SIGIO and SIGPIPE handlers installed for the life of the process. Restoring them after one backend closed could terminate a program still using another.
 - **Breaking (Rust)** Pass `&reference` to `session.release` so you can retry a refusal. After the session closes, use `host.release(&reference)`.
@@ -165,13 +166,13 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
-- A relay listener that turns a partner away no longer stops the driver loop with `ProviderContract`. The relay releases a connection refused before its first read or write immediately, and the driver waits for any other refused connection to finish closing. A close that fails goes to the unhandled-failure observer. A provider contract violation still stops the loop.
+- A relay listener can now turn a partner away without stopping the driver loop with `ProviderContract`. The relay immediately releases connections refused before the first read or write. If a provider reports a pending close, the driver tracks it while other sessions continue. A provider contract violation still stops the loop.
 - The relay stops polling for input while output is blocked.
 - An iroh dial that loses its task wakes the caller with `GLOWCAP_IROH_DIAL_LOST`. If a C caller reuses a request id and sees an earlier wake, `finish_connect` returns `GLOWCAP_ERR_WOULD_BLOCK` while the new dial is pending.
 - Rust `iroh::Stream::connect` joins the readiness loop on failure. It reports the dial error once and keeps any separate cleanup failures.
 - A WebRTC offer or answer that outgrows the caller’s buffer can be retried with the reported length. The library checks the space before it sets the local description.
 - WebRTC applies the remote description and queued ICE candidates under one deadline. A refused candidate no longer discards the rest. Endpoint release now accounts for peers that finished building after the caller timed out.
-- TypeScript `DriverLoop.close()` waits for channel cleanup and reports the original step failure if a step fails during close. A late answer or ICE candidate for a closed WebRTC peer no longer records a second failure.
+- TypeScript `DriverLoop.close()` reports a refused native release without immediately retrying it. A later `close()` or `requestClose()` can retry the release and still rejects with the original failure. If a step fails during close, the loop waits for channel cleanup and reports the step failure. A late answer or ICE candidate for a closed WebRTC peer no longer records a second failure.
 - The bindings, installer and `tools/c-abi/fetch-c-abi.sh` stop waiting after 60 seconds of silence from the release server.
 - A TypeScript callback that throws a value that cannot be printed now breaks its own answer. A cancelled `Runtime.connect` through a provider stops waiting immediately. A failed driver loop reports its failure instead of returning a session it already released.
 - TypeScript releases the iroh endpoint if its readiness loop cannot start. Closing a loop wakes the poller even when another step already consumed the loop’s readiness.

@@ -43,24 +43,15 @@ export class TerminalDriverRelease {
 
 	#run(): void {
 		if (this.#finished) return;
-		try {
-			this.#accept(this.#attempt());
-		} catch (refusal) {
-			this.#retainRefusal(refusal);
-			this.#schedule(this.#retry);
-		}
-	}
-
-	#retainRefusal(refusal: unknown): void {
-		if (this.#refusalRetained) return;
-		this.#refusalRetained = true;
-		retainSecondaryFailure(this.failure, refusal);
+		this.#accept(this.#attempt());
 	}
 
 	#accept(outcome: DriverReleaseOutcome): void {
-		const consumed = outcome.consumed;
-		if (!consumed) {
-			if (outcome.error !== null) this.#retainRefusal(outcome.error);
+		if (!outcome.consumed) {
+			if (!this.#refusalRetained && outcome.error !== null) {
+				this.#refusalRetained = true;
+				retainSecondaryFailure(this.failure, outcome.error);
+			}
 			this.#schedule(this.#retry);
 			return;
 		}
