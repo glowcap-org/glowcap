@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub(crate) const TRANSPORT_WEBRTC_MAX_PACKET_BYTES: usize = 16384;
+pub(crate) const MAX_PEER_BUILDS: usize = 64;
 pub(crate) const MAX_SIGNAL_BYTES: usize = 16384;
 pub(crate) const MAX_ICE_CANDIDATE_BYTES: usize = 16384;
 pub(crate) const MAX_ICE_SERVERS: usize = 16;
@@ -21,8 +22,10 @@ pub(crate) const WOULD_BLOCK: i32 = -2;
 pub(crate) const BUFFER_TOO_SMALL: i32 = -3;
 pub(crate) const SIGNAL_TOO_LARGE: i32 = -4;
 pub(crate) const CLOSED: i32 = -5;
+pub(crate) const SIGNAL_TIMEOUT: i32 = -6;
 pub(crate) const EV_OPEN: u32 = 1;
 pub(crate) const EV_CANDIDATE: u32 = 2;
 pub(crate) const EV_READABLE: u32 = 4;
 pub(crate) const EV_WRITABLE: u32 = 8;
 pub(crate) const EV_CLOSED: u32 = 16;
+pub(crate) const EV_ACCEPT_EXPIRED: u32 = 32;

@@ -76,7 +76,11 @@ pub fn startConnect(
         // The provider lease pins the netlayer, so this release frees the
         // peer alone and cannot fail.
         std.debug.assert(retire(payload, peer, .silent) == null);
-        return failProvider(out_failure, GLOWCAP_ERR_IO, err);
+        return failProvider(out_failure, switch (err) {
+            error.SignalTimeout => c.GLOWCAP_ERR_TIMEOUT,
+            error.Closed => GLOWCAP_ERR_CLOSED,
+            else => GLOWCAP_ERR_IO,
+        }, err);
     };
     const signaling = payload.signaling;
     const introducer = c.transport_provider.dialOriginIntroducer(origin);

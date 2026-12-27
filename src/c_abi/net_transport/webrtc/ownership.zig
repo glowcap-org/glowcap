@@ -21,15 +21,12 @@ pub const GlowcapWebrtcNetlayer = opaque {};
 /// how far it has come. A dial's id is the driver's request id, and an
 /// accept's is one this netlayer minted with `Exchange.accept_bit` set.
 /// `signaling` pumps candidates and waits for the channel. `open` has sent
-/// the driver its connect or accept record and passes I/O readiness through
-/// until `finish_connect` or `finish_accept` claims the peer. `failed` is a
-/// dial that has sent that record too, with the cause kept in
-/// `PeerPayload.failure` for `finish_connect` to report. An accept that fails
-/// is released at once instead.
+/// the driver its connect or accept record. The connection id stays private
+/// until claim. A failed dial or timed out arrival reports PeerPayload.failure
+/// when the driver claims its record.
 pub const Exchange = struct {
     id: u64,
-    /// `refused` is the window between `glowcap_webrtc_netlayer_fail_exchange`
-    /// closing the peer and the closed record that ends the exchange.
+    /// A refused exchange awaits the sidecar's closed record.
     state: enum { signaling, refused, open, failed } = .signaling,
 
     pub const accept_bit: u64 = 1 << 63;

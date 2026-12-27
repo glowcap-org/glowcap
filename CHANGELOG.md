@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- If you drive WebRTC peers yourself, borrow `glowcap_webrtc_netlayer_readiness_fd` before creating them. Events start with the first descriptor request or drain. An unused subscription no longer queues a record for every peer.
 - **Breaking:** Racket’s raw TCP `connection-read-frame` returns `eof` when the peer closes. Handle it the same way as an onion or in-process read. Call `connection-release!` outside a behavior.
 - Multiplexed transport providers must hold connection events until `finish_connect`, `finish_accept` or `claim_external` gives the driver the connection ID. An early event could end unrelated sessions on the same loop.
 - Programs embedding glowcap should review [signal handling](docs/c-sdk.md#signals). The I/O backends leave SIGIO and SIGPIPE handlers installed for the life of the process. Restoring them after one backend closed could terminate a program still using another.
@@ -167,6 +168,9 @@ Releases before 0.1.10 are in the
 - The relay stops polling for input while output is blocked. When a listener turns away a connection before its first read or write, the relay releases it immediately.
 - An iroh dial that loses its task wakes the caller with `GLOWCAP_IROH_DIAL_LOST`. If a C caller reuses a request id and sees an earlier wake, `finish_connect` returns `GLOWCAP_ERR_WOULD_BLOCK` while the new dial is pending.
 - Rust `iroh::Stream::connect` joins the readiness loop on failure. It reports the dial error once and keeps any separate cleanup failures.
+- A WebRTC offer or answer that outgrows the caller’s buffer can be retried with the reported length. The library checks the space before it sets the local description.
+- WebRTC applies the remote description and queued ICE candidates under one deadline. A refused candidate no longer discards the rest. Endpoint release now accounts for peers that finished building after the caller timed out.
+- WebRTC peers release their data channels and endpoint runtime threads on close. Each asynchronous signaling step now has a 15-second timeout.
 - Cancelling `await Runtime.open(...)` or `async with Runtime.open(...)` in Python now closes what setup creates. Repeated cancellation still waits for cleanup. Closing an unstarted driver loop from a coroutine lets the event loop keep running.
 - A collected Python driver reports a refused release once to its Host’s Context. An exception that cannot be printed now breaks the affected answer instead of leaving the caller waiting.
 - On Racket builds with OS threads, TCP frame reads and writes and `onion-listener-wait` let other threads in the same place run. A quiet peer can no longer prevent a close deadline from firing.

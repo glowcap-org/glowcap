@@ -460,6 +460,7 @@ pub fn checkWebrtcSidecarAbi(
         .{
             .paths = &.{
                 "transports/webrtc/src/lib.rs",
+                "transports/webrtc/src/readiness.rs",
                 "transports/webrtc/src/signaling.rs",
                 "transports/webrtc/src/conn.rs",
             },

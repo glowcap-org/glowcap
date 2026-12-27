@@ -35,11 +35,13 @@ fn drainReady(ctx: ?*anyopaque, out: ?[*]c.GlowcapMultiplexedReadyEvent, cap: us
     const dest = out orelse if (cap == 0) null else return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     var total: usize = 0;
 
-    var raw: [1]webrtc.ReadyEvent = undefined;
-    while (total < cap) {
-        const n = payload.resident.drainDriverReady(&raw) catch |err| return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
-        if (n == 0) break;
-        const event = raw[0];
+    // Charge even stale and signaling-only events to this turn. The
+    // sidecar re-arms its descriptor when a short drain leaves records.
+    var raw: [32]webrtc.ReadyEvent = undefined;
+    const room = raw[0..@min(raw.len, cap)];
+    const n = if (cap == 0) 0 else payload.resident.drainDriverReady(room) catch |err|
+        return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
+    for (room[0..n]) |event| {
         const peer = payload.peers.get(event.subject) orelse continue;
         if (peer.exchange != null) {
             if (exchange.routeEvent(payload, peer, event.events)) |record| {
