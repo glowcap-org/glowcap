@@ -30,6 +30,7 @@ pub extern fn glowcap_iroh_sidecar_conn_write(conn: *CConn, buf: [*]const u8, le
 pub extern fn glowcap_iroh_sidecar_conn_flush(conn: *CConn) i32;
 pub extern fn glowcap_iroh_sidecar_conn_free(conn: *CConn) i32;
 pub extern fn glowcap_iroh_sidecar_endpoint_close(ep: *CEndpoint) void;
+pub extern fn glowcap_iroh_sidecar_endpoint_shutdown(ep: *CEndpoint) i32;
 pub extern fn glowcap_iroh_sidecar_endpoint_free(ep: *CEndpoint) i32;
 
 // The event-driven scale superset (ADR-0019): one readiness fd per endpoint, a
@@ -125,11 +126,12 @@ pub const ev = struct {
     pub const closed: u32 = 4;
     pub const accept: u32 = 8;
     pub const connect: u32 = 16;
+    pub const shutdown: u32 = 64;
 };
 
 /// One drained readiness record: the subject that became ready (the stable
 /// `loopConnId` identity for connection records, a caller request id for
-/// `ev_connect`, 0 for `ev_accept`) and the `ev_*` bitset. This is the
+/// `ev_connect`, 0 for `ev_accept` and `ev_shutdown`) and the `ev_*` bitset. This is the
 /// `extern struct` counterpart of the sidecar's `GlowcapIrohReadyEvent` and
 /// the header's `glowcap_iroh_sidecar_ready_event`. The three layouts are
 /// kept in lockstep.

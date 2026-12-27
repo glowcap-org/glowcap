@@ -113,8 +113,10 @@ the contract already has.
 
 - `test/driver/host_runtime_multiplexed/resident_shutdown_test.zig` holds
   the close to a pending shutdown, completes it on the record, reports a
-  failed one, never asks a lent resident, and joins at release when the
-  record has not arrived.
+  failed one, and never asks a lent resident.
 - `test/c_abi/driver_loop/teardown_contract_test.zig` drives a C provider
   through `GLOWCAP_ERR_WOULD_BLOCK`, the record, and the claim, behind a
   listener whose stop is still pending.
+- `transports/iroh/src/close_test.rs` shows an iroh release that follows a
+  finished shutdown returning while the drain still runs, and one that
+  arrives during the shutdown joining its wait.

@@ -62,14 +62,15 @@ extern "C" {
  * from one host thread: the loop polls one readiness fd, drains
  * (subject, events) records, and drives non-blocking byte I/O. WOULD_BLOCK is
  * the try_read/try_write sentinel, distinct from 0 (clean end of stream) and
- * -1 (error). EV_ACCEPT uses subject 0. EV_CONNECT uses the caller's request
- * id. Connection I/O uses a stable endpoint-scoped connection id. */
+ * -1 (error). EV_ACCEPT and EV_SHUTDOWN use subject 0. EV_CONNECT uses the
+ * caller's request id. Connection I/O uses a stable endpoint-scoped connection id. */
 #define GLOWCAP_IROH_WOULD_BLOCK ((intptr_t)-2)
 #define GLOWCAP_IROH_EV_READABLE 1u
 #define GLOWCAP_IROH_EV_WRITABLE 2u
 #define GLOWCAP_IROH_EV_CLOSED 4u
 #define GLOWCAP_IROH_EV_ACCEPT 8u
 #define GLOWCAP_IROH_EV_CONNECT 16u
+#define GLOWCAP_IROH_EV_SHUTDOWN 64u
 
 /* Bound on the text either connect surface reports for one failed dial:
  * iroh's own account of the fault beside the dial code, so an embedder learns
@@ -101,7 +102,7 @@ extern "C" {
 #define GLOWCAP_IROH_DIAL_CLOSED 8
 #define GLOWCAP_IROH_DIAL_REFUSED 9
 
-/* One drained readiness record. subject is 0 for EV_ACCEPT, the caller request
+/* One drained readiness record. subject is 0 for EV_ACCEPT and EV_SHUTDOWN, the caller request
  * id for EV_CONNECT, and otherwise glowcap_iroh_sidecar_conn_id(conn). The Zig
  * resident reads the identical layout, so this struct is kept in lockstep with
  * the Rust GlowcapIrohReadyEvent and the resident's ReadyEvent. */
@@ -383,6 +384,18 @@ intptr_t glowcap_iroh_sidecar_conn_try_write(glowcap_iroh_sidecar_conn *conn, co
  * glowcap_iroh_sidecar_endpoint_free. */
 void glowcap_iroh_sidecar_endpoint_close(glowcap_iroh_sidecar_endpoint *ep);
 
+/* Do the waiting of glowcap_iroh_sidecar_endpoint_free without blocking. The
+ * first call cancels the dials in flight and starts one task that runs both of
+ * release's waits in release's order, so the endpoint closes only after the
+ * writers of released connections have sent their last bytes. Returns
+ * GLOWCAP_IROH_WOULD_BLOCK until that task has finished, then 0, and the
+ * release that follows a 0 returns without waiting. The task signals
+ * EV_SHUTDOWN with subject 0 when it finishes. Returns -1 when the readiness
+ * channel cannot be created, and nothing has started. Release every connection
+ * first, as for release. A failure the waits find is reported by release and
+ * not here. Borrows the handle. */
+int32_t glowcap_iroh_sidecar_endpoint_shutdown(glowcap_iroh_sidecar_endpoint *ep);
+
 /* Release an endpoint handle. Blocks through two waits, one after the other,
  * then shuts the runtime down. A close no peer acknowledges in time is not a
  * failure. Free every connection minted from this endpoint first, and let every
@@ -394,7 +407,9 @@ void glowcap_iroh_sidecar_endpoint_close(glowcap_iroh_sidecar_endpoint *ep);
  * starts the endpoint's close, or joins the one
  * glowcap_iroh_sidecar_endpoint_close started, and waits for peers to
  * acknowledge the queued connection closes, for the close-drain bound at most.
- * The longest release is therefore those two bounds added together.
+ * The longest release is therefore those two bounds added together. A release
+ * that follows a finished glowcap_iroh_sidecar_endpoint_shutdown waits for
+ * neither.
  *
  * An endpoint that has received no datagram has completed no handshake. It has
  * no writers, and its second wait is only the silent-close bound

@@ -72,7 +72,7 @@ use ffi_handles::{borrowed, caller_out, caller_slice, reclaimed};
 
 /// The caller assigns dial ids independently of the endpoint's connection
 /// ids. Keep a dial completion separate from I/O on a same-numbered connection.
-type Readiness = glowcap_sidecar_runtime::Readiness<GlowcapIrohReadyEvent, EV_CONNECT>;
+type Readiness = glowcap_sidecar_runtime::Readiness<GlowcapIrohReadyEvent, { EV_CONNECT | EV_SHUTDOWN }>;
 
 /// The ALPN both glowcap peers negotiate (ADR-0021).
 const ALPN: &[u8] = b"ocapn/glowcap/1";
@@ -182,7 +182,7 @@ const ACCEPT_QUEUE_BOUND: usize = constants_gen::ACCEPT_QUEUE_BOUND;
 /// unbounded endpoint-owned task/map queue.
 const DIAL_ADMISSION_BOUND: usize = 32;
 
-/// One drained readiness record. `subject` is zero for `EV_ACCEPT`, a caller
+/// One drained readiness record. `subject` is zero for `EV_ACCEPT` and `EV_SHUTDOWN`, a caller
 /// request id for `EV_CONNECT`, and otherwise a stable endpoint-scoped
 /// connection id. `#[repr(C)]` keeps the layout in lockstep with
 /// `glowcap_iroh_sidecar_ready_event` and the Zig resident's `ReadyEvent`.
@@ -274,8 +274,11 @@ pub struct GlowcapIrohEndpoint {
 	/// endpoint row. Release waits only on the active count and claims failure.
 	writers: Arc<TaskBarrier>,
 	next_conn_id: AtomicUsize,
-	/// The one close both `endpoint_close` and `endpoint_free` start or join.
-	close: close::EndpointClose,
+	/// The one close `endpoint_close`, `endpoint_shutdown`, and `endpoint_free`
+	/// start or join.
+	close: Arc<close::EndpointClose>,
+	/// Set by the one shutdown task once release has nothing left to wait for.
+	shutdown: OnceLock<Arc<AtomicBool>>,
 	// Rust drops fields in declaration order. The endpoint, discovery services,
 	// dial registry, and task barriers must all retire before their runtime.
 	ep: Endpoint,
@@ -402,7 +405,8 @@ impl GlowcapIrohEndpoint {
 			dials: OnceLock::new(),
 			writers: Arc::new(TaskBarrier::new()),
 			next_conn_id: AtomicUsize::new(1),
-			close: close::EndpointClose::default(),
+			close: Arc::default(),
+			shutdown: OnceLock::new(),
 			ep,
 			rt,
 		}))
@@ -516,10 +520,58 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_close(ep: *mut GlowcapIro
 		if let Some(dials) = ep.dials.get() {
 			dials.cancel_all();
 		}
-		ep.close.start(&ep.ep, &ep.rt);
+		ep.close.start(&ep.ep, ep.rt.handle());
 	};
 	// SAFETY: the handle contract `borrowed` states. Closing leaves the handle valid.
 	unsafe { borrowed(ep, (), close) }
+}
+
+/// Do the waiting of `glowcap_iroh_sidecar_endpoint_free` without blocking.
+/// The first call cancels the dials in flight and starts one task that runs
+/// both of release's waits in release's order, so the endpoint closes only
+/// after the writers of released connections have sent their last bytes.
+/// Returns `GLOWCAP_IROH_WOULD_BLOCK` (-2) until that
+/// task has finished, then 0, and the release that follows a 0 returns without
+/// waiting. The task signals `EV_SHUTDOWN` with subject 0 when it finishes.
+/// Returns -1 when the readiness channel cannot be created, and nothing has
+/// started. Release every connection first, as for release. A failure the
+/// waits find is reported by release and not here. Borrows the handle.
+///
+/// # Safety
+/// `ep` must be null or a live endpoint handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_shutdown(ep: *mut GlowcapIrohEndpoint) -> i32 {
+	let shutdown = |ep: &GlowcapIrohEndpoint| {
+		let Some(readiness) = nonblocking::endpoint_readiness(ep).cloned() else {
+			return -1;
+		};
+		let finished = ep.shutdown.get_or_init(|| {
+			if let Some(dials) = ep.dials.get() {
+				dials.cancel_all();
+			}
+			let rt = ep.rt.handle().clone();
+			let finished = Arc::new(AtomicBool::new(false));
+			let (flag, writers, close, endpoint) =
+				(finished.clone(), ep.writers.clone(), ep.close.clone(), ep.ep.clone());
+			drop(ep.rt.spawn(async move {
+				// The close would cut a writer's last bytes short, so it starts
+				// only once they have gone.
+				writers.idle().await;
+				// tolerant: release reads this same outcome and reports it.
+				let _ = close.wait(&endpoint, &rt).await;
+				flag.store(true, Ordering::Release);
+				readiness.signal(0, EV_SHUTDOWN);
+			}));
+			finished
+		});
+		if finished.load(Ordering::Acquire) {
+			0
+		} else {
+			WOULD_BLOCK as i32
+		}
+	};
+	// SAFETY: the handle contract `borrowed` states. Shutdown leaves the handle valid.
+	unsafe { borrowed(ep, -1, shutdown) }
 }
 
 /// Release an endpoint handle. Blocks through two waits, one after the other,
@@ -531,7 +583,9 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_close(ep: *mut GlowcapIro
 /// connection's release. The second starts the endpoint's close, or joins the
 /// one `glowcap_iroh_sidecar_endpoint_close` started, and waits for peers to
 /// acknowledge the queued connection closes, for `CLOSE_DRAIN_TIMEOUT` at most.
-/// The longest release is therefore those two bounds added together.
+/// The longest release is therefore those two bounds added together. A release
+/// that follows a finished `glowcap_iroh_sidecar_endpoint_shutdown` waits for
+/// neither.
 ///
 /// Returns 0 after shutdown, or -1 when teardown, the close, a connection's
 /// release, or a writer task panicked. A connection that was lost or whose write
@@ -554,7 +608,7 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_free(ep: *mut GlowcapIroh
 				dials.cancel_all();
 			}
 			let writer_result = handle.writers.wait();
-			let close_result = handle.close.wait(&handle.ep, &handle.rt);
+			let close_result = handle.rt.block_on(handle.close.wait(&handle.ep, handle.rt.handle()));
 			// RuntimeOwner is safe to drop even when this C call originated inside an
 			// unrelated Tokio runtime.
 			drop(handle);

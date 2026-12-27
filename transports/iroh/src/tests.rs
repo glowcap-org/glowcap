@@ -139,6 +139,11 @@ pub(super) fn close_endpoint(endpoint: &GlowcapIrohEndpoint) {
 	unsafe { glowcap_iroh_sidecar_endpoint_close(handle(endpoint)) }
 }
 
+pub(super) fn shutdown_endpoint(endpoint: &GlowcapIrohEndpoint) -> i32 {
+	// SAFETY: `endpoint` is borrowed for the call, and shutdown leaves it valid.
+	unsafe { glowcap_iroh_sidecar_endpoint_shutdown(handle(endpoint)) }
+}
+
 #[test]
 fn null_nonblocking_handles_are_refused_without_dereference() {
 	// SAFETY: every pointer here is null and every length zero; each function under test checks its endpoint or
@@ -201,6 +206,7 @@ fn null_endpoint_handles_are_refused_without_dereference() {
 			-1
 		);
 		glowcap_iroh_sidecar_endpoint_close(std::ptr::null_mut());
+		assert_eq!(glowcap_iroh_sidecar_endpoint_shutdown(std::ptr::null_mut()), -1);
 		assert!(glowcap_iroh_sidecar_endpoint_new(std::ptr::null(), std::ptr::null()).is_null());
 		assert!(
 			crate::connect::glowcap_iroh_sidecar_connect_blocking(

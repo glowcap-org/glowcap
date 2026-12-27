@@ -2,6 +2,7 @@
 //! reports its outcome to endpoint release.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use tokio::sync::Notify;
 
 /// The endpoint-surviving owner for tasks detached from a released handle: a
 /// writer whose connection handle is gone, a peer still closing after its
@@ -11,6 +12,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 pub struct TaskBarrier {
 	state: Mutex<BarrierState>,
 	drained: Condvar,
+	/// `drained` for a task, which must not park its thread.
+	idle: Notify,
 }
 
 struct BarrierState {
@@ -40,6 +43,7 @@ impl TaskBarrier {
 				failed: false,
 			}),
 			drained: Condvar::new(),
+			idle: Notify::new(),
 		}
 	}
 
@@ -64,6 +68,21 @@ impl TaskBarrier {
 				.unwrap_or_else(|poisoned| poisoned.into_inner());
 		}
 		if state.failed { Err(TaskFailure) } else { Ok(()) }
+	}
+
+	/// Return once no admitted task is outstanding. The failure bit stays for
+	/// `wait`, which is where endpoint release claims it.
+	pub async fn idle(&self) {
+		loop {
+			let mut drained = std::pin::pin!(self.idle.notified());
+			// Registered before the count is read, so a permit dropped between
+			// the read and the await still wakes this task.
+			drained.as_mut().enable();
+			if self.lock().active == 0 {
+				return;
+			}
+			drained.await;
+		}
 	}
 
 	/// These critical sections contain counters and a boolean only. No callback,
@@ -103,6 +122,7 @@ impl Drop for TaskPermit {
 		state.active -= 1;
 		if state.active == 0 {
 			self.owner.drained.notify_all();
+			self.owner.idle.notify_waiters();
 		}
 	}
 }
@@ -115,6 +135,29 @@ mod barrier_tests {
 	fn an_unfinished_permit_fails_the_barrier() {
 		let tasks = Arc::new(TaskBarrier::new());
 		drop(tasks.acquire());
+		assert_eq!(tasks.wait(), Err(TaskFailure));
+	}
+
+	#[test]
+	fn idle_returns_when_the_last_permit_drops_and_leaves_the_failure_for_wait() {
+		let runtime = tokio::runtime::Builder::new_current_thread()
+			.enable_time()
+			.build()
+			.unwrap();
+		let tasks = Arc::new(TaskBarrier::new());
+		runtime.block_on(tasks.idle());
+		let held = tasks.acquire();
+		let waiter = runtime.spawn({
+			let tasks = tasks.clone();
+			async move { tasks.idle().await }
+		});
+		runtime.block_on(tokio::task::yield_now());
+		assert!(!waiter.is_finished());
+		drop(held);
+		runtime
+			.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(10), waiter).await })
+			.expect("the dropped permit wakes the waiter")
+			.unwrap();
 		assert_eq!(tasks.wait(), Err(TaskFailure));
 	}
 
