@@ -75,6 +75,10 @@ export fn glowcap_iroh_sidecar_endpoint_close(ep: *anyopaque) void {
     _ = ep;
     @panic(msg);
 }
+export fn glowcap_iroh_sidecar_endpoint_shutdown(ep: *anyopaque) i32 {
+    _ = ep;
+    @panic(msg);
+}
 export fn glowcap_iroh_sidecar_endpoint_free(ep: *anyopaque) i32 {
     _ = ep;
     @panic(msg);

@@ -21,6 +21,11 @@ pub var connect_pending = false;
 pub var next_connect: ?*anyopaque = null;
 pub var next_accept: ?*anyopaque = null;
 pub var endpoint_closed = false;
+pub var shutdown_calls: usize = 0;
+/// What the scripted sidecar answers a shutdown.
+pub var shutdown_code: i32 = 0;
+/// The next drain yields the sidecar's shutdown record.
+pub var emit_shutdown = false;
 pub var direct_required: usize = 0;
 pub var node_id_fails = false;
 pub var remote_key: [crypto.peer_key_bytes]u8 = @as([crypto.peer_key_bytes]u8, @splat(0x61));
@@ -44,6 +49,9 @@ pub fn reset() void {
     next_connect = null;
     next_accept = null;
     endpoint_closed = false;
+    shutdown_calls = 0;
+    shutdown_code = 0;
+    emit_shutdown = false;
     direct_required = 0;
     node_id_fails = false;
     remote_key = @splat(0x61);
@@ -98,6 +106,10 @@ export fn glowcap_iroh_sidecar_conn_free(_: *anyopaque) callconv(.c) i32 {
 export fn glowcap_iroh_sidecar_endpoint_close(_: *anyopaque) callconv(.c) void {
     endpoint_closed = true;
 }
+export fn glowcap_iroh_sidecar_endpoint_shutdown(_: *anyopaque) callconv(.c) i32 {
+    shutdown_calls += 1;
+    return shutdown_code;
+}
 export fn glowcap_iroh_sidecar_endpoint_free(_: *anyopaque) callconv(.c) i32 {
     return 0;
 }
@@ -111,6 +123,11 @@ export fn glowcap_iroh_sidecar_endpoint_drain_ready(_: *const anyopaque, out: [*
         for (out[0..count], 0..) |*event, i| event.* = .{ .subject = i + 100, .events = iroh.loop_ev_readable };
         ready_records -= count;
         return @intCast(count);
+    }
+    if (emit_shutdown and out_cap != 0) {
+        emit_shutdown = false;
+        out[0] = .{ .subject = 0, .events = iroh.loop_ev_shutdown };
+        return 1;
     }
     if (!emit_sidecar_accept or out_cap == 0) return 0;
     emit_sidecar_accept = false;

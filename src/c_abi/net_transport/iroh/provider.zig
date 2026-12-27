@@ -123,6 +123,7 @@ fn multiplexedTransport(adapter: *MultiplexedAdapter) c.GlowcapMultiplexedTransp
         .conn_close = multiplexedConnClose,
         .conn_take_failure = multiplexedConnTakeFailure,
         .conn_remote_key = multiplexedConnRemoteKey,
+        .shutdown = multiplexedShutdown,
     };
 }
 
@@ -319,6 +320,18 @@ fn multiplexedTryWrite(ctx: ?*anyopaque, conn: u64, bytes: ?[*]const u8, len: us
 fn multiplexedConnClose(ctx: ?*anyopaque, conn: u64, _: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     MultiplexedAdapter.fromOpaque(ctx).zig.closeConnection(@intCast(conn));
     return GLOWCAP_OK;
+}
+
+/// The endpoint ends only for its last holder. While the caller keeps a
+/// reference, this release closes nothing and so has nothing to wait for.
+fn multiplexedShutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
+    const adapter = MultiplexedAdapter.fromOpaque(ctx);
+    if (adapter.payload.references.load(.acquire) != 1) return GLOWCAP_OK;
+    return switch (adapter.zig.shutdown()) {
+        .complete => GLOWCAP_OK,
+        .pending => GLOWCAP_ERR_WOULD_BLOCK,
+        .failed => |report| c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, report.chain.cause),
+    };
 }
 
 fn multiplexedConnTakeFailure(ctx: ?*anyopaque, conn: u64, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) void {

@@ -37,4 +37,4 @@ name = "glowcap_sidecar_runtime"
 test-support = []
 
 [dependencies]
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["sync", "time"] }

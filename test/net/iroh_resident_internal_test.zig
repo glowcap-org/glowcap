@@ -209,6 +209,38 @@ test "packaged iroh finish_accept retains a post-claim refusal and serves the ne
     try std.testing.expectEqual(@as(usize, 2), stub.conn_free_count);
 }
 
+test "the iroh provider's shutdown ends the endpoint only for its last holder" {
+    resetSidecar();
+    var endpoint: ?*c_iroh.GlowcapIrohNetlayer = null;
+    const config: c_iroh.GlowcapIrohConfig = .{
+        .reachability = c_iroh.GLOWCAP_IROH_REACH_LOCAL_DISCOVERY,
+        .connect_timeout_ms = 0,
+        .idle_timeout_ms = 0,
+        .worker_threads = 0,
+    };
+    try std.testing.expectEqual(c.GLOWCAP_OK, c_iroh.glowcap_iroh_netlayer_new(null, 0, &config, &endpoint, null, 0, null));
+    var provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c_iroh.glowcap_iroh_transport_provider(endpoint, &provider));
+    try std.testing.expectEqual(c.GLOWCAP_OK, provider.retain.?(provider.lease_ctx, null));
+    const table: *const c.GlowcapMultiplexedTransport = @ptrCast(@alignCast(provider.entries.?[0].implementation.?));
+    var failure = c.transport_provider.emptyProviderFailure();
+
+    // The caller still holds its reference, so this lease closes nothing.
+    stub.shutdown_code = -2;
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.shutdown.?(table.ctx, &failure));
+    try std.testing.expectEqual(@as(usize, 0), stub.shutdown_calls);
+
+    try std.testing.expectEqual(c.GLOWCAP_OK, c_iroh.glowcap_iroh_netlayer_release(endpoint, null, 0, null));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.shutdown.?(table.ctx, &failure));
+    stub.shutdown_code = 0;
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.shutdown.?(table.ctx, &failure));
+    stub.shutdown_code = -1;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_IO, table.shutdown.?(table.ctx, &failure));
+    try std.testing.expectEqualStrings("SidecarFailed", failure.primary_name.?[0..failure.primary_name_len]);
+    try std.testing.expectEqual(@as(usize, 3), stub.shutdown_calls);
+    try std.testing.expectEqual(c.GLOWCAP_OK, provider.release.?(provider.lease_ctx, &failure));
+}
+
 test "direct-address owned helper refuses oversized sidecar metadata" {
     resetSidecar();
     stub.direct_required = iroh.max_direct_address_bytes + 1;
@@ -440,6 +472,29 @@ test "managed iroh: terminal admission failure still releases locator and connec
     try std.testing.expect(!stub.endpoint_closed);
     var id: [iroh.node_id_len]u8 = undefined;
     try std.testing.expect(endpoint.nodeId(&id).len != 0);
+}
+
+test "managed iroh: shutdown answers the sidecar's state and its record keeps subject zero" {
+    resetSidecar();
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    var endpoint = resident(threaded.io());
+    var adapter = try iroh.MultiplexedAdapter.init(std.testing.allocator, &endpoint);
+    defer std.debug.assert(adapter.deinit() == null);
+    const multiplexed = adapter.multiplexed();
+
+    stub.shutdown_code = -2;
+    try std.testing.expect(multiplexed.shutdownOutcome().? == .pending);
+    stub.emit_shutdown = true;
+    var events: [4]net.multiplexed_resident.ReadyEvent = undefined;
+    try std.testing.expectEqual(@as(usize, 1), try adapter.drainReady(&events));
+    try std.testing.expectEqual(@as(usize, 0), events[0].subject);
+    try std.testing.expectEqual(net.multiplexed_resident.ev_shutdown, events[0].events);
+    stub.shutdown_code = 0;
+    try std.testing.expect(multiplexed.shutdownOutcome().? == .complete);
+    stub.shutdown_code = -1;
+    try std.testing.expectEqual(error.SidecarFailed, multiplexed.shutdownOutcome().?.failed.chain.cause);
+    try std.testing.expectEqual(@as(usize, 3), stub.shutdown_calls);
 }
 
 test "managed iroh: cancellation consumes a connection that won the race exactly once" {
