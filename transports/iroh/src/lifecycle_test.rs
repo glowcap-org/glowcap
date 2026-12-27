@@ -60,6 +60,21 @@ fn endpoint_release_is_safe_inside_an_ambient_tokio_runtime() {
 	});
 }
 
+/// A local task on a multithreaded runtime may not block in place, so release
+/// parks its own thread on a channel instead.
+#[test]
+fn endpoint_release_is_safe_inside_a_local_task_of_a_multithreaded_runtime() {
+	let endpoint = direct_endpoint(100);
+	let ambient = tokio::runtime::Builder::new_multi_thread()
+		.worker_threads(1)
+		.enable_all()
+		.build()
+		.unwrap();
+	tokio::task::LocalSet::new().block_on(&ambient, async move {
+		assert_eq!(free_endpoint(endpoint), 0);
+	});
+}
+
 #[test]
 fn peer_close_before_writer_observes_local_close_does_not_fail_endpoint_release() {
 	use crate::conn::glowcap_iroh_sidecar_conn_free;

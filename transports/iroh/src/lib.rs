@@ -64,7 +64,7 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use glowcap_sidecar_runtime::{RuntimeOwner, TaskBarrier};
+use glowcap_sidecar_runtime::{RuntimeOwner, Shutdown, TaskBarrier};
 
 #[path = "../../ffi_handles.rs"]
 mod ffi_handles;
@@ -277,8 +277,8 @@ pub struct GlowcapIrohEndpoint {
 	/// The one close `endpoint_close`, `endpoint_shutdown`, and `endpoint_free`
 	/// start or join.
 	close: Arc<close::EndpointClose>,
-	/// Set by the one shutdown task once release has nothing left to wait for.
-	shutdown: OnceLock<Arc<AtomicBool>>,
+	/// The one task that runs release's waits without blocking.
+	shutdown: Shutdown,
 	// Rust drops fields in declaration order. The endpoint, discovery services,
 	// dial registry, and task barriers must all retire before their runtime.
 	ep: Endpoint,
@@ -406,7 +406,7 @@ impl GlowcapIrohEndpoint {
 			writers: Arc::new(TaskBarrier::new()),
 			next_conn_id: AtomicUsize::new(1),
 			close: Arc::default(),
-			shutdown: OnceLock::new(),
+			shutdown: Shutdown::default(),
 			ep,
 			rt,
 		}))
@@ -545,30 +545,23 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_shutdown(ep: *mut Glowcap
 		let Some(readiness) = nonblocking::endpoint_readiness(ep).cloned() else {
 			return -1;
 		};
-		let finished = ep.shutdown.get_or_init(|| {
+		let finished = ep.shutdown.poll(|report| {
 			if let Some(dials) = ep.dials.get() {
 				dials.cancel_all();
 			}
+			let report = report.announcing(move || readiness.signal(0, EV_SHUTDOWN));
 			let rt = ep.rt.handle().clone();
-			let finished = Arc::new(AtomicBool::new(false));
-			let (flag, writers, close, endpoint) =
-				(finished.clone(), ep.writers.clone(), ep.close.clone(), ep.ep.clone());
+			let (writers, close, endpoint) = (ep.writers.clone(), ep.close.clone(), ep.ep.clone());
 			drop(ep.rt.spawn(async move {
+				let _report = report;
 				// The close would cut a writer's last bytes short, so it starts
 				// only once they have gone.
 				writers.idle().await;
 				// tolerant: release reads this same outcome and reports it.
 				let _ = close.wait(&endpoint, &rt).await;
-				flag.store(true, Ordering::Release);
-				readiness.signal(0, EV_SHUTDOWN);
 			}));
-			finished
 		});
-		if finished.load(Ordering::Acquire) {
-			0
-		} else {
-			WOULD_BLOCK as i32
-		}
+		if finished { 0 } else { WOULD_BLOCK as i32 }
 	};
 	// SAFETY: the handle contract `borrowed` states. Shutdown leaves the handle valid.
 	unsafe { borrowed(ep, -1, shutdown) }
@@ -608,7 +601,7 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_free(ep: *mut GlowcapIroh
 				dials.cancel_all();
 			}
 			let writer_result = handle.writers.wait();
-			let close_result = handle.rt.block_on(handle.close.wait(&handle.ep, handle.rt.handle()));
+			let close_result = handle.close.wait_blocking(&handle.ep, handle.rt.handle());
 			// RuntimeOwner is safe to drop even when this C call originated inside an
 			// unrelated Tokio runtime.
 			drop(handle);

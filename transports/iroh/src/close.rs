@@ -4,7 +4,7 @@
 use super::CLOSE_DRAIN_TIMEOUT;
 use glowcap_sidecar_runtime::TaskFailure;
 use iroh::Endpoint;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::{OnceCell, watch};
@@ -61,6 +61,19 @@ impl EndpointClose {
 	/// its outcome without waiting.
 	pub(crate) async fn wait(&self, ep: &Endpoint, rt: &Handle) -> Result<(), TaskFailure> {
 		self.wait_with_silent_bound(SILENT_CLOSE_TIMEOUT, ep, rt).await
+	}
+
+	/// `wait` for a caller that must park its own thread. The endpoint's
+	/// runtime polls the wait and this thread waits on a channel, because the
+	/// caller may itself be inside a Tokio runtime that refuses to block.
+	pub(crate) fn wait_blocking(self: &Arc<Self>, ep: &Endpoint, rt: &Handle) -> Result<(), TaskFailure> {
+		let (done, outcome) = std::sync::mpsc::sync_channel(1);
+		let (close, ep, handle) = (self.clone(), ep.clone(), rt.clone());
+		drop(rt.spawn(async move {
+			// best-effort: the receiver outlives this send, since the caller waits for it.
+			let _ = done.send(close.wait(&ep, &handle).await);
+		}));
+		outcome.recv().unwrap_or(Err(TaskFailure))
 	}
 
 	/// `wait` with the bound for a silent endpoint given by the caller, so a test

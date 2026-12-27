@@ -47,7 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
-- Releasing a driver that owns an iroh endpoint no longer waits for the endpoint to drain, which could take up to 30 seconds. The driver's close now runs that drain without blocking, so wait for `CLOSED` before releasing. A release that arrives earlier still waits.
+- Releasing a driver that owns an iroh endpoint no longer waits for the endpoint to drain, which could take up to 30 seconds. Release your netlayer reference after adding the provider, as the header directs, and the driver's close runs that drain without blocking, so wait for `CLOSED` before releasing. A release that arrives earlier still waits.
 - On Bun, `Runtime.open` refuses `providers` because its FFI would block the JavaScript thread. On Deno, the raw TCP, onion and in-process transports share a limit of 24 outstanding reads and listener waits per loaded binding. This limits how many FFI workers a quiet peer can occupy. Custom transports should replace `SingleFlight.run(() => handle.use(read))` with `handle.wait(read)`.
 - If you drive WebRTC peers yourself, borrow `glowcap_webrtc_netlayer_readiness_fd` before creating them. Events start with the first descriptor request or drain. An unused subscription no longer queues a record for every peer.
 - **Breaking:** Racket’s raw TCP `connection-read-frame` returns `eof` when the peer closes. Handle it the same way as an onion or in-process read. Call `connection-release!` outside a behavior.

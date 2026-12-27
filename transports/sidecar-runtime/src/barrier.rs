@@ -120,7 +120,10 @@ impl Drop for TaskPermit {
 		let mut state = self.owner.lock();
 		state.failed |= !self.succeeded;
 		state.active -= 1;
-		if state.active == 0 {
+		let drained = state.active == 0;
+		// Waking a task runs its waker, which stays outside the lock.
+		drop(state);
+		if drained {
 			self.owner.drained.notify_all();
 			self.owner.idle.notify_waiters();
 		}
