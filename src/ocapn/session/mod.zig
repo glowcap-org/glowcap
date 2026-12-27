@@ -505,6 +505,7 @@ pub const Session = struct {
     pub const abandonLocalPromiseProjection = local_promise.abandon;
     pub const oweHostPromise = local_promise.oweHostPromise;
     pub const releaseOwedHostPromise = local_promise.releaseOwedHostPromise;
+    pub const owedHostPromise = local_promise.owedHostPromise;
     pub const owedHostPromises = local_promise.owedHostPromises;
     pub const deferLocalPromiseSettlement = local_promise.deferSettlement;
     pub const deferredLocalPromiseSettlement = local_promise.deferredSettlement;

@@ -7,6 +7,7 @@
 const std = @import("std");
 const model = @import("model");
 const answers = @import("answers/store.zig");
+const notifications = @import("answers/notifications.zig");
 const session = @import("mod.zig");
 
 const Session = session.Session;
@@ -141,12 +142,18 @@ pub fn abandon(self: *Session, export_position: model.ExportPosition) void {
     collect(self);
 }
 
-/// Link the projection's virtual answer to the Host promise that owes it, or
-/// relink it to the promise that took the debt over. The Host calls this as
-/// the projection enters a promise's row. An answer a promise subscribed to is
-/// never a projection the Host owes.
-pub fn oweHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64) void {
-    const payload = self.answerPayloadForTarget(target) orelse unreachable;
+/// Link the projection's virtual answer to the Host promise that owes it and
+/// to its slot `index` on that promise's row. The Host calls this as the
+/// projection enters a row, including the row of a promise that took the debt
+/// over, and again when a removal moves it to another slot. An answer a
+/// promise subscribed to is never a projection the Host owes.
+pub fn oweHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64, index: usize) void {
+    // A pending virtual answer stays rooted until the Host settles it.
+    // Only a wire answer can detach, when the partner releases its name.
+    const cell = notifications.liveCell(self, target) orelse unreachable;
+    const payload = cell.payload.?;
+    std.debug.assert(target.name == .virtual and !cell.has_settling_target);
+    cell.fanout_index = index;
     std.debug.assert(promise != 0 and payload.host_link != .subscribed);
     payload.host_promise = promise;
     payload.host_link = .owed;
@@ -164,8 +171,21 @@ pub fn releaseOwedHostPromise(self: *Session, target: answers.AnswerTarget, prom
 /// One projection a Host promise still owes, as its answer's link names it.
 pub const Owed = struct {
     promise: u64,
+    index: usize,
     export_position: model.ExportPosition,
 };
+
+/// The link of the projection export at `position`, read from its virtual
+/// answer. Null once the projection was told and owes nothing. The position
+/// comes from the projection registry or from the send rolling back its own
+/// export, so it always names a projection.
+pub inline fn owedHostPromise(self: *Session, position: model.ExportPosition) ?Owed {
+    const purpose = self.exports.purposePtr(position) orelse unreachable;
+    const row = self.inbound_answers.getPtr(purpose.local_promise_answer.name()) orelse return null;
+    const payload = row.payload orelse return null;
+    if (payload.host_link != .owed) return null;
+    return .{ .promise = payload.host_promise, .index = row.fanout_index, .export_position = position };
+}
 
 /// The projections Host promises still owe on this session, read from the
 /// session's own registry. Releasing a link while iterating is safe: the
@@ -180,18 +200,12 @@ pub const OwedIterator = struct {
         return registry.projections.items.len - self.index;
     }
 
-    pub fn next(self: *OwedIterator) ?Owed {
+    pub inline fn next(self: *OwedIterator) ?Owed {
         const registry = self.owner.local_promises orelse return null;
         while (self.index < registry.projections.items.len) {
             const position = registry.projections.items[self.index];
             self.index += 1;
-            const purpose = self.owner.exports.purposePtr(position) orelse unreachable;
-            // The iterator reads the live row and returns no borrowed state.
-            // No answer target needs to survive a callback or a name reuse.
-            const row = self.owner.inbound_answers.getPtr(purpose.local_promise_answer.name()) orelse continue;
-            const payload = row.payload orelse continue;
-            if (payload.host_link != .owed) continue;
-            return .{ .promise = payload.host_promise, .export_position = position };
+            if (owedHostPromise(self.owner, position)) |owed| return owed;
         }
         return null;
     }

@@ -27,7 +27,7 @@ fn targetEql(a: answers.AnswerTarget, b: answers.AnswerTarget) bool {
     return a.row_id == b.row_id and std.meta.eql(a.name, b.name);
 }
 
-fn liveCell(self: *Session, target: answers.AnswerTarget) ?*answers.AnswerCell {
+pub fn liveCell(self: *Session, target: answers.AnswerTarget) ?*answers.AnswerCell {
     const row = self.inbound_answers.getPtr(target.name) orelse return null;
     if (row.row_id != target.row_id) return null;
     return row;
