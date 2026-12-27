@@ -13,8 +13,9 @@ export const deployment = {
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
-	host: "Only the host administrator can stop a bot. The last step under ",
-	hostTail: " shows how.",
+	host: "Only the host administrator can stop a bot. ",
+	planUnder: "The last step under ",
+	planPrints: " prints the plan.",
 	waiting: "Waiting for the host to accept the request.",
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
@@ -65,16 +66,21 @@ export const deployment = {
 	copyCommand: (command: string) => `Copy ${command}`,
 	changeSteps: [
 		{
-			say: "Copy the saved configuration and note its version. If it asks to overwrite target.json, say yes only if nobody needs the edit in that file.",
+			say: "Copy the saved configuration and note its version.",
+			note: "If it asks to overwrite target.json, say yes only if nobody needs the edit in that file.",
 			command:
 				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
 		},
 		{
-			say: "Edit target.json, then save it with this command. Nothing running changes yet. The host refuses it if someone saved another version after you copied yours. If so, move your edit aside, repeat the first step and make your changes in the new copy.",
+			say: "Edit target.json, then save it with this command.",
+			note:
+				"Nothing running changes yet. The host refuses it if someone saved another version after you copied yours. If so, move your edit aside, repeat the first step and make your changes in the new copy.",
 			command: `${configure} --register target.json --if-current "$generation"`,
 		},
 		{
-			say: "To stop or remove a bot, or if no controller is running, print the plan. If nothing is blocked, it ends with the command that applies the whole plan. For any other change, review it on this page after the controller’s next check.",
+			say: "To stop or remove a bot, or if no controller is running, print the plan.",
+			note:
+				"If nothing is blocked, it ends with the command that applies the whole plan. For any other change, review it on this page after the controller’s next check.",
 			command: configure,
 		},
 	],
@@ -95,12 +101,10 @@ export const deployment = {
 	omission: "If omitted",
 	managed: "Plan permanent removal",
 	unmanaged: "Leave in place",
-	omitted:
-		"This managed bot is missing from the target. On the host, review removal or use --unmanage to keep it. The last step under Change the configuration prints the plan.",
+	omitted: "This managed bot is missing from the target. On the host, review removal or use --unmanage to keep it.",
 	absent: "Absent",
 	offline: "Offline",
-	removal:
-		"The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data. The last step under Change the configuration prints the plan.",
+	removal: "The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data.",
 	forget: "The bot is gone. Apply the plan on the host to clear its management record.",
 	removalDone: "The local bot is gone. Independently issued access and backups can still exist.",
 	access: "Session access",

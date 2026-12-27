@@ -74,7 +74,6 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 														<p className="entry-meta">
 															{copy.host}
 															<ToPlan />
-															{copy.hostTail}
 														</p>
 													)}
 													<Impact rows={affected(row)} />

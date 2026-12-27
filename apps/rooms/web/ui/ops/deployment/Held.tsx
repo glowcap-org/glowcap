@@ -2,13 +2,19 @@
 // them leaves and comes back. Saving an edit does both, between one step and
 // the next.
 import { Component, createRef, type ReactNode, type RefObject } from "react";
-import { move, pace, still } from "../../motion.ts";
+import { fillIn, move, pace, still } from "../../motion.ts";
 
 type Props = {
 	/** Whether the report's own sections are drawn above. */
 	under: boolean;
 	children: (held: RefObject<HTMLElement | null>) => ReactNode;
 };
+
+/** Where the steps stood before a change, and whether their reader is there. */
+type Stood = { top: number; hold: boolean };
+
+/** The opacity a section's own `data-arrival="fade"` starts from. */
+const SECTION_ARRIVAL = .65;
 
 /** Whether the page is scrolled to `section`: at least half of it shows. A
  * reader working in a terminal has neither pointer nor focus here, so where
@@ -26,23 +32,29 @@ export class Held extends Component<Props> {
 	 * scroll, and would then look the same for a reader waiting at its top. */
 	private read = false;
 
-	override getSnapshotBeforeUpdate(before: Readonly<Props>): number | null {
+	override getSnapshotBeforeUpdate(before: Readonly<Props>): Stood | null {
 		const section = this.held.current;
 		const scroll = section?.closest(".ops-main");
-		if (before.under === this.props.under || section == null || scroll == null) return null;
+		// While the report stays, what changes above is the reader's own doing.
+		if ((before.under && this.props.under) || section == null || scroll == null) return null;
 		if (before.under) this.read = reading(section, scroll);
-		return this.read || section.contains(document.activeElement) ? section.getBoundingClientRect().top : null;
+		return {
+			top: section.getBoundingClientRect().top,
+			hold: this.read || section.contains(document.activeElement),
+		};
 	}
 
-	override componentDidUpdate(_props: unknown, _state: unknown, stood: number | null): void {
+	override componentDidUpdate(_props: unknown, _state: unknown, stood: Stood | null): void {
 		const section = this.held.current;
 		const scroll = section?.closest(".ops-main");
 		if (stood == null || section == null || scroll == null) return;
-		scroll.scrollTop += section.getBoundingClientRect().top - stood;
-		// A page that became too short to hold them lets them travel up. They
-		// never travel down, across the sections that just came back.
-		const by = stood - section.getBoundingClientRect().top;
-		if (by > 0 && !still()) move(section, by, pace(by));
+		if (stood.hold) scroll.scrollTop += section.getBoundingClientRect().top - stood.top;
+		const by = stood.top - section.getBoundingClientRect().top;
+		if (Math.abs(by) < 1 || still()) return;
+		// A page too short to hold them lets them travel up. Down would take them
+		// across the sections that just came back, so they arrive as those do.
+		if (stood.hold && by > 0) move(section, by, pace(by));
+		else fillIn(section, SECTION_ARRIVAL);
 	}
 
 	override render(): ReactNode {

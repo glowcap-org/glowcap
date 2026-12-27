@@ -438,10 +438,22 @@
 	font-weight: 700;
 	color: var(--ink-soft);
 }
+#deploymentChange .guidance,
 .deployment-change p {
 	max-width: 46rem;
-	margin: 0 0 var(--gap-row);
 	text-wrap: pretty;
+}
+.deployment-change p {
+	margin: 0;
+}
+.deployment-change .copy-field {
+	margin-top: var(--gap-row);
+}
+/* The step in hand stays marked, for a reader sent to it by a press or coming
+   back to it from the terminal. */
+.deployment-change .copy-field:focus {
+	border-color: color-mix(in srgb, var(--accent) 34%, var(--rule));
+	background: color-mix(in srgb, var(--accent) 6%, var(--paper));
 }
 /* The reply stands in the gap under its command. Over it, it would cover the
    end of the step on a phone. */

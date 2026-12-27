@@ -9,22 +9,26 @@ import { Section } from "./parts.tsx";
 
 const SECTION = "deploymentChange";
 
-/** Names the steps in a sentence, and goes to the last one: the plan that
- * stops or removes a bot. It is a button because the address's fragment
- * belongs to Rooms' own links. */
+/** Says which step prints the plan that stops or removes a bot, and goes to
+ * it. It is a button because the address's fragment belongs to Rooms' own
+ * links. */
 export function ToPlan() {
 	return (
-		<Button
-			variant="link"
-			className="inline-link"
-			onClick={() => {
-				const step = document.querySelector<HTMLElement>(`#${SECTION} li:last-child .copy-field`);
-				step?.focus({ preventScroll: true });
-				step?.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
-			}}
-		>
-			{copy.change}
-		</Button>
+		<>
+			{copy.planUnder}
+			<Button
+				variant="link"
+				className="inline-link"
+				onClick={() => {
+					const step = document.querySelector<HTMLElement>(`#${SECTION} li:last-child .copy-field`);
+					step?.focus({ preventScroll: true });
+					step?.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
+				}}
+			>
+				{copy.change}
+			</Button>
+			{copy.planPrints}
+		</>
 	);
 }
 
@@ -35,9 +39,10 @@ export function Change({ held }: { held: Ref<HTMLElement> }) {
 		<Section ref={held} id={SECTION} title={copy.change}>
 			<p className="hint guidance">{copy.changeWhere}</p>
 			<ol className="deployment-change">
-				{copy.changeSteps.map(({ say, command }) => (
+				{copy.changeSteps.map(({ say, note, command }) => (
 					<li key={command}>
 						<p>{say}</p>
+						<p className="entry-meta">{note}</p>
 						<CopyField text={command} label={copy.copyCommand(command)} compact={false} />
 					</li>
 				))}
