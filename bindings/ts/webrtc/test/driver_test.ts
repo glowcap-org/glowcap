@@ -1,5 +1,5 @@
 import { GlowcapError } from "@glowcap/runtime";
-import { TIMEOUT } from "@glowcap/abi";
+import { CLOSED, TIMEOUT } from "@glowcap/abi";
 import { INVALID_ARGUMENT, IO, OK } from "@glowcap/runtime/ffi";
 import { Host } from "@glowcap/runtime";
 import { ExchangeBook, type ExchangeSink, listen, type SignalingAuthority, type SignalingTarget } from "../driver.ts";
@@ -217,6 +217,14 @@ Deno.test("a native signaling timeout stays on the dial result", async () => {
 	h.book.sendOffer(10n, target("jj"), "sdp");
 	await settle();
 	if (h.failures.length || h.failed.length) throw new Error("replaced a terminal timeout");
+	h.book.done(10n);
+});
+
+Deno.test("an answer for a peer that already closed stays on the dial result", async () => {
+	const h = harness({}, { provideAnswer: () => CLOSED });
+	h.book.sendOffer(10n, target("jj"), "sdp");
+	await settle();
+	if (h.failures.length || h.failed.length) throw new Error("replaced the peer's own close");
 	h.book.done(10n);
 });
 

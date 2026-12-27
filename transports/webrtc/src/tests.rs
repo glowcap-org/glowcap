@@ -10,6 +10,7 @@ use std::io::{Read, Write};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
+mod description;
 mod farewell;
 mod ice_config;
 mod terminal;

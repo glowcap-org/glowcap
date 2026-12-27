@@ -111,18 +111,25 @@ impl OutText {
 	/// retry with the length now reported.
 	pub(crate) fn write(&self, text: &str) -> i32 {
 		let bytes = text.as_bytes();
-		self.report_len(bytes.len());
-		let slots = if bytes.len() <= self.cap && !self.out.is_null() {
+		let slots = if self.too_small(text) {
+			None
+		} else {
 			// SAFETY: `new`'s contract gives `cap` writable bytes at `out`, and this arm holds the text to that.
 			unsafe { caller_out(self.out, bytes.len()) }
-		} else {
-			None
 		};
 		let Some(slots) = slots else {
 			return BUFFER_TOO_SMALL;
 		};
 		slots.write_copy_of_slice(bytes);
 		OK
+	}
+
+	/// True when the caller's buffer cannot hold `text`. Reports the length
+	/// either way. A call asks this before a step it cannot repeat, so the
+	/// retry it invites can still succeed.
+	pub(crate) fn too_small(&self, text: &str) -> bool {
+		self.report_len(text.len());
+		text.len() > self.cap || self.out.is_null()
 	}
 
 	/// True when `text` is past the hard signaling cap, so no caller buffer can
@@ -236,6 +243,9 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create_offer(
 		if out.too_large_to_signal(&offer.sdp) {
 			return SIGNAL_TOO_LARGE;
 		}
+		if out.too_small(&offer.sdp) {
+			return BUFFER_TOO_SMALL;
+		}
 		if let Err(code) = signal_step(peer, peer.pc.set_local_description(offer.clone())) {
 			return code;
 		}
@@ -267,6 +277,9 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create_answer(
 		};
 		if out.too_large_to_signal(&answer.sdp) {
 			return SIGNAL_TOO_LARGE;
+		}
+		if out.too_small(&answer.sdp) {
+			return BUFFER_TOO_SMALL;
 		}
 		if let Err(code) = signal_step(peer, peer.pc.set_local_description(answer.clone())) {
 			return code;

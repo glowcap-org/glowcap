@@ -251,8 +251,10 @@ export class ExchangeBook {
 	#attempt(operation: string, call: () => number): boolean {
 		try {
 			const code = call();
-			// Native timeouts already own the driver's terminal record.
-			if (code !== OK && code !== INVALID_ARGUMENT && code !== TIMEOUT) throw this.#refusal(code, operation);
+			// A timeout or a closed peer already owns the driver's terminal record.
+			if (code !== OK && code !== INVALID_ARGUMENT && code !== TIMEOUT && code !== CLOSED) {
+				throw this.#refusal(code, operation);
+			}
 			return false;
 		} catch (error) {
 			this.#host.recordCallerlessBindingFailure(operation, error);
