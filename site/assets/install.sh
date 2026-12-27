@@ -8,19 +8,20 @@
 # archive, extracts it into a fresh temporary directory, and runs the product's
 # own `glowcap install`, which places the product under ~/.local/lib/glowcap
 # and links `glowcap` into ~/.local/bin. Nothing is written outside the
-# temporary directory until the checksum matches. Needs curl, tar, and
+# temporary directory until the checksum matches. Needs curl, tar, awk, and
 # sha256sum or shasum. Redirects may only lead to HTTPS.
 #
 #   GLOWCAP_VERSION=0.1.1     install that version instead of the newest release
 #   GLOWCAP_RELEASES_API      the releases listing (default: the GitHub API)
 #   GLOWCAP_RELEASE_BASE_URL  the download base (default: this repository's releases)
-#   GLOWCAP_INSTALL_ARGS      extra arguments for `glowcap install`, such as a prefix
+#   GLOWCAP_ALLOW_INSECURE=1  permit HTTP for a controlled test mirror
+#   GLOWCAP_INSTALL_ARGS      whitespace-separated arguments for `glowcap install`
 #
 # Exit status 1 names the refusal: an unsupported platform, no such release, a
 # failed download, or a checksum mismatch. To remove an installation, delete
 # its directory under ~/.local/lib/glowcap and the ~/.local/bin/glowcap link.
 # tools/check/install_test.py exercises this script against a local release mirror.
-set -eu
+set -efu
 
 repository="glowcap-org/glowcap"
 api="${GLOWCAP_RELEASES_API:-https://api.github.com/repos/$repository/releases?per_page=100}"
@@ -32,12 +33,15 @@ fail() {
 }
 
 # The standalone installer cannot read the checkout's release contract.
-# The silent-mirror test checks this value against it.
+# Installer tests compare these limits with the release contract.
 stall_seconds=60
+max_sums_bytes=1048576
+protocols='=https'
+if [ "${GLOWCAP_ALLOW_INSECURE:-}" = 1 ]; then protocols='=https,http'; fi
 
 # Keep -q first so .curlrc cannot change the output or transport policy.
 fetch() {
-    curl -q -gfsSL --proto-redir '=https' --connect-timeout "$stall_seconds" --speed-limit 1 --speed-time "$stall_seconds" "$@"
+    curl -q -gfsSL --proto "$protocols" --proto-redir '=https' --connect-timeout "$stall_seconds" --speed-limit 1 --speed-time "$stall_seconds" "$@"
 }
 
 for tool in curl tar awk; do
@@ -128,9 +132,15 @@ echo "glowcap install: $tag for $target from $base/$tag"
 
 # The checksum file is small and lists every archive of the release, so it
 # tells a missing release apart from a missing platform before the download.
-fetch -o "$work/SHA256SUMS" -- "$base/$tag/SHA256SUMS" ||
+fetch --max-filesize "$max_sums_bytes" -o "$work/SHA256SUMS" -- "$base/$tag/SHA256SUMS" ||
     fail "could not download $base/$tag/SHA256SUMS; the release may not exist, or the network is unreachable"
-expected="$(awk -v archive="$archive" 'NF == 2 && $2 == archive { print $1 }' "$work/SHA256SUMS")"
+expected="$(LC_ALL=C awk -v archive="$archive" '
+    $2 == archive {
+        if (found || NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/) exit 1
+        found = 1
+        print tolower($1)
+    }
+' "$work/SHA256SUMS")" || fail "invalid SHA256SUMS entry for $archive"
 [ -n "$expected" ] || fail "release $tag has no product for $target; its SHA256SUMS does not list $archive"
 echo "glowcap install: downloading $archive"
 fetch -o "$work/$archive" -- "$base/$tag/$archive" ||

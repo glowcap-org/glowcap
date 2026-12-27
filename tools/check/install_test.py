@@ -60,7 +60,12 @@ class QuietHandler(SimpleHTTPRequestHandler):
         elif self.path == "/interrupted.json?page=2":
             self.send_error(503)
             return
-        super().do_GET()
+        try:
+            super().do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            # curl can reject the oversized checksum file from Content-Length alone.
+            if self.path != "/v0.9.5/SHA256SUMS":
+                raise
 
     def end_headers(self):
         if self.path in ("/releases.json", "/interrupted.json"):
@@ -118,6 +123,17 @@ class Installer(unittest.TestCase):
         (lacking / "SHA256SUMS").write_text(
             f"{'a' * 64}  glowcap-v0.9.2-{other}.tar.gz\n{'b' * 64}  glowcap-v0.9.2-{TARGET}.tarXgz\n"
         )
+        for version, hashes in (("0.9.3", ["short"]), ("0.9.4", [digest, digest])):
+            ambiguous = mirror / f"v{version}"
+            ambiguous.mkdir()
+            (ambiguous / "SHA256SUMS").write_text(
+                "".join(f"{value}  glowcap-v{version}-{TARGET}.tar.gz\n" for value in hashes)
+            )
+        over_limit = mirror / "v0.9.5"
+        over_limit.mkdir()
+        contract = json.loads((ROOT / "bindings/c-abi-resolve.json").read_text())
+        entry = f"{digest}  glowcap-v0.9.5-{TARGET}.tar.gz\n"
+        (over_limit / "SHA256SUMS").write_text(entry.ljust(contract["max_sums_bytes"] + 1, "\n"))
         handler = functools.partial(QuietHandler, directory=str(mirror))
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -137,6 +153,7 @@ class Installer(unittest.TestCase):
         environment.update(
             GLOWCAP_RELEASES_API=f"{self.base}/releases.json",
             GLOWCAP_RELEASE_BASE_URL=self.base,
+            GLOWCAP_ALLOW_INSECURE="1",
             GLOWCAP_TEST_RECORD=str(record),
             TMPDIR=self.temporary.name,
         )
@@ -174,10 +191,34 @@ class Installer(unittest.TestCase):
                 self.assertFalse(record.exists())
                 self.assertFalse(any("SHA256SUMS" in path for path in QuietHandler.requests))
 
+    def test_the_installer_uses_the_release_checksum_size_limit(self):
+        result, record = self.run_installer(GLOWCAP_VERSION="0.9.5")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("could not download", result.stderr)
+        self.assertEqual(QuietHandler.requests, ["/v0.9.5/SHA256SUMS"])
+        self.assertFalse(record.exists())
+
+    def test_http_requires_an_explicit_test_mirror_opt_in(self):
+        for version in ("", VERSION):
+            with self.subTest(version=version):
+                result, record = self.run_installer(GLOWCAP_VERSION=version, GLOWCAP_ALLOW_INSECURE="0")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(QuietHandler.requests, [])
+                self.assertFalse(record.exists())
+
+    def test_refuses_a_malformed_or_duplicate_checksum_before_fetching_the_archive(self):
+        for version in ("0.9.3", "0.9.4"):
+            with self.subTest(version=version):
+                result, record = self.run_installer(GLOWCAP_VERSION=version)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("invalid SHA256SUMS", result.stderr)
+                self.assertEqual(QuietHandler.requests, [f"/v{version}/SHA256SUMS"])
+                self.assertFalse(record.exists())
+
     def test_pins_a_version_and_forwards_install_arguments(self):
-        result, record = self.run_installer(GLOWCAP_VERSION=VERSION, GLOWCAP_INSTALL_ARGS="--prefix /opt/glowcap")
+        result, record = self.run_installer(GLOWCAP_VERSION=VERSION, GLOWCAP_INSTALL_ARGS="--prefix mirror*")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(record.read_text(), "install\n--prefix\n/opt/glowcap\n")
+        self.assertEqual(record.read_text(), "install\n--prefix\nmirror*\n")
         self.assertNotIn("/releases.json", QuietHandler.requests)
 
     def test_refuses_a_checksum_mismatch_before_running_the_product(self):
