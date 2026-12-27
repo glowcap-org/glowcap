@@ -180,7 +180,7 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	assert_eq!(view["converged"], false);
 	assert_eq!(view["offers"], json!({"owner": true}));
 	assert_eq!(view["conditions"]["remove/old"]["status"], "pending");
-	assert_eq!(view["summary"], "Review pending changes before applying.");
+	assert_eq!(view["summary"], "Changes are waiting for approval.");
 	assert!(view.get("confirm").is_none() && view.get("execution").is_none());
 	report.removal(name.clone(), Err("Removal is incomplete".into()));
 	let view = report.view("preview", Publication::Review);
@@ -196,7 +196,7 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	// With nothing else to do, the summary names what only the host can do.
 	report.pending_removal(name.clone(), vec!["Host approval required".into()]);
 	let view = report.view("preview", Publication::Review);
-	assert_eq!(view["summary"], "Review the pending bot removals on the host.");
+	assert_eq!(view["summary"], "Changes are waiting for the host administrator.");
 	report.removal(name, Ok(()));
 	assert!(report.converged());
 	let view = report.view("verified", Publication::Review);
@@ -204,5 +204,26 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	assert_eq!(view["offers"], json!({}));
 	report.block(&Step::Owner, "owner failed".into());
 	assert!(report.blocks_execution());
+	let mut report = Report::default();
+	report.observe(&Step::Owner, &Observation::new(None, None));
+	report.observe(
+		&Step::Stop("desk".into()),
+		&Observation::new(Some("desk".into()), Some(Change::Stop)),
+	);
+	assert_eq!(
+		report.view("stop", Publication::Review)["summary"],
+		"Changes are waiting for the host administrator."
+	);
+	// A check or change that stopped says so, and blames a resource only when one failed.
+	report.block(&Step::Deployment, "Approval withdrawn".into());
+	assert_eq!(
+		report.view("stopped", Publication::Closed)["summary"],
+		"The last check or change stopped."
+	);
+	report.block(&Step::Owner, "owner failed".into());
+	assert_eq!(
+		report.view("failed", Publication::Closed)["summary"],
+		"Some resources need attention."
+	);
 	Ok(())
 }

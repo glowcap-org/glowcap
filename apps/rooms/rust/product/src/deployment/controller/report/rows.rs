@@ -100,7 +100,7 @@ impl Report {
 				let mut row = Row::default();
 				if matches!(key, Step::Stop(_)) && condition.status == State::Skipped {
 					row.messages
-						.push("Verify the running members before stopping this bot.".into());
+						.push("The host administrator can stop this bot once the running members are verified.".into());
 				}
 				row.add(Some(condition), None);
 				rows.insert(key, row);

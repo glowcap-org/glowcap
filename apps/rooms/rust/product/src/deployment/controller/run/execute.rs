@@ -85,7 +85,10 @@ impl Run<'_> {
 				}
 			};
 			if !approved.covers(key, &read.observation) {
-				self.report.block(key, "Resource changed. Review a new plan.".into());
+				self.report.block(
+					key,
+					"The resource changed after this plan was made. The next plan shows the current state.".into(),
+				);
 				return;
 			}
 			if !self.proceed(key, &read.observation) {

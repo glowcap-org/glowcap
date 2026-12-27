@@ -59,7 +59,7 @@ Check **Planned members** in the preview before applying. Rooms uses the profile
 
 To give a second session control of Scout, add its bot key to Scout’s `operators` list. A bot cannot operate itself.
 
-Each directory link has its own recipient. Choose `listeners`, `diagnostics`, `operator`, `peering`, `irc` or `trace`. A trace listener confined to the directory container cannot be used by a session. A directory operator can approve deployment repairs, so grant that link only to a session you trust with the whole deployment.
+Each directory link has its own recipient. Choose `listeners`, `diagnostics`, `operator`, `peering`, `irc` or `trace`. A trace listener confined to the directory container cannot be used by a session. A `diagnostics` link sees the whole Deployment page and changes nothing. That includes private room names, bot projects and who controls each bot. A directory operator can approve deployment repairs, so grant that link only to a session you trust with the whole deployment.
 
 ## Register the target
 
@@ -409,7 +409,7 @@ Under **Operations**, open **Operator** and choose **Deployment**. If the worksh
 
 Under **Changes to review**, choose **Review** for one item or **Review all** for a group. Check the names and changes, then choose **Approve**. **Saved settings** shows what each room or bot is set to. A bot repair can restart the bot and join rooms. Granting someone control of the bot takes a separate approval under **Session access**.
 
-Anyone with the directory operator capability can approve a repair. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
+Anyone with a directory `diagnostics` link can read this page. Approving a repair takes the directory operator capability. The controller checks the selected resources again before acting. If Scout needs a missing room, restore the room first. Approving a repair for Scout alone won’t create a room.
 
 Only the host can replace the target, stop or remove a bot through configuration, or reset the deployment. **Change the configuration**, at the foot of the page, gives the host the commands for changing the target. A room coordinator can invite an approved candidate to their room.
 

@@ -3,6 +3,7 @@
 //! state directory keeps across restarts, and the behaviors behind them.
 //! The policies are `rooms_application::server::operations`. This tier
 //! keeps the swiss files, opens sockets, and answers over CapTP.
+mod deployment;
 pub(super) mod document;
 pub(super) mod inspect;
 pub(super) mod listeners;

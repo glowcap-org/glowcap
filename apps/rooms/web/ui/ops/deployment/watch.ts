@@ -22,7 +22,7 @@ export interface ReportWatch {
 const RETURN_MS = 5_000;
 
 /** Read the report at least every `every` milliseconds while the page is seen. */
-export function useDeploymentReport(selection: string, every: number): ReportWatch {
+export function useDeploymentReport(selection: string | null, every: number): ReportWatch {
 	const session = useRoomsSession();
 	const [report, setReport] = useState<Report | null>();
 	const [lost, setLost] = useState(false);

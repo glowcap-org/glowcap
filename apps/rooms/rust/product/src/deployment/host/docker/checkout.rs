@@ -8,7 +8,7 @@ fn source(root: &Path, project: &str) -> Result<PathBuf> {
 	let source = std::path::absolute(root.join("projects").join(project))?;
 	if !source.join(".git").is_dir() {
 		return Err(Fault::Said(format!(
-			"bind projects/{project} to a local Git repository on the deployment host"
+			"projects/{project} must be a local Git repository on the deployment host"
 		)));
 	}
 
@@ -34,7 +34,7 @@ pub(super) async fn workspace(spec: &Bot, root: &Path, member: &Path) -> Result<
 	if path.try_exists()? {
 		let git = path.join(".git");
 		if git.is_symlink() || !git.is_dir() {
-			return Err("inspect the existing bot workspace before retrying".into());
+			return Err("The host administrator must inspect the existing bot workspace before a retry".into());
 		}
 		return Ok(None);
 	}
@@ -63,7 +63,7 @@ impl Checkout {
 			)
 			.await?;
 			if head(&stage).await? != self.commit {
-				return Err("The project changed during checkout. Review the new commit.".into());
+				return Err("The project changed during checkout. The next plan shows the new commit.".into());
 			}
 			git(&stage, &["remote", "remove", "origin"], None).await?;
 			fs::rename(&stage, &path)?;

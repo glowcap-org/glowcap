@@ -69,6 +69,7 @@ pub fn run() {
 	}
 	for kind in [Kind::Diagnostics, Kind::Trace, Kind::Peering] {
 		assert!(mutation::mutation(kind, "reset", &[]).is_err());
+		assert!(mutation::mutation(kind, "requestDeployment", &["{}".into()]).is_err());
 	}
 	assert!(mutation::mutation(Kind::IrcGateway, "closeConnection", &[]).is_err());
 	let acquired = mutation::mutation(Kind::IrcGateway, "connection", &["network".into()]).unwrap();

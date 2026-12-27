@@ -7,6 +7,11 @@ import { Entry, Fold, Reason, Section } from "./parts.tsx";
 import { type Branch, dependencies, type Row, work } from "./tree.ts";
 import type { Conditions } from "./report.ts";
 
+/** Stopping a bot is the host's own act, so no operator is offered it. */
+const hostOnly = (row: Row) => row.key.startsWith("stop/");
+/** A stop or removal in trouble names the host itself, the only one who can act. */
+const hostNamed = (row: Row) => hostOnly(row) || row.key.startsWith("remove/");
+
 function Impact({ rows }: { rows: readonly Row[] }) {
 	if (!rows.length) return null;
 	return (
@@ -23,6 +28,8 @@ type Props = {
 	/** The approved repair tells its own work. Its report looks at nothing else
 	 * and offers nothing, so there is no change to review until it ends. */
 	approved: boolean;
+	/** Whether this reader can approve a change. */
+	acts: boolean;
 	/** What was said about a change, drawn beside it. */
 	answer: (key: string) => ReactNode;
 	repair: (
@@ -32,13 +39,14 @@ type Props = {
 	) => { asker: ReactNode; question: ReactNode } | null;
 };
 
-export function Plan({ groups, conditions, repair, reviewing, approved, answer }: Props) {
+export function Plan({ groups, conditions, repair, reviewing, approved, acts, answer }: Props) {
 	const affected = dependencies(groups, conditions);
 	const { problems, changes, toReview } = work(groups);
 	return (
 		<>
 			{problems.length > 0 && (
 				<Section id="deploymentProblems" title={copy.attention} count={problems.length}>
+					{!acts && !problems.every(hostNamed) && <p className="hint guidance">{copy.lookOnlyProblems}</p>}
 					<ul className="entries deployment-work">
 						{problems.map((row) => (
 							<Entry key={row.key} row={row}>
@@ -52,6 +60,9 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 			)}
 			{!approved && changes.length > 0 && (
 				<Section id="deploymentChanges" title={copy.changes} count={toReview}>
+					{!acts && changes.some((group) => !group.changes.every(hostOnly)) && (
+						<p className="hint guidance">{copy.lookOnly}</p>
+					)}
 					{changes.map((group) => {
 						const all = group.changes.length > 1 ? repair(group.key, group.title, group.changes) : null;
 						return (
@@ -65,7 +76,7 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 								{reviewing !== group.key && (
 									<ul className="entries deployment-work">
 										{group.changes.map((row) => {
-											const stop = row.key.startsWith("stop/");
+											const stop = hostOnly(row);
 											const one = stop ? null : repair(row.key, row.title, [row]);
 											return (
 												<Entry key={row.key} row={row} tag={false} act={one?.asker}>

@@ -5,7 +5,6 @@
 //! live state into it and performs what it names.
 mod acts;
 mod batch;
-mod deployment;
 mod forget_matching;
 
 use super::super::{
@@ -31,7 +30,7 @@ use rooms_application::{
 use rooms_glowcap::Value;
 
 pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Result<Argument, String> {
-	let console = deployment::Console::configured();
+	let console = super::deployment::Console::configured();
 	move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
 		let session = current_session()

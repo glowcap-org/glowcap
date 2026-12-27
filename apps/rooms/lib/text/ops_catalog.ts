@@ -8,13 +8,13 @@ export const opsListenersShort = "Listeners";
 export const opsListenersLead = "Lists this server’s live listeners and lets you bring them up or down.";
 export const opsDiagnosticsLabel = "Inspect this server";
 export const opsDiagnosticsShort = "Inspect";
-export const opsDiagnosticsLead = "Lists what this server is holding.";
+export const opsDiagnosticsLead = "Shows what this server holds and its deployment.";
 export const opsIrcLabel = "IRC gateway";
 export const opsIrcShort = "IRC";
 export const opsIrcLead = "Bridges IRC channels into this server as ordinary rooms.";
 export const opsOperatorLabel = "Operator";
 export const opsOperatorShort = "Operator";
-export const opsOperatorLead = "Lists and changes the links, names and live connections this server has issued.";
+export const opsOperatorLead = "Manages links, names and live connections, and approves deployment repairs.";
 export const opsPeeringLabel = "Directory peering";
 export const opsPeeringShort = "Peering";
 export const opsPeeringLead = "Lists a durable room from another server here, for this connection.";
@@ -30,10 +30,6 @@ export const opsTraceLabel = "Live trace";
 export const opsTraceShort = "Trace";
 export const opsTraceLead =
 	"Publishes which peers this session talks to and what it does with them, direct messages included. Not the text of your messages.";
-/** Destinations in the operations navigation. */
-export const opsPaneListeners = "Listeners";
-export const opsPaneOperator = "Operator";
+/** Destinations in the operations navigation that no capability’s short name covers. */
 export const opsPageDeployment = "Deployment";
-export const opsPaneIrc = "IRC";
-export const opsPanePeering = "Peering";
 export const opsPaneVisualizer = "Visualizer";

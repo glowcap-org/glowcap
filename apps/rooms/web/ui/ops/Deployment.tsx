@@ -3,7 +3,8 @@
 //
 // The host's controller publishes a report and this page reads it. Nothing
 // here changes the deployment. An approval names one offer in one report, and
-// the controller answers it in a later one.
+// the controller answers it in a later one. A diagnostics link reads the same
+// page with nothing to approve.
 import { useEffect, useRef } from "react";
 import { type DeploymentFailure, useRoomsSession } from "../controller/session.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
@@ -35,7 +36,10 @@ function checked(at: number): string {
 	return copy.checked(day === dayToday ? time : copy.on(day, time));
 }
 
-export function Deployment({ selection }: { selection: string }) {
+export function Deployment({ selection }: {
+	/** The operator link that acts here, or null for a reader who only looks. */
+	selection: string | null;
+}) {
 	const session = useRoomsSession();
 	const watch = useDeploymentReport(selection, READ_MS);
 	const { report, lost, stale } = watch;
@@ -77,7 +81,7 @@ export function Deployment({ selection }: { selection: string }) {
 	}, [placed]);
 	const enabled = !stale && !pending;
 	async function request(node?: string) {
-		if (!report) return;
+		if (!report || selection === null) return;
 		const approval = node ? { request: report.revision, node } : report.active;
 		if (!approval) return;
 		if (
@@ -123,7 +127,7 @@ export function Deployment({ selection }: { selection: string }) {
 
 	/** The button that opens the review of one offer, and the review itself. */
 	function repair(node: string, title: string, rows: readonly Row[]) {
-		if (!report?.offers[node]) return null;
+		if (selection === null || !report?.offers[node]) return null;
 		const action = rows.length > 1 ? copy.reviewAll(rows.length) : copy.review;
 		const label = copy.reviewFor(action, title);
 		const asking = review?.request === report.revision && review.node === node;
@@ -260,15 +264,17 @@ export function Deployment({ selection }: { selection: string }) {
 										{resource(approved.node, report.target, report.conditions)}
 										{own && <StateTag row={own} />}
 									</span>
-									<div className="actions">
-										<Button
-											variant="quiet"
-											busy={!!pending?.withdrawing && !pending.notice}
-											onClick={() => void request()}
-										>
-											{copy.withdraw}
-										</Button>
-									</div>
+									{selection !== null && (
+										<div className="actions">
+											<Button
+												variant="quiet"
+												busy={!!pending?.withdrawing && !pending.notice}
+												onClick={() => void request()}
+											>
+												{copy.withdraw}
+											</Button>
+										</div>
+									)}
 								</div>
 								{own && <Reason row={own} />}
 								{doing.length > (own ? 1 : 0) && (
@@ -294,6 +300,7 @@ export function Deployment({ selection }: { selection: string }) {
 							repair={repair}
 							reviewing={review?.request === report.revision ? review.node : undefined}
 							approved={approved != null}
+							acts={selection !== null}
 							answer={answer}
 						/>
 						<Saved groups={groups} target={target} />

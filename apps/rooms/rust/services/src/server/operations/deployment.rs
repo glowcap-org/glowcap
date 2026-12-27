@@ -1,4 +1,5 @@
-//! A read-only mount carries the status file and a request socket.
+//! The deployment report a diagnostics or operator link reads, and the request
+//! only an operator link sends. A read-only mount carries the status file and a request socket.
 //! No Docker socket, deployment files or bot credentials enter the directory.
 use glowcap::Argument;
 use rooms_application::server::operations::operator::deployment::{MAX_VIEW, Request, is_review};
@@ -34,6 +35,7 @@ impl Console {
 			cached: RefCell::default(),
 		}
 	}
+	/// The latest report as JSON text, `null` when no controller publishes one.
 	pub(super) fn snapshot(&self) -> Result<Argument, String> {
 		let Some(root) = &self.root else {
 			return Ok("null".into());

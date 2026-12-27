@@ -140,4 +140,26 @@ export async function lateDeployment(
 	await page.waitForTimeout(100);
 	if (await page.locator(".toast").count() > 0) fail("a repair the host verified was announced as refused");
 	await show({ late: null });
+
+	// A diagnostics link reads the same page, before and after an approval, with
+	// nothing on it that would act.
+	const acts = page.locator("#late .deployment").getByRole("button", {
+		name: new RegExp(`${copy.review}|${copy.approve}|${copy.withdraw}`),
+	});
+	const readsOnly = async (shown: string) => {
+		await page.getByText(shown).waitFor().catch((error) => fail(`the page shows no "${shown}": ${error}`));
+		await acts.first().waitFor();
+		await page.click("#deploymentLook");
+		await acts.first().waitFor({ state: "detached" })
+			.catch((error) => fail(`a diagnostics link was offered a way to act: ${error}`));
+		await page.getByText(shown).waitFor();
+	};
+	await show({ late: "deployment" });
+	await readsOnly(copy.changes);
+	await page.getByText(copy.lookOnly).waitFor();
+	await page.click("#deploymentLook");
+	await page.getByText(copy.lookOnly).waitFor({ state: "detached" });
+	await page.click("#deploymentApprove");
+	await readsOnly(copy.approved);
+	await show({ late: null });
 }

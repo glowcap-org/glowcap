@@ -210,7 +210,7 @@ impl<'a> Run<'a> {
 		if let Err(error) = self.progress(change) {
 			self.report.observe(key, observed);
 			self.report
-				.fail(false, &Step::Deployment, &error, "Review the latest plan.");
+				.fail(false, &Step::Deployment, &error, "The latest plan shows what is left.");
 			return false;
 		}
 		true
@@ -384,10 +384,10 @@ pub(super) async fn once(
 			false,
 			&Step::Deployment,
 			&e,
-			if run.caller.expected_generation().is_some() {
-				"Review the latest plan."
-			} else {
-				"Check the configuration and deployment directory."
+			match run.caller {
+				Caller::Operator { .. } => "The latest plan shows what is left.",
+				Caller::Host { expected: Some(_), .. } => "Run configure again for a fresh plan.",
+				_ => "The host administrator can check the configuration and deployment directory.",
 			},
 		),
 	}

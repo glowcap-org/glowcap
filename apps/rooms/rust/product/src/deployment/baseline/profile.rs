@@ -52,7 +52,7 @@ impl Bot {
 			|| saved["watch_detail"] != "outline"
 			|| saved["workdir"] != workdir
 		{
-			return Err("Bot settings differ from the target. Check deployment overrides and restart the bot with the saved settings".into());
+			return Err("Bot settings differ from the target. The host administrator can check deployment overrides and restart the bot with the saved settings".into());
 		}
 		Ok(())
 	}

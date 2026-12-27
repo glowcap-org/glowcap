@@ -16,6 +16,11 @@
 
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
+import { OpsDoor } from "./Subpage.tsx";
+import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
+import { DeploymentStanding } from "./deployment/Standing.tsx";
+import { loadDeployment } from "../chunks.ts";
+import { deploymentLead } from "../../../lib/text/deployment.ts";
 import { InspectSection } from "./InspectSection.tsx";
 import {
 	inspectAdmission,
@@ -67,6 +72,14 @@ export function DiagnosticsPane({ rows }: { rows: readonly DiagnosticRow[] }) {
 			<OpsHead cap="diagnostics">
 				{inspectLead}
 			</OpsHead>
+			<OpsDoor
+				pane={paneForCap("diagnostics")}
+				page={DEPLOYMENT_PAGE}
+				icon="wrench"
+				lead={deploymentLead}
+				standing={<DeploymentStanding selection={null} />}
+				load={loadDeployment}
+			/>
 			{[
 				...INVENTORIES,
 				...unnamed.map((kind) => ({ kind, title: kind, lead: "", empty: "" })),

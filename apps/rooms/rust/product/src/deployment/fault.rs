@@ -1,5 +1,5 @@
 //! Why deployment work stopped, and who may read it. A sentence written in
-//! this module names no secret, so an operator's page can show it. An error
+//! this module names no secret, so the Deployment page can show it. An error
 //! from anywhere else can quote a capability link or a host path, so only the
 //! controller's own output carries it.
 use std::fmt;
@@ -11,7 +11,7 @@ pub(crate) enum Fault {
 	Foreign(Box<dyn std::error::Error>),
 }
 impl Fault {
-	/// The sentence an operator's page may show.
+	/// The sentence the Deployment page may show, to a diagnostics or operator link.
 	pub fn shown(&self) -> Option<&str> {
 		match self {
 			Self::Said(sentence) => Some(sentence),
@@ -46,7 +46,8 @@ impl From<&'static str> for Fault {
 	}
 }
 // Formatted context can contain paths, subprocess output or capabilities.
-// Only opt in to showing it when every field belongs in the operator view.
+// Only opt in to showing it when every field belongs on the Deployment page,
+// which a diagnostics link reads too.
 impl From<String> for Fault {
 	fn from(detail: String) -> Self {
 		Self::Foreign(detail.into())

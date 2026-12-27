@@ -11,8 +11,8 @@ pub fn pending(root: &Path) -> PathBuf {
 pub fn rebuilding(root: &Path) -> PathBuf {
 	root.join("console/reset-rebuild.json")
 }
-pub const INTERRUPTED: &str = "Reset is incomplete. Some data may already be gone. If the reset stopped, run configure --reset, review what remains and confirm the new preview.";
-pub const REBUILD: &str = "Rooms data was reset. If the base is down, run deployment up. Finish with configure --apply. Do not repeat the reset.";
+pub const INTERRUPTED: &str = "Reset is incomplete. Some data may already be gone. If the reset stopped, the host administrator can run configure --reset, review what remains and confirm the new preview.";
+pub const REBUILD: &str = "Rooms data was reset. The host administrator can finish with configure --apply, after deployment up if the base is down. The reset must not be repeated.";
 /// The on-disk transition is authoritative even if teardown failed between
 /// the rename and the directory sync, or the host never received its reply.
 #[derive(Clone, Copy, PartialEq, Eq)]

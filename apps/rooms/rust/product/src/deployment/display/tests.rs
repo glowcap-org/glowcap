@@ -10,7 +10,7 @@ fn render(report: &Value) -> String {
 #[test]
 fn plan_keeps_different_grants_and_groups_shared_work() {
 	let report = json!({
-		"summary":"Review pending changes before applying.",
+		"summary":"Changes are waiting for approval.",
 		"target":{"bots":{"desk":{"nickname":"scout","permission":"full","harness":"pi"}}},
 		"conditions":{
 			"owner":{"status":"current"},
@@ -36,7 +36,7 @@ fn plan_keeps_different_grants_and_groups_shared_work() {
 #[test]
 fn show_the_manager_session_by_nickname_and_selectable_key() {
 	let text = render(&json!({
-		"summary":"Review pending changes before applying.",
+		"summary":"Changes are waiting for approval.",
 		"target":{"bots":{"desk":{"nickname":"scout"}}},
 		"conditions":{
 			"session/desk":{"status":"pending","messages":["Prepare the bot session"]},
@@ -101,7 +101,7 @@ fn reset_instructions_keep_the_complete_confirmation() {
 #[test]
 fn summarize_a_whole_bot_but_keep_standalone_membership_repairs() {
 	let mut report = json!({
-		"summary":"Review pending changes before applying.",
+		"summary":"Changes are waiting for approval.",
 		"target":{"bots":{"desk":{"nickname":"scout"}}},
 		"conditions":{
 			"session/desk":{"status":"pending","messages":["Prepare the bot session"]},

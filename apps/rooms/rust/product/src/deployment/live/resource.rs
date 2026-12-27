@@ -103,7 +103,7 @@ impl Step {
 			Self::Session(_) | Self::Agent(_) => "Check the member session and active turns.",
 			Self::Operation(..) => "Check the directory capability and recipient session.",
 			Self::Control(..) => "Check the bot operator link and recipient session.",
-			Self::Stop(_) => "Inspect active work before stopping this bot.",
+			Self::Stop(_) => "The host administrator can stop this bot once its active work is checked.",
 			Self::Remove(_) => "Review removal on the host.",
 		}
 	}

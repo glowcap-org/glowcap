@@ -1,4 +1,6 @@
 // Operator reports keep names scoped and incomplete work visible.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
 	advance,
 	failed,
@@ -14,13 +16,15 @@ import { inventory } from "../../web/ui/ops/deployment/inventory.ts";
 import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
 import { opsAddressOf } from "../../web/ui/ops/address.ts";
 import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/ops/panes.ts";
+import { Plan } from "../../web/ui/ops/deployment/Plan.tsx";
 import { deployment as copy } from "../../lib/text/deployment.ts";
 import { assert, assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
 function fixture() {
+	// A copy, so a test that edits its report leaves the next one's alone.
 	const report = parseReport({
-		...review,
+		...structuredClone(review),
 		revision: "a".repeat(32),
 		updated: 1,
 		summary: "",
@@ -487,4 +491,34 @@ Deno.test("each glowcap call the page gives the host is one the configuration gu
 	const calls = copy.changeSteps.flatMap(({ command }) => command.match(/glowcap [^|)]*[^|) ]/g) ?? []);
 	assertEquals(calls.length, copy.changeSteps.length);
 	for (const call of calls) assert(given.has(call), `the guide has no ${call}`);
+});
+
+Deno.test("a reader who cannot act on what needs attention is told who can", () => {
+	const report = fixture();
+	// Every check settled but the one in trouble, so the hint answers to it alone.
+	const failing = (key: string, message: string): Report["conditions"] => ({
+		...Object.fromEntries(
+			Object.entries(report.conditions).map((
+				[at, row],
+			) => [at, { ...row, status: "current" as const, messages: [], needs: [] }]),
+		),
+		[key]: { ...report.conditions.owner, status: "failed", messages: [message], needs: [] },
+	});
+	const conditions = failing("room/desk", "Room is gone");
+	const page = (acts: boolean, failed: Report["conditions"] = conditions) =>
+		renderToStaticMarkup(createElement(Plan, {
+			groups: branches(report.target, failed),
+			conditions: failed,
+			repair: () => null,
+			reviewing: undefined,
+			approved: false,
+			acts,
+			answer: () => null,
+		}));
+	assert(page(false).includes("Room is gone"), "the failed room is not drawn");
+	assert(page(false).includes(copy.lookOnlyProblems), "a diagnostics reader is not told who can act");
+	assert(!page(true).includes(copy.lookOnlyProblems), "an operator is told to find an operator");
+	const stop = failing("stop/off", "Stop failed");
+	assert(page(false, stop).includes("Stop failed"), "the failed stop is not drawn");
+	assert(!page(false, stop).includes(copy.lookOnlyProblems), "an operator is named for the host's own work");
 });

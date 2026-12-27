@@ -32,7 +32,7 @@ fn public_members(members: &serde_json::Value) -> bool {
 			})
 		})
 }
-// The operator can read the proposal as JSON. A new host-only setting must
+// A diagnostics or operator link can read the proposal as JSON. A new host-only setting must
 // not silently become part of an existing directory contract.
 fn public_target(target: &serde_json::Value) -> bool {
 	use serde_json::Value;
@@ -75,7 +75,7 @@ fn public_target(target: &serde_json::Value) -> bool {
 			})
 }
 
-/// New host fields stay private until the operator contract includes them.
+/// New host fields stay private until the review contract includes them.
 pub fn is_review(view: &serde_json::Value) -> bool {
 	view["format"] == REVIEW_FORMAT
 		&& public_target(&view["target"])

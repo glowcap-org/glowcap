@@ -2,14 +2,14 @@
 import { opsPageDeployment } from "./ops_catalog.ts";
 
 export const deploymentLead =
-	"The rooms and bots this host is set up to run, what has changed since, and the repairs you can approve.";
+	"The rooms and bots this host is set up to run, what has changed since, and the repairs an operator can approve.";
 const rooms = "glowcap apps rooms deployment";
 const configure = `${rooms} configure --dir "$PWD"`;
 export const deployment = {
 	title: opsPageDeployment,
 	report: "the deployment report",
 	withdraw: "Withdraw approval",
-	stopping: "You can withdraw it before the next change. Work already in progress can finish.",
+	stopping: "An operator can withdraw the approval before the next change. Work already in progress can finish.",
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
@@ -25,7 +25,7 @@ export const deployment = {
 		"This directory has no report. After the host saves a change, it returns with the controller’s next check. If no controller is running, ask the host administrator to connect one.",
 	expired: "Rooms checked the deployment again. Review the latest changes before approving.",
 	interrupted: "The report stopped updating, so this review closed. Review the changes again once it is back.",
-	stale: "Last known state. Check the host controller before making changes.",
+	stale: "Last known state. Ask the host administrator to check the controller.",
 	checked: (when: string) => `Last checked ${when}`,
 	on: (day: string, time: string) => `${day} at ${time}`,
 	noReport: "No report",
@@ -36,6 +36,8 @@ export const deployment = {
 	approved: "Approved repair",
 	attention: "Needs attention",
 	changes: "Changes to review",
+	lookOnly: "Repairs here need an operator’s approval.",
+	lookOnlyProblems: "Acting on these takes an operator or the host administrator.",
 	affected: (count: number) => count === 1 ? "1 item depends on this" : `${count} items depend on this`,
 	reviewAll: (count: number) => `Review all ${count}`,
 	reviewFor: (action: string, name: string) => `${action}: ${name}`,
@@ -62,7 +64,7 @@ export const deployment = {
 	saved: "Saved configuration",
 	change: "Change the configuration",
 	changeWhere:
-		"This page can restore what is saved. To save something different, the host administrator runs these commands on the host, in one terminal, from the deployment directory.",
+		"From this page, an operator can restore what is saved. To save something different, the host administrator runs these commands on the host, in one terminal, from the deployment directory.",
 	copyCommand: (command: string) => `Copy ${command}`,
 	changeGuide: {
 		text: "Open the configuration guide",
@@ -85,7 +87,7 @@ export const deployment = {
 		{
 			say: "To stop or remove a bot, or if no controller is running, print the plan.",
 			note:
-				"If nothing is blocked, it ends with the command that applies the whole plan. For any other change, review it on this page after the controller’s next check.",
+				"If there is something to apply and nothing is blocked, it ends with the command that applies the whole plan. Any other change appears on this page after the controller’s next check, for an operator to review.",
 			command: configure,
 		},
 	],
@@ -110,7 +112,7 @@ export const deployment = {
 	absent: "Absent",
 	offline: "Offline",
 	removal: "The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data.",
-	forget: "The bot is gone. Apply the plan on the host to clear its management record.",
+	forget: "The bot is gone. The host administrator can apply the plan to clear its management record.",
 	removalDone: "The local bot is gone. Independently issued access and backups can still exist.",
 	access: "Session access",
 	botControl: "The operator link covers all of this bot’s turns.",

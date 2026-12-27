@@ -279,9 +279,10 @@ impl<D: Deadline> OperationsReader<D> {
 			)
 			.await
 	}
+	/// The deployment report, which a diagnostics or operator link reads.
 	pub async fn deployment_snapshot(&self) -> Result<String, Error> {
-		if self.kind.is_some() {
-			return Err(loam::refusal("not an operator interface").into());
+		if !matches!(self.kind, None | Some(Kind::Diagnostics)) {
+			return Err(loam::refusal("not a deployment report interface").into());
 		}
 		let raw = self
 			.call(rooms_application::server::operations::operator::verbs::DEPLOYMENT, &[])

@@ -323,6 +323,21 @@ async fn scenario() {
 			.await
 			.contains("diagnostics has no method list")
 	);
+	// It reads the deployment report and has no way to ask for a repair.
+	assert_eq!(
+		session.send(&inspect, "deploymentSnapshot", &[]).await.unwrap(),
+		Argument::String("null".into())
+	);
+	assert!(
+		refused(
+			&session,
+			&inspect,
+			"requestDeployment",
+			&[Argument::String("{}".into())]
+		)
+		.await
+		.contains("diagnostics has no method requestDeployment")
+	);
 
 	via_keyed.close(PendingWork::Cancel).await.unwrap();
 	session.close(PendingWork::Cancel).await.unwrap();

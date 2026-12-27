@@ -61,7 +61,8 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	let names: &[&str] = match kind {
 		None => &[verbs::SNAPSHOT, verbs::PREVIEW_FORGET_ROOMS, verbs::DEPLOYMENT],
 		Some(Kind::Listeners) => &["list"],
-		Some(Kind::Diagnostics | Kind::IrcGateway) => &["snapshot"],
+		Some(Kind::Diagnostics) => &["snapshot", verbs::DEPLOYMENT],
+		Some(Kind::IrcGateway) => &["snapshot"],
 		Some(Kind::IrcConnection) => &["describe"],
 		Some(Kind::Trace) => return Err(refuse("trace inspection uses the session publisher")),
 		Some(Kind::Peering) if coordinate.role == custody::Role::PublicationLease => {
