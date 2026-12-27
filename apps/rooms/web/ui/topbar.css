@@ -276,6 +276,12 @@ a.ops-nav-item:focus-visible {
 	font-weight: 700;
 	line-height: 20px;
 }
+/* As tall as the large controls beside it, for a finger. */
+@media (max-width: 820px) {
+	.ops-nav {
+		min-height: var(--icon-button-large);
+	}
+}
 /* The panes take a row of their own, the whole width of it, under a title that
    keeps the first row with Settings. Every wider window has room for all of
    them beside the title, with the rail open or away. */
