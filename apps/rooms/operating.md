@@ -139,7 +139,7 @@ locator while the others print.
 | Name | Prints | Grants |
 | --- | --- | --- |
 | `admin-listeners` | `ROOMS-ADMIN-LISTENERS` | List the server's listeners, bring one up on a transport it can realize, take one down |
-| `diagnostics` | `ROOMS-DIAGNOSTICS` | Inspect: the names the directory holds and its recent failures |
+| `diagnostics` | `ROOMS-DIAGNOSTICS` | Inspect: the names the directory holds, its recent failures, and the saved deployment with its private room names, bot projects and who controls each bot |
 | `operator` | `ROOMS-OPERATOR` | Issue, recover, and revoke every local room's manager and moderator links, forget a room, and use the lists and bulk removal on the Operator page |
 | `peering` | `ROOMS-PEERING` | List a durable room from another directory |
 | `irc` | `ROOMS-IRC` | Open IRC networks and bridge channels as rooms |

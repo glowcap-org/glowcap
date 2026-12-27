@@ -30,7 +30,8 @@ export { DIRECTORY } from "./protocol_data.ts";
  * created only when the process is started with `--capabilities=diagnostics`. Holding that swiss is the
  * capability: a client fetches it the same way it fetches `directory`, then
  * sends `snapshot` and gets the names this directory holds, as
- * `[kind, name, note]` rows. It does not return live room references.
+ * `[kind, name, note]` rows, or `deploymentSnapshot` and gets the host
+ * controller's report. It does not return live room references.
  *
  * Because its holder is the Rooms operator, the rows include every room the
  * directory holds, private ones by their label with their occupants: a private

@@ -286,7 +286,7 @@ export function Deployment({ selection }: {
 										))}
 									</ul>
 								)}
-								{selection !== null && <p className="hint guidance">{copy.stopping}</p>}
+								<p className="hint guidance">{copy.stopping}</p>
 								{answer(approved.node)}
 							</div>
 						</div>

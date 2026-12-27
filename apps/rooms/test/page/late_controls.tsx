@@ -186,8 +186,10 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	const [covered, setCovered] = useState(false);
 	// Each pane is another Operator link, so it starts with no request of its own.
 	const [selection] = useState(() => crypto.randomUUID());
+	const [looks, setLooks] = useState(false);
 	const verified = useRef(false);
 	const failing = useRef(false);
+	const approved = useRef(false);
 	const [session] = useState(() => {
 		const ready = Object.fromEntries(
 			Object.entries(deploymentReview.conditions).map((
@@ -199,7 +201,8 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 				failing.current ? Promise.reject(new Error("the link dropped")) : Promise.resolve({
 					...deploymentReview,
 					conditions: { ...ready, "bot/desk": { ...ready["bot/desk"], status: "pending" } },
-					offers: { "bot/desk": true },
+					offers: approved.current ? {} : { "bot/desk": true },
+					...(approved.current ? { active: { request: "b".repeat(32), node: "bot/desk" } } : {}),
 					receipts: verified.current ? [{ request: "a".repeat(32), node: "bot/desk", verified: true }] : [],
 					revision: "a".repeat(32),
 					updated: Date.now(),
@@ -215,11 +218,15 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	});
 	return (
 		<RoomsSessionProvider value={session}>
-			<Surface shown={!covered}>{open && <Deployment selection={selection} />}</Surface>
+			<Surface shown={!covered}>{open && <Deployment selection={looks ? null : selection} />}</Surface>
 			<button type="button" id="deploymentCover" onClick={() => setCovered((held) => !held)}>Cover</button>
 			<button type="button" id="deploymentLeave" onClick={() => setOpen((shown) => !shown)}>Leave</button>
 			<button type="button" id="deploymentFail" onClick={() => void (failing.current = !failing.current)}>
 				Fail
+			</button>
+			<button type="button" id="deploymentLook" onClick={() => setLooks((held) => !held)}>Look</button>
+			<button type="button" id="deploymentApprove" onClick={() => void (approved.current = true)}>
+				Approve it
 			</button>
 			<button type="button" id="deploymentVerify" onClick={() => void (verified.current = true)}>Verify</button>
 		</RoomsSessionProvider>

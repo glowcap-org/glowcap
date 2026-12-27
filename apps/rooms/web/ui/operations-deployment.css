@@ -283,6 +283,9 @@
 .deployment .ops-kind-group {
 	gap: var(--gap-group);
 }
+.deployment .guidance + .ops-kind-group {
+	margin-block-start: var(--gap-row);
+}
 .deployment .ops-kind-group + .ops-kind-group {
 	margin-top: var(--gap-group);
 	padding-top: var(--gap-section);
