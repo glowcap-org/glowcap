@@ -92,7 +92,7 @@ pub fn checkCAbiResolve(
             try appendViolation(gpa, violations, "{s}: `{s}` must be a string", .{ contract_path, key });
         }
     }
-    for ([_][]const u8{ "max_tarball_bytes", "max_sums_bytes" }) |key| {
+    for ([_][]const u8{ "max_tarball_bytes", "max_sums_bytes", "stall_seconds" }) |key| {
         const v = getField(parsed.value, key) orelse {
             try appendViolation(gpa, violations, "{s}: missing `{s}`", .{ contract_path, key });
             continue;

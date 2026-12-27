@@ -31,7 +31,16 @@ fail() {
     exit 1
 }
 
-for tool in curl tar; do
+# The standalone installer cannot read the checkout's release contract.
+# The silent-mirror test checks this value against it.
+stall_seconds=60
+
+# Keep -q first so .curlrc cannot change the output or transport policy.
+fetch() {
+    curl -q -gfsSL --proto-redir '=https' --connect-timeout "$stall_seconds" --speed-limit 1 --speed-time "$stall_seconds" "$@"
+}
+
+for tool in curl tar awk; do
     command -v "$tool" > /dev/null 2>&1 || fail "needs $tool"
 done
 if command -v sha256sum > /dev/null 2>&1; then
@@ -96,8 +105,8 @@ else
     listing="$api"
     page=1
     while :; do
-        curl -fsSL --proto-redir '=https' -H 'Accept: application/vnd.github+json' \
-            -D "$work/headers" -o "$work/releases" "$listing" ||
+        fetch -H 'Accept: application/vnd.github+json' \
+            -D "$work/headers" -o "$work/releases" -- "$listing" ||
             fail "could not reach the release listing; check the network, or set GLOWCAP_VERSION"
         public_versions "$work/releases" >> "$work/versions" || fail "invalid release listing"
         grep -Eiq '^link:.*;[[:space:]]*rel="next"' "$work/headers" || break
@@ -111,19 +120,20 @@ else
     version="$(tail -n 1 "$work/ordered")"
     [ -n "$version" ] || fail "the release listing names no supported public release"
 fi
-echo "$version" | grep -Eq '^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail "unexpected version: $version"
+printf '%s\n' "$version" | awk 'NR != 1 || !/^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ { exit 1 }' ||
+    fail "unexpected version: $version"
 tag="v$version"
 archive="glowcap-$tag-$target.tar.gz"
 echo "glowcap install: $tag for $target from $base/$tag"
 
 # The checksum file is small and lists every archive of the release, so it
 # tells a missing release apart from a missing platform before the download.
-curl -fsSL --proto-redir '=https' -o "$work/SHA256SUMS" "$base/$tag/SHA256SUMS" ||
+fetch -o "$work/SHA256SUMS" -- "$base/$tag/SHA256SUMS" ||
     fail "could not download $base/$tag/SHA256SUMS; the release may not exist, or the network is unreachable"
-expected="$(grep " $archive\$" "$work/SHA256SUMS" | cut -d ' ' -f 1)"
+expected="$(awk -v archive="$archive" 'NF == 2 && $2 == archive { print $1 }' "$work/SHA256SUMS")"
 [ -n "$expected" ] || fail "release $tag has no product for $target; its SHA256SUMS does not list $archive"
 echo "glowcap install: downloading $archive"
-curl -fsSL --proto-redir '=https' -o "$work/$archive" "$base/$tag/$archive" ||
+fetch -o "$work/$archive" -- "$base/$tag/$archive" ||
     fail "could not download $base/$tag/$archive"
 actual="$(digest "$work/$archive")"
 [ "$actual" = "$expected" ] || fail "checksum mismatch for $archive: expected $expected, downloaded $actual"
