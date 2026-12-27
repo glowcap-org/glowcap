@@ -177,7 +177,7 @@ impl Report {
 				"Apply the plan on the host to clear the records of removed bots."
 			}
 		} else {
-			"Review pending changes before applying."
+			"Changes are waiting for approval."
 		};
 		let failure = self
 			.conditions

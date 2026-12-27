@@ -210,7 +210,7 @@ impl<'a> Run<'a> {
 		if let Err(error) = self.progress(change) {
 			self.report.observe(key, observed);
 			self.report
-				.fail(false, &Step::Deployment, &error, "Review the latest plan.");
+				.fail(false, &Step::Deployment, &error, "The latest plan shows what is left.");
 			return false;
 		}
 		true

@@ -206,7 +206,7 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 					receipts: verified.current ? [{ request: "a".repeat(32), node: "bot/desk", verified: true }] : [],
 					revision: "a".repeat(32),
 					updated: Date.now(),
-					summary: "1 item needs attention.",
+					summary: "Changes are waiting for approval.",
 				}),
 			runOperatorInventoryAction: (_selection, request) => request(),
 			requestDeployment: () =>
