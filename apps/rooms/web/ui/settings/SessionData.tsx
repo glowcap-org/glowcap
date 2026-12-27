@@ -7,7 +7,7 @@
 // lead says so once so nobody exports a file expecting their history in it.
 
 import { useEffect, useRef, useState } from "react";
-import { sessionStateFile, sessionStateSaved } from "../../../lib/text/settings.ts";
+import { sessionStateFile, sessionStateSaved } from "../../../lib/text/settings_panels.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";

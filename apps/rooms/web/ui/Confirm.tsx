@@ -24,6 +24,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
+import { focusHomeOf, returnFocus } from "./focus.ts";
 
 export function Confirm(
 	{
@@ -75,22 +76,20 @@ export function Confirm(
 	// this question and draws it again after. Read while this first renders,
 	// because a site that swaps removes the act in the same commit that puts
 	// this in, and by the time an effect runs the focus it held is gone.
-	const [opener] = useState(() => {
-		const active = document.activeElement;
-		return { element: active, id: active instanceof HTMLElement ? active.id : "" };
-	});
+	const [home] = useState(() => focusHomeOf(document.activeElement));
 	useEffect(() => {
 		if (focusOnMount) keepButton.current?.focus();
 	}, [focusOnMount]);
-	const back = () => {
-		onKeep();
-		const { element, id } = opener;
+	// However the question ends, focus does not end with it. The frame lets the
+	// control that asked come back first.
+	const gone = useRef(onOpenerGone);
+	gone.current = onOpenerGone;
+	useEffect(() => () => {
 		requestAnimationFrame(() => {
-			const target = element?.isConnected ? element : id === "" ? null : document.getElementById(id);
-			if (target instanceof HTMLElement && !(target as HTMLButtonElement).disabled) target.focus();
-			else onOpenerGone?.();
+			if (!returnFocus(home)) gone.current?.();
 		});
-	};
+	}, [home]);
+	const back = onKeep;
 	return (
 		<div
 			id={id}

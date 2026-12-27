@@ -23,7 +23,7 @@ import {
 	recoveryRestoring,
 	recoverySpentListed,
 	recoveryUseCurrent,
-} from "../../lib/text/settings.ts";
+} from "../../lib/text/settings_panels.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { attributes, pressState } from "../support/markup.ts";

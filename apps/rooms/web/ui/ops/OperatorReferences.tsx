@@ -15,146 +15,142 @@
 // beside a kind is drawn only while the page holds every matching row. Over
 // more than a page it would be counting what was sent.
 
-import type { ReactNode } from "react";
 import type { OperatorReferenceRow } from "../../../lib/operator.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { Button } from "../Button.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
-import { SectionTitle } from "./Section.tsx";
-import { OperatorSweep } from "./OperatorSweep.tsx";
+import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx";
+import { useRoomsSession } from "../controller/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {
+	referenceKindLabels,
 	referenceRelease,
+	referenceReleaseAsk,
 	referenceReleaseEffect,
 	referencesEmpty,
-	referencesForeignRoom,
 	referencesLead,
-	referencesLine,
-	referencesMembership,
-	referencesOfferedInbox,
-	referencesPendingPeering,
-	referencesRegistration,
 	referencesSearchFor,
-	referencesSignalExchange,
-	referencesSignaling,
 	referencesSweepEffect,
 	referencesSweepSubject,
 	referencesTitle,
-	referencesUpload,
 } from "../../../lib/text/ops.ts";
-import { operatorReferenceMember, operatorSweepRelease, operatorSweepReleased } from "../../../lib/text/operator.ts";
+import {
+	askingAbout,
+	operatorReferenceMember,
+	operatorSweepRelease,
+	operatorSweepReleased,
+} from "../../../lib/text/operator.ts";
 
 /** Every kind the directory can hold, in the order an operator reads them:
  * what people are in, what they are talking through, then the plumbing that
  * carries names and connections. */
-const REFERENCE_KINDS: readonly { kind: OperatorReferenceRow["kind"]; label: string }[] = [
-	{ kind: "membership", label: referencesMembership },
-	{ kind: "line", label: referencesLine },
-	{ kind: "upload", label: referencesUpload },
-	{ kind: "foreign-room", label: referencesForeignRoom },
-	{ kind: "pending-peering", label: referencesPendingPeering },
-	{ kind: "registration", label: referencesRegistration },
-	{ kind: "offered-inbox", label: referencesOfferedInbox },
-	{ kind: "signaling", label: referencesSignaling },
-	{ kind: "signal-exchange", label: referencesSignalExchange },
+const REFERENCE_KINDS: readonly OperatorReferenceRow["kind"][] = [
+	"membership",
+	"line",
+	"upload",
+	"foreign-room",
+	"pending-peering",
+	"registration",
+	"offered-inbox",
+	"signaling",
+	"signal-exchange",
 ];
+
+const WORDS: InventoryWords = {
+	title: referencesTitle,
+	lead: referencesLead,
+	empty: referencesEmpty,
+	sweep: {
+		act: operatorSweepRelease,
+		past: operatorSweepReleased,
+		subject: referencesSweepSubject,
+		effect: referencesSweepEffect,
+	},
+};
 
 /** The key the kind filter's wait and refusal are kept under. Named here, where
  * the answer is drawn, and used by the pane that presses it. */
 export const referencesFilterKey = "references:filter";
 
 export function OperatorReferences(
-	{ inventory, onFilter, acts, more, scopeReady }: {
+	{ inventory, onFilter, acts, scopeReady }: {
 		inventory: RoomsOperatorState;
 		/** Ask the directory for one kind alone. */
 		onFilter(kind: OperatorReferenceRow["kind"]): void;
 		acts: OperatorActs;
-		more: ReactNode;
 		scopeReady: boolean;
 	},
 ) {
+	const session = useRoomsSession();
 	const activity = useOperatorActivity();
 	const rows = inventory.references;
-	const total = inventory.totals.references;
+	const whole = rows.length === inventory.totals.references;
 	return (
-		<section className="ops-section" id="operatorReferences">
-			<SectionTitle count={total}>{referencesTitle}</SectionTitle>
-			<div className="group well">
-				<p className="hint guidance">{referencesLead}</p>
-				{acts.refusal(referencesFilterKey)}
-				{rows.length === 0
-					? <p className="empty">{referencesEmpty}</p>
-					: REFERENCE_KINDS.map(({ kind, label }) => {
-						const whole = rows.length === total;
-						const held = rows.filter((row) => row.kind === kind);
-						if (held.length === 0) return null;
-						return (
-							<div className="ops-kind-group" key={kind} data-kind={kind}>
-								<p className="ops-kind-head">
-									<Button
-										variant="link"
-										busy={acts.busy(referencesFilterKey)}
-										disabled={activity.sweeping}
-										title={referencesSearchFor(label.toLowerCase())}
-										onClick={() => onFilter(kind)}
-									>
-										{label}
-									</Button>
-									{whole && <span className="ops-kind-count">{held.length}</span>}
-								</p>
-								<ul className="entries">
-									{held.map((row) => {
-										const key = `reference:${row.id}`;
-										return (
-											<li className="entry" key={row.id}>
-												<div className="entry-head">
-													{
-														/* Under a kind's own heading the row leads with what
-													    tells it from its siblings (the room it is in, or
-													    the member who holds it) rather than repeating the
-													    kind in every line. */
-													}
-													<span className="entry-name">
-														{row.room !== ""
-															? row.room
-															: row.member !== ""
-															? row.member
-															: row.owner}
-													</span>
-													{row.room !== "" && row.member !== "" && (
-														<span className="entry-meta">
-															{operatorReferenceMember(row.member)}
-														</span>
-													)}
-													<div className="actions">
-														{acts.asker(key, "Release…")}
-													</div>
-												</div>
-												<p className="hint">{row.detail}</p>
-												{acts.confirm(
+		<OperatorInventory
+			id="operatorReferences"
+			category="references"
+			words={WORDS}
+			state={inventory}
+			acts={acts}
+			scopeReady={scopeReady}
+			before={acts.refusal(referencesFilterKey)}
+		>
+			{REFERENCE_KINDS.map((kind) => {
+				const label = referenceKindLabels[kind];
+				const held = rows.filter((row) => row.kind === kind);
+				if (held.length === 0) return null;
+				return (
+					<div className="ops-kind-group" key={kind} data-kind={kind}>
+						<p className="ops-kind-head">
+							<Button
+								variant="link"
+								busy={acts.busy(referencesFilterKey)}
+								disabled={activity.sweeping}
+								title={referencesSearchFor(label.toLowerCase())}
+								onClick={() => onFilter(kind)}
+							>
+								{label}
+							</Button>
+							{whole && <span className="ops-kind-count">{held.length}</span>}
+						</p>
+						<ul className="entries">
+							{held.map((row) => {
+								const key = `reference:${row.id}`;
+								// Under a kind's own heading the row leads with what tells it
+								// from its siblings: the room it is in, or the member who
+								// holds it.
+								const name = row.room !== "" ? row.room : row.member !== "" ? row.member : row.owner;
+								return (
+									<li className="entry" key={row.id}>
+										<div className="entry-head">
+											<span className="entry-name">{name}</span>
+											{row.room !== "" && row.member !== "" && (
+												<span className="entry-meta">
+													{operatorReferenceMember(row.member)}
+												</span>
+											)}
+											<div className="actions">
+												{acts.asker(
 													key,
-													referenceReleaseEffect,
-													referenceRelease,
-													() => acts.session.releaseOperatorReference(row.id),
+													referenceReleaseAsk,
+													askingAbout(referenceReleaseAsk, name),
 												)}
-											</li>
-										);
-									})}
-								</ul>
-							</div>
-						);
-					})}
-				{more}
-				<OperatorSweep
-					scopeReady={scopeReady}
-					category="references"
-					act={operatorSweepRelease}
-					past={operatorSweepReleased}
-					subject={referencesSweepSubject}
-					effect={referencesSweepEffect}
-					inventory={inventory}
-				/>
-			</div>
-		</section>
+											</div>
+										</div>
+										<p className="hint">{row.detail}</p>
+										{acts.confirm(key, {
+											say: referenceReleaseEffect,
+											label: referenceRelease,
+											request: () => session.releaseOperatorReference(row.id),
+											about: name,
+										})}
+									</li>
+								);
+							})}
+						</ul>
+					</div>
+				);
+			})}
+		</OperatorInventory>
 	);
 }

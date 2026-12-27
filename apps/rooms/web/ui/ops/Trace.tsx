@@ -14,7 +14,7 @@ import { useRoomsController } from "../controller/browser.ts";
 import { Said } from "../Said.tsx";
 import type { TracePublishState } from "./capabilities.ts";
 import { OpsHead } from "./Head.tsx";
-import { SectionTitle } from "./Section.tsx";
+import { Section } from "./Section.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 
 export function TracePane({ state }: { state: TracePublishState | null }) {
@@ -24,24 +24,26 @@ export function TracePane({ state }: { state: TracePublishState | null }) {
 	return (
 		<div className="ops-pane">
 			<OpsHead cap="trace">{traceLead(publisher)}</OpsHead>
-			<section className="ops-section">
-				<SectionTitle id="traceNowLegend">{traceNowTitle}</SectionTitle>
-				<div className="group well" role="group" aria-labelledby="traceNowLegend">
-					<dl className="dirfacts">
-						<dt>{traceEndpointLabel}</dt>
-						<dd>{state.url}</dd>
-						<dt>{tracePublishing}</dt>
-						<dd
-							id="tracePublishing"
-							data-connected={String(state.connected)}
-							data-refusal={state.refusal ?? undefined}
+			<Section title={traceNowTitle}>
+				<dl className="dirfacts">
+					<dt>{tracePublishing}</dt>
+					<dd
+						id="tracePublishing"
+						data-connected={String(state.connected)}
+						data-refusal={state.refusal ?? undefined}
+					>
+						<span
+							className="tag"
+							data-tone={state.connected ? undefined : state.refusal != null ? "warn" : "quiet"}
 						>
 							{state.connected ? traceOn : state.refusal != null ? traceRefused : traceReconnecting}
-						</dd>
-					</dl>
-					{state.refusal != null && <Said id="traceRefusal" kind="failure">{state.refusal}</Said>}
-				</div>
-			</section>
+						</span>
+					</dd>
+					<dt>{traceEndpointLabel}</dt>
+					<dd id="traceEndpoint">{state.url}</dd>
+				</dl>
+				{state.refusal != null && <Said id="traceRefusal" kind="failure">{state.refusal}</Said>}
+			</Section>
 		</div>
 	);
 }

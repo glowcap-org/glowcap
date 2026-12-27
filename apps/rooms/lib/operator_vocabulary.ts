@@ -38,3 +38,12 @@ export function isOperatorReferenceKind(value: unknown): value is OperatorRefere
 export function operatorSearchHasWords(search: string): boolean {
 	return /[^\p{White_Space}]/u.test(search);
 }
+/** Whether `category`'s list is cut down by what the reader asked for: the
+ * search, or for references the kind. A sweep is offered only over such a
+ * list, and an empty one says nothing matched. */
+export function narrowed(
+	category: OperatorCategory,
+	{ search, referenceKind }: { search: string; referenceKind: OperatorReferenceKind | null },
+): boolean {
+	return operatorSearchHasWords(search) || (category === "references" && referenceKind != null);
+}

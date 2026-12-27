@@ -16,12 +16,17 @@ import {
 	opsEditCapabilitySet,
 	opsIndex,
 	opsIrcBridgesWhat,
+	opsListenersLoading,
 	opsMintedWithFlag,
 	opsNeedsAdmin,
 	opsNotFoundSaid,
 	opsNotFoundTitle,
 	opsNothingHeld,
-	opsPanesSentence,
+	opsPagesLabel,
+	opsPagesSaid,
+	opsPanePart,
+	opsPeeredRoomsLoading,
+	opsVisualizerStatusLoading,
 } from "../../../lib/text/ops.ts";
 import { Link, useNavigate } from "react-router";
 import { useShallow } from "zustand/react/shallow";
@@ -35,12 +40,11 @@ import { operationsTitle } from "../../../lib/text/settings.ts";
 import { loadIrcPane, loadListenersPane, loadOpsPane, loadPeeringPane, loadTracePane, prefetch } from "../chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
-import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, panesHeld } from "./panes.ts";
+import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, paneForCap, panesHeld } from "./panes.ts";
 import { useSessionPermission } from "../hooks.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { DeferredSurface } from "../Loading.tsx";
-import { opsListenersLoading, opsPeeredRoomsLoading, opsVisualizerStatusLoading } from "../../../lib/text/ops.ts";
 
 const ListenersPane = lazy(() => loadListenersPane());
 const GatewayPane = lazy(() => loadIrcPane());
@@ -64,8 +68,8 @@ function HeldPane(
 		prefetch(() => loadOpsPane(id));
 	}, [id]);
 	return (
-		<div id={panelId} className="ops-panel card-plane">
-			<ErrorBoundary part={`${what} pane`}>
+		<div id={panelId} className="card-plane">
+			<ErrorBoundary part={opsPanePart(paneForCap(id).label)}>
 				{!ready && unread
 					? <OpsUnread cap={id} what={what} />
 					: (
@@ -172,11 +176,10 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 							   who had just mistyped one to read four more and retype the
 							   right one. */
 						}
-						<p className="hint">
-							{opsPanesSentence(
-								OPS_PANES.map((face) => <Link key={face.id} to={opsAddress(face)}>{face.label}</Link>),
-							)}
-						</p>
+						<p className="hint">{opsPagesSaid}</p>
+						<nav className="actions" aria-label={opsPagesLabel}>
+							{OPS_PANES.map((face) => <Link key={face.id} to={opsAddress(face)}>{face.label}</Link>)}
+						</nav>
 						<div className="actions">
 							<Button
 								variant="quiet"
@@ -206,7 +209,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 					</HeldPane>
 				)}
 				{open && pane?.id === "operator" && (
-					<div id="operatorOpsPanel" className="ops-panel card-plane" data-arrival="fade">
+					<div id="operatorOpsPanel" className="card-plane" data-arrival="fade">
 						<OperatorPane
 							page={under}
 							operatorHeld={held.operator}

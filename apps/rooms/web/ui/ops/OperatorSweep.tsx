@@ -14,24 +14,30 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+	type Counted,
 	operatorSweepNoProgress,
 	opsSweepKeep,
 	sweepAction,
 	sweepConfirmation,
 	sweepDone,
 	sweepLeft,
+	sweepProgress,
 	sweepRefused,
+	sweepStop,
 	sweepStopped,
+	sweepStopping,
 } from "../../../lib/text/ops.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
-import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
+import { asking } from "../../../lib/text/operator.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
 import { type OperatorSweepPlan, useRoomsSession } from "../controller/session.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
+import { narrowed } from "../../../lib/operator_vocabulary.ts";
 import { useSayLate } from "../late_refusal.ts";
+import { focusUnplaced } from "../focus.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
 /** How many rows one call retires. The directory bounds this too. Asking for
@@ -48,7 +54,7 @@ export function OperatorSweep(
 		 * than suffixed, because "Disconnectd" is what suffixing gives. */
 		past: string;
 		/** What the rows are, plural: "references", "peer sessions". */
-		subject: string;
+		subject: Counted;
 		/** What retiring one of these costs, said once in the question. */
 		effect: string;
 		inventory: RoomsOperatorState;
@@ -64,11 +70,12 @@ export function OperatorSweep(
 	const [why, setWhy] = useState("");
 	const [said, setSaid] = useState("");
 	const stopped = useRef(false);
+	const [stopping, setStopping] = useState(false);
 	const sayLate = useSayLate();
 	const action = sweepAction(act, subject);
 	const { selection, search, referenceKind } = inventory;
 	const total = inventory.totals[category];
-	const narrowing = operatorSearchHasWords(search) || (category === "references" && referenceKind != null);
+	const narrowing = narrowed(category, inventory);
 	// A new search is a new question, so the last one's answer goes with it.
 	useEffect(() => {
 		setPlan(null);
@@ -85,7 +92,21 @@ export function OperatorSweep(
 	useEffect(() => {
 		if (!scopeReady) setPlan(null);
 	}, [scopeReady]);
-	const canStart = scopeReady && narrowing && total > 0;
+	// The control that limits a run is where the reader is while it runs, and
+	// the run's answer is where they are when it ends.
+	const stop = useRef<HTMLButtonElement>(null);
+	const answer = useRef<HTMLDivElement>(null);
+	const ran = useRef(false);
+	useEffect(() => {
+		if (running) ran.current = true;
+		else if (!ran.current) return;
+		if (!focusUnplaced()) return;
+		if (running) stop.current?.focus();
+		else (answer.current ?? document.getElementById(`operatorSweepAsk-${category}`))?.focus();
+	}, [running, category]);
+	// A search being typed holds the control in its place, so nothing below it
+	// moves with each letter.
+	const canStart = narrowing && total > 0;
 	if (!canStart && said === "" && why === "" && !running) {
 		return null;
 	}
@@ -93,6 +114,7 @@ export function OperatorSweep(
 	const sweep = async (confirmed: OperatorSweepPlan) => {
 		if (!scopeReady || !activity.beginSweep()) return;
 		stopped.current = false;
+		setStopping(false);
 		setRunning(true);
 		setPlan(null);
 		setWhy("");
@@ -144,15 +166,16 @@ export function OperatorSweep(
 
 	return (
 		<>
-			{scopeReady && plan != null && !activity.sweeping && !activity.reading
+			{scopeReady && plan != null && !activity.sweeping
 				? (
 					<Confirm
 						id={`operatorSweep-${category}`}
 						label={action}
-						say={sweepConfirmation(plan.search, plan.referenceKind, subject, effect)}
+						say={sweepConfirmation(plan.search, plan.referenceKind, total, subject, effect)}
 						keep={opsSweepKeep}
 						commit={action}
 						commitId={`operatorSweepGo-${category}`}
+						waiting={activity.reading}
 						onKeep={() => {
 							setWhy("");
 							setPlan(null);
@@ -160,7 +183,7 @@ export function OperatorSweep(
 						onCommit={() => void sweep(plan)}
 					/>
 				)
-				: !running && (!canStart || activity.sweeping || activity.reading)
+				: !running && !canStart
 				? null
 				: (
 					<div className="actions">
@@ -168,17 +191,21 @@ export function OperatorSweep(
 							? (
 								<>
 									<span className="ops-sweep-progress" role="status">
-										{past} {done}
-										{left === null ? "" : `, ${left} left`}
+										{sweepProgress(past, done, left)}
 									</span>
 									<Button
+										ref={stop}
 										type="button"
 										variant="danger"
+										busy={stopping}
+										busyLabel={sweepStopping}
+										busyDelay={0}
 										onClick={() => {
 											stopped.current = true;
+											setStopping(true);
 										}}
 									>
-										Stop
+										{sweepStop}
 									</Button>
 								</>
 							)
@@ -187,6 +214,9 @@ export function OperatorSweep(
 									id={`operatorSweepAsk-${category}`}
 									type="button"
 									variant="quiet"
+									busy={activity.reading}
+									// Held in place while another act runs, so the page does not move.
+									disabled={!scopeReady || activity.sweeping}
 									onClick={() => {
 										const next = session.prepareOperatorSweep(category, inventory);
 										setWhy("");
@@ -195,13 +225,17 @@ export function OperatorSweep(
 										else setPlan(next);
 									}}
 								>
-									{action}…
+									{asking(action)}
 								</Button>
 							)}
 					</div>
 				)}
-			{said !== "" && !running && <Said kind="success">{said}</Said>}
-			{why !== "" && <Said kind="failure">{why}</Said>}
+			{((said !== "" && !running) || why !== "") && (
+				<div ref={answer} tabIndex={-1}>
+					{said !== "" && !running && <Said kind="success">{said}</Said>}
+					{why !== "" && <Said kind="failure">{why}</Said>}
+				</div>
+			)}
 		</>
 	);
 }

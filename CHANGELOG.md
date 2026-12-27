@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- Rooms downloads the Settings Connection tab and what the Settings tabs say when a tab opens, which takes about 4.6 KB off the compressed startup download.
 - Releasing a driver that owns an iroh endpoint no longer waits for the endpoint to drain, which could take up to 30 seconds. Release your netlayer reference after adding the provider and before the close begins, as the header directs, and the driver's close runs that drain without blocking, so wait for `CLOSED` before releasing. A release that arrives earlier still waits, and so does the release of a loop that failed, because it asks no provider to shut down.
 - Rust: closing a Host that carries the WebRTC provider no longer blocks its thread for up to 15 seconds when the loop is dropped. The binding now gives the driver its netlayer reference at install, as the other bindings do, and `Server::provide_offer` and `Server::fail_exchange` report `ERR_CLOSED` once the driver is released. A peer close that fails is now the error `Host::close` returns, where it was only recorded before.
 - `glowcap_driver_release` now releases each provider after the Host's destructors have run, where it released them first. A destructor may call a provider the driver alone holds, such as a netlayer whose reference you gave up at install. Before, that call read freed memory. A provider's release failure now follows a Host teardown failure in the report.
@@ -177,6 +178,36 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Refreshing the Rooms Operator page keeps every row you loaded with **Load more**.
+- The Rooms Deployment page opens while the Operator page's lists are still loading or were refused.
+- After you answer a question in Rooms, keyboard focus returns to the button that asked, and to the row beside it when its row is gone.
+- A bulk act on the Rooms Operator page says how many rows it applies to, names a reference kind by its label, and keeps keyboard focus on **Stop** while it runs.
+- Loading more rows on the Rooms Operator page during a reread keeps that page, and a directory that changes between two pages is read again instead of joined.
+- A refusal that arrives after a search took its row off the Rooms Operator page is shown as a notice.
+- The Rooms Deployment page says why the directory refused its report.
+- A Rooms listener's switch keeps one name whether it is on or off.
+- A Rooms bridge form marks its optional fields, and sending it with a required field empty shows which one.
+- Rooms Operations colors an IRC connection that is connecting or has failed.
+- On a narrow phone the Rooms Operations tabs keep their full height when they run on to a second row, so a tap lands on the tab under the finger.
+- A refresh of the Rooms Operator page that cannot read every row you loaded is refused whole and leaves the rows shown as they were.
+- A Rooms Operator list on a directory that changes faster than its pages can be read goes back to its first page and says so under the list, and a list that reaches 8,192 rows says to search in place of Load more.
+- The Rooms Operator page offers the way to Deployment while its lists are loading or refused.
+- Editing the Rooms Operator search takes the Forget rooms question off the page at once, instead of a moment later.
+- The Rooms Deployment page opens afresh when the link it reads through is replaced.
+- The Rooms operations Refresh keeps keyboard focus when a refused first read succeeds, and a diagnostics link offers the way to Deployment while its rows are loading or refused.
+- Rooms Operator bulk buttons stay in place, switched off, while another bulk act runs, so the page does not move.
+- Rooms Peering names a missing published name instead of switching Publish off, and its "listed here" answer leaves with the room it names.
+- A refused Rooms listener port moves focus to the port, and saving or discarding Holdings keeps keyboard focus.
+- An unreadable answer to forgetting matching rooms says the outcome is unknown and to refresh.
+- A refused Rooms form that cleared a typed secret says so on the secret’s field, whichever of its buttons was pressed.
+- The Rooms Deployment page says when the directory's report is not in a form it reads, without saying the directory returned none.
+- When a Rooms Operations control leaves the page by succeeding (the last **Load more**, a listener's field, the button an issued link replaces), keyboard focus moves to what took its place.
+- Opening an IRC connection in Rooms Operations says it was saved and how to connect it, and closing one that bridges channels names the connection and how many channels close with it.
+- A question on the Rooms Operator page closes when a search takes its row off the page, and cannot be confirmed while a bulk act runs.
+- The Rooms Operator page shows its first load and a refused first read the way the other Operations pages do, and closes rooms under one verb in the row, the bulk act, and the reset.
+- On a phone, a Rooms trouble row puts its source on its own line so the reason keeps the width.
+- Forgetting matching rooms on the Rooms Operator page keeps keyboard focus on the line that says it is running, then on its answer.
+- The Rooms trace link says that room messages reach the timeline from the room server.
 - A relay listener can now turn a partner away without stopping the driver loop with `ProviderContract`. The relay immediately releases connections refused before the first read or write. If a provider reports a pending close, the driver tracks it while other sessions continue. A provider contract violation still stops the loop.
 - The relay stops polling for input while output is blocked. Cancelling a dial or stopping a listener withdraws undelivered events before reporting that cleanup has finished.
 - An iroh dial that loses its task wakes the caller with `GLOWCAP_IROH_DIAL_LOST`. If a C caller reuses a request id and sees an earlier wake, `finish_connect` returns `GLOWCAP_ERR_WOULD_BLOCK` while the new dial is pending.

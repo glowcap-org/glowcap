@@ -5,13 +5,16 @@ import { useEffect, useRef, useState } from "react";
 import { useRoomsSession } from "../../controller/session.ts";
 import { fresh, nextRead, reportLifetime } from "./interaction.ts";
 import { parseReport, type Report } from "./report.ts";
+import { refusalText } from "../../../../lib/text/failure.ts";
+import { deployment as copy } from "../../../../lib/text/deployment.ts";
 
 export interface ReportWatch {
 	/** The last report read. `null` when no controller publishes one, and
 	 * undefined until the first answer. */
 	readonly report: Report | null | undefined;
-	/** The directory did not answer the last read with a report. */
-	readonly lost: boolean;
+	/** Why the last read brought no report: the refusal as the page says any
+	 * refusal, or that the answer was not a report. Empty when it brought one. */
+	readonly lost: string;
 	/** What is held is older than the controller's schedule allows. One read
 	 * that failed does not make it so. */
 	readonly stale: boolean;
@@ -25,7 +28,7 @@ const RETURN_MS = 5_000;
 export function useDeploymentReport(selection: string | null, every: number): ReportWatch {
 	const session = useRoomsSession();
 	const [report, setReport] = useState<Report | null>();
-	const [lost, setLost] = useState(false);
+	const [lost, setLost] = useState("");
 	const [clock, setClock] = useState(Date.now);
 	const [hidden, setHidden] = useState(() => document.hidden);
 	const held = useRef<Report | null>(undefined);
@@ -47,14 +50,15 @@ export function useDeploymentReport(selection: string | null, every: number): Re
 		};
 		async function read() {
 			let next: Report | null | undefined;
+			let why = "";
 			try {
 				next = parseReport(await session.deploymentSnapshot());
-			} catch {
-				// tolerant: a read that failed is a report that did not come, said as `lost`.
+			} catch (error) {
+				why = refusalText(error);
 			}
 			if (done) return;
 			if (next !== undefined) setReport(held.current = next);
-			setLost(next === undefined);
+			setLost(next === undefined && why === "" ? copy.malformed : why);
 			setClock(Date.now());
 			judge(0);
 			timer = setTimeout(read, nextRead(every, held.current, Date.now()));

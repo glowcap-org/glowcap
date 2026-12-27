@@ -22,7 +22,7 @@ import {
 	workspaceDeleteBlocked,
 } from "../../../lib/text/session.ts";
 import { sessionLeaveHostingSay, sessionLeaveKeep } from "../../../lib/text/session_settings.ts";
-import { sessionLeaveLabel } from "../../../lib/text/settings.ts";
+import { sessionLeaveLabel } from "../../../lib/text/settings_panels.ts";
 import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../workspace_choice.ts";
 import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
 import { useWorkspaceInventory } from "../saved_workspaces.ts";

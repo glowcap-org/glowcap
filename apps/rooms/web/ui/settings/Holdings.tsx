@@ -34,7 +34,7 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { holdingsOpsTitle } from "../../../lib/text/session_places.ts";
 import { holdingsLocalLead, holdingsSharedLead } from "../../../lib/text/ops.ts";
-import { sessionAccessTitle } from "../../../lib/text/settings.ts";
+import { sessionAccessTitle } from "../../../lib/text/settings_panels.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import type { SharedRoomsControllerSelection } from "../../../lib/rooms_state.ts";

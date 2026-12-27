@@ -307,8 +307,10 @@
 	align-items: center;
 	gap: var(--gap-group);
 }
+/* The sentence is about the act, so it reads toward the button. */
 .card-plane .bridge-form-foot > .hint {
 	margin: 0;
+	text-align: end;
 }
 @container (max-width: 640px) {
 	.card-plane .bridge-form-grid {

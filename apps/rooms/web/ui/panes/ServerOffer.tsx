@@ -6,7 +6,12 @@
 import { useState } from "react";
 import { Confirm } from "../Confirm.tsx";
 import { Icon, Wordmark } from "../icons.tsx";
-import { serverOfferCommit, serverOfferKeep, serverOfferSay, serverOfferTitle } from "../../../lib/text/settings.ts";
+import {
+	serverOfferCommit,
+	serverOfferKeep,
+	serverOfferSay,
+	serverOfferTitle,
+} from "../../../lib/text/settings_panels.ts";
 
 /** `local` says the server is on the person's own computer or network while
  * this page is not, so the browser may ask before the page reaches it. */

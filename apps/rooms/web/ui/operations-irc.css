@@ -60,13 +60,20 @@
 	border-radius: 50%;
 	background: currentColor;
 }
-.irc-connection-status.status-up {
+/* Teal is up, the accent is on its way or asleep, and danger is a link that
+   failed. A tone the page does not know keeps the plain pill. */
+.irc-connection-status[data-tone="ok"] {
 	background: color-mix(in srgb, var(--teal-ink) 12%, transparent);
 	color: var(--teal-ink);
 }
-.irc-connection-status.status-dormant {
+.irc-connection-status[data-tone="pending"],
+.irc-connection-status[data-tone="idle"] {
 	background: color-mix(in srgb, var(--accent) 34%, transparent);
 	color: color-mix(in srgb, var(--accent-ink) 76%, var(--ink));
+}
+.irc-connection-status[data-tone="failed"] {
+	background: color-mix(in srgb, var(--danger) 12%, transparent);
+	color: var(--danger);
 }
 .irc-channels {
 	margin-top: 14px;

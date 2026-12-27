@@ -202,6 +202,7 @@
    take the press meant for the row beside it. */
 .icon-button::before,
 .button::after,
+.ops-nav-item::before,
 .switch::before,
 .copy-field::after,
 .clamp-more::after,

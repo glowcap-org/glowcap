@@ -19,7 +19,7 @@ import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 /** The operations capabilities the page knows how to hold. Holdings keeps one
  * toggle per capability. The Operations page draws one pane per held one.
  * The order here is the tab order when more than one is held. */
-import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../application_data.ts";
 
 /** One durable room this tab published into this directory while it holds the
  * peering capability. The lease behind the row lives in the data layer. What
@@ -118,6 +118,10 @@ export interface RoomsOperatorState {
 	readonly search: string;
 	/** An exact retained-reference subtype filter, independent of free text. */
 	readonly referenceKind: OperatorReferenceKind | null;
+	/** The lists a directory that kept changing cut back to a first page, short
+	 * of what their reader had loaded. One stands until it is loaded on or the
+	 * lists are read again. */
+	readonly cut: readonly OperatorCategory[];
 }
 
 export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">;
@@ -133,14 +137,7 @@ export interface OperatorForgetReceipt {
 }
 
 /** Scalar possession projected from the managed workspace's custody intent. */
-export interface OpsHeld {
-	readonly listeners: boolean;
-	readonly diagnostics: boolean;
-	readonly irc: boolean;
-	readonly operator: boolean;
-	readonly peering: boolean;
-	readonly trace: boolean;
-}
+export type OpsHeld = Readonly<Record<OperationsCapability, boolean>>;
 
 /** Whether any operations capability is held. This one answer controls its
  * appearance in the head, the modal, and App. */

@@ -1,6 +1,5 @@
 // Operations select separately retained fields. Reads use scoped Rust
 // readers. Writes run through the original command and its exact receipt.
-import { projectedError } from "../../../../lib/error_codes.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { invariant } from "../../../../lib/invariant.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
@@ -11,38 +10,27 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { ManagedActions } from "./actions.ts";
 import type { RoomsOperationsController } from "../../controller/session.ts";
 import type { OperationsCapability } from "../../application_data.ts";
-import type { OperatorReferenceKind, OperatorRetireBatch, OperatorSnapshot } from "../../../../lib/operator.ts";
+import type { OperatorReferenceKind, OperatorRetireBatch } from "../../../../lib/operator.ts";
 import {
 	operatorInventorySelectionChanged,
 	operatorSweepFilterRequired,
 	operatorSweepSelectionChanged,
 } from "../../../../lib/text/operation_answers.ts";
-import { operatorSearchHasWords } from "../../../../lib/operator_vocabulary.ts";
-import { parseOperatorSnapshotJson } from "../../../../lib/operator_snapshot.ts";
-import { appendOperatorPage, operatorStateOf } from "../../ops/operator_projection.ts";
+import { narrowed, type OperatorCategory } from "../../../../lib/operator_vocabulary.ts";
+import { loadOperatorReader } from "../../chunks.ts";
 import type { OperatorForgetPreview, OperatorInventoryScope, RoomsOperatorState } from "../../ops/capabilities.ts";
-import { type Coordinate, fieldKey, type WorkspaceIntent, type WorkspaceSnapshot } from "./model.ts";
+import type { Coordinate, WorkspaceSnapshot } from "./model.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
-import { formatOpsBundle, parseOpsBundleDraft } from "../../ops/bundle.ts";
 import type { RoomsManagedOperationsReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { operationCommand, operationHolding, operationKind, operationSelection } from "./operations_selection.ts";
-import { OperationsAcquisitionRefused } from "./acquisition.ts";
+import { operationCommand, operationHolding, operationSelection } from "./operations_selection.ts";
 import { mayHaveCommitted } from "./operation.ts";
 import { OPS_CATALOG } from "../../ops/catalog.ts";
+import { managedOpsBundle } from "./operations_bundle.ts";
 import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
 import { inspectCapability } from "../../application.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { createOperatorActivity } from "../operator_activity.ts";
-import * as z from "zod/mini";
-import { nonnegativeSafeInteger } from "../../../../lib/schema.ts";
-import { operatorForgetReceiptInvalid } from "../../../../lib/text/operation_answers.ts";
-
-const ForgetReceipt = z.object({
-	retired: nonnegativeSafeInteger,
-	remaining: nonnegativeSafeInteger,
-	refused: z.string(),
-});
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
  * each answer loads. Keyed exhaustively: a new snapshot capability without a
@@ -245,18 +233,57 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			return;
 		}
 		if (cap === "operator") {
-			const snapshot: OperatorSnapshot = parseOperatorSnapshotJson(
-				JSON.stringify(await read(cap, (reader) => reader.operatorSnapshot(query, kind), row, reach)),
-			);
-			if (selection != null && current()) {
-				deferredOperatorRefresh = false;
-				store.setRoomsOperator(projection, operatorStateOf(snapshot, selection, query, kind));
-			}
-			return;
+			return readOperatorInventory(row, selection, current, query, kind, reach);
 		}
 		const snapshot = await read(cap, (reader) => reader.snapshot(), row, reach);
 		if (!current()) return;
 		READER_SNAPSHOT_SETTERS[cap](projection, snapshot);
+	}
+	/** The rows of each list a reader asked for that no read has shown yet. */
+	const moreAsked = new Map<OperatorCategory, number>();
+	/** Reads the operator inventory to the depth its reader holds. A read whose
+	 * page is refused keeps nothing, so the rows shown stay as they were under
+	 * its refusal. */
+	async function readOperatorInventory(
+		row: { coordinate: Coordinate; kind?: string },
+		selection: string | null,
+		current: () => boolean,
+		query: string,
+		kind: OperatorReferenceKind | null,
+		reach?: Reach,
+	): Promise<void> {
+		await (await loadOperatorReader()).readOperatorLists(selection, query, kind, {
+			snapshot: () => read("operator", (reader) => reader.operatorSnapshot(query, kind), row, reach),
+			page: (state, category) => rawPage(state, category, row, reach),
+			current,
+			shown: visibleOperatorFilter,
+			asked: moreAsked,
+			keep: (lists) => {
+				moreAsked.clear();
+				deferredOperatorRefresh = false;
+				store.setRoomsOperator(projection, lists);
+			},
+		});
+	}
+	/** The next page of one of `state`'s lists, as the directory answers it. */
+	function rawPage(
+		state: RoomsOperatorState,
+		category: OperatorCategory,
+		row?: { coordinate: Coordinate; kind?: string },
+		reach?: Reach,
+	): Promise<unknown> {
+		return read(
+			"operator",
+			(reader) =>
+				reader.operatorPage(
+					category,
+					String(state.next[category]),
+					state.search,
+					category === "references" ? state.referenceKind : null,
+				),
+			row,
+			reach,
+		);
 	}
 	async function refresh(
 		cap: OperationsCapability,
@@ -373,79 +400,9 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		);
 		await refreshAfter("irc");
 	}
-	async function readBundle(intent = session.current?.intent): Promise<string> {
-		const entries = new Map<OperationsCapability, string>();
-		for (const cap of ["operator", "listeners", "diagnostics", "irc", "trace", "peering"] as const) {
-			const row = operationHolding(intent, cap);
-			if (row != null) {
-				const uri: string | null = await session.request((workspace) =>
-					workspace.custodyRecipe(JSON.stringify(row.coordinate))
-				);
-				if (uri == null) throw new LocalRefusal("capability-unsavable", { cause: cap });
-				entries.set(cap, uri);
-			}
-		}
-		return formatOpsBundle(entries);
-	}
 	return {
 		operatorActivity,
-		watchOpsBundle: (changed) => {
-			let previous = JSON.stringify([session.current?.intent.operators, session.current?.intent.operations]);
-			return session.subscribe(() => {
-				const next = JSON.stringify([session.current?.intent.operators, session.current?.intent.operations]);
-				if (previous !== next) {
-					previous = next;
-					void Promise.resolve(changed()).catch((error) =>
-						store.noteTrouble(projection, managedText.operationsInventory, refusalText(error))
-					);
-				}
-			});
-		},
-		readOpsBundle: readBundle,
-		replaceOpsBundle: async (raw) => {
-			const snapshot = await session.candidateBeforeSending();
-			const previous = await readBundle(snapshot.intent);
-			try {
-				const entries = parseOpsBundleDraft(raw);
-				const original = {
-					operators: snapshot.intent.operators,
-					operations: (snapshot.intent.operations ?? []).filter((row) => row.connection == null),
-				};
-				const operations: NonNullable<WorkspaceIntent["operations"]> = [];
-				const replacement: Pick<WorkspaceIntent, "operators" | "operations"> = { operators: [], operations };
-				const previousEntries = parseOpsBundleDraft(previous);
-				const imports: { coordinate: Coordinate; uri: string }[] = [];
-				for (const [cap, uri] of entries) {
-					const unchanged = previousEntries.get(cap) === uri ? operationHolding(snapshot.intent, cap) : null;
-					const coordinate: Coordinate = unchanged?.coordinate ?? {
-						role: cap === "operator" ? "operator" : "operations",
-						key: fieldKey(),
-					};
-					if (cap === "operator") replacement.operators.push(coordinate.key);
-					else operations.push({ kind: operationKind(cap), handle: coordinate });
-					if (unchanged == null) imports.push({ coordinate, uri });
-				}
-				await session.actions.operations(original, replacement, imports);
-				return { bundle: raw, failures: [] };
-			} catch (error) {
-				if (error instanceof OperationsAcquisitionRefused) {
-					const failures = error.failures.map(({ capability, reason, advice, failure }) => ({
-						capability,
-						reason: advice == null ? refusalText(projectedError(failure, reason)) : `${advice} (${reason})`,
-					}));
-					// The draft may be repaired or discarded. Its exact refusal
-					// remains in the existing bounded browser journal for inspection.
-					for (const failure of failures) {
-						store.noteTrouble(projection, OPS_CATALOG[failure.capability].label, failure.reason);
-					}
-					return {
-						bundle: previous,
-						failures,
-					};
-				}
-				return { bundle: previous, failures: [{ capability: null, reason: refusalText(error) }] };
-			}
-		},
+		...managedOpsBundle(projection, session),
 		refreshOpsCap: refreshShownInventory,
 		openBridgeConnection: (answers) => outcome(() => operation("irc", "openConnection", [JSON.stringify(answers)])),
 		closeBridgeConnection: (id) => outcome(() => connection(id, "closeConnection")),
@@ -478,15 +435,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			store.setOperatorForgetReceipt(projection, { scope, answer: null });
 			try {
 				const answer = await sendOperation("operator", "operatorForgetMatchingRooms", [search, selection])
-					.then((reply) => {
-						// A separately held workspace can supply this JSON receipt.
-						const parsed = z.safeParse(ForgetReceipt, reply);
-						if (!parsed.success) return operatorForgetReceiptInvalid;
-						const { retired, remaining, refused } = parsed.data;
-						return retired + remaining === rooms.length && (remaining === 0) === (refused === "")
-							? parsed.data
-							: operatorForgetReceiptInvalid;
-					})
+					.then(async (reply) => (await loadOperatorReader()).forgetReceiptOf(reply, rooms.length))
 					.catch(refusalText);
 				store.setOperatorForgetReceipt(projection, { scope, answer });
 				if (typeof answer !== "string") {
@@ -532,27 +481,23 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		loadMoreOperator: (category) =>
 			outcome(() =>
 				operatorActivity.readInventory(async () => {
-					const current = projection.get().operator;
-					if (current == null || current.next[category] == null) return;
-					const selection = operationSelection(session.current?.intent, "operator");
-					if (current.selection !== selection) return;
-					const page = await read("operator", (reader) =>
-						reader.operatorPage(
-							category,
-							String(current.next[category]),
-							current.search,
-							category === "references" ? current.referenceKind : null,
-						));
+					const shown = projection.get().operator;
 					if (
-						projection.get().operator === current &&
-						operationSelection(session.current?.intent, "operator") === selection
-					) store.setRoomsOperator(projection, appendOperatorPage(current, { ...page, category }));
+						shown == null || shown.selection !== operationSelection(session.current?.intent, "operator")
+					) return;
+					await (await loadOperatorReader()).loadOperatorMore(shown, category, moreAsked, {
+						page: () => rawPage(shown, category),
+						shown: () => projection.get().operator,
+						keep: (lists) => store.setRoomsOperator(projection, lists),
+						wanted: () => filterFor("operator"),
+						reread: () => refreshInventory("operator", shown.search, shown.referenceKind, undefined, true),
+					});
 				})
 			),
 		prepareOperatorSweep: (category, inventory) => {
 			const { selection, search, referenceKind } = inventory;
 			const kind = category === "references" ? referenceKind : null;
-			if (!operatorSearchHasWords(search) && kind == null) return operatorSweepFilterRequired;
+			if (!narrowed(category, inventory)) return operatorSweepFilterRequired;
 			const selectedNow = () => operationSelection(session.current?.intent, "operator") === selection;
 			if (!selectedNow()) return operatorSweepSelectionChanged;
 			const operator = selected("operator");

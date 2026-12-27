@@ -1,25 +1,24 @@
-import { deploymentLead } from "../../../lib/text/deployment.ts";
 import { useEffect, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
 import type { OperatorResetScope } from "../../../lib/operator.ts";
-import { DeploymentStanding } from "./deployment/Standing.tsx";
+import { DeploymentDoor } from "./DeploymentDoor.tsx";
 import { OpsHead } from "./Head.tsx";
-import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
-import { OpsDoor } from "./Subpage.tsx";
 import { OperatorReferences, referencesFilterKey } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";
-import { SectionTitle } from "./Section.tsx";
+import { Section } from "./Section.tsx";
+import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx";
+import { TroubleList } from "./TroubleList.tsx";
 import { OperatorSearch } from "./OperatorSearch.tsx";
-import { loadDeployment } from "../chunks.ts";
 import { OperatorForgetRooms } from "./OperatorForgetRooms.tsx";
-import { OperatorSweep } from "./OperatorSweep.tsx";
 import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
 import { OperatorRoomLinksCard } from "./OperatorRoomLinks.tsx";
 import { useOpenModal } from "../modal.ts";
 import {
+	asking,
+	askingAbout,
 	operatorBridgedPart,
 	operatorDisconnectAsk,
 	operatorLead,
@@ -30,7 +29,6 @@ import {
 	operatorLinksSweepEffect,
 	operatorLinksSweepSubject,
 	operatorLinksTitle,
-	operatorLoadMore,
 	operatorManagerPart,
 	operatorModerationEmpty,
 	operatorModerationLead,
@@ -58,6 +56,7 @@ import {
 	operatorResetRuntime,
 	operatorResetSessions,
 	operatorResetTitle,
+	operatorRevokeAsk,
 	operatorRoomFrom,
 	operatorRoomKind,
 	operatorRoomLinksOpen,
@@ -71,11 +70,14 @@ import {
 	operatorRoomWith,
 	operatorSessionDisconnect,
 	operatorSessionDisconnectEffect,
+	operatorSessionNamed,
 	operatorSessionsEmpty,
 	operatorSessionsLead,
 	operatorSessionsSweepEffect,
 	operatorSessionsSweepSubject,
 	operatorSessionsTitle,
+	operatorSweepClose,
+	operatorSweepClosed,
 	operatorSweepDisconnect,
 	operatorSweepDisconnected,
 	operatorSweepRemove,
@@ -119,418 +121,332 @@ const ROOM_PROOF_FACE: Readonly<Record<string, { label: string; tone?: "quiet" |
 	bridge: { label: operatorProofBridge, tone: "quiet" },
 };
 
-export function OperatorBody({ state }: { state: RoomsOperatorState | null }) {
+const WORDS = {
+	links: {
+		title: operatorLinksTitle,
+		lead: operatorLinksLead,
+		empty: operatorLinksEmpty,
+		sweep: {
+			act: operatorSweepRevoke,
+			past: operatorSweepRevoked,
+			subject: operatorLinksSweepSubject,
+			effect: operatorLinksSweepEffect,
+		},
+	},
+	registrations: {
+		title: operatorNamesTitle,
+		lead: operatorNamesLead,
+		empty: operatorNamesEmpty,
+		sweep: {
+			act: operatorSweepRemove,
+			past: operatorSweepRemoved,
+			subject: operatorNamesSweepSubject,
+			effect: operatorNamesSweepEffect,
+		},
+	},
+	sessions: {
+		title: operatorSessionsTitle,
+		lead: operatorSessionsLead,
+		empty: operatorSessionsEmpty,
+		sweep: {
+			act: operatorSweepDisconnect,
+			past: operatorSweepDisconnected,
+			subject: operatorSessionsSweepSubject,
+			effect: operatorSessionsSweepEffect,
+		},
+	},
+	rooms: {
+		title: operatorRoomsTitle,
+		lead: operatorRoomsLead,
+		empty: operatorRoomsEmpty,
+		sweep: {
+			act: operatorSweepClose,
+			past: operatorSweepClosed,
+			subject: operatorRoomsSweepSubject,
+			effect: operatorRoomsSweepEffect,
+		},
+	},
+	stewardships: { title: operatorModerationTitle, lead: operatorModerationLead, empty: operatorModerationEmpty },
+	trouble: { title: operatorTroubleTitle, lead: operatorTroubleLead, empty: operatorTroubleEmpty },
+} satisfies Partial<Record<OperatorCategory, InventoryWords>>;
+
+export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 	return (
 		<OperatorActivityProvider>
-			<OperatorPaneContent key={state?.selection} state={state} />
+			<OperatorPaneContent key={state.selection} state={state} />
 		</OperatorActivityProvider>
 	);
 }
 
-function OperatorPaneContent({ state }: { state: RoomsOperatorState | null }) {
+function OperatorPaneContent({ state }: { state: RoomsOperatorState }) {
 	const session = useRoomsSession();
 	const activity = useOperatorActivity();
-	const acts = useOperatorActs(state?.selection);
-	const [typedSearch, setTypedSearch] = useState(state?.search ?? "");
-	const [searchBusy, setSearchBusy] = useState(false);
+	const acts = useOperatorActs(state.selection);
+	/** The search box shows the search these rows answer. */
+	const [searchSettled, setSearchSettled] = useState(true);
 	const openModalFrom = useOpenModal();
 	// The room whose links card is up, with the row it last drew, so a closing
 	// card keeps its subject while it leaves. The live row is read from the
 	// state on every draw, so the card shows a link as it is issued, and a room
 	// that leaves the list while its card is up closes the card for good.
 	const [card, setCard] = useState<{ row: StewardshipView; open: boolean } | null>(null);
-	const cardLive = card === null ? null : state?.stewardships.find((row) => row.name === card.row.name) ?? null;
+	const cardLive = card === null ? null : state.stewardships.find((row) => row.name === card.row.name) ?? null;
 	useEffect(() => {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
-	if (state == null) return null;
-	const scopeReady = typedSearch === state.search && !searchBusy && !acts.busy(referencesFilterKey);
-	const more = (category: OperatorCategory) =>
-		state.next[category] != null && (
-			<div>
-				<div className="actions">
-					<Button
-						variant="quiet"
-						busy={acts.busy(`more:${category}`)}
-						disabled={activity.sweeping}
-						onClick={() => acts.run(`more:${category}`, () => session.loadMoreOperator(category))}
-					>
-						{operatorLoadMore}
-					</Button>
-				</div>
-				{acts.refusal(`more:${category}`)}
-			</div>
-		);
+	const scopeReady = searchSettled && !acts.busy(referencesFilterKey);
+	const inventory = { state, acts, scopeReady };
 	return (
 		<div className="ops-pane">
 			<OpsHead cap="operator" held={activity.sweeping}>
 				{operatorLead}
 			</OpsHead>
-			<OpsDoor
-				pane={paneForCap("operator")}
-				page={DEPLOYMENT_PAGE}
-				icon="wrench"
-				lead={deploymentLead}
-				standing={<DeploymentStanding selection={state.selection} />}
-				load={loadDeployment}
-			/>
+			<DeploymentDoor cap="operator" selection={state.selection} />
 			<OperatorSearch
-				key={state.selection}
 				selection={state.selection}
 				search={state.search}
 				referenceKind={state.referenceKind}
-				typed={typedSearch}
-				setTyped={setTypedSearch}
-				busy={searchBusy}
-				setBusy={setSearchBusy}
+				onSettled={setSearchSettled}
 			/>
-			<section className="ops-section" id="operatorRoomLinks">
-				<SectionTitle count={state.totals.links}>{operatorLinksTitle}</SectionTitle>
-				<div className="group well">
-					<p className="hint guidance">{operatorLinksLead}</p>
-					{state.links.length === 0 ? <p className="empty">{operatorLinksEmpty}</p> : (
-						<ul className="entries">
-							{state.links.map((row) => {
-								const key = `link:${row.name}`;
-								return (
-									<li className="entry" key={row.name}>
-										<div className="entry-head" data-one-line>
-											<span className="entry-name">{row.label || operatorPrivateRoom}</span>
-											<span className="tag" data-tone="quiet">{row.visibility}</span>
-											<div className="actions">
-												{acts.asker(key, operatorRemoveAsk)}
-											</div>
-										</div>
-										{acts.confirm(
-											key,
-											operatorLinkRemoveEffect,
-											operatorLinkRemove,
-											() => session.revokeRoomLink(row.name),
-											row.label || operatorPrivateRoom,
-										)}
-									</li>
-								);
-							})}
-						</ul>
-					)}
-					{more("links")}
-					<OperatorSweep
-						scopeReady={scopeReady}
-						category="links"
-						act={operatorSweepRevoke}
-						past={operatorSweepRevoked}
-						subject={operatorLinksSweepSubject}
-						effect={operatorLinksSweepEffect}
-						inventory={state}
-					/>
-				</div>
-			</section>
-			<section className="ops-section" id="operatorNames">
-				<SectionTitle count={state.totals.registrations}>{operatorNamesTitle}</SectionTitle>
-				<div className="group well">
-					<p className="hint guidance">{operatorNamesLead}</p>
-					{state.registrations.length === 0
-						? <p className="empty">{operatorNamesEmpty}</p>
-						: (
-							<ul className="entries">
-								{state.registrations.map((row) => {
-									const key = `nick:${row.sessionId}:${row.nick}`;
-									return (
-										<li className="entry" key={key}>
-											<div className="entry-head" data-one-line>
-												<span className="entry-name">{row.nick}</span>
-												<span className="entry-meta">{row.sessionId.slice(0, 8)}</span>
-												{
-													/* The answer to "which session is that": when the
-												    holder is the very connection this operator view
-												    reads the directory through, say so, because a
-												    holder the sessions list hid read as a leak. */
-												}
-												{row.you && (
-													<span className="tag" data-tone="quiet">{operatorYours}</span>
-												)}
-												{
-													/* No remove on your own name: the server refuses it,
-												    and a control that can only refuse is not offered. */
-												}
-												<div className="actions">
-													{!row.you && acts.asker(key, operatorRemoveAsk)}
-												</div>
-											</div>
-											{acts.confirm(
-												key,
-												operatorNickRemoveEffect,
-												operatorNickRemove,
-												() => session.revokeNick(row.nick, row.sessionId),
-												row.nick,
-											)}
-										</li>
-									);
+			<OperatorInventory id="operatorRoomLinks" category="links" words={WORDS.links} {...inventory}>
+				<ul className="entries">
+					{state.links.map((row) => {
+						const key = `link:${row.name}`;
+						const name = row.label || operatorPrivateRoom;
+						return (
+							<li className="entry" key={row.name}>
+								<div className="entry-head" data-one-line>
+									<span className="entry-name">{name}</span>
+									<span className="tag" data-tone="quiet">{row.visibility}</span>
+									<div className="actions">
+										{acts.asker(key, operatorRevokeAsk, askingAbout(operatorRevokeAsk, name))}
+									</div>
+								</div>
+								{acts.confirm(key, {
+									say: operatorLinkRemoveEffect,
+									label: operatorLinkRemove,
+									request: () => session.revokeRoomLink(row.name),
+									about: name,
 								})}
-							</ul>
-						)}
-					{more("registrations")}
-					<OperatorSweep
-						scopeReady={scopeReady}
-						category="registrations"
-						act={operatorSweepRemove}
-						past={operatorSweepRemoved}
-						subject={operatorNamesSweepSubject}
-						effect={operatorNamesSweepEffect}
-						inventory={state}
-					/>
-				</div>
-			</section>
-			<section className="ops-section" id="operatorSessions">
-				<SectionTitle count={state.totals.sessions}>{operatorSessionsTitle}</SectionTitle>
-				<div className="group well">
-					<p className="hint guidance">{operatorSessionsLead}</p>
-					{state.sessions.length === 0
-						? <p className="empty">{operatorSessionsEmpty}</p>
-						: (
-							<ul className="entries">
-								{state.sessions.map((row) => {
-									const key = `session:${row.id}`;
-									return (
-										<li className="entry" key={row.id}>
-											<div className="entry-head" data-one-line>
-												<span className="entry-name">{row.nick || operatorUnnamedPeer}</span>
-												<span className="tag" data-tone="quiet">{row.transport}</span>
-												{
-													/* The same eight characters, in the same clothes, as the
-												    name rows above: it is what ties a registered nickname
-												    to the connection holding it. */
-												}
-												<span className="entry-meta">{row.id.slice(0, 8)}</span>
-												{row.you && (
-													<span className="tag" data-tone="quiet">{operatorYours}</span>
-												)}
-												{
-													/* No disconnect on your own connection: the server
-												    refuses it, and a control that can only refuse is
-												    not offered. */
-												}
-												<div className="actions">
-													{!row.you && acts.asker(key, operatorDisconnectAsk)}
-												</div>
-											</div>
-											{acts.confirm(
+							</li>
+						);
+					})}
+				</ul>
+			</OperatorInventory>
+			<OperatorInventory id="operatorNames" category="registrations" words={WORDS.registrations} {...inventory}>
+				<ul className="entries">
+					{state.registrations.map((row) => {
+						const key = `nick:${row.sessionId}:${row.nick}`;
+						return (
+							<li className="entry" key={key}>
+								<div className="entry-head" data-one-line>
+									<span className="entry-name">{row.nick}</span>
+									<span className="entry-meta">{row.sessionId.slice(0, 8)}</span>
+									{
+										/* The answer to "which session is that": when the holder
+									    is the very connection this operator view reads the
+									    directory through, say so. */
+									}
+									{row.you && <span className="tag" data-tone="quiet">{operatorYours}</span>}
+									{
+										/* No remove on your own name: the server refuses it, and
+									    a control that can only refuse is not offered. */
+									}
+									{!row.you && (
+										<div className="actions">
+											{acts.asker(
 												key,
-												operatorSessionDisconnectEffect,
-												operatorSessionDisconnect,
-												() => session.disconnectSession(row.id),
+												operatorRemoveAsk,
+												askingAbout(operatorRemoveAsk, row.nick),
 											)}
-										</li>
-									);
-								})}
-							</ul>
-						)}
-					{more("sessions")}
-					<OperatorSweep
-						scopeReady={scopeReady}
-						category="sessions"
-						act={operatorSweepDisconnect}
-						past={operatorSweepDisconnected}
-						subject={operatorSessionsSweepSubject}
-						effect={operatorSessionsSweepEffect}
-						inventory={state}
-					/>
-				</div>
-			</section>
-			<section className="ops-section" id="operatorRooms">
-				<SectionTitle count={state.totals.rooms}>{operatorRoomsTitle}</SectionTitle>
-				<div className="group well">
-					<p className="hint guidance">{operatorRoomsLead}</p>
-					{state.rooms.length === 0 ? <p className="empty">{operatorRoomsEmpty}</p> : (
-						<ul className="entries">
-							{state.rooms.map((row) => {
-								const key = `room:${row.id}`;
-								const proof = ROOM_PROOF_FACE[row.proof];
-								const { action, effect } = operatorRoomRemoveAct(row.kind);
-								return (
-									<li className="entry" key={row.id} data-kind={row.kind}>
-										<div className="entry-head" data-one-line>
-											<span className="entry-name">
-												{row.name || operatorUnnamedPrivateRoom}
-											</span>
-											<span className="tag" data-tone="quiet">
-												{operatorRoomKind[row.kind] ?? row.kind}
-											</span>
-											{proof != null && (
-												<span className="tag" data-tone={proof.tone}>{proof.label}</span>
-											)}
-											<div className="actions">
-												{acts.asker(key, action + "…")}
-											</div>
 										</div>
-										{row.origin !== "" && (
-											<p className="entry-meta">{operatorRoomFrom(row.origin)}</p>
-										)}
-										{row.retainedCapabilities !== null && (
-											<p className="entry-meta">
-												{operatorRoomRetains(row.retainedCapabilities)}
-											</p>
-										)}
-										{row.members.length > 0 && (
-											<p className="entry-meta">{operatorRoomWith(row.members)}</p>
-										)}
-										{acts.confirm(
-											key,
-											effect,
-											action,
-											() => session.removeOperatorRoom(row.id),
-											row.name || operatorUnnamedPrivateRoom,
-										)}
-									</li>
-								);
-							})}
-						</ul>
-					)}
-					{more("rooms")}
-					<OperatorSweep
-						scopeReady={scopeReady}
-						category="rooms"
-						act={operatorSweepRemove}
-						past={operatorSweepRemoved}
-						subject={operatorRoomsSweepSubject}
-						effect={operatorRoomsSweepEffect}
-						inventory={state}
-					/>
-				</div>
-			</section>
+									)}
+								</div>
+								{acts.confirm(key, {
+									say: operatorNickRemoveEffect,
+									label: operatorNickRemove,
+									request: () => session.revokeNick(row.nick, row.sessionId),
+									about: row.nick,
+								})}
+							</li>
+						);
+					})}
+				</ul>
+			</OperatorInventory>
+			<OperatorInventory id="operatorSessions" category="sessions" words={WORDS.sessions} {...inventory}>
+				<ul className="entries">
+					{state.sessions.map((row) => {
+						const key = `session:${row.id}`;
+						const name = row.nick || operatorUnnamedPeer;
+						return (
+							<li className="entry" key={row.id}>
+								<div className="entry-head" data-one-line>
+									<span className="entry-name">{name}</span>
+									<span className="tag" data-tone="quiet">{row.transport}</span>
+									{
+										/* The same eight characters, in the same clothes, as the
+									    name rows above: it is what ties a registered nickname
+									    to the connection holding it. */
+									}
+									<span className="entry-meta">{row.id.slice(0, 8)}</span>
+									{row.you && <span className="tag" data-tone="quiet">{operatorYours}</span>}
+									{
+										/* No disconnect on your own connection: the server refuses
+									    it, and a control that can only refuse is not offered. */
+									}
+									{!row.you && (
+										<div className="actions">
+											{acts.asker(
+												key,
+												operatorDisconnectAsk,
+												askingAbout(operatorDisconnectAsk, operatorSessionNamed(name, row.id)),
+											)}
+										</div>
+									)}
+								</div>
+								{acts.confirm(key, {
+									say: operatorSessionDisconnectEffect,
+									label: operatorSessionDisconnect,
+									request: () => session.disconnectSession(row.id),
+									about: operatorSessionNamed(name, row.id),
+								})}
+							</li>
+						);
+					})}
+				</ul>
+			</OperatorInventory>
+			<OperatorInventory id="operatorRooms" category="rooms" words={WORDS.rooms} {...inventory}>
+				<ul className="entries">
+					{state.rooms.map((row) => {
+						const key = `room:${row.id}`;
+						const proof = ROOM_PROOF_FACE[row.proof];
+						const { action, effect } = operatorRoomRemoveAct(row.kind);
+						const name = row.name || operatorUnnamedPrivateRoom;
+						return (
+							<li className="entry" key={row.id} data-kind={row.kind}>
+								<div className="entry-head" data-one-line>
+									<span className="entry-name">{name}</span>
+									<span className="tag" data-tone="quiet">
+										{operatorRoomKind[row.kind] ?? row.kind}
+									</span>
+									{proof != null && <span className="tag" data-tone={proof.tone}>{proof.label}</span>}
+									<div className="actions">
+										{acts.asker(key, asking(action), askingAbout(asking(action), name))}
+									</div>
+								</div>
+								{row.origin !== "" && <p className="entry-meta">{operatorRoomFrom(row.origin)}</p>}
+								{row.retainedCapabilities !== null && (
+									<p className="entry-meta">{operatorRoomRetains(row.retainedCapabilities)}</p>
+								)}
+								{row.members.length > 0 && (
+									<p className="entry-meta">{operatorRoomWith(row.members)}</p>
+								)}
+								{acts.confirm(key, {
+									say: effect,
+									label: action,
+									request: () => session.removeOperatorRoom(row.id),
+									about: name,
+								})}
+							</li>
+						);
+					})}
+				</ul>
+			</OperatorInventory>
 			<OperatorReferences
 				scopeReady={scopeReady}
 				inventory={state}
-				// Use the pane's own acts, as every other press here does: this marks
-				// the filter busy and keeps the refusal. The
-				// bare call beside it drew nothing and said nothing, while the
-				// search box above ran the same verb with a wait, an answer, and a
-				// guard against a stale one landing late.
+				// The pane's own acts mark the filter busy and keep its refusal. The
+				// search in force stays, so a kind narrows what the words found.
 				onFilter={(kind) =>
-					acts.run(referencesFilterKey, () => session.searchOperator(state.selection, "", kind))}
+					acts.run(referencesFilterKey, () => session.searchOperator(state.selection, state.search, kind))}
 				acts={acts}
-				more={more("references")}
 			/>
-			<section className="ops-section" id="operatorRoomModeration">
-				<SectionTitle
-					id="roomModerationTitle"
-					count={state.totals.stewardships}
-				>
-					{operatorModerationTitle}
-				</SectionTitle>
-				<div className="group well" id="roomModerationCapabilities">
-					<p className="hint guidance">{operatorModerationLead}</p>
-					{state.stewardships.length === 0
-						? <p className="empty">{operatorModerationEmpty}</p>
-						: (
-							<ul className="entries">
-								{state.stewardships.map((row) => (
-									<li className="entry" key={row.name} data-room={row.name}>
-										<div className="entry-head" data-one-line>
-											<span className="entry-name">{row.label || operatorPrivateRoom}</span>
-											<span className="tag" data-tone="quiet">{row.visibility}</span>
-											{row.bridged && (
-												<span className="tag" data-tone="quiet">{operatorBridgedPart}</span>
-											)}
-											{row.managerLink !== null && (
-												<span className="tag">{operatorManagerPart}</span>
-											)}
-											{row.stewardLink !== null && (
-												<span className="tag">{operatorModeratorPart}</span>
-											)}
-											{row.managerLink === null && row.stewardLink === null && (
-												<span className="entry-meta">{operatorNoLinks}</span>
-											)}
-											<div className="actions">
-												<Button
-													variant="quiet"
-													onClick={(event) =>
-														openModalFrom(event.currentTarget, () =>
-															setCard({ row, open: true }))}
-												>
-													{operatorRoomLinksOpen}
-												</Button>
-											</div>
-										</div>
-									</li>
-								))}
-							</ul>
-						)}
-					{more("stewardships")}
-					{scopeReady && (
-						<OperatorForgetRooms
-							key={JSON.stringify([state.search, state.referenceKind])}
-							inventory={state}
-						/>
-					)}
-				</div>
-				{card !== null && (
-					<OperatorRoomLinksCard
-						row={cardLive ?? card.row}
-						open={card.open && cardLive !== null}
-						onClose={() => setCard({ row: card.row, open: false })}
-						acts={acts}
+			<OperatorInventory
+				id="operatorRoomModeration"
+				titleId="roomModerationTitle"
+				wellId="roomModerationCapabilities"
+				category="stewardships"
+				words={WORDS.stewardships}
+				{...inventory}
+				after={
+					<OperatorForgetRooms
+						key={JSON.stringify([state.search, state.referenceKind])}
+						inventory={state}
+						scopeReady={scopeReady}
 					/>
-				)}
-			</section>
-			<section className="ops-section" id="operatorTrouble">
-				<SectionTitle count={state.totals.trouble}>
-					{operatorTroubleTitle}
-				</SectionTitle>
-				<div className="group well">
-					<p className="hint guidance">{operatorTroubleLead}</p>
-					{state.trouble.length === 0 ? <p className="empty">{operatorTroubleEmpty}</p> : (
-						<>
-							<ul className="ops-trouble">
-								{state.trouble.map((row, at) => (
-									<li key={`${row.source}:${row.reason}:${at}`}>
-										<span className="ops-kind">{row.source}</span>
-										<span className="entry-meta ops-note">{row.reason}</span>
-										{row.count > 1 && <span className="ops-trouble-count">×{row.count}</span>}
-									</li>
-								))}
-							</ul>
-							<div className="actions">
-								{acts.asker("trouble:all", operatorTroubleClearAsk)}
-							</div>
-							{acts.confirm(
-								"trouble:all",
-								operatorTroubleClearEffect,
-								operatorTroubleClear,
-								() => session.clearOperatorTrouble(),
-							)}
-						</>
-					)}
-					{more("trouble")}
-				</div>
-			</section>
-			<section className="ops-section" id="operatorReset">
-				<SectionTitle>{operatorResetTitle}</SectionTitle>
-				<div className="group well">
-					<p className="hint guidance">{operatorResetLead}</p>
-					<ul className="entries ops-two-up">
-						{OPERATOR_RESETS.map(({ scope, subject, act, label, effect }) => {
-							const key = `reset:${scope}`;
-							return (
-								<li className="entry" key={scope}>
-									<div className="entry-head">
-										<span className="entry-name">{subject}</span>
-										<div className="actions">
-											{acts.asker(key, act + "…", label + "…")}
-										</div>
-									</div>
-									{acts.confirm(
-										key,
-										effect,
-										label,
-										() => session.resetOperatorScope(scope),
+				}
+			>
+				<ul className="entries">
+					{state.stewardships.map((row) => {
+						const name = row.label || operatorPrivateRoom;
+						return (
+							<li className="entry" key={row.name} data-room={row.name}>
+								<div className="entry-head" data-one-line>
+									<span className="entry-name">{name}</span>
+									<span className="tag" data-tone="quiet">{row.visibility}</span>
+									{row.bridged && (
+										<span className="tag" data-tone="quiet">{operatorBridgedPart}</span>
 									)}
-								</li>
-							);
-						})}
-					</ul>
-				</div>
-			</section>
+									{row.managerLink !== null && <span className="tag">{operatorManagerPart}</span>}
+									{row.stewardLink !== null && <span className="tag">{operatorModeratorPart}</span>}
+									{row.managerLink === null && row.stewardLink === null && (
+										<span className="entry-meta">{operatorNoLinks}</span>
+									)}
+									<div className="actions">
+										<Button
+											variant="quiet"
+											aria-label={askingAbout(operatorRoomLinksOpen, name)}
+											onClick={(event) =>
+												openModalFrom(event.currentTarget, () => setCard({ row, open: true }))}
+										>
+											{operatorRoomLinksOpen}
+										</Button>
+									</div>
+								</div>
+							</li>
+						);
+					})}
+				</ul>
+			</OperatorInventory>
+			{card !== null && (
+				<OperatorRoomLinksCard
+					row={cardLive ?? card.row}
+					open={card.open && cardLive !== null}
+					onClose={() => setCard({ row: card.row, open: false })}
+					acts={acts}
+				/>
+			)}
+			<OperatorInventory id="operatorTrouble" category="trouble" words={WORDS.trouble} {...inventory}>
+				<TroubleList rows={state.trouble} />
+				<div className="actions">{acts.asker("trouble:all", operatorTroubleClearAsk)}</div>
+				{acts.confirm("trouble:all", {
+					say: operatorTroubleClearEffect,
+					label: operatorTroubleClear,
+					request: () => session.clearOperatorTrouble(),
+				})}
+			</OperatorInventory>
+			<Section id="operatorReset" title={operatorResetTitle}>
+				<p className="hint guidance">{operatorResetLead}</p>
+				<ul className="entries ops-two-up">
+					{OPERATOR_RESETS.map(({ scope, subject, act, label, effect, done }) => {
+						const key = `reset:${scope}`;
+						return (
+							<li className="entry" key={scope}>
+								<div className="entry-head">
+									<span className="entry-name">{subject}</span>
+									<div className="actions">{acts.asker(key, asking(act), asking(label))}</div>
+								</div>
+								{acts.confirm(key, {
+									say: effect,
+									label,
+									request: () => session.resetOperatorScope(scope),
+									done,
+								})}
+							</li>
+						);
+					})}
+				</ul>
+			</Section>
 		</div>
 	);
 }

@@ -19,7 +19,7 @@ import {
 	sessionLeaveLabel,
 	sessionLocalCopyLabel,
 	sessionStayAttached,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/settings_panels.ts";
 import {
 	sessionAttachAnotherTitle,
 	sessionAttachCommit,

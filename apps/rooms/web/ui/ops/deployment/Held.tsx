@@ -32,16 +32,40 @@ function reading(section: Element, scroll: Element): boolean {
 	return scroll.scrollTop > 0 && shown(section, scroll) >= least;
 }
 
+/** What the page shows of the steps' reader at one change. */
+export interface Seen {
+	/** The page is scrolled to the steps. */
+	here: boolean;
+	/** The page is too short to scroll. */
+	fits: boolean;
+	/** The command in the steps that has focus. A pressed one keeps it after
+	 * its reader scrolls away. */
+	focus: object | null;
+	/** Any of that command shows. */
+	focusShown: boolean;
+}
+
+/** Decided as the report leaves. The page it leaves can be too short to
+ * scroll, and would then look the same for a reader waiting at its top. Once
+ * the page scrolls again, where it stands says where its reader is. */
+export interface Left {
+	/** The reader was at the steps. */
+	read: boolean;
+	/** The command that had focus out of view. The short page can bring it into
+	 * view without its reader going back to it. */
+	passed: object | null;
+}
+
+export const leaving = (seen: Seen): Left => ({ read: seen.here, passed: seen.focusShown ? null : seen.focus });
+
+/** Whether the steps stay where they are through this change. */
+export const holds = (seen: Seen, left: Left): boolean =>
+	seen.here || (left.read && seen.fits) || (seen.focusShown && seen.focus !== left.passed);
+
 /** React gives only a class component the moment before it changes the page. */
 export class Held extends Component<Props> {
 	readonly held = createRef<HTMLElement>();
-	/** Decided as the report leaves. The page it leaves can be too short to
-	 * scroll, and would then look the same for a reader waiting at its top.
-	 * Once the page scrolls again, where it stands says where its reader is. */
-	private read = false;
-	/** The command that had focus out of view as the report left. The short page
-	 * can bring it into view without its reader going back to it. */
-	private passed: Element | null = null;
+	private left: Left = { read: false, passed: null };
 
 	override getSnapshotBeforeUpdate(before: Readonly<Props>): Stood | null {
 		const section = this.held.current;
@@ -49,19 +73,15 @@ export class Held extends Component<Props> {
 		// Only the report leaving or returning is held. Rows that change in a
 		// report that stays are left to the browser.
 		if (before.under === this.props.under || section == null || scroll == null) return null;
-		const here = reading(section, scroll);
-		// A pressed command keeps focus after its reader scrolls away from it.
-		const focused = document.activeElement;
-		const inView = focused != null && section.contains(focused) && shown(focused, scroll) > 0;
-		if (before.under) {
-			this.read = here;
-			this.passed = inView ? null : focused;
-		}
-		return {
-			top: section.getBoundingClientRect().top,
-			hold: here || (this.read && scroll.scrollHeight <= scroll.clientHeight) ||
-				(inView && focused !== this.passed),
+		const focus = section.contains(document.activeElement) ? document.activeElement : null;
+		const seen: Seen = {
+			here: reading(section, scroll),
+			fits: scroll.scrollHeight <= scroll.clientHeight,
+			focus,
+			focusShown: focus != null && shown(focus, scroll) > 0,
 		};
+		if (before.under) this.left = leaving(seen);
+		return { top: section.getBoundingClientRect().top, hold: holds(seen, this.left) };
 	}
 
 	override componentDidUpdate(_props: unknown, _state: unknown, stood: Stood | null): void {

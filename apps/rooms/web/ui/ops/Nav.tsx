@@ -29,9 +29,11 @@ export function OpsPlace() {
 	const selected = panes.find((pane) => pane === place?.pane);
 	// The address stands on a page under the selected pane.
 	const below = place?.page !== undefined;
+	// The directory pane lists what reads before what acts, and draws the one
+	// that acts when both are held.
 	const prefetchPane = (pane: OpsPaneFace) => {
-		prefetch(() => loadOpsPane(pane.id));
-		for (const cap of paneCapsHeld(pane, held)) prefetch(() => loadOpsPane(cap));
+		const cap = paneCapsHeld(pane, held).at(-1);
+		if (cap != null) prefetch(() => loadOpsPane(cap));
 	};
 	return (
 		<nav

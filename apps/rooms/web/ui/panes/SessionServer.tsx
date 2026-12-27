@@ -15,7 +15,7 @@ import {
 	sessionServerSaveAttach,
 	sessionServerTitle,
 } from "../../../lib/text/session.ts";
-import { serverChange, serverChangeAct, serverChangeLead } from "../../../lib/text/settings.ts";
+import { serverChange, serverChangeAct, serverChangeLead } from "../../../lib/text/settings_panels.ts";
 import { Button } from "../Button.tsx";
 import { useOpenModal } from "../modal.ts";
 import { type ServerInUse, serverName } from "../server_choice.ts";

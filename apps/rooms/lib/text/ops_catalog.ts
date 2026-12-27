@@ -29,7 +29,7 @@ export const opsPeeringLead = "Lists a durable room from another server here, fo
 export const opsTraceLabel = "Live trace";
 export const opsTraceShort = "Trace";
 export const opsTraceLead =
-	"Publishes which peers this session talks to and what it does with them, direct messages included. Not the text of your messages.";
+	"A trace says which peers this session talks to and what it does with them, direct messages included. It never carries the text of your messages. Room messages reach the same timeline from the room server.";
 /** Destinations in the operations navigation that no capability’s short name covers. */
 export const opsPageDeployment = "Deployment";
 export const opsPaneVisualizer = "Visualizer";

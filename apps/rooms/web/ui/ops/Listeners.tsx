@@ -18,10 +18,12 @@
 import { useRef, useState } from "react";
 import {
 	listenerAbout,
-	listenerBringUp,
 	listenerCopyLocator,
+	listenerKnobLabel,
+	listenerPortRefused,
+	listenerServing,
 	listenersLead,
-	listenerTakeDown,
+	listenerSwitchLabel,
 	opsListenerServingThisPage,
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -30,6 +32,7 @@ import { Field } from "../Field.tsx";
 import { Said } from "../Said.tsx";
 import { Switch } from "../Switch.tsx";
 import { identifierField } from "../field.ts";
+import { useFocusHeir } from "../focus_heir.ts";
 import type { ListenerRow } from "../../../lib/room/client.ts";
 import { OpsHead } from "./Head.tsx";
 import { listenerDownRefused, listenerUpRefused } from "../../../lib/text/controls.ts";
@@ -86,6 +89,8 @@ function Listener({ row }: { row: ListenerRow }) {
 	);
 	const up = row.id !== null;
 	const idle = row.unavailable !== "" && !up;
+	// Enter in a knob brings the listener up, and its fields go.
+	const kept = useFocusHeir(() => document.getElementById(`listenerSwitch-${row.transport}`));
 
 	useChangeGroup(null, {
 		// A knob counts while its listener is down, where its field is drawn.
@@ -122,8 +127,9 @@ function Listener({ row }: { row: ListenerRow }) {
 				if (!Number.isInteger(port) || port < 0 || port > 65535) {
 					setKnobRefused((prior) => ({
 						...prior,
-						[knob.name]: `${knob.name} is a whole number between 0 and 65535`,
+						[knob.name]: listenerPortRefused(knob.name),
 					}));
+					document.getElementById(`listenerOpt-${row.transport}-${knob.name}`)?.focus();
 					return;
 				}
 				options[knob.name] = port;
@@ -158,22 +164,13 @@ function Listener({ row }: { row: ListenerRow }) {
 					   admin session with it), so its switch is disabled and
 					   the mark says why an off is not on offer. */
 				}
-				{row.serving && (
-					<span
-						className="ops-serving"
-						data-serving="true"
-						title={opsListenerServingThisPage}
-					>
-						this page
-					</span>
-				)}
+				{row.serving && <span className="ops-serving" data-serving="true">{listenerServing}</span>}
 				<Switch
 					id={`listenerSwitch-${row.transport}`}
 					checked={up}
-					label={up ? listenerTakeDown(row.transport) : listenerBringUp(row.transport)}
+					label={listenerSwitchLabel(row.transport)}
 					disabled={row.serving || idle}
 					busy={flip.busy}
-					title={row.serving ? opsListenerServingThisPage : idle ? row.unavailable : undefined}
 					onClick={press}
 				/>
 			</div>
@@ -188,7 +185,8 @@ function Listener({ row }: { row: ListenerRow }) {
 					</>
 				)}
 			</p>
-			{idle && <p className="hint ops-idle">{row.unavailable}</p>}
+			{row.serving && <p className="hint">{opsListenerServingThisPage}</p>}
+			{idle && <p className="hint">{row.unavailable}</p>}
 			{up && row.locator !== null && (
 				<CopyField
 					text={row.locator}
@@ -227,8 +225,9 @@ function Listener({ row }: { row: ListenerRow }) {
 							}}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
+							{...kept.from(null)}
 							{...identifierField}
-							aria-label={`${knob.name} for the ${row.transport} listener`}
+							aria-label={listenerKnobLabel(knob.name, row.transport)}
 						/>
 					)}
 				</Field>

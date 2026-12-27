@@ -9,31 +9,30 @@
 // operator does not list, so a tab holding both sees them under the operator's
 // page. A tab holding only inspect is shown that page with nothing to press.
 // The Deployment page follows the same rule: either opens it, and only the
-// operator's carries what approves a repair. Each waits for its link's own rows,
-// so another link opens the page afresh.
+// operator's carries what approves a repair. It reads its own report, so it
+// opens without waiting for either link's rows.
 //
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
 
-import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
 import { loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { OpsLoading } from "./Loading.tsx";
-import { SectionTitle } from "./Section.tsx";
+import { OpsLoading } from "../Loading.tsx";
+import { Section } from "./Section.tsx";
+import { TroubleList } from "./TroubleList.tsx";
+import { DeploymentDoor } from "./DeploymentDoor.tsx";
 import { InspectSection } from "./InspectSection.tsx";
 import { OpsHead, OpsUnread } from "./Head.tsx";
 import { DEPLOYMENT_PAGE, type OpsPageFace } from "./panes.ts";
 import { useRoomsState } from "../hooks.ts";
-import { useRoomsSession } from "../controller/session.ts";
 import { opsBrowserTroubleTitle } from "../../../lib/text/ops.ts";
 import {
 	inspectAdmission,
 	opsDirectoryHoldingsLoading,
 	opsInspectPane,
-	opsOperatorInventoryUnavailable,
-	opsOperatorInventoryWaiting,
 	opsOperatorPane,
 	opsOperatorStateLoading,
 	opsWorkBudgetsKept,
@@ -42,18 +41,6 @@ import {
 const OperatorBody = lazy(() => loadOperatorBody());
 const DiagnosticsPane = lazy(() => loadDiagnosticsPane());
 const Deployment = lazy(() => loadDeployment());
-
-function OperatorInventoryPending() {
-	const session = useRoomsSession();
-	const activity = session.operatorActivity;
-	const status = useSyncExternalStore(activity.subscribe, activity.snapshot, activity.snapshot);
-	const waiting = status.reading || status.sweeping;
-	return (
-		<OpsHead cap="operator" held={waiting} status>
-			<span role="status">{waiting ? opsOperatorInventoryWaiting : opsOperatorInventoryUnavailable}</span>
-		</OpsHead>
-	);
-}
 
 export function OperatorPane(
 	{ page, operatorHeld, operator, inspectHeld, rows, trouble }: {
@@ -73,66 +60,66 @@ export function OperatorPane(
 		else if (inspectHeld) prefetch(loadDiagnosticsPane);
 	}, [deployment, operatorHeld, inspectHeld]);
 	const unread = useRoomsState((state) => state.opsRefused.diagnostics != null);
+	const operatorUnread = useRoomsState((state) => state.opsRefused.operator != null);
+	const selection = useRoomsState((state) => state.opsSelections.operator ?? null);
+	// The link the Deployment page reads through. Another link opens it afresh.
+	const reads = useRoomsState((state) => state.opsSelections[operatorHeld ? "operator" : "diagnostics"] ?? null);
 	const wait = operatorHeld ? opsOperatorStateLoading : opsDirectoryHoldingsLoading;
 	const crash = operatorHeld ? opsOperatorPane : opsInspectPane;
+	// The Deployment page reads its own report, so it waits on no inventory.
+	const drawn = deployment
+		? (operatorHeld || inspectHeld) && <Deployment key={reads} selection={operatorHeld ? selection : null} />
+		: operatorHeld
+		? (operator === null
+			? (
+				<>
+					{operatorUnread
+						? <OpsUnread cap="operator" what={opsOperatorStateLoading} />
+						: <OpsLoading what={opsOperatorStateLoading} />}
+					<DeploymentDoor cap="operator" selection={selection} />
+				</>
+			)
+			: (
+				<>
+					<OperatorBody state={operator} />
+					{inspectHeld && unread && (rows == null
+						? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+						: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
+					{inspectHeld && rows != null && (
+						<InspectSection
+							id="operatorWorkBudgets"
+							{...inspectAdmission}
+							rows={rows.filter((row) => row.kind === "admission")}
+						/>
+					)}
+				</>
+			))
+		: !inspectHeld
+		? null
+		: rows !== null
+		? <DiagnosticsPane rows={rows} />
+		: (
+			<>
+				{unread
+					? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+					: <OpsLoading what={opsDirectoryHoldingsLoading} />}
+				<DeploymentDoor cap="diagnostics" selection={null} />
+			</>
+		);
 	return (
 		<div className="ops-pane">
 			<ErrorBoundary part={crash}>
-				<Suspense fallback={<OpsLoading what={wait} />}>
-					{operatorHeld
-						? (operator === null
-							? <OperatorInventoryPending />
-							: deployment
-							? <Deployment key={operator.selection} selection={operator.selection} />
-							: (
-								<>
-									<OperatorBody state={operator} />
-									{inspectHeld && unread && (rows == null
-										? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-										: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
-									{inspectHeld && rows != null && (
-										<InspectSection
-											id="operatorWorkBudgets"
-											{...inspectAdmission}
-											rows={rows.filter((row) => row.kind === "admission")}
-										/>
-									)}
-								</>
-							))
-						: inspectHeld
-						? (rows === null
-							? unread
-								? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-								: <OpsLoading what={opsDirectoryHoldingsLoading} />
-							: deployment
-							? <Deployment selection={null} />
-							: <DiagnosticsPane rows={rows} />)
-						: null}
-				</Suspense>
+				<Suspense fallback={<OpsLoading what={wait} />}>{drawn}</Suspense>
 			</ErrorBoundary>
+			{
+				/* Failures with no reader-facing surface of their own land here
+			   instead of dying in the console. No empty well is drawn: the absence
+			   of a browser failure already says there is nothing to inspect. */
+			}
 			{!deployment && trouble.length > 0 && (
-				<>
-					{
-						/* Failures with no reader-facing surface of their own land here
-				   instead of dying in the console, newest first, repeats folded
-				   into a count. No empty well is drawn: the absence of a browser
-				   failure already says there is nothing to inspect. */
-					}
-					<section className="ops-section">
-						<SectionTitle>{opsBrowserTroubleTitle}</SectionTitle>
-						<div className="group well" id="pageTrouble">
-							<ul className="ops-trouble">
-								{trouble.map((row, at) => (
-									<li key={row.source + row.reason + String(at)}>
-										<span className="ops-kind">{row.source}</span>
-										<span className="ops-note">{row.reason}</span>
-										{row.count > 1 && <span className="ops-trouble-count">×{row.count}</span>}
-									</li>
-								))}
-							</ul>
-						</div>
-					</section>
-				</>
+				<Section title={opsBrowserTroubleTitle} wellId="pageTrouble">
+					<TroubleList rows={trouble} />
+				</Section>
 			)}
 		</div>
 	);

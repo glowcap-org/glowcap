@@ -5,29 +5,26 @@
 
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import type { OpsInspectSection } from "../../../lib/text/ops.ts";
-import { SectionTitle } from "./Section.tsx";
+import { Section } from "./Section.tsx";
 
 export function InspectSection(
 	{ id, title, lead, empty, rows }: OpsInspectSection & { id?: string; rows: readonly DiagnosticRow[] },
 ) {
 	return (
-		<section className="ops-section" id={id}>
-			<SectionTitle count={rows.length}>{title}</SectionTitle>
-			<div className="group well">
-				{lead !== "" && <p className="hint guidance">{lead}</p>}
-				{rows.length === 0 ? <p className="empty">{empty}</p> : (
-					<ul className="entries">
-						{rows.map((row, at) => (
-							<li className="entry" key={row.name + String(at)}>
-								<div className="entry-head">
-									<span className="entry-name">{row.name}</span>
-								</div>
-								{row.note !== "" && <p className="entry-meta">{row.note}</p>}
-							</li>
-						))}
-					</ul>
-				)}
-			</div>
-		</section>
+		<Section id={id} title={title} count={rows.length}>
+			{lead !== "" && <p className="hint guidance">{lead}</p>}
+			{rows.length === 0 ? <p className="empty">{empty}</p> : (
+				<ul className="entries">
+					{rows.map((row, at) => (
+						<li className="entry" key={row.name + String(at)}>
+							<div className="entry-head">
+								<span className="entry-name">{row.name}</span>
+							</div>
+							{row.note !== "" && <p className="entry-meta">{row.note}</p>}
+						</li>
+					))}
+				</ul>
+			)}
+		</Section>
 	);
 }

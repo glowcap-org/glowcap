@@ -102,6 +102,14 @@ export const roomAccessRefused = (room: string, why: string): string => couldnt(
 export const kickRefused = (name: string, room: string, why: string): string =>
 	couldnt(`remove ${name} from ${room}`, why);
 export const unbridgeRefused = (room: string, why: string): string => couldnt(`unbridge ${room}`, why);
+/** Beside the name of a field a form can be sent without. */
+export const fieldOptional = "Optional";
+/** Under a field a form was sent without and cannot be. */
+export const fieldRequired = "Fill this in first.";
+/** After a refused send, when the form had cleared a secret it was given. */
+export const secretNotKept = "The secret you entered wasn’t kept, so enter it again.";
+/** A missing field, where the sentence stands apart from it. */
+export const fieldRequiredNamed = (field: string): string => `Fill in “${field}” first.`;
 /** The button `action` names, and what it was pressed for when that is not in its name. */
 export function pressRefused(action: string, why: string, about = ""): string {
 	return `“${action}”${about === "" ? "" : ` for ${about}`} didn’t go through. ${why}`;
