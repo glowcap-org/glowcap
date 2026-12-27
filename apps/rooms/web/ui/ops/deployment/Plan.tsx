@@ -9,6 +9,8 @@ import type { Conditions } from "./report.ts";
 
 /** Stopping a bot is the host's own act, so no operator is offered it. */
 const hostOnly = (row: Row) => row.key.startsWith("stop/");
+/** A stop or removal in trouble names the host itself, the only one who can act. */
+const hostNamed = (row: Row) => hostOnly(row) || row.key.startsWith("remove/");
 
 function Impact({ rows }: { rows: readonly Row[] }) {
 	if (!rows.length) return null;
@@ -44,7 +46,7 @@ export function Plan({ groups, conditions, repair, reviewing, approved, acts, an
 		<>
 			{problems.length > 0 && (
 				<Section id="deploymentProblems" title={copy.attention} count={problems.length}>
-					{!acts && <p className="hint guidance">{copy.lookOnlyProblems}</p>}
+					{!acts && !problems.every(hostNamed) && <p className="hint guidance">{copy.lookOnlyProblems}</p>}
 					<ul className="entries deployment-work">
 						{problems.map((row) => (
 							<Entry key={row.key} row={row}>

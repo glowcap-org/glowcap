@@ -498,10 +498,10 @@ Deno.test("a reader who cannot act on what needs attention is told who can", () 
 		...report.conditions,
 		"room/desk": { ...report.conditions["room/desk"], status: "failed" as const, messages: ["Room is gone"] },
 	};
-	const page = (acts: boolean) =>
+	const page = (acts: boolean, failed: Report["conditions"] = conditions) =>
 		renderToStaticMarkup(createElement(Plan, {
-			groups: branches(report.target, conditions),
-			conditions,
+			groups: branches(report.target, failed),
+			conditions: failed,
 			repair: () => null,
 			reviewing: undefined,
 			approved: false,
@@ -511,4 +511,10 @@ Deno.test("a reader who cannot act on what needs attention is told who can", () 
 	assert(page(false).includes("Room is gone"), "the failed room is not drawn");
 	assert(page(false).includes(copy.lookOnlyProblems), "a diagnostics reader is not told who can act");
 	assert(!page(true).includes(copy.lookOnlyProblems), "an operator is told to find an operator");
+	const stop = {
+		...report.conditions,
+		"stop/off": { ...report.conditions["stop/off"], status: "failed" as const, messages: ["Stop failed"] },
+	};
+	assert(page(false, stop).includes("Stop failed"), "the failed stop is not drawn");
+	assert(!page(false, stop).includes(copy.lookOnlyProblems), "an operator is named for the host's own work");
 });

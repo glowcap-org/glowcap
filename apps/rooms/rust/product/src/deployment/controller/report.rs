@@ -169,7 +169,7 @@ impl Report {
 		} else if !done {
 			"Applying approved changes."
 		} else if self.only_the_run_failed() {
-			"The last check or change did not finish."
+			"The last check or change stopped."
 		} else if failed {
 			"Some resources need attention."
 		} else if current {

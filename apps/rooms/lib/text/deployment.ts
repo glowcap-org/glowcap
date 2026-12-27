@@ -37,7 +37,7 @@ export const deployment = {
 	attention: "Needs attention",
 	changes: "Changes to review",
 	lookOnly: "Repairs here need an operator’s approval.",
-	lookOnlyProblems: "An operator or the host administrator can act on these.",
+	lookOnlyProblems: "Acting on these takes an operator or the host administrator.",
 	affected: (count: number) => count === 1 ? "1 item depends on this" : `${count} items depend on this`,
 	reviewAll: (count: number) => `Review all ${count}`,
 	reviewFor: (action: string, name: string) => `${action}: ${name}`,

@@ -218,7 +218,7 @@ fn removal_is_visible_but_never_offered_to_the_operator() -> Result<()> {
 	report.block(&Step::Deployment, "Approval withdrawn".into());
 	assert_eq!(
 		report.view("stopped", Publication::Closed)["summary"],
-		"The last check or change did not finish."
+		"The last check or change stopped."
 	);
 	report.block(&Step::Owner, "owner failed".into());
 	assert_eq!(
