@@ -43,7 +43,10 @@ function Words({ of }: { of: string }) {
 export function Change({ held }: { held: Ref<HTMLElement> }) {
 	return (
 		<Section ref={held} id={SECTION} title={copy.change}>
-			<p className="hint guidance">{copy.changeWhere}</p>
+			<p className="hint guidance">
+				{copy.changeWhere}{" "}
+				<a href={copy.changeGuide.href} target="_blank" rel="noreferrer">{copy.changeGuide.text}</a>
+			</p>
 			<ol className="deployment-change">
 				{copy.changeSteps.map(({ say, note, command }) => (
 					<li key={command}>

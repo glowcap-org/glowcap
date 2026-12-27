@@ -474,7 +474,13 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 });
 
 Deno.test("each glowcap call the page gives the host is one the configuration guide gives", () => {
-	const guide = Deno.readTextFileSync(new URL("../../web/deploy/configure.md", import.meta.url));
+	const file = new URL("../../web/deploy/configure.md", import.meta.url);
+	const guide = Deno.readTextFileSync(file);
+	// The page's link opens the file these commands are checked against.
+	assert(
+		file.pathname.endsWith(new URL(copy.changeGuide.href).pathname.split("/blob/main")[1]),
+		"the page links to another file than the guide",
+	);
 	// Whole lines of the guide's code blocks and whole spans of its prose, so a
 	// command that lost a flag matches nothing.
 	const given = new Set([...guide.split("\n"), ...guide.matchAll(/`([^`\n]+)`/g).map(([, span]) => span)]);

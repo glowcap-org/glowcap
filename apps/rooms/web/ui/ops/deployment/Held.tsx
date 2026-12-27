@@ -45,7 +45,7 @@ export class Held extends Component<Props> {
 		const scroll = section?.closest(".ops-main");
 		// Only the report leaving or returning is held. Rows that change in a
 		// report that stays are left to the browser.
-		if ((before.under && this.props.under) || section == null || scroll == null) return null;
+		if (before.under === this.props.under || section == null || scroll == null) return null;
 		const here = reading(section, scroll);
 		// A pressed command keeps focus after its reader scrolls away from it.
 		const focused = document.activeElement;
