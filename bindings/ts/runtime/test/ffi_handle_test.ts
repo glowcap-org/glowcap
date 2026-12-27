@@ -1,11 +1,13 @@
+import { WOULD_BLOCK } from "@glowcap/abi";
+import { GlowcapError } from "../errors.ts";
 import {
 	consumedReleaseFailure,
 	FfiHandle,
 	FfiParent,
 	type FfiRetirement,
-	SingleFlight,
+	MAX_WAITING_OPERATIONS,
 } from "../transport/ffi_handle.ts";
-import { assertDeepEquals, assertRejects } from "../../test/assert.ts";
+import { assert, assertDeepEquals, assertRejects } from "../../test/assert.ts";
 
 class TestChild {
 	readonly ffi: FfiHandle;
@@ -31,17 +33,56 @@ class TestChild {
 	}
 }
 
-Deno.test("SingleFlight refuses concurrent FFI operations without retaining them", async () => {
+function testHandle(label: string): FfiHandle {
+	return new FfiHandle(label, 1n, undefined, () => {});
+}
+
+Deno.test("FfiHandle refuses concurrent waits without retaining them", async () => {
 	const { promise: blocked, resolve: finish } = Promise.withResolvers<void>();
-	const gate = new SingleFlight("test read");
-	const first = gate.run(() => blocked);
+	const gate = testHandle("test read");
+	const first = gate.wait(() => blocked);
 	assertDeepEquals(
-		await assertRejects(() => gate.run(() => Promise.resolve())),
-		new Error("test read already has an operation in flight"),
+		await assertRejects(() => gate.wait(() => Promise.resolve())),
+		new Error("test read already has a wait in flight"),
 	);
 	finish();
 	await first;
-	await gate.run(() => Promise.resolve());
+	await gate.wait(() => Promise.resolve());
+});
+
+Deno.test("FfiHandle refuses the wait past the shared limit and admits it once one returns", async () => {
+	const { promise: blocked, resolve: finish } = Promise.withResolvers<void>();
+	const { promise: firstBlocked, resolve: finishFirst } = Promise.withResolvers<void>();
+	const waiting = Array.from(
+		{ length: MAX_WAITING_OPERATIONS },
+		(_, index) => testHandle(`read ${index}`).wait(() => index === 0 ? firstBlocked : blocked),
+	);
+	const extra = testHandle("extra read");
+	const refusal = await assertRejects(() => extra.wait(() => Promise.resolve()));
+	assert(refusal instanceof GlowcapError && refusal.code === WOULD_BLOCK);
+	const closed = testHandle("closed peer");
+	closed.close();
+	assertDeepEquals(
+		await assertRejects(() => closed.wait(() => Promise.resolve())),
+		new Error("closed peer handle is closed"),
+	);
+	await extra.use(() => Promise.resolve());
+	finishFirst();
+	await waiting[0];
+	// Only one slot is free. Each failure must return it to the next call.
+	const failure = new Error("read failed");
+	assertDeepEquals(
+		await assertRejects(() =>
+			extra.wait(() => {
+				throw failure;
+			})
+		),
+		failure,
+	);
+	assertDeepEquals(await assertRejects(() => extra.wait(() => Promise.reject(failure))), failure);
+	await extra.wait(() => Promise.resolve());
+	finish();
+	await Promise.all(waiting);
 });
 
 Deno.test("FfiHandle waits for leases before releasing", async () => {

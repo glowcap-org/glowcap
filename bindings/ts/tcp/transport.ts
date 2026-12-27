@@ -26,7 +26,6 @@ import {
 	readErrorSlot,
 	releaseManagedFrame,
 	requireOffThreadFfi,
-	SingleFlight,
 	TCP_CONFIG_PROFILES_OFF,
 	TCP_CONFIG_SIZE,
 	TCP_CONFIG_STREAM_OFF,
@@ -161,7 +160,6 @@ function checkTcp(code: number): void {
 export class Connection {
 	readonly #ffi: FfiHandle;
 	readonly #parent: FfiParent<Connection | Listener>;
-	readonly #reads = new SingleFlight("tcp read");
 	readonly #writes: AsyncFfiWriteQueue;
 	readonly #readDiagnostic = new FfiDiagnostic("tcp");
 	readonly #writeDiagnostic = new FfiDiagnostic("tcp");
@@ -197,28 +195,29 @@ export class Connection {
 	/** Wait for one whole frame. Throws GLOWCAP_ERR_CLOSED on clean EOF. */
 	readFrame(): Promise<Uint8Array> {
 		requireOffThreadFfi("tcp", "readFrame");
-		return this.#reads.run(() =>
-			this.#ffi.use(async (raw) => {
-				const mf = new Uint8Array(MANAGED_FRAME_SIZE);
-				try {
-					await this.#readDiagnostic.check("read frame", (error, cap, errorLen) =>
+		return this.#ffi.wait(async (raw) => {
+			const mf = new Uint8Array(MANAGED_FRAME_SIZE);
+			try {
+				await this.#readDiagnostic.check(
+					"read frame",
+					(error, cap, errorLen) =>
 						tcpS.glowcap_tcp_conn_read_frame(
 							raw,
 							mf,
 							error,
 							cap,
 							errorLen,
-						));
-					const dv = new DataView(mf.buffer);
-					return readBytes(
-						dv.getBigUint64(MANAGED_FRAME_BYTES_OFF, true),
-						dv.getBigUint64(MANAGED_FRAME_LEN_OFF, true),
-					);
-				} finally {
-					releaseManagedFrame(mf);
-				}
-			})
-		);
+						),
+				);
+				const dv = new DataView(mf.buffer);
+				return readBytes(
+					dv.getBigUint64(MANAGED_FRAME_BYTES_OFF, true),
+					dv.getBigUint64(MANAGED_FRAME_LEN_OFF, true),
+				);
+			} finally {
+				releaseManagedFrame(mf);
+			}
+		});
 	}
 	writeFrame(frame: Uint8Array): Promise<void> {
 		requireOffThreadFfi("tcp", "writeFrame");
@@ -240,7 +239,6 @@ export class Connection {
 export class Listener {
 	readonly #ffi: FfiHandle;
 	readonly #parent: FfiParent<Connection | Listener>;
-	readonly #accepts = new SingleFlight("tcp accept");
 	readonly #acceptDiagnostic = new FfiDiagnostic("tcp");
 	constructor(raw: Ptr, parent: FfiParent<Connection | Listener>) {
 		this.#parent = parent;
@@ -278,23 +276,21 @@ export class Listener {
 	): Promise<Connection> {
 		requireOffThreadFfi("tcp", "accept");
 		const frameLimit = checkedMaxFrameBytes(maxFrameBytes);
-		return this.#accepts.run(() =>
-			this.#ffi.use(async (raw) => {
-				const out = new Uint8Array(8);
-				await this.#acceptDiagnostic.check("accept", (error, cap, errorLen) =>
-					tcpS.glowcap_tcp_accept(
-						raw,
-						options == null ? null : encodeStreamOptions(options),
-						codecId(codec),
-						BigInt(frameLimit),
-						out,
-						error,
-						cap,
-						errorLen,
-					));
-				return new Connection(outPointer(out), this.#parent, frameLimit);
-			})
-		);
+		return this.#ffi.wait(async (raw) => {
+			const out = new Uint8Array(8);
+			await this.#acceptDiagnostic.check("accept", (error, cap, errorLen) =>
+				tcpS.glowcap_tcp_accept(
+					raw,
+					options == null ? null : encodeStreamOptions(options),
+					codecId(codec),
+					BigInt(frameLimit),
+					out,
+					error,
+					cap,
+					errorLen,
+				));
+			return new Connection(outPointer(out), this.#parent, frameLimit);
+		});
 	}
 }
 

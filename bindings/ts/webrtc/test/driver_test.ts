@@ -1,4 +1,5 @@
 import { GlowcapError } from "@glowcap/runtime";
+import { TIMEOUT } from "@glowcap/abi";
 import { INVALID_ARGUMENT, IO, OK } from "@glowcap/runtime/ffi";
 import { Host } from "@glowcap/runtime";
 import { ExchangeBook, type ExchangeSink, listen, type SignalingAuthority, type SignalingTarget } from "../driver.ts";
@@ -209,6 +210,14 @@ Deno.test("a reused exchange id is refused and the original still gets its answe
 	}
 	h.book.done(4n);
 	if (h.subscriptions[0].disposed !== 1) throw new Error("original not disposed once");
+});
+
+Deno.test("a native signaling timeout stays on the dial result", async () => {
+	const h = harness({}, { provideAnswer: () => TIMEOUT });
+	h.book.sendOffer(10n, target("jj"), "sdp");
+	await settle();
+	if (h.failures.length || h.failed.length) throw new Error("replaced a terminal timeout");
+	h.book.done(10n);
 });
 
 Deno.test("a refused answer is recorded and gives the dial up once", async () => {

@@ -14,7 +14,7 @@ import { IrohNetlayer } from "../mod.ts";
 import { DriverLoop } from "@glowcap/runtime/transport";
 import { IO } from "@glowcap/abi";
 import { GlowcapError, secondaryFailures } from "@glowcap/runtime";
-import { _ensureIrohProvider } from "../impl.ts";
+import { _connectIroh, _ensureIrohProvider, dialLocatorForRelay } from "../impl.ts";
 import { IrohChannel, IrohLoop } from "../channel.ts";
 import { IrohConnection } from "../ffi_archive.ts";
 import { alignedBlock } from "../../test/aligned_block.ts";
@@ -240,5 +240,39 @@ Deno.test("off-thread iroh construction snapshots its identity seed", async () =
 		}
 	} finally {
 		await baseline.release();
+	}
+});
+
+Deno.test("an iroh dial whose readiness loop cannot start releases its endpoint", async () => {
+	const readinessFd = IrohNetlayer.prototype.readinessFd;
+	const release = IrohNetlayer.prototype.release;
+	const refused = new GlowcapError(IO, "iroh readiness_fd failed");
+	let releases = 0;
+	IrohNetlayer.prototype.readinessFd = () => {
+		throw refused;
+	};
+	IrohNetlayer.prototype.release = function (this: IrohNetlayer) {
+		releases++;
+		return release.call(this);
+	};
+	try {
+		const node = "a".repeat(64);
+		const dials = [
+			() => _connectIroh(node, "", { reachability: Reachability.Direct }),
+			() => dialLocatorForRelay(`ocapn://${node}.iroh`, Reachability.Direct),
+		];
+		for (const [index, dial] of dials.entries()) {
+			let observed: unknown;
+			try {
+				await dial();
+			} catch (error) {
+				observed = error;
+			}
+			assert(observed === refused, `dial ${index} ended as ${observed}`);
+			assertEquals(releases, index + 1);
+		}
+	} finally {
+		IrohNetlayer.prototype.readinessFd = readinessFd;
+		IrohNetlayer.prototype.release = release;
 	}
 });

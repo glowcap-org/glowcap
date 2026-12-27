@@ -12,7 +12,7 @@ type DiagnosedCall = (
 ) => number | Promise<number>;
 
 /** Caller-owned storage that brings one worker thread's FFI diagnostic back
- * with the status it describes. Reuse one slot only behind `SingleFlight`;
+ * with the status it describes. Reuse one slot only behind `FfiHandle.wait`;
  * concurrent operations need distinct slots. */
 export class FfiDiagnostic {
 	readonly #family: string;

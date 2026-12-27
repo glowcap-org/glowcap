@@ -42,8 +42,8 @@ export interface SignalingTarget {
  * calls `answer`, and an accept never calls `offer`, so an authority that
  * only dials or only answers leaves the other out.
  *
- * A thrown error or a rejected promise from `answer` or `candidate` ends that
- * exchange. The far peer may trickle candidates before `onCandidate`
+ * A failed `answer` or `candidate` send ends a pending exchange. A failure
+ * reported after handoff goes to the Host's diagnostics. The far peer may trickle candidates before `onCandidate`
  * subscribes, so the authority buffers what arrives for an exchange until its
  * sink exists.
  *
@@ -96,7 +96,11 @@ export interface Negotiation {
 	/** Exchange descriptions with the far peer. Give `step` each effect to
 	 * start so it can check for cancellation before invoking it and account
 	 * for any late settlement. */
-	negotiate(peer: RtcPeer, step: <T>(work: () => T | Promise<T>, name: string) => Promise<T>): Promise<void>;
+	negotiate(
+		peer: RtcPeer,
+		step: <T>(work: () => T | Promise<T>, name: string) => Promise<T>,
+		sends: SignalingSendOwner,
+	): Promise<void>;
 	/** Called once the DataChannel opens, before the handshake starts. */
 	opened?(): void;
 	/** Run the keyed handshake over the open channel. */
@@ -113,7 +117,7 @@ function isDefaultAbort(reason: unknown): boolean {
 
 function isCleanChannelClose(error: unknown): boolean {
 	try {
-		return error instanceof GlowcapError && error.code === CLOSED && secondaryFailureCount(error) === 0;
+		return GlowcapError.is(error) && error.code === CLOSED && secondaryFailureCount(error) === 0;
 	} catch {
 		return false;
 	}
@@ -124,7 +128,8 @@ function isCleanChannelClose(error: unknown): boolean {
  * descriptions. Aborting `signal` cancels the bring-up and closes the peer,
  * and any failure closes it too. A late settlement of a cancelled step is
  * kept as a callerless failure on `host` if it differs from the expected
- * cancellation. */
+ * cancellation. The exchange ends when the keyed session exists, so the
+ * refusal of a candidate send still in flight then is kept the same way. */
 export async function bringUp(
 	host: Host,
 	signaling: Pick<SignalingAuthority, "candidate" | "onCandidate">,
@@ -183,8 +188,12 @@ export async function bringUp(
 			else reportLate("webrtc.candidates.dispose", error);
 		}
 	};
-	const candidateSends = new SignalingSendOwner(label, (error) => {
-		if (bringup.signal.aborted) reportLate("webrtc.candidate.cancel.late-settlement", error);
+	// A channel can open before signaling acknowledges the answer or the
+	// last candidate. Observe those sends without holding up the handshake.
+	let handedOut = false;
+	const sends = new SignalingSendOwner(label, (error) => {
+		if (handedOut) host.recordCallerlessBindingFailure("webrtc.signaling.late-settlement", error);
+		else if (bringup.signal.aborted) reportLate("webrtc.signaling.cancel.late-settlement", error);
 		else abort(error);
 	});
 	const closePeer = (): void => {
@@ -198,7 +207,7 @@ export async function bringUp(
 		}
 	};
 	const cancel = (): void => {
-		candidateSends.stopAdmission();
+		sends.stopAdmission();
 		closePeer();
 		stopCandidates();
 	};
@@ -235,10 +244,10 @@ export async function bringUp(
 		});
 		checkLive();
 		connection.onLocalCandidate((candidate) =>
-			candidateSends.admit(() => signaling.candidate(exchange, JSON.stringify(candidate)))
+			sends.admit(() => signaling.candidate(exchange, JSON.stringify(candidate)))
 		);
 		checkLive();
-		await negotiation.negotiate(connection, step);
+		await negotiation.negotiate(connection, step, sends);
 		await step(() => connection.waitOpen(), "open");
 		checkLive();
 		negotiation.opened?.();
@@ -258,11 +267,11 @@ export async function bringUp(
 			throw abortReason;
 		}
 		try {
-			candidateSends.stopAdmission();
+			sends.stopAdmission();
 			stopCandidates();
-			await step(() => candidateSends.join(), "candidate-join");
 			checkLive();
 			peer = null;
+			handedOut = true;
 			return session;
 		} catch (error) {
 			abort(error);

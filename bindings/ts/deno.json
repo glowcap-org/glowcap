@@ -52,6 +52,7 @@
     ]
   },
   "lint": {
+    "plugins": ["./lint.ts"],
     "rules": {
       "tags": [
         "recommended"

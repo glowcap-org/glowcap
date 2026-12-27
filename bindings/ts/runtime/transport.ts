@@ -139,12 +139,6 @@ export {
 export { Session } from "./session.ts";
 export { type Codec, codecId } from "./value.ts";
 export { dialWebSocketSession } from "./websocket_dial.ts";
-export {
-	consumedReleaseFailure,
-	FfiHandle,
-	FfiParent,
-	requireOffThreadFfi,
-	SingleFlight,
-} from "./transport/ffi_handle.ts";
+export { consumedReleaseFailure, FfiHandle, FfiParent, requireOffThreadFfi } from "./transport/ffi_handle.ts";
 export { AsyncFfiWriteQueue, checkedMaxFrameBytes } from "./transport/ffi_frame.ts";
 export { checkDiagnosedCall, FfiDiagnostic } from "./transport/diagnostic.ts";

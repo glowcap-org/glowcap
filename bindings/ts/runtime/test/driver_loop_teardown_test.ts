@@ -1,5 +1,6 @@
 import { INTERNAL, OK } from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
+import { parker } from "../driver_loop/parker.ts";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { loopS } from "../internal/ffi/driver.ts";
@@ -57,8 +58,18 @@ Deno.test("a wake has left the loop before a failure releases it", async () => {
 	loop.start();
 	// A status returned here, instead of a promise, is a call no release can overtake.
 	assert(loopS.glowcap_driver_wake(inner._h) === OK, "the wake is still running inside the loop");
-	loop.parkWake();
-	inner._failBackground(failure);
+	const wake = parker.wake;
+	let wakes = 0;
+	parker.wake = () => {
+		wakes++;
+		wake.call(parker);
+	};
+	try {
+		inner._failBackground(failure);
+	} finally {
+		parker.wake = wake;
+	}
+	assert(wakes === 1, "failure left the parker waiting on a released loop");
 	let observed: unknown;
 	try {
 		await loop.close();
@@ -67,6 +78,44 @@ Deno.test("a wake has left the loop before a failure releases it", async () => {
 	}
 	assert(observed === failure, "close lost the loop's failure");
 	await inner._parkExited;
+});
+
+Deno.test("a close leaves the parker while steps keep draining the loop's descriptor", async () => {
+	let slowest = 0;
+	for (let round = 0; round < 20; round++) {
+		const loop = DriverLoop.takeHost(new Host());
+		loop.start();
+		// Let the parker's poll start, so the close lands while it is in flight.
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const closing = performance.now();
+		const closed = loop.close();
+		// A step in the turn that follows reads whatever the close left on the descriptor.
+		loop.scheduleStep();
+		await closed;
+		slowest = Math.max(slowest, performance.now() - closing);
+	}
+	assert(slowest < 500, `a close waited ${Math.round(slowest)} ms for the parker`);
+});
+
+Deno.test("a session the loop opened is not wrapped after the loop released it", async () => {
+	for (const end of ["failure", "close"] as const) {
+		const loop = DriverLoop.takeHost(new Host());
+		const inner = loop as unknown as { _failBackground(error: unknown): void };
+		const failure = new GlowcapError(INTERNAL, "driver loop failed");
+		if (end === "failure") inner._failBackground(failure);
+		else await loop.close();
+		// The loop freed every session with itself, so a handle a dial resolved
+		// with just before is no longer memory to wrap.
+		let observed: unknown;
+		try {
+			loop.adoptSession(0x1000n);
+		} catch (error) {
+			observed = error;
+		}
+		assert(observed instanceof GlowcapError, `a released loop wrapped a session after its ${end}`);
+		if (end === "failure") assert(observed === failure, "the refusal lost the loop's failure");
+		await loop.close().catch(() => {});
+	}
 });
 
 Deno.test("Host retirement invalidates the consumed handle before notifying session wrappers", async () => {

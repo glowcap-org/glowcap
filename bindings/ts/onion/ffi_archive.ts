@@ -20,7 +20,6 @@ import {
 	readErrorSlot,
 	releaseManagedFrame,
 	requireOffThreadFfi,
-	SingleFlight,
 } from "@glowcap/runtime/transport";
 import type { Codec, Locator, Ptr } from "@glowcap/runtime/transport";
 import {
@@ -140,7 +139,6 @@ export function openNetlayer(options: NetlayerOptions): Ptr {
 export class Connection {
 	readonly #ffi: FfiHandle;
 	readonly #parent: FfiParent<Connection | Listener>;
-	readonly #reads = new SingleFlight("onion read");
 	readonly #writes: AsyncFfiWriteQueue;
 	readonly #readDiagnostic = new FfiDiagnostic("onion");
 	readonly #writeDiagnostic = new FfiDiagnostic("onion");
@@ -185,22 +183,22 @@ export class Connection {
 	 * off their event-loop thread. */
 	readFrame(): Promise<Uint8Array> {
 		requireOffThreadFfi("onion", "readFrame");
-		return this.#reads.run(() =>
-			this.#ffi.use(async (raw) => {
-				const frame = new Uint8Array(MANAGED_FRAME_SIZE);
-				try {
-					await this.#readDiagnostic.check("read frame", (error, cap, errorLen) =>
-						onionS.glowcap_onion_conn_read_frame(raw, frame, error, cap, errorLen));
-					const view = new DataView(frame.buffer);
-					return readBytes(
-						view.getBigUint64(MANAGED_FRAME_BYTES_OFF, true),
-						view.getBigUint64(MANAGED_FRAME_LEN_OFF, true),
-					);
-				} finally {
-					releaseManagedFrame(frame);
-				}
-			})
-		);
+		return this.#ffi.wait(async (raw) => {
+			const frame = new Uint8Array(MANAGED_FRAME_SIZE);
+			try {
+				await this.#readDiagnostic.check(
+					"read frame",
+					(error, cap, errorLen) => onionS.glowcap_onion_conn_read_frame(raw, frame, error, cap, errorLen),
+				);
+				const view = new DataView(frame.buffer);
+				return readBytes(
+					view.getBigUint64(MANAGED_FRAME_BYTES_OFF, true),
+					view.getBigUint64(MANAGED_FRAME_LEN_OFF, true),
+				);
+			} finally {
+				releaseManagedFrame(frame);
+			}
+		});
 	}
 
 	/** The descriptor this connection's bytes flow over, for a loop that polls
@@ -230,7 +228,6 @@ export class Connection {
 export class Listener {
 	readonly #ffi: FfiHandle;
 	readonly #parent: FfiParent<Connection | Listener>;
-	readonly #operations = new SingleFlight("onion listener");
 	readonly #acceptDiagnostic = new FfiDiagnostic("onion");
 	readonly #waitDiagnostic = new FfiDiagnostic("onion");
 	readonly #releaseDiagnostic = new FfiDiagnostic("onion");
@@ -295,14 +292,15 @@ export class Listener {
 	accept(codec: Codec = "syrup", maxFrameBytes = RAW_TRANSPORT_DEFAULT_FRAME_CAP): Promise<Connection> {
 		requireOffThreadFfi("onion", "accept");
 		const frameLimit = checkedMaxFrameBytes(maxFrameBytes);
-		return this.#operations.run(() =>
-			this.#ffi.use(async (raw) => {
-				const out = new Uint8Array(8);
-				await this.#acceptDiagnostic.check("accept", (error, cap, errorLen) =>
-					onionS.glowcap_onion_accept(raw, codecId(codec), BigInt(frameLimit), out, error, cap, errorLen));
-				return new Connection(outPointer(out), this.#parent, frameLimit);
-			})
-		);
+		return this.#ffi.wait(async (raw) => {
+			const out = new Uint8Array(8);
+			await this.#acceptDiagnostic.check(
+				"accept",
+				(error, cap, errorLen) =>
+					onionS.glowcap_onion_accept(raw, codecId(codec), BigInt(frameLimit), out, error, cap, errorLen),
+			);
+			return new Connection(outPointer(out), this.#parent, frameLimit);
+		});
 	}
 
 	/** The descriptor this listener's circuits arrive on, for a loop that polls
@@ -322,14 +320,14 @@ export class Listener {
 	 * closing the listener from another thread. */
 	wait(timeoutMs: number): Promise<boolean> {
 		requireOffThreadFfi("onion", "wait");
-		return this.#operations.run(() =>
-			this.#ffi.use(async (raw) => {
-				const out = new Uint8Array(4);
-				await this.#waitDiagnostic.check("wait for accept", (error, cap, errorLen) =>
-					onionS.glowcap_onion_listener_wait(raw, timeoutMs, out, error, cap, errorLen));
-				return new DataView(out.buffer).getUint32(0, true) !== 0;
-			})
-		);
+		return this.#ffi.wait(async (raw) => {
+			const out = new Uint8Array(4);
+			await this.#waitDiagnostic.check(
+				"wait for accept",
+				(error, cap, errorLen) => onionS.glowcap_onion_listener_wait(raw, timeoutMs, out, error, cap, errorLen),
+			);
+			return new DataView(out.buffer).getUint32(0, true) !== 0;
+		});
 	}
 }
 

@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- On Bun, `Runtime.open` refuses `providers` because its FFI would block the JavaScript thread. On Deno, the raw TCP, onion and in-process transports share a limit of 24 outstanding reads and listener waits per loaded binding. This limits how many FFI workers a quiet peer can occupy. Custom transports should replace `SingleFlight.run(() => handle.use(read))` with `handle.wait(read)`.
 - If you drive WebRTC peers yourself, borrow `glowcap_webrtc_netlayer_readiness_fd` before creating them. Events start with the first descriptor request or drain. An unused subscription no longer queues a record for every peer.
 - **Breaking:** Racket’s raw TCP `connection-read-frame` returns `eof` when the peer closes. Handle it the same way as an onion or in-process read. Call `connection-release!` outside a behavior.
 - Multiplexed transport providers must hold connection events until `finish_connect`, `finish_accept` or `claim_external` gives the driver the connection ID. An early event could end unrelated sessions on the same loop.
@@ -162,6 +163,9 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A TypeScript callback that throws a value that cannot be printed now breaks its own answer. A cancelled `Runtime.connect` through a provider stops waiting immediately. A failed driver loop reports its failure instead of returning a session it already released.
+- TypeScript releases the iroh endpoint if its readiness loop cannot start. Closing a loop wakes the poller even when another step already consumed the loop’s readiness.
+- The browser WebRTC listener returns an accept slot if the channel fails to open within 30 seconds (`GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS`). The Host records the timeout. A pending candidate send no longer delays handing an open session to the caller.
 - WebRTC peers release their data channels and endpoint runtime threads on close. Each asynchronous signaling step now has a 15-second timeout.
 - Cancelling `await Runtime.open(...)` or `async with Runtime.open(...)` in Python now closes what setup creates. Repeated cancellation still waits for cleanup. Closing an unstarted driver loop from a coroutine lets the event loop keep running.
 - A collected Python driver reports a refused release once to its Host’s Context. An exception that cannot be printed now breaks the affected answer instead of leaving the caller waiting.

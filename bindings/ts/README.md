@@ -56,6 +56,14 @@ your JavaScript supplies the bytes. In the browser, `@glowcap/web` supplies
 the channel, either a WebSocket relay or a WebRTC DataChannel.
 [Developing a binding](../DEVELOPING.md) explains both paths.
 
+Raw TCP, onion and in-process handles share a limit of 24 pending reads and
+accepts per loaded binding, across all Hosts. Each wait occupies an FFI worker.
+If a call raises `GlowcapError` with code `WOULD_BLOCK`, retry once another wait
+finishes. Driver connections do not use these slots. If you write a raw
+transport, call `handle.wait(read)` for a blocking read or listener wait.
+It replaces `SingleFlight.run(() => handle.use(read))`. A write uses
+`handle.use(write)` so it can still run when all the wait slots are taken.
+
 On a byte-fed session, when the partner ends its stream, the session writes what
 the Host already queued before it closes the channel. `serve()` rejects if a
 write fails, or with a timeout if frames are still unwritten at the close
