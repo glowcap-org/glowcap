@@ -13,7 +13,7 @@ import type { HostGc } from "./gc.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { type Ptr } from "./internal/ffi/runtime.ts";
 import { refStruct } from "./abi_value.ts";
-import { ab, outU64 } from "./internal/seam.ts";
+import { outU64 } from "./internal/seam.ts";
 import { type CloseOptions } from "./lifecycle.ts";
 import { type Locator } from "./locator.ts";
 import { openAccepted, openDialed } from "./session/open.ts";
@@ -289,9 +289,9 @@ export class Session {
 		const vow = new Uint8Array(8);
 		checkHost(hostS.glowcap_host_session_resolve(
 			this.#state.ptr,
-			ab(refStruct(target)),
-			ab(reference),
-			ab(vow),
+			refStruct(target),
+			reference,
+			vow,
 		));
 		const pending = outU64(vow);
 		return pending !== 0n
@@ -336,9 +336,9 @@ export class Session {
 		const out = new Uint8Array(8);
 		const code = hostS.glowcap_host_session_published_ref(
 			this.#state.ptr,
-			ab(bytes),
+			bytes,
 			BigInt(bytes.length),
-			ab(out),
+			out,
 		);
 		if (code === NOT_FOUND) return null;
 		checkHost(code);
@@ -529,7 +529,7 @@ export class Session {
 	breakFarPromises(message: string): void {
 		this.#state.guardOpen();
 		const bytes = utf8Encoder.encode(message);
-		checkHost(hostS.glowcap_host_session_break_far_vows(this.#state.ptr, ab(bytes), BigInt(bytes.length)));
+		checkHost(hostS.glowcap_host_session_break_far_vows(this.#state.ptr, bytes, BigInt(bytes.length)));
 		this.#state.hostOwner.scheduleKick();
 	}
 

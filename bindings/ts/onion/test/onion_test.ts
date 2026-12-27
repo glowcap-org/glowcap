@@ -100,12 +100,9 @@ async function fakeControlWorker(): Promise<Fake> {
 	const worker = new Worker(new URL("./onion_control_worker.ts", import.meta.url).href, {
 		type: "module",
 	});
-	let authenticateResolve!: (line: string) => void;
-	let authenticateReject!: (error: Error) => void;
-	const authenticate = new Promise<string>((resolve, reject) => {
-		authenticateResolve = resolve;
-		authenticateReject = reject;
-	});
+	const { promise: authenticate, resolve: authenticateResolve, reject: authenticateReject } = Promise.withResolvers<
+		string
+	>();
 	const ready = new Promise<string>((resolve, reject) => {
 		worker.onmessage = (event) => {
 			const message = event.data as {

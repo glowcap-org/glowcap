@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple, Self
 
 from .. import _constants as _abi
 from .._abi_value import _ref_to_c
@@ -278,14 +278,14 @@ class _VerbsMixin:
         _check_host(_host.glowcap_host_session_bind_verified_channel_key(self._ptr, ptr, len(raw)))
         del buf
 
-    def with_gc(self) -> Session:
+    def with_gc(self) -> Self:
         """Opt this Session into distributed capability GC and return it.
 
         Capability occurrences projected through this Session then release
         their Host retain when Python reclaims the :class:`Ref`.
         """
         self._gc_enabled = True
-        return cast("Session", self)
+        return self
 
     def published_ref(self, name: str) -> Ref | None:
         """Project the Host publication published under ``name`` onto this Session.

@@ -32,7 +32,6 @@ import { decodeDriverEvent, type LoopEvent } from "../internal/driver_event.ts";
 import { addDriverProvider, checkDriver, driverFailureError } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { L } from "../internal/layout.ts";
-import { ab } from "../internal/seam.ts";
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
@@ -85,9 +84,9 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		const present = new Uint8Array(1);
 		checkDriver(loopS.glowcap_driver_has_transport(
 			this._h,
-			ab(name),
+			name,
 			BigInt(name.length),
-			ab(present),
+			present,
 		));
 		return present[0] !== 0;
 	}
@@ -100,7 +99,7 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		this._guardHandle();
 		if (this._parkExited != null) return;
 		const out = new Uint8Array(4);
-		checkDriver(loopS.glowcap_driver_readiness_fd(this._h, ab(out)));
+		checkDriver(loopS.glowcap_driver_readiness_fd(this._h, out));
 		const fd = new DataView(out.buffer).getInt32(0, true);
 		const dup = parker.duplicate(fd);
 		this._parkExited = parker.join(this, dup, (error) => this._failBackground(error));
@@ -238,7 +237,7 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		let dispatched = false;
 		const buf = new Uint8Array(L.DRIVER_EVENT_SIZE);
 		while (!this._released) {
-			const rc = loopS.glowcap_driver_next_event(this._h, ab(buf));
+			const rc = loopS.glowcap_driver_next_event(this._h, buf);
 			if (rc === WOULD_BLOCK) break;
 			checkDriver(rc);
 			this._dispatch(decodeDriverEvent(buf));

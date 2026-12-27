@@ -2,6 +2,7 @@ import * as tcp from "../../tcp/mod.ts";
 import {
 	BreakOrigin,
 	BreakReason,
+	DESIGNATOR_SCHEME_ADDRESS,
 	INVALID_ARGUMENT,
 	IO,
 	LIFECYCLE_ACTIVE,
@@ -15,7 +16,8 @@ import {
 import { Connector } from "../transport.ts";
 import { Kw, Sym, Tagged } from "../value.ts";
 import { Host } from "../host.ts";
-import { type CloseOptions, encodeCloseOptions, lifecycleClosed } from "../lifecycle.ts";
+import { encodeCloseOptions, lifecycleClosed } from "../lifecycle.ts";
+import { HANDSHAKE_TIMEOUT_MS } from "../pump.ts";
 import { Runtime } from "../runtime.ts";
 import { Context, recordCallerlessFailure, takeRuntimeFailures } from "../context.ts";
 import { GlowcapError } from "../errors.ts";
@@ -30,15 +32,16 @@ import {
 	parseSturdyRef,
 	withOwnedLocator,
 } from "../locator.ts";
-import type { Session } from "../session.ts";
+import { Session } from "../session.ts";
 import { requireArchiveFingerprint } from "../internal/ffi/runtime.ts";
 import { curlTransportArgs, HardFailError, requireSecureReleaseUrl } from "../internal/ffi/release_security.ts";
 import { deferFinalizerRetry, pendingFinalizerRetryCount } from "../finalizer_retry.ts";
+import { channelPair } from "../../test/channel_pair.ts";
 import { alignedBlock } from "../../test/aligned_block.ts";
-import { assert } from "../../test/assert.ts";
+import { assert, assertRejects } from "../../test/assert.ts";
 
-function fakeSession(id: number): Session {
-	return { id } as unknown as Session;
+function unexpectedDial(): never {
+	throw new Error("the connector should not have been called");
 }
 
 Deno.test("release ownership is independent of error class", () => {
@@ -319,37 +322,40 @@ Deno.test("allocator callback exceptions stay inside the Context boundary", () =
 	assert(failures[0].primaryMessage === "free refused", "free detail changed");
 });
 
-Deno.test("Runtime reuses one connector Host and clears its authority on close", async () => {
-	const seen: Array<{ host: Host; options?: Uint8Array }> = [];
-	const connector = new Connector(["test"], (host, _locator, request) => {
-		seen.push({ host, options: request.transportOptions });
-		return Promise.resolve(fakeSession(seen.length));
-	});
-	const runtime = await Runtime.open({ connectors: [connector], codec: "capnp" });
-	const host = runtime.host;
+Deno.test("Runtime forwards the handshake budget and borrows overrides for one dial", async () => {
 	const operation = { transports: ["test"], data: Uint8Array.of(1, 2, 3) };
-	await runtime.connect(
-		{ transport: "test", designator: "one", hints: new Map(), hintWireForm: "boolean-false" },
-		{ transport: operation },
-	);
-	await runtime.connect(
-		{ transport: "test", designator: "two", hints: new Map(), hintWireForm: "boolean-false" },
-	);
-
-	assert(seen.length === 2, "Runtime did not reuse the connector for both dials");
-	assert(seen.every((entry) => entry.host === host), "Runtime replaced its Host between dials");
-	assert(host.codec === "capnp", "connector-backed Runtime lost its configured codec");
-	assert(seen[0].options === operation.data, "Runtime did not borrow the operation override");
-	assert(seen[1].options == null, "Runtime retained an override into the next operation");
-
-	await runtime.close();
-	assert(host.connectorFor("test") == null, "Runtime teardown retained connector authority");
+	const partner = bareLocator("test", "peer");
+	for (const [budget, expected] of [[undefined, HANDSHAKE_TIMEOUT_MS], [null, null], [0, null], [42, 42]] as const) {
+		const reached = new Error("dial reached connector");
+		let calls = 0;
+		const connector = new Connector(["test"], (host, _locator, request) => {
+			assert(host === runtime.host, "Runtime replaced its Host between dials");
+			assert(request.handshakeTimeoutMs === expected, "Runtime changed the handshake budget");
+			assert(request.transportOptions === (calls === 0 ? operation.data : undefined), "wrong dial override");
+			calls++;
+			return Promise.reject(reached);
+		});
+		const runtime = await Runtime.open({
+			connectors: [connector],
+			codec: "capnp",
+			handshakeTimeoutMs: budget,
+		});
+		try {
+			assert(runtime.host.codec === "capnp", "connector-backed Runtime lost its configured codec");
+			assert(await assertRejects(() => runtime.connect(partner, { transport: operation })) === reached);
+			assert(await assertRejects(() => runtime.connect(partner)) === reached);
+			assert(calls === 2, "Runtime did not reuse the connector for both dials");
+		} finally {
+			await runtime.close();
+		}
+		assert(runtime.host.connectorFor("test") == null, "Runtime teardown retained connector authority");
+	}
 });
 
 Deno.test("Host connector installation is transactional", async () => {
 	const host = new Host();
-	const first = new Connector(["first"], () => Promise.resolve(fakeSession(1)));
-	const conflicting = new Connector(["second", "first"], () => Promise.resolve(fakeSession(2)));
+	const first = new Connector(["first"], unexpectedDial);
+	const conflicting = new Connector(["second", "first"], unexpectedDial);
 	let failed = false;
 	try {
 		host.installConnectors([first, conflicting]);
@@ -369,32 +375,33 @@ Deno.test("Host connector installation is transactional", async () => {
 });
 
 Deno.test("an invalid Runtime close leaves admission open", async () => {
-	let connects = 0;
-	const connector = new Connector(["test"], () => {
-		connects += 1;
-		return Promise.resolve(fakeSession(connects));
-	});
-	const runtime = await Runtime.open({ connectors: [connector] });
-	let failed = false;
-	try {
-		await runtime.close({ pending: "finish" } as unknown as CloseOptions);
-	} catch {
-		failed = true;
-	}
-	assert(failed, "Runtime accepted finish without an explicit grace budget");
-	await runtime.connect({
-		transport: "test",
-		designator: "still-open",
-		hints: new Map(),
-		hintWireForm: "boolean-false",
-	});
-	assert(connects === 1, "invalid close sealed Runtime admission");
-	await runtime.close();
+	const [dial, accept] = channelPair(4096);
+	const connector = new Connector(
+		["tcp"],
+		(host, locator, request) =>
+			Session.establishDialedLocator(host, locator, dial, request.handshakeTimeoutMs, null, request),
+	);
+	await using peer = new Host();
+	await using runtime = await Runtime.open({ connectors: [connector] });
+	// @ts-expect-error A JavaScript caller can omit the required grace period.
+	const error = await assertRejects(() => runtime.close({ pending: "finish" }));
+	assert(error instanceof GlowcapError && error.code === INVALID_ARGUMENT);
+	const designator = "127.0.0.1:9014";
+	await Promise.all([
+		Session.establishAccepted(peer, {
+			transport: "tcp",
+			designatorScheme: DESIGNATOR_SCHEME_ADDRESS,
+			serverDesignator: designator,
+			channel: accept,
+			verifiedChannelKey: null,
+		}, HANDSHAKE_TIMEOUT_MS),
+		runtime.connect(bareLocator("tcp", designator)),
+	]);
 });
 
 Deno.test("a byte-fed Runtime without the connector reports the typed cause", async () => {
 	const runtime = await Runtime.open({
-		connectors: [new Connector(["test"], () => Promise.resolve(fakeSession(1)))],
+		connectors: [new Connector(["test"], unexpectedDial)],
 	});
 	let refused: unknown = null;
 	try {
@@ -424,20 +431,23 @@ Deno.test("finite close grace preserves the C field representation", () => {
 
 Deno.test("a failed provider setup leaves an adopted Host retryable", async () => {
 	const host = new Host();
-	let failed = false;
-	try {
-		await Runtime.open({
-			adoptHost: host,
+	let reads = 0;
+	const failure = new Error("provider setup failed");
+	const refused = await assertRejects(() =>
+		Runtime.open({
+			get adoptHost() {
+				reads++;
+				return host;
+			},
 			providers: [{
 				install() {
-					throw new Error("provider setup failed");
+					throw failure;
 				},
 			}],
-		});
-	} catch {
-		failed = true;
-	}
-	assert(failed, "provider setup failure was swallowed");
+		})
+	);
+	assert(refused === failure, "provider setup failure was lost");
+	assert(reads === 1, "Runtime consulted the caller again to determine ownership");
 	assert(host.driverLoop != null, "failed setup detached the adopted loop");
 
 	const retry = await Runtime.open({ adoptHost: host, providers: [tcp.provider({ profiles: [tcp.plain] })] });

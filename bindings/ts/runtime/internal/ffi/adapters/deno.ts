@@ -1,6 +1,6 @@
 // Deno FFI adapter. The shared pointer wrapper keeps native pointers opaque.
 
-import type { FfiCallback, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "../runtime.ts";
+import type { FfiCallback, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef } from "../runtime.ts";
 import { type PtrBridge, wrapCallbackFn, wrapSymbols } from "./ptr_wrap.ts";
 
 // Every runtime loads this module, so the `Deno` global is read only inside
@@ -25,12 +25,13 @@ const bridge: PtrBridge<Deno.PointerValue> = {
 
 const ffi: RuntimeFfi = {
 	offloadsBlockingCalls: () => true,
-	dlopen(path: string, defs: Record<string, SymbolDef>): Symbols {
+	dlopen(path: string, defs: Record<string, SymbolDef>) {
 		const denoDefs: Record<string, Deno.ForeignFunction> = {};
 		for (const [name, def] of Object.entries(defs)) {
 			denoDefs[name] = denoDef(def);
 		}
-		return wrapSymbols(defs, Deno.dlopen(path, denoDefs).symbols, bridge);
+		const library = Deno.dlopen(path, denoDefs);
+		return { bind: () => wrapSymbols(defs, library.symbols, bridge), close: () => library.close() };
 	},
 
 	makeCallback(

@@ -5,29 +5,31 @@ import { HostGc } from "../../../bindings/ts/runtime/gc.ts";
 import { MAX_UNOBSERVED_OUTCOMES } from "../../../bindings/ts/runtime/host/state.ts";
 import { refStruct } from "../../../bindings/ts/runtime/abi_value.ts";
 import { hostS } from "../../../bindings/ts/runtime/internal/ffi/host.ts";
-import { ab } from "../../../bindings/ts/runtime/internal/seam.ts";
 import { refFromId } from "../../../bindings/ts/runtime/value.ts";
 import { awaitMinted, finishFetch } from "../../../bindings/ts/runtime/promise.ts";
 import { introducer_get_greeter, reader_read } from "../generated/callbacks.ts";
 import * as compounds from "../generated/compounds.ts";
 import { assert, withPair } from "./pair.ts";
 
-type Registration = { target: object; held: unknown; token?: object };
+type Registration = { target: WeakKey; token?: WeakKey; finalize(): void };
 
 // Invoke the real HostGc finalizer callbacks deterministically. No assertion
 // depends on when a JavaScript collector chooses to reclaim a wrapper.
-class Collector {
-	static readonly instances: Collector[] = [];
-	static readonly registered: object[] = [];
+class Collector<T> implements FinalizationRegistry<T> {
+	readonly [Symbol.toStringTag] = "FinalizationRegistry";
+	static readonly registries: Registration[][] = [];
+	static readonly registeredRefs: Ref[] = [];
+	static registered = 0;
 	readonly registrations: Registration[] = [];
-	constructor(readonly callback: (held: unknown) => void) {
-		Collector.instances.push(this);
+	constructor(readonly callback: (held: T) => void) {
+		Collector.registries.push(this.registrations);
 	}
-	register(target: object, held: unknown, token?: object): void {
-		Collector.registered.push(target);
-		this.registrations.push({ target, held, token });
+	register(target: WeakKey, held: T, token?: WeakKey): void {
+		Collector.registered++;
+		if (target instanceof Ref) Collector.registeredRefs.push(target);
+		this.registrations.push({ target, token, finalize: () => this.callback(held) });
 	}
-	unregister(token: object): boolean {
+	unregister(token: WeakKey): boolean {
 		let removed = false;
 		for (let index = this.registrations.length - 1; index >= 0; index--) {
 			if (this.registrations[index].token !== token) continue;
@@ -36,17 +38,28 @@ class Collector {
 		}
 		return removed;
 	}
-	static targets(): object[] {
-		return this.instances.flatMap((registry) => registry.registrations.map((row) => row.target));
-	}
-	static collect(select: (target: object) => boolean): void {
-		for (const registry of this.instances) {
-			for (const row of [...registry.registrations]) {
-				if (!select(row.target)) continue;
-				registry.registrations.splice(registry.registrations.indexOf(row), 1);
-				registry.callback(row.held);
+	static liveRefs(id: bigint): Ref[] {
+		const refs: Ref[] = [];
+		for (const registry of this.registries) {
+			for (const { target } of registry) {
+				if (target instanceof Ref && target.id === id) refs.push(target);
 			}
 		}
+		return refs;
+	}
+	static collect(select: (target: WeakKey) => boolean): number {
+		let count = 0;
+		for (const registry of this.registries) {
+			for (const row of [...registry]) {
+				if (!select(row.target)) continue;
+				const index = registry.indexOf(row);
+				if (index < 0) continue;
+				registry.splice(index, 1);
+				row.finalize();
+				count++;
+			}
+		}
+		return count;
 	}
 }
 
@@ -62,7 +75,7 @@ async function refused(operation: Promise<unknown>): Promise<void> {
 
 export async function outcomeGc(): Promise<void> {
 	const original = globalThis.FinalizationRegistry;
-	globalThis.FinalizationRegistry = Collector as unknown as typeof FinalizationRegistry;
+	globalThis.FinalizationRegistry = Collector;
 	try {
 		for (const profile of ["interop", "glowcap"] satisfies HostProfile[]) {
 			await withPair(profile, async (host, client, accepted) => {
@@ -76,8 +89,7 @@ export async function outcomeGc(): Promise<void> {
 				const target = await client.fetch("outcome");
 				const anchor = await client.send(target, "anchor");
 				assert(anchor instanceof Ref, "anchor must be a capability");
-				const refs = () =>
-					Collector.targets().filter((value) => value instanceof Ref && value.id === anchor.id);
+				const refs = () => Collector.liveRefs(anchor.id);
 				assert(refs().length === 0, "raw manual reply acquired automatic tracking");
 				assert(finishFetch(anchor, "fetch", client.host) === anchor, "valid fetch changed wrapper identity");
 				assert(refs().length === 0, "valid manual fetch changed release policy");
@@ -105,12 +117,20 @@ export async function outcomeGc(): Promise<void> {
 					late instanceof GlowcapError && late.code === INVALID_ARGUMENT,
 					"late selection did not refuse explicitly",
 				);
-				const unobserved = client.send(target, "settled");
-				await client.send(target, "barrier");
-				const beforeUpgrade = refs().length;
-				unobserved.withGc().withGc();
-				assert(refs().length === beforeUpgrade + 1, "settled upgrade repeated or skipped tracking");
-				await unobserved;
+				async function checkSettledReply(selection: "explicit" | "default") {
+					const start = Collector.registeredRefs.length;
+					const reply = client.send(target, "settled");
+					await client.send(target, "barrier");
+					if (selection === "explicit") reply.withGc().withGc();
+					assert(Collector.registeredRefs.length === start, "tracking registered an unread reply");
+					const result = await reply;
+					const added = Collector.registeredRefs[start];
+					assert(
+						Collector.registeredRefs.length === start + 1 && added === result && refs().includes(added),
+						"delivery must register the returned wrapper exactly once",
+					);
+				}
+				await checkSettledReply("explicit");
 				const valid = await introducer_get_greeter(client, target).observe();
 				assert(refs().includes(valid), "valid generated capability lacks tracking");
 				assert(
@@ -125,7 +145,7 @@ export async function outcomeGc(): Promise<void> {
 				assert(values === await nested.raw, "opaque projection copied the native reply");
 				assert(refs().length === beforeCompound + 4, "opaque nested occurrence lacks tracking");
 				const invalidFetch = await client.send(target, "tuple");
-				const beforeFetchDiscard = Collector.registered.length;
+				const beforeFetchDiscard = Collector.registered;
 				try {
 					finishFetch(invalidFetch, "fetch", client.host);
 					throw new Error("fetch accepted a compound reply");
@@ -133,16 +153,16 @@ export async function outcomeGc(): Promise<void> {
 					assert(error instanceof FetchFailed, "fetch classification changed its failure");
 				}
 				assert(
-					Collector.registered.length === beforeFetchDiscard,
+					Collector.registered === beforeFetchDiscard,
 					"rejected native fetch allocated finalizer registrations",
 				);
 				const borrowed = client.spawn(() => "local root survived");
 				const local = client.spawn(() => borrowed);
 				// A spawned reference owns the one registration its spawn made.
-				const beforeLocalReply = Collector.registered.length;
+				const beforeLocalReply = Collector.registeredRefs.length;
 				await refused(reader_read(client, local).observe());
 				assert(
-					!Collector.registered.slice(beforeLocalReply).includes(borrowed),
+					!Collector.registeredRefs.includes(borrowed, beforeLocalReply),
 					"borrowed local root acquired reply ownership",
 				);
 				assert(
@@ -155,11 +175,19 @@ export async function outcomeGc(): Promise<void> {
 				assert(refs().length === beforeForward + 1, "local Forward lost native reply tracking");
 				// These outcomes never cross the observation boundary. Their
 				// retains retire directly, without a second finalizer registration.
-				const beforeDiscard = Collector.registered.length;
-				const ignored = client.send(target, "ignored");
-				await client.send(target, "barrier");
-				Collector.collect((value) => value === ignored);
-				client.host.drainGc();
+				async function discardUnreadReply() {
+					const start = Collector.registeredRefs.length;
+					const ignored = client.send(target, "ignored");
+					await client.send(target, "barrier");
+					assert(
+						Collector.collect((value) => value === ignored) === 1,
+						"expected one promise discard callback",
+					);
+					client.host.drainGc();
+					assert(Collector.registeredRefs.length === start, "unread reply acquired a finalizer");
+				}
+				await discardUnreadReply();
+				const beforeDiscard = Collector.registeredRefs.length;
 				const lateArrival = client.send(target, "late arrival");
 				client.host.abandonVow(lateArrival.vow!);
 				await client.send(target, "barrier");
@@ -177,7 +205,7 @@ export async function outcomeGc(): Promise<void> {
 					assert(error instanceof GlowcapError && error.code === CLOSED, "eviction changed its refusal");
 				}
 				assert(
-					!Collector.registered.slice(beforeDiscard).some((value) => value instanceof Ref),
+					Collector.registeredRefs.length === beforeDiscard,
 					"internal discard allocated finalizer registrations",
 				);
 				const replaced = client.send(target, "tuple");
@@ -233,31 +261,21 @@ export async function outcomeGc(): Promise<void> {
 					await client.send(target, "barrier");
 				}
 				client.withGc();
-				const automaticIgnored = client.send(target, "automatic ignored");
-				await client.send(target, "barrier");
-				const beforeTrackedDiscard = refs().length;
-				Collector.collect((value) => value === automaticIgnored);
-				client.host.drainGc();
-				assert(refs().length === beforeTrackedDiscard - 1, "discard retained its finalizer guard");
-				const automatic = client.send(target, "automatic");
-				await client.send(target, "barrier");
-				automatic.withGc().withGc();
-				const automaticResult = await automatic;
-				assert(
-					Collector.registered.filter((value) => value === automaticResult).length === 1,
-					"automatic outcome repeated a registration",
-				);
+				await discardUnreadReply();
+				await checkSettledReply("default");
+				await checkSettledReply("explicit");
 				client.send(target, "tuple");
 				await client.send(target, "barrier");
 				client.host.failPendingVows(new GlowcapError(CLOSED, "test terminal failure"));
 				// All saved raw aliases were exercised while live. Now simulate
 				// collection of the reply wrappers and their vow handles.
-				const retiring = refs();
-				Collector.collect((value) => value instanceof RemotePromise || retiring.includes(value));
+				Collector.collect((value) =>
+					value instanceof RemotePromise || (value instanceof Ref && value.id === anchor.id)
+				);
 				client.host.drainGc();
 				await client.host.kickActions();
 				client.release(anchor);
-				const result = hostS.glowcap_host_ref_release(client.host.raw, ab(refStruct(refFromId(anchor.id))), 1n);
+				const result = hostS.glowcap_host_ref_release(client.host.raw, refStruct(refFromId(anchor.id)), 1n);
 				assert(result === NOT_FOUND, "discarded reply retained an extra native occurrence");
 				client.release(local);
 				client.release(forwarded);
@@ -267,7 +285,8 @@ export async function outcomeGc(): Promise<void> {
 		}
 	} finally {
 		globalThis.FinalizationRegistry = original;
-		Collector.instances.length = 0;
-		Collector.registered.length = 0;
+		Collector.registries.length = 0;
+		Collector.registered = 0;
+		Collector.registeredRefs.length = 0;
 	}
 }

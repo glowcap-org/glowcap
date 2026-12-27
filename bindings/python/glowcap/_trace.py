@@ -55,7 +55,7 @@ _SELF_PROFILE = "glowcap"
 _t0 = 0.0
 # The one FFI callback object, kept referenced for the process's life so
 # ctypes never collects a pointer the core still holds.
-_ffi_cb = None  # type: ignore[assignment]  # ctypes CFUNCTYPE product, not a type
+_ffi_cb = None
 # ctypes callback argtypes reject Python ``None`` on Python 3.13. This is the
 # correctly typed null function pointer the C API's nullable callback expects.
 _null_ffi_cb = _TraceCallback()

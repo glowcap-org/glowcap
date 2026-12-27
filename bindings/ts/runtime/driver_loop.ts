@@ -17,14 +17,12 @@
 // trampolines fire inside it; provider starts are nonblocking, and readiness
 // drives connect completion and CapTP handshakes through later steps.
 
-import { DEFAULT_FRAME_CAP } from "@glowcap/abi";
 import { type DriverLoopOptions, encodeDriverOptions } from "./driver_loop/options.ts";
-import { Host } from "./host.ts";
+import { Host, type HostOptions } from "./host.ts";
 import { checkDriver } from "./internal/driver_failure.ts";
 import { loopS } from "./internal/ffi/driver.ts";
 import { ffi, type Ptr } from "./internal/ffi/runtime.ts";
-import { ab, outPointer } from "./internal/seam.ts";
-import { type Codec, DEFAULT_CODEC } from "./value.ts";
+import { outPointer } from "./internal/seam.ts";
 
 export { DriverListener } from "./driver_loop/listener.ts";
 export type { DriverLoopOptions } from "./driver_loop/options.ts";
@@ -62,14 +60,10 @@ export class DriverLoop extends DriverLoopConnections {
 	}
 
 	static open(
-		opts: DriverLoopOptions & {
-			seed?: Uint8Array;
-			codec?: Codec;
-			frameCap?: number;
-		} = {},
+		opts: DriverLoopOptions & Pick<HostOptions, "codec" | "frameCap"> & { seed?: Uint8Array | undefined } = {},
 	): DriverLoop {
-		const codec = opts.codec ?? DEFAULT_CODEC;
-		const host = new Host(opts.seed, { codec, frameCap: opts.frameCap ?? DEFAULT_FRAME_CAP });
+		const { seed, codec, frameCap } = opts;
+		const host = new Host(seed, { codec, frameCap });
 		try {
 			return DriverLoop.takeHost(host, opts);
 		} catch (error) {
@@ -99,7 +93,7 @@ export class DriverLoop extends DriverLoopConnections {
 		checkDriver(loopS.glowcap_driver_take_host(
 			host.raw,
 			ffi.pointerOf(options),
-			ab(out),
+			out,
 		));
 		const loop = new DriverLoop(outPointer(out), host);
 		try {

@@ -10,12 +10,18 @@ export const real: Symbols = {};
 
 const dlopen = ffi.dlopen;
 Object.assign(ffi, {
-	dlopen(...opening: Parameters<typeof dlopen>): Symbols {
-		const opened = dlopen(...opening);
-		Object.assign(real, opened);
-		return new Proxy(opened, {
-			get: (_target, name) => typeof name === "string" ? replaced[name] ?? opened[name] : undefined,
-		});
+	dlopen(...opening: Parameters<typeof dlopen>): ReturnType<typeof dlopen> {
+		const library = dlopen(...opening);
+		return {
+			close: () => library.close(),
+			bind() {
+				const opened = library.bind();
+				Object.assign(real, opened);
+				return new Proxy(opened, {
+					get: (_target, name) => typeof name === "string" ? replaced[name] ?? opened[name] : undefined,
+				});
+			},
+		};
 	},
 });
 

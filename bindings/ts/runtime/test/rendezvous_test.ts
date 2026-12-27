@@ -1,10 +1,9 @@
-import { serveRendezvous } from "../rendezvous.ts";
+import { FakeWebSocket } from "../../test/fake_websocket.ts";
+import { registerRendezvous, type RendezvousTransport } from "../rendezvous.ts";
 import { TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "../locator.ts";
-import type { Host } from "../host.ts";
 import type { Locator } from "../locator.ts";
-import { Session } from "../session.ts";
 import { secondaryFailures } from "../errors.ts";
-import { assert, rejects } from "../../test/assert.ts";
+import { assert, assertRejects, rejects } from "../../test/assert.ts";
 
 const DESIGNATOR = "ab".repeat(32);
 const SEALED_DESIGNATOR = DESIGNATOR + "cd".repeat(32);
@@ -35,370 +34,163 @@ class FakeHost {
 	}
 }
 
-class FakeWebSocket extends EventTarget {
-	static readonly CONNECTING = 0;
-	static readonly OPEN = 1;
-	static readonly CLOSING = 2;
-	static readonly CLOSED = 3;
-	readonly url: string;
-	readyState = FakeWebSocket.CONNECTING;
-	binaryType: BinaryType = "blob";
-	bufferedAmount = 0;
-	onmessage: ((event: MessageEvent) => void) | null = null;
-	onclose: ((event: CloseEvent) => void) | null = null;
-	onerror: (() => void) | null = null;
-	closeCalls = 0;
-
-	constructor(url: string) {
-		super();
-		this.url = url;
-	}
-
-	close(code?: number, reason?: string): void {
-		this.closeCalls++;
-		this.readyState = FakeWebSocket.CLOSED;
-		this.onclose?.({ wasClean: true, code: code ?? 1000, reason: reason ?? "" } as CloseEvent);
-		this.dispatchEvent(new Event("close"));
-	}
-
-	open(): void {
-		this.readyState = FakeWebSocket.OPEN;
-		this.dispatchEvent(new Event("open"));
-	}
-
-	fail(): void {
-		this.dispatchEvent(new Event("error"));
-	}
-
-	send(): void {}
+function registration({
+	transport = TRANSPORT_NOISE_RELAY,
+	pool = 1,
+	onError,
+	serve = () => Promise.resolve(),
+	host = new FakeHost(),
+	sockets = [],
+}: {
+	transport?: RendezvousTransport;
+	pool?: number;
+	onError?: (err: unknown) => void;
+	serve?: () => Promise<void>;
+	host?: FakeHost;
+	sockets?: FakeWebSocket[];
+} = {}) {
+	const handle = registerRendezvous(
+		host,
+		transport,
+		{
+			registerUrl: (id) => `wss://relay.example.test/register?id=${id}`,
+			relayUrl: "wss://relay.example.test/relay",
+		},
+		onError ? { pool, onError } : { pool },
+		{
+			open(url) {
+				const socket = new FakeWebSocket(url);
+				socket.readyState = WebSocket.CONNECTING;
+				sockets.push(socket);
+				return socket;
+			},
+			accept: () => Promise.resolve({ serve }),
+		},
+	);
+	return { host, handle, sockets };
 }
 
 Deno.test("rendezvous registration admits clear and Noise profiles", async () => {
-	const realWebSocket = globalThis.WebSocket;
-	const sockets: FakeWebSocket[] = [];
-	class RecordingWebSocket extends FakeWebSocket {
-		constructor(url: string) {
-			super(url);
-			sockets.push(this);
-		}
-	}
-	try {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
-		for (const transport of [TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY] as const) {
-			const host = new FakeHost();
-			const handle = serveRendezvous(
-				host as unknown as Host,
-				transport,
-				{
-					registerUrl: (id) => `wss://relay.example.test/register?id=${id}`,
-					relayUrl: "wss://relay.example.test/relay",
-				},
-				{ pool: 1 },
-			);
-			assert(handle.locator.transport === transport, "registration changed its profile");
-			assert(host.advertised?.transport === transport, "Host advertised another profile");
-			assert(
-				handle.locator.designator === (transport === TRANSPORT_NOISE_RELAY ? SEALED_DESIGNATOR : DESIGNATOR),
-				"registration advertised another name than its profile proves",
-			);
-			assert(
-				sockets.at(-1)?.url.endsWith(`?id=${DESIGNATOR}`),
-				"registration is not under the Host's 64-digit key",
-			);
-			await handle.stop();
-		}
-	} finally {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
+	for (const transport of [TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY] as const) {
+		const { host, handle, sockets } = registration({ transport });
+		assert(handle.locator.transport === transport, "registration changed its profile");
+		assert(host.advertised?.transport === transport, "Host advertised another profile");
+		assert(
+			handle.locator.designator === (transport === TRANSPORT_NOISE_RELAY ? SEALED_DESIGNATOR : DESIGNATOR),
+			"registration advertised another name than its profile proves",
+		);
+		assert(sockets[0].url.endsWith(`?id=${DESIGNATOR}`), "registration is not under the Host's 64-digit key");
+		await handle.stop();
 	}
 });
 
 Deno.test("rendezvous stop retires registrations but preserves admitted sessions", async () => {
-	const realWebSocket = globalThis.WebSocket;
-	const realEstablishAccepted = Session.establishAccepted;
-	const sockets: FakeWebSocket[] = [];
-	let finishServe!: () => void;
-	const serving = new Promise<void>((resolve) => finishServe = resolve);
-	class RecordingWebSocket extends FakeWebSocket {
-		constructor(url: string) {
-			super(url);
-			sockets.push(this);
-		}
-	}
-	try {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
-		Session.establishAccepted = () => Promise.resolve({ serve: () => serving } as unknown as Session);
-		const host = new FakeHost();
-		const handle = serveRendezvous(
-			host as unknown as Host,
-			TRANSPORT_NOISE_RELAY,
-			{
-				registerUrl: () => "wss://relay.example.test/register",
-				relayUrl: "wss://relay.example.test/relay",
-			},
-			{ pool: 1 },
-		);
-		const admitted = sockets[0];
-		const ready = handle.ready();
-		admitted.open();
-		await ready;
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		assert(sockets.length === 2, "accepted registration did not replenish the pool");
-		const firstStop = handle.stop();
-		assert(firstStop === handle.stop(), "rendezvous stop did not preserve one barrier");
-		await firstStop;
-		assert(admitted.closeCalls === 0, "listener stop closed a Host-owned accepted session");
-		assert(sockets[1].closeCalls === 1, "listener stop did not close its pending registration");
-		const draining = handle.drain();
-		assert(draining === handle.drain(), "rendezvous drain did not preserve one barrier");
-		let drained = false;
-		void draining.then(() => drained = true);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		assert(!drained, "rendezvous drain returned before an accepted session ended");
-		finishServe();
-		await draining;
-		assert(drained, "rendezvous drain did not settle with its accepted session");
-	} finally {
-		Session.establishAccepted = realEstablishAccepted;
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
-	}
+	const serving = Promise.withResolvers<void>();
+	const admitted = Promise.withResolvers<void>();
+	const { handle, sockets } = registration({
+		serve: () => {
+			admitted.resolve();
+			return serving.promise;
+		},
+	});
+	const ready = handle.ready();
+	sockets[0].open();
+	await ready;
+	await admitted.promise;
+	assert(sockets.length === 2, "accepted registration did not replenish the pool");
+	const firstStop = handle.stop();
+	assert(firstStop === handle.stop(), "rendezvous stop did not preserve one barrier");
+	await firstStop;
+	assert(sockets[0].closeCalls === 0, "listener stop closed a Host-owned accepted session");
+	assert(sockets[1].closeCalls === 1, "listener stop did not close its pending registration");
+	const draining = handle.drain();
+	assert(draining === handle.drain(), "rendezvous drain did not preserve one barrier");
+	let drained = false;
+	void draining.then(() => drained = true);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert(!drained, "rendezvous drain returned before an accepted session ended");
+	serving.resolve();
+	await draining;
+	assert(drained, "rendezvous drain did not settle with its accepted session");
 });
 
 Deno.test("rendezvous stop joins each registration's physical close", async () => {
-	const realWebSocket = globalThis.WebSocket;
-	let socket!: DelayedCloseWebSocket;
-	class DelayedCloseWebSocket extends FakeWebSocket {
-		override close(): void {
-			this.closeCalls++;
-			this.readyState = FakeWebSocket.CLOSING;
-		}
-
-		finishClose(): void {
-			this.readyState = FakeWebSocket.CLOSED;
-			this.onclose?.({ wasClean: true, code: 1000, reason: "" } as CloseEvent);
-			this.dispatchEvent(new Event("close"));
-		}
-	}
-	class RecordingWebSocket extends DelayedCloseWebSocket {
-		constructor(url: string) {
-			super(url);
-			socket = this;
-		}
-	}
-	try {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
-		const handle = serveRendezvous(
-			new FakeHost() as unknown as Host,
-			TRANSPORT_NOISE_RELAY,
-			{
-				registerUrl: () => "wss://relay.example.test/register",
-				relayUrl: "wss://relay.example.test/relay",
-			},
-			{ pool: 1 },
-		);
-		const stopped = handle.stop();
-		let settled = false;
-		void stopped.then(() => settled = true);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		assert(!settled, "rendezvous stop returned before its registration physically closed");
-		socket.finishClose();
-		await stopped;
-		assert(settled, "rendezvous stop did not settle after physical close");
-	} finally {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
-	}
+	const { handle, sockets: [socket] } = registration();
+	socket.autoClose = false;
+	const stopped = handle.stop();
+	let settled = false;
+	void stopped.then(() => settled = true);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert(!settled, "rendezvous stop returned before its registration physically closed");
+	socket.finishClose();
+	await stopped;
+	assert(settled, "rendezvous stop did not settle after physical close");
 });
 
 Deno.test("rendezvous readiness settles once and stop refuses pending waiters", async () => {
-	const realWebSocket = globalThis.WebSocket;
-	const realEstablishAccepted = Session.establishAccepted;
-	const sockets: FakeWebSocket[] = [];
-	class RecordingWebSocket extends FakeWebSocket {
-		constructor(url: string) {
-			super(url);
-			sockets.push(this);
-		}
-	}
-	try {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
-		Session.establishAccepted = () => Promise.resolve({ serve: () => Promise.resolve() } as unknown as Session);
-		const route = {
-			registerUrl: () => "wss://relay.example.test/register",
-			relayUrl: "wss://relay.example.test/relay",
-		};
-		const first = serveRendezvous(new FakeHost() as unknown as Host, TRANSPORT_NOISE_RELAY, route, { pool: 1 });
-		const firstReady = first.ready();
-		sockets[0].open();
-		await firstReady;
-		await first.ready();
-		await first.stop();
+	const { handle: first, sockets } = registration();
+	const firstReady = first.ready();
+	sockets[0].open();
+	await firstReady;
+	await first.ready();
+	await first.stop();
 
-		const second = serveRendezvous(new FakeHost() as unknown as Host, TRANSPORT_NOISE_RELAY, route, { pool: 1 });
-		const secondReady = second.ready();
-		await second.stop();
-		let refusal: unknown;
-		try {
-			await secondReady;
-		} catch (error) {
-			refusal = error;
-		}
-		assert(String(refusal).includes("stopped before"), "stop left rendezvous readiness pending");
-	} finally {
-		Session.establishAccepted = realEstablishAccepted;
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
-	}
+	const { handle: second } = registration();
+	const secondReady = second.ready();
+	await second.stop();
+	await assertRejects(() => secondReady, "stopped before");
 });
 
 Deno.test("rendezvous reports registration and observer failures to the Host waist", async () => {
-	const realWebSocket = globalThis.WebSocket;
-	const sockets: FakeWebSocket[] = [];
 	const observerFailure = new Error("observer refused");
-	class RecordingWebSocket extends FakeWebSocket {
-		constructor(url: string) {
-			super(url);
-			sockets.push(this);
-		}
-	}
-	try {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
-		const host = new FakeHost();
-		const handle = serveRendezvous(
-			host as unknown as Host,
-			TRANSPORT_NOISE_RELAY,
-			{
-				registerUrl: () => "wss://relay.example.test/register",
-				relayUrl: "wss://relay.example.test/relay",
-			},
-			{
-				pool: 1,
-				onError: () => {
-					throw observerFailure;
-				},
-			},
-		);
-		sockets[0].fail();
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		assert(host.bindingFailures.length === 1, "registration failure missed the Host diagnostic waist");
-		assert(
-			host.bindingFailures[0].operation === "rendezvous.register.accept",
-			"registration diagnostic lost its operation",
-		);
-		assert(host.observerFailures.length === 1, "throwing error observer escaped without a diagnostic");
-		assert(host.observerFailures[0].error === observerFailure, "observer diagnostic lost exact identity");
-		await handle.stop();
-	} finally {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
-	}
+	const { host, handle, sockets } = registration({
+		onError: () => {
+			throw observerFailure;
+		},
+	});
+	sockets[0].dispatchEvent(new Event("error"));
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert(host.bindingFailures.length === 1, "registration failure missed the Host diagnostic waist");
+	assert(
+		host.bindingFailures[0].operation === "rendezvous.register.accept",
+		"registration diagnostic lost its operation",
+	);
+	assert(host.observerFailures.length === 1, "throwing error observer escaped without a diagnostic");
+	assert(host.observerFailures[0].error === observerFailure, "observer diagnostic lost exact identity");
+	await handle.stop();
 });
 
+function refuseClose(socket: FakeWebSocket, refusal: unknown) {
+	socket.close = () => {
+		queueMicrotask(() => socket.finishClose());
+		throw refusal;
+	};
+}
+
 Deno.test("rendezvous stop preserves its first close refusal and later consequences", async () => {
-	const realWebSocket = globalThis.WebSocket;
+	const { handle, sockets } = registration({ pool: 2 });
 	const failures = [new Error("first close refused"), new Error("second close refused")];
-	let next = 0;
-	class RefusingWebSocket extends FakeWebSocket {
-		override close(): void {
-			const refusal = failures[next++];
-			queueMicrotask(() => {
-				this.readyState = FakeWebSocket.CLOSED;
-				this.onclose?.({ wasClean: true, code: 1000, reason: "" } as CloseEvent);
-				this.dispatchEvent(new Event("close"));
-			});
-			throw refusal;
-		}
-	}
-	try {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = RefusingWebSocket as unknown as typeof WebSocket;
-		const handle = serveRendezvous(
-			new FakeHost() as unknown as Host,
-			TRANSPORT_NOISE_RELAY,
-			{
-				registerUrl: () => "wss://relay.example.test/register",
-				relayUrl: "wss://relay.example.test/relay",
-			},
-			{ pool: 2 },
-		);
-		let refusal: unknown;
-		try {
-			await handle.stop();
-		} catch (error) {
-			refusal = error;
-		}
-		assert(refusal === failures[0], "stop replaced its exact first close refusal");
-		assert(secondaryFailures(refusal)[0] === failures[1], "stop dropped its later close refusal");
-	} finally {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
-	}
+	sockets.forEach((socket, index) => refuseClose(socket, failures[index]));
+	const refusal = await assertRejects(() => handle.stop());
+	assert(refusal === failures[0], "stop replaced its exact first close refusal");
+	assert(secondaryFailures(refusal)[0] === failures[1], "stop dropped its later close refusal");
 });
 
 Deno.test("rendezvous stop reports a falsy close refusal exactly", async () => {
-	const realWebSocket = globalThis.WebSocket;
 	for (const refusal of [null, undefined, false, 0, -0, NaN, ""]) {
-		class RefusingWebSocket extends FakeWebSocket {
-			override close(): void {
-				queueMicrotask(() => {
-					this.readyState = FakeWebSocket.CLOSED;
-					this.onclose?.({ wasClean: true, code: 1000, reason: "" } as CloseEvent);
-					this.dispatchEvent(new Event("close"));
-				});
-				throw refusal;
-			}
-		}
-		try {
-			(globalThis as { WebSocket: typeof WebSocket }).WebSocket =
-				RefusingWebSocket as unknown as typeof WebSocket;
-			const handle = serveRendezvous(
-				new FakeHost() as unknown as Host,
-				TRANSPORT_NOISE_RELAY,
-				{
-					registerUrl: () => "wss://relay.example.test/register",
-					relayUrl: "wss://relay.example.test/relay",
-				},
-				{ pool: 1 },
-			);
-			let refused = false;
-			let reason: unknown;
-			try {
-				await handle.stop();
-			} catch (error) {
-				refused = true;
-				reason = error;
-			}
-			assert(refused && Object.is(reason, refusal), `stop dropped the close refusal ${String(refusal)}`);
-		} finally {
-			(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
-		}
+		const { handle, sockets } = registration();
+		refuseClose(sockets[0], refusal);
+		const reason = await assertRejects(() => handle.stop());
+		assert(Object.is(reason, refusal), `stop dropped the close refusal ${String(refusal)}`);
 	}
 });
 
 Deno.test("rendezvous refuses an invalid pool before advertising or opening I/O", () => {
-	const realWebSocket = globalThis.WebSocket;
-	let sockets = 0;
-	class CountingWebSocket extends FakeWebSocket {
-		constructor(url: string) {
-			super(url);
-			sockets++;
-		}
-	}
-	try {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = CountingWebSocket as unknown as typeof WebSocket;
-		for (const pool of [0, -1, Number.NaN]) {
-			const host = new FakeHost();
-			rejects(
-				() =>
-					serveRendezvous(
-						host as unknown as Host,
-						TRANSPORT_NOISE_RELAY,
-						{
-							registerUrl: () => "wss://relay.example.test/register",
-							relayUrl: "wss://relay.example.test/relay",
-						},
-						{ pool },
-					),
-				"positive safe integer",
-			);
-			assert(host.advertised === null, "invalid registration changed Host reachability");
-		}
-		assert(sockets === 0, "invalid registration opened a WebSocket");
-	} finally {
-		(globalThis as { WebSocket: typeof WebSocket }).WebSocket = realWebSocket;
+	for (const pool of [0, -1, Number.NaN]) {
+		const host = new FakeHost();
+		const sockets: FakeWebSocket[] = [];
+		rejects(() => registration({ host, sockets, pool }), "positive safe integer");
+		assert(host.advertised === null, "invalid registration changed Host reachability");
+		assert(sockets.length === 0, "invalid registration opened a WebSocket");
 	}
 });

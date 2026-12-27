@@ -130,8 +130,7 @@ export async function run(managed: Runtime): Promise<void> {
 			null,
 		);
 		const [serverSession, session] = await Promise.all([accepting, dialing]);
-		let markParked!: () => void;
-		const parked = new Promise<void>((resolve) => markParked = resolve);
+		const { promise: parked, resolve: markParked } = Promise.withResolvers<void>();
 		serverSession.publish("svc", (verb): Argument | Promise<Argument> => {
 			if (verb !== "hang") return new Sym("alive");
 			markParked();

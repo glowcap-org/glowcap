@@ -149,7 +149,7 @@ pub(crate) struct HostShared {
 	// stays reachable for teardown. A session unregisters at close, which is
 	// what breaks the Rc cycle between host and session state. `action::run`
 	// reads it for FLUSH / CLOSE.
-	pub(crate) sessions: RefCell<HashMap<usize, Rc<SessionShared>>>,
+	pub(crate) sessions: RefCell<HashMap<*mut ffi::GlowcapHostSession, Rc<SessionShared>>>,
 	// Host-owned async tasks whose futures may still hold FFI Session state.
 	// Cancellation is only a request; the count falls from each future's RAII
 	// registration when its complete state has been dropped.
@@ -553,12 +553,12 @@ impl HostShared {
 
 	/// Track a live CapTP session shell by its GlowcapHostSession address. The
 	/// `SessionShared` constructor calls it.
-	pub(crate) fn register_session(&self, key: usize, session: Rc<SessionShared>) {
+	pub(crate) fn register_session(&self, key: *mut ffi::GlowcapHostSession, session: Rc<SessionShared>) {
 		self.sessions.borrow_mut().insert(key, session);
 	}
 
 	/// Stop tracking a released CapTP session shell.
-	pub(crate) fn unregister_session(&self, key: usize) {
+	pub(crate) fn unregister_session(&self, key: *mut ffi::GlowcapHostSession) {
 		self.sessions.borrow_mut().remove(&key);
 	}
 
@@ -566,7 +566,7 @@ impl HostShared {
 	/// existing public wrapper. A loop-internal redeem leg may have no wrapper.
 	/// Callers preserve their Host-only turn context in that case.
 	pub(crate) fn session_for_ptr(&self, ptr: *mut ffi::GlowcapHostSession) -> Option<Rc<SessionShared>> {
-		self.sessions.borrow().get(&(ptr as usize)).cloned()
+		self.sessions.borrow().get(&ptr).cloned()
 	}
 
 	fn reference_exporter(&self, wire: &sys::GlowcapReference) -> Result<*mut ffi::GlowcapHostSession> {
@@ -606,7 +606,7 @@ impl HostShared {
 		if out.is_null() {
 			return Ok(None);
 		}
-		if let Some(existing) = self.sessions.borrow().get(&(out as usize)).cloned() {
+		if let Some(existing) = self.session_for_ptr(out) {
 			return Ok(Some(existing));
 		}
 		// A loop-adopted Host redeems handoffs inside its own steps, so the

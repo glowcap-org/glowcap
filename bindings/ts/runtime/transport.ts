@@ -29,13 +29,13 @@ export interface ConnectorRequest {
 	/** True when this dial realizes a transparent handoff redeem. */
 	readonly redeem: boolean;
 	/** The Host action that owns this channel, when the core requested it. */
-	readonly pendingDial?: { readonly ticket: bigint; readonly routeIndex: bigint };
+	readonly pendingDial?: { readonly ticket: bigint; readonly routeIndex: bigint } | undefined;
 	/** OCapN handshake budget; `null` or `0` waits without a bound. */
 	readonly handshakeTimeoutMs: number | null;
 	/** Cancels channel establishment and any partial session. */
-	readonly signal?: AbortSignal;
+	readonly signal?: AbortSignal | undefined;
 	/** Provider-owned bytes borrowed for this operation only. */
-	readonly transportOptions?: Uint8Array;
+	readonly transportOptions?: Uint8Array | undefined;
 }
 
 /** A transport package's typed, per-operation provider override. */

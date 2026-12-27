@@ -29,8 +29,8 @@
 import type { Host } from "./host.ts";
 import type { Timer } from "./timer.ts";
 import { FirstFailure } from "./errors.ts";
-import { HANDSHAKE_TIMEOUT_MS } from "./pump.ts";
-import { Session } from "./session.ts";
+import { HANDSHAKE_TIMEOUT_MS, type HandshakeBudget } from "./pump.ts";
+import { type AcceptedTransport, Session } from "./session.ts";
 import { TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "./locator.ts";
 import type { Locator } from "./locator.ts";
 import { type WebSocketByteChannel, webSocketChannel } from "./websocket.ts";
@@ -77,6 +77,21 @@ export interface RendezvousRoute {
 	relayUrl: string;
 }
 
+type RegistrationHost = Pick<
+	Host,
+	| "designator"
+	| "sealedDesignator"
+	| "setAdvertisedLocator"
+	| "recordCallerlessBindingFailure"
+	| "recordCallerlessFailure"
+>;
+type RegistrationOptions = { pool?: number; onError?: (err: unknown) => void };
+
+const websocketTransport = {
+	open: (url: string) => new WebSocket(url),
+	accept: Session.establishAccepted,
+};
+
 /**
  * Serve inbound cold-dials to `host` through a relay rendezvous. `registerUrl`
  * builds the relay's register endpoint for this host's designator, e.g.
@@ -88,7 +103,22 @@ export function serveRendezvous(
 	host: Host,
 	transport: RendezvousTransport,
 	route: RendezvousRoute,
-	opts: { pool?: number; onError?: (err: unknown) => void } = {},
+	opts: RegistrationOptions = {},
+): RendezvousHandle {
+	return registerRendezvous(host, transport, route, opts, websocketTransport);
+}
+
+// The pool owns each registration through admission. An accepted session
+// supplies only its serving lifetime, never a close right.
+export function registerRendezvous<H extends RegistrationHost>(
+	host: H,
+	transport: RendezvousTransport,
+	route: RendezvousRoute,
+	opts: RegistrationOptions,
+	io: {
+		open(url: string): WebSocket;
+		accept(host: H, accepted: AcceptedTransport, budget: HandshakeBudget): Promise<Pick<Session, "serve">>;
+	},
 ): RendezvousHandle {
 	if (transport !== TRANSPORT_KEYED_RELAY && transport !== TRANSPORT_NOISE_RELAY) {
 		throw new TypeError(`unsupported rendezvous transport ${transport}`);
@@ -154,7 +184,7 @@ export function serveRendezvous(
 		if (stopped) return;
 		let ws: WebSocket;
 		try {
-			ws = new WebSocket(route.registerUrl(rendezvousId));
+			ws = io.open(route.registerUrl(rendezvousId));
 		} catch (err) {
 			report("rendezvous.register.open", err);
 			schedule(REPLENISH_BACKOFF_MS);
@@ -195,7 +225,7 @@ export function serveRendezvous(
 				// and stalls would otherwise hold this pool slot for good. Once the
 				// handshake succeeds, ownership moves from this listener to the Host:
 				// stopping future admission must not tear down an admitted session.
-				const session = await Session.establishAccepted(
+				const session = await io.accept(
 					host,
 					{
 						transport,
