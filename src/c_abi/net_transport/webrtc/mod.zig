@@ -97,6 +97,7 @@ pub const GLOWCAP_WEBRTC_MAX_ICE_URL_BYTES: usize = webrtc.max_ice_url_bytes;
 pub const GLOWCAP_WEBRTC_MAX_ICE_CREDENTIAL_BYTES: usize = webrtc.max_ice_credential_bytes;
 pub const GLOWCAP_WEBRTC_MAX_PENDING_ICE_CANDIDATES: usize = webrtc.max_pending_ice_candidates;
 pub const GLOWCAP_WEBRTC_MAX_ACCEPTS_IN_FLIGHT: usize = webrtc.max_accepts_in_flight;
+pub const GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS: usize = webrtc.accept_establish_ms;
 pub const GLOWCAP_WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES: usize = webrtc.pending_ice_candidate_queue_bytes;
 pub const GLOWCAP_WEBRTC_DATA_CHANNEL_QUEUE_BYTES: usize = webrtc.data_channel_queue_bytes;
 pub const GlowcapWebrtcStringView = webrtc.StringView;
@@ -173,13 +174,8 @@ pub export fn glowcap_webrtc_clear_last_error() void {
 /// default. It is a per-endpoint cost, so a process holding many endpoints, or
 /// one endpoint holding many peers, is the caller that should name it.
 ///
-/// There is no establishment deadline here, unlike the iroh endpoint's
-/// `connect_timeout_ms`. That sidecar
-/// performs a dial on the caller's behalf and is the only party that can see it
-/// fail, so it must bound it. This one runs a state machine the caller feeds,
-/// and publishes every terminal outcome as a readiness event, including a
-/// connection that fails to establish. The caller already owns the wall clock,
-/// and a second deadline here would be a second authority for the same fact.
+/// The driver bounds outgoing handshakes and the managed listener arms the
+/// channel deadline for each answered offer. A manual peer owns its own clock.
 ///
 /// `signaling` is how the application carries offers, answers, and candidates
 /// for the exchanges this netlayer runs on the driver's behalf
@@ -298,7 +294,8 @@ fn residentInitError(err: webrtc.Resident.InitError) i32 {
 }
 
 /// Borrow the netlayer's single read-only readiness fd. Register it once. Do
-/// not close it.
+/// not close it. Events are recorded from the first call to this or to
+/// `glowcap_webrtc_netlayer_drain_ready`, so borrow it before creating peers.
 pub export fn glowcap_webrtc_netlayer_readiness_fd(netlayer: ?*GlowcapWebrtcNetlayer) i32 {
     c.lastErrorClear();
     const payload = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;

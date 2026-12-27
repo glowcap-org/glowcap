@@ -98,6 +98,7 @@ typedef struct GlowcapWebrtcPeer GlowcapWebrtcPeer;
 #define GLOWCAP_WEBRTC_MAX_ICE_CREDENTIAL_BYTES 4096u
 #define GLOWCAP_WEBRTC_MAX_PENDING_ICE_CANDIDATES 256u
 #define GLOWCAP_WEBRTC_MAX_ACCEPTS_IN_FLIGHT 64u
+#define GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS 30000u
 #define GLOWCAP_WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES 65536u
 #define GLOWCAP_WEBRTC_DATA_CHANNEL_QUEUE_BYTES 1048576u
 /* One readiness record from glowcap_webrtc_netlayer_drain_ready. subject
@@ -150,8 +151,10 @@ typedef void (*GlowcapWebrtcExchangeDoneFn)(void *ctx, uint64_t exchange);
    connect verbs. send_answer lets it accept: the provider fills the listen
    verbs. Either needs send_candidate. All zero means the netlayer runs no
    exchange and the driver refuses a webrtc dial or listen as unsupported.
-   done is optional; ctx is passed back to each callback unread. Every
-   callback runs on the thread that steps the driver and returns at once.
+   done is optional. Each callback receives ctx unchanged and must return
+   at once. Callbacks run on the driving thread. During driver release,
+   done runs on the releasing thread. Release on the driving thread
+   if the signaling implementation requires thread affinity.
    done fires once for every exchange whose offer send_offer accepted and
    once for every exchange glowcap_webrtc_netlayer_provide_offer returned. */
 typedef struct GlowcapWebrtcSignaling {
@@ -171,7 +174,14 @@ typedef struct GlowcapWebrtcSignaling {
    tokens, expiry, and refresh policy stay outside this ABI.
    include_loopback_candidates offers loopback candidates for same-host tests.
    worker_threads sizes this endpoint's runtime; 0 selects glowcap's default.
-   Establishment deadlines belong to the caller that drives signaling.
+   Manual peers use the caller's establishment deadline. A managed accept
+   has GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS to open its channel. An
+   expired arrival reports GLOWCAP_ERR_TIMEOUT and leaves the listener live.
+   The endpoint can build GLOWCAP_WEBRTC_MAX_ACCEPTS_IN_FLIGHT peers at
+   once across all roles. A timed-out build holds its slot until cleanup
+   succeeds. A full endpoint or failed build returns GLOWCAP_ERR_IO.
+   A later signaling step that times out closes its peer and returns
+   GLOWCAP_ERR_TIMEOUT. Release the peer before starting a new exchange.
    signaling lets the netlayer run dials and accepts for the driver; see
    GlowcapWebrtcSignaling. */
 typedef struct GlowcapWebrtcConfig {
@@ -190,7 +200,8 @@ int32_t glowcap_webrtc_netlayer_new(const GlowcapWebrtcConfig *config, GlowcapWe
 /* As glowcap_webrtc_netlayer_new, allocating through context. */
 int32_t glowcap_webrtc_netlayer_new_in(GlowcapContext *context, const GlowcapWebrtcConfig *config, GlowcapWebrtcNetlayer **out_netlayer);
 /* Borrow the netlayer's single read-only OS readiness fd. Register it once; do not
-   close it. When it wakes, call glowcap_webrtc_netlayer_drain_ready. */
+   close it. When it wakes, call glowcap_webrtc_netlayer_drain_ready. Events are
+   recorded from the first call to either, so borrow the fd before creating peers. */
 int32_t glowcap_webrtc_netlayer_readiness_fd(GlowcapWebrtcNetlayer *netlayer);
 /* Drain pending stable peer-id events without blocking. Call after the readiness fd
    wakes, then drive CANDIDATE/OPEN/READABLE/WRITABLE/CLOSED for each subject. */
@@ -204,23 +215,29 @@ int32_t glowcap_webrtc_netlayer_drain_ready(GlowcapWebrtcNetlayer *netlayer, Glo
    glowcap_webrtc_netlayer_provide_candidate, and expect send_candidate under it.
    The channel opening is the listener's accept, and done fires once the driver
    has claimed it or the exchange has ended. Every refusal has no effect:
-   GLOWCAP_ERR_CLOSED when no listener is active, GLOWCAP_ERR_INVALID_ARGUMENT
-   when designator names no key, GLOWCAP_ERR_WOULD_BLOCK while the most accepts
-   the netlayer holds are already signaling, and GLOWCAP_ERR_IO when the WebRTC
-   library refuses the offer or send_answer refuses the answer. Every exchange has
-   its own id, so an offer from a peer this netlayer is also dialing runs beside
-   that dial, and CapTP's crossed-hellos rule keeps one of the two sessions. */
+   GLOWCAP_ERR_CLOSED when no listener is active or the netlayer closed during
+   the call, GLOWCAP_ERR_INVALID_ARGUMENT when designator names no key, and
+   GLOWCAP_ERR_WOULD_BLOCK when all accept slots are signaling. GLOWCAP_ERR_IO
+   means peer construction failed, the library refused the offer, or send_answer
+   refused the answer. GLOWCAP_ERR_TIMEOUT means a signaling step on the new peer
+   expired. Each exchange has its own id. Simultaneous dials run side by side
+   until CapTP's crossed-hellos rule selects one session. */
 int32_t glowcap_webrtc_netlayer_provide_offer(GlowcapWebrtcNetlayer *netlayer, const uint8_t *designator, size_t designator_len, const uint8_t *sdp, size_t sdp_len, uint64_t *out_exchange);
 /* Hand the far peer's SDP answer (sdp/sdp_len, borrowed UTF-8) to the dial
    exchange, the id send_offer received. Call it on the thread that steps the
    driver. GLOWCAP_ERR_INVALID_ARGUMENT with no effect when no such dial is in
    progress, which a late answer after done or after fail_exchange earns too, and
-   when the exchange is an accept, whose answer this netlayer sent itself. */
+   when the exchange is an accept, whose answer this netlayer sent itself.
+   GLOWCAP_ERR_CLOSED when the peer closed first and GLOWCAP_ERR_TIMEOUT when
+   the step expired, each of which ends the exchange through done.
+   GLOWCAP_ERR_IO when the WebRTC library refuses the text, which leaves the
+   exchange running until glowcap_webrtc_netlayer_fail_exchange or its deadline. */
 int32_t glowcap_webrtc_netlayer_provide_answer(GlowcapWebrtcNetlayer *netlayer, uint64_t exchange, const uint8_t *sdp, size_t sdp_len);
 /* Hand one of the far peer's ICE candidates (ice/ice_len, the borrowed JSON it
    produced) to the exchange, a dial or an accept. Same thread and same refusals
    as glowcap_webrtc_netlayer_provide_answer. A candidate that arrives before the
-   answer waits and is added with it. */
+   answer waits and is added with it, and one the WebRTC library refuses then is
+   dropped without failing the answer. */
 int32_t glowcap_webrtc_netlayer_provide_candidate(GlowcapWebrtcNetlayer *netlayer, uint64_t exchange, const uint8_t *ice, size_t ice_len);
 /* Give up on the exchange because your signaling failed: the peer is
    unreachable, refused, or the channel carrying the offer or answer broke. A

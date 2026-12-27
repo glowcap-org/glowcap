@@ -21,8 +21,16 @@ const GLOWCAP_ERR_WOULD_BLOCK = c.GLOWCAP_ERR_WOULD_BLOCK;
 const GLOWCAP_ERR_CLOSED = c.GLOWCAP_ERR_CLOSED;
 const GLOWCAP_ERR_IO = c.GLOWCAP_ERR_IO;
 
-/// Record `msg` in the last-error slot and return `GLOWCAP_ERR_IO`, the one
-/// fault code every sidecar refusal maps to.
+pub fn peerClosed() i32 {
+    setLastError("WebRTC peer closed before signaling completed", .{});
+    return c.GLOWCAP_ERR_CLOSED;
+}
+
+pub fn signalTimeout() i32 {
+    setLastError("WebRTC signaling timed out and closed the peer", .{});
+    return c.GLOWCAP_ERR_TIMEOUT;
+}
+
 pub fn ioError(msg: []const u8) i32 {
     setLastError("{s}", .{msg});
     return GLOWCAP_ERR_IO;
@@ -107,6 +115,8 @@ fn produceSdp(peer: ?*GlowcapWebrtcPeer, out: ?[*]u8, cap: usize, out_len: ?*usi
     _ = result catch |err| return switch (err) {
         error.BufferTooSmall => GLOWCAP_ERR_BUFFER_TOO_SMALL,
         error.SignalTooLarge => signalOutputTooLarge("create_offer/answer", "generated SDP"),
+        error.Closed => peerClosed(),
+        error.SignalTimeout => signalTimeout(),
         error.SignalFailed => ioError("create_offer/answer: the WebRTC library refused"),
     };
     return GLOWCAP_OK;
@@ -130,6 +140,8 @@ fn setRemote(peer: ?*GlowcapWebrtcPeer, sdp: ?[*]const u8, sdp_len: usize, is_of
     const result = if (is_offer) payload.peer.setRemoteOffer(bytes) else payload.peer.setRemoteAnswer(bytes);
     result catch |err| return switch (err) {
         error.SignalTooLarge => signalOutputTooLarge("set_remote", "SDP description"),
+        error.Closed => peerClosed(),
+        error.SignalTimeout => signalTimeout(),
         else => ioError("set_remote: the WebRTC library refused the description"),
     };
     return GLOWCAP_OK;
@@ -143,6 +155,8 @@ pub export fn glowcap_webrtc_peer_add_remote_candidate(peer: ?*GlowcapWebrtcPeer
     const bytes = candidateInput(cand, cand_len) catch |err| return candidateInputError(err, "add_remote_candidate", "ICE candidate");
     payload.peer.addRemoteCandidate(bytes) catch |err| return switch (err) {
         error.SignalTooLarge => candidateOutputTooLarge("add_remote_candidate", "ICE candidate"),
+        error.Closed => peerClosed(),
+        error.SignalTimeout => signalTimeout(),
         else => ioError("add_remote_candidate: the WebRTC library refused the candidate"),
     };
     return GLOWCAP_OK;
@@ -191,6 +205,8 @@ pub export fn glowcap_webrtc_peer_next_local_candidate(peer: ?*GlowcapWebrtcPeer
     const candidate = payload.peer.nextLocalCandidate(dest[0..cap], slot) catch |err| return switch (err) {
         error.BufferTooSmall => GLOWCAP_ERR_BUFFER_TOO_SMALL,
         error.SignalTooLarge => candidateOutputTooLarge("next_local_candidate", "local ICE candidate"),
+        error.Closed => peerClosed(),
+        error.SignalTimeout => signalTimeout(),
         error.SignalFailed => ioError("next_local_candidate: the WebRTC library refused"),
     };
     return if (candidate == null) GLOWCAP_ERR_WOULD_BLOCK else GLOWCAP_OK;

@@ -1,7 +1,7 @@
 //! The readiness channel behind each sidecar's readiness fd: a self-pipe for
 //! wake hints and the queue of pending records that carries the state.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque, hash_map::Entry};
 use std::io::{Read, Write};
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 pub struct Readiness<E, const SUBJECT_MASK: u32 = 0> {
 	/// The read half, the only half that crosses the sidecar boundary.
 	pub reader: UnixStream,
-	writer: Mutex<UnixStream>,
+	writer: UnixStream,
 	queue: Mutex<ReadyQueue>,
 	// A record is produced at drain time and never stored, so the marker is a
 	// function type: the channel stays `Send` and `Sync` whatever `E` is.
@@ -34,19 +34,13 @@ struct ReadyKey {
 	namespace: u32,
 }
 
+#[derive(Default)]
 struct ReadyQueue {
 	order: VecDeque<ReadyKey>,
 	events: HashMap<ReadyKey, u32>,
 }
 
 impl ReadyQueue {
-	fn new() -> ReadyQueue {
-		ReadyQueue {
-			order: VecDeque::new(),
-			events: HashMap::new(),
-		}
-	}
-
 	fn len(&self) -> usize {
 		self.order.len()
 	}
@@ -56,12 +50,13 @@ impl ReadyQueue {
 	}
 
 	fn push_or_coalesce(&mut self, key: ReadyKey, events: u32) {
-		if let Some(existing) = self.events.get_mut(&key) {
-			*existing |= events;
-			return;
+		match self.events.entry(key) {
+			Entry::Occupied(mut pending) => *pending.get_mut() |= events,
+			Entry::Vacant(slot) => {
+				self.order.push_back(key);
+				slot.insert(events);
+			}
 		}
-		self.order.push_back(key);
-		self.events.insert(key, events);
 	}
 
 	fn pop_front(&mut self) -> Option<(usize, u32)> {
@@ -81,8 +76,8 @@ impl<E: From<(usize, u32)>, const SUBJECT_MASK: u32> Readiness<E, SUBJECT_MASK> 
 		reader.shutdown(std::net::Shutdown::Write).ok()?;
 		Some(Arc::new(Readiness {
 			reader,
-			writer: Mutex::new(writer),
-			queue: Mutex::new(ReadyQueue::new()),
+			writer,
+			queue: Mutex::default(),
 			event: PhantomData,
 		}))
 	}
@@ -92,29 +87,31 @@ impl<E: From<(usize, u32)>, const SUBJECT_MASK: u32> Readiness<E, SUBJECT_MASK> 
 	/// it means the pipe is full of unread bytes, which makes the read fd already
 	/// poll-readable. An interrupted write has no such guarantee and is retried.
 	fn nudge(&self) {
-		if let Ok(mut writer) = self.writer.lock() {
-			loop {
-				match writer.write(&[1]) {
-					Ok(_) => return,
-					Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-					Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return,
-					// The read half is gone, so there is no live poller left to wake.
-					Err(_) => return,
-				}
+		loop {
+			match (&self.writer).write(&[1]) {
+				Ok(_) => return,
+				Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+				Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return,
+				// The read half is gone, so there is no live poller left to wake.
+				Err(_) => return,
 			}
 		}
 	}
 
 	pub fn signal(&self, subject: usize, events: u32) {
-		{
-			let mut queue = self.queue.lock().unwrap();
-			let key = ReadyKey {
-				subject,
-				namespace: events & SUBJECT_MASK,
-			};
-			queue.push_or_coalesce(key, events);
+		let key = ReadyKey {
+			subject,
+			namespace: events & SUBJECT_MASK,
+		};
+		let mut queue = self.queue.lock().unwrap();
+		let needs_wake = queue.is_empty();
+		queue.push_or_coalesce(key, events);
+		drop(queue);
+		// A nonempty queue already has a wake in flight or a consumer
+		// draining it. A partial drain restores the wake for any leftovers.
+		if needs_wake {
+			self.nudge();
 		}
-		self.nudge();
 	}
 
 	/// Clear coalesced wake bytes before draining authoritative records. A signal
@@ -160,7 +157,7 @@ impl<E: From<(usize, u32)>, const SUBJECT_MASK: u32> Readiness<E, SUBJECT_MASK> 
 	#[cfg(feature = "test-support")]
 	pub fn fill_wake_pipe(&self) {
 		let fill = [1u8; 4096];
-		let mut writer = self.writer.lock().unwrap();
+		let mut writer = &self.writer;
 		loop {
 			match writer.write(&fill) {
 				Ok(_) => {}
@@ -169,5 +166,35 @@ impl<E: From<(usize, u32)>, const SUBJECT_MASK: u32> Readiness<E, SUBJECT_MASK> 
 				Err(err) => panic!("unexpected self-pipe fill error: {err}"),
 			}
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn take_wakes(mut reader: &UnixStream) -> usize {
+		let mut bytes = Vec::new();
+		let err = reader.read_to_end(&mut bytes).unwrap_err();
+		assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
+		bytes.len()
+	}
+
+	#[test]
+	fn a_burst_needs_one_wake_and_a_partial_drain_rearms_it() {
+		let ready = Readiness::<(usize, u32)>::new().unwrap();
+		for subject in 0..32 {
+			ready.signal(subject, 1);
+			ready.signal(subject, 2);
+		}
+		assert_eq!(take_wakes(&ready.reader), 1);
+		let mut events = [MaybeUninit::uninit(); 32];
+		assert_eq!(ready.drain(&mut events[..1]), 1);
+		ready.signal(1, 4);
+		assert_eq!(take_wakes(&ready.reader), 1);
+		assert_eq!(ready.drain(&mut events), 31);
+		assert_eq!(take_wakes(&ready.reader), 0);
+		ready.signal(0, 1);
+		assert_eq!(take_wakes(&ready.reader), 1);
 	}
 }

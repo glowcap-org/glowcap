@@ -14,6 +14,7 @@ pub const outputs = [_]Output{
 
 fn generate(gpa: std.mem.Allocator) ![]u8 {
     const packet_cap = comptime webrtc.max_packet_bytes;
+    const max_peer_builds = comptime webrtc.max_accepts_in_flight;
     const signal_cap = comptime webrtc.max_signal_bytes;
     const ice_candidate_bytes = comptime webrtc.max_ice_candidate_bytes;
     const ice_servers = comptime webrtc.max_ice_servers;
@@ -25,6 +26,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     const data_channel_queue_bytes = comptime webrtc.data_channel_queue_bytes;
     const sctp_receive_buffer_bytes = comptime webrtc.sctp_receive_buffer_bytes;
     if (packet_cap == 0) @compileError("webrtc sidecar requires a transport packet cap");
+    if (max_peer_builds == 0) @compileError("webrtc sidecar requires a peer build limit");
     if (signal_cap == 0) @compileError("webrtc sidecar requires a signaling cap");
     if (ice_candidate_bytes == 0) @compileError("webrtc sidecar requires an ICE candidate byte cap");
     if (ice_servers == 0) @compileError("webrtc sidecar requires at least one ICE server slot");
@@ -46,6 +48,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\#![allow(dead_code)]
         \\
         \\pub(crate) const TRANSPORT_WEBRTC_MAX_PACKET_BYTES: usize = {d};
+        \\pub(crate) const MAX_PEER_BUILDS: usize = {d};
         \\pub(crate) const MAX_SIGNAL_BYTES: usize = {d};
         \\pub(crate) const MAX_ICE_CANDIDATE_BYTES: usize = {d};
         \\pub(crate) const MAX_ICE_SERVERS: usize = {d};
@@ -59,6 +62,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\
     , .{
         packet_cap,
+        max_peer_builds,
         signal_cap,
         ice_candidate_bytes,
         ice_servers,

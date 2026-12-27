@@ -1,5 +1,5 @@
-//! The C-facing connection surface: peer identity and open state, blocking
-//! and non-blocking reads and writes, and the close/free release pair.
+//! The C-facing connection surface: peer identity and open state,
+//! non-blocking reads and writes, and the close/free release pair.
 
 use super::*;
 
@@ -9,6 +9,46 @@ use super::*;
 pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_id(peer: *const GlowcapWebrtcPeer) -> usize {
 	// SAFETY: the handle contract `borrowed` states.
 	unsafe { borrowed(peer, 0, |peer| peer.shared.id) }
+}
+
+impl OpenGate {
+	pub(crate) fn disarm_accept(&mut self) {
+		if let Some(timer) = self.accept_timer.take() {
+			timer.abort();
+		}
+	}
+}
+
+/// Only a driver-managed answerer needs a timer. The gate orders expiry
+/// against channel open and close. The task never owns the peer it watches.
+pub(crate) fn arm_accept(shared: &Arc<PeerShared>, timeout_ms: u32) -> i32 {
+	let mut gate = shared.open.lock().unwrap();
+	if gate.closed || gate.accept_timer.is_some() {
+		return ERR;
+	}
+	if !gate.open {
+		let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(timeout_ms.into());
+		let peer = Arc::downgrade(shared);
+		let timer = shared.endpoint.runtime().spawn(async move {
+			tokio::time::sleep_until(deadline).await;
+			if let Some(peer) = peer.upgrade() {
+				expire_accept(&peer);
+			}
+		});
+		gate.accept_timer = Some(timer.abort_handle());
+	}
+	OK
+}
+
+/// # Safety
+/// `peer` must be null or a live peer borrowed for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_arm_accept(
+	peer: *const GlowcapWebrtcPeer,
+	timeout_ms: u32,
+) -> i32 {
+	// SAFETY: the handle contract `borrowed` states.
+	unsafe { borrowed(peer, ERR, |peer| arm_accept(&peer.shared, timeout_ms)) }
 }
 
 /// Non-blocking channel-open check: `OK` once open, `WOULD_BLOCK` while the
@@ -46,7 +86,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_conn_try_receive_packet(
 		let Some(dst) = (unsafe { caller_out(buf, len) }) else {
 			return ERR as isize;
 		};
-		let mut guard = peer.shared.inbound.0.lock().unwrap();
+		let mut guard = peer.shared.inbound.lock().unwrap();
 		if guard.packets.is_empty() {
 			return terminal_read_result(&guard);
 		}

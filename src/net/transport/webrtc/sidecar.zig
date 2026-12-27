@@ -49,6 +49,7 @@ extern fn glowcap_webrtc_sidecar_peer_set_remote(peer: *CPeer, sdp: [*]const u8,
 extern fn glowcap_webrtc_sidecar_peer_add_remote_candidate(peer: *CPeer, cand: [*]const u8, cand_len: usize) i32;
 extern fn glowcap_webrtc_sidecar_peer_next_local_candidate(peer: *CPeer, out: [*]u8, cap: usize, out_len: *usize) i32;
 extern fn glowcap_webrtc_sidecar_peer_id(peer: *const CPeer) usize;
+extern fn glowcap_webrtc_sidecar_peer_arm_accept(peer: *const CPeer, timeout_ms: u32) i32;
 extern fn glowcap_webrtc_sidecar_peer_is_open(peer: *const CPeer) i32;
 extern fn glowcap_webrtc_sidecar_conn_try_receive_packet(peer: *CPeer, buf: [*]u8, len: usize) isize;
 extern fn glowcap_webrtc_sidecar_conn_try_send_packet(peer: *CPeer, buf: [*]const u8, len: usize) isize;
@@ -70,6 +71,7 @@ pub const result = struct {
     pub const signal_too_large: i32 = -4;
     /// A peer reached an orderly terminal state before opening.
     pub const closed: i32 = -5;
+    pub const signal_timeout: i32 = -6;
 };
 
 /// Readiness bits in `ReadyEvent.events`. One drained record may carry several.
@@ -80,6 +82,8 @@ pub const ev = struct {
     pub const readable: u32 = 4;
     pub const writable: u32 = 8;
     pub const closed: u32 = 16;
+    /// Driver subscription only. The managed answerer missed its open deadline.
+    pub const accept_expired: u32 = 32;
 };
 pub const max_signal_bytes: usize = 16 * 1024;
 pub const max_ice_candidate_bytes: usize = max_signal_bytes;
@@ -172,8 +176,9 @@ pub const PeerId = enum(usize) {
 /// A signaling call that could not complete. `BufferTooSmall` names an SDP or
 /// candidate too large for the caller's buffer. The caller retries with a larger
 /// one. `SignalTooLarge` names malformed or unusable signaling input before it
-/// enters the sidecar parser. `SignalFailed` is any other sidecar refusal.
-pub const SignalError = error{ SignalFailed, BufferTooSmall, SignalTooLarge };
+/// enters the sidecar parser. An interrupted step retires the peer with
+/// `SignalTimeout`. `SignalFailed` is any other sidecar refusal.
+pub const SignalError = error{ Closed, SignalFailed, SignalTimeout, BufferTooSmall, SignalTooLarge };
 
 /// One WebRTC peer: the sidecar handle for its connection and single data
 /// channel. The caller creates a `Peer`, drives the signaling exchange to bring
@@ -219,6 +224,11 @@ pub const Peer = struct {
         self.authorized_remote = key;
     }
 
+    /// Arm only a driver-managed accept. Manual peers have their own clock.
+    pub fn armAccept(self: *const Peer, timeout_ms: u32) error{ArmFailed}!void {
+        if (glowcap_webrtc_sidecar_peer_arm_accept(self.peer, timeout_ms) != result.ok) return error.ArmFailed;
+    }
+
     /// Close the data channel and connection without freeing the handle,
     /// waking any parked reader with end of stream. Idempotent. The shutdown
     /// lever for a host whose read parks on another thread. `deinit` still frees.
@@ -240,13 +250,8 @@ pub const Peer = struct {
     /// Offerer only.
     pub fn createOffer(self: *Peer, out: []u8, out_len: *usize) SignalError![]const u8 {
         const capped = out[0..@min(out.len, max_signal_bytes)];
-        return switch (glowcap_webrtc_sidecar_peer_create_offer(self.peer, capped.ptr, capped.len, out_len)) {
-            // A length past the buffer offered is the sidecar breaking its contract.
-            result.ok => if (out_len.* > capped.len) error.SignalFailed else out[0..out_len.*],
-            result.signal_too_large => error.SignalTooLarge,
-            result.buffer_too_small => if (out_len.* > max_signal_bytes) error.SignalTooLarge else error.BufferTooSmall,
-            else => error.SignalFailed,
-        };
+        const code = glowcap_webrtc_sidecar_peer_create_offer(self.peer, capped.ptr, capped.len, out_len);
+        return description(code, capped, out_len.*);
     }
 
     /// Produce this peer's SDP answer into `out` and set it as the local
@@ -254,11 +259,23 @@ pub const Peer = struct {
     /// `setRemoteOffer`. `error.BufferTooSmall` still writes the required length.
     pub fn createAnswer(self: *Peer, out: []u8, out_len: *usize) SignalError![]const u8 {
         const capped = out[0..@min(out.len, max_signal_bytes)];
-        return switch (glowcap_webrtc_sidecar_peer_create_answer(self.peer, capped.ptr, capped.len, out_len)) {
-            // A length past the buffer offered is the sidecar breaking its contract.
-            result.ok => if (out_len.* > capped.len) error.SignalFailed else out[0..out_len.*],
+        const code = glowcap_webrtc_sidecar_peer_create_answer(self.peer, capped.ptr, capped.len, out_len);
+        return description(code, capped, out_len.*);
+    }
+
+    fn description(code: i32, out: []u8, len: usize) SignalError![]const u8 {
+        if (code == result.buffer_too_small) return if (len > max_signal_bytes) error.SignalTooLarge else error.BufferTooSmall;
+        try signalResult(code);
+        if (len > out.len) return error.SignalFailed;
+        return out[0..len];
+    }
+
+    fn signalResult(code: i32) SignalError!void {
+        return switch (code) {
+            result.ok => {},
+            result.closed => error.Closed,
+            result.signal_timeout => error.SignalTimeout,
             result.signal_too_large => error.SignalTooLarge,
-            result.buffer_too_small => if (out_len.* > max_signal_bytes) error.SignalTooLarge else error.BufferTooSmall,
             else => error.SignalFailed,
         };
     }
@@ -266,13 +283,13 @@ pub const Peer = struct {
     /// Set the far offerer's SDP offer as the remote description. Answerer side.
     pub fn setRemoteOffer(self: *Peer, sdp: []const u8) SignalError!void {
         if (sdp.len > max_signal_bytes) return error.SignalTooLarge;
-        if (glowcap_webrtc_sidecar_peer_set_remote(self.peer, sdp.ptr, sdp.len, 1) != result.ok) return error.SignalFailed;
+        return signalResult(glowcap_webrtc_sidecar_peer_set_remote(self.peer, sdp.ptr, sdp.len, 1));
     }
 
     /// Set the far answerer's SDP answer as the remote description. Offerer side.
     pub fn setRemoteAnswer(self: *Peer, sdp: []const u8) SignalError!void {
         if (sdp.len > max_signal_bytes) return error.SignalTooLarge;
-        if (glowcap_webrtc_sidecar_peer_set_remote(self.peer, sdp.ptr, sdp.len, 0) != result.ok) return error.SignalFailed;
+        return signalResult(glowcap_webrtc_sidecar_peer_set_remote(self.peer, sdp.ptr, sdp.len, 0));
     }
 
     /// Add one ICE candidate the far peer gathered, as the JSON its
@@ -280,7 +297,7 @@ pub const Peer = struct {
     /// description is held and added once that description is set.
     pub fn addRemoteCandidate(self: *Peer, candidate: []const u8) SignalError!void {
         if (candidate.len > max_ice_candidate_bytes) return error.SignalTooLarge;
-        if (glowcap_webrtc_sidecar_peer_add_remote_candidate(self.peer, candidate.ptr, candidate.len) != result.ok) return error.SignalFailed;
+        return signalResult(glowcap_webrtc_sidecar_peer_add_remote_candidate(self.peer, candidate.ptr, candidate.len));
     }
 
     /// Drain the next locally gathered ICE candidate into `out` as JSON, writing
@@ -387,6 +404,8 @@ pub const Resident = struct {
 
     /// Borrowed, read-only OS readiness fd. Register it once and call
     /// `drainReady` whenever it wakes. The resident owns it until `deinit`.
+    /// The first call opens the subscription, so borrow it before creating
+    /// peers: an event published earlier is not recorded.
     pub fn readinessFd(self: *const Resident) i32 {
         return glowcap_webrtc_sidecar_endpoint_readiness_fd(self.endpoint);
     }
@@ -402,9 +421,9 @@ pub const Resident = struct {
         return @intCast(count);
     }
 
-    /// Borrow the generic driver's independent subscription. Calling this
-    /// lazily creates the second sidecar queue. Raw signaling continues to use
-    /// `readinessFd`/`drainReady` and cannot lose events to the driver.
+    /// Borrow the generic driver's independent subscription, which opens the
+    /// same way. A caller that drives peers itself keeps `readinessFd` and
+    /// `drainReady`, and neither consumer takes the other's events.
     pub fn driverReadinessFd(self: *const Resident) i32 {
         return glowcap_webrtc_sidecar_endpoint_driver_readiness_fd(self.endpoint);
     }
