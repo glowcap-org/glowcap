@@ -1,3 +1,4 @@
+import { within } from "../../test/channel_pair.ts";
 import * as tcp from "../mod.ts";
 import {
 	FEATURE_FULL,
@@ -13,6 +14,7 @@ import { assert, assertDeepEquals, assertEquals } from "../../test/assert.ts";
 import { addressDesignator, keyedLocator, locator, noiseLocator } from "../address.ts";
 import {
 	HINT_DIRECT_ADDRESSES,
+	INTERNAL,
 	INVALID_ARGUMENT,
 	RouteFailure,
 	routeFailureFromCause,
@@ -305,5 +307,31 @@ Deno.test("an empty profile list is refused when the provider installs", async (
 			refusal instanceof GlowcapError && refusal.code === INVALID_ARGUMENT,
 			`an empty profile list was not refused with INVALID_ARGUMENT`,
 		);
+	}
+});
+
+Deno.test("aborting a driver dial ends the connect that waits on it", async () => {
+	// A listener that accepts and never speaks holds the dial in its handshake.
+	using silent = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+	await using runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
+	const aborting = new AbortController();
+	const reason = new Error("the caller left");
+	const connect = runtime.connect(locator("127.0.0.1", silent.addr.port), { signal: aborting.signal });
+	const outcome = connect.then(() => "connected", (error) => error);
+	using peer = await within(silent.accept(), 2_000, "driver dial");
+	assert(await within(peer.read(new Uint8Array(1)), 2_000, "handshake") === 1);
+	aborting.abort(reason);
+	assert(await within(outcome, 2_000, "driver cancellation") === reason);
+	await peer.closeWrite();
+	const deadline = performance.now() + 2_000;
+	while (true) {
+		const failures = runtime.host.takeFailures();
+		if (failures.length > 0) {
+			assertDeepEquals(failures.map((failure) => failure.operation), ["driver-loop.dial"]);
+			assert(failures[0].primaryResult !== INTERNAL, "lost the native failure code");
+			break;
+		}
+		assert(performance.now() < deadline, "lost the dial failure after cancellation");
+		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
 });

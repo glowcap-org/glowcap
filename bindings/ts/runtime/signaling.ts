@@ -1,4 +1,4 @@
-import { describeThrown } from "./cleanup.ts";
+import { describeThrown } from "./thrown.ts";
 
 function signalingError(failure: unknown): Error {
 	try {

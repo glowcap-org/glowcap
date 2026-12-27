@@ -2,7 +2,7 @@ import * as tcp from "@glowcap/tcp";
 
 import { INVALID_ARGUMENT } from "@glowcap/abi";
 
-import { GlowcapError } from "../../runtime/mod.ts";
+import { GlowcapError, Host, Runtime } from "../../runtime/mod.ts";
 import { Netlayer as TcpNetlayer } from "../../tcp/transport.ts";
 import { Netlayer as InprocNetlayer } from "@glowcap/inproc";
 
@@ -22,6 +22,21 @@ export async function run(): Promise<void> {
 			listenerRefusal.message.includes("runtime that can park the loop"),
 		"Bun refuses driver listeners before allocating a loop",
 	);
+
+	let providerRefusal: GlowcapError | null = null;
+	const adopted = new Host();
+	try {
+		await Runtime.open({ adoptHost: adopted, providers: [tcp.provider({ profiles: [tcp.plain] })] });
+	} catch (error) {
+		if (error instanceof GlowcapError) providerRefusal = error;
+	}
+	assert(
+		providerRefusal?.code === INVALID_ARGUMENT &&
+			providerRefusal.message.includes("runtime that can park the loop"),
+		"Bun refuses a Runtime with transport providers before it starts a loop",
+	);
+	assert(adopted.driverLoop == null, "the refused Runtime left its Host on a driver loop");
+	await adopted.close();
 
 	for (
 		const [name, open] of [

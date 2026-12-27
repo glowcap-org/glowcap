@@ -1,24 +1,5 @@
-// The driver archive's TypeScript face (ADR-0024): `DriverLoop` parks the
-// runtime on the loop's one readiness descriptor, steps with a zero timeout on
-// the JavaScript thread when it signals or when a Host verb kicks, and drains
-// the one event queue: dial outcomes into promises, accepted sessions into a
-// queue, completions into the adopted wrapper Host's vow table.
-//
-// This tier owns generic dial/listen/event lifecycle. Transport archives
-// contribute provider packages explicitly at the product edge that selects them.
-//
-// Parking: the readiness descriptor is a kernel readiness set (epoll/kqueue),
-// which no runtime socket wrapper can read as a stream, so the park is one
-// off-thread `poll(2)` on a dup of it through the runtime's nonblocking FFI.
-// That is why this tier needs `ffi.offloadsBlockingCalls()`: a runtime whose
-// FFI stays on the JavaScript thread (Bun's, the wasm adapter's) cannot park,
-// and callers fail closed instead of selecting a second listener or dial path.
-// Every step runs synchronously on the JavaScript thread because behavior
-// trampolines fire inside it; provider starts are nonblocking, and readiness
-// drives connect completion and CapTP handshakes through later steps.
-
-import { OK, TIMEOUT } from "@glowcap/abi";
-import { GlowcapError } from "../errors.ts";
+import { INTERNAL, OK, TIMEOUT } from "@glowcap/abi";
+import { asGlowcapError, FirstFailure, GlowcapError } from "../errors.ts";
 import { checkDriver, driverLastError, driverRelease } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
@@ -30,14 +11,13 @@ import { settled } from "../settled.ts";
 import { retireDriverLoopFinalizer } from "./finalizer.ts";
 import { armProgressClock, clearProgressClock, driverStepWaitMs, waitForProgressClock } from "./progress_clock.ts";
 
-import { asGlowcapError, DriverLoopState, loopClosedError } from "./state.ts";
+import { DriverLoopState, loopClosedError } from "./state.ts";
 
 export abstract class DriverLoopLifecycle extends DriverLoopState {
+	/** Stop stepping and release the loop, sessions and host. A close begun
+	 * inside a behavior waits for the enclosing step to return. */
 	close(options: CloseOptions = {}): Promise<void> {
-		if (this._terminalFailure != null) {
-			this._wrapper.drainParkedReleases();
-			return Promise.reject(this._terminalFailure);
-		}
+		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
 		const encoded = encodeCloseOptions(options);
 		if (this._closing == null) {
 			this._beginClose(encoded);
@@ -57,10 +37,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	 * Host) remain open until their owners close them, as the byte-fed
 	 * server contract requires. Resolves at the eventual FFI release barrier. */
 	requestClose(): Promise<void> {
-		if (this._terminalFailure != null) {
-			this._wrapper.drainParkedReleases();
-			return Promise.reject(this._terminalFailure);
-		}
+		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
 		if (this._closing != null) return this._closing;
 		this._closeRequested = true;
 		checkDriver(loopS.glowcap_driver_retire(this._h));
@@ -71,6 +48,13 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		this._closing = insideTurn() ? Promise.resolve().then(begin) : begin();
 		void settled(this._closing);
 		return this._closing;
+	}
+
+	async #failedClose(failure: GlowcapError): Promise<never> {
+		this._wrapper.drainParkedReleases();
+		await this._parkExited;
+		await this._terminalRelease?.retirement;
+		throw failure;
 	}
 
 	protected _beginClose(encoded: Uint8Array): void {
@@ -140,18 +124,15 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			}
 			this._progressTimer = clearProgressClock(this._progressTimer);
 			const wrapper = this._wrapper;
-			this._parkStop = true;
-			let wakeFailure: unknown | null = null;
-			try {
-				checkDriver(loopS.glowcap_driver_wake(this._h));
-			} catch (error) {
-				// The bounded park still exits and must be joined before release;
-				// retain the wake refusal and report it after that ownership barrier.
-				wakeFailure = error;
-			}
+			this._stopPark();
 			// A loop that never parked still yields here, so `close` has stored
 			// this promise before the release below runs any callback.
 			await this._parkExited;
+			// A step scheduled before this close may have failed meanwhile. It
+			// then owns the driver's release, and its failure is this close's
+			// result.
+			if (this._scheduledStep != null) await settled(this._scheduledStep);
+			if (this._terminalFailure != null) throw this._terminalFailure;
 			// The wrapper half first: its trace drain still reads the live handle.
 			// Driver release below then frees loop, sessions, and host together.
 			wrapper.prepareLoopTeardown();
@@ -173,17 +154,21 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 				this._closingListeners.set(listener, loopClosedError());
 				this._finishListenerClose(listener, loopClosedError());
 			}
-			await wrapper.finishLoopTeardown();
-			if (releaseOutcome.error !== null) throw releaseOutcome.error;
-			if (wakeFailure !== null) throw wakeFailure;
-			if (timedOut) {
-				throw finishGraceSpent();
+			const failures = new FirstFailure();
+			if (releaseOutcome.error !== null) failures.add(releaseOutcome.error);
+			if (timedOut) failures.add(finishGraceSpent());
+			try {
+				await wrapper.finishLoopTeardown();
+			} catch (error) {
+				failures.add(error);
 			}
+			failures.throwIfAny();
 		} catch (error) {
 			// Once released, only this close promise owns the teardown outcome.
 			// Preserve its exact cause instead of classifying it as a drive failure.
 			if (!this._released) this._failBackground(error);
-			throw this._terminalFailure ?? error;
+			if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
+			throw error;
 		}
 	}
 
@@ -244,7 +229,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		} catch (error) {
 			if (!created) return Promise.reject(error);
 			this._sessionCloses.delete(ptr);
-			waiter.reject(asGlowcapError(error, "session close"));
+			waiter.reject(asGlowcapError(error, INTERNAL, "session close"));
 			return waiter.promise;
 		}
 		// The close call escalates pending-work policy and may install a new
@@ -284,7 +269,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		} catch (error) {
 			if (this._sessionCloses.get(ptr) === waiter) {
 				this._sessionCloses.delete(ptr);
-				waiter.reject(asGlowcapError(error, "session close"));
+				waiter.reject(asGlowcapError(error, INTERNAL, "session close"));
 			}
 		}
 	}

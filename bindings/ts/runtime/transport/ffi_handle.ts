@@ -1,3 +1,5 @@
+import { WOULD_BLOCK } from "@glowcap/abi";
+import { GlowcapError } from "../errors.ts";
 import { ffi, NULL, type Ptr } from "../internal/ffi/runtime.ts";
 
 /** Reject a blocking transport call when the active FFI runs on the JavaScript
@@ -10,31 +12,12 @@ export function requireOffThreadFfi(transport: string, operation: string): void 
 	);
 }
 
-/** Admit one operation over a stateful FFI reader, writer, or listener.
- * Concurrent use has no useful ordering contract and is refused instead of
- * retaining an unbounded queue behind a potentially blocking FFI call. */
-export class SingleFlight {
-	#active = false;
+/** Reads and accepts can park indefinitely. Limit them across the transports
+ * sharing this module so a quiet peer cannot occupy every FFI worker needed
+ * for writes, release and driver readiness. Other isolates have their own count. */
+export const MAX_WAITING_OPERATIONS = 24;
 
-	constructor(readonly label: string) {}
-
-	run<T>(body: () => Promise<T>): Promise<T> {
-		if (this.#active) {
-			return Promise.reject(new Error(`${this.label} already has an operation in flight`));
-		}
-		this.#active = true;
-		let result: Promise<T>;
-		try {
-			result = body();
-		} catch (error) {
-			this.#active = false;
-			return Promise.reject(error);
-		}
-		return result.finally(() => {
-			this.#active = false;
-		});
-	}
-}
+let waitingOperations = 0;
 
 type CloseOutcome = { ok: true } | { ok: false; error: unknown };
 
@@ -73,6 +56,7 @@ export function consumedReleaseFailure(error: unknown): never {
 export class FfiHandle {
 	#raw: Ptr;
 	#leases = 0;
+	#waiting = false;
 	#closing = false;
 	#releaseStarted = false;
 	#failure: Failure = noFailure;
@@ -112,19 +96,48 @@ export class FfiHandle {
 		return () => {
 			if (!retained) return;
 			retained = false;
-			this.#leases--;
-			this.#finishClose();
+			this.#returnLease();
 		};
 	}
 
-	async use<T>(body: (raw: Ptr) => Promise<T>): Promise<T> {
+	#returnLease(): void {
+		this.#leases--;
+		this.#finishClose();
+	}
+
+	use<T>(body: (raw: Ptr) => Promise<T>): Promise<T> {
+		return this.#use(body, false);
+	}
+
+	/** One blocking read or listener wait per handle. Concurrent writes use
+	 * their own queue and must remain possible when all wait slots are full. */
+	wait<T>(body: (raw: Ptr) => Promise<T>): Promise<T> {
+		return this.#use(body, true);
+	}
+
+	async #use<T>(body: (raw: Ptr) => Promise<T>, wait: boolean): Promise<T> {
+		// A closed handle is terminal even when another peer fills the pool.
 		const raw = this.borrow();
-		const releaseLease = this.retain();
-		if (releaseLease == null) throw new Error(`${this.#label} handle is closed`);
+		if (wait) {
+			if (this.#waiting) throw new Error(`${this.#label} already has a wait in flight`);
+			if (waitingOperations >= MAX_WAITING_OPERATIONS) {
+				throw new GlowcapError(
+					WOULD_BLOCK,
+					`${this.#label} refused: ${MAX_WAITING_OPERATIONS} transport reads and accepts are already waiting`,
+				);
+			}
+			this.#waiting = true;
+			waitingOperations++;
+		}
+		this.#leases++;
 		try {
 			return await body(raw);
 		} finally {
-			releaseLease();
+			if (wait) {
+				waitingOperations--;
+				this.#waiting = false;
+			}
+			this.#returnLease();
 		}
 	}
 

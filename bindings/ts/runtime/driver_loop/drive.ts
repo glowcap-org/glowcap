@@ -1,22 +1,3 @@
-// The driver archive's TypeScript face (ADR-0024): `DriverLoop` parks the
-// runtime on the loop's one readiness descriptor, steps with a zero timeout on
-// the JavaScript thread when it signals or when a Host verb kicks, and drains
-// the one event queue: dial outcomes into promises, accepted sessions into a
-// queue, completions into the adopted wrapper Host's vow table.
-//
-// This tier owns generic dial/listen/event lifecycle. Transport archives
-// contribute provider packages explicitly at the product edge that selects them.
-//
-// Parking: the readiness descriptor is a kernel readiness set (epoll/kqueue),
-// which no runtime socket wrapper can read as a stream, so the park is one
-// off-thread `poll(2)` on a dup of it through the runtime's nonblocking FFI.
-// That is why this tier needs `ffi.offloadsBlockingCalls()`: a runtime whose
-// FFI stays on the JavaScript thread (Bun's, the wasm adapter's) cannot park,
-// and callers fail closed instead of selecting a second listener or dial path.
-// Every step runs synchronously on the JavaScript thread because behavior
-// trampolines fire inside it; provider starts are nonblocking, and readiness
-// drives connect completion and CapTP handshakes through later steps.
-
 import {
 	BINDING_LOOP_STEP_BURST,
 	HOST_ACTION_FAIL,
@@ -35,13 +16,10 @@ import { L } from "../internal/layout.ts";
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
-import { Parker, parkerLibc } from "./parker.ts";
+import { parker } from "./parker.ts";
 
 import { DriverLoopLifecycle } from "./lifecycle.ts";
 import { type ListenerWaiter, loopClosedError, utf8Encoder } from "./state.ts";
-
-/** The process's one parker, shared by every loop. */
-const parker = new Parker(parkerLibc);
 
 export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 	// ── Extension transports ──────────────────────────────────────────────────
@@ -101,32 +79,13 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 		const out = new Uint8Array(4);
 		checkDriver(loopS.glowcap_driver_readiness_fd(this._h, out));
 		const fd = new DataView(out.buffer).getInt32(0, true);
-		const dup = parker.duplicate(fd);
-		this._parkExited = parker.join(this, dup, (error) => this._failBackground(error));
+		this._parkExited = parker.join(this, fd, (error) => this._failBackground(error));
 		// Drain anything already pending before the first signal.
 		try {
 			this.stepNow();
 		} catch (error) {
 			this._failBackground(error);
 			throw this._terminalFailure ?? error;
-		}
-	}
-
-	/** Whether the shared parker should retire this loop's row. */
-	parkWantsExit(): boolean {
-		return this._parkStop || this._released;
-	}
-
-	/** Make this loop's readiness descriptor fire, so the shared parker's
-	 * current poll returns and its set rebuilds. The wake is one nonblocking
-	 * send and completes here, so it never outlives the loop it names.
-	 * Binding-internal. */
-	parkWake(): void {
-		if (this._released) return;
-		try {
-			checkDriver(loopS.glowcap_driver_wake(this._h));
-		} catch (error) {
-			this._failBackground(error);
 		}
 	}
 
@@ -252,19 +211,17 @@ export abstract class DriverLoopDrive extends DriverLoopLifecycle {
 			case "opened": {
 				const waiter = this._pendingDials.get(event.operationId);
 				this._pendingDials.delete(event.operationId);
-				if (waiter == null) {
-					this._unclaimedSessions.set(event.session, { kind: "open" });
-					this.ffiSessionRelease(event.session);
-				} else {
-					this._unclaimedSessions.set(event.session, { kind: "open" });
-					waiter.resolve(event.session);
-				}
+				this._unclaimedSessions.set(event.session, { kind: "open" });
+				if (waiter == null) this.ffiSessionRelease(event.session);
+				else waiter.resolve(event.session);
 				break;
 			}
 			case "openFailed": {
 				const waiter = this._pendingDials.get(event.operationId);
 				this._pendingDials.delete(event.operationId);
-				waiter?.reject(driverFailureError(event, "dial"));
+				const failure = driverFailureError(event, "dial");
+				if (waiter == null) host.recordCallerlessBindingFailure("driver-loop.dial", failure, failure.code);
+				else waiter.reject(failure);
 				break;
 			}
 			case "listenerReady": {

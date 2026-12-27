@@ -1,24 +1,6 @@
-// The driver archive's TypeScript face (ADR-0024): `DriverLoop` parks the
-// runtime on the loop's one readiness descriptor, steps with a zero timeout on
-// the JavaScript thread when it signals or when a Host verb kicks, and drains
-// the one event queue: dial outcomes into promises, accepted sessions into a
-// queue, completions into the adopted wrapper Host's vow table.
-//
-// This tier owns generic dial/listen/event lifecycle. Transport archives
-// contribute provider packages explicitly at the product edge that selects them.
-//
-// Parking: the readiness descriptor is a kernel readiness set (epoll/kqueue),
-// which no runtime socket wrapper can read as a stream, so the park is one
-// off-thread `poll(2)` on a dup of it through the runtime's nonblocking FFI.
-// That is why this tier needs `ffi.offloadsBlockingCalls()`: a runtime whose
-// FFI stays on the JavaScript thread (Bun's, the wasm adapter's) cannot park,
-// and callers fail closed instead of selecting a second listener or dial path.
-// Every step runs synchronously on the JavaScript thread because behavior
-// trampolines fire inside it; provider starts are nonblocking, and readiness
-// drives connect completion and CapTP handshakes through later steps.
-
 import { BUFFER_TOO_SMALL, CLOSED, IO } from "@glowcap/abi";
-import { GlowcapError } from "../errors.ts";
+import { asGlowcapError, GlowcapError } from "../errors.ts";
+import { cancellationError, throwIfCancelled } from "../internal/cancellation.ts";
 import { checkDriver, closeDriverListener } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { type Ptr } from "../internal/ffi/runtime.ts";
@@ -38,9 +20,12 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	/** Begin a nonblocking dial and await its session handle. The handshake advances
 	 * across steps (`driver.HostRuntime.startDial`), so loops on one
 	 * thread can dial each other and a stalled partner costs its budget,
-	 * never the loop. */
-	dial(locator: Locator | string, transportOptions?: Uint8Array): Promise<Ptr> {
+	 * never the loop. Aborting `signal` rejects the caller at once and gives up
+	 * its place: the driver has no verb that stops a dial, so the attempt runs
+	 * out its own budget, and a session it still opens is released unseen. */
+	dial(locator: Locator | string, transportOptions?: Uint8Array, signal?: AbortSignal): Promise<Ptr> {
 		this._guardHandle();
+		throwIfCancelled(signal);
 		const parsed = typeof locator === "string" ? parseLocator(locator) : locator;
 		const out = new Uint8Array(8);
 		const options = encodeTransportOperationOptions(transportOptions);
@@ -53,7 +38,25 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		);
 		const operationId = outU64(out);
 		const pending = new Promise<Ptr>((resolve, reject) => {
-			this._pendingDials.set(operationId, { resolve, reject });
+			if (signal == null) {
+				this._pendingDials.set(operationId, { resolve, reject });
+				return;
+			}
+			const onAbort = (): void => {
+				if (this._pendingDials.delete(operationId)) reject(cancellationError(signal));
+			};
+			this._pendingDials.set(operationId, {
+				resolve: (session) => {
+					signal.removeEventListener("abort", onAbort);
+					resolve(session);
+				},
+				reject: (error) => {
+					signal.removeEventListener("abort", onAbort);
+					reject(error);
+				},
+			});
+			if (signal.aborted) onAbort();
+			else signal.addEventListener("abort", onAbort, { once: true });
 		});
 		this.scheduleStep();
 		return pending;
@@ -125,10 +128,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 			this.start();
 			this.scheduleStep();
 		} catch (error) {
-			this._beginListenerClose(
-				listener,
-				error instanceof GlowcapError ? error : new GlowcapError(IO, String(error)),
-			);
+			this._beginListenerClose(listener, asGlowcapError(error, IO));
 		}
 		return pending;
 	}
@@ -200,9 +200,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		try {
 			this._beginListenerClose(listener, reason);
 		} catch (error) {
-			const failure = error instanceof GlowcapError
-				? error
-				: new GlowcapError(IO, `listener close: ${String(error)}`);
+			const failure = asGlowcapError(error, IO, "listener close");
 			this._listenerCloses.delete(listener);
 			close.reject(failure);
 		}
@@ -238,10 +236,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 			failure = error;
 		}
 		try {
-			this._finishListenerClose(
-				listener,
-				failure instanceof GlowcapError ? failure : reason,
-			);
+			this._finishListenerClose(listener, GlowcapError.is(failure) ? failure : reason);
 		} catch (error) {
 			failure ??= error;
 		}
@@ -295,8 +290,7 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 		this._accepts.delete(listener);
 		this._acceptWaiters.delete(listener);
 		if (close != null) {
-			if (failure instanceof GlowcapError) close.reject(failure);
-			else if (failure != null) close.reject(new GlowcapError(IO, `listener close: ${String(failure)}`));
+			if (failure != null) close.reject(asGlowcapError(failure, IO, "listener close"));
 			else if (rejectAccepts && reason != null) close.reject(reason);
 			else close.resolve();
 		}
@@ -308,11 +302,14 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	/** Wrap a loop-minted session handle as the public `Session`, over the
 	 * adopted wrapper Host: every session verb, promise, and trampoline works
 	 * on it, with the driver loop as the transport and the drain. Idempotent
-	 * per handle: a handle already wrapped returns its wrapper. */
+	 * per handle: a handle already wrapped returns its wrapper. A released
+	 * loop freed its sessions with itself, so it wraps none: a dial or accept
+	 * that resolved just before the release throws the loop's ending here. */
 	adoptSession(ptr: Ptr): Session {
 		const host = this.wrapperHost();
 		const existing = host.getSession(ptr);
 		if (existing != null) return existing;
+		this._guardHandle();
 		const state = this._unclaimedSessions.get(ptr) ?? { kind: "open" as const };
 		const session = Session.adoptLoopSession(ptr, host, new LoopTransport(this));
 		this._unclaimedSessions.delete(ptr);
@@ -325,8 +322,9 @@ export abstract class DriverLoopConnections extends DriverLoopDrive {
 	async connectSession(
 		locator: Locator | string,
 		transportOptions?: Uint8Array,
+		signal?: AbortSignal,
 	): Promise<Session> {
-		return this.adoptSession(await this.dial(locator, transportOptions));
+		return this.adoptSession(await this.dial(locator, transportOptions, signal));
 	}
 
 	/** Await the next accepted session, wrapped as the public `Session`. It is the

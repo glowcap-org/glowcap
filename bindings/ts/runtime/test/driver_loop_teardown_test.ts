@@ -1,11 +1,14 @@
-import { INTERNAL, OK } from "@glowcap/abi";
+import { INTERNAL, IO, LIFECYCLE_CLOSED, OK, TIMEOUT } from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
+import { parker } from "../driver_loop/parker.ts";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { loopS } from "../internal/ffi/driver.ts";
-import type { Ptr } from "../internal/ffi/runtime.ts";
+import { ffi, type Ptr } from "../internal/ffi/runtime.ts";
+import { L } from "../internal/layout.ts";
 import type { Session } from "../session.ts";
 import { assert } from "../../test/assert.ts";
+import { real, replacing } from "../../test/host_calls.ts";
 
 Deno.test("close runs each retained release once in order and records a throwing one", async () => {
 	const host = new Host();
@@ -46,6 +49,46 @@ Deno.test("a background failure runs each retained release once", async () => {
 	assert(ran === 1, `the release ran ${ran} times`);
 });
 
+for (const parked of [false, true]) {
+	Deno.test(`a step that fails during a close fails the close (parked: ${parked})`, async () => {
+		const host = new Host();
+		const loop = DriverLoop.takeHost(host);
+		const retirement = Promise.withResolvers<void>();
+		const cleanup = new Error("channel retirement failed");
+		host.registerSession(host.raw, {
+			retainPartnerAbort: () => {},
+			ffiOwnerDidRelease: () => retirement.promise,
+		} as Session);
+		if (parked) loop.start();
+		let ran = 0;
+		loop.retainUntilTeardown(() => {
+			ran++;
+		});
+		const failure = new GlowcapError(INTERNAL, "driver loop failed");
+		const step = loop.stepNow.bind(loop);
+		let steps = 0;
+		// The close takes the first step. The scheduled one runs while the
+		// close yields, fails, and releases the driver.
+		loop.stepNow = () => {
+			if (steps++ === 1) throw failure;
+			step();
+		};
+		loop.scheduleStep();
+		const closing = loop.close().catch((error: unknown) => error);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const repeated = loop.close().catch((error: unknown) => error);
+		const retirementObserved = closing.then(() => secondaryFailures(failure).includes(cleanup));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		retirement.reject(cleanup);
+		const closed = await closing;
+		assert(await retirementObserved, "the failed close returned before channel retirement");
+		assert(await repeated === failure, "repeated close lost the primary failure");
+		assert(steps === 2, `the loop stepped ${steps} times`);
+		assert(closed === failure, `the close settled with ${closed}`);
+		assert(ran === 1, `the release ran ${ran} times`);
+	});
+}
+
 Deno.test("a wake has left the loop before a failure releases it", async () => {
 	const loop = DriverLoop.takeHost(new Host());
 	const inner = loop as unknown as {
@@ -57,8 +100,18 @@ Deno.test("a wake has left the loop before a failure releases it", async () => {
 	loop.start();
 	// A status returned here, instead of a promise, is a call no release can overtake.
 	assert(loopS.glowcap_driver_wake(inner._h) === OK, "the wake is still running inside the loop");
-	loop.parkWake();
-	inner._failBackground(failure);
+	const wake = parker.wake;
+	let wakes = 0;
+	parker.wake = () => {
+		wakes++;
+		wake.call(parker);
+	};
+	try {
+		inner._failBackground(failure);
+	} finally {
+		parker.wake = wake;
+	}
+	assert(wakes === 1, "failure left the parker waiting on a released loop");
 	let observed: unknown;
 	try {
 		await loop.close();
@@ -67,6 +120,44 @@ Deno.test("a wake has left the loop before a failure releases it", async () => {
 	}
 	assert(observed === failure, "close lost the loop's failure");
 	await inner._parkExited;
+});
+
+Deno.test("a close leaves the parker while steps keep draining the loop's descriptor", async () => {
+	let slowest = 0;
+	for (let round = 0; round < 20; round++) {
+		const loop = DriverLoop.takeHost(new Host());
+		loop.start();
+		// Let the parker's poll start, so the close lands while it is in flight.
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const closing = performance.now();
+		const closed = loop.close();
+		// A step in the turn that follows reads whatever the close left on the descriptor.
+		loop.scheduleStep();
+		await closed;
+		slowest = Math.max(slowest, performance.now() - closing);
+	}
+	assert(slowest < 500, `a close waited ${Math.round(slowest)} ms for the parker`);
+});
+
+Deno.test("a session the loop opened is not wrapped after the loop released it", async () => {
+	for (const end of ["failure", "close"] as const) {
+		const loop = DriverLoop.takeHost(new Host());
+		const inner = loop as unknown as { _failBackground(error: unknown): void };
+		const failure = new GlowcapError(INTERNAL, "driver loop failed");
+		if (end === "failure") inner._failBackground(failure);
+		else await loop.close();
+		// The loop freed every session with itself, so a handle a dial resolved
+		// with just before is no longer memory to wrap.
+		let observed: unknown;
+		try {
+			loop.adoptSession(0x1000n);
+		} catch (error) {
+			observed = error;
+		}
+		assert(observed instanceof GlowcapError, `a released loop wrapped a session after its ${end}`);
+		if (end === "failure") assert(observed === failure, "the refusal lost the loop's failure");
+		await loop.close().catch(() => {});
+	}
 });
 
 Deno.test("Host retirement invalidates the consumed handle before notifying session wrappers", async () => {
@@ -181,6 +272,45 @@ Deno.test("Host and loop close retain callback and transport consequences", asyn
 			await owner.close().catch(() => {});
 		}
 	}
+});
+
+Deno.test("a consumed loop close keeps native release, grace, and channel retirement failures", async () => {
+	const host = new Host();
+	const loop = DriverLoop.takeHost(host);
+	const releaseName = "native release failed";
+	const releaseText = new TextEncoder().encode(releaseName);
+	const retirement = new Error("channel retirement failed");
+	host.registerSession(host.raw, {
+		retainPartnerAbort: () => {},
+		ffiOwnerDidRelease: () => Promise.reject(retirement),
+	} as Session);
+	await replacing({
+		glowcap_driver_lifecycle_state(handle: Ptr, out: Uint8Array) {
+			const code = real.glowcap_driver_lifecycle_state(handle, out);
+			const closed = new DataView(out.buffer, out.byteOffset).getUint32(0, true) === LIFECYCLE_CLOSED;
+			return code === OK && closed ? TIMEOUT : code;
+		},
+		glowcap_driver_release(handle: Ptr, out: Uint8Array) {
+			const result = real.glowcap_driver_release(handle, out);
+			assert(result === OK, "the real driver release must consume ownership");
+			const record = new DataView(out.buffer, out.byteOffset);
+			record.setInt32(L.DRIVER_FAILURE_PRIMARY_RESULT_OFF, IO, true);
+			L.setPtr(record, L.DRIVER_FAILURE_PRIMARY_NAME_OFF, ffi.pointerOf(releaseText));
+			L.setUsize(record, L.DRIVER_FAILURE_PRIMARY_NAME_LEN_OFF, releaseText.length);
+			return -IO;
+		},
+	}, async () => {
+		const failure: unknown = await loop.close({ pending: "finish", graceMs: 0 }).catch((error: unknown) => error);
+		assert(host.released, "a consumed release left the wrapper live");
+		assert(
+			failure instanceof GlowcapError && failure.code === IO && failure.message.includes(releaseName),
+			"close lost the native release failure",
+		);
+		const [grace, cleanup] = secondaryFailures(failure);
+		assert(grace instanceof GlowcapError && grace.code === TIMEOUT, "close lost the spent grace");
+		assert(cleanup === retirement, "close lost the channel retirement failure");
+		assert(await loop.close().catch((error: unknown) => error) === failure, "repeated close changed the failure");
+	});
 });
 
 Deno.test("Host and loop close join a channel unregistered during progress", async () => {

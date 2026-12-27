@@ -20,7 +20,7 @@ import { Ref } from "../value.ts";
 import type { Session } from "../session.ts";
 import * as tcp from "../../tcp/mod.ts";
 import { assert } from "../../test/assert.ts";
-import { within } from "../../test/channel_pair.ts";
+import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import { real, replacing } from "../../test/host_calls.ts";
 import { outcome } from "../../test/ending_rig.ts";
 
@@ -50,22 +50,70 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
 	assert(retained[0].primaryMessage === failure.message, "the latched failure is not the loop's");
 });
 
+/** The parker's own wake pipe, for a libc that opens no descriptor. */
+const quietPipe = { pipe: () => 0, read: () => 1n, write: () => 1n };
+
 /** Park one fake loop over a libc whose `poll` answers from `results`, then
  * `-1` for good. The loop asks to leave after `steps` steps. */
 async function parkOver(results: number[], steps: number) {
 	const seen = { polls: 0, steps: 0, failures: [] as unknown[] };
 	const parker = new Parker(() => ({
-		dup: () => -1,
-		poll: () => Promise.resolve(seen.polls++ < results.length ? results[seen.polls - 1] : -1),
+		dup: () => 42,
+		poll: (set) => {
+			const n = results[seen.polls++] ?? -1;
+			if (set && n > 0) new DataView(set.buffer).setInt16(6, 1, true);
+			return Promise.resolve(n);
+		},
 		close: () => 0,
+		...quietPipe,
 	}));
 	await parker.join(
-		{ parkWake: () => {}, parkWantsExit: () => seen.steps >= steps, stepFromPark: () => void seen.steps++ },
+		{ parkWantsExit: () => seen.steps >= steps, stepFromPark: () => void seen.steps++ },
 		-1,
 		(error) => seen.failures.push(error),
 	);
 	return seen;
 }
+
+Deno.test("one busy loop leaves quiet loops parked until the next sweep", async () => {
+	const steps = [0, 0, 0];
+	const burst = 64;
+	let ready = 0;
+	let reads = 0;
+	const parker = new Parker(() => ({
+		...quietPipe,
+		read: () => ++reads === 1 ? -1n : 1n,
+		dup: (fd) => fd,
+		close: () => 0,
+		poll: async (set, count, timeout) => {
+			if (!set) throw new Error("missing poll set");
+			// The join pipe wakes the single-loop poll. The middle loop then
+			// stays ready even as the fallback deadline passes.
+			new DataView(set.buffer).setInt16(8 + 6, 1, true);
+			if (count === 4n && ++ready > burst) {
+				await new Promise((resolve) => setTimeout(resolve, timeout));
+			}
+			return 1;
+		},
+	}));
+	const failures: unknown[] = [];
+	await withVirtualClock(async () => {
+		await Promise.all(steps.map((_, index) =>
+			parker.join(
+				{
+					parkWantsExit: () => ready > burst + 1,
+					stepFromPark: () => {
+						steps[index]++;
+					},
+				},
+				index,
+				(failure) => failures.push(failure),
+			)
+		));
+	});
+	assert(reads === 2, "an interrupted read must consume the pending wake byte on retry");
+	assert(failures.length === 0 && steps.join() === `1,${burst + 1},1`, `steps per loop: ${steps}`);
+});
 
 Deno.test("a poll a signal interrupted steps the parked loops and fails none", async () => {
 	const seen = await parkOver([-1, -1, 0, -1, 1], 5);
@@ -84,14 +132,15 @@ Deno.test("a loop that joins during the last failing poll is given the failure t
 	const late: unknown[] = [];
 	let polls = 0;
 	let joined: Promise<void> | null = null;
-	const idle = { parkWake: () => {}, parkWantsExit: () => false, stepFromPark: () => {} };
+	const idle = { parkWantsExit: () => false, stepFromPark: () => {} };
 	const parker: Parker = new Parker(() => ({
-		dup: () => -1,
+		dup: () => 42,
 		poll: () => {
 			if (++polls === 9) joined = parker.join(idle, -1, (error) => late.push(error));
 			return Promise.resolve(-1);
 		},
 		close: () => 0,
+		...quietPipe,
 	}));
 	await parker.join(idle, -1, () => {});
 	assert(joined != null, "the second loop never joined");
@@ -99,11 +148,33 @@ Deno.test("a loop that joins during the last failing poll is given the failure t
 	assert(late.length === 1, `the late loop saw ${late.length} failures`);
 });
 
-Deno.test("a loop that joins as soon as the last one leaves is parked", async () => {
-	const parker = new Parker(() => ({ dup: () => -1, poll: () => Promise.resolve(0), close: () => 0 }));
-	const leaving = { parkWake: () => {}, parkWantsExit: () => true, stepFromPark: () => {} };
-	await parker.join(leaving, -1, () => {});
-	await parker.join(leaving, -1, () => {});
+Deno.test("a refused wake pipe releases the duplicate and leaves the parker reusable", async () => {
+	const closed: number[] = [];
+	let attempts = 0;
+	const parker = new Parker(() => ({
+		...quietPipe,
+		dup: () => 42,
+		pipe: (out) => {
+			if (out == null || ++attempts === 1) return -1;
+			new Int32Array(out.buffer, out.byteOffset, 2).set([43, 44]);
+			return 0;
+		},
+		poll: () => Promise.resolve(0),
+		close: (fd) => closed.push(fd),
+	}));
+	const leaving = { parkWantsExit: () => true, stepFromPark: () => {} };
+	let refused = false;
+	try {
+		await parker.join(leaving, 41, () => {});
+	} catch (error) {
+		refused = error instanceof GlowcapError && error.code === IO;
+	}
+	assert(refused && closed.join() === "42", "the duplicate escaped failed admission");
+	for (let i = 0; i < 2; i++) {
+		closed.length = 0;
+		await parker.join(leaving, 41, () => {});
+		assert(closed.sort().join() === "42,43,44", "the last loop must retire all three descriptors");
+	}
 });
 
 /** Connect a Runtime to a Host over loopback, and close both afterwards. */

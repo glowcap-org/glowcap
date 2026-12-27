@@ -21,6 +21,7 @@
 // a `library-resolution` event in `takeRuntimeFailures()`, and the cause a
 // failed load of the resolved path names.
 
+import { thrownMessage, thrownText } from "../../thrown.ts";
 import { injectedAdapter, libcLoader } from "./runtime.ts";
 import { noteResolution, resolveNoting } from "./resolution_notes.ts";
 import { archiveListingViolation } from "./archive_hygiene.ts";
@@ -427,7 +428,7 @@ function fetchIntoCache(
 			}
 		} catch (err) {
 			if (err instanceof HardFailError) throw err;
-			failArchiveSecurity(`checksum required before extract: ${err}`);
+			failArchiveSecurity(`checksum required before extract: ${thrownText(err)}`);
 		}
 
 		if (!safeExtractPrefix(tarballPath, stage, extractPrefix)) {
@@ -450,7 +451,7 @@ function fetchIntoCache(
 		if (err instanceof HardFailError) throw err;
 		if (envTruthy("GLOWCAP_STRICT")) throw err;
 		noteResolution(
-			`could not fill the cache from ${url}: ${err instanceof Error ? err.message : String(err)} (soft-fail)`,
+			`could not fill the cache from ${url}: ${thrownMessage(err)} (soft-fail)`,
 		);
 	} finally {
 		try {

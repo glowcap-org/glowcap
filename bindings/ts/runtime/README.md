@@ -177,7 +177,8 @@ layouts, and they export no overlapping symbols.
 
 `@glowcap/runtime/cleanup` runs rollback steps in order and keeps any failures they raise attached
 to the original error, up to a fixed count. `@glowcap/runtime` exports the same helpers, and both
-paths share one record of attached failures.
+paths share one record of attached failures. It also turns a caught value into text through
+`thrownMessage`, `thrownText`, and `describeThrown`, which never throw again.
 
 ## The transports
 

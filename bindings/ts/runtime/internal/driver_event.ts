@@ -1,3 +1,4 @@
+import { thrownText } from "../thrown.ts";
 import {
 	DRIVER_EVENT_ACCEPTED,
 	DRIVER_EVENT_COMPLETION,
@@ -67,7 +68,10 @@ export function decodeDriverEvent(buf: Uint8Array<ArrayBuffer>): LoopEvent {
 					action: decodeHostAction(new DataView(buf.buffer, L.DRIVER_EVENT_ACTION_OFF)),
 				};
 			} catch (error) {
-				throw new GlowcapError(INTERNAL, `glowcap ABI returned an invalid completion action: ${String(error)}`);
+				throw new GlowcapError(
+					INTERNAL,
+					`glowcap ABI returned an invalid completion action: ${thrownText(error)}`,
+				);
 			}
 		default:
 			throw new GlowcapError(INTERNAL, `glowcap ABI returned unknown loop event kind ${kind}`);
