@@ -35,6 +35,8 @@ pub const TypedResident = struct {
     /// Reports failure data beside an OK release status.
     release_reports_failure: bool = false,
     release_code: i32 = c.GLOWCAP_OK,
+    /// Leaves a failing release's report empty, which names no cause.
+    release_report_empty: bool = false,
     /// Runs inside the provider package release, before it reports.
     release_hook: ?*const fn (?*anyopaque) void = null,
     release_hook_ctx: ?*anyopaque = null,
@@ -108,6 +110,7 @@ pub const TypedResident = struct {
         if (resident.release_code != c.GLOWCAP_OK) {
             const name = "TestPackageReleaseFailed";
             const report = out_failure orelse return resident.release_code;
+            if (resident.release_report_empty) return resident.release_code;
             report.* = cshared.transport_provider.emptyProviderFailure();
             report.result = resident.release_code;
             report.primary_name = name.ptr;

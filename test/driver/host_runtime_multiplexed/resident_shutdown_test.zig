@@ -5,6 +5,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const residents = @import("residents.zig");
+const pending = @import("../core_host/pending_fixture.zig");
 const Rig = @import("../host_runtime_step/pressure_rig.zig").Rig;
 
 const driver = glowcap.driver;
@@ -338,4 +339,39 @@ test "a close asks no resident before its carriers retire" {
     _ = try rig.step();
     try std.testing.expectEqual(@as(usize, 1), rig.resident.shutdown_calls);
     try std.testing.expectEqual(driver.CloseOutcome.closed, rig.runtime.closeOutcome());
+}
+
+test "a settle that completes the close just before a park still asks the resident" {
+    var scene: Scene = undefined;
+    try scene.init(.package);
+    defer scene.deinit();
+    scene.resident.first = .complete;
+
+    // A local answer nobody has given holds a finishing close open.
+    var resolver: u64 = 0;
+    const holder = try pending.spawn(scene.runtime.core, pending.Holder, .{ .resolver = &resolver });
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try scene.runtime.core.sendApplicationValues(holder, "hold", &.{}, arena.allocator());
+    scene.runtime.core.releaseCapabilityTerminal(holder);
+    try scene.settleSteps();
+    try std.testing.expect(resolver != 0);
+
+    scene.runtime.beginClose(.{ .finish = .unbounded });
+    try scene.settleSteps();
+    try std.testing.expectEqual(driver.CloseOutcome.pending, scene.runtime.closeOutcome());
+    try std.testing.expectEqual(@as(usize, 0), scene.resident.calls);
+
+    // The settle arrives with its wake already read, so the step applies it
+    // after its opening close work and nothing is left to end a park.
+    const mailbox = try scene.runtime.settleMailbox();
+    try mailbox.post(scene.threaded.io(), resolver, .{ .fulfilled = .{ .void = {} } });
+    try mailbox.drainWake();
+    const io = scene.threaded.io();
+    const before = std.Io.Clock.awake.now(io);
+    try std.testing.expectEqual(@as(?net.Progress, .idle), try scene.runtime.stepAny(5_000));
+    const waited = before.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds();
+    try std.testing.expectEqual(driver.CloseOutcome.closed, scene.runtime.closeOutcome());
+    try std.testing.expectEqual(@as(usize, 1), scene.resident.calls);
+    try std.testing.expect(waited < 2_500);
 }

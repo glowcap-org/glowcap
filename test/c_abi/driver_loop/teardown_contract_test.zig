@@ -463,3 +463,44 @@ test "a provider whose shutdown breaks its contract ends the asking" {
     // A failed loop calls no provider, so the later one is never asked.
     try std.testing.expectEqual(@as(usize, 0), later.shutdown_calls);
 }
+
+/// Release a driver whose one provider's release reports as `resident` says,
+/// and hand back what the release returned.
+fn releaseWithProvider(resident: *typed.TypedResident, failure: *cdrv.GlowcapDriverFailure) !i32 {
+    var owned = try harness.newEmptyLoop(0x89);
+    defer owned.deinit();
+    var table = resident.table();
+    const profile = harness.providerProfile("typed-test");
+    var provider = typed.typedProvider(resident, &table, &profile);
+    try expectOk(harness.addProvider(owned.raw, &provider));
+    const code = owned.release(failure);
+    try std.testing.expectEqual(@as(usize, 1), resident.releases);
+    return code;
+}
+
+test "a provider release that reports failure data beside success fails the driver release with both" {
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .release_reports_failure = true,
+    };
+    defer resident.wake.deinit();
+    var failure = cdrv.GlowcapDriverFailure.init();
+    try std.testing.expectEqual(-c.GLOWCAP_ERR_INVALID_ARGUMENT, try releaseWithProvider(&resident, &failure));
+    try std.testing.expectEqualStrings("ProviderContract", failure.primary_name.?[0..failure.primary_name_len]);
+    try std.testing.expectEqualStrings("ContradictoryReleaseFailure", failure.secondary_name.?[0..failure.secondary_name_len]);
+}
+
+test "a provider release that fails with a report naming no cause fails the driver release" {
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .release_code = c.GLOWCAP_ERR_IO,
+        .release_report_empty = true,
+    };
+    defer resident.wake.deinit();
+    var failure = cdrv.GlowcapDriverFailure.init();
+    try std.testing.expectEqual(-c.GLOWCAP_ERR_INVALID_ARGUMENT, try releaseWithProvider(&resident, &failure));
+    try std.testing.expectEqualStrings("ProviderContract", failure.primary_name.?[0..failure.primary_name_len]);
+    try std.testing.expectEqual(@as(u32, 0), failure.secondary_count);
+}
