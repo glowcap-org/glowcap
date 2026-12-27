@@ -64,6 +64,16 @@ fn quoted(text: &str) -> String {
 	format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// A path as one shell word that opens from any directory. Only an empty path
+/// has no absolute form, and a request naming one is refused before a plan.
+fn placed(path: &Path) -> String {
+	quoted(
+		&std::path::absolute(path)
+			.unwrap_or_else(|_| path.to_owned())
+			.to_string_lossy(),
+	)
+}
+
 // Wrap prose at word boundaries. Never split a name or confirmation digest.
 fn line(out: &mut impl Write, width: usize, indent: usize, text: &str) -> io::Result<()> {
 	let mut used = 0;
@@ -280,8 +290,8 @@ fn write(mut out: impl Write, report: &Value, root: &Path, lock: Option<&str>, w
 		writeln!(
 			out,
 			"\nApply every change in this plan:\nglowcap apps rooms deployment configure --dir {}{}{} --apply --confirm {digest}",
-			quoted(&root.to_string_lossy()),
-			lock.map(|path| format!(" --maintenance-lock {}", quoted(path)))
+			placed(root),
+			lock.map(|path| format!(" --maintenance-lock {}", placed(Path::new(path))))
 				.unwrap_or_default(),
 			report["node"]
 				.as_str()

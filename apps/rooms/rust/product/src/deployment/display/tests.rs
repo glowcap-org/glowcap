@@ -146,4 +146,9 @@ fn the_command_that_applies_a_plan_can_be_pasted_as_printed() {
 	assert!(shown.contains(
 		r"glowcap apps rooms deployment configure --dir '/srv/pat'\''s rooms' --maintenance-lock '/run/a lock' --node 'room/my room' --apply --confirm abc"
 	));
+	// A lock named from where configure ran still opens from another directory.
+	assert_eq!(
+		placed(Path::new("a lock")),
+		quoted(&std::env::current_dir().unwrap().join("a lock").to_string_lossy())
+	);
 }
