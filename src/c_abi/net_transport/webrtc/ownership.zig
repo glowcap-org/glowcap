@@ -122,7 +122,29 @@ pub fn releaseNetlayer(payload: *NetlayerPayload) ?anyerror {
     return failure;
 }
 
-pub const CreatePeerError = error{ NetlayerReleased, OutOfMemory, PeerCreateFailed };
+pub const CreatePeerError = webrtc.Peer.InitError || error{ NetlayerReleased, OutOfMemory };
+
+/// The provider reports the cause by name. Manual calls and inbound offers
+/// use the same status and publish the explanation on the calling thread.
+const CreationFailure = struct {
+    code: i32,
+    message: []const u8,
+
+    pub fn report(self: CreationFailure, comptime operation: []const u8) i32 {
+        c.setLastError("webrtc " ++ operation ++ ": {s}", .{self.message});
+        return self.code;
+    }
+};
+
+pub fn creationFailure(err: CreatePeerError) CreationFailure {
+    return switch (err) {
+        error.NetlayerReleased => .{ .code = c.GLOWCAP_ERR_CLOSED, .message = "netlayer already released" },
+        error.OutOfMemory => .{ .code = c.GLOWCAP_ERR_INTERNAL, .message = @errorName(err) },
+        error.PeerBuildLimit => .{ .code = c.GLOWCAP_ERR_WOULD_BLOCK, .message = "all peer build slots are in use, retry later" },
+        error.SignalTimeout => .{ .code = c.GLOWCAP_ERR_TIMEOUT, .message = "peer creation timed out" },
+        error.PeerCreateFailed => .{ .code = c.GLOWCAP_ERR_IO, .message = "the WebRTC library could not create the peer" },
+    };
+}
 
 /// Create one peer shell in the given signaling role, holding a netlayer
 /// reference and seated in `peers` under its id. The retain comes first so a

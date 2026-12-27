@@ -9,6 +9,7 @@ const net = @import("net");
 pub fn State(comptime Runtime: type) type {
     return struct {
         const Self = @This();
+        const Readiness = enum(u8) { armed, ready, announced };
 
         runtime: *Runtime,
         raw: net.relay.RawListener,
@@ -21,16 +22,28 @@ pub fn State(comptime Runtime: type) type {
         io_state: enum { live, failed, joining, closed } = .live,
         /// Under the runtime lock. No reactor poll still borrows this listener.
         retired: bool = false,
-        events: std.atomic.Value(u32) = .init(0),
-        /// False from a published ACCEPT until the driver's next
-        /// `finish_accept`, so an arrival it has not taken cannot wake the
-        /// reactor again. A failed listener stays disarmed.
-        accept_armed: std.atomic.Value(bool) = .init(true),
+        /// Only finish_accept rearms an announced arrival. Retirement
+        /// replaces any arrival with one final notification.
+        readiness: std.atomic.Value(Readiness) = .init(.armed),
         failure: ?foundation.FailureChain = null,
 
         /// Whether the reactor polls this listener's readiness now.
         pub fn polled(self: *const Self) bool {
-            return !self.stopped.load(.acquire) and self.accept_armed.load(.acquire);
+            return !self.stopped.load(.acquire) and self.readiness.load(.acquire) == .armed;
+        }
+
+        /// Stop withdraws even an arrival the reactor was still publishing.
+        /// The runtime lock orders stop and retirement with both drain and
+        /// the check for records left after a short drain.
+        pub fn pendingLocked(self: *const Self) ?enum { accept, listen } {
+            if (self.readiness.load(.acquire) != .ready) return null;
+            if (!self.stopped.load(.acquire)) return .accept;
+            return if (self.retired) .listen else null;
+        }
+
+        pub fn publish(self: *Self) void {
+            self.readiness.store(.ready, .release);
+            self.runtime.signalReady();
         }
 
         pub fn noteFailure(self: *Self, later: foundation.FailureChain) void {

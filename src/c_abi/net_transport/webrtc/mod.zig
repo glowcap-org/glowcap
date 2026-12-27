@@ -345,6 +345,8 @@ pub export fn glowcap_webrtc_netlayer_release(netlayer: ?*GlowcapWebrtcNetlayer)
 }
 
 /// Create a peer in one of the two signaling roles from `netlayer`.
+/// A full build budget returns `GLOWCAP_ERR_WOULD_BLOCK` without scheduling
+/// a wake. A deadline returns `GLOWCAP_ERR_TIMEOUT`. Neither transfers a peer.
 pub export fn glowcap_webrtc_peer_new(netlayer: ?*GlowcapWebrtcNetlayer, is_offerer: i32, out_peer: ?*?*GlowcapWebrtcPeer) i32 {
     c.lastErrorClear();
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -362,14 +364,8 @@ pub export fn glowcap_webrtc_peer_new_in(context: ?*GlowcapContext, netlayer: ?*
 fn peerNewIn(alloc: std.mem.Allocator, nl: *NetlayerPayload, is_offerer: i32, out_peer: ?*?*GlowcapWebrtcPeer) i32 {
     const slot = out_peer orelse return GLOWCAP_ERR_NULL_POINTER;
     slot.* = null;
-    const payload = ownership.createPeer(alloc, nl, is_offerer != 0) catch |err| return switch (err) {
-        error.NetlayerReleased => {
-            setLastError("webrtc peer_new: netlayer already released", .{});
-            return GLOWCAP_ERR_CLOSED;
-        },
-        error.OutOfMemory => c.failInternal("webrtc peer_new", err),
-        error.PeerCreateFailed => c.failIo("webrtc peer_new: the WebRTC library", err),
-    };
+    const payload = ownership.createPeer(alloc, nl, is_offerer != 0) catch |err|
+        return ownership.creationFailure(err).report("peer_new");
     slot.* = @ptrCast(payload);
     return GLOWCAP_OK;
 }

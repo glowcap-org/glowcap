@@ -14,9 +14,7 @@ pub fn Machine(
     comptime DialState: type,
     comptime ListenerSetup: type,
     comptime ListenerState: type,
-    comptime ev_accept: u32,
     comptime ev_closed: u32,
-    comptime ev_listen: u32,
 ) type {
     return struct {
         pub fn destroyDial(runtime: *Runtime, job: *DialState) void {
@@ -109,7 +107,7 @@ pub fn Machine(
                             return;
                         },
                         .listener_setup => |setup| listenerSetup(runtime, setup, revents),
-                        .listener => |listener| listenerReady(runtime, listener, revents),
+                        .listener => |listener| listenerReady(listener, revents),
                         .connection => |id| connectionReady(runtime, id, revents),
                     }
                 }
@@ -243,7 +241,7 @@ pub fn Machine(
             runtime.signalReady();
         }
 
-        fn listenerReady(runtime: *Runtime, listener: *ListenerState, revents: c_short) void {
+        fn listenerReady(listener: *ListenerState, revents: c_short) void {
             if (listener.stopped.load(.acquire)) return;
             const bad = revents & (std.posix.POLL.ERR | std.posix.POLL.HUP | std.posix.POLL.NVAL) != 0;
             listener.io_mutex.lock();
@@ -254,9 +252,7 @@ pub fn Machine(
                 // failure. Treating it as not-ready would strand the listener.
                 listener.noteFailure(listener.raw.takeFailure() orelse .init(err));
                 listener.io_state = .failed;
-                listener.accept_armed.store(false, .release);
-                _ = listener.events.fetchOr(ev_accept, .acq_rel);
-                runtime.signalReady();
+                listener.publish();
                 return;
             };
             if (bad) {
@@ -264,9 +260,7 @@ pub fn Machine(
                 listener.io_state = .failed;
             }
             if (!bad and !acceptable) return;
-            listener.accept_armed.store(false, .release);
-            _ = listener.events.fetchOr(ev_accept, .acq_rel);
-            runtime.signalReady();
+            listener.publish();
         }
 
         fn connectionReady(runtime: *Runtime, id: u64, revents: c_short) void {
@@ -317,9 +311,7 @@ pub fn Machine(
             runtime.mutex.lock();
             defer runtime.mutex.unlock();
             listener.retired = true;
-            const event = if (listener.stopped.load(.acquire)) ev_listen else ev_accept;
-            _ = listener.events.fetchOr(event, .acq_rel);
-            runtime.signalReady();
+            listener.publish();
         }
 
         fn reapCancelledListenerSetup(runtime: *Runtime) void {

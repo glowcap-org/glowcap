@@ -61,11 +61,8 @@ pub fn startConnect(
     payload.dials.ensureUnusedCapacity(payload.allocator, 1) catch |err|
         return failProvider(out_failure, GLOWCAP_ERR_INTERNAL, err);
 
-    const peer = ownership.createPeer(payload.allocator, payload, true) catch |err| return switch (err) {
-        error.NetlayerReleased => failProvider(out_failure, GLOWCAP_ERR_CLOSED, err),
-        error.OutOfMemory => failProvider(out_failure, GLOWCAP_ERR_INTERNAL, err),
-        error.PeerCreateFailed => failProvider(out_failure, GLOWCAP_ERR_IO, err),
-    };
+    const peer = ownership.createPeer(payload.allocator, payload, true) catch |err|
+        return failProvider(out_failure, ownership.creationFailure(err).code, err);
     peer.peer.authorizeRemote(key);
     peer.exchange = .{ .id = request_id };
     payload.dials.putAssumeCapacity(request_id, peer);

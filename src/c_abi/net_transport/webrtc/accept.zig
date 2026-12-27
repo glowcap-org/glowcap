@@ -171,8 +171,8 @@ pub fn stopListen(listener_ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFai
 /// has ended. Every refusal has no effect: `GLOWCAP_ERR_CLOSED` when no
 /// listener is active or the netlayer closed during the call,
 /// `GLOWCAP_ERR_INVALID_ARGUMENT` when `designator` names
-/// no key, `GLOWCAP_ERR_WOULD_BLOCK` while the most accepts the netlayer holds
-/// are already signaling, `GLOWCAP_ERR_TIMEOUT` if a step on the new peer expires,
+/// no key, `GLOWCAP_ERR_WOULD_BLOCK` when all accept or peer build slots
+/// are in use, `GLOWCAP_ERR_TIMEOUT` if creation or a signaling step expires,
 /// and `GLOWCAP_ERR_IO` when construction fails or the library refuses
 /// the offer or `send_answer` refuses the answer. Every exchange has its own
 /// id, so an offer from a peer this netlayer is also dialing runs beside that
@@ -207,11 +207,8 @@ pub export fn glowcap_webrtc_netlayer_provide_offer(
     payload.accepts.ensureUnusedCapacity(payload.allocator, 1) catch |err|
         return c.failInternal("webrtc provide_offer", err);
 
-    const peer = ownership.createPeer(payload.allocator, payload, false) catch |err| return switch (err) {
-        error.NetlayerReleased => GLOWCAP_ERR_CLOSED,
-        error.OutOfMemory => c.failInternal("webrtc provide_offer", err),
-        error.PeerCreateFailed => peer_signaling.ioError("provide_offer: the WebRTC library could not create the answerer"),
-    };
+    const peer = ownership.createPeer(payload.allocator, payload, false) catch |err|
+        return ownership.creationFailure(err).report("provide_offer");
     peer.peer.authorizeRemote(key);
     const id = ownership.Exchange.accept_bit | payload.next_accept;
     payload.next_accept += 1;

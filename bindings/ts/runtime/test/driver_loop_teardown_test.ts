@@ -1,4 +1,4 @@
-import { INTERNAL, IO, LIFECYCLE_CLOSED, OK, TIMEOUT } from "@glowcap/abi";
+import { INTERNAL, INVALID_ARGUMENT, IO, LIFECYCLE_CLOSED, OK, TIMEOUT } from "@glowcap/abi";
 import { DriverLoop } from "../driver_loop.ts";
 import { parker } from "../driver_loop/parker.ts";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
@@ -7,7 +7,7 @@ import { loopS } from "../internal/ffi/driver.ts";
 import { ffi, type Ptr } from "../internal/ffi/runtime.ts";
 import { L } from "../internal/layout.ts";
 import type { Session } from "../session.ts";
-import { assert } from "../../test/assert.ts";
+import { assert, assertEquals, assertRejects } from "../../test/assert.ts";
 import { real, replacing } from "../../test/host_calls.ts";
 
 Deno.test("close runs each retained release once in order and records a throwing one", async () => {
@@ -274,6 +274,40 @@ Deno.test("Host and loop close retain callback and transport consequences", asyn
 	}
 });
 
+function releaseFailure(out: Uint8Array, code: number, name: Uint8Array): void {
+	const record = new DataView(out.buffer, out.byteOffset);
+	record.setInt32(L.DRIVER_FAILURE_PRIMARY_RESULT_OFF, code, true);
+	L.setPtr(record, L.DRIVER_FAILURE_PRIMARY_NAME_OFF, ffi.pointerOf(name));
+	L.setUsize(record, L.DRIVER_FAILURE_PRIMARY_NAME_LEN_OFF, name.length);
+}
+
+for (const refusal of ["returned", "thrown"]) {
+	Deno.test(`a ${refusal} driver refusal waits for the next close before retrying`, async () => {
+		const host = new Host();
+		const loop = DriverLoop.takeHost(host);
+		const name = new TextEncoder().encode("ReenteredHost");
+		let attempts = 0;
+		await replacing({
+			glowcap_driver_release(handle: Ptr, out: Uint8Array) {
+				if (++attempts !== 1) return real.glowcap_driver_release(handle, out);
+				if (refusal === "thrown") throw new Error("release unavailable");
+				releaseFailure(out, INVALID_ARGUMENT, name);
+				return INVALID_ARGUMENT;
+			},
+		}, async () => {
+			const first = await assertRejects(() => loop.close());
+			const attemptsAtRefusal = attempts;
+			const releasedAtRefusal = host.released;
+			const second = await assertRejects(() => loop.requestClose());
+			assert(first instanceof GlowcapError);
+			assertEquals(first.code, refusal === "thrown" ? INTERNAL : INVALID_ARGUMENT);
+			assert(attemptsAtRefusal === 1 && !releasedAtRefusal, "close retried its own refusal");
+			assert(attempts === 2 && host.released, "the next close did not retire the driver");
+			assertEquals(second, first);
+		});
+	});
+}
+
 Deno.test("a consumed loop close keeps native release, grace, and channel retirement failures", async () => {
 	const host = new Host();
 	const loop = DriverLoop.takeHost(host);
@@ -293,10 +327,7 @@ Deno.test("a consumed loop close keeps native release, grace, and channel retire
 		glowcap_driver_release(handle: Ptr, out: Uint8Array) {
 			const result = real.glowcap_driver_release(handle, out);
 			assert(result === OK, "the real driver release must consume ownership");
-			const record = new DataView(out.buffer, out.byteOffset);
-			record.setInt32(L.DRIVER_FAILURE_PRIMARY_RESULT_OFF, IO, true);
-			L.setPtr(record, L.DRIVER_FAILURE_PRIMARY_NAME_OFF, ffi.pointerOf(releaseText));
-			L.setUsize(record, L.DRIVER_FAILURE_PRIMARY_NAME_LEN_OFF, releaseText.length);
+			releaseFailure(out, IO, releaseText);
 			return -IO;
 		},
 	}, async () => {

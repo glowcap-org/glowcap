@@ -4,13 +4,13 @@ import {
 	INTERNAL,
 	IO,
 	LIFECYCLE_CLOSED,
+	LIFECYCLE_TERMINATING,
 	OK,
 	TIMEOUT,
 } from "@glowcap/abi";
-import { DriverLoop } from "../driver_loop.ts";
+import { DriverListener, DriverLoop } from "../driver_loop.ts";
 import { Parker } from "../driver_loop/parker.ts";
-import type { DriverListener } from "../driver_loop.ts";
-import { GlowcapError } from "../errors.ts";
+import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
 import { L } from "../internal/layout.ts";
@@ -19,10 +19,18 @@ import { Runtime } from "../runtime.ts";
 import { Ref } from "../value.ts";
 import type { Session } from "../session.ts";
 import * as tcp from "../../tcp/mod.ts";
-import { assert } from "../../test/assert.ts";
+import { assert, assertEquals, assertRejects } from "../../test/assert.ts";
 import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import { real, replacing } from "../../test/host_calls.ts";
 import { outcome } from "../../test/ending_rig.ts";
+
+// Keep the listener's own close state. Only the two driver calls are simulated.
+async function ownedServer(loop: DriverLoop, close: () => Promise<void>): Promise<DriverServer> {
+	loop.listen = () => Promise.resolve(1n);
+	loop.closeListener = close;
+	const listener = await DriverListener.open(loop, "test", "test");
+	return new DriverServer({ listener, ownedLoop: loop });
+}
 
 Deno.test("a server retiring a failed loop latches the refusal it does not wait for", async () => {
 	// A server requests its owned loop's retirement without waiting for it, so
@@ -30,16 +38,13 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
 	// journal, not become an unhandled rejection that kills the process.
 	const host = new Host();
 	const loop = DriverLoop.takeHost(host);
+	const server = await ownedServer(loop, () => Promise.resolve());
 	const failure = new GlowcapError(INTERNAL, "driver loop failed");
 	loop.stepNow = () => {
 		throw failure;
 	};
 	loop.scheduleStep();
 	await new Promise((resolve) => setTimeout(resolve, 0));
-	// A stub listener: admission is already stopped, and only the owned loop's
-	// retirement is under test.
-	const listener = { host, close: () => Promise.resolve() } as unknown as DriverListener;
-	const server = new DriverServer({ listener, ownedLoop: loop });
 	await server.close();
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	const retained = host.takeFailures();
@@ -48,6 +53,73 @@ Deno.test("a server retiring a failed loop latches the refusal it does not wait 
 		`the refusal was not latched: ${JSON.stringify(retained.map((f) => f.operation))}`,
 	);
 	assert(retained[0].primaryMessage === failure.message, "the latched failure is not the loop's");
+});
+
+Deno.test("a failed listener stop still requests retirement and a later close retries a refusal", async () => {
+	const host = new Host();
+	const loop = DriverLoop.takeHost(host);
+	const stop = new GlowcapError(IO, "listener stop failed");
+	const refusal = new GlowcapError(INTERNAL, "retirement refused");
+	const server = await ownedServer(loop, () => Promise.reject(stop));
+	const retire = loop.requestClose.bind(loop);
+	let attempts = 0;
+	loop.requestClose = () => {
+		if (++attempts === 1) throw refusal;
+		return retire();
+	};
+	try {
+		assertEquals(await assertRejects(() => server.close()), stop);
+		assertEquals(secondaryFailures(stop)[0], refusal);
+		assertEquals(await assertRejects(() => server.close()), stop);
+		assertEquals(await assertRejects(() => server.close()), stop);
+		assertEquals(attempts, 2);
+	} finally {
+		await loop.close();
+	}
+});
+
+Deno.test("iterator shutdown retires the loop after a failed stop without waiting for a yielded session", async () => {
+	const server = await tcp.listen("127.0.0.1", 0);
+	const host = server.host;
+	const loop = host.driverLoop;
+	assert(loop instanceof DriverLoop);
+	const runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain] })] });
+	try {
+		host.publish("name", () => null);
+		const iterator = server[Symbol.asyncIterator]();
+		const accepting = iterator.next();
+		const client = await runtime.connect(tcp.locator("127.0.0.1", server.port));
+		const incoming = await accepting;
+		assert(!incoming.done);
+		const stop = new GlowcapError(IO, "listener stop failed");
+		let retirement: Promise<void> | undefined;
+		const retire = loop.requestClose.bind(loop);
+		loop.requestClose = () => retirement = retire();
+		await replacing({
+			glowcap_driver_listener_close(handle: Ptr, listener: bigint, out: Uint8Array) {
+				assertEquals(real.glowcap_driver_listener_close(handle, listener, out), OK);
+				throw stop;
+			},
+		}, async () => {
+			assertEquals(
+				await assertRejects(() => within(iterator.return(undefined), 2_000, "iterator shutdown")),
+				stop,
+			);
+		});
+		assert(retirement != null && !host.released, "the loop must retire after the accepted session closes");
+		const serving = outcome(incoming.value.serve());
+		const clientServing = outcome(client.serve());
+		const ref = await within(client.fetch("name"), 2_000, "fetch after listener stop");
+		client.release(ref);
+		await incoming.value.close();
+		await client.close();
+		for (const result of await Promise.all([serving, clientServing])) assertEquals(result.status, "fulfilled");
+		await within(retirement, 2_000, "loop retirement");
+		assert(host.released);
+	} finally {
+		await runtime.close();
+		await loop.close();
+	}
 });
 
 /** The parker's own wake pipe, for a libc that opens no descriptor. */
@@ -210,6 +282,71 @@ function changingEvents(change: (event: DataView, kind: number) => void) {
 		},
 	};
 }
+
+Deno.test("a close step that releases its session never reads the handle again", async () => {
+	await withLoopSession(async (session, partner) => {
+		const ptr = session.raw;
+		let pending = true;
+		let released = false;
+		let staleReads = 0;
+		// Force the close event into the first step after the pending lifecycle
+		// read, before a readiness wake or the partner can drive another step.
+		await replacing({
+			glowcap_driver_step(loop: Ptr, timeout: number) {
+				return pending ? OK : real.glowcap_driver_step(loop, timeout);
+			},
+			glowcap_driver_next_event(loop: Ptr, out: Uint8Array) {
+				if (!pending) return real.glowcap_driver_next_event(loop, out);
+				pending = false;
+				const event = new DataView(out.buffer, out.byteOffset);
+				event.setUint32(L.DRIVER_EVENT_KIND_OFF, DRIVER_EVENT_SESSION_CLOSED, true);
+				L.setPtr(event, L.DRIVER_EVENT_SESSION_OFF, ptr);
+				return OK;
+			},
+			glowcap_driver_session_lifecycle_state(loop: Ptr, asked: Ptr, out: Uint8Array) {
+				if (asked !== ptr) return real.glowcap_driver_session_lifecycle_state(loop, asked, out);
+				if (released) staleReads++;
+				new DataView(out.buffer, out.byteOffset).setUint32(
+					0,
+					pending ? LIFECYCLE_TERMINATING : LIFECYCLE_CLOSED,
+					true,
+				);
+				return OK;
+			},
+			glowcap_driver_session_release(loop: Ptr, asked: Ptr) {
+				if (asked === ptr) released = true;
+				return real.glowcap_driver_session_release(loop, asked);
+			},
+		}, async () => {
+			await session.close();
+			assert(released && staleReads === 0, "close reused the released handle");
+		});
+		await partner.close();
+	});
+});
+
+Deno.test("a consumed session release reports its failure and retires the wrapper once", async () => {
+	await withLoopSession(async (session, partner, runtime) => {
+		const ptr = session.raw;
+		let releases = 0;
+		await replacing({
+			glowcap_driver_session_release(loop: Ptr, asked: Ptr) {
+				if (asked !== ptr) return real.glowcap_driver_session_release(loop, asked);
+				if (++releases > 1) return INTERNAL;
+				const result = real.glowcap_driver_session_release(loop, asked);
+				return result === OK ? -IO : result;
+			},
+		}, async () => {
+			await session.close();
+			assert(runtime.host.getSession(ptr) == null, "the released session stayed registered");
+			await session.close();
+			assert(releases === 1, "close repeated the consumed release");
+			const failures = runtime.host.takeFailures().filter((f) => f.operation === "driver-loop.session.release");
+			assert(failures.length === 1 && failures[0].primaryResult === IO, "the release failure was lost");
+		});
+		await partner.close();
+	});
+});
 
 Deno.test("serve and every close share the failure a loop session ended with", async () => {
 	for (const ending of ["partner", "close"] as const) {

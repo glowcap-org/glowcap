@@ -127,11 +127,9 @@ pub struct ListenOptions {
 /// A bound iroh QUIC endpoint plus the sidecar runtime driving it, the iroh
 /// sibling of the TCP `Netlayer`.
 ///
-/// This wrapper is move-only. `connect_owned` and `release` consume the public
-/// owner because both cross the FFI endpoint's release boundary. Internal
-/// `Arc` clones keep the endpoint alive while a readiness task, stream, or
-/// provider lease still needs it, but application code cannot mint a second
-/// release owner.
+/// One owner drains the endpoint's readiness queue. Hand it to a driver with
+/// [`Netlayer::install`], dial one stream with [`Netlayer::connect_owned`], or
+/// close it with [`Netlayer::release`]. Each choice consumes the endpoint.
 pub struct Netlayer {
 	raw: Arc<NetlayerRaw>,
 }
@@ -228,8 +226,8 @@ impl Netlayer {
 		Ok(String::from_utf8_lossy(&buf[..len]).into_owned())
 	}
 
-	/// Return this endpoint's archive-owned provider package.
-	pub fn transport_provider(&self) -> Result<crate::driver_loop::ProviderPackage<'_>> {
+	/// Borrowed only during the consuming install, before any readiness loop exists.
+	fn transport_provider(&self) -> Result<crate::driver_loop::ProviderPackage<'_>> {
 		// SAFETY: `GlowcapTransportProvider` is a plain C struct of integers and null pointers; all-zero is a valid
 		// value, and the callee fills it before it is read.
 		let mut package: crate::sys::GlowcapTransportProvider = unsafe { core::mem::zeroed() };
@@ -265,22 +263,30 @@ impl Netlayer {
 		self.raw.release().await
 	}
 
-	/// Hand this endpoint's lifetime to a driver that has already retained its
-	/// provider package, the way the Python and TypeScript bindings transfer a
-	/// netlayer after `installProvider`. The driver's provider lease is the
-	/// endpoint's lifetime authority from here on: the endpoint keeps running
-	/// under that lease and is torn down at loop teardown, while this
-	/// construction reference is released without a close. Refused once any
-	/// connection or readiness loop has borrowed the endpoint, because those
-	/// would outlive the reference they came from.
-	pub async fn relinquish_to_provider(self) -> Result<()> {
-		if Arc::strong_count(&self.raw) != 1 {
-			return Err(Error::with_detail(
-				sys::ERR_INVALID_ARGUMENT,
-				"iroh netlayer is not transferable while a connection or loop borrows it".to_string(),
-			));
+	/// Give this endpoint to a driver. Only the driver can drain its readiness
+	/// queue after registration. An equivalent provider already installed on
+	/// the driver keeps serving and this endpoint is released.
+	///
+	/// Run on Tokio. Registration happens before waiting for the construction
+	/// reference to be released. Cancelling that wait leaves the driver running.
+	pub async fn install(self, driver: &crate::driver_loop::DriverLoop) -> Result<()> {
+		self.install_with(|package| driver.add_provider(package)).await
+	}
+
+	async fn install_with(
+		self,
+		register: impl FnOnce(crate::driver_loop::ProviderPackage<'_>) -> Result<()>,
+	) -> Result<()> {
+		// Check before registration commits. A redundant package can own the
+		// final reference even on success, so either path needs a blocking job.
+		tokio::runtime::Handle::try_current()
+			.map_err(|_| Error::with_detail(sys::ERR_INTERNAL, "installing iroh requires a Tokio runtime".into()))?;
+		let installed = self.transport_provider().and_then(register);
+		let released = self.release().await;
+		match installed {
+			Ok(()) => released,
+			Err(primary) => Err(primary.with_cleanup(released)),
 		}
-		self.raw.relinquish().await
 	}
 
 	/// Dial a partner by endpoint id and direct-address hints over the
@@ -363,13 +369,11 @@ pub(crate) async fn ensure_loop_provider(
 ) -> Result<String> {
 	host.guard_handle()?;
 	let netlayer = Netlayer::from_seed(config, host.durable_seed()).await?;
-	let node_id = netlayer.node_id()?;
-	lp.add_provider(netlayer.transport_provider()?)?;
-	// The driver holds the provider lease, the endpoint's lifetime
-	// authority. Dropping the construction reference instead would close the
-	// endpoint under that lease and refuse every later dial as a closed
-	// endpoint.
-	netlayer.relinquish_to_provider().await?;
+	let node_id = match netlayer.node_id() {
+		Ok(id) => id,
+		Err(primary) => return Err(primary.with_cleanup(netlayer.release().await)),
+	};
+	netlayer.install_with(|package| lp.add_provider(package)).await?;
 	Ok(node_id)
 }
 

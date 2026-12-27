@@ -37,9 +37,18 @@ fn a_build_nobody_waits_for_is_closed_when_it_finishes() {
 		receive.await.unwrap();
 		Some(built)
 	});
-	assert!(peer_connection::join_build(endpoint, slot, delayed, Duration::ZERO).is_none());
-	let (retry, _) = mpsc::channel();
-	assert!(peer_connection::build(endpoint, Arc::new(Held(retry))).is_none());
+	assert!(matches!(
+		peer_connection::join_build(endpoint, slot, delayed, Duration::ZERO),
+		Err(peer_connection::BuildError::TimedOut)
+	));
+	let mut handle = GlowcapWebrtcEndpoint {
+		inner: endpoint.clone(),
+	};
+	let mut peer = std::ptr::dangling_mut();
+	// SAFETY: the endpoint and output are live, and the held slots prevent a new peer.
+	let status = unsafe { glowcap_webrtc_sidecar_peer_create(&mut handle, 1, &mut peer) };
+	assert_eq!(status, WOULD_BLOCK);
+	assert!(peer.is_null());
 	send.send(()).unwrap();
 	assert!(endpoint.close_tasks.wait().is_ok());
 	assert_eq!(endpoint.build_slots.available_permits(), 1);

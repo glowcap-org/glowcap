@@ -28,8 +28,6 @@ const GLOWCAP_OK = c.GLOWCAP_OK;
 const multiplexed = c.multiplexed_transport;
 
 const EV_CLOSED = multiplexed.GLOWCAP_MULTIPLEXED_EV_CLOSED;
-const EV_ACCEPT = multiplexed.GLOWCAP_MULTIPLEXED_EV_ACCEPT;
-const EV_LISTEN = multiplexed.GLOWCAP_MULTIPLEXED_EV_LISTEN;
 
 const GlowcapRelayConfig = contract.GlowcapRelayConfig;
 const Profile = contract.Profile;
@@ -111,9 +109,7 @@ const Reactor = reactor.Machine(
     DialState,
     ListenerSetup,
     ListenerState,
-    EV_ACCEPT,
     EV_CLOSED,
-    EV_LISTEN,
 );
 
 const DialLifecycle = dial_lifecycle.Machine(
@@ -202,7 +198,12 @@ const MultiplexedRuntime = struct {
             if (conn.claimFailure()) |failure| self.noteCleanupFailure(failure);
             self.allocator.destroy(conn);
         }
-        for (self.jobs.items) |job| Reactor.destroyDial(self, job);
+        // The worker retired these dials before shutdown. Their driver
+        // never claimed the cleanup, so release is its last recipient.
+        for (self.jobs.items) |job| {
+            if (job.cleanup) |cleanup| self.noteCleanupFailure(cleanup);
+            Reactor.destroyDial(self, job);
+        }
         self.jobs.clearRetainingCapacity();
         self.mutex.unlock();
 

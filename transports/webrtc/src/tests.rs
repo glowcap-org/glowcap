@@ -440,8 +440,10 @@ impl Side {
 		};
 		let endpoint = test_endpoint_new(&config);
 		assert!(!endpoint.is_null());
-		// SAFETY: `endpoint` is the live handle just created, which this side frees after its peer.
-		let peer = unsafe { glowcap_webrtc_sidecar_peer_new(endpoint, is_offerer) };
+		let mut peer = std::ptr::null_mut();
+		// SAFETY: the endpoint stays live until after its peer, and the output belongs to this call.
+		let status = unsafe { glowcap_webrtc_sidecar_peer_create(endpoint, is_offerer, &mut peer) };
+		assert_eq!(status, OK);
 		let peer = std::ptr::NonNull::new(peer).expect("create WebRTC peer");
 		Self { endpoint, peer }
 	}

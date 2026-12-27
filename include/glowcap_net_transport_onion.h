@@ -127,17 +127,17 @@ int32_t glowcap_onion_netlayer_new(const GlowcapOnionConfig *config, GlowcapOnio
    buffers allocate through `context`. */
 int32_t glowcap_onion_netlayer_new_in(GlowcapContext *context, const GlowcapOnionConfig *config, GlowcapOnionNetlayer **out_netlayer);
 /* Fill out_provider with this runtime's complete onion package. Install it once
-   with glowcap_driver_add_provider. The driver acquires the provider lease through
-   retain and releases it after all transport use retires; release the onion
-   runtime only after the driver is released. */
+   with glowcap_driver_add_provider. The driver retains its own lease while it
+   uses the provider. */
 int32_t glowcap_onion_transport_provider(GlowcapOnionNetlayer *netlayer, GlowcapTransportProvider *out_provider);
 /* Seal connect/listen admission and request cancellation of calls already reaching
    Tor, without freeing netlayer. Call this before joining foreign threads that may
    be inside glowcap_onion_connect or glowcap_onion_listen. Idempotent. */
 void glowcap_onion_netlayer_shutdown(GlowcapOnionNetlayer *netlayer);
-/* Release the onion netlayer after every connection and listener made from it is
-   released. First stop new calls, invoke shutdown, and join the embedding's
-   operation leases; release must not race call initiation.
+/* Release the caller's reference. If you only installed the provider, release
+   without shutdown so the driver can keep using it. For raw I/O, stop new calls,
+   invoke shutdown, join outstanding calls and release your connections and
+   listeners first. Release must not race call initiation.
 
    out_error/out_error_len optionally capture this call's diagnostic before an
    off-thread runtime regains control: omit all three diagnostic arguments, or

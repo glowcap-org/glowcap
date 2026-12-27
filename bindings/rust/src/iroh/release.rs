@@ -1,321 +1,159 @@
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+//! Release of the single construction reference. The C netlayer closes
+//! after its last lease and drains admitted writes first. A separate close
+//! would interrupt that drain or shut down a driver's installed endpoint.
 
-use tokio::sync::Notify;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::check_iroh;
-use super::sync::{join_iroh_task, lock_iroh};
+use super::{check_iroh, join_iroh_task};
 use crate::sys::iroh::{self as ffi, GlowcapIrohNetlayer};
 use crate::{Error, Result, sys};
 
-const RELEASE_OPEN: u8 = 0;
-const RELEASE_RESERVED: u8 = 1;
-const RELEASE_RUNNING: u8 = 2;
-const RELEASE_DONE: u8 = 3;
+/// An unclaimed worker result reaches the process journal even when the
+/// caller drops the join handle before the blocking call completes.
+struct ReleaseReport(Option<Error>);
 
-type ReleaseFn = unsafe fn(usize) -> i32;
-type CloseFn = unsafe fn(usize);
-
-fn call_release(release: ReleaseFn, raw: usize) -> Result<()> {
-	// SAFETY: `release` is `release_ffi` in production and a counting stub in the tests, and `raw` is the address of
-	// the `GlowcapIrohNetlayer` its owner passed in; `NetlayerRelease::start` and `fallback` reach this call only after
-	// moving the phase to `RELEASE_RUNNING`, so the release runs at most once and this frame is the handle's last
-	// owner.
-	match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { release(raw) })) {
-		Ok(code) => check_iroh(code),
-		Err(_) => Err(Error::with_detail(
-			sys::ERR_INTERNAL,
-			"iroh netlayer release panicked".to_string(),
-		)),
+impl ReleaseReport {
+	fn claim(mut self) -> Result<()> {
+		self.0.take().map_or(Ok(()), Err)
 	}
 }
 
-// A release task is retained until its blocking call has completed. The
-// reserved/running split lets a last-resort Drop fallback claim a queued task:
-// the fallback drops the retained handle, runs the FFI release itself, and a
-// task that starts later observes the running claim and skips the FFI call.
-// Release remains exactly once even when the explicit waiter is cancelled.
-//
-// Whoever starts the release decides whether the endpoint closes: `release`
-// closes it first, and `relinquish` leaves it running for the provider lease.
-// The fallback therefore closes only an endpoint nobody started releasing.
-struct NetlayerRelease {
-	phase: AtomicU8,
-	task: Mutex<Option<tokio::task::JoinHandle<()>>>,
-	notify: Notify,
-	close_lock: tokio::sync::Mutex<()>,
-	failure: Mutex<Option<Error>>,
-}
-
-impl NetlayerRelease {
-	fn new() -> NetlayerRelease {
-		NetlayerRelease {
-			phase: AtomicU8::new(RELEASE_OPEN),
-			task: Mutex::new(None),
-			notify: Notify::new(),
-			close_lock: tokio::sync::Mutex::new(()),
-			failure: Mutex::new(None),
-		}
-	}
-
-	fn start(self: &Arc<NetlayerRelease>, raw: usize, release: ReleaseFn) {
-		// Store the JoinHandle before a waiter can take it, even if the blocking
-		// task runs to completion immediately.
-		let mut task_slot = lock_iroh(&self.task, "iroh-release-task-lock-poison");
-		if self
-			.phase
-			.compare_exchange(RELEASE_OPEN, RELEASE_RESERVED, Ordering::AcqRel, Ordering::Acquire)
-			.is_err()
-		{
-			return;
-		}
-		let state = Arc::clone(self);
-		let task = tokio::task::spawn_blocking(move || {
-			if state
-				.phase
-				.compare_exchange(RELEASE_RESERVED, RELEASE_RUNNING, Ordering::AcqRel, Ordering::Acquire)
-				.is_ok()
-			{
-				if let Err(error) = call_release(release, raw) {
-					*lock_iroh(&state.failure, "iroh-release-failure-lock-poison") = Some(error);
-				}
-				state.phase.store(RELEASE_DONE, Ordering::Release);
-				state.notify.notify_waiters();
-			}
-		});
-		*task_slot = Some(task);
-	}
-
-	async fn wait(&self) -> Result<()> {
-		// Join first when this owner retained the task. A panic or runtime
-		// cancellation must surface as an error instead of leaving every waiter
-		// asleep forever waiting for a DONE store the task never performed.
-		let task = lock_iroh(&self.task, "iroh-release-task-lock-poison").take();
-		if let Some(task) = task {
-			join_iroh_task(task, "iroh release task").await?;
-		}
-		loop {
-			if self.phase.load(Ordering::Acquire) == RELEASE_DONE {
-				return self.result();
-			}
-			let notified = self.notify.notified();
-			if self.phase.load(Ordering::Acquire) == RELEASE_DONE {
-				return self.result();
-			}
-			notified.await;
-		}
-	}
-
-	fn result(&self) -> Result<()> {
-		match lock_iroh(&self.failure, "iroh-release-failure-lock-poison").clone() {
-			Some(error) => Err(error),
-			None => Ok(()),
-		}
-	}
-
-	fn fallback(&self, raw: usize, close: CloseFn, release: ReleaseFn) {
-		loop {
-			let phase = self.phase.load(Ordering::Acquire);
-			if phase == RELEASE_DONE || phase == RELEASE_RUNNING {
-				return;
-			}
-			if self
-				.phase
-				.compare_exchange(phase, RELEASE_RUNNING, Ordering::AcqRel, Ordering::Acquire)
-				.is_ok()
-			{
-				if let Some(task) = lock_iroh(&self.task, "iroh-release-task-lock-poison").take() {
-					task.abort();
-				}
-				if phase == RELEASE_OPEN {
-					// SAFETY: `close` is `close_ffi` in production, and `raw` is the address of the
-					// `GlowcapIrohNetlayer` this `NetlayerRaw` is dropping; this frame holds the `RELEASE_RUNNING`
-					// claim, so no release has run yet, and `close` is a shutdown lever that does not free the handle.
-					unsafe { close(raw) };
-				}
-				if let Err(error) = call_release(release, raw) {
-					*lock_iroh(&self.failure, "iroh-release-failure-lock-poison") = Some(error.clone());
-					crate::record_runtime_failure(crate::FailureLayer::Transport, "iroh-netlayer-finalize", error);
-				}
-				self.phase.store(RELEASE_DONE, Ordering::Release);
-				self.notify.notify_waiters();
-				return;
-			}
+impl Drop for ReleaseReport {
+	fn drop(&mut self) {
+		if let Some(error) = self.0.take() {
+			crate::record_runtime_failure(crate::FailureLayer::Transport, "iroh-netlayer-finalize", error);
 		}
 	}
 }
 
-unsafe fn close_ffi(raw: usize) {
-	// SAFETY: the caller passes a live netlayer handle. `close` is a shutdown
-	// lever, not a free, so it is callable while other owners still hold `raw`.
-	unsafe { ffi::glowcap_iroh_netlayer_close(raw as *mut GlowcapIrohNetlayer) };
-}
-
-unsafe fn release_ffi(raw: usize) -> i32 {
-	// SAFETY: the caller has already joined the dispatcher task, so this frame
-	// is the handle's last owner and the release is the final use of `raw`.
-	crate::sys::release_result_code(unsafe {
-		ffi::glowcap_iroh_netlayer_release(
-			raw as *mut GlowcapIrohNetlayer,
-			core::ptr::null_mut(),
-			0,
-			core::ptr::null_mut(),
-		)
-	})
-}
-
-// The raw netlayer handle is shared (behind an `Arc`) between the public
-// `Netlayer`/`Server` and the readiness loop's dispatcher task. Explicit
-// owners join that task before consuming the handle and awaiting release. Drop
-// is only a last-resort fallback for cancellation/runtime shutdown; after
-// claiming the same state it closes an endpoint no owner started releasing,
-// then releases synchronously, never racing a queued release.
 pub(super) struct NetlayerRaw {
 	pub(super) raw: *mut GlowcapIrohNetlayer,
-	release: Arc<NetlayerRelease>,
+	released: AtomicBool,
 }
 
-// SAFETY: sharing `&NetlayerRaw` across threads only exposes reads of the raw
-// pointer *value*, which is trivially safe. Concurrent *FFI use* of the endpoint
-// behind it, the dispatcher's `drain_ready` on the reactor thread versus the
-// public handle's accessors/`close` on a caller thread, is defined because the
-// sidecar endpoint behind `glowcap_iroh_netlayer_*` is internally synchronized:
-// iroh's `Endpoint` is `Send + Sync` and the readiness queue is mutex-guarded.
-// The `Arc` only keeps the handle alive and moves its release across threads.
+// SAFETY: an outgoing stream shares the endpoint with a dispatcher only
+// for internally synchronized sidecar calls. The dispatcher joins before
+// explicit release. Provider registration consumes the endpoint before a
+// dispatcher can start, so its adapter is initialized by a single caller.
 unsafe impl Send for NetlayerRaw {}
-// SAFETY: as the `Send` impl above; the same reasoning covers sharing `&NetlayerRaw` across threads.
+// SAFETY: as for Send. The last Arc alone owns fallback cleanup.
 unsafe impl Sync for NetlayerRaw {}
 
 impl NetlayerRaw {
-	pub(super) fn new(raw: *mut GlowcapIrohNetlayer) -> NetlayerRaw {
-		NetlayerRaw {
+	pub(super) fn new(raw: *mut GlowcapIrohNetlayer) -> Self {
+		Self {
 			raw,
-			release: Arc::new(NetlayerRelease::new()),
+			released: AtomicBool::new(false),
 		}
 	}
 
-	pub(super) fn close(&self) {
-		// SAFETY: `self.raw` is the `GlowcapIrohNetlayer` handle this `NetlayerRaw` owns; its only caller, `release`,
-		// runs this before starting the one FFI release, and `close_ffi` is a shutdown lever callable while other
-		// owners still hold the handle.
-		unsafe { close_ffi(self.raw as usize) };
+	pub(super) async fn release(self: &Arc<Self>) -> Result<()> {
+		// The worker owns a reference before the first await. Cancelling the
+		// waiter leaves even a queued release off the executor thread.
+		let owner = Arc::clone(self);
+		let task = tokio::task::spawn_blocking(move || owner.finish());
+		join_iroh_task(task, "iroh release task").await?.claim()
 	}
 
-	pub(super) async fn release(self: &Arc<NetlayerRaw>) -> Result<()> {
-		let _close_guard = self.release.close_lock.lock().await;
-		if self.release.phase.load(Ordering::Acquire) == RELEASE_DONE {
-			return self.release.wait().await;
+	fn finish(&self) -> ReleaseReport {
+		if self.released.swap(true, Ordering::AcqRel) {
+			return ReleaseReport(Some(Error::from_code(sys::ERR_CLOSED)));
 		}
-		self.close();
-		self.release.start(self.raw as usize, release_ffi);
-		self.release.wait().await
-	}
-
-	/// Drop this construction reference without closing the endpoint. Valid
-	/// only once another owner holds its own FFI reference, the driver's
-	/// provider lease, retained when the package was registered, because the
-	/// endpoint keeps running on that reference alone. The one FFI release
-	/// still runs exactly once, and the `Drop` fallback afterwards sees a
-	/// finished release and sends no close.
-	pub(super) async fn relinquish(self: &Arc<NetlayerRaw>) -> Result<()> {
-		let _close_guard = self.release.close_lock.lock().await;
-		if self.release.phase.load(Ordering::Acquire) == RELEASE_DONE {
-			return self.release.wait().await;
-		}
-		self.release.start(self.raw as usize, release_ffi);
-		self.release.wait().await
+		// SAFETY: only the worker or the last Arc if the worker never ran
+		// releases this construction reference. The dispatcher has retired.
+		let code =
+			unsafe { ffi::glowcap_iroh_netlayer_release(self.raw, core::ptr::null_mut(), 0, core::ptr::null_mut()) };
+		ReleaseReport(check_iroh(crate::sys::release_result_code(code)).err())
 	}
 }
 
 impl Drop for NetlayerRaw {
 	fn drop(&mut self) {
-		self.release.fallback(self.raw as usize, close_ffi, release_ffi);
+		// Last resort for a dropped stream or a runtime that discarded the job.
+		if !*self.released.get_mut() {
+			drop(self.finish());
+		}
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use std::sync::atomic::AtomicUsize;
+	use crate::driver_loop::{DriverLoop, DriverLoopOptions};
+	use crate::iroh::{Config, Netlayer, Reachability};
+	use std::time::Duration;
 
-	static RELEASE_COUNT: AtomicUsize = AtomicUsize::new(0);
-	static CLOSE_COUNT: AtomicUsize = AtomicUsize::new(0);
-
-	unsafe fn count_close(_raw: usize) {
-		CLOSE_COUNT.fetch_add(1, Ordering::SeqCst);
-	}
-
-	unsafe fn count_release(_raw: usize) -> i32 {
-		RELEASE_COUNT.fetch_add(1, Ordering::SeqCst);
-		sys::OK
-	}
-
-	unsafe fn panic_release(_raw: usize) -> i32 {
-		panic!("release failed");
-	}
-
-	unsafe fn fail_release(_raw: usize) -> i32 {
-		sys::ERR_IO
+	#[test]
+	fn cancelling_install_leaves_the_driver_live_and_the_queued_release_on_its_worker() {
+		let runtime = tokio::runtime::Builder::new_current_thread()
+			.max_blocking_threads(1)
+			.enable_all()
+			.build()
+			.unwrap();
+		runtime.block_on(async {
+			let driver = DriverLoop::open(
+				&crate::Context::new().unwrap(),
+				&[0x51; 64],
+				DriverLoopOptions::default(),
+			)
+			.unwrap();
+			let endpoint = Netlayer::from_seed(Config::new(Reachability::Direct), [0x51; 32])
+				.await
+				.unwrap();
+			let owner = Arc::downgrade(&endpoint.raw);
+			// Hold the only worker so installation can commit, but release cannot start.
+			let (resume, held) = std::sync::mpsc::channel();
+			let blocker = tokio::task::spawn_blocking(move || held.recv_timeout(Duration::from_secs(5)).unwrap());
+			let mut install = Box::pin(endpoint.install(&driver));
+			let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+			assert!(install.as_mut().poll(&mut cx).is_pending());
+			drop(install);
+			assert!(driver.has_transport("iroh").unwrap());
+			assert_eq!(owner.strong_count(), 1, "the queued worker owns the endpoint");
+			resume.send(()).unwrap();
+			blocker.await.unwrap();
+			// One worker, so this job runs after the queued release.
+			tokio::task::spawn_blocking(|| ()).await.unwrap();
+			assert!(owner.upgrade().is_none());
+			assert!(driver.has_transport("iroh").unwrap());
+		});
 	}
 
 	#[tokio::test]
-	async fn netlayer_release_waits_and_claims_once() {
-		RELEASE_COUNT.store(0, Ordering::SeqCst);
-		CLOSE_COUNT.store(0, Ordering::SeqCst);
-		let release = Arc::new(NetlayerRelease::new());
-		release.start(0, count_release);
-		release.start(0, count_release);
-		release.wait().await.unwrap();
-		release.wait().await.unwrap();
-		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 1);
-		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 0);
+	async fn rejected_install_releases_the_endpoint_before_reporting_the_refusal() {
+		let endpoint = Netlayer::new(Config::new(Reachability::Direct)).await.unwrap();
+		let owner = Arc::downgrade(&endpoint.raw);
+		let failure = endpoint
+			.install_with(|_| Err(Error::from_code(sys::ERR_INVALID_ARGUMENT)))
+			.await
+			.unwrap_err();
+		assert_eq!(failure.code(), sys::ERR_INVALID_ARGUMENT);
+		assert!(failure.secondary_errors().is_empty());
+		assert!(owner.upgrade().is_none());
+	}
 
-		// Dropped with no release started: the fallback closes, then releases.
-		let fallback = Arc::new(NetlayerRelease::new());
-		fallback.fallback(0, count_close, count_release);
-		fallback.wait().await.unwrap();
-		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 2);
-		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 1);
+	#[tokio::test]
+	async fn retirement_is_claimed_once_even_if_an_internal_arc_remains() {
+		let endpoint = Netlayer::new(Config::new(Reachability::Direct)).await.unwrap();
+		let owner = Arc::clone(&endpoint.raw);
+		endpoint.release().await.unwrap();
+		assert!(owner.released.load(Ordering::Acquire));
+		assert_eq!(owner.release().await.unwrap_err().code(), sys::ERR_CLOSED);
+	}
 
-		// Dropped while a started release is still queued, as a cancelled
-		// `relinquish` leaves it: the fallback releases and sends no close,
-		// because the endpoint may be running on a provider lease.
-		let queued = Arc::new(NetlayerRelease::new());
-		queued.phase.store(RELEASE_RESERVED, Ordering::Release);
-		let queued_task = tokio::spawn(async {
-			std::future::pending::<()>().await;
-		});
-		*lock_iroh(&queued.task, "iroh-release-task-lock-poison") = Some(queued_task);
-		queued.fallback(0, count_close, count_release);
-		assert!(lock_iroh(&queued.task, "iroh-release-task-lock-poison").is_none());
-		queued.wait().await.unwrap();
-		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 3);
-		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 1);
-
-		// A relinquished reference releases once without a close, and the drop
-		// fallback that follows finds the release finished and sends no close
-		// either: the endpoint the driver's lease keeps running is never shut.
-		let handed = Arc::new(NetlayerRelease::new());
-		handed.start(0, count_release);
-		handed.wait().await.unwrap();
-		handed.fallback(0, count_close, count_release);
-		assert_eq!(RELEASE_COUNT.load(Ordering::SeqCst), 4);
-		assert_eq!(CLOSE_COUNT.load(Ordering::SeqCst), 1);
-
-		let panicked = Arc::new(NetlayerRelease::new());
-		panicked.start(0, panic_release);
-		let panic_error = panicked.wait().await.unwrap_err();
-		assert_eq!(panic_error.message(), Some("iroh netlayer release panicked"));
-		assert_eq!(panicked.phase.load(Ordering::Acquire), RELEASE_DONE);
-
-		let failed = Arc::new(NetlayerRelease::new());
-		failed.start(0, fail_release);
-		assert!(failed.wait().await.is_err());
-		assert!(failed.wait().await.is_err(), "the release barrier retains its failure");
-
-		let already_failed = NetlayerRelease::new();
-		*lock_iroh(&already_failed.failure, "iroh-release-failure-lock-poison") = Some(Error::from_code(sys::ERR_IO));
-		already_failed.phase.store(RELEASE_DONE, Ordering::Release);
-		assert!(already_failed.wait().await.is_err());
+	#[test]
+	fn only_an_unclaimed_release_error_reaches_the_journal() {
+		let _serial = crate::RUNTIME_FAILURE_TEST_LOCK
+			.lock()
+			.unwrap_or_else(std::sync::PoisonError::into_inner);
+		crate::take_runtime_failures();
+		let error = Error::from_code(sys::ERR_IO);
+		assert_eq!(ReleaseReport(Some(error.clone())).claim(), Err(error.clone()));
+		drop(ReleaseReport(Some(error)));
+		let reports = crate::take_runtime_failures();
+		assert_eq!(reports.len(), 1);
+		assert_eq!(reports[0].operation, "iroh-netlayer-finalize");
+		assert_eq!(reports[0].primary_result, sys::ERR_IO);
 	}
 }

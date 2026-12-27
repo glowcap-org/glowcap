@@ -485,6 +485,12 @@ test "an offer the backend cannot answer commits nothing" {
 
     // A designator that names no key creates no peer.
     try std.testing.expectError(error.InvalidAddress, backend.startAnswer("nobody", "v=0 offer"));
+    defer stub.peer_new_result = webrtc.result.ok;
+    stub.peer_new_result = webrtc.result.would_block;
+    try std.testing.expectError(error.PeerBuildLimit, backend.startAnswer(&designator, "v=0 offer"));
+    stub.peer_new_result = webrtc.result.signal_timeout;
+    try std.testing.expectError(error.SignalTimeout, backend.startDial(1, .{ .designator = &designator }));
+    stub.peer_new_result = webrtc.result.ok;
     try std.testing.expectEqual(@as(usize, 0), stub.set_remote_calls);
     try std.testing.expectEqual(@as(usize, 0), stub.freed_peers);
 

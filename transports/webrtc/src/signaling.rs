@@ -2,6 +2,7 @@
 //! answer minting, remote descriptions, and ICE candidates in both
 //! directions.
 
+use super::peer_connection::BuildError;
 use super::*;
 use webrtc::peer_connection::RTCSdpType;
 
@@ -13,67 +14,77 @@ pub(crate) fn mint_peer_id(endpoint: &EndpointInner) -> Option<usize> {
 		.filter(|id| *id != 0)
 }
 
-/// Create a peer. `is_offerer` chooses the role: an offerer creates the `ocapn`
-/// data channel now. An answerer installs it when `on_data_channel` fires.
-/// Returns a heap `GlowcapWebrtcPeer` the caller frees with `peer_free`, or null
-/// on failure.
+/// Create one peer. A full build budget returns `WOULD_BLOCK` without a
+/// readiness event. An expired build or channel creation returns `SIGNAL_TIMEOUT`.
+/// On failure no peer passes to the caller.
 ///
 /// # Safety
-/// `endpoint` is null or stays live for the call. The caller owns a non-null
-/// result and must free it exactly once
+/// `endpoint` is null or stays live for the call. `out_peer` is null or one
+/// exclusively writable pointer. On success free its value exactly once
 /// with `glowcap_webrtc_sidecar_peer_free`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
+pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create(
 	endpoint: *mut GlowcapWebrtcEndpoint,
 	is_offerer: i32,
-) -> *mut GlowcapWebrtcPeer {
-	catch_unwind(AssertUnwindSafe(|| {
-		// SAFETY: `endpoint` is a live handle from `endpoint_new`.
-		let endpoint = match unsafe { endpoint.as_ref() } {
-			Some(endpoint) => &endpoint.inner,
-			None => return std::ptr::null_mut(),
-		};
-		let id = match mint_peer_id(endpoint) {
-			Some(id) => id,
-			None => return std::ptr::null_mut(),
-		};
-		let shared = Arc::new(PeerShared::new(Arc::clone(endpoint), id));
-		let handler = Arc::new(PeerEvents {
-			shared: Arc::downgrade(&shared),
-		});
-		let pc = match peer_connection::build(endpoint, handler) {
-			Some(pc) => pc,
-			None => return std::ptr::null_mut(),
-		};
-		*shared.pc.lock().unwrap() = Some(Arc::downgrade(&pc));
-		if shared.open.lock().unwrap().closed {
-			close_shared_async(&shared);
-			return std::ptr::null_mut();
+	out_peer: *mut *mut GlowcapWebrtcPeer,
+) -> i32 {
+	// SAFETY: the caller reserves one pointer for our exclusive use, or passes null.
+	let Some(out) = (unsafe { caller_out(out_peer, 1) }) else {
+		return ERR;
+	};
+	out[0].write(std::ptr::null_mut());
+	let create = |endpoint: &GlowcapWebrtcEndpoint| match create_peer(&endpoint.inner, is_offerer != 0) {
+		Ok(peer) => {
+			out[0].write(Box::into_raw(peer));
+			OK
 		}
+		Err(error) => error as i32,
+	};
+	// SAFETY: the caller keeps the endpoint live for this borrow.
+	unsafe { borrowed(endpoint, ERR, create) }
+}
 
-		if is_offerer != 0 {
-			let init = RTCDataChannelInit {
-				ordered: true,
-				..Default::default()
-			};
-			let created = pc.create_data_channel(CHANNEL_LABEL, Some(init));
-			let Some(Ok(dc)) = peer_connection::step(endpoint.runtime(), created) else {
+fn create_peer(endpoint: &Arc<EndpointInner>, is_offerer: bool) -> Result<Box<GlowcapWebrtcPeer>, BuildError> {
+	let id = mint_peer_id(endpoint).ok_or(BuildError::Failed)?;
+	let shared = Arc::new(PeerShared::new(Arc::clone(endpoint), id));
+	let handler = Arc::new(PeerEvents {
+		shared: Arc::downgrade(&shared),
+	});
+	let pc = peer_connection::build(endpoint, handler)?;
+	*shared.pc.lock().unwrap() = Some(Arc::downgrade(&pc));
+	if shared.open.lock().unwrap().closed {
+		close_shared_async(&shared);
+		return Err(BuildError::Failed);
+	}
+
+	// Answerers install their channel when on_data_channel fires.
+	if is_offerer {
+		let init = RTCDataChannelInit {
+			ordered: true,
+			..Default::default()
+		};
+		let created = pc.create_data_channel(CHANNEL_LABEL, Some(init));
+		let dc = match peer_connection::step(endpoint.runtime(), created) {
+			Some(Ok(dc)) => dc,
+			failure => {
 				// No peer handle will reach the caller to initiate shutdown.
 				close_shared_async(&shared);
-				return std::ptr::null_mut();
-			};
-			*shared.dc.lock().unwrap() = Some(dc.clone());
-			wire_channel(dc, &shared);
-		}
+				return Err(if failure.is_none() {
+					BuildError::TimedOut
+				} else {
+					BuildError::Failed
+				});
+			}
+		};
+		*shared.dc.lock().unwrap() = Some(dc.clone());
+		wire_channel(dc, &shared);
+	}
 
-		let peer = Box::new(GlowcapWebrtcPeer {
-			shared,
-			pc,
-			prepared_local_description: Mutex::new(None),
-		});
-		Box::into_raw(peer)
+	Ok(Box::new(GlowcapWebrtcPeer {
+		shared,
+		pc,
+		prepared_local_description: Mutex::new(None),
 	}))
-	.unwrap_or(std::ptr::null_mut())
 }
 
 /// A caller's string out-parameter: `cap` bytes at `out`, plus the optional

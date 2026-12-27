@@ -178,10 +178,12 @@ typedef struct GlowcapWebrtcSignaling {
    has GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS to open its channel. An
    expired arrival reports GLOWCAP_ERR_TIMEOUT and leaves the listener live.
    The endpoint can build GLOWCAP_WEBRTC_MAX_ACCEPTS_IN_FLIGHT peers at
-   once across all roles. A timed-out build holds its slot until cleanup
-   succeeds. A full endpoint or failed build returns GLOWCAP_ERR_IO.
-   A later signaling step that times out closes its peer and returns
-   GLOWCAP_ERR_TIMEOUT. Release the peer before starting a new exchange.
+   once across all roles. GLOWCAP_ERR_WOULD_BLOCK means all build slots
+   are in use. Retry later without waiting for a readiness event.
+   GLOWCAP_ERR_TIMEOUT means peer creation or a signaling step expired.
+   An overdue build holds its slot until cleanup succeeds. If the caller
+   already has a peer, the timeout closes it. Release that peer before
+   starting a new exchange.
    signaling lets the netlayer run dials and accepts for the driver; see
    GlowcapWebrtcSignaling. */
 typedef struct GlowcapWebrtcConfig {
@@ -217,11 +219,12 @@ int32_t glowcap_webrtc_netlayer_drain_ready(GlowcapWebrtcNetlayer *netlayer, Glo
    has claimed it or the exchange has ended. Every refusal has no effect:
    GLOWCAP_ERR_CLOSED when no listener is active or the netlayer closed during
    the call, GLOWCAP_ERR_INVALID_ARGUMENT when designator names no key, and
-   GLOWCAP_ERR_WOULD_BLOCK when all accept slots are signaling. GLOWCAP_ERR_IO
-   means peer construction failed, the library refused the offer, or send_answer
-   refused the answer. GLOWCAP_ERR_TIMEOUT means a signaling step on the new peer
-   expired. Each exchange has its own id. Simultaneous dials run side by side
-   until CapTP's crossed-hellos rule selects one session. */
+   GLOWCAP_ERR_WOULD_BLOCK when all accept or peer build slots are in use.
+   GLOWCAP_ERR_IO means the library failed to create the peer or refused the
+   offer, or send_answer refused the answer. GLOWCAP_ERR_TIMEOUT means peer
+   creation or a signaling step expired. Each exchange has its own id.
+   Simultaneous dials run side by side until CapTP's crossed-hellos rule
+   selects one session. */
 int32_t glowcap_webrtc_netlayer_provide_offer(GlowcapWebrtcNetlayer *netlayer, const uint8_t *designator, size_t designator_len, const uint8_t *sdp, size_t sdp_len, uint64_t *out_exchange);
 /* Hand the far peer's SDP answer (sdp/sdp_len, borrowed UTF-8) to the dial
    exchange, the id send_offer received. Call it on the thread that steps the
@@ -264,8 +267,11 @@ int32_t glowcap_webrtc_netlayer_fail_exchange(GlowcapWebrtcNetlayer *netlayer, u
    glowcap_release_result_code before retrying or reporting the failure. */
 int32_t glowcap_webrtc_netlayer_release(GlowcapWebrtcNetlayer *netlayer);
 /* Create a peer from netlayer in one of the two signaling roles into out_peer.
-   is_offerer nonzero creates the offerer; zero creates the answerer. Release with
-   glowcap_webrtc_peer_release before releasing netlayer. */
+   is_offerer nonzero creates the offerer and zero creates the answerer. Release
+   with glowcap_webrtc_peer_release before releasing netlayer. On a creation
+   failure out_peer receives NULL. Retry GLOWCAP_ERR_WOULD_BLOCK later without
+   waiting for readiness. GLOWCAP_ERR_TIMEOUT means creation expired and
+   GLOWCAP_ERR_IO means the WebRTC library failed to create the peer. */
 int32_t glowcap_webrtc_peer_new(GlowcapWebrtcNetlayer *netlayer, int32_t is_offerer, GlowcapWebrtcPeer **out_peer);
 /* As glowcap_webrtc_peer_new, allocating the peer shell through context. */
 int32_t glowcap_webrtc_peer_new_in(GlowcapContext *context, GlowcapWebrtcNetlayer *netlayer, int32_t is_offerer, GlowcapWebrtcPeer **out_peer);

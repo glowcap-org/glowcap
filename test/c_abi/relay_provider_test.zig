@@ -485,7 +485,19 @@ test "relay C dial cancellation frees a readable connection the reactor is polli
     try server_future.await(io);
 }
 
-test "relay C dial cancellation retires an unclaimed connection through its request id" {
+const PauseRetirement = struct {
+    io: std.Io,
+    paused: std.atomic.Value(bool) = .init(false),
+    resume_worker: std.Io.Event = .unset,
+
+    fn run(raw: *anyopaque) void {
+        const self: *PauseRetirement = @ptrCast(@alignCast(raw));
+        self.paused.store(true, .release);
+        self.resume_worker.waitUncancelable(self.io);
+    }
+};
+
+test "relay C dial cancellation retires unclaimed connections before and after draining CONNECT" {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
         return error.SkipZigTest;
 
@@ -496,7 +508,7 @@ test "relay C dial cancellation retires an unclaimed connection through its requ
     const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
     var server = try address.listen(io, .{ .reuse_address = true });
     defer server.deinit(io);
-    var server_future = try io.concurrent(serveUpgradesUntilClose, .{ io, &server, 1 });
+    var server_future = try io.concurrent(serveUpgradesUntilClose, .{ io, &server, 2 });
     var server_joined = false;
     errdefer if (!server_joined) wait.joinedUnwinding("server", server_future.cancel(io));
 
@@ -518,6 +530,9 @@ test "relay C dial cancellation retires an unclaimed connection through its requ
     try std.testing.expectEqual(c.GLOWCAP_OK, relay_archive.glowcap_relay_transport_provider(runtime, &provider));
     const table = keyedTable(provider);
     const request_id: u64 = 78;
+    var pause: PauseRetirement = .{ .io = io };
+    defer pause.resume_worker.set(io);
+    relay_archive.white_box.onNextDialDrain(runtime, .{ .ctx = &pause, .run = PauseRetirement.run });
     try harness.startKeyedDial(table, request_id);
     var failure = c.transport_provider.emptyProviderFailure();
 
@@ -531,6 +546,18 @@ test "relay C dial cancellation retires an unclaimed connection through its requ
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
     try std.testing.expectEqual(@as(i32, 0), failure.result);
     try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
+
+    // Leave the next dial's success undrained. With retirement paused,
+    // a CONNECT here could only be the result cancellation withdrew.
+    try wait.untilFlag(io, wait.default_deadline_ms, &pause.paused);
+    try harness.startKeyedDial(table, request_id);
+    try harness.waitForWake(io, table, wait.deadlineAfter(io, 2000));
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
+    try harness.expectQuiet(io, table, 1);
+    pause.resume_worker.set(io);
+    try harness.waitForConnect(io, table, request_id);
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
+    try std.testing.expectEqual(@as(i32, 0), failure.result);
     server_joined = true;
     try server_future.await(io);
 }

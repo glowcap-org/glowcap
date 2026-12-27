@@ -535,7 +535,6 @@ fn iroh_provider_dials_live() {
 						[0x63u8; 32],
 					))
 					.map_err(|e| e.to_string())?;
-				let provider = netlayer.transport_provider().map_err(|e| e.to_string())?;
 				let lp = DriverLoop::open(
 					&crate::Context::new().map_err(|e| e.to_string())?,
 					&seed(0x63),
@@ -546,7 +545,7 @@ fn iroh_provider_dials_live() {
 					},
 				)
 				.map_err(|e| e.to_string())?;
-				lp.add_provider(provider).map_err(|e| e.to_string())?;
+				client_rt.block_on(netlayer.install(&lp)).map_err(|e| e.to_string())?;
 				let locator_uri = crate::uri::format_peer_locator("iroh", &node_id, "").map_err(|e| e.to_string())?;
 				let locator = crate::uri::parse_locator(&locator_uri).map_err(|e| e.to_string())?;
 				let operation_id = lp.dial(&locator, None).map_err(|e| e.to_string())?;

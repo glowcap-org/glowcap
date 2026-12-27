@@ -30,6 +30,14 @@ pub(crate) fn step<T: Send, E: Send>(
 
 type Building = tokio::task::JoinHandle<Option<Arc<dyn PeerConnection>>>;
 
+#[derive(Debug)]
+#[repr(i32)]
+pub(super) enum BuildError {
+	Full = super::WOULD_BLOCK,
+	TimedOut = super::SIGNAL_TIMEOUT,
+	Failed = super::ERR,
+}
+
 /// Build one peer within the signaling step bound. The WebRTC library starts
 /// the connection's driver task before its build returns, and dropping the
 /// build would leave that task and its sockets running with no handle to close
@@ -38,10 +46,14 @@ type Building = tokio::task::JoinHandle<Option<Arc<dyn PeerConnection>>>;
 pub(super) fn build(
 	endpoint: &EndpointInner,
 	handler: Arc<dyn PeerConnectionEventHandler>,
-) -> Option<Arc<dyn PeerConnection>> {
+) -> Result<Arc<dyn PeerConnection>, BuildError> {
 	// Charge before spawning. A build that times out still owns its slot
 	// while the background task owns the connection.
-	let slot = endpoint.build_slots.clone().try_acquire_owned().ok()?;
+	let slot = endpoint
+		.build_slots
+		.clone()
+		.try_acquire_owned()
+		.map_err(|_| BuildError::Full)?;
 	let building = spawn_build(
 		endpoint.runtime(),
 		handler,
@@ -49,7 +61,8 @@ pub(super) fn build(
 		endpoint.include_loopback,
 		super::SCTP_RECEIVE_BUFFER_BOUND,
 		super::OUTBOUND_BUFFER_BOUND,
-	)?;
+	)
+	.ok_or(BuildError::Failed)?;
 	join_build(endpoint, slot, building, SIGNALING_STEP_TIMEOUT)
 }
 
@@ -58,10 +71,10 @@ pub(super) fn join_build(
 	slot: tokio::sync::OwnedSemaphorePermit,
 	mut building: Building,
 	bound: Duration,
-) -> Option<Arc<dyn PeerConnection>> {
+) -> Result<Arc<dyn PeerConnection>, BuildError> {
 	let runtime = endpoint.runtime();
 	if let Some(built) = runtime.block_on_within(bound, &mut building) {
-		return built.ok()?;
+		return built.ok().flatten().ok_or(BuildError::Failed);
 	}
 
 	// Acquire before returning the refusal. The caller may free the endpoint
@@ -93,7 +106,7 @@ pub(super) fn join_build(
 			}
 		}
 	});
-	None
+	Err(BuildError::TimedOut)
 }
 
 pub(crate) fn spawn_build(

@@ -1,4 +1,4 @@
-import { INTERNAL, OK, TIMEOUT } from "@glowcap/abi";
+import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, TIMEOUT } from "@glowcap/abi";
 import { asGlowcapError, FirstFailure, GlowcapError } from "../errors.ts";
 import { checkDriver, driverLastError, driverRelease } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
@@ -17,7 +17,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	/** Stop stepping and release the loop, sessions and host. A close begun
 	 * inside a behavior waits for the enclosing step to return. */
 	close(options: CloseOptions = {}): Promise<void> {
-		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
+		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure, "retry");
 		const encoded = encodeCloseOptions(options);
 		if (this._closing == null) {
 			this._beginClose(encoded);
@@ -37,7 +37,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	 * Host) remain open until their owners close them, as the byte-fed
 	 * server contract requires. Resolves at the eventual FFI release barrier. */
 	requestClose(): Promise<void> {
-		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
+		if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure, "retry");
 		if (this._closing != null) return this._closing;
 		this._closeRequested = true;
 		checkDriver(loopS.glowcap_driver_retire(this._h));
@@ -50,8 +50,10 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		return this._closing;
 	}
 
-	async #failedClose(failure: GlowcapError): Promise<never> {
-		this._wrapper.drainParkedReleases();
+	// A new close call can retry a parked release. The close that parked it
+	// must report the refusal without draining its own retry.
+	async #failedClose(failure: GlowcapError, action: "retry" | "join"): Promise<never> {
+		if (action === "retry") this._wrapper.drainParkedReleases();
 		await this._parkExited;
 		await this._terminalRelease?.retirement;
 		throw failure;
@@ -167,7 +169,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			// Once released, only this close promise owns the teardown outcome.
 			// Preserve its exact cause instead of classifying it as a drive failure.
 			if (!this._released) this._failBackground(error);
-			if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure);
+			if (this._terminalFailure != null) return this.#failedClose(this._terminalFailure, "join");
 			throw error;
 		}
 	}
@@ -193,7 +195,15 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			this._unclaimedSessions.delete(ptr);
 			return;
 		}
-		checkDriver(loopS.glowcap_driver_session_release(this._h, ptr));
+		const result = loopS.glowcap_driver_session_release(this._h, ptr);
+		const code = releaseResultCode(result);
+		try {
+			checkDriver(code);
+		} catch (failure) {
+			if (!releaseResultConsumed(result)) throw failure;
+			// Even a failed diagnostic read must let the Session retire its pointer.
+			this._wrapper.recordCallerlessBindingFailure("driver-loop.session.release", failure, code);
+		}
 		this._unclaimedSessions.delete(ptr);
 		// The release just recorded the session's terminal trace facts, and an
 		// idle loop runs no next step to flush them; drain here so a close is
@@ -262,6 +272,8 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 				// is harmless because it re-checks.
 				const activity = this._wrapper.armCloseActivity();
 				this.stepNow();
+				// SESSION_CLOSED can settle this waiter and free ptr inside the step.
+				if (this._sessionCloses.get(ptr) !== waiter) break;
 				this._finishSessionCloseIfClosed(ptr);
 				if (this._sessionCloses.get(ptr) !== waiter) break;
 				await this._waitStepWake(activity);

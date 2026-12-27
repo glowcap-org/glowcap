@@ -204,7 +204,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
         /// arrive through `provideAnswer` / `provideRemoteCandidate`.
         pub fn startDial(self: *Self, user_data: u64, target: ConnectTarget) !Fd {
             const fd = try mintFd(self);
-            var peer = self.resident.newPeer(true) catch return error.ConnectFailed;
+            var peer = try self.resident.newPeer(true);
             errdefer peer.deinit();
             // The dialed designator is the identity this channel's signaling is
             // scoped to (ADR-0028). The bridge reads it back through
@@ -261,7 +261,7 @@ pub fn Machine(comptime Self: type, comptime Fd: type, comptime Connections: typ
             try reserveAdopt(self);
             var reserved = true;
             errdefer if (reserved) abandonAdopt(self);
-            var peer = self.resident.newPeer(false) catch return error.AcceptFailed;
+            var peer = try self.resident.newPeer(false);
             errdefer peer.deinit();
             peer.authorizeRemote(key);
             try peer.setRemoteOffer(sdp);

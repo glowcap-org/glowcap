@@ -10,16 +10,18 @@ const relay_archive = @import("c_abi_net_transport_relay");
 const ws_relay = @import("../../support/ws_relay.zig");
 const harness = @import("harness.zig");
 
+const Ending = enum { normal, reactor_failure, refuse_first, stop_before_accept };
+
 fn serveBufferedRegistration(
     io: std.Io,
     server: *std.Io.net.Server,
-    refuse_first: bool,
+    ending: Ending,
     replacement_ready: *std.atomic.Value(bool),
     connection_claimed: *std.atomic.Value(bool),
     data_drained: *std.atomic.Value(bool),
     close_answered: *std.atomic.Value(bool),
 ) !void {
-    if (refuse_first) {
+    if (ending == .refuse_first or ending == .stop_before_accept) {
         var refused: ws_relay.Leg = .{ .stream = try server.accept(io), .io = io };
         refused.wire();
         defer refused.close();
@@ -27,6 +29,7 @@ fn serveBufferedRegistration(
         try ws_relay.writeServerFrame(&refused, .binary, "refused");
         var buf: [16]u8 = undefined;
         try std.testing.expectError(error.EndOfStream, ws_relay.readClientFrame(&refused, &buf));
+        if (ending == .stop_before_accept) return;
     }
     var admitted: ws_relay.Leg = .{ .stream = try server.accept(io), .io = io };
     admitted.wire();
@@ -79,7 +82,11 @@ test "relay C failure lookup preserves immediate close of an untouched arrival" 
     try exerciseRegistration(.refuse_first);
 }
 
-fn exerciseRegistration(ending: enum { normal, reactor_failure, refuse_first }) !void {
+test "relay C listener stop replaces an undrained accept with one listen record" {
+    try exerciseRegistration(.stop_before_accept);
+}
+
+fn exerciseRegistration(ending: Ending) !void {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
         return error.SkipZigTest;
 
@@ -97,7 +104,7 @@ fn exerciseRegistration(ending: enum { normal, reactor_failure, refuse_first }) 
     var relay = try io.concurrent(serveBufferedRegistration, .{
         io,
         &server,
-        ending == .refuse_first,
+        ending,
         &replacement_ready,
         &connection_claimed,
         &data_drained,
@@ -161,6 +168,19 @@ fn exerciseRegistration(ending: enum { normal, reactor_failure, refuse_first }) 
         c.GLOWCAP_OK,
         table.finish_listen.?(table.ctx, route_id, &listener, &failure),
     );
+    if (ending == .stop_before_accept) {
+        // Only this listener can wake the descriptor. Leave ACCEPT pending
+        // until stop seals the route, then check the first record in full.
+        try harness.waitForWake(io, table, wait.deadlineAfter(io, 2000));
+        try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.stop_listen.?(listener, &failure));
+        const either = c.GLOWCAP_MULTIPLEXED_EV_ACCEPT | c.GLOWCAP_MULTIPLEXED_EV_LISTEN;
+        const events = try harness.waitForEvent(io, table, route_id, either);
+        try std.testing.expectEqual(c.GLOWCAP_MULTIPLEXED_EV_LISTEN, events);
+        try std.testing.expectEqual(c.GLOWCAP_OK, table.stop_listen.?(listener, &failure));
+        relay_joined = true;
+        try relay.await(io);
+        return;
+    }
     _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_ACCEPT);
     // One arrival is one record: nothing repeats while it waits to be taken.
     try harness.expectQuiet(io, table, 10);

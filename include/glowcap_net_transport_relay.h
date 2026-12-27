@@ -52,7 +52,8 @@ typedef struct GlowcapRelayConfig {
 /* Return the exact callable-surface fingerprint. Compare it with the binding-generated GLOWCAP_RELAY_ARCHIVE_FINGERPRINT before any other call. */
 uint64_t glowcap_relay_archive_fingerprint(void);
 /* Create a relay runtime with the library allocator. Configuration bytes are
-   copied. Release the runtime after every driver holding its provider lease. */
+   copied. Release your reference after installing the provider. The driver
+   holds its own lease while it uses the runtime. */
 int32_t glowcap_relay_runtime_new(const GlowcapRelayConfig *config, GlowcapRelayRuntime **out_runtime);
 /* Create a relay runtime whose owned state uses `context`. */
 int32_t glowcap_relay_runtime_new_in(GlowcapContext *context, const GlowcapRelayConfig *config, GlowcapRelayRuntime **out_runtime);

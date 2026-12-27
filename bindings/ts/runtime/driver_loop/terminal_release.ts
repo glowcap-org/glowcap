@@ -15,9 +15,7 @@ export class TerminalDriverRelease {
 	readonly #commit: ReleaseCommit;
 	readonly #schedule: RetryScheduler;
 	readonly #retry: FinalizerRetry;
-	// Only a consumed release starts retirement. Refusal must return to the
-	// caller so a later safe boundary can retry the native release.
-	retirement: Promise<void> | undefined;
+	#retirement: Promise<void> | undefined;
 	#finished = false;
 	#refusalRetained = false;
 
@@ -37,26 +35,23 @@ export class TerminalDriverRelease {
 		else this.#accept(initialOutcome);
 	}
 
-	#run(): void {
-		if (this.#finished) return;
-		try {
-			this.#accept(this.#attempt());
-		} catch (refusal) {
-			this.#retainRefusal(refusal);
-			this.#schedule(this.#retry);
-		}
+	/** Wrapper retirement, once a consumed release has started it. A refused
+	 * release has none yet, so a later safe boundary can retry it. */
+	get retirement(): Promise<void> | undefined {
+		return this.#retirement;
 	}
 
-	#retainRefusal(refusal: unknown): void {
-		if (this.#refusalRetained) return;
-		this.#refusalRetained = true;
-		retainSecondaryFailure(this.failure, refusal);
+	#run(): void {
+		if (this.#finished) return;
+		this.#accept(this.#attempt());
 	}
 
 	#accept(outcome: DriverReleaseOutcome): void {
-		const consumed = outcome.consumed;
-		if (!consumed) {
-			if (outcome.error !== null) this.#retainRefusal(outcome.error);
+		if (!outcome.consumed) {
+			if (!this.#refusalRetained && outcome.error !== null) {
+				this.#refusalRetained = true;
+				retainSecondaryFailure(this.failure, outcome.error);
+			}
 			this.#schedule(this.#retry);
 			return;
 		}
@@ -70,7 +65,7 @@ export class TerminalDriverRelease {
 			return;
 		}
 		if (completion != null) {
-			this.retirement = completion.catch((cleanup) => {
+			this.#retirement = completion.catch((cleanup) => {
 				retainSecondaryFailure(this.failure, cleanup);
 			});
 		}

@@ -24,12 +24,18 @@ pub fn State(
         announced: bool = false,
         stop_requested: std.atomic.Value(bool) = .init(false),
         operation: net.CancelableOperation = undefined,
-        retirement: Retirement = .normal,
-        retired: bool = false,
         cleanup: ?foundation.FailureChain = null,
 
-        pub const Status = enum { running, succeeded, failed, cancelled };
-        pub const Retirement = enum { normal, publish_cancel };
+        pub const Status = enum { running, succeeded, failed, cancelling, cancelled };
+
+        /// Cancellation withdraws an undrained result. Only the joined
+        /// worker can publish the next CONNECT for this request.
+        pub fn readyLocked(job: *const Self) bool {
+            return switch (job.state) {
+                .running, .cancelling => false,
+                .succeeded, .failed, .cancelled => !job.announced,
+            };
+        }
 
         pub fn noteCleanup(job: *Self, later: foundation.FailureChain) void {
             foundation.latchFailure(&job.cleanup, later);

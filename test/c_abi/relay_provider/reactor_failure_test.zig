@@ -1,11 +1,41 @@
-//! A relay reactor that cannot run reports why: its terminal failure carries
-//! the exact cause into the runtime's release outcome.
+//! Relay runtime release reports terminal reactor failures and cleanup
+//! failures the driver has yet to claim.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
 const c = @import("c_abi_shared");
 const relay = @import("c_abi_net_transport_relay");
 const harness = @import("harness.zig");
+
+test "relay release reports an unclaimed cancelled dial cleanup failure" {
+    if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
+        return error.SkipZigTest;
+
+    const config = harness.copiedTrustConfig("ws://127.0.0.1:1/relay");
+    var runtime: ?*relay.GlowcapRelayRuntime = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay.glowcap_relay_runtime_new(&config, &runtime));
+    errdefer if (runtime != null) {
+        _ = relay.glowcap_relay_runtime_release(runtime, null, 0, null);
+    };
+    var provider: c.GlowcapTransportProvider = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_OK, relay.glowcap_relay_transport_provider(runtime, &provider));
+    const table = harness.keyedTable(provider);
+    const request_id = 37;
+    try harness.startKeyedDial(table, request_id);
+    var failure = c.transport_provider.emptyProviderFailure();
+    try std.testing.expectEqual(c.GLOWCAP_OK, table.cancel_connect.?(table.ctx, request_id, &failure));
+    try harness.waitForConnect(std.testing.io, table, request_id);
+    try relay.white_box.failCancelledDialCleanup(runtime, request_id, error.CloseFailed);
+
+    // The worker has joined. Release without claiming the cleanup via cancel_connect.
+    var message: [256]u8 = undefined;
+    var len: usize = 0;
+    const result = c.ReleaseResult.fromRaw(relay.glowcap_relay_runtime_release(runtime, &message, message.len, &len));
+    runtime = null;
+    try std.testing.expectEqual(.consumed, result.ownership);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_IO, result.code());
+    try std.testing.expect(std.mem.find(u8, message[0..@min(len, message.len)], "CloseFailed") != null);
+}
 
 /// Refuses every allocation off the thread that built it, so the reactor
 /// thread's first poll-set reservation fails while construction succeeds.
