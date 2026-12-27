@@ -358,7 +358,7 @@ test "decimal word scans agree with scalar parsing at every byte and word bounda
                     const got = syntax.readPositiveInt(input, &cursor);
                     if (want) |value| {
                         try std.testing.expectEqual(value, try got);
-                        try std.testing.expectEqual(std.mem.indexOfScalar(u8, input, '+').? + 1, cursor);
+                        try std.testing.expectEqual(std.mem.findScalar(u8, input, '+').? + 1, cursor);
                     } else |err| {
                         try std.testing.expectError(err, got);
                     }

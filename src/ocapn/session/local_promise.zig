@@ -142,10 +142,11 @@ pub fn abandon(self: *Session, export_position: model.ExportPosition) void {
     collect(self);
 }
 
-/// Link the projection's virtual answer to the Host promise that owes it, or
-/// relink it to the promise that took the debt over. The Host calls this as
-/// the projection enters a promise's row. An answer a promise subscribed to is
-/// never a projection the Host owes.
+/// Link the projection's virtual answer to the Host promise that owes it and
+/// to its slot `index` on that promise's row. The Host calls this as the
+/// projection enters a row, including the row of a promise that took the debt
+/// over, and again when a removal moves it to another slot. An answer a
+/// promise subscribed to is never a projection the Host owes.
 pub fn oweHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64, index: usize) void {
     // A pending virtual answer stays rooted until the Host settles it.
     // Only wire answers can detach when a partner reuses their name.
@@ -174,11 +175,12 @@ pub const Owed = struct {
     export_position: model.ExportPosition,
 };
 
-/// Read the link from the current virtual answer. A position is supplied
-/// by the projection registry or by the send rolling back its own export.
+/// The link of the projection export at `position`, read from its virtual
+/// answer. Null once the projection was told and owes nothing. The position
+/// comes from the projection registry or from the send rolling back its own
+/// export, so it always names a projection.
 pub inline fn owedHostPromise(self: *Session, position: model.ExportPosition) ?Owed {
-    const purpose = self.exports.purposePtr(position) orelse return null;
-    if (purpose.* != .local_promise_answer) return null;
+    const purpose = self.exports.purposePtr(position) orelse unreachable;
     const row = self.inbound_answers.getPtr(purpose.local_promise_answer.name()) orelse return null;
     const payload = row.payload orelse return null;
     if (payload.host_link != .owed) return null;

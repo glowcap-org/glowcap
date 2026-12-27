@@ -1,10 +1,12 @@
 //! Per-session projections of one Host-owned capability promise.
 //!
 //! A row lists each projection it still owes, and the projection's virtual
-//! answer names the row back through its owed link, so the same promise coming
-//! back is found from the session's own answer. `enter` sets the link as a
-//! projection joins a row and `removeAt` clears it as one leaves, and no other
-//! body changes either side.
+//! answer names the row and its slot there back through its owed link. The
+//! same promise coming back is found from the session's own answer, and a
+//! projection leaves without a search of the other recipients. `enter` sets
+//! the link as a projection joins a row. `removeAt` clears it as one leaves
+//! and rewrites the slot of the one projection that moves into its place. No
+//! other body changes a link.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -98,7 +100,8 @@ fn linkAt(self: *Host, id: capability.PromiseId, row: *const Row, index: usize) 
     session.served.port.peer.session_state.oweHostPromise(projection.answer_target, @backingInt(id), index);
 }
 
-/// Take the projection at `index` off `id`'s row and clear its link. The order
+/// Take the projection at `index` off `id`'s row and clear its link. The last
+/// projection moves into its place and its link takes the new slot. The order
 /// of the rest changes only at `index`, so taking the last keeps the newest
 /// first order the settle walks. A recipient already gone has no answer left.
 pub fn removeAt(self: *Host, id: capability.PromiseId, row: *Row, index: usize) Row.Projection {
