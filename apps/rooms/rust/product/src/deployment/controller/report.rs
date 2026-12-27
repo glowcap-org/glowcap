@@ -114,7 +114,7 @@ impl Report {
 			Ok(()) => self.observe(&Step::Remove(name), &Observation::new(None, None)),
 			Err(reason) => {
 				let action = format!(
-					"Check the session with configure --release {name} and storage with configure --remove {name}."
+					"The host administrator can check the session with configure --release {name} and storage with configure --remove {name}."
 				);
 				self.fail(false, &Step::Remove(name), &reason, &action);
 			}

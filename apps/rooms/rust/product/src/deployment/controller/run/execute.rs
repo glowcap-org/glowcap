@@ -87,7 +87,7 @@ impl Run<'_> {
 			if !approved.covers(key, &read.observation) {
 				self.report.block(
 					key,
-					"The resource changed after this plan was made. The next check will show a new plan.".into(),
+					"The resource changed after this plan was made. A new check will show the current plan.".into(),
 				);
 				return;
 			}

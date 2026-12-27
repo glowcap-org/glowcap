@@ -384,10 +384,10 @@ pub(super) async fn once(
 			false,
 			&Step::Deployment,
 			&e,
-			if run.caller.expected_generation().is_some() {
-				"The latest plan shows what is left."
-			} else {
-				"Check the configuration and deployment directory."
+			match run.caller {
+				Caller::Operator { .. } => "The latest plan shows what is left.",
+				Caller::Host { expected: Some(_), .. } => "Run configure again for a fresh plan.",
+				_ => "Check the configuration and deployment directory.",
 			},
 		),
 	}
