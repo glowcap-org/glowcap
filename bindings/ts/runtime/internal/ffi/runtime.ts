@@ -149,104 +149,58 @@ export interface RuntimeAdapter {
 const bun: unknown = Reflect.get(globalThis, "Bun");
 const hasDenoFfi = typeof Deno !== "undefined" && typeof Deno.dlopen === "function";
 
-/** The detected host runtime. */
-export type RuntimeName = "deno" | "bun";
-
-function detectRuntime(): RuntimeName {
-	if (typeof bun !== "undefined") return "bun";
-	if (hasDenoFfi) return "deno";
-	throw new Error("unsupported runtime (Deno and Bun are supported)");
-}
-
-/** The browser installs its Wasm adapter under this key before it imports
- * `@glowcap/runtime`. An injected adapter bypasses native runtime detection. */
+/** The browser installs its Wasm adapter here before importing the runtime. */
 export const injected_adapter_key = Symbol.for("glowcap.runtime.adapter");
 
-/** The adapter the browser installed, or undefined. */
+let hostAdapter: RuntimeAdapter | undefined = bun === undefined && hasDenoFfi ? denoAdapter : undefined;
+let selected: RuntimeAdapter | undefined;
+let committed = false;
+let readying: Promise<RuntimeAdapter> | undefined;
+
+/** Library resolution and FFI must agree even if a browser binding installs
+ * or withdraws its registration after the first archive was opened. */
 export function injectedAdapter(): RuntimeAdapter | undefined {
+	if (committed) return selected === hostAdapter ? undefined : selected;
 	return Reflect.get(globalThis, injected_adapter_key);
 }
 
-/** The active adapter, resolved without a top-level await. An injected
- * adapter (the wasm browser binding) and Deno resolve here synchronously; Bun
- * is undefined until `ensureRuntimeReady` loads it. Keeping this module free
- * of top-level await is what lets a browser bundle it into one file: esbuild
- * flattens every module's top-level await, and the runtime's import graph
- * deadlocks around one. */
-function resolveSync(): RuntimeAdapter | undefined {
-	const injected = injectedAdapter();
-	if (injected !== undefined) return injected;
-	if (typeof bun === "undefined" && hasDenoFfi) return denoAdapter;
-	return undefined;
-}
-
-let selected: RuntimeAdapter | undefined = resolveSync();
-if (selected) setActiveLayout(selected.layout ?? layout64);
-
-// True once the active adapter has been used for real work (`active()` handed
-// it to an FFI op). Before this, an explicit injection may still
-// override an auto-resolved adapter; after it, the adapter is committed and can
-// never be swapped, because a cached symbol table would point at the wrong
-// runtime.
-let committed = false;
-
-let readying: Promise<RuntimeAdapter> | undefined;
-
-// Adopt an adapter injected after this module loaded. The browser binding sets
-// its global then imports the runtime, but a static import chain may have
-// evaluated this module first, so the injection can land after `resolveSync`
-// already picked the host's own adapter. An explicit injection (the wasm
-// browser binding, ADR-0034) is authoritative: it overrides an adapter
-// auto-resolved from the host runtime, so a Deno or Bun process that
-// instantiates a wasm peer (a browser peer under test, or a relay harness)
-// runs on the injected adapter instead of its own FFI. The override is
-// safe only before the auto-resolved adapter is committed to real work; after
-// that its symbol tables are live, so a committed adapter is never swapped.
-// Both the synchronous `active()` and the async `ensureRuntimeReady()` resolve
-// through here. Idempotent once the injected adapter is the selected one.
-function adoptInjectedAdapter(): void {
-	const injected = injectedAdapter();
-	if (injected === undefined || selected === injected) return;
-	if (selected !== undefined && committed) return;
-	selected = injected;
-	setActiveLayout(selected.layout ?? layout64);
-}
-
-/** Ensure the FFI runtime is resolved. Deno and the injected browser adapter
- * are ready synchronously at import; Bun loads its adapter here (its `bun:ffi`
- * import is off the static graph). Await this before the first FFI
- * use on Bun; the async public entry points (`connect`, `listen`, a `Server`'s
- * accept) already do. Idempotent. */
-export function ensureRuntimeReady(): Promise<RuntimeAdapter> {
-	// A browser adapter injected after this module loaded resolves here too: the
-	// async `connect`/`listen` path awaits this before its first dial, so without
-	// this check it would fall through to `detectRuntime()` and wrongly reject the
-	// injected wasm adapter as an unsupported runtime.
-	adoptInjectedAdapter();
-	if (selected) return Promise.resolve(selected);
-	readying ??= (async () => {
-		const adapter = detectRuntime() === "deno"
-			? (await import("./adapters/deno.ts")).adapter
-			: (await import("./adapters/bun.ts")).adapter;
+// An injection can arrive during a static import chain or while Bun loads.
+// Once any FFI call has borrowed the adapter, its symbols and pointer layout
+// belong to that adapter for the rest of the process.
+function currentAdapter(): RuntimeAdapter | undefined {
+	if (committed) return selected;
+	const adapter = injectedAdapter() ?? hostAdapter;
+	if (adapter !== selected) {
+		setActiveLayout(adapter?.layout ?? layout64);
 		selected = adapter;
-		setActiveLayout(adapter.layout ?? layout64);
-		return adapter;
-	})();
+	}
+	return selected;
+}
+
+// Set up synchronous Deno and browser callers without top-level await.
+currentAdapter();
+
+export function ensureRuntimeReady(): Promise<RuntimeAdapter> {
+	const current = currentAdapter();
+	if (current) return Promise.resolve(current);
+	if (bun === undefined) return Promise.reject(new Error("unsupported runtime (Deno and Bun are supported)"));
+	readying ??= import("./adapters/bun.ts").then(({ adapter }) => {
+		hostAdapter = adapter;
+		return currentAdapter() ?? adapter;
+	});
 	return readying;
 }
 
 function active(): RuntimeAdapter {
-	adoptInjectedAdapter();
-	if (!selected) {
+	const adapter = currentAdapter();
+	if (!adapter) {
 		throw new Error(
 			"glowcap: FFI runtime not ready — await ensureRuntimeReady() before " +
 				"the first FFI use (Bun); Deno and the browser resolve synchronously",
 		);
 	}
-	// The adapter is handed to a real FFI op; lock it so a later
-	// injection cannot swap a runtime whose symbol tables are already live.
 	committed = true;
-	return selected;
+	return adapter;
 }
 
 /** The host runtime's FFI seam. Delegates to the active adapter so this module

@@ -81,6 +81,23 @@ export async function proveResponseLoading(wasmBytes: Uint8Array<ArrayBuffer>): 
 		fail(`stale Wasm did not report the missing fingerprint: ${String(staleError)}`);
 	}
 
+	// A second bundle can install its adapter while this one awaits Wasm.
+	const key = Symbol.for("glowcap.runtime.adapter");
+	const other = {};
+	const opening = rejection(wasmBytes);
+	Reflect.set(globalThis, key, other);
+	try {
+		const error = await opening;
+		if (
+			!(error instanceof Error) || !error.message.includes("adapter is already installed") ||
+			Reflect.get(globalThis, key) !== other
+		) {
+			fail("a delayed WebAssembly load displaced another adapter");
+		}
+	} finally {
+		Reflect.deleteProperty(globalThis, key);
+	}
+
 	// Each valid source must reach Host construction, where the invalid seed
 	// refuses it. That leaves the one-page adapter slot available to the next
 	// source and proves the same recovery path as the final successful init.

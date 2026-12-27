@@ -30,61 +30,23 @@ import { sha256File } from "./release_checksum.ts";
 import { curlTransportArgs, failArchiveSecurity, HardFailError, requireSecureReleaseUrl } from "./release_security.ts";
 import releaseContract from "./c-abi-resolve.json" with { type: "json" };
 
-// The host built-ins the cascade rides. Static imports (not top-level await)
-// so this module ships no top-level await: a browser bundle flattens every
-// module's top-level await into one file and the runtime's import graph
-// deadlocks around one. A browser build maps these `node:*` specifiers to
-// empty stubs (`bindings/ts/web/browser-bundle.json`); the injected-adapter
-// guard below sets `host` to null there, so the stubs are imported but never
-// used. Under Deno and Bun they resolve to the real built-ins.
-import nodeProcess from "node:process";
-import * as nodeFs from "node:fs";
+import process from "node:process";
+import {
+	closeSync,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	openSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+} from "node:fs";
 import * as nodePath from "node:path";
-import * as nodeUrl from "node:url";
-import * as nodeChildProcess from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
-// The shape of the host built-ins the cascade rides. Under the wasm adapter
-// (ADR-0034) `dlopen` ignores paths entirely, so `libPath` returns the bare
-// stem and none of these are touched; Deno and Bun use the real built-ins,
-// and every rung below keeps its synchronous shape.
-type HostModules = {
-	process: typeof import("node:process");
-	fs: typeof import("node:fs");
-	path: typeof import("node:path");
-	url: typeof import("node:url");
-	childProcess: typeof import("node:child_process");
-};
-
-// An injected adapter (the wasm browser binding, ADR-0034) means `dlopen`
-// ignores paths and there is no archive cascade to run, so `host` is null and
-// the stubbed `node:*` imports above are never touched. Deno and Bun get the
-// real built-ins. No top-level await: see the import note above.
-const host: HostModules | null = injectedAdapter() !== undefined ? null : {
-	process: nodeProcess,
-	fs: nodeFs,
-	path: nodePath,
-	url: nodeUrl,
-	childProcess: nodeChildProcess,
-};
-
-// Call-syntax aliases for the cascade's rungs. Every use sits beneath
-// `libPath`'s browser early-return, so a null host can never reach one.
-function hostOnly(): never {
-	throw new Error("glowcap archive resolution needs a host runtime (Deno/Bun)");
-}
-const process: { readonly env: HostModules["process"]["env"]; readonly arch: string; readonly platform: string } =
-	host?.process ??
-		{ env: {}, arch: "", platform: "" };
-const existsSync = host?.fs.existsSync ?? hostOnly;
-const mkdirSync = host?.fs.mkdirSync ?? hostOnly;
-const readFileSync = host?.fs.readFileSync ?? hostOnly;
-const renameSync = host?.fs.renameSync ?? hostOnly;
-const rmSync = host?.fs.rmSync ?? hostOnly;
-const lstatSync = host?.fs.lstatSync ?? hostOnly;
-const dirname = host?.path.dirname ?? hostOnly;
-const join = host?.path.join ?? hostOnly;
-const fileURLToPath = host?.url.fileURLToPath ?? hostOnly;
-const spawnSync = host?.childProcess.spawnSync ?? hostOnly;
+const { dirname, join } = nodePath;
 
 const syncWaitCell: Int32Array | null = typeof SharedArrayBuffer === "function" && typeof Atomics.wait === "function"
 	? new Int32Array(new SharedArrayBuffer(4))
@@ -196,7 +158,7 @@ function applyContractTemplate(
  * as a shared temporary directory holding an installed package, supply the
  * libraries this process loads. */
 export function findDevRoot(moduleDir: string | null = packageDir()): string | null {
-	if (moduleDir === null || host === null) return null;
+	if (moduleDir === null) return null;
 	const contract = loadContract();
 	const position = dirname(contract.package_copies.ts);
 	const root = join(moduleDir, ...position.split("/").map(() => ".."));
@@ -366,10 +328,9 @@ function cacheLock(path: string) {
 		const file = Deno.openSync(path, { append: true, create: true, mode: 0o600 });
 		return { acquire: () => file.tryLockSync(true), close: () => file.close() };
 	}
-	const fs = host?.fs ?? hostOnly();
 	const { flock } = libc();
-	const fd = fs.openSync(path, "a", 0o600);
-	return { acquire: () => flock(fd, 2 | 4) === 0, close: () => fs.closeSync(fd) }; // LOCK_EX | LOCK_NB
+	const fd = openSync(path, "a", 0o600);
+	return { acquire: () => flock(fd, 2 | 4) === 0, close: () => closeSync(fd) }; // LOCK_EX | LOCK_NB
 }
 
 function fetchIntoCache(
@@ -407,7 +368,7 @@ function fetchIntoCache(
 		if (existsSync(markerPath(cacheLib, contract))) return;
 		rmSync(incoming, { recursive: true, force: true });
 		mkdirSync(incoming);
-		const stage = (host?.fs ?? hostOnly()).mkdtempSync(join(incoming, "ts-"));
+		const stage = mkdtempSync(join(incoming, "ts-"));
 		const tarballPath = join(stage, tarball);
 		console.error(`glowcap: downloading ${url}`);
 		if (!curlDownload(url, tarballPath, userAgent, maxBytes, stallSeconds)) {
@@ -541,18 +502,8 @@ function libDir(): string | null {
  * `zig-out/lib`, and resolution may fill the cache by downloading a release. With no directory the call throws on
  * Windows and macOS and returns the bare file name elsewhere. */
 export function libPath(stem: string): string {
-	// No host built-ins means no filesystem and no dlopen: the active adapter
-	// is the wasm one (ADR-0034), whose `dlopen` ignores the path. Hand back
-	// the stem before any cascade rung runs. The injected check is re-read
-	// here, not just via `host`: a static import chain can evaluate this
-	// module before the browser binding injects its adapter, so `host` may
-	// have been built from the (stubbed) node imports; an injected adapter at
-	// call time still means no cascade.
-	if (
-		host === null || injectedAdapter() !== undefined
-	) {
-		return stem;
-	}
+	// A wasm adapter resolves archives by name. Use the same selection as FFI.
+	if (injectedAdapter() !== undefined) return stem;
 	return resolveNoting(() => {
 		const file = libFile(stem);
 		const dir = libDir();

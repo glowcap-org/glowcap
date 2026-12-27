@@ -5,11 +5,29 @@ import { secondaryFailures } from "../cleanup.ts";
 import { takeRuntimeFailures } from "../failure_journal.ts";
 import * as path from "node:path";
 import { bareNameRefused, findDevRoot, isCompleteCachePath } from "../internal/ffi/load.ts";
-import { archiveLoader, ffi } from "../internal/ffi/runtime.ts";
+import {
+	archiveLoader,
+	ensureRuntimeReady,
+	ffi,
+	injected_adapter_key,
+	injectedAdapter,
+} from "../internal/ffi/runtime.ts";
 import { noteResolution, resolveNoting } from "../internal/ffi/resolution_notes.ts";
 import { assert, assertEquals, rejects } from "../../test/assert.ts";
 import contract from "../internal/ffi/c-abi-resolve.json" with { type: "json" };
 import cases from "../../../../tools/c-abi/c-abi-resolve-cases.json" with { type: "json" };
+
+Deno.test("a late adapter cannot reroute library resolution after the first FFI call", async () => {
+	const host = await ensureRuntimeReady();
+	ffi.libSuffix();
+	Reflect.set(globalThis, injected_adapter_key, { ...host });
+	try {
+		assert(await ensureRuntimeReady() === host, "keep the active FFI adapter");
+		assertEquals(injectedAdapter(), undefined);
+	} finally {
+		Reflect.deleteProperty(globalThis, injected_adapter_key);
+	}
+});
 
 /** A path no library is at: its directory does not exist. */
 const missing = () => `/glowcap-absent-${crypto.randomUUID()}/libglowcap_absent.so`;

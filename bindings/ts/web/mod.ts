@@ -122,10 +122,6 @@ export function init(options: WebInitOptions): Promise<WebRuntime> {
 }
 
 async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
-	if (Reflect.get(globalThis, injected_adapter_key) !== undefined) {
-		throw new Error("glowcap web: a runtime adapter is already installed");
-	}
-
 	// The module imports the two hosted-object callback shapes: behavior dispatch
 	// and FFI actor retirement. The adapter fills these late-bound slots when
 	// the runtime registers its shared trampolines.
@@ -150,6 +146,10 @@ async function initFresh(options: WebInitOptions): Promise<WebRuntime> {
 		web.behaviorTrampolineImport(ctx, turn, verbPtr, verbLen, argsPtr, argsLen, outReply);
 	hostedFreeTrampoline = (ctx) => web.hostedFreeTrampolineImport(ctx);
 
+	// Claim the slot after the last await. Another bundle may have finished first.
+	if (Reflect.get(globalThis, injected_adapter_key) !== undefined) {
+		throw new Error("glowcap web: a runtime adapter is already installed");
+	}
 	Reflect.set(globalThis, injected_adapter_key, web.adapter);
 	try {
 		const runtimeApi = await import("@glowcap/runtime");
