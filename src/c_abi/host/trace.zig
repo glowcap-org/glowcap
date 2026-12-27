@@ -23,6 +23,7 @@ pub fn setTrace(
     ctx: ?*anyopaque,
 ) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
     if (callback == null and inst.trace_queue == null) {
         inst.core.setTrace(null) catch |err| return host_error.errToCode(err);
     } else {
@@ -36,6 +37,7 @@ pub fn setTrace(
 
 pub fn setTraceQueue(host: ?*c.GlowcapHost, capacity: usize, payload_cap: usize) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
     if (capacity == 0) {
         // Setting the sink again is the Host's own admission for this change,
         // so a caller it refuses frees nothing.

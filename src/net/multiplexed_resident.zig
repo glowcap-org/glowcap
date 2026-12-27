@@ -63,10 +63,12 @@ pub const ClaimedConnection = struct {
     resident: MultiplexedResident,
     id: ?usize,
 
-    pub fn deinit(self: *ClaimedConnection) ?foundation.FailureChain {
-        const id = self.id orelse return null;
-        self.id = null;
-        return self.resident.connClose(id);
+    /// Close a connection no wire adopted. A resident that retires it later
+    /// answers `pending` and publishes `ev_closed`, and the runtime claims
+    /// that result from the record, as it does for a wire nobody waits on.
+    pub fn deinit(self: *ClaimedConnection) TeardownOutcome {
+        const id = self.take() orelse return .complete;
+        return self.resident.connCloseOutcome(id, .no_wait);
     }
 
     pub fn borrow(self: ClaimedConnection) ?usize {
@@ -203,10 +205,9 @@ pub const MultiplexedResident = struct {
         /// drain to nothing. `mode` names who receives the provider's close
         /// result and is separate from pacing, so either mode may answer
         /// `pending` while admitted bytes drain. A resident whose provider
-        /// reports its close after the call returns keeps the handle for an
-        /// `awaited` caller, publishes `ev_closed` once the result can be
-        /// claimed, and returns it from the next `awaited` call. A `no_wait`
-        /// call hands any later result to the resident's own sink.
+        /// reports its close later publishes `ev_closed` for the next call.
+        /// A `no_wait` resident may instead take responsibility for the
+        /// result itself and return `complete` at the transfer.
         conn_close: *const fn (ctx: *anyopaque, conn: usize, mode: CloseMode) TeardownOutcome,
         /// Drop one connection now, discarding what a pending `conn_close`
         /// was still sending, and release it. A resident whose pending close
@@ -591,13 +592,7 @@ pub const MultiplexedResident = struct {
         if (self.vtable.flush_writes) |flush| flush(self.ctx, conn);
     }
 
-    /// The close of a connection nobody waits on. The result reduces to its
-    /// cause chain, and `pending` is a provider-contract failure because this
-    /// front keeps no readiness owner.
-    pub fn connClose(self: MultiplexedResident, conn: usize) ?foundation.FailureChain {
-        return self.connCloseOutcome(conn, .no_wait).requireComplete();
-    }
-
+    /// A pending close keeps the same subject until its next readiness record.
     pub fn connCloseOutcome(self: MultiplexedResident, conn: usize, mode: CloseMode) TeardownOutcome {
         return self.vtable.conn_close(self.ctx, conn, mode);
     }

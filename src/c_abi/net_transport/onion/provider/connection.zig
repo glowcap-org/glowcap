@@ -50,7 +50,7 @@ fn rawConn(raw: ?*anyopaque) *RawConn {
 
 pub fn providerTryRead(_: ?*anyopaque, conn_raw: ?*anyopaque, out: ?[*]u8, cap: usize, failure: ?*c.GlowcapProviderFailure) callconv(.c) isize {
     const conn = rawConn(conn_raw);
-    if (!conn.operations.acquire(conn.owner.io())) {
+    if (!conn.operations.acquire()) {
         c.transport_provider.setProviderFailure(failure, GLOWCAP_ERR_CLOSED, error.Closed);
         return -1;
     }
@@ -61,7 +61,7 @@ pub fn providerTryRead(_: ?*anyopaque, conn_raw: ?*anyopaque, out: ?[*]u8, cap: 
 
 pub fn providerTryWrite(_: ?*anyopaque, conn_raw: ?*anyopaque, bytes: ?[*]const u8, len: usize, failure: ?*c.GlowcapProviderFailure) callconv(.c) isize {
     const conn = rawConn(conn_raw);
-    if (!conn.operations.acquire(conn.owner.io())) {
+    if (!conn.operations.acquire()) {
         c.transport_provider.setProviderFailure(failure, GLOWCAP_ERR_CLOSED, error.Closed);
         return -1;
     }
@@ -78,7 +78,7 @@ pub fn providerConnClose(
     const conn = rawConn(conn_raw);
     const owner = conn.owner;
     var failure: ?net.netlayer.ListenerCloseFailure = null;
-    if (conn.operations.beginShutdown(owner.io())) conn.stream.shutdown() catch |err| {
+    if (conn.operations.beginShutdown()) conn.stream.shutdown() catch |err| {
         failure = net.netlayer.ListenerCloseFailure.init(err);
     };
     conn.operations.wait(owner.io());

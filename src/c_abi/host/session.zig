@@ -548,6 +548,7 @@ pub fn glowcap_host_session_last_abort(raw: ?*GlowcapHostSession, out: ?*shared.
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
     const slot = out orelse return GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(session.host)) |code| return code;
     const info = session.lastAbort() orelse return GLOWCAP_ERR_WOULD_BLOCK;
     slot.* = shared.lastAbortToC(info);
     return GLOWCAP_OK;
@@ -634,8 +635,8 @@ pub fn glowcap_host_session_partner_abort(
 ) callconv(.c) i32 {
     shared.lastErrorClear();
     const session = sessionFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
-    const served = &session.served;
-    const info = if (served.last_abort) |*retained| retained else return GLOWCAP_ERR_WOULD_BLOCK;
+    if (instance.readerRefusal(session.host)) |code| return code;
+    const info = if (session.served.last_abort) |*retained| retained else return GLOWCAP_ERR_WOULD_BLOCK;
     const kind_name = info.kind.wireName();
     if (out_kind_name) |slot| slot.* = kind_name.ptr;
     if (out_kind_name_len) |slot| slot.* = kind_name.len;

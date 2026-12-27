@@ -79,6 +79,22 @@ The last line should read `host_embedder_pump: embedder choreography OK`.
 Each library has its own header. The [C ABI guide](https://github.com/glowcap-org/glowcap/blob/main/docs/consuming-from-c.md)
 covers ownership and calling conventions for the [other examples](https://github.com/glowcap-org/glowcap/tree/main/examples/c).
 
+## Signals
+
+Creating a transport netlayer or a driver loop installs handlers for SIGIO
+and SIGPIPE that do nothing, and they stay installed for the life of the
+process. glowcap cancels a blocked connection by sending SIGIO to its own
+thread, which interrupts the call only while a handler is installed.
+
+Each new netlayer or loop installs them again, so a handler of your own for
+either signal lasts until the next one is created. If you install one for
+SIGIO, it must return, and you must not set `SA_RESTART` on it.
+
+The handlers live in the library that installed them. If the loader cannot
+keep a shared library mapped, creation fails with `ArchiveNotResident`
+before either handler changes. If you link a static archive into a plugin,
+keep that plugin loaded for the life of the process.
+
 ## Use a language binding
 
 Point `GLOWCAP_LIB_DIR` at this SDK's absolute `lib` directory, then follow

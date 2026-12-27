@@ -106,6 +106,12 @@ pub const HostTurn = struct {
 
     /// Whether the call that runs this turn carries an answer `deferAnswer`
     /// could defer. A tell carries none.
+    /// Break this turn's own answer with `message`, which is copied.
+    pub fn breakWith(self: *const HostTurn, message: []const u8) !void {
+        try self.host.claimOwner();
+        try self.turn.breakWith(message);
+    }
+
     pub fn hasAnswer(self: *const HostTurn) !bool {
         try self.host.claimOwner();
         return self.turn.hasAnswer();

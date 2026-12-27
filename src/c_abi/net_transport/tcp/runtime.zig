@@ -114,7 +114,7 @@ pub const TcpNetlayerPayload = struct {
 
     pub fn release(self: *TcpNetlayerPayload) void {
         if (self.references.fetchSub(1, .acq_rel) != 1) return;
-        _ = self.calls.beginShutdown(self.io());
+        _ = self.calls.beginShutdown();
         self.tasks.shutdown();
         self.tasks.join();
         self.calls.wait(self.io());
@@ -398,7 +398,7 @@ fn providerListen(
     const profile = profileFrom(ctx);
     // The bind runs on the caller's thread, so no task start reads the seal
     // `glowcap_tcp_netlayer_shutdown` sets: the call barrier reads it.
-    if (!profile.owner.calls.acquire(profile.owner.io()))
+    if (!profile.owner.calls.acquire())
         return c.transport_provider.failProvider(out_failure, c.taskStartCode(error.Closing), error.Closing);
     defer profile.owner.calls.release(profile.owner.io());
     const slot = out_result orelse

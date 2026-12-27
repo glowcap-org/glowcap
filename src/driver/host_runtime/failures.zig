@@ -50,6 +50,17 @@ pub fn noteTerminalOperationFailure(self: *HostRuntime, later: OperationFailure)
     latchTerminal(self, later);
 }
 
+/// An unadopted connection has no session to notify. Its close has the
+/// same recipient whether the resident finishes inline or on a later step.
+/// Keep a violated provider contract terminal and preserve its consequences.
+pub fn reportUnadoptedClose(self: *HostRuntime, report: net.carrier_failure.Report) void {
+    const failure = OperationFailure.fromReport(report);
+    if (self.terminal_failure != null or report.chain.cause == error.ProviderContract)
+        self.noteTerminalOperationFailure(failure)
+    else
+        self.reportUnhandledFailure(failure);
+}
+
 /// Publish a callerless failure without changing runtime control flow.
 pub fn reportUnhandledFailure(self: *HostRuntime, failure: OperationFailure) void {
     if (self.opts.unhandled_failure) |observer| {

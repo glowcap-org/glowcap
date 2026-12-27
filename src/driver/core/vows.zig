@@ -403,6 +403,7 @@ pub fn reserveRow(
 }
 
 fn vowProjection(self: *Host, vow_id: u64, projection: Projection) !u64 {
+    try self.claimOwner();
     try self.admitApplicationOperation();
     const resolved = try resolveVowSession(self, vow_id);
     try self.admitSessionOperation(resolved.session);

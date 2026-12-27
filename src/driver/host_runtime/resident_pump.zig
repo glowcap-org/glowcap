@@ -62,9 +62,8 @@ pub fn serviceResident(self: *HostRuntime, resident_index: usize, own: ?ReadOwne
         };
     }
     if (first_err) |err| return err;
-    // An arrival's own catch absorbs its refusal, but a provider violation or
-    // a failed claimed close latches terminal failure inside the batch. Every
-    // caller, session waits included, learns of it here and stops.
+    // A refused arrival is local. A provider violation can latch terminal
+    // failure inside the batch, which every caller must observe here.
     if (!latched_before) {
         if (self.terminal_failure) |failure| return failure.chain.cause;
     }
@@ -117,7 +116,7 @@ fn handleResidentEvent(
                 return 0;
             },
         };
-        defer if (conn.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);
+        defer Internal.retireClaim(self, resident_index, &conn);
         if (closing) return 0;
         // A claim that borrows no connection breaks the accept contract.
         const conn_id = conn.borrow() orelse {
@@ -175,15 +174,15 @@ fn handleResidentEvent(
         }
         return 0;
     }
-    const wire = self.resident_wires.get(.{
-        .resident = resident_index,
-        .conn = event.subject,
-    }) orelse {
-        if (event.events & er.ev_closed != 0) switch (self.residents.items[resident_index].resident.connCloseOutcome(event.subject, .no_wait)) {
-            .complete => {},
-            .pending => self.noteTerminalFailure(error.ProviderContract),
-            .failed => |failure| self.noteTerminalOperationFailure(.fromReport(failure)),
-        };
+    const key = resident_state.ConnectionKey{ .resident = resident_index, .conn = event.subject };
+    const wire = self.resident_wires.get(key) orelse {
+        // CLOSED can predate the close request or outlive its result.
+        // Only a pending claim still owns a call into the resident.
+        if (event.events & er.ev_closed == 0 or !self.closing_claims.contains(key)) return 0;
+        const outcome = self.residents.items[resident_index].resident.connCloseOutcome(event.subject, .no_wait);
+        if (outcome == .pending) return 0;
+        std.debug.assert(self.closing_claims.remove(key));
+        if (outcome == .failed) @import("failures.zig").reportUnadoptedClose(self, outcome.failed);
         return 0;
     };
     if (wire.closed) {
