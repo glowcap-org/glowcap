@@ -89,3 +89,57 @@ test "relay readiness exposes a malformed buffered frame immediately" {
     try std.testing.expect(!rejected.signal_ready);
     try std.testing.expectEqualStrings("ProtocolViolation", state.claimFailure().?.primaryName());
 }
+
+test "relay read interest is dropped by a published READABLE and restored by the next read" {
+    var buffer: [2048]u8 = undefined;
+    var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .blocked = false };
+    carrier.reader = .fixed(&.{ 0x82, 1, 'x' });
+    var stream: fixture.Stream = undefined;
+    fixture.initStream(&stream, &carrier);
+    var state = State.init(.{ .stream = &stream });
+    const in = std.posix.POLL.IN;
+    try std.testing.expectEqual(@as(?c_short, in), state.pollInterestLocked());
+
+    _ = state.reactLocked(in);
+    // The driver has not read, so the same input must not wake the reactor.
+    try std.testing.expectEqual(@as(?c_short, 0), state.pollInterestLocked());
+
+    var dest: [1]u8 = undefined;
+    const read = state.tryReadLocked(&dest);
+    try std.testing.expectEqual(@as(isize, 1), read.count);
+    try std.testing.expect(read.signal_control);
+    try std.testing.expectEqual(@as(?c_short, in), state.pollInterestLocked());
+    try std.testing.expect(!state.tryReadLocked(&dest).signal_control);
+}
+
+test "relay input the stream cannot take behind blocked output does not hold read interest" {
+    const in = std.posix.POLL.IN;
+    const out = std.posix.POLL.OUT;
+    for ([_]enum { inline_write, reactor }{ .inline_write, .reactor }) |flusher| {
+        var buffer: [2048]u8 = undefined;
+        var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer) };
+        carrier.reader = .fixed(&.{ 0x82, 1, 'x' });
+        var stream: fixture.Stream = undefined;
+        fixture.initStream(&stream, &carrier);
+        try std.testing.expectEqual(@as(isize, 7), stream.tryWriteSome("pending"));
+        var state = State.init(.{ .stream = &stream });
+
+        // The stream defers every read until its output drains, so polling
+        // for input here would wake the reactor and the driver in turn for
+        // as long as the partner leaves that output unread.
+        var dest: [1]u8 = undefined;
+        try std.testing.expectEqual(would_block, state.tryReadLocked(&dest).count);
+        try std.testing.expectEqual(@as(?c_short, out), state.pollInterestLocked());
+        const blocked = state.tryWriteLocked("out");
+        try std.testing.expectEqual(would_block, blocked.count);
+        try std.testing.expect(!blocked.signal_control);
+
+        carrier.blocked = false;
+        switch (flusher) {
+            // The reactor is not in this turn, so it is told to poll again.
+            .inline_write => try std.testing.expect(state.tryWriteLocked("out").signal_control),
+            .reactor => _ = state.reactLocked(out),
+        }
+        try std.testing.expectEqual(@as(?c_short, in), state.pollInterestLocked());
+    }
+}

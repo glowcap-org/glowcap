@@ -16,22 +16,28 @@ pub fn State(comptime Runtime: type) type {
         route_id: u64,
         io_mutex: net.sync.SpinLock = .{},
         stopped: std.atomic.Value(bool) = .init(false),
-        closed: std.atomic.Value(bool) = .init(false),
-        failed: std.atomic.Value(bool) = .init(false),
-        retired: std.atomic.Value(bool) = .init(false),
+        /// The reactor takes exclusive ownership of raw and failure while
+        /// joining. Driver calls check this phase under io_mutex.
+        io_state: enum { live, failed, joining, closed } = .live,
+        /// Under the runtime lock. No reactor poll still borrows this listener.
+        retired: bool = false,
         events: std.atomic.Value(u32) = .init(0),
-        failure_mutex: net.sync.SpinLock = .{},
+        /// False from a published ACCEPT until the driver's next
+        /// `finish_accept`, so an arrival it has not taken cannot wake the
+        /// reactor again. A failed listener stays disarmed.
+        accept_armed: std.atomic.Value(bool) = .init(true),
         failure: ?foundation.FailureChain = null,
 
+        /// Whether the reactor polls this listener's readiness now.
+        pub fn polled(self: *const Self) bool {
+            return !self.stopped.load(.acquire) and self.accept_armed.load(.acquire);
+        }
+
         pub fn noteFailure(self: *Self, later: foundation.FailureChain) void {
-            self.failure_mutex.lock();
-            defer self.failure_mutex.unlock();
             foundation.latchFailure(&self.failure, later);
         }
 
         pub fn claimFailure(self: *Self) ?foundation.FailureChain {
-            self.failure_mutex.lock();
-            defer self.failure_mutex.unlock();
             const failure = self.failure;
             self.failure = null;
             return failure;
@@ -39,9 +45,8 @@ pub fn State(comptime Runtime: type) type {
     };
 }
 
-pub fn Setup(comptime Runtime: type, comptime Listener: type) type {
+pub fn Setup(comptime Listener: type) type {
     return struct {
-        runtime: *Runtime,
         raw: ?net.relay.RawListener,
         route_id: u64,
         state: Phase = .running,
@@ -49,6 +54,6 @@ pub fn Setup(comptime Runtime: type, comptime Listener: type) type {
         listener: ?*Listener = null,
         announced: bool = false,
 
-        pub const Phase = enum { running, succeeded, failed, cancelled, retired };
+        pub const Phase = enum { running, succeeded, cancelled, retired };
     };
 }

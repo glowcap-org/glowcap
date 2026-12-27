@@ -291,7 +291,7 @@ const registered = [_]Table{
     },
     .{
         .file = "c_abi/net_transport/relay/runtime/mod.zig",
-        .name = "by_id",
+        .name = "connections",
         .owner = "Connection ids minted by one relay runtime and returned only through handles from that same provider lease.",
         .epoch = "Monotonic and never reused during the runtime lifetime, so stale readiness or handles cannot resolve to a replacement connection.",
     },

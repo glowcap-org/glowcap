@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- Multiplexed transport providers must hold connection events until `finish_connect`, `finish_accept` or `claim_external` gives the driver the connection ID. An early event could end unrelated sessions on the same loop.
 - Programs embedding glowcap should review [signal handling](docs/c-sdk.md#signals). The I/O backends leave SIGIO and SIGPIPE handlers installed for the life of the process. Restoring them after one backend closed could terminate a program still using another.
 - **Breaking (Rust)** Pass `&reference` to `session.release` so you can retry a refusal. After the session closes, use `host.release(&reference)`.
 - **Breaking (Racket)** A refused `session-release!` or `host-release-reference!` now raises and leaves the reference with you. Retry transient refusals on the original Host.
@@ -162,6 +163,9 @@ Releases before 0.1.10 are in the
 ### Fixed
 
 - A refused connection no longer stops other sessions when its close fails. The driver reports that failure to the unhandled-failure observer. A provider contract violation still stops the loop.
+- The relay stops polling for input while output is blocked. When a listener turns away a connection before its first read or write, the relay releases it immediately.
+- The relay sleeps while an arrival or input waits for the driver. Cancelling a dial can no longer leave the relay polling a freed connection.
+- When the relay thread fails, closing a connection or stopping a listener reports the failure and new work is refused. Listener shutdown no longer holds the lock other relay calls need.
 - Host and driver operations that require the owning thread now check it on reads and during callbacks too. A wrong thread gets `GLOWCAP_ERR_INVALID_ARGUMENT` with `WrongThread` in the diagnostic. `glowcap_host_session_is_open` returns zero.
 - Once all calls have returned, another thread may call `glowcap_driver_release` to tear down the loop. If a live attachment prevents release, the driving thread keeps ownership. A finalizer can therefore clean up after the driving thread exits.
 - Releasing a TCP, in-process or onion handle now waits until the last foreign call finishes using it. Previously, that call could still touch memory the releasing thread had freed.

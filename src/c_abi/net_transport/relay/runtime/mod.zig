@@ -96,11 +96,11 @@ pub const Payload = struct {
 const ConnState = connection_state.State;
 
 const ListenerState = listener_state.State(MultiplexedRuntime);
-const ListenerSetup = listener_state.Setup(MultiplexedRuntime, ListenerState);
+const ListenerSetup = listener_state.Setup(ListenerState);
 
 const DialState = dial_state.State(MultiplexedRuntime, Profile, ConnState);
 
-const PollSubject = reactor_state.PollSubject(ListenerSetup, ListenerState, ConnState);
+const PollSubject = reactor_state.PollSubject(ListenerSetup, ListenerState);
 
 /// The relay rendezvous route is keyed by durable designator, not channel
 /// profile, so one runtime owns one logical listener route at a time.
@@ -111,7 +111,6 @@ const Reactor = reactor.Machine(
     DialState,
     ListenerSetup,
     ListenerState,
-    ConnState,
     EV_ACCEPT,
     EV_CLOSED,
     EV_LISTEN,
@@ -134,12 +133,13 @@ const MultiplexedRuntime = struct {
     thread: ?std.Thread = null,
     stopping: std.atomic.Value(bool) = .init(false),
     failures: failure_state.State = .{},
+    /// Under mutex, the reactor has handed its terminal cause to every connection.
+    terminal_dispatched: bool = false,
     mutex: net.sync.SpinLock = .{},
     listener: ListenerSlot = .empty,
     next_connection: u64 = 1,
     jobs: std.ArrayList(*DialState) = .empty,
-    connections: std.ArrayList(*ConnState) = .empty,
-    by_id: std.AutoHashMap(u64, *ConnState),
+    connections: std.array_hash_map.Auto(u64, *ConnState) = .empty,
     pollfds: std.ArrayList(std.posix.pollfd) = .empty,
     subjects: std.ArrayList(PollSubject) = .empty,
 
@@ -157,9 +157,7 @@ const MultiplexedRuntime = struct {
             .control_wake = control_wake,
             .ready_wake = ready_wake,
             .tasks = undefined,
-            .by_id = std.AutoHashMap(u64, *ConnState).init(payload.allocator),
         };
-        errdefer self.by_id.deinit();
         self.tasks.init(self.io) catch return error.ConcurrencyUnavailable;
         errdefer self.tasks.join();
         self.thread = std.Thread.spawn(.{}, Reactor.main, .{self}) catch
@@ -167,8 +165,13 @@ const MultiplexedRuntime = struct {
     }
 
     pub fn deinit(self: *MultiplexedRuntime) ?foundation.FailureChain {
-        self.retireConnections();
+        // Seal admission under the same lock a dial takes to publish its
+        // connection. The reactor already drives all close deadlines. Its
+        // thread join is the barrier for this final batch too.
+        self.mutex.lock();
         self.stopping.store(true, .release);
+        for (self.connections.values()) |conn| conn.release_requested.store(true, .release);
+        self.mutex.unlock();
         self.signalControl();
         if (self.thread) |thread| {
             thread.join();
@@ -188,17 +191,13 @@ const MultiplexedRuntime = struct {
         switch (self.listener) {
             .empty => {},
             .starting => |setup| {
-                var failure = setup.failure;
-                if (Reactor.destroyListenerSetup(self, setup)) |cleanup| {
-                    if (failure) |*first| first.noteChain(cleanup) else failure = cleanup;
-                }
-                if (failure) |reported| self.noteCleanupFailure(reported);
+                if (Reactor.destroyListenerSetup(self, setup)) |failure| self.noteCleanupFailure(failure);
             },
             .active => |listener| if (Reactor.destroyListener(self, listener)) |failure|
                 self.noteCleanupFailure(failure),
         }
         self.listener = .empty;
-        for (self.connections.items) |conn| {
+        for (self.connections.values()) |conn| {
             conn.closeAndRetain();
             if (conn.claimFailure()) |failure| self.noteCleanupFailure(failure);
             self.allocator.destroy(conn);
@@ -209,44 +208,11 @@ const MultiplexedRuntime = struct {
 
         self.jobs.deinit(self.allocator);
         self.connections.deinit(self.allocator);
-        self.by_id.deinit();
         self.pollfds.deinit(self.allocator);
         self.subjects.deinit(self.allocator);
         self.ready_wake.deinit();
         self.control_wake.deinit();
         return self.failures.releaseOutcome();
-    }
-
-    /// Transfer every admitted connection to the reactor and wait for their
-    /// close transactions together. Each connection owns its own deadline, so
-    /// one stalled peer cannot serialize or strand the others. A terminal
-    /// reactor failure already owns every connection's exact consequence and
-    /// ends this wait. The abortive cleanup below is the final fallback.
-    fn retireConnections(self: *MultiplexedRuntime) void {
-        self.mutex.lock();
-        for (self.connections.items) |conn| {
-            if (!conn.release_requested.swap(true, .acq_rel))
-                _ = conn.events.fetchAnd(0, .acq_rel);
-        }
-        self.mutex.unlock();
-        self.signalControl();
-
-        while (!self.hasTerminalFailure()) {
-            self.mutex.lock();
-            var joined = true;
-            for (self.connections.items) |conn| {
-                if (!conn.release_complete.load(.acquire)) {
-                    joined = false;
-                    break;
-                }
-            }
-            self.mutex.unlock();
-            if (joined) return;
-            std.Io.sleep(self.io, .fromMilliseconds(1), .real) catch |err| {
-                self.noteFailure(err);
-                return;
-            };
-        }
     }
 
     pub fn resident(self: *MultiplexedRuntime, profile: Profile) *net.relay.Resident {
@@ -275,6 +241,12 @@ const MultiplexedRuntime = struct {
         return self.failures.hasTerminal();
     }
 
+    /// True once release began or the reactor's terminal failure ended it.
+    /// Either way nothing would poll a new dial, listener, or connection.
+    pub fn refusesWork(self: *const MultiplexedRuntime) bool {
+        return self.stopping.load(.acquire) or self.hasTerminalFailure();
+    }
+
     pub fn signalReady(self: *MultiplexedRuntime) void {
         _ = self.ready_wake.nudge() catch {
             self.noteFailure(error.WakeNudgeFailed);
@@ -282,20 +254,42 @@ const MultiplexedRuntime = struct {
     }
 
     pub fn addConnectionLocked(self: *MultiplexedRuntime, conn: *ConnState) !u64 {
-        if (self.stopping.load(.acquire)) return error.Closing;
+        if (self.refusesWork()) return error.Closing;
         if (self.next_connection == std.math.maxInt(u64)) return error.Closing;
         const id = self.next_connection;
         self.next_connection += 1;
         conn.id = id;
-        try self.connections.append(self.allocator, conn);
-        errdefer _ = self.connections.pop();
-        try self.by_id.put(id, conn);
-        if (conn.events.load(.acquire) != 0) self.signalReady();
+        try self.connections.putNoClobber(self.allocator, id, conn);
         return id;
     }
 
-    pub fn findConnectionLocked(self: *MultiplexedRuntime, id: u64) ?*ConnState {
-        return self.by_id.get(id);
+    /// Only the reactor can name a connection before finish_connect or
+    /// finish_accept gives its id to the driver.
+    pub fn driverConnectionLocked(self: *MultiplexedRuntime, id: u64) ?*ConnState {
+        const conn = self.connections.get(id) orelse return null;
+        return if (conn.claim != .unclaimed) conn else null;
+    }
+
+    /// Take the I/O lock while the table still owns the connection. Both
+    /// cancellation and release join that lock under the runtime lock.
+    /// After release completes only conn_close may collect the result.
+    /// Only a driver read or write turns an untouched arrival active.
+    pub fn lockConnectionIo(
+        self: *MultiplexedRuntime,
+        id: u64,
+        comptime purpose: enum { transfer, take_failure, reactor },
+    ) ?*ConnState {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        const conn = switch (purpose) {
+            .transfer, .take_failure => self.driverConnectionLocked(id),
+            .reactor => self.connections.get(id),
+        } orelse return null;
+        if (conn.release_complete) return null;
+        if (purpose == .reactor and (conn.release_requested.load(.acquire) or conn.closed.load(.acquire))) return null;
+        if (purpose == .transfer and conn.claim == .arrival) conn.claim = .active;
+        conn.io_mutex.lock();
+        return conn;
     }
 
     pub fn completeDial(self: *MultiplexedRuntime, job: *DialState, failure: net.netlayer.DialFailure) void {
@@ -343,13 +337,12 @@ const MultiplexedRuntime = struct {
             return .{ .failed = failure };
         };
         setup.* = .{
-            .runtime = self,
             .raw = raw,
             .route_id = route_id,
         };
 
         self.mutex.lock();
-        if (self.stopping.load(.acquire) or self.listener != .empty) {
+        if (self.refusesWork() or self.listener != .empty) {
             self.mutex.unlock();
             var failure = net.netlayer.ListenFailure.init(error.BindFailed);
             if (Reactor.destroyListenerSetup(self, setup)) |cleanup| failure.noteChain(cleanup);
@@ -377,18 +370,16 @@ const MultiplexedRuntime = struct {
             self.mutex.unlock();
             return .{ .failed = .init(error.BindFailed) };
         }
-        if (setup.state == .running) {
+        if (setup.state == .running or setup.state == .cancelled) {
             setup.state = .cancelled;
             self.mutex.unlock();
             self.signalControl();
             return .{ .failed = .init(error.BindFailed) };
         }
         if (setup.state != .succeeded) {
-            var failure = setup.failure orelse net.netlayer.ListenFailure.init(error.BindFailed);
             self.listener = .empty;
             self.mutex.unlock();
-            if (Reactor.destroyListenerSetup(self, setup)) |cleanup| failure.noteChain(cleanup);
-            return .{ .failed = failure };
+            return .{ .failed = Reactor.destroyListenerSetup(self, setup) orelse .init(error.BindFailed) };
         }
         const listener = setup.listener orelse {
             self.listener = .empty;
@@ -414,25 +405,20 @@ const MultiplexedRuntime = struct {
                     return null;
                 }
                 if (setup.state == .retired) {
-                    const failure = setup.failure;
                     self.listener = .empty;
                     self.mutex.unlock();
-                    self.allocator.destroy(setup);
-                    return failure;
+                    return Reactor.destroyListenerSetup(self, setup);
                 }
                 setup.state = .cancelled;
             },
             .active => |listener| {
-                if (listener.route_id != route_id or !listener.retired.load(.acquire)) {
+                if (listener.route_id != route_id or !listener.retired or !listener.stopped.load(.acquire)) {
                     self.mutex.unlock();
                     return null;
                 }
-                const failure = listener.claimFailure();
                 self.listener = .empty;
                 self.mutex.unlock();
-                model.freePeerLocator(self.allocator, listener.locator);
-                self.allocator.destroy(listener);
-                return failure;
+                return Reactor.destroyListener(self, listener);
             },
             .empty => {},
         }
@@ -445,12 +431,10 @@ const MultiplexedRuntime = struct {
         self.mutex.lock();
         switch (self.listener) {
             .active => |active| if (active == listener) {
-                if (listener.retired.load(.acquire)) {
-                    const failure = listener.claimFailure();
+                if (listener.retired) {
                     self.listener = .empty;
                     self.mutex.unlock();
-                    model.freePeerLocator(self.allocator, listener.locator);
-                    self.allocator.destroy(listener);
+                    const failure = Reactor.destroyListener(self, listener);
                     return if (failure) |reported| .{ .failed = .{ .chain = reported } } else .complete;
                 }
                 _ = listener.stopped.swap(true, .acq_rel);
@@ -470,7 +454,6 @@ const MultiplexedProjection = multiplexed_projection.Projection(
     MultiplexedRuntime,
     ListenerState,
     ConnState,
-    Reactor.failRuntime,
 );
 
 fn providerSameConfiguration(ctx: ?*anyopaque, other_ctx: ?*anyopaque) callconv(.c) u8 {
