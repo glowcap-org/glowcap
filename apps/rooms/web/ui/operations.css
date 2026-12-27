@@ -174,7 +174,6 @@
 	min-height: 0;
 	overflow: auto;
 	overscroll-behavior: contain;
-	padding: var(--gap-section);
 }
 .chunk-loading-page .well,
 .chunk-loading-catalog .well {
@@ -190,9 +189,8 @@
 /* ── The Operations surface ──────────────────────────────────────────────
    /ops stands in the shell's content cell, where the conversation stands:
    the rail, the topbar, and Settings stay up, and the way back is the rail
-   itself. The surface scrolls as one column over the page's own ground, the
-   pane navigation when more than one capability is held, then one
-   raised card per ask or pane. */
+   itself. The way between panes stands in the topbar (topbar.css), and the
+   surface scrolls under it as one column over the page's own ground. */
 .ops-main {
 	min-height: 0;
 	overflow-y: auto;
@@ -200,128 +198,21 @@
 	-webkit-overflow-scrolling: touch;
 	display: flex;
 	flex-direction: column;
-	/* The capability navigation responds to the content cell, not the browser:
-	   the members rail may take a column without changing the viewport. */
+	/* The panes respond to the content cell, not the browser: the members rail
+	   may take a column without changing the viewport. */
 	container-type: inline-size;
 }
-/* Operations panes are bookmarkable addresses, so this is a nav rather than
-   the Settings dialog's segmented Tabs control. Every pane fits as one calm
-   destination when there is room, then the row reflows as the content cell
-   narrows. Every destination stays visible and word-sized. */
-.ops-nav {
-	flex: none;
-	display: grid;
-	grid-template-columns: repeat(6, minmax(0, 1fr));
-	gap: var(--gap-line);
-	width: min(960px, calc(100% - 32px));
-	box-sizing: border-box;
-	margin: 14px auto 0;
-	padding: 4px;
-	position: sticky;
-	top: 10px;
-	z-index: 4;
-	border: 1px solid var(--rule);
-	border-radius: var(--radius-well);
-	background: var(--paper);
-	box-shadow: inset 0 1px 2px var(--shadow-sm-color), var(--shadow-sm);
-}
-/* One address is a bar with one tab across it, not a sixth of a bar with five
-   empty sixths beside it. Every count names its own tracks, because the base
-   six is the full set and nothing else divides into it evenly. */
-.ops-nav[data-count="1"] {
-	grid-template-columns: minmax(0, 1fr);
-}
-.ops-nav[data-count="2"] {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.ops-nav[data-count="3"] {
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.ops-nav[data-count="4"] {
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.ops-nav[data-count="5"] {
-	grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-.ops-nav-item {
-	min-width: 0;
-	min-height: var(--control-h);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	box-sizing: border-box;
-	padding: 6px 8px;
-	border-radius: calc(var(--radius-well) - 3px);
-	color: var(--ink-soft);
-	font-size: var(--type-ui);
-	font-weight: 700;
-	line-height: 1.15;
-	text-align: center;
-	text-decoration: none;
-	overflow-wrap: anywhere;
-	transition: color var(--motion-state) ease, background-color var(--motion-state) ease, box-shadow
-		var(--motion-state) ease;
-}
-.ops-nav-item.here {
-	color: color-mix(in srgb, var(--accent-ink) 70%, var(--ink));
-	font-weight: 800;
-	background: color-mix(in srgb, var(--accent) 28%, var(--paper-raised));
-	box-shadow: var(--shadow-sm), 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
-}
-@media (hover: hover) {
-	.ops-nav-item:hover:not(.here) {
-		color: var(--ink);
-		background: var(--hover);
-	}
-}
-.ops-nav-item:focus-visible {
-	outline-offset: 1px;
-}
-@container (max-width: 820px) {
-	.ops-nav[data-count="4"] {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-	.ops-nav[data-count="6"] {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-	}
-	/* Five across three columns would end on two tabs and an empty third,
-	   which reads as a tab that failed to draw rather than as the end of the
-	   list. Six tracks say thirds and halves at once: three tabs of two
-	   tracks, then two of three that finish the row. */
-	.ops-nav[data-count="5"] {
-		grid-template-columns: repeat(6, minmax(0, 1fr));
-	}
-	.ops-nav[data-count="5"] > * {
-		grid-column: span 2;
-	}
-	.ops-nav[data-count="5"] > :nth-child(n + 4) {
-		grid-column: span 3;
-	}
-}
-@container (max-width: 430px) {
-	.ops-nav[data-count="3"],
-	.ops-nav[data-count="5"],
-	.ops-nav[data-count="6"] {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-	/* Two columns put the wider rule above back on one track each. */
-	.ops-nav[data-count="5"] > *,
-	.ops-nav[data-count="5"] > :nth-child(n + 4) {
-		grid-column: auto;
-	}
-	/* An odd count ends on a tab alone beside a hole. It takes the row. */
-	.ops-nav[data-count="3"] > :last-child,
-	.ops-nav[data-count="5"] > :last-child {
-		grid-column: 1 / -1;
-	}
-}
-/* The same width as the chooser above it, said the same way, so the column
-   below a tab lines up with the tab rather than sitting a margin inside it. */
-.ops-page-body {
-	width: min(960px, calc(100% - 32px));
+/* One centered column with the header's own padding as its gutter. What stands
+   in for the surface while its code loads takes the same column, so the pane
+   arrives where its placeholder was. */
+.ops-page-body,
+.chunk-loading-page {
+	width: min(960px, calc(100% - 40px));
 	margin-inline: auto;
 	box-sizing: border-box;
-	padding: 16px 0 32px;
+	padding: var(--gap-section) 0 32px;
+}
+.ops-page-body {
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-group);
@@ -383,14 +274,8 @@
 	.ops-card {
 		padding: 12px;
 	}
-	/* Both, together, because the chooser and the column under it are one
-	   edge to a reader. */
-	.ops-nav,
 	.ops-page-body {
 		width: calc(100% - 16px);
-	}
-	.ops-nav {
-		margin-top: 10px;
 	}
 }
 

@@ -27,7 +27,7 @@ import { addCapability, removeCapability, savedCapabilityNames, takeCapability }
 import { runPeeringScene } from "./operations_peering.ts";
 import { takeAndInspectDiagnostics } from "./operations_diagnostics.ts";
 import * as archiveOffline from "./archive_offline.ts";
-import { opsDiagnosticsLabel, opsListenersLabel } from "../../lib/text/ops_catalog.ts";
+import { opsDiagnosticsLabel, opsListenersLabel, opsPaneListeners } from "../../lib/text/ops_catalog.ts";
 import { namedDirectRow, namedRoomRow } from "../support/conversation_row.ts";
 import { roomsLocator } from "../../lib/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
@@ -285,6 +285,7 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 		fail("standing on operations still marks a room selected in the rail");
 	}
 	if (await tab.$("#opsNav") !== null) fail("one held capability still drew pane navigation");
+	if (await tab.textContent("#opsPaneName") !== opsPaneListeners) fail("the header does not name the one held pane");
 	if (await tab.$("#capabilityValueUri") !== null) fail("a held pane still carried the bundle value editor");
 	await tab.waitForSelector("#listenersList");
 	const shown = await tab.evaluate(() => {

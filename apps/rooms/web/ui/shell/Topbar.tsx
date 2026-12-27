@@ -1,7 +1,7 @@
 // The header over the conversation: where you are, what kind of line it is, and
 // the controls that act on it. Standing on /ops it keeps its shell duties,
-// the rail toggle and Settings, and wears the operations title instead of a
-// conversation's.
+// the rail toggle and Settings, and wears the operations title and the way
+// between panes instead of a conversation's.
 //
 // Every word and every pressed-state here is derived from the conversation on
 // screen. A header that several functions each set part of ends up with one of
@@ -35,6 +35,7 @@ import { Icon } from "../icons.tsx";
 import { roomMarkGlyph } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { IconButton } from "../IconButton.tsx";
+import { OpsPlace } from "../ops/Nav.tsx";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -97,7 +98,7 @@ function TopbarPane(
 		canInteract: boolean;
 		conv: Conv | null;
 		/** Standing on /ops: the bar keeps its shell controls and wears the
-		 * operations title. */
+		 * operations title, with the panes beside it. */
 		ops: boolean;
 		online: boolean;
 		mobile: boolean;
@@ -143,7 +144,7 @@ function TopbarPane(
 	);
 	if (ops) {
 		return (
-			<header className="topbar">
+			<header className="topbar ops-bar">
 				{
 					/* The plain word, in the conversation title's own chip: a
 				    conversation title carries no product logo, and the rail
@@ -155,6 +156,9 @@ function TopbarPane(
 						<span id="operationsTitle" data-arrival="fade">{operationsTitle}</span>
 					</span>
 				</h1>
+				<GoesWithPage value>
+					<OpsPlace />
+				</GoesWithPage>
 				<span className="spacer" />
 				{settings}
 			</header>
