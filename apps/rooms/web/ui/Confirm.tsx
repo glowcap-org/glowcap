@@ -22,7 +22,7 @@
 // here rather than closing the card the question sits in, and keeping hands
 // focus back to the act that asked, which is where the reader was.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
 import { focusHomeOf, returnFocus } from "./focus.ts";
 
@@ -80,18 +80,30 @@ export function Confirm(
 	useEffect(() => {
 		if (focusOnMount) keepButton.current?.focus();
 	}, [focusOnMount]);
-	// However the question ends, focus does not end with it. The frame lets the
-	// control that asked come back first.
+	// However the question ends, the focus it held does not end with it. Read
+	// as the question leaves, while it is still on the page: focus a reader took
+	// elsewhere stays theirs. The frame lets the control that asked come back.
+	const question = useRef<HTMLDivElement>(null);
 	const gone = useRef(onOpenerGone);
 	gone.current = onOpenerGone;
-	useEffect(() => () => {
-		requestAnimationFrame(() => {
-			if (!returnFocus(home)) gone.current?.();
-		});
+	const declined = useRef(false);
+	useLayoutEffect(() => {
+		const leaving = question.current;
+		return () => {
+			const active = document.activeElement;
+			if (active !== null && active !== document.body && leaving?.contains(active) !== true) return;
+			requestAnimationFrame(() => {
+				if (!returnFocus(home, declined.current)) gone.current?.();
+			});
+		};
 	}, [home]);
-	const back = onKeep;
+	const back = () => {
+		declined.current = true;
+		onKeep();
+	};
 	return (
 		<div
+			ref={question}
 			id={id}
 			className="confirm"
 			data-tone={tone}

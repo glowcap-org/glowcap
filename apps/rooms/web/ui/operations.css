@@ -385,6 +385,11 @@
 	letter-spacing: 0;
 	justify-content: center;
 }
+/* What listens for a list's rows leaving draws no box of its own. */
+.ops-rows {
+	display: contents;
+}
+
 /* Within a section, rows that are all one kind stand under that kind's name.
    The heading is quieter than the section's own title, so a reader still
    reads the page as sections first and kinds inside them. */

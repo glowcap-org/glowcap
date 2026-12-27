@@ -39,15 +39,22 @@ function controlIn(row: Element | null): Element | null {
 	return row?.isConnected ? row.querySelector("button:not(:disabled), a[href]") : null;
 }
 
-/** Puts focus back if it fell to the document, and says whether it landed. */
-export function returnFocus({ opener, row, beside, title }: FocusHome): boolean {
+/** Whether `target` took focus. */
+function lands(target: Element | null | undefined): boolean {
+	if (!(target instanceof HTMLElement) || !target.isConnected || target.matches(":disabled")) return false;
+	target.focus();
+	return document.activeElement === target;
+}
+
+/** Puts focus back after the question that held it left, and says whether it
+ * is placed. A reader who `declined` goes back to the control that asked,
+ * over wherever its site parked focus as the question left. Any other ending
+ * leaves focus its site placed, and takes focus left on the document to that
+ * control, its row, the row beside it, then the title. */
+export function returnFocus({ opener, row, beside, title }: FocusHome, declined: boolean): boolean {
 	const active = document.activeElement;
-	if (active !== null && active !== document.body) return true;
-	const live = opener?.isConnected ? opener : opener?.id ? document.getElementById(opener.id) : null;
-	for (const target of [live, controlIn(row), controlIn(beside), title]) {
-		if (!(target instanceof HTMLElement) || !target.isConnected || target.matches(":disabled")) continue;
-		target.focus();
-		if (document.activeElement === target) return true;
-	}
-	return false;
+	const placed = active !== null && active !== document.body;
+	const asked = opener?.isConnected ? opener : opener?.id ? document.getElementById(opener.id) : null;
+	if ((declined || !placed) && lands(asked)) return true;
+	return placed || [controlIn(row), controlIn(beside), title].some((target) => lands(target));
 }
