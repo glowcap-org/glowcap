@@ -423,8 +423,8 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
-/* The host's commands, one to a step. A command breaks between its words, and
-   only the version it names breaks inside itself. */
+/* The host's commands, one to a step. A command breaks at its spaces and
+   hyphens, and anywhere only when one word is wider than the field. */
 .deployment-change {
 	display: grid;
 	gap: var(--gap-group);

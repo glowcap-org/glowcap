@@ -71,9 +71,7 @@ function SubjectRow({ subject, quiet, detail }: { subject: Subject; quiet: boole
 	);
 }
 
-export function Saved(
-	{ groups, target, generation }: { groups: readonly Branch[]; target: Target; generation?: string },
-) {
+export function Saved({ groups, target }: { groups: readonly Branch[]; target: Target }) {
 	return (
 		<>
 			{inventory(groups).map(({ key, title, subjects, asSaved, unchecked, quiet }) => (
@@ -111,7 +109,7 @@ export function Saved(
 						>{JSON.stringify(target, null, 2)}</pre>
 					)}
 				</Fold>
-				{generation && <Change generation={generation} />}
+				<Change />
 			</Section>
 		</>
 	);

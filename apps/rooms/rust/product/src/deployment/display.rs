@@ -7,6 +7,7 @@ use plan::{Item, Plan, Section};
 use serde_json::{Map, Value};
 use std::{
 	io::{self, Write},
+	path::Path,
 	time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -48,12 +49,18 @@ fn label(key: &str, target: &Value) -> String {
 	key.to_owned()
 }
 
-pub fn print(report: &Value) -> io::Result<()> {
+/// `root` names the deployment in the command that applies the plan.
+pub fn print(report: &Value, root: &Path) -> io::Result<()> {
 	let out = io::stdout().lock();
 	let width = rustix::termios::tcgetwinsize(&out)
 		.map(|size| usize::from(size.ws_col))
 		.unwrap_or(80);
-	write(out, report, width.clamp(24, 100))
+	write(out, report, root, width.clamp(24, 100))
+}
+
+/// One shell word, whatever the path holds.
+fn quoted(text: &str) -> String {
+	format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 // Wrap prose at word boundaries. Never split a name or confirmation digest.
@@ -148,7 +155,7 @@ fn memberships(
 	Ok(())
 }
 
-fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
+fn write(mut out: impl Write, report: &Value, root: &Path, width: usize) -> io::Result<()> {
 	let cached = report["updated"].as_u64();
 	if let Some(updated) = cached {
 		let age = SystemTime::now()
@@ -271,10 +278,11 @@ fn write(mut out: impl Write, report: &Value, width: usize) -> io::Result<()> {
 		}
 		writeln!(
 			out,
-			"\nApply this plan with configure{} --apply --confirm {digest}",
+			"\nApply every change in this plan:\nglowcap apps rooms deployment configure --dir {}{} --apply --confirm {digest}",
+			quoted(&root.to_string_lossy()),
 			report["node"]
 				.as_str()
-				.map(|n| format!(" --node {n}"))
+				.map(|n| format!(" --node {}", quoted(n)))
 				.unwrap_or_default()
 		)?;
 	}

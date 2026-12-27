@@ -3,7 +3,7 @@ use serde_json::json;
 
 fn render(report: &Value) -> String {
 	let mut out = Vec::new();
-	write(&mut out, report, 40).unwrap();
+	write(&mut out, report, Path::new("/srv/pat's rooms"), 40).unwrap();
 	String::from_utf8(out).unwrap()
 }
 
@@ -136,4 +136,14 @@ fn removal_distinguishes_an_absent_bot_from_one_awaiting_the_host() {
 	let text = render(&report);
 	assert!(text.contains("Needs attention (1)\n  Bot old\n    Run configure --remove old"));
 	assert!(text.contains("Confirmed absent (1)\n  Bot gone"));
+}
+
+#[test]
+fn the_command_that_applies_a_plan_can_be_pasted_as_printed() {
+	let shown = render(
+		&json!({"summary":"Review pending changes.", "node":"room/my room", "confirm":"abc", "conditions":{"owner":{"status":"pending"}}}),
+	);
+	assert!(shown.contains(
+		r"glowcap apps rooms deployment configure --dir '/srv/pat'\''s rooms' --node 'room/my room' --apply --confirm abc"
+	));
 }

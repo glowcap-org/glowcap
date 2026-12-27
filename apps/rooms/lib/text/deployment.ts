@@ -3,7 +3,8 @@ import { opsPageDeployment } from "./ops_catalog.ts";
 
 export const deploymentLead =
 	"The rooms and bots this host is set up to run, what has changed since, and the repairs you can approve.";
-const configure = 'glowcap apps rooms deployment configure --dir "$PWD"';
+const rooms = "glowcap apps rooms deployment";
+const configure = `${rooms} configure --dir "$PWD"`;
 export const deployment = {
 	title: opsPageDeployment,
 	report: "the deployment report",
@@ -12,7 +13,7 @@ export const deployment = {
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
-	host: "Only the host can stop this bot. The last step under Saved configuration shows how.",
+	host: "This page can’t stop a bot. The last step under Saved configuration shows how.",
 	waiting: "Waiting for the host to accept the request.",
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
@@ -59,21 +60,20 @@ export const deployment = {
 	saved: "Saved configuration",
 	change: "Change the configuration",
 	changeWhere:
-		"This page can restore what is saved. To save something different, run these on the host, in the deployment directory.",
-	changeSteps: (generation: string) => [
+		"This page can restore what is saved. To save something different, run these on the host, in one terminal, from the deployment directory.",
+	copyCommand: (command: string) => `Copy ${command}`,
+	changeSteps: [
 		{
-			say: "Copy the saved configuration, then edit the copy.",
-			label: "Copy the command that copies the configuration",
-			command: "cp -i baseline.json target.json",
+			say: "Copy the saved configuration and note its version. Then edit the copy.",
+			command:
+				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
 		},
 		{
-			say: "Save your edit. Nothing running changes yet, and the host refuses it if someone saved another version first.",
-			label: "Copy the command that saves your edit",
-			command: `${configure} --register target.json --if-current ${generation}`,
+			say: "Save your edit. Nothing running changes yet. If someone saved another version after you copied yours, the host refuses it.",
+			command: `${configure} --register target.json --if-current "$generation"`,
 		},
 		{
-			say: "Review the changes here once this page shows them. Stopping or removing a bot finishes on the host: this prints the plan, then the command that applies it.",
-			label: "Copy the command that prints the plan",
+			say: "Review the changes on this page after the controller’s next check. To stop or remove a bot, print the plan. If nothing is blocked, the command that applies the whole plan is at the end.",
 			command: configure,
 		},
 	],
@@ -97,7 +97,8 @@ export const deployment = {
 	omitted: "This managed bot is missing from the target. On the host, review removal or use --unmanage to keep it.",
 	absent: "Absent",
 	offline: "Offline",
-	removal: "The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data.",
+	removal:
+		"The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data. The last step under Saved configuration prints it.",
 	forget: "The bot is gone. Apply the plan on the host to clear its management record.",
 	removalDone: "The local bot is gone. Independently issued access and backups can still exist.",
 	access: "Session access",
