@@ -1,9 +1,9 @@
 /* The Operations surface and its panes: the control that opens it from the
-   Settings head, the shared pane rhythm, the pane navigation, and the table
-   the diagnostics pane draws. Settings owns the toggles that take these
-   capabilities. The panes' entries, fields, confirms, and action rows are the
-   shared form vocabulary in forms.css, standing on the card plane declared in
-   plane.css and worn by modal cards and /ops cards alike.
+   Settings head, the shared pane rhythm, and the table the diagnostics pane
+   draws. Settings owns the toggles that take these capabilities. The panes'
+   entries, fields, confirms, and action rows are the shared form vocabulary in
+   forms.css, standing on the card plane declared in plane.css and worn by
+   modal cards and /ops cards alike.
 
 /* The Operations control leads the toggle row from the left, apart from the
    window toggles at its end: it opens a layer about the server rather than
@@ -174,6 +174,13 @@
 	min-height: 0;
 	overflow: auto;
 	overscroll-behavior: contain;
+}
+/* It stands outside the surface whose width the panes answer to. A phone gives
+   that surface the whole window, so the window answers for it here. */
+@media (max-width: 430px) {
+	.chunk-loading-page.chunk-loading {
+		width: calc(100% - 16px);
+	}
 }
 .chunk-loading-page .well,
 .chunk-loading-catalog .well {

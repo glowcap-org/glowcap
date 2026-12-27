@@ -156,9 +156,7 @@ function TopbarPane(
 						<span id="operationsTitle" data-arrival="fade">{operationsTitle}</span>
 					</span>
 				</h1>
-				<GoesWithPage value>
-					<OpsPlace />
-				</GoesWithPage>
+				<OpsPlace />
 				<span className="spacer" />
 				{settings}
 			</header>

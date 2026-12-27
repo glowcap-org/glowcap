@@ -175,12 +175,10 @@
 }
 
 /* ── The operations header ───────────────────────────────────────────────
-   The title, then the panes. It wraps by its own width rather than the
-   window's, because the rail takes a column without changing the window. */
-.topbar.ops-bar {
+   The title, then the panes. */
+.topbar.ops-bar:has(> .ops-nav) {
 	flex-wrap: wrap;
 	row-gap: var(--gap-row);
-	container: ops-bar / inline-size;
 }
 /* The title keeps to its words at every width, so what follows it stays beside
    it and Settings keeps the far end. */
@@ -242,15 +240,14 @@
 	color: color-mix(in srgb, var(--accent-ink) 70%, var(--ink));
 	font-weight: 800;
 }
-/* Behind every word in the track, so it passes under the ones it crosses. */
+/* The chosen mark, painted in toggles.css. It stands behind every word in the
+   track, so it passes under the ones it crosses. */
 .ops-nav-thumb {
 	position: absolute;
 	inset: 0 auto 0 0;
 	z-index: -1;
 	width: 100%;
 	border-radius: inherit;
-	background: color-mix(in srgb, var(--accent) 28%, var(--paper-raised));
-	box-shadow: var(--shadow-sm), 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
 }
 @media (hover: hover) {
 	.ops-nav-item:hover:not(.here) {
@@ -266,6 +263,9 @@ a.ops-nav-item:focus-visible {
 /* One pane held leaves nothing to choose, so the header says its name. */
 .ops-pane-name {
 	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	padding-inline-start: var(--topbar-gap);
 	border-inline-start: 1px solid var(--rule);
 	color: var(--ink-soft);
@@ -274,8 +274,9 @@ a.ops-nav-item:focus-visible {
 	line-height: 20px;
 }
 /* The panes take a row of their own, the whole width of it, under a title that
-   keeps the first row with Settings. */
-@container ops-bar (max-width: 660px) {
+   keeps the first row with Settings. Every wider window has room for all of
+   them beside the title, with the rail open or away. */
+@media (max-width: 650px) {
 	.ops-nav {
 		order: 1;
 		flex: 1 0 100%;
@@ -283,18 +284,16 @@ a.ops-nav-item:focus-visible {
 	}
 	.ops-nav-item {
 		min-height: var(--control-h);
+		padding-inline: 4px;
 	}
 }
 /* On a phone the column below stands nearer the edge than the header's own
    padding does. The panes reach out to its edges, so the two read as one. */
-@container ops-bar (max-width: 390px) {
+@media (max-width: 430px) {
 	.ops-nav {
 		--ops-nav-reach: calc(var(--rail-pad) + var(--row-pad) - 8px);
 		flex-basis: calc(100% + 2 * var(--ops-nav-reach));
 		max-width: none;
 		margin-inline: calc(-1 * var(--ops-nav-reach));
-	}
-	.ops-nav-item {
-		padding-inline: 4px;
 	}
 }

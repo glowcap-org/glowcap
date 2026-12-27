@@ -1,6 +1,7 @@
 // The complete Operations navigation under its real load: every server
-// capability held together, in the header at a tablet's width and a phone's. Kept apart from the individual panes' product scene so the layout
-// proof and its whole-capability-set cleanup remain one readable subject.
+// capability held together, in the header at a tablet's width and a phone's.
+// Kept apart from the individual panes' product scene so the layout proof and
+// its whole-capability-set cleanup remain one readable subject.
 
 import type { Page } from "playwright";
 import { saveCapabilitySet, savedCapabilityNames } from "./capability_set.ts";

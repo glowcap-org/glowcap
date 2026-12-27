@@ -30,6 +30,32 @@ export function OpsPlace() {
 	return place && <span id="opsPaneName" className="ops-pane-name" data-arrival="fade">{place.pane.label}</span>;
 }
 
+interface Place {
+	left: number;
+	top: number;
+	width: number;
+}
+
+/** The pane the mark is on, and its way there while it travels. */
+interface Mark {
+	on: HTMLElement;
+	travel?: { from: Place; moving: Animation };
+}
+
+function placeOf(item: HTMLElement): Place {
+	return { left: item.offsetLeft, top: item.offsetTop, width: item.offsetWidth };
+}
+
+/** Where the mark is drawn now, which is short of its pane while it travels. A
+ * second press then turns it around from there. */
+function drawnAt({ on, travel }: Mark): Place {
+	const to = placeOf(on);
+	const progress = travel?.moving.effect?.getComputedTiming().progress;
+	if (travel === undefined || progress == null) return to;
+	const between = (part: keyof Place) => travel.from[part] + (to[part] - travel.from[part]) * progress;
+	return { left: between("left"), top: between("top"), width: between("width") };
+}
+
 function OpsNav(
 	{ panes, selected, below, held }: {
 		panes: readonly OpsPaneFace[];
@@ -42,19 +68,23 @@ function OpsNav(
 	const commitments = useCommitments();
 	const navigate = useNavigate();
 	const thumb = useRef<HTMLSpanElement>(null);
-	const stood = useRef<HTMLElement | null>(null);
+	const stood = useRef<Mark | null>(null);
 	// The mark is drawn in the pane it marks, so it needs no measuring to stay
-	// there. It is measured once, to travel from the pane it was on.
+	// there. It is measured once, to travel from where it was drawn.
 	useLayoutEffect(() => {
-		const from = stood.current;
-		const to = thumb.current?.parentElement ?? null;
-		stood.current = to;
-		if (!from?.isConnected || to === null || from === to || still()) return;
-		const across = from.offsetLeft - to.offsetLeft;
-		thumb.current?.animate([
-			{ translate: `${across}px ${from.offsetTop - to.offsetTop}px`, width: `${from.offsetWidth}px` },
-			{ translate: "0 0", width: `${to.offsetWidth}px` },
+		const was = stood.current;
+		const on = thumb.current?.parentElement ?? null;
+		if (on === was?.on) return;
+		stood.current = on && { on };
+		if (on === null || !was?.on.isConnected || still()) return;
+		const from = drawnAt(was);
+		const to = placeOf(on);
+		const across = from.left - to.left;
+		const moving = thumb.current?.animate([
+			{ translate: `${across}px ${from.top - to.top}px`, width: `${from.width}px` },
+			{ translate: "0 0", width: `${to.width}px` },
 		], pace(across));
+		stood.current = { on, travel: moving && { from, moving } };
 	}, [selected]);
 	const prefetchPane = (pane: OpsPaneFace) => {
 		prefetch(() => loadOpsPane(pane.id));

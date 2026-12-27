@@ -72,14 +72,8 @@
 		box-shadow: var(--shadow-sm), 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
 	}
 }
-.tabs-thumb {
-	position: absolute;
-	z-index: 0;
-	top: var(--tabs-pad);
-	bottom: var(--tabs-pad);
-	left: var(--tabs-pad);
-	width: calc((100% - (2 * var(--tabs-pad)) - var(--tabs-gap)) / 2);
-	border-radius: var(--tabs-thumb-r);
+/* The mark on the chosen cell, here and on the Operations tabs in the header. */
+:is(.tabs-thumb, .ops-nav-thumb) {
 	/* The chosen cell wears the switch's own 28% accent wash in light, where
 	   a 15% tint sat too close to the recessed track's tone. Dark keeps the
 	   quieter wash that already stands apart from its deep track. */
@@ -88,6 +82,15 @@
 	   chip standing in the well. Spread on the shadow, not a border, so the
 	   thumb stays the size of the cell it covers. */
 	box-shadow: var(--shadow-sm), 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.tabs-thumb {
+	position: absolute;
+	z-index: 0;
+	top: var(--tabs-pad);
+	bottom: var(--tabs-pad);
+	left: var(--tabs-pad);
+	width: calc((100% - (2 * var(--tabs-pad)) - var(--tabs-gap)) / 2);
+	border-radius: var(--tabs-thumb-r);
 	pointer-events: none;
 	transition: transform var(--motion-travel) var(--ease-travel);
 }
@@ -292,7 +295,8 @@
 		background: SelectedItem;
 	}
 
-	.tab[aria-selected="true"] {
+	.tab[aria-selected="true"],
+	.ops-nav-item.here {
 		border: 2px solid SelectedItem;
 	}
 }
@@ -364,7 +368,7 @@
    arms and this block restores the pair where the function exists.
    Without it, the page keeps its light face everywhere. */
 @supports (color: light-dark(#000, #fff)) {
-	.tabs-thumb {
+	:is(.tabs-thumb, .ops-nav-thumb) {
 		background: light-dark(color-mix(in srgb, var(--accent) 28%, var(--paper-raised)), color-mix(in srgb,
 			var(--accent) 15%, var(--paper-raised)));
 	}
