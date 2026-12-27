@@ -14,5 +14,7 @@ into `../failure_data.ts` and held together by
 
 English is the only locale. Every entry is a typed function or constant, so
 interpolation and plural choice happen inside the catalog, never at a call
-site. A page imports the file that owns its words, and a second locale is a
+site. An entry is a whole sentence or a whole label. Never split one into pieces
+for a component to join around a link, because another language orders them
+differently. Give the link its own complete label beside the sentence. A page imports the file that owns its words, and a second locale is a
 sibling directory with the same exported names.

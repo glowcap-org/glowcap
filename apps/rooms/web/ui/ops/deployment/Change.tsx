@@ -9,26 +9,21 @@ import { Section } from "./parts.tsx";
 
 const SECTION = "deploymentChange";
 
-/** Says which step prints the plan that stops or removes a bot, and goes to
- * it. It is a button because the address's fragment belongs to Rooms' own
- * links. */
+/** Goes to the step that prints the plan, which stops or removes a bot. It is
+ * a button because the address's fragment belongs to Rooms' own links. */
 export function ToPlan() {
 	return (
-		<>
-			{copy.planUnder}
-			<Button
-				variant="link"
-				className="inline-link"
-				onClick={() => {
-					const step = document.querySelector<HTMLElement>(`#${SECTION} li:last-child .copy-field`);
-					step?.focus({ preventScroll: true });
-					step?.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
-				}}
-			>
-				{copy.change}
-			</Button>
-			{copy.planPrints}
-		</>
+		<Button
+			variant="link"
+			className="inline-link"
+			onClick={() => {
+				const step = document.querySelector<HTMLElement>(`#${SECTION} li:last-child .copy-field`);
+				step?.focus({ preventScroll: true });
+				step?.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
+			}}
+		>
+			{copy.toPlan}
+		</Button>
 	);
 }
 

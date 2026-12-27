@@ -72,8 +72,7 @@ export function Plan({ groups, conditions, repair, reviewing, approved, answer }
 													<Reason row={row} />
 													{stop && (
 														<p className="entry-meta">
-															{copy.host}
-															<ToPlan />
+															{copy.host} <ToPlan />
 														</p>
 													)}
 													<Impact rows={affected(row)} />
