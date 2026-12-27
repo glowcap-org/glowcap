@@ -82,7 +82,7 @@ impl Controller {
 				"ok":report["ok"], "converged":report["converged"],
 				"active":report["active"], "receipts":report["receipts"],
 				"target":null, "conditions":{}, "offers":{},
-				"summary":"This plan is too large for the Deployment page. The host administrator can review and apply it."
+				"summary":"This report is too large for the Deployment page. The host administrator can read it with configure."
 			});
 			bytes = serde_json::to_vec(report)?;
 		}

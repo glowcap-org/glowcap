@@ -22,8 +22,9 @@ import { assert, assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };
 
 function fixture() {
+	// A copy, so a test that edits its report leaves the next one's alone.
 	const report = parseReport({
-		...review,
+		...structuredClone(review),
 		revision: "a".repeat(32),
 		updated: 1,
 		summary: "",
@@ -494,10 +495,16 @@ Deno.test("each glowcap call the page gives the host is one the configuration gu
 
 Deno.test("a reader who cannot act on what needs attention is told who can", () => {
 	const report = fixture();
-	const conditions = {
-		...report.conditions,
-		"room/desk": { ...report.conditions["room/desk"], status: "failed" as const, messages: ["Room is gone"] },
-	};
+	// Every check settled but the one in trouble, so the hint answers to it alone.
+	const failing = (key: string, message: string): Report["conditions"] => ({
+		...Object.fromEntries(
+			Object.entries(report.conditions).map((
+				[at, row],
+			) => [at, { ...row, status: "current" as const, messages: [], needs: [] }]),
+		),
+		[key]: { ...report.conditions.owner, status: "failed", messages: [message], needs: [] },
+	});
+	const conditions = failing("room/desk", "Room is gone");
 	const page = (acts: boolean, failed: Report["conditions"] = conditions) =>
 		renderToStaticMarkup(createElement(Plan, {
 			groups: branches(report.target, failed),
@@ -511,10 +518,7 @@ Deno.test("a reader who cannot act on what needs attention is told who can", () 
 	assert(page(false).includes("Room is gone"), "the failed room is not drawn");
 	assert(page(false).includes(copy.lookOnlyProblems), "a diagnostics reader is not told who can act");
 	assert(!page(true).includes(copy.lookOnlyProblems), "an operator is told to find an operator");
-	const stop = {
-		...report.conditions,
-		"stop/off": { ...report.conditions["stop/off"], status: "failed" as const, messages: ["Stop failed"] },
-	};
+	const stop = failing("stop/off", "Stop failed");
 	assert(page(false, stop).includes("Stop failed"), "the failed stop is not drawn");
 	assert(!page(false, stop).includes(copy.lookOnlyProblems), "an operator is named for the host's own work");
 });
