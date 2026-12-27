@@ -175,13 +175,8 @@
 }
 
 /* ── The operations header ───────────────────────────────────────────────
-   The title, then the panes. */
-.topbar.ops-bar:has(> .ops-nav) {
-	flex-wrap: wrap;
-	row-gap: var(--gap-row);
-}
-/* The title keeps to its words at every width, so what follows it stays beside
-   it and Settings keeps the far end. */
+   The title, then the panes. The title keeps to its words at every width, so
+   what follows it stays beside it and Settings keeps the far end. */
 .topbar.ops-bar h1 {
 	flex: none;
 }
@@ -276,6 +271,10 @@ a.ops-nav-item:focus-visible {
    keeps the first row with Settings. Every wider window has room for all of
    them beside the title, with the rail open or away. */
 @media (max-width: 650px) {
+	.topbar.ops-bar:has(> .ops-nav) {
+		flex-wrap: wrap;
+		row-gap: var(--gap-row);
+	}
 	.ops-nav {
 		order: 1;
 		flex: 1 0 100%;

@@ -113,6 +113,27 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 	if (!whole(wide) || !wide?.besideTitle) {
 		fail(`the panes do not stand beside the Operations title: ${JSON.stringify(wide)}`);
 	}
+	// The sidebar narrows the header a frame at a time, past every width between.
+	await tab.setViewportSize({ width: 834, height: 800 });
+	await tab.locator('#roomsRailToggle[data-size="normal"]').waitFor();
+	for (const move of ["first", "second"]) {
+		const heights = await tab.evaluate(async () => {
+			const seen = new Set<number>();
+			const toggle = document.querySelector<HTMLElement>("#roomsRailToggle")!;
+			const was = toggle.getAttribute("aria-expanded");
+			toggle.click();
+			for (const start = performance.now(); performance.now() - start < 600;) {
+				await new Promise(requestAnimationFrame);
+				seen.add(Math.round(document.querySelector(".topbar")!.getBoundingClientRect().height));
+			}
+			const now = document.querySelector("#roomsRailToggle")?.getAttribute("aria-expanded");
+			return { moved: now !== was, seen: [...seen] };
+		});
+		if (!heights.moved || heights.seen.length !== 1) {
+			fail(`the header changed height on the sidebar's ${move} move: ${JSON.stringify(heights)}`);
+		}
+	}
+
 	await tab.setViewportSize({ width: 390, height: 844 });
 	const phone = await placed();
 	if (!whole(phone) || !phone?.underTitle) {
