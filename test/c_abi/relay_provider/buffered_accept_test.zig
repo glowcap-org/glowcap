@@ -13,11 +13,21 @@ const harness = @import("harness.zig");
 fn serveBufferedRegistration(
     io: std.Io,
     server: *std.Io.net.Server,
+    refuse_first: bool,
     replacement_ready: *std.atomic.Value(bool),
     connection_claimed: *std.atomic.Value(bool),
     data_drained: *std.atomic.Value(bool),
     close_answered: *std.atomic.Value(bool),
 ) !void {
+    if (refuse_first) {
+        var refused: ws_relay.Leg = .{ .stream = try server.accept(io), .io = io };
+        refused.wire();
+        defer refused.close();
+        try ws_relay.serveUpgrade(&refused);
+        try ws_relay.writeServerFrame(&refused, .binary, "refused");
+        var buf: [16]u8 = undefined;
+        try std.testing.expectError(error.EndOfStream, ws_relay.readClientFrame(&refused, &buf));
+    }
     var admitted: ws_relay.Leg = .{ .stream = try server.accept(io), .io = io };
     admitted.wire();
     defer admitted.close();
@@ -58,6 +68,18 @@ fn serveBufferedRegistration(
 }
 
 test "relay C accept publishes payload buffered by the registered listener" {
+    try exerciseRegistration(.normal);
+}
+
+test "relay C listener stop settles after the reactor has exited" {
+    try exerciseRegistration(.reactor_failure);
+}
+
+test "relay C failure lookup preserves immediate close of an untouched arrival" {
+    try exerciseRegistration(.refuse_first);
+}
+
+fn exerciseRegistration(ending: enum { normal, reactor_failure, refuse_first }) !void {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin()))
         return error.SkipZigTest;
 
@@ -75,6 +97,7 @@ test "relay C accept publishes payload buffered by the registered listener" {
     var relay = try io.concurrent(serveBufferedRegistration, .{
         io,
         &server,
+        ending == .refuse_first,
         &replacement_ready,
         &connection_claimed,
         &data_drained,
@@ -102,9 +125,10 @@ test "relay C accept publishes payload buffered by the registered listener" {
             diagnostic.len,
             &diagnostic_len,
         );
-        if (result != c.GLOWCAP_OK)
+        const expected = c.ReleaseResult.consumed(if (ending == .reactor_failure) c.GLOWCAP_ERR_IO else c.GLOWCAP_OK);
+        if (result != expected.raw())
             std.debug.print("relay runtime release: {s}\n", .{diagnostic[0..diagnostic_len]});
-        std.testing.expectEqual(c.GLOWCAP_OK, result) catch unreachable;
+        std.testing.expectEqual(expected.raw(), result) catch unreachable;
     }
 
     var provider: c.GlowcapTransportProvider = undefined;
@@ -138,10 +162,22 @@ test "relay C accept publishes payload buffered by the registered listener" {
         table.finish_listen.?(table.ctx, route_id, &listener, &failure),
     );
     _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_ACCEPT);
+    // One arrival is one record: nothing repeats while it waits to be taken.
+    try harness.expectQuiet(io, table, 10);
 
+    if (ending == .refuse_first) {
+        var refused: u64 = 0;
+        try std.testing.expectEqual(c.GLOWCAP_OK, table.finish_accept.?(listener, &refused, &failure));
+        table.conn_take_failure.?(table.ctx, refused, &failure);
+        try std.testing.expectEqual(c.GLOWCAP_OK, failure.result);
+        try std.testing.expectEqual(c.GLOWCAP_OK, table.conn_close.?(table.ctx, refused, &failure));
+        _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_ACCEPT);
+    }
     var conn: u64 = 0;
     try std.testing.expectEqual(c.GLOWCAP_OK, table.finish_accept.?(listener, &conn, &failure));
     _ = try harness.waitForEvent(io, table, conn, c.GLOWCAP_MULTIPLEXED_EV_READABLE);
+    // The same holds for input that waits to be read.
+    try harness.expectQuiet(io, table, 10);
     var payload: [11]u8 = undefined;
     try std.testing.expectEqual(
         @as(isize, payload.len),
@@ -159,7 +195,7 @@ test "relay C accept publishes payload buffered by the registered listener" {
     // The ping response wakes the control reactor. Its flush republishes both
     // write capacity and the binary frame already buffered behind the ping;
     // no further carrier byte is sent to manufacture a POLLIN edge.
-    const resumed = try harness.waitForEventRecord(
+    const resumed = try harness.waitForEvent(
         io,
         table,
         conn,
@@ -178,6 +214,15 @@ test "relay C accept publishes payload buffered by the registered listener" {
     try std.testing.expectEqual(@as(isize, 0), table.try_read.?(table.ctx, conn, &payload, payload.len));
     try wait.untilFlag(io, wait.default_deadline_ms, &close_answered);
     try wait.untilFlag(io, wait.default_deadline_ms, &replacement_ready);
+    if (ending == .reactor_failure) {
+        relay_archive.white_box.failReactor(runtime, error.WakeDrainFailed);
+        _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_ACCEPT);
+        try std.testing.expectEqual(c.GLOWCAP_ERR_IO, table.stop_listen.?(listener, &failure));
+        try std.testing.expectEqualStrings("WakeDrainFailed", failure.primary_name.?[0..failure.primary_name_len]);
+        relay_joined = true;
+        try relay.await(io);
+        return;
+    }
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, table.stop_listen.?(listener, &failure));
     _ = try harness.waitForEvent(io, table, route_id, c.GLOWCAP_MULTIPLEXED_EV_LISTEN);
     try std.testing.expectEqual(c.GLOWCAP_OK, table.stop_listen.?(listener, &failure));

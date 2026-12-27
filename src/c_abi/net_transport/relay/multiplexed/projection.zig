@@ -28,7 +28,6 @@ pub fn Projection(
     comptime Runtime: type,
     comptime Listener: type,
     comptime Connection: type,
-    comptime fail_runtime: *const fn (*Runtime) void,
 ) type {
     return struct {
         pub fn transport(runtime: *Runtime) c.GlowcapMultiplexedTransport {
@@ -88,7 +87,9 @@ pub fn Projection(
             );
             runtime.ready_wake.drain() catch {
                 runtime.noteFailure(error.WakeDrainFailed);
-                fail_runtime(runtime);
+                // The reactor may still be polling borrowed listener pointers.
+                // Only it can hand them back after the last poll.
+                runtime.signalControl();
                 return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, error.WakeDrainFailed);
             };
             runtime.mutex.lock();
@@ -119,15 +120,14 @@ pub fn Projection(
                 output.?[total] = .{ .subject = job.request_id, .events = EV_CONNECT };
                 total += 1;
             }
-            for (runtime.connections.items) |conn| {
+            for (runtime.connections.values()) |conn| {
                 if (total == cap) break;
-                const events = conn.events.fetchAnd(0, .acq_rel);
+                const events = conn.takeEventsLocked();
                 if (events == 0) continue;
                 output.?[total] = .{ .subject = conn.id, .events = events };
                 total += 1;
             }
             if (hasReadyLocked(runtime)) runtime.signalReady();
-            if (total != 0) runtime.signalControl();
             count_slot.* = total;
             return GLOWCAP_OK;
         }
@@ -142,8 +142,8 @@ pub fn Projection(
             for (runtime.jobs.items) |job| {
                 if (job.state != .running and !job.announced) return true;
             }
-            for (runtime.connections.items) |conn| {
-                if (conn.events.load(.acquire) != 0) return true;
+            for (runtime.connections.values()) |conn| {
+                if (conn.hasEventsLocked()) return true;
             }
             return false;
         }
@@ -343,6 +343,8 @@ pub fn Projection(
             defer borrowed.deinit(listener.runtime.allocator);
             listener.io_mutex.lock();
             defer listener.io_mutex.unlock();
+            if (listener.io_state != .live)
+                return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
             const canonical = listener.raw.canonicalizeLocator(listener.runtime.allocator, borrowed.value) catch |err|
                 return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, err);
             defer model.freePeerLocator(listener.runtime.allocator, canonical);
@@ -361,11 +363,16 @@ pub fn Projection(
                 return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_CLOSED, error.Closed);
             listener.io_mutex.lock();
             defer listener.io_mutex.unlock();
-            if (listener.failed.load(.acquire)) {
-                if (listener.raw.takeFailure()) |failure| listener.noteFailure(failure);
+            if (listener.io_state == .joining) return GLOWCAP_ERR_WOULD_BLOCK;
+            if (listener.io_state != .live) {
+                if (listener.io_state == .failed) {
+                    if (listener.raw.takeFailure()) |failure| listener.noteFailure(failure);
+                }
                 const failure = listener.claimFailure() orelse foundation.FailureChain.init(error.ConnectionLost);
                 return c.transport_provider.failProviderChain(out_failure, GLOWCAP_ERR_IO, failure, failure_projection.release);
             }
+            // Taking the arrival restores the reactor's interest in the next.
+            if (!listener.accept_armed.swap(true, .acq_rel)) listener.runtime.signalControl();
             const acceptable = listener.raw.waitAcceptable(0) catch |err| {
                 const failure = listener.raw.takeFailure() orelse foundation.FailureChain.init(err);
                 return c.transport_provider.failProviderChain(out_failure, GLOWCAP_ERR_IO, failure, failure_projection.release);
@@ -403,6 +410,7 @@ pub fn Projection(
                 return c.GLOWCAP_ACCEPT_ARRIVAL_FAILED;
             };
             slot.* = id;
+            if (conn.claimLocked(.accept)) listener.runtime.signalReady();
             listener.runtime.signalControl();
             return GLOWCAP_OK;
         }
@@ -424,13 +432,7 @@ pub fn Projection(
         fn tryRead(ctx: ?*anyopaque, conn_id: u64, buf: ?[*]u8, cap: usize) callconv(.c) isize {
             const runtime = runtimeFrom(ctx);
             const dest = buf orelse return -1;
-            runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
-                runtime.mutex.unlock();
-                return -1;
-            };
-            state.io_mutex.lock();
-            runtime.mutex.unlock();
+            const state = runtime.lockConnectionIo(conn_id, .transfer) orelse return -1;
             // A HUP publishes READABLE|CLOSED. Reads remain legal until
             // explicit release drains the final bytes and observes clean EOF.
             const outcome = state.tryReadLocked(dest[0..cap]);
@@ -443,13 +445,7 @@ pub fn Projection(
         fn tryWrite(ctx: ?*anyopaque, conn_id: u64, bytes: ?[*]const u8, len: usize) callconv(.c) isize {
             const runtime = runtimeFrom(ctx);
             const source = bytes orelse return -1;
-            runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
-                runtime.mutex.unlock();
-                return -1;
-            };
-            state.io_mutex.lock();
-            runtime.mutex.unlock();
+            const state = runtime.lockConnectionIo(conn_id, .transfer) orelse return -1;
             const outcome = state.tryWriteLocked(source[0..len]);
             state.io_mutex.unlock();
             if (outcome.signal_control) runtime.signalControl();
@@ -465,13 +461,7 @@ pub fn Projection(
             const slot = out_failure orelse return;
             slot.* = std.mem.zeroes(c.GlowcapProviderFailure);
             const runtime = runtimeFrom(ctx);
-            runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
-                runtime.mutex.unlock();
-                return;
-            };
-            state.io_mutex.lock();
-            runtime.mutex.unlock();
+            const state = runtime.lockConnectionIo(conn_id, .take_failure) orelse return;
             defer state.io_mutex.unlock();
             if (state.raw.takeFailure()) |failure| state.noteFailure(failure);
             const failure = state.claimFailure() orelse return;
@@ -490,17 +480,30 @@ pub fn Projection(
         ) callconv(.c) i32 {
             const runtime = runtimeFrom(ctx);
             runtime.mutex.lock();
-            const state = runtime.findConnectionLocked(conn_id) orelse {
+            const state = runtime.driverConnectionLocked(conn_id) orelse {
                 runtime.mutex.unlock();
                 return GLOWCAP_OK;
             };
-            if (state.release_complete.load(.acquire)) {
+            if (runtime.hasTerminalFailure()) {
+                // This close may remove the connection before the reactor
+                // can deliver its final event. The runtime lock orders both
+                // paths, including a failure already claimed by the driver.
+                if (!runtime.terminal_dispatched) state.noteFailure(runtime.recordedFailure().?);
+                if (!state.release_complete) {
+                    state.closeAndRetain();
+                    state.release_complete = true;
+                }
+            }
+            // An arrival refused before its first I/O has no application
+            // bytes to flush and no wire to collect a later CLOSED. Discard
+            // it like a cancelled registration, without waiting on the peer.
+            if (state.claim == .arrival and !state.release_complete) {
+                state.closeAndRetain();
+                state.release_complete = true;
+            }
+            if (state.release_complete) {
                 const failure = state.claimFailure();
-                std.debug.assert(runtime.by_id.remove(conn_id));
-                for (runtime.connections.items, 0..) |candidate, index| if (candidate == state) {
-                    std.debug.assert(runtime.connections.swapRemove(index) == state);
-                    break;
-                };
+                std.debug.assert(runtime.connections.swapRemove(conn_id));
                 runtime.mutex.unlock();
                 runtime.allocator.destroy(state);
                 if (failure) |reported|
@@ -512,11 +515,17 @@ pub fn Projection(
                     );
                 return GLOWCAP_OK;
             }
-            if (state.release_requested.swap(true, .acq_rel)) {
+            if (state.release_requested.load(.acquire)) {
                 runtime.mutex.unlock();
                 return GLOWCAP_ERR_WOULD_BLOCK;
             }
+            // The reactor publishes this connection's events under its I/O
+            // lock. Taking it here means no event from before the request
+            // can land after the clear and reach the driver as the close.
+            state.io_mutex.lock();
+            state.release_requested.store(true, .release);
             _ = state.events.fetchAnd(0, .acq_rel);
+            state.io_mutex.unlock();
             runtime.mutex.unlock();
             runtime.signalControl();
             return GLOWCAP_ERR_WOULD_BLOCK;
