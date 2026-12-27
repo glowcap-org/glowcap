@@ -257,7 +257,6 @@
 }
 /* The Settings tabs' ring, just inside the edge of the track. */
 a.ops-nav-item:focus-visible {
-	z-index: 2;
 	outline-offset: 1px;
 }
 /* One pane held leaves nothing to choose, so the header says its name. */

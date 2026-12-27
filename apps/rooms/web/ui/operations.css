@@ -227,11 +227,9 @@
 /* A pane is a column of wells on the page's own ground, with nothing drawn
    around the column. One box around a whole pane says the pane is one thing,
    and it is not: it is several inventories a reader takes one at a time, each
-   of which already carries its own edge. Dropping it also lets the column
-   stand at the chooser's width instead of inside it. The wells themselves are
-   plane.css's one recessed treatment, the same drawing the Settings dialog
-   uses, so a cluster of controls reads identically on the ground and on a
-   card. */
+   of which already carries its own edge. The wells themselves are plane.css's
+   one recessed treatment, the same drawing the Settings dialog uses, so a
+   cluster of controls reads identically on the ground and on a card. */
 /* The gate keeps the card, because a pane this tab cannot open really is one
    thing to read. */
 .ops-card {

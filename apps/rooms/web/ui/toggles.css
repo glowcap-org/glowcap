@@ -296,7 +296,8 @@
 	}
 
 	.tab[aria-selected="true"],
-	.ops-nav-item.here {
+	.ops-nav-thumb {
+		box-sizing: border-box;
 		border: 2px solid SelectedItem;
 	}
 }
