@@ -7,6 +7,7 @@
 const std = @import("std");
 const model = @import("model");
 const answers = @import("answers/store.zig");
+const notifications = @import("answers/notifications.zig");
 const session = @import("mod.zig");
 
 const Session = session.Session;
@@ -145,8 +146,13 @@ pub fn abandon(self: *Session, export_position: model.ExportPosition) void {
 /// relink it to the promise that took the debt over. The Host calls this as
 /// the projection enters a promise's row. An answer a promise subscribed to is
 /// never a projection the Host owes.
-pub fn oweHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64) void {
-    const payload = self.answerPayloadForTarget(target) orelse unreachable;
+pub fn oweHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64, index: usize) void {
+    // A pending virtual answer stays rooted until the Host settles it.
+    // Only wire answers can detach when a partner reuses their name.
+    const cell = notifications.liveCell(self, target) orelse unreachable;
+    const payload = cell.payload.?;
+    std.debug.assert(target.name == .virtual and !cell.has_settling_target);
+    cell.fanout_index = index;
     std.debug.assert(promise != 0 and payload.host_link != .subscribed);
     payload.host_promise = promise;
     payload.host_link = .owed;
@@ -164,8 +170,20 @@ pub fn releaseOwedHostPromise(self: *Session, target: answers.AnswerTarget, prom
 /// One projection a Host promise still owes, as its answer's link names it.
 pub const Owed = struct {
     promise: u64,
+    index: usize,
     export_position: model.ExportPosition,
 };
+
+/// Read the link from the current virtual answer. A position is supplied
+/// by the projection registry or by the send rolling back its own export.
+pub inline fn owedHostPromise(self: *Session, position: model.ExportPosition) ?Owed {
+    const purpose = self.exports.purposePtr(position) orelse return null;
+    if (purpose.* != .local_promise_answer) return null;
+    const row = self.inbound_answers.getPtr(purpose.local_promise_answer.name()) orelse return null;
+    const payload = row.payload orelse return null;
+    if (payload.host_link != .owed) return null;
+    return .{ .promise = payload.host_promise, .index = row.fanout_index, .export_position = position };
+}
 
 /// The projections Host promises still owe on this session, read from the
 /// session's own registry. Releasing a link while iterating is safe: the
@@ -180,18 +198,12 @@ pub const OwedIterator = struct {
         return registry.projections.items.len - self.index;
     }
 
-    pub fn next(self: *OwedIterator) ?Owed {
+    pub inline fn next(self: *OwedIterator) ?Owed {
         const registry = self.owner.local_promises orelse return null;
         while (self.index < registry.projections.items.len) {
             const position = registry.projections.items[self.index];
             self.index += 1;
-            const purpose = self.owner.exports.purposePtr(position) orelse unreachable;
-            // The iterator reads the live row and returns no borrowed state.
-            // No answer target needs to survive a callback or a name reuse.
-            const row = self.owner.inbound_answers.getPtr(purpose.local_promise_answer.name()) orelse continue;
-            const payload = row.payload orelse continue;
-            if (payload.host_link != .owed) continue;
-            return .{ .promise = payload.host_promise, .export_position = position };
+            if (owedHostPromise(self.owner, position)) |owed| return owed;
         }
         return null;
     }

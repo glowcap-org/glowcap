@@ -397,6 +397,24 @@ test "sparse projection reuse preserves the first export after two promises shor
     // Cross the sparse lookup threshold for a session with two links.
     for (0..192) |_| _ = try host.lowerCapability(try host.openAcceptedAdvertised("tcp"), o.cap);
     try std.testing.expectEqual(original, (try host.lowerCapability(recipient, o.cap)).near.export_position);
+    try host.releaseSession(recipient);
+}
+
+test "rolling back one projection leaves the moved recipient able to withdraw its own" {
+    var o: Owner = undefined;
+    try o.init();
+    defer o.deinit();
+    const host = &o.f.acceptor;
+    const first = try host.openAcceptedAdvertised("tcp");
+    const second = try host.openAcceptedAdvertised("tcp");
+    const values = &[_]driver.Value{.{ .capability = o.cap }};
+    var prepared = try host.prepareValues(first, o.arena.allocator(), values);
+    const kept = (try host.lowerCapability(second, o.cap)).near.export_position;
+    prepared.deinit();
+    try host.releaseSession(first);
+    try std.testing.expectEqual(kept, (try host.lowerCapability(second, o.cap)).near.export_position);
+    try host.releaseSession(second);
+    try o.expectNothingOwed();
 }
 
 test "a promise released while it owes a projection keeps the projection to its settlement" {
