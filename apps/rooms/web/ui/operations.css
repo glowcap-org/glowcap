@@ -3,7 +3,7 @@
    draws. Settings owns the toggles that take these capabilities. The panes'
    entries, fields, confirms, and action rows are the shared form vocabulary in
    forms.css, standing on the card plane declared in plane.css and worn by
-   modal cards and /ops cards alike.
+   modal cards and /ops cards alike. */
 
 /* The Operations control leads the toggle row from the left, apart from the
    window toggles at its end: it opens a layer about the server rather than
