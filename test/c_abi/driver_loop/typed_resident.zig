@@ -45,6 +45,9 @@ pub const TypedResident = struct {
     stop_listen_failure: bool = false,
     stop_listen_pending: bool = false,
     pending_stop_route: ?u64 = null,
+    /// While set, every `stop_listen` stays pending and counts here.
+    stop_listen_held: bool = false,
+    held_stops: usize = 0,
     stop_listen_calls: usize = 0,
     /// Offers `shutdown`: WOULD_BLOCK first, then the outcome once its record
     /// is published.
@@ -328,6 +331,11 @@ pub const TypedResident = struct {
         const active = listener(ctx);
         active.resident.stop_listen_calls += 1;
         active.active = false;
+        if (active.resident.stop_listen_held) {
+            active.stop_started = true;
+            active.resident.held_stops += 1;
+            return c.GLOWCAP_ERR_WOULD_BLOCK;
+        }
         if (active.resident.stop_listen_pending and !active.stop_started) {
             active.stop_started = true;
             active.resident.pending_stop_route = active.route;

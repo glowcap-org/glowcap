@@ -72,6 +72,23 @@ impl RuntimeOwner {
 	}
 }
 
+/// Run `future` on `rt` and park this thread until it ends. The runtime polls
+/// it and this thread waits on a channel, because `Handle::block_on` panics
+/// when the caller is itself inside a Tokio runtime. `None` when the task
+/// ended without an output: it panicked, or its runtime shut down.
+pub fn park_on<F>(rt: &Handle, future: F) -> Option<F::Output>
+where
+	F: Future + Send + 'static,
+	F::Output: Send + 'static,
+{
+	let (done, output) = std::sync::mpsc::sync_channel(1);
+	drop(rt.spawn(async move {
+		// best-effort: the receiver outlives this send, since the caller waits for it.
+		let _ = done.send(future.await);
+	}));
+	output.recv().ok()
+}
+
 impl Drop for RuntimeOwner {
 	fn drop(&mut self) {
 		if let Some(runtime) = self.0.take() {

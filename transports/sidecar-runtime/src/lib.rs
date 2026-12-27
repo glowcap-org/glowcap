@@ -23,8 +23,8 @@ mod shutdown;
 
 pub use barrier::{TaskBarrier, TaskFailure, TaskPermit};
 pub use readiness::Readiness;
-pub use runtime::RuntimeOwner;
-pub use shutdown::{Shutdown, ShutdownReport};
+pub use runtime::{RuntimeOwner, park_on};
+pub use shutdown::Shutdown;
 
 /// Run a sidecar's teardown and answer the C caller's status: `0` when it
 /// finished, `-1` when it failed or panicked. A panic may never cross the C

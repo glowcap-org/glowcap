@@ -260,8 +260,8 @@ int32_t glowcap_webrtc_netlayer_fail_exchange(GlowcapWebrtcNetlayer *netlayer, u
    admitted. Both bounds are in transports/webrtc/src/close.rs. GLOWCAP_ERR_IO means
    that some peer's close timed out or failed, or that it ended with admitted
    packets still queued or not acknowledged by a partner still connected. Sent
-   packets that a vanished partner never acknowledged are not a failure. The handle
-   is consumed either way.
+   packets that a vanished partner never acknowledged are not a failure. Your
+   reference is given up either way.
    Release result: negative retains ownership, zero consumes successfully, and
    positive consumes with a failure. Use glowcap_release_result_consumed and
    glowcap_release_result_code before retrying or reporting the failure. */
@@ -347,12 +347,13 @@ int32_t glowcap_webrtc_peer_release(GlowcapWebrtcPeer *peer);
    signaled by hand through claim_external, by the stable subject
    glowcap_webrtc_peer_id returns, dials through the connect verbs when the
    netlayer's signaling carries send_offer, and listens through the listen verbs
-   when it carries send_answer. The driver retains the netlayer. If you call
-   glowcap_webrtc_netlayer_release before the driver's close begins and hold no
-   peer of your own, the driver is the last holder and its close waits for the
-   peers without blocking. The handle then stays usable for signaling until you
-   call glowcap_driver_release. While another reference remains when the close
-   begins, whichever release is last ends the endpoint and waits. */
+   when it carries send_answer. The driver retains the netlayer, and its close
+   waits without blocking for every peer that is closing, so the netlayer's last
+   release does not wait for them. A peer you made and have not released is not
+   waited for, and that last release waits for it. After
+   glowcap_webrtc_netlayer_release the driver's lease keeps the netlayer alive,
+   and the pointer stays valid for signaling until you call
+   glowcap_driver_release. */
 int32_t glowcap_webrtc_transport_provider(GlowcapWebrtcNetlayer *netlayer, GlowcapTransportProvider *out_provider);
 /* Read the calling thread's last webrtc-transport error, the webrtc sibling of
    glowcap_last_error, from libglowcap_net_transport_webrtc's own per-thread slot.

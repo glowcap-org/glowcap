@@ -260,8 +260,8 @@ pub fn main(init: std.process.Init) !void {
     try expectOk(cdrv.glowcap_driver_session_release(server_loop, server_seen.accepted_session));
     var listener_close_failure = cdrv.GlowcapDriverFailure.init();
     try expectOk(cdrv.glowcap_driver_listener_close(server_loop, listener, &listener_close_failure));
-    // Each close completes on its endpoint's shutdown record.
+    // Each driver holds its netlayer's last reference and steps its close to CLOSED.
     try glue.closeDriver(client_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
     try glue.closeDriver(server_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
-    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table, and each driver closed as its endpoint's last holder\n", .{});
+    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table, and each driver reached CLOSED holding its endpoint's last reference\n", .{});
 }

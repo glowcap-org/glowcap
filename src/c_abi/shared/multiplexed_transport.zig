@@ -153,12 +153,13 @@ pub const GlowcapMultiplexedStopListenFn = *const fn (
 /// End the provider ahead of the package release, without waiting. The driver
 /// calls it during its close, after every connection, dial, and listener it
 /// had here has retired, and starts nothing afterward. A shutdown event with
-/// a nonzero subject breaks the contract. GLOWCAP_OK means the
-/// release will not wait. GLOWCAP_ERR_WOULD_BLOCK with an empty failure means
-/// the provider is finishing what the release would otherwise join, within
-/// its own bound: it emits EV_SHUTDOWN when that ends, then returns the
-/// claim-once terminal outcome when called again. A release that arrives
-/// first joins the same work.
+/// a nonzero subject breaks the contract. GLOWCAP_OK means the provider has
+/// nothing more for the close to wait on, and a driver holding its last
+/// lease releases it without waiting. GLOWCAP_ERR_WOULD_BLOCK with an empty
+/// failure means the provider is finishing what the release would otherwise
+/// join, within its own bound: it emits EV_SHUTDOWN when that ends, then
+/// returns the claim-once terminal outcome when called again. A release that
+/// arrives first joins the same work.
 pub const GlowcapMultiplexedShutdownFn = *const fn (
     ctx: ?*anyopaque,
     out_failure: ?*transport_provider.GlowcapProviderFailure,
@@ -254,6 +255,6 @@ pub const GlowcapMultiplexedTransport = extern struct {
     conn_close: ?GlowcapMultiplexedSubjectFn,
     conn_take_failure: ?GlowcapMultiplexedConnTakeFailureFn,
     conn_remote_key: ?GlowcapMultiplexedConnRemoteKeyFn,
-    /// Absent when the package release never waits on this provider.
+    /// Absent when the package release joins only work already canceled.
     shutdown: ?GlowcapMultiplexedShutdownFn = null,
 };

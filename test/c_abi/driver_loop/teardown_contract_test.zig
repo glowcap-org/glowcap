@@ -348,6 +348,45 @@ test "driver close waits for a C provider's shutdown record before it reports CL
     try std.testing.expectEqual(@as(usize, 0), resident.releases);
 }
 
+test "a listener still stopping on one provider does not hold another provider's shutdown" {
+    const owned = try harness.newEmptyLoop(0x85);
+    defer owned.deinit();
+    var stopping = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .stop_listen_held = true,
+    };
+    defer stopping.wake.deinit();
+    var stopping_table = stopping.table();
+    const stopping_profile = harness.providerProfile("typed-test");
+    var stopping_provider = typed.typedProvider(&stopping, &stopping_table, &stopping_profile);
+    try expectOk(harness.addProvider(owned.raw, &stopping_provider));
+    _ = try harness.listenReady(owned.raw, "typed-test", "listener-peer");
+
+    var leaving = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_offered = true,
+    };
+    defer leaving.wake.deinit();
+    var leaving_table = leaving.table();
+    const leaving_profile = harness.providerProfile("typed-other");
+    var leaving_provider = typed.typedProvider(&leaving, &leaving_table, &leaving_profile);
+    try expectOk(harness.addProvider(owned.raw, &leaving_provider));
+
+    try expectOk(cdrv.glowcap_driver_close(owned.raw, &harness.close_cancel));
+    for (0..8) |_| try expectStep(cdrv.glowcap_driver_step(owned.raw, 0));
+    // The first provider's stop never finishes, and it offers no shutdown.
+    try std.testing.expect(stopping.held_stops != 0);
+    try std.testing.expectEqual(@as(usize, 1), leaving.shutdown_calls);
+    leaving.shutdown_record = true;
+    _ = try leaving.wake.nudge();
+    try expectStep(cdrv.glowcap_driver_step(owned.raw, 1_000));
+    var state: u32 = undefined;
+    try expectOk(cdrv.glowcap_driver_lifecycle_state(owned.raw, &state));
+    try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_CLOSED, state);
+}
+
 test "a shutdown record from a provider that offers no shutdown fails the loop" {
     const owned = try harness.newEmptyLoop(0x84);
     defer owned.deinit();

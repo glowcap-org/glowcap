@@ -33,23 +33,31 @@ pub fn owed(self: *const HostRuntime) bool {
     return false;
 }
 
-/// Whether a leased resident can be asked now: the close has retired its
-/// carriers and the listeners the runtime owns. A listener whose stop is
-/// still pending holds the ask until its record removes it.
+/// Whether a leased resident can be asked now.
 pub fn due(self: *const HostRuntime) bool {
-    if (self.terminal_failure != null or !carriersRetired(self) or self.active_listeners.count() != 0) return false;
-    for (self.residents.items) |registered| if (registered.shutdown == .owed) return true;
+    if (self.terminal_failure != null or !carriersRetired(self)) return false;
+    for (0..self.residents.items.len) |index| if (askable(self, index)) return true;
     return false;
 }
 
-/// Ask every leased resident that has not been asked. A resident that breaks
-/// its contract ends the asking, because a failed runtime calls no resident.
+/// Ask every leased resident that can be asked. A resident that breaks its
+/// contract ends the asking, because a failed runtime calls no resident.
 pub fn begin(self: *HostRuntime) void {
-    if (!due(self)) return;
+    if (!carriersRetired(self)) return;
     for (0..self.residents.items.len) |index| {
         if (self.terminal_failure != null) return;
-        if (self.residents.items[index].shutdown == .owed) settle(self, index);
+        if (askable(self, index)) settle(self, index);
     }
+}
+
+/// Whether the resident is owed its ask and has no listener of the
+/// runtime's still stopping. A pending stop holds only its own resident's
+/// ask, until its record removes the listener.
+fn askable(self: *const HostRuntime, index: usize) bool {
+    if (self.residents.items[index].shutdown != .owed) return false;
+    var listeners = self.active_listeners.valueIterator();
+    while (listeners.next()) |listener| if (listener.transport.resident == index) return false;
+    return true;
 }
 
 /// The resident published its shutdown record.

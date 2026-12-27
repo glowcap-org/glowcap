@@ -230,13 +230,15 @@ pub const MultiplexedResident = struct {
         /// calls this once its close has retired every connection and dial,
         /// and every listener the runtime owns, and it starts nothing
         /// afterward. A listener the caller still holds may be stopped
-        /// later. `complete` means the release will not wait. `pending` means the resident is
-        /// finishing what the release would otherwise join, within its own
-        /// bound: it publishes one `ev_shutdown` record when that ends, and
-        /// the next call claims the result.
+        /// later. `complete` means the resident has nothing more for the
+        /// close to wait on, and a runtime holding its last lease releases
+        /// it without waiting. `pending` means the resident is finishing
+        /// what the release would otherwise join, within its own bound: it
+        /// publishes one `ev_shutdown` record when that ends, and the next
+        /// call claims the result.
         ///
         /// A release that arrives first joins the same work. Absent means
-        /// the release never waits on this resident.
+        /// the release joins only work the resident has already canceled.
         shutdown: ?*const fn (ctx: *anyopaque) TeardownOutcome = null,
     };
 

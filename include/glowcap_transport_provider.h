@@ -213,7 +213,7 @@ typedef struct GlowcapMultiplexedTransport {
     GlowcapMultiplexedConnTakeFailureFn conn_take_failure;
     /* Copy proved remote key and return 1, or return 0; other statuses violate the contract. */
     GlowcapMultiplexedConnRemoteKeyFn conn_remote_key;
-    /* End the provider before release without waiting; asynchronous shutdown emits SHUTDOWN, then a repeated call claims the outcome. NULL when release never waits. */
+    /* End the provider before release without waiting; asynchronous shutdown emits SHUTDOWN, then a repeated call claims the outcome. NULL when release joins only canceled work. */
     GlowcapMultiplexedShutdownFn shutdown;
 } GlowcapMultiplexedTransport;
 
