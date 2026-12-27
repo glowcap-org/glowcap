@@ -375,3 +375,112 @@ test "a settle that completes the close just before a park still asks the reside
     try std.testing.expectEqual(@as(usize, 1), scene.resident.calls);
     try std.testing.expect(waited < 2_500);
 }
+
+test "a step that retires the close's last carrier as it returns wakes the step that asks" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .leased = true });
+    defer rig.destroy();
+    const runtime = &rig.runtime;
+    // A stepped embedder parks on this descriptor between steps.
+    var parked = [_]std.posix.pollfd{.{ .fd = try runtime.readinessDescriptor(), .events = std.posix.POLL.IN, .revents = 0 }};
+
+    // A local answer nobody has given holds a finishing close open.
+    var resolver: u64 = 0;
+    const holder = try pending.spawn(runtime.core, pending.Holder, .{ .resolver = &resolver });
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try runtime.core.sendApplicationValues(holder, "hold", &.{}, arena.allocator());
+    runtime.core.releaseCapabilityTerminal(holder);
+    for (0..8) |_| _ = try rig.stepQuiet();
+    try std.testing.expect(resolver != 0);
+
+    runtime.beginClose(.{ .finish = .unbounded });
+    for (0..8) |_| _ = try rig.stepQuiet();
+    try std.testing.expectEqual(driver.CloseOutcome.pending, runtime.closeOutcome());
+    try std.testing.expectEqual(@as(usize, 0), try std.posix.poll(&parked, 0));
+
+    // The step applies the settle after its opening close work, closes the
+    // wire, and returns for the closed session before it could ask.
+    const mailbox = try runtime.settleMailbox();
+    try mailbox.post(rig.threaded.io(), resolver, .{ .fulfilled = .{ .void = {} } });
+    try mailbox.drainWake();
+    _ = try rig.stepQuiet();
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.shutdown_calls);
+    try std.testing.expectEqual(@as(usize, 1), try std.posix.poll(&parked, 0));
+    _ = try rig.stepQuiet();
+    try std.testing.expectEqual(@as(usize, 1), rig.resident.shutdown_calls);
+    try std.testing.expectEqual(driver.CloseOutcome.closed, runtime.closeOutcome());
+}
+
+/// A dialing resident that offers `shutdown` and notes whether it was asked
+/// while a dial was still in flight.
+const DialingResident = struct {
+    const Dialer = residents.AcceptOwnershipResident;
+    var runtime: *driver.HostRuntime = undefined;
+    var calls: usize = 0;
+    var asked_mid_dial: bool = false;
+
+    const vtable = offered: {
+        var table = Dialer.vtable;
+        table.shutdown = shutdown;
+        break :offered table;
+    };
+
+    fn shutdown(ctx: *anyopaque) er.TeardownOutcome {
+        const dialer: *Dialer = @ptrCast(@alignCast(ctx));
+        calls += 1;
+        if (dialer.pending_connect != null) asked_mid_dial = true;
+        return .complete;
+    }
+
+    fn closeRuntime(_: *anyopaque) void {
+        runtime.beginClose(.{ .finish = .{ .ms = 20 } });
+    }
+
+    fn sameConfiguration(_: *anyopaque, _: *anyopaque) anyerror!bool {
+        return false;
+    }
+
+    fn release(_: *anyopaque) ?driver.OperationFailure {
+        return null;
+    }
+};
+
+test "a close asks no resident while a blocking dial on it is in flight" {
+    var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    var dialer = try DialingResident.Dialer.init();
+    defer dialer.deinit();
+    dialer.hold_connect = true;
+    dialer.dial_start_hook = DialingResident.closeRuntime;
+    DialingResident.calls = 0;
+    DialingResident.asked_mid_dial = false;
+
+    var options = residents.opts;
+    options.handshake = .{ .ms = 200 };
+    var runtime = try driver.HostRuntime.init(std.testing.allocator, threaded.io(), .{}, .ephemeral, options);
+    defer runtime.deinit();
+    DialingResident.runtime = &runtime;
+    try runtime.addProviderPackage(.{
+        .registrations = &.{.{
+            .profile = .{ .symbol = DialingResident.Dialer.transport, .designator_scheme = .address },
+            .resident = .{ .ctx = &dialer, .vtable = &DialingResident.vtable },
+        }},
+        .owner = .{ .ctx = &dialer, .same_configuration = DialingResident.sameConfiguration, .release = DialingResident.release },
+    });
+
+    // The close begins inside the dial's start, so its grace expires inside
+    // the wait that follows, with the dial still unanswered.
+    const dialed = runtime.connectLocator(.{
+        .transport = DialingResident.Dialer.transport,
+        .designator = "remote.test:1",
+        .hints = glowcap.ocapn.model.Hints.emptyFalse(),
+    }, .inherit);
+    try std.testing.expectError(error.HandshakeTimedOut, dialed);
+    try std.testing.expectEqual(@as(usize, 1), dialer.cancel_connect_calls);
+    try std.testing.expectEqual(@as(usize, 0), DialingResident.calls);
+    // The step after the dial unwinds asks, and the close completes.
+    _ = try runtime.stepAny(0);
+    try std.testing.expectEqual(@as(usize, 1), DialingResident.calls);
+    try std.testing.expect(!DialingResident.asked_mid_dial);
+    try std.testing.expect(runtime.closeOutcome() != .pending);
+}

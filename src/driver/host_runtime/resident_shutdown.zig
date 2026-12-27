@@ -19,6 +19,7 @@ const HostRuntime = runtime.HostRuntime;
 pub fn carriersRetired(self: *const HostRuntime) bool {
     return self.core.lifecyclePhase() == .closed and
         self.pending_opens.items.len == 0 and self.pending_listeners.items.len == 0 and
+        self.pending_resident_dials.count() == 0 and
         self.open_wire_count == 0 and self.closing_claims.count() == 0;
 }
 
