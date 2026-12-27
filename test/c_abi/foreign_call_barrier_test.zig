@@ -16,22 +16,14 @@ test "connection release waits for admitted foreign operations" {
             self.deinitialized.store(true, .release);
         }
     };
-    const Payload = struct {
-        stream: FakeStream,
-        operations: c.ForeignCallBarrier,
-        directions: c.ConnDirectionGates,
-        read_buf: []u8,
-        write_buf: []u8,
-        allocator: std.mem.Allocator,
-    };
-    const lifecycle = c.ConnLifecycle(Payload);
+    const Payload = c.FramedConnection(FakeStream);
     const Operation = struct {
         payload: *Payload,
         entered: *std.Io.Semaphore,
         leave: *std.Io.Semaphore,
 
         fn run(self: @This()) void {
-            std.debug.assert(self.payload.operations.acquire(self.payload.stream.io));
+            std.debug.assert(self.payload.operations.acquire());
             self.entered.post(self.payload.stream.io);
             self.leave.waitUncancelable(self.payload.stream.io);
             self.payload.operations.release(self.payload.stream.io);
@@ -43,7 +35,7 @@ test "connection release waits for admitted foreign operations" {
     const io = threaded.io();
     var shutdown_called: std.Io.Semaphore = .{ .permits = 0 };
     var deinitialized: std.atomic.Value(bool) = .init(false);
-    const payload = try lifecycle.begin(std.testing.allocator, 1);
+    const payload = try Payload.begin(std.testing.allocator, 1);
     payload.stream = .{
         .io = io,
         .shutdown_called = &shutdown_called,
@@ -59,10 +51,10 @@ test "connection release waits for admitted foreign operations" {
     }});
     entered.waitUncancelable(io);
 
-    var destroy = try io.concurrent(lifecycle.destroy, .{payload});
+    var destroy = try io.concurrent(Payload.destroy, .{payload});
     shutdown_called.waitUncancelable(io);
     try std.testing.expect(!deinitialized.load(.acquire));
-    try std.testing.expect(!payload.operations.acquire(io));
+    try std.testing.expect(!payload.operations.acquire());
 
     leave.post(io);
     operation.await(io);
@@ -82,26 +74,18 @@ test "connection shutdown propagates its exact cause once" {
 
         pub fn deinit(_: *@This()) void {}
     };
-    const Payload = struct {
-        stream: FakeStream,
-        operations: c.ForeignCallBarrier,
-        directions: c.ConnDirectionGates,
-        read_buf: []u8,
-        write_buf: []u8,
-        allocator: std.mem.Allocator,
-    };
-    const lifecycle = c.ConnLifecycle(Payload);
+    const Payload = c.FramedConnection(FakeStream);
 
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     var shutdown_calls: usize = 0;
-    const payload = try lifecycle.begin(std.testing.allocator, 1);
+    const payload = try Payload.begin(std.testing.allocator, 1);
     payload.stream = .{ .io = threaded.io(), .shutdown_calls = &shutdown_calls };
 
-    try std.testing.expectError(error.InterruptRefused, lifecycle.shutdown(payload));
-    try lifecycle.shutdown(payload);
+    try std.testing.expectError(error.InterruptRefused, Payload.shutdown(payload));
+    try Payload.shutdown(payload);
     try std.testing.expectEqual(@as(usize, 1), shutdown_calls);
-    try lifecycle.destroy(payload);
+    try Payload.destroy(payload);
 }
 
 test "connection release returns its shutdown cause after cleanup" {
@@ -117,23 +101,15 @@ test "connection release returns its shutdown cause after cleanup" {
             self.deinitialized.* = true;
         }
     };
-    const Payload = struct {
-        stream: FakeStream,
-        operations: c.ForeignCallBarrier,
-        directions: c.ConnDirectionGates,
-        read_buf: []u8,
-        write_buf: []u8,
-        allocator: std.mem.Allocator,
-    };
-    const lifecycle = c.ConnLifecycle(Payload);
+    const Payload = c.FramedConnection(FakeStream);
 
     var threaded = std.Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     var deinitialized = false;
-    const payload = try lifecycle.begin(std.testing.allocator, 1);
+    const payload = try Payload.begin(std.testing.allocator, 1);
     payload.stream = .{ .io = threaded.io(), .deinitialized = &deinitialized };
 
-    try std.testing.expectError(error.InterruptRefused, lifecycle.destroy(payload));
+    try std.testing.expectError(error.InterruptRefused, Payload.destroy(payload));
     try std.testing.expect(deinitialized);
 }
 
@@ -204,4 +180,34 @@ test "connection direction gates serialize peers and preserve full duplex" {
     second_entered.waitUncancelable(io);
     second_leave.post(io);
     second_read.await(io);
+}
+
+test "the call that drains a sealed barrier counts down under the gate" {
+    // Stand in for the closer at the exact point release tries to take
+    // its gate. A scheduled thread might not run before a timed sample.
+    const Closer = struct {
+        barrier: c.ForeignCallBarrier = .{},
+        observed: ?usize = null,
+
+        fn handOff(ctx: ?*anyopaque, _: *const u32, _: u32) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx.?));
+            self.observed = self.barrier.state.load(.acquire);
+            self.barrier.gate.unlock(std.Io.failing);
+        }
+    };
+    var closer: Closer = .{};
+    var table = std.Io.failing.vtable.*;
+    table.futexWaitUncancelable = Closer.handOff;
+    const io: std.Io = .{ .userdata = &closer, .vtable = &table };
+    const barrier = &closer.barrier;
+    try std.testing.expect(barrier.acquire());
+    try std.testing.expect(barrier.beginShutdown());
+    const sealed = barrier.state.load(.acquire);
+
+    barrier.gate.lockUncancelable(io);
+    barrier.release(io);
+    try std.testing.expectEqual(@as(?usize, sealed), closer.observed);
+    try std.testing.expectEqual(sealed - 1, barrier.state.load(.acquire));
+    try std.testing.expect(barrier.gate.tryLock());
+    barrier.gate.unlock(io);
 }

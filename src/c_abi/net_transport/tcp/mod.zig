@@ -20,6 +20,7 @@ pub const std_options = @import("c_abi_shared").library_options;
 
 const std = @import("std");
 
+const model = @import("model");
 const net = @import("net");
 const runtime = @import("runtime.zig");
 
@@ -88,7 +89,6 @@ const GlowcapFrame = c.GlowcapFrame;
 const GlowcapManagedFrame = c.GlowcapManagedFrame;
 
 const setLastError = c.setLastError;
-const codecFromC = c.codecFromC;
 
 const GLOWCAP_OK = c.GLOWCAP_OK;
 const GLOWCAP_ERR_NULL_POINTER = c.GLOWCAP_ERR_NULL_POINTER;
@@ -169,7 +169,10 @@ fn netlayerNewIn(
 ) i32 {
     const payload = alloc.create(TcpNetlayerPayload) catch |err|
         return c.failInternal("tcp netlayer_new", err);
-    payload.threaded = std.Io.Threaded.init(alloc, .{});
+    payload.threaded = c.io_threads.init(alloc) catch |err| {
+        alloc.destroy(payload);
+        return c.failInternal("tcp netlayer_new", err);
+    };
     payload.allocator = alloc;
     payload.references = .init(1);
     payload.calls = .{};
@@ -203,7 +206,7 @@ pub export fn glowcap_tcp_transport_provider(
 /// progress. Idempotent. Release joins the operation before freeing the backend.
 pub export fn glowcap_tcp_netlayer_shutdown(netlayer: ?*GlowcapTcpNetlayer) void {
     const payload = netlayerFromOpaque(netlayer) orelse return;
-    _ = payload.calls.beginShutdown(payload.io());
+    _ = payload.calls.beginShutdown();
     payload.tasks.shutdown();
 }
 
@@ -212,14 +215,7 @@ pub export fn glowcap_tcp_netlayer_release(netlayer: ?*GlowcapTcpNetlayer) void 
     payload.release();
 }
 
-const TcpConnPayload = struct {
-    stream: net.FrameStream,
-    operations: c.ForeignCallBarrier,
-    directions: c.ConnDirectionGates,
-    read_buf: []u8,
-    write_buf: []u8,
-    allocator: std.mem.Allocator,
-};
+const TcpConnPayload = c.FramedConnection(net.FrameStream);
 
 const TcpListenerPayload = struct {
     listener: net.tcp.Listener,
@@ -229,23 +225,12 @@ const TcpListenerPayload = struct {
     allocator: std.mem.Allocator,
 };
 
-// The shared buffer/payload lifecycle (`c_abi_shared.ConnLifecycle`): allocate
-// with `begin`, release a never-installed payload with `abort`, an established
-// one with `destroy`. Buffer caps are the shared leaf's
-// `connection_read_buf_bytes` / `connection_write_buf_bytes`. Frame read/write
-// choreography is `ConnFrameOps` below. This archive keeps the `export fn`s.
-const conn_lifecycle = c.ConnLifecycle(TcpConnPayload);
-const beginConn = conn_lifecycle.begin;
-const abortConn = conn_lifecycle.abort;
-const destroyConn = conn_lifecycle.destroy;
-const conn_frame_ops = c.ConnFrameOps(TcpConnPayload);
-
 const ConnectJob = struct {
     netlayer: *TcpNetlayerPayload,
     payload: *TcpConnPayload,
     address: std.Io.net.IpAddress,
     stream_options: net.tcp.StreamOptions,
-    codec: u32,
+    codec: model.CodecId,
     max_frame_bytes: usize,
     err: ?(std.Io.net.IpAddress.ConnectError || net.socket.ConfigurationError) = null,
     done: net.OperationLatch = .{},
@@ -256,7 +241,7 @@ const ConnectJob = struct {
             job.netlayer.io(),
             job.netlayer.allocator,
             job.address,
-            codecFromC(job.codec).?,
+            job.codec,
             job.max_frame_bytes,
             job.payload.read_buf,
             job.payload.write_buf,
@@ -281,7 +266,7 @@ fn tcpConnect(
     out_conn: ?*?*GlowcapTcpConn,
 ) i32 {
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire(nl.io())) return GLOWCAP_ERR_CLOSED;
+    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
     defer nl.calls.release(nl.io());
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const host_ptr = host orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -289,7 +274,7 @@ fn tcpConnect(
         setLastError("tcp connect: {s}", .{@errorName(err)});
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     };
-    _ = c.framingOptionsFromC(codec, max_frame_bytes, "tcp connect") catch
+    const codec_id = c.framingOptionsFromC(codec, max_frame_bytes, "tcp connect") catch
         return GLOWCAP_ERR_INVALID_ARGUMENT;
 
     const address = net.tcp.parseHostPort(host_ptr[0..host_len], port) catch |err| {
@@ -297,23 +282,23 @@ fn tcpConnect(
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     };
 
-    const payload = beginConn(nl.allocator, max_frame_bytes) catch |err|
+    const payload = TcpConnPayload.begin(nl.allocator, max_frame_bytes) catch |err|
         return c.failInternal("tcp connect", err);
     var job: ConnectJob = .{
         .netlayer = nl,
         .payload = payload,
         .address = address,
         .stream_options = stream_options,
-        .codec = codec,
+        .codec = codec_id,
         .max_frame_bytes = max_frame_bytes,
     };
     nl.tasks.start(ConnectJob.run, .{&job}) catch |err| {
-        abortConn(payload);
+        payload.freeStorage();
         return c.failTaskStart("connect: TCP netlayer", err);
     };
     job.done.wait(nl.io());
     if (job.err) |err| {
-        abortConn(payload);
+        payload.freeStorage();
         const classified = net.tcp.classifyConnect(err);
         setLastError("connect: {s}: {s}", .{ @errorName(classified), @errorName(err) });
         return c.netlayerFailureCode(classified);
@@ -364,7 +349,7 @@ pub export fn glowcap_tcp_listen(
 ) i32 {
     c.lastErrorClear();
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire(nl.io())) return GLOWCAP_ERR_CLOSED;
+    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
     defer nl.calls.release(nl.io());
     const slot = out_listener orelse return GLOWCAP_ERR_NULL_POINTER;
     const host_ptr = host orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -395,7 +380,7 @@ pub export fn glowcap_tcp_listen(
 pub export fn glowcap_tcp_listener_port(listener: ?*GlowcapTcpListener, out_port: ?*u16) i32 {
     c.lastErrorClear();
     const payload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!payload.operations.acquire(payload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer payload.operations.release(payload.io);
     const slot = out_port orelse return GLOWCAP_ERR_NULL_POINTER;
     slot.* = payload.listener.localAddress().getPort();
@@ -410,7 +395,7 @@ pub export fn glowcap_tcp_listener_port(listener: ?*GlowcapTcpListener, out_port
 pub export fn glowcap_tcp_listener_readiness_fd(listener: ?*GlowcapTcpListener, out_fd: ?*i32) i32 {
     c.lastErrorClear();
     const payload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!payload.operations.acquire(payload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer payload.operations.release(payload.io);
     const slot = out_fd orelse return GLOWCAP_ERR_NULL_POINTER;
     slot.* = @intCast(payload.listener.readinessFd());
@@ -429,7 +414,7 @@ fn tcpAccept(
     mode: net.AcceptMode,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!lpayload.operations.acquire(lpayload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!lpayload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer lpayload.operations.release(lpayload.io);
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const stream_options = operationStreamOptions(lpayload.stream_options, options) catch |err| {
@@ -439,15 +424,15 @@ fn tcpAccept(
     const codec_id = c.framingOptionsFromC(codec, max_frame_bytes, "tcp accept") catch
         return GLOWCAP_ERR_INVALID_ARGUMENT;
 
-    const payload = beginConn(lpayload.allocator, max_frame_bytes) catch |err|
+    const payload = TcpConnPayload.begin(lpayload.allocator, max_frame_bytes) catch |err|
         return c.failInternal("tcp accept", err);
     const accepted = lpayload.listener.acceptFrameStream(mode, lpayload.allocator, codec_id, max_frame_bytes, payload.read_buf, payload.write_buf, stream_options);
     payload.stream = (accepted catch |err| {
-        abortConn(payload);
+        payload.freeStorage();
         setLastError("accept: {s}", .{@errorName(err)});
         return c.netlayerFailureCode(err);
     }) orelse {
-        abortConn(payload);
+        payload.freeStorage();
         return c.GLOWCAP_ERR_WOULD_BLOCK;
     };
     slot.* = @ptrCast(payload);
@@ -511,7 +496,7 @@ pub export fn glowcap_tcp_accept_ready(
 fn tcpConnReadFrame(conn: ?*GlowcapTcpConn, out_frame: ?*GlowcapManagedFrame) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const slot = out_frame orelse return GLOWCAP_ERR_NULL_POINTER;
-    return conn_frame_ops.readFrame(payload, slot, onReadConnectionLost);
+    return payload.readFrame(slot, onReadConnectionLost);
 }
 
 /// Read and optionally copy this call's diagnostic into caller-owned storage.
@@ -538,7 +523,7 @@ pub export fn glowcap_tcp_conn_read_frame(
 fn tcpConnWriteFrame(conn: ?*GlowcapTcpConn, frame_in: ?*const GlowcapFrame) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const borrowed = frame_in orelse return GLOWCAP_ERR_NULL_POINTER;
-    return conn_frame_ops.writeFrame(payload, borrowed, onWriteErr);
+    return payload.writeFrame(borrowed, onWriteErr);
 }
 
 /// Write and optionally copy this call's diagnostic into caller-owned storage.
@@ -566,13 +551,13 @@ pub export fn glowcap_tcp_conn_write_frame(
 pub export fn glowcap_tcp_conn_shutdown(conn: ?*GlowcapTcpConn) i32 {
     c.lastErrorClear();
     const payload = connFromOpaque(conn) orelse return GLOWCAP_OK;
-    conn_lifecycle.shutdown(payload) catch |err| return c.failIo("tcp connection shutdown", err);
+    payload.shutdown() catch |err| return c.failIo("tcp connection shutdown", err);
     return GLOWCAP_OK;
 }
 
 fn tcpConnRelease(conn: ?*GlowcapTcpConn) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_OK;
-    destroyConn(payload) catch |err| return c.failIo("tcp connection release", err);
+    payload.destroy() catch |err| return c.failIo("tcp connection release", err);
     return GLOWCAP_OK;
 }
 
@@ -593,7 +578,7 @@ pub export fn glowcap_tcp_conn_release(
 /// accept that was already admitted.
 pub export fn glowcap_tcp_listener_shutdown(listener: ?*GlowcapTcpListener) void {
     const payload = listenerFromOpaque(listener) orelse return;
-    if (payload.operations.beginShutdown(payload.io)) payload.listener.shutdown();
+    if (payload.operations.beginShutdown()) payload.listener.shutdown();
 }
 
 pub export fn glowcap_tcp_listener_release(listener: ?*GlowcapTcpListener) void {
@@ -613,7 +598,7 @@ fn onReadConnectionLost(payload: *TcpConnPayload) void {
     }
 }
 
-fn onWriteErr(payload: *TcpConnPayload, err: anyerror) void {
+fn onWriteErr(payload: *TcpConnPayload, err: TcpConnPayload.WriteError) void {
     if (payload.stream.lastWriteError()) |cause| {
         setLastError("write_frame: {s}", .{@errorName(cause)});
     } else {

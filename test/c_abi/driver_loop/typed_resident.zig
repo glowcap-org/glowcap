@@ -460,6 +460,35 @@ pub const CallbackRetirement = struct {
     loop: ?*cdrv.GlowcapDriverLoop,
     result: i32 = c.GLOWCAP_ERR_INTERNAL,
     ran: bool = false,
+    /// What another thread was told when it asked while the behavior ran.
+    foreign: [5]ForeignAsk = @splat(.{}),
+    turn: ?*cd.GlowcapHostTurn = null,
+
+    pub const ForeignAsk = struct {
+        code: i32 = c.GLOWCAP_OK,
+        named_wrong_thread: bool = false,
+    };
+
+    fn ask(self: *CallbackRetirement, index: usize) void {
+        var present: u8 = 0;
+        var session: ?*cd.GlowcapHostSession = null;
+        const code = switch (index) {
+            0 => cdrv.glowcap_driver_retire(self.loop),
+            1 => cdrv.glowcap_driver_close(self.loop, &harness.close_cancel),
+            2 => cdrv.glowcap_driver_has_transport(self.loop, "tcp", 3, &present),
+            3 => cd.glowcap_host_turn_break(self.turn, "no", 2),
+            else => cd.glowcap_host_turn_session(self.turn, &session),
+        };
+        var text: [96]u8 = undefined;
+        const len = if (index < 3)
+            cdrv.glowcap_driver_last_error(&text, text.len)
+        else
+            cd.glowcap_host_last_error(&text, text.len);
+        self.foreign[index] = .{
+            .code = code,
+            .named_wrong_thread = std.mem.find(u8, text[0..@min(len, text.len)], "WrongThread") != null,
+        };
+    }
 };
 
 pub fn callbackRetirementBehavior(
@@ -472,10 +501,15 @@ pub fn callbackRetirementBehavior(
     out_reply: *c.GlowcapArgument,
 ) callconv(.c) i32 {
     const verb = selector orelse return @import("c_abi_shared").GLOWCAP_ERR_BROKEN;
-    _ = .{ turn, args, args_len };
+    _ = .{ args, args_len };
     if (!std.mem.eql(u8, verb[0..verb_len], "retire")) return c.GLOWCAP_ERR_INVALID_ARGUMENT;
     const ctx: *CallbackRetirement = @ptrCast(@alignCast(raw_ctx.?));
     ctx.ran = true;
+    ctx.turn = turn;
+    for (0..ctx.foreign.len) |index| {
+        const thread = std.Thread.spawn(.{}, CallbackRetirement.ask, .{ ctx, index }) catch return c.GLOWCAP_ERR_INTERNAL;
+        thread.join();
+    }
     ctx.result = cdrv.glowcap_driver_retire(ctx.loop);
     out_reply.* = c_args.argStr("retired");
     return c.GLOWCAP_OK;

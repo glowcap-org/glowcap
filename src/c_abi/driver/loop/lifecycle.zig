@@ -1,6 +1,5 @@
 //! Own C loop adoption and the aggregate close, retire, and release barrier.
 
-const std = @import("std");
 const driver = @import("driver");
 const root = @import("../loop.zig");
 const events = @import("events.zig");
@@ -17,7 +16,6 @@ const GLOWCAP_OK = shared.GLOWCAP_OK;
 const GLOWCAP_ERR_NULL_POINTER = shared.GLOWCAP_ERR_NULL_POINTER;
 const GLOWCAP_ERR_INVALID_ARGUMENT = shared.GLOWCAP_ERR_INVALID_ARGUMENT;
 const instanceFrom = Internal.instanceFrom;
-const errToCode = Internal.errToCode;
 const claimHost = Internal.claimHost;
 const adoptionErrorCode = Internal.adoptionErrorCode;
 const adoptionOptions = Internal.adoptionOptions;
@@ -68,7 +66,9 @@ pub export fn glowcap_driver_take_host(
         shared.setLastError("driver: buffer/open limits must be positive and wait budgets must be 0 or at most GLOWCAP_DRIVER_MAX_WAIT_MS", .{});
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     }
-    const claim = claimHost(host_handle) catch |err| return errToCode(err);
+    if (opts.busy_poll_ns > c.GLOWCAP_DRIVER_MAX_BUSY_POLL_NS)
+        return adoptionErrorCode(error.BusyPollWindowTooLong);
+    const claim = claimHost(host_handle) catch |err| return adoptionErrorCode(err);
     const inst = buildInstance(
         claim,
         host_handle,
@@ -91,7 +91,7 @@ fn buildInstance(
     errdefer alloc.destroy(inst);
     inst.* = .{
         .allocator = alloc,
-        .threaded = std.Io.Threaded.init(alloc, .{}),
+        .threaded = try shared.io_threads.init(alloc),
         .host_handle = host_handle,
         .runtime = undefined,
         .providers = undefined,
@@ -157,10 +157,8 @@ pub export fn glowcap_driver_close(
 ) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
-    const callback_close = inst.stepping and inst.runtime.withinCallback();
-    if (!callback_close) {
-        if (reentrancyCode(inst, "close")) |code| return code;
-    }
+    if (events.stepCallbackCode(inst, "close")) |code| return code;
+    const callback_close = events.inStepCallback(inst);
     const pending = ch.parseCloseOptions(options) catch |err| return ch.closeOptionsErrorCode("driver", err);
 
     inst.runtime.beginClose(pending);
@@ -176,10 +174,8 @@ pub export fn glowcap_driver_close(
 pub export fn glowcap_driver_retire(raw: ?*c.GlowcapDriverLoop) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
-    const callback_retire = inst.stepping and inst.runtime.withinCallback();
-    if (!callback_retire) {
-        if (reentrancyCode(inst, "retire")) |code| return code;
-    }
+    if (events.stepCallbackCode(inst, "retire")) |code| return code;
+    const callback_retire = events.inStepCallback(inst);
     inst.runtime.beginRetirement();
     if (!callback_retire and inst.runtime.listenerOwnershipRetired() and
         !releaseRetiredListenerMetadata(inst))
@@ -218,7 +214,9 @@ pub export fn glowcap_driver_step_wait_ms(raw: ?*c.GlowcapDriverLoop, out_wait_m
 /// Release the loop and everything it owns: listeners, in-flight opens,
 /// queued events, every live wire, and then the wrapped host itself (with
 /// `glowcap_host_release`'s exact semantics). Do not release the host handle
-/// separately. Null is a no-op. Refused from inside a callback.
+/// separately. Null is a no-op. Refused from inside a callback. Any thread may
+/// call it once every other call on the loop has returned. That thread runs
+/// the teardown callbacks and must meet their affinity requirements.
 pub export fn glowcap_driver_release(
     raw: ?*c.GlowcapDriverLoop,
     out_failure: ?*failure_output.GlowcapDriverFailure,
@@ -229,10 +227,16 @@ pub export fn glowcap_driver_release(
         .refused => |code| return shared.ReleaseResult.retained(code).raw(),
     };
     const inst = instanceFrom(raw) orelse return shared.ReleaseResult.consumed(GLOWCAP_OK).raw();
-    if (reentrancyCode(inst, "release")) |code|
+    if (events.executionRefusal(inst, "release")) |code|
         return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, code, error.ReenteredHost)).raw();
     ch.embedding.checkAttachmentsReleased(inst.host_handle) catch |err|
         return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, GLOWCAP_ERR_INVALID_ARGUMENT, err)).raw();
+    // Transferring the driving thread is irreversible. A retained handle
+    // must still belong to its original owner after any refusal.
+    inst.runtime.admitRelease() catch |err| {
+        shared.setLastError("driver: release refused during driver execution: {s}", .{@errorName(err)});
+        return shared.ReleaseResult.retained(failure_output.refuse(failure_slot, driver_error.fromError(err), err)).raw();
+    };
     // No projection survives release. The runtime's recipients stay installed
     // for its teardown, but from here `sinkTake` refuses (the drain then frees
     // each completion through the still-live core) and `observeClose` only

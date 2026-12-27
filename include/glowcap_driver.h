@@ -18,9 +18,9 @@ extern "C" {
    The driver owns that Host after a successful move.
 
    One thread drives a loop at a time. A call that takes the loop claims it
-   for the calling thread, and every later call must come from that thread
-   until glowcap_driver_detach_thread hands it on. glowcap_driver_wake is the
-   one call any thread may make. */
+   for the calling thread until glowcap_driver_detach_thread hands it on.
+   Any thread may call glowcap_driver_wake while the loop is live, or
+   glowcap_driver_release once every other call has returned. */
 typedef struct GlowcapDriverLoop GlowcapDriverLoop;
 /* GlowcapDriverOptions.abi_version. */
 #define GLOWCAP_DRIVER_OPTIONS_ABI_VERSION 1
@@ -185,7 +185,11 @@ int32_t glowcap_driver_step_wait_ms(GlowcapDriverLoop *loop, int32_t *out_wait_m
 /* Release listeners, wires, events, provider adapters, and the moved Host.
    out_failure must identify the current version/layout before the call. NULL loop is
    a no-op. Invalid output, reentry, or live storage attachments refuse before
-   consumption. Once teardown begins, the result consumes the handle and
+   consumption. Because release is terminal, any thread may call it once every
+   other call on the loop has returned, as a finalizer does after the driving
+   thread has exited. Teardown callbacks run on the releasing thread. If a
+   callback requires a specific thread, release the loop there. No other verb
+   gains cross-thread permission. Once teardown begins, the result consumes the handle and
    out_failure carries the causes teardown observed, in order. The primary is the
    earliest, including one latched before release, and keeps its carrier phase and
    detail. secondary_result and secondary_name name the next cause, which may come

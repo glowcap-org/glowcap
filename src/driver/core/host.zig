@@ -298,6 +298,7 @@ pub const Host = struct {
     pub const deinit = host_ownership.deinit;
     pub const deinitOutcome = host_ownership.deinitOutcome;
     pub const deinitAfterOwnershipTransfer = host_ownership.deinitAfterOwnershipTransfer;
+    pub const transferOwnerForRelease = host_ownership.transferOwnerForRelease;
     pub const checkReleaseOwnershipTransfer = host_ownership.checkReleaseOwnershipTransfer;
 
     // Transport semantics and advertised routes live in `host/transports.zig`.
@@ -518,6 +519,7 @@ pub const Host = struct {
     pub const assertOwner = host_admission.assertOwner;
     pub const releaseDriverOwnership = host_admission.releaseDriverOwnership;
     pub const claimOwner = host_admission.claimOwner;
+    pub const checkOwnerIfClaimed = host_admission.checkOwnerIfClaimed;
     pub const refuseReentry = host_admission.refuseReentry;
     pub const DeferredRelease = host_admission.DeferredRelease;
     pub const releaseAtTopLevel = host_admission.releaseAtTopLevel;

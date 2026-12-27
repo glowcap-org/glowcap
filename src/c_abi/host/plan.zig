@@ -20,6 +20,7 @@ pub fn pendingDial(
     out_hint_count: ?*usize,
 ) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
     if (!instance.embedderOwnsDrive(inst, "pending_dial")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const locator_slot = out_locator orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const count_slot = out_hint_count orelse return shared.GLOWCAP_ERR_NULL_POINTER;
@@ -48,6 +49,7 @@ pub fn pendingDialIntroducer(
     out_session: ?*?*c.GlowcapHostSession,
 ) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
     if (!instance.embedderOwnsDrive(inst, "pending_dial_introducer")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const slot = out_session orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const view = inst.core.pendingDial(ticket, route_index) orelse {

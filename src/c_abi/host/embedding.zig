@@ -31,7 +31,7 @@ pub const DriverClaim = struct {
     }
 };
 
-pub const ClaimError = error{ HostAlreadyOwned, HostDraining, HostRequiresContext };
+pub const ClaimError = error{ HostAlreadyOwned, HostDraining, HostRequiresContext } || driver_core.Host.RuntimeAdoptionError;
 
 /// Borrow the existing Host for a companion attachment. Terminal release is
 /// refused until the companion returns this borrow. It owns no driving rights.
@@ -63,14 +63,15 @@ pub const valueToC = marshal.valueToC;
 pub const valueProjectionBound = marshal.valueProjectionBound;
 
 /// Claim the C handle's transport/action-drain ownership for a Zig driver
-/// construction. `HostRuntime.initWithCore` validates whether the core itself
-/// can transfer. Rollback restores this token if it cannot. A Host inside its
-/// own `glowcap_host_pump_drain` cannot move, because that drain still drives it.
+/// construction. Check whether the core can transfer before the driver starts
+/// its I/O backend and installs process signal handlers. Rollback restores the
+/// token if construction fails. A Host inside its own pump drain cannot move.
 pub fn claimForDriver(handle: ?*c.GlowcapHost) ClaimError!?DriverClaim {
     const inst = instance.instanceFrom(handle) orelse return null;
     if (inst.drive_owner != .embedder) return error.HostAlreadyOwned;
     if (inst.draining) return error.HostDraining;
     if (inst.diagnostics == null) return error.HostRequiresContext;
+    try inst.core.checkRuntimeAdoption();
     inst.drive_owner = .driver;
     return .{ .inst = inst };
 }

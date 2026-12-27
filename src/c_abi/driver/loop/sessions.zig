@@ -13,6 +13,7 @@ const instanceFrom = Internal.instanceFrom;
 const errToCode = Internal.errToCode;
 const reentrancyCode = @import("events.zig").reentrancyCode;
 const callbackSafeCode = @import("events.zig").callbackSafeCode;
+const stepCallbackCode = @import("events.zig").stepCallbackCode;
 
 /// Resolve a live remote capability's exporter session and ensure that one
 /// loop-owned application handle claims it before the pointer is returned.
@@ -57,9 +58,7 @@ pub export fn glowcap_driver_session_close(
 ) i32 {
     shared.lastErrorClear();
     const inst = instanceFrom(raw) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!(inst.stepping and inst.runtime.withinCallback())) {
-        if (reentrancyCode(inst, "session_close")) |code| return code;
-    }
+    if (stepCallbackCode(inst, "session_close")) |code| return code;
     const hs = ch.embedding.sessionFrom(session) orelse return GLOWCAP_ERR_NULL_POINTER;
     const pending = ch.parseCloseOptions(options) catch |err| return ch.closeOptionsErrorCode("driver", err);
     inst.runtime.beginSessionClose(hs, pending) catch |err| return errToCode(err);

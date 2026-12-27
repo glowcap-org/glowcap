@@ -274,6 +274,7 @@ pub const all: []const Ban =
     authority.callback_latch_owner ++
     authority.session_end_owner ++
     authority.id_issuer_owner ++
+    authority.io_threads_owner ++
     authority.vow_row_retirement ++
     authority.c_abi_policy_projection ++
     authority.locator_sturdyref_split;
@@ -404,6 +405,25 @@ test "bans: a session's end has one writer for each half of its record" {
         "src/driver/core/host/pump.zig: contains `flow.ended = ` — " ++ how,
         "src/driver/core/served.zig: contains `recordSessionEnd(` — " ++ why,
         "src/ocapn/engine/peer/session.zig: contains `ended_session = ` — " ++ why,
+    });
+}
+
+test "bans: one constructor starts a C ABI handle's I/O backend" {
+    var t = try TestRun.init();
+    defer t.deinit();
+    const io = std.testing.io;
+    try t.tmp.dir.createDirPath(io, "src/c_abi/shared");
+    try t.tmp.dir.writeFile(io, .{
+        .sub_path = "src/c_abi/shared/io_threads.zig",
+        .data = "var threaded: std.Io.Threaded = .init(gpa, .{});\n",
+    });
+    try t.tmp.dir.writeFile(io, .{
+        .sub_path = "src/c_abi/shared/other.zig",
+        .data = "payload.threaded = std.Io.Threaded.init(gpa, .{});\n",
+    });
+    try t.run(authority.io_threads_owner);
+    try t.expectMessages(&.{
+        "src/c_abi/shared/other.zig: contains `Threaded.init(` — start a C ABI handle's I/O backend through c_abi_shared.io_threads.init, the one constructor whose release leaves process signal handlers installed",
     });
 }
 

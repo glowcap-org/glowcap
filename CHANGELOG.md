@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- Programs embedding glowcap should review [signal handling](docs/c-sdk.md#signals). The I/O backends leave SIGIO and SIGPIPE handlers installed for the life of the process. Restoring them after one backend closed could terminate a program still using another.
 - **Breaking (Rust)** Pass `&reference` to `session.release` so you can retry a refusal. After the session closes, use `host.release(&reference)`.
 - **Breaking (Racket)** A refused `session-release!` or `host-release-reference!` now raises and leaves the reference with you. Retry transient refusals on the original Host.
 
@@ -158,6 +159,9 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Host and driver operations that require the owning thread now check it on reads and during callbacks too. A wrong thread gets `GLOWCAP_ERR_INVALID_ARGUMENT` with `WrongThread` in the diagnostic. `glowcap_host_session_is_open` returns zero.
+- Once all calls have returned, another thread may call `glowcap_driver_release` to tear down the loop. If a live attachment prevents release, the driving thread keeps ownership. A finalizer can therefore clean up after the driving thread exits.
+- Releasing a TCP, in-process or onion handle now waits until the last foreign call finishes using it. Previously, that call could still touch memory the releasing thread had freed.
 - Rooms keeps the signaling deadline active until both admission and the answer arrive. An early answer could leave ICE candidates waiting indefinitely for the directory to assign an exchange ID.
 - The TypeScript binding verifies the ABI fingerprint before caching a loaded archive. A mismatched library fails at load time.
 - Releasing a reference on the wrong Host no longer spends it in Rust or Racket.

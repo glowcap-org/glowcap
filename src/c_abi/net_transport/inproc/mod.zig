@@ -108,14 +108,7 @@ const InprocNetlayerPayload = struct {
 
 /// Per-connection state: the in-process frame stream plus the caller-owned read
 /// and write buffers it borrows. The buffers free with the connection.
-const InprocConnPayload = struct {
-    stream: net.inproc.InprocFrameStream,
-    operations: c.ForeignCallBarrier,
-    directions: c.ConnDirectionGates,
-    read_buf: []u8,
-    write_buf: []u8,
-    allocator: std.mem.Allocator,
-};
+const InprocConnPayload = c.FramedConnection(net.inproc.InprocFrameStream);
 
 const InprocListenerPayload = struct {
     listener: *net.inproc.InprocListener,
@@ -123,18 +116,6 @@ const InprocListenerPayload = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
 };
-
-// The shared buffer/payload lifecycle (`c_abi_shared.ConnLifecycle`): allocate
-// with `begin`, release a never-installed payload with `abort`, an established
-// one with `destroy`. Buffer caps are the shared leaf's
-// `connection_read_buf_bytes` / `connection_write_buf_bytes`, the same as the
-// TCP connections. Frame read/write choreography is `ConnFrameOps` below. This
-// archive keeps the `export fn`s.
-const conn_lifecycle = c.ConnLifecycle(InprocConnPayload);
-const beginConn = conn_lifecycle.begin;
-const abortConn = conn_lifecycle.abort;
-const destroyConn = conn_lifecycle.destroy;
-const conn_frame_ops = c.ConnFrameOps(InprocConnPayload);
 
 /// Create a netlayer handle allocating through the library-owned allocator.
 /// Release it with `glowcap_inproc_netlayer_release` after closing every
@@ -158,7 +139,10 @@ pub export fn glowcap_inproc_netlayer_new_in(context: ?*GlowcapContext, out_netl
 fn netlayerNewIn(alloc: std.mem.Allocator, slot: *?*GlowcapInprocNetlayer) i32 {
     const payload = alloc.create(InprocNetlayerPayload) catch |err|
         return c.failInternal("inproc netlayer_new", err);
-    payload.threaded = std.Io.Threaded.init(alloc, .{});
+    payload.threaded = c.io_threads.init(alloc) catch |err| {
+        alloc.destroy(payload);
+        return c.failInternal("inproc netlayer_new", err);
+    };
     payload.calls = .{};
     payload.allocator = alloc;
     // `Network.init` captures `payload.threaded.io()`, which borrows
@@ -170,7 +154,7 @@ fn netlayerNewIn(alloc: std.mem.Allocator, slot: *?*GlowcapInprocNetlayer) i32 {
 
 pub export fn glowcap_inproc_netlayer_release(netlayer: ?*GlowcapInprocNetlayer) void {
     const payload = netlayerFromOpaque(netlayer) orelse return;
-    _ = payload.calls.beginShutdown(payload.io());
+    _ = payload.calls.beginShutdown();
     payload.calls.wait(payload.io());
     const alloc = payload.allocator;
     payload.network.deinit();
@@ -189,17 +173,17 @@ fn inprocConnect(
     out_conn: ?*?*GlowcapInprocConn,
 ) i32 {
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire(nl.io())) return GLOWCAP_ERR_CLOSED;
+    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
     defer nl.calls.release(nl.io());
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const designator_ptr = designator orelse return GLOWCAP_ERR_NULL_POINTER;
     const codec_id = c.framingOptionsFromC(codec, max_frame_bytes, "inproc connect") catch
         return GLOWCAP_ERR_INVALID_ARGUMENT;
 
-    const payload = beginConn(nl.allocator, max_frame_bytes) catch |err|
+    const payload = InprocConnPayload.begin(nl.allocator, max_frame_bytes) catch |err|
         return c.failInternal("inproc connect", err);
     payload.stream = nl.network.connectFrameStream(designator_ptr[0..designator_len], codec_id, max_frame_bytes, payload.read_buf, payload.write_buf) catch |err| {
-        abortConn(payload);
+        payload.freeStorage();
         return dialErrorToCode(err);
     };
     slot.* = @ptrCast(payload);
@@ -240,7 +224,7 @@ pub export fn glowcap_inproc_listen(
 ) i32 {
     c.lastErrorClear();
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire(nl.io())) return GLOWCAP_ERR_CLOSED;
+    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
     defer nl.calls.release(nl.io());
     const slot = out_listener orelse return GLOWCAP_ERR_NULL_POINTER;
     const designator_ptr = designator orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -266,7 +250,7 @@ pub export fn glowcap_inproc_listen(
 pub export fn glowcap_inproc_listener_readiness_fd(listener: ?*GlowcapInprocListener, out_fd: ?*i32) i32 {
     c.lastErrorClear();
     const payload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!payload.operations.acquire(payload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer payload.operations.release(payload.io);
     const slot = out_fd orelse return GLOWCAP_ERR_NULL_POINTER;
     slot.* = payload.listener.readinessFd();
@@ -282,16 +266,16 @@ fn inprocAccept(
     out_conn: ?*?*GlowcapInprocConn,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!lpayload.operations.acquire(lpayload.io)) return GLOWCAP_ERR_CLOSED;
+    if (!lpayload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
     defer lpayload.operations.release(lpayload.io);
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const codec_id = c.framingOptionsFromC(codec, max_frame_bytes, "inproc accept") catch
         return GLOWCAP_ERR_INVALID_ARGUMENT;
 
-    const payload = beginConn(lpayload.allocator, max_frame_bytes) catch |err|
+    const payload = InprocConnPayload.begin(lpayload.allocator, max_frame_bytes) catch |err|
         return c.failInternal("inproc accept", err);
     payload.stream = lpayload.listener.acceptFrameStream(lpayload.allocator, codec_id, max_frame_bytes, payload.read_buf, payload.write_buf) catch |err| {
-        abortConn(payload);
+        payload.freeStorage();
         return acceptErrorToCode(err);
     };
     slot.* = @ptrCast(payload);
@@ -325,7 +309,7 @@ pub export fn glowcap_inproc_accept(
 fn inprocConnReadFrame(conn: ?*GlowcapInprocConn, out_frame: ?*GlowcapManagedFrame) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const slot = out_frame orelse return GLOWCAP_ERR_NULL_POINTER;
-    return conn_frame_ops.readFrame(payload, slot, onReadConnectionLost);
+    return payload.readFrame(slot, onReadConnectionLost);
 }
 
 pub export fn glowcap_inproc_conn_read_frame(
@@ -351,7 +335,7 @@ pub export fn glowcap_inproc_conn_read_frame(
 fn inprocConnWriteFrame(conn: ?*GlowcapInprocConn, frame_in: ?*const GlowcapFrame) i32 {
     const payload = connFromOpaque(conn) orelse return GLOWCAP_ERR_NULL_POINTER;
     const borrowed = frame_in orelse return GLOWCAP_ERR_NULL_POINTER;
-    return conn_frame_ops.writeFrame(payload, borrowed, onWriteErr);
+    return payload.writeFrame(borrowed, onWriteErr);
 }
 
 pub export fn glowcap_inproc_conn_write_frame(
@@ -377,19 +361,19 @@ pub export fn glowcap_inproc_conn_write_frame(
 /// freeing the connection. Release joins every admitted operation.
 pub export fn glowcap_inproc_conn_shutdown(conn: ?*GlowcapInprocConn) void {
     const payload = connFromOpaque(conn) orelse return;
-    conn_lifecycle.shutdown(payload);
+    payload.shutdown();
 }
 
 pub export fn glowcap_inproc_conn_release(conn: ?*GlowcapInprocConn) void {
     const payload = connFromOpaque(conn) orelse return;
-    destroyConn(payload);
+    payload.destroy();
 }
 
 /// Stop admission and wake a blocked accept without freeing the listener.
 /// Release joins every accept already admitted.
 pub export fn glowcap_inproc_listener_shutdown(listener: ?*GlowcapInprocListener) void {
     const payload = listenerFromOpaque(listener) orelse return;
-    if (payload.operations.beginShutdown(payload.io)) payload.listener.shutdown();
+    if (payload.operations.beginShutdown()) payload.listener.shutdown();
 }
 
 fn inprocListenerRelease(listener: ?*GlowcapInprocListener) i32 {
@@ -463,7 +447,7 @@ fn onReadConnectionLost(_: *InprocConnPayload) void {
     setLastError("read_frame: in-process pipe failed", .{});
 }
 
-fn onWriteErr(_: *InprocConnPayload, err: anyerror) void {
+fn onWriteErr(_: *InprocConnPayload, err: InprocConnPayload.WriteError) void {
     setLastError("write_frame: {s}", .{@errorName(err)});
 }
 

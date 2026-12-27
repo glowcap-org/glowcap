@@ -96,6 +96,69 @@ test "a contextless Host keeps its queued dial when driver adoption is refused" 
     try expectOk(released);
 }
 
+const ForeignAdoption = struct {
+    host: ?*cd.GlowcapHost,
+    loop: ?*cdrv.GlowcapDriverLoop = null,
+    code: i32 = c.GLOWCAP_OK,
+    named_wrong_thread: bool = false,
+
+    fn pump(self: *ForeignAdoption) void {
+        self.code = cd.glowcap_host_pump_drain(self.host, null, null, null);
+    }
+
+    fn take(self: *ForeignAdoption) void {
+        self.code = cdrv.glowcap_driver_take_host(self.host, &driver_options_1s, &self.loop);
+        var text: [128]u8 = undefined;
+        const len = cdrv.glowcap_driver_last_error(&text, text.len);
+        self.named_wrong_thread = std.mem.find(u8, text[0..@min(len, text.len)], "WrongThread") != null;
+    }
+};
+
+test "a Host one thread drives does not transfer to a driver on another" {
+    var owned = try newByteFedHost(0x36, null);
+    defer owned.deinit();
+    var action: cd.GlowcapHostAction = undefined;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_next_action(owned.host, &action));
+
+    var foreign: ForeignAdoption = .{ .host = owned.host };
+    {
+        const posix = std.posix;
+        var previous: posix.Sigaction = undefined;
+        if (posix.Sigaction != void) {
+            const sentinel: posix.Sigaction = .{
+                .handler = .{ .handler = posix.SIG.IGN },
+                .mask = posix.sigemptyset(),
+                .flags = 0,
+            };
+            posix.sigaction(.IO, &sentinel, &previous);
+        }
+        defer if (posix.Sigaction != void) posix.sigaction(.IO, &previous, null);
+
+        const thread = try std.Thread.spawn(.{}, ForeignAdoption.take, .{&foreign});
+        thread.join();
+
+        var invalid = driver_options_1s;
+        invalid.busy_poll_ns = cdrv.GLOWCAP_DRIVER_MAX_BUSY_POLL_NS + 1;
+        try std.testing.expectEqual(
+            c.GLOWCAP_ERR_INVALID_ARGUMENT,
+            cdrv.glowcap_driver_take_host(owned.host, &invalid, &owned.raw),
+        );
+        try std.testing.expect(owned.raw == null);
+
+        if (posix.Sigaction != void) {
+            var current: posix.Sigaction = undefined;
+            posix.sigaction(.IO, null, &current);
+            try std.testing.expectEqual(@intFromPtr(posix.SIG.IGN), @intFromPtr(current.handler.handler));
+        }
+    }
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, foreign.code);
+    try std.testing.expect(foreign.named_wrong_thread);
+    try std.testing.expect(foreign.loop == null);
+
+    // The refusal moved nothing, so the driving thread still adopts.
+    try expectOk(cdrv.glowcap_driver_take_host(owned.host, &driver_options_1s, &owned.raw));
+}
+
 test "a quiescent byte-fed Host transfers exclusively to the driver" {
     var owned = try newByteFedHost(0x31, null);
     defer owned.deinit();
@@ -105,6 +168,15 @@ test "a quiescent byte-fed Host transfers exclusively to the driver" {
     try expectOk(cdrv.glowcap_driver_take_host(host, &driver_options_1s, &owned.raw));
     const loop = owned.raw;
     try installTcp(loop);
+
+    // A refused pump between steps cannot claim the driver's Host for
+    // the thread that tried the old byte-fed API.
+    try expectStep(cdrv.glowcap_driver_step(loop, 0));
+    var foreign: ForeignAdoption = .{ .host = host };
+    const thread = try std.Thread.spawn(.{}, ForeignAdoption.pump, .{&foreign});
+    thread.join();
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, foreign.code);
+    try expectStep(cdrv.glowcap_driver_step(loop, 0));
 
     // One runtime owns transport execution and terminal release. Neither a
     // second loop nor the old Host release path can acquire that authority.
