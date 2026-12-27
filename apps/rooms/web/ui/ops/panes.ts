@@ -12,12 +12,12 @@ import { invariant } from "../../../lib/invariant.ts";
 import { type OpsHeld } from "./capabilities.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import {
+	opsIrcShort,
+	opsListenersShort,
+	opsOperatorShort,
 	opsPageDeployment,
-	opsPaneIrc,
-	opsPaneListeners,
-	opsPaneOperator,
-	opsPanePeering,
 	opsPaneVisualizer,
+	opsPeeringShort,
 } from "../../../lib/text/ops_catalog.ts";
 
 /** A page under a pane, for one job that would crowd the pane's own. Its
@@ -47,16 +47,16 @@ export interface OpsPaneFace {
 export const DEPLOYMENT_PAGE: OpsPageFace = { path: "deployment", label: opsPageDeployment };
 
 export const OPS_PANES: readonly OpsPaneFace[] = [
-	{ id: "listeners", path: "admin-listeners", label: opsPaneListeners, caps: ["listeners"] },
+	{ id: "listeners", path: "admin-listeners", label: opsListenersShort, caps: ["listeners"] },
 	{
 		id: "operator",
 		path: "operator",
-		label: opsPaneOperator,
+		label: opsOperatorShort,
 		caps: ["diagnostics", "operator"],
 		pages: [DEPLOYMENT_PAGE],
 	},
-	{ id: "irc", path: "irc", label: opsPaneIrc, caps: ["irc"] },
-	{ id: "peering", path: "peering", label: opsPanePeering, caps: ["peering"] },
+	{ id: "irc", path: "irc", label: opsIrcShort, caps: ["irc"] },
+	{ id: "peering", path: "peering", label: opsPeeringShort, caps: ["peering"] },
 	{ id: "trace", path: "trace", label: opsPaneVisualizer, caps: ["trace"] },
 ];
 
