@@ -289,16 +289,21 @@ intptr_t glowcap_iroh_sidecar_endpoint_drain_ready(const glowcap_iroh_sidecar_en
 
 /* Admit one outbound dial without blocking. request_id is nonzero and unique
  * among this endpoint's live requests. The borrowed target is parsed before
- * return. GLOWCAP_IROH_DIAL_OK promises exactly one EV_CONNECT carrying
- * request_id. Any other classification is a rejection that owes no event. */
+ * return. GLOWCAP_IROH_DIAL_OK admits one terminal result and signals
+ * EV_CONNECT with request_id when that result is ready. A rejected start
+ * produces no result. finish_connect consumes the result once and frees the
+ * id for reuse. EV_CONNECT is a readiness hint for the id: an undrained hint
+ * can survive finish_connect and coalesce with a later completion for that id. */
 int32_t glowcap_iroh_sidecar_endpoint_start_connect(
     glowcap_iroh_sidecar_endpoint *ep, size_t request_id,
     const uint8_t *node_id, size_t node_id_len,
     const uint8_t *addr_hints, size_t addr_hints_len);
 
-/* Consume one terminal dial result after EV_CONNECT. On success, writes one
- * owned connection to out_conn. Returns GLOWCAP_IROH_DIAL_OK on success, else
- * the failure's GLOWCAP_IROH_DIAL_* classification.
+/* Consume the current terminal dial result for request_id. On success, writes
+ * one owned connection to out_conn and returns GLOWCAP_IROH_DIAL_OK. A terminal
+ * failure returns its GLOWCAP_IROH_DIAL_* classification. An unfinished dial
+ * returns GLOWCAP_IROH_DIAL_PENDING and remains live. An unknown id returns
+ * GLOWCAP_IROH_DIAL_INVALID.
  *
  * `out_text` / `out_text_cap` / `out_text_len` receive the failure's text,
  * which the endpoint retained beside the code from the moment the dial
@@ -318,8 +323,8 @@ int32_t glowcap_iroh_sidecar_endpoint_finish_connect(
     glowcap_iroh_sidecar_conn **out_conn,
     uint8_t *out_text, size_t out_text_cap, size_t *out_text_len);
 
-/* Cancel an admitted dial. The winning pending-to-canceled transition emits
- * the request's sole EV_CONNECT. Canceling a terminal request is idempotent. */
+/* Cancel an admitted dial. If cancellation wins, the request becomes terminal
+ * and signals EV_CONNECT. Canceling a terminal request is idempotent. */
 int32_t glowcap_iroh_sidecar_endpoint_cancel_connect(
     glowcap_iroh_sidecar_endpoint *ep, size_t request_id);
 

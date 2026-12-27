@@ -17,6 +17,7 @@ pub var io_result: isize = iroh.loop_would_block;
 /// The buffer length the last read or write offered the library.
 pub var io_offered: usize = 0;
 pub var dial_start_result: i32 = @backingInt(iroh.DialCode.ok);
+pub var connect_pending = false;
 pub var next_connect: ?*anyopaque = null;
 pub var next_accept: ?*anyopaque = null;
 pub var endpoint_closed = false;
@@ -39,6 +40,7 @@ pub fn reset() void {
     io_result = iroh.loop_would_block;
     io_offered = 0;
     dial_start_result = @backingInt(iroh.DialCode.ok);
+    connect_pending = false;
     next_connect = null;
     next_accept = null;
     endpoint_closed = false;
@@ -120,6 +122,7 @@ export fn glowcap_iroh_sidecar_endpoint_start_connect(_: *anyopaque, _: usize, _
 }
 export fn glowcap_iroh_sidecar_endpoint_finish_connect(_: *anyopaque, _: usize, out_conn: *?*anyopaque, _: ?[*]u8, _: usize, out_text_len: ?*usize) callconv(.c) i32 {
     if (out_text_len) |slot| slot.* = 0;
+    if (connect_pending) return @backingInt(iroh.DialCode.pending);
     out_conn.* = next_connect;
     next_connect = null;
     return if (out_conn.* != null) @backingInt(iroh.DialCode.ok) else -1;

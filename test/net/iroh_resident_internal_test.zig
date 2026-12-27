@@ -112,6 +112,31 @@ test "direct-address short output is typed and retryable" {
     try std.testing.expectEqualSlices(u8, "aaaaaaaa", value);
 }
 
+test "iroh C finish leaves a pending dial live after a stale readiness hint" {
+    resetSidecar();
+    const config: c_iroh.GlowcapIrohConfig = .{
+        .reachability = c_iroh.GLOWCAP_IROH_REACH_LOCAL_DISCOVERY,
+        .connect_timeout_ms = 0,
+        .idle_timeout_ms = 0,
+        .worker_threads = 0,
+    };
+    var raw: ?*c_iroh.GlowcapIrohNetlayer = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, c_iroh.glowcap_iroh_netlayer_new(null, 0, &config, &raw, null, 0, null));
+    defer {
+        const release_rc = c_iroh.glowcap_iroh_netlayer_release(raw, null, 0, null);
+        std.testing.expectEqual(c.GLOWCAP_OK, release_rc) catch @panic("iroh netlayer release failed");
+    }
+    var conn: ?*c_iroh.GlowcapIrohConn = null;
+    stub.connect_pending = true;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, c_iroh.glowcap_iroh_netlayer_finish_connect(raw, 17, &conn));
+    try std.testing.expect(conn == null);
+    stub.connect_pending = false;
+    stub.next_connect = @ptrFromInt(91);
+    try std.testing.expectEqual(c.GLOWCAP_OK, c_iroh.glowcap_iroh_netlayer_finish_connect(raw, 17, &conn));
+    c_iroh.glowcap_iroh_conn_release(conn);
+    try std.testing.expectEqual(@as(usize, 1), stub.conn_free_count);
+}
+
 test "direct-address C ABI reports required length on short output" {
     resetSidecar();
     stub.direct_required = 8;

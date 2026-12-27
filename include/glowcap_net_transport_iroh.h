@@ -254,18 +254,19 @@ int32_t glowcap_iroh_netlayer_drain_ready(GlowcapIrohNetlayer *netlayer, Glowcap
    drain_ready reports an accept record. Release with glowcap_iroh_conn_release. */
 int32_t glowcap_iroh_netlayer_try_accept(GlowcapIrohNetlayer *netlayer, GlowcapIrohConn **out_conn);
 /* Admit one outbound dial without blocking. request_id is nonzero and unique among
-   this netlayer's live requests. GLOWCAP_OK promises exactly one EV_CONNECT record
-   carrying request_id; a synchronous error promises no event. The borrowed target
-   bytes are parsed before return. */
+   this netlayer's live requests. Each admitted dial has one terminal result.
+   EV_CONNECT readiness coalesces by id. A synchronous refusal owes no event.
+   The borrowed target bytes are parsed before return. */
 int32_t glowcap_iroh_netlayer_start_connect(GlowcapIrohNetlayer *netlayer, size_t request_id, const uint8_t *node_id, size_t node_id_len, const uint8_t *addr_hints, size_t addr_hints_len);
-/* Consume one terminal dial after EV_CONNECT. GLOWCAP_OK transfers the owned
-   connection to out_conn; a failure returns its GLOWCAP_ERR_* classification and
+/* Check the dial after EV_CONNECT. A stale hint for a reused id returns
+   GLOWCAP_ERR_WOULD_BLOCK while the current dial is pending. Wait for the next
+   EV_CONNECT. GLOWCAP_OK transfers the owned connection to out_conn. A terminal
+   failure returns its GLOWCAP_ERR_* classification and
    records iroh's own text for the fault (the refusing relay, the silent address,
    the QUIC close reason) in glowcap_iroh_last_error. The result can be consumed
    only once. Release a successful connection with glowcap_iroh_conn_release. */
 int32_t glowcap_iroh_netlayer_finish_connect(GlowcapIrohNetlayer *netlayer, size_t request_id, GlowcapIrohConn **out_conn);
-/* Cancel one admitted dial. Its sole EV_CONNECT still arrives and must be finished,
-   which consumes the endpoint-owned terminal result. */
+/* Cancel one admitted dial. Call finish_connect to consume its terminal result. */
 int32_t glowcap_iroh_netlayer_cancel_connect(GlowcapIrohNetlayer *netlayer, size_t request_id);
 /* Non-blocking read of raw inbound bytes into buf: GLOWCAP_OK with the byte count
    in out_read, GLOWCAP_ERR_WOULD_BLOCK when nothing is buffered yet,

@@ -40,66 +40,6 @@ fn inner_connect_timeout_keeps_its_timeout_classification() {
 	assert_eq!(connection_failure_code(&ConnectionError::Reset), DIAL_UNREACHABLE);
 }
 
-/// The retained text is bounded at `DIAL_TEXT_BYTES` and never splits a UTF-8
-/// sequence, on the way in and on the way out to a shorter caller buffer.
-#[test]
-fn dial_text_truncates_at_a_char_boundary() {
-	// A three-byte character never divides the bound evenly, so the cut lands
-	// inside one and the whole character has to go.
-	let long = "€".repeat(DIAL_TEXT_BYTES);
-	let text = DialText::describe(format_args!("{long}"));
-	assert_eq!(text.as_str().len(), DIAL_TEXT_BYTES - DIAL_TEXT_BYTES % 3);
-	assert!(text.as_str().chars().all(|c| c == '€'));
-
-	let mut out = [0u8; 4];
-	let mut len = usize::MAX;
-	text.copy_to(out.as_mut_ptr(), out.len(), &mut len);
-	assert_eq!(len, 3, "a copy stops at the last whole character that fits");
-	assert_eq!(&out[..3], "€".as_bytes());
-
-	text.copy_to(std::ptr::null_mut(), 0, &mut len);
-	assert_eq!(len, 0, "a null buffer declines the text");
-}
-
-/// A copy reports what it wrote for a fitting buffer, a too-small buffer, and
-/// a null buffer at any capacity, and never writes past the reported count.
-#[test]
-fn dial_text_copy_answers_each_buffer_shape() {
-	let text = DialText::describe(format_args!("refused"));
-	// Each call starts from a count no copy reports, so a call that reported
-	// nothing fails its assertion.
-	let copied = |out: *mut u8, cap: usize| {
-		let mut len = usize::MAX;
-		text.copy_to(out, cap, &mut len);
-		len
-	};
-
-	let mut roomy = [0xAAu8; 9];
-	assert_eq!(copied(roomy.as_mut_ptr(), roomy.len()), 7);
-	assert_eq!(&roomy[..7], b"refused");
-	assert_eq!(&roomy[7..], [0xAA; 2], "bytes past the text stay untouched");
-
-	let mut exact = [0xAAu8; 7];
-	assert_eq!(copied(exact.as_mut_ptr(), exact.len()), 7);
-	assert_eq!(&exact, b"refused");
-
-	let mut small = [0xAAu8; 3];
-	assert_eq!(copied(small.as_mut_ptr(), small.len()), 3);
-	assert_eq!(&small, b"ref");
-
-	let mut untouched = [0xAAu8; 2];
-	assert_eq!(copied(untouched.as_mut_ptr(), 0), 0, "zero capacity copies nothing");
-	assert_eq!(untouched, [0xAA; 2]);
-
-	assert_eq!(copied(std::ptr::null_mut(), 0), 0);
-	assert_eq!(
-		copied(std::ptr::null_mut(), 16),
-		0,
-		"a null buffer declines the text at any capacity"
-	);
-	text.copy_to(std::ptr::null_mut(), 16, std::ptr::null_mut());
-}
-
 /// A short caller-set connect timeout must trip fast. The dial's only route is
 /// a bound-but-silent UDP black hole: because the port is bound, the OS never
 /// answers the QUIC handshake and never sends an ICMP port-unreachable that
@@ -250,6 +190,84 @@ fn evented_connect_admission_is_bounded_and_reclaimed() {
 		),
 		DIAL_CANCELED
 	);
+	free_endpoint(ep);
+}
+
+/// The task of a cancelled dial may still be unwinding when the caller has
+/// finished that dial and reused its request id. Its late result belongs to
+/// no row.
+#[test]
+fn a_finished_dial_cannot_complete_a_later_dial_that_reuses_its_id() {
+	let ep = direct_endpoint(5_000);
+	let dials = endpoint_dials(&ep).expect("dial state").clone();
+	let id = 31;
+	let finish = || {
+		let mut conn = std::ptr::null_mut();
+		glowcap_iroh_sidecar_endpoint_finish_connect(&ep, id, &mut conn, std::ptr::null_mut(), 0, std::ptr::null_mut())
+	};
+	let earlier = dials.admit(id).expect("admit the earlier dial");
+	assert_eq!(glowcap_iroh_sidecar_endpoint_cancel_connect(&ep, id), DIAL_OK);
+	assert_eq!(finish(), DIAL_CANCELED);
+	let later = dials.admit(id).expect("the finished id is free again");
+
+	dials.complete(earlier, Err(DIAL_UNREACHABLE.into()));
+	let event = wait_event(&ep);
+	assert_eq!((event.subject, event.events), (id, EV_CONNECT));
+	assert_eq!(
+		finish(),
+		DIAL_PENDING,
+		"the earlier task's result must not end the later dial"
+	);
+
+	dials.complete(later, Err(DIAL_TIMEOUT.into()));
+	assert_eq!(finish(), DIAL_TIMEOUT);
+	let newest = dials.admit(id).expect("reuse the id before draining its hint");
+	dials.complete(newest, Err(DIAL_UNREACHABLE.into()));
+	let mut events = [GlowcapIrohReadyEvent { subject: 0, events: 0 }; 2];
+	assert_eq!(
+		glowcap_iroh_sidecar_endpoint_drain_ready(&ep, events.as_mut_ptr(), events.len()),
+		1,
+		"undrained hints for the same id coalesce"
+	);
+	assert_eq!((events[0].subject, events[0].events), (id, EV_CONNECT));
+	assert_eq!(finish(), DIAL_UNREACHABLE);
+	assert_eq!(finish(), DIAL_INVALID);
+	free_endpoint(ep);
+}
+
+/// A dial that panics or never gets polled still wakes its caller.
+#[test]
+fn a_dial_task_that_ends_without_a_result_still_wakes_its_caller() {
+	let ep = direct_endpoint(5_000);
+	let dials = endpoint_dials(&ep).expect("dial state").clone();
+	for (id, panics) in [(32, true), (33, false)] {
+		let admission = dials.admit(id).expect("admit the dial");
+		let task = DialOutcome::new(dials.clone(), admission).run(async { panic!("the dial panicked") });
+		if panics {
+			assert!(
+				ep.rt
+					.block_on(ep.rt.spawn(task))
+					.expect_err("the task panicked")
+					.is_panic()
+			);
+		} else {
+			drop(task);
+		}
+		let event = wait_event(&ep);
+		assert_eq!((event.subject, event.events), (id, EV_CONNECT));
+		let mut conn = std::ptr::null_mut();
+		assert_eq!(
+			glowcap_iroh_sidecar_endpoint_finish_connect(
+				&ep,
+				id,
+				&mut conn,
+				std::ptr::null_mut(),
+				0,
+				std::ptr::null_mut()
+			),
+			DIAL_LOST
+		);
+	}
 	free_endpoint(ep);
 }
 

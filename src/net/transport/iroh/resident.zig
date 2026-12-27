@@ -271,13 +271,9 @@ pub const Resident = struct {
         return dialErrorFromCode(code);
     }
 
-    /// Consume one terminal evented dial and move the connection onto the
-    /// readiness surface. The caller owns the returned handle. On failure the
-    /// sidecar's own text for the fault lands in `text` when the caller
-    /// supplies one, alongside the `DialError` classification
-    /// `dialErrorFromCode` projects. A caller with nowhere durable to keep the
-    /// bytes passes null. The sidecar's copy dies with the request's row on
-    /// this call either way.
+    /// Consume one terminal dial. A readiness hint can outlive its request
+    /// id. WouldBlock leaves the new dial pending. A terminal failure consumes
+    /// the row and copies its diagnostic into text when supplied.
     pub fn loopFinishConnect(self: *Resident, request_id: usize, text: ?*DialText) net.netlayer.DialError!*anyopaque {
         var conn: ?*CConn = null;
         const sink = TextSink.of(text);
@@ -385,7 +381,8 @@ fn dialErrorFromCode(code: i32) net.netlayer.DialError {
         .@"unreachable" => error.NetworkUnreachable,
         .closed => error.InvalidOptions,
         .refused => error.ConnectionRefused,
-        .ok, .lost, .canceled, .pending, .busy => error.ConnectionLost,
+        .pending => error.WouldBlock,
+        .ok, .lost, .canceled, .busy => error.ConnectionLost,
     };
 }
 
