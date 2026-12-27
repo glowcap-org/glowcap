@@ -58,6 +58,8 @@ pub const Spec = struct {
     /// close failure claimable.
     abortable: bool = false,
     abort_claims_failure: bool = false,
+    /// A provider package leases the resident, which declares `shutdown`.
+    leased: bool = false,
 };
 
 /// A runtime serving one adopted connection whose partner is a raw core
@@ -110,6 +112,7 @@ pub const Rig = struct {
                 .close_completes = !spec.close_pends,
                 .abortable = spec.abortable,
                 .abort_claims_failure = spec.abort_claims_failure,
+                .leased = spec.leased,
             },
             .runtime = undefined,
             .partner = undefined,
@@ -138,7 +141,12 @@ pub const Rig = struct {
             .max_packet_bytes = residents.frame_cap + 2048,
         };
         const resident = if (spec.lending) rig.resident.lendingResident() else rig.resident.multiplexedResident();
-        _ = try rig.runtime.addResident(profile, resident);
+        if (spec.leased) {
+            try rig.runtime.addProviderPackage(.{
+                .registrations = &.{.{ .profile = profile, .resident = resident }},
+                .owner = rig.resident.packageOwner(),
+            });
+        } else _ = try rig.runtime.addResident(profile, resident);
         try rig.runtime.core.ensureAdvertisedLocator(Fixture.transport);
         const designator = rig.runtime.core.advertisedLocator(Fixture.transport).?.designator;
         try rig.runtime.publish("treasure", Treasure, .{});

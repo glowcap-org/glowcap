@@ -39,6 +39,7 @@ pub fn ShutdownWatch(comptime tag: @EnumLiteral()) type {
         var table: cs.GlowcapMultiplexedTransport = undefined;
         var provider_shutdown: cs.multiplexed_transport.GlowcapMultiplexedShutdownFn = undefined;
         var calls: usize = 0;
+        var waited: bool = false;
         var last: i32 = undefined;
 
         /// Put the watch in front of a one-entry multiplexed provider's
@@ -58,6 +59,7 @@ pub fn ShutdownWatch(comptime tag: @EnumLiteral()) type {
         fn watched(ctx: ?*anyopaque, out_failure: ?*cs.GlowcapProviderFailure) callconv(.c) i32 {
             calls += 1;
             last = provider_shutdown(ctx, out_failure);
+            if (last == cs.GLOWCAP_ERR_WOULD_BLOCK) waited = true;
             return last;
         }
 
@@ -71,6 +73,17 @@ pub fn ShutdownWatch(comptime tag: @EnumLiteral()) type {
             if (last != cs.GLOWCAP_OK) {
                 std.log.err("the {s} provider's shutdown last answered {d}", .{ @tagName(tag), last });
                 return error.ShutdownNeverFinished;
+            }
+        }
+
+        /// The provider also ran a shutdown the close had to wait for. One
+        /// that stands aside for another holder answers at once and never
+        /// says so.
+        pub fn expectWaited() !void {
+            try expectFinished();
+            if (!waited) {
+                std.log.err("the {s} provider's shutdown started nothing for the close to wait for", .{@tagName(tag)});
+                return error.ShutdownStoodAside;
             }
         }
     };

@@ -347,9 +347,10 @@ int32_t glowcap_webrtc_peer_release(GlowcapWebrtcPeer *peer);
    signaled by hand through claim_external, by the stable subject
    glowcap_webrtc_peer_id returns, dials through the connect verbs when the
    netlayer's signaling carries send_offer, and listens through the listen verbs
-   when it carries send_answer. The driver retains the netlayer, and its close
-   waits without blocking for every peer that is closing, so the netlayer's last
-   release does not wait for them. While you hold a peer the driver never closed,
+   when it carries send_answer. Install the package on one driver. The driver
+   retains the netlayer, and its close waits without blocking for every peer
+   that is closing, so a last release that follows CLOSED does not wait for
+   them. While you hold a peer the driver never closed,
    the close waits for no peer and that last release waits for them all. After
    glowcap_webrtc_netlayer_release the driver's lease keeps the netlayer alive,
    and the pointer stays valid for signaling until the

@@ -5,6 +5,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const residents = @import("residents.zig");
+const Rig = @import("../host_runtime_step/pressure_rig.zig").Rig;
 
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
@@ -320,4 +321,21 @@ test "a runtime that failed before its close asks no resident" {
     for (0..4) |_| _ = scene.runtime.stepAny(0) catch {};
     try std.testing.expectEqual(@as(usize, 0), scene.resident.calls);
     try std.testing.expect(scene.runtime.closeOutcome() != .pending);
+}
+
+test "a close asks no resident before its carriers retire" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .leased = true, .close_pends = true });
+    defer rig.destroy();
+
+    rig.runtime.beginClose(.cancel);
+    for (0..8) |_| _ = try rig.stepQuiet();
+    // The resident still holds the connection's close.
+    try std.testing.expect(rig.resident.close_calls != 0);
+    try std.testing.expectEqual(@as(usize, 0), rig.resident.shutdown_calls);
+    try std.testing.expectEqual(driver.CloseOutcome.pending, rig.runtime.closeOutcome());
+
+    rig.resident.close_ready = true;
+    _ = try rig.step();
+    try std.testing.expectEqual(@as(usize, 1), rig.resident.shutdown_calls);
+    try std.testing.expectEqual(driver.CloseOutcome.closed, rig.runtime.closeOutcome());
 }
