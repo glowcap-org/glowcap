@@ -57,6 +57,7 @@ from scenarios import (
     refused_answers,
     refused_releases,
     runtime,
+    runtime_open,
     transport_ends,
     transports,
     value_ownership,
@@ -188,10 +189,11 @@ def main() -> int:
     runtime.run_managed(host_lifecycle._a_behavior_tells_from_any_call_that_runs_it())
     runtime.run_managed(host_lifecycle._a_trace_observer_can_close_the_session_it_observes())
     runtime.run_managed(runtime._driver_completion_preserves_failure_category())
-    runtime.run_managed(runtime._runtime_open_is_transactional())
+    runtime.run_managed(runtime_open.is_transactional())
+    runtime.run_managed(runtime_open.cancelled_entry_and_close())
     print("python test OK: Runtime.open preserves caller-owned Hosts across failed provider setup")
-    runtime.run_managed(runtime._runtime_open_options_reach_the_host())
-    runtime.run_managed(runtime._runtime_frame_cap_zero_is_refused())
+    runtime.run_managed(runtime_open.options_reach_the_host())
+    runtime.run_managed(runtime_open.frame_cap_zero_is_refused())
     print("python test OK: Runtime.open forwards Host options and adopt_host refuses each by name")
     print("python test OK: connector installation is transactional")
     sturdyref = parse_sturdyref(
@@ -446,6 +448,8 @@ def main() -> int:
     print("python test OK: an empty TCP profile list is refused at install")
     transports._onion_against_a_fake_daemon()
     print("python test OK: the onion transport reached a fake Tor and reported its service")
+    asyncio.run(transports._closing_an_unstarted_loop_leaves_the_event_loop_running())
+    print("python test OK: closing a loop that never started leaves the event loop running")
 
     transports._loop_archive_stepping_parity()
     print(

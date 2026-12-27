@@ -98,22 +98,59 @@ class _Unprintable(Exception):
 
 
 async def unprintable_behavior_failure_breaks_the_answer() -> None:
-    """A behavior failure whose own text raises still breaks the answer with
-    its type name, and nothing unwinds through the ctypes callback."""
+    """Failure diagnostics cannot unwind through the ctypes callback."""
+
+    class HiddenName(type):
+        @property
+        def __name__(cls) -> str:
+            raise RuntimeError("no type name")
+
+    class Hidden(_Unprintable, metaclass=HiddenName):
+        pass
+
+    class Interrupt(BaseException):
+        pass
+
+    interruption = Interrupt("interrupted")
+
+    async def interrupted():
+        raise interruption
+
+    def behavior(verb, _args):
+        if verb == "interrupted":
+            return interrupted()
+        if verb == "unprintable":
+            raise _Unprintable()
+        if verb == "hidden":
+            raise Hidden()
+        if verb == "path":
+            raise ValueError("path \udcff")
+        return "ok"
+
     host = Host()
     try:
-
-        def behavior(_verb, _args):
-            raise _Unprintable()
-
+        actor = host.spawn(behavior)
+        for verb, expected in (("unprintable", "_Unprintable"), ("hidden", "Exception"), ("path", r"path \udcff")):
+            try:
+                await asyncio.wait_for(host.send(actor, verb), 5)
+            except VowBroken as broken:
+                assert broken.reason == expected, broken.reason
+            else:
+                raise AssertionError("a raising behavior answered")
+        assert await host.send(actor, "again") == "ok"
         try:
-            await asyncio.wait_for(host.send(host.spawn(behavior), "go"), 5)
+            await asyncio.wait_for(host.send(actor, "interrupted"), 5)
         except VowBroken as broken:
-            assert broken.reason == "_Unprintable", broken.reason
+            assert broken.reason == "interrupted"
         else:
-            raise AssertionError("a raising behavior answered")
+            raise AssertionError("async interruption left an answer")
     finally:
-        await host.close()
+        try:
+            await host.close()
+        except Interrupt as error:
+            assert error is interruption
+        else:
+            raise AssertionError("host lost the interruption")
 
 
 async def _settle_collection(host: Host, tick: Ref, want: int) -> int:

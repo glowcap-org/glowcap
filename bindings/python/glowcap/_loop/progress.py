@@ -22,20 +22,19 @@ class _ProgressMixin(DriverLoopMixinBase):
     _aio: asyncio.AbstractEventLoop | None
     _fd: int | None
     _progress_timer: asyncio.TimerHandle | None
-    _started: bool
     _stepping: bool
 
     def start(self) -> None:
         """Arm the readiness descriptor and park the running asyncio loop on
         it. From here the loop steps whenever FFI work is ready."""
-        if self._started:
+        if self._aio is not None:
             return
-        self._aio = asyncio.get_running_loop()
+        aio = asyncio.get_running_loop()
         fd = ctypes.c_int32(-1)
         _check(_driver.glowcap_driver_readiness_fd(self._h, ctypes.byref(fd)))
+        aio.add_reader(fd.value, self._on_ready)
         self._fd = fd.value
-        self._aio.add_reader(self._fd, self._on_ready)
-        self._started = True
+        self._aio = aio
 
     def _started_loop(self) -> asyncio.AbstractEventLoop:
         loop = self._aio

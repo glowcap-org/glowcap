@@ -43,7 +43,7 @@ from .._abi_value import (
     _codec_id,
     _feature_mask,
 )
-from .._errors import GlowcapError, TerminalFailures, _check_host, _retain_cleanup_failure
+from .._errors import GlowcapError, TerminalFailures, _break_reason, _check_host, _retain_cleanup_failure
 from .actors import _ActorMixin
 from .finalizer import (
     _drain_deferred_finalizer_states,
@@ -502,8 +502,10 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
             except asyncio.CancelledError:
                 self._break_resolver(resolver, "async behavior cancelled")
                 return
-            except Exception as error:
-                self._break_resolver(resolver, str(error) or type(error).__name__)
+            except BaseException as error:
+                self._break_resolver(resolver, _break_reason(error))
+                if not isinstance(error, Exception):
+                    raise
                 return
             self._settle_resolver(resolver, value)
 
