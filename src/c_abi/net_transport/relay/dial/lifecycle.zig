@@ -45,7 +45,7 @@ pub fn Machine(
 
             runtime.mutex.lock();
             defer runtime.mutex.unlock();
-            if (runtime.stopping.load(.acquire) or findLocked(runtime, job.request_id) != null)
+            if (runtime.refusesWork() or findLocked(runtime, job.request_id) != null)
                 return error.ConnectionLost;
             try runtime.jobs.append(runtime.allocator, job);
             errdefer _ = runtime.jobs.pop();
@@ -65,13 +65,12 @@ pub fn Machine(
             runtime.mutex.lock();
             if (job.retirement == .publish_cancel and !runtime.stopping.load(.acquire)) {
                 if (job.conn) |conn| {
+                    // Closing takes the connection's I/O lock, which waits
+                    // out a reactor call already inside it. The runtime lock
+                    // held here keeps the reactor from finding it again.
                     conn.closeAndRetain();
                     if (conn.claimFailure()) |cleanup| job.noteCleanup(cleanup);
-                    std.debug.assert(runtime.by_id.remove(conn.id));
-                    for (runtime.connections.items, 0..) |candidate, index| if (candidate == conn) {
-                        std.debug.assert(runtime.connections.swapRemove(index) == conn);
-                        break;
-                    };
+                    std.debug.assert(runtime.connections.swapRemove(conn.id));
                     runtime.allocator.destroy(conn);
                     job.conn = null;
                 }
@@ -108,7 +107,10 @@ pub fn Machine(
                     const failure = job.failure orelse net.netlayer.DialFailure.init(error.ConnectionLost);
                     Reactor.detachJobLocked(runtime, job);
                     runtime.mutex.unlock();
-                    _ = runtime.tasks.reap(&job.operation);
+                    // A runtime failure marks a dial failed while its task is
+                    // still connecting. Waiting for that task would hold the
+                    // one worker until the connect gave up on its own.
+                    _ = runtime.tasks.cancel(&job.operation);
                     return .{ .failed = failure };
                 },
                 .succeeded => {
@@ -119,8 +121,10 @@ pub fn Machine(
                         return .{ .failed = .init(error.ConnectionLost) };
                     };
                     const id = conn.id;
+                    const owes_wake = conn.claimLocked();
                     Reactor.detachJobLocked(runtime, job);
                     runtime.mutex.unlock();
+                    if (owes_wake) runtime.signalReady();
                     _ = runtime.tasks.reap(&job.operation);
                     return .{ .connected = id };
                 },

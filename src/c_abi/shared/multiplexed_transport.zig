@@ -37,7 +37,10 @@ pub const GLOWCAP_MULTIPLEXED_TRANSPORT_ABI_VERSION: u32 = 1;
 
 /// One drained readiness record. `subject` is the connection id for
 /// connection events, the caller's request id for a connect event, and the
-/// driver-minted listener route id for listen and accept events.
+/// driver-minted listener route id for listen and accept events. A provider
+/// holds a connection's events until `finish_connect`, `finish_accept`, or
+/// `claim_external` has returned its id, because the driver cannot name a
+/// connection it was never handed.
 pub const GlowcapMultiplexedReadyEvent = extern struct {
     subject: u64,
     events: u32,

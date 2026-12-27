@@ -219,7 +219,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\typedef int32_t (*GlowcapMultiplexedConnRemoteKeyFn)(void *ctx, uint64_t conn, uint8_t *out_key);
         \\
     );
-    try E.emitStruct(&b, gpa, cp.GlowcapMultiplexedReadyEvent, "GlowcapMultiplexedReadyEvent", &.{ "Connection, connect request, or listener route id.", "GLOWCAP_MULTIPLEXED_EV_* bits." });
+    try E.emitStruct(&b, gpa, cp.GlowcapMultiplexedReadyEvent, "GlowcapMultiplexedReadyEvent", &.{ "Connection, connect request, or listener route id. A connection id appears only after finish_connect, finish_accept, or claim_external returned it.", "GLOWCAP_MULTIPLEXED_EV_* bits." });
     try E.emitStruct(&b, gpa, cp.GlowcapMultiplexedTransport, "GlowcapMultiplexedTransport", &.{
         "GLOWCAP_MULTIPLEXED_TRANSPORT_ABI_VERSION.",                                                  "sizeof(GlowcapMultiplexedTransport).",
         "Provider-owned context; must outlive registration.",                                          "Level-shaped readiness descriptor; remains ready while records are pending. Never a listening socket: the driver waits on it in its completion backend, where a wait on a listener outlives a killed process and keeps its port bound, so registration refuses one.",
