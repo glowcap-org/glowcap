@@ -152,8 +152,8 @@ pub fn wire_stewardship<W: BuildArguments>(row: &StewardshipRow) -> W::Value {
 pub fn wire_page<W: BuildArguments>(revision: u64, page: &super::page::Page<Row>) -> W::Value {
 	W::list(vec![
 		W::integer(revision),
-		match page.next {
-			Some(next) => W::integer(next),
+		match &page.next {
+			Some(next) => W::text(&next.cursor()),
 			None => W::null(),
 		},
 		W::list(page.rows.iter().map(wire::<W>).collect()),
@@ -171,8 +171,8 @@ pub fn wire_whole<W: BuildArguments>(revision: u64, pages: &[(super::Category, s
 				.map(|(category, page)| {
 					W::list(vec![
 						W::text(category.name()),
-						match page.next {
-							Some(next) => W::integer(next),
+						match &page.next {
+							Some(next) => W::text(&next.cursor()),
 							None => W::null(),
 						},
 						W::list(page.rows.iter().map(wire::<W>).collect()),

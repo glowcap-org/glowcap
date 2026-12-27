@@ -1,7 +1,6 @@
-// Reading the operator's lists: their wire forms, the depth a reread keeps,
-// and how often a read starts again. A session reads these only through an
-// operator link, so this loads with the first such read and a session without
-// one never carries it.
+// Reading the operator's lists: their wire forms and the depth a reread
+// keeps. A session reads these only through an operator link, so this loads
+// with the first such read and a session without one never carries it.
 
 import {
 	OPERATOR_CATEGORIES,
@@ -22,16 +21,9 @@ import {
 	readToDepth,
 } from "../../ops/operator_projection.ts";
 
-/** How many times one read starts, each later one because the directory
- * changed under the one before. */
-const OPERATOR_READS = 3;
-
 /** Reads the lists `query` and `kind` answer, each on to the depth wanted,
- * and hands them to `keep`. A directory that changes between two pages is
- * read again from its start, a bounded number of times. One that never
- * stands still for that long keeps its first page alone, which is of one
- * list and can be loaded on from, with the lists it left short marked. A read that no longer
- * owns the lists keeps nothing. */
+ * and hands them to `keep`. A read that no longer owns the lists keeps
+ * nothing. */
 export async function readOperatorLists(
 	selection: string | null,
 	query: string,
@@ -63,33 +55,22 @@ export async function readOperatorLists(
 		}
 		return depth;
 	};
-	let first: RoomsOperatorState;
-	let starts = 0;
-	do {
-		const snapshot = parseOperatorSnapshotJson(JSON.stringify(await directory.snapshot()));
-		if (selection == null) return;
-		first = operatorStateOf(snapshot, selection, query, kind);
-		const whole = await readToDepth(
-			first,
-			() => wanted(first),
-			async (state, category) => parseOperatorPage(category, await directory.page(state, category)),
-			directory.keep,
-		);
-		if (whole || !directory.current()) return;
-	} while (++starts < OPERATOR_READS);
-	const depth = wanted(first) ?? {};
-	directory.keep({
-		...first,
-		cut: OPERATOR_CATEGORIES.filter((category) => first[category].length < (depth[category] ?? 0)),
-	});
+	const snapshot = parseOperatorSnapshotJson(JSON.stringify(await directory.snapshot()));
+	if (selection == null) return;
+	const first = operatorStateOf(snapshot, selection, query, kind);
+	await readToDepth(
+		first,
+		() => wanted(first),
+		async (state, category) => parseOperatorPage(category, await directory.page(state, category)),
+		directory.keep,
+	);
 }
 
 /** Shows the next page of `category` after `shown`, unless the list is at
- * its end or its bound. When the lists changed
- * under the page, the search still wanted is read again one page deeper, and
- * a reread that takes over reads that deep too. A newer search owns the lists
- * instead. A refused reread answered the press, so its page is not asked for
- * again. */
+ * its end or its bound. When a reread replaced the lists under the page, the
+ * search still wanted is read again one page deeper, and a reread that takes
+ * over reads that deep too. A newer search owns the lists instead. A refused
+ * reread answered the press, so its page is not asked for again. */
 export async function loadOperatorMore(
 	shown: RoomsOperatorState,
 	category: OperatorCategory,
@@ -106,7 +87,7 @@ export async function loadOperatorMore(
 ): Promise<void> {
 	if (shown.next[category] == null || shown[category].length >= MAX_OPERATOR_ROWS) return;
 	const longer = appendOperatorPage(shown, parseOperatorPage(category, await directory.page()));
-	if (longer != null && directory.shown() === shown) return directory.keep(longer);
+	if (directory.shown() === shown) return directory.keep(longer);
 	const wanted = directory.wanted();
 	if (wanted?.search !== shown.search || wanted.referenceKind !== shown.referenceKind) return;
 	asked.set(category, shown[category].length + 1);

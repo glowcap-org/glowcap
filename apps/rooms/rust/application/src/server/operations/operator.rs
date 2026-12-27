@@ -146,8 +146,8 @@ impl ResetScope {
 	}
 }
 
-/// A snapshot ask, read from the wire: the whole inventory at cursor zero,
-/// or one category's page.
+/// A snapshot ask, read from the wire: the first page of every category, or
+/// one category's page after a cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SnapshotAsk {
 	Whole {
@@ -156,7 +156,8 @@ pub enum SnapshotAsk {
 	},
 	Page {
 		category: Category,
-		cursor: u64,
+		/// The place the page starts after, or none for the first page.
+		after: Option<page::Key>,
 		limit: u64,
 		query: String,
 		kind: Option<ReferenceKind>,
@@ -245,14 +246,19 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 	if args.len() > 5 {
 		return Err(Invalid::Shape(shape.into()));
 	}
-	let (Some(category), Some(cursor), Some(limit)) = (args[0].text(), args[1].integer(), args[2].integer()) else {
+	let (Some(category), Some(cursor), Some(limit)) = (args[0].text(), args[1].text(), args[2].integer()) else {
 		return Err(Invalid::Shape(shape.into()));
 	};
 	let query = match args.get(3) {
 		None => "",
 		Some(query) => query.text().ok_or_else(|| Invalid::Shape(shape.into()))?,
 	};
-	if cursor < 0 || cursor > i128::from(i64::MAX) || limit < 1 || limit > i128::from(MAX_PAGE) {
+	// An empty cursor asks for the first page.
+	let after = match cursor {
+		"" => None,
+		cursor => Some(page::Key::read(cursor).ok_or(Invalid::SnapshotRange)?),
+	};
+	if limit < 1 || limit > i128::from(MAX_PAGE) {
 		return Err(Invalid::SnapshotRange);
 	}
 	let category = Category::parse(category).ok_or(Invalid::SnapshotCategory)?;
@@ -271,7 +277,7 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 	}
 	Ok(SnapshotAsk::Page {
 		category,
-		cursor: cursor as u64,
+		after,
 		limit: limit as u64,
 		query: query.into(),
 		kind,
@@ -367,8 +373,8 @@ pub mod verbs {
 	pub const GIVE_MANAGER: &str = "giveManager";
 }
 
-/// The categories a whole snapshot answers, each as one page at cursor
-/// zero, in order.
+/// The categories a whole snapshot answers, each as its first page, in
+/// order.
 pub fn whole_pages<'a>(
 	query: &str,
 	kind: Option<ReferenceKind>,

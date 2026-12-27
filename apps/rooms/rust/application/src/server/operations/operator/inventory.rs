@@ -6,11 +6,11 @@
 pub mod irc;
 use super::{
 	super::{
-		faces::{StewardshipRow, link_face, stewardship_rows},
+		faces::{StewardshipRow, link_face, stewardship_candidates, stewardship_order},
 		journal::Journal,
 	},
 	Category, MAX_MEMBERS_PER_ROOM, ReferenceKind,
-	page::{Source, search_text},
+	page::{Key, Source, ordinal, search_text},
 	rows::{RoomKind, Row},
 };
 use crate::{
@@ -28,12 +28,52 @@ use alloc::{
 	vec::Vec,
 };
 
+/// The place of a room's row: by the name it is shown under, which is its
+/// label when it has one. `source` keeps a bridged publication apart from a
+/// room of the same name.
+fn shown_key(name: &str, label: &str, source: &str) -> Key {
+	let (order, name) = stewardship_order(name, label);
+	Key::new(&order, &format!("{source}{name}"))
+}
+
+/// The place of a row its list sorts by one name.
+fn named(name: &str) -> Key {
+	Key::new(&name.to_lowercase(), name)
+}
+
+/// A room's place: this directory's rooms, then the peered, then the
+/// bridged, each by name.
+fn room_key(group: char, name: &str, id: &str) -> Key {
+	Key::new(&format!("{group}{}", name.to_lowercase()), id)
+}
+
+/// A reference's place: kinds in the order that puts children before their
+/// owners, and one kind by room and then member. The break between the two
+/// sorts before any letter, so one room's rows stay together.
+fn reference_key(kind: ReferenceKind, room: &str, member: &str, id: &str) -> Key {
+	let rank = match kind {
+		ReferenceKind::Membership => '0',
+		ReferenceKind::Line => '1',
+		ReferenceKind::Upload => '2',
+		ReferenceKind::ForeignRoom => '3',
+		ReferenceKind::PendingPeering => '4',
+		ReferenceKind::SignalExchange => '5',
+		ReferenceKind::OfferedInbox => '6',
+		ReferenceKind::Signaling => '7',
+		ReferenceKind::Registration => '8',
+	};
+	Key::new(&format!("{rank}{}\0{}", room.to_lowercase(), member.to_lowercase()), id)
+}
+
 pub fn stewardship_search_text(row: &StewardshipRow) -> String {
 	search_text(&[&row.name, &row.label, row.visibility.name()])
 }
 
 /// One accepted session as the inventories name it.
 pub struct SessionRow<C> {
+	/// When the session was accepted among the others, which is the order
+	/// the list keeps.
+	pub arrival: u64,
 	pub id: String,
 	pub transport: String,
 	pub nick: String,
@@ -101,7 +141,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			.find(|session| session.connection == connection)
 			.map(|session| session.id.as_str())
 	}
-	/// The sources of one category, in inventory order.
+	/// The sources of one category, each with its place in the list.
 	pub fn sources(
 		&self,
 		category: Category,
@@ -109,9 +149,9 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 		link: &dyn Fn(Kind, &str) -> Option<String>,
 	) -> Vec<Source<Row, Act>> {
 		let mut sources: Vec<_> = match category {
-			Category::Stewardships => stewardship_rows(self.rooms, self.authority, link)
-				.into_iter()
+			Category::Stewardships => stewardship_candidates(self.rooms, self.authority, link)
 				.map(|row| Source {
+					key: shown_key(&row.name, &row.label, "0"),
 					text: stewardship_search_text(&row),
 					retire: None,
 					row: Row::Stewardship(row),
@@ -123,6 +163,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.map(|name| {
 					let face = link_face(self.rooms, self.authority, name);
 					Source {
+						key: shown_key(&face.name, &face.label, ""),
 						text: search_text(&[&face.name, &face.label, face.visibility.name()]),
 						retire: Some(Act::RevokeRoomLink(face.name.clone())),
 						row: Row::Link {
@@ -139,6 +180,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.filter_map(|registration| {
 					let session = self.session_id(registration.connection)?.to_string();
 					Some(Source {
+						key: named(&registration.nick),
 						text: search_text(&[&registration.nick, &session]),
 						// The caller's own name is what lets the directory still
 						// address the connection answering this ask, so no row removes it.
@@ -156,6 +198,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.sessions
 				.iter()
 				.map(|session| Source {
+					key: Key::new(&ordinal(session.arrival), &session.id),
 					text: search_text(&[&session.id, &session.transport, &session.nick]),
 					// The caller's own connection stays: it is answering this ask.
 					retire: (session.connection != self.caller).then(|| Act::Disconnect(session.id.clone())),
@@ -187,6 +230,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					let mut parts = alloc::vec![room.entry_id, room.name, "local"];
 					parts.extend(nicks);
 					Source {
+						key: room_key('0', room.name, room.entry_id),
 						text: search_text(&parts),
 						retire: Some(Act::RemoveRoom(room.entry_id.to_string())),
 						row: Row::Room {
@@ -209,6 +253,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					}
 				})
 				.chain(self.foreign.iter().map(|foreign| Source {
+					key: room_key('1', &foreign.name, &foreign.id),
 					text: search_text(&[&foreign.id, &foreign.name, &foreign.origin, foreign.proof]),
 					retire: Some(Act::RemoveForeign(foreign.id.clone())),
 					row: Row::Room {
@@ -233,6 +278,8 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.journal
 				.rows()
 				.map(|entry| Source {
+					// Newest first.
+					key: Key::new(&ordinal(u64::MAX - entry.seq), ""),
 					text: search_text(&[&entry.source, &entry.reason]),
 					retire: None,
 					row: Row::Trouble {
@@ -244,16 +291,11 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.collect(),
 		};
 		sources.extend(self.irc_sources(category, kind));
-		if category == Category::Stewardships && !self.irc.is_empty() {
-			sources.sort_by_cached_key(|source| match &source.row {
-				Row::Stewardship(row) => crate::server::operations::faces::stewardship_order(&row.name, &row.label),
-				_ => unreachable!("the stewardship category contains stewardship rows"),
-			});
-		}
 		sources
 	}
 	/// The retained references, children before their owners, so one act
-	/// removes exactly the row it names rather than cascading.
+	/// removes exactly the row it names rather than cascading. A page keeps
+	/// that order between kinds, and sorts one kind by room and member.
 	fn references(&self, wanted: Option<ReferenceKind>) -> Vec<Source<Row, Act>> {
 		let mut out = Vec::new();
 		let mut push = |kind: ReferenceKind,
@@ -267,6 +309,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				return;
 			}
 			out.push(Source {
+				key: reference_key(kind, &room, &member, &id),
 				text: search_text(&[&id, kind.name(), owner, &room, &member, &detail]),
 				retire: act,
 				row: Row::Reference {
@@ -372,5 +415,40 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			);
 		}
 		out
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_key_orders_its_list_as_shown_and_keeps_rows_alike_apart() {
+		// Rooms: this directory's, then the peered, then the bridged, each by
+		// name whatever its case.
+		assert!(room_key('0', "zed", "a") < room_key('1', "Alpha", "b"));
+		assert!(room_key('1', "zed", "a") < room_key('2', "alpha", "b"));
+		assert!(room_key('0', "Alpha", "b") < room_key('0', "beta", "a"));
+		assert_ne!(room_key('0', "same", "a"), room_key('0', "same", "b"));
+		// References: a membership before the registration that owns it, and
+		// one kind by room and member.
+		let membership = |room, member, id| reference_key(ReferenceKind::Membership, room, member, id);
+		assert!(membership("zed", "zoe", "ref-m9") < reference_key(ReferenceKind::Registration, "", "amy", "ref-r1"));
+		assert!(membership("garden", "Zoe", "ref-m1") < membership("Shed", "amy", "ref-m2"));
+		assert!(membership("garden", "amy", "ref-m2") < membership("garden", "Zoe", "ref-m1"));
+		assert_ne!(
+			membership("garden", "amy", "ref-m1"),
+			membership("garden", "amy", "ref-m2")
+		);
+		assert!(
+			membership("garden", "zoe", "ref-m1") < membership("garden club", "amy", "ref-m2"),
+			"one room's members stay together beside a room whose name begins with its own"
+		);
+		assert!(named("Amy") < named("bob"));
+		assert_ne!(named("amy"), named("Amy"));
+		// A room sorts by its label when it has one, as its row shows it.
+		assert!(shown_key("~0002", "Alpha", "") < shown_key("~0001", "beta", ""));
+		assert!(shown_key("alpha", "", "") < shown_key("~0001", "Beta", ""));
+		assert_ne!(shown_key("garden", "", "0"), shown_key("garden", "", "1"));
 	}
 }

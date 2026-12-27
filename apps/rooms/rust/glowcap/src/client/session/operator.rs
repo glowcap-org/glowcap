@@ -37,16 +37,16 @@ impl<D: Deadline> Session<D> {
 		&self,
 		scope: &str,
 		category: Category,
-		cursor: u64,
+		cursor: &str,
 		query: &str,
 		kind: Option<ReferenceKind>,
 	) -> Result<view::Page, Error> {
 		let mut args = scope_query(scope, query)?;
-		if rooms_application::fields::SafeInteger::<false>::new(cursor).is_none() {
-			return Err(view::Refusal::Number.into());
+		if !operator::page::fits(cursor) {
+			return Err(view::Refusal::Text.into());
 		}
 		category_kind(category, kind)?;
-		args.extend([category.name().into(), Argument::Integer(cursor as i64), query.into()]);
+		args.extend([category.name().into(), cursor.into(), query.into()]);
 		args.extend(kind.map(|kind| Argument::from(kind.name())));
 		Ok(view::read_page(
 			category,

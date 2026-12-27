@@ -10,6 +10,8 @@ pub const MAX_REASON_BYTES: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+	/// Which entry this is among all the ring has kept, later ones higher.
+	pub seq: u64,
 	pub source: String,
 	pub reason: String,
 	pub count: u64,
@@ -18,6 +20,7 @@ pub struct Entry {
 #[derive(Default)]
 pub struct Journal {
 	entries: VecDeque<Entry>,
+	noted: u64,
 }
 
 impl Journal {
@@ -33,7 +36,9 @@ impl Journal {
 			newest.count += 1;
 			return true;
 		}
+		self.noted += 1;
 		self.entries.push_front(Entry {
+			seq: self.noted,
 			source,
 			reason,
 			count: 1,

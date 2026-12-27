@@ -359,6 +359,7 @@ fn view<'a>(state: &'a State, journal: &'a Journal, connection: u64) -> Result<V
 		sessions: state
 			.session_faces()
 			.map(|face| operator::inventory::SessionRow {
+				arrival: face.connection,
 				id: face.id,
 				transport: face.transport,
 				nick: face.nick,
@@ -387,14 +388,14 @@ fn page_of(
 	view: &View<'_, u64, glowcap::Ref>,
 	state: &State,
 	category: Category,
-	ask: (u64, u64, &str, Option<operator::ReferenceKind>),
+	ask: (Option<&page::Key>, u64, &str, Option<operator::ReferenceKind>),
 ) -> page::Page<rows::Row> {
-	let (cursor, limit, query, kind) = ask;
+	let (after, limit, query, kind) = ask;
 	page::query_page(
 		view.sources(category, kind, &|link, name| state.held_link(link, name, None))
 			.into_iter(),
 		query,
-		cursor,
+		after,
 		limit,
 	)
 }
@@ -408,18 +409,18 @@ fn snapshot(shared: &Shared, connection: u64, values: &[Value<'_>]) -> Result<Ar
 	match ask {
 		SnapshotAsk::Whole { query, kind } => {
 			let pages = operator::whole_pages(&query, kind, |category, query, kind| {
-				page_of(&view, &state, category, (0, MAX_PAGE, query, kind))
+				page_of(&view, &state, category, (None, MAX_PAGE, query, kind))
 			});
 			Ok(rows::wire_whole::<rooms_glowcap::Arguments>(revision, &pages))
 		}
 		SnapshotAsk::Page {
 			category,
-			cursor,
+			after,
 			limit,
 			query,
 			kind,
 		} => {
-			let page = page_of(&view, &state, category, (cursor, limit, &query, kind));
+			let page = page_of(&view, &state, category, (after.as_ref(), limit, &query, kind));
 			Ok(rows::wire_page::<rooms_glowcap::Arguments>(revision, &page))
 		}
 	}

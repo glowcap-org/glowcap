@@ -76,7 +76,7 @@ Deno.test("an operator page survives the answer-and-parse round trip", () => {
 		{
 			category: "registrations",
 			revision: 7n,
-			next: 32,
+			next: "2:20alice",
 			total: 40,
 			rows: [
 				{ nick: "alice", sessionId: "one", you: false },

@@ -29,7 +29,6 @@ export function operatorStateOf(
 ): RoomsOperatorState {
 	return {
 		selection,
-		revision: snapshot.revision,
 		totals: snapshot.totals,
 		search,
 		referenceKind,
@@ -41,16 +40,14 @@ export function operatorStateOf(
 		references: snapshot.references,
 		trouble: snapshot.trouble,
 		next: snapshot.next,
-		cut: [],
 	};
 }
 
 /** How many rows of each list a reader is to be shown. */
 export type OperatorDepth = Partial<Record<OperatorCategory, number>>;
 
-/** The most rows of one list a reader is shown, 256 pages of them. One start
- * of a reread reads at most that many pages of each list, a reread starts at
- * most three times, and a list longer than that is one to search. */
+/** The most rows of one list a reader is shown, 256 pages of them. A list
+ * longer than that is one to search. */
 export const MAX_OPERATOR_ROWS = 256 * MAX_OPERATOR_PAGE;
 
 /** Reads `fresh` on until each list is as long as `want` says, then hands
@@ -58,15 +55,14 @@ export const MAX_OPERATOR_ROWS = 256 * MAX_OPERATOR_PAGE;
  * one read for each page they loaded, and none for a reader who loaded no
  * more. `want` is asked before every page, so it may grow while the read
  * runs. The last asking and `keep` are one step, so no page asked for
- * between them is lost. A null `want` ends the read with nothing kept.
- * The answer is false when the directory changed between two pages: the rows
- * read are of two lists, so none of them is kept. */
+ * between them is lost. A null `want` ends the read with nothing kept. A
+ * page that adds no row ends its list, so every read makes a list longer. */
 export async function readToDepth(
 	fresh: RoomsOperatorState,
 	want: () => OperatorDepth | null,
 	nextPage: (state: RoomsOperatorState, category: OperatorCategory) => Promise<OperatorPage>,
 	keep: (lists: RoomsOperatorState) => void,
-): Promise<boolean> {
+): Promise<void> {
 	const ended = new Set<OperatorCategory>();
 	/** The first list of `state` still short of `depth`. */
 	const short = (state: RoomsOperatorState, depth: OperatorDepth) =>
@@ -75,42 +71,44 @@ export async function readToDepth(
 		);
 	for (let depth = want(); depth != null; depth = want()) {
 		const category = short(fresh, depth);
-		if (category == null) {
-			keep(fresh);
-			return true;
-		}
-		const page = await nextPage(fresh, category);
-		const longer = appendOperatorPage(fresh, page);
-		if (longer == null) return false;
-		if (page.rows.length === 0) ended.add(category);
+		if (category == null) return keep(fresh);
+		const longer = appendOperatorPage(fresh, await nextPage(fresh, category));
+		if (longer[category].length === fresh[category].length) ended.add(category);
 		fresh = longer;
 	}
-	return true;
 }
 
-/** `current` with `page` after its rows, or null when the page was read from a
- * directory that has changed since: its rows continue a list that is no longer
- * the one shown, so the list is read again from its start. */
-export function appendOperatorPage(current: RoomsOperatorState, page: OperatorPage): RoomsOperatorState | null {
-	if (page.revision !== current.revision) return null;
+/** `held` with the rows of `more` it does not hold yet. */
+function joined<Row>(held: readonly Row[], more: readonly Row[], id: (row: Row) => string): Row[] {
+	const seen = new Set(held.map(id));
+	return [...held, ...more.filter((row) => !seen.has(id(row)))];
+}
+
+/** `current` with `page` after its rows. A page is cut after the last row
+ * held, so it continues the list whatever changed in the directory since. A
+ * row that moved down the list between the two reads is in both, and stays
+ * where it first stood. */
+export function appendOperatorPage(current: RoomsOperatorState, page: OperatorPage): RoomsOperatorState {
 	const next = {
 		...current,
-		cut: current.cut.filter((category) => category !== page.category),
 		next: { ...current.next, [page.category]: page.next },
 		totals: { ...current.totals, [page.category]: page.total },
 	};
 	if (page.category === "stewardships") {
-		next.stewardships = [...current.stewardships, ...page.rows.map(viewOf)];
+		next.stewardships = joined(current.stewardships, page.rows.map(viewOf), (row) => `${row.bridged}:${row.name}`);
 	} else if (page.category === "links") {
-		next.links = [...current.links, ...page.rows];
+		next.links = joined(current.links, page.rows, (row) => row.name);
 	} else if (page.category === "registrations") {
-		next.registrations = [...current.registrations, ...page.rows];
+		next.registrations = joined(current.registrations, page.rows, (row) => row.nick);
 	} else if (page.category === "sessions") {
-		next.sessions = [...current.sessions, ...page.rows];
+		next.sessions = joined(current.sessions, page.rows, (row) => row.id);
 	} else if (page.category === "rooms") {
-		next.rooms = [...current.rooms, ...page.rows];
+		next.rooms = joined(current.rooms, page.rows, (row) => row.id);
 	} else if (page.category === "references") {
-		next.references = [...current.references, ...page.rows];
-	} else next.trouble = [...current.trouble, ...page.rows];
+		next.references = joined(current.references, page.rows, (row) => row.id);
+	} else {
+		// A trouble row keeps its place for as long as it is held.
+		next.trouble = [...current.trouble, ...page.rows];
+	}
 	return next;
 }

@@ -1,9 +1,11 @@
 // A reread of the operator inventory keeps the rows its reader loaded.
 import { parseOperatorPage } from "../../lib/operator_snapshot.ts";
 import { OPERATOR_CATEGORIES, type OperatorCategory } from "../../lib/operator_vocabulary.ts";
+import { MAX_OPERATOR_CURSOR } from "../../lib/limits.ts";
+import type { OperatorReferenceRow, OperatorRoomRow, StewardshipRow } from "../../lib/operator_rows.ts";
 import type { OperatorPage } from "../../lib/room/client.ts";
 import type { RoomsOperatorState } from "../../web/ui/ops/capabilities.ts";
-import { MAX_OPERATOR_ROWS, readToDepth } from "../../web/ui/ops/operator_projection.ts";
+import { appendOperatorPage, MAX_OPERATOR_ROWS, readToDepth } from "../../web/ui/ops/operator_projection.ts";
 import { loadOperatorMore } from "../../web/ui/session/managed/operator_reader.ts";
 import { assert, assertEquals } from "../assert.ts";
 
@@ -21,7 +23,6 @@ const each = <T>(value: T): Record<OperatorCategory, T> => ({
 function inventory(read: number, held: number): RoomsOperatorState {
 	return {
 		selection: "s",
-		revision: 1n,
 		stewardships: [],
 		links: [],
 		registrations: [],
@@ -29,27 +30,26 @@ function inventory(read: number, held: number): RoomsOperatorState {
 		rooms: [],
 		references: [],
 		trouble: Array.from({ length: read }, (_, at) => ({ source: `row ${at}`, reason: "", count: 1 })),
-		next: { ...each(null), trouble: read < held ? read : null },
+		next: { ...each(null), trouble: read < held ? String(read) : null },
 		totals: { ...each(0), trouble: held },
 		search: "",
 		referenceKind: null,
-		cut: [],
 	};
 }
 
 /** A directory holding `held` trouble rows at `revision`, answering `size`
- * rows a page and counting its reads. */
+ * rows a page after the row its cursor counts and counting its reads. */
 function directory(held: number, size: number, revision = 1n) {
 	const served = { reads: 0 };
 	const nextPage = (state: RoomsOperatorState, category: OperatorCategory): Promise<OperatorPage> => {
 		served.reads += 1;
 		assertEquals(category, "trouble");
-		const from = state.next.trouble ?? held;
+		const from = Number(state.next.trouble ?? held);
 		const rows = inventory(Math.min(from + size, held), held).trouble.slice(from);
 		return Promise.resolve({
 			category: "trouble",
 			revision,
-			next: from + rows.length < held ? from + rows.length : null,
+			next: from + rows.length < held ? String(from + rows.length) : null,
 			total: held,
 			rows,
 		});
@@ -57,6 +57,8 @@ function directory(held: number, size: number, revision = 1n) {
 	return { served, nextPage };
 }
 const depth = (trouble: number) => () => ({ trouble });
+/** What a page says beside its rows, where a test reads only the rows. */
+const rest = { revision: 1n, next: null, total: 2 };
 /** A read that kept its rows. */
 async function whole(
 	fresh: RoomsOperatorState,
@@ -64,8 +66,7 @@ async function whole(
 	nextPage: Parameters<typeof readToDepth>[2],
 ): Promise<RoomsOperatorState> {
 	let kept: RoomsOperatorState | undefined;
-	const joined = await readToDepth(fresh, want, nextPage, (lists) => kept = lists);
-	if (!joined) throw new Error("the read joined nothing, as if the directory had changed");
+	await readToDepth(fresh, want, nextPage, (lists) => kept = lists);
 	if (kept === undefined) throw new Error("the read kept nothing, as if nobody waited for it");
 	return kept;
 }
@@ -80,7 +81,7 @@ Deno.test("a reread of the operator inventory reads on to the depth its reader l
 	const three = directory(9, 2);
 	const deep = await whole(inventory(2, 9), depth(6), three.nextPage);
 	assertEquals(deep.trouble.map((row) => row.source), inventory(6, 9).trouble.map((row) => row.source));
-	assertEquals([three.served.reads, deep.next.trouble], [2, 6]);
+	assertEquals([three.served.reads, deep.next.trouble], [2, "6"]);
 	// The list got shorter under its reader. The read stops at its end.
 	const shorter = await whole(inventory(2, 3), depth(6), directory(3, 2).nextPage);
 	assertEquals([shorter.trouble.length, shorter.next.trouble], [3, null]);
@@ -107,14 +108,27 @@ Deno.test("a reread nobody is waiting for stops reading", async () => {
 	assertEquals([kept, served.reads], [false, 1]);
 });
 
-Deno.test("a page of a directory that changed is not joined to the rows before it", async () => {
+Deno.test("a page of a directory that changed since continues the rows before it", async () => {
 	const { served, nextPage } = directory(9, 2, 2n);
-	let kept = false;
-	assertEquals([await readToDepth(inventory(2, 9), depth(6), nextPage, () => kept = true), served.reads, kept], [
-		false,
-		1,
-		false,
-	]);
+	const deep = await whole(inventory(2, 9), depth(6), nextPage);
+	assertEquals([deep.trouble.length, served.reads, deep.next.trouble], [6, 2, "6"]);
+});
+
+Deno.test("a row that moved down its list between two pages is shown once", async () => {
+	const held: RoomsOperatorState = {
+		...inventory(0, 0),
+		links: [{ name: "a", label: "", visibility: "listed" }, { name: "b", label: "", visibility: "listed" }],
+		next: { ...each(null), links: "b" },
+	};
+	const page: OperatorPage = {
+		category: "links",
+		revision: 2n,
+		next: null,
+		total: 3,
+		rows: [{ name: "a", label: "", visibility: "listed" }, { name: "c", label: "", visibility: "listed" }],
+	};
+	const deep = await whole(held, () => ({ links: 4 }), () => Promise.resolve(page));
+	assertEquals(deep.links.map((row) => row.name), ["a", "b", "c"]);
 });
 
 Deno.test("a refused page refuses the whole read", async () => {
@@ -136,23 +150,91 @@ Deno.test("a page that adds nothing ends the read of its list", async () => {
 	let reads = 0;
 	await readToDepth(inventory(2, 9), depth(6), () => {
 		reads += 1;
-		return Promise.resolve({ category: "trouble", revision: 1n, next: 2, total: 9, rows: [] });
+		return Promise.resolve({ category: "trouble", revision: 1n, next: "2", total: 9, rows: [] });
 	}, () => {});
 	assertEquals(reads, 1);
+	// A page of rows already held adds nothing either, whatever it says comes next.
+	const link = { name: "a", label: "", visibility: "listed" } as const;
+	const held = { ...inventory(0, 0), links: [link], next: { ...each(null), links: "a" } };
+	const kept = await whole(held, () => ({ links: 4 }), () => {
+		reads += 1;
+		return Promise.resolve({ category: "links", revision: 1n, next: "a", total: 9, rows: [link] });
+	});
+	assertEquals([reads, kept.links.length], [2, 1]);
 });
 
-Deno.test("a page as the session answers it continues the list it was read from", () => {
-	const page = parseOperatorPage("trouble", { revision: "7", next: null, total: 0, rows: [] });
-	assert(page.revision === 7n, "the revision is the number the list's own revision is compared with");
-	assertEquals(page.category, "trouble");
-	for (const wrong of [{ next: null, total: 0, rows: [] }, { revision: 7, next: null, total: 0, rows: [] }]) {
+Deno.test("every list tells a row it holds from a new one by what names the row", () => {
+	const stewardship = (name: string, bridged: boolean): StewardshipRow => ({
+		name,
+		label: "",
+		visibility: "listed",
+		generation: 0,
+		steward: null,
+		manager: null,
+		bridged,
+	});
+	const room = (id: string): OperatorRoomRow => ({
+		id,
+		kind: "local",
+		name: "garden",
+		origin: "",
+		proof: "local",
+		retainedCapabilities: 0,
+		members: [],
+		membersMore: false,
+	});
+	const reference = (id: string): OperatorReferenceRow => ({
+		id,
+		kind: "membership",
+		owner: "",
+		room: "garden",
+		member: "amy",
+		detail: "",
+	});
+	// Two rows of each list that differ only in what names them.
+	const pages: OperatorPage[] = [
+		{ category: "stewardships", rows: [stewardship("a", false), stewardship("a", true)], ...rest },
+		{
+			category: "links",
+			rows: ["a", "b"].map((name) => ({ name, label: "", visibility: "listed" })),
+			...rest,
+		},
+		{ category: "registrations", rows: ["a", "b"].map((nick) => ({ nick, sessionId: "s", you: false })), ...rest },
+		{
+			category: "sessions",
+			rows: ["a", "b"].map((id) => ({ id, transport: "t", nick: "n", you: false })),
+			...rest,
+		},
+		{ category: "rooms", rows: [room("a"), room("b")], ...rest },
+		{ category: "references", rows: [reference("a"), reference("b")], ...rest },
+	];
+	for (const page of pages) {
+		const once = appendOperatorPage(inventory(0, 0), page);
+		assertEquals(once[page.category].length, 2, `${page.category} took two rows for one`);
+		assertEquals(appendOperatorPage(once, page)[page.category].length, 2, `${page.category} held a row twice`);
+	}
+});
+
+Deno.test("a page as the session answers it names where the next one starts", () => {
+	const page = parseOperatorPage("trouble", { revision: "7", next: "3:abcd", total: 0, rows: [] });
+	assert(page.revision === 7n, "the revision is a number however many digits it has");
+	assertEquals([page.category, page.next], ["trouble", "3:abcd"]);
+	for (
+		const wrong of [
+			{ next: null, total: 0, rows: [] },
+			{ revision: 7, next: null, total: 0, rows: [] },
+			{ revision: "7", next: 2, total: 0, rows: [] },
+			{ revision: "7", next: "", total: 0, rows: [] },
+			{ revision: "7", next: "a".repeat(MAX_OPERATOR_CURSOR + 1), total: 0, rows: [] },
+		]
+	) {
 		let refused = false;
 		try {
 			parseOperatorPage("trouble", wrong);
 		} catch {
 			refused = true;
 		}
-		assert(refused, "a page without a decimal revision is refused");
+		assert(refused, `the page ${JSON.stringify(wrong).slice(0, 60)} was admitted`);
 	}
 });
 

@@ -131,7 +131,7 @@ async fn operator() {
 				"operatorSnapshot",
 				&[
 					Argument::String("rooms".into()),
-					Argument::Integer(0),
+					Argument::String(String::new()),
 					Argument::Integer(32),
 				],
 			)
@@ -141,6 +141,32 @@ async fn operator() {
 	assert_eq!(int(&page, 0), revision);
 	assert_eq!(page[1], Argument::Void);
 	assert_eq!(int(&page, 3), 1);
+	// A list longer than its page names where the next one starts, and that
+	// page holds the rows after it.
+	let sessions = |cursor: &str| {
+		let args = [
+			Argument::String("sessions".into()),
+			Argument::String(cursor.into()),
+			Argument::Integer(1),
+		];
+		let (session, op) = (&session, &op);
+		async move { cells(&session.send(op, "operatorSnapshot", &args).await.unwrap()) }
+	};
+	let first = sessions("").await;
+	let second = sessions(text(&first, 1)).await;
+	assert_eq!(second[1], Argument::Void);
+	assert_eq!((int(&first, 3), int(&second, 3)), (2, 2));
+	let (first, second) = (rows(&first[2]), rows(&second[2]));
+	assert_eq!((first.len(), second.len()), (1, 1));
+	assert_ne!(text(&first[0], 0), text(&second[0], 0));
+	for cursor in [Argument::Integer(0), Argument::String("no cursor".into())] {
+		let args = [Argument::String("sessions".into()), cursor, Argument::Integer(1)];
+		assert!(
+			refused(&session, &op, "operatorSnapshot", &args)
+				.await
+				.contains("operatorSnapshot")
+		);
+	}
 	assert!(
 		refused(
 			&session,
@@ -148,7 +174,7 @@ async fn operator() {
 			"operatorSnapshot",
 			&[
 				Argument::String("nope".into()),
-				Argument::Integer(0),
+				Argument::String(String::new()),
 				Argument::Integer(32)
 			],
 		)
@@ -162,7 +188,7 @@ async fn operator() {
 			"operatorSnapshot",
 			&[
 				Argument::String("rooms".into()),
-				Argument::Integer(0),
+				Argument::String(String::new()),
 				Argument::Integer(33)
 			],
 		)

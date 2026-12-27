@@ -277,7 +277,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			(reader) =>
 				reader.operatorPage(
 					category,
-					String(state.next[category]),
+					state.next[category] ?? "",
 					state.search,
 					category === "references" ? state.referenceKind : null,
 				),

@@ -64,7 +64,7 @@ async fn scenario() {
 	let session = client.connect(&locator, ConnectOptions::default()).await.unwrap();
 	let operator = session.fetch(&token).await.unwrap();
 	// Page totals prove the fixture is present without materializing every row.
-	let args = ["links".into(), Argument::Integer(0), Argument::Integer(1)];
+	let args = ["links".into(), "".into(), Argument::Integer(1)];
 	let before = top(session.send(&operator, "operatorSnapshot", &args).await.unwrap());
 	assert_eq!(before.last().unwrap().as_i64(), Some(LINKS as i64));
 	session

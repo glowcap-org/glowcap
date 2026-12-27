@@ -484,7 +484,7 @@
       "accepted": false
     },
     {
-      "name": "stewardships-bad-next",
+      "name": "stewardships-number-next",
       "category": "stewardships",
       "raw": [
         {
@@ -493,6 +493,60 @@
         {
           "integer": "9007199254740992"
         },
+        [
+          [
+            "garden",
+            "Garden",
+            "listed",
+            {
+              "integer": "2"
+            },
+            "ocapn://peer.tcp/s/steward",
+            null,
+            false
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": false
+    },
+    {
+      "name": "stewardships-next",
+      "category": "stewardships",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "6:gardengarden",
+        [
+          [
+            "garden",
+            "Garden",
+            "listed",
+            {
+              "integer": "2"
+            },
+            "ocapn://peer.tcp/s/steward",
+            null,
+            false
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": true
+    },
+    {
+      "name": "stewardships-empty-next",
+      "category": "stewardships",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "",
         [
           [
             "garden",
@@ -776,7 +830,7 @@
       "accepted": false
     },
     {
-      "name": "links-bad-next",
+      "name": "links-number-next",
       "category": "links",
       "raw": [
         {
@@ -785,6 +839,48 @@
         {
           "integer": "9007199254740992"
         },
+        [
+          [
+            "garden",
+            "Garden",
+            "listed"
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": false
+    },
+    {
+      "name": "links-next",
+      "category": "links",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "6:gardengarden",
+        [
+          [
+            "garden",
+            "Garden",
+            "listed"
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": true
+    },
+    {
+      "name": "links-empty-next",
+      "category": "links",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "",
         [
           [
             "garden",
@@ -1062,7 +1158,7 @@
       "accepted": false
     },
     {
-      "name": "registrations-bad-next",
+      "name": "registrations-number-next",
       "category": "registrations",
       "raw": [
         {
@@ -1071,6 +1167,48 @@
         {
           "integer": "9007199254740992"
         },
+        [
+          [
+            "Ada",
+            "session",
+            true
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": false
+    },
+    {
+      "name": "registrations-next",
+      "category": "registrations",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "6:gardengarden",
+        [
+          [
+            "Ada",
+            "session",
+            true
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": true
+    },
+    {
+      "name": "registrations-empty-next",
+      "category": "registrations",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "",
         [
           [
             "Ada",
@@ -1385,7 +1523,7 @@
       "accepted": false
     },
     {
-      "name": "sessions-bad-next",
+      "name": "sessions-number-next",
       "category": "sessions",
       "raw": [
         {
@@ -1394,6 +1532,50 @@
         {
           "integer": "9007199254740992"
         },
+        [
+          [
+            "session",
+            "iroh",
+            "Ada",
+            false
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": false
+    },
+    {
+      "name": "sessions-next",
+      "category": "sessions",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "6:gardengarden",
+        [
+          [
+            "session",
+            "iroh",
+            "Ada",
+            false
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": true
+    },
+    {
+      "name": "sessions-empty-next",
+      "category": "sessions",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "",
         [
           [
             "session",
@@ -2153,7 +2335,7 @@
       "accepted": false
     },
     {
-      "name": "rooms-bad-next",
+      "name": "rooms-number-next",
       "category": "rooms",
       "raw": [
         {
@@ -2162,6 +2344,74 @@
         {
           "integer": "9007199254740992"
         },
+        [
+          [
+            "room",
+            "local",
+            "Garden",
+            "",
+            "local",
+            {
+              "integer": "1"
+            },
+            [
+              [
+                "Ada",
+                "session",
+                "present"
+              ]
+            ],
+            false
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": false
+    },
+    {
+      "name": "rooms-next",
+      "category": "rooms",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "6:gardengarden",
+        [
+          [
+            "room",
+            "local",
+            "Garden",
+            "",
+            "local",
+            {
+              "integer": "1"
+            },
+            [
+              [
+                "Ada",
+                "session",
+                "present"
+              ]
+            ],
+            false
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": true
+    },
+    {
+      "name": "rooms-empty-next",
+      "category": "rooms",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "",
         [
           [
             "room",
@@ -2563,7 +2813,7 @@
       "accepted": false
     },
     {
-      "name": "references-bad-next",
+      "name": "references-number-next",
       "category": "references",
       "raw": [
         {
@@ -2572,6 +2822,54 @@
         {
           "integer": "9007199254740992"
         },
+        [
+          [
+            "ref",
+            "membership",
+            "room",
+            "garden",
+            "Ada",
+            "member inbox"
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": false
+    },
+    {
+      "name": "references-next",
+      "category": "references",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "6:gardengarden",
+        [
+          [
+            "ref",
+            "membership",
+            "room",
+            "garden",
+            "Ada",
+            "member inbox"
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": true
+    },
+    {
+      "name": "references-empty-next",
+      "category": "references",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "",
         [
           [
             "ref",
@@ -2924,7 +3222,7 @@
       "accepted": false
     },
     {
-      "name": "trouble-bad-next",
+      "name": "trouble-number-next",
       "category": "trouble",
       "raw": [
         {
@@ -2933,6 +3231,52 @@
         {
           "integer": "9007199254740992"
         },
+        [
+          [
+            "room",
+            "refused",
+            {
+              "integer": "1"
+            }
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": false
+    },
+    {
+      "name": "trouble-next",
+      "category": "trouble",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "6:gardengarden",
+        [
+          [
+            "room",
+            "refused",
+            {
+              "integer": "1"
+            }
+          ]
+        ],
+        {
+          "integer": "1"
+        }
+      ],
+      "accepted": true
+    },
+    {
+      "name": "trouble-empty-next",
+      "category": "trouble",
+      "raw": [
+        {
+          "integer": "9"
+        },
+        "",
         [
           [
             "room",

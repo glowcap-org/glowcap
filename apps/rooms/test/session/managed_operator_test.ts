@@ -120,7 +120,7 @@ Deno.test("a non-reference sweep refreshes the entire operator filter", async ()
 						...Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, []])),
 						revision: "0",
 						next: Object.fromEntries(
-							OPERATOR_CATEGORIES.map((category) => [category, category === "rooms" ? 32 : null]),
+							OPERATOR_CATEGORIES.map((category) => [category, category === "rooms" ? "32" : null]),
 						),
 						totals: Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, 0])),
 					});

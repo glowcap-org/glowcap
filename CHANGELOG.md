@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- The Rooms Operator's lists of rooms, room links and registered names are sorted by the name shown, whatever its case, and `operatorSnapshot` takes and answers a text cursor where it counted rows. Update the Rooms server and page together: a mismatched pair cannot load the Operator page once any list is longer than one page.
 - Rooms downloads the Settings Connection tab and what the Settings tabs say when a tab opens, which takes about 4.6 KB off the compressed startup download.
 - Releasing a driver that owns an iroh endpoint no longer waits for the endpoint to drain, which could take up to 30 seconds. Release your netlayer reference after adding the provider and before the close begins, as the header directs, and the driver's close runs that drain without blocking, so wait for `CLOSED` before releasing. A release that arrives earlier still waits, and so does the release of a loop that failed, because it asks no provider to shut down.
 - Rust: closing a Host that carries the WebRTC provider no longer blocks its thread for up to 15 seconds when the loop is dropped. The binding now gives the driver its netlayer reference at install, as the other bindings do, and `Server::provide_offer` and `Server::fail_exchange` report `ERR_CLOSED` once the driver is released. A peer close that fails is now the error `Host::close` returns, where it was only recorded before.
@@ -182,17 +183,17 @@ Releases before 0.1.10 are in the
 - The Rooms Deployment page opens while the Operator page's lists are still loading or were refused.
 - After you answer a question in Rooms, keyboard focus returns to the button that asked, and to the row beside it when its row is gone.
 - A bulk act on the Rooms Operator page says how many rows it applies to, names a reference kind by its label, and keeps keyboard focus on **Stop** while it runs.
-- Loading more rows on the Rooms Operator page during a reread keeps that page, and a directory that changes between two pages is read again instead of joined.
+- Loading more rows on the Rooms Operator page during a reread keeps that page.
 - A refusal that arrives after a search took its row off the Rooms Operator page is shown as a notice.
 - A part of the Rooms page whose download failed loads when you choose **Try again**. Before, only reloading the page recovered it.
-- A bulk question on the Rooms Operator page closes when its rows are gone, and a list that is cut back a second time says so again.
+- A bulk question on the Rooms Operator page closes when its rows are gone.
 - The Rooms Deployment page says why the directory refused its report.
 - A Rooms listener's switch keeps one name whether it is on or off.
 - A Rooms bridge form marks its optional fields, and sending it with a required field empty shows which one.
 - Rooms Operations colors an IRC connection that is connecting or has failed.
 - On a narrow phone the Rooms Operations tabs keep their full height when they run on to a second row, so a tap lands on the tab under the finger.
 - A refresh of the Rooms Operator page that cannot read every row you loaded is refused whole and leaves the rows shown as they were.
-- A Rooms Operator list on a directory that changes faster than its pages can be read goes back to its first page and says so under the list, and a list that reaches 8,192 rows says to search in place of Load more.
+- **Load more** on a Rooms Operator list continues after the last row shown while the directory changes, and a list that reaches 8,192 rows says to search in place of Load more.
 - The Rooms Operator page offers the way to Deployment while its lists are loading or refused.
 - Editing the Rooms Operator search takes the Forget rooms question off the page at once, instead of a moment later.
 - The Rooms Deployment page opens afresh when the link it reads through is replaced.
