@@ -37,7 +37,7 @@ impl Managed {
 				|| project.chars().any(char::is_control)
 				|| result.0.insert(name, project).is_some()
 			{
-				return Err("Invalid managed bot inventory. Restore managed.json before applying.".into());
+				return Err("Invalid managed bot inventory. The host administrator must restore managed.json.".into());
 			}
 		}
 		Ok(result)

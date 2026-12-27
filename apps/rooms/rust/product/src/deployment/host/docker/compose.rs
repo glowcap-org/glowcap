@@ -24,7 +24,7 @@ pub fn check_environment(bytes: &[u8]) -> Result<()> {
 					| "WORKDIR"
 			)
 		) {
-			return Err("bot.env has additional settings. Move them to the private Compose override before adopting this member".into());
+			return Err("bot.env has additional settings. The host administrator must move them to the private Compose override before this member can be adopted".into());
 		}
 	}
 	Ok(())

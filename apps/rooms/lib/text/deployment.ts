@@ -111,7 +111,7 @@ export const deployment = {
 	absent: "Absent",
 	offline: "Offline",
 	removal: "The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data.",
-	forget: "The bot is gone. Apply the plan on the host to clear its management record.",
+	forget: "The bot is gone. The host administrator can apply the plan to clear its management record.",
 	removalDone: "The local bot is gone. Independently issued access and backups can still exist.",
 	access: "Session access",
 	botControl: "The operator link covers all of this bot’s turns.",
