@@ -13,7 +13,7 @@ export const deployment = {
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
-	host: "This page can’t stop a bot. The last step under Saved configuration shows how.",
+	host: "This page can’t stop a bot. The last step under Change the configuration shows how.",
 	waiting: "Waiting for the host to accept the request.",
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
@@ -69,11 +69,11 @@ export const deployment = {
 				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
 		},
 		{
-			say: "Save your edit. Nothing running changes yet. If someone saved another version after you copied yours, the host refuses it.",
+			say: "Save your edit. Nothing running changes yet. The host refuses it if someone saved another version after you copied yours. If so, move your edit aside, repeat the first step and make your changes in the new copy.",
 			command: `${configure} --register target.json --if-current "$generation"`,
 		},
 		{
-			say: "Review the changes on this page after the controller’s next check. To stop or remove a bot, print the plan. If nothing is blocked, the command that applies the whole plan is at the end.",
+			say: "If the controller is running, review the changes on this page after its next check. Otherwise, or to stop or remove a bot, print the plan. If nothing is blocked, the command that applies the whole plan is at the end.",
 			command: configure,
 		},
 	],
@@ -94,11 +94,12 @@ export const deployment = {
 	omission: "If omitted",
 	managed: "Plan permanent removal",
 	unmanaged: "Leave in place",
-	omitted: "This managed bot is missing from the target. On the host, review removal or use --unmanage to keep it.",
+	omitted:
+		"This managed bot is missing from the target. On the host, review removal or use --unmanage to keep it. The last step under Change the configuration prints the plan.",
 	absent: "Absent",
 	offline: "Offline",
 	removal:
-		"The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data. The last step under Saved configuration prints it.",
+		"The host must approve the plan to leave rooms, revoke issued access and delete this bot’s local data. The last step under Change the configuration prints the plan.",
 	forget: "The bot is gone. Apply the plan on the host to clear its management record.",
 	removalDone: "The local bot is gone. Independently issued access and backups can still exist.",
 	access: "Session access",

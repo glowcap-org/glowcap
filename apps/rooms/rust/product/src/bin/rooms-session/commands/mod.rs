@@ -204,7 +204,10 @@ pub async fn run(body: &str) -> Result<(), super::Stop> {
 	{
 		return check_input(opts);
 	}
-	let root = options.as_ref().map(|opts| opts.state.clone()).unwrap_or_default();
+	let (root, lock) = options
+		.as_ref()
+		.map(|opts| (opts.state.clone(), opts.get("maintenance-lock").map(str::to_owned)))
+		.unwrap_or_default();
 	let mut json_output = true;
 	let result = async {
 		let options = options?;
@@ -234,7 +237,7 @@ pub async fn run(body: &str) -> Result<(), super::Stop> {
 			if json_output {
 				emit(&value).map_err(|error| error.to_string())?;
 			} else {
-				crate::deployment::display::print(&value, &root).map_err(|error| error.to_string())?;
+				crate::deployment::display::print(&value, &root, lock.as_deref()).map_err(|error| error.to_string())?;
 			}
 			if value["ok"] == true {
 				return Ok(());

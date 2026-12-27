@@ -4,7 +4,7 @@
 // The host's controller publishes a report and this page reads it. Nothing
 // here changes the deployment. An approval names one offer in one report, and
 // the controller answers it in a later one.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type DeploymentFailure, useRoomsSession } from "../controller/session.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
@@ -16,6 +16,7 @@ import { dayToday } from "../../../lib/text/directory.ts";
 import { OpsLoading } from "./Loading.tsx";
 import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
+import { Change } from "./deployment/Change.tsx";
 import { Plan } from "./deployment/Plan.tsx";
 import { Saved } from "./deployment/Saved.tsx";
 import { Entry, Fold, Reason, Section, Settings, StateTag } from "./deployment/parts.tsx";
@@ -42,6 +43,10 @@ export function Deployment({ selection }: { selection: string }) {
 	const review = interaction != null && "review" in interaction ? interaction.review : undefined;
 	const ended = interaction != null && "said" in interaction ? interaction : undefined;
 	const target = report?.target;
+	// Saving an edit takes the report away until the controller's next check, or
+	// for good when none is running. Its host still has the last step to read.
+	const [reported, setReported] = useState(false);
+	if (report && !reported) setReported(true);
 	const groups = target ? branches(target, report.conditions) : [];
 	const approved = report?.active;
 	const plan = work(groups);
@@ -296,6 +301,7 @@ export function Deployment({ selection }: { selection: string }) {
 					<Saved groups={groups} target={target} />
 				</>
 			)}
+			{reported && <Change />}
 		</div>
 	);
 }

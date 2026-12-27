@@ -1,7 +1,6 @@
 // Everything the host saved: a row for each room and bot, which opens on its
 // settings, and the file itself at the foot.
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { Change } from "./Change.tsx";
 import { inventory, type Subject } from "./inventory.ts";
 import { Entry, Fold, Reason, Section, Settings, StateTag } from "./parts.tsx";
 import type { Branch } from "./tree.ts";
@@ -109,7 +108,6 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 						>{JSON.stringify(target, null, 2)}</pre>
 					)}
 				</Fold>
-				<Change />
 			</Section>
 		</>
 	);
