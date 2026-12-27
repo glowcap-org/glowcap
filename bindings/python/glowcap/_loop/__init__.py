@@ -77,7 +77,6 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         self._closing = False
         self._close_task: asyncio.Task[None] | None = None
         self._close_error: BaseException | None = None
-        self._started = False
         self._closed_event = asyncio.Event()
         # The shared loop-activity notifier (wake-all): a close driver clears
         # it before stepping, and every path that steps the loop or drains its

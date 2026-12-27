@@ -21,7 +21,7 @@ from ._ffi_ocapn import _LocatorHintView, _LocatorView
 from ._host import Host
 from ._lifecycle import _UNSET, PendingWork, _close_options
 from ._locator import Locator, _OwnedLocator
-from ._transport import Connector, Provider
+from ._transport import Connector, Provider, _join_owned, _join_retirement
 
 if TYPE_CHECKING:
     from ._context import Context
@@ -90,7 +90,9 @@ class Runtime:
         self._handshake_timeout_ms = handshake_timeout_ms
         self._host: Host | None = None
         self._loop: DriverLoop | None = None
-        self._opened = False
+        self._opening_waiters = 0
+        self._claimed = False
+        self._abandoned = False
         self._opening: asyncio.Task[None] | None = None
         self._closed = False
         self._failure_ledger = TerminalFailures()
@@ -191,15 +193,43 @@ class Runtime:
     async def __aexit__(self, *exc) -> None:
         await self.close()
 
-    async def _ensure_open(self) -> Runtime:
-        if self._closed:
+    def _check_admission(self) -> None:
+        # Host release seals admission even if a cancelled close waiter still
+        # owes a join. _closed records completion of that join.
+        if self._closed or self._abandoned or (self._host is not None and self._host._release_started):
             raise GlowcapError(_abi.ERR_CLOSED, "Runtime is closed")
-        if self._opened:
+
+    async def _ensure_open(self) -> Runtime:
+        self._check_admission()
+        if self._claimed:
             return self
         if self._opening is None:
             self._opening = asyncio.ensure_future(self._open())
-        await asyncio.shield(self._opening)
-        return self
+        self._opening_waiters += 1
+        try:
+            await asyncio.shield(self._opening)
+            self._check_admission()
+            self._claimed = True
+            return self
+        except asyncio.CancelledError:
+            # A cancelled entry has no __aexit__. Only the last waiter may
+            # retire setup, and only before anyone has received the Runtime.
+            if self._claimed or self._opening_waiters > 1:
+                raise
+            self._abandoned = True
+            # An installer can itself be waiting for cancellation. A failed
+            # installation has already moved on to rollback, which must finish.
+            if not self.terminal_failure_count:
+                self._opening.cancel()
+            try:
+                await _join_retirement(self.close())
+            except asyncio.CancelledError:
+                pass  # Raised below as the caller's own.
+            except Exception as error:
+                self._record_terminal_failure(error)
+            raise
+        finally:
+            self._opening_waiters -= 1
 
     async def _open(self) -> None:
         from ._loop import DriverLoop
@@ -223,9 +253,9 @@ class Runtime:
                         if self._handshake_timeout_ms is None
                         else self._handshake_timeout_ms,
                     )
-                    # A caller-supplied Host keeps this valid loop if later
-                    # provider setup fails, so the caller can repair and retry.
-                    loop.start()
+                # A supplied Host may retain an unarmed loop after a refused
+                # registration. start() is idempotent once the reader is live.
+                loop.start()
                 for provider in self._providers:
                     await provider.install(loop)
                 managed_host = loop.wrapper_host()
@@ -244,16 +274,24 @@ class Runtime:
                 # handoff redemption; Runtime only owns the Host and mode.
                 self._host = host
                 self._connectors = ()
-            self._opened = True
         except BaseException as error:
-            self._record_terminal_failure(error)
+            if not (self._abandoned and isinstance(error, asyncio.CancelledError)):
+                self._record_terminal_failure(error)
             if created_host:
                 try:
-                    if loop is not None:
+                    if loop is None:
+                        if host is not None:
+                            await host.close()
+                    elif loop._aio is None:
+                        # No provider or session has been admitted. Retiring
+                        # this unpublished loop cannot depend on the reader
+                        # whose registration just failed.
+                        release = loop._release_ffi("runtime.open.release")
+                        if release.error is not None:
+                            self._record_terminal_failure(release.error)
+                    else:
                         loop.close()
                         await loop.wait_closed()
-                    elif host is not None:
-                        await host.close()
                 except BaseException as cleanup_error:
                     self._record_terminal_failure(cleanup_error)
             raise
@@ -261,7 +299,7 @@ class Runtime:
     @property
     def host(self) -> Host:
         """The Host owned by this runtime after setup."""
-        if self._host is None or not self._opened:
+        if self._host is None or not self._claimed:
             raise GlowcapError(_ERR_INVALID_ARGUMENT, "Runtime is not open")
         return self._host
 
@@ -291,30 +329,27 @@ class Runtime:
             return
         opening_error: BaseException | None = None
         cancellation: asyncio.CancelledError | None = None
-        if self._opening is not None:
-            try:
-                await asyncio.shield(self._opening)
-            except asyncio.CancelledError as error:
-                # The setup task is Runtime-owned and shielded from arbitrary
-                # waiters. A cancelled close must still join it and retire any
-                # Host it publishes before returning cancellation to its owner.
-                cancellation = error
-                try:
-                    await asyncio.shield(self._opening)
-                except BaseException as settled_error:
-                    opening_error = settled_error
-            except BaseException as error:
-                opening_error = error
+        opening = self._opening
+        if opening is not None:
+            cancellation = await _join_owned(opening)
+            if not opening.cancelled():
+                opening_error = opening.exception()
+            elif not self._abandoned:
+                opening_error = asyncio.CancelledError()
         close_error: BaseException | None = None
         if self._host is not None:
             try:
                 await self._host.close(pending=pending, grace_ms=grace_ms)
+            except asyncio.CancelledError:
+                # The Host retains its release task for a later close waiter.
+                raise
             except BaseException as error:
                 self._record_terminal_failure(error)
                 close_error = error
-            finally:
-                if self._host.released:
-                    self._closed = True
+            # A released native handle alone does not mean the Host joined
+            # its behavior tasks. Only a completed close crosses both barriers.
+            if self._host.released:
+                self._closed = True
         else:
             # A Runtime that never committed an open Host owns no provider,
             # connector task, or admitted operation after `_open` unwinds.
@@ -325,6 +360,8 @@ class Runtime:
             raise opening_error
         if close_error is not None:
             raise close_error
+        if self._abandoned:
+            self._raise_terminal_failure()
 
 
 async def dial_exporter(locator: Locator, host: Host, introducer: Session | None, pending_dial: tuple[int, int]):

@@ -161,6 +161,8 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Cancelling `await Runtime.open(...)` or `async with Runtime.open(...)` in Python now closes what setup creates. Repeated cancellation still waits for cleanup. Closing an unstarted driver loop from a coroutine lets the event loop keep running.
+- A collected Python driver reports a refused release once to its Host’s Context. An exception that cannot be printed now breaks the affected answer instead of leaving the caller waiting.
 - On Racket builds with OS threads, TCP frame reads and writes and `onion-listener-wait` let other threads in the same place run. A quiet peer can no longer prevent a close deadline from firing.
 - Racket releases a transport constructor’s reference once, including on a break or failed release. An iroh endpoint survives its opener’s custodian, and a one-shot dial gives up its endpoint if its caller dies.
 - A cancelled iroh dial cannot hand its connection to a later dial that reused the request ID. The Rust dispatcher remembers shutdown even if the request arrives before its first wait, and releases an unclaimed connection when the caller leaves.
