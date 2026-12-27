@@ -336,6 +336,50 @@ Deno.test("a deployment request says whether the host may still have it", async 
 	assertEquals(await searchedOperator(() => Promise.resolve(null)).operations.requestDeployment("{}"), null);
 });
 
+Deno.test("either link reads the deployment report, and only an operator link asks for a repair", async () => {
+	const diagnostics = {
+		kind: "diagnostics",
+		handle: { role: "operation", key: "inspect" },
+	} as NonNullable<ReturnType<typeof snapshot>["intent"]["operations"]>[number];
+	const holding = (operators: string[]) => {
+		const current = snapshot();
+		current.intent.operators = operators;
+		current.intent.operations = [diagnostics];
+		const read: (string | undefined)[] = [];
+		const ran: unknown[] = [];
+		const door = oneLinkDoor({
+			operationsReader: (_coordinate: string, kind?: string) => {
+				read.push(kind);
+				return Promise.resolve({ deploymentSnapshot: () => Promise.resolve("report"), free() {} });
+			},
+		});
+		const session = readingOperations(current, {}, {
+			...door,
+			linkEnded: () => false,
+			linkTells: () => false,
+			actions: {
+				operations: unread("operations"),
+				replace: unread("replace"),
+				run: ((name: string) => {
+					ran.push(name);
+					return Promise.resolve(null);
+				}) as unknown as OperationsSession["actions"]["run"],
+			},
+			...ownerEntry({ current, requestNow: door.request }),
+		});
+		return { operations: managedOperations(new RoomsPage(), session), read, ran };
+	};
+	const looks = holding([]);
+	assertEquals(await looks.operations.deploymentSnapshot(), "report");
+	assertEquals(looks.read, ["diagnostics"]);
+	const refused = await Promise.try(() => looks.operations.requestDeployment("{}")).catch((error) => error);
+	assert(refused instanceof LocalRefusal, "a diagnostics link asked for a repair");
+	assertEquals(looks.ran, []);
+	const acts = holding(["held"]);
+	assertEquals(await acts.operations.deploymentSnapshot(), "report");
+	assertEquals(acts.read, [undefined]);
+});
+
 Deno.test("peering publication and revoke update the pane from its held leases", async () => {
 	const current = snapshot();
 	current.intent.directories.push({

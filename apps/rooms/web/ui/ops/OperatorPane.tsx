@@ -8,6 +8,9 @@
 // one of the two able to act. Inspect's work budgets are the one inventory the
 // operator does not list, so a tab holding both sees them under the operator's
 // page. A tab holding only inspect is shown that page with nothing to press.
+// The Deployment page follows the same rule: either opens it, and only the
+// operator's carries what approves a repair. Each waits for its link's own rows,
+// so another link opens the page afresh.
 //
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
@@ -101,6 +104,8 @@ export function OperatorPane(
 							? unread
 								? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
 								: <OpsLoading what={opsDirectoryHoldingsLoading} />
+							: deployment
+							? <Deployment selection={null} />
 							: <DiagnosticsPane rows={rows} />)
 						: null}
 				</Suspense>

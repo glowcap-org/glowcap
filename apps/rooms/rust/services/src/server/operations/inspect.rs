@@ -1,24 +1,33 @@
 //! The diagnostic capability: `snapshot` answers what this server publishes
-//! and who is here, as `[kind, name, note]` rows, and nothing that acts.
+//! and who is here, as `[kind, name, note]` rows, `deploymentSnapshot` answers
+//! the deployment report, and nothing here acts.
 use super::super::state::Shared;
 use glowcap::Argument;
-use rooms_application::server::operations::inspect::{self, SessionFace, View};
+use rooms_application::server::operations::{
+	inspect::{self, SessionFace, View},
+	operator::verbs,
+};
 
 const SNAPSHOT: &str = rooms_application::protocol_data::SNAPSHOT;
 
 pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Result<Argument, String> {
+	let console = super::deployment::Console::configured();
 	move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
 		if super::carries_capability(args) {
 			return Err(format!("diagnostics {verb} does not take capability arguments"));
 		}
-		if verb != SNAPSHOT {
+		if !matches!(verb, SNAPSHOT | verbs::DEPLOYMENT) {
 			return Err(format!("diagnostics has no method {verb}"));
 		}
 		if !args.is_empty() {
-			return Err("snapshot takes no arguments".into());
+			return Err(format!("{verb} takes no arguments"));
 		}
-		snapshot(&shared)
+		if verb == SNAPSHOT {
+			snapshot(&shared)
+		} else {
+			console.snapshot()
+		}
 	}
 }
 

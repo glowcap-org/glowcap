@@ -2,7 +2,7 @@
 import { opsPageDeployment } from "./ops_catalog.ts";
 
 export const deploymentLead =
-	"The rooms and bots this host is set up to run, what has changed since, and the repairs you can approve.";
+	"The rooms and bots this host is set up to run, what has changed since, and the repairs an operator can approve.";
 const rooms = "glowcap apps rooms deployment";
 const configure = `${rooms} configure --dir "$PWD"`;
 export const deployment = {
@@ -36,6 +36,7 @@ export const deployment = {
 	approved: "Approved repair",
 	attention: "Needs attention",
 	changes: "Changes to review",
+	lookOnly: "Approving these changes takes an operator link.",
 	affected: (count: number) => count === 1 ? "1 item depends on this" : `${count} items depend on this`,
 	reviewAll: (count: number) => `Review all ${count}`,
 	reviewFor: (action: string, name: string) => `${action}: ${name}`,
@@ -62,7 +63,7 @@ export const deployment = {
 	saved: "Saved configuration",
 	change: "Change the configuration",
 	changeWhere:
-		"This page can restore what is saved. To save something different, the host administrator runs these commands on the host, in one terminal, from the deployment directory.",
+		"An operator can restore what is saved from this page. To save something different, the host administrator runs these commands on the host, in one terminal, from the deployment directory.",
 	copyCommand: (command: string) => `Copy ${command}`,
 	changeGuide: {
 		text: "Open the configuration guide",
@@ -85,7 +86,7 @@ export const deployment = {
 		{
 			say: "To stop or remove a bot, or if no controller is running, print the plan.",
 			note:
-				"If nothing is blocked, it ends with the command that applies the whole plan. For any other change, review it on this page after the controller’s next check.",
+				"If nothing is blocked, it ends with the command that applies the whole plan. Any other change appears on this page after the controller’s next check, for an operator to review.",
 			command: configure,
 		},
 	],

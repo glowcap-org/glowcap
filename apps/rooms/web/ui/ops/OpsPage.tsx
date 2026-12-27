@@ -82,14 +82,13 @@ function HeldPane(
  * and the one route to the capability set, standing where the pane will. A
  * pane filled by two capabilities names both, because taking either opens the
  * address and the second is what makes it act, and it names them in the same
- * shape one capability gets rather than shrinking both into a caption. A page
- * under a pane names only the one it needs. */
-function GateCard({ pane, caps = pane.caps, canEdit }: {
+ * shape one capability gets rather than shrinking both into a caption. */
+function GateCard({ pane, canEdit }: {
 	pane: OpsPaneFace;
-	caps?: readonly OperationsCapability[];
 	canEdit: boolean;
 }) {
 	const browser = useRoomsBrowser();
+	const { caps } = pane;
 	const single = caps.length === 1 ? OPS_CATALOG[caps[0]] : null;
 	return (
 		<section className="ops-gate ops-card card-plane" data-arrival="fade" id={`opsGate-${pane.path}`}>
@@ -151,8 +150,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 	const place = segment === null ? null : opsPlaceOf(segment, page);
 	const pane = place?.pane ?? null;
 	const under = place?.page;
-	const paneHeld = pane !== null && paneCapsHeld(pane, held).length > 0;
-	const open = under === undefined ? paneHeld : held[under.cap];
+	const open = pane !== null && paneCapsHeld(pane, held).length > 0;
 	const nothingHeld = panesHeld(held).length === 0;
 	const canEdit = useSessionPermission("useOperations");
 	// One element scrolls every pane, so each address starts it at its own top.
@@ -196,7 +194,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 						{OPS_PANES.map((face) => <GateCard key={face.id} pane={face} canEdit={canEdit} />)}
 					</>
 				)}
-				{pane !== null && !open && <GateCard pane={pane} caps={under && [under.cap]} canEdit={canEdit} />}
+				{pane !== null && !open && <GateCard pane={pane} canEdit={canEdit} />}
 				{open && pane?.id === "listeners" && (
 					<HeldPane
 						id="listeners"

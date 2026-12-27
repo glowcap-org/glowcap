@@ -516,7 +516,12 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			operationSelection(session.current?.intent, "operator") === selection
 				? request()
 				: Promise.resolve(operatorInventorySelectionChanged),
-		deploymentSnapshot: () => read("operator", (reader) => reader.deploymentSnapshot()),
+		// Either link reads the same report.
+		deploymentSnapshot: () =>
+			read(
+				holding("operator") ? "operator" : "diagnostics",
+				(reader) => reader.deploymentSnapshot(),
+			),
 		// The deployment controller reports completion. An inventory refresh
 		// cannot tell us whether the host accepted the request.
 		requestDeployment: (input) =>

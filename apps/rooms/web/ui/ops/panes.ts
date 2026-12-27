@@ -10,7 +10,7 @@
 
 import { invariant } from "../../../lib/invariant.ts";
 import { type OpsHeld } from "./capabilities.ts";
-import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../application_data.ts";
+import type { OperationsCapability } from "../application_data.ts";
 import {
 	opsPageDeployment,
 	opsPaneIrc,
@@ -21,15 +21,13 @@ import {
 } from "../../../lib/text/ops_catalog.ts";
 
 /** A page under a pane, for one job that would crowd the pane's own. Its
- * address is the pane's with one more word, the pane carries the door to it,
- * and its head carries the way back. */
+ * address is the pane's with one more word, whatever opens the pane opens it,
+ * the pane carries the door to it, and its head carries the way back. */
 export interface OpsPageFace {
 	/** The address word after the pane's. */
 	path: string;
 	/** Its name on the door and at its own head. */
 	label: string;
-	/** Holding this opens the page. The pane may open for less. */
-	cap: OperationsCapability;
 }
 
 export interface OpsPaneFace {
@@ -46,7 +44,7 @@ export interface OpsPaneFace {
 	pages?: readonly OpsPageFace[];
 }
 
-export const DEPLOYMENT_PAGE: OpsPageFace = { path: "deployment", label: opsPageDeployment, cap: "operator" };
+export const DEPLOYMENT_PAGE: OpsPageFace = { path: "deployment", label: opsPageDeployment };
 
 export const OPS_PANES: readonly OpsPaneFace[] = [
 	{ id: "listeners", path: "admin-listeners", label: opsPaneListeners, caps: ["listeners"] },
@@ -66,12 +64,8 @@ export const OPS_PANES: readonly OpsPaneFace[] = [
  * word, so `/ops/diagnostics` answers with the operator pane that capability
  * fills rather than becoming a bookmark that leads nowhere. */
 function paneOf(segment: string): OpsPaneFace | null {
-	for (const pane of OPS_PANES) if (pane.path === segment) return pane;
-	for (const cap of OPERATIONS_CAPABILITIES) {
-		if (cap !== segment) continue;
-		for (const pane of OPS_PANES) if (pane.caps.includes(cap)) return pane;
-	}
-	return null;
+	const named = (pane: OpsPaneFace) => pane.caps.some((cap) => cap === segment);
+	return OPS_PANES.find((pane) => pane.path === segment) ?? OPS_PANES.find(named) ?? null;
 }
 
 /** What an address names: a pane, or a page under one. Null when either word

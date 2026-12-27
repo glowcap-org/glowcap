@@ -206,12 +206,29 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 	await tab.waitForFunction(() => location.pathname === "/ops/operator")
 		.catch(() => fail("an operator bookmark did not land on the directory pane"));
 
-	// Finish with no deployment authority retained in this browser.
+	// Without the operator link, diagnostics still reads the deployment. The tag
+	// is the directory's answer, since a refused read says none.
 	await tab.setViewportSize({ width: 1280, height: 800 });
-	await tab.locator('#settingsBtn[data-size="normal"]').click();
-	await tab.waitForSelector("#settingsTitle");
-	await tab.click("#holdingsTab");
+	const openHoldings = async () => {
+		await tab.locator('#settingsBtn[data-size="normal"]').click();
+		await tab.waitForSelector("#settingsTitle");
+		await tab.click("#holdingsTab");
+	};
+	await openHoldings();
+	await tab.click("#opsOperatorToggle");
+	await saveCapabilitySet(tab);
+	await tab.click("#settingsClose");
+	await tab.locator("#deploymentOpsDoor .tag", { hasText: deployment.noReport }).waitFor()
+		.catch(() => fail("a diagnostics link does not read how the deployment stands"));
+	await tab.click("#deploymentOpsDoor");
+	await arrived(under, "#opsBack");
+	await tab.getByText(deployment.empty).waitFor()
+		.catch(() => fail("a diagnostics link does not open the Deployment page"));
+
+	// Finish with no deployment authority retained in this browser.
+	await openHoldings();
 	for (const [toggle] of capabilities) {
+		if (toggle === "#opsOperatorToggle") continue;
 		await tab.click(toggle);
 		await tab.waitForFunction(
 			(id) => document.querySelector(id)?.getAttribute("aria-checked") === "false",
