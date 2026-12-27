@@ -90,6 +90,7 @@ const limit_consts = [_][]const u8{
     "GLOWCAP_WEBRTC_MAX_ICE_CREDENTIAL_BYTES",
     "GLOWCAP_WEBRTC_MAX_PENDING_ICE_CANDIDATES",
     "GLOWCAP_WEBRTC_MAX_ACCEPTS_IN_FLIGHT",
+    "GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS",
     "GLOWCAP_WEBRTC_PENDING_ICE_CANDIDATE_QUEUE_BYTES",
     "GLOWCAP_WEBRTC_DATA_CHANNEL_QUEUE_BYTES",
 };
@@ -261,8 +262,10 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\   connect verbs. send_answer lets it accept: the provider fills the listen
         \\   verbs. Either needs send_candidate. All zero means the netlayer runs no
         \\   exchange and the driver refuses a webrtc dial or listen as unsupported.
-        \\   done is optional; ctx is passed back to each callback unread. Every
-        \\   callback runs on the thread that steps the driver and returns at once.
+        \\   done is optional. Each callback receives ctx unchanged and must return
+        \\   at once. Callbacks run on the driving thread. During driver release,
+        \\   done runs on the releasing thread. Release on the driving thread
+        \\   if the signaling implementation requires thread affinity.
         \\   done fires once for every exchange whose offer send_offer accepted and
         \\   once for every exchange glowcap_webrtc_netlayer_provide_offer returned. */
         \\typedef struct GlowcapWebrtcSignaling {
@@ -282,7 +285,11 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\   tokens, expiry, and refresh policy stay outside this ABI.
         \\   include_loopback_candidates offers loopback candidates for same-host tests.
         \\   worker_threads sizes this endpoint's runtime; 0 selects glowcap's default.
-        \\   Establishment deadlines belong to the caller that drives signaling.
+        \\   Manual peers use the caller's establishment deadline. A managed accept
+        \\   has GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS to open its channel. An
+        \\   expired arrival reports GLOWCAP_ERR_TIMEOUT and leaves the listener live.
+        \\   A signaling step that times out closes its peer and returns
+        \\   GLOWCAP_ERR_TIMEOUT. Release the peer before starting a new exchange.
         \\   signaling lets the netlayer run dials and accepts for the driver; see
         \\   GlowcapWebrtcSignaling. */
         \\typedef struct GlowcapWebrtcConfig {
@@ -298,9 +305,9 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitFn(&b, gpa, "glowcap_webrtc_archive_fingerprint", &.{}, "Return the exact callable-surface fingerprint. Compare it with the binding-generated GLOWCAP_WEBRTC_ARCHIVE_FINGERPRINT before any other call.");
     try emitFn(&b, gpa, "glowcap_webrtc_netlayer_new", &.{ "config", "out_netlayer" }, "Create the shared WebRTC runtime/readiness endpoint. Release it after every peer\ncreated from it has been released. config carries the endpoint's settings; a\nNULL one is GLOWCAP_ERR_NULL_POINTER.");
     try emitFn(&b, gpa, "glowcap_webrtc_netlayer_new_in", &.{ "context", "config", "out_netlayer" }, "As glowcap_webrtc_netlayer_new, allocating through context.");
-    try emitFn(&b, gpa, "glowcap_webrtc_netlayer_readiness_fd", &.{"netlayer"}, "Borrow the netlayer's single read-only OS readiness fd. Register it once; do not\nclose it. When it wakes, call glowcap_webrtc_netlayer_drain_ready.");
+    try emitFn(&b, gpa, "glowcap_webrtc_netlayer_readiness_fd", &.{"netlayer"}, "Borrow the netlayer's single read-only OS readiness fd. Register it once; do not\nclose it. When it wakes, call glowcap_webrtc_netlayer_drain_ready. Events are\nrecorded from the first call to either, so borrow the fd before creating peers.");
     try emitFn(&b, gpa, "glowcap_webrtc_netlayer_drain_ready", &.{ "netlayer", "out_events", "out_cap", "out_count" }, "Drain pending stable peer-id events without blocking. Call after the readiness fd\nwakes, then drive CANDIDATE/OPEN/READABLE/WRITABLE/CLOSED for each subject.");
-    try emitFn(&b, gpa, "glowcap_webrtc_netlayer_provide_offer", &.{ "netlayer", "designator", "designator_len", "sdp", "sdp_len", "out_exchange" }, "Answer an inbound SDP offer (sdp/sdp_len, borrowed UTF-8) from the peer\ndesignator names (its borrowed lowercase-hex durable key). Call it on the\nthread that steps the driver, while a webrtc listener is active. The netlayer\ncreates the answerer, authorizes designator as the channel's remote key, sets\nthe offer, and hands the answer to send_answer under the exchange id written\nto out_exchange. Route the offerer's later candidates to that id with\nglowcap_webrtc_netlayer_provide_candidate, and expect send_candidate under it.\nThe channel opening is the listener's accept, and done fires once the driver\nhas claimed it or the exchange has ended. Every refusal has no effect:\nGLOWCAP_ERR_CLOSED when no listener is active, GLOWCAP_ERR_INVALID_ARGUMENT\nwhen designator names no key, GLOWCAP_ERR_WOULD_BLOCK while the most accepts\nthe netlayer holds are already signaling, and GLOWCAP_ERR_IO when the WebRTC\nlibrary refuses the offer or send_answer refuses the answer. Every exchange has\nits own id, so an offer from a peer this netlayer is also dialing runs beside\nthat dial, and CapTP's crossed-hellos rule keeps one of the two sessions.");
+    try emitFn(&b, gpa, "glowcap_webrtc_netlayer_provide_offer", &.{ "netlayer", "designator", "designator_len", "sdp", "sdp_len", "out_exchange" }, "Answer an inbound SDP offer (sdp/sdp_len, borrowed UTF-8) from the peer\ndesignator names (its borrowed lowercase-hex durable key). Call it on the\nthread that steps the driver, while a webrtc listener is active. The netlayer\ncreates the answerer, authorizes designator as the channel's remote key, sets\nthe offer, and hands the answer to send_answer under the exchange id written\nto out_exchange. Route the offerer's later candidates to that id with\nglowcap_webrtc_netlayer_provide_candidate, and expect send_candidate under it.\nThe channel opening is the listener's accept, and done fires once the driver\nhas claimed it or the exchange has ended. Every refusal has no effect:\nGLOWCAP_ERR_CLOSED when no listener is active, GLOWCAP_ERR_INVALID_ARGUMENT\nwhen designator names no key, GLOWCAP_ERR_WOULD_BLOCK while the most accepts\nthe netlayer holds are already signaling, GLOWCAP_ERR_TIMEOUT if a signaling\nstep expires, and GLOWCAP_ERR_IO when the WebRTC library refuses the offer or send_answer refuses the answer. Every exchange has\nits own id, so an offer from a peer this netlayer is also dialing runs beside\nthat dial, and CapTP's crossed-hellos rule keeps one of the two sessions.");
     try emitFn(&b, gpa, "glowcap_webrtc_netlayer_provide_answer", &.{ "netlayer", "exchange", "sdp", "sdp_len" }, "Hand the far peer's SDP answer (sdp/sdp_len, borrowed UTF-8) to the dial\nexchange, the id send_offer received. Call it on the thread that steps the\ndriver. GLOWCAP_ERR_INVALID_ARGUMENT with no effect when no such dial is in\nprogress, which a late answer after done or after fail_exchange earns too, and\nwhen the exchange is an accept, whose answer this netlayer sent itself.");
     try emitFn(&b, gpa, "glowcap_webrtc_netlayer_provide_candidate", &.{ "netlayer", "exchange", "ice", "ice_len" }, "Hand one of the far peer's ICE candidates (ice/ice_len, the borrowed JSON it\nproduced) to the exchange, a dial or an accept. Same thread and same refusals\nas glowcap_webrtc_netlayer_provide_answer. A candidate that arrives before the\nanswer waits and is added with it.");
     try emitFn(&b, gpa, "glowcap_webrtc_netlayer_fail_exchange", &.{ "netlayer", "exchange" }, "Give up on the exchange because your signaling failed: the peer is\nunreachable, refused, or the channel carrying the offer or answer broke. A\ndial fails with GLOWCAP_ERR_IO and the cause SignalingFailed at the driver's\nnext step instead of at its handshake deadline, and the driver does not dial\nagain. An accept ends quietly with done. Same thread as glowcap_webrtc_netlayer_provide_answer, and never from\ninside a signaling callback: a callback that cannot carry its text returns\nnonzero instead. GLOWCAP_ERR_INVALID_ARGUMENT with no effect when no such\nexchange is in progress or its channel has already opened.");

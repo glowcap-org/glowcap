@@ -84,7 +84,8 @@ pub const GlowcapWebrtcExchangeDoneFn = *const fn (ctx: ?*anyopaque, exchange: u
 /// driver refuses a `webrtc` dial or listen as unsupported. `done` is optional.
 /// `ctx` is passed back to every callback unread.
 ///
-/// Each callback runs on the thread that steps the driver and returns at once.
+/// Callbacks return at once on the driving thread. Teardown invokes done
+/// on the releasing thread, which must meet the callback's affinity needs.
 /// `done` fires once for every exchange whose offer `send_offer` accepted and
 /// once for every exchange `glowcap_webrtc_netlayer_provide_offer` returned.
 pub const GlowcapWebrtcSignaling = extern struct {
@@ -152,32 +153,39 @@ pub fn retire(payload: *NetlayerPayload, peer: *PeerPayload, notice: Notice) ?an
 /// channel opening becomes the dial's connect record or the listener's accept
 /// record. A dial that fails keeps its cause for `finish_connect`. An accept
 /// that fails before opening ends here, with `done`, because the listener has
-/// nothing to report for it. Once open, I/O readiness passes through under
-/// the peer id. A hello the far peer sends first can share the opening
-/// record or reach the driver before it claims the peer. The driver reads
-/// each connection once when it adopts it, which covers both.
+/// nothing to report for it. A timed out arrival reports a failure through
+/// finish_accept without closing the listener. Until claim the peer id is
+/// private. The driver's initial read observes buffered input and EOF.
 pub fn routeEvent(payload: *NetlayerPayload, peer: *PeerPayload, events: u32) ?c.GlowcapMultiplexedReadyEvent {
     const exchange = &peer.exchange.?;
     switch (exchange.state) {
-        .failed => return null,
-        // The application gave up and the peer is closing. Its closed record
-        // carries the failure `fail_exchange` stored, and nothing else counts.
-        .refused => {
-            if (events & webrtc.ev.closed == 0) return null;
-            return failExchange(payload, peer, GLOWCAP_ERR_IO, error.SignalingFailed);
-        },
-        .open => {
-            var mapped: u32 = 0;
-            if (events & webrtc.ev.readable != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_READABLE;
-            if (events & webrtc.ev.writable != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_WRITABLE;
-            if (events & webrtc.ev.closed != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CLOSED;
-            if (mapped == 0) return null;
-            return .{ .subject = @backingInt(peer.peer.id()), .events = mapped };
-        },
-        .signaling => {},
+        .failed, .open => return null,
+        .refused, .signaling => {},
+    }
+    // The sidecar orders expiry against close and open under one gate.
+    // It can win before an application refusal reaches this driver turn.
+    if (events & webrtc.ev.accept_expired != 0) {
+        std.debug.assert(ownership.Exchange.role(exchange.id) == .accept);
+        c.transport_provider.setProviderFailure(&peer.failure, c.GLOWCAP_ERR_TIMEOUT, error.TimedOut);
+        exchange.state = .failed;
+        return readyAccept(payload, peer);
+    }
+    if (exchange.state == .refused) {
+        if (events & webrtc.ev.closed == 0) return null;
+        if (peer.failure.result == c.GLOWCAP_ERR_TIMEOUT and ownership.Exchange.role(exchange.id) == .accept) {
+            exchange.state = .failed;
+            return readyAccept(payload, peer);
+        }
+        return failExchange(payload, peer, GLOWCAP_ERR_IO, error.SignalingFailed);
     }
     if (events & webrtc.ev.candidate != 0) {
-        pumpCandidates(payload, peer) catch |err| return failExchange(payload, peer, GLOWCAP_ERR_IO, err);
+        pumpCandidates(payload, peer) catch |err| {
+            // A candidate callback can race the sidecar's deadline. Unless
+            // this record already owns close, let that gate decide the winner.
+            if (events & webrtc.ev.closed != 0) return failExchange(payload, peer, GLOWCAP_ERR_IO, err);
+            refuseSignaling(peer, err);
+            return null;
+        };
     }
     if (events & webrtc.ev.open != 0) {
         peer.peer.checkOpen() catch |err| return switch (err) {
@@ -188,15 +196,17 @@ pub fn routeEvent(payload: *NetlayerPayload, peer: *PeerPayload, events: u32) ?c
         exchange.state = .open;
         return switch (ownership.Exchange.role(exchange.id)) {
             .dial => .{ .subject = exchange.id, .events = c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CONNECT },
-            .accept => blk: {
-                const listener = if (payload.listener) |*listener| listener else unreachable;
-                listener.ready.pushBackAssumeCapacity(peer);
-                break :blk .{ .subject = listener.route_id, .events = c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_ACCEPT };
-            },
+            .accept => readyAccept(payload, peer),
         };
     }
     if (events & webrtc.ev.closed != 0) return failExchange(payload, peer, GLOWCAP_ERR_CLOSED, error.Closed);
     return null;
+}
+
+fn readyAccept(payload: *NetlayerPayload, peer: *PeerPayload) c.GlowcapMultiplexedReadyEvent {
+    const listener = &payload.listener.?;
+    listener.ready.pushBackAssumeCapacity(peer);
+    return .{ .subject = listener.route_id, .events = c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_ACCEPT };
 }
 
 /// A dial keeps its cause and reports a connect record for `finish_connect`.
@@ -252,6 +262,16 @@ fn signalingPeer(payload: *NetlayerPayload, exchange: u64, operation: []const u8
     };
 }
 
+// The sidecar already closed the peer and queued its terminal record.
+// If the driver already has a connect or accept record, that existing
+// record must instead deliver the failure when the driver claims it.
+fn signalTimeout(peer: *PeerPayload) i32 {
+    const exchange = &peer.exchange.?;
+    exchange.state = if (exchange.state == .open) .failed else .refused;
+    c.transport_provider.setProviderFailure(&peer.failure, c.GLOWCAP_ERR_TIMEOUT, error.SignalTimeout);
+    return peer_signaling.signalTimeout();
+}
+
 /// Hand the far peer's SDP answer to the dial `exchange`. Call it on the
 /// thread that steps the driver. `GLOWCAP_ERR_INVALID_ARGUMENT` with no
 /// effect when no such dial is in progress, which a late answer after `done`
@@ -272,6 +292,8 @@ pub export fn glowcap_webrtc_netlayer_provide_answer(
     }
     const bytes = peer_signaling.signalInput(sdp, sdp_len) catch |err| return peer_signaling.signalInputError(err, "provide_answer", "SDP answer");
     peer.peer.setRemoteAnswer(bytes) catch |err| return switch (err) {
+        error.Closed => peer_signaling.peerClosed(),
+        error.SignalTimeout => signalTimeout(peer),
         error.SignalTooLarge => peer_signaling.signalOutputTooLarge("provide_answer", "SDP answer"),
         else => peer_signaling.ioError("provide_answer: the WebRTC library refused the answer"),
     };
@@ -301,12 +323,15 @@ pub export fn glowcap_webrtc_netlayer_fail_exchange(netlayer: ?*GlowcapWebrtcNet
             return GLOWCAP_ERR_INVALID_ARGUMENT;
         },
     }
-    peer.exchange.?.state = .refused;
-    c.transport_provider.setProviderFailure(&peer.failure, GLOWCAP_ERR_IO, error.SignalingFailed);
-    // Closing publishes the peer's closed record on the readiness fd, which
-    // wakes the driver and ends the exchange in `routeEvent`.
-    peer.peer.close();
+    refuseSignaling(peer, error.SignalingFailed);
     return GLOWCAP_OK;
+}
+
+fn refuseSignaling(peer: *PeerPayload, cause: anyerror) void {
+    peer.exchange.?.state = .refused;
+    c.transport_provider.setProviderFailure(&peer.failure, GLOWCAP_ERR_IO, cause);
+    // Close publishes a terminal record unless the sidecar already did.
+    peer.peer.close();
 }
 
 /// Hand one of the far peer's ICE candidates, as the JSON it produced, to
@@ -324,6 +349,8 @@ pub export fn glowcap_webrtc_netlayer_provide_candidate(
     const peer = signalingPeer(payload, exchange, "provide_candidate") orelse return GLOWCAP_ERR_INVALID_ARGUMENT;
     const bytes = peer_signaling.candidateInput(ice, ice_len) catch |err| return peer_signaling.candidateInputError(err, "provide_candidate", "ICE candidate");
     peer.peer.addRemoteCandidate(bytes) catch |err| return switch (err) {
+        error.Closed => peer_signaling.peerClosed(),
+        error.SignalTimeout => signalTimeout(peer),
         error.SignalTooLarge => peer_signaling.candidateOutputTooLarge("provide_candidate", "ICE candidate"),
         else => peer_signaling.ioError("provide_candidate: the WebRTC library refused the candidate"),
     };

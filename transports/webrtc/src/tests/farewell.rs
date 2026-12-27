@@ -7,33 +7,7 @@ use std::time::Instant;
 /// How long a test waits for a step that is certain to come.
 const STEP_DEADLINE: Duration = Duration::from_secs(10);
 
-/// One endpoint with one peer, in either signaling role.
-struct Side {
-	endpoint: *mut GlowcapWebrtcEndpoint,
-	peer: *mut GlowcapWebrtcPeer,
-}
-
 impl Side {
-	fn new(is_offerer: i32) -> Self {
-		let config = GlowcapWebrtcEndpointConfig {
-			ice_servers: std::ptr::null(),
-			ice_server_count: 0,
-			include_loopback_candidates: 1,
-			worker_threads: 0,
-		};
-		let endpoint = test_endpoint_new(&config);
-		assert!(!endpoint.is_null());
-		// SAFETY: `endpoint` is the live handle just created, which this side frees after its peer.
-		let peer = unsafe { glowcap_webrtc_sidecar_peer_new(endpoint, is_offerer) };
-		assert!(!peer.is_null());
-		Self { endpoint, peer }
-	}
-
-	fn shared(&self) -> &PeerShared {
-		// SAFETY: `peer` stays live until `free` consumes this side.
-		unsafe { &(*self.peer).shared }
-	}
-
 	/// Run one signaling call that writes text.
 	fn text(
 		&self,
@@ -42,7 +16,7 @@ impl Side {
 		let mut out = vec![0u8; MAX_SIGNAL_BYTES];
 		let mut len = 0usize;
 		// SAFETY: the peer is live, and `out` and `len` are writable locals of the sizes passed.
-		let status = unsafe { call(self.peer, out.as_mut_ptr(), out.len(), &mut len) };
+		let status = unsafe { call(self.peer.as_ptr(), out.as_mut_ptr(), out.len(), &mut len) };
 		if status == WOULD_BLOCK {
 			return None;
 		}
@@ -53,27 +27,29 @@ impl Side {
 
 	fn set_remote(&self, sdp: &[u8], is_offer: i32) {
 		// SAFETY: the peer is live, and `sdp` is a live slice of the length passed.
-		let status = unsafe { glowcap_webrtc_sidecar_peer_set_remote(self.peer, sdp.as_ptr(), sdp.len(), is_offer) };
+		let status =
+			unsafe { glowcap_webrtc_sidecar_peer_set_remote(self.peer.as_ptr(), sdp.as_ptr(), sdp.len(), is_offer) };
 		assert_eq!(status, OK);
 	}
 
 	fn carry_candidates_to(&self, far: &Side) {
 		while let Some(text) = self.text(glowcap_webrtc_sidecar_peer_next_local_candidate) {
 			// SAFETY: the far peer is live, and `text` is a live buffer of the length passed.
-			let status =
-				unsafe { glowcap_webrtc_sidecar_peer_add_remote_candidate(far.peer, text.as_ptr(), text.len()) };
+			let status = unsafe {
+				glowcap_webrtc_sidecar_peer_add_remote_candidate(far.peer.as_ptr(), text.as_ptr(), text.len())
+			};
 			assert_eq!(status, OK);
 		}
 	}
 
 	fn is_open(&self) -> bool {
 		// SAFETY: the peer is live.
-		unsafe { glowcap_webrtc_sidecar_peer_is_open(self.peer) == OK }
+		unsafe { glowcap_webrtc_sidecar_peer_is_open(self.peer.as_ptr()) == OK }
 	}
 
 	fn try_send(&self, packet: &[u8]) -> isize {
 		// SAFETY: the peer is live, and `packet` is a live slice of the length passed.
-		unsafe { glowcap_webrtc_sidecar_conn_try_send_packet(self.peer, packet.as_ptr(), packet.len()) }
+		unsafe { glowcap_webrtc_sidecar_conn_try_send_packet(self.peer.as_ptr(), packet.as_ptr(), packet.len()) }
 	}
 
 	fn send(&self, packet: &[u8]) {
@@ -84,7 +60,8 @@ impl Side {
 	fn receive(&self) -> Result<Vec<u8>, isize> {
 		let mut buf = vec![0u8; MAX_PACKET_BYTES];
 		// SAFETY: the peer is live, and `buf` is a writable buffer of the length passed.
-		let n = unsafe { glowcap_webrtc_sidecar_conn_try_receive_packet(self.peer, buf.as_mut_ptr(), buf.len()) };
+		let n =
+			unsafe { glowcap_webrtc_sidecar_conn_try_receive_packet(self.peer.as_ptr(), buf.as_mut_ptr(), buf.len()) };
 		if n <= 0 {
 			return Err(n);
 		}
@@ -107,26 +84,12 @@ impl Side {
 			}
 		}
 	}
-
-	fn close_peer(&self) {
-		// SAFETY: the peer is live, and closing leaves it live.
-		unsafe { glowcap_webrtc_sidecar_conn_close(self.peer) };
-	}
-
-	/// Free the peer, then the endpoint, and answer the endpoint's result.
-	fn free(self) -> i32 {
-		// SAFETY: this side owns both handles, and consuming it frees each once, the peer first.
-		unsafe {
-			glowcap_webrtc_sidecar_peer_free(self.peer);
-			glowcap_webrtc_sidecar_endpoint_free(self.endpoint)
-		}
-	}
 }
 
 /// Signal two peers on their own endpoints until `done` holds for them.
 fn signal_until(done: impl Fn(&Side, &Side) -> bool, prepare: impl FnOnce(&Side, &Side)) -> (Side, Side) {
-	let offerer = Side::new(1);
-	let answerer = Side::new(0);
+	let offerer = Side::new(1, 0);
+	let answerer = Side::new(0, 0);
 	prepare(&offerer, &answerer);
 	let offer = offerer.text(glowcap_webrtc_sidecar_peer_create_offer).unwrap();
 	answerer.set_remote(&offer, 1);

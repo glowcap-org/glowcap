@@ -135,6 +135,11 @@ pub fn finishAccept(listener_ctx: ?*anyopaque, out_conn: ?*u64, out_failure: ?*c
     const slot = out_conn orelse return failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     const listener = listenerOf(listener_ctx) orelse return GLOWCAP_ERR_WOULD_BLOCK;
     const peer = listener.ready.popFront() orelse return GLOWCAP_ERR_WOULD_BLOCK;
+    if (peer.exchange.?.state == .failed) {
+        if (out_failure) |report| report.* = peer.failure;
+        std.debug.assert(retire(payload, peer, .announced) == null);
+        return c.GLOWCAP_ACCEPT_ARRIVAL_FAILED;
+    }
     exchange.claim(payload, peer, slot);
     return GLOWCAP_OK;
 }
@@ -166,7 +171,8 @@ pub fn stopListen(listener_ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFai
 /// has ended. Every refusal has no effect: `GLOWCAP_ERR_CLOSED` when no
 /// listener is active, `GLOWCAP_ERR_INVALID_ARGUMENT` when `designator` names
 /// no key, `GLOWCAP_ERR_WOULD_BLOCK` while the most accepts the netlayer holds
-/// are already signaling, and `GLOWCAP_ERR_IO` when the WebRTC library refuses
+/// are already signaling, `GLOWCAP_ERR_TIMEOUT` if a signaling step expires,
+/// and `GLOWCAP_ERR_IO` when the WebRTC library refuses
 /// the offer or `send_answer` refuses the answer. Every exchange has its own
 /// id, so an offer from a peer this netlayer is also dialing runs beside that
 /// dial, and CapTP's crossed-hellos rule keeps one of the two sessions.
@@ -216,15 +222,23 @@ pub export fn glowcap_webrtc_netlayer_provide_offer(
     peer.peer.setRemoteOffer(offer) catch |err| {
         std.debug.assert(retire(payload, peer, .silent) == null);
         return switch (err) {
+            error.Closed => peer_signaling.peerClosed(),
+            error.SignalTimeout => peer_signaling.signalTimeout(),
             error.SignalTooLarge => peer_signaling.signalOutputTooLarge("provide_offer", "SDP offer"),
             else => peer_signaling.ioError("provide_offer: the WebRTC library refused the offer"),
         };
     };
     var answer_buf: [webrtc.max_signal_bytes]u8 = undefined;
     var answer_len: usize = 0;
-    const answer = peer.peer.createAnswer(&answer_buf, &answer_len) catch {
+    const answer = peer.peer.createAnswer(&answer_buf, &answer_len) catch |err| {
         std.debug.assert(retire(payload, peer, .silent) == null);
+        if (err == error.Closed) return peer_signaling.peerClosed();
+        if (err == error.SignalTimeout) return peer_signaling.signalTimeout();
         return peer_signaling.ioError("provide_offer: the WebRTC library produced no answer");
+    };
+    peer.peer.armAccept(webrtc.accept_establish_ms) catch {
+        std.debug.assert(retire(payload, peer, .silent) == null);
+        return peer_signaling.ioError("provide_offer: could not arm the channel deadline");
     };
     const signaling = payload.signaling;
     if (signaling.send_answer.?(signaling.ctx, id, designator_bytes.ptr, designator_bytes.len, answer.ptr, answer.len) != 0) {

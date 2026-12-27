@@ -60,7 +60,8 @@ export fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(_: *const anyopaque
     if (drain_driver_fails) return webrtc.result.err;
     const n = @min(cap, driver_event_count);
     @memcpy(out[0..n], driver_events[0..n]);
-    driver_event_count = 0;
+    @memmove(driver_events[0 .. driver_event_count - n], driver_events[n..driver_event_count]);
+    driver_event_count -= n;
     return @intCast(n);
 }
 export fn glowcap_webrtc_sidecar_endpoint_free(_: *anyopaque) callconv(.c) i32 {
@@ -101,6 +102,9 @@ export fn glowcap_webrtc_sidecar_peer_next_local_candidate(_: *anyopaque, out: [
         return webrtc.result.ok;
     }
     return webrtc.result.would_block;
+}
+export fn glowcap_webrtc_sidecar_peer_arm_accept(_: *const anyopaque, timeout_ms: u32) callconv(.c) i32 {
+    return if (timeout_ms == webrtc.accept_establish_ms) webrtc.result.ok else webrtc.result.err;
 }
 export fn glowcap_webrtc_sidecar_peer_is_open(_: *const anyopaque) callconv(.c) i32 {
     open_checks += 1;

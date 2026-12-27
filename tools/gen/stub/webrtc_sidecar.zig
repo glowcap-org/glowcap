@@ -73,6 +73,9 @@ export fn glowcap_webrtc_sidecar_peer_id(peer: *const anyopaque) usize {
     _ = peer;
     @panic(msg);
 }
+export fn glowcap_webrtc_sidecar_peer_arm_accept(_: *const anyopaque, _: u32) i32 {
+    @panic(msg);
+}
 export fn glowcap_webrtc_sidecar_peer_is_open(peer: *const anyopaque) i32 {
     _ = peer;
     @panic(msg);

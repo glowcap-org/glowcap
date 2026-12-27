@@ -18,7 +18,8 @@ pub(crate) fn mint_peer_id(endpoint: &EndpointInner) -> Option<usize> {
 /// on failure.
 ///
 /// # Safety
-/// The returned pointer is owned by the caller and must be freed exactly once
+/// `endpoint` is null or stays live for the call. The caller owns a non-null
+/// result and must free it exactly once
 /// with `glowcap_webrtc_sidecar_peer_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
@@ -28,50 +29,17 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 	catch_unwind(AssertUnwindSafe(|| {
 		// SAFETY: `endpoint` is a live handle from `endpoint_new`.
 		let endpoint = match unsafe { endpoint.as_ref() } {
-			Some(endpoint) => endpoint.inner.clone(),
+			Some(endpoint) => &endpoint.inner,
 			None => return std::ptr::null_mut(),
 		};
-		let id = match mint_peer_id(&endpoint) {
+		let id = match mint_peer_id(endpoint) {
 			Some(id) => id,
 			None => return std::ptr::null_mut(),
 		};
-		let shared = Arc::new(PeerShared {
-			endpoint: endpoint.clone(),
-			id,
-			close_started: AtomicBool::new(false),
-			pc: Mutex::new(None),
-			dc: Mutex::new(None),
-			inbound: Arc::new((
-				Mutex::new(Inbound {
-					packets: VecDeque::new(),
-					charged_bytes: 0,
-					closed: false,
-					failed: false,
-				}),
-				Condvar::new(),
-			)),
-			drained: Arc::new(Notify::new()),
-			outbound: Arc::new(Mutex::new(Outbound {
-				packets: VecDeque::new(),
-				queued_bytes: 0,
-				closed: false,
-			})),
-			outbound_ready: Arc::new(Notify::new()),
-			outbound_sent: Notify::new(),
-			partner_reachable: AtomicBool::new(false),
-			retired: watch::Sender::new(false),
-			open: Arc::new(Mutex::new(OpenGate {
-				open: false,
-				closed: false,
-				failed: false,
-			})),
-			local_candidates: Arc::new(Mutex::new(CandidateQueue::new())),
-			remote_candidates: Mutex::new(RemoteCandidates {
-				description_set: false,
-				early: CandidateQueue::new(),
-			}),
+		let shared = Arc::new(PeerShared::new(Arc::clone(endpoint), id));
+		let handler = Arc::new(PeerEvents {
+			shared: Arc::downgrade(&shared),
 		});
-		let handler = Arc::new(PeerEvents { shared: shared.clone() });
 		let pc = match peer_connection::build(
 			endpoint.runtime(),
 			handler,
@@ -80,12 +48,13 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 			SCTP_RECEIVE_BUFFER_BOUND,
 			OUTBOUND_BUFFER_BOUND,
 		) {
-			Ok(pc) => pc,
-			Err(_) => return std::ptr::null_mut(),
+			Some(pc) => pc,
+			None => return std::ptr::null_mut(),
 		};
 		*shared.pc.lock().unwrap() = Some(Arc::downgrade(&pc));
 		if shared.open.lock().unwrap().closed {
 			close_shared_async(&shared);
+			return std::ptr::null_mut();
 		}
 
 		if is_offerer != 0 {
@@ -93,12 +62,11 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_new(
 				ordered: true,
 				..Default::default()
 			};
-			let dc = match endpoint
-				.runtime()
-				.block_on(pc.create_data_channel(CHANNEL_LABEL, Some(init)))
-			{
-				Ok(dc) => dc,
-				Err(_) => return std::ptr::null_mut(),
+			let created = pc.create_data_channel(CHANNEL_LABEL, Some(init));
+			let Some(Ok(dc)) = peer_connection::step(endpoint.runtime(), created) else {
+				// No peer handle will reach the caller to initiate shutdown.
+				close_shared_async(&shared);
+				return std::ptr::null_mut();
 			};
 			*shared.dc.lock().unwrap() = Some(dc.clone());
 			wire_channel(dc, &shared);
@@ -209,6 +177,43 @@ pub(crate) fn write_local_candidate(queue: &mut CandidateQueue, out: &OutText) -
 	rc
 }
 
+/// Admit mutation only while the handle still represents a live channel.
+/// A timed-out operation can leave a partially updated description behind.
+///
+/// # Safety
+/// The handle must satisfy the same contract as borrowed.
+unsafe fn with_live_peer(peer: *const GlowcapWebrtcPeer, body: impl FnOnce(&GlowcapWebrtcPeer) -> i32) -> i32 {
+	// SAFETY: the caller guarantees the handle remains valid for this borrow.
+	unsafe {
+		borrowed(peer, ERR, |peer| {
+			if peer.shared.open.lock().unwrap().closed {
+				return CLOSED;
+			}
+			body(peer)
+		})
+	}
+}
+
+fn signal_step<T: Send, E: Send>(
+	peer: &GlowcapWebrtcPeer,
+	future: impl Future<Output = Result<T, E>> + Send,
+) -> Result<T, i32> {
+	let result = peer_connection::step(peer.shared.endpoint.runtime(), future);
+	finish_step(&peer.shared, result)
+}
+
+pub(super) fn finish_step<T, E>(shared: &Arc<PeerShared>, result: Option<Result<T, E>>) -> Result<T, i32> {
+	match result {
+		Some(Ok(value)) => Ok(value),
+		Some(Err(_)) => Err(ERR),
+		None => {
+			// The library may already have changed the peer before suspension.
+			publish_peer_failed(shared);
+			Err(SIGNAL_TIMEOUT)
+		}
+	}
+}
+
 /// Produce this peer's SDP offer: `create_offer` then `set_local_description`,
 /// writing the offer SDP into `(out, cap)`. Offerer only.
 ///
@@ -224,26 +229,20 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create_offer(
 	// SAFETY: the out-parameter contract this function's own doc states.
 	let out = unsafe { OutText::new(out, cap, out_len) };
 	let offer = |peer: &GlowcapWebrtcPeer| {
-		let offer = match peer.shared.endpoint.runtime().block_on(peer.pc.create_offer(None)) {
-			Ok(offer) => offer,
-			Err(_) => return ERR,
+		let offer = match signal_step(peer, peer.pc.create_offer(None)) {
+			Ok(value) => value,
+			Err(code) => return code,
 		};
 		if out.too_large_to_signal(&offer.sdp) {
 			return SIGNAL_TOO_LARGE;
 		}
-		if peer
-			.shared
-			.endpoint
-			.runtime()
-			.block_on(peer.pc.set_local_description(offer.clone()))
-			.is_err()
-		{
-			return ERR;
+		if let Err(code) = signal_step(peer, peer.pc.set_local_description(offer.clone())) {
+			return code;
 		}
 		out.write(&offer.sdp)
 	};
 	// SAFETY: the handle contract `borrowed` states.
-	unsafe { borrowed(peer, ERR, offer) }
+	unsafe { with_live_peer(peer, offer) }
 }
 
 /// Produce this peer's SDP answer: `create_answer` then `set_local_description`,
@@ -262,26 +261,20 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create_answer(
 	// SAFETY: the out-parameter contract this function's own doc states.
 	let out = unsafe { OutText::new(out, cap, out_len) };
 	let answer = |peer: &GlowcapWebrtcPeer| {
-		let answer = match peer.shared.endpoint.runtime().block_on(peer.pc.create_answer(None)) {
-			Ok(answer) => answer,
-			Err(_) => return ERR,
+		let answer = match signal_step(peer, peer.pc.create_answer(None)) {
+			Ok(value) => value,
+			Err(code) => return code,
 		};
 		if out.too_large_to_signal(&answer.sdp) {
 			return SIGNAL_TOO_LARGE;
 		}
-		if peer
-			.shared
-			.endpoint
-			.runtime()
-			.block_on(peer.pc.set_local_description(answer.clone()))
-			.is_err()
-		{
-			return ERR;
+		if let Err(code) = signal_step(peer, peer.pc.set_local_description(answer.clone())) {
+			return code;
 		}
 		out.write(&answer.sdp)
 	};
 	// SAFETY: the handle contract `borrowed` states.
-	unsafe { borrowed(peer, ERR, answer) }
+	unsafe { with_live_peer(peer, answer) }
 }
 
 /// Set the remote peer's SDP. `is_offer` picks the description type: nonzero for
@@ -316,14 +309,8 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_set_remote(
 			Ok(desc) => desc,
 			Err(_) => return ERR,
 		};
-		if peer
-			.shared
-			.endpoint
-			.runtime()
-			.block_on(peer.pc.set_remote_description(desc))
-			.is_err()
-		{
-			return ERR;
+		if let Err(code) = signal_step(peer, peer.pc.set_remote_description(desc)) {
+			return code;
 		}
 		let early = {
 			let mut remote = peer.shared.remote_candidates.lock().unwrap();
@@ -334,27 +321,22 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_set_remote(
 			let Ok(init) = serde_json::from_str::<RTCIceCandidateInit>(&text) else {
 				return ERR;
 			};
-			if add_remote_candidate_now(peer, init) != OK {
-				return ERR;
+			let code = add_remote_candidate_now(peer, init);
+			if code != OK {
+				return code;
 			}
 		}
 		OK
 	};
 	// SAFETY: the handle contract `borrowed` states.
-	unsafe { borrowed(peer, ERR, set_remote) }
+	unsafe { with_live_peer(peer, set_remote) }
 }
 
 fn add_remote_candidate_now(peer: &GlowcapWebrtcPeer, init: RTCIceCandidateInit) -> i32 {
-	if peer
-		.shared
-		.endpoint
-		.runtime()
-		.block_on(peer.pc.add_ice_candidate(init))
-		.is_err()
-	{
-		return ERR;
+	match signal_step(peer, peer.pc.add_ice_candidate(init)) {
+		Ok(()) => OK,
+		Err(code) => code,
 	}
-	OK
 }
 
 /// Add one remote ICE candidate, as the JSON the far peer's
@@ -391,7 +373,7 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_add_remote_candidate(
 		add_remote_candidate_now(peer, init)
 	};
 	// SAFETY: the handle contract `borrowed` states.
-	unsafe { borrowed(peer, ERR, add_candidate) }
+	unsafe { with_live_peer(peer, add_candidate) }
 }
 
 /// Drain the next locally gathered ICE candidate into `(out, cap)` as JSON.

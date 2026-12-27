@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::panic::resume_unwind;
+use std::time::Duration;
 
 use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinHandle;
@@ -48,6 +49,18 @@ impl RuntimeOwner {
 			});
 		}
 		self.get().block_on(future)
+	}
+
+	/// `block_on` for an operation that waits on no peer, so one that outlives
+	/// `bound` is stuck. `None` then, and the future is dropped where it last
+	/// yielded. The caller holds a thread the application schedules on, and this
+	/// is what gives that thread back.
+	pub fn block_on_within<F>(&self, bound: Duration, future: F) -> Option<F::Output>
+	where
+		F: Future + Send,
+		F::Output: Send,
+	{
+		self.block_on(async { tokio::time::timeout(bound, future).await.ok() })
 	}
 
 	pub fn spawn<F>(&self, future: F) -> JoinHandle<F::Output>
@@ -106,5 +119,19 @@ mod runtime_tests {
 		ambient.block_on(async {
 			assert_eq!(private.block_on(async { 42 }), 42);
 		});
+	}
+
+	#[test]
+	fn a_bounded_call_gives_its_thread_back_when_the_operation_never_finishes() {
+		let private = RuntimeOwner::new(
+			tokio::runtime::Builder::new_multi_thread()
+				.worker_threads(1)
+				.enable_all()
+				.build()
+				.unwrap(),
+		);
+		let bound = Duration::from_millis(20);
+		assert_eq!(private.block_on_within(bound, async { 42 }), Some(42));
+		assert_eq!(private.block_on_within(bound, std::future::pending::<u8>()), None);
 	}
 }

@@ -5,14 +5,21 @@
 use super::*;
 use std::mem::MaybeUninit;
 
+/// The crate's callbacks for one peer. The peer's data channel owns the
+/// crate's connection, and the connection owns this handler, so a strong
+/// reference here would close a cycle that outlives the peer and pins its
+/// endpoint's runtime. An event for a peer that is gone has no recipient.
 #[derive(Clone)]
 pub(crate) struct PeerEvents {
-	pub(crate) shared: Arc<PeerShared>,
+	pub(crate) shared: Weak<PeerShared>,
 }
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for PeerEvents {
 	async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+		let Some(shared) = self.shared.upgrade() else {
+			return;
+		};
 		let init = match event.candidate.to_json() {
 			Ok(init) => init,
 			Err(_) => return,
@@ -21,17 +28,20 @@ impl PeerConnectionEventHandler for PeerEvents {
 			return;
 		}
 		if let Ok(text) = serde_json::to_string(&init) {
-			let admitted = self.shared.local_candidates.lock().unwrap().admit(text);
+			let admitted = shared.local_candidates.lock().unwrap().admit(text);
 			if admitted {
-				self.shared.endpoint.signal(self.shared.id, EV_CANDIDATE);
+				shared.endpoint.signal(shared.id, EV_CANDIDATE);
 			} else {
-				publish_peer_failed(&self.shared);
+				publish_peer_failed(&shared);
 			}
 		}
 	}
 
 	async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
-		self.shared
+		let Some(shared) = self.shared.upgrade() else {
+			return;
+		};
+		shared
 			.partner_reachable
 			.store(state == RTCPeerConnectionState::Connected, Ordering::Relaxed);
 		// This is the only terminal path for a peer that never opens a channel:
@@ -39,14 +49,16 @@ impl PeerConnectionEventHandler for PeerEvents {
 		// publication path is unit-tested; forcing a real ICE timeout would make
 		// the sidecar suite wait on network retry timers.
 		match state {
-			RTCPeerConnectionState::Failed => publish_peer_failed(&self.shared),
-			RTCPeerConnectionState::Closed => publish_partner_ended(&self.shared),
+			RTCPeerConnectionState::Failed => publish_peer_failed(&shared),
+			RTCPeerConnectionState::Closed => publish_partner_ended(&shared),
 			_ => {}
 		}
 	}
 
 	async fn on_data_channel(&self, dc: Arc<dyn DataChannel>) {
-		spawn_peer_task(&self.shared, install_remote_channel(self.shared.clone(), dc));
+		if let Some(shared) = self.shared.upgrade() {
+			spawn_peer_task(&shared, install_remote_channel(shared.clone(), dc));
+		}
 	}
 }
 
@@ -105,27 +117,19 @@ pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShare
 						continue;
 					}
 					gate.open = true;
+					gate.disarm_accept();
 				}
 				shared.endpoint.signal(shared.id, EV_OPEN | EV_WRITABLE);
 			}
-			DataChannelEvent::OnMessage(msg) => {
-				let incoming_len = msg.data.len();
-				if incoming_len == 0 {
-					continue;
-				}
-				if incoming_len > MAX_PACKET_BYTES {
+			DataChannelEvent::OnMessage(msg) => match stage_inbound(&shared, msg.data).await {
+				Admission::Readable => shared.endpoint.signal(shared.id, EV_READABLE),
+				Admission::Discarded => continue,
+				Admission::Oversized => {
 					publish_peer_failed(&shared);
 					let _ = dc.close().await;
 					return;
 				}
-				if !await_inbound_room(&shared.inbound, &shared.drained, incoming_len).await {
-					continue;
-				}
-				let (lock, cvar) = &*shared.inbound;
-				lock.lock().unwrap().push(msg.data);
-				cvar.notify_all();
-				shared.endpoint.signal(shared.id, EV_READABLE);
-			}
+			},
 			DataChannelEvent::OnBufferedAmountLow | DataChannelEvent::OnBufferedAmountHigh => {}
 			DataChannelEvent::OnClose | DataChannelEvent::OnClosing => {
 				publish_partner_ended(&shared);
@@ -140,6 +144,18 @@ pub(crate) async fn pump_channel(dc: Arc<dyn DataChannel>, shared: Arc<PeerShare
 		}
 	}
 	publish_partner_ended(&shared);
+}
+
+/// Seal admission before dropping the queue. If orderly close won, the
+/// peer keeps its original ending, but endpoint release must still report
+/// that the channel refused a packet the peer had already accepted.
+pub(crate) fn send_failed(shared: &Arc<PeerShared>) {
+	publish_peer_failed(shared);
+	if !shared.open.lock().unwrap().failed {
+		shared.endpoint.close_tasks.record_failure();
+		shared.outbound.lock().unwrap().abandon();
+		shared.outbound_sent.notify_one();
+	}
 }
 
 /// Move C-admitted writes through the async WebRTC API without parking the
@@ -164,10 +180,7 @@ pub(crate) async fn drain_outbound(dc: Arc<dyn DataChannel>, shared: Arc<PeerSha
 
 		let len = packet.len();
 		if dc.send(packet).await.is_err() {
-			// The channel is gone, and with it every way to send the rest.
-			shared.outbound.lock().unwrap().abandon();
-			shared.outbound_sent.notify_one();
-			publish_peer_failed(&shared);
+			send_failed(&shared);
 			return;
 		}
 		let (writable, sent) = {
@@ -187,64 +200,69 @@ pub(crate) async fn drain_outbound(dc: Arc<dyn DataChannel>, shared: Arc<PeerSha
 	}
 }
 
-/// Park until the reader has taken enough out of `inbound` to leave room for the
-/// whole incoming message and its packet charge under `INBOUND_BUFFER_BOUND`.
-/// Returns false once the channel has closed, or when a single message is
-/// larger than the inbound budget and cannot be admitted without breaking the
-/// bound.
-///
-/// The `webrtc` 0.20 channel pump awaits this before appending the message it
-/// just polled and before polling another one. That serialization is the
-/// invariant which makes the check and later append one-message-at-a-time:
-/// parking here stops draining the crate's event stream, and the SCTP receive
-/// window bounds the bytes the far peer can have in flight.
-pub(crate) async fn await_inbound_room(
-	inbound: &Arc<(Mutex<Inbound>, Condvar)>,
-	drained: &Notify,
-	incoming_len: usize,
-) -> bool {
-	if incoming_len > MAX_PACKET_BYTES || Inbound::charge(incoming_len) > INBOUND_BUFFER_BOUND {
-		return false;
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Admission {
+	Readable,
+	Discarded,
+	Oversized,
+}
+
+/// The pump stops polling the channel while the whole packet cannot fit.
+/// Commit under the same lock as the capacity and close checks so no packet
+/// can appear after a reader has seen EOF.
+pub(crate) async fn stage_inbound(shared: &PeerShared, packet: BytesMut) -> Admission {
+	if packet.is_empty() {
+		return Admission::Discarded;
+	}
+	if packet.len() > MAX_PACKET_BYTES || Inbound::charge(packet.len()) > INBOUND_BUFFER_BOUND {
+		return Admission::Oversized;
 	}
 	loop {
 		{
-			let (lock, _) = &**inbound;
-			let guard = lock.lock().unwrap();
-			if guard.closed {
-				return false;
+			let mut inbound = shared.inbound.lock().unwrap();
+			if inbound.closed {
+				return Admission::Discarded;
 			}
-			if guard.has_room(incoming_len) {
-				return true;
+			if inbound.has_room(packet.len()) {
+				inbound.push(packet);
+				return Admission::Readable;
 			}
 		}
-		// `notify_one` leaves a permit behind when nothing is parked yet, so a
-		// reader that drains between the check above and this await still wakes
-		// us.
-		drained.notified().await;
+		// notify_one retains a permit if the reader drains before we park.
+		shared.drained.notified().await;
 	}
 }
 
-/// Close the peer and wake every blocking or async waiter. `failed` is the
-/// terminal cause: a read answers EOF after an orderly close and `ERR` after a
+#[derive(PartialEq, Eq)]
+enum Ending {
+	Orderly,
+	Failed,
+	AcceptExpired,
+}
+
+/// Close the peer and wake every blocking or async waiter.
+/// A read answers EOF after an orderly close and `ERR` after a
 /// failure. An orderly close keeps the admitted packets for `farewell` to
 /// deliver. A failure drops them, since no channel is left to carry them.
 /// Returns true only for the first transition, so `EV_CLOSED` is emitted once.
-pub(crate) fn mark_peer_closed(shared: &PeerShared, failed: bool) -> bool {
+fn mark_peer_closed(shared: &PeerShared, ending: Ending) -> bool {
 	let (first, terminal_failed) = {
 		let mut state = shared.open.lock().unwrap();
+		if ending == Ending::AcceptExpired && (state.open || state.closed) {
+			return false;
+		}
 		let first = !state.closed;
 		if first {
 			state.closed = true;
-			state.failed = failed;
+			state.disarm_accept();
+			state.failed = ending != Ending::Orderly;
 		}
 		(first, state.failed)
 	};
 	{
-		let (lock, cvar) = &*shared.inbound;
-		let mut state = lock.lock().unwrap();
+		let mut state = shared.inbound.lock().unwrap();
 		state.failed = terminal_failed;
 		state.closed = true;
-		cvar.notify_all();
 	}
 	shared.drained.notify_waiters();
 	shared.drained.notify_one();
@@ -265,7 +283,7 @@ pub(crate) fn mark_peer_closed(shared: &PeerShared, failed: bool) -> bool {
 /// publication across this, `publish_partner_ended` and `publish_peer_failed`.
 /// `EV_CLOSED` alone tells the holder its connection has retired.
 pub(crate) fn publish_peer_closed(shared: &PeerShared) {
-	if mark_peer_closed(shared, false) {
+	if mark_peer_closed(shared, Ending::Orderly) {
 		shared.endpoint.signal(shared.id, EV_CLOSED);
 	}
 }
@@ -275,13 +293,22 @@ pub(crate) fn publish_peer_closed(shared: &PeerShared) {
 /// arrived first, and the read after them answers end of stream. `EV_CLOSED`
 /// alone would report a lost connection and discard a partner's last packets.
 pub(crate) fn publish_partner_ended(shared: &PeerShared) {
-	if mark_peer_closed(shared, false) {
+	if mark_peer_closed(shared, Ending::Orderly) {
 		shared.endpoint.signal(shared.id, EV_READABLE | EV_CLOSED);
 	}
 }
 
+/// The managed listener owns the deadline. Manual signaling has no
+/// corresponding exchange, so only the driver receives this record.
+pub(crate) fn expire_accept(shared: &Arc<PeerShared>) {
+	if mark_peer_closed(shared, Ending::AcceptExpired) {
+		shared.endpoint.driver_readiness.signal(shared.id, EV_ACCEPT_EXPIRED);
+		close_shared_async(shared);
+	}
+}
+
 pub(crate) fn publish_peer_failed(shared: &Arc<PeerShared>) {
-	if mark_peer_closed(shared, true) {
+	if mark_peer_closed(shared, Ending::Failed) {
 		shared.endpoint.signal(shared.id, EV_CLOSED);
 		close_shared_async(shared);
 	}

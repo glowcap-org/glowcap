@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- If you drive WebRTC peers yourself, borrow `glowcap_webrtc_netlayer_readiness_fd` before creating them. Events start with the first descriptor request or drain. An unused subscription no longer queues a record for every peer.
 - **Breaking:** Racket’s raw TCP `connection-read-frame` returns `eof` when the peer closes. Handle it the same way as an onion or in-process read. Call `connection-release!` outside a behavior.
 - Multiplexed transport providers must hold connection events until `finish_connect`, `finish_accept` or `claim_external` gives the driver the connection ID. An early event could end unrelated sessions on the same loop.
 - Programs embedding glowcap should review [signal handling](docs/c-sdk.md#signals). The I/O backends leave SIGIO and SIGPIPE handlers installed for the life of the process. Restoring them after one backend closed could terminate a program still using another.
@@ -161,6 +162,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- WebRTC peers release their data channels and endpoint runtime threads on close. Each asynchronous signaling step now has a 15-second timeout.
 - Cancelling `await Runtime.open(...)` or `async with Runtime.open(...)` in Python now closes what setup creates. Repeated cancellation still waits for cleanup. Closing an unstarted driver loop from a coroutine lets the event loop keep running.
 - A collected Python driver reports a refused release once to its Host’s Context. An exception that cannot be printed now breaks the affected answer instead of leaving the caller waiting.
 - On Racket builds with OS threads, TCP frame reads and writes and `onion-listener-wait` let other threads in the same place run. A quiet peer can no longer prevent a close deadline from firing.

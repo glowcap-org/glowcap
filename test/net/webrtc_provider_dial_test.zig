@@ -117,17 +117,19 @@ test "a dial sends the offer, takes the answer, pumps candidates, and becomes th
     try std.testing.expectEqual(@as(u64, 7), connect[0].subject);
     try std.testing.expectEqual(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CONNECT, connect[0].events);
 
-    // A hello that arrives before the claim still reaches the driver, under
-    // the peer id the connection will carry.
+    // A pre-claim hello stays in the channel. No readiness record may
+    // name a connection before the driver owns its id.
     stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.readable);
-    const readable = try fx.drain(&records);
-    try std.testing.expectEqual(@as(usize, 1), readable.len);
-    try std.testing.expectEqual(stub_peer_id, readable[0].subject);
-    try std.testing.expectEqual(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_READABLE, readable[0].events);
+    try std.testing.expectEqual(@as(usize, 0), (try fx.drain(&records)).len);
 
     var conn: u64 = 0;
     try std.testing.expectEqual(c.GLOWCAP_OK, t.finish_connect.?(t.ctx, 7, &conn, &fx.failure));
     try std.testing.expectEqual(stub_peer_id, conn);
+    stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.readable);
+    const readable = try fx.drain(&records);
+    try std.testing.expectEqual(@as(usize, 1), readable.len);
+    try std.testing.expectEqual(conn, readable[0].subject);
+    try std.testing.expectEqual(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_READABLE, readable[0].events);
     try std.testing.expectEqual(@as(usize, 1), fixture.signals.done_calls);
     try std.testing.expectEqual(@as(?u64, 7), fixture.signals.done_exchange);
     try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, webrtc_archive.glowcap_webrtc_netlayer_provide_answer(fx.netlayer, 7, answer.ptr, answer.len));
@@ -233,6 +235,25 @@ test "a candidate the application cannot carry fails the dial with the refusal c
     try std.testing.expectEqualStrings("SignalingRefused", fx.failure.primary_name.?[0..fx.failure.primary_name_len]);
     try std.testing.expectEqual(@as(usize, 1), stub.freed_peers);
     try std.testing.expectEqual(@as(?u64, 14), fixture.signals.done_exchange);
+}
+
+test "a WebRTC signaling timeout owns the dial result even if the sender then gives up" {
+    var fx = try Fixture.init(full_signaling);
+    defer fx.deinit();
+    const t = fx.table();
+    try std.testing.expectEqual(c.GLOWCAP_OK, start(&fx, 12));
+    stub.set_remote_result = webrtc.result.signal_timeout;
+    stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.closed);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_TIMEOUT, webrtc_archive.glowcap_webrtc_netlayer_provide_answer(fx.netlayer, 12, "v=0", 3));
+    try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_netlayer_fail_exchange(fx.netlayer, 12));
+    var records: [2]c.GlowcapMultiplexedReadyEvent = undefined;
+    const failed = try fx.drain(&records);
+    try std.testing.expectEqual(@as(usize, 1), failed.len);
+    try std.testing.expectEqual(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CONNECT, failed[0].events);
+    var conn: u64 = 0;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_TIMEOUT, t.finish_connect.?(t.ctx, 12, &conn, &fx.failure));
+    try std.testing.expectEqualStrings("SignalTimeout", fx.failure.primary_name.?[0..fx.failure.primary_name_len]);
+    try std.testing.expectEqual(@as(?u64, 12), fixture.signals.done_exchange);
 }
 
 test "giving up on an exchange fails the dial at the next drain with the signaling cause" {

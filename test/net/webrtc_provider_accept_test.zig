@@ -160,16 +160,20 @@ test "an inbound offer is answered under a minted id and becomes the listener's 
     try std.testing.expectEqual(route_id, accepted[0].subject);
     try std.testing.expectEqual(EV_ACCEPT, accepted[0].events);
 
-    // A hello that arrives before the claim still reaches the driver under the peer id.
+    // A pre-claim hello stays in the channel. No readiness record may
+    // name a connection before the driver owns its id.
     stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.readable);
-    const readable = try fx.drain(&records);
-    try std.testing.expectEqual(@as(usize, 1), readable.len);
-    try std.testing.expectEqual(stub_peer_id, readable[0].subject);
+    try std.testing.expectEqual(@as(usize, 0), (try fx.drain(&records)).len);
 
     var conn: u64 = 0;
     try std.testing.expectEqual(@as(usize, 0), fixture.signals.done_calls);
     try std.testing.expectEqual(c.GLOWCAP_OK, t.finish_accept.?(listener, &conn, &fx.failure));
     try std.testing.expectEqual(stub_peer_id, conn);
+    stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.readable);
+    const readable = try fx.drain(&records);
+    try std.testing.expectEqual(@as(usize, 1), readable.len);
+    try std.testing.expectEqual(conn, readable[0].subject);
+    try std.testing.expectEqual(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_READABLE, readable[0].events);
     try std.testing.expectEqual(@as(usize, 1), fixture.signals.done_calls);
     try std.testing.expectEqual(@as(?u64, exchange), fixture.signals.done_exchange);
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, t.finish_accept.?(listener, &conn, &fx.failure));
@@ -271,6 +275,44 @@ test "a dial and an offer with one peer each run under their own id" {
     try std.testing.expectEqual(@as(?u64, 1), fixture.signals.done_exchange);
     try std.testing.expectEqual(c.GLOWCAP_OK, t.stop_listen.?(listener, &fx.failure));
     try std.testing.expectEqual(@as(usize, 3), fixture.signals.done_calls);
+}
+
+test "an expired WebRTC accept returns one timeout and leaves its listener live" {
+    var fx = try Fixture.init(answering_signaling);
+    defer fx.deinit();
+    const t = fx.table();
+    const listener = try listenReady(&fx);
+    var records: [4]c.GlowcapMultiplexedReadyEvent = undefined;
+    var exchange: u64 = 0;
+    try std.testing.expectEqual(c.GLOWCAP_OK, provideOffer(&fx, &exchange));
+    stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.accept_expired);
+    // Signaling gives up after the deadline but before the driver drains it.
+    try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_netlayer_fail_exchange(fx.netlayer, exchange));
+    const ready = try fx.drain(&records);
+    try std.testing.expectEqual(@as(usize, 1), ready.len);
+    try std.testing.expectEqual(EV_ACCEPT, ready[0].events);
+    var conn: u64 = 0;
+    try std.testing.expectEqual(c.GLOWCAP_ACCEPT_ARRIVAL_FAILED, t.finish_accept.?(listener, &conn, &fx.failure));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_TIMEOUT, fx.failure.result);
+    try std.testing.expectEqual(0, conn);
+    try std.testing.expectEqual(1, fixture.signals.done_calls);
+    try std.testing.expectEqual(1, stub.freed_peers);
+
+    // A candidate was already in transit when the sidecar expired this
+    // arrival. Its refused callback must leave the queued result intact.
+    try std.testing.expectEqual(c.GLOWCAP_OK, provideOffer(&fx, &exchange));
+    fixture.signals.refuse_candidate = true;
+    stub.candidate_bytes_to_emit = 100;
+    stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.candidate);
+    stub.pushDriverEvent(stub.lastPeer(), webrtc.ev.accept_expired);
+    try std.testing.expectEqual(1, (try fx.drain(&records)).len);
+    try std.testing.expectEqual(EV_ACCEPT, records[0].events);
+    try std.testing.expectEqual(c.GLOWCAP_ACCEPT_ARRIVAL_FAILED, t.finish_accept.?(listener, &conn, &fx.failure));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_TIMEOUT, fx.failure.result);
+    try std.testing.expectEqual(2, fixture.signals.done_calls);
+    try std.testing.expectEqual(2, stub.freed_peers);
+    try std.testing.expectEqual(c.GLOWCAP_OK, provideOffer(&fx, &exchange));
+    try std.testing.expectEqual(c.GLOWCAP_OK, t.stop_listen.?(listener, &fx.failure));
 }
 
 test "an accept that ends before opening is quiet, and stop_listen closes the rest" {
