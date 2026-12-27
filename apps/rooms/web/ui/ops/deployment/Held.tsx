@@ -29,18 +29,21 @@ function reading(section: Element, scroll: Element): boolean {
 export class Held extends Component<Props> {
 	readonly held = createRef<HTMLElement>();
 	/** Decided as the report leaves. The page it leaves can be too short to
-	 * scroll, and would then look the same for a reader waiting at its top. */
+	 * scroll, and would then look the same for a reader waiting at its top.
+	 * Once the page scrolls again, where it stands says where its reader is. */
 	private read = false;
 
 	override getSnapshotBeforeUpdate(before: Readonly<Props>): Stood | null {
 		const section = this.held.current;
 		const scroll = section?.closest(".ops-main");
-		// While the report stays, what changes above is the reader's own doing.
+		// Only the report leaving or returning is held. Rows that change in a
+		// report that stays are left to the browser.
 		if ((before.under && this.props.under) || section == null || scroll == null) return null;
-		if (before.under) this.read = reading(section, scroll);
+		const here = reading(section, scroll);
+		if (before.under) this.read = here;
 		return {
 			top: section.getBoundingClientRect().top,
-			hold: this.read || (!before.under && reading(section, scroll)) ||
+			hold: here || (this.read && scroll.scrollHeight <= scroll.clientHeight) ||
 				section.contains(document.activeElement),
 		};
 	}

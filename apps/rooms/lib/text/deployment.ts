@@ -13,7 +13,7 @@ export const deployment = {
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
-	host: "Only the host administrator can stop a bot.",
+	host: "Only the host administrator can apply this stop.",
 	toPlan: "Show the step that prints the plan",
 	waiting: "Waiting for the host to accept the request.",
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
@@ -68,7 +68,7 @@ export const deployment = {
 		{
 			say: "Copy the saved configuration and note its version.",
 			note:
-				"If it asks to overwrite target.json and someone needs the edit in that file, say no, move the file aside and run this again.",
+				"If it asks to overwrite target.json and someone needs the edit in that file, say no, move the file aside and run this again. If it prints an error, this version cannot read the saved file, and the configuration guide says how to upgrade it.",
 			command:
 				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
 		},

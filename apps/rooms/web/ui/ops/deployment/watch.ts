@@ -10,10 +10,6 @@ export interface ReportWatch {
 	/** The last report read. `null` when no controller publishes one, and
 	 * undefined until the first answer. */
 	readonly report: Report | null | undefined;
-	/** A report has been read here. Saving an edit takes it away until the
-	 * controller's next check, or for good when none is running, and its host
-	 * still has the last step to read. */
-	readonly seen: boolean;
 	/** The directory did not answer the last read with a report. */
 	readonly lost: boolean;
 	/** What is held is older than the controller's schedule allows. One read
@@ -29,7 +25,6 @@ const RETURN_MS = 5_000;
 export function useDeploymentReport(selection: string, every: number): ReportWatch {
 	const session = useRoomsSession();
 	const [report, setReport] = useState<Report | null>();
-	const [seen, setSeen] = useState(false);
 	const [lost, setLost] = useState(false);
 	const [clock, setClock] = useState(Date.now);
 	const [hidden, setHidden] = useState(() => document.hidden);
@@ -59,7 +54,6 @@ export function useDeploymentReport(selection: string, every: number): ReportWat
 			}
 			if (done) return;
 			if (next !== undefined) setReport(held.current = next);
-			if (next) setSeen(true);
 			setLost(next === undefined);
 			setClock(Date.now());
 			judge(0);
@@ -73,5 +67,5 @@ export function useDeploymentReport(selection: string, every: number): ReportWat
 			clearTimeout(expiry);
 		};
 	}, [session, selection, every, hidden]);
-	return { report, seen, lost, stale: !report || !fresh(report, clock) };
+	return { report, lost, stale: !report || !fresh(report, clock) };
 }

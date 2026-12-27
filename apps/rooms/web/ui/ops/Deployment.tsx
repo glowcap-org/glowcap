@@ -299,7 +299,7 @@ export function Deployment({ selection }: { selection: string }) {
 						<Saved groups={groups} target={target} />
 					</>
 				)}
-				{watch.seen && <Held under={target != null}>{(held) => <Change held={held} />}</Held>}
+				{report !== undefined && <Held under={target != null}>{(held) => <Change held={held} />}</Held>}
 			</div>
 		</div>
 	);
