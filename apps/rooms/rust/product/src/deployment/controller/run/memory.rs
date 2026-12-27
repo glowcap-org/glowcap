@@ -264,7 +264,7 @@ async fn scenario() -> Result<()> {
 	assert_eq!(cleanup["converged"], false);
 	assert_eq!(
 		cleanup["summary"],
-		"Apply the plan on the host to clear the records of removed bots."
+		"The host administrator can apply the plan to clear the records of removed bots."
 	);
 	assert_eq!(cleanup["execution"]["actions"][0]["action"], "forget");
 	let mut resumed = survey(true, cleanup["confirm"].as_str()).await?;

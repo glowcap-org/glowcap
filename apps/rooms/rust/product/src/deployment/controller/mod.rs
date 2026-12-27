@@ -82,7 +82,7 @@ impl Controller {
 				"ok":report["ok"], "converged":report["converged"],
 				"active":report["active"], "receipts":report["receipts"],
 				"target":null, "conditions":{}, "offers":{},
-				"summary":"This plan is too large for the operator page. Review and apply it on the host."
+				"summary":"This plan is too large for the Deployment page. The host administrator can review and apply it."
 			});
 			bytes = serde_json::to_vec(report)?;
 		}
@@ -119,7 +119,7 @@ impl Controller {
 				Err(e) => return Err(e.into()),
 			}
 		}
-		Err("operator queue is busy. Review the latest plan".into())
+		Err("The operator queue is busy".into())
 	}
 	async fn host(&self, root: &Path, maintenance: Option<&Path>, request: HostRequest) -> Result<Value> {
 		let requested = request.maintenance.as_deref();

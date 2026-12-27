@@ -23,7 +23,7 @@
 /** The name the server publishes the directory under and clients fetch it by. */
 export { DIRECTORY } from "./protocol_data.ts";
 
-/** What the operator inspect object answers.
+/** What the inspect object answers.
  *
  * It is not a directory method. The directory stays what every member
  * fetches. Inspect is a second Host publication under an unguessable swiss,
@@ -33,10 +33,9 @@ export { DIRECTORY } from "./protocol_data.ts";
  * `[kind, name, note]` rows, or `deploymentSnapshot` and gets the host
  * controller's report. It does not return live room references.
  *
- * Because its holder is the Rooms operator, the rows include every room the
- * directory holds, private ones by their label with their occupants: a private
- * room's privacy is absence from the user-facing `list` and `watch`, not from
- * the operator who runs the process. */
+ * Whoever holds it sees every room the directory holds, private ones by
+ * their label with their occupants. A private room is absent from the
+ * user-facing `list` and `watch`, and visible through this link. */
 export { SNAPSHOT } from "./protocol_data.ts";
 
 /** Directory methods a client sends. `open(name, private?)` creates a room and

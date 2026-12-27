@@ -121,14 +121,14 @@ impl Observation {
 			&& self.identity != after.identity
 			&& !matches!(self.change(), Some(Change::Prepare { .. } | Change::Stop))
 		{
-			return Err("Resource identity changed during verification. Review a new plan.");
+			return Err("The resource was replaced during verification. The next check will show a new plan.");
 		}
 		match (self.change(), after.change()) {
 			(_, None) => Ok(()),
 			(Some(Change::Manage { .. } | Change::Entrance(_)), Some(Change::Policy { .. })) => {
-				Err("Management is restored. Review the remaining policy change before applying it.")
+				Err("Management is restored. A policy change is still waiting for approval.")
 			}
-			_ => Err("The change could not be verified. Check the resource before trying again."),
+			_ => Err("The change could not be verified. The next check will show whether it took effect."),
 		}
 	}
 	pub fn new(identity: Option<String>, change: Option<Change>) -> Self {
@@ -169,7 +169,12 @@ mod tests {
 				source: Management::Create,
 			}),
 		);
-		assert!(repair.verify(&before).unwrap_err().contains("remaining policy"));
+		assert!(
+			repair
+				.verify(&before)
+				.unwrap_err()
+				.contains("still waiting for approval")
+		);
 		assert!(
 			Observation::new(Some("running".into()), Some(Change::Stop))
 				.verify(&Observation::new(None, None))

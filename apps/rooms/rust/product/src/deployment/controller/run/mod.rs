@@ -385,7 +385,7 @@ pub(super) async fn once(
 			&Step::Deployment,
 			&e,
 			if run.caller.expected_generation().is_some() {
-				"Review the latest plan."
+				"The latest plan shows what is left."
 			} else {
 				"Check the configuration and deployment directory."
 			},

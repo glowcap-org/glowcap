@@ -129,17 +129,14 @@ impl Report {
 	pub fn absent_managed(&self) -> impl Iterator<Item = &std::sync::Arc<str>> {
 		self.confirmed_absent().filter(|name| self.managed.owns(name))
 	}
-	/// Whether everything but the removals is as saved, so nothing here is an
-	/// operator's to approve.
-	fn only_removals(&self) -> bool {
+	/// Whether only bot stops and removals remain, which no operator can approve.
+	fn only_host_work(&self) -> bool {
 		self.conditions
 			.iter()
-			.all(|(step, c)| c.status == State::Current || matches!(step, Step::Remove(_)))
+			.all(|(step, c)| c.status == State::Current || matches!(step, Step::Stop(_) | Step::Remove(_)))
 	}
-	fn pending_removals(&self) -> bool {
-		self.conditions
-			.iter()
-			.any(|(step, c)| c.status == State::Pending && matches!(step, Step::Remove(_)))
+	fn pending(&self) -> bool {
+		self.conditions.values().any(|c| c.status == State::Pending)
 	}
 	pub fn converged(&self) -> bool {
 		self.conditions.values().all(|c| c.status == State::Current) && self.absent_managed().next().is_none()
@@ -167,14 +164,14 @@ impl Report {
 		} else if !done {
 			"Applying approved changes."
 		} else if failed {
-			"Incomplete. Check the affected resources."
+			"Some resources need attention."
 		} else if current {
-			"Verified. No remaining changes."
-		} else if self.only_removals() {
-			if self.pending_removals() {
-				"Review the pending bot removals on the host."
+			"Everything checked matches the saved configuration."
+		} else if self.only_host_work() {
+			if self.pending() {
+				"Changes are waiting for the host administrator."
 			} else {
-				"Apply the plan on the host to clear the records of removed bots."
+				"The host administrator can apply the plan to clear the records of removed bots."
 			}
 		} else {
 			"Changes are waiting for approval."
