@@ -47,6 +47,31 @@ Deno.test("a background failure runs each retained release once", async () => {
 	assert(ran === 1, `the release ran ${ran} times`);
 });
 
+for (const parked of [false, true]) {
+	Deno.test(`a step that fails during a close fails the close (parked: ${parked})`, async () => {
+		const loop = DriverLoop.takeHost(new Host());
+		if (parked) loop.start();
+		let ran = 0;
+		loop.retainUntilTeardown(() => {
+			ran++;
+		});
+		const failure = new GlowcapError(INTERNAL, "driver loop failed");
+		const step = loop.stepNow.bind(loop);
+		let steps = 0;
+		// The close takes the first step. The scheduled one runs while the
+		// close yields, fails, and releases the driver.
+		loop.stepNow = () => {
+			if (steps++ === 1) throw failure;
+			step();
+		};
+		loop.scheduleStep();
+		const closed = await loop.close().then(() => null, (error: unknown) => error);
+		assert(steps === 2, `the loop stepped ${steps} times`);
+		assert(closed === failure, `the close settled with ${closed}`);
+		assert(ran === 1, `the release ran ${ran} times`);
+	});
+}
+
 Deno.test("a wake has left the loop before a failure releases it", async () => {
 	const loop = DriverLoop.takeHost(new Host());
 	const inner = loop as unknown as {

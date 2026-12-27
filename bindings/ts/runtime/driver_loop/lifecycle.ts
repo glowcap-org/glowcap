@@ -127,6 +127,11 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			// A loop that never parked still yields here, so `close` has stored
 			// this promise before the release below runs any callback.
 			await this._parkExited;
+			// A step scheduled before this close may have failed meanwhile. It
+			// then owns the driver's release, and its failure is this close's
+			// result.
+			if (this._scheduledStep != null) await settled(this._scheduledStep);
+			if (this._terminalFailure != null) throw this._terminalFailure;
 			// The wrapper half first: its trace drain still reads the live handle.
 			// Driver release below then frees loop, sessions, and host together.
 			wrapper.prepareLoopTeardown();
