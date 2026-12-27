@@ -149,7 +149,7 @@ pub fn abandon(self: *Session, export_position: model.ExportPosition) void {
 /// promise subscribed to is never a projection the Host owes.
 pub fn oweHostPromise(self: *Session, target: answers.AnswerTarget, promise: u64, index: usize) void {
     // A pending virtual answer stays rooted until the Host settles it.
-    // Only wire answers can detach when a partner reuses their name.
+    // Only a wire answer can detach, when the partner releases its name.
     const cell = notifications.liveCell(self, target) orelse unreachable;
     const payload = cell.payload.?;
     std.debug.assert(target.name == .virtual and !cell.has_settling_target);
