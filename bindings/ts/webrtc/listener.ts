@@ -4,6 +4,7 @@
 // iteration, and `close` behave as on the Deno `Server` in `./driver.ts`, so
 // one application's signaling code serves both.
 
+import { thrownMessage } from "@glowcap/runtime/cleanup";
 import {
 	formatLocatorUri,
 	GlowcapError,
@@ -19,6 +20,8 @@ import {
 	CLOSED,
 	DESIGNATOR_SCHEME_KEY,
 	INVALID_ARGUMENT,
+	TIMEOUT,
+	WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS,
 	WEBRTC_MAX_ACCEPTS_IN_FLIGHT,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
@@ -29,8 +32,7 @@ type Answering = Omit<SignalingAuthority, "offer">;
 
 type Accept = {
 	readonly abort: AbortController;
-	/** Set when the DataChannel opens, after which the accept cannot be given up. */
-	opened: boolean;
+	phase: "opening" | "opened" | "expired";
 };
 
 /** A browser Host answering WebRTC offers. Iterate it for each accepted
@@ -93,9 +95,10 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 	 * The browser builds its answer asynchronously, so a failure after this
 	 * returns (the offer is malformed, `answer` throws, or ICE finds no route)
 	 * ends the accept and is kept as a callerless failure on the Host. The
-	 * library closes an accept whose data channel has not opened by its
-	 * establishment deadline, so an offerer that goes quiet does not keep its
-	 * place, and `failExchange` gives an accept up sooner. */
+	 * library closes an accept whose data channel has not opened within
+	 * `WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS` and keeps it as a timed-out
+	 * callerless failure, so an offerer that goes quiet does not keep its
+	 * place. `failExchange` gives an accept up sooner. */
 	provideOffer(designator: string, sdp: string): bigint {
 		if (this.#closing != null) {
 			throw new GlowcapError(CLOSED, "webrtc provide_offer: the listener is closed");
@@ -108,7 +111,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 		} catch (error) {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
-				`webrtc provide_offer: ${error instanceof Error ? error.message : String(error)}`,
+				`webrtc provide_offer: ${thrownMessage(error)}`,
 			);
 		}
 		if (this.#accepts.size + this.#ready.length >= WEBRTC_MAX_ACCEPTS_IN_FLIGHT) {
@@ -118,8 +121,14 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			);
 		}
 		const exchange = mintExchange();
-		const accept: Accept = { abort: new AbortController(), opened: false };
+		const accept: Accept = { abort: new AbortController(), phase: "opening" };
 		this.#accepts.set(exchange, accept);
+		const deadline = setTimeout(() => {
+			// An accept already given up ends for that reason.
+			if (accept.phase !== "opening" || accept.abort.signal.aborted) return;
+			accept.phase = "expired";
+			accept.abort.abort(new GlowcapError(TIMEOUT, "webrtc accept: the data channel did not open in time"));
+		}, WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS);
 		const signaling = this.#signaling;
 		const host = this.#host;
 		const target: SignalingTarget = { designator, introducer: null };
@@ -133,13 +142,14 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			"webrtc accept",
 			{
 				offerer: false,
-				async negotiate(peer, step) {
+				async negotiate(peer, step, sends) {
 					await step(() => peer.setRemoteOffer(sdp), "remote-offer");
 					const answer = await step(() => peer.createAnswer(), "answer");
-					await step(() => signaling.answer(exchange, target, answer), "signaling");
+					sends.admit(() => signaling.answer(exchange, target, answer));
 				},
 				opened() {
-					accept.opened = true;
+					accept.phase = "opened";
+					clearTimeout(deadline);
 				},
 				establish: (channel) =>
 					Session.establishAccepted(host, {
@@ -157,8 +167,12 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			(error) => {
 				this.#accepts.delete(exchange);
 				const signal = accept.abort.signal;
-				if (!signal.aborted || !Object.is(error, signal.reason)) {
-					host.recordCallerlessBindingFailure("webrtc.accept", error);
+				if (accept.phase === "expired" || !signal.aborted || !Object.is(error, signal.reason)) {
+					host.recordCallerlessBindingFailure(
+						"webrtc.accept",
+						error,
+						accept.phase === "expired" ? TIMEOUT : undefined,
+					);
 				} else {
 					for (const cleanup of secondaryFailures(error)) {
 						host.recordCallerlessBindingFailure("webrtc.accept.close", cleanup);
@@ -167,7 +181,10 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 			},
 		);
 		this.#settled.add(settled);
-		void settled.finally(() => this.#settled.delete(settled));
+		void settled.finally(() => {
+			if (accept.phase === "opening") clearTimeout(deadline);
+			this.#settled.delete(settled);
+		});
 		return exchange;
 	}
 
@@ -177,7 +194,7 @@ export class Listener implements AsyncIterable<Session>, AsyncDisposable {
 	 * progress or its channel has already opened, and nothing changed. */
 	failExchange(exchange: bigint): void {
 		const accept = this.#accepts.get(exchange);
-		if (accept == null || accept.opened) {
+		if (accept?.phase !== "opening" || accept.abort.signal.aborted) {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
 				"webrtc fail_exchange: no such accept is in progress or its channel has already opened",

@@ -6,9 +6,16 @@ function cancelled(): GlowcapError {
 	return new GlowcapError(CLOSED, "host released while dialing");
 }
 
-export function cancellationError(signal: AbortSignal): unknown {
-	const reason = signal.reason;
-	return reason instanceof Error && reason.name !== "AbortError" ? reason : cancelled();
+export function cancellationError(signal: AbortSignal): Error {
+	// This runs inside the abort event after the waiter has been removed.
+	// Neither a proxy nor a throwing name getter may strand its promise.
+	try {
+		const reason = signal.reason;
+		if (reason instanceof Error && reason.name !== "AbortError") return reason;
+	} catch {
+		return cancelled();
+	}
+	return cancelled();
 }
 
 export function throwIfCancelled(signal?: AbortSignal): void {

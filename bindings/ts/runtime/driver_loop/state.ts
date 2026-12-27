@@ -1,24 +1,5 @@
-// The driver archive's TypeScript face (ADR-0024): `DriverLoop` parks the
-// runtime on the loop's one readiness descriptor, steps with a zero timeout on
-// the JavaScript thread when it signals or when a Host verb kicks, and drains
-// the one event queue: dial outcomes into promises, accepted sessions into a
-// queue, completions into the adopted wrapper Host's vow table.
-//
-// This tier owns generic dial/listen/event lifecycle. Transport archives
-// contribute provider packages explicitly at the product edge that selects them.
-//
-// Parking: the readiness descriptor is a kernel readiness set (epoll/kqueue),
-// which no runtime socket wrapper can read as a stream, so the park is one
-// off-thread `poll(2)` on a dup of it through the runtime's nonblocking FFI.
-// That is why this tier needs `ffi.offloadsBlockingCalls()`: a runtime whose
-// FFI stays on the JavaScript thread (Bun's, the wasm adapter's) cannot park,
-// and callers fail closed instead of selecting a second listener or dial path.
-// Every step runs synchronously on the JavaScript thread because behavior
-// trampolines fire inside it; provider starts are nonblocking, and readiness
-// drives connect completion and CapTP handshakes through later steps.
-
 import { CLOSED, INTERNAL } from "@glowcap/abi";
-import { GlowcapError } from "../errors.ts";
+import { asGlowcapError, GlowcapError } from "../errors.ts";
 import { Host } from "../host.ts";
 import type { HostFinalizerState } from "../host/finalizer.ts";
 import { driverRelease } from "../internal/driver_failure.ts";
@@ -26,6 +7,7 @@ import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { type CloseOptions } from "../lifecycle.ts";
 import { type DriverLoopHandle, Session } from "../session.ts";
 import { type DriverLoopFinalizerState, registerDriverLoopFinalizer, retireDriverLoopFinalizer } from "./finalizer.ts";
+import { parker } from "./parker.ts";
 import { clearProgressClock, type DriverProgressTimer } from "./progress_clock.ts";
 import { TerminalDriverRelease } from "./terminal_release.ts";
 
@@ -33,11 +15,6 @@ export const utf8Encoder = new TextEncoder();
 
 export function loopClosedError(): GlowcapError {
 	return new GlowcapError(CLOSED, "the loop is closed");
-}
-
-export function asGlowcapError(error: unknown, operation: string): GlowcapError {
-	if (error instanceof GlowcapError) return error;
-	return new GlowcapError(INTERNAL, `${operation}: ${String(error)}`);
 }
 
 interface DialWaiter {
@@ -51,13 +28,6 @@ export interface ListenerWaiter {
 	onAbort?: () => void;
 }
 
-/** One stepping driver loop over one multi-session host (ADR-0024).
- *
- * Construct with `open` on the thread that will drive it, `start()` to park on
- * the readiness descriptor, and `close()` before dropping it. One thread
- * drives one loop. Only the park's `poll` leaves that thread, and it holds a dup
- * of the readiness descriptor instead of the loop, so a release never meets a
- * call still inside the loop. */
 export abstract class DriverLoopState implements DriverLoopHandle {
 	abstract stepNow(): void;
 	abstract scheduleStep(): void;
@@ -68,8 +38,6 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	abstract closeSession(ptr: Ptr, options?: CloseOptions): Promise<void>;
 	abstract close(options?: CloseOptions): Promise<void>;
 	abstract adoptSession(ptr: Ptr): Session;
-	abstract parkWantsExit(): boolean;
-	abstract parkWake(): void;
 	protected abstract _dispatchEvents(): boolean;
 	protected abstract _settleListener(
 		listener: bigint,
@@ -100,10 +68,9 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	protected _closing: Promise<void> | null = null;
 	protected _progressTimer: DriverProgressTimer = null;
 	protected _closeRequested = false;
-	// Set only by `_doClose` once the lifecycle is terminal: the park task keeps
-	// stepping on readiness through the whole close (it is the close driver's
-	// readiness pump) and exits at this flag, before the FFI release.
-	protected _parkStop = false;
+	// Keep pumping readiness through graceful close. A terminal failure
+	// stops immediately, even when another step has drained the driver's fd.
+	#parkStop = false;
 	// OPENED/ACCEPTED handles cross one event-to-wrapper ownership window. A
 	// true value records SESSION_CLOSED arriving before adoption; the pointer
 	// remains valid until the wrapper claims or the binding releases it.
@@ -145,6 +112,16 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 		this._finalizerState = registerDriverLoopFinalizer(this, this._h, host);
 	}
 
+	parkWantsExit(): boolean {
+		return this.#parkStop || this._released;
+	}
+
+	protected _stopPark(): void {
+		if (this.#parkStop) return;
+		this.#parkStop = true;
+		if (this._parkExited != null) parker.wake();
+	}
+
 	protected _guardHandle(): void {
 		if (this._terminalFailure != null) throw this._terminalFailure;
 		if (this._released) throw loopClosedError();
@@ -158,9 +135,9 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 
 	protected _failBackgroundWithRelease(error: unknown, initialOutcome?: ReturnType<typeof driverRelease>): void {
 		if (this._terminalFailure != null) return;
-		const failure = asGlowcapError(error, "driver loop failed");
+		const failure = asGlowcapError(error, INTERNAL, "driver loop failed");
 		this._terminalFailure = failure;
-		this._parkStop = true;
+		this._stopPark();
 		this._progressTimer = clearProgressClock(this._progressTimer);
 		for (const waiter of this._pendingDials.values()) waiter.reject(failure);
 		this._pendingDials.clear();
@@ -227,8 +204,4 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	wrapperHost(): Host {
 		return this._wrapper;
 	}
-
-	/** Stop stepping and release the loop, its sessions, and its host.
-	 * Idempotent; safe to start from inside a behavior turn (the FFI
-	 * release runs after the enclosing step unwinds). */
 }

@@ -15,6 +15,7 @@
 // runtime (`@glowcap/runtime/ffi`). Nothing here is public.
 
 import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
+import { thrownMessage } from "@glowcap/runtime/cleanup";
 import { WEBRTC_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
 
 const P = "pointer",
@@ -68,7 +69,7 @@ export function webrtcS() {
 				libFile("glowcap_net_transport_webrtc")
 			} from GLOWCAP_LIB_DIR, the abi-versioned cache, zig-out/lib, or the system library path. ` +
 				"Build it with `zig build webrtc-abi` (needs cargo). " +
-				(e instanceof Error ? e.message : String(e)),
+				thrownMessage(e),
 		);
 	}
 }

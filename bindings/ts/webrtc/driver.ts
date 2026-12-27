@@ -7,7 +7,7 @@
  * @module
  */
 
-import { releaseResultCode } from "@glowcap/abi";
+import { releaseResultCode, TIMEOUT } from "@glowcap/abi";
 import { GlowcapError, type Host, TRANSPORT_WEBRTC } from "@glowcap/runtime";
 import {
 	DriverListener,
@@ -142,8 +142,10 @@ export class ExchangeBook {
 	sendAnswer(exchange: bigint, target: SignalingTarget, sdp: string): number {
 		return this.#register(exchange, target, "webrtc.signaling.answer.send", (entry) => {
 			const sent = this.#signaling.answer(exchange, target, sdp);
-			if (sent instanceof Promise) {
-				void sent.catch((error: unknown) => this.#fail(exchange, entry, "webrtc.signaling.answer.send", error));
+			if (sent != null) {
+				void Promise.resolve(sent).catch((error: unknown) =>
+					this.#fail(exchange, entry, "webrtc.signaling.answer.send", error)
+				);
 			}
 		});
 	}
@@ -154,8 +156,8 @@ export class ExchangeBook {
 		if (entry === undefined) return INVALID_ARGUMENT;
 		try {
 			const sent = this.#signaling.candidate(exchange, ice);
-			if (sent instanceof Promise) {
-				void sent.catch((error: unknown) =>
+			if (sent != null) {
+				void Promise.resolve(sent).catch((error: unknown) =>
 					this.#fail(exchange, entry, "webrtc.signaling.candidate.send", error)
 				);
 			}
@@ -214,7 +216,7 @@ export class ExchangeBook {
 		try {
 			this.failExchange(exchange);
 		} catch (error) {
-			if (!(error instanceof GlowcapError && error.code === INVALID_ARGUMENT)) {
+			if (!(GlowcapError.is(error) && error.code === INVALID_ARGUMENT)) {
 				this.#host.recordCallerlessBindingFailure("webrtc.signaling.fail", error);
 			}
 		}
@@ -228,7 +230,12 @@ export class ExchangeBook {
 		const dispose = entry.dispose;
 		entry.dispose = null;
 		try {
-			dispose?.();
+			const result: unknown = dispose?.();
+			if (result != null) {
+				void Promise.resolve(result).catch((error) =>
+					this.#host.recordCallerlessBindingFailure("webrtc.signaling.dispose", error)
+				);
+			}
 		} catch (error) {
 			this.#host.recordCallerlessBindingFailure("webrtc.signaling.dispose", error);
 		}
@@ -244,7 +251,10 @@ export class ExchangeBook {
 	#attempt(operation: string, call: () => number): boolean {
 		try {
 			const code = call();
-			if (code !== OK && code !== INVALID_ARGUMENT) throw this.#refusal(code, operation);
+			// A timeout or a closed peer already owns the driver's terminal record.
+			if (code !== OK && code !== INVALID_ARGUMENT && code !== TIMEOUT && code !== CLOSED) {
+				throw this.#refusal(code, operation);
+			}
 			return false;
 		} catch (error) {
 			this.#host.recordCallerlessBindingFailure(operation, error);

@@ -1,3 +1,4 @@
+import { thrownText } from "../thrown.ts";
 import { decodeWireText, encodeWireText } from "../internal/wire_text.ts";
 import { INTERNAL } from "@glowcap/abi";
 import { checkHost, GlowcapError } from "../errors.ts";
@@ -34,7 +35,7 @@ export function readSessionTransportName(ptr: Ptr): string {
 	} catch (error) {
 		throw new GlowcapError(
 			INTERNAL,
-			`glowcap ABI returned a non-UTF-8 session transport name: ${String(error)}`,
+			`glowcap ABI returned a non-UTF-8 session transport name: ${thrownText(error)}`,
 		);
 	}
 }

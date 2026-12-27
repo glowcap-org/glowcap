@@ -3,6 +3,7 @@
 // establishment supplies a Connector. Transport packages construct both and
 // own locator interpretation.
 
+import { thrownMessage } from "./thrown.ts";
 import { checkHost, GlowcapError } from "./errors.ts";
 import { Host } from "./host.ts";
 import { hostS } from "./internal/ffi/host.ts";
@@ -174,14 +175,11 @@ export async function runDialTicket(
 		let cause = RouteFailure.PeerUnreachable;
 		let reason = fallbackReason;
 		try {
-			if (error instanceof GlowcapError) {
-				cause = routeFailureFromCause(error.breakCause) ?? cause;
-			}
-			const diagnostic = error instanceof GlowcapError && cause === RouteFailure.TransportUnavailable
+			const typed = GlowcapError.is(error);
+			if (typed) cause = routeFailureFromCause(error.breakCause) ?? cause;
+			const diagnostic = typed && cause === RouteFailure.TransportUnavailable
 				? `glowcap error ${error.code}: ${error.detail ?? ""}`
-				: error instanceof Error
-				? error.message
-				: String(error);
+				: thrownMessage(error);
 			reason = utf8Encoder.encode(diagnostic);
 		} catch {
 			// A connector's rejection can also refuse conversion to text.

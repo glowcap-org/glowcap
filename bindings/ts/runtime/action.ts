@@ -22,7 +22,7 @@ import {
 	WOULD_BLOCK,
 } from "@glowcap/abi";
 import { decodeHostAction, dispatchHostAction, type HostAction } from "./internal/host_action.ts";
-import { checkHost, GlowcapError, retainSecondaryFailure, vowFailure } from "./errors.ts";
+import { asGlowcapError, checkHost, GlowcapError, retainSecondaryFailure, vowFailure } from "./errors.ts";
 import type { Host } from "./host.ts";
 import type { Argument } from "./value.ts";
 
@@ -55,7 +55,7 @@ export function answerGiftId(
 	try {
 		provide(id);
 	} catch (refusal) {
-		if (refusal instanceof GlowcapError && (refusal.code === INVALID_ARGUMENT || refusal.code === NULL_POINTER)) {
+		if (GlowcapError.is(refusal) && (refusal.code === INVALID_ARGUMENT || refusal.code === NULL_POINTER)) {
 			try {
 				failed();
 			} catch (error) {
@@ -100,7 +100,7 @@ export function parkActions(host: ActionHost): Parked {
 			const kind = record.getUint32(L.HOST_ACTION_KIND_OFF, true);
 			if (kind === HOST_ACTION_SETTLE || kind === HOST_ACTION_FAIL) {
 				host.settleVow(record.getBigUint64(L.HOST_ACTION_TICKET_OFF, true), {
-					err: error instanceof GlowcapError ? error : new GlowcapError(INTERNAL, String(error)),
+					err: asGlowcapError(error, INTERNAL),
 				});
 			}
 			host.recordCallerlessBindingFailure("host.action", error);

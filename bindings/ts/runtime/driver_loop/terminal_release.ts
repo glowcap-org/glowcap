@@ -15,6 +15,9 @@ export class TerminalDriverRelease {
 	readonly #commit: ReleaseCommit;
 	readonly #schedule: RetryScheduler;
 	readonly #retry: FinalizerRetry;
+	// Only a consumed release starts retirement. Refusal must return to the
+	// caller so a later safe boundary can retry the native release.
+	retirement: Promise<void> | undefined;
 	#finished = false;
 	#refusalRetained = false;
 
@@ -67,7 +70,7 @@ export class TerminalDriverRelease {
 			return;
 		}
 		if (completion != null) {
-			void completion.catch((cleanup) => {
+			this.retirement = completion.catch((cleanup) => {
 				retainSecondaryFailure(this.failure, cleanup);
 			});
 		}

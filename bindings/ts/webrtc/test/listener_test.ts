@@ -8,7 +8,9 @@
 import {
 	CLOSED,
 	INVALID_ARGUMENT,
+	TIMEOUT,
 	TRANSPORT_WEBRTC,
+	WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS,
 	WEBRTC_MAX_ACCEPTS_IN_FLIGHT,
 	WEBRTC_MAX_SIGNAL_BYTES,
 	WOULD_BLOCK,
@@ -198,9 +200,46 @@ Deno.test("failExchange refuses an exchange that is not in progress", async () =
 		const exchange = listening.provideOffer(PEER, "offer");
 		await settle();
 		listening.failExchange(exchange);
-		await settle();
+		// Cancellation takes effect before the asynchronous cleanup finishes.
 		assertEquals(refusalCode(() => listening.failExchange(exchange)), INVALID_ARGUMENT);
 	} finally {
+		fake.restore();
+	}
+});
+
+Deno.test("an accept whose channel never opens ends at its deadline and frees its place", async () => {
+	const fake = installFakePeerConnection(() => Promise.resolve());
+	// Capture the establishment timer so the test fires it without waiting.
+	const timers: Pick<Window, "setTimeout"> = globalThis;
+	const realSetTimeout = timers.setTimeout;
+	const deadlines: Array<() => void> = [];
+	timers.setTimeout = (handler, delay, ...rest) => {
+		if (delay !== WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS) return realSetTimeout(handler, delay, ...rest);
+		if (typeof handler !== "function") throw new Error("expected an accept callback");
+		deadlines.push(() => handler(...rest));
+		return -deadlines.length; // Keep fake ids outside the browser timer namespace.
+	};
+	try {
+		const { host, failures } = fakeHost();
+		const { signaling, disposed } = answering();
+		await using listening = listener(host, signaling);
+		const exchange = listening.provideOffer(PEER, "offer");
+		for (let n = 1; n < WEBRTC_MAX_ACCEPTS_IN_FLIGHT; n++) listening.provideOffer(key(n), "offer");
+		assertEquals(refusalCode(() => listening.provideOffer(PEER, "offer")), WOULD_BLOCK);
+		await settle();
+		assertEquals(deadlines.length, WEBRTC_MAX_ACCEPTS_IN_FLIGHT);
+		deadlines[0]();
+		assertEquals(refusalCode(() => listening.failExchange(exchange)), INVALID_ARGUMENT);
+		await settle();
+		assertDeepEquals(disposed, [PEER]);
+		const timedOut = failures.filter((f) => f.operation === "webrtc.accept");
+		assertEquals(timedOut.length, 1);
+		assertEquals(timedOut[0].error instanceof GlowcapError && timedOut[0].error.code, TIMEOUT);
+		// One timeout makes room for exactly one new offer.
+		listening.provideOffer(PEER, "replacement");
+		assertEquals(refusalCode(() => listening.provideOffer(PEER, "offer")), WOULD_BLOCK);
+	} finally {
+		timers.setTimeout = realSetTimeout;
 		fake.restore();
 	}
 });

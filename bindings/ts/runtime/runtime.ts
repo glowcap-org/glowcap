@@ -1,5 +1,5 @@
 import { dialWithConnector } from "./dial.ts";
-import { DriverLoop } from "./driver_loop.ts";
+import { DriverLoop, loopTierAvailable, loopUnavailable } from "./driver_loop.ts";
 import { GlowcapError, retainCleanupFailures } from "./errors.ts";
 import { Host } from "./host.ts";
 import type { HostOptions } from "./host.ts";
@@ -47,7 +47,10 @@ export type RuntimeOptions =
 
 /** Cancellation and transport-specific options for one outgoing session. */
 export interface ConnectOptions {
-	/** Cancel byte-channel establishment before the Session opens. */
+	/** Cancel byte-channel establishment or stop waiting for a provider dial.
+	 * A provider keeps its admission slot until the native dial settles. With
+	 * an unbounded handshake a silent peer can hold it until Runtime shutdown.
+	 * Keep a finite handshake budget when retrying cancelled provider dials. */
 	readonly signal?: AbortSignal;
 	/** A typed provider override borrowed for this dial only. */
 	readonly transport?: TransportOperationOptions;
@@ -74,10 +77,13 @@ export class Runtime {
 	}
 
 	/** Open one Host with the explicitly selected transports. An adopted Host
-	 * becomes owned by this Runtime and closes with it. */
+	 * becomes owned by this Runtime and closes with it. Providers run on the
+	 * driver loop, so a runtime that cannot park one refuses them before it
+	 * creates or adopts a Host. */
 	static async open(options: RuntimeOptions): Promise<Runtime> {
 		await ensureRuntimeReady();
 		const { adoptHost, providers, handshakeTimeoutMs: budget = HANDSHAKE_TIMEOUT_MS } = options;
+		if (providers != null && !loopTierAvailable()) throw loopUnavailable("transport providers");
 		const handshakeTimeoutMs = handshakeBudgetMs(budget);
 		const host = adoptHost ?? new Host(options.seed, options);
 		try {
@@ -123,7 +129,7 @@ export class Runtime {
 			);
 		}
 		if (this.#mode.tag === "driver") {
-			return await this.#mode.loop.connectSession(partner, options.transport?.data);
+			return await this.#mode.loop.connectSession(partner, options.transport?.data, options.signal);
 		}
 
 		const connector = this.#host.connectorFor(partner.transport);

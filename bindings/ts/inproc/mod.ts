@@ -41,7 +41,6 @@ import {
 	readErrorSlot,
 	releaseManagedFrame,
 	requireOffThreadFfi,
-	SingleFlight,
 } from "@glowcap/runtime/transport";
 import type { Codec, Locator, Ptr } from "@glowcap/runtime/transport";
 import { inprocS } from "./ffi.ts";
@@ -82,7 +81,6 @@ function checkInproc(code: number): void {
 export class Connection {
 	readonly #ffi: FfiHandle;
 	readonly #parent: FfiParent<Connection | Listener>;
-	readonly #reads = new SingleFlight("inproc read");
 	readonly #writes: AsyncFfiWriteQueue;
 	readonly #readDiagnostic = new FfiDiagnostic("inproc");
 	readonly #writeDiagnostic = new FfiDiagnostic("inproc");
@@ -107,28 +105,29 @@ export class Connection {
 	/** Wait for one whole frame. Throws GLOWCAP_ERR_CLOSED on clean EOF. */
 	readFrame(): Promise<Uint8Array> {
 		requireOffThreadFfi("inproc", "readFrame");
-		return this.#reads.run(() =>
-			this.#ffi.use(async (raw) => {
-				const mf = new Uint8Array(MANAGED_FRAME_SIZE);
-				try {
-					await this.#readDiagnostic.check("read frame", (error, cap, errorLen) =>
+		return this.#ffi.wait(async (raw) => {
+			const mf = new Uint8Array(MANAGED_FRAME_SIZE);
+			try {
+				await this.#readDiagnostic.check(
+					"read frame",
+					(error, cap, errorLen) =>
 						inprocS.glowcap_inproc_conn_read_frame(
 							raw,
 							mf,
 							error,
 							cap,
 							errorLen,
-						));
-					const dv = new DataView(mf.buffer);
-					return readBytes(
-						dv.getBigUint64(MANAGED_FRAME_BYTES_OFF, true),
-						dv.getBigUint64(MANAGED_FRAME_LEN_OFF, true),
-					);
-				} finally {
-					releaseManagedFrame(mf);
-				}
-			})
-		);
+						),
+				);
+				const dv = new DataView(mf.buffer);
+				return readBytes(
+					dv.getBigUint64(MANAGED_FRAME_BYTES_OFF, true),
+					dv.getBigUint64(MANAGED_FRAME_LEN_OFF, true),
+				);
+			} finally {
+				releaseManagedFrame(mf);
+			}
+		});
 	}
 	writeFrame(frame: Uint8Array): Promise<void> {
 		requireOffThreadFfi("inproc", "writeFrame");
@@ -151,7 +150,6 @@ export class Connection {
 export class Listener {
 	readonly #ffi: FfiHandle;
 	readonly #parent: FfiParent<Connection | Listener>;
-	readonly #accepts = new SingleFlight("inproc accept");
 	readonly #acceptDiagnostic = new FfiDiagnostic("inproc");
 	readonly #releaseDiagnostic = new FfiDiagnostic("inproc");
 	constructor(raw: Ptr, parent: FfiParent<Connection | Listener>) {
@@ -193,22 +191,20 @@ export class Listener {
 	accept(codec: Codec = "syrup", maxFrameBytes = RAW_TRANSPORT_DEFAULT_FRAME_CAP): Promise<Connection> {
 		requireOffThreadFfi("inproc", "accept");
 		const frameLimit = checkedMaxFrameBytes(maxFrameBytes);
-		return this.#accepts.run(() =>
-			this.#ffi.use(async (raw) => {
-				const out = new Uint8Array(8);
-				await this.#acceptDiagnostic.check("accept", (error, cap, errorLen) =>
-					inprocS.glowcap_inproc_accept(
-						raw,
-						codecId(codec),
-						BigInt(frameLimit),
-						out,
-						error,
-						cap,
-						errorLen,
-					));
-				return new Connection(outPointer(out), this.#parent, frameLimit);
-			})
-		);
+		return this.#ffi.wait(async (raw) => {
+			const out = new Uint8Array(8);
+			await this.#acceptDiagnostic.check("accept", (error, cap, errorLen) =>
+				inprocS.glowcap_inproc_accept(
+					raw,
+					codecId(codec),
+					BigInt(frameLimit),
+					out,
+					error,
+					cap,
+					errorLen,
+				));
+			return new Connection(outPointer(out), this.#parent, frameLimit);
+		});
 	}
 }
 

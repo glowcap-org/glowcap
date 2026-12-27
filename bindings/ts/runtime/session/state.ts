@@ -580,7 +580,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	/** The spent grace that a loop session's serve and closes all report. */
 	graceSpent(): GlowcapError {
 		const first = this.#wireFailure?.error;
-		if (first instanceof GlowcapError) return first;
+		if (GlowcapError.is(first)) return first;
 		const spent = finishGraceSpent();
 		this.recordWireConsequence(spent);
 		return spent;

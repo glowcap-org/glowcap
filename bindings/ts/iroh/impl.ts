@@ -127,7 +127,6 @@ export async function _connectIroh(
 		throw new GlowcapError(CLOSED, "host released while dialing");
 	}
 	const loop = new IrohLoop(netlayer);
-	loop.start();
 	let cancellation: Promise<void> | null = null;
 	const cancelPending = (): void => {
 		loop.close();
@@ -136,6 +135,7 @@ export async function _connectIroh(
 	signal?.addEventListener("abort", cancelPending, { once: true });
 	let conn: IrohConnection;
 	try {
+		loop.start();
 		conn = await loop.dial(nodeId, directAddresses);
 	} catch (e) {
 		signal?.removeEventListener("abort", cancelPending);
@@ -199,9 +199,9 @@ export async function dialLocatorForRelay(
 
 	const netlayer = await IrohNetlayer.open({ reachability, workerThreads: 1 });
 	const loop = new IrohLoop(netlayer);
-	loop.start();
 	let conn: IrohConnection;
 	try {
+		loop.start();
 		conn = await loop.dial(nodeId, directAddresses);
 	} catch (e) {
 		await retainCleanupFailures(e, [() => loop.close(), () => netlayer.release()]);

@@ -2,6 +2,7 @@
 // created in it through a host-supplied backend. `mod.ts` re-exports `Context`
 // and `ContextAllocator`.
 
+import { describeThrown } from "./thrown.ts";
 import { ocapnS as s } from "./internal/ffi/ocapn.ts";
 import { ffi, type FfiCallback, NULL, type Ptr } from "./internal/ffi/runtime.ts";
 import { outPointer, outUsize, readBytes } from "./internal/seam.ts";
@@ -133,9 +134,8 @@ export function recordCallerlessFailure(context: Context | null, input: FailureR
 			layer: "binding",
 			scope: "process",
 			operation: `${input.operation}.diagnostic`,
-			primaryName: error instanceof Error ? error.name : "ThrownValue",
+			...describeThrown(error),
 			primaryResult: INTERNAL,
-			primaryMessage: error instanceof Error ? error.message : String(error),
 		});
 	}
 }
@@ -149,9 +149,8 @@ export function recordProcessBindingFailure(operation: string, error: unknown): 
 		layer: "binding",
 		scope: "process",
 		operation,
-		primaryName: error instanceof Error ? error.name : "ThrownValue",
+		...describeThrown(error),
 		primaryResult: INTERNAL,
-		primaryMessage: error instanceof Error ? error.message : String(error),
 	});
 }
 
@@ -281,9 +280,8 @@ export class Context {
 						layer: "binding",
 						scope: "process",
 						operation: "context.allocator.alloc",
-						primaryName: error instanceof Error ? error.name : "ThrownValue",
+						...describeThrown(error),
 						primaryResult: INTERNAL,
-						primaryMessage: error instanceof Error ? error.message : String(error),
 					});
 					return NULL;
 				}
@@ -303,9 +301,8 @@ export class Context {
 							layer: "binding",
 							scope: "process",
 							operation: "context.allocator.free",
-							primaryName: error instanceof Error ? error.name : "ThrownValue",
+							...describeThrown(error),
 							primaryResult: INTERNAL,
-							primaryMessage: error instanceof Error ? error.message : String(error),
 						});
 					}
 				}

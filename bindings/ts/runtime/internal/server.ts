@@ -1,8 +1,8 @@
 // Binding-level projection of one generic driver listener. Transport
 // modules inherit this lifecycle and add only metadata they alone understand.
 
-import { DriverListener, DriverLoop, loopTierAvailable } from "../driver_loop.ts";
-import { GlowcapError, retainCleanupFailures } from "../errors.ts";
+import { DriverListener, DriverLoop, loopTierAvailable, loopUnavailable } from "../driver_loop.ts";
+import { asGlowcapError, GlowcapError, retainCleanupFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { formatLocatorUri, type Locator } from "../locator.ts";
 import { Session } from "../session.ts";
@@ -102,10 +102,7 @@ export class DriverServer {
 /** The refusal every FFI listener surface shares when this runtime cannot
  * park the loop between steps. */
 export function listenerLoopUnavailable(): GlowcapError {
-	return new GlowcapError(
-		INVALID_ARGUMENT,
-		"driver listeners require a runtime that can park the loop",
-	);
+	return loopUnavailable("driver listeners");
 }
 
 /** Resolve the loop an FFI listener binds through: the supplied Host's own
@@ -180,7 +177,7 @@ export async function openDriverServer<Server>(bound: {
 		opened.listener = null;
 		return server;
 	} catch (error) {
-		const primary = error instanceof GlowcapError ? error : new GlowcapError(IO, String(error));
+		const primary = asGlowcapError(error, IO);
 		const failedListener = opened.listener;
 		const cleanups: Array<() => void | Promise<void>> = [];
 		if (failedListener != null) cleanups.push(() => failedListener.close());
