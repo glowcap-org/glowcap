@@ -53,10 +53,17 @@ export class Held extends Component<Props> {
 		const by = stood.top - section.getBoundingClientRect().top;
 		if (Math.abs(by) < 1 || still()) return;
 		// A page too short to hold them lets them travel. Up, they go alone. Down,
-		// the sections that just came back go with them, so none is crossed.
+		// the sections that just came back go with them, so none is crossed, and
+		// come out from under the page's head, which stands still.
 		if (!stood.hold) fillIn(section, SECTION_ARRIVAL);
 		else if (by > 0) move(section, by, pace(by));
-		else if (section.parentElement) move(section.parentElement, by, pace(by));
+		else if (section.parentElement) {
+			const body = section.parentElement;
+			const timing = pace(by);
+			for (const part of body.children) move(part, by, timing);
+			const clipPath = "inset(0 -100vmax -100vmax)";
+			body.animate([{ clipPath }, { clipPath }], timing);
+		}
 	}
 
 	override render(): ReactNode {

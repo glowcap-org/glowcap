@@ -103,14 +103,15 @@ Deno.test("an Operations address names a pane, a page under it, or neither", () 
 Deno.test("one tag says how the deployment stands, the most pressing thing first", () => {
 	const report = fixture();
 	const said = (next: Partial<Report>, lost = false, stale = false) =>
-		standing({ report: { ...report, ...next }, lost, stale })?.said;
+		standing({ report: { ...report, ...next }, seen: true, lost, stale })?.said;
 	const all = (status: string) =>
 		Object.fromEntries(
 			Object.entries(report.conditions).map(([key, row]) => [key, { ...row, status, messages: [], needs: [] }]),
 		) as unknown as Report["conditions"];
-	assertEquals(standing({ report: undefined, lost: false, stale: true }), null);
-	assertEquals(standing({ report: undefined, lost: true, stale: true }), null);
-	assertEquals(standing({ report: null, lost: false, stale: true })?.said, copy.notSetUp);
+	assertEquals(standing({ report: undefined, seen: true, lost: false, stale: true }), null);
+	assertEquals(standing({ report: undefined, seen: true, lost: true, stale: true }), null);
+	assertEquals(standing({ report: null, seen: false, lost: false, stale: true })?.said, copy.notSetUp);
+	assertEquals(standing({ report: null, seen: true, lost: false, stale: true })?.said, copy.noReport);
 	assertEquals(said({}), copy.problems(1));
 	assertEquals(said({}, true, true), copy.notUpdating);
 	assertEquals(said({ active: { request: "a", node: "bot/desk" } }), copy.repairing);
@@ -261,7 +262,8 @@ Deno.test("a bot's repair tells each step once, and a withdrawal is no trouble",
 	};
 	const ack = { request: "a", node: "bot/desk", verified: false, reason };
 	const said = (withdrawn: boolean) =>
-		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, lost: false, stale: false })?.said;
+		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, seen: true, lost: false, stale: false })
+			?.said;
 	assertEquals(said(false), copy.problems(1));
 	assertEquals(said(true) === copy.problems(1), false);
 });
@@ -461,7 +463,7 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 	report.conditions[key].managed = true;
 	assertEquals(removed()?.rows[0].label, copy.states.removal);
 	assertEquals([bots().asSaved, bots().subjects[0].row.key], [2, key]);
-	assertEquals(standing({ report, lost: false, stale: false })?.said, copy.states.removal);
+	assertEquals(standing({ report, seen: true, lost: false, stale: false })?.said, copy.states.removal);
 	report.conditions[key] = { ...report.conditions[key], status: "pending", managed: false };
 	assertEquals(removed()?.rows[0].label, copy.states.removal);
 	assertEquals(removed()?.changes, []);

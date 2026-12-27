@@ -131,6 +131,12 @@
 	padding: 0;
 	line-height: 1.6;
 }
+/* Everything under the page's head, in the pane's own rhythm. */
+.deployment-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap-section);
+}
 /* One grid holds the page where it is wide enough: a column for names, then
    three for what is said of them. Steps, settings, and an open row's facts all
    start on these edges, so the eye runs straight down. */
@@ -447,6 +453,8 @@
 }
 .deployment-change .copy-field {
 	margin-top: var(--gap-row);
+	/* Room for the reply under the last one. */
+	scroll-margin-block-end: var(--gap-section);
 }
 /* The step in hand stays marked, for a reader sent to it by a press or coming
    back to it from the terminal. */

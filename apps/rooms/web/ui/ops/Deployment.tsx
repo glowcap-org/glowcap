@@ -4,7 +4,7 @@
 // The host's controller publishes a report and this page reads it. Nothing
 // here changes the deployment. An approval names one offer in one report, and
 // the controller answers it in a later one.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { type DeploymentFailure, useRoomsSession } from "../controller/session.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
@@ -44,10 +44,6 @@ export function Deployment({ selection }: { selection: string }) {
 	const review = interaction != null && "review" in interaction ? interaction.review : undefined;
 	const ended = interaction != null && "said" in interaction ? interaction : undefined;
 	const target = report?.target;
-	// Saving an edit takes the report away until the controller's next check, or
-	// for good when none is running. Its host still has the last step to read.
-	const [reported, setReported] = useState(false);
-	if (report && !reported) setReported(true);
 	const groups = target ? branches(target, report.conditions) : [];
 	const approved = report?.active;
 	const plan = work(groups);
@@ -240,69 +236,71 @@ export function Deployment({ selection }: { selection: string }) {
 				)}
 				{answer("")}
 			</OpsSubpageHead>
-			{report === undefined && !lost && <OpsLoading what={copy.report} />}
-			{report === null && (
-				<div className="group well">
-					<p className="empty">{copy.empty}</p>
-				</div>
-			)}
-			{approved && (
-				<Section id="deploymentApproved" title={copy.approved}>
-					<div className="deployment-work">
-						<div
-							className="entry"
-							onFocus={() => was.current.focused = true}
-							onBlur={() => was.current.focused = false}
-						>
-							<div className="entry-head">
-								<span
-									className={groups.some(({ key }) => key === approved.node)
-										? "group-label"
-										: "entry-name"}
-								>
-									{resource(approved.node, report.target, report.conditions)}
-									{own && <StateTag row={own} />}
-								</span>
-								<div className="actions">
-									<Button
-										variant="quiet"
-										busy={!!pending?.withdrawing && !pending.notice}
-										onClick={() => void request()}
-									>
-										{copy.withdraw}
-									</Button>
-								</div>
-							</div>
-							{own && <Reason row={own} />}
-							{doing.length > (own ? 1 : 0) && (
-								<ul className="entries deployment-work">
-									{doing.filter((row) => row !== own).map((row) => (
-										<Entry key={row.key} row={row}>
-											<Reason row={row} />
-										</Entry>
-									))}
-								</ul>
-							)}
-							<p className="hint guidance">{copy.stopping}</p>
-							{answer(approved.node)}
-						</div>
+			<div className="deployment-body">
+				{report === undefined && !lost && <OpsLoading what={copy.report} />}
+				{report === null && (
+					<div className="group well">
+						<p className="empty">{watch.seen ? copy.gone : copy.empty}</p>
 					</div>
-				</Section>
-			)}
-			{target && (
-				<>
-					<Plan
-						groups={groups}
-						conditions={report.conditions}
-						repair={repair}
-						reviewing={review?.request === report.revision ? review.node : undefined}
-						approved={approved != null}
-						answer={answer}
-					/>
-					<Saved groups={groups} target={target} />
-				</>
-			)}
-			{reported && <Held under={target != null}>{(held) => <Change held={held} />}</Held>}
+				)}
+				{approved && (
+					<Section id="deploymentApproved" title={copy.approved}>
+						<div className="deployment-work">
+							<div
+								className="entry"
+								onFocus={() => was.current.focused = true}
+								onBlur={() => was.current.focused = false}
+							>
+								<div className="entry-head">
+									<span
+										className={groups.some(({ key }) => key === approved.node)
+											? "group-label"
+											: "entry-name"}
+									>
+										{resource(approved.node, report.target, report.conditions)}
+										{own && <StateTag row={own} />}
+									</span>
+									<div className="actions">
+										<Button
+											variant="quiet"
+											busy={!!pending?.withdrawing && !pending.notice}
+											onClick={() => void request()}
+										>
+											{copy.withdraw}
+										</Button>
+									</div>
+								</div>
+								{own && <Reason row={own} />}
+								{doing.length > (own ? 1 : 0) && (
+									<ul className="entries deployment-work">
+										{doing.filter((row) => row !== own).map((row) => (
+											<Entry key={row.key} row={row}>
+												<Reason row={row} />
+											</Entry>
+										))}
+									</ul>
+								)}
+								<p className="hint guidance">{copy.stopping}</p>
+								{answer(approved.node)}
+							</div>
+						</div>
+					</Section>
+				)}
+				{target && (
+					<>
+						<Plan
+							groups={groups}
+							conditions={report.conditions}
+							repair={repair}
+							reviewing={review?.request === report.revision ? review.node : undefined}
+							approved={approved != null}
+							answer={answer}
+						/>
+						<Saved groups={groups} target={target} />
+					</>
+				)}
+				{watch.seen && <Held under={target != null}>{(held) => <Change held={held} />}</Held>}
+			</div>
 		</div>
 	);
 }
