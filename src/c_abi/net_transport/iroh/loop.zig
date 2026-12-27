@@ -140,8 +140,8 @@ pub export fn glowcap_iroh_netlayer_try_accept(
 }
 
 /// Admit one nonblocking dial. `request_id` must be nonzero and unique among
-/// live requests. Success promises exactly one CONNECT readiness record. A
-/// synchronous error promises none.
+/// live requests. Each admitted dial produces one terminal result. CONNECT
+/// readiness coalesces by id. A synchronous error owes no event.
 pub export fn glowcap_iroh_netlayer_start_connect(
     netlayer: ?*GlowcapIrohNetlayer,
     request_id: usize,
@@ -193,7 +193,10 @@ pub export fn glowcap_iroh_netlayer_finish_connect(
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     slot.* = null;
     var text: iroh.DialText = .{};
-    const raw = nl.resident.loopFinishConnect(request_id, &text) catch |err| return dialErrorToCode(err, text.slice());
+    const raw = nl.resident.loopFinishConnect(request_id, &text) catch |err| {
+        if (err == error.WouldBlock) return GLOWCAP_ERR_WOULD_BLOCK;
+        return dialErrorToCode(err, text.slice());
+    };
     const payload = ownership.registerConn(nl, raw) catch |err| {
         nl.resident.loopConnClose(raw);
         return c.failInternal("iroh finish_connect", err);
@@ -202,8 +205,7 @@ pub export fn glowcap_iroh_netlayer_finish_connect(
     return GLOWCAP_OK;
 }
 
-/// Cancel an admitted dial. Its sole CONNECT readiness record still arrives
-/// and must be finished to consume the endpoint-owned terminal row.
+/// Cancel an admitted dial. The caller still consumes its result with finish_connect.
 pub export fn glowcap_iroh_netlayer_cancel_connect(
     netlayer: ?*GlowcapIrohNetlayer,
     request_id: usize,

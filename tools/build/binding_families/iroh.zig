@@ -24,6 +24,12 @@ pub const iroh_loop_clients = [_]BindingClientRow{
         .posture = .{ .deterministic = 30 },
     },
     .{
+        .step_name = "rust-iroh-unit",
+        .description = "The Rust binding's library tests with the iroh feature, whose iroh modules link the iroh archive and so run in no other step (needs cargo)",
+        .argv = &.{ "cargo", "test", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "iroh", "--lib" },
+        .posture = .{ .deterministic = 30 },
+    },
+    .{
         .step_name = "python-iroh-driver-provider",
         .description = "Live ADR-0024 Python parity: the byte-fed iroh surface serves while the driver archive dials the same endpoint through the C multiplexed-transport table (needs cargo + python3)",
         .argv = &.{ "python3", "test/driver/transports/iroh_driver_provider/python_client.py" },

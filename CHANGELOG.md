@@ -164,6 +164,10 @@ Releases before 0.1.10 are in the
 
 - A refused connection no longer stops other sessions when its close fails. The driver reports that failure to the unhandled-failure observer. A provider contract violation still stops the loop.
 - The relay stops polling for input while output is blocked. When a listener turns away a connection before its first read or write, the relay releases it immediately.
+- An iroh dial that loses its task wakes the caller with `GLOWCAP_IROH_DIAL_LOST`. If a C caller reuses a request id and sees an earlier wake, `finish_connect` returns `GLOWCAP_ERR_WOULD_BLOCK` while the new dial is pending.
+- Rust `iroh::Stream::connect` joins the readiness loop on failure. It reports the dial error once and keeps any separate cleanup failures.
+- A cancelled iroh dial cannot hand its connection to a later dial that reused the request ID. The Rust dispatcher remembers shutdown even if the request arrives before its first wait, and releases an unclaimed connection when the caller leaves.
+- Cancelling `iroh::listen` or `Runtime::open` after provider installation leaves the shared Host’s endpoint running. A Rust driver loop reports a missing Tokio timer or I/O driver to its caller. Closing outside the `LocalSet` stops the task waiting on readiness.
 - The relay sleeps while an arrival or input waits for the driver. Cancelling a dial can no longer leave the relay polling a freed connection.
 - When the relay thread fails, closing a connection or stopping a listener reports the failure and new work is refused. Listener shutdown no longer holds the lock other relay calls need.
 - Host and driver operations that require the owning thread now check it on reads and during callbacks too. A wrong thread gets `GLOWCAP_ERR_INVALID_ARGUMENT` with `WrongThread` in the diagnostic. `glowcap_host_session_is_open` returns zero.

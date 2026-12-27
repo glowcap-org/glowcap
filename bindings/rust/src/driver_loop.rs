@@ -164,6 +164,26 @@ impl Drop for ScheduledStep {
 	}
 }
 
+/// Run the first use of a Tokio driver on the caller's stack.
+///
+/// Tokio panics at the first use of a driver its runtime was built without.
+/// Inside a spawned task nobody observes that panic, and the loop would wait
+/// forever on a task that is gone. The caller gets the refusal instead.
+pub(super) fn runtime_driver<T>(name: &str, first_use: impl FnOnce() -> T) -> Result<T> {
+	if tokio::runtime::Handle::try_current().is_err() {
+		return Err(Error::with_detail(
+			sys::ERR_INTERNAL,
+			"the loop needs a running LocalSet".to_string(),
+		));
+	}
+	std::panic::catch_unwind(std::panic::AssertUnwindSafe(first_use)).map_err(|_| {
+		Error::with_detail(
+			sys::ERR_INTERNAL,
+			format!("the loop needs a Tokio runtime with {name} enabled"),
+		)
+	})
+}
+
 impl LoopShared {
 	pub(crate) fn retained_context(&self) -> Result<Rc<ContextInner>> {
 		self.driver.retained_context()
@@ -385,16 +405,19 @@ impl LoopShared {
 			let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }
 				.try_clone_to_owned()
 				.map_err(io_err)?;
+			// SAFETY: `fd` is this loop's own `OwnedFd` dup, open until the `AsyncFd` drops it.
+			let afd = runtime_driver("I/O", || unsafe {
+				AsyncFd::register_with_interest(fd, Interest::READABLE)
+			})?
+			.map_err(|_| {
+				Error::with_detail(
+					sys::ERR_INTERNAL,
+					"the driver readiness descriptor could not be registered".to_string(),
+				)
+			})?;
+			runtime_driver("time", || drop(tokio::time::sleep(std::time::Duration::ZERO)))?;
 			let lp = Rc::clone(self);
 			try_spawn_local_handle(async move {
-				// SAFETY: `fd` is this task's own `OwnedFd` dup, open until the `AsyncFd` drops it.
-				let Ok(afd) = (unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE) }) else {
-					lp.fail_background(Error::with_detail(
-						sys::ERR_INTERNAL,
-						"the driver readiness descriptor could not be registered".to_string(),
-					));
-					return;
-				};
 				loop {
 					// Arm activity before reading the deadline. A verb or sibling
 					// step that changes the FFI wait between those operations
@@ -561,5 +584,7 @@ mod finish_tests;
 mod kick_tests;
 #[cfg(all(test, feature = "tcp"))]
 mod release_tests;
+#[cfg(test)]
+mod runtime_tests;
 #[cfg(test)]
 mod tests;
