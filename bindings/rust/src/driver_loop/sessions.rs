@@ -169,7 +169,7 @@ impl LoopShared {
 	fn claim_session(&self, session: *mut ffi_host::GlowcapHostSession) -> UnclaimedSession {
 		self.unclaimed_sessions
 			.borrow_mut()
-			.remove(&(session as usize))
+			.remove(&session)
 			.unwrap_or(UnclaimedSession::Open)
 	}
 
@@ -183,7 +183,7 @@ impl LoopShared {
 			return;
 		}
 		let released = self.ffi_session_release(session);
-		self.unclaimed_sessions.borrow_mut().remove(&(session as usize));
+		self.unclaimed_sessions.borrow_mut().remove(&session);
 		let Err(error) = released else { return };
 		match self.wrapper.borrow().as_ref().and_then(Weak::upgrade) {
 			Some(host) => host.report_host_failure("host.release", &error),

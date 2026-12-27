@@ -8,7 +8,6 @@ import {
 	OBSERVER_WAITING,
 } from "@glowcap/abi";
 import { hostS } from "./internal/ffi/host.ts";
-import { ab } from "./internal/seam.ts";
 
 const states: ReadonlyMap<number, ObservationState> = new Map([
 	[OBSERVER_WAITING, "waiting"],
@@ -37,7 +36,7 @@ function state(value: number): ObservationState {
 export class Observer {
 	readonly #bytes = new Uint8Array(OBSERVER_SIZE);
 	begin(now: bigint): bigint | null {
-		const ticket = hostS.glowcap_host_observer_begin(ab(this.#bytes), u64(now));
+		const ticket = hostS.glowcap_host_observer_begin(this.#bytes, u64(now));
 		return ticket === 0n ? null : ticket;
 	}
 	finish(ticket: bigint, evidence: { available: boolean; changed: boolean; resync: boolean }): ObservationState {
@@ -45,15 +44,15 @@ export class Observer {
 		if (typeof available !== "boolean" || typeof changed !== "boolean" || typeof resync !== "boolean") {
 			throw new TypeError("expected boolean observation evidence");
 		}
-		return state(hostS.glowcap_host_observer_finish(ab(this.#bytes), u64(ticket), +available, +changed, +resync));
+		return state(hostS.glowcap_host_observer_finish(this.#bytes, u64(ticket), +available, +changed, +resync));
 	}
 	invalidate(): void {
-		hostS.glowcap_host_observer_invalidate(ab(this.#bytes));
+		hostS.glowcap_host_observer_invalidate(this.#bytes);
 	}
 	close(): void {
-		hostS.glowcap_host_observer_close(ab(this.#bytes));
+		hostS.glowcap_host_observer_close(this.#bytes);
 	}
 	state(now: bigint, maxAge: bigint): ObservationState {
-		return state(hostS.glowcap_host_observer_state(ab(this.#bytes), u64(now), u64(maxAge)));
+		return state(hostS.glowcap_host_observer_state(this.#bytes, u64(now), u64(maxAge)));
 	}
 }

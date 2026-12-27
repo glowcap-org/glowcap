@@ -14,7 +14,7 @@
 // This loader opens *only* the WebRTC archive, through the core's shared FFI
 // runtime (`@glowcap/runtime/ffi`). Nothing here is public.
 
-import { ffi, libFile, libPath, requireArchiveFingerprint, type Symbols } from "@glowcap/runtime/ffi";
+import { archiveLoader, libFile, libPath } from "@glowcap/runtime/ffi";
 import { WEBRTC_ARCHIVE_FINGERPRINT } from "@glowcap/abi";
 
 const P = "pointer",
@@ -53,23 +53,15 @@ const webrtcSymbolDefs = {
 	glowcap_webrtc_transport_provider: { parameters: [P, B], result: I, outBuffers: [1] },
 } as const;
 
-let webrtcSyms: Symbols | null = null;
+const open = archiveLoader(() => libPath("glowcap_net_transport_webrtc"), webrtcSymbolDefs, {
+	symbol: "glowcap_webrtc_archive_fingerprint",
+	expected: WEBRTC_ARCHIVE_FINGERPRINT,
+	archive: "glowcap_net_transport_webrtc",
+});
 
-// Open the WebRTC ABI library on first use. It is optional — absent unless built
-// with cargo — so a clear error names how to produce it rather than a raw
-// dlopen failure.
-export function webrtcS(): Symbols {
-	if (webrtcSyms !== null) return webrtcSyms;
+export function webrtcS() {
 	try {
-		webrtcSyms = ffi.dlopen(
-			libPath("glowcap_net_transport_webrtc"),
-			webrtcSymbolDefs,
-		);
-		requireArchiveFingerprint(webrtcSyms, {
-			symbol: "glowcap_webrtc_archive_fingerprint",
-			expected: WEBRTC_ARCHIVE_FINGERPRINT,
-			archive: "glowcap_net_transport_webrtc",
-		});
+		return open();
 	} catch (e) {
 		throw new Error(
 			`webrtc transport unavailable: could not load ${
@@ -79,5 +71,4 @@ export function webrtcS(): Symbols {
 				(e instanceof Error ? e.message : String(e)),
 		);
 	}
-	return webrtcSyms;
 }

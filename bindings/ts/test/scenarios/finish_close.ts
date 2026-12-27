@@ -21,10 +21,8 @@ export async function runFinishClosePolicy(): Promise<void> {
 		await using serverHost = new Host(undefined, { profile });
 		await using server = await tcp.listen("127.0.0.1", 0, { host: serverHost });
 		await using runtime = await Runtime.open({ profile, providers: [tcp.provider({ profiles: [tcp.plain] })] });
-		let entered!: () => void;
-		const callEntered = new Promise<void>((resolve) => entered = resolve);
-		let releaseAnswer!: (value: null) => void;
-		const answer = new Promise<null>((resolve) => releaseAnswer = resolve);
+		const { promise: callEntered, resolve: entered } = Promise.withResolvers<void>();
+		const { promise: answer, resolve: releaseAnswer } = Promise.withResolvers<null>();
 		let returned: Ref | undefined;
 		serverHost.publish("pending", (verb, args) => {
 			if (verb === "accept") {
@@ -86,10 +84,8 @@ export async function runFinishClosePolicy(): Promise<void> {
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		await using serverHost = new Host();
 		const host = new Host();
-		let enteredCall!: () => void;
-		const callEntered = new Promise<void>((resolve) => enteredCall = resolve);
-		let releaseAnswer!: () => void;
-		const answerGate = new Promise<void>((resolve) => releaseAnswer = resolve);
+		const { promise: callEntered, resolve: enteredCall } = Promise.withResolvers<void>();
+		const { promise: answerGate, resolve: releaseAnswer } = Promise.withResolvers<void>();
 		serverHost.publish("svc", () => {
 			enteredCall();
 			return answerGate.then(() => new Sym("done"));

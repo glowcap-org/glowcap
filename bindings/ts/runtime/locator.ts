@@ -7,7 +7,7 @@ import { decodeWireText, encodeWireText } from "./internal/wire_text.ts";
 import { ocapnS as s } from "./internal/ffi/ocapn.ts";
 import { ffi, NULL, type Ptr } from "./internal/ffi/runtime.ts";
 import { L } from "./internal/layout.ts";
-import { ab, outPointer, outUsize, readBytes } from "./internal/seam.ts";
+import { outPointer, outUsize, readBytes } from "./internal/seam.ts";
 import {
 	BUFFER_TOO_SMALL,
 	HINT_ALT_LOCATORS,
@@ -125,12 +125,12 @@ export class OwnedLocator {
 		const designator = encodeWireText(locator.designator);
 		const out = new Uint8Array(L.ptrSize);
 		check(s.glowcap_locator_new(
-			ab(transport),
+			transport,
 			BigInt(transport.length),
-			ab(designator),
+			designator,
 			BigInt(designator.length),
 			wireForm === "map" ? HINTS_MAP : HINTS_BOOLEAN_FALSE,
-			ab(out),
+			out,
 		));
 		const owned = new OwnedLocator(outPointer(out));
 		try {
@@ -141,23 +141,23 @@ export class OwnedLocator {
 					const bytes = encodeWireText(value);
 					rc = s.glowcap_locator_add_string(
 						owned.#raw,
-						ab(nameBytes),
+						nameBytes,
 						BigInt(nameBytes.length),
-						ab(bytes),
+						bytes,
 						BigInt(bytes.length),
 					);
 				} else if (value instanceof Uint8Array) {
 					rc = s.glowcap_locator_add_bytes(
 						owned.#raw,
-						ab(nameBytes),
+						nameBytes,
 						BigInt(nameBytes.length),
-						ab(value),
+						value,
 						BigInt(value.length),
 					);
 				} else if (typeof value === "boolean") {
 					rc = s.glowcap_locator_add_boolean(
 						owned.#raw,
-						ab(nameBytes),
+						nameBytes,
 						BigInt(nameBytes.length),
 						value ? 1 : 0,
 					);
@@ -170,7 +170,7 @@ export class OwnedLocator {
 					}
 					rc = s.glowcap_locator_add_integer(
 						owned.#raw,
-						ab(nameBytes),
+						nameBytes,
 						BigInt(nameBytes.length),
 						value,
 					);
@@ -190,7 +190,7 @@ export class OwnedLocator {
 
 	static cloneView(view: Uint8Array<ArrayBuffer>): OwnedLocator {
 		const out = new Uint8Array(L.ptrSize);
-		check(s.glowcap_locator_clone(ab(view), ab(out)));
+		check(s.glowcap_locator_clone(view, out));
 		return new OwnedLocator(outPointer(out));
 	}
 
@@ -199,7 +199,7 @@ export class OwnedLocator {
 			throw new GlowcapError(INVALID_ARGUMENT, "locator handle is released");
 		}
 		const out = new Uint8Array(L.ptrSize);
-		check(s.glowcap_locator_borrow_view(this.#raw, ab(out)));
+		check(s.glowcap_locator_borrow_view(this.#raw, out));
 		return outPointer(out);
 	}
 
@@ -214,11 +214,11 @@ export class OwnedLocator {
 			throw new GlowcapError(INVALID_ARGUMENT, "locator handle is released");
 		}
 		const countOut = new Uint8Array(L.ptrSize);
-		check(s.glowcap_locator_hint_count(this.#raw, ab(countOut)));
+		check(s.glowcap_locator_hint_count(this.#raw, countOut));
 		const hints = new Map<string, HintValue>();
 		for (let index = 0; index < Number(outUsize(countOut)); index++) {
 			const bytes = new Uint8Array(L.LOCATOR_HINT_VIEW_SIZE);
-			check(s.glowcap_locator_hint_at(this.#raw, BigInt(index), ab(bytes)));
+			check(s.glowcap_locator_hint_at(this.#raw, BigInt(index), bytes));
 			const hint = new DataView(bytes.buffer);
 			const name = decodeWireText(readBytes(
 				L.getPtr(hint, L.LOCATOR_HINT_VIEW_NAME_OFF),
@@ -232,10 +232,10 @@ export class OwnedLocator {
 					L.getUsize(hint, L.LOCATOR_HINT_VIEW_BYTES_LEN_OFF),
 				));
 			} else if (kind === HINT_BYTES) {
-				value = ab(readBytes(
+				value = readBytes(
 					L.getPtr(hint, L.LOCATOR_HINT_VIEW_BYTES_OFF),
 					L.getUsize(hint, L.LOCATOR_HINT_VIEW_BYTES_LEN_OFF),
-				));
+				);
 			} else if (kind === HINT_BOOLEAN) {
 				const raw = hint.getUint8(L.LOCATOR_HINT_VIEW_BOOLEAN_VALUE_OFF);
 				if (raw > 1) {
@@ -257,7 +257,7 @@ export class OwnedLocator {
 		}
 
 		const wireOut = new Uint8Array(4);
-		check(s.glowcap_locator_hint_wire_form(this.#raw, ab(wireOut)));
+		check(s.glowcap_locator_hint_wire_form(this.#raw, wireOut));
 		const wire = new DataView(wireOut.buffer).getUint32(0, true);
 		if (wire !== HINTS_MAP && wire !== HINTS_BOOLEAN_FALSE) {
 			throw new GlowcapError(
@@ -348,7 +348,7 @@ function readLocatorField(
 	loc: Ptr,
 ): string {
 	const ptrBuf = new Uint8Array(8), lenBuf = new Uint8Array(8);
-	check(fn(loc, ab(ptrBuf), ab(lenBuf)));
+	check(fn(loc, ptrBuf, lenBuf));
 	return readLocatorView(ptrBuf, lenBuf);
 }
 
@@ -362,9 +362,9 @@ export function parseLocator(uri: string): Locator {
 	const uriBytes = encodeWireText(uri);
 	const outLoc = new Uint8Array(8);
 	check(s.glowcap_uri_parse_peer(
-		ab(uriBytes),
+		uriBytes,
 		BigInt(uriBytes.length),
-		ab(outLoc),
+		outLoc,
 	));
 	const owned = OwnedLocator.adopt(outPointer(outLoc));
 	try {
@@ -381,14 +381,14 @@ export function parseSturdyRef(uri: string, captpVersion: CaptpVersion): SturdyR
 	const out = new Uint8Array(L.ptrSize);
 	check(s.glowcap_uri_parse_sturdyref(
 		captpVersionId(captpVersion),
-		ab(uriBytes),
+		uriBytes,
 		BigInt(uriBytes.length),
-		ab(out),
+		out,
 	));
 	const raw = outPointer(out);
 	try {
 		const viewOut = new Uint8Array(L.ptrSize);
-		check(s.glowcap_sturdyref_borrow_locator(raw, ab(viewOut)));
+		check(s.glowcap_sturdyref_borrow_locator(raw, viewOut));
 		const view = outPointer(viewOut);
 		if (view === NULL) {
 			throw new GlowcapError(INVALID_ARGUMENT, "OCapN returned a null sturdyref locator");
@@ -405,8 +405,8 @@ export function parseSturdyRef(uri: string, captpVersion: CaptpVersion): SturdyR
 
 		const ptrOut = new Uint8Array(L.ptrSize);
 		const lenOut = new Uint8Array(L.ptrSize);
-		check(s.glowcap_sturdyref_swissnum(raw, ab(ptrOut), ab(lenOut)));
-		return new ParsedSturdyRef(locator, ab(readBytes(outPointer(ptrOut), outUsize(lenOut))));
+		check(s.glowcap_sturdyref_swissnum(raw, ptrOut, lenOut));
+		return new ParsedSturdyRef(locator, readBytes(outPointer(ptrOut), outUsize(lenOut)));
 	} finally {
 		s.glowcap_sturdyref_release(raw);
 	}
@@ -461,9 +461,9 @@ function formatUri(
 		const valPtrs = pointerArray(vals), valLens = lengthArray(vals);
 		return sturdy === null
 			? s.glowcap_uri_format_peer(
-				ab(t),
+				t,
 				BigInt(t.length),
-				ab(d),
+				d,
 				BigInt(d.length),
 				keyPtrs,
 				keyLens,
@@ -472,15 +472,15 @@ function formatUri(
 				BigInt(keys.length),
 				out,
 				BigInt(cap),
-				ab(outLen),
+				outLen,
 			)
 			: s.glowcap_uri_format_sturdyref(
 				captpVersionId(sturdy.captpVersion),
-				ab(t),
+				t,
 				BigInt(t.length),
-				ab(d),
+				d,
 				BigInt(d.length),
-				ab(sturdy.swissnum),
+				sturdy.swissnum,
 				BigInt(sturdy.swissnum.length),
 				keyPtrs,
 				keyLens,
@@ -489,11 +489,11 @@ function formatUri(
 				BigInt(keys.length),
 				out,
 				BigInt(cap),
-				ab(outLen),
+				outLen,
 			);
 	}
 	const probeLen = new Uint8Array(8);
-	const probeRc = callFormat(null, 0, ab(probeLen));
+	const probeRc = callFormat(null, 0, probeLen);
 	let cap = Number(outUsize(probeLen));
 	if (probeRc !== BUFFER_TOO_SMALL) {
 		check(probeRc);
@@ -501,7 +501,7 @@ function formatUri(
 	}
 	for (;;) {
 		const out = new Uint8Array(cap), outLen = new Uint8Array(8);
-		const rc = callFormat(ab(out), cap, ab(outLen));
+		const rc = callFormat(out, cap, outLen);
 		const need = Number(outUsize(outLen));
 		if (rc === OK) return decodeWireText(out.subarray(0, need));
 		if (rc === BUFFER_TOO_SMALL && need > cap) {
@@ -547,11 +547,11 @@ export function designatorHostPort(designator: string): { hostname: string; port
 	const hPtr = new Uint8Array(8), hLen = new Uint8Array(8);
 	const portBuf = new Uint8Array(2);
 	check(s.glowcap_designator_host_port(
-		ab(data),
+		data,
 		BigInt(data.length),
-		ab(hPtr),
-		ab(hLen),
-		ab(portBuf),
+		hPtr,
+		hLen,
+		portBuf,
 	));
 	return {
 		hostname: readLocatorView(hPtr, hLen),
@@ -564,7 +564,7 @@ export function encodePeerLocator(locator: Locator): Uint8Array {
 	const outLoc = new Uint8Array(8), outLen = new Uint8Array(8);
 	withOwnedLocator(
 		locator,
-		(owned) => check(s.glowcap_locator_record_encode(owned.borrowView(), ab(outLoc), ab(outLen))),
+		(owned) => check(s.glowcap_locator_record_encode(owned.borrowView(), outLoc, outLen)),
 	);
 	const ptr = outPointer(outLoc);
 	const len = outUsize(outLen);

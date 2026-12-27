@@ -26,7 +26,7 @@ import { hostS } from "../internal/ffi/host.ts";
 import { L } from "../internal/layout.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { selectorBuffer, selectorLength } from "../internal/selector.ts";
-import { ab, outPointer, outU64 } from "../internal/seam.ts";
+import { outPointer, outU64 } from "../internal/seam.ts";
 import { type Locator, withOwnedLocator } from "../locator.ts";
 import { finishFetch, withFarArgs } from "../promise.ts";
 import type { Session } from "../session.ts";
@@ -100,13 +100,13 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const out = new Uint8Array(8);
 		checkHost(
 			captpVersion === undefined
-				? hostS.glowcap_host_enliven(raw, ab(swiss), BigInt(swiss.length), ab(out))
+				? hostS.glowcap_host_enliven(raw, swiss, BigInt(swiss.length), out)
 				: hostS.glowcap_host_enliven_for_version(
 					raw,
 					captpVersionId(captpVersion),
-					ab(swiss),
+					swiss,
 					BigInt(swiss.length),
-					ab(out),
+					out,
 				),
 		);
 		return await this.#awaitHostCapability(new DataView(out.buffer).getBigUint64(0, true), "enliven");
@@ -124,9 +124,9 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				hostS.glowcap_host_fetch_at(
 					raw,
 					owned.borrowView(),
-					ab(encodedName),
+					encodedName,
 					BigInt(encodedName.length),
-					ab(out),
+					out,
 				),
 			));
 		return await this.#awaitHostCapability(new DataView(out.buffer).getBigUint64(0, true), "fetch");
@@ -157,7 +157,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const bytes = encodeWireText(transport);
 		checkHost(hostS.glowcap_host_remove_advertised_locator(
 			this._raw,
-			ab(bytes),
+			bytes,
 			BigInt(bytes.length),
 		));
 	}
@@ -200,7 +200,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		L.setUsize(view, L.SESSION_LIMIT_OPTIONS_MAX_SESSIONS_OFF, maxSessions);
 		checkHost(hostS.glowcap_host_set_session_limits(
 			this._raw,
-			ab(raw),
+			raw,
 		));
 	}
 
@@ -220,9 +220,9 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	designator(): string {
 		const out = new Uint8Array(64);
 		checkHost(hostS.glowcap_host_designator_from_seed(
-			ab(this._seed),
+			this._seed,
 			32n,
-			ab(out),
+			out,
 			BigInt(out.length),
 		));
 		return utf8Decoder.decode(out);
@@ -235,9 +235,9 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	sealedDesignator(): string {
 		const out = new Uint8Array(128);
 		checkHost(hostS.glowcap_host_sealed_designator_from_seed(
-			ab(this._seed),
+			this._seed,
 			32n,
-			ab(out),
+			out,
 			BigInt(out.length),
 		));
 		return utf8Decoder.decode(out);
@@ -256,7 +256,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		try {
 			checkHost(hostS.glowcap_host_publish(
 				this._raw,
-				ab(bytes),
+				bytes,
 				BigInt(bytes.length),
 				trampolinePointer(),
 				ctx,
@@ -291,12 +291,12 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		try {
 			written = hostS.glowcap_host_publish_durable(
 				this._raw,
-				ab(entropyBytes),
+				entropyBytes,
 				BigInt(entropyBytes.length),
 				trampolinePointer(),
 				ctx,
 				hostedFreePointer(),
-				ab(swiss),
+				swiss,
 				BigInt(swiss.length),
 			);
 			if (written <= 0) checkHost(written);
@@ -323,8 +323,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		try {
 			checkHost(
 				turn === null
-					? hostS.glowcap_host_spawn(raw, trampolinePointer(), ctx, hostedFreePointer(), ab(out))
-					: hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctx, hostedFreePointer(), ab(out)),
+					? hostS.glowcap_host_spawn(raw, trampolinePointer(), ctx, hostedFreePointer(), out)
+					: hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctx, hostedFreePointer(), out),
 			);
 		} catch (err) {
 			this.unregisterHostedBehavior(ctx);
@@ -350,21 +350,21 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				turn === null
 					? hostS.glowcap_host_send(
 						raw,
-						ab(refStruct(target)),
+						refStruct(target),
 						verbBytes,
 						selectorLength(verbBytes),
-						ab(argsBuf),
+						argsBuf,
 						BigInt(args.length),
-						ab(out),
+						out,
 					)
 					: hostS.glowcap_host_turn_send(
 						turn,
-						ab(refStruct(target)),
+						refStruct(target),
 						verbBytes,
 						selectorLength(verbBytes),
-						ab(argsBuf),
+						argsBuf,
 						BigInt(args.length),
-						ab(out),
+						out,
 					),
 			));
 		const vow = outU64(out);
@@ -391,18 +391,18 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 				turn === null
 					? hostS.glowcap_host_tell(
 						raw,
-						ab(refStruct(target)),
+						refStruct(target),
 						verbBytes,
 						selectorLength(verbBytes),
-						ab(argsBuf),
+						argsBuf,
 						BigInt(args.length),
 					)
 					: hostS.glowcap_host_turn_tell(
 						turn,
-						ab(refStruct(target)),
+						refStruct(target),
 						verbBytes,
 						selectorLength(verbBytes),
-						ab(argsBuf),
+						argsBuf,
 						BigInt(args.length),
 					),
 			));
@@ -443,10 +443,10 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		const out = new Uint8Array(HOST_DURABLE_SWISS_LEN);
 		const written = hostS.glowcap_host_publish_reference(
 			this._raw,
-			ab(refStruct(reference)),
-			ab(seed),
+			refStruct(reference),
+			seed,
 			BigInt(seed.length),
-			ab(out),
+			out,
 			BigInt(out.length),
 		);
 		if (written <= 0) checkHost(written);
@@ -460,7 +460,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * exact actor. Returns false when no such durable name exists. */
 	removeDurable(swiss: string): boolean {
 		const bytes = encodeWireText(swiss);
-		const rc = hostS.glowcap_host_remove_durable(this._raw, ab(bytes), BigInt(bytes.length));
+		const rc = hostS.glowcap_host_remove_durable(this._raw, bytes, BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);
 		this.scheduleKick();
@@ -473,7 +473,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * Returns false when no such alias exists. */
 	unpublish(name: string): boolean {
 		const bytes = encodeWireText(name);
-		const rc = hostS.glowcap_host_unpublish(this._raw, ab(bytes), BigInt(bytes.length));
+		const rc = hostS.glowcap_host_unpublish(this._raw, bytes, BigInt(bytes.length));
 		if (rc === NOT_FOUND) return false;
 		checkHost(rc);
 		this.scheduleKick();
@@ -559,7 +559,7 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			ptr = this._driverLoop.claimReferenceExporter(refBuf) ?? NULL;
 		} else {
 			const out = new Uint8Array(8);
-			checkHost(hostS.glowcap_host_reference_exporter(this._raw, ab(refBuf), ab(out)));
+			checkHost(hostS.glowcap_host_reference_exporter(this._raw, refBuf, out));
 			ptr = outPointer(out);
 		}
 		if (ptr === NULL) return null;

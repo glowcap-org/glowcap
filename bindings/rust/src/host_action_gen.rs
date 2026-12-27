@@ -35,7 +35,7 @@ pub enum HostAction {
 		route_index: usize,
 	},
 	Flush {
-		session: usize,
+		session: *mut ffi::GlowcapHostSession,
 	},
 	NeedGiftId {
 		ticket: u64,
@@ -51,7 +51,7 @@ pub enum HostAction {
 		message: String,
 	},
 	Close {
-		session: usize,
+		session: *mut ffi::GlowcapHostSession,
 		result: i32,
 	},
 	Resume,
@@ -82,7 +82,7 @@ pub fn decode(raw: &ffi::GlowcapHostAction) -> Result<HostAction> {
 			route_index: raw.route_index,
 		},
 		HOST_ACTION_FLUSH => HostAction::Flush {
-			session: raw.session as usize,
+			session: raw.session,
 		},
 		HOST_ACTION_NEED_GIFT_ID => HostAction::NeedGiftId { ticket: raw.ticket },
 		HOST_ACTION_SETTLE => HostAction::Settle {
@@ -98,7 +98,7 @@ pub fn decode(raw: &ffi::GlowcapHostAction) -> Result<HostAction> {
 			message: view(raw.message, raw.message_len),
 		},
 		HOST_ACTION_CLOSE => HostAction::Close {
-			session: raw.session as usize,
+			session: raw.session,
 			result: raw.result,
 		},
 		HOST_ACTION_RESUME => HostAction::Resume,
@@ -134,11 +134,11 @@ where
 /// Per-arm I/O the binding supplies to [`dispatch`].
 pub trait HostActionHandlers {
     fn dial(&self, ticket: u64, route_index: usize) -> impl std::future::Future<Output = crate::Result<()>> + '_;
-    fn flush(&self, session: usize) -> impl std::future::Future<Output = crate::Result<()>> + '_;
+    fn flush(&self, session: *mut ffi::GlowcapHostSession) -> impl std::future::Future<Output = crate::Result<()>> + '_;
     fn need_gift_id(&self, ticket: u64) -> impl std::future::Future<Output = crate::Result<()>> + '_;
     fn settle(&self, ticket: u64, value: Argument) -> impl std::future::Future<Output = crate::Result<()>> + '_;
     fn fail(&self, ticket: u64, result: i32, cause: crate::sys::GlowcapBreakCause, message: String) -> impl std::future::Future<Output = crate::Result<()>> + '_;
-    fn close(&self, session: usize, result: i32) -> impl std::future::Future<Output = crate::Result<()>> + '_;
+    fn close(&self, session: *mut ffi::GlowcapHostSession, result: i32) -> impl std::future::Future<Output = crate::Result<()>> + '_;
     fn resume(&self) -> impl std::future::Future<Output = crate::Result<()>> + '_;
     fn cancel_dial(&self, ticket: u64, route_index: usize) -> impl std::future::Future<Output = crate::Result<()>> + '_;
 }

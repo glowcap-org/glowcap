@@ -136,14 +136,9 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		await using workerHost = new Host();
 		const makeGate = () => {
-			let markEntered!: () => void;
-			let resume!: () => void;
-			return {
-				entered: new Promise<void>((resolve) => markEntered = resolve),
-				blocked: new Promise<void>((resolve) => resume = resolve),
-				markEntered: () => markEntered(),
-				resume: () => resume(),
-			};
+			const { promise: entered, resolve: markEntered } = Promise.withResolvers<void>();
+			const { promise: blocked, resolve: resume } = Promise.withResolvers<void>();
+			return { entered, blocked, markEntered, resume };
 		};
 		const gates = {
 			work: makeGate(),
@@ -353,10 +348,8 @@ export async function run(managed: Runtime): Promise<void> {
 		closeHost.publish("svc", () => null);
 		const server = await tcp.listen("127.0.0.1", 0, { host: closeHost });
 		const port = server.port;
-		let serverClosed!: () => void;
-		const closed = new Promise<void>((r) => (serverClosed = r));
-		let firstReplyObserved!: () => void;
-		const firstReply = new Promise<void>((r) => (firstReplyObserved = r));
+		const { promise: closed, resolve: serverClosed } = Promise.withResolvers<void>();
+		const { promise: firstReply, resolve: firstReplyObserved } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			for await (const session of server) {
@@ -401,8 +394,7 @@ export async function run(managed: Runtime): Promise<void> {
 	{
 		const server = await tcp.listen("127.0.0.1", 0);
 		const port = server.port;
-		let markPublished!: () => void;
-		const published = new Promise<void>((resolve) => (markPublished = resolve));
+		const { promise: published, resolve: markPublished } = Promise.withResolvers<void>();
 
 		async function host(): Promise<void> {
 			for await (const session of server) {
@@ -450,8 +442,7 @@ export async function run(managed: Runtime): Promise<void> {
 			const session = await managed.connect(tcp.locator("127.0.0.1", port));
 			session.serve().catch(() => {});
 			await published;
-			let pokeArrived!: () => void;
-			const poked = new Promise<void>((resolve) => (pokeArrived = resolve));
+			const { promise: poked, resolve: pokeArrived } = Promise.withResolvers<void>();
 			const inbox = session.spawn((verb, _args) => {
 				if (verb === "poke") pokeArrived();
 			});

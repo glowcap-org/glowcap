@@ -11,18 +11,12 @@ import { ocapnS as s } from "./ffi/ocapn.ts";
 import { ffi, NULL, type Ptr } from "./ffi/runtime.ts";
 import { L } from "./layout.ts";
 
-/** Narrow a `Uint8Array` to an `ArrayBuffer`-backed one, because Deno's FFI typing rejects the `ArrayBufferLike`
- * generic and every buffer here is `ArrayBuffer`-backed. It returns the same array and copies nothing. */
-export function ab(b: Uint8Array): Uint8Array<ArrayBuffer> {
-	return b as Uint8Array<ArrayBuffer>;
-}
-
 /** Copy `len` bytes at `ptrValue` out of FFI memory into JS-owned storage
  * (empty for NULL/0). This is the one place byte ownership is established: every
  * adapter's `readMemory` returns a freshly-owned `ArrayBuffer`, so the result
  * outlives the FFI storage and a caller never re-copies it (no defensive
  * `.slice()` on a `readBytes` result). */
-export function readBytes(ptrValue: Ptr, len: bigint): Uint8Array {
+export function readBytes(ptrValue: Ptr, len: bigint): Uint8Array<ArrayBuffer> {
 	if (ptrValue === NULL || len === 0n) return new Uint8Array(0);
 	return new Uint8Array(ffi.readMemory(ptrValue, Number(len)));
 }
@@ -72,5 +66,5 @@ export function readErrorSlot(
 /** Release a managed frame the core ABI filled (a transport module's blocking
  * `readFrame` returns one). */
 export function releaseManagedFrame(mf: Uint8Array): void {
-	s.glowcap_managed_frame_release(ab(mf));
+	s.glowcap_managed_frame_release(mf);
 }

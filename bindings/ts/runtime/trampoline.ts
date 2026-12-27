@@ -24,7 +24,7 @@ import { checkWireText, encodeWireText } from "./internal/wire_text.ts";
 import { readSelector, selectorBuffer, selectorLength } from "./internal/selector.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import { ffi, type Ptr } from "./internal/ffi/runtime.ts";
-import { ab, outPointer, outU64 } from "./internal/seam.ts";
+import { outPointer, outU64 } from "./internal/seam.ts";
 import { MAX_LOCAL_FORWARD_HOPS, OK, WOULD_BLOCK } from "@glowcap/abi";
 import { FORWARD_CYCLE_MESSAGE } from "./internal/constants.ts";
 import { checkHost, GlowcapError, hostLastError, VowBroken } from "./errors.ts";
@@ -210,16 +210,16 @@ async function tellFar(
 				target.farVow(h.hostOwner),
 				verbBytes,
 				selectorLength(verbBytes),
-				ab(argsBuf),
+				argsBuf,
 				BigInt(args.length),
 			));
 		} else {
 			checkHost(hostS.glowcap_host_session_tell(
 				h.ptr,
-				ab(refStruct(target)),
+				refStruct(target),
 				verbBytes,
 				selectorLength(verbBytes),
-				ab(argsBuf),
+				argsBuf,
 				BigInt(args.length),
 			));
 		}
@@ -312,7 +312,7 @@ void lastReplyKeep; // held for its liveness, never read
 // the trampoline hands back (OK: the break already settled the answer).
 function turnBreak(turn: Ptr, message: string): number {
 	const msg = utf8Encoder.encode(message);
-	const rc = hostS.glowcap_host_turn_break(turn, ab(msg), BigInt(msg.length));
+	const rc = hostS.glowcap_host_turn_break(turn, msg, BigInt(msg.length));
 	return rc === OK ? OK : rc;
 }
 
@@ -344,10 +344,10 @@ function settleReply(
 		const argsBuf = encodeArgs(result.args, keep);
 		const rc = hostS.glowcap_host_turn_forward(
 			turn,
-			ab(refStruct(result.target)),
+			refStruct(result.target),
 			verbBytes,
 			selectorLength(verbBytes),
-			ab(argsBuf),
+			argsBuf,
 			BigInt(result.args.length),
 			outReply,
 		);
@@ -397,7 +397,7 @@ function trampoline(
 		}
 		// The turn names the ingress Session, even for a Host-wide publication.
 		const outSession = new Uint8Array(8);
-		checkHost(hostS.glowcap_host_turn_session(turn, ab(outSession)));
+		checkHost(hostS.glowcap_host_turn_session(turn, outSession));
 		const session = entry.host.turnSession(outPointer(outSession));
 		const gc = session && count ? turnGc(session) : undefined;
 		const args = gc ? gc.readTurnArguments(argsPtr, count) : readArgArray(argsPtr, count);
@@ -522,8 +522,8 @@ export function spawnHosted(h: HostingHandle, behavior: Behavior): Ref {
 	try {
 		checkHost(
 			turn === null
-				? hostS.glowcap_host_session_spawn(h.ptr, trampolinePointer(), ctx, hostedFreePointer(), ab(out))
-				: hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctx, hostedFreePointer(), ab(out)),
+				? hostS.glowcap_host_session_spawn(h.ptr, trampolinePointer(), ctx, hostedFreePointer(), out)
+				: hostS.glowcap_host_turn_spawn(turn, trampolinePointer(), ctx, hostedFreePointer(), out),
 		);
 	} catch (err) {
 		h.unregisterBehavior(ctx);
@@ -549,12 +549,12 @@ export function publishHosted(
 	try {
 		checkHost(hostS.glowcap_host_session_publish(
 			h.ptr,
-			ab(swiss),
+			swiss,
 			BigInt(swiss.length),
 			trampolinePointer(),
 			ctx,
 			hostedFreePointer(),
-			ab(out),
+			out,
 		));
 	} catch (err) {
 		h.unregisterBehavior(ctx);

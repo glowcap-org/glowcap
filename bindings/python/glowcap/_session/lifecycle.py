@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 from collections.abc import Awaitable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self
 
 from .. import _constants as _abi
 from .. import _pump
@@ -30,7 +30,6 @@ from .._trampoline import _inside_callback
 
 if TYPE_CHECKING:
     from .._host import Host
-    from . import Session
     from .writer import Outbound
 
 
@@ -42,6 +41,7 @@ class _LifecycleMixin:
         @property
         def raw(self) -> ctypes.c_void_p: ...
 
+        host_dialed: bool
         _host: Host
         _transport: Any
         _ptr: ctypes.c_void_p | None
@@ -98,7 +98,7 @@ class _LifecycleMixin:
             retirement = asyncio.Event()
             self._retirement = retirement
         retirement.set()
-        self._host._own_session_retirement(cast("Session", self))
+        self._host._own_session_retirement(self)
 
     async def closed(self) -> None:
         """Observe terminal session retirement without requesting close or
@@ -174,7 +174,7 @@ class _LifecycleMixin:
 
     def _record_terminal_failure(self, error: BaseException) -> None:
         self._failure_ledger.record(error)
-        self._host._track_session_retirement_failure(cast("Session", self), error)
+        self._host._track_session_retirement_failure(self, error)
 
     @property
     def terminal_failures(self) -> tuple[BaseException, ...]:
@@ -556,8 +556,8 @@ class _LifecycleMixin:
         else:
             commit_release()
 
-    async def __aenter__(self) -> Session:
-        return cast("Session", self)
+    async def __aenter__(self) -> Self:
+        return self
 
     async def __aexit__(self, *exc) -> None:
         await self.close()

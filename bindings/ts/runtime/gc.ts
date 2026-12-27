@@ -11,7 +11,6 @@ import type { Ptr } from "./internal/ffi/runtime.ts";
 import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, WOULD_BLOCK } from "@glowcap/abi";
 import { hostError, retainSecondaryFailure } from "./errors.ts";
 import { parkedReferenceSlot, readArgArray, refStruct } from "./abi_value.ts";
-import { ab } from "./internal/seam.ts";
 import { type Argument, isReference, PSet, PStruct, Ref, refFromId, setRefReleased, Tagged } from "./value.ts";
 
 /** Host callbacks HostGc needs without importing Host. */
@@ -168,7 +167,7 @@ export class HostGc {
 	}
 
 	releaseRef(hostRaw: Ptr, ref: Ref): number {
-		const bytes = ab(refStruct(ref));
+		const bytes = refStruct(ref);
 		// A committed release can run a callback before returning.
 		setRefReleased(ref, true);
 		let rc;
@@ -260,7 +259,7 @@ export class HostGc {
 				drain(
 					this.#pendingBreaks,
 					({ resolver, reason }) =>
-						hostS.glowcap_host_resolver_abandon(h.hostRaw, resolver, ab(reason), BigInt(reason.length)),
+						hostS.glowcap_host_resolver_abandon(h.hostRaw, resolver, reason, BigInt(reason.length)),
 				);
 			}
 		} finally {

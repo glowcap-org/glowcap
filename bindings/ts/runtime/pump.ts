@@ -11,7 +11,7 @@
 
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
-import { ab, outPointer, outUsize, readBytes, releaseManagedFrame } from "./internal/seam.ts";
+import { outPointer, outUsize, readBytes, releaseManagedFrame } from "./internal/seam.ts";
 import { type AbortDetail, abortDomainLabel, checkHost, GlowcapError, hostError, type PartnerAbort } from "./errors.ts";
 import { L } from "./internal/layout.ts";
 import {
@@ -312,11 +312,11 @@ function askSessionEnd(h: PumpHandle, end: number, own: readonly unknown[]): rea
 	const out = new Uint8Array(4);
 	const rc = hostS.glowcap_host_session_transport_closed(
 		h.ptr,
-		ab(text),
+		text,
 		BigInt(text.length),
 		end,
 		h.frameUnwritten ? 1 : 0,
-		ab(out),
+		out,
 	);
 	if (rc !== OK) return [...own, hostError(rc)];
 	h.transportReported = true;
@@ -353,7 +353,7 @@ function sessionFailure(h: PumpHandle): unknown {
  * frame; the binding never branches on concrete transport names. Resolves to
  * whether to go on reading. */
 function feed(h: PumpHandle, chunk: Uint8Array): Promise<boolean> {
-	const bytes = ab(chunk);
+	const bytes = chunk;
 	return giveInput(h, () => hostS.glowcap_host_session_feed_packet(h.ptr, bytes, BigInt(bytes.length)));
 }
 
@@ -421,7 +421,7 @@ async function writeQueued(h: PumpHandle): Promise<void> {
 /** Whether the core ended this session, though its CLOSE may still be queued. */
 export function sessionEnded(ptr: Ptr): boolean {
 	const state = new Uint8Array(4);
-	const rc = hostS.glowcap_host_session_lifecycle_state(ptr, ab(state));
+	const rc = hostS.glowcap_host_session_lifecycle_state(ptr, state);
 	if (rc !== OK && rc !== TIMEOUT) checkHost(rc);
 	const lifecycle = new DataView(state.buffer).getUint32(0, true);
 	return lifecycleClosed(lifecycle) || lifecycle === LIFECYCLE_TERMINATING;
@@ -434,11 +434,11 @@ export function readPartnerAbort(ptr: Ptr): PartnerAbort | null {
 	const kindPtr = new Uint8Array(L.ptrSize);
 	const kindLen = new Uint8Array(L.ptrSize);
 	const messageLen = new Uint8Array(L.ptrSize);
-	let rc = hostS.glowcap_host_session_partner_abort(ptr, ab(kindPtr), ab(kindLen), null, 0n, ab(messageLen));
+	let rc = hostS.glowcap_host_session_partner_abort(ptr, kindPtr, kindLen, null, 0n, messageLen);
 	if (rc === WOULD_BLOCK) return null;
 	checkHost(rc);
 	const message = new Uint8Array(Number(outUsize(messageLen)));
-	rc = hostS.glowcap_host_session_partner_abort(ptr, null, null, ab(message), BigInt(message.length), null);
+	rc = hostS.glowcap_host_session_partner_abort(ptr, null, null, message, BigInt(message.length), null);
 	checkHost(rc);
 	return {
 		kind: utf8Decoder.decode(readBytes(outPointer(kindPtr), outUsize(kindLen))),
@@ -452,7 +452,7 @@ export function readPartnerAbort(ptr: Ptr): PartnerAbort | null {
 export function lastAbort(h: PumpHandle): AbortDetail | null {
 	if (h.released) return null;
 	const buf = new Uint8Array(L.LAST_ABORT_SIZE);
-	const rc = hostS.glowcap_host_session_last_abort(h.ptr, ab(buf));
+	const rc = hostS.glowcap_host_session_last_abort(h.ptr, buf);
 	if (rc === WOULD_BLOCK) return null;
 	checkHost(rc);
 	const dv = new DataView(buf.buffer);
@@ -490,10 +490,10 @@ export async function flushOutbound(h: PumpHandle): Promise<void> {
 		if (h.released) return;
 		const rc = hostS.glowcap_host_session_take_packet(
 			h.ptr,
-			ab(mf),
-			ab(prefix),
+			mf,
+			prefix,
 			BigInt(prefix.length),
-			ab(prefixLen),
+			prefixLen,
 		);
 		if (rc === WOULD_BLOCK) return;
 		if (rc !== OK) {

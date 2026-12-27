@@ -18,7 +18,6 @@ import { Context } from "../context.ts";
 import { checkHost, GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
 import { hostS } from "../internal/ffi/host.ts";
-import { ab } from "../internal/seam.ts";
 import { bareLocator } from "../locator.ts";
 import { handshakeBudgetMs } from "../pump.ts";
 import { type Channel, Session } from "../session.ts";
@@ -88,17 +87,15 @@ for (const side of ["dial", "accept"] as const) {
 
 Deno.test("Host.enliven refuses with would-block while the peer's handshake is in flight", async () => {
 	const host = new Host();
-	let reading!: () => void;
-	const started = new Promise<void>((resolve) => reading = resolve);
-	let release!: () => void;
-	const released = new Promise<null>((resolve) => release = () => resolve(null));
+	const { promise: started, resolve: reading } = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<null>();
 	const channel: Channel = {
 		read() {
 			reading();
-			return released;
+			return released.promise;
 		},
 		write: () => Promise.resolve(),
-		close: release,
+		close: () => released.resolve(null),
 	};
 	const dial = Session.establishDialedLocator(host, bareLocator("tcp", "127.0.0.1:1"), channel, 5000, null);
 	const settled = dial.then(() => null, (error: unknown) => error);
@@ -332,7 +329,7 @@ Deno.test("a read that fails after the partner aborted the session is no failure
 		// The partner's abort ends the session, and nothing here asked for a close.
 		const body = "<8'op:abort4\"gone>";
 		const abort = new TextEncoder().encode(`${body.length}:${body}`);
-		checkHost(hostS.glowcap_host_session_feed_packet(accepted.raw, ab(abort), BigInt(abort.length)));
+		checkHost(hostS.glowcap_host_session_feed_packet(accepted.raw, abort, BigInt(abort.length)));
 		await accepted.host.tryActions();
 		read.reject(new Error("the read failed"));
 		await new Promise((resolve) => setTimeout(resolve, 1));

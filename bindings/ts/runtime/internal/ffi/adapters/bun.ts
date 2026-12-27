@@ -2,7 +2,7 @@
 
 // @ts-nocheck, typed against Bun's ambient types, which only exist under Bun.
 import { dlopen as bunDlopen, FFIType, JSCallback, ptr, toArrayBuffer } from "bun:ffi";
-import type { FfiCallback, FfiType, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef, Symbols } from "../runtime.ts";
+import type { FfiCallback, FfiType, Ptr, RuntimeAdapter, RuntimeFfi, SymbolDef } from "../runtime.ts";
 import { type PtrBridge, wrapCallbackFn, wrapSymbols } from "./ptr_wrap.ts";
 
 function bunType(t: FfiType): FFIType {
@@ -49,12 +49,13 @@ const bridge: PtrBridge<number | null> = {
 
 const ffi: RuntimeFfi = {
 	offloadsBlockingCalls: () => false,
-	dlopen(path: string, defs: Record<string, SymbolDef>): Symbols {
+	dlopen(path: string, defs: Record<string, SymbolDef>) {
 		const symbolDefs: Record<string, { args: FFIType[]; returns: FFIType }> = {};
 		for (const [name, def] of Object.entries(defs)) {
 			symbolDefs[name] = bunDef(def);
 		}
-		return wrapSymbols(defs, bunDlopen(path, symbolDefs).symbols, bridge);
+		const library = bunDlopen(path, symbolDefs);
+		return { bind: () => wrapSymbols(defs, library.symbols, bridge), close: () => library.close() };
 	},
 
 	makeCallback(

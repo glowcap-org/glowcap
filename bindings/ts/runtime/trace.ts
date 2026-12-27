@@ -27,7 +27,7 @@
 
 import { hostS } from "./internal/ffi/host.ts";
 import { NULL, type Ptr } from "./internal/ffi/runtime.ts";
-import { ab, outU64, readBytes } from "./internal/seam.ts";
+import { outU64, readBytes } from "./internal/seam.ts";
 import { type Context, recordCallerlessFailure } from "./context.ts";
 import { GlowcapError } from "./errors.ts";
 import { L } from "./internal/layout.ts";
@@ -269,7 +269,7 @@ function decode(host: TracedHost, out: Uint8Array): TraceEvent {
 	const dropped = Number(dv.getBigUint64(L.TRACE_EVENT_DROPPED_OFF, true));
 	const gap = dropped > 0 ? { dropped } : {};
 	if (kind === TRACE_SESSION_OPEN) {
-		return {
+		const ev: TraceEvent = {
 			v: 1,
 			sim_t_ns: now_ns(),
 			kind: "ocapn.session-opened",
@@ -278,8 +278,6 @@ function decode(host: TracedHost, out: Uint8Array): TraceEvent {
 			a_profile: SELF_PROFILE,
 			...(selfLabel === null ? {} : { a_label: selfLabel }),
 			b: view(dv, L.TRACE_EVENT_DESIGNATOR_OFF, L.TRACE_EVENT_DESIGNATOR_LEN_OFF) ?? "peer",
-			transport: view(dv, L.TRACE_EVENT_TRANSPORT_OFF, L.TRACE_EVENT_TRANSPORT_LEN_OFF),
-			session_id: view(dv, L.TRACE_EVENT_SESSION_ID_OFF, L.TRACE_EVENT_SESSION_ID_LEN_OFF),
 			codec: codecFromAbi(dv.getUint32(L.TRACE_EVENT_CODEC_OFF, true)),
 			captp_version: captpVersionFromAbi(
 				dv.getUint32(L.TRACE_EVENT_CAPTP_VERSION_OFF, true),
@@ -287,6 +285,11 @@ function decode(host: TracedHost, out: Uint8Array): TraceEvent {
 			provenance: provenanceFromAbi(dv.getUint32(L.TRACE_EVENT_PROVENANCE_OFF, true)),
 			...gap,
 		};
+		const transport = view(dv, L.TRACE_EVENT_TRANSPORT_OFF, L.TRACE_EVENT_TRANSPORT_LEN_OFF);
+		const sessionId = view(dv, L.TRACE_EVENT_SESSION_ID_OFF, L.TRACE_EVENT_SESSION_ID_LEN_OFF);
+		if (transport !== undefined) ev.transport = transport;
+		if (sessionId !== undefined) ev.session_id = sessionId;
+		return ev;
 	}
 	if (kind === TRACE_MESSAGE) {
 		const ev: TraceEvent = {
@@ -295,10 +298,11 @@ function decode(host: TracedHost, out: Uint8Array): TraceEvent {
 			kind: "ocapn.message-decoded",
 			session,
 			outbound: dv.getUint8(L.TRACE_EVENT_OUTBOUND_OFF) !== 0,
-			op: view(dv, L.TRACE_EVENT_VERB_OFF, L.TRACE_EVENT_VERB_LEN_OFF),
 			digest: hex(out, L.TRACE_EVENT_DIGEST_OFF, TRACE_DIGEST_BYTES),
 			...gap,
 		};
+		const op = view(dv, L.TRACE_EVENT_VERB_OFF, L.TRACE_EVENT_VERB_LEN_OFF);
+		if (op !== undefined) ev.op = op;
 		// The frame is borrowed until the next pop, so the payload copy happens
 		// here or never. The host's ring already clipped it to the queue's
 		// payload window; `frame_total_len` is how long it really was, so a
@@ -348,7 +352,7 @@ export function traceDrainHost(raw: Ptr): void {
 		while (hosts.has(raw)) {
 			const currentSink = sink;
 			if (currentSink == null) return;
-			if (hostS.glowcap_host_next_trace(raw, ab(out)) !== 0) return;
+			if (hostS.glowcap_host_next_trace(raw, out) !== 0) return;
 			const host = hosts.get(raw);
 			if (host == null) return;
 			let ev: TraceEvent;
@@ -429,7 +433,7 @@ export function annotateSession(
 	const host = hosts.get(hostRaw);
 	if (host === undefined) return;
 	const out = new Uint8Array(8);
-	const code = hostS.glowcap_host_session_trace_id(session.raw, ab(out));
+	const code = hostS.glowcap_host_session_trace_id(session.raw, out);
 	if (code !== 0) return;
 	// The session's own open may still be sitting in the capture ring; drain
 	// first so an annotation never reaches a consumer ahead of the session it

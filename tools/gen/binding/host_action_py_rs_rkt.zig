@@ -287,8 +287,8 @@ pub fn generateRust(gpa: std.mem.Allocator) ![]u8 {
         defer gpa.free(method);
         const parameters = switch (arm.shape) {
             .none => "",
-            .session => ", session: usize",
-            .close => ", session: usize, result: i32",
+            .session => ", session: *mut ffi::GlowcapHostSession",
+            .close => ", session: *mut ffi::GlowcapHostSession, result: i32",
             .ticket => ", ticket: u64",
             .dial_attempt => ", ticket: u64, route_index: usize",
             .settle => ", ticket: u64, value: Argument",
@@ -309,9 +309,9 @@ fn emitRustVariant(out: *std.ArrayList(u8), gpa: std.mem.Allocator, arm: ha.Arm)
     try out.print(gpa, "{s} {{\n", .{arm.variant});
     switch (arm.shape) {
         .none => unreachable,
-        .session => try ha.tline(out, gpa, 2, "session: usize,"),
+        .session => try ha.tline(out, gpa, 2, "session: *mut ffi::GlowcapHostSession,"),
         .close => {
-            try ha.tline(out, gpa, 2, "session: usize,");
+            try ha.tline(out, gpa, 2, "session: *mut ffi::GlowcapHostSession,");
             try ha.tline(out, gpa, 2, "result: i32,");
         },
         .ticket => try ha.tline(out, gpa, 2, "ticket: u64,"),
@@ -350,9 +350,9 @@ fn emitRustDecodeArm(out: *std.ArrayList(u8), gpa: std.mem.Allocator, arm: ha.Ar
     try out.print(gpa, "HOST_ACTION_{s} => HostAction::{s} {{\n", .{ arm.name, arm.variant });
     switch (arm.shape) {
         .none => unreachable,
-        .session => try ha.tline(out, gpa, 3, "session: raw.session as usize,"),
+        .session => try ha.tline(out, gpa, 3, "session: raw.session,"),
         .close => {
-            try ha.tline(out, gpa, 3, "session: raw.session as usize,");
+            try ha.tline(out, gpa, 3, "session: raw.session,");
             try ha.tline(out, gpa, 3, "result: raw.result,");
         },
         .ticket => unreachable,

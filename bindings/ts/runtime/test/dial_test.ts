@@ -23,8 +23,7 @@ Deno.test("candidate ownership converts synchronous send throws into dial failur
 });
 
 Deno.test("candidate ownership joins admitted sends and closes admission", async () => {
-	let finish!: () => void;
-	const pending = new Promise<void>((resolve) => finish = resolve);
+	const { promise: pending, resolve: finish } = Promise.withResolvers<void>();
 	let admittedAfterStop = false;
 	let joined = false;
 	const owner = new SignalingSendOwner("webrtc dial", () => {
@@ -81,8 +80,7 @@ Deno.test("candidate ownership retains a rejection that refuses inspection", asy
 });
 
 Deno.test("candidate ownership bounds unresolved signaling sends", async () => {
-	let finish!: () => void;
-	const pending = new Promise<void>((resolve) => finish = resolve);
+	const { promise: pending, resolve: finish } = Promise.withResolvers<void>();
 	let observed: Error | null = null;
 	const owner = new SignalingSendOwner("webrtc dial", (error) => observed = error);
 	for (let i = 0; i < SignalingSendOwner.maxPending; i++) {
