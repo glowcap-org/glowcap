@@ -113,9 +113,9 @@ impl Netlayer {
 
 impl Netlayer {
 	/// Give up the construction reference once a driver holds the provider
-	/// package. The driver is then the netlayer's last holder, so its close
-	/// waits for the peers without blocking and its release does not wait.
-	/// The handle stays live for the verbs until that release begins.
+	/// package. The driver's release then ends the netlayer, so a peer
+	/// close that failed is that release's error to return. The handle
+	/// stays live for the verbs until that release begins.
 	pub(in crate::webrtc) fn lend_to_driver(&mut self) {
 		if core::mem::take(&mut self.owns_reference) {
 			self.release_reference("webrtc-netlayer-lend-release");

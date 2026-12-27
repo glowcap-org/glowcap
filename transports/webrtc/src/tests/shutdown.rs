@@ -21,6 +21,7 @@ fn shutdown_waits_for_admitted_tasks_and_reports_once() {
 	let shared = test_shared(7);
 	let endpoint = &shared.endpoint;
 	let driver = endpoint.driver_readiness.open().unwrap();
+	let signaling = endpoint.readiness.open().unwrap();
 	let closing = endpoint.close_tasks.acquire();
 
 	assert_eq!(endpoint.shutdown(), WOULD_BLOCK);
@@ -34,8 +35,9 @@ fn shutdown_waits_for_admitted_tasks_and_reports_once() {
 	assert_eq!((events[0].subject, events[0].events), (0, EV_SHUTDOWN));
 	assert_eq!(endpoint.shutdown(), OK);
 	assert!(drain_records(driver, 1).is_empty());
-	// A consumer that never asked for its channel is not given one.
-	assert!(endpoint.readiness.get().is_none());
+	// The driver asked for the shutdown, so the caller's own subscription
+	// hears nothing of it.
+	assert!(drain_records(signaling, 1).is_empty());
 	assert_eq!(endpoint.close_tasks.wait(), Ok(()));
 }
 

@@ -156,17 +156,10 @@ pub(crate) async fn farewell(mut send: SendStream, deadline: tokio::time::Instan
 	}
 }
 
-/// Run the farewell of a blocking connection and wait for it. The runtime polls
-/// it and this thread waits on a channel, because `Handle::block_on` panics when
-/// the caller is itself inside a Tokio runtime.
+/// Run the farewell of a blocking connection and wait for it.
 fn farewell_blocking(rt: &tokio::runtime::Handle, send: SendStream) -> Result<(), Unacknowledged> {
-	let (done, outcome) = std::sync::mpsc::sync_channel(1);
-	rt.spawn(async move {
-		let deadline = tokio::time::Instant::now() + CLOSE_DRAIN_TIMEOUT;
-		// best-effort: the receiver outlives this send, since the caller waits for it.
-		let _ = done.send(farewell(send, deadline).await);
-	});
-	outcome.recv().unwrap_or(Err(Unacknowledged))
+	let farewell = async move { farewell(send, tokio::time::Instant::now() + CLOSE_DRAIN_TIMEOUT).await };
+	glowcap_sidecar_runtime::park_on(rt, farewell).unwrap_or(Err(Unacknowledged))
 }
 
 /// Close the connection gracefully. The readiness surface hands its last bytes to

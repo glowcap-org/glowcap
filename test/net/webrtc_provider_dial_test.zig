@@ -385,18 +385,20 @@ test "drain_ready leaves the count untouched when readiness fails" {
     try std.testing.expectEqual(@as(usize, 99), count);
 }
 
-test "the WebRTC provider's shutdown ends the endpoint only for its last holder" {
+test "the WebRTC provider's shutdown runs beside another holder and waits for no unreleased peer" {
     var fx = try Fixture.init(full_signaling);
     defer fx.deinit();
     const t = fx.table();
 
-    // A second holder, as a driver's lease is beside the caller's reference.
-    try std.testing.expectEqual(c.GLOWCAP_OK, fx.package.retain.?(fx.package.lease_ctx, null));
+    // A peer the caller made may never close, so nothing starts beside it.
+    var peer: ?*webrtc_archive.GlowcapWebrtcPeer = null;
+    try std.testing.expectEqual(c.GLOWCAP_OK, webrtc_archive.glowcap_webrtc_peer_new(fx.netlayer, 1, &peer));
     stub.shutdown_result = webrtc.result.would_block;
     try std.testing.expectEqual(c.GLOWCAP_OK, t.shutdown.?(t.ctx, &fx.failure));
     try std.testing.expectEqual(@as(usize, 0), stub.shutdown_calls);
+    _ = webrtc_archive.glowcap_webrtc_peer_release(peer);
 
-    try std.testing.expectEqual(c.GLOWCAP_OK, fx.package.release.?(fx.package.lease_ctx, null));
+    // The fixture still holds its own netlayer reference beside the lease.
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, t.shutdown.?(t.ctx, &fx.failure));
     stub.shutdown_result = webrtc.result.ok;
     try std.testing.expectEqual(c.GLOWCAP_OK, t.shutdown.?(t.ctx, &fx.failure));

@@ -378,21 +378,15 @@ impl EndpointInner {
 	}
 
 	/// Start the one task that waits as release would, or answer whether it
-	/// has finished. The task holds the barrier and the channels and never
-	/// this endpoint, so it cannot keep the runtime it runs on alive.
+	/// has finished. The task holds the barrier and the driver's channel and
+	/// never this endpoint, so it cannot keep the runtime it runs on alive.
 	fn shutdown(&self) -> i32 {
-		let finished = self.shutdown.poll(|report| {
-			let consumers = [self.readiness.get(), self.driver_readiness.get()];
-			let report = report.announcing(move || {
-				for readiness in consumers.into_iter().flatten() {
-					readiness.signal(0, EV_SHUTDOWN);
-				}
-			});
+		let Some(driver) = self.driver_readiness.open().cloned() else {
+			return ERR;
+		};
+		let finished = self.shutdown.poll(&self.rt, || {
 			let tasks = self.close_tasks.clone();
-			drop(self.rt.spawn(async move {
-				let _report = report;
-				tasks.idle().await;
-			}));
+			(async move { tasks.idle().await }, move || driver.signal(0, EV_SHUTDOWN))
 		});
 		if finished { OK } else { WOULD_BLOCK }
 	}
@@ -578,10 +572,11 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_new(
 /// of released peers. Answers `WOULD_BLOCK` until that task has finished, then
 /// `OK`, and the release that follows an `OK` returns without waiting. When
 /// the task finishes it publishes `EV_SHUTDOWN` with subject 0, which no peer
-/// has, to each readiness subscription that was open at the first call.
-/// Release every peer first, as for release. A peer created afterward is
-/// release's to wait for. A failure the wait finds is reported by release and
-/// not here. Answers `ERR` for a null handle.
+/// has, on the driver's readiness subscription and no other. Release every
+/// peer first, as for release. A peer created afterward is release's to wait
+/// for. A failure the wait finds is reported by release and not here. Answers
+/// `ERR` for a null handle, or when the driver's subscription cannot be
+/// created, and then nothing has started.
 ///
 /// # Safety
 /// `endpoint` must be null or a live endpoint handle.

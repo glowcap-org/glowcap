@@ -505,8 +505,8 @@ fn a_listening_host_dials_another_in_process() {
 		b.close().await.unwrap();
 		a.host().close(PendingWork::Cancel).await.unwrap();
 		b.host().close(PendingWork::Cancel).await.unwrap();
-		// Each driver held its netlayer's last reference and ended it in the
-		// close, so a verb on a server that is still held finds no handle.
+		// Each driver's release ended its netlayer, so a verb on a server
+		// that is still held finds no handle.
 		for server in [&a, &b] {
 			assert_eq!(server.fail_exchange(1).unwrap_err().code(), crate::sys::ERR_CLOSED);
 		}

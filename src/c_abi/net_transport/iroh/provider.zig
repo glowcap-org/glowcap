@@ -30,6 +30,7 @@ comptime {
     std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CLOSED == iroh.loop_ev_closed);
     std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_ACCEPT == iroh.loop_ev_accept);
     std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CONNECT == iroh.loop_ev_connect);
+    std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_SHUTDOWN == iroh.loop_ev_shutdown);
     std.debug.assert(c.transport_provider.GLOWCAP_TRANSPORT_WOULD_BLOCK == iroh.loop_would_block);
 }
 
@@ -322,8 +323,9 @@ fn multiplexedConnClose(ctx: ?*anyopaque, conn: u64, _: ?*c.GlowcapProviderFailu
     return GLOWCAP_OK;
 }
 
-/// The endpoint ends only for its last holder. While another holder remains
-/// nothing starts here, and whichever release is last waits.
+/// Shutdown closes the endpoint, which another holder may still be using.
+/// Beside one nothing starts here, and the netlayer's last release closes
+/// the endpoint and waits.
 fn multiplexedShutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const adapter = MultiplexedAdapter.fromOpaque(ctx);
     if (adapter.payload.references.load(.acquire) != 1) return GLOWCAP_OK;

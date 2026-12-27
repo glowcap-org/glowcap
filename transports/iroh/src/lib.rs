@@ -545,21 +545,20 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_shutdown(ep: *mut Glowcap
 		let Some(readiness) = nonblocking::endpoint_readiness(ep).cloned() else {
 			return -1;
 		};
-		let finished = ep.shutdown.poll(|report| {
+		let finished = ep.shutdown.poll(&ep.rt, || {
 			if let Some(dials) = ep.dials.get() {
 				dials.cancel_all();
 			}
-			let report = report.announcing(move || readiness.signal(0, EV_SHUTDOWN));
 			let rt = ep.rt.handle().clone();
 			let (writers, close, endpoint) = (ep.writers.clone(), ep.close.clone(), ep.ep.clone());
-			drop(ep.rt.spawn(async move {
-				let _report = report;
+			let waits = async move {
 				// The close would cut a writer's last bytes short, so it starts
 				// only once they have gone.
 				writers.idle().await;
 				// tolerant: release reads this same outcome and reports it.
 				let _ = close.wait(&endpoint, &rt).await;
-			}));
+			};
+			(waits, move || readiness.signal(0, EV_SHUTDOWN))
 		});
 		if finished { 0 } else { WOULD_BLOCK as i32 }
 	};

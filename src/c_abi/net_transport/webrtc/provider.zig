@@ -152,13 +152,14 @@ fn connRemoteKey(ctx: ?*anyopaque, conn: u64, out_key: ?[*]u8) callconv(.c) i32 
     return 1;
 }
 
-/// The endpoint ends only for its last holder. Every peer holds a reference,
-/// so the last holder also has no peer left to release, and the wait is
-/// bounded. While another holder remains nothing starts here, and whichever
-/// release is last waits.
+/// Shutdown waits for peers that are already closing and ends nothing, so it
+/// runs whoever else holds the netlayer. A peer still seated in `peers` is
+/// one the caller made and has not released. It may never close, and waiting
+/// for it would hold the driver's close open. With one this answers at once,
+/// and the netlayer's last release waits for it.
 fn shutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const payload: *NetlayerPayload = @ptrCast(@alignCast(ctx.?));
-    if (payload.references.load(.acquire) != 1) return GLOWCAP_OK;
+    if (payload.peers.count() != 0) return GLOWCAP_OK;
     const outcome = payload.resident.shutdown() catch |err|
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
     return switch (outcome) {

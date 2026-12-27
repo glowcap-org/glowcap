@@ -74,10 +74,9 @@ impl TaskBarrier {
 	/// `wait`, which is where endpoint release claims it.
 	pub async fn idle(&self) {
 		loop {
-			let mut drained = std::pin::pin!(self.idle.notified());
-			// Registered before the count is read, so a permit dropped between
+			// Created before the count is read, so a permit dropped between
 			// the read and the await still wakes this task.
-			drained.as_mut().enable();
+			let drained = self.idle.notified();
 			if self.lock().active == 0 {
 				return;
 			}
