@@ -63,7 +63,7 @@ pub fn Machine(
 
         pub fn retire(runtime: *Runtime, job: *DialState) void {
             runtime.mutex.lock();
-            if (job.retirement == .publish_cancel and !runtime.stopping.load(.acquire)) {
+            if (job.state == .cancelling and !runtime.stopping.load(.acquire)) {
                 if (job.conn) |conn| {
                     // Closing takes the connection's I/O lock, which waits
                     // out a reactor call already inside it. The runtime lock
@@ -75,7 +75,6 @@ pub fn Machine(
                     job.conn = null;
                 }
                 job.state = .cancelled;
-                job.retired = true;
                 job.announced = false;
                 runtime.mutex.unlock();
                 runtime.signalReady();
@@ -128,6 +127,10 @@ pub fn Machine(
                     _ = runtime.tasks.reap(&job.operation);
                     return .{ .connected = id };
                 },
+                .cancelling => {
+                    runtime.mutex.unlock();
+                    return .{ .failed = .init(error.ConnectionLost) };
+                },
                 .cancelled => {
                     const cleanup = job.cleanup;
                     Reactor.detachJobLocked(runtime, job);
@@ -147,19 +150,19 @@ pub fn Machine(
                 runtime.mutex.unlock();
                 return null;
             };
-            if (job.retired) {
+            if (job.state == .cancelled) {
                 const cleanup = job.cleanup;
                 Reactor.detachJobLocked(runtime, job);
                 runtime.mutex.unlock();
                 Reactor.destroyDial(runtime, job);
                 return cleanup;
             }
-            if (job.retirement == .publish_cancel) {
+            if (job.state == .cancelling) {
                 runtime.mutex.unlock();
                 return null;
             }
             job.stop_requested.store(true, .release);
-            job.retirement = .publish_cancel;
+            job.state = .cancelling;
             runtime.mutex.unlock();
             _ = runtime.tasks.cancel(&job.operation);
             runtime.signalControl();

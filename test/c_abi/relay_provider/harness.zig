@@ -75,14 +75,12 @@ pub fn keyedDialCode(table: *const c.GlowcapMultiplexedTransport, request_id: u6
     return table.start_connect.?(table.ctx, request_id, &locator, null, null, &failure);
 }
 
-/// The driver parks on this descriptor. Calling drain without a wake
-/// would hide a missed notification when a connection changes hands.
-fn nextBatch(
+/// Observe the driver's wake without consuming the pending record.
+pub fn waitForWake(
     io: std.Io,
     table: *const c.GlowcapMultiplexedTransport,
-    records: *[8]c.GlowcapMultiplexedReadyEvent,
     deadline: std.Io.Clock.Timestamp,
-) ![]c.GlowcapMultiplexedReadyEvent {
+) !void {
     var fds = [_]std.posix.pollfd{.{
         .fd = table.readiness_fd.?(table.ctx),
         .events = std.posix.POLL.IN,
@@ -92,10 +90,24 @@ fn nextBatch(
     while (!wait.expired(io, deadline)) {
         if (try std.posix.poll(&fds, 100) == 0) continue;
         try std.testing.expect(fds[0].revents & std.posix.POLL.IN != 0);
+        return;
+    }
+    return error.EventNotReady;
+}
+
+/// Calling drain without a wake would hide a missed notification when a
+/// connection changes hands.
+fn nextBatch(
+    io: std.Io,
+    table: *const c.GlowcapMultiplexedTransport,
+    records: *[8]c.GlowcapMultiplexedReadyEvent,
+    deadline: std.Io.Clock.Timestamp,
+) ![]c.GlowcapMultiplexedReadyEvent {
+    while (true) {
+        try waitForWake(io, table, deadline);
         const batch = try drain(table, records);
         if (batch.len != 0) return batch;
     }
-    return error.EventNotReady;
 }
 
 /// Until claim or cancellation the dial is the only subject in these

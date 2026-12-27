@@ -24,6 +24,23 @@ pub const white_box = if (@import("builtin").is_test) struct {
     pub const ConnectionState = @import("connection/state.zig").State;
     /// `glowcap_relay_runtime_new` with a test-owned allocator.
     pub const runtimeNewWith = runtimeNewIn;
+    /// Pause the dial worker between two cancellation batches in tests.
+    pub fn onNextDialDrain(relay_runtime: ?*GlowcapRelayRuntime, hook: net.operation_owner.white_box.Hook) void {
+        const multiplexed = &payloadFromOpaque(relay_runtime).?.runtime;
+        net.operation_owner.white_box.onNextDrained(&multiplexed.tasks, hook);
+    }
+    /// Model a close failure held for the driver's second cancel_connect.
+    pub fn failCancelledDialCleanup(relay_runtime: ?*GlowcapRelayRuntime, request_id: u64, cause: anyerror) !void {
+        const multiplexed = &payloadFromOpaque(relay_runtime).?.runtime;
+        multiplexed.mutex.lock();
+        defer multiplexed.mutex.unlock();
+        for (multiplexed.jobs.items) |job| {
+            if (job.request_id != request_id or job.state != .cancelled) continue;
+            job.noteCleanup(.init(cause));
+            return;
+        }
+        return error.MissingCancelledDial;
+    }
     /// End the reactor with a terminal failure, as a wake fault does.
     pub fn failReactor(relay_runtime: ?*GlowcapRelayRuntime, cause: anyerror) void {
         const multiplexed = &payloadFromOpaque(relay_runtime).?.runtime;

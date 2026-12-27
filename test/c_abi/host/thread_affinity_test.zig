@@ -64,6 +64,12 @@ const Foreign = struct {
         self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
     }
 
+    fn diagnosticId(self: *Foreign) void {
+        var id: u64 = 0;
+        self.code = host.glowcap_host_diagnostic_id(self.target, &id);
+        self.last_error_len = host.glowcap_host_last_error(&self.last_error, self.last_error.len);
+    }
+
     fn releaseOnDrop(self: *Foreign) void {
         var enabled: u32 = 0;
         self.code = host.glowcap_host_release_on_drop(self.target, &enabled);
@@ -127,6 +133,7 @@ test "libglowcap_host: a verb off the owning thread is refused WrongThread" {
         Foreign.closeWait,
         Foreign.pendingDial,
         Foreign.pendingDialIntroducer,
+        Foreign.diagnosticId,
         Foreign.releaseOnDrop,
         Foreign.pumpDrain,
     }) |reader| {

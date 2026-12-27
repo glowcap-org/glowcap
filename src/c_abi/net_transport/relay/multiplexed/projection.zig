@@ -105,8 +105,12 @@ pub fn Projection(
                     total += 1;
                 },
                 .active => |listener| if (total < cap) {
-                    const events = listener.events.fetchAnd(0, .acq_rel);
-                    if (events != 0) {
+                    if (listener.pendingLocked()) |pending| {
+                        const events = switch (pending) {
+                            .accept => multiplexed.GLOWCAP_MULTIPLEXED_EV_ACCEPT,
+                            .listen => EV_LISTEN,
+                        };
+                        listener.readiness.store(.announced, .release);
                         output.?[total] = .{ .subject = listener.route_id, .events = events };
                         total += 1;
                     }
@@ -115,7 +119,7 @@ pub fn Projection(
             }
             for (runtime.jobs.items) |job| {
                 if (total == cap) break;
-                if (job.state == .running or job.announced) continue;
+                if (!job.readyLocked()) continue;
                 job.announced = true;
                 output.?[total] = .{ .subject = job.request_id, .events = EV_CONNECT };
                 total += 1;
@@ -136,11 +140,11 @@ pub fn Projection(
             switch (runtime.listener) {
                 .starting => |setup| if (setup.state != .running and setup.state != .cancelled and !setup.announced)
                     return true,
-                .active => |listener| if (listener.events.load(.acquire) != 0) return true,
+                .active => |listener| if (listener.pendingLocked() != null) return true,
                 .empty => {},
             }
             for (runtime.jobs.items) |job| {
-                if (job.state != .running and !job.announced) return true;
+                if (job.readyLocked()) return true;
             }
             for (runtime.connections.values()) |conn| {
                 if (conn.hasEventsLocked()) return true;
@@ -372,7 +376,7 @@ pub fn Projection(
                 return c.transport_provider.failProviderChain(out_failure, GLOWCAP_ERR_IO, failure, failure_projection.release);
             }
             // Taking the arrival restores the reactor's interest in the next.
-            if (!listener.accept_armed.swap(true, .acq_rel)) listener.runtime.signalControl();
+            if (listener.readiness.swap(.armed, .acq_rel) != .armed) listener.runtime.signalControl();
             const acceptable = listener.raw.waitAcceptable(0) catch |err| {
                 const failure = listener.raw.takeFailure() orelse foundation.FailureChain.init(err);
                 return c.transport_provider.failProviderChain(out_failure, GLOWCAP_ERR_IO, failure, failure_projection.release);
