@@ -46,6 +46,13 @@ pub const TypedResident = struct {
     stop_listen_pending: bool = false,
     pending_stop_route: ?u64 = null,
     stop_listen_calls: usize = 0,
+    /// Offers `shutdown`: WOULD_BLOCK first, then the outcome once its record
+    /// is published.
+    shutdown_offered: bool = false,
+    shutdown_calls: usize = 0,
+    shutdown_record: bool = false,
+    /// A shutdown call arrived while a listener stop had not been claimed.
+    shutdown_before_listener_joined: bool = false,
     provider_entry: cdrv.GlowcapTransportProviderEntry = undefined,
 
     const Listener = struct {
@@ -108,6 +115,12 @@ pub const TypedResident = struct {
 
     pub fn drainReady(ctx: ?*anyopaque, out: ?[*]cdrv.GlowcapMultiplexedReadyEvent, cap: usize, out_count: ?*usize, _: ?*cdrv.GlowcapProviderFailure) callconv(.c) i32 {
         const resident = self(ctx);
+        if (resident.shutdown_record) {
+            if (cap == 0) return drained(out_count, 0);
+            resident.shutdown_record = false;
+            out.?[0] = .{ .subject = 0, .events = cshared.GLOWCAP_MULTIPLEXED_EV_SHUTDOWN };
+            return drained(out_count, 1);
+        }
         if (resident.pending_stop_route) |route| {
             if (cap == 0) return drained(out_count, 0);
             resident.pending_stop_route = null;
@@ -334,6 +347,15 @@ pub const TypedResident = struct {
         return c.GLOWCAP_OK;
     }
 
+    pub fn shutdown(ctx: ?*anyopaque, _: ?*cdrv.GlowcapProviderFailure) callconv(.c) i32 {
+        const resident = self(ctx);
+        resident.shutdown_calls += 1;
+        // A pending stop is claimed by its listener's second `stop_listen`.
+        if (resident.stop_listen_pending and resident.stop_listen_calls < 2 * resident.listener_count)
+            resident.shutdown_before_listener_joined = true;
+        return if (resident.shutdown_calls == 1) c.GLOWCAP_ERR_WOULD_BLOCK else c.GLOWCAP_OK;
+    }
+
     pub fn tryRead(_: ?*anyopaque, _: u64, _: ?[*]u8, _: usize) callconv(.c) isize {
         return cdrv.GLOWCAP_TRANSPORT_WOULD_BLOCK;
     }
@@ -369,6 +391,7 @@ pub const TypedResident = struct {
             .conn_close = subject,
             .conn_take_failure = noMultiplexedConnectionFailure,
             .conn_remote_key = remoteKey,
+            .shutdown = if (resident.shutdown_offered) shutdown else null,
         };
     }
 };

@@ -9,6 +9,7 @@ const provider_locator = @import("../provider_locator.zig");
 const teardown = @import("teardown.zig");
 const validation = @import("validation.zig");
 const connection_io = @import("multiplexed_connection.zig");
+const record = @import("multiplexed_record.zig");
 const owner_mod = @import("owner.zig");
 const shared = @import("c_abi_shared");
 
@@ -75,47 +76,9 @@ pub const Adapter = struct {
                 self.failContract("drain_ready returned more records than its capacity");
                 return error.ProviderContract;
             }
-            const event_mask = net.multiplexed_resident.ev_readable |
-                net.multiplexed_resident.ev_writable |
-                net.multiplexed_resident.ev_closed |
-                net.multiplexed_resident.ev_accept |
-                net.multiplexed_resident.ev_connect |
-                net.multiplexed_resident.ev_listen;
             for (c_buf[0..got], out[total .. total + got]) |src, *dst| {
-                if (src.events == 0 or src.events & ~event_mask != 0) {
-                    self.failContract("drain_ready returned an invalid event mask");
-                    return error.ProviderContract;
-                }
-                if (src.events & net.multiplexed_resident.ev_accept != 0 and
-                    src.events != net.multiplexed_resident.ev_accept)
-                {
-                    self.failContract("drain_ready combined accept with a connection event");
-                    return error.ProviderContract;
-                }
-                if (src.events & net.multiplexed_resident.ev_connect != 0 and
-                    src.events != net.multiplexed_resident.ev_connect)
-                {
-                    self.failContract("drain_ready combined connect with a connection event");
-                    return error.ProviderContract;
-                }
-                if (src.events & net.multiplexed_resident.ev_listen != 0 and
-                    src.events != net.multiplexed_resident.ev_listen)
-                {
-                    self.failContract("drain_ready combined listen with another event");
-                    return error.ProviderContract;
-                }
-                if (src.events & net.multiplexed_resident.ev_accept != 0 and self.vtable.listen == null) {
-                    self.failContract("dial-only resident emitted an accept event");
-                    return error.ProviderContract;
-                }
-                if (src.events & net.multiplexed_resident.ev_listen != 0 and self.vtable.listen == null) {
-                    self.failContract("non-listening resident emitted a listen event");
-                    return error.ProviderContract;
-                }
-                if (src.events & net.multiplexed_resident.ev_connect != 0 and
-                    self.vtable.dial == null and self.vtable.external_claim == null)
-                {
-                    self.failContract("resident emitted a connect event without a claim operation");
+                if (record.violation(src.events, src.subject, &self.vtable)) |message| {
+                    self.failContract(message);
                     return error.ProviderContract;
                 }
                 const subject = std.math.cast(usize, src.subject) orelse {
@@ -494,6 +457,13 @@ pub const Adapter = struct {
         return self.teardownOutcome(code, report, "stop_listen");
     }
 
+    fn shutdown(ctx: *anyopaque) net.multiplexed_resident.TeardownOutcome {
+        const self = of(ctx);
+        var report = shared.transport_provider.emptyProviderFailure();
+        const code = self.table.shutdown.?(self.table.ctx, &report);
+        return self.teardownOutcome(code, report, "shutdown");
+    }
+
     /// A listener handle published while its parent operation is already
     /// failing has no installed readiness route through which a pending stop
     /// could settle. The provider package still joins its task at release,
@@ -632,6 +602,7 @@ pub fn prepare(
             .take_failure = connection_io.takeFailure,
             .conn_close = connection_io.close,
             .conn_remote_key = connection_io.remoteKey,
+            .shutdown = if (table.shutdown != null) Adapter.shutdown else null,
         },
     };
     return adapter;

@@ -11,7 +11,13 @@ pub const Registered = struct {
     readiness_fd: i32,
     next_request: usize = 1,
     next_listener_route: usize = 1,
+    shutdown: Shutdown = .none,
 };
+
+/// What a closing runtime owes one resident's `shutdown` verb. `none` is a
+/// resident the caller lends, which the runtime never ends, or one that
+/// declares no verb. A provider package's resident starts `owed`.
+pub const Shutdown = enum { none, owed, pending, settled };
 
 /// One host-minted resident dial awaiting its matching connect record.
 pub const DialWait = struct { ready: bool = false };

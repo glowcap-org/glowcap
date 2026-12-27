@@ -98,6 +98,7 @@ record's id, filename and status.
 - [ADR-0081 Hybrid sealed key agreement](adr/ADR-0081-hybrid-sealed-key-agreement.md)
 - [ADR-0082 Hybrid sealed identity](adr/ADR-0082-hybrid-sealed-identity.md)
 - [ADR-0083 Rooms requests asked again](adr/ADR-0083-rooms-requests-asked-again.md)
+- [ADR-0084 Resident shutdown](adr/ADR-0084-resident-shutdown.md)
 
 ### Persistence and managed access
 

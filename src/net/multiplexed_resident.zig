@@ -48,6 +48,7 @@ pub const ev_closed = readiness.ev_closed;
 pub const ev_accept = readiness.ev_accept;
 pub const ev_connect = readiness.ev_connect;
 pub const ev_listen = readiness.ev_listen;
+pub const ev_shutdown = readiness.ev_shutdown;
 
 /// Provider-side result before the resident wrapper attaches profile and route
 /// ownership to the public listener or attempt value.
@@ -224,6 +225,19 @@ pub const MultiplexedResident = struct {
         /// proves one (iroh's remote node id). Null on a transport whose
         /// channel proves nothing. The realizer seam then stays silent.
         conn_remote_key: *const fn (ctx: *anyopaque, conn: usize) ContractError!?crypto.PeerKey,
+        /// End the resident ahead of its owner's release, without waiting.
+        /// A runtime that leases the resident through a provider package
+        /// calls this once its close has retired every connection and dial,
+        /// and every listener the runtime owns, and it starts nothing
+        /// afterward. A listener the caller still holds may be stopped
+        /// later. `complete` means the release will not wait. `pending` means the resident is
+        /// finishing what the release would otherwise join, within its own
+        /// bound: it publishes one `ev_shutdown` record when that ends, and
+        /// the next call claims the result.
+        ///
+        /// A release that arrives first joins the same work. Absent means
+        /// the release never waits on this resident.
+        shutdown: ?*const fn (ctx: *anyopaque) TeardownOutcome = null,
     };
 
     /// A complete group: both callbacks are callable or the group is absent.
@@ -602,6 +616,12 @@ pub const MultiplexedResident = struct {
     pub fn connAbortOutcome(self: MultiplexedResident, conn: usize, mode: CloseMode) ?TeardownOutcome {
         const abort = self.vtable.conn_abort orelse return null;
         return abort(self.ctx, conn, mode);
+    }
+
+    /// Null when the resident declares no shutdown.
+    pub fn shutdownOutcome(self: MultiplexedResident) ?TeardownOutcome {
+        const shutdown = self.vtable.shutdown orelse return null;
+        return shutdown(self.ctx);
     }
 
     pub fn takeFailure(self: MultiplexedResident, conn: usize) ?carrier_failure.Report {

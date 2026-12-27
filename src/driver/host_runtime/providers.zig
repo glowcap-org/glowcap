@@ -196,7 +196,14 @@ pub fn addProviderPackage(self: *HostRuntime, package: HostRuntime.ProviderPacka
     for (package.registrations, profiles) |registration, *profile|
         profile.* = try contract.canonicalProviderProfile(registration.profile);
     try self.provider_packages.ensureUnusedCapacity(self.allocator, 1);
+    const lent = self.residents.items.len;
     try addProvidersAfterAdmission(self, package.registrations, indices);
+    // The package's release would join the residents it brought, so the
+    // close ends them first. One the caller lent before stays the caller's.
+    for (indices) |index| {
+        const registered = &self.residents.items[index];
+        if (index >= lent and registered.resident.vtable.shutdown != null) registered.shutdown = .owed;
+    }
     // The installed row borrows the runtime's own copy of each name.
     for (profiles) |*profile| profile.symbol = self.transportName(profile.symbol).?;
     self.provider_packages.appendAssumeCapacity(.{ .profiles = profiles, .owner = package.owner });

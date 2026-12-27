@@ -312,3 +312,55 @@ test "driver release refuses reentry into the loop from both teardown phases" {
     try std.testing.expectEqual(@as(usize, 1), hosted_probe.releases_seen);
     try std.testing.expectEqual(@as(usize, 1), resident.releases);
 }
+
+test "driver close waits for a C provider's shutdown record before it reports CLOSED" {
+    const owned = try harness.newEmptyLoop(0x83);
+    defer owned.deinit();
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .stop_listen_pending = true,
+        .shutdown_offered = true,
+    };
+    defer resident.wake.deinit();
+    var table = resident.table();
+    const profile = harness.providerProfile("typed-test");
+    var provider = typed.typedProvider(&resident, &table, &profile);
+    try expectOk(harness.addProvider(owned.raw, &provider));
+    _ = try harness.listenReady(owned.raw, "typed-test", "listener-peer");
+
+    try expectOk(cdrv.glowcap_driver_close(owned.raw, &harness.close_cancel));
+    var state: u32 = undefined;
+    for (0..8) |_| try expectStep(cdrv.glowcap_driver_step(owned.raw, 0));
+    // The close stopped the listener and claimed its stop before it asked.
+    try std.testing.expectEqual(@as(usize, 2), resident.stop_listen_calls);
+    try std.testing.expect(!resident.shutdown_before_listener_joined);
+    try std.testing.expectEqual(@as(usize, 1), resident.shutdown_calls);
+    try expectOk(cdrv.glowcap_driver_lifecycle_state(owned.raw, &state));
+    try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_TERMINATING, state);
+
+    resident.shutdown_record = true;
+    _ = try resident.wake.nudge();
+    try expectStep(cdrv.glowcap_driver_step(owned.raw, 1_000));
+    try std.testing.expectEqual(@as(usize, 2), resident.shutdown_calls);
+    try expectOk(cdrv.glowcap_driver_lifecycle_state(owned.raw, &state));
+    try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_CLOSED, state);
+    try std.testing.expectEqual(@as(usize, 0), resident.releases);
+}
+
+test "a shutdown record from a provider that offers no shutdown fails the loop" {
+    const owned = try harness.newEmptyLoop(0x84);
+    defer owned.deinit();
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_record = true,
+    };
+    defer resident.wake.deinit();
+    var table = resident.table();
+    const profile = harness.providerProfile("typed-test");
+    var provider = typed.typedProvider(&resident, &table, &profile);
+    try expectOk(harness.addProvider(owned.raw, &provider));
+    _ = try resident.wake.nudge();
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned.raw, 0));
+}
