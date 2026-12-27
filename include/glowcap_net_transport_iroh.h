@@ -62,7 +62,7 @@ extern "C" {
    because the wait a channel needs is your own reactor's, and only the
    caller can hold it.
 
-   Lifetime: release every connection before the netlayer that minted it.
+   Lifetime: release every raw connection before its netlayer.
    Threading: a connection is single-owner like a peer; serialize calls on
    one onto one thread. Run the netlayer's readiness wait (your poll on the
    fd) and drain_ready on one thread per netlayer, serialized against
@@ -70,7 +70,7 @@ extern "C" {
 
 /* An iroh netlayer: one bound QUIC endpoint plus the sidecar runtime
    driving it. Created by glowcap_iroh_netlayer_new; released by
-   glowcap_iroh_netlayer_release after every connection is released. */
+   glowcap_iroh_netlayer_release after every raw connection is released. */
 typedef struct GlowcapIrohNetlayer GlowcapIrohNetlayer;
 /* One QUIC connection carrying one OCapN session. Created by
    glowcap_iroh_netlayer_finish_connect or claimed with
@@ -184,12 +184,13 @@ int32_t glowcap_iroh_netlayer_new_in(GlowcapContext *context, const uint8_t *sec
    readiness loop winds down. Idempotent. The shutdown lever for a host whose
    readiness wait parks on another thread. */
 void glowcap_iroh_netlayer_close(GlowcapIrohNetlayer *netlayer);
-/* Release the netlayer, its endpoint, and the runtime. Every connection made
-   from it must already be released. NULL is a no-op.
+/* Release the caller's reference. Release raw connections first. A driver using
+   this endpoint holds its own lease. NULL is a no-op.
 
-   This call blocks through two waits, one after the other, so perform it outside a
-   reactor turn. The first is for released connections to deliver their last bytes,
-   and the second is for peers to acknowledge the connection closes. Each lasts at
+   Final release closes the endpoint and runtime. It can block through two
+   successive waits, so call it outside a reactor turn. Released connections
+   first deliver their last bytes. The endpoint then waits for peers to
+   acknowledge the connection closes. Each wait lasts at
    most CLOSE_DRAIN_TIMEOUT in transports/iroh/src/lib.rs, and the second only
    SILENT_CLOSE_TIMEOUT in transports/iroh/src/close.rs when no datagram has ever
    arrived. A peer that never acknowledges is not a failure, and neither is a
@@ -286,10 +287,11 @@ int32_t glowcap_iroh_conn_try_read(GlowcapIrohConn *conn, uint8_t *buf, size_t l
    keeps its own stream open stays connected: its input is still delivered, and
    every write to it is discarded. */
 int32_t glowcap_iroh_conn_try_write(GlowcapIrohConn *conn, const uint8_t *buf, size_t len, size_t *out_written);
-/* Fill out_provider with this runtime's one-entry iroh package. Install it with
-   glowcap_driver_add_provider. The driver acquires the provider lease through
-   retain and releases it after all transport use retires; release the iroh runtime
-   after the driver is released. */
+/* Fill out_provider with the iroh package. Only one owner may drain readiness.
+   Use the raw calls or install the package on one driver. After a successful
+   glowcap_driver_add_provider, call glowcap_iroh_netlayer_release without
+   calling glowcap_iroh_netlayer_close. The driver retains the endpoint it uses.
+   If an equivalent provider was already installed, release frees the unused one. */
 int32_t glowcap_iroh_transport_provider(GlowcapIrohNetlayer *netlayer, GlowcapTransportProvider *out_provider);
 /* Read the calling thread's last iroh-transport error, the iroh sibling of
    glowcap_last_error, from libglowcap_net_transport_iroh's own per-thread slot. A

@@ -219,8 +219,7 @@ pub const GlowcapIrohConfig = extern struct {
 /// the readiness loop, so the returned netlayer is immediately driveable through
 /// `glowcap_iroh_netlayer_readiness_fd`. `GLOWCAP_ERR_IO` (see
 /// `glowcap_iroh_last_error`) if the endpoint cannot bind or the loop cannot arm.
-/// Release with `glowcap_iroh_netlayer_release` (prefer releasing every connection
-/// made from it first, leftovers are drained on release).
+/// Release raw connections before calling `glowcap_iroh_netlayer_release`.
 fn irohNetlayerNew(
     secret_seed: ?[*]const u8,
     secret_seed_len: usize,
@@ -399,8 +398,7 @@ pub export fn glowcap_iroh_netlayer_close(netlayer: ?*GlowcapIrohNetlayer) void 
     nl.resident.close();
 }
 
-/// Release the netlayer, its endpoint, and the runtime. Every connection made
-/// from it must already be released.
+/// Release the caller's reference. Only the last lease tears down the endpoint.
 fn irohNetlayerRelease(netlayer: ?*GlowcapIrohNetlayer) i32 {
     const nl = nlFromOpaque(netlayer) orelse return GLOWCAP_OK;
     if (nl.release()) |failure|

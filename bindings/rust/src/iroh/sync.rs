@@ -33,7 +33,7 @@ fn recover_iroh_lock<'a, T>(
 
 /// Join one task this binding spawned. A task that panicked or was cancelled
 /// by its runtime reports that reason, so its owner can tell the two apart.
-pub(super) async fn join_iroh_task(task: tokio::task::JoinHandle<()>, name: &'static str) -> Result<()> {
+pub(super) async fn join_iroh_task<T>(task: tokio::task::JoinHandle<T>, name: &'static str) -> Result<T> {
 	task.await
 		.map_err(|failure| Error::with_detail(sys::ERR_INTERNAL, format!("{name} did not finish: {failure}")))
 }

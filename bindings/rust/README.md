@@ -327,8 +327,13 @@ The crate's own check, `zig build rust-test`, uses a fake daemon. The
 
 The `iroh` and `webrtc` features link each transport's own shared library,
 which the C SDK download includes. For [iroh](https://glowcap.org/transports/iroh/), construct a
-`Runtime` with an iroh provider and use its `connect` method. A TCP-only build links no iroh
-provider.
+`Runtime` with an iroh provider and use its `connect` method. A TCP-only build
+links no iroh provider.
+
+If you manage a `DriverLoop` yourself, use `netlayer.install(&driver).await`
+to hand it an `iroh::Netlayer`. The driver takes over the endpoint's readiness
+queue. To dial a separate byte stream, create another endpoint and call
+`connect_owned` on it.
 
 For [WebRTC](https://glowcap.org/transports/webrtc/), implement `webrtc::SignalingAuthority`
 to carry the offer, the answer, and each ICE candidate, build a `Runtime` with
