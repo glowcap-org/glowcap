@@ -352,8 +352,8 @@ int32_t glowcap_webrtc_peer_release(GlowcapWebrtcPeer *peer);
    release does not wait for them. A peer you made and have not released is not
    waited for, and that last release waits for it. After
    glowcap_webrtc_netlayer_release the driver's lease keeps the netlayer alive,
-   and the pointer stays valid for signaling until you call
-   glowcap_driver_release. */
+   and the pointer stays valid for signaling until
+   glowcap_driver_release returns, the Host's destructors included. */
 int32_t glowcap_webrtc_transport_provider(GlowcapWebrtcNetlayer *netlayer, GlowcapTransportProvider *out_provider);
 /* Read the calling thread's last webrtc-transport error, the webrtc sibling of
    glowcap_last_error, from libglowcap_net_transport_webrtc's own per-thread slot.

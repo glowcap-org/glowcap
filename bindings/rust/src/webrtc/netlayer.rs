@@ -347,7 +347,7 @@ impl State {
 	}
 
 	// Hand one verb to the netlayer while the handle is live. `close` ends that
-	// by clearing the handle before the driver holding the netlayer is released.
+	// by clearing the handle once the driver holding the netlayer is released.
 	fn call(&self, verb: impl FnOnce(*mut ffi::GlowcapWebrtcNetlayer) -> i32) -> Result<()> {
 		let raw = self.netlayer.get();
 		if raw.is_null() {

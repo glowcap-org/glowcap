@@ -51,8 +51,6 @@ mod provider;
 mod sessions;
 
 pub use ffi::{DriverLoop, DriverLoopOptions, ProviderPackage};
-#[cfg(feature = "webrtc")]
-pub(crate) use handle::Lent;
 pub use provider::Provider;
 pub(crate) use sessions::loop_session;
 
@@ -278,7 +276,7 @@ impl LoopShared {
 	/// Keep `value` alive until the C driver's release has run its last
 	/// callback.
 	#[cfg(feature = "webrtc")]
-	pub(crate) fn retain_until_teardown(&self, value: Box<dyn Lent>) {
+	pub(crate) fn retain_until_teardown(&self, value: Box<dyn core::any::Any>) {
 		self.driver.lend(value);
 	}
 

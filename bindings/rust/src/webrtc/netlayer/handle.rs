@@ -114,8 +114,9 @@ impl Netlayer {
 impl Netlayer {
 	/// Give up the construction reference once a driver holds the provider
 	/// package. The driver's release then ends the netlayer, so a peer
-	/// close that failed is that release's error to return. The handle
-	/// stays live for the verbs until that release begins.
+	/// close that failed is that release's error to return. The driver
+	/// keeps the netlayer until the Host's destructors have run, so the
+	/// handle stays live for the verbs through that release.
 	pub(in crate::webrtc) fn lend_to_driver(&mut self) {
 		if core::mem::take(&mut self.owns_reference) {
 			self.release_reference("webrtc-netlayer-lend-release");
@@ -136,18 +137,6 @@ fn view(text: &str) -> ffi::GlowcapWebrtcStringView {
 	ffi::GlowcapWebrtcStringView {
 		ptr: text.as_ptr(),
 		len: text.len(),
-	}
-}
-
-/// The driver's release frees the netlayer before it runs the Host's
-/// destructors, so the verbs lose the handle for the whole attempt.
-impl crate::driver_loop::Lent for Netlayer {
-	fn withdraw(&self) {
-		self.state.netlayer.set(core::ptr::null_mut());
-	}
-
-	fn restore(&self) {
-		self.state.netlayer.set(self.raw);
 	}
 }
 
