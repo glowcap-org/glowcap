@@ -45,9 +45,8 @@ pub fn State(comptime Runtime: type) type {
     };
 }
 
-pub fn Setup(comptime Runtime: type, comptime Listener: type) type {
+pub fn Setup(comptime Listener: type) type {
     return struct {
-        runtime: *Runtime,
         raw: ?net.relay.RawListener,
         route_id: u64,
         state: Phase = .running,

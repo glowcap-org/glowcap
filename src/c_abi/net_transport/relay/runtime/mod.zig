@@ -96,7 +96,7 @@ pub const Payload = struct {
 const ConnState = connection_state.State;
 
 const ListenerState = listener_state.State(MultiplexedRuntime);
-const ListenerSetup = listener_state.Setup(MultiplexedRuntime, ListenerState);
+const ListenerSetup = listener_state.Setup(ListenerState);
 
 const DialState = dial_state.State(MultiplexedRuntime, Profile, ConnState);
 
@@ -331,7 +331,6 @@ const MultiplexedRuntime = struct {
             return .{ .failed = failure };
         };
         setup.* = .{
-            .runtime = self,
             .raw = raw,
             .route_id = route_id,
         };
