@@ -39,6 +39,9 @@ export class Held extends Component<Props> {
 	 * scroll, and would then look the same for a reader waiting at its top.
 	 * Once the page scrolls again, where it stands says where its reader is. */
 	private read = false;
+	/** The command that had focus out of view as the report left. The short page
+	 * can bring it into view without its reader going back to it. */
+	private passed: Element | null = null;
 
 	override getSnapshotBeforeUpdate(before: Readonly<Props>): Stood | null {
 		const section = this.held.current;
@@ -49,11 +52,15 @@ export class Held extends Component<Props> {
 		const here = reading(section, scroll);
 		// A pressed command keeps focus after its reader scrolls away from it.
 		const focused = document.activeElement;
-		if (before.under) this.read = here;
+		const inView = focused != null && section.contains(focused) && shown(focused, scroll) > 0;
+		if (before.under) {
+			this.read = here;
+			this.passed = inView ? null : focused;
+		}
 		return {
 			top: section.getBoundingClientRect().top,
 			hold: here || (this.read && scroll.scrollHeight <= scroll.clientHeight) ||
-				(focused != null && section.contains(focused) && shown(focused, scroll) > 0),
+				(inView && focused !== this.passed),
 		};
 	}
 
