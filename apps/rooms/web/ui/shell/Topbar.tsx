@@ -7,7 +7,7 @@
 // screen. A header that several functions each set part of ends up with one of
 // them rewriting a label another left describing a wait that was over.
 
-import { memo, useLayoutEffect, useRef } from "react";
+import { lazy, memo, Suspense, useLayoutEffect, useRef } from "react";
 import { GoesWithPage } from "../commitment.tsx";
 import { RollingCount } from "../RollingCount.tsx";
 import { still, TRAVEL } from "../motion.ts";
@@ -35,7 +35,8 @@ import { Icon } from "../icons.tsx";
 import { roomMarkGlyph } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { IconButton } from "../IconButton.tsx";
-import { OpsPlace } from "../ops/Nav.tsx";
+import { panesHeld } from "../ops/panes.ts";
+import { loadOpsPage } from "../chunks.ts";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -79,6 +80,15 @@ function provenanceOf(conv: Conv, online: boolean, narrow: boolean): string {
 	return narrow ? titleDmEncrypted : titleDmEncryptedLong;
 }
 
+/** The way between Operations panes, which arrives with the Operations page. */
+const OpsPlace = lazy(() =>
+	loadOpsPage().then(
+		(m) => ({ default: m.OpsPlace }),
+		// tolerant: the title stands alone, and the content cell says why the page could not load.
+		() => ({ default: () => null }),
+	)
+);
+
 function TopbarPane(
 	{
 		canInteract,
@@ -121,6 +131,7 @@ function TopbarPane(
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
+	const opsHeld = useRoomsState((state) => state.opsHeld);
 	const roster = useRoomsState((state) =>
 		conv?.type === "room" ? state.members.get(conv.key) ?? NO_MEMBERS : NO_MEMBERS
 	);
@@ -156,7 +167,9 @@ function TopbarPane(
 						<span id="operationsTitle" data-arrival="fade">{operationsTitle}</span>
 					</span>
 				</h1>
-				<OpsPlace />
+				<Suspense fallback={panesHeld(opsHeld).length > 1 && <span className="ops-nav" />}>
+					<OpsPlace />
+				</Suspense>
 				<span className="spacer" />
 				{settings}
 			</header>

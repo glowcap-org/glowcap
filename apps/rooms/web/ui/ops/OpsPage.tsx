@@ -34,7 +34,8 @@ import { peeringSourcesOf } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import { loadIrcPane, loadListenersPane, loadOpsPane, loadPeeringPane, loadTracePane, prefetch } from "../chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
-import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld } from "./panes.ts";
+export { OpsPlace } from "./Nav.tsx";
+import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, panesHeld } from "./panes.ts";
 import { useSessionPermission } from "../hooks.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -152,7 +153,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 	const under = place?.page;
 	const paneHeld = pane !== null && paneCapsHeld(pane, held).length > 0;
 	const open = under === undefined ? paneHeld : held[under.cap];
-	const nothingHeld = OPS_PANES.every((face) => paneCapsHeld(face, held).length === 0);
+	const nothingHeld = panesHeld(held).length === 0;
 	const canEdit = useSessionPermission("useOperations");
 	// One element scrolls every pane, so each address starts it at its own top.
 	const surface = useRef<HTMLElement>(null);

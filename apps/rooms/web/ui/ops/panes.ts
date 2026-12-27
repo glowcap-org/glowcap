@@ -101,6 +101,11 @@ export function paneForCap(cap: OperationsCapability): OpsPaneFace {
 	invariant(false, `no operations pane draws ${cap}`);
 }
 
+/** The panes this tab holds any capability of, in the table's order. */
+export function panesHeld(held: OpsHeld): readonly OpsPaneFace[] {
+	return OPS_PANES.filter((pane) => paneCapsHeld(pane, held).length > 0);
+}
+
 /** Every capability of this pane this tab holds, in the pane's own order. */
 export function paneCapsHeld(pane: OpsPaneFace, held: OpsHeld): readonly OperationsCapability[] {
 	return pane.caps.filter((cap) => held[cap]);

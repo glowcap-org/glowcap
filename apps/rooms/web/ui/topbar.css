@@ -205,6 +205,10 @@
 	background: var(--paper);
 	box-shadow: inset 0 1px 2px var(--shadow-sm-color);
 }
+/* The panes are on their way. Their row is kept, and nothing is drawn in it. */
+.ops-nav:empty {
+	visibility: hidden;
+}
 .ops-nav-item {
 	flex: 1 0 auto;
 	position: relative;
@@ -232,17 +236,22 @@
 	font-weight: 800;
 }
 .ops-nav-item.here {
+	anchor-name: --ops-nav-here;
 	color: color-mix(in srgb, var(--accent-ink) 70%, var(--ink));
 	font-weight: 800;
 }
-/* The chosen mark, painted in toggles.css. It stands behind every word in the
-   track, so it passes under the ones it crosses. */
+/* The chosen mark, painted in toggles.css. It is anchored to the chosen pane, so
+   it slides there from wherever it is, behind every word it crosses. */
 .ops-nav-thumb {
 	position: absolute;
-	inset: 0 auto 0 0;
+	position-anchor: --ops-nav-here;
+	top: anchor(top);
+	left: anchor(left);
 	z-index: -1;
-	width: 100%;
-	border-radius: inherit;
+	width: anchor-size(width);
+	height: anchor-size(height);
+	border-radius: calc(var(--radius-well) - var(--ops-nav-pad));
+	transition: left var(--motion-travel) var(--ease-travel), width var(--motion-travel) var(--ease-travel);
 }
 @media (hover: hover) {
 	.ops-nav-item:hover:not(.here) {
@@ -279,9 +288,9 @@ a.ops-nav-item:focus-visible {
 		order: 1;
 		flex: 1 0 100%;
 		margin-inline-start: 0;
+		min-height: calc(var(--control-h) + 2 * var(--ops-nav-pad) + 2px);
 	}
 	.ops-nav-item {
-		min-height: var(--control-h);
 		padding-inline: 4px;
 	}
 }
