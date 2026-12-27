@@ -3,6 +3,7 @@
 //! and the site relay examples.
 
 const std = @import("std");
+const commands = @import("commands.zig");
 const archives = @import("archives.zig");
 const mbedtls = @import("mbedtls.zig");
 const site_build = @import("site.zig");
@@ -160,7 +161,7 @@ pub fn addArchiveChecks(
     consumer_module.addIncludePath(b.path("include"));
     consumer_module.addCSourceFile(.{
         .file = b.path("test/c_abi/relay_static_link_test.c"),
-        .flags = &.{"-std=c11"},
+        .flags = &(commands.c_warnings ++ .{"-std=c11"}),
     });
     const consumer = b.addExecutable(.{
         .name = "relay-static-link-test",

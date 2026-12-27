@@ -156,9 +156,9 @@ export function useStageScene(args: StageSceneRefs): void {
 			// Test introspection: exposes the live viewport so probes
 			// can convert peer world coords to screen coords without
 			// re-implementing pixi-viewport's transform math.
-			(globalThis as unknown as { __ocvViewport?: Viewport })
-				.__ocvViewport = viewport;
+			globalThis.__ocvViewport = viewport;
 			cleanups.push(() => {
+				if (globalThis.__ocvViewport === viewport) globalThis.__ocvViewport = undefined;
 				if (viewportRef.current === viewport) {
 					viewportRef.current = null;
 				}

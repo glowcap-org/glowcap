@@ -31,8 +31,8 @@ async def main() -> None:
     lists = await board.lists()
     for lst in lists:
         print(f"{nick}: {lst.name}: {len(lst.tasks)} task(s)")
-        for task in lst.tasks:
-            print(f"  {task}")
+        for description in lst.tasks:
+            print(f"  {description}")
     watched = await watcher.changed()
     await watcher.stop()
     await board.leave()

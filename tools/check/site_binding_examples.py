@@ -48,14 +48,7 @@ def check_python() -> None:
         # the binding's own gate. This check reports snippet errors while still
         # reading the public inline annotations.
         subprocess.run(
-            [
-                "mypy",
-                "--ignore-missing-imports",
-                "--follow-imports=silent",
-                "--cache-dir",
-                str(Path(directory) / "mypy-cache"),
-                *generated,
-            ],
+            ["mypy", "--follow-imports=silent", "--cache-dir", str(Path(directory) / "mypy-cache"), *generated],
             cwd=ROOT,
             env=environment,
             check=True,

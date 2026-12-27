@@ -12,90 +12,11 @@
  * Setup: a dev server on the url (default :5173).
  */
 import type { Page } from "playwright";
-import { launchHeadless, openFreshPage } from "./support/headless.ts";
-
-type Pt = { id: string; sx: number; sy: number };
+import { launchHeadless, openFreshPage, type Pt, seekTo, selection, targets } from "./support/headless.ts";
 
 const outDir = Deno.args[0] ?? "/tmp/ocv-selection";
 const url = Deno.args[1] ?? "http://127.0.0.1:5173/";
 await Deno.mkdir(outDir, { recursive: true });
-
-/** Screen points for every node the stage draws and the midpoint of
- *  every session edge, read out of the live world through the
- *  viewport the stage publishes. Ends are here too: a session end
- *  nothing has attributed is drawn where a peer would be, and it is
- *  the member of a selection the panel has the most to be careful
- *  about. */
-function targets(
-	page: Page,
-): Promise<{ peers: Pt[]; sessions: Pt[]; ends: Pt[] }> {
-	return page.evaluate(() => {
-		type Peer = { peer: { id: string }; position?: { x: number; y: number } };
-		type End = {
-			endpoint: { id: string };
-			position?: { x: number; y: number };
-		};
-		type Session = {
-			session: { id: string };
-			endpoints: { a: string; b: string };
-		};
-		type VP = { toScreen: (x: number, y: number) => { x: number; y: number } };
-		type World = { with(...c: string[]): Iterable<unknown> };
-		const g = globalThis as unknown as {
-			__ocv?: {
-				engine?: {
-					world?: World;
-					queries?: { peers?: Iterable<Peer>; sessions?: Iterable<Session> };
-				};
-			};
-			__ocvViewport?: VP;
-		};
-		const q = g.__ocv?.engine?.queries;
-		const world = g.__ocv?.engine?.world;
-		const vp = g.__ocvViewport;
-		const peers: { id: string; sx: number; sy: number }[] = [];
-		const sessions: { id: string; sx: number; sy: number }[] = [];
-		const ends: { id: string; sx: number; sy: number }[] = [];
-		if (!q || !vp) return { peers, sessions, ends };
-		const byId = new Map<string, { x: number; y: number }>();
-		for (const p of q.peers ?? []) {
-			if (p.position) byId.set(p.peer.id, p.position);
-		}
-		for (const e of (world?.with("endpoint", "position") ?? []) as End[]) {
-			if (e.position) byId.set(e.endpoint.id, e.position);
-		}
-		for (const p of q.peers ?? []) {
-			if (!p.position) continue;
-			const s = vp.toScreen(p.position.x, p.position.y);
-			peers.push({ id: p.peer.id, sx: s.x, sy: s.y });
-		}
-		for (const e of (world?.with("endpoint", "position") ?? []) as End[]) {
-			if (!e.position) continue;
-			const s = vp.toScreen(e.position.x, e.position.y);
-			ends.push({ id: e.endpoint.id, sx: s.x, sy: s.y });
-		}
-		for (const sess of q.sessions ?? []) {
-			const a = byId.get(sess.endpoints.a);
-			const b = byId.get(sess.endpoints.b);
-			if (!a || !b) continue;
-			const s = vp.toScreen((a.x + b.x) / 2, (a.y + b.y) / 2);
-			sessions.push({ id: sess.session.id, sx: s.x, sy: s.y });
-		}
-		return { peers, sessions, ends };
-	});
-}
-
-/** Park the playhead, so the shots catch a moment where something is
- *  on stage and something is not. */
-async function seekTo(page: Page, t: number) {
-	await page.evaluate((ms) => {
-		const g = globalThis as unknown as {
-			__ocv?: { engine?: { enqueue(cmd: unknown): void } };
-		};
-		g.__ocv?.engine?.enqueue({ kind: "seekTo", t: ms });
-	}, t);
-	await page.waitForTimeout(300);
-}
 
 async function clickAt(page: Page, at: Pt | undefined, shift = false) {
 	if (!at) return;
@@ -106,16 +27,6 @@ async function clickAt(page: Page, at: Pt | undefined, shift = false) {
 	await page.mouse.up({ button: "left" });
 	if (shift) await page.keyboard.up("Shift");
 	await page.waitForTimeout(150);
-}
-
-function selection(page: Page): Promise<string[]> {
-	return page.evaluate(() => {
-		const g = globalThis as unknown as {
-			__ocv?: { selection?: { selection?: Iterable<string> } };
-		};
-		const set = g.__ocv?.selection?.selection;
-		return set ? [...set] : [];
-	});
 }
 
 async function blur(page: Page) {

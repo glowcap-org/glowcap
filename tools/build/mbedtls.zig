@@ -2,6 +2,7 @@
 //! and compiled source inventory. `relay_tls.zig` builds the relay on it.
 
 const std = @import("std");
+const commands = @import("commands.zig");
 const execution = @import("execution.zig");
 
 const tls_sources = [_][]const u8{
@@ -135,7 +136,7 @@ pub const Dependency = struct {
         addSources(module, self.source, true);
         module.addCSourceFile(.{
             .file = b.path("test/support/mbedtls_allocation_probe.c"),
-            .flags = &.{"-std=c11"},
+            .flags = &(commands.c_warnings ++ .{"-std=c11"}),
         });
     }
 

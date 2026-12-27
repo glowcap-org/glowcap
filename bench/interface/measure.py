@@ -78,7 +78,9 @@ def environment():
     memory = "unavailable"
     if Path("/proc/cpuinfo").exists():
         cpu = cpu_details(Path("/proc/cpuinfo").read_text())
-        memory = re.search(r"MemTotal:\s*(.*)", Path("/proc/meminfo").read_text())[1]
+        match = re.search(r"MemTotal:\s*(.*)", Path("/proc/meminfo").read_text())
+        if match:
+            memory = match[1]
     return dict(
         revision=command("git", "rev-parse", "HEAD"),
         dirty=bool(command("git", "status", "--porcelain")),
@@ -120,7 +122,7 @@ def inventory():
             continue
         source = path.read_text()
         masked = without_literals(source)
-        test_lines = set()
+        test_lines: set[int] = set()
         # Embedded tests are reported separately. Helpers outside these blocks
         # remain in source overhead, so the implementation count is conservative.
         for match in re.finditer(r"(?m)^test\s*\{", masked):

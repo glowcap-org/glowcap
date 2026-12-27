@@ -28,13 +28,15 @@ interface Signal {
 	candidate?: RTCIceCandidateInit;
 }
 
+type Verdict = { ok: boolean; reason?: string };
+
 // Declared as globals rather than on `Window`, because this module reaches them
 // through `globalThis`: in a page the two are the same object, but only a `var`
 // in the global scope is visible on `globalThis`'s type.
 declare global {
 	var harnessSignal: (line: string) => void;
 	var applySignal: (line: string) => Promise<void>;
-	var __verdict: Promise<{ ok: boolean; reason?: string }>;
+	var __verdict: Promise<Verdict>;
 }
 
 const status = (s: string): void => {
@@ -42,11 +44,10 @@ const status = (s: string): void => {
 	if (el) el.textContent = s;
 };
 
-let resolveVerdict!: (v: { ok: boolean; reason?: string }) => void;
-globalThis.__verdict = new Promise((res) => (resolveVerdict = res));
+const { promise: verdict, resolve: resolveVerdict } = Promise.withResolvers<Verdict>();
+globalThis.__verdict = verdict;
 
-let resolveIdentity!: (designator: string) => void;
-const identity = new Promise<string>((res) => (resolveIdentity = res));
+const { promise: identity, resolve: resolveIdentity } = Promise.withResolvers<string>();
 
 // Register a buffering `applySignal` synchronously, before `init` resolves: the
 // answerer announces its identity first, so a line delivered before the peer is

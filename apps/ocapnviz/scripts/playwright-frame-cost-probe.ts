@@ -39,6 +39,7 @@
  * observation list stable enough for that to be possible.
  */
 import { chromium } from "playwright";
+import { measureFrames } from "./frame-profile.ts";
 
 const url = Deno.args[0] ?? "http://127.0.0.1:5173/";
 const feed = Deno.args[1] ?? "-";
@@ -67,8 +68,9 @@ await page.waitForTimeout(1200);
 
 if (feed === "-") {
 	await page.evaluate(() => {
-		// deno-lint-ignore no-explicit-any
-		(globalThis as any).__ocv?.engine?.clock?.play();
+		const engine = globalThis.__ocv?.engine;
+		if (!engine) throw new Error("No visualization engine on this page");
+		engine.clock.play();
 	});
 	await page.waitForTimeout(500);
 } else {
@@ -91,44 +93,21 @@ if (throttle > 1) {
 	await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
 }
 
-await page.evaluate(() => {
-	// deno-lint-ignore no-explicit-any
-	const g = globalThis as any;
-	const eng = g.__ocv?.engine;
-	g.__samples = [];
-	let last = performance.now();
-	const tick = () => {
-		const now = performance.now();
-		g.__samples.push({ dt: now - last, t: eng?.clock?.t ?? 0 });
-		last = now;
-		g.__rafId = requestAnimationFrame(tick);
-	};
-	g.__rafId = requestAnimationFrame(tick);
-});
-
-await cdp.send("Profiler.start");
-await page.waitForTimeout(seconds * 1000);
-// deno-lint-ignore no-explicit-any
-const { profile } = await cdp.send("Profiler.stop") as { profile: any };
-
+const { samples, nodes, windowMs, inclusive } = await measureFrames(page, cdp, seconds, false);
 const out = await page.evaluate(() => {
-	// deno-lint-ignore no-explicit-any
-	const g = globalThis as any;
-	cancelAnimationFrame(g.__rafId);
-	const doc = g.__ocv?.engine?.doc;
+	const doc = globalThis.__ocv?.engine?.doc;
 	return {
-		samples: g.__samples as { dt: number; t: number }[],
 		peers: Object.keys(doc?.entities?.peers ?? {}).length,
 		sessions: Object.keys(doc?.entities?.sessions ?? {}).length,
 		messages: Object.keys(doc?.entities?.messages ?? {}).length,
 		observations: (doc?.recording?.sources ?? []).reduce(
-			(n: number, s: { observations: unknown[] }) => n + s.observations.length,
+			(n, s) => n + s.observations.length,
 			0,
 		),
 	};
 });
 
-const frames = out.samples.map((s) => s.dt);
+const frames = samples.map((s) => s.dt);
 const sorted = [...frames].sort((a, b) => a - b);
 const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
 const median = (xs: number[]) => {
@@ -162,8 +141,8 @@ console.log(
 );
 
 const advance: number[] = [];
-for (let i = 1; i < out.samples.length; i++) {
-	advance.push(out.samples[i]!.t - out.samples[i - 1]!.t);
+for (let i = 1; i < samples.length; i++) {
+	advance.push(samples[i]!.t - samples[i - 1]!.t);
 }
 const evenMedian = median(advance);
 console.log(`\n=== PLAYBACK ADVANCE PER FRAME ===`);
@@ -173,29 +152,6 @@ console.log(
 		`frames that advanced past double: ${advance.filter((d) => d > 2 * evenMedian).length}`,
 );
 
-// deno-lint-ignore no-explicit-any
-const nodes: any[] = profile.nodes;
-const selfTicks = new Map<number, number>();
-for (const s of profile.samples as number[]) {
-	selfTicks.set(s, (selfTicks.get(s) ?? 0) + 1);
-}
-const windowMs = (profile.endTime - profile.startTime) / 1000;
-const msPerTick = windowMs / Math.max(1, (profile.samples as number[]).length);
-const childrenOf = new Map<number, number[]>();
-for (const n of nodes) childrenOf.set(n.id, n.children ?? []);
-const inclusive = (id: number): number => {
-	let ticks = 0;
-	const stack = [id];
-	const seen = new Set<number>();
-	while (stack.length > 0) {
-		const cur = stack.pop()!;
-		if (seen.has(cur)) continue;
-		seen.add(cur);
-		ticks += selfTicks.get(cur) ?? 0;
-		for (const c of childrenOf.get(cur) ?? []) stack.push(c);
-	}
-	return ticks * msPerTick;
-};
 const byName = new Map<string, number>();
 for (const n of nodes) {
 	const fn = n.callFrame.functionName;

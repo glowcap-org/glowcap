@@ -310,9 +310,10 @@ function adoptableRoomConv(
 	name: string,
 	identity: RoomIdentity | undefined,
 ): RoomConv | null {
-	const rooms = [...projection.get().convs.values()].filter(
-		(conv): conv is RoomConv => conv.type === "room" && conv.dir === dir,
-	);
+	const rooms: RoomConv[] = [];
+	for (const conv of projection.get().convs.values()) {
+		if (conv.type === "room" && conv.dir === dir) rooms.push(conv);
+	}
 	if (identity?.persistId != null) {
 		const byPersist = rooms.find((conv) => conv.persistId === identity.persistId);
 		if (byPersist != null) return byPersist;
@@ -400,9 +401,11 @@ export function ensureDirectory(projection: PageProjection, dir: DirId): Directo
  * and completes. A private room's id is a label, not a name anyone can find
  * the room by, so it is not among them. */
 export function listedRoomsOn(convs: ReadonlyMap<string, Conv>, dir: DirId): RoomConv[] {
-	return [...convs.values()].filter((conv): conv is RoomConv =>
-		conv.type === "room" && conv.dir === dir && roomIsListed(conv.policy)
-	);
+	const rooms: RoomConv[] = [];
+	for (const conv of convs.values()) {
+		if (conv.type === "room" && conv.dir === dir && roomIsListed(conv.policy)) rooms.push(conv);
+	}
+	return rooms;
 }
 
 /** The directories this tab holds with nothing open on them.

@@ -32,7 +32,7 @@ interface RoomMembershipAnswer {
  * malformed answer is refused without effect: every capability it carried is
  * released on `session` first, so a misbehaving room cannot leave imports
  * retained by a client that never accepted them. */
-export function readMembershipAnswer(session: Session, answer: unknown): RoomMembershipAnswer {
+export function readMembershipAnswer(session: Session, answer: Argument): RoomMembershipAnswer {
 	const facet = (value: unknown): value is Ref | null => value === null || value instanceof Ref;
 	if (
 		!Array.isArray(answer) || answer.length !== 4 || !(answer[0] instanceof Ref) ||
@@ -40,7 +40,7 @@ export function readMembershipAnswer(session: Session, answer: unknown): RoomMem
 	) {
 		throwAfterReleasingCapabilities(
 			session,
-			[answer as Argument],
+			[answer],
 			new Error("the room answered subscribe without one membership capability"),
 		);
 	}

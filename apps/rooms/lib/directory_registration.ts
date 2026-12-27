@@ -5,7 +5,7 @@ import { ask } from "./ask.ts";
 import { claimCapabilityWithin } from "./capability_cleanup.ts";
 import { parseRegistrationId } from "./directory_publications.ts";
 import { REQUEST_TIMEOUT_MS } from "./limits.ts";
-import { releaseUnclaimedCapabilityArguments } from "./argument_custody.ts";
+import { releaseUnclaimedCapabilityArguments, throwAfterReleasingCapabilities } from "./argument_custody.ts";
 import {
 	DIRECT_REQUESTED,
 	MEMBER_REGISTRATION,
@@ -98,12 +98,7 @@ export class DirectoryRegistration {
 							registrationId = parseRegistrationId(reply[1], `register("${nick}")`);
 							return reply[2];
 						} catch (error) {
-							releaseUnclaimedCapabilityArguments(
-								this.#session,
-								[reply],
-								"the invalid registration result could not return its capabilities",
-							);
-							throw error;
+							return throwAfterReleasingCapabilities(this.#session, [reply], error);
 						}
 					},
 					async (error) => {

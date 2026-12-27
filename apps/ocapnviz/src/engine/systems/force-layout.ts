@@ -341,7 +341,7 @@ export function forceFootprints(
 		for (let i = 0; i < nodes.length; i++) {
 			const a = nodes[i]!;
 			const ba = mine[i]!;
-			const aFixed = a.fx !== undefined && a.fx !== null;
+			const aFixed = a.fx != null;
 			// d3 integrates position as x + vx, so separate where the nodes are
 			// about to be rather than where they were. The same prediction
 			// `forceCollide` makes, and what keeps the push from oscillating.
@@ -349,7 +349,7 @@ export function forceFootprints(
 			const ay = (a.y ?? 0) + (a.vy ?? 0);
 			for (let j = i + 1; j < nodes.length; j++) {
 				const b = nodes[j]!;
-				const bFixed = b.fx !== undefined && b.fx !== null;
+				const bFixed = b.fx != null;
 				if (aFixed && bFixed) continue;
 				const bb = mine[j]!;
 				const bx = (b.x ?? 0) + (b.vx ?? 0);

@@ -21,120 +21,31 @@
  * Usage: playwright-picker-labels-probe.ts <out-dir> [url]
  * Setup: a dev server on the url (default :5173).
  */
+import { sessionEndpoint } from "../src/schema/session-end.ts";
+import type { BuilderIntent as Intent } from "../src/engine/intents.ts";
 import type { Locator, Page } from "playwright";
-import { launchHeadless, openFreshPage } from "./support/headless.ts";
+import { launchHeadless, openFreshPage, type Pt, seekTo, selection, targets } from "./support/headless.ts";
 
 const outDir = Deno.args[0] ?? "/tmp/ocv-picker-labels";
 const url = Deno.args[1] ?? "http://127.0.0.1:5173/";
 await Deno.mkdir(outDir, { recursive: true });
 
-type Pt = { id: string; sx: number; sy: number };
-
-/** Where the stage is drawing each peer, session, and in-flight message
- *  right now, in screen coordinates, so a click can land on one. */
-function targets(
-	page: Page,
-): Promise<{ peers: Pt[]; sessions: Pt[]; messages: Pt[] }> {
-	return page.evaluate(() => {
-		type Peer = { peer: { id: string }; position?: { x: number; y: number } };
-		type Session = {
-			session: { id: string };
-			endpoints: { a: string; b: string };
-		};
-		type Msg = {
-			messageInFlight: { id: string };
-			position?: { x: number; y: number };
-		};
-		type VP = { toScreen: (x: number, y: number) => { x: number; y: number } };
-		type World = { with(...c: string[]): Iterable<unknown> };
-		const g = globalThis as unknown as {
-			__ocv?: {
-				engine?: {
-					world?: World;
-					queries?: { peers?: Iterable<Peer>; sessions?: Iterable<Session> };
-				};
-			};
-			__ocvViewport?: VP;
-		};
-		const q = g.__ocv?.engine?.queries;
-		const world = g.__ocv?.engine?.world;
-		const vp = g.__ocvViewport;
-		const peers: Pt[] = [];
-		const sessions: Pt[] = [];
-		const messages: Pt[] = [];
-		if (!q || !vp) return { peers, sessions, messages };
-		const byId = new Map<string, { x: number; y: number }>();
-		for (const p of q.peers ?? []) {
-			if (p.position) {
-				byId.set(p.peer.id, p.position);
-				const s = vp.toScreen(p.position.x, p.position.y);
-				peers.push({ id: p.peer.id, sx: s.x, sy: s.y });
-			}
-		}
-		for (const sess of q.sessions ?? []) {
-			const a = byId.get(sess.endpoints.a);
-			const b = byId.get(sess.endpoints.b);
-			if (!a || !b) continue;
-			const s = vp.toScreen((a.x + b.x) / 2, (a.y + b.y) / 2);
-			sessions.push({ id: sess.session.id, sx: s.x, sy: s.y });
-		}
-		for (
-			const m of (world?.with("messageInFlight", "position") ?? []) as Msg[]
-		) {
-			if (!m.position) continue;
-			const s = vp.toScreen(m.position.x, m.position.y);
-			messages.push({ id: m.messageInFlight.id, sx: s.x, sy: s.y });
-		}
-		return { peers, sessions, messages };
-	});
-}
-
-type Intent = Record<string, unknown>;
-
 /** Author into the loaded document, the way the Build tools do. */
 function dispatch(page: Page, intent: Intent): Promise<string | undefined> {
 	return page.evaluate((i) => {
-		const g = globalThis as unknown as {
-			__ocv?: { engine?: { dispatch(intent: unknown): string | undefined } };
-		};
-		return g.__ocv?.engine?.dispatch(i);
+		const engine = globalThis.__ocv?.engine;
+		if (!engine) throw new Error("No visualization engine on this page");
+		return engine.dispatch(i);
 	}, intent);
 }
 
 function peerIds(page: Page): Promise<{ id: string; label: string }[]> {
 	return page.evaluate(() => {
-		const g = globalThis as unknown as {
-			__ocv?: {
-				engine?: {
-					doc?: { entities?: { peers?: Record<string, { label?: string }> } };
-				};
-			};
-		};
-		const peers = g.__ocv?.engine?.doc?.entities?.peers ?? {};
+		const peers = globalThis.__ocv?.engine?.doc?.entities?.peers ?? {};
 		return Object.entries(peers).map(([id, def]) => ({
 			id,
 			label: def.label ?? id,
 		}));
-	});
-}
-
-async function seekTo(page: Page, t: number) {
-	await page.evaluate((ms) => {
-		const g = globalThis as unknown as {
-			__ocv?: { engine?: { enqueue(cmd: unknown): void } };
-		};
-		g.__ocv?.engine?.enqueue({ kind: "seekTo", t: ms });
-	}, t);
-	await page.waitForTimeout(300);
-}
-
-function selection(page: Page): Promise<string[]> {
-	return page.evaluate(() => {
-		const g = globalThis as unknown as {
-			__ocv?: { selection?: { selection?: Iterable<string> } };
-		};
-		const set = g.__ocv?.selection?.selection;
-		return set ? [...set] : [];
 	});
 }
 
@@ -231,11 +142,12 @@ for (const peer of [first, second]) {
 await seekTo(page, 400);
 const extra = await dispatch(page, {
 	kind: "open-session",
-	a: { peer: first.id, attributedBy: "session-key-attestation" },
-	b: { peer: second.id, attributedBy: "session-key-attestation" },
+	a: sessionEndpoint({ peer: first.id, attributedBy: "viewer-correlated" }),
+	b: sessionEndpoint({ peer: second.id, attributedBy: "viewer-correlated" }),
 	codec: "syrup",
 	captpVersion: "v1_0",
 });
+if (!extra) throw new Error("The probe could not open a second session");
 console.log(`authored: "alice" on ${first.id} and ${second.id}`);
 console.log(`authored: second session ${extra} between them`);
 await page.waitForTimeout(400);
@@ -258,7 +170,7 @@ if (sessionId) {
 		sessionId,
 		property: "a",
 		t: 600,
-		value: { peer: first.id, attributedBy: "session-key-attestation" },
+		value: { peer: first.id, attributedBy: "viewer-correlated" },
 	});
 	await page.waitForTimeout(300);
 	await shootPicker(

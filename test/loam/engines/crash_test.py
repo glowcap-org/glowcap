@@ -23,6 +23,7 @@ def interrupt(probe, mode, directory, scenario):
     child = subprocess.Popen(
         [probe, mode, directory, *scenario], cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
     )
+    assert child.stderr is not None  # stderr=PIPE
     try:
         ready, _, _ = select.select([child.stderr], [], [], 5)
         if not ready or os.read(child.stderr.fileno(), 4096) != b"READY\n":

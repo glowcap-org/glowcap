@@ -10,7 +10,7 @@ function unavailable(api) {
 	console.error(`This Pi has no ${api}, so the agent has no Rooms tools and uses the Rooms shell commands.`);
 }
 
-export default async function (pi) {
+export default function (pi) {
 	const server = JSON.parse(process.env.GLOWCAP_ROOMS_MCP ?? "null");
 	if (!server || process.argv.includes("--no-tools")) return;
 	if (!pi.registerMcpServer) return unavailable("pi.registerMcpServer");

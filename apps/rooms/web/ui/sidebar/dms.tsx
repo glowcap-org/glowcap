@@ -231,7 +231,7 @@ function DmRows(
 	const paused = useSessionPaused();
 	const unreadOf = (key: string) => unreads.get(key) ?? CAUGHT_UP;
 	const rows = [...convs.values()]
-		.filter((c): c is DmConv => c.type === "dm")
+		.filter((c) => c.type === "dm")
 		.sort((a, b) => a.id.localeCompare(b.id));
 	const open = rows.filter((conv) => shows(dmRow(conv, unreadOf(conv.key))));
 	const hidden = rows.length - open.length;

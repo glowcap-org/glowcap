@@ -86,7 +86,7 @@ for prefix in "${prefixes[@]}"; do
 done
 
 mkdir -p -- "$OUTPUT"
-TAR_OPTIONS= tar --no-same-owner --no-same-permissions -xjf "$tarball_path" \
+TAR_OPTIONS="" tar --no-same-owner --no-same-permissions -xjf "$tarball_path" \
 	-C "$OUTPUT" --strip-components=1 \
 	"$ROOT/LICENSE" \
 	"${prefixes[@]}"

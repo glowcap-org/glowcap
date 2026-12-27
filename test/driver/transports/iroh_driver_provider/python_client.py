@@ -28,6 +28,7 @@ from client_gate import fail, ignore_port_args, insert_bindings_path
 
 insert_bindings_path()
 
+from glowcap import Argument  # noqa: E402
 from glowcap._ffi_host import _host as _host_ffi  # noqa: E402
 from glowcap._loop import DriverLoop  # noqa: E402
 from glowcap.iroh import IrohConfig, Reachability, adopt_loop_provider, listen, locator  # noqa: E402
@@ -37,7 +38,7 @@ GREETING = "hello through the Python iroh transport"
 ignore_port_args("python-iroh-driver-provider")
 
 
-def _greeter(verb: str, args: list):
+def _greeter(verb: str | None, args: list[Argument]):
     if verb == "greet":
         return GREETING
     return None

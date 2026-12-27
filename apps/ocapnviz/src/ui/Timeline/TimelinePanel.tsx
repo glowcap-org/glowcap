@@ -14,6 +14,7 @@
  * doc keeps the user's zoom).
  */
 
+import { inspection } from "../../inspection.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { MoveIntent, MoveSpanIntent } from "../../engine/authoring/moves.ts";
 import type { Engine } from "../../engine/engine.ts";
@@ -267,11 +268,8 @@ export function TimelinePanel(
 	// `__ocv.timelineView` so probes can verify gutter-resize and
 	// other view edits without re-implementing React internals.
 	useEffect(() => {
-		const g = globalThis as unknown as {
-			__ocv?: Record<string, unknown>;
-		};
-		if (!g.__ocv) g.__ocv = {};
-		g.__ocv.timelineView = view;
+		const inspect = inspection();
+		inspect.timelineView = view;
 	}, [view]);
 
 	// Hover-ghost t lifted up so Overview and Scrubber share one t.

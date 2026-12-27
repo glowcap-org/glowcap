@@ -355,14 +355,8 @@ export class DirectMessage {
 	/** Deliver one direct message to the peer. There is no sender argument (see
 	 * `offerInbox` in `protocol.ts`). Carries the reply inbox when this line has
 	 * one, so the member can answer. */
-	async say(text: string): Promise<PostedLine | null> {
-		const args: Argument[] = this.#replyInbox ? [text, this.#replyInbox] : [text];
-		const line = await ask(this.#session, this.#target(), DM, args, "they did not answer the message");
-		// The peer answers with a handle to this line when it is one that can be
-		// changed, the direct sibling of the reference a room's `post` answers, and
-		// a `PostedLine` holds it the same way. A peer may grant no editing
-		// authority, in which case the line is just said.
-		return line instanceof Ref ? new PostedLine(this.#session, line) : null;
+	say(text: string): Promise<PostedLine | null> {
+		return this.sendFiles([], text);
 	}
 
 	/** Hand this peer a room, over this line.
@@ -430,7 +424,9 @@ export class DirectMessage {
 	async sendFiles(sources: AttachmentSource[], text = ""): Promise<PostedLine | null> {
 		const args: Argument[] = this.#replyInbox ? [text, this.#replyInbox] : [text];
 		const line = await sendWithAttachments(this.#session, this.#target(), DM, args, sources);
-		return line instanceof Ref ? new PostedLine(this.#session, line) : null;
+		if (line == null) return null;
+		if (line instanceof Ref) return new PostedLine(this.#session, line);
+		return refuseCapabilityArguments(this.#session, [line], "the direct inbox returned an invalid line capability");
 	}
 
 	/** Pull one file received on this line. */

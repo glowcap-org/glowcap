@@ -30,10 +30,8 @@ Deno.test("disconnect retires setup once during enliven or subscribe; transferre
 			for (
 				const cleanupFailure of phase === "transferred" ? [null] : [null, new Error("setup retirement failed")]
 			) {
-				let entered!: () => void;
-				const waiting = new Promise<void>((resolve) => entered = resolve);
-				let end!: () => void;
-				const closed = new Promise<void>((resolve) => end = resolve);
+				const { promise: waiting, resolve: entered } = Promise.withResolvers<void>();
+				const { promise: closed, resolve: end } = Promise.withResolvers<void>();
 				let closes = 0;
 				current = {
 					serve: () => closed,

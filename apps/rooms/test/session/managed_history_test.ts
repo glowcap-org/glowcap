@@ -18,15 +18,6 @@ type ArchivePage = {
 };
 const empty: ArchivePage = { next: "0", more: false, records: [] };
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-function deferred<T>() {
-	let resolve!: (value: T) => void;
-	let reject!: (error: unknown) => void;
-	const promise = new Promise<T>((done, fail) => {
-		resolve = done;
-		reject = fail;
-	});
-	return { promise, resolve, reject };
-}
 function fixture(read: (filter: { conversation: string }) => Promise<ArchivePage>) {
 	const page = new RoomsPage();
 	const current: WorkspaceSnapshot = {
@@ -146,8 +137,8 @@ Deno.test("managed empty peer archive settles without a conversation to hydrate"
 });
 
 Deno.test("a stale archive read cannot report the replacement connected", async () => {
-	const old = deferred<ArchivePage>();
-	const replacement = deferred<ArchivePage>();
+	const old = Promise.withResolvers<ArchivePage>();
+	const replacement = Promise.withResolvers<ArchivePage>();
 	let reads = 0;
 	const f = await fixture(() => ++reads === 1 ? old.promise : replacement.promise);
 	f.current.intent.archive = "old";
@@ -178,7 +169,7 @@ Deno.test("a stale archive read cannot report the replacement connected", async 
 });
 
 Deno.test("managed history reports loading and refusal per conversation, continues siblings and retries", async () => {
-	const blocked = deferred<ArchivePage>();
+	const blocked = Promise.withResolvers<ArchivePage>();
 	let calls = 0;
 	let fail = true;
 	const f = await fixture((filter) => {
@@ -226,7 +217,7 @@ Deno.test("managed history reports loading and refusal per conversation, continu
 
 for (const outcome of ["success", "refusal"] as const) {
 	Deno.test(`managed late history ${outcome} cannot enter a replacement under the same store key`, async () => {
-		const blocked = deferred<ArchivePage>();
+		const blocked = Promise.withResolvers<ArchivePage>();
 		let calls = 0;
 		const f = await fixture(() => ++calls === 1 ? blocked.promise : Promise.resolve(empty));
 		const old = f.add("reused", "old room");
@@ -336,7 +327,7 @@ Deno.test("managed history refuses an empty continuation and leaves explicit ret
 });
 
 Deno.test("managed archive status belongs to the session and requires a successful read", async () => {
-	const blocked = deferred<ArchivePage>();
+	const blocked = Promise.withResolvers<ArchivePage>();
 	let first = true;
 	const f = fixture(() => first ? blocked.promise : Promise.resolve(empty));
 	f.add("room");
@@ -372,8 +363,8 @@ Deno.test("managed archive status belongs to the session and requires a successf
 });
 
 Deno.test("archive shutdown fences late reads and ignores replaced or unpermitted selection", async () => {
-	const old = deferred<ArchivePage>();
-	const next = deferred<ArchivePage>();
+	const old = Promise.withResolvers<ArchivePage>();
+	const next = Promise.withResolvers<ArchivePage>();
 	let reads = 0;
 	const f = fixture(() => ++reads === 1 ? old.promise : next.promise);
 	f.add("room");

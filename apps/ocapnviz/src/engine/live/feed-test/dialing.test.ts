@@ -45,8 +45,7 @@ function controlledFactory(): {
 	const peers: ControlledPeer[] = [];
 	const records: Array<(line: string) => void> = [];
 	const factory: LivePeerFactory = (_ref, onRecord) => {
-		let finish!: () => void;
-		const closed = new Promise<void>((resolve) => finish = resolve);
+		const { promise: closed, resolve: finish } = Promise.withResolvers<void>();
 		const control: ControlledPeer = { closeCount: 0, finish };
 		peers.push(control);
 		records.push(onRecord);
@@ -89,14 +88,10 @@ Deno.test("a retirement that fails after disconnect reaches the error listeners"
 
 Deno.test("a faulted drop is reported once with reconnect as its recovery; a clean close is not", async () => {
 	for (const failure of [new Error("WebSocket closed abnormally (code 1006)"), null]) {
-		let end!: () => void;
-		let fail!: (cause: unknown) => void;
+		const { promise: closed, resolve: end, reject: fail } = Promise.withResolvers<void>();
 		const factory: LivePeerFactory = () =>
 			Promise.resolve({
-				closed: new Promise<void>((resolve, reject) => {
-					end = resolve;
-					fail = reject;
-				}),
+				closed,
 				close: () => Promise.resolve(),
 			});
 		const feed = new LiveFeed(
@@ -384,18 +379,15 @@ Deno.test({
 				__OCV_GLOWCAP_WEB_LOADER?: () => Promise<GlowcapWebModule>;
 			}).__OCV_GLOWCAP_WEB_LOADER = () => import(webModuleName) as unknown as Promise<GlowcapWebModule>;
 
-			let connected!: () => void;
-			const didConnect = new Promise<void>((resolve) => connected = resolve);
+			const { promise: didConnect, resolve: connected } = Promise.withResolvers<void>();
 			feed = new LiveFeed(ready.sturdyref);
-			let fail!: (cause: unknown) => void;
-			const didFail = new Promise<never>((_, reject) => fail = reject);
+			const { promise: didFail, reject: fail } = Promise.withResolvers<never>();
 			feed.onError((error) => fail(error.cause ?? new Error(error.detail)));
 			feed.onConnectionChange((value) => {
 				if (value === "connected") connected();
 			});
 			const received: TimelineEvent[] = [];
-			let sawSession!: () => void;
-			const didReceive = new Promise<void>((resolve) => sawSession = resolve);
+			const { promise: didReceive, resolve: sawSession } = Promise.withResolvers<void>();
 			feed.subscribe((event) => {
 				received.push(event);
 				if (event.kind === "session-opened") sawSession();

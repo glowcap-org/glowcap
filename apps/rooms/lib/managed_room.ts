@@ -1,7 +1,8 @@
 // Two-stage managed-room creation and its capability-occurrence ownership.
 
-import { Ref, retainCleanupFailures, type Session } from "@glowcap/runtime";
-import { ask } from "./ask.ts";
+import { Ref, retainCleanupFailures } from "@glowcap/runtime";
+import { refuseCapabilityArguments } from "./argument_custody.ts";
+import { ask, askWithCapabilities, type RequestSession } from "./ask.ts";
 import { parseRoomsSturdyref } from "./locator.ts";
 import { isManagedRoomId, newManagedRoomId } from "./limits.ts";
 import { OPEN_MANAGED, ROOM_AUTHORITIES } from "./protocol.ts";
@@ -14,7 +15,7 @@ interface ManagedRoomAnswer {
 }
 
 export async function openManagedRoom(
-	session: Session,
+	session: RequestSession,
 	directory: Ref,
 	name: string,
 	options: { policy?: RoomPolicy; roomId?: string } = {},
@@ -24,7 +25,7 @@ export async function openManagedRoom(
 	if (!isManagedRoomId(roomId)) {
 		throw new Error("a managed room id is invalid");
 	}
-	const answer = await ask(
+	const answer = await askWithCapabilities(
 		session,
 		directory,
 		OPEN_MANAGED,
@@ -32,35 +33,34 @@ export async function openManagedRoom(
 		`the directory did not answer opening managed room "${name}"`,
 	);
 	if (!Array.isArray(answer) || answer.length !== 2 || !(answer[0] instanceof Ref) || !(answer[1] instanceof Ref)) {
-		throw new Error("the directory answered managed room creation without room and bootstrap capabilities");
+		refuseCapabilityArguments(
+			session,
+			[answer],
+			"the directory answered managed room creation without room and bootstrap capabilities",
+		);
 	}
 	const room = answer[0];
 	const bootstrap = answer[1];
-	let authority: unknown;
+	let roomLink: string;
+	let managerLink: string;
 	try {
-		authority = await ask(
+		const authority = await ask(
 			session,
 			bootstrap,
 			ROOM_AUTHORITIES,
 			[],
 			"the room manager bootstrap did not answer its authorities",
 		);
-	} catch (error) {
-		await retainCleanupFailures(error, [() => session.release(bootstrap), () => session.release(room)]);
-		throw error;
-	}
-	if (
-		!Array.isArray(authority) || authority.length !== 2 || typeof authority[0] !== "string" ||
-		authority[0] === "" || typeof authority[1] !== "string" || authority[1] === ""
-	) {
-		const error = new Error("the room manager bootstrap answered incomplete authority");
-		await retainCleanupFailures(error, [() => session.release(bootstrap), () => session.release(room)]);
-		throw error;
-	}
-	try {
 		if (
-			parseRoomsSturdyref(authority[0]).swissnum.length === 0 ||
-			parseRoomsSturdyref(authority[1]).swissnum.length === 0
+			!Array.isArray(authority) || authority.length !== 2 || typeof authority[0] !== "string" ||
+			authority[0] === "" || typeof authority[1] !== "string" || authority[1] === ""
+		) {
+			throw new Error("the room manager bootstrap answered incomplete authority");
+		}
+		[roomLink, managerLink] = authority;
+		if (
+			parseRoomsSturdyref(roomLink).swissnum.length === 0 ||
+			parseRoomsSturdyref(managerLink).swissnum.length === 0
 		) throw new Error("the room manager bootstrap answered empty authority");
 	} catch (error) {
 		await retainCleanupFailures(error, [() => session.release(bootstrap), () => session.release(room)]);
@@ -74,5 +74,5 @@ export async function openManagedRoom(
 		await retainCleanupFailures(error, [() => session.release(room)]);
 		throw error;
 	}
-	return { room, roomLink: authority[0], managerLink: authority[1] };
+	return { room, roomLink, managerLink };
 }
