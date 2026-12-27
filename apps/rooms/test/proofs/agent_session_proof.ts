@@ -403,8 +403,7 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await answer.waitFor();
 			const before = await botRoom(workspace);
 			const locatorUrl = "http://127.0.0.1:" + port + "/locator";
-			let release!: () => void;
-			const held = new Promise<void>((resolve) => release = resolve);
+			const { promise: held, resolve: release } = Promise.withResolvers<void>();
 			let gets = 0;
 			const holdLocator = async (route: Route) => {
 				if (route.request().method() === "GET") {

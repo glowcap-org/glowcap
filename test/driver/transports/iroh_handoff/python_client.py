@@ -38,7 +38,7 @@ from client_gate import fail, ignore_port_args, insert_bindings_path
 
 insert_bindings_path()
 
-from glowcap import HINT_DIRECT_ADDRESSES, TRANSPORT_IROH, Locator, Ref, Runtime, format_peer_uri  # noqa: E402
+from glowcap import HINT_DIRECT_ADDRESSES, TRANSPORT_IROH, Argument, Locator, Ref, Runtime, format_peer_uri  # noqa: E402
 from glowcap.iroh import IrohConfig, Reachability, listen, provider  # noqa: E402
 
 NAME = "python-iroh-carol"
@@ -67,10 +67,12 @@ async def dialable(server) -> tuple[str, str]:
     raise AssertionError  # unreachable
 
 
-def greeter(verb: str, args: list):
+def greeter(verb: str | None, args: list[Argument]):
     """The published actor: answer ``greet`` by echoing the caller's name."""
     if verb == "greet":
         name = args[0] if args else ""
+        if not isinstance(name, str):
+            raise ValueError("greet expects a text name")
         return f"hello {name} over iroh handoff"
     return None
 
@@ -96,7 +98,7 @@ async def run() -> None:
     # location (id + direct-addresses) as the give's exporter location.
     to_exporter.set_exporter_locator(Locator("iroh", exporter_id, {HINT_DIRECT_ADDRESSES: exporter_addrs}))
 
-    def introducer(verb: str, args: list):
+    def introducer(verb: str | None, args: list[Argument]):
         if verb == "get-greeter":
             return greeter_ref
         return None

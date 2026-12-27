@@ -140,8 +140,12 @@ export function savedWorkspaceOptions(
 		if (prefixes.has(prefix)) shared.add(prefix);
 		prefixes.add(prefix);
 	}
-	const first = [here, last].filter((id): id is string => id != null && choices.includes(id));
-	return [...new Set([...first, ...choices])].map((id) => {
+	const ordered = new Set<string>();
+	for (const id of [here, last]) {
+		if (id != null && choices.includes(id)) ordered.add(id);
+	}
+	for (const id of choices) ordered.add(id);
+	return [...ordered].map((id) => {
 		const prefix = id.slice(0, 8);
 		const held = id !== here && open.has(id);
 		const said = id === here

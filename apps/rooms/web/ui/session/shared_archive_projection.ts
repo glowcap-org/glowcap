@@ -47,18 +47,14 @@ export function reconcileSharedArchive(
 	const ordered = [...groups.values()];
 	for (const group of ordered) group.lines.sort((a, b) => a.at - b.at || a.order - b.order);
 	ordered.sort((a, b) => (a.lines[0]?.at ?? 0) - (b.lines[0]?.at ?? 0));
-	const shown = new Map(
-		store.historyOf(page.projection, key)
-			.filter((item): item is Extract<Item, { kind: "chat" }> => item.kind === "chat" && item.history != null)
-			.map((item) => [store.historyCoordinateKey(item.history!), item]),
-	);
+	const history = store.historyOf(page.projection, key);
 	for (const group of ordered) {
 		const standing = group.standings.length === 0 ? "" : sharedArchiveStanding(group.standings.join("; "));
 		const divider = sharedArchiveDivider(from, shortId(group.source), shortId(group.generation), standing);
 		const fresh: ArchiveLine[] = [];
 		const revisions = new Map<number, Partial<Item>>();
 		for (const record of group.lines) {
-			const current = shown.get(store.historyCoordinateKey(record));
+			const current = store.lineByCoordinate(history, record);
 			if (record.state === "withdrawn") {
 				// The account's takedown reaches a line it showed earlier; a line it
 				// never showed stays unshown.
@@ -108,15 +104,15 @@ export function reconcileSharedArchive(
 				});
 			}
 			if (!attachmentsChanged && files != null) {
-				for (let index = 0; index < (current.attachments?.length ?? 0); index++) {
-					files.adoptArchived(key, current.attachments![index].id, record, index, source);
+				for (const [index, attachment] of (current.attachments ?? []).entries()) {
+					files.adoptArchived(key, attachment.id, record, index, source);
 				}
 			}
 		}
 		store.reviseItems(page.projection, key, revisions);
 		if (
 			fresh.length > 0 || standing !== "" ||
-			group.lines.some((record) => shown.has(store.historyCoordinateKey(record)))
+			group.lines.some((record) => store.lineByCoordinate(history, record) != null)
 		) {
 			store.insertArchiveLines(
 				page.projection,

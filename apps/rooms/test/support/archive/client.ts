@@ -4,8 +4,8 @@
 // to prove the archive object and the deployable peer answer baseline OCapN
 // that any binding can call, and it lives with the tests that make that claim.
 
-import { Ref, type Session } from "@glowcap/runtime";
-import { ask } from "../../../lib/ask.ts";
+import type { Ref, Session } from "@glowcap/runtime";
+import { ask, askRef } from "../../../lib/ask.ts";
 import { type Attachment, type AttachmentSource, sendWithAttachments } from "../../../lib/attachment.ts";
 import {
 	ALL_ARCHIVE_RECORDS,
@@ -123,14 +123,14 @@ export async function readArchiveAttachment(
 ): Promise<Attachment | null> {
 	const metadata = record.attachments[index];
 	if (metadata?.blob == null) return null;
-	const raw = await ask(
+	const raw = await askRef(
 		session,
 		archive,
 		ARCHIVE_ATTACHMENT,
 		[archiveRecordRow(record), BigInt(index)],
 		"the archive did not answer attachment",
+		"the archive answered attachment without a capability",
 	);
-	if (!(raw instanceof Ref)) throw new Error("the archive answered attachment without a capability");
 	return { ...metadata, blob: raw };
 }
 
@@ -140,9 +140,14 @@ export async function readArchiveBlob(
 	digest: string,
 ): Promise<Ref> {
 	if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error("archive blob needs one content digest");
-	const raw = await ask(session, archive, ARCHIVE_BLOB, [digest], "the archive did not answer blob");
-	if (!(raw instanceof Ref)) throw new Error("the archive answered blob without a capability");
-	return raw;
+	return await askRef(
+		session,
+		archive,
+		ARCHIVE_BLOB,
+		[digest],
+		"the archive did not answer blob",
+		"the archive answered blob without a capability",
+	);
 }
 
 export async function readArchive(
@@ -221,13 +226,12 @@ export async function narrowArchive(
 	access: ArchiveAccess = "read",
 ): Promise<Ref> {
 	const checked = parseArchiveFilter(archiveFilterRow(scope));
-	const raw = await ask(
+	return await askRef(
 		session,
 		archive,
 		ARCHIVE_NARROW,
 		[archiveFilterRow(checked), access],
 		"the archive did not answer narrow",
+		"the archive answered narrow without a capability",
 	);
-	if (!(raw instanceof Ref)) throw new Error("the archive answered narrow without a capability");
-	return raw;
 }

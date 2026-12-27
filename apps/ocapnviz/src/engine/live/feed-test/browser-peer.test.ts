@@ -53,12 +53,9 @@ async function withSession(session: BrowserSession, body: () => Promise<void>): 
 Deno.test("an inbox retirement during subscription owns its rejection immediately", async () => {
 	const failure = new Error("retirement failed during subscription");
 	let inbox!: (verb: string, args: readonly unknown[]) => unknown;
-	let endPump!: () => void;
-	const pump = new Promise<void>((resolve) => endPump = resolve);
-	let subscribed!: () => void;
-	const subscription = new Promise<void>((resolve) => subscribed = resolve);
-	let received!: () => void;
-	const didReceive = new Promise<void>((resolve) => received = resolve);
+	const { promise: pump, resolve: endPump } = Promise.withResolvers<void>();
+	const { promise: subscription, resolve: subscribed } = Promise.withResolvers<void>();
+	const { promise: didReceive, resolve: received } = Promise.withResolvers<void>();
 	let closes = 0;
 	const session: BrowserSession = {
 		serve: () => pump,

@@ -562,9 +562,9 @@ if (result !== original || result.value[0] !== cursor || result.value[1] !== opa
         finally:
             mutant.write_bytes(original)
         assert mutant.read_bytes() == original, "mutation restore was not exact"
-        for module in compound_ts:
+        for script in compound_ts:
             subprocess.run(
-                ["deno", "run", "--config", str(ROOT / "deno.json"), str(module)], cwd=ROOT, check=True, timeout=30
+                ["deno", "run", "--config", str(ROOT / "deno.json"), str(script)], cwd=ROOT, check=True, timeout=30
             )
 
 

@@ -7,6 +7,7 @@
  * the buffer on Stop. Nothing here paints a pane.
  */
 
+import { inspection } from "./inspection.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Engine } from "./engine/engine.ts";
 import { docTitle, TimelineDocument } from "./engine/timeline.ts";
@@ -411,12 +412,9 @@ export function App() {
 	// without poking React internals. Overwritten each render,
 	// there's only ever one App.
 	useEffect(() => {
-		const g = globalThis as unknown as {
-			__ocv?: Record<string, unknown>;
-		};
-		if (!g.__ocv) g.__ocv = {};
-		g.__ocv.selection = storeSelection;
-		g.__ocv.engine = engine;
+		const inspect = inspection();
+		inspect.selection = storeSelection;
+		inspect.engine = engine;
 	}, [storeSelection, engine]);
 
 	// One keyboard listener for the whole app. It answers which

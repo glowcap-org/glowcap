@@ -49,11 +49,11 @@ export const OPEN = { duration: 240, easing: TRAVEL.easing } as const;
 
 /** One new thing coming to its place among others that stand. */
 export function arrive(what: Element, opacity = 0): Animation | undefined {
-	if (!still()) return what.animate([{ opacity, translate: "0 var(--motion-rise)", offset: 0 }], ARRIVAL);
+	return still() ? undefined : what.animate([{ opacity, translate: "0 var(--motion-rise)", offset: 0 }], ARRIVAL);
 }
 
 /** A whole part of the page being filled in. Nothing stands around it to
  * come in among, so it is shown and does not move. */
 export function fillIn(what: Element, opacity = 0): Animation | undefined {
-	if (!still()) return what.animate([{ opacity, offset: 0 }], ARRIVAL);
+	return still() ? undefined : what.animate([{ opacity, offset: 0 }], ARRIVAL);
 }

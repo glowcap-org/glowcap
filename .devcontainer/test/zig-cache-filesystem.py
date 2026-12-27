@@ -9,6 +9,7 @@ import ctypes
 import errno
 import os
 import sys
+from collections.abc import Sequence
 
 AT_FDCWD = -100
 AT_SYMLINK_FOLLOW = 0x400
@@ -18,7 +19,7 @@ O_TMPFILE_FALLBACK_ERRNOS = {errno.EISDIR, errno.ENOENT, errno.EOPNOTSUPP}
 PROBE_BYTES = b"glowcap Zig cache filesystem probe\n"
 
 
-def libc_call(name: str, argument_types: list[type], *args: object) -> None:
+def libc_call(name: str, argument_types: Sequence[type], *args: object) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     function = getattr(libc, name)
     function.argtypes = argument_types

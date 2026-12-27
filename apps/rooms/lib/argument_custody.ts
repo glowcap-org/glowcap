@@ -2,67 +2,75 @@
 
 import { type Argument, PSet, PStruct, Ref, retainSecondaryFailure, type Session, Tagged } from "@glowcap/runtime";
 
+export type CapabilityReleaser = Pick<Session, "release">;
+
 const NO_CAPABILITIES: ReadonlySet<Ref> = new Set();
 
-function visitCapabilities(value: Argument, visit: (capability: Ref) => void): void {
-	if (value instanceof Ref) {
-		visit(value);
-		return;
-	}
-	if (Array.isArray(value)) {
-		for (const entry of value) visitCapabilities(entry, visit);
-		return;
-	}
-	if (value instanceof PSet) {
-		for (const entry of value.items) visitCapabilities(entry, visit);
-		return;
-	}
-	if (value instanceof Tagged) {
-		for (const entry of value.value) visitCapabilities(entry, visit);
-		return;
-	}
+// Stop at the first match. Cleanup visits every occurrence, including
+// repeated references to the same object.
+function visitCapabilities(value: Argument, visit: (capability: Ref) => boolean): boolean {
+	if (value == null || typeof value !== "object") return false;
+	if (value instanceof Ref) return visit(value);
 	if (value instanceof PStruct) {
-		for (const [, entry] of value.entries) visitCapabilities(entry, visit);
+		for (const [, entry] of value.entries) {
+			if (visitCapabilities(entry, visit)) return true;
+		}
+		return false;
 	}
+	let entries: readonly Argument[];
+	if (Array.isArray(value)) entries = value;
+	else if (value instanceof PSet) entries = value.items;
+	else if (value instanceof Tagged) entries = value.value;
+	else return false;
+
+	for (const entry of entries) {
+		if (visitCapabilities(entry, visit)) return true;
+	}
+	return false;
+}
+
+const found = () => true;
+
+export function hasCapability(value: Argument): boolean {
+	return visitCapabilities(value, found);
 }
 
 export function hasCapabilityArguments(args: readonly Argument[]): boolean {
-	let found = false;
-	for (const argument of args) {
-		visitCapabilities(argument, () => found = true);
-		if (found) return true;
-	}
-	return false;
+	return args.some(hasCapability);
 }
 
 /** Release every capability occurrence not explicitly adopted, preserving the
  * primary failure and every cleanup failure in their observed order. */
 export function releaseCapabilityArguments(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	keep: ReadonlySet<Ref> = NO_CAPABILITIES,
 	primary: unknown | null = null,
 ): unknown | null {
 	let failure = primary;
-	for (const argument of args) {
-		visitCapabilities(argument, (capability) => {
-			if (keep.has(capability)) return;
-			try {
-				session.release(capability);
-			} catch (cleanup) {
-				failure = failure == null ? cleanup : retainSecondaryFailure(failure, cleanup);
-			}
-		});
-	}
+	const release = (capability: Ref): boolean => {
+		if (keep.has(capability)) return false;
+		try {
+			session.release(capability);
+		} catch (cleanup) {
+			failure = failure == null ? cleanup : retainSecondaryFailure(failure, cleanup);
+		}
+		return false;
+	};
+	for (const argument of args) visitCapabilities(argument, release);
 	return failure;
 }
 
-export function refuseCapabilityArguments(session: Session, args: readonly Argument[], message: string): never {
+export function refuseCapabilityArguments(
+	session: CapabilityReleaser,
+	args: readonly Argument[],
+	message: string,
+): never {
 	throw releaseCapabilityArguments(session, args, NO_CAPABILITIES, new Error(message));
 }
 
 export function throwAfterReleasingCapabilities(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	failure: unknown,
 ): never {
@@ -73,7 +81,7 @@ export function throwAfterReleasingCapabilities(
  * cleanup refusal makes the call itself unsafe to accept, so the retained set
  * is returned too and the combined failure is surfaced. */
 export function releaseUnexpectedCapabilityArguments(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	keep: ReadonlySet<Ref>,
 	cleanupMessage: string,
@@ -89,7 +97,7 @@ export function releaseUnexpectedCapabilityArguments(
 }
 
 export function releaseUnclaimedCapabilityArguments(
-	session: Session,
+	session: CapabilityReleaser,
 	args: readonly Argument[],
 	cleanupMessage: string,
 ): void {

@@ -227,9 +227,11 @@ function ArchivePeerModal(
 		async () => {
 			setTaken("");
 			const refused = await session.takeArchivePeer(link);
-			if (refused !== "") return refused;
-			setLink("");
-			setTaken(historyPeerTaken);
+			if (refused === "") {
+				setLink("");
+				setTaken(historyPeerTaken);
+			}
+			return refused;
 		},
 		(why) => pressRefused(historyPeerCommit, why),
 		open,

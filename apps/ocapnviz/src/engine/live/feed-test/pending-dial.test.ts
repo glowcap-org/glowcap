@@ -25,8 +25,7 @@ Deno.test("disconnect cancels its pending dial without reporting a connection fa
 });
 
 Deno.test("a disposed feed never dials after shared wasm initialization; its replacement connects", async () => {
-	let ready!: (runtime: BrowserRuntime) => void;
-	const runtimeReady = new Promise<BrowserRuntime>((resolve) => ready = resolve);
+	const { promise: runtimeReady, resolve: ready } = Promise.withResolvers<BrowserRuntime>();
 	const globals = globalThis as typeof globalThis & {
 		__OCV_GLOWCAP_WEB_LOADER?: () => Promise<GlowcapWebModule>;
 		__OCV_GLOWCAP_WASM_URL?: string;
@@ -39,8 +38,7 @@ Deno.test("a disposed feed never dials after shared wasm initialization; its rep
 				return await runtimeReady;
 			},
 		});
-	let end!: () => void;
-	const closed = new Promise<void>((resolve) => end = resolve);
+	const { promise: closed, resolve: end } = Promise.withResolvers<void>();
 	const signals: Array<AbortSignal | undefined> = [];
 	const runtime: BrowserRuntime = {
 		parseSturdyRef: () => ({

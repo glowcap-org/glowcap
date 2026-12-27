@@ -9,6 +9,12 @@
   },
   "nodeModulesDir": "auto",
   "compilerOptions": {
+    "strict": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "jsx": "react-jsx",
     "jsxImportSource": "react",
     "jsxImportSourceTypes": "@types/react",
@@ -100,6 +106,7 @@
       "test/",
       "tools/",
       "rust/proofs/browser/",
+      "rust/product/src/bin/rooms-bot/adapter/pi/rooms-mcp.js",
       "web/"
     ],
     "rules": {

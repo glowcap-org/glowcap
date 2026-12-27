@@ -158,6 +158,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Rooms keeps the signaling deadline active until both admission and the answer arrive. An early answer could leave ICE candidates waiting indefinitely for the directory to assign an exchange ID.
 - The TypeScript binding verifies the ABI fingerprint before caching a loaded archive. A mismatched library fails at load time.
 - Releasing a reference on the wrong Host no longer spends it in Rust or Racket.
   In Racket, `host-release-reference!` and `session-release!` now raise

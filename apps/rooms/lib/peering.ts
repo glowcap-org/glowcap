@@ -1,9 +1,6 @@
-import { type Argument, Ref, retainSecondaryFailure, type Session } from "@glowcap/runtime";
-import { refuseCapabilityArguments } from "./argument_custody.ts";
-import { ask } from "./ask.ts";
-import { Unanswered } from "./deadline.ts";
+import { type Ref, retainSecondaryFailure, type Session } from "@glowcap/runtime";
+import { ask, askRef } from "./ask.ts";
 import type { Directory } from "./directory.ts";
-import { REQUEST_TIMEOUT_MS } from "./limits.ts";
 import { PUBLICATION_READY, PUBLISH_DURABLE_ROOM, REVOKE } from "./protocol.ts";
 
 export interface DurableRoom {
@@ -110,8 +107,7 @@ export class DirectoryPeering {
 
 	/** Pin `room` at its source before transferring it to the destination. */
 	async publish(name: string, room: DurableRoom, source: Directory): Promise<RoomPublication> {
-		let finish!: () => void;
-		const settled = new Promise<void>((resolve) => (finish = resolve));
+		const { promise: settled, resolve: finish } = Promise.withResolvers<void>();
 		this.#inFlight.add(settled);
 		try {
 			return await this.#publish(name, room, source);
@@ -134,26 +130,19 @@ export class DirectoryPeering {
 			this.#releaseOrRetainSource(held);
 			throw new Error("directory peering is closed");
 		}
-		let answer: Promise<Argument>;
-		try {
-			answer = this.#publicationAnswer(
-				this.#session,
-				authority,
-				[name, durable],
-				`the destination did not answer publishing "${name}"`,
-			);
-		} catch (error) {
-			this.#releaseOrRetainSource(held);
-			throw error;
-		}
-		// `send` admitted the occurrence before `ask` returned. The core owns
-		// the staged handoff, and keeping this wrapper until the reply would be a
-		// second retain with no authority role.
+		// send admits the handoff synchronously. The core owns it while
+		// the destination answers, so release the source wrapper now.
+		const answer = askRef(
+			this.#session,
+			authority,
+			PUBLISH_DURABLE_ROOM,
+			[name, durable],
+			`the destination did not answer publishing "${name}"`,
+			"publishDurableRoom did not return a lease capability",
+			(lease) => this.#retireLatePublication(lease),
+		);
 		this.#releaseOrRetainSource(held);
 		const lease = await answer;
-		if (!(lease instanceof Ref)) {
-			refuseCapabilityArguments(this.#session, [lease], "publishDurableRoom did not return a lease capability");
-		}
 		const publication = new RoomPublication(this.#session, lease);
 		if (this.#closed) {
 			await this.#cancelClosedPublication(publication);
@@ -190,35 +179,6 @@ export class DirectoryPeering {
 			this.#failedPublications.add(publication);
 			this.#retainFailure(error);
 			throw error;
-		}
-	}
-
-	/** Await PUBLISH without losing a lease that arrives after the reader-facing
-	 * deadline. A late lease is immediately revoked and remains owned here if
-	 * that compensation refuses. */
-	async #publicationAnswer(
-		session: Session,
-		authority: Ref,
-		args: Parameters<Session["send"]>[2],
-		what: string,
-	): Promise<Argument> {
-		let abandoned = false;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const sent = session.send(authority, PUBLISH_DURABLE_ROOM, args) as Promise<Argument>;
-		const observed = sent.then((value) => {
-			if (abandoned && value instanceof Ref) this.#retireLatePublication(value);
-			return value;
-		});
-		const deadline = new Promise<never>((_, reject) => {
-			timer = setTimeout(() => {
-				abandoned = true;
-				reject(new Unanswered(what));
-			}, REQUEST_TIMEOUT_MS);
-		});
-		try {
-			return await Promise.race([observed, deadline]);
-		} finally {
-			clearTimeout(timer);
 		}
 	}
 

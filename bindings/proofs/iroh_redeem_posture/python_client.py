@@ -41,7 +41,7 @@ from client_gate import fail, ignore_port_args, insert_bindings_path
 
 insert_bindings_path()
 
-from glowcap import Locator, Ref, Runtime  # noqa: E402
+from glowcap import Argument, Locator, Ref, Runtime  # noqa: E402
 from glowcap.iroh import IrohConfig, Reachability, listen, locator, provider  # noqa: E402
 
 NAME = "python-redeem-posture-carol"
@@ -49,10 +49,12 @@ NAME = "python-redeem-posture-carol"
 ignore_port_args("python-iroh-redeem-posture")
 
 
-def greeter(verb: str, args: list):
+def greeter(verb: str | None, args: list[Argument]):
     """The published actor: answer ``greet`` by echoing the caller's name."""
     if verb == "greet":
         name = args[0] if args else ""
+        if not isinstance(name, str):
+            raise ValueError("greet expects a text name")
         return f"hello {name} over a configured-posture redeem"
     return None
 
@@ -87,7 +89,7 @@ async def run() -> None:
     # instead of a Direct dial.
     to_exporter.set_exporter_locator(Locator("iroh", exporter_id, {}))
 
-    def introducer(verb: str, args: list):
+    def introducer(verb: str | None, args: list[Argument]):
         if verb == "get-greeter":
             return greeter_ref
         return None

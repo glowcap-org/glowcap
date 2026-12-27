@@ -155,12 +155,9 @@ export function traceLine(record: TraceRecord): string {
 			// A claim by the producing application, never protocol identity, so
 			// it is shown as one. A null label is the application withdrawing
 			// the name, and it reads differently from saying nothing.
-			const meta = record.meta as { label?: string | null } | undefined;
-			const label = meta === undefined || meta.label === undefined
-				? ""
-				: meta.label === null
-				? "(name withdrawn)"
-				: `calls it ${meta.label}`;
+			const meta = record.meta;
+			const name = isTraceRecord(meta) ? meta.label : undefined;
+			const label = name === null ? "(name withdrawn)" : typeof name === "string" ? "calls it " + name : "";
 			return `${at}  meta   ${session}  ${label}`.trimEnd();
 		}
 		case "trace.replay-end":

@@ -16,7 +16,7 @@ from glowcap import Argument, tcp  # noqa: E402
 ACTOR_SWISS = "glowcapActorSwissnumABCDEFGH1234"
 
 
-def greeter(_verb: str, args: list[Argument]) -> str:
+def greeter(_verb: str | None, args: list[Argument]) -> str:
     value = args[0] if args else b"stranger"
     who = value.decode() if isinstance(value, bytes) else str(value)
     return f"Hello from a binding host: {who}"

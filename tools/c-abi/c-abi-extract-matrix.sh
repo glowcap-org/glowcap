@@ -6,7 +6,7 @@
 # soft-fail paths are out of scope.
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+ROOT=$(CDPATH="" cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$ROOT"
 
 WORKDIR=$(mktemp -d "${TMPDIR:-/tmp}/glowcap-c-abi-extract.XXXXXX")

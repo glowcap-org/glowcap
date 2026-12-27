@@ -401,15 +401,22 @@ pub fn register(ctx: Context) Registered {
     // the CI programs to the binding, under the root ruff.toml.
     const python_format = commands.addRootedSystemCommand(b, .build_tool, &.{ "ruff", "format", "--check", "." });
     const python_lint = commands.addRootedSystemCommand(b, .build_tool, &.{ "ruff", "check", "." });
-    // The pinned mypy types the CI programs and the build tools. Each `ci`
-    // file imports its siblings by bare name, so that directory is its own
-    // base; `tools` files are named from the root.
-    const ci_types = commands.addRootedSystemCommand(b, .build_tool, &(commands.mypy ++ .{"ci"}));
-    const tool_types = commands.addRootedSystemCommand(b, .build_tool, &(commands.mypy ++ .{ "--explicit-package-bases", "tools" }));
-    const python_check_step = b.step("python-check", "Check the formatting and lint of every first-party Python file with the pinned ruff, and type the CI programs and build tools with the pinned mypy");
+    const tool_types = commands.addRootedSystemCommand(b, .build_tool, &(commands.mypy ++ .{
+        "--explicit-package-bases", "--disallow-any-generics", "--warn-return-any", "ci", "tools",
+    }));
+    const client_types = commands.addRootedSystemCommand(b, .build_tool, &(commands.mypy ++ .{
+        "--explicit-package-bases", "apps/_demo",      "apps/tasks", "apps/tools", "apps/accountability-on-glowcap",
+        "bench",                    "bindings/proofs", "interop",    "test",       ".devcontainer",
+    }));
+    // The Rooms and Tasks entry points both import siblings next to client.py.
+    // They run in separate interpreters and need separate module namespaces.
+    const rooms_types = commands.addRootedSystemCommand(b, .build_tool, &(commands.mypy ++ .{ "--explicit-package-bases", "apps/rooms" }));
+    rooms_types.setEnvironmentVariable("MYPYPATH", commands.rootPath(b, "apps/rooms/clients/python"));
+    const python_check_step = b.step("python-check", "Run Ruff on first-party Python and mypy on CI, tools, clients, benchmarks, and proofs");
+    python_check_step.dependOn(&client_types.step);
+    python_check_step.dependOn(&rooms_types.step);
     python_check_step.dependOn(&python_format.step);
     python_check_step.dependOn(&python_lint.step);
-    python_check_step.dependOn(&ci_types.step);
     python_check_step.dependOn(&tool_types.step);
     source_check_step.dependOn(python_check_step);
     const python_format_write = commands.addRootedSystemCommand(b, .build_tool, &.{ "ruff", "format", "." });

@@ -4,6 +4,7 @@
 //! example cannot stop compiling quietly.
 
 const std = @import("std");
+const commands = @import("commands.zig");
 const modules = @import("modules.zig");
 const execution = @import("execution.zig");
 
@@ -75,7 +76,7 @@ pub fn register(
             .target = target,
             .optimize = optimize,
         });
-        c_mod.addCSourceFile(.{ .file = b.path(ex.path) });
+        c_mod.addCSourceFile(.{ .file = b.path(ex.path), .flags = &commands.c_warnings });
         c_mod.addIncludePath(b.path("include"));
         for (ex.libs) |lib| c_mod.linkLibrary(lib);
         c_mod.link_libc = true;

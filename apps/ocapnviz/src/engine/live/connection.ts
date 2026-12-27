@@ -136,38 +136,33 @@ export const browserPeerFactory: LivePeerFactory = async (
 	// into the peer's `closed` the moment it starts, so no window exists in
 	// which it is unobserved; one requested after the pump has ended is
 	// returned to its caller instead.
-	let retirement: Promise<void> | null = null;
-	let adopt!: (outcome: Promise<void>) => void;
+	let retirement: Promise<void> | undefined;
 	let pumpEnded = false;
-	const gone = new Promise<void>((resolve, reject) => {
-		adopt = resolve;
-		closed.then(
-			() => {
-				pumpEnded = true;
-				resolve(retirement ?? undefined);
-			},
-			(error) => {
-				pumpEnded = true;
-				reject(error);
-			},
-		);
-	});
+	const { promise: gone, resolve: adopt, reject } = Promise.withResolvers<void>();
+	closed.then(
+		() => {
+			pumpEnded = true;
+			adopt(retirement);
+		},
+		(error) => {
+			pumpEnded = true;
+			reject(error);
+		},
+	);
 	// tolerant: the caller receives this same promise as `closed` once
 	// construction succeeds and observes its outcome there. The inbox can
 	// receive records before subscribe returns, so this handler only keeps a
 	// failure during construction from surfacing as an unhandled rejection.
 	void gone.catch(() => {});
 	const retire = (): Promise<void> => {
-		if (retirement === null) {
+		if (retirement == null) {
 			retirement = Promise.resolve().then(() => session.close());
 			if (!pumpEnded) adopt(retirement);
 		}
 		return retirement;
 	};
-	let cancelSetup!: () => void;
-	const cancelled = new Promise<never>((_, reject) => {
-		cancelSetup = () => reject(signal.reason);
-	});
+	const { promise: cancelled, reject: cancel } = Promise.withResolvers<never>();
+	const cancelSetup = () => cancel(signal.reason);
 	const construct = async (): Promise<LivePeer> => {
 		const inbox = session.spawn((verb, args) => {
 			if (
