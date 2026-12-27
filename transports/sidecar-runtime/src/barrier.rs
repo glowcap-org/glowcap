@@ -1,6 +1,7 @@
 //! The teardown barrier: a task that outlives the handle that spawned it still
 //! reports its outcome to endpoint release.
 
+use std::future::Future;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use tokio::sync::Notify;
 
@@ -12,13 +13,16 @@ use tokio::sync::Notify;
 pub struct TaskBarrier {
 	state: Mutex<BarrierState>,
 	drained: Condvar,
-	/// `drained` for a task, which must not park its thread.
-	idle: Notify,
+	/// Wakes `settled`, which runs in a task and must not park its thread.
+	settled: Notify,
 }
 
 struct BarrierState {
 	active: usize,
 	failed: bool,
+	/// How many of the tasks outstanding at the first `settled` call are
+	/// still outstanding. `None` until that call.
+	unsettled: Option<usize>,
 }
 
 /// One or more tasks admitted to a teardown barrier ended without explicitly
@@ -41,17 +45,22 @@ impl TaskBarrier {
 			state: Mutex::new(BarrierState {
 				active: 0,
 				failed: false,
+				unsettled: None,
 			}),
 			drained: Condvar::new(),
-			idle: Notify::new(),
+			settled: Notify::new(),
 		}
 	}
 
 	pub fn acquire(self: &Arc<Self>) -> TaskPermit {
-		self.lock().active += 1;
+		let mut state = self.lock();
+		state.active += 1;
+		let settles = state.unsettled.is_none();
+		drop(state);
 		TaskPermit {
 			owner: self.clone(),
 			succeeded: false,
+			settles,
 		}
 	}
 
@@ -70,17 +79,27 @@ impl TaskBarrier {
 		if state.failed { Err(TaskFailure) } else { Ok(()) }
 	}
 
-	/// Return once no admitted task is outstanding. The failure bit stays for
+	/// A wait for every task outstanding at the first call, counted before
+	/// this returns. A task admitted afterward is `wait`'s alone, so one that
+	/// never ends cannot hold the future open. The failure bit stays for
 	/// `wait`, which is where endpoint release claims it.
-	pub async fn idle(&self) {
-		loop {
-			// Created before the count is read, so a permit dropped between
-			// the read and the await still wakes this task.
-			let drained = self.idle.notified();
-			if self.lock().active == 0 {
-				return;
+	pub fn settled(self: &Arc<Self>) -> impl Future<Output = ()> + Send + 'static {
+		{
+			let mut state = self.lock();
+			let active = state.active;
+			state.unsettled.get_or_insert(active);
+		}
+		let tasks = self.clone();
+		async move {
+			loop {
+				// Created before the count is read, so a permit dropped
+				// between the read and the await still wakes this task.
+				let ended = tasks.settled.notified();
+				if tasks.lock().unsettled == Some(0) {
+					return;
+				}
+				ended.await;
 			}
-			drained.await;
 		}
 	}
 
@@ -106,6 +125,8 @@ impl Default for TaskBarrier {
 pub struct TaskPermit {
 	owner: Arc<TaskBarrier>,
 	succeeded: bool,
+	/// Admitted before the barrier's first `settled` call, which waits for it.
+	settles: bool,
 }
 
 impl TaskPermit {
@@ -120,11 +141,20 @@ impl Drop for TaskPermit {
 		state.failed |= !self.succeeded;
 		state.active -= 1;
 		let drained = state.active == 0;
+		let settled = match &mut state.unsettled {
+			Some(unsettled) if self.settles => {
+				*unsettled -= 1;
+				*unsettled == 0
+			}
+			_ => false,
+		};
 		// Waking a task runs its waker, which stays outside the lock.
 		drop(state);
 		if drained {
 			self.owner.drained.notify_all();
-			self.owner.idle.notify_waiters();
+		}
+		if settled {
+			self.owner.settled.notify_waiters();
 		}
 	}
 }
@@ -141,18 +171,18 @@ mod barrier_tests {
 	}
 
 	#[test]
-	fn idle_returns_when_the_last_permit_drops_and_leaves_the_failure_for_wait() {
+	fn settled_waits_for_the_tasks_outstanding_at_its_first_call_and_leaves_the_failure_for_wait() {
 		let runtime = tokio::runtime::Builder::new_current_thread()
 			.enable_time()
 			.build()
 			.unwrap();
 		let tasks = Arc::new(TaskBarrier::new());
-		runtime.block_on(tasks.idle());
 		let held = tasks.acquire();
-		let waiter = runtime.spawn({
-			let tasks = tasks.clone();
-			async move { tasks.idle().await }
-		});
+		let settled = tasks.settled();
+		// A task admitted after the first call never ends here, and does not
+		// hold the waiter, even one admitted before the waiter first runs.
+		let late = tasks.acquire();
+		let waiter = runtime.spawn(settled);
 		runtime.block_on(tokio::task::yield_now());
 		assert!(!waiter.is_finished());
 		drop(held);
@@ -160,6 +190,8 @@ mod barrier_tests {
 			.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(10), waiter).await })
 			.expect("the dropped permit wakes the waiter")
 			.unwrap();
+		runtime.block_on(tasks.settled());
+		drop(late);
 		assert_eq!(tasks.wait(), Err(TaskFailure));
 	}
 

@@ -154,9 +154,9 @@ fn connRemoteKey(ctx: ?*anyopaque, conn: u64, out_key: ?[*]u8) callconv(.c) i32 
 
 /// Shutdown waits for peers that are already closing and ends nothing, so it
 /// runs whoever else holds the netlayer. A peer still seated in `peers` is
-/// one the caller made and has not released. It may never close, and waiting
-/// for it would hold the driver's close open. With one this answers at once,
-/// and the netlayer's last release waits for it.
+/// one the caller made, which the driver never claimed and closed. It may
+/// never close, and waiting for it would hold the driver's close open. With
+/// one this answers at once, and the netlayer's last release does the waiting.
 fn shutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const payload: *NetlayerPayload = @ptrCast(@alignCast(ctx.?));
     if (payload.peers.count() != 0) return GLOWCAP_OK;

@@ -550,11 +550,11 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_shutdown(ep: *mut Glowcap
 				dials.cancel_all();
 			}
 			let rt = ep.rt.handle().clone();
-			let (writers, close, endpoint) = (ep.writers.clone(), ep.close.clone(), ep.ep.clone());
+			let (written, close, endpoint) = (ep.writers.settled(), ep.close.clone(), ep.ep.clone());
 			let waits = async move {
 				// The close would cut a writer's last bytes short, so it starts
 				// only once they have gone.
-				writers.idle().await;
+				written.await;
 				// tolerant: release reads this same outcome and reports it.
 				let _ = close.wait(&endpoint, &rt).await;
 			};

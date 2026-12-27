@@ -30,6 +30,65 @@ pub fn reportDriverFailure(label: []const u8, rc: i32, failure: cdrv.GlowcapDriv
     }
 }
 
+/// A watch on the calls a driver makes to one provider's `shutdown`, so a
+/// proof can say the close asked the provider and heard it finish. `tag`
+/// tells one proof's watches apart.
+pub fn ShutdownWatch(comptime tag: @EnumLiteral()) type {
+    return struct {
+        var entry: cs.GlowcapTransportProviderEntry = undefined;
+        var table: cs.GlowcapMultiplexedTransport = undefined;
+        var provider_shutdown: cs.multiplexed_transport.GlowcapMultiplexedShutdownFn = undefined;
+        var calls: usize = 0;
+        var waited: bool = false;
+        var last: i32 = undefined;
+
+        /// Put the watch in front of a one-entry multiplexed provider's
+        /// `shutdown`, before the driver copies the table.
+        pub fn install(provider: *cs.GlowcapTransportProvider) !void {
+            if (provider.entry_count != 1) return error.UnexpectedProviderShape;
+            entry = provider.entries.?[0];
+            if (entry.execution_model != cs.GLOWCAP_TRANSPORT_EXEC_MULTIPLEXED) return error.UnexpectedProviderShape;
+            const offered: *const cs.GlowcapMultiplexedTransport = @ptrCast(@alignCast(entry.implementation.?));
+            table = offered.*;
+            provider_shutdown = table.shutdown orelse return error.ProviderOffersNoShutdown;
+            table.shutdown = watched;
+            entry.implementation = &table;
+            provider.entries = @ptrCast(&entry);
+        }
+
+        fn watched(ctx: ?*anyopaque, out_failure: ?*cs.GlowcapProviderFailure) callconv(.c) i32 {
+            calls += 1;
+            last = provider_shutdown(ctx, out_failure);
+            if (last == cs.GLOWCAP_ERR_WOULD_BLOCK) waited = true;
+            return last;
+        }
+
+        /// The driver asked, and the provider's last answer was that it had
+        /// finished.
+        pub fn expectFinished() !void {
+            if (calls == 0) {
+                std.log.err("the {s} driver never asked its provider to shut down", .{@tagName(tag)});
+                return error.ShutdownNeverAsked;
+            }
+            if (last != cs.GLOWCAP_OK) {
+                std.log.err("the {s} provider's shutdown last answered {d}", .{ @tagName(tag), last });
+                return error.ShutdownNeverFinished;
+            }
+        }
+
+        /// The provider also ran a shutdown the close had to wait for. One
+        /// that stands aside for another holder answers at once and never
+        /// says so.
+        pub fn expectWaited() !void {
+            try expectFinished();
+            if (!waited) {
+                std.log.err("the {s} provider's shutdown started nothing for the close to wait for", .{@tagName(tag)});
+                return error.ShutdownStoodAside;
+            }
+        }
+    };
+}
+
 /// The helpers that judge a return code through one proof's `expectOk`.
 pub fn Glue(comptime expectOk: anytype) type {
     return struct {

@@ -42,6 +42,23 @@ fn shutdown_waits_for_admitted_tasks_and_reports_once() {
 }
 
 #[test]
+fn shutdown_does_not_wait_for_a_task_admitted_after_it_was_asked() {
+	let shared = test_shared(7);
+	let endpoint = &shared.endpoint;
+	let driver = endpoint.driver_readiness.open().unwrap();
+	let closing = endpoint.close_tasks.acquire();
+
+	assert_eq!(endpoint.shutdown(), WOULD_BLOCK);
+	// A peer the caller makes now may never close.
+	let late = endpoint.close_tasks.acquire();
+	closing.succeed();
+	assert_eq!(shutdown_record(driver).len(), 1);
+	assert_eq!(endpoint.shutdown(), OK);
+	late.succeed();
+	assert_eq!(endpoint.close_tasks.wait(), Ok(()));
+}
+
+#[test]
 fn shutdown_leaves_a_task_failure_for_release() {
 	let shared = test_shared(7);
 	let endpoint = &shared.endpoint;

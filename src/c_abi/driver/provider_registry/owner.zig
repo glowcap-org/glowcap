@@ -70,16 +70,6 @@ pub const Owner = struct {
         self.runtime.noteTerminalOperationFailure(.fromChain(reported));
     }
 
-    /// What a provider callback reported and who holds it. A `fresh` failure
-    /// is a valid report no one has retained. A `retained` projection stands
-    /// for a contract failure already latched on the runtime, so adding it to
-    /// the runtime result again would repeat it.
-    const CallbackReport = union(enum) {
-        none,
-        fresh: driver.OperationFailure,
-        retained: driver.OperationFailure,
-    };
-
     /// What a callback's status and report say, before anyone holds it.
     const Verdict = union(enum) {
         none,
@@ -96,15 +86,18 @@ pub const Owner = struct {
         return .{ .failure = operationFailureFromProvider(code, report) catch return .invalid };
     }
 
-    pub fn providerCallbackReport(
+    /// The failure a provider callback reported, for the caller that refuses
+    /// or finishes its own operation with it. A report that breaks the
+    /// contract also fails the runtime, and the caller gets that failure.
+    pub fn providerCallbackFailure(
         self: *Owner,
         code: i32,
         report: shared.GlowcapProviderFailure,
         operation: []const u8,
-    ) CallbackReport {
+    ) ?driver.OperationFailure {
         switch (verdict(code, report)) {
-            .none => return .none,
-            .failure => |failure| return .{ .fresh = failure },
+            .none => return null,
+            .failure => |failure| return failure,
             .contradictory => {
                 self.failContract("provider callback reported failure data on success");
                 self.retainContradictoryReport(report, null);
@@ -114,7 +107,7 @@ pub const Owner = struct {
                 shared.setLastError("driver: invalid structured failure from {s}", .{operation});
             },
         }
-        return .{ .retained = driver.OperationFailure.fromError(error.ProviderContract) };
+        return .fromError(error.ProviderContract);
     }
 
     /// The failure of a provider release that ran after the runtime was torn
@@ -132,20 +125,6 @@ pub const Owner = struct {
                 return broken;
             },
         }
-    }
-
-    /// The live projection of a callback report for a caller that refuses its
-    /// own operation with it, whoever holds the retained copy.
-    pub fn providerCallbackFailure(
-        self: *Owner,
-        code: i32,
-        report: shared.GlowcapProviderFailure,
-        operation: []const u8,
-    ) ?driver.OperationFailure {
-        return switch (self.providerCallbackReport(code, report, operation)) {
-            .none => null,
-            .fresh, .retained => |failure| failure,
-        };
     }
 };
 

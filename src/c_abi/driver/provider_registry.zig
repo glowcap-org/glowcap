@@ -70,10 +70,8 @@ const PreparedPackage = struct {
         }
         var report = shared.transport_provider.emptyProviderFailure();
         const code = self.release(self.lease_ctx, &report);
-        switch (owner.providerCallbackReport(code, report, "provider package release")) {
-            .none => {},
-            .fresh, .retained => |released| appendFailure(&failure, released),
-        }
+        if (owner.providerCallbackFailure(code, report, "provider package release")) |released|
+            appendFailure(&failure, released);
         owner.allocator.destroy(self);
         return failure;
     }

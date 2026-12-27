@@ -75,11 +75,16 @@ pub const ExternalAdoptionResident = struct {
     /// delivers it to the resident's own sink.
     abort_claims_failure: bool = false,
     sink_failures: usize = 0,
+    /// A resident a provider package leases, which declares `shutdown` and
+    /// completes it within the verb.
+    leased: bool = false,
+    shutdown_calls: usize = 0,
 
     pub const transport = "external-close";
     pub const conn_id: usize = 9;
 
     pub fn multiplexedResident(self: *ExternalAdoptionResident) net.MultiplexedResident {
+        if (self.leased) return .{ .ctx = self, .vtable = &leased_vtable };
         return .{ .ctx = self, .vtable = if (self.abortable) &abortable_vtable else &vtable };
     }
 
@@ -120,6 +125,30 @@ pub const ExternalAdoptionResident = struct {
         table.conn_abort = connAbort;
         break :abortable table;
     };
+
+    const leased_vtable = leased: {
+        var table = vtable;
+        table.shutdown = shutdown;
+        break :leased table;
+    };
+
+    fn shutdown(ctx: *anyopaque) net.multiplexed_resident.TeardownOutcome {
+        of(ctx).shutdown_calls += 1;
+        return .complete;
+    }
+
+    /// The package owner of a leased resident, which holds nothing to release.
+    pub fn packageOwner(self: *ExternalAdoptionResident) @FieldType(driver.HostRuntime.ProviderPackage, "owner") {
+        return .{ .ctx = self, .same_configuration = sameConfiguration, .release = releasePackage };
+    }
+
+    fn sameConfiguration(_: *anyopaque, _: *anyopaque) anyerror!bool {
+        return false;
+    }
+
+    fn releasePackage(_: *anyopaque) ?driver.OperationFailure {
+        return null;
+    }
 
     const lending_vtable = lending: {
         var lending = vtable;

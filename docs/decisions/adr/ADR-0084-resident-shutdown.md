@@ -45,8 +45,9 @@ The resident contract gains one optional verb, `shutdown`, and one record,
 - **Absent** means the release joins only work the resident has already
   canceled.
 
-The runtime asks during its close, once every connection and dial on its
-residents has retired. A resident with a listener of the runtime's still
+The runtime asks during its close, once every connection on its residents
+has retired and every dial has finished or been canceled. A resident whose
+cancel retires later covers that work in its answer. A resident with a listener of the runtime's still
 stopping is asked when that stop's record arrives, and holds no other
 resident's ask. A listener the caller still holds is the caller's to stop,
 before or after. The runtime starts nothing on a resident it has asked.
@@ -69,8 +70,9 @@ using. Beside one it reports `complete` and starts nothing, and the
 netlayer's last release closes the endpoint and waits. A caller that wants
 the close to carry that wait gives up its reference before the close begins.
 The WebRTC shutdown ends nothing. It waits for peers that are already
-closing, whoever else holds the netlayer, and stands aside only while a peer
-the caller made is unreleased, because that peer may never close.
+closing, whoever else holds the netlayer. It stands aside while the caller
+holds a peer the driver never closed, because that peer may never close, and
+it waits for no peer made after it was asked.
 
 A resident whose release joins only work it has already canceled offers no
 shutdown. The stream stack's release drains cancellations the kernel has

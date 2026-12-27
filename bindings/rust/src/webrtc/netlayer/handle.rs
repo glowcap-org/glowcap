@@ -17,10 +17,10 @@ use crate::webrtc::{Config, SignalingAuthority};
 /// One WebRTC netlayer: the C handle and the signaling state its callbacks
 /// read. The driver loop's provider lease keeps the C library calling those
 /// callbacks, so the state must outlive the driver that holds the package.
-/// The type is private to this module because the borrow checker cannot hold
-/// a caller to that: [`provider`](super::provider) and [`listen`](super::listen)
-/// are its only constructors, and both hand it to the loop to keep until its
-/// driver has been released.
+/// The type stays inside `webrtc` because the borrow checker cannot hold a
+/// caller to that: [`provider`](crate::webrtc::provider) and
+/// [`listen`](crate::webrtc::listen) are its only constructors, and both hand
+/// it to the loop to keep until its driver has been released.
 pub(in crate::webrtc) struct Netlayer {
 	raw: *mut ffi::GlowcapWebrtcNetlayer,
 	state: Rc<State>,
@@ -91,7 +91,7 @@ impl Netlayer {
 	}
 
 	/// The state the callbacks read, which outlives this handle's place on the
-	/// loop: [`super::Server`] hands offers in through it.
+	/// loop: [`Server`](crate::webrtc::Server) hands offers in through it.
 	pub(in crate::webrtc) fn state(&self) -> Rc<State> {
 		Rc::clone(&self.state)
 	}
