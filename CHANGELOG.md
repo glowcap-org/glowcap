@@ -165,6 +165,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- The relay provider no longer spins a reactor thread and the driver when a partner sends while leaving this side's output unread. A connection with pending output polls for writability only, and takes input again once that output drains. A readiness drain no longer wakes the reactor.
 - TypeScript `DriverLoop.close` rejects with the loop failure when a scheduled step fails while the close is under way. It used to resolve, and a parked loop could release its driver a second time.
 - `glowcap_webrtc_peer_create_offer` and `glowcap_webrtc_peer_create_answer` answer `GLOWCAP_ERR_BUFFER_TOO_SMALL` before they set the local description, so the retry with the reported length succeeds. The TypeScript WebRTC driver no longer records a signaling failure when an answer or candidate arrives for a peer that already closed.
 - An iroh dial whose task ends without a result now completes with `GLOWCAP_IROH_DIAL_LOST`, so its caller is not left waiting. A failed Rust `iroh::Stream::connect` joins its readiness loop and reports a failed endpoint release with the dial error.

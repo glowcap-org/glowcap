@@ -111,3 +111,32 @@ test "relay read interest is dropped by a published READABLE and restored by the
     try std.testing.expectEqual(@as(?c_short, in), state.pollInterestLocked());
     try std.testing.expect(!state.tryReadLocked(&dest).signal_control);
 }
+
+test "relay input the stream cannot take behind blocked output does not hold read interest" {
+    const in = std.posix.POLL.IN;
+    const out = std.posix.POLL.OUT;
+    for ([_]enum { inline_write, reactor }{ .inline_write, .reactor }) |flusher| {
+        var buffer: [2048]u8 = undefined;
+        var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer) };
+        carrier.reader = .fixed(&.{ 0x82, 1, 'x' });
+        var stream: fixture.Stream = undefined;
+        fixture.initStream(&stream, &carrier);
+        try std.testing.expectEqual(@as(isize, 7), stream.tryWriteSome("pending"));
+        var state = State.init(.{ .stream = &stream });
+
+        // The stream defers every read until its output drains, so polling
+        // for input here would wake the reactor and the driver in turn for
+        // as long as the partner leaves that output unread.
+        var dest: [1]u8 = undefined;
+        try std.testing.expectEqual(would_block, state.tryReadLocked(&dest).count);
+        try std.testing.expectEqual(@as(?c_short, out), state.pollInterestLocked());
+
+        carrier.blocked = false;
+        switch (flusher) {
+            // The reactor is not in this turn, so it is told to poll again.
+            .inline_write => try std.testing.expect(state.tryWriteLocked("out").signal_control),
+            .reactor => _ = state.reactLocked(out),
+        }
+        try std.testing.expectEqual(@as(?c_short, in), state.pollInterestLocked());
+    }
+}

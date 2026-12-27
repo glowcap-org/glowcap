@@ -128,7 +128,6 @@ pub fn Projection(
                 total += 1;
             }
             if (hasReadyLocked(runtime)) runtime.signalReady();
-            if (total != 0) runtime.signalControl();
             count_slot.* = total;
             return GLOWCAP_OK;
         }
@@ -509,11 +508,17 @@ pub fn Projection(
                     );
                 return GLOWCAP_OK;
             }
-            if (state.release_requested.swap(true, .acq_rel)) {
+            if (state.release_requested.load(.acquire)) {
                 runtime.mutex.unlock();
                 return GLOWCAP_ERR_WOULD_BLOCK;
             }
+            // The reactor publishes this connection's events under its I/O
+            // lock. Taking it here means no event from before the request
+            // can land after the clear and reach the driver as the close.
+            state.io_mutex.lock();
+            state.release_requested.store(true, .release);
             _ = state.events.fetchAnd(0, .acq_rel);
+            state.io_mutex.unlock();
             runtime.mutex.unlock();
             runtime.signalControl();
             return GLOWCAP_ERR_WOULD_BLOCK;

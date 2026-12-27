@@ -109,8 +109,9 @@ pub const State = struct {
             // A consumed ping or close can stage its bounded response while
             // returning WOULD_BLOCK/EOF. Rebuild the poll set immediately so
             // POLLOUT, not the recovery timeout, owns that write. A read
-            // that restores read interest owes the same rebuild.
-            .signal_control = rearmed or (!pending_before and pending_after),
+            // that restores read interest owes the same rebuild, unless
+            // pending output still withholds that interest.
+            .signal_control = (rearmed and !pending_after) or (!pending_before and pending_after),
             // A control-only turn may exhaust its frame budget too. Buffered
             // work stays readable even when no application byte was returned.
             .signal_ready = (count >= 0 or count == c.transport_provider.GLOWCAP_TRANSPORT_WOULD_BLOCK) and
@@ -121,13 +122,16 @@ pub const State = struct {
     pub fn tryWriteLocked(self: *State, source: []const u8) IoOutcome {
         if (self.raw_closed or self.closed.load(.acquire) or
             self.release_requested.load(.acquire)) return .{ .count = -1 };
+        const pending_before = self.raw.hasPendingWrite();
         const count = self.raw.tryWrite(source);
         if (count < 0 and count != c.transport_provider.GLOWCAP_TRANSPORT_WOULD_BLOCK) self.noteFailure(
             self.raw.takeFailure() orelse foundation.FailureChain.init(error.ConnectionLost),
         );
         return .{
             .count = count,
-            .signal_control = self.raw.hasPendingWrite(),
+            // Pending output needs POLLOUT. Output this write drained gives
+            // read interest back, which the reactor learns only from a rebuild.
+            .signal_control = self.raw.hasPendingWrite() or (pending_before and self.read_armed),
             // A write can flush output that deferred a prior read. Its inline
             // flush owes the same read readiness as the reactor's flush.
             .signal_ready = (count >= 0 or count == c.transport_provider.GLOWCAP_TRANSPORT_WOULD_BLOCK) and
@@ -186,15 +190,16 @@ pub const State = struct {
     /// What the reactor polls this connection for, or null once it has
     /// nothing left to do here. Read interest is one-shot: a published
     /// READABLE drops it until the driver's next read, so input the driver
-    /// has not taken cannot wake the reactor again. An explicit close polls
-    /// for its own step, which is zero before the reactor admits the first.
+    /// has not taken cannot wake the reactor again. Pending output withholds
+    /// it too. The stream takes no input until that output drains, so unread
+    /// input would wake the reactor without end. An explicit close polls for
+    /// its own step, which is zero before the reactor admits the first.
     pub fn pollInterestLocked(self: *const State) ?c_short {
         if (self.raw_closed) return null;
         if (self.release_requested.load(.acquire)) return self.close_events;
         if (self.closed.load(.acquire)) return null;
-        var interest: c_short = if (self.read_armed) std.posix.POLL.IN else 0;
-        if (self.raw.hasPendingWrite()) interest |= std.posix.POLL.OUT;
-        return interest;
+        if (self.raw.hasPendingWrite()) return std.posix.POLL.OUT;
+        return if (self.read_armed) std.posix.POLL.IN else 0;
     }
 
     /// Advance WebSocket close, peer acknowledgement, and carrier shutdown
