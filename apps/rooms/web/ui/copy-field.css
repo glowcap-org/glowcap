@@ -38,6 +38,9 @@
 	border-color: color-mix(in srgb, var(--accent) 34%, var(--rule));
 	background: color-mix(in srgb, var(--accent) 6%, var(--paper));
 }
+.copy-field:not(:disabled):active {
+	background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+}
 .copy-field:disabled {
 	cursor: default;
 	color: var(--ink-soft);

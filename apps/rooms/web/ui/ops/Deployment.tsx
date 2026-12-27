@@ -17,6 +17,7 @@ import { OpsLoading } from "./Loading.tsx";
 import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Change } from "./deployment/Change.tsx";
+import { Held } from "./deployment/Held.tsx";
 import { Plan } from "./deployment/Plan.tsx";
 import { Saved } from "./deployment/Saved.tsx";
 import { Entry, Fold, Reason, Section, Settings, StateTag } from "./deployment/parts.tsx";
@@ -301,7 +302,7 @@ export function Deployment({ selection }: { selection: string }) {
 					<Saved groups={groups} target={target} />
 				</>
 			)}
-			{reported && <Change />}
+			{reported && <Held under={target != null}>{(held) => <Change held={held} />}</Held>}
 		</div>
 	);
 }

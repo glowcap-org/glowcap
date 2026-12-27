@@ -13,7 +13,8 @@ export const deployment = {
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
-	host: "This page can’t stop a bot. The last step under Change the configuration shows how.",
+	host: "Only the host administrator can stop a bot. The last step under ",
+	hostTail: " shows how.",
 	waiting: "Waiting for the host to accept the request.",
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
@@ -60,20 +61,20 @@ export const deployment = {
 	saved: "Saved configuration",
 	change: "Change the configuration",
 	changeWhere:
-		"This page can restore what is saved. To save something different, run these on the host, in one terminal, from the deployment directory.",
+		"This page can restore what is saved. To save something different, the host administrator runs these commands on the host, in one terminal, from the deployment directory.",
 	copyCommand: (command: string) => `Copy ${command}`,
 	changeSteps: [
 		{
-			say: "Copy the saved configuration and note its version. Then edit the copy. If it asks to overwrite target.json, say yes only if nobody needs the edit in that file.",
+			say: "Copy the saved configuration and note its version. If it asks to overwrite target.json, say yes only if nobody needs the edit in that file.",
 			command:
 				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
 		},
 		{
-			say: "Save your edit. Nothing running changes yet. The host refuses it if someone saved another version after you copied yours. If so, move your edit aside, repeat the first step and make your changes in the new copy.",
+			say: "Edit target.json, then save it with this command. Nothing running changes yet. The host refuses it if someone saved another version after you copied yours. If so, move your edit aside, repeat the first step and make your changes in the new copy.",
 			command: `${configure} --register target.json --if-current "$generation"`,
 		},
 		{
-			say: "If the controller is running, review the changes on this page after its next check. Otherwise, or to stop or remove a bot, print the plan. If nothing is blocked, the command that applies the whole plan is at the end.",
+			say: "To stop or remove a bot, or if no controller is running, print the plan. If nothing is blocked, it ends with the command that applies the whole plan. For any other change, review it on this page after the controller’s next check.",
 			command: configure,
 		},
 	],

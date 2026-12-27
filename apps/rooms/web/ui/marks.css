@@ -30,6 +30,10 @@
 .copy-said:empty {
 	opacity: 0;
 }
+/* Holds the chip's shape while it fades. The slash keeps it from being read. */
+.copy-said:empty::before {
+	content: "Copied" / "";
+}
 
 /* The little state marks (a padlock on a direct conversation, the sigil in the
    room title) are icons sitting in a run of text, so they centre on the line

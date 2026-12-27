@@ -43,6 +43,18 @@ export function pace(distance: number): { duration: number; easing: string } {
 	};
 }
 
+/** How long a move takes and how it eases. */
+export type Timing = ReturnType<typeof pace>;
+
+/** Draw `what` `by` from where it stands, and let it travel there. */
+export function move(what: Element, by: number, timing: Timing): void {
+	if (Math.abs(by) < 1) return;
+	what.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], {
+		...timing,
+		composite: "add",
+	});
+}
+
 /** One new thing taking its place: a line, a mark, a menu. */
 export const ARRIVAL = { duration: 160, easing: "ease-out" } as const;
 export const OPEN = { duration: 240, easing: TRAVEL.easing } as const;
