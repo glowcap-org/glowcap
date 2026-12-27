@@ -27,6 +27,11 @@ impl Subscription {
 		self.0.get()
 	}
 
+	/// The channel, when a consumer has opened it.
+	pub(crate) fn get(&self) -> Option<Arc<Readiness>> {
+		self.0.get().cloned()
+	}
+
 	pub(crate) fn signal(&self, subject: usize, events: u32) {
 		if let Some(readiness) = self.0.get() {
 			readiness.signal(subject, events);

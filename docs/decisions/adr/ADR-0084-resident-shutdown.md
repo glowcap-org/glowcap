@@ -120,3 +120,6 @@ the contract already has.
 - `transports/iroh/src/close_test.rs` shows an iroh release that follows a
   finished shutdown returning while the drain still runs, and one that
   arrives during the shutdown joining its wait.
+- `transports/webrtc/src/tests/shutdown.rs` holds a WebRTC shutdown to a
+  closing peer's task, reports once, and leaves that task's failure for
+  release.

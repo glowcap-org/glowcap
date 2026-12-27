@@ -384,3 +384,36 @@ test "drain_ready leaves the count untouched when readiness fails" {
     try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, t.drain_ready.?(t.ctx, null, records.len, &count, &fx.failure));
     try std.testing.expectEqual(@as(usize, 99), count);
 }
+
+test "the WebRTC provider's shutdown ends the endpoint only for its last holder" {
+    var fx = try Fixture.init(full_signaling);
+    defer fx.deinit();
+    const t = fx.table();
+
+    // A second holder, as a driver's lease is beside the caller's reference.
+    try std.testing.expectEqual(c.GLOWCAP_OK, fx.package.retain.?(fx.package.lease_ctx, null));
+    stub.shutdown_result = webrtc.result.would_block;
+    try std.testing.expectEqual(c.GLOWCAP_OK, t.shutdown.?(t.ctx, &fx.failure));
+    try std.testing.expectEqual(@as(usize, 0), stub.shutdown_calls);
+
+    try std.testing.expectEqual(c.GLOWCAP_OK, fx.package.release.?(fx.package.lease_ctx, null));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, t.shutdown.?(t.ctx, &fx.failure));
+    stub.shutdown_result = webrtc.result.ok;
+    try std.testing.expectEqual(c.GLOWCAP_OK, t.shutdown.?(t.ctx, &fx.failure));
+    stub.shutdown_result = webrtc.result.err;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_IO, t.shutdown.?(t.ctx, &fx.failure));
+    try std.testing.expectEqual(@as(usize, 3), stub.shutdown_calls);
+}
+
+test "the WebRTC shutdown record reaches the driver with subject zero" {
+    var fx = try Fixture.init(full_signaling);
+    defer fx.deinit();
+    // The same bit on a peer's subject is not the shutdown record.
+    stub.pushDriverEvent(stub.lastPeer() + 1, webrtc.ev.shutdown);
+    stub.pushDriverEvent(0, webrtc.ev.shutdown);
+    var records: [2]c.GlowcapMultiplexedReadyEvent = undefined;
+    const drained = try fx.drain(&records);
+    try std.testing.expectEqual(@as(usize, 1), drained.len);
+    try std.testing.expectEqual(@as(u64, 0), drained[0].subject);
+    try std.testing.expectEqual(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_SHUTDOWN, drained[0].events);
+}

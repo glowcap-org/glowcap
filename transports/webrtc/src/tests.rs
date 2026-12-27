@@ -15,6 +15,7 @@ mod candidates;
 mod description;
 mod farewell;
 mod ice_config;
+mod shutdown;
 mod terminal;
 
 fn test_endpoint_new(config: *const GlowcapWebrtcEndpointConfig) -> *mut GlowcapWebrtcEndpoint {
@@ -40,6 +41,7 @@ fn test_shared(id: usize) -> Arc<PeerShared> {
 		close_tasks: Arc::new(TaskBarrier::new()),
 		readiness: Subscription::default(),
 		driver_readiness: Subscription::default(),
+		shutdown: Shutdown::default(),
 		next_peer_id: AtomicUsize::new(id + 1),
 		build_slots: Arc::new(Semaphore::new(constants_gen::MAX_PEER_BUILDS)),
 		ice_servers: Vec::new(),

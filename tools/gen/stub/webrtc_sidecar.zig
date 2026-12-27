@@ -41,6 +41,10 @@ export fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(endpoint: *const an
     _ = out_cap;
     return -1;
 }
+export fn glowcap_webrtc_sidecar_endpoint_shutdown(endpoint: *const anyopaque) i32 {
+    _ = endpoint;
+    @panic(msg);
+}
 export fn glowcap_webrtc_sidecar_endpoint_free(endpoint: *anyopaque) i32 {
     _ = endpoint;
     @panic(msg);
