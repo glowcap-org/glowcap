@@ -67,8 +67,9 @@ impl Docker {
 			let Some(services) = inventory.get(&path) else {
 				return Ok(T::default());
 			};
-			let name = member_project(&path)?
-				.ok_or("Running services have no member project identity. Check the deployment directory.")?;
+			let name = member_project(&path)?.ok_or(
+				"Running services have no member project identity. The host administrator can check the deployment directory.",
+			)?;
 			select(Project { name: &name, services })
 		})
 		.await
@@ -135,7 +136,9 @@ impl Project<'_> {
 	pub(super) fn selected(&self, kind: &'static str) -> Result<Option<String>> {
 		let Some(p) = self.process(kind)? else { return Ok(None) };
 		if !p.healthy {
-			return Err(Fault::Said(format!("The {kind} service is unhealthy. Check its logs")));
+			return Err(Fault::Said(format!(
+				"The {kind} service is unhealthy. Its logs on the host say why"
+			)));
 		}
 		Ok(Some(p.id.clone()))
 	}
@@ -184,7 +187,7 @@ mod tests {
 		let error = pair(ill)?.base(&root).await.unwrap_err();
 		assert_eq!(
 			error.shown(),
-			Some("The directory service is unhealthy. Check its logs")
+			Some("The directory service is unhealthy. Its logs on the host say why")
 		);
 		Ok(())
 	}

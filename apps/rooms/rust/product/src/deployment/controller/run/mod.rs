@@ -387,7 +387,7 @@ pub(super) async fn once(
 			match run.caller {
 				Caller::Operator { .. } => "The latest plan shows what is left.",
 				Caller::Host { expected: Some(_), .. } => "Run configure again for a fresh plan.",
-				_ => "Check the configuration and deployment directory.",
+				_ => "The host administrator can check the configuration and deployment directory.",
 			},
 		),
 	}

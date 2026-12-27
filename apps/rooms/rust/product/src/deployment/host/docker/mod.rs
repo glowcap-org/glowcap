@@ -41,7 +41,7 @@ async fn docker(args: &[&str]) -> Result<String> {
 async fn docker_command(stdin: Stdio, args: &[&str]) -> Result<String> {
 	let (success, bytes) = run(Command::new("docker").stdin(stdin).args(args), true, 60).await?;
 	if !success {
-		return Err("Docker request failed. Check deployment status.".into());
+		return Err("Docker request failed.".into());
 	}
 	let mut output = String::from_utf8(bytes)?;
 	output.truncate(output.trim_end().len());

@@ -32,7 +32,7 @@ fn instructions(dir: &Path) -> Result<Option<String>> {
 	}
 	crate::bot_settings::instructions(&path).map_err(|_| {
 		Fault::Said(format!(
-			"Check {ROLE}. The bot needs a readable UTF-8 file of at most {} bytes.",
+			"The bot needs {ROLE} as a readable UTF-8 file of at most {} bytes.",
 			crate::bot_settings::MAX_INSTRUCTIONS_BYTES
 		))
 	})
