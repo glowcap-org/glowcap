@@ -165,8 +165,8 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
-- A refused connection no longer stops other sessions when its close fails. The driver reports that failure to the unhandled-failure observer. A provider contract violation still stops the loop.
-- The relay stops polling for input while output is blocked. When a listener turns away a connection before its first read or write, the relay releases it immediately.
+- A relay listener that turns a partner away no longer stops the driver loop with `ProviderContract`. The relay releases a connection refused before its first read or write immediately, and the driver waits for any other refused connection to finish closing. A close that fails goes to the unhandled-failure observer. A provider contract violation still stops the loop.
+- The relay stops polling for input while output is blocked.
 - An iroh dial that loses its task wakes the caller with `GLOWCAP_IROH_DIAL_LOST`. If a C caller reuses a request id and sees an earlier wake, `finish_connect` returns `GLOWCAP_ERR_WOULD_BLOCK` while the new dial is pending.
 - Rust `iroh::Stream::connect` joins the readiness loop on failure. It reports the dial error once and keeps any separate cleanup failures.
 - A WebRTC offer or answer that outgrows the caller’s buffer can be retried with the reported length. The library checks the space before it sets the local description.
