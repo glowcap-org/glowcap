@@ -179,10 +179,13 @@ fn handleResidentEvent(
         .resident = resident_index,
         .conn = event.subject,
     }) orelse {
+        // A connection no wire adopted, whose resident retired it after the
+        // close was asked. Nobody waits on that close, so its failure goes
+        // where a detached wire's does. `pending` is a record that preceded
+        // the retirement, and the resident publishes again when it is done.
         if (event.events & er.ev_closed != 0) switch (self.residents.items[resident_index].resident.connCloseOutcome(event.subject, .no_wait)) {
-            .complete => {},
-            .pending => self.noteTerminalFailure(error.ProviderContract),
-            .failed => |failure| self.noteTerminalOperationFailure(.fromReport(failure)),
+            .complete, .pending => {},
+            .failed => |failure| self.reportUnhandledFailure(.fromReport(failure)),
         };
         return 0;
     };

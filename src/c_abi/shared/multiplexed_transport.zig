@@ -232,8 +232,9 @@ pub const GlowcapMultiplexedTransport = extern struct {
     try_read: ?GlowcapMultiplexedTryReadFn,
     try_write: ?GlowcapMultiplexedTryWriteFn,
     /// Close and release one connection. Asynchronous retirement returns
-    /// success first, emits CLOSED after joining, and makes the exact cleanup
-    /// chain claimable by a repeated call. Later records then drain to nothing.
+    /// `GLOWCAP_ERR_WOULD_BLOCK` with an empty failure first, emits CLOSED
+    /// after joining, and makes the exact cleanup chain claimable by a
+    /// repeated call. Later records then drain to nothing.
     conn_close: ?GlowcapMultiplexedSubjectFn,
     conn_take_failure: ?GlowcapMultiplexedConnTakeFailureFn,
     conn_remote_key: ?GlowcapMultiplexedConnRemoteKeyFn,

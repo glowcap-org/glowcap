@@ -63,10 +63,16 @@ pub const ClaimedConnection = struct {
     resident: MultiplexedResident,
     id: ?usize,
 
+    /// Close a connection no wire adopted. A resident that retires it later
+    /// answers `pending` and publishes `ev_closed`, and the runtime claims
+    /// that result from the record, as it does for a wire nobody waits on.
     pub fn deinit(self: *ClaimedConnection) ?foundation.FailureChain {
         const id = self.id orelse return null;
         self.id = null;
-        return self.resident.connClose(id);
+        return switch (self.resident.connCloseOutcome(id, .no_wait)) {
+            .complete, .pending => null,
+            .failed => |reported| reported.chain,
+        };
     }
 
     pub fn borrow(self: ClaimedConnection) ?usize {
@@ -594,10 +600,6 @@ pub const MultiplexedResident = struct {
     /// The close of a connection nobody waits on. The result reduces to its
     /// cause chain, and `pending` is a provider-contract failure because this
     /// front keeps no readiness owner.
-    pub fn connClose(self: MultiplexedResident, conn: usize) ?foundation.FailureChain {
-        return self.connCloseOutcome(conn, .no_wait).requireComplete();
-    }
-
     pub fn connCloseOutcome(self: MultiplexedResident, conn: usize, mode: CloseMode) TeardownOutcome {
         return self.vtable.conn_close(self.ctx, conn, mode);
     }

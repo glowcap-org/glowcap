@@ -323,6 +323,64 @@ test "a retired arrival whose close fails keeps the failure first and a later vi
     try std.testing.expectError(error.LoopTerminal, provider.runtime.stepAny(0));
 }
 
+test "a retired arrival whose resident closes it later is collected when that close is ready" {
+    var provider: Provider = undefined;
+    try provider.create(false);
+    defer provider.destroy();
+
+    // The observer cannot reserve, so the arrival retires locally. The
+    // resident retires the connection on its own schedule.
+    provider.arrivals.refuse_reserve = true;
+    provider.resident.close_pending = true;
+    provider.resident.announceAccept();
+    _ = try provider.runtime.stepAny(0);
+    try std.testing.expect(provider.runtime.terminal_failure == null);
+    try std.testing.expectEqual(@as(usize, 1), provider.arrivals.arrival_failures);
+    try std.testing.expectEqual(@as(usize, 1), provider.resident.close_calls);
+
+    // Its closed record names a connection the runtime holds no wire for,
+    // and the runtime claims the result.
+    provider.resident.close_pending = false;
+    provider.resident.held_record = .{ .subject = Accepting.conn_id, .events = net.multiplexed_resident.ev_closed };
+    _ = try provider.resident.wake.nudge();
+    _ = try provider.runtime.stepAny(0);
+    try std.testing.expect(provider.runtime.terminal_failure == null);
+    try std.testing.expectEqual(@as(usize, 2), provider.resident.close_calls);
+    try std.testing.expectEqual(provider.seat, provider.arrivals.held);
+}
+
+test "a retired arrival whose later close failed keeps the runtime serving" {
+    var provider: Provider = undefined;
+    try provider.create(false);
+    defer provider.destroy();
+
+    provider.arrivals.refuse_reserve = true;
+    provider.resident.close_pending = true;
+    provider.resident.announceAccept();
+    _ = try provider.runtime.stepAny(0);
+
+    // The partner reset the connection while the resident retired it. That
+    // is the connection's failure, and no caller waits on it.
+    provider.resident.close_pending = false;
+    provider.resident.close_failure = .init(error.ConnectionLost);
+    provider.resident.held_record = .{ .subject = Accepting.conn_id, .events = net.multiplexed_resident.ev_closed };
+    _ = try provider.resident.wake.nudge();
+    _ = try provider.runtime.stepAny(0);
+    try std.testing.expect(provider.runtime.terminal_failure == null);
+    try std.testing.expectEqual(@as(usize, 2), provider.resident.close_calls);
+    const unhandled = provider.runtime.release_failure orelse return error.FailureNotReported;
+    try std.testing.expectEqual(error.ConnectionLost, unhandled.chain.cause);
+    provider.runtime.release_failure = null;
+
+    // The listener takes the next arrival.
+    provider.arrivals.refuse_reserve = false;
+    provider.resident.close_failure = null;
+    provider.resident.claimed = false;
+    provider.resident.announceAccept();
+    _ = try provider.runtime.stepAny(0);
+    try std.testing.expect(provider.runtime.terminal_failure == null);
+}
+
 test "a contract violation on an accepted connection keeps its close failure as the consequence" {
     var provider: Provider = undefined;
     try provider.create(true);
