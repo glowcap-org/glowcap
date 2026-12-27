@@ -35,27 +35,32 @@ fn drainReady(ctx: ?*anyopaque, out: ?[*]c.GlowcapMultiplexedReadyEvent, cap: us
     const dest = out orelse if (cap == 0) null else return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);
     var total: usize = 0;
 
-    var raw: [1]webrtc.ReadyEvent = undefined;
+    // Each sidecar drain reads the wake pipe and takes the queue lock, so
+    // take as many records per call as the caller still has room for. One
+    // sidecar record yields at most one driver record.
+    var raw: [32]webrtc.ReadyEvent = undefined;
     while (total < cap) {
-        const n = payload.resident.drainDriverReady(&raw) catch |err| return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
+        const room = raw[0..@min(raw.len, cap - total)];
+        const n = payload.resident.drainDriverReady(room) catch |err| return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
         if (n == 0) break;
-        const event = raw[0];
-        const peer = payload.peers.get(event.subject) orelse continue;
-        if (peer.exchange != null) {
-            if (exchange.routeEvent(payload, peer, event.events)) |record| {
-                dest.?[total] = record;
-                total += 1;
+        for (room[0..n]) |event| {
+            const peer = payload.peers.get(event.subject) orelse continue;
+            if (peer.exchange != null) {
+                if (exchange.routeEvent(payload, peer, event.events)) |record| {
+                    dest.?[total] = record;
+                    total += 1;
+                }
+                continue;
             }
-            continue;
+            if (!peer.provider_claimed) continue;
+            var mapped: u32 = 0;
+            if (event.events & webrtc.ev.readable != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_READABLE;
+            if (event.events & webrtc.ev.writable != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_WRITABLE;
+            if (event.events & webrtc.ev.closed != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CLOSED;
+            if (mapped == 0) continue;
+            dest.?[total] = .{ .subject = @intCast(event.subject), .events = mapped };
+            total += 1;
         }
-        if (!peer.provider_claimed) continue;
-        var mapped: u32 = 0;
-        if (event.events & webrtc.ev.readable != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_READABLE;
-        if (event.events & webrtc.ev.writable != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_WRITABLE;
-        if (event.events & webrtc.ev.closed != 0) mapped |= c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CLOSED;
-        if (mapped == 0) continue;
-        dest.?[total] = .{ .subject = @intCast(event.subject), .events = mapped };
-        total += 1;
     }
     count.* = total;
     return GLOWCAP_OK;

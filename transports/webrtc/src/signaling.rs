@@ -293,8 +293,9 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_create_answer(
 /// Set the remote peer's SDP. `is_offer` picks the description type: nonzero for
 /// the offerer's offer (set by the answerer), zero for the answerer's answer
 /// (set by the offerer). Far candidates that arrived first are added right
-/// after, in arrival order, and the first one the connection refuses makes this
-/// call return `ERR`.
+/// after, in arrival order. One the connection refuses is dropped, as it would
+/// be on its own call after the description, and the rest are still added. A
+/// step that times out or finds the peer closed ends the call with that code.
 ///
 /// # Safety
 /// `peer` live. `sdp` points to `sdp_len` readable bytes of UTF-8 that nothing
@@ -331,11 +332,14 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_peer_set_remote(
 			remote.early.take_all()
 		};
 		for text in early {
+			// Admission already parsed this text, so it parses here.
 			let Ok(init) = serde_json::from_str::<RTCIceCandidateInit>(&text) else {
-				return ERR;
+				continue;
 			};
+			// tolerant: a refused candidate is one path lost. The description
+			// is set, and failing the call here would discard the others.
 			let code = add_remote_candidate_now(peer, init);
-			if code != OK {
+			if code != OK && code != ERR {
 				return code;
 			}
 		}

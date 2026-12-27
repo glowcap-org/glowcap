@@ -1,5 +1,5 @@
-//! The C-facing connection surface: peer identity and open state, blocking
-//! and non-blocking reads and writes, and the close/free release pair.
+//! The C-facing connection surface: peer identity and open state,
+//! non-blocking reads and writes, and the close/free release pair.
 
 use super::*;
 

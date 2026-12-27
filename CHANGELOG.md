@@ -165,6 +165,8 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A WebRTC peer whose construction outlives its signaling step no longer leaves a connection running until the endpoint is released. The peer is still refused, and the connection is closed once the WebRTC library finishes building it.
+- A WebRTC candidate that arrives before the remote description and that the WebRTC library refuses no longer fails the description. It is dropped, as it is when it arrives after, and the candidates behind it are still added.
 - The relay provider no longer spins a reactor thread and the driver when a partner sends while leaving this side's output unread. A connection with pending output polls for writability only, and takes input again once that output drains. A readiness drain no longer wakes the reactor.
 - TypeScript `DriverLoop.close` rejects with the loop failure when a scheduled step fails while the close is under way. It used to resolve, and a parked loop could release its driver a second time.
 - `glowcap_webrtc_peer_create_offer` and `glowcap_webrtc_peer_create_answer` answer `GLOWCAP_ERR_BUFFER_TOO_SMALL` before they set the local description, so the retry with the reported length succeeds. The TypeScript WebRTC driver no longer records a signaling failure when an answer or candidate arrives for a peer that already closed.

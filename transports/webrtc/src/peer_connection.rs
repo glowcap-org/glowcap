@@ -26,6 +26,13 @@ pub(crate) fn step<T: Send, E: Send>(
 	runtime.block_on_within(SIGNALING_STEP_TIMEOUT, future)
 }
 
+type Building = tokio::task::JoinHandle<Option<Arc<dyn PeerConnection>>>;
+
+/// Build one peer within the signaling step bound. The WebRTC library starts
+/// the connection's driver task before its build returns, and dropping the
+/// build would leave that task and its sockets running with no handle to close
+/// them. So the build runs as its own task, and one that outlives the bound is
+/// closed when it finishes.
 pub(crate) fn build(
 	runtime: &RuntimeOwner,
 	handler: Arc<dyn PeerConnectionEventHandler>,
@@ -34,6 +41,32 @@ pub(crate) fn build(
 	receive_buffer_bound: usize,
 	send_buffer_bound: usize,
 ) -> Option<Arc<dyn PeerConnection>> {
+	let mut building = spawn_build(
+		runtime,
+		handler,
+		ice_servers,
+		include_loopback,
+		receive_buffer_bound,
+		send_buffer_bound,
+	)?;
+	match runtime.block_on_within(SIGNALING_STEP_TIMEOUT, &mut building) {
+		// A build task that panicked built nothing.
+		Some(built) => built.ok()?,
+		None => {
+			close_when_built(runtime, building);
+			None
+		}
+	}
+}
+
+pub(crate) fn spawn_build(
+	runtime: &RuntimeOwner,
+	handler: Arc<dyn PeerConnectionEventHandler>,
+	ice_servers: &[RTCIceServer],
+	include_loopback: bool,
+	receive_buffer_bound: usize,
+	send_buffer_bound: usize,
+) -> Option<Building> {
 	let setting_engine = SettingEngineBuilder::new()
 		.with_include_loopback_candidate(include_loopback)
 		.with_sctp_max_receive_buffer_size(receive_buffer_bound as u32)
@@ -46,8 +79,8 @@ pub(crate) fn build(
 		.with_ice_servers(ice_servers.to_vec())
 		.build();
 	let udp_addrs = udp_bind_addrs(include_loopback);
-	let built = step(runtime, async move {
-		PeerConnectionBuilder::new()
+	Some(runtime.spawn(async move {
+		let built = PeerConnectionBuilder::new()
 			.with_configuration(config)
 			.with_media_engine(media_engine)
 			.with_interceptor_registry(registry)
@@ -58,9 +91,20 @@ pub(crate) fn build(
 			.with_data_channel_send_buffer_limit(send_buffer_bound)
 			.build()
 			.await
-	})?
-	.ok()?;
-	Some(Arc::new(built))
+			.ok()?;
+		Some(Arc::new(built) as Arc<dyn PeerConnection>)
+	}))
+}
+
+/// Close the connection of a build no caller is waiting for any more.
+pub(crate) fn close_when_built(runtime: &RuntimeOwner, building: Building) {
+	runtime.spawn(async move {
+		if let Ok(Some(late)) = building.await {
+			// best-effort: no caller ever held this connection, so a failed
+			// close has nobody to report to and nothing to retry.
+			let _ = late.close().await;
+		}
+	});
 }
 
 pub(crate) fn udp_bind_addrs(include_loopback: bool) -> Vec<String> {

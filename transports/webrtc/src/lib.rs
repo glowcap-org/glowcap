@@ -158,7 +158,7 @@ const INBOUND_BUFFER_BOUND: usize = constants_gen::DATA_CHANNEL_QUEUE_BYTES;
 /// `INBOUND_BUFFER_BOUND` in memory while counting as that many bytes.
 const INBOUND_PACKET_OVERHEAD: usize = std::mem::size_of::<BytesMut>() + 32;
 
-/// The SCTP receive window bound passed to `webrtc` 0.20. It is separate from
+/// The SCTP receive window bound passed to the `webrtc` crate. It is separate from
 /// the C-facing staging bound above: the crate may hold bytes it has received
 /// but not yet yielded as `DataChannelEvent::OnMessage`.
 const SCTP_RECEIVE_BUFFER_BOUND: usize = constants_gen::SCTP_RECEIVE_BUFFER_BYTES;
@@ -284,8 +284,8 @@ struct PeerShared {
 	/// Failure publication upgrades it to start the endpoint-owned close task.
 	pc: Mutex<Option<Weak<dyn PeerConnection>>>,
 	/// Created immediately for an offerer, installed by the event handler for an
-	/// answerer. Blocking writers clone it for direct `DataChannel::send`.
-	/// Try-writers use the bounded outbound staging queue.
+	/// answerer. The close task takes it to end the channel. Writers use the
+	/// bounded outbound staging queue.
 	dc: Mutex<Option<Arc<dyn DataChannel>>>,
 	inbound: Mutex<Inbound>,
 	/// Signalled whenever a C read frees space in `inbound`, so the channel

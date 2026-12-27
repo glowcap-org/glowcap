@@ -290,7 +290,10 @@ intptr_t glowcap_iroh_sidecar_endpoint_drain_ready(const glowcap_iroh_sidecar_en
 /* Admit one outbound dial without blocking. request_id is nonzero and unique
  * among this endpoint's live requests. The borrowed target is parsed before
  * return. GLOWCAP_IROH_DIAL_OK promises exactly one EV_CONNECT carrying
- * request_id. Any other classification is a rejection that owes no event. */
+ * request_id. Any other classification is a rejection that owes no event.
+ * finish_connect frees the id for another dial. An EV_CONNECT drained after
+ * that belongs to the finished request, and finish_connect answers
+ * GLOWCAP_IROH_DIAL_PENDING for a later dial still running under the id. */
 int32_t glowcap_iroh_sidecar_endpoint_start_connect(
     glowcap_iroh_sidecar_endpoint *ep, size_t request_id,
     const uint8_t *node_id, size_t node_id_len,

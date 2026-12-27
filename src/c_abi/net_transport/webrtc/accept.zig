@@ -169,7 +169,8 @@ pub fn stopListen(listener_ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFai
 /// expect `send_candidate` under it. The channel opening is the listener's
 /// accept, and `done` fires once the driver has claimed it or the exchange
 /// has ended. Every refusal has no effect: `GLOWCAP_ERR_CLOSED` when no
-/// listener is active, `GLOWCAP_ERR_INVALID_ARGUMENT` when `designator` names
+/// listener is active or the netlayer closed during the call,
+/// `GLOWCAP_ERR_INVALID_ARGUMENT` when `designator` names
 /// no key, `GLOWCAP_ERR_WOULD_BLOCK` while the most accepts the netlayer holds
 /// are already signaling, `GLOWCAP_ERR_TIMEOUT` if a signaling step expires,
 /// and `GLOWCAP_ERR_IO` when the WebRTC library refuses

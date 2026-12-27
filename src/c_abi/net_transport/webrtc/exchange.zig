@@ -276,7 +276,11 @@ fn signalTimeout(peer: *PeerPayload) i32 {
 /// thread that steps the driver. `GLOWCAP_ERR_INVALID_ARGUMENT` with no
 /// effect when no such dial is in progress, which a late answer after `done`
 /// or after `fail_exchange` earns too, and when the exchange is an accept,
-/// whose answer this netlayer produced itself.
+/// whose answer this netlayer produced itself. `GLOWCAP_ERR_CLOSED` when the
+/// peer closed first and `GLOWCAP_ERR_TIMEOUT` when the step expired, each of
+/// which ends the exchange through `done`. `GLOWCAP_ERR_IO` when the WebRTC
+/// library refuses the text, which leaves the exchange running until
+/// `fail_exchange` or its deadline.
 pub export fn glowcap_webrtc_netlayer_provide_answer(
     netlayer: ?*GlowcapWebrtcNetlayer,
     exchange: u64,
@@ -337,7 +341,8 @@ fn refuseSignaling(peer: *PeerPayload, cause: anyerror) void {
 /// Hand one of the far peer's ICE candidates, as the JSON it produced, to
 /// the `exchange`. Same thread and same refusals as `provide_answer`, for a
 /// dial or an accept. A candidate that arrives before the answer waits and
-/// is added with it.
+/// is added with it, and one the WebRTC library refuses then is dropped
+/// without failing the answer.
 pub export fn glowcap_webrtc_netlayer_provide_candidate(
     netlayer: ?*GlowcapWebrtcNetlayer,
     exchange: u64,

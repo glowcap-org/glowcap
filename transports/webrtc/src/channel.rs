@@ -20,20 +20,22 @@ impl PeerConnectionEventHandler for PeerEvents {
 		let Some(shared) = self.shared.upgrade() else {
 			return;
 		};
-		let init = match event.candidate.to_json() {
-			Ok(init) => init,
-			Err(_) => return,
+		// tolerant: a candidate the crate cannot render is one path the partner
+		// never learns. The other candidates still carry the connection.
+		let Ok(init) = event.candidate.to_json() else {
+			return;
 		};
 		if init.candidate.is_empty() {
 			return;
 		}
-		if let Ok(text) = serde_json::to_string(&init) {
-			let admitted = shared.local_candidates.lock().unwrap().admit(text);
-			if admitted {
-				shared.endpoint.signal(shared.id, EV_CANDIDATE);
-			} else {
-				publish_peer_failed(&shared);
-			}
+		let Ok(text) = serde_json::to_string(&init) else {
+			return;
+		};
+		let admitted = shared.local_candidates.lock().unwrap().admit(text);
+		if admitted {
+			shared.endpoint.signal(shared.id, EV_CANDIDATE);
+		} else {
+			publish_peer_failed(&shared);
 		}
 	}
 
@@ -95,9 +97,9 @@ pub(crate) async fn install_remote_channel(shared: Arc<PeerShared>, dc: Arc<dyn 
 	}
 }
 
-/// Wire one channel to the peer's blocking latches and endpoint readiness
-/// surface. Used for both the offerer's created channel and the answerer's
-/// received one.
+/// Wire one channel to the peer's queues and endpoint readiness surface.
+/// Used for both the offerer's created channel and the answerer's received
+/// one.
 pub(crate) fn wire_channel(dc: Arc<dyn DataChannel>, shared: &Arc<PeerShared>) {
 	spawn_peer_task(shared, pump_channel(dc.clone(), shared.clone()));
 	spawn_peer_task(shared, drain_outbound(dc, shared.clone()));
@@ -240,7 +242,7 @@ enum Ending {
 	AcceptExpired,
 }
 
-/// Close the peer and wake every blocking or async waiter.
+/// Close the peer and wake every task waiting on its queues.
 /// A read answers EOF after an orderly close and `ERR` after a
 /// failure. An orderly close keeps the admitted packets for `farewell` to
 /// deliver. A failure drops them, since no channel is left to carry them.
