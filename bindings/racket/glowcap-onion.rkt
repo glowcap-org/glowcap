@@ -58,6 +58,7 @@
          ffi/unsafe/port
          "private/late.rkt"
          "private/constants.rkt"
+         "private/constructor-lease.rkt"
          (only-in "private/abi-value.rkt" DEFAULT-CODEC-SYMBOL)
          "private/ffi-onion.rkt"
          "private/ffi-shared.rkt"
@@ -65,7 +66,7 @@
          (only-in "private/errors.rkt" raise-after-cleanups)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
-         (only-in "private/turn.rkt" call-waiting refuse-wait-in-turn)
+         (only-in "private/turn.rkt" call-waiting park refuse-wait-in-turn)
          "private/finalizer-diagnostics.rkt"
          "private/seam.rkt"
          "private/transport.rkt")
@@ -189,25 +190,6 @@
      (register-transport-finalizer! nl "onion-netlayer.finalize" onion-netlayer-release!)
      nl)))
 
-;; One constructor reference and the call that releases it, which runs once.
-;; Unlike an `onion-netlayer`, releasing it shuts nothing down.
-(struct onion-hold (handle release released?))
-
-;; Construct a handle and give it its owner in one atomic section.
-(define (own-onion-handle release construct)
-  (call-as-atomic
-   (lambda ()
-     (define held (onion-hold (construct) release (box #f)))
-     (register-transport-finalizer! held "onion-provider.finalize" release-onion-hold!)
-     held)))
-
-(define (release-onion-hold! held)
-  (call-as-atomic
-   (lambda ()
-     (unless (unbox (onion-hold-released? held))
-       (set-box! (onion-hold-released? held) #t)
-       ((onion-hold-release held) (onion-hold-handle held))))))
-
 ;; Install one configured onion package into an FFI driver. Registration
 ;; retains the package before the constructor reference is released; shutdown
 ;; remains the driver's responsibility through that retained lease.
@@ -219,21 +201,16 @@
                                  #:service-key [service-key #f]
                                  #:forward [forward #f])
   ;; Adding the provider waits for the Host lock, so the constructor's reference
-  ;; needs an owner that outlives a caller killed there. Breaks wait until the
-  ;; ordinary path has released it.
-  (parameterize-break #f
-    (define held
-      (own-onion-handle
-       (lambda (raw) (check/onion (glowcap_onion_netlayer_release raw)))
-       (lambda ()
-         (new-onion-handle socks control auth-kind auth-secret service-key forward))))
-    (dynamic-wind
-     void
-     (lambda ()
-       (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
-       (check/onion (glowcap_onion_transport_provider (onion-hold-handle held) package))
-       (driver-loop-add-provider! lp package))
-     (lambda () (release-onion-hold! held)))))
+  ;; needs an owner that outlives a caller killed there.
+  (call-with-constructor-lease
+   "onion-provider.finalize"
+   (lambda ()
+     (new-onion-handle socks control auth-kind auth-secret service-key forward))
+   (lambda (raw) (check/onion (glowcap_onion_netlayer_release raw)))
+   (lambda (raw)
+     (define package (make-GlowcapTransportProvider 0 0 #f 0 #f #f #f #f))
+     (check/onion (glowcap_onion_transport_provider raw package))
+     (driver-loop-add-provider! lp package))))
 
 (define (onion-provider #:socks socks
                         #:control [control #f]
@@ -490,18 +467,27 @@
 
 ;; Wait up to `timeout-ms` for `onion-listener-accept` to be able to make
 ;; progress. #f on timeout. Lets an accept loop check a stop flag instead of
-;; parking, without closing the listener from another thread.
+;; parking, without closing the listener from another thread. It parks on the
+;; listener's descriptor, so the other threads in the place keep running.
 (define (onion-listener-wait lst timeout-ms)
-  (call-waiting
-   'onion-listener-wait
-   (lambda ()
-     (call-as-atomic
-      (lambda ()
-        (define h (onion-listener-handle lst))
-        (unless h (error 'onion-listener-wait "listener is closed"))
-        (define-values (rc ready) (glowcap_onion_listener_wait h timeout-ms))
-        (check/onion rc)
-        (not (zero? ready)))))))
+  ;; Keep the native signed millisecond contract. park also accepts #f as
+  ;; an indefinite wait, which would silently turn a bad argument into a hang.
+  (unless (and (exact-integer? timeout-ms) (<= -2147483648 timeout-ms 2147483647))
+    (raise-argument-error 'onion-listener-wait "signed 32-bit integer" timeout-ms))
+  (define ready
+    (call-as-atomic
+     (lambda ()
+       (define fd (onion-listener-fd lst))
+       (unless fd (error 'onion-listener-wait "listener is closed"))
+       (or (unsafe-file-descriptor->semaphore fd 'read)
+           (error 'onion-listener-wait "listener fd ~a is not pollable" fd)))))
+  (define outcome
+    (park 'onion-listener-wait #:ms timeout-ms
+          (handle-evt (semaphore-peek-evt ready) (lambda (_) 'ready))
+          (handle-evt (semaphore-peek-evt (onion-listener-closing lst)) (lambda (_) 'closing))))
+  (when (eq? outcome 'closing)
+    (error 'onion-listener-wait "listener is closed"))
+  (and outcome #t))
 
 ;; The descriptor this listener's circuits arrive on. This is what keeps a caller
 ;; with its own loop off the blocking path: watch it, and accept only once it is

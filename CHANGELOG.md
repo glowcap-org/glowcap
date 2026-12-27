@@ -47,6 +47,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- **Breaking:** Racket’s raw TCP `connection-read-frame` returns `eof` when the peer closes. Handle it the same way as an onion or in-process read. Call `connection-release!` outside a behavior.
 - Multiplexed transport providers must hold connection events until `finish_connect`, `finish_accept` or `claim_external` gives the driver the connection ID. An early event could end unrelated sessions on the same loop.
 - Programs embedding glowcap should review [signal handling](docs/c-sdk.md#signals). The I/O backends leave SIGIO and SIGPIPE handlers installed for the life of the process. Restoring them after one backend closed could terminate a program still using another.
 - **Breaking (Rust)** Pass `&reference` to `session.release` so you can retry a refusal. After the session closes, use `host.release(&reference)`.
@@ -160,6 +161,8 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- On Racket builds with OS threads, TCP frame reads and writes and `onion-listener-wait` let other threads in the same place run. A quiet peer can no longer prevent a close deadline from firing.
+- Racket releases a transport constructor’s reference once, including on a break or failed release. An iroh endpoint survives its opener’s custodian, and a one-shot dial gives up its endpoint if its caller dies.
 - A cancelled iroh dial cannot hand its connection to a later dial that reused the request ID. The Rust dispatcher remembers shutdown even if the request arrives before its first wait, and releases an unclaimed connection when the caller leaves.
 - Cancelling `iroh::listen` or `Runtime::open` after provider installation leaves the shared Host’s endpoint running. A Rust driver loop reports a missing Tokio timer or I/O driver to its caller. Closing outside the `LocalSet` stops the task waiting on readiness.
 - The relay sleeps while an arrival or input waits for the driver. Cancelling a dial can no longer leave the relay polling a freed connection.
