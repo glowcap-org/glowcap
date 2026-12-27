@@ -1,7 +1,7 @@
 // The complete Operations navigation under its real load: every server
-// capability held together, at a content width that makes the destinations
-// reflow. Kept apart from the individual panes' product scene so the layout
-// proof and its whole-capability-set cleanup remain one readable subject.
+// capability held together, in the header at a tablet's width and a phone's.
+// Kept apart from the individual panes' product scene so the layout proof and
+// its whole-capability-set cleanup remain one readable subject.
 
 import type { Page } from "playwright";
 import { saveCapabilitySet, savedCapabilityNames } from "./capability_set.ts";
@@ -21,8 +21,8 @@ interface OperationSecrets {
 
 export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationSecrets): Promise<void> {
 	// These are real address destinations, not labels squeezed into the
-	// Settings tab control. At a narrow content width every one remains visible
-	// in a balanced grid, without overlap or a hidden horizontal scroller.
+	// Settings tab control. At every content width each remains visible in the
+	// header, without overlap or a hidden horizontal scroller.
 	await tab.setViewportSize({ width: 760, height: 800 });
 	await tab.locator('#settingsBtn[data-size="large"]').click();
 	await tab.waitForSelector("#settingsTitle");
@@ -79,56 +79,81 @@ export async function verifyCompleteOperationsNav(tab: Page, secrets: OperationS
 	});
 	await tab.waitForSelector("#holdingsPanel", { state: "detached", timeout: 5_000 })
 		.catch(() => fail("Settings did not finish leaving after Operations opened"));
-	const layout = await tab.evaluate(() => {
-		const nav = document.getElementById("opsNav");
-		if (nav === null) return null;
-		const bounds = nav.getBoundingClientRect();
-		const items = [...nav.querySelectorAll<HTMLElement>(".ops-nav-item")].map((item) => {
-			const rect = item.getBoundingClientRect();
-			return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+	const placed = () =>
+		tab.evaluate(() => {
+			const nav = document.getElementById("opsNav");
+			const bar = nav?.closest(".topbar");
+			if (nav == null || bar == null) return null;
+			const bounds = nav.getBoundingClientRect();
+			const items = [...nav.querySelectorAll(".ops-nav-item")].map((item) => item.getBoundingClientRect());
+			const title = document.getElementById("operationsTitle")!.getBoundingClientRect();
+			return {
+				count: items.length,
+				rows: new Set(items.map((item) => Math.round(item.top))).size,
+				overlaps: items.some((item, at) =>
+					items.slice(at + 1).some((next) =>
+						item.left < next.right && next.left < item.right && item.top < next.bottom &&
+						next.top < item.bottom
+					)
+				),
+				inside: items.every((item) =>
+					item.left >= bounds.left - 1 && item.right <= bounds.right + 1 &&
+					item.top >= bounds.top - 1 && item.bottom <= bounds.bottom + 1
+				),
+				overflows: nav.scrollWidth > nav.clientWidth + 1 ||
+					document.documentElement.scrollWidth > innerWidth + 1,
+				besideTitle: bounds.left > title.right && bounds.top < title.bottom,
+				underTitle: bounds.top >= title.bottom && bounds.bottom < bar.getBoundingClientRect().bottom,
+				top: bounds.top,
+			};
 		});
-		let overlaps = false;
-		for (let left = 0; left < items.length; left += 1) {
-			for (let right = left + 1; right < items.length; right += 1) {
-				const a = items[left];
-				const b = items[right];
-				if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) overlaps = true;
+	type Placed = Awaited<ReturnType<typeof placed>>;
+	const whole = (at: Placed) => at?.count === 5 && at.rows === 1 && !at.overlaps && at.inside && !at.overflows;
+	const wide = await placed();
+	if (!whole(wide) || !wide?.besideTitle) {
+		fail(`the panes do not stand beside the Operations title: ${JSON.stringify(wide)}`);
+	}
+	// The sidebar narrows the header a frame at a time, past every width between.
+	await tab.setViewportSize({ width: 834, height: 800 });
+	await tab.locator('#roomsRailToggle[data-size="normal"]').waitFor();
+	for (const move of ["first", "second"]) {
+		const heights = await tab.evaluate(async () => {
+			const seen = new Set<number>();
+			const toggle = document.querySelector<HTMLElement>("#roomsRailToggle")!;
+			const was = toggle.getAttribute("aria-expanded");
+			toggle.click();
+			for (const start = performance.now(); performance.now() - start < 600;) {
+				await new Promise(requestAnimationFrame);
+				seen.add(Math.round(document.querySelector(".topbar")!.getBoundingClientRect().height));
 			}
+			const now = document.querySelector("#roomsRailToggle")?.getAttribute("aria-expanded");
+			return { moved: now !== was, seen: [...seen] };
+		});
+		if (!heights.moved || heights.seen.length !== 1) {
+			fail(`the header changed height on the sidebar's ${move} move: ${JSON.stringify(heights)}`);
 		}
-		return {
-			count: items.length,
-			rows: new Set(items.map((item) => Math.round(item.top))).size,
-			overlaps,
-			inside: items.every((item) =>
-				item.left >= bounds.left - 1 && item.right <= bounds.right + 1 &&
-				item.top >= bounds.top - 1 && item.bottom <= bounds.bottom + 1
-			),
-			overflows: nav.scrollWidth > nav.clientWidth + 1,
-		};
-	});
-	if (
-		layout === null || layout.count !== 5 || layout.rows !== 2 || layout.overlaps || !layout.inside ||
-		layout.overflows
-	) {
-		fail(`the complete operations navigation does not reflow cleanly: ${JSON.stringify(layout)}`);
 	}
 
-	// At phone width the same five destinations form rows of two, the last one
-	// taking its row rather than sitting beside a hole. The whole chooser stays
-	// on screen and none becomes an overflow-only item.
 	await tab.setViewportSize({ width: 390, height: 844 });
-	const phone = await tab.evaluate(() => {
-		const nav = document.getElementById("opsNav");
-		if (nav === null) return null;
-		const items = [...nav.querySelectorAll<HTMLElement>(".ops-nav-item")];
-		return {
-			count: items.length,
-			rows: new Set(items.map((item) => Math.round(item.getBoundingClientRect().top))).size,
-			overflows: nav.scrollWidth > nav.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1,
-		};
+	const phone = await placed();
+	if (!whole(phone) || !phone?.underTitle) {
+		fail(`a phone's panes do not stand in one row of the header: ${JSON.stringify(phone)}`);
+	}
+
+	// The panes hold their place while the page scrolls under them, and the one
+	// chosen from there opens at its own top.
+	await tab.click("#listenersOpsLink");
+	await tab.waitForSelector("#listenersList");
+	const scrolled = await tab.locator("#opsPage").evaluate((page) => {
+		page.scrollTop = 200;
+		return page.scrollTop;
 	});
-	if (phone === null || phone.count !== 5 || phone.rows !== 3 || phone.overflows) {
-		fail(`the phone operations navigation does not reflow cleanly: ${JSON.stringify(phone)}`);
+	if (scrolled !== 200) fail(`the listeners pane did not scroll: ${scrolled}`);
+	if ((await placed())?.top !== phone.top) fail("the panes moved when the page scrolled");
+	await tab.click("#operatorOpsLink");
+	await tab.waitForSelector("#operatorWorkBudgets");
+	if (await tab.locator("#opsPage").evaluate((page) => page.scrollTop) !== 0) {
+		fail("a pane opened scrolled to where the last one was left");
 	}
 	await tab.setViewportSize({ width: 760, height: 800 });
 

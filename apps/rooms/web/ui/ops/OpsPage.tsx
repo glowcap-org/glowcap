@@ -11,7 +11,7 @@
 // `OpsRoute` is the navigation logic and draws nothing. This module is what
 // `App` puts in the content cell, loaded when the address stands in /ops.
 
-import { lazy, type ReactNode, useEffect } from "react";
+import { lazy, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import {
 	opsEditCapabilitySet,
 	opsIndex,
@@ -25,19 +25,17 @@ import {
 } from "../../../lib/text/ops.ts";
 import { Link, useNavigate } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useCommitments } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { landsHere } from "../lands_here.ts";
 import { useRoomsState } from "../hooks.ts";
 import { Button } from "../Button.tsx";
-import type { OpsHeld } from "./capabilities.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { peeringSourcesOf } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import { loadIrcPane, loadListenersPane, loadOpsPane, loadPeeringPane, loadTracePane, prefetch } from "../chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
-import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld } from "./panes.ts";
+export { OpsPlace } from "./Nav.tsx";
+import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, panesHeld } from "./panes.ts";
 import { useSessionPermission } from "../hooks.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -129,60 +127,8 @@ function GateCard({ pane, caps = pane.caps, canEdit }: {
 	);
 }
 
-/** Operations panes are real addresses, so their chooser is navigation rather
- * than a segmented tab control. The grid keeps every held capability visible
- * and reflows as a whole. No label is squeezed, clipped, or hidden behind an
- * overflow menu when the server mints the complete set. */
-function OpsNav(
-	{ panes, selected, below, held }: {
-		panes: readonly OpsPaneFace[];
-		selected: OpsPaneFace | null;
-		/** The address stands on a page under the selected pane. */
-		below: boolean;
-		held: OpsHeld;
-	},
-) {
-	const commitments = useCommitments();
-	const navigate = useNavigate();
-	const prefetchPane = (pane: OpsPaneFace) => {
-		prefetch(() => loadOpsPane(pane.id));
-		for (const cap of paneCapsHeld(pane, held)) prefetch(() => loadOpsPane(cap));
-	};
-	return (
-		<nav
-			id="opsNav"
-			className="ops-nav"
-			data-arrival="rise"
-			data-count={String(panes.length)}
-			aria-labelledby="operationsTitle"
-		>
-			{panes.map((pane) => (
-				<Link
-					key={pane.id}
-					id={`${pane.id}OpsLink`}
-					className={pane === selected ? "ops-nav-item here" : "ops-nav-item"}
-					to={opsAddress(pane)}
-					aria-current={pane !== selected ? undefined : below ? "true" : "page"}
-					onClick={(press) => {
-						if (
-							(pane === selected && !below) || !landsHere(press) ||
-							!commitments.holds({ leaving: "page" })
-						) return;
-						press.preventDefault();
-						commitments.request(() => navigate(opsAddress(pane)), { leaving: "page" });
-					}}
-					onPointerEnter={() => prefetchPane(pane)}
-					onFocus={() => prefetchPane(pane)}
-				>
-					{pane.label}
-				</Link>
-			))}
-		</nav>
-	);
-}
-
-/** The content cell's operations surface: pane navigation when
- * more than one capability is held, then one raised card per ask or pane.
+/** The content cell's operations surface: one raised card per ask, or the pane
+ * the address names. The topbar holds the way between panes (`OpsPlace`).
  * `segment` is the address's word for which pane, null on the index, and
  * `page` its word for a page under that pane. */
 export function OpsMain({ segment, page }: { segment: string | null; page: string | null }) {
@@ -207,14 +153,16 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 	const under = place?.page;
 	const paneHeld = pane !== null && paneCapsHeld(pane, held).length > 0;
 	const open = under === undefined ? paneHeld : held[under.cap];
-	const heldPanes = OPS_PANES.filter((face) => paneCapsHeld(face, held).length > 0);
+	const nothingHeld = panesHeld(held).length === 0;
 	const canEdit = useSessionPermission("useOperations");
+	// One element scrolls every pane, so each address starts it at its own top.
+	const surface = useRef<HTMLElement>(null);
+	useLayoutEffect(() => {
+		if (surface.current) surface.current.scrollTop = 0;
+	}, [segment, page]);
 
 	return (
-		<section className="ops-main" data-arrival="fade" id="opsPage" aria-label={operationsTitle}>
-			{heldPanes.length > 1 && (
-				<OpsNav panes={heldPanes} selected={paneHeld ? pane : null} below={under !== undefined} held={held} />
-			)}
+		<section ref={surface} className="ops-main" data-arrival="fade" id="opsPage" aria-label={operationsTitle}>
 			<div className="ops-page-body">
 				{segment !== null && pane === null && (
 					<section className="ops-card card-plane ops-gate" data-arrival="fade" id="opsNotFound">
@@ -242,7 +190,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 						</div>
 					</section>
 				)}
-				{segment === null && heldPanes.length === 0 && (
+				{segment === null && nothingHeld && (
 					<>
 						<p className="lead guidance" data-arrival="fade">{opsNothingHeld}</p>
 						{OPS_PANES.map((face) => <GateCard key={face.id} pane={face} canEdit={canEdit} />)}
