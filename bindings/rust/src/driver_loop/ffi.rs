@@ -495,7 +495,7 @@ impl DriverLoop {
 	/// Keep `value` for as long as the C driver can call back. A loop already
 	/// released calls nothing, so the value drops here.
 	#[cfg(feature = "webrtc")]
-	pub(super) fn lend(&self, value: Box<dyn super::Lent>) {
+	pub(super) fn lend(&self, value: Box<dyn core::any::Any>) {
 		if let Ok(handle) = self.live() {
 			handle.lend(value);
 		}

@@ -31,6 +31,7 @@ const PreparedPackage = struct {
     lease_ctx: ?*anyopaque,
     same_configuration: shared.transport_provider.GlowcapTransportProviderSameConfigurationFn,
     release: shared.transport_provider.GlowcapTransportReleaseFn,
+    held: std.DoublyLinkedList.Node = .{},
 
     fn runtimeOwner(self: *PreparedPackage) driver.HostRuntime.ProviderOwner {
         return .{ .ctx = self, .same_configuration = sameConfiguration, .release = releaseOwner };
@@ -60,14 +61,18 @@ const PreparedPackage = struct {
         for (self.adapters) |adapter| if (adapter.deinit(owner)) |cleanup|
             keepUnlessClaimed(owner, &failure, cleanup);
         owner.allocator.free(self.adapters);
+        // The Host's destructors run after the runtime's teardown and may
+        // still call the provider, so the consuming release keeps the lease
+        // until they have returned.
+        if (owner.releasing.load(.monotonic)) {
+            owner.held_leases.append(&self.held);
+            return failure;
+        }
         var report = shared.transport_provider.emptyProviderFailure();
         const code = self.release(self.lease_ctx, &report);
         switch (owner.providerCallbackReport(code, report, "provider package release")) {
             .none => {},
-            .fresh => |released| keepUnlessClaimed(owner, &failure, released),
-            // Already latched on the runtime, which a consuming release
-            // returns. A rollback still hands the installer its projection.
-            .retained => |released| if (!owner.releasing.load(.monotonic)) appendFailure(&failure, released),
+            .fresh, .retained => |released| appendFailure(&failure, released),
         }
         owner.allocator.destroy(self);
         return failure;
@@ -107,8 +112,19 @@ pub const Registry = struct {
         return .{ .owner = Owner.init(allocator, io, runtime, releasing) };
     }
 
-    pub fn deinit(self: *Registry) void {
+    /// Release each provider lease the consuming release kept, after the
+    /// Host's destructors have returned.
+    pub fn deinit(self: *Registry) ?driver.OperationFailure {
+        var failure: ?driver.OperationFailure = null;
+        while (self.owner.held_leases.popFirst()) |node| {
+            const package: *PreparedPackage = @alignCast(@fieldParentPtr("held", node));
+            var report = shared.transport_provider.emptyProviderFailure();
+            const code = package.release(package.lease_ctx, &report);
+            if (Owner.lateReleaseFailure(code, report)) |released| PreparedPackage.appendFailure(&failure, released);
+            self.owner.allocator.destroy(package);
+        }
         self.* = undefined;
+        return failure;
     }
 
     /// Install one package atomically. Every profile and implementation table

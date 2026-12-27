@@ -305,11 +305,12 @@ test "driver release refuses reentry into the loop from both teardown phases" {
     try std.testing.expectEqual(c.GLOWCAP_OK, released.code());
     try provider_probe.expectRefused();
     try hosted_probe.expectRefused();
-    // Provider release runs in runtime teardown; the hosted free runs after.
-    try std.testing.expectEqual(@as(usize, 0), provider_probe.position);
-    try std.testing.expectEqual(@as(usize, 1), hosted_probe.position);
+    // The hosted free runs while the driver still holds the provider's
+    // lease, and the provider release follows it.
+    try std.testing.expectEqual(@as(usize, 0), hosted_probe.position);
+    try std.testing.expectEqual(@as(usize, 1), provider_probe.position);
+    try std.testing.expectEqual(@as(usize, 0), hosted_probe.releases_seen);
     try std.testing.expectEqual(@as(usize, 1), provider_probe.releases_seen);
-    try std.testing.expectEqual(@as(usize, 1), hosted_probe.releases_seen);
     try std.testing.expectEqual(@as(usize, 1), resident.releases);
 }
 

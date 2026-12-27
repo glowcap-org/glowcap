@@ -476,8 +476,8 @@ fn a_listening_host_dials_another_in_process() {
 		let a = listen_wired(&inbox_a, &inbox_b, &slot_a, &slot_b).await;
 		let b = listen_wired(&inbox_b, &inbox_a, &slot_b, &slot_a).await;
 		assert_ne!(a.designator(), b.designator());
-		// The driver's release frees the netlayer and then drops this behavior,
-		// whose guard asks the netlayer for one more verb.
+		// The driver's release drops this behavior, whose guard asks the
+		// netlayer for one more verb while the driver still holds it.
 		let seen = Rc::new(std::cell::Cell::new(None));
 		let guard = VerbOnDrop(Rc::clone(&b), Rc::clone(&seen));
 		b.host().publish("greeter", move || greeter_holding(guard)).unwrap();
@@ -510,6 +510,7 @@ fn a_listening_host_dials_another_in_process() {
 		for server in [&a, &b] {
 			assert_eq!(server.fail_exchange(1).unwrap_err().code(), crate::sys::ERR_CLOSED);
 		}
-		assert_eq!(seen.get(), Some(crate::sys::ERR_CLOSED));
+		// The live netlayer answered for an exchange it never had.
+		assert_eq!(seen.get(), Some(crate::sys::ERR_INVALID_ARGUMENT));
 	});
 }

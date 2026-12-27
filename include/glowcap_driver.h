@@ -192,7 +192,9 @@ int32_t glowcap_driver_step_wait_ms(GlowcapDriverLoop *loop, int32_t *out_wait_m
    a no-op. Invalid output, reentry, or live storage attachments refuse before
    consumption. Because release is terminal, any thread may call it once every
    other call on the loop has returned, as a finalizer does after the driving
-   thread has exited. Teardown callbacks run on the releasing thread. If a
+   thread has exited. Teardown callbacks run on the releasing thread. Each provider is
+   released after the Host's destructors, so a destructor may still call a provider
+   the driver holds. If a
    callback requires a specific thread, release the loop there. No other verb
    gains cross-thread permission. Once teardown begins, the result consumes the handle and
    out_failure carries the causes teardown observed, in order. The primary is the
