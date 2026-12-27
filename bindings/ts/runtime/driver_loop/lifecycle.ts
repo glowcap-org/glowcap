@@ -1,4 +1,4 @@
-import { INTERNAL, OK, TIMEOUT } from "@glowcap/abi";
+import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, TIMEOUT } from "@glowcap/abi";
 import { asGlowcapError, FirstFailure, GlowcapError } from "../errors.ts";
 import { checkDriver, driverLastError, driverRelease } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
@@ -195,7 +195,15 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			this._unclaimedSessions.delete(ptr);
 			return;
 		}
-		checkDriver(loopS.glowcap_driver_session_release(this._h, ptr));
+		const result = loopS.glowcap_driver_session_release(this._h, ptr);
+		const code = releaseResultCode(result);
+		try {
+			checkDriver(code);
+		} catch (failure) {
+			if (!releaseResultConsumed(result)) throw failure;
+			// Even a failed diagnostic read must let the Session retire its pointer.
+			this._wrapper.recordCallerlessBindingFailure("driver-loop.session.release", failure, code);
+		}
 		this._unclaimedSessions.delete(ptr);
 		// The release just recorded the session's terminal trace facts, and an
 		// idle loop runs no next step to flush them; drain here so a close is
@@ -264,6 +272,8 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 				// is harmless because it re-checks.
 				const activity = this._wrapper.armCloseActivity();
 				this.stepNow();
+				// SESSION_CLOSED can settle this waiter and free ptr inside the step.
+				if (this._sessionCloses.get(ptr) !== waiter) break;
 				this._finishSessionCloseIfClosed(ptr);
 				if (this._sessionCloses.get(ptr) !== waiter) break;
 				await this._waitStepWake(activity);

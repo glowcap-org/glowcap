@@ -1,6 +1,7 @@
 // Binding-level projection of one generic driver listener. Transport
 // modules inherit this lifecycle and add only metadata they alone understand.
 
+import { withCleanup } from "../cleanup.ts";
 import { DriverListener, DriverLoop, loopTierAvailable, loopUnavailable } from "../driver_loop.ts";
 import { asGlowcapError, GlowcapError, retainCleanupFailures } from "../errors.ts";
 import { Host } from "../host.ts";
@@ -62,11 +63,7 @@ export class DriverServer {
 				yield session;
 			}
 		} finally {
-			await this.#listener.close();
-			// Yielded sessions may still be live after iterator close. Request
-			// retirement now; the last session completes it without making iterator
-			// completion wait on its own consumer.
-			this.#retireOwnedLoop();
+			await this.close();
 		}
 	}
 
@@ -74,22 +71,23 @@ export class DriverServer {
 	 * retirement without waiting for sessions already returned to the
 	 * application. FFI release continues in the loop's close task. */
 	close(): Promise<void> {
-		if (this.#closePromise != null) return this.#closePromise;
-		this.#closePromise = (async () => {
-			await this.#listener.close();
-			this.#retireOwnedLoop();
-		})();
-		return this.#closePromise;
+		return this.#closePromise ??= withCleanup(() => this.#listener.close(), () => this.#retireOwnedLoop());
 	}
 
-	/** Request the owned loop's retirement without waiting for it. That
-	 * choice leaves the loop's refusal, or a later close failure, with no
-	 * caller, so this server retains it in the Host's callerless journal
-	 * instead of leaving an unowned rejection. */
+	/** A synchronous refusal still belongs to this close. After admission,
+	 * the loop's eventual failure belongs to the Host's callerless journal. */
 	#retireOwnedLoop(): void {
 		const loop = this.#ownedLoop;
 		if (loop == null) return;
-		loop.requestClose().catch((error) => {
+		let retirement: Promise<void>;
+		try {
+			retirement = loop.requestClose();
+		} catch (error) {
+			// Retry retirement on the next close. DriverListener keeps its own result.
+			this.#closePromise = null;
+			throw error;
+		}
+		retirement.catch((error) => {
 			this.host.recordCallerlessBindingFailure("driver-server.loop.retire", error);
 		});
 	}

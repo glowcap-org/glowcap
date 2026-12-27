@@ -251,6 +251,44 @@ async def _a_listener_closes_over_a_session_whose_release_failed(code: int) -> N
     await asyncio.wait_for(host.close(), timeout=10)
 
 
+async def _failed_listener_stop_still_retires_its_owned_loop() -> None:
+    driver = _loop_module._driver
+    stop = driver.glowcap_driver_listener_close
+    name = ctypes.create_string_buffer(b"ListenerStopFailed")
+
+    def fail_stop(raw, listener, out):
+        assert stop(raw, listener, out) == 0
+        return _write_failure(out, ERR_IO, name)
+
+    server = await tcp.listen("127.0.0.1", 0)
+    loop = server._driver_loop
+    try:
+        # The first retirement request also fails before admission. A second
+        # close must retry it and keep the listener's original failure.
+        with (
+            patch.object(driver, "glowcap_driver_listener_close", fail_stop),
+            patch.object(driver, "glowcap_driver_retire", return_value=ERR_INVALID_ARGUMENT),
+        ):
+            try:
+                await server.close()
+            except GlowcapError as error:
+                assert error.code == ERR_IO, error
+                assert [failure.code for failure in error.secondary] == [ERR_INVALID_ARGUMENT], error.secondary
+            else:
+                raise AssertionError("server close lost the stop failure")
+        try:
+            await server.close()
+        except GlowcapError as error:
+            assert error is server._listener.failure, error
+        else:
+            raise AssertionError("a later close forgot the stop failure")
+        await asyncio.wait_for(loop.wait_closed(), timeout=2)
+        assert loop._released
+    finally:
+        loop.close()
+        await asyncio.wait_for(loop.wait_closed(), timeout=2)
+
+
 async def _events_ahead_of_an_unreadable_one_are_dispatched() -> None:
     """The unreadable event ends the loop. A dial that failed before it still
     raises its own failure."""
@@ -363,6 +401,7 @@ def run() -> None:
     for code in (-ERR_IO, ERR_INVALID_ARGUMENT):
         asyncio.run(_a_failed_session_release_is_recorded_and_never_repeated(code))
         asyncio.run(_a_listener_closes_over_a_session_whose_release_failed(code))
+    asyncio.run(_failed_listener_stop_still_retires_its_owned_loop())
     asyncio.run(_events_ahead_of_an_unreadable_one_are_dispatched())
     asyncio.run(_a_released_session_is_named_by_no_later_event())
     asyncio.run(_released_loop_refuses_listener_verbs())

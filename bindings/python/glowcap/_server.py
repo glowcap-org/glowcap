@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
 from . import _constants as _c
-from ._errors import GlowcapError, _retain_cleanup_failure
+from ._errors import GlowcapError, _retain_cleanup_failure, _run_every_step
 from ._host import Host
 from ._locator import Locator, format_locator_uri
 
@@ -45,14 +45,6 @@ class DriverServer:
     def host(self) -> Host:
         return self._driver_loop.wrapper_host()
 
-    def _request_close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        self._listener.close()
-        if self._retire_loop:
-            self._driver_loop.request_close()
-
     async def close(self) -> None:
         """Stop admission and preserve sessions already returned.
 
@@ -62,7 +54,13 @@ class DriverServer:
         sessions it holds. It does join this listener's provider teardown, so
         success means no later accepted session can name it.
         """
-        self._request_close()
+        # Seal admission now. Each owner knows whether its own close committed,
+        # so a later call can retry a refusal without repeating a completed stop.
+        self._closed = True
+        if self._retire_loop:
+            _run_every_step((self._listener.close, self._driver_loop.request_close))
+        else:
+            self._listener.close()
         await self._listener.wait_closed()
 
     def __aiter__(self) -> Self:
