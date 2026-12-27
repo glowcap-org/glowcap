@@ -140,7 +140,7 @@ locator while the others print.
 | --- | --- | --- |
 | `admin-listeners` | `ROOMS-ADMIN-LISTENERS` | List the server's listeners, bring one up on a transport it can realize, take one down |
 | `diagnostics` | `ROOMS-DIAGNOSTICS` | Inspect: the names the directory holds, its recent failures, and the saved deployment with its private room names, bot projects and who controls each bot |
-| `operator` | `ROOMS-OPERATOR` | Issue, recover, and revoke every local room's manager and moderator links, forget a room, and use the lists and bulk removal on the Operator page |
+| `operator` | `ROOMS-OPERATOR` | Issue, recover, and revoke every local room's manager and moderator links, forget a room, use the lists and bulk removal on the Operator page, and read the saved deployment and approve its repairs |
 | `peering` | `ROOMS-PEERING` | List a durable room from another directory |
 | `irc` | `ROOMS-IRC` | Open IRC networks and bridge channels as rooms |
 | `trace` | `ROOMS-TRACE`, `ROOMS-TRACE-LISTENING` | The live timeline endpoint and the capability its sockets present |
@@ -157,7 +157,8 @@ In the browser, each one is a toggle under **Settings**, **Holdings**.
   line opens the Operations page. Each page has its own address under `/ops`.
   The **Inspect this server** and **Operator** toggles both open the
   **Operator** page, which holds the **Inspect** section and, with the
-  operator link, the operator's inventories.
+  operator link, the operator's inventories. Either one opens **Deployment**
+  under it, and only the operator link approves a repair there.
 - Turning a toggle off drops the link. So does a reconnect.
 
 The web launcher forwards `--capabilities` to the server it starts, so

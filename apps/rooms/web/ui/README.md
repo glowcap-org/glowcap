@@ -195,7 +195,7 @@ Settings tabs divide by subject:
 ### Pages under an Operations page
 
 A second job on an Operations page gets a page of its own, such as **Deployment** under **Operator**. `ops/panes.ts`
-lists it beside its parent with its address word and the one capability that opens it. `ops/Subpage.tsx` draws the row
+lists it beside its parent with its address word, and whatever opens the parent opens it. `ops/Subpage.tsx` draws the row
 that leads there, with a tag for how it stands, and the head that leads back. The parent stays marked in the navigation.
 
 ### Sub-cards and files

@@ -14,7 +14,8 @@ export const opsIrcShort = "IRC";
 export const opsIrcLead = "Bridges IRC channels into this server as ordinary rooms.";
 export const opsOperatorLabel = "Operator";
 export const opsOperatorShort = "Operator";
-export const opsOperatorLead = "Lists and changes the links, names and live connections this server has issued.";
+export const opsOperatorLead =
+	"Lists and changes the links, names and live connections this server has issued, and approves deployment repairs.";
 export const opsPeeringLabel = "Directory peering";
 export const opsPeeringShort = "Peering";
 export const opsPeeringLead = "Lists a durable room from another server here, for this connection.";
