@@ -3,27 +3,33 @@
 
 use super::*;
 
-// Per-connection readiness state. A loop connection is single-owner (one task
-// drives it), so at most one task waits to read and one to write. `readable`
-// and `writable` hold an edge that arrived before its waiter, so no wakeup is
-// lost.
+// One task drives each direction. Preserve a readiness edge that arrived
+// before the task asked to park.
 #[derive(Default)]
-pub(super) struct ConnSlot {
-	pub(super) read_waker: Option<Waker>,
-	pub(super) write_waker: Option<Waker>,
-	pub(super) readable: bool,
-	pub(super) writable: bool,
+struct ConnSlot {
+	key: usize,
+	waiters: ReadyWakers,
+	readable: bool,
+	writable: bool,
+}
+
+type DialSender = oneshot::Sender<Result<ConnPtr>>;
+
+// connect_owned consumes the endpoint. Its private loop serves one dial
+// and the stream it returns. The shared listener uses the native driver.
+#[derive(Default)]
+enum Phase {
+	#[default]
+	Idle,
+	Dialing(DialSender),
+	Connected(ConnSlot),
 }
 
 #[derive(Default)]
 pub(super) struct LoopState {
-	pub(super) conns: HashMap<usize, ConnSlot>,
-	pub(super) dials: HashMap<usize, oneshot::Sender<Result<usize>>>,
-	/// The dispatcher ended, so no later event wakes a reader or a writer.
-	pub(super) closed: bool,
-	/// Why the dispatcher ended by itself. `None` while it runs and after a
-	/// requested shutdown.
-	failure: Option<Error>,
+	phase: Phase,
+	/// The first dispatcher exit decides whether later operations see EOF or a fault.
+	outcome: Option<Result<()>>,
 }
 
 /// Which half of a connection a caller is waiting on.
@@ -49,111 +55,142 @@ pub(super) enum Gate {
 impl LoopState {
 	/// Decide a read or write the library said would block. A recorded edge is spent on one more probe before the
 	/// loop's end counts, because the library returns buffered bytes ahead of its end of stream or its fault.
-	pub(super) fn gate(&mut self, key: usize, side: Side, waker: &Waker) -> Gate {
-		let Some(slot) = self.conns.get_mut(&key) else {
+	pub(super) fn gate(&mut self, side: Side, waker: &Waker) -> Gate {
+		let Phase::Connected(slot) = &mut self.phase else {
 			return Gate::End;
 		};
 		let (ready, parked) = match side {
-			Side::Read => (&mut slot.readable, &mut slot.read_waker),
-			Side::Write => (&mut slot.writable, &mut slot.write_waker),
+			Side::Read => (&mut slot.readable, &mut slot.waiters.read),
+			Side::Write => (&mut slot.writable, &mut slot.waiters.write),
 		};
 		if std::mem::take(ready) {
 			return Gate::Probe;
 		}
-		if self.closed {
-			return match &self.failure {
-				Some(failure) => Gate::Failed(failure.clone()),
-				None => Gate::End,
+		if let Some(outcome) = &self.outcome {
+			return match outcome {
+				Err(failure) => Gate::Failed(failure.clone()),
+				Ok(()) => Gate::End,
 			};
 		}
-		*parked = Some(waker.clone());
+		match parked {
+			Some(previous) => previous.clone_from(waker),
+			None => *parked = Some(waker.clone()),
+		}
 		Gate::Park
-	}
-
-	/// Track a connection.
-	pub(super) fn admit_conn(&mut self, key: usize) {
-		self.conns.insert(key, ConnSlot::default());
 	}
 
 	/// Track a dial, or refuse it once the dispatcher ended: nothing would
 	/// deliver its result, so its future would never finish.
-	pub(super) fn admit_dial(&mut self, request_id: usize, sender: oneshot::Sender<Result<usize>>) -> Result<()> {
-		if self.closed {
+	pub(super) fn admit_dial(&mut self, sender: DialSender) -> Result<()> {
+		if self.outcome.is_some() {
 			return Err(self.refusal());
 		}
-		self.dials.insert(request_id, sender);
+		if !matches!(self.phase, Phase::Idle) {
+			return Err(Error::from_code(sys::ERR_INTERNAL));
+		}
+		self.phase = Phase::Dialing(sender);
 		Ok(())
+	}
+
+	/// Install the connection before publishing it. The very next record
+	/// in the same drain can be its first readiness edge.
+	pub(super) fn finish_dial(&mut self, key: Option<usize>) -> Option<DialSender> {
+		match std::mem::take(&mut self.phase) {
+			Phase::Dialing(sender) => {
+				if let Some(key) = key {
+					self.phase = Phase::Connected(ConnSlot {
+						key,
+						..ConnSlot::default()
+					});
+				}
+				Some(sender)
+			}
+			other => {
+				self.phase = other;
+				None
+			}
+		}
+	}
+
+	/// The first exit owns the result even if a later shutdown was orderly.
+	pub(super) fn close_result(&self) -> Result<()> {
+		self.outcome.clone().expect("dispatcher shutdown precedes join")
 	}
 
 	/// What a dial receives once the dispatcher ended.
 	pub(super) fn refusal(&self) -> Error {
-		self.failure
-			.clone()
-			.unwrap_or_else(|| Error::from_code(sys::ERR_CLOSED))
+		match &self.outcome {
+			Some(Err(failure)) => failure.clone(),
+			_ => Error::from_code(sys::ERR_CLOSED),
+		}
 	}
 
-	/// Close every connection and take every waiter. The first end decides the
-	/// cause, so a requested shutdown stays clean when its task ends later.
-	fn end(&mut self, failure: Option<Error>) -> EndedWaiters {
-		if !self.closed {
-			self.closed = true;
-			self.failure = failure;
+	/// A close wakes both directions. The next probe distinguishes buffered
+	/// data, a clean end and a fault. An accept has no connection waiter.
+	pub(super) fn dispatch(&mut self, key: usize, events: u32) -> ReadyWakers {
+		let mut wake = ReadyWakers::default();
+		if events & GLOWCAP_IROH_EV_ACCEPT == 0
+			&& let Phase::Connected(slot) = &mut self.phase
+			&& slot.key == key
+		{
+			if events & (GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_CLOSED) != 0 {
+				slot.readable = true;
+				wake.read = slot.waiters.read.take();
+			}
+			if events & (GLOWCAP_IROH_EV_WRITABLE | GLOWCAP_IROH_EV_CLOSED) != 0 {
+				slot.writable = true;
+				wake.write = slot.waiters.write.take();
+			}
 		}
-		let mut wakers = Vec::new();
-		for slot in self.conns.values_mut() {
-			wakers.extend(slot.read_waker.take());
-			wakers.extend(slot.write_waker.take());
+		wake
+	}
+
+	fn end(&mut self, outcome: Result<()>) -> (Option<DialSender>, ReadyWakers) {
+		if self.outcome.is_some() {
+			return Default::default();
 		}
-		EndedWaiters {
-			wakers,
-			dials: self.dials.drain().map(|(_, sender)| sender).collect(),
+		self.outcome = Some(outcome);
+		// Preserve any readiness edge for one last probe.
+		match &mut self.phase {
+			Phase::Connected(slot) => (None, std::mem::take(&mut slot.waiters)),
+			_ => (self.finish_dial(None), ReadyWakers::default()),
 		}
 	}
 }
 
-/// The waiters an ended loop owes a wake, settled after its lock is released.
-struct EndedWaiters {
-	wakers: Vec<Waker>,
-	dials: Vec<oneshot::Sender<Result<usize>>>,
-}
-
-pub(super) fn end_loop(state: &Mutex<LoopState>, failure: Option<Error>) {
-	let ended = lock_iroh(state, "iroh-loop-state-lock-poison").end(failure);
-	// A dial reads a dropped sender as a loop that ended before the dial
-	// finished. It takes `refusal` and cancels the dial still in flight.
-	drop(ended.dials);
-	for waker in ended.wakers {
-		waker.wake();
-	}
+pub(super) fn end_loop(state: &Mutex<LoopState>, outcome: Result<()>) {
+	let (dial, wake) = lock_iroh(state, "iroh-loop-state-lock-poison").end(outcome);
+	// Dropping the sender wakes a dial to read the cause and cancel its attempt.
+	drop(dial);
+	wake.wake_all();
 }
 
 /// Ends the loop when its dispatcher task ends. The task owns this guard, so a
 /// panic or a runtime that cancels the task still wakes every waiter.
 pub(super) struct DispatcherEnd {
 	state: Arc<Mutex<LoopState>>,
-	failure: Option<Error>,
+	outcome: Option<Result<()>>,
 }
 
 impl DispatcherEnd {
-	pub(super) fn new(state: Arc<Mutex<LoopState>>) -> DispatcherEnd {
-		DispatcherEnd {
-			state,
-			failure: Some(Error::with_detail(
-				sys::ERR_INTERNAL,
-				"the iroh readiness task ended before its loop was shut down".to_string(),
-			)),
-		}
+	pub(super) fn new(state: Arc<Mutex<LoopState>>) -> Self {
+		Self { state, outcome: None }
 	}
 
-	/// Replace the assumed failure with how the dispatcher finished.
 	pub(super) fn finish(mut self, outcome: Result<()>) {
-		self.failure = outcome.err();
+		self.outcome = Some(outcome);
 	}
 }
 
 impl Drop for DispatcherEnd {
 	fn drop(&mut self) {
-		end_loop(&self.state, self.failure.take());
+		let outcome = self.outcome.take().unwrap_or_else(|| {
+			Err(Error::with_detail(
+				sys::ERR_INTERNAL,
+				"the iroh readiness task ended before its loop was shut down".to_string(),
+			))
+		});
+		end_loop(&self.state, outcome);
 	}
 }
 
@@ -161,60 +198,19 @@ pub(super) fn readiness_failure(error: io::Error) -> Error {
 	Error::with_detail(sys::ERR_IO, format!("iroh readiness failed: {error}"))
 }
 
-pub(super) fn remove_conn_wakers(st: &mut LoopState, key: usize) -> ReadyWakers {
-	let mut wakers = ReadyWakers::default();
-	if let Some(mut slot) = st.conns.remove(&key) {
-		wakers.push(slot.read_waker.take());
-		wakers.push(slot.write_waker.take());
-	}
-	wakers
-}
-
-// One drained record is coalesced by subject before Rust sees it, so it can
-// wake one accept waiter or one connection's read/write pair.
 #[derive(Default)]
-pub(super) struct ReadyWakers([Option<Waker>; 2]);
+pub(super) struct ReadyWakers {
+	read: Option<Waker>,
+	write: Option<Waker>,
+}
 
 impl ReadyWakers {
-	fn push(&mut self, waker: Option<Waker>) {
-		if let Some(waker) = waker {
-			if self.0[0].is_none() {
-				self.0[0] = Some(waker);
-			} else {
-				assert!(
-					self.0[1].is_none(),
-					"one iroh readiness record can wake at most two tasks"
-				);
-				self.0[1] = Some(waker);
-			}
-		}
-	}
-
 	pub(super) fn wake_all(self) {
-		for waker in self.0.into_iter().flatten() {
-			waker.wake();
+		if let Some(read) = self.read {
+			read.wake();
 		}
-	}
-}
-
-// Route one readiness record to its waiter (collected, woken after the lock is
-// released). An accept record carries a null connection. A close record only
-// wakes both waiters: the library answers their next try with buffered bytes,
-// a clean end, or the fault.
-pub(super) fn dispatch(st: &mut LoopState, conn_key: usize, events: u32, wakers: &mut ReadyWakers) {
-	if events & GLOWCAP_IROH_EV_ACCEPT != 0 {
-		// The server's `accept` claims the connection, so no task waits on
-		// this record.
-		return;
-	}
-	if let Some(slot) = st.conns.get_mut(&conn_key) {
-		if events & (GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_CLOSED) != 0 {
-			slot.readable = true;
-			wakers.push(slot.read_waker.take());
-		}
-		if events & (GLOWCAP_IROH_EV_WRITABLE | GLOWCAP_IROH_EV_CLOSED) != 0 {
-			slot.writable = true;
-			wakers.push(slot.write_waker.take());
+		if let Some(write) = self.write {
+			write.wake();
 		}
 	}
 }
@@ -223,6 +219,7 @@ pub(super) fn dispatch(st: &mut LoopState, conn_key: usize, events: u32, wakers:
 mod tests {
 	use super::*;
 	use std::sync::Arc;
+	use std::sync::atomic::{AtomicUsize, Ordering};
 	use std::task::Wake;
 
 	struct CountWake(Arc<AtomicUsize>);
@@ -237,145 +234,155 @@ mod tests {
 		Waker::from(Arc::new(CountWake(Arc::clone(count))))
 	}
 
-	#[test]
-	fn an_ended_dispatcher_refuses_dials_and_closes_new_connections() {
+	fn dialing() -> (LoopState, oneshot::Receiver<Result<ConnPtr>>) {
 		let mut state = LoopState::default();
-		let (sender, _receiver) = oneshot::channel();
-		state
-			.admit_dial(1, sender)
-			.expect("a running dispatcher takes the dial");
-		state.admit_conn(3);
+		let (sender, receiver) = oneshot::channel();
+		state.admit_dial(sender).unwrap();
+		(state, receiver)
+	}
 
-		state.closed = true;
-		let (sender, _receiver) = oneshot::channel();
-		let refused = state
-			.admit_dial(2, sender)
-			.expect_err("no dispatcher is left to finish it");
-		assert_eq!(refused.code(), sys::ERR_CLOSED);
-		assert!(!state.dials.contains_key(&2));
-		state.admit_conn(4);
-		let waker = count_waker(&Arc::new(AtomicUsize::new(0)));
-		assert_eq!(state.gate(4, Side::Read, &waker), Gate::End);
+	fn connected(key: usize) -> LoopState {
+		let (mut state, _receiver) = dialing();
+		state.finish_dial(Some(key)).expect("the admitted dial");
+		state
 	}
 
 	#[test]
-	fn unregister_wakes_read_and_write_waiters() {
+	fn a_stopped_dispatcher_refuses_late_dials_and_connections() {
+		let (mut state, mut dial) = dialing();
+		let (extra, _) = oneshot::channel();
+		assert!(state.admit_dial(extra).is_err());
+		drop(state.end(Ok(())));
+		assert!(matches!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed)));
+		let (sender, _) = oneshot::channel();
+		assert_eq!(state.admit_dial(sender).unwrap_err().code(), sys::ERR_CLOSED);
+		assert!(state.finish_dial(Some(4)).is_none());
+		assert_eq!(state.gate(Side::Read, Waker::noop()), Gate::End);
+	}
+
+	#[test]
+	fn a_completion_keeps_the_next_edge_until_the_receiver_polls() {
+		let mut state = connected(7);
+		state.dispatch(7, GLOWCAP_IROH_EV_READABLE).wake_all();
+		assert!(state.finish_dial(Some(8)).is_none());
+		assert_eq!(state.gate(Side::Read, Waker::noop()), Gate::Probe);
+		assert_eq!(state.gate(Side::Read, Waker::noop()), Gate::Park);
+	}
+
+	#[test]
+	fn shutdown_wakes_read_and_write_waiters() {
 		let count = Arc::new(AtomicUsize::new(0));
-		let mut state = LoopState::default();
-		state.conns.insert(
-			7,
-			ConnSlot {
-				read_waker: Some(count_waker(&count)),
-				write_waker: Some(count_waker(&count)),
-				..ConnSlot::default()
-			},
-		);
-
-		remove_conn_wakers(&mut state, 7).wake_all();
-
+		let mut state = connected(7);
+		assert_eq!(state.gate(Side::Read, &count_waker(&count)), Gate::Park);
+		assert_eq!(state.gate(Side::Write, &count_waker(&count)), Gate::Park);
+		let (_, wake) = state.end(Ok(()));
+		assert_eq!(count.load(Ordering::Relaxed), 0);
+		wake.wake_all();
 		assert_eq!(count.load(Ordering::Relaxed), 2);
-		assert!(!state.conns.contains_key(&7));
 	}
 
 	#[test]
 	fn dispatch_wakes_read_and_write_waiters() {
 		let count = Arc::new(AtomicUsize::new(0));
-		let mut state = LoopState::default();
-		state.conns.insert(
-			9,
-			ConnSlot {
-				read_waker: Some(count_waker(&count)),
-				write_waker: Some(count_waker(&count)),
-				..ConnSlot::default()
-			},
-		);
+		let mut state = connected(9);
+		assert_eq!(state.gate(Side::Read, &count_waker(&count)), Gate::Park);
+		assert_eq!(state.gate(Side::Write, &count_waker(&count)), Gate::Park);
 
-		let mut wakers = ReadyWakers::default();
-		dispatch(
-			&mut state,
-			9,
-			GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_WRITABLE,
-			&mut wakers,
-		);
+		state.dispatch(8, GLOWCAP_IROH_EV_CLOSED).wake_all();
+		state.dispatch(9, GLOWCAP_IROH_EV_ACCEPT).wake_all();
+		let wakers = state.dispatch(9, GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_WRITABLE);
 
 		assert_eq!(count.load(Ordering::Relaxed), 0);
-		let slot = state.conns.get(&9).expect("registered conn");
+		let Phase::Connected(slot) = &state.phase else {
+			panic!("missing connection")
+		};
 		assert!(slot.readable);
 		assert!(slot.writable);
-		assert!(slot.read_waker.is_none());
-		assert!(slot.write_waker.is_none());
+		assert!(slot.waiters.read.is_none());
+		assert!(slot.waiters.write.is_none());
 
 		wakers.wake_all();
 		assert_eq!(count.load(Ordering::Relaxed), 2);
+	}
+
+	#[test]
+	fn a_replaced_read_waiter_leaves_the_write_waiter_parked() {
+		let mut state = connected(9);
+		let old = Arc::new(AtomicUsize::new(0));
+		let current = Arc::new(AtomicUsize::new(0));
+		let waiter = count_waker(&old);
+		for side in [Side::Read, Side::Write, Side::Read] {
+			assert_eq!(state.gate(side, &waiter), Gate::Park);
+		}
+		assert_eq!(state.gate(Side::Read, &count_waker(&current)), Gate::Park);
+		state.dispatch(9, GLOWCAP_IROH_EV_READABLE).wake_all();
+		assert_eq!(current.load(Ordering::Relaxed), 1);
+		assert_eq!(old.load(Ordering::Relaxed), 0);
+		state.end(Ok(())).1.wake_all();
+		assert_eq!(old.load(Ordering::Relaxed), 1);
+		assert_eq!(current.load(Ordering::Relaxed), 1);
 	}
 
 	#[test]
 	fn a_close_record_wakes_a_read_and_only_the_loops_end_ends_it() {
 		let count = Arc::new(AtomicUsize::new(0));
 		let waker = count_waker(&count);
-		let mut state = LoopState::default();
-		state.conns.insert(3, ConnSlot::default());
-		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Park);
+		let mut state = connected(3);
+		assert_eq!(state.gate(Side::Read, &waker), Gate::Park);
 
 		// The final frame and the close can arrive as one record.
-		let mut wakers = ReadyWakers::default();
-		dispatch(
-			&mut state,
-			3,
-			GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_CLOSED,
-			&mut wakers,
-		);
+		let wakers = state.dispatch(3, GLOWCAP_IROH_EV_READABLE | GLOWCAP_IROH_EV_CLOSED);
 		wakers.wake_all();
 		assert_eq!(count.load(Ordering::Relaxed), 1);
-		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Probe);
-		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Park);
+		assert_eq!(state.gate(Side::Read, &waker), Gate::Probe);
+		assert_eq!(state.gate(Side::Read, &waker), Gate::Park);
 
-		drop(state.end(None));
-		assert_eq!(state.gate(3, Side::Read, &waker), Gate::End);
-		assert_eq!(state.gate(4, Side::Read, &waker), Gate::End);
+		drop(state.end(Ok(())));
+		assert_eq!(state.gate(Side::Read, &waker), Gate::End);
+		// The close edge was consumed only on the read half.
+		assert_eq!(state.gate(Side::Write, &waker), Gate::Probe);
+		assert_eq!(state.gate(Side::Write, &waker), Gate::End);
 	}
 
-	/// A loop with one parked reader and one pending dial.
-	type Waiting = (
-		Arc<Mutex<LoopState>>,
-		Arc<AtomicUsize>,
-		oneshot::Receiver<Result<usize>>,
-	);
-
-	fn waiting_loop() -> Waiting {
+	fn parked_reader() -> (Arc<Mutex<LoopState>>, Arc<AtomicUsize>) {
 		let count = Arc::new(AtomicUsize::new(0));
-		let mut state = LoopState::default();
-		let (sender, receiver) = oneshot::channel();
-		state.admit_dial(1, sender).unwrap();
-		state.admit_conn(3);
-		assert_eq!(state.gate(3, Side::Read, &count_waker(&count)), Gate::Park);
-		(Arc::new(Mutex::new(state)), count, receiver)
+		let mut state = connected(3);
+		assert_eq!(state.gate(Side::Read, &count_waker(&count)), Gate::Park);
+		(Arc::new(Mutex::new(state)), count)
+	}
+
+	#[test]
+	fn dispatcher_failure_releases_a_pending_dial_with_its_cause() {
+		let (state, mut dial) = dialing();
+		let state = Arc::new(Mutex::new(state));
+		let cause = readiness_failure(io::Error::other("the reactor is gone"));
+		DispatcherEnd::new(Arc::clone(&state)).finish(Err(cause.clone()));
+		assert!(matches!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed)));
+		assert_eq!(state.lock().unwrap().refusal(), cause);
 	}
 
 	#[test]
 	fn a_readiness_failure_reaches_reads_writes_and_dials_with_its_cause() {
-		let (state, count, mut dial) = waiting_loop();
+		let (state, count) = parked_reader();
 		let cause = readiness_failure(io::Error::other("the reactor is gone"));
 		DispatcherEnd::new(Arc::clone(&state)).finish(Err(cause.clone()));
 
 		assert_eq!(count.load(Ordering::Relaxed), 1);
-		assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
 		// A shutdown after the failure keeps the cause.
-		end_loop(&state, None);
+		end_loop(&state, Ok(()));
 		let mut state = state.lock().unwrap();
+		assert_eq!(state.close_result(), Err(cause.clone()));
 		let waker = count_waker(&count);
-		assert_eq!(state.gate(3, Side::Read, &waker), Gate::Failed(cause.clone()));
-		assert_eq!(state.gate(3, Side::Write, &waker), Gate::Failed(cause.clone()));
+		assert_eq!(state.gate(Side::Read, &waker), Gate::Failed(cause.clone()));
+		assert_eq!(state.gate(Side::Write, &waker), Gate::Failed(cause.clone()));
 		let (sender, _receiver) = oneshot::channel();
-		assert_eq!(state.admit_dial(2, sender), Err(cause.clone()));
-		state.admit_conn(4);
-		assert_eq!(state.gate(4, Side::Read, &waker), Gate::Failed(cause));
+		assert_eq!(state.admit_dial(sender), Err(cause));
 	}
 
 	#[tokio::test]
 	async fn a_dispatcher_that_panics_or_is_cancelled_wakes_its_waiters() {
 		for panics in [true, false] {
-			let (state, count, mut dial) = waiting_loop();
+			let (state, count) = parked_reader();
 			let end = DispatcherEnd::new(Arc::clone(&state));
 			let task = tokio::spawn(async move {
 				let _end = end;
@@ -388,24 +395,22 @@ mod tests {
 			assert_eq!(task.await.unwrap_err().is_panic(), panics);
 
 			assert_eq!(count.load(Ordering::Relaxed), 1);
-			assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
 			let refused = state.lock().unwrap().refusal();
 			assert_eq!(refused.code(), sys::ERR_INTERNAL);
-			let gate = state.lock().unwrap().gate(3, Side::Read, &count_waker(&count));
+			let gate = state.lock().unwrap().gate(Side::Read, &count_waker(&count));
 			assert_eq!(gate, Gate::Failed(refused));
 		}
 	}
 
 	#[test]
 	fn a_requested_shutdown_stays_an_end_when_its_task_is_aborted() {
-		let (state, count, mut dial) = waiting_loop();
+		let (state, count) = parked_reader();
 		let end = DispatcherEnd::new(Arc::clone(&state));
-		end_loop(&state, None);
+		end_loop(&state, Ok(()));
 		drop(end);
 
-		assert_eq!(dial.try_recv(), Err(oneshot::error::TryRecvError::Closed));
 		assert_eq!(state.lock().unwrap().refusal().code(), sys::ERR_CLOSED);
-		let gate = state.lock().unwrap().gate(3, Side::Read, &count_waker(&count));
+		let gate = state.lock().unwrap().gate(Side::Read, &count_waker(&count));
 		assert_eq!(gate, Gate::End);
 	}
 }

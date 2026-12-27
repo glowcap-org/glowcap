@@ -2,7 +2,11 @@
 //! start/finish/cancel), the acceptor stash, and the failure-code mapping
 //! every establishment path reports through.
 
+mod failure;
+
 use super::*;
+use failure::{DialFailure, report_text};
+use std::collections::hash_map::Entry;
 
 /// The acceptor side of an endpoint's scale surface: connections the acceptor
 /// task has pulled off the wire, waiting for `endpoint_try_accept` to claim
@@ -25,194 +29,148 @@ pub(crate) struct AcceptedRaw {
 /// successful raw connection, or the failure that replaced it, until that
 /// transfer.
 pub(crate) struct DialState {
-	entries: Mutex<HashMap<usize, DialEntry>>,
+	table: Mutex<DialTable>,
 	readiness: Arc<Readiness>,
 }
 
+#[derive(Default)]
+struct DialTable {
+	entries: HashMap<usize, DialEntry>,
+	generation: u64,
+}
+
+/// Names one admitted dial for the task that runs it. The caller may reuse a
+/// request id once `finish_connect` has consumed its row, while the earlier
+/// task is still unwinding from its abort. The id alone would let that task
+/// complete the later dial with a connection to the earlier target.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Admission {
+	request_id: usize,
+	generation: u64,
+}
+
 enum DialEntry {
-	Pending { abort: Option<tokio::task::AbortHandle> },
+	Pending {
+		generation: u64,
+		abort: Option<tokio::task::AbortHandle>,
+	},
 	Terminal(Result<AcceptedRaw, DialFailure>),
 }
 
-/// The bounded text of one failed dial: iroh's own account of the fault,
-/// kept beside the code that classifies it. A descriptive failure allocates
-/// one fixed-size block rather than growing a `String`. Code-only failures
-/// allocate nothing. Text past the bound is dropped at the last whole UTF-8
-/// sequence that fits, and a caller's copy into a smaller buffer truncates the
-/// same way, so a consumer may treat the bytes as a string on either side.
-pub(crate) struct DialText {
-	len: usize,
-	bytes: [u8; DIAL_TEXT_BYTES],
+/// Effects of a cancellation run only after releasing the table lock.
+struct Cancelled {
+	request_id: usize,
+	abort: Option<tokio::task::AbortHandle>,
 }
 
-impl DialText {
-	const EMPTY: DialText = DialText {
-		len: 0,
-		bytes: [0; DIAL_TEXT_BYTES],
-	};
-
-	/// Render `args` into fresh bounded storage.
-	pub(crate) fn describe(args: std::fmt::Arguments<'_>) -> DialText {
-		let mut text = DialText::EMPTY;
-		// The writer never reports an error: a full buffer drops the tail
-		// rather than failing the format that produced it.
-		let _ = std::fmt::Write::write_fmt(&mut text, args);
-		text
+impl DialEntry {
+	fn cancel(&mut self, request_id: usize) -> Option<Cancelled> {
+		let Self::Pending { abort, .. } = self else { return None };
+		let abort = abort.take();
+		*self = Self::Terminal(Err(DialFailure::code_only(DIAL_CANCELED)));
+		Some(Cancelled { request_id, abort })
 	}
+}
 
-	pub(crate) fn as_str(&self) -> &str {
-		// Every byte arrived through `write_str` at a char boundary.
-		std::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")
-	}
-
-	/// Copy the longest whole-UTF-8 prefix that fits `out_cap` bytes into
-	/// `out` and report the copied count through `out_len`. A null `out`
-	/// declines the text and reports zero.
-	pub(crate) fn copy_to(&self, out: *mut u8, out_cap: usize, out_len: *mut usize) {
-		let fits = char_boundary_at_most(self.as_str(), out_cap);
-		// SAFETY: the contract requires `out_cap` writable bytes at `out`, and `fits` is at most that. A null `out`
-		// with `fits > 0` answers `None`.
-		let copied = match unsafe { caller_out(out, fits) } {
-			Some(slots) => {
-				slots.write_copy_of_slice(&self.bytes[..fits]);
-				fits
-			}
-			None => 0,
+impl DialTable {
+	/// Check capacity and assign the generation in the same critical section.
+	fn admit(&mut self, request_id: usize) -> Result<Admission, i32> {
+		let full = self.entries.len() >= DIAL_ADMISSION_BOUND;
+		let Entry::Vacant(slot) = self.entries.entry(request_id) else {
+			return Err(DIAL_INVALID);
 		};
-		// SAFETY: the contract makes `out_len` null or one writable `usize`, and `as_mut` maps null to `None`.
-		if let Some(slot) = unsafe { out_len.as_mut() } {
-			*slot = copied;
+		if full {
+			return Err(DIAL_BUSY);
 		}
-	}
-}
-
-/// The largest index at or under `limit` that is a char boundary of `s`.
-/// Index zero is always one, so the walk terminates.
-fn char_boundary_at_most(s: &str, limit: usize) -> usize {
-	let mut end = limit.min(s.len());
-	while !s.is_char_boundary(end) {
-		end -= 1;
-	}
-	end
-}
-
-impl std::fmt::Write for DialText {
-	fn write_str(&mut self, s: &str) -> std::fmt::Result {
-		let room = DIAL_TEXT_BYTES - self.len;
-		let take = char_boundary_at_most(s, room);
-		self.bytes[self.len..self.len + take].copy_from_slice(&s.as_bytes()[..take]);
-		self.len += take;
-		Ok(())
-	}
-}
-
-/// Why one dial failed: the classification every caller branches on, and the
-/// text only a diagnostic reads. It lives in the endpoint's dial table from
-/// completion until `finish_connect` removes the row, and dies with it. The
-/// blocking dial never stores one, handing the text straight to its caller.
-pub(crate) struct DialFailure {
-	code: i32,
-	// Most classifications need no prose. Keep the comparatively large bounded
-	// diagnostic off the async state machine and allocate it only for failures
-	// that have transport detail to retain.
-	text: Option<Box<DialText>>,
-}
-
-impl DialFailure {
-	fn code_only(code: i32) -> DialFailure {
-		DialFailure { code, text: None }
+		let generation = self.generation.checked_add(1).ok_or(DIAL_LOST)?;
+		self.generation = generation;
+		slot.insert(DialEntry::Pending {
+			generation,
+			abort: None,
+		});
+		Ok(Admission { request_id, generation })
 	}
 
-	fn described(code: i32, args: std::fmt::Arguments<'_>) -> DialFailure {
-		DialFailure {
-			code,
-			text: Some(Box::new(DialText::describe(args))),
+	fn finish(&mut self, request_id: usize) -> Result<AcceptedRaw, DialFailure> {
+		let Entry::Occupied(slot) = self.entries.entry(request_id) else {
+			return Err(DIAL_INVALID.into());
+		};
+		if matches!(slot.get(), DialEntry::Pending { .. }) {
+			return Err(DIAL_PENDING.into());
 		}
+		let DialEntry::Terminal(result) = slot.remove() else {
+			unreachable!()
+		};
+		result
 	}
-}
 
-impl From<i32> for DialFailure {
-	fn from(code: i32) -> DialFailure {
-		DialFailure::code_only(code)
-	}
-}
-
-/// Publish one failed dial's text through the caller's optional buffer. The
-/// copied byte count lands in `out_text_len`: zero on success, for a pending
-/// request, or when the caller passed no buffer.
-fn report_text(failure: Option<&DialFailure>, out_text: *mut u8, out_text_cap: usize, out_text_len: *mut usize) {
-	if let Some(text) = failure.and_then(|failure| failure.text.as_deref()) {
-		text.copy_to(out_text, out_text_cap, out_text_len);
-		return;
-	}
-	// SAFETY: the contract makes `out_text_len` null or one writable `usize`, and `as_mut` maps null to `None`.
-	if let Some(slot) = unsafe { out_text_len.as_mut() } {
-		*slot = 0;
+	fn pending(&mut self, admission: Admission) -> Option<&mut DialEntry> {
+		let entry = self.entries.get_mut(&admission.request_id)?;
+		match entry {
+			DialEntry::Pending { generation, .. } if *generation == admission.generation => Some(entry),
+			_ => None,
+		}
 	}
 }
 
 impl DialState {
-	fn complete(&self, request_id: usize, result: Result<AcceptedRaw, DialFailure>) {
-		let publish = {
-			let mut entries = self.entries.lock().unwrap();
-			match entries.get_mut(&request_id) {
-				Some(entry @ DialEntry::Pending { .. }) => {
-					*entry = DialEntry::Terminal(result);
-					true
-				}
-				Some(DialEntry::Terminal(_)) | None => false,
+	pub(crate) fn admit(&self, request_id: usize) -> Result<Admission, i32> {
+		self.table.lock().unwrap().admit(request_id)
+	}
+
+	/// A task which lost its admission must never arm a replacement dial.
+	fn arm(&self, admission: Admission, task: &tokio::task::JoinHandle<()>) {
+		{
+			let mut table = self.table.lock().unwrap();
+			if let Some(DialEntry::Pending { abort, .. }) = table.pending(admission) {
+				*abort = Some(task.abort_handle());
+				return;
 			}
-		};
-		if publish {
-			self.readiness.signal(request_id, EV_CONNECT);
 		}
+		task.abort();
+	}
+
+	pub(crate) fn complete(&self, admission: Admission, result: Result<AcceptedRaw, DialFailure>) {
+		{
+			let mut table = self.table.lock().unwrap();
+			let Some(entry) = table.pending(admission) else { return };
+			*entry = DialEntry::Terminal(result);
+		}
+		self.readiness.signal(admission.request_id, EV_CONNECT);
+	}
+
+	fn publish_cancel(&self, cancelled: Cancelled) {
+		if let Some(abort) = cancelled.abort {
+			abort.abort();
+		}
+		self.readiness.signal(cancelled.request_id, EV_CONNECT);
 	}
 
 	fn cancel(&self, request_id: usize) -> bool {
-		let (found, publish, abort) = {
-			let mut entries = self.entries.lock().unwrap();
-			match entries.get_mut(&request_id) {
-				Some(entry @ DialEntry::Pending { .. }) => {
-					let abort = match entry {
-						DialEntry::Pending { abort } => abort.take(),
-						DialEntry::Terminal(_) => unreachable!(),
-					};
-					*entry = DialEntry::Terminal(Err(DialFailure::code_only(DIAL_CANCELED)));
-					(true, true, abort)
-				}
-				Some(DialEntry::Terminal(_)) => (true, false, None),
-				None => (false, false, None),
-			}
+		let cancelled = {
+			let mut table = self.table.lock().unwrap();
+			let Some(entry) = table.entries.get_mut(&request_id) else {
+				return false;
+			};
+			entry.cancel(request_id)
 		};
-		if let Some(abort) = abort {
-			abort.abort();
+		if let Some(cancelled) = cancelled {
+			self.publish_cancel(cancelled);
 		}
-		if publish {
-			self.readiness.signal(request_id, EV_CONNECT);
-		}
-		found
+		true
 	}
 
 	pub(crate) fn cancel_all(&self) {
-		let mut signals = Vec::new();
-		let mut aborts = Vec::new();
-		{
-			let mut entries = self.entries.lock().unwrap();
-			for (request_id, entry) in entries.iter_mut() {
-				if let DialEntry::Pending { abort } = entry {
-					if let Some(abort) = abort.take() {
-						aborts.push(abort);
-					}
-					*entry = DialEntry::Terminal(Err(DialFailure::code_only(DIAL_CANCELED)));
-					signals.push(*request_id);
-				}
-			}
-		}
-		for abort in aborts {
-			abort.abort();
-		}
-		for request_id in signals {
-			self.readiness.signal(request_id, EV_CONNECT);
+		let cancelled: Vec<_> = self
+			.table
+			.lock()
+			.unwrap()
+			.entries
+			.iter_mut()
+			.filter_map(|(&id, entry)| entry.cancel(id))
+			.collect();
+		for dial in cancelled {
+			self.publish_cancel(dial);
 		}
 	}
 }
@@ -363,7 +321,7 @@ pub(crate) fn endpoint_dials(ep: &GlowcapIrohEndpoint) -> Option<&Arc<DialState>
 	if ep.dials.get().is_none() {
 		let readiness = endpoint_readiness(ep)?.clone();
 		let _ = ep.dials.set(Arc::new(DialState {
-			entries: Mutex::new(HashMap::new()),
+			table: Mutex::default(),
 			readiness,
 		}));
 	}
@@ -412,7 +370,8 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_connect_blocking(
 	if let Some(slot) = unsafe { out_code.as_mut() } {
 		*slot = failure.as_ref().map_or(DIAL_OK, |failure| failure.code);
 	}
-	report_text(failure.as_ref(), out_text, out_text_cap, out_text_len);
+	// SAFETY: the caller provides the optional writable text and length outputs for this call.
+	unsafe { report_text(failure.as_ref(), out_text, out_text_cap, out_text_len) };
 	handle
 }
 
@@ -445,38 +404,15 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_start_connect(
 		// `EndpointAddr` is owned, so the spawned dial task holds none of the caller's bytes.
 		let addr = unsafe { parse_target(node_id, node_id_len, addr_hints, addr_hints_len) }?;
 		let dials = endpoint_dials(ep).ok_or(DIAL_LOST)?.clone();
-		{
-			let mut entries = dials.entries.lock().unwrap();
-			if entries.contains_key(&request_id) {
-				return Err(DIAL_INVALID);
-			}
-			if entries.len() >= DIAL_ADMISSION_BOUND {
-				return Err(DIAL_BUSY);
-			}
-			entries.insert(request_id, DialEntry::Pending { abort: None });
-		}
+		let admission = dials.admit(request_id)?;
 		let task_dials = dials.clone();
 		let endpoint = ep.ep.clone();
 		let timeout = ep.connect_timeout;
 		let task = ep.rt.spawn(async move {
 			let result = dial_raw(endpoint, addr, timeout).await;
-			task_dials.complete(request_id, result);
+			task_dials.complete(admission, result);
 		});
-		let abort = task.abort_handle();
-		drop(task);
-		let should_abort = {
-			let mut entries = dials.entries.lock().unwrap();
-			match entries.get_mut(&request_id) {
-				Some(DialEntry::Pending { abort: slot }) => {
-					*slot = Some(abort.clone());
-					false
-				}
-				Some(DialEntry::Terminal(_)) | None => true,
-			}
-		};
-		if should_abort {
-			abort.abort();
-		}
+		dials.arm(admission, &task);
 		Ok(())
 	}));
 	match result {
@@ -514,19 +450,9 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_finish_connect(
 		let Some(dials) = ep.dials.get() else {
 			return Err(DIAL_INVALID.into());
 		};
-		let terminal = {
-			let mut entries = dials.entries.lock().unwrap();
-			match entries.remove(&request_id) {
-				Some(DialEntry::Terminal(result)) => result,
-				Some(pending @ DialEntry::Pending { .. }) => {
-					entries.insert(request_id, pending);
-					return Err(DIAL_PENDING.into());
-				}
-				None => return Err(DIAL_INVALID.into()),
-			}
-		};
+		let terminal = dials.table.lock().unwrap().finish(request_id)?;
 		// The owned handle `make_conn` just boxed passes to the caller here.
-		*out_conn = make_conn(ep, terminal?).ok_or(DialFailure::code_only(DIAL_LOST))?;
+		*out_conn = make_conn(ep, terminal).ok_or(DialFailure::code_only(DIAL_LOST))?;
 		Ok(())
 	}));
 	let failure = match result {
@@ -534,7 +460,8 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_finish_connect(
 		Ok(Err(failure)) => Some(failure),
 		Err(_) => Some(DialFailure::code_only(DIAL_LOST)),
 	};
-	report_text(failure.as_ref(), out_text, out_text_cap, out_text_len);
+	// SAFETY: the caller provides the optional writable text and length outputs for this call.
+	unsafe { report_text(failure.as_ref(), out_text, out_text_cap, out_text_len) };
 	failure.map_or(DIAL_OK, |failure| failure.code)
 }
 
@@ -623,4 +550,14 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_accept_timeout(
 	};
 	*out_code = code;
 	handle
+}
+
+#[test]
+fn exhausted_admissions_never_alias_an_earlier_task() {
+	let mut table = DialTable {
+		generation: u64::MAX,
+		..Default::default()
+	};
+	assert!(matches!(table.admit(1), Err(DIAL_LOST)));
+	assert!(table.entries.is_empty());
 }

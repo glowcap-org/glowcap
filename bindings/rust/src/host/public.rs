@@ -109,6 +109,10 @@ impl Host {
 	/// nothing else, so this is how an application that shares one host across
 	/// several sessions tears the whole thing down. The returned future is the
 	/// completion barrier for Host-owned work and FFI state.
+	///
+	/// A close that cannot start its Tokio task can already have stopped new
+	/// admissions. Retry `close` on a running `LocalSet` with time enabled to
+	/// finish releasing the Host.
 	pub async fn close(&self, pending: PendingWork) -> Result<()> {
 		crate::finalizer::drain();
 		self.shared.close_host(pending)?;

@@ -42,6 +42,10 @@ Create `src/bin/` and save the client as `src/bin/client.rs` and run
 and asks the server to greet `world`.
 
 Rust sessions stay on one thread, so the program runs inside a Tokio `LocalSet`.
+Enable both I/O and time on the native runtime. The default Tokio main macro
+does this for you. With a custom builder, call `enable_all()` before building.
+Tokio panics on first use of a missing driver. A build that aborts on panic
+will exit before glowcap can return an error.
 
 ```rust
 use glowcap::{tcp, Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig};
