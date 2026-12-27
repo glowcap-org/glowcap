@@ -19,6 +19,7 @@ pub(crate) const EV_WRITABLE: u32 = 2;
 pub(crate) const EV_CLOSED: u32 = 4;
 pub(crate) const EV_ACCEPT: u32 = 8;
 pub(crate) const EV_CONNECT: u32 = 16;
+pub(crate) const EV_SHUTDOWN: u32 = 64;
 pub(crate) const DIAL_OK: i32 = 0;
 pub(crate) const DIAL_INVALID: i32 = 1;
 pub(crate) const DIAL_TIMEOUT: i32 = 2;

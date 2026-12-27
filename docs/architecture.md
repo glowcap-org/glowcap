@@ -177,7 +177,9 @@ received chunk from the backend's pool and keeping no buffer on an idle wire
 
 iroh is the multiplexed case: `iroh.MultiplexedAdapter` drives every
 connection from the endpoint's one readiness descriptor, and the C ABI uses the
-same adapter state. A session a Server hands out keeps working after the
+same adapter state. A driver holding the endpoint's last reference shuts it
+down during its close, so the release that follows does not wait
+([ADR-0084](decisions/adr/ADR-0084-resident-shutdown.md)). A session a Server hands out keeps working after the
 Server is destroyed. WebRTC has no socket to poll, so it joins a Host through a
 completion backend once signaling is configured (`zig build webrtc-loop`, and
 `zig build webrtc-redeem` for redeem). A bare locator without signaling set up

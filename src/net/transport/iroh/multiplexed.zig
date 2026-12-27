@@ -73,6 +73,16 @@ pub const MultiplexedAdapter = struct {
         return total;
     }
 
+    /// End the endpoint ahead of its release. The sidecar's one shutdown
+    /// record arrives through `drainReady` with subject zero.
+    pub fn shutdown(self: *MultiplexedAdapter) net.multiplexed_resident.TeardownOutcome {
+        const state = self.endpoint.shutdown() catch |err| return .{ .failed = .init(err) };
+        return switch (state) {
+            .complete => .complete,
+            .pending => .pending,
+        };
+    }
+
     pub fn startConnect(self: *MultiplexedAdapter, request: usize, locator: model.PeerLocator, options: net.netlayer.OperationOptions) net.netlayer.DialError!void {
         try options.requireInherited();
         if (!std.mem.eql(u8, locator.transport, locators.transport_name)) return error.InvalidAddress;
@@ -242,6 +252,9 @@ pub const MultiplexedAdapter = struct {
         from(ctx).closeConnection(id);
         return .complete;
     }
+    fn shutdownCallback(ctx: *anyopaque) net.multiplexed_resident.TeardownOutcome {
+        return from(ctx).shutdown();
+    }
     fn takeFailureCallback(ctx: *anyopaque, id: usize) ?net.carrier_failure.Report {
         return .{ .chain = from(ctx).takeFailure(id) orelse return null };
     }
@@ -265,5 +278,6 @@ pub const MultiplexedAdapter = struct {
         .take_failure = takeFailureCallback,
         .conn_close = close,
         .conn_remote_key = key,
+        .shutdown = shutdownCallback,
     };
 };

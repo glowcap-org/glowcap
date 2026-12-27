@@ -45,6 +45,7 @@ pub const loop_ev_writable = resident.loop_ev_writable;
 pub const loop_ev_closed = resident.loop_ev_closed;
 pub const loop_ev_accept = resident.loop_ev_accept;
 pub const loop_ev_connect = resident.loop_ev_connect;
+pub const loop_ev_shutdown = resident.loop_ev_shutdown;
 
 pub const ConnectTarget = locators.ConnectTarget;
 pub const resolveConnectTarget = locators.resolveConnectTarget;

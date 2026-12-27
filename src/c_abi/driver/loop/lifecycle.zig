@@ -269,10 +269,12 @@ pub export fn glowcap_driver_release(
     inst.events.deinit(inst.allocator);
     if (inst.event_reservations != 0)
         failure_output.noteError(&teardown_failure, error.ProviderContract);
-    inst.providers.deinit();
     if (ch.embedding.releaseFromDriver(inst.host_handle)) |host_failure| {
         failure_output.noteError(&teardown_failure, host_failure);
     }
+    // A Host destructor may call a provider the driver alone holds, so each
+    // provider lease ends only here.
+    if (inst.providers.deinit()) |provider_failure| failure_output.note(&teardown_failure, provider_failure);
     inst.threaded.deinit();
     const alloc = inst.allocator;
     alloc.destroy(inst);

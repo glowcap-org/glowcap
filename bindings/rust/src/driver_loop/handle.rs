@@ -19,6 +19,11 @@ use crate::{Error, Result, sys};
 pub(crate) struct LoopHandle {
 	raw: NonNull<GlowcapDriverLoop>,
 	pub(crate) context: Rc<ContextInner>,
+	/// What a transport provider's callbacks read, such as its signaling
+	/// state. These travel with the handle, so they live exactly as long as
+	/// the C driver and drop once a consuming release ran its last callback.
+	#[cfg(feature = "webrtc")]
+	lent: std::cell::RefCell<Vec<Box<dyn core::any::Any>>>,
 }
 
 /// What one release attempt did with FFI ownership.
@@ -40,12 +45,23 @@ impl LoopHandle {
 	/// `raw` came from a successful `glowcap_driver_take_host` and no other owner releases it.
 	/// `context` owns the allocation scope of the Host transferred to that loop.
 	pub(crate) unsafe fn adopt(raw: *mut GlowcapDriverLoop, context: Rc<ContextInner>) -> Option<Self> {
-		NonNull::new(raw).map(|raw| Self { raw, context })
+		NonNull::new(raw).map(|raw| Self {
+			raw,
+			context,
+			#[cfg(feature = "webrtc")]
+			lent: std::cell::RefCell::new(Vec::new()),
+		})
 	}
 
 	/// The raw loop for a C ABI call made while this handle is borrowed.
 	pub(crate) fn as_ptr(&self) -> *mut GlowcapDriverLoop {
 		self.raw.as_ptr()
+	}
+
+	/// Keep `value` until a release consumes this loop.
+	#[cfg(feature = "webrtc")]
+	pub(crate) fn lend(&self, value: Box<dyn core::any::Any>) {
+		self.lent.borrow_mut().push(value);
 	}
 
 	/// Install one provider package. The driver copies its profiles and tables.

@@ -4,8 +4,11 @@
 
 use crate::close::SILENT_CLOSE_TIMEOUT;
 use crate::connect_test::black_hole_target;
-use crate::tests::{close_endpoint, direct_endpoint, free_endpoint, glowcap_iroh_sidecar_endpoint_start_connect};
-use crate::{ALPN, DIAL_OK, GlowcapIrohEndpoint, dialable_addrs, tls_provider};
+use crate::ffi_handles::drain_records;
+use crate::tests::{
+	close_endpoint, direct_endpoint, free_endpoint, glowcap_iroh_sidecar_endpoint_start_connect, shutdown_endpoint,
+};
+use crate::{ALPN, DIAL_OK, EV_ACCEPT, EV_SHUTDOWN, GlowcapIrohEndpoint, WOULD_BLOCK, dialable_addrs, tls_provider};
 use iroh::endpoint::{ConnectionError, presets};
 use iroh::{Endpoint, EndpointAddr};
 use std::net::{SocketAddr, UdpSocket};
@@ -135,6 +138,107 @@ fn release_takes_the_short_wait_for_an_unanswered_dial_in_each_call_order() {
 	}
 }
 
+/// Block until the endpoint's one shutdown record has been drained.
+fn wait_for_shutdown_record(endpoint: &GlowcapIrohEndpoint) {
+	let readiness = endpoint.readiness.get().expect("shutdown creates the channel");
+	let deadline = Instant::now() + STEP_DEADLINE;
+	loop {
+		assert!(Instant::now() < deadline, "shutdown reports");
+		let reports = drain_records(readiness, 8)
+			.iter()
+			.filter(|event| event.subject == 0 && event.events == EV_SHUTDOWN)
+			.count();
+		if reports != 0 {
+			assert_eq!(reports, 1);
+			return;
+		}
+		std::thread::sleep(Duration::from_millis(1));
+	}
+}
+
+/// The close would cut a writer's last bytes short, so shutdown starts it only
+/// once the writers of released connections have ended. A writer that ended
+/// without finishing is release's to report.
+#[test]
+fn shutdown_closes_only_after_the_writers_and_leaves_their_failure_for_release() {
+	let endpoint = direct_endpoint(100);
+	let writer = endpoint.writers.acquire();
+	assert_eq!(shutdown_endpoint(&endpoint), WOULD_BLOCK as i32);
+	assert_eq!(shutdown_endpoint(&endpoint), WOULD_BLOCK as i32);
+	let started = endpoint.ep.closed();
+	let early = endpoint
+		.rt
+		.block_on(async { tokio::time::timeout(SILENT_CLOSE_TIMEOUT, started).await });
+	assert!(early.is_err(), "the close started under a writer");
+
+	drop(writer);
+	wait_for_shutdown_record(&endpoint);
+	wait_for_close_start(&endpoint);
+	assert_eq!(shutdown_endpoint(&endpoint), 0);
+	assert_eq!(free_endpoint(endpoint), -1);
+}
+
+/// The accept and shutdown records share subject zero and stay two records.
+#[test]
+fn a_shutdown_record_does_not_merge_with_an_accept_record() {
+	let readiness = crate::Readiness::new().unwrap();
+	readiness.signal(0, EV_ACCEPT);
+	readiness.signal(0, EV_SHUTDOWN);
+	readiness.signal(0, EV_ACCEPT);
+	let mut events: Vec<u32> = drain_records(&readiness, 8).iter().map(|event| event.events).collect();
+	events.sort_unstable();
+	assert_eq!(events, [EV_ACCEPT, EV_SHUTDOWN]);
+}
+
+/// Shutdown spends release's waits without blocking and says so once. A
+/// datagram that arrives afterward would earn a waiting release the whole
+/// drain, so a release that returns with the drain still running waited for
+/// nothing.
+#[test]
+fn release_after_a_finished_shutdown_does_not_wait_again() {
+	let (endpoint, socket, from) = dial_silent_port();
+	let observer = endpoint.ep.clone();
+	assert_eq!(shutdown_endpoint(&endpoint), WOULD_BLOCK as i32);
+	wait_for_shutdown_record(&endpoint);
+	assert_eq!(shutdown_endpoint(&endpoint), 0);
+
+	let readiness = endpoint.readiness.get().expect("shutdown creates the channel").clone();
+	let deadline = Instant::now() + STEP_DEADLINE;
+
+	socket.send_to(b"answer", from).unwrap();
+	while endpoint.ep.metrics().socket.recv_datagrams.get() == 0 {
+		assert!(Instant::now() < deadline, "the answer arrives");
+		std::thread::sleep(Duration::from_millis(1));
+	}
+	assert!(
+		drain_records(&readiness, 8)
+			.iter()
+			.all(|event| event.events != EV_SHUTDOWN)
+	);
+	// A host stalled past iroh's own drain has already closed the endpoint,
+	// and then this release has nothing left to show.
+	let draining = !observer.is_closed();
+	assert_eq!(free_endpoint(endpoint), 0);
+	assert!(
+		!draining || !observer.is_closed(),
+		"release waited for the drain shutdown had already bounded"
+	);
+}
+
+/// A release that arrives while shutdown is still waiting does not return
+/// before the close has had its bound.
+#[test]
+fn release_during_a_shutdown_still_waits_for_the_close() {
+	let (endpoint, _socket, _) = dial_silent_port();
+	let started = Instant::now();
+	assert_eq!(shutdown_endpoint(&endpoint), WOULD_BLOCK as i32);
+	assert_eq!(free_endpoint(endpoint), 0);
+	assert!(
+		started.elapsed() >= SILENT_CLOSE_TIMEOUT,
+		"release did not wait for the close"
+	);
+}
+
 /// One datagram that arrives during the short wait earns the whole drain,
 /// whatever it says, because the counter is read when the short wait ends.
 #[test]
@@ -157,9 +261,11 @@ fn an_answer_during_the_short_wait_earns_the_whole_drain() {
 		});
 		let started = Instant::now();
 		assert_eq!(
-			endpoint
-				.close
-				.wait_with_silent_bound(SILENT_BOUND, &endpoint.ep, &endpoint.rt),
+			endpoint.rt.block_on(endpoint.close.wait_with_silent_bound(
+				SILENT_BOUND,
+				&endpoint.ep,
+				endpoint.rt.handle()
+			)),
 			Ok(())
 		);
 		assert!(endpoint.ep.is_closed(), "the wait returned before the close finished");

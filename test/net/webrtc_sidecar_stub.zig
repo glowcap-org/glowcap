@@ -34,6 +34,10 @@ pub var driver_event_count: usize = 0;
 /// Fail every driver-facing drain while set, as a sidecar whose readiness broke does.
 pub var drain_driver_fails: bool = false;
 
+pub var shutdown_calls: usize = 0;
+/// What the scripted sidecar answers a shutdown.
+pub var shutdown_result: i32 = webrtc.result.ok;
+
 /// The id of the peer created last.
 pub fn lastPeer() usize {
     return next_connection_id - 1;
@@ -64,6 +68,10 @@ export fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(_: *const anyopaque
     @memmove(driver_events[0 .. driver_event_count - n], driver_events[n..driver_event_count]);
     driver_event_count -= n;
     return @intCast(n);
+}
+export fn glowcap_webrtc_sidecar_endpoint_shutdown(_: *const anyopaque) callconv(.c) i32 {
+    shutdown_calls += 1;
+    return shutdown_result;
 }
 export fn glowcap_webrtc_sidecar_endpoint_free(_: *anyopaque) callconv(.c) i32 {
     return 0;

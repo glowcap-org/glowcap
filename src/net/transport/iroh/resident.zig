@@ -96,6 +96,22 @@ pub const Resident = struct {
         sidecar.glowcap_iroh_sidecar_endpoint_close(self.endpoint);
     }
 
+    /// Do the waiting `deinit` would do, without blocking. The first call
+    /// starts both of release's waits, and the endpoint closes once released
+    /// connections have sent their last bytes. `pending` means
+    /// one `ev.shutdown` record follows on the readiness descriptor, and
+    /// `complete` means `deinit` will not wait. Every connection minted from
+    /// this resident must already be closed. `deinit` reports any failure the
+    /// waits find. The error means the readiness channel could not be created
+    /// and nothing started.
+    pub fn shutdown(self: *Resident) error{SidecarFailed}!enum { complete, pending } {
+        return switch (sidecar.glowcap_iroh_sidecar_endpoint_shutdown(self.endpoint)) {
+            0 => .complete,
+            would_block => .pending,
+            else => error.SidecarFailed,
+        };
+    }
+
     /// Close the endpoint and its runtime. Every connection minted from this
     /// resident must already be closed.
     pub fn deinit(self: *Resident) error{EndpointReleaseFailed}!void {
@@ -399,6 +415,7 @@ pub const loop_ev_writable: u32 = ev_writable;
 pub const loop_ev_closed: u32 = ev_closed;
 pub const loop_ev_accept: u32 = ev_accept;
 pub const loop_ev_connect: u32 = ev_connect;
+pub const loop_ev_shutdown: u32 = sidecar.ev.shutdown;
 
 // The sidecar's records reach the runtime unchanged, so its bits are the
 // resident vocabulary's (`multiplexed_resident/readiness.zig`).
@@ -409,6 +426,7 @@ comptime {
     std.debug.assert(ev_closed == readiness.ev_closed);
     std.debug.assert(ev_accept == readiness.ev_accept);
     std.debug.assert(ev_connect == readiness.ev_connect);
+    std.debug.assert(sidecar.ev.shutdown == readiness.ev_shutdown);
     std.debug.assert(would_block == readiness.would_block);
 }
 

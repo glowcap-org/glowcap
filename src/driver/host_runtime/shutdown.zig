@@ -12,6 +12,7 @@ const runtime = @import("../host_runtime.zig");
 const HostRuntime = runtime.HostRuntime;
 const Internal = runtime.Internal;
 const actions = @import("actions.zig");
+const resident_shutdown = @import("resident_shutdown.zig");
 const Error = driver_core.Error;
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 const PendingWork = HostRuntime.PendingWork;
@@ -54,6 +55,10 @@ pub fn leaveDriver(self: *HostRuntime) void {
         });
         Internal.publishResidentRecords(self);
         actions.nudgeYieldedWork(self);
+        // A verb outside a step, or a release deferred to this turn's end,
+        // can retire the close's last carrier. The step this wake brings
+        // asks the residents to shut down.
+        if (resident_shutdown.due(self)) self.wakeReadiness() catch |err| self.noteTerminalFailure(err);
     }
     self.core.releaseDriverOwnership();
 }
@@ -248,10 +253,7 @@ pub fn lifecyclePhase(self: *const HostRuntime) driver_core.Host.LifecyclePhase 
 
 pub fn closeOutcome(self: *const HostRuntime) CloseOutcome {
     if (self.retiring) return .pending;
-    const complete = self.core.lifecyclePhase() == .closed and
-        self.pending_opens.items.len == 0 and self.pending_listeners.items.len == 0 and
-        self.open_wire_count == 0 and self.closing_claims.count() == 0;
-    return self.core.closeOutcome(complete);
+    return self.core.closeOutcome(resident_shutdown.carriersRetired(self) and !resident_shutdown.owed(self));
 }
 
 /// Advance close without waiting. The outer step owns the readiness park.
@@ -270,6 +272,9 @@ pub fn progressClose(self: *HostRuntime, effect_mode: ExternalEffectMode) !void 
     if (effect_mode == .operational) try Internal.advancePendingOpens(self);
     if (!self.core.lifecyclePhase().serving()) cancelPendingRuntimeWork(self);
     _ = try Internal.attempt(self, effect_mode, .turn);
+    // Asked inside the turn, so the step sees a shutdown that completed
+    // within its verb before it decides whether to park.
+    if (effect_mode == .operational) resident_shutdown.begin(self);
 }
 
 fn cancelPendingRuntimeWork(self: *HostRuntime) void {

@@ -258,7 +258,7 @@ pub fn detachSettlingNodeConsumer(
 /// callback. Empty when `primary` is not the subscription's inline leader.
 pub fn settlingFollowersForAnswer(self: *Session, primary: model.AnswerPosition) []const session.OutboundAnswerTarget {
     const answer_entry = self.outbound_answers.getPtr(primary) orelse return &.{};
-    if (!answer_entry.has_settling_target or answer_entry.settling_index != 0) return &.{};
+    if (!answer_entry.has_settling_target or answer_entry.fanout_index != 0) return &.{};
     const promise = findImportedPromise(self, answer_entry.settling_target) orelse return &.{};
     if (promise.settling_answer != primary) return &.{};
     return promise.settling_followers.items;
@@ -295,7 +295,7 @@ pub fn takeSettlingFollowers(
     primary: model.AnswerPosition,
 ) std.ArrayList(session.OutboundAnswerTarget) {
     const answer_entry = self.outbound_answers.getPtr(primary) orelse return .empty;
-    if (!answer_entry.has_settling_target or answer_entry.settling_index != 0) return .empty;
+    if (!answer_entry.has_settling_target or answer_entry.fanout_index != 0) return .empty;
     const promise = findImportedPromise(self, answer_entry.settling_target) orelse return .empty;
     if (promise.settling_answer != primary) return .empty;
 
@@ -323,7 +323,7 @@ pub fn unlinkSettlingAnswer(
     const answer_entry = self.outbound_answers.getPtr(answer) orelse return null;
     if (!answer_entry.has_settling_target) return null;
     const target = answer_entry.settling_target;
-    const index = answer_entry.settling_index;
+    const index = answer_entry.fanout_index;
     const promise = findImportedPromise(self, target) orelse {
         clearAnswerSettlingLink(self, answer);
         return null;
@@ -480,14 +480,14 @@ fn setAnswerSettlingLink(
 ) void {
     const cell = self.outbound_answers.getPtr(answer) orelse unreachable;
     cell.settling_target = target;
-    cell.settling_index = index;
+    cell.fanout_index = index;
     cell.has_settling_target = true;
 }
 
 fn clearAnswerSettlingLink(self: *Session, answer: model.AnswerPosition) void {
     const cell = self.outbound_answers.getPtr(answer) orelse return;
     cell.has_settling_target = false;
-    cell.settling_index = 0;
+    cell.fanout_index = 0;
 }
 
 fn findImportedPromise(self: *Session, import_position: model.ImportPosition) ?*ImportedPromise {

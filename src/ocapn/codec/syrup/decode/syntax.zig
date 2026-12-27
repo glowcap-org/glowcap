@@ -297,13 +297,23 @@ fn scanDecimalRun(bytes: []const u8, comptime fixed: bool) DigitRun {
     }
     var count: usize = short_digits;
     const unchecked_end = @min(bytes.len, unchecked_digits);
-    // Four complete digits fold into two pairs, then one decimal chunk.
-    // A failed word test leaves every byte for the scalar tail to classify.
+    // A valid digit neither borrows from the next byte on subtraction
+    // nor carries into it on addition. The first set high bit therefore
+    // marks the first non-digit. Nothing after that byte matters.
     while (unchecked_end - count >= 4) {
         const word = std.mem.readInt(u32, bytes[count..][0..4], .little);
-        if (((word -% 0x30303030) | (word +% 0x46464646)) & 0x80808080 != 0) break;
-        const digits = word - 0x30303030;
-        const pairs = (digits & 0x00ff00ff) * 10 + ((digits >> 8) & 0x00ff00ff);
+        const digits = word -% 0x30303030;
+        const stop = (digits | (word +% 0x46464646)) & 0x80808080;
+        // Adjacent digits fit in one byte as 10*a + b. Only use complete
+        // pairs before the marker, where no lane can carry into the next.
+        const pairs = (digits *% 10 +% (digits >> 8)) & 0x00ff00ff;
+        if (stop != 0) {
+            if (stop & 0x80 != 0) return .{ .len = count, .value = value };
+            if (stop & 0x8000 != 0) return .{ .len = count + 1, .value = value * 10 + (digits & 0xff) };
+            const prefix = value * 100 + (pairs & 0xff);
+            if (stop & 0x800000 != 0) return .{ .len = count + 2, .value = prefix };
+            return .{ .len = count + 3, .value = prefix * 10 + ((digits >> 16) & 0xff) };
+        }
         const chunk = (pairs & 0xffff) * 100 + (pairs >> 16);
         value = value * 10000 + chunk;
         count += 4;

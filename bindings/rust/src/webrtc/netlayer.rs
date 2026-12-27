@@ -1,4 +1,5 @@
-//! The netlayer handle and the signaling trampolines the C library calls.
+//! The signaling state and the trampolines the C library calls. `handle`
+//! owns the C handle they serve.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -11,9 +12,12 @@ use std::task::{Context, Poll};
 
 use tokio::task::AbortHandle;
 
-use super::{Config, SignalingAuthority, Target};
+use super::{SignalingAuthority, Target};
 use crate::sys::webrtc as ffi;
 use crate::{Error, FailureLayer, Result, sys};
+
+mod handle;
+pub(super) use handle::Netlayer;
 
 crate::error_slot::error_slot!(
 	fn check_webrtc;
@@ -343,7 +347,7 @@ impl State {
 	}
 
 	// Hand one verb to the netlayer while the handle is live. `close` ends that
-	// by clearing the handle before `Netlayer` releases it.
+	// by clearing the handle once the driver holding the netlayer is released.
 	fn call(&self, verb: impl FnOnce(*mut ffi::GlowcapWebrtcNetlayer) -> i32) -> Result<()> {
 		let raw = self.netlayer.get();
 		if raw.is_null() {
@@ -496,117 +500,6 @@ pub(super) unsafe extern "C" fn done_trampoline(ctx: *mut c_void, exchange: u64)
 		unsafe { state_of(ctx) }.done(exchange);
 		0
 	});
-}
-
-/// One WebRTC netlayer: the C handle and the signaling state its callbacks
-/// read. The driver loop's provider lease keeps the C library calling those
-/// callbacks after this handle is released, so the netlayer must outlive the
-/// loop that holds its package. The type is private to this module because
-/// the borrow checker cannot hold a caller to that: [`provider`](super::provider)
-/// and [`listen`](super::listen) are its only constructors, and both hand it
-/// to the loop to keep until teardown.
-pub(super) struct Netlayer {
-	raw: *mut ffi::GlowcapWebrtcNetlayer,
-	state: Rc<State>,
-}
-
-impl Netlayer {
-	/// Create a netlayer that dials and answers through `signaling`.
-	pub(super) fn new(signaling: Rc<dyn SignalingAuthority>, config: &Config) -> Result<Netlayer> {
-		crate::require_archive_fingerprint(
-			"webrtc",
-			// SAFETY: `glowcap_webrtc_archive_fingerprint` takes no arguments and returns a scalar.
-			unsafe { ffi::glowcap_webrtc_archive_fingerprint() },
-			crate::abi_constants::WEBRTC_ARCHIVE_FINGERPRINT,
-		)?;
-		let state = Rc::new(State {
-			signaling,
-			netlayer: Cell::new(core::ptr::null_mut()),
-			exchanges: RefCell::new(HashMap::new()),
-			verbs: Rc::new(LibraryVerbs),
-		});
-		// The views borrow `config`, which the callee copies during `netlayer_new`.
-		let urls: Vec<Vec<ffi::GlowcapWebrtcStringView>> = config
-			.ice_servers
-			.iter()
-			.map(|server| server.urls.iter().map(|url| view(url)).collect())
-			.collect();
-		let servers: Vec<ffi::GlowcapWebrtcIceServer> = config
-			.ice_servers
-			.iter()
-			.zip(&urls)
-			.map(|(server, urls)| ffi::GlowcapWebrtcIceServer {
-				urls: urls.as_ptr(),
-				url_count: urls.len(),
-				username: view(&server.username),
-				credential: view(&server.credential),
-			})
-			.collect();
-		let raw_config = ffi::GlowcapWebrtcConfig {
-			ice_servers: if servers.is_empty() {
-				core::ptr::null()
-			} else {
-				servers.as_ptr()
-			},
-			ice_server_count: servers.len(),
-			include_loopback_candidates: u32::from(config.include_loopback_candidates),
-			worker_threads: 0,
-			signaling: ffi::GlowcapWebrtcSignaling {
-				ctx: Rc::as_ptr(&state) as *mut c_void,
-				send_offer: Some(send_offer_trampoline),
-				send_answer: Some(send_answer_trampoline),
-				send_candidate: Some(send_candidate_trampoline),
-				done: Some(done_trampoline),
-			},
-		};
-		let mut raw: *mut ffi::GlowcapWebrtcNetlayer = core::ptr::null_mut();
-		// SAFETY: `raw_config` is a local `GlowcapWebrtcConfig` whose server and URL views borrow `servers`, `urls`, and
-		// `config`, all live for the call, and the callee copies them. `ctx` is the pointer of `state`, which the
-		// returned `Netlayer` keeps alive. `raw` is a local out-parameter the callee fills with the new handle.
-		check_webrtc(unsafe { ffi::glowcap_webrtc_netlayer_new(&raw_config, &mut raw) })?;
-		state.netlayer.set(raw);
-		Ok(Netlayer { raw, state })
-	}
-
-	/// The state the callbacks read, which outlives this handle's place on the
-	/// loop: [`super::Server`] hands offers in through it.
-	pub(super) fn state(&self) -> Rc<State> {
-		Rc::clone(&self.state)
-	}
-
-	/// Return this netlayer's archive-owned provider package.
-	pub(super) fn transport_provider(&self) -> Result<crate::driver_loop::ProviderPackage<'_>> {
-		// SAFETY: `GlowcapTransportProvider` is a plain C struct of integers and null pointers, so all-zero is a valid
-		// value, and the callee fills it before it is read.
-		let mut package: crate::sys::GlowcapTransportProvider = unsafe { core::mem::zeroed() };
-		// SAFETY: `self.raw` is the live netlayer handle this `Netlayer` owns. `package` is a local out-parameter the
-		// callee fills, and the returned `ProviderPackage` borrows `self` so the handle outlives it.
-		check_webrtc(unsafe { ffi::glowcap_webrtc_transport_provider(self.raw, &mut package) })?;
-		Ok(crate::driver_loop::ProviderPackage {
-			package,
-			_owner: core::marker::PhantomData,
-		})
-	}
-}
-
-fn view(text: &str) -> ffi::GlowcapWebrtcStringView {
-	ffi::GlowcapWebrtcStringView {
-		ptr: text.as_ptr(),
-		len: text.len(),
-	}
-}
-
-impl Drop for Netlayer {
-	fn drop(&mut self) {
-		self.state.close();
-		// SAFETY: `self.raw` is the handle `glowcap_webrtc_netlayer_new` returned. `Drop` runs once, the closed state provides nothing
-		// through it, and the driver loop that held its package has already released.
-		if let Err(error) = check_webrtc(crate::sys::release_result_code(unsafe {
-			ffi::glowcap_webrtc_netlayer_release(self.raw)
-		})) {
-			record("webrtc-netlayer-drop-release", error);
-		}
-	}
 }
 
 #[cfg(test)]

@@ -78,7 +78,13 @@ fn live<F: Future<Output = ()>>(body: F) {
 }
 
 fn greeter() -> crate::Behavior {
-	Box::new(|verb, _args| {
+	greeter_holding(())
+}
+
+/// The greeter, keeping `held` until the Host drops the behavior.
+fn greeter_holding(held: impl Sized + 'static) -> crate::Behavior {
+	Box::new(move |verb, _args| {
+		let _held = &held;
 		if verb == Some("greet") {
 			Ok(Argument::String(GREETING.to_string()))
 		} else {
@@ -449,6 +455,15 @@ async fn listen_wired(me: &Rc<Inbox>, far: &Rc<Inbox>, me_server: &ServerSlot, f
 	server
 }
 
+/// Calls a netlayer verb when it drops, and records the code it got.
+struct VerbOnDrop(Rc<Server>, Rc<std::cell::Cell<Option<i32>>>);
+
+impl Drop for VerbOnDrop {
+	fn drop(&mut self) {
+		self.1.set(self.0.fail_exchange(1).err().map(|error| error.code()));
+	}
+}
+
 /// Two Hosts listen in one process. The first dials the second through the
 /// same netlayer it listens with, by a `Runtime` that adopts its Host and adds
 /// no provider, and the accepted session names the dialer.
@@ -461,7 +476,11 @@ fn a_listening_host_dials_another_in_process() {
 		let a = listen_wired(&inbox_a, &inbox_b, &slot_a, &slot_b).await;
 		let b = listen_wired(&inbox_b, &inbox_a, &slot_b, &slot_a).await;
 		assert_ne!(a.designator(), b.designator());
-		b.host().publish("greeter", greeter).unwrap();
+		// The driver's release drops this behavior, whose guard asks the
+		// netlayer for one more verb while the driver still holds it.
+		let seen = Rc::new(std::cell::Cell::new(None));
+		let guard = VerbOnDrop(Rc::clone(&b), Rc::clone(&seen));
+		b.host().publish("greeter", move || greeter_holding(guard)).unwrap();
 
 		let runtime = Runtime::open(RuntimeConfig::providers(Vec::<Provider>::new()).adopt_host(&a.host()))
 			.await
@@ -486,5 +505,12 @@ fn a_listening_host_dials_another_in_process() {
 		b.close().await.unwrap();
 		a.host().close(PendingWork::Cancel).await.unwrap();
 		b.host().close(PendingWork::Cancel).await.unwrap();
+		// Each driver's release ended its netlayer, so a verb on a server
+		// that is still held finds no handle.
+		for server in [&a, &b] {
+			assert_eq!(server.fail_exchange(1).unwrap_err().code(), crate::sys::ERR_CLOSED);
+		}
+		// The live netlayer answered for an exchange it never had.
+		assert_eq!(seen.get(), Some(crate::sys::ERR_INVALID_ARGUMENT));
 	});
 }

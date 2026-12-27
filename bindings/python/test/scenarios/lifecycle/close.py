@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import socket
 
 from glowcap import GlowcapError, Host, Locator, PendingWork, Runtime, Symbol, tcp
-from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_TIMEOUT, TRANSPORT_TCP, WOULD_BLOCK
+from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_IO, ERR_TIMEOUT, TRANSPORT_TCP, WOULD_BLOCK
 
 
 async def _session_wire_failure_is_exact_and_retired() -> None:
@@ -336,7 +337,9 @@ async def _loop_finish_close_reports_finite_grace_timeout() -> None:
     pending work is a Runtime dial whose partner accepted the socket and says
     nothing. After close begins nothing arrives on the wire and no verb runs,
     so the close driver's park over ``glowcap_driver_step_wait_ms`` is what
-    spans the expiry, and its waking step escalates and reports the timeout."""
+    spans the expiry, and its waking step escalates and reports the timeout.
+    The release that follows fails here too, and that failure is the
+    timeout's cause."""
     silent = socket.socket()
     accepted = None
     try:
@@ -352,10 +355,20 @@ async def _loop_finish_close_reports_finite_grace_timeout() -> None:
         assert driver_loop is not None, "a provider Runtime did not open on the loop tier"
         accepted, _ = await asyncio.wait_for(asyncio.get_running_loop().sock_accept(silent), timeout=1)
         assert driver_loop._pending_dials, "the dial never admitted its pending open"
+        release = driver_loop._release_ffi
+        release_failed = GlowcapError(ERR_IO, "the release that follows the timeout failed")
+
+        def release_then_fail(operation: str):
+            attempt = release(operation)
+            assert attempt.error is None, attempt.error
+            return dataclasses.replace(attempt, error=release_failed)
+
+        driver_loop._release_ffi = release_then_fail
         try:
             await asyncio.wait_for(runtime.close(pending=PendingWork.FINISH, grace_ms=20), 5)
         except GlowcapError as error:
             assert error.code == ERR_TIMEOUT, error
+            assert error.__cause__ is release_failed, error.__cause__
         else:
             raise AssertionError("a negotiating dial let the finite finish settle in time")
         try:

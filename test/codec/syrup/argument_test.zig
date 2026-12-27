@@ -337,15 +337,20 @@ test "decimal word scans agree with scalar parsing at every byte and word bounda
     // Offset one also exercises unaligned word loads. A short tail cannot
     // be read as a whole word, even when the allocation behind it is larger.
     const bytes = storage[1..];
-    for ([_]usize{ 0, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 19, 20, 21, 24 }) |width| {
+    // Crossing twenty digits puts the prefix at maxInt(u64). Changing
+    // any lane exercises both the pair arithmetic and checked overflow.
+    const digits = "184467440737095516159876";
+    for (0..digits.len + 1) |width| {
         @memset(bytes, '1');
+        @memcpy(bytes[0..width], digits[0..width]);
+        bytes[width] = '+';
         var cursor: usize = 0;
         try std.testing.expectError(error.MalformedFrame, syntax.readPositiveInt(bytes[0..width], &cursor));
         for ([_]usize{ 0, 8 }) |tail| {
             for (0..width + 1) |position| {
+                const saved = bytes[position];
+                defer bytes[position] = saved;
                 for (0..256) |byte| {
-                    @memset(bytes, '1');
-                    bytes[width] = '+';
                     bytes[position] = @intCast(byte);
                     const input = bytes[0 .. width + 1 + tail];
                     const want = scalarDecimal(input);
@@ -353,6 +358,7 @@ test "decimal word scans agree with scalar parsing at every byte and word bounda
                     const got = syntax.readPositiveInt(input, &cursor);
                     if (want) |value| {
                         try std.testing.expectEqual(value, try got);
+                        try std.testing.expectEqual(std.mem.findScalar(u8, input, '+').? + 1, cursor);
                     } else |err| {
                         try std.testing.expectError(err, got);
                     }

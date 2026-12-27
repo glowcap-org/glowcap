@@ -111,11 +111,6 @@ pub(crate) struct LoopShared {
 	/// re-check never depends on a fixed re-poll interval.
 	activity: Notify,
 	wrapper: RefCell<Option<Weak<HostShared>>>,
-	/// Values a transport provider needs to outlive the C driver, such as the
-	/// state its callbacks read. Declared after `driver` so they drop once the
-	/// driver's release has run every callback.
-	#[cfg(feature = "webrtc")]
-	retained: RefCell<Vec<Box<dyn std::any::Any>>>,
 }
 
 #[cfg(any(
@@ -275,16 +270,14 @@ impl LoopShared {
 			accept_wake: Notify::new(),
 			activity: Notify::new(),
 			wrapper: RefCell::new(wrapper),
-			#[cfg(feature = "webrtc")]
-			retained: RefCell::new(Vec::new()),
 		})
 	}
 
-	/// Keep `value` alive until this loop drops, after the C driver's release
-	/// has run its last callback.
+	/// Keep `value` alive until the C driver's release has run its last
+	/// callback.
 	#[cfg(feature = "webrtc")]
-	pub(crate) fn retain_until_teardown(&self, value: Box<dyn std::any::Any>) {
-		self.retained.borrow_mut().push(value);
+	pub(crate) fn retain_until_teardown(&self, value: Box<dyn core::any::Any>) {
+		self.driver.lend(value);
 	}
 
 	pub(crate) fn guard_handle(&self) -> Result<()> {

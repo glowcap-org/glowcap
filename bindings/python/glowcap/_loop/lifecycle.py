@@ -257,7 +257,11 @@ class _LifecycleMixin(DriverLoopMixinBase):
                 self._close_error = error
         finally:
             if close_code == _c.ERR_TIMEOUT:
-                self._close_error = GlowcapError(_c.ERR_TIMEOUT, "finish close exhausted its grace period")
+                # The grace expired first, so it leads and the release's own
+                # failure follows it as the cause.
+                timed_out = GlowcapError(_c.ERR_TIMEOUT, "finish close exhausted its grace period")
+                timed_out.__cause__ = self._close_error
+                self._close_error = timed_out
             self._closed_event.set()
 
     async def wait_closed(self) -> None:

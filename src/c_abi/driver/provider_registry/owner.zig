@@ -27,6 +27,9 @@ pub const Owner = struct {
     /// The loop's consuming-release flag (`Instance.releasing`), borrowed so
     /// a teardown callback learns whether the C release is running it.
     releasing: *const std.atomic.Value(bool),
+    /// Packages the consuming release has torn down and whose provider lease
+    /// it still holds, in the order the runtime released them.
+    held_leases: std.DoublyLinkedList = .{},
 
     pub fn init(
         allocator: std.mem.Allocator,
@@ -67,47 +70,61 @@ pub const Owner = struct {
         self.runtime.noteTerminalOperationFailure(.fromChain(reported));
     }
 
-    /// What a provider callback reported and who holds it. A `fresh` failure
-    /// is a valid report no one has retained. A `retained` projection stands
-    /// for a contract failure already latched on the runtime, so adding it to
-    /// the runtime result again would repeat it.
-    const CallbackReport = union(enum) {
+    /// What a callback's status and report say, before anyone holds it.
+    const Verdict = union(enum) {
         none,
-        fresh: driver.OperationFailure,
-        retained: driver.OperationFailure,
+        failure: driver.OperationFailure,
+        /// Failure data beside a success status.
+        contradictory,
+        /// A failure status whose report is malformed.
+        invalid,
     };
 
-    pub fn providerCallbackReport(
-        self: *Owner,
-        code: i32,
-        report: shared.GlowcapProviderFailure,
-        operation: []const u8,
-    ) CallbackReport {
-        if (code == GLOWCAP_OK) {
-            if (providerFailureIsEmpty(report)) return .none;
-            self.failContract("provider callback reported failure data on success");
-            self.retainContradictoryReport(report, null);
-            return .{ .retained = driver.OperationFailure.fromError(error.ProviderContract) };
-        }
-        return .{ .fresh = operationFailureFromProvider(code, report) catch {
-            self.failContract("provider callback returned an invalid structured failure");
-            shared.setLastError("driver: invalid structured failure from {s}", .{operation});
-            return .{ .retained = driver.OperationFailure.fromError(error.ProviderContract) };
-        } };
+    fn verdict(code: i32, report: shared.GlowcapProviderFailure) Verdict {
+        if (code == GLOWCAP_OK) return if (providerFailureIsEmpty(report)) .none else .contradictory;
+        // tolerant: a malformed report names no cause, and `.invalid` becomes the contract failure.
+        return .{ .failure = operationFailureFromProvider(code, report) catch return .invalid };
     }
 
-    /// The live projection of a callback report for a caller that refuses its
-    /// own operation with it, whoever holds the retained copy.
+    /// The failure a provider callback reported, for the caller that refuses
+    /// or finishes its own operation with it. A report that breaks the
+    /// contract also fails the runtime, and the caller gets that failure.
     pub fn providerCallbackFailure(
         self: *Owner,
         code: i32,
         report: shared.GlowcapProviderFailure,
         operation: []const u8,
     ) ?driver.OperationFailure {
-        return switch (self.providerCallbackReport(code, report, operation)) {
-            .none => null,
-            .fresh, .retained => |failure| failure,
-        };
+        switch (verdict(code, report)) {
+            .none => return null,
+            .failure => |failure| return failure,
+            .contradictory => {
+                self.failContract("provider callback reported failure data on success");
+                self.retainContradictoryReport(report, null);
+            },
+            .invalid => {
+                self.failContract("provider callback returned an invalid structured failure");
+                shared.setLastError("driver: invalid structured failure from {s}", .{operation});
+            },
+        }
+        return .fromError(error.ProviderContract);
+    }
+
+    /// The failure of a provider release that ran after the runtime was torn
+    /// down. Nothing is latched, because the release's caller holds the result.
+    pub fn lateReleaseFailure(code: i32, report: shared.GlowcapProviderFailure) ?driver.OperationFailure {
+        switch (verdict(code, report)) {
+            .none => return null,
+            .failure => |failure| return failure,
+            .invalid => return .fromError(error.ProviderContract),
+            .contradictory => {
+                var broken = driver.OperationFailure.fromError(error.ProviderContract);
+                if (failureChainFromProvider(report.result, report)) |reported|
+                    broken.noteFailure(.fromChain(reported))
+                else |_| {} // tolerant: a malformed report adds nothing to the contract failure.
+                return broken;
+            },
+        }
     }
 };
 

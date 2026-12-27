@@ -42,6 +42,13 @@ fn drainReady(ctx: ?*anyopaque, out: ?[*]c.GlowcapMultiplexedReadyEvent, cap: us
     const n = if (cap == 0) 0 else payload.resident.drainDriverReady(room) catch |err|
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
     for (room[0..n]) |event| {
+        // No peer has subject zero, so the sidecar's shutdown record is the
+        // only one that carries it.
+        if (event.subject == 0 and event.events == webrtc.ev.shutdown) {
+            dest.?[total] = .{ .subject = 0, .events = c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_SHUTDOWN };
+            total += 1;
+            continue;
+        }
         const peer = payload.peers.get(event.subject) orelse continue;
         if (peer.exchange != null) {
             if (exchange.routeEvent(payload, peer, event.events)) |record| {
@@ -145,6 +152,22 @@ fn connRemoteKey(ctx: ?*anyopaque, conn: u64, out_key: ?[*]u8) callconv(.c) i32 
     return 1;
 }
 
+/// Shutdown waits for peers that are already closing and ends nothing, so it
+/// runs whoever else holds the netlayer. A peer still seated in `peers` is
+/// one the caller made, which the driver never claimed and closed. It may
+/// never close, and waiting for it would hold the driver's close open. With
+/// one this answers at once, and the netlayer's last release does the waiting.
+fn shutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
+    const payload: *NetlayerPayload = @ptrCast(@alignCast(ctx.?));
+    if (payload.peers.count() != 0) return GLOWCAP_OK;
+    const outcome = payload.resident.shutdown() catch |err|
+        return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, err);
+    return switch (outcome) {
+        .complete => GLOWCAP_OK,
+        .pending => GLOWCAP_ERR_WOULD_BLOCK,
+    };
+}
+
 fn release(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const payload: *NetlayerPayload = @ptrCast(@alignCast(ctx orelse return GLOWCAP_OK));
     if (ownership.releaseNetlayer(payload)) |failure|
@@ -186,6 +209,7 @@ fn ensureInitialized(payload: *NetlayerPayload) void {
         .conn_close = connClose,
         .conn_take_failure = connTakeFailure,
         .conn_remote_key = connRemoteKey,
+        .shutdown = shutdown,
     };
     payload.provider_entry = .{
         .profile = &payload.provider_profile,

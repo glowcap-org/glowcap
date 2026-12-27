@@ -37,6 +37,8 @@ extern "C" {
 #define GLOWCAP_MULTIPLEXED_EV_CONNECT 16
 /* GlowcapMultiplexedReadyEvent.events: listener construction completed. */
 #define GLOWCAP_MULTIPLEXED_EV_LISTEN 32
+/* GlowcapMultiplexedReadyEvent.events: the provider finished the shutdown it answered GLOWCAP_ERR_WOULD_BLOCK for. Subject is zero. */
+#define GLOWCAP_MULTIPLEXED_EV_SHUTDOWN 64
 /* accept or finish_accept retired one arrival and leaves the listener usable. out_failure holds the original negative result and cause. out_conn is untouched. */
 #define GLOWCAP_ACCEPT_ARRIVAL_FAILED 1
 /* GlowcapMultiplexedTransport.abi_version. */
@@ -159,8 +161,9 @@ typedef void (*GlowcapMultiplexedConnTakeFailureFn)(void *ctx, uint64_t conn, Gl
 typedef intptr_t (*GlowcapMultiplexedTryReadFn)(void *ctx, uint64_t conn, uint8_t *buf, size_t cap);
 typedef intptr_t (*GlowcapMultiplexedTryWriteFn)(void *ctx, uint64_t conn, const uint8_t *bytes, size_t len);
 typedef int32_t (*GlowcapMultiplexedConnRemoteKeyFn)(void *ctx, uint64_t conn, uint8_t *out_key);
+typedef int32_t (*GlowcapMultiplexedShutdownFn)(void *ctx, GlowcapProviderFailure *out_failure);
 typedef struct GlowcapMultiplexedReadyEvent {
-    /* Connection, connect request, or listener route id. A connection id appears only after finish_connect, finish_accept, or claim_external returned it. */
+    /* Connection, connect request, or listener route id, or zero for SHUTDOWN. A connection id appears only after finish_connect, finish_accept, or claim_external returned it. */
     uint64_t subject;
     /* GLOWCAP_MULTIPLEXED_EV_* bits. */
     uint32_t events;
@@ -210,6 +213,8 @@ typedef struct GlowcapMultiplexedTransport {
     GlowcapMultiplexedConnTakeFailureFn conn_take_failure;
     /* Copy proved remote key and return 1, or return 0; other statuses violate the contract. */
     GlowcapMultiplexedConnRemoteKeyFn conn_remote_key;
+    /* End the provider before release without waiting; asynchronous shutdown emits SHUTDOWN, then a repeated call claims the outcome. NULL when release joins only canceled work. */
+    GlowcapMultiplexedShutdownFn shutdown;
 } GlowcapMultiplexedTransport;
 
 typedef int32_t (*GlowcapStreamStartConnectFn)(void *ctx, const GlowcapLocatorView *locator, const GlowcapTransportOperationOptions *options, void **out_attempt, int32_t *out_readiness_fd, GlowcapProviderFailure *out_failure);

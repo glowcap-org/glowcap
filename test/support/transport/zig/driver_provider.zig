@@ -30,6 +30,65 @@ pub fn reportDriverFailure(label: []const u8, rc: i32, failure: cdrv.GlowcapDriv
     }
 }
 
+/// A watch on the calls a driver makes to one provider's `shutdown`, so a
+/// proof can say the close asked the provider and heard it finish. `tag`
+/// tells one proof's watches apart.
+pub fn ShutdownWatch(comptime tag: @EnumLiteral()) type {
+    return struct {
+        var entry: cs.GlowcapTransportProviderEntry = undefined;
+        var table: cs.GlowcapMultiplexedTransport = undefined;
+        var provider_shutdown: cs.multiplexed_transport.GlowcapMultiplexedShutdownFn = undefined;
+        var calls: usize = 0;
+        var waited: bool = false;
+        var last: i32 = undefined;
+
+        /// Put the watch in front of a one-entry multiplexed provider's
+        /// `shutdown`, before the driver copies the table.
+        pub fn install(provider: *cs.GlowcapTransportProvider) !void {
+            if (provider.entry_count != 1) return error.UnexpectedProviderShape;
+            entry = provider.entries.?[0];
+            if (entry.execution_model != cs.GLOWCAP_TRANSPORT_EXEC_MULTIPLEXED) return error.UnexpectedProviderShape;
+            const offered: *const cs.GlowcapMultiplexedTransport = @ptrCast(@alignCast(entry.implementation.?));
+            table = offered.*;
+            provider_shutdown = table.shutdown orelse return error.ProviderOffersNoShutdown;
+            table.shutdown = watched;
+            entry.implementation = &table;
+            provider.entries = @ptrCast(&entry);
+        }
+
+        fn watched(ctx: ?*anyopaque, out_failure: ?*cs.GlowcapProviderFailure) callconv(.c) i32 {
+            calls += 1;
+            last = provider_shutdown(ctx, out_failure);
+            if (last == cs.GLOWCAP_ERR_WOULD_BLOCK) waited = true;
+            return last;
+        }
+
+        /// The driver asked, and the provider's last answer was that it had
+        /// finished.
+        pub fn expectFinished() !void {
+            if (calls == 0) {
+                std.log.err("the {s} driver never asked its provider to shut down", .{@tagName(tag)});
+                return error.ShutdownNeverAsked;
+            }
+            if (last != cs.GLOWCAP_OK) {
+                std.log.err("the {s} provider's shutdown last answered {d}", .{ @tagName(tag), last });
+                return error.ShutdownNeverFinished;
+            }
+        }
+
+        /// The provider also ran a shutdown the close had to wait for. One
+        /// that stands aside for another holder answers at once and never
+        /// says so.
+        pub fn expectWaited() !void {
+            try expectFinished();
+            if (!waited) {
+                std.log.err("the {s} provider's shutdown started nothing for the close to wait for", .{@tagName(tag)});
+                return error.ShutdownStoodAside;
+            }
+        }
+    };
+}
+
 /// The helpers that judge a return code through one proof's `expectOk`.
 pub fn Glue(comptime expectOk: anytype) type {
     return struct {
@@ -46,6 +105,33 @@ pub fn Glue(comptime expectOk: anytype) type {
             const rc = cdrv.glowcap_driver_release(loop, &failure);
             reportDriverFailure(label, rc, failure);
             reportCleanup(label, rc);
+        }
+
+        /// Close a driver with CANCEL and step it until its lifecycle reads
+        /// `closed_state`, the Host archive's `GLOWCAP_LIFECYCLE_CLOSED`,
+        /// discarding the events the close produces. A provider that owes
+        /// the close a shutdown record and never sends it fails here. The
+        /// bound stays inside the proof's 30 second process deadline, so that
+        /// failure is named.
+        pub fn closeDriver(loop: ?*cdrv.GlowcapDriverLoop, closed_state: u32) !void {
+            const cancel: cdrv.GlowcapCloseOptions = .{
+                .abi_version = cdrv.GLOWCAP_CLOSE_OPTIONS_ABI_VERSION,
+                .struct_size = @sizeOf(cdrv.GlowcapCloseOptions),
+                .pending = cs.GLOWCAP_PENDING_CANCEL,
+                .grace_mode = cdrv.GLOWCAP_CLOSE_GRACE_UNSPECIFIED,
+                .grace_ms = 0,
+            };
+            try expectOk(cdrv.glowcap_driver_close(loop, &cancel));
+            var rounds: usize = 0;
+            while (rounds < 1_500) : (rounds += 1) {
+                try expectStep(cdrv.glowcap_driver_step(loop, 10));
+                var event: cdrv.GlowcapDriverEvent = undefined;
+                while (cdrv.glowcap_driver_next_event(loop, &event) == cs.GLOWCAP_OK) {}
+                var state: u32 = undefined;
+                try expectOk(cdrv.glowcap_driver_lifecycle_state(loop, &state));
+                if (state == closed_state) return;
+            }
+            return error.DriverNeverClosed;
         }
 
         /// A driver step that made progress or would block is not a failure.

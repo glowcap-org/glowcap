@@ -30,6 +30,7 @@ comptime {
     std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CLOSED == iroh.loop_ev_closed);
     std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_ACCEPT == iroh.loop_ev_accept);
     std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_CONNECT == iroh.loop_ev_connect);
+    std.debug.assert(c.multiplexed_transport.GLOWCAP_MULTIPLEXED_EV_SHUTDOWN == iroh.loop_ev_shutdown);
     std.debug.assert(c.transport_provider.GLOWCAP_TRANSPORT_WOULD_BLOCK == iroh.loop_would_block);
 }
 
@@ -123,6 +124,7 @@ fn multiplexedTransport(adapter: *MultiplexedAdapter) c.GlowcapMultiplexedTransp
         .conn_close = multiplexedConnClose,
         .conn_take_failure = multiplexedConnTakeFailure,
         .conn_remote_key = multiplexedConnRemoteKey,
+        .shutdown = multiplexedShutdown,
     };
 }
 
@@ -319,6 +321,19 @@ fn multiplexedTryWrite(ctx: ?*anyopaque, conn: u64, bytes: ?[*]const u8, len: us
 fn multiplexedConnClose(ctx: ?*anyopaque, conn: u64, _: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     MultiplexedAdapter.fromOpaque(ctx).zig.closeConnection(@intCast(conn));
     return GLOWCAP_OK;
+}
+
+/// Shutdown closes the endpoint, which another holder may still be using.
+/// Beside one nothing starts here, and the netlayer's last release closes
+/// the endpoint and waits.
+fn multiplexedShutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
+    const adapter = MultiplexedAdapter.fromOpaque(ctx);
+    if (adapter.payload.references.load(.acquire) != 1) return GLOWCAP_OK;
+    return switch (adapter.zig.shutdown()) {
+        .complete => GLOWCAP_OK,
+        .pending => GLOWCAP_ERR_WOULD_BLOCK,
+        .failed => |report| c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_IO, report.chain.cause),
+    };
 }
 
 fn multiplexedConnTakeFailure(ctx: ?*anyopaque, conn: u64, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) void {

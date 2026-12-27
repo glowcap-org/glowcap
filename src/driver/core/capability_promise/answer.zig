@@ -328,10 +328,8 @@ fn fulfillWithPromise(self: *Host, id: capability.PromiseId, target: capability.
     settlement.commit(self, target);
     target_row.abandoned = false;
     operations.moveQueuedReserved(self, id, row, target_row, target);
-    for (row.projections.items) |projection| {
-        target_row.projections.appendAssumeCapacity(projection);
-        promise_projection.enter(self, target, projection);
-    }
+    for (row.projections.items) |projection|
+        promise_projection.enter(self, target, target_row, projection);
     row.projections.clearRetainingCapacity();
     capability_promise.finishOrigin(self, id, row);
     return capability_promise.completeFulfilled(self, id, ref);

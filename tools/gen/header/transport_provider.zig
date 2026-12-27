@@ -28,6 +28,7 @@ const Spec = struct {
         .{ .name = "GLOWCAP_MULTIPLEXED_EV_ACCEPT", .doc = "GlowcapMultiplexedReadyEvent.events: a listener has an accepted connection to claim." },
         .{ .name = "GLOWCAP_MULTIPLEXED_EV_CONNECT", .doc = "GlowcapMultiplexedReadyEvent.events: a dial request completed." },
         .{ .name = "GLOWCAP_MULTIPLEXED_EV_LISTEN", .doc = "GlowcapMultiplexedReadyEvent.events: listener construction completed." },
+        .{ .name = "GLOWCAP_MULTIPLEXED_EV_SHUTDOWN", .doc = "GlowcapMultiplexedReadyEvent.events: the provider finished the shutdown it answered GLOWCAP_ERR_WOULD_BLOCK for. Subject is zero." },
         .{ .name = "GLOWCAP_ACCEPT_ARRIVAL_FAILED", .doc = "accept or finish_accept retired one arrival and leaves the listener usable. out_failure holds the original negative result and cause. out_conn is untouched." },
         .{ .name = "GLOWCAP_MULTIPLEXED_TRANSPORT_ABI_VERSION", .doc = "GlowcapMultiplexedTransport.abi_version." },
         .{ .name = "GLOWCAP_DESIGNATOR_SCHEME_ADDRESS", .doc = "GlowcapTransportProfile.designator_scheme: designators are addresses." },
@@ -99,6 +100,7 @@ const Spec = struct {
     pub fn specialField(comptime Owner: type, comptime field: []const u8) ?[]const u8 {
         if (Owner == cp.GlowcapMultiplexedTransport) {
             if (std.mem.eql(u8, field, "claim_external")) return "GlowcapMultiplexedClaimExternalFn";
+            if (std.mem.eql(u8, field, "shutdown")) return "GlowcapMultiplexedShutdownFn";
         }
         if (Owner == cp.GlowcapStreamTransport) {
             if (std.mem.eql(u8, field, "try_read")) return "GlowcapStreamTryReadFn";
@@ -217,21 +219,23 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\typedef intptr_t (*GlowcapMultiplexedTryReadFn)(void *ctx, uint64_t conn, uint8_t *buf, size_t cap);
         \\typedef intptr_t (*GlowcapMultiplexedTryWriteFn)(void *ctx, uint64_t conn, const uint8_t *bytes, size_t len);
         \\typedef int32_t (*GlowcapMultiplexedConnRemoteKeyFn)(void *ctx, uint64_t conn, uint8_t *out_key);
+        \\typedef int32_t (*GlowcapMultiplexedShutdownFn)(void *ctx, GlowcapProviderFailure *out_failure);
         \\
     );
-    try E.emitStruct(&b, gpa, cp.GlowcapMultiplexedReadyEvent, "GlowcapMultiplexedReadyEvent", &.{ "Connection, connect request, or listener route id. A connection id appears only after finish_connect, finish_accept, or claim_external returned it.", "GLOWCAP_MULTIPLEXED_EV_* bits." });
+    try E.emitStruct(&b, gpa, cp.GlowcapMultiplexedReadyEvent, "GlowcapMultiplexedReadyEvent", &.{ "Connection, connect request, or listener route id, or zero for SHUTDOWN. A connection id appears only after finish_connect, finish_accept, or claim_external returned it.", "GLOWCAP_MULTIPLEXED_EV_* bits." });
     try E.emitStruct(&b, gpa, cp.GlowcapMultiplexedTransport, "GlowcapMultiplexedTransport", &.{
-        "GLOWCAP_MULTIPLEXED_TRANSPORT_ABI_VERSION.",                                                  "sizeof(GlowcapMultiplexedTransport).",
-        "Provider-owned context; must outlive registration.",                                          "Level-shaped readiness descriptor; remains ready while records are pending. Never a listening socket: the driver waits on it in its completion backend, where a wait on a listener outlives a killed process and keeps its port bound, so registration refuses one.",
-        "Drain at most the supplied capacity of ready records.",                                       "Start a non-blocking connect.",
-        "Finish connect.",                                                                             "Claim externally established connection.",
-        "Cancel connect; asynchronous retirement emits CONNECT, then a repeated call claims cleanup.", "Begin listener construction; PENDING requires the completion pair.",
-        "Consume pending listener construction on every return; present exactly with cancel_listen.",  "Cancel pending setup or claim an asynchronously stopped listener after LISTEN.",
-        "Query canonical listener locator.",                                                           "Validate and canonicalize advertised locator.",
-        "Query or copy opaque listener restoration state.",                                            "Finish accept.",
-        "Stop listener; asynchronous retirement emits LISTEN, then cancel_listen claims cleanup.",     "Read: 1..cap bytes, 0 at EOF, -1 when dead, or GLOWCAP_TRANSPORT_WOULD_BLOCK.",
-        "Write: 0..len bytes consumed, -1 when dead, or GLOWCAP_TRANSPORT_WOULD_BLOCK.",               "Close connection; asynchronous retirement emits CLOSED, then a repeated call claims cleanup.",
-        "Atomically claim the connection's retained read/write failure.",                              "Copy proved remote key and return 1, or return 0; other statuses violate the contract.",
+        "GLOWCAP_MULTIPLEXED_TRANSPORT_ABI_VERSION.",                                                                                                                                  "sizeof(GlowcapMultiplexedTransport).",
+        "Provider-owned context; must outlive registration.",                                                                                                                          "Level-shaped readiness descriptor; remains ready while records are pending. Never a listening socket: the driver waits on it in its completion backend, where a wait on a listener outlives a killed process and keeps its port bound, so registration refuses one.",
+        "Drain at most the supplied capacity of ready records.",                                                                                                                       "Start a non-blocking connect.",
+        "Finish connect.",                                                                                                                                                             "Claim externally established connection.",
+        "Cancel connect; asynchronous retirement emits CONNECT, then a repeated call claims cleanup.",                                                                                 "Begin listener construction; PENDING requires the completion pair.",
+        "Consume pending listener construction on every return; present exactly with cancel_listen.",                                                                                  "Cancel pending setup or claim an asynchronously stopped listener after LISTEN.",
+        "Query canonical listener locator.",                                                                                                                                           "Validate and canonicalize advertised locator.",
+        "Query or copy opaque listener restoration state.",                                                                                                                            "Finish accept.",
+        "Stop listener; asynchronous retirement emits LISTEN, then cancel_listen claims cleanup.",                                                                                     "Read: 1..cap bytes, 0 at EOF, -1 when dead, or GLOWCAP_TRANSPORT_WOULD_BLOCK.",
+        "Write: 0..len bytes consumed, -1 when dead, or GLOWCAP_TRANSPORT_WOULD_BLOCK.",                                                                                               "Close connection; asynchronous retirement emits CLOSED, then a repeated call claims cleanup.",
+        "Atomically claim the connection's retained read/write failure.",                                                                                                              "Copy proved remote key and return 1, or return 0; other statuses violate the contract.",
+        "End the provider before release without waiting; asynchronous shutdown emits SHUTDOWN, then a repeated call claims the outcome. NULL when release joins only canceled work.",
     });
 
     try b.appendSlice(gpa,

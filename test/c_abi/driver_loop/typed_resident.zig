@@ -35,6 +35,8 @@ pub const TypedResident = struct {
     /// Reports failure data beside an OK release status.
     release_reports_failure: bool = false,
     release_code: i32 = c.GLOWCAP_OK,
+    /// Leaves a failing release's report empty, which names no cause.
+    release_report_empty: bool = false,
     /// Runs inside the provider package release, before it reports.
     release_hook: ?*const fn (?*anyopaque) void = null,
     release_hook_ctx: ?*anyopaque = null,
@@ -45,7 +47,21 @@ pub const TypedResident = struct {
     stop_listen_failure: bool = false,
     stop_listen_pending: bool = false,
     pending_stop_route: ?u64 = null,
+    /// While set, every `stop_listen` stays pending and counts here.
+    stop_listen_held: bool = false,
+    held_stops: usize = 0,
     stop_listen_calls: usize = 0,
+    /// Offers `shutdown`: WOULD_BLOCK first, then the outcome once its record
+    /// is published.
+    shutdown_offered: bool = false,
+    shutdown_calls: usize = 0,
+    /// What the first `shutdown` call answers.
+    shutdown_first_code: i32 = c.GLOWCAP_ERR_WOULD_BLOCK,
+    shutdown_record: bool = false,
+    /// The record `shutdown_record` publishes.
+    shutdown_record_shape: cdrv.GlowcapMultiplexedReadyEvent = .{ .subject = 0, .events = shutdown_event },
+    /// A shutdown call arrived while a listener stop had not been claimed.
+    shutdown_before_listener_joined: bool = false,
     provider_entry: cdrv.GlowcapTransportProviderEntry = undefined,
 
     const Listener = struct {
@@ -94,6 +110,7 @@ pub const TypedResident = struct {
         if (resident.release_code != c.GLOWCAP_OK) {
             const name = "TestPackageReleaseFailed";
             const report = out_failure orelse return resident.release_code;
+            if (resident.release_report_empty) return resident.release_code;
             report.* = cshared.transport_provider.emptyProviderFailure();
             report.result = resident.release_code;
             report.primary_name = name.ptr;
@@ -106,8 +123,17 @@ pub const TypedResident = struct {
         return self(ctx).wake.read;
     }
 
+    pub const shutdown_event = cshared.GLOWCAP_MULTIPLEXED_EV_SHUTDOWN;
+    pub const readable_event = cshared.GLOWCAP_MULTIPLEXED_EV_READABLE;
+
     pub fn drainReady(ctx: ?*anyopaque, out: ?[*]cdrv.GlowcapMultiplexedReadyEvent, cap: usize, out_count: ?*usize, _: ?*cdrv.GlowcapProviderFailure) callconv(.c) i32 {
         const resident = self(ctx);
+        if (resident.shutdown_record) {
+            if (cap == 0) return drained(out_count, 0);
+            resident.shutdown_record = false;
+            out.?[0] = resident.shutdown_record_shape;
+            return drained(out_count, 1);
+        }
         if (resident.pending_stop_route) |route| {
             if (cap == 0) return drained(out_count, 0);
             resident.pending_stop_route = null;
@@ -315,6 +341,11 @@ pub const TypedResident = struct {
         const active = listener(ctx);
         active.resident.stop_listen_calls += 1;
         active.active = false;
+        if (active.resident.stop_listen_held) {
+            active.stop_started = true;
+            active.resident.held_stops += 1;
+            return c.GLOWCAP_ERR_WOULD_BLOCK;
+        }
         if (active.resident.stop_listen_pending and !active.stop_started) {
             active.stop_started = true;
             active.resident.pending_stop_route = active.route;
@@ -332,6 +363,15 @@ pub const TypedResident = struct {
             return code;
         }
         return c.GLOWCAP_OK;
+    }
+
+    pub fn shutdown(ctx: ?*anyopaque, _: ?*cdrv.GlowcapProviderFailure) callconv(.c) i32 {
+        const resident = self(ctx);
+        resident.shutdown_calls += 1;
+        // A pending stop is claimed by its listener's second `stop_listen`.
+        if (resident.stop_listen_pending and resident.stop_listen_calls < 2 * resident.listener_count)
+            resident.shutdown_before_listener_joined = true;
+        return if (resident.shutdown_calls == 1) resident.shutdown_first_code else c.GLOWCAP_OK;
     }
 
     pub fn tryRead(_: ?*anyopaque, _: u64, _: ?[*]u8, _: usize) callconv(.c) isize {
@@ -369,6 +409,7 @@ pub const TypedResident = struct {
             .conn_close = subject,
             .conn_take_failure = noMultiplexedConnectionFailure,
             .conn_remote_key = remoteKey,
+            .shutdown = if (resident.shutdown_offered) shutdown else null,
         };
     }
 };

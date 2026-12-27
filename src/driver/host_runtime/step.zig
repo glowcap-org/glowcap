@@ -14,6 +14,7 @@ const held_input = @import("held_input.zig");
 const lifecycle = @import("lifecycle.zig");
 const listener_setup = @import("listener_setup.zig");
 const opens = @import("opens.zig");
+const resident_shutdown = @import("resident_shutdown.zig");
 const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
@@ -243,6 +244,13 @@ fn stepTurn(self: *HostRuntime, timeout_ms: i32, goal: StepGoal) error{ LoopTerm
     // verb) leaves no descriptor to wake a park, so the caller observes the
     // closed session now.
     if (goal.reached(self) or self.open_wire_count < open_wires) {
+        return finishTurn(self, unserviced);
+    }
+    // The prelude can retire the close's last carrier after the opening
+    // close work ran. A resident is then due its ask, and no source would
+    // end a park to make it.
+    if (resident_shutdown.due(self)) {
+        progressCloses(self) catch |err| return turnFailure(self, err);
         return finishTurn(self, unserviced);
     }
     const index = (Internal.waitAnySource(self, Internal.parkBoundMs(self, timeout_ms, null), true) catch |err| return turnFailure(self, err)) orelse {

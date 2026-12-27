@@ -305,10 +305,202 @@ test "driver release refuses reentry into the loop from both teardown phases" {
     try std.testing.expectEqual(c.GLOWCAP_OK, released.code());
     try provider_probe.expectRefused();
     try hosted_probe.expectRefused();
-    // Provider release runs in runtime teardown; the hosted free runs after.
-    try std.testing.expectEqual(@as(usize, 0), provider_probe.position);
-    try std.testing.expectEqual(@as(usize, 1), hosted_probe.position);
+    // The hosted free runs while the driver still holds the provider's
+    // lease, and the provider release follows it.
+    try std.testing.expectEqual(@as(usize, 0), hosted_probe.position);
+    try std.testing.expectEqual(@as(usize, 1), provider_probe.position);
+    try std.testing.expectEqual(@as(usize, 0), hosted_probe.releases_seen);
     try std.testing.expectEqual(@as(usize, 1), provider_probe.releases_seen);
-    try std.testing.expectEqual(@as(usize, 1), hosted_probe.releases_seen);
     try std.testing.expectEqual(@as(usize, 1), resident.releases);
+}
+
+test "driver close waits for a C provider's shutdown record before it reports CLOSED" {
+    const owned = try harness.newEmptyLoop(0x83);
+    defer owned.deinit();
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .stop_listen_pending = true,
+        .shutdown_offered = true,
+    };
+    defer resident.wake.deinit();
+    var table = resident.table();
+    const profile = harness.providerProfile("typed-test");
+    var provider = typed.typedProvider(&resident, &table, &profile);
+    try expectOk(harness.addProvider(owned.raw, &provider));
+    _ = try harness.listenReady(owned.raw, "typed-test", "listener-peer");
+
+    try expectOk(cdrv.glowcap_driver_close(owned.raw, &harness.close_cancel));
+    var state: u32 = undefined;
+    for (0..8) |_| try expectStep(cdrv.glowcap_driver_step(owned.raw, 0));
+    // The close stopped the listener and claimed its stop before it asked.
+    try std.testing.expectEqual(@as(usize, 2), resident.stop_listen_calls);
+    try std.testing.expect(!resident.shutdown_before_listener_joined);
+    try std.testing.expectEqual(@as(usize, 1), resident.shutdown_calls);
+    try expectOk(cdrv.glowcap_driver_lifecycle_state(owned.raw, &state));
+    try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_TERMINATING, state);
+
+    resident.shutdown_record = true;
+    _ = try resident.wake.nudge();
+    try expectStep(cdrv.glowcap_driver_step(owned.raw, 1_000));
+    try std.testing.expectEqual(@as(usize, 2), resident.shutdown_calls);
+    try expectOk(cdrv.glowcap_driver_lifecycle_state(owned.raw, &state));
+    try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_CLOSED, state);
+    try std.testing.expectEqual(@as(usize, 0), resident.releases);
+}
+
+test "a listener still stopping on one provider does not hold another provider's shutdown" {
+    const owned = try harness.newEmptyLoop(0x85);
+    defer owned.deinit();
+    var stopping = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .stop_listen_held = true,
+    };
+    defer stopping.wake.deinit();
+    var stopping_table = stopping.table();
+    const stopping_profile = harness.providerProfile("typed-test");
+    var stopping_provider = typed.typedProvider(&stopping, &stopping_table, &stopping_profile);
+    try expectOk(harness.addProvider(owned.raw, &stopping_provider));
+    _ = try harness.listenReady(owned.raw, "typed-test", "listener-peer");
+
+    var leaving = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_offered = true,
+    };
+    defer leaving.wake.deinit();
+    var leaving_table = leaving.table();
+    const leaving_profile = harness.providerProfile("typed-other");
+    var leaving_provider = typed.typedProvider(&leaving, &leaving_table, &leaving_profile);
+    try expectOk(harness.addProvider(owned.raw, &leaving_provider));
+
+    try expectOk(cdrv.glowcap_driver_close(owned.raw, &harness.close_cancel));
+    for (0..8) |_| try expectStep(cdrv.glowcap_driver_step(owned.raw, 0));
+    // The first provider's stop never finishes, and it offers no shutdown.
+    try std.testing.expect(stopping.held_stops != 0);
+    try std.testing.expectEqual(@as(usize, 1), leaving.shutdown_calls);
+    leaving.shutdown_record = true;
+    _ = try leaving.wake.nudge();
+    try expectStep(cdrv.glowcap_driver_step(owned.raw, 1_000));
+    var state: u32 = undefined;
+    try expectOk(cdrv.glowcap_driver_lifecycle_state(owned.raw, &state));
+    try std.testing.expectEqual(cd.GLOWCAP_LIFECYCLE_CLOSED, state);
+}
+
+test "a shutdown record from a provider that offers no shutdown fails the loop" {
+    const owned = try harness.newEmptyLoop(0x84);
+    defer owned.deinit();
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_record = true,
+    };
+    defer resident.wake.deinit();
+    var table = resident.table();
+    const profile = harness.providerProfile("typed-test");
+    var provider = typed.typedProvider(&resident, &table, &profile);
+    try expectOk(harness.addProvider(owned.raw, &provider));
+    _ = try resident.wake.nudge();
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned.raw, 0));
+}
+
+test "a malformed shutdown record fails the loop" {
+    const shutdown = typed.TypedResident.shutdown_event;
+    const shapes = [_]cdrv.GlowcapMultiplexedReadyEvent{
+        .{ .subject = 0, .events = shutdown | typed.TypedResident.readable_event },
+        .{ .subject = 1, .events = shutdown },
+    };
+    for (shapes) |shape| {
+        const owned = try harness.newEmptyLoop(0x86);
+        defer owned.deinit();
+        var resident = typed.TypedResident{
+            .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+            .opaque_hint = &.{},
+            .shutdown_offered = true,
+            .shutdown_record = true,
+            .shutdown_record_shape = shape,
+        };
+        defer resident.wake.deinit();
+        var table = resident.table();
+        const profile = harness.providerProfile("typed-test");
+        var provider = typed.typedProvider(&resident, &table, &profile);
+        try expectOk(harness.addProvider(owned.raw, &provider));
+        _ = try resident.wake.nudge();
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cdrv.glowcap_driver_step(owned.raw, 0));
+    }
+}
+
+test "a provider whose shutdown breaks its contract ends the asking" {
+    const owned = try harness.newEmptyLoop(0x87);
+    defer owned.deinit();
+    var broken = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_offered = true,
+        // No return code a shutdown may answer.
+        .shutdown_first_code = 1,
+    };
+    defer broken.wake.deinit();
+    var later = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .shutdown_offered = true,
+    };
+    defer later.wake.deinit();
+    var broken_table = broken.table();
+    var later_table = later.table();
+    const broken_profile = harness.providerProfile("typed-test");
+    const later_profile = harness.providerProfile("typed-other");
+    var broken_provider = typed.typedProvider(&broken, &broken_table, &broken_profile);
+    var later_provider = typed.typedProvider(&later, &later_table, &later_profile);
+    try expectOk(harness.addProvider(owned.raw, &broken_provider));
+    try expectOk(harness.addProvider(owned.raw, &later_provider));
+
+    try expectOk(cdrv.glowcap_driver_close(owned.raw, &harness.close_cancel));
+    for (0..4) |_| _ = cdrv.glowcap_driver_step(owned.raw, 0);
+    try std.testing.expectEqual(@as(usize, 1), broken.shutdown_calls);
+    // A failed loop calls no provider, so the later one is never asked.
+    try std.testing.expectEqual(@as(usize, 0), later.shutdown_calls);
+}
+
+/// Release a driver whose one provider's release reports as `resident` says,
+/// and hand back what the release returned.
+fn releaseWithProvider(resident: *typed.TypedResident, failure: *cdrv.GlowcapDriverFailure) !i32 {
+    var owned = try harness.newEmptyLoop(0x89);
+    defer owned.deinit();
+    var table = resident.table();
+    const profile = harness.providerProfile("typed-test");
+    var provider = typed.typedProvider(resident, &table, &profile);
+    try expectOk(harness.addProvider(owned.raw, &provider));
+    const code = owned.release(failure);
+    try std.testing.expectEqual(@as(usize, 1), resident.releases);
+    return code;
+}
+
+test "a provider release that reports failure data beside success fails the driver release with both" {
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .release_reports_failure = true,
+    };
+    defer resident.wake.deinit();
+    var failure = cdrv.GlowcapDriverFailure.init();
+    try std.testing.expectEqual(-c.GLOWCAP_ERR_INVALID_ARGUMENT, try releaseWithProvider(&resident, &failure));
+    try std.testing.expectEqualStrings("ProviderContract", failure.primary_name.?[0..failure.primary_name_len]);
+    try std.testing.expectEqualStrings("ContradictoryReleaseFailure", failure.secondary_name.?[0..failure.secondary_name_len]);
+}
+
+test "a provider release that fails with a report naming no cause fails the driver release" {
+    var resident = typed.TypedResident{
+        .wake = try glowcap.net.wake_channel.WakeChannel.open(),
+        .opaque_hint = &.{},
+        .release_code = c.GLOWCAP_ERR_IO,
+        .release_report_empty = true,
+    };
+    defer resident.wake.deinit();
+    var failure = cdrv.GlowcapDriverFailure.init();
+    try std.testing.expectEqual(-c.GLOWCAP_ERR_INVALID_ARGUMENT, try releaseWithProvider(&resident, &failure));
+    try std.testing.expectEqualStrings("ProviderContract", failure.primary_name.?[0..failure.primary_name_len]);
+    try std.testing.expectEqual(@as(u32, 0), failure.secondary_count);
 }

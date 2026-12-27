@@ -340,13 +340,15 @@ pub const AnswerCell = struct {
     /// so no `op:gc-answers` may name it. Meaningless on inbound rows.
     listen_record: bool = false,
     payload: ?*AnswerPayload = null,
-    /// Next-profile local settling fan-out. The target import owns the ordered
-    /// answer list. This back-link makes `op:gc-answers` removal O(1) without a
-    /// scan of every imported promise. `settling_index == 0` names the inline
-    /// primary answer, larger values are one-based indexes into its followers.
+    /// Next-profile outbound answer subscribed to an imported promise.
     settling_target: model.ImportPosition = .from(0),
-    settling_index: usize = 0,
     has_settling_target: bool = false,
+    /// Slot in the promise's fan-out. An outbound answer with a settling
+    /// target is the primary (zero) or a follower (one-based). A virtual
+    /// inbound answer owed by the Host indexes its projections (zero-based).
+    /// The two directions never share a cell. Both repair the moved slot
+    /// on swap removal so withdrawal never has to search other recipients.
+    fanout_index: usize = 0,
     /// The local export whose settlement callback is this answer: on an
     /// outbound row, the resolver the partner delivers to when it settles
     /// the answer (ADR-0006, ADR-0003). On a local promise's virtual inbound

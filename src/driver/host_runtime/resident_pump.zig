@@ -77,6 +77,10 @@ fn handleResidentEvent(
     own: ?ReadOwner,
 ) !usize {
     const er = net.multiplexed_resident;
+    if (event.events & er.ev_shutdown != 0) {
+        @import("resident_shutdown.zig").claim(self, resident_index);
+        return 0;
+    }
     if (event.events & er.ev_listen != 0) {
         if (Internal.pendingResidentListener(self, resident_index, event.subject)) |row| {
             Internal.finishPendingListener(self, row);
@@ -182,7 +186,7 @@ fn handleResidentEvent(
         const outcome = self.residents.items[resident_index].resident.connCloseOutcome(event.subject, .no_wait);
         if (outcome == .pending) return 0;
         std.debug.assert(self.closing_claims.remove(key));
-        if (outcome == .failed) @import("failures.zig").reportUnadoptedClose(self, outcome.failed);
+        if (outcome == .failed) @import("failures.zig").reportResidentTeardown(self, outcome.failed);
         return 0;
     };
     if (wire.closed) {

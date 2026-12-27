@@ -28,6 +28,7 @@ pub const GLOWCAP_MULTIPLEXED_EV_CLOSED: u32 = 4;
 pub const GLOWCAP_MULTIPLEXED_EV_ACCEPT: u32 = 8;
 pub const GLOWCAP_MULTIPLEXED_EV_CONNECT: u32 = 16;
 pub const GLOWCAP_MULTIPLEXED_EV_LISTEN: u32 = 32;
+pub const GLOWCAP_MULTIPLEXED_EV_SHUTDOWN: u32 = 64;
 
 /// Version of the required `GlowcapMultiplexedTransport` prefix. Registrants also set
 /// `struct_size`, so a loop can reject an older table without reading beyond
@@ -37,7 +38,8 @@ pub const GLOWCAP_MULTIPLEXED_TRANSPORT_ABI_VERSION: u32 = 1;
 
 /// One drained readiness record. `subject` is the connection id for
 /// connection events, the caller's request id for a connect event, and the
-/// driver-minted listener route id for listen and accept events. A provider
+/// driver-minted listener route id for listen and accept events. A shutdown
+/// event names the provider itself and carries subject zero. A provider
 /// holds a connection's events until `finish_connect`, `finish_accept`, or
 /// `claim_external` has returned its id, because the driver cannot name a
 /// connection it was never handed.
@@ -148,6 +150,23 @@ pub const GlowcapMultiplexedStopListenFn = *const fn (
     out_failure: ?*transport_provider.GlowcapProviderFailure,
 ) callconv(.c) i32;
 
+/// End the provider ahead of the package release, without waiting. The driver
+/// calls it during its close, after every connection and listener it had
+/// here has retired and every dial has finished or been canceled, and starts
+/// nothing afterward. A cancel the provider finishes later is the provider's
+/// to cover in its answer. A shutdown event with
+/// a nonzero subject breaks the contract. GLOWCAP_OK means the provider has
+/// nothing more for the close to wait on, and a driver holding its last
+/// lease releases it without waiting. GLOWCAP_ERR_WOULD_BLOCK with an empty
+/// failure means the provider is finishing what the release would otherwise
+/// join, within its own bound: it emits EV_SHUTDOWN when that ends, then
+/// returns the claim-once terminal outcome when called again. A release that
+/// arrives first joins the same work.
+pub const GlowcapMultiplexedShutdownFn = *const fn (
+    ctx: ?*anyopaque,
+    out_failure: ?*transport_provider.GlowcapProviderFailure,
+) callconv(.c) i32;
+
 /// One subject id (a dial's request id, or a connection id) and no result:
 /// the shape `cancel_connect` and `conn_close` share. One typedef because
 /// the two signatures are identical. Each field's contract is on the field.
@@ -238,4 +257,6 @@ pub const GlowcapMultiplexedTransport = extern struct {
     conn_close: ?GlowcapMultiplexedSubjectFn,
     conn_take_failure: ?GlowcapMultiplexedConnTakeFailureFn,
     conn_remote_key: ?GlowcapMultiplexedConnRemoteKeyFn,
+    /// Absent when the package release joins only work already canceled.
+    shutdown: ?GlowcapMultiplexedShutdownFn = null,
 };

@@ -174,7 +174,8 @@ int32_t glowcap_driver_retire(GlowcapDriverLoop *loop);
 /* Write the current GLOWCAP_LIFECYCLE_* state. CLOSED is withheld until the runtime
    has retired its execution state and queued events have been drained. After finite
    grace expiry, teardown escalates to CANCEL and this returns GLOWCAP_ERR_TIMEOUT
-   together with CLOSED. */
+   together with CLOSED. A provider's shutdown runs after the grace, within the
+   provider's own bound, and CLOSED waits for it. */
 int32_t glowcap_driver_lifecycle_state(GlowcapDriverLoop *loop, uint32_t *out_state);
 /* The longest a nonblocking embedder may park on the readiness descriptor before
    calling glowcap_driver_step again with a zero timeout: milliseconds until the
@@ -183,11 +184,17 @@ int32_t glowcap_driver_lifecycle_state(GlowcapDriverLoop *loop, uint32_t *out_st
    wait primitive's timeout argument. */
 int32_t glowcap_driver_step_wait_ms(GlowcapDriverLoop *loop, int32_t *out_wait_ms);
 /* Release listeners, wires, events, provider adapters, and the moved Host.
+   Release joins whatever a provider still runs and can block for that
+   provider's bound. A provider whose shutdown finished, which a close that
+   reached GLOWCAP_LIFECYCLE_CLOSED waits for, is not waited for again. A loop that
+   failed asks no provider to shut down, so its release waits.
    out_failure must identify the current version/layout before the call. NULL loop is
    a no-op. Invalid output, reentry, or live storage attachments refuse before
    consumption. Because release is terminal, any thread may call it once every
    other call on the loop has returned, as a finalizer does after the driving
-   thread has exited. Teardown callbacks run on the releasing thread. If a
+   thread has exited. Teardown callbacks run on the releasing thread. Each provider is
+   released after the Host's destructors, so a destructor may still call a provider
+   the driver holds. If a
    callback requires a specific thread, release the loop there. No other verb
    gains cross-thread permission. Once teardown begins, the result consumes the handle and
    out_failure carries the causes teardown observed, in order. The primary is the
