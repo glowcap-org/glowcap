@@ -51,9 +51,7 @@ function footnoteId(prefix: string, identifier: string): string {
 function Table(
 	{ node, nick, footnotes }: { node: Extract<MarkdownNode, { kind: "table" }>; nick: string; footnotes: string },
 ) {
-	const rows = node.children.filter((child): child is Extract<MarkdownNode, { kind: "tableRow" }> =>
-		child.kind === "tableRow"
-	);
+	const rows = node.children.filter((child) => child.kind === "tableRow");
 	const row = (cells: readonly MarkdownNode[], heading: boolean) =>
 		cells.map((cell, cellAt) => {
 			const cellChildren = cell.kind === "tableCell" ? cell.children : [cell];

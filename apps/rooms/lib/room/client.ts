@@ -48,7 +48,7 @@ import { roomPolicy } from "./entrance.ts";
 // Room, and the exports module owns its sibling clients.
 export * from "./client_exports.ts";
 
-import { ask } from "../ask.ts";
+import { ask, askWithCapabilities } from "../ask.ts";
 import { PostedLine, postedLineResult } from "../posted_line.ts";
 import type { Message } from "./message.ts";
 import { type Subject, subjectRefusal } from "./subject.ts";
@@ -168,7 +168,7 @@ export class Room {
 		// arriving on a connection that is not the name's registrar proves itself
 		// with it, and every other subscribe needs nothing.
 		try {
-			const answer = await ask(
+			const answer = await askWithCapabilities(
 				session,
 				roomRef,
 				SUBSCRIBE,
@@ -307,7 +307,7 @@ export class Room {
 
 	/** Say a line to everyone in the room. */
 	async say(text: string): Promise<PostedLine | null> {
-		const line = await ask(
+		const line = await askWithCapabilities(
 			this.#session,
 			this.#membershipRef(),
 			POST,
@@ -401,11 +401,7 @@ export class Room {
 			// goodbye would hold this membership's references and its stream for
 			// the life of the tab. Leaving is something this side does, and
 			// telling the room is a courtesy that must not hold the leave hostage.
-			await answerWithin(
-				this.#session.send(this.#membershipRef(), LEAVE, []),
-				"the room did not answer the goodbye",
-				REQUEST_TIMEOUT_MS,
-			);
+			await ask(this.#session, this.#membershipRef(), LEAVE, [], "the room did not answer the goodbye");
 		} catch (error) {
 			failure = error;
 		} finally {

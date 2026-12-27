@@ -349,7 +349,7 @@ export async function run(
 		const row = [...document.querySelectorAll("#roomList li")]
 			.find((li) => (li.querySelector(".rname")?.textContent ?? "").includes("elsewhere"));
 		const inRail = row?.querySelector(".rwhere .icon-svg");
-		if (inCard === null || inRail === null || inRail === undefined) return null;
+		if (inCard === null || inRail == null) return null;
 		return {
 			card: getComputedStyle(inCard).color,
 			rail: getComputedStyle(inRail).color,

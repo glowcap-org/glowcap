@@ -11,8 +11,7 @@ Deno.test("setup and retirement failures settle state, expose both causes, and r
 	const retirement = new Error("session close refused before retirement");
 	let calls = 0;
 	let closes = 0;
-	let end!: () => void;
-	const closed = new Promise<void>((resolve) => end = resolve);
+	const { promise: closed, resolve: end } = Promise.withResolvers<void>();
 	const globals = globalThis as typeof globalThis & {
 		__OCV_GLOWCAP_WEB_LOADER?: () => Promise<GlowcapWebModule>;
 		__OCV_GLOWCAP_WASM_URL?: string;
@@ -89,8 +88,7 @@ Deno.test("setup and retirement failures settle state, expose both causes, and r
 
 Deno.test("mode disposal keeps returned-peer cleanup failures owned by the application error bus", async () => {
 	const failure = new Error("returned peer retirement failed");
-	let report!: (event: AppError) => void;
-	const reported = new Promise<AppError>((resolve) => report = resolve);
+	const { promise: reported, resolve: report } = Promise.withResolvers<AppError>();
 	const unsubscribe = subscribeErrors(report);
 	const states: string[] = [];
 	const handle = dialLiveFeed({

@@ -355,7 +355,7 @@ class PlanTest(unittest.TestCase):
             values = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
             groups = json.loads(values["groups"])
             self.assertEqual([group["name"] for group in groups], list(PLAN.GROUP_NAMES))
-            for rendered, group in zip(groups, PLAN.GROUPS):
+            for rendered, group in zip(groups, PLAN.GROUPS, strict=True):
                 self.assertEqual(
                     rendered,
                     {

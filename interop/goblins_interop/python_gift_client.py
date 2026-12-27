@@ -33,7 +33,7 @@ from client_gate import await_greeter_ready, fail, insert_bindings_path, parse_p
 
 insert_bindings_path()
 
-from glowcap import Ref, Runtime, tcp  # noqa: E402
+from glowcap import Argument, Ref, Runtime, tcp  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = parse_port("python-goblins-gift", 22122, max_port=65534)
@@ -104,7 +104,7 @@ async def run() -> None:
 
         # Two recursively placed occurrences force the binding's complete Value
         # lowering path and the core's one-message/two-give transaction.
-        def introducer(verb: str, args: list) -> object:
+        def introducer(verb: str | None, args: list[Argument]) -> Argument:
             return [greeter, [greeter]] if verb == "get-greeter" else None
 
         gifter.host.publish(INTRODUCER_SWISS, introducer)

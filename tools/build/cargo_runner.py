@@ -104,22 +104,21 @@ def run_each_case(timer: list[str], deadline: str, binary: str, workers: int | N
                 except ProcessLookupError:
                     pass  # tolerant: the supervisor already exited, its child with it
 
-    def launch(label: str, argv: list[str], **options: object) -> subprocess.Popen[str] | None:
+    def launch(label: str, argv: list[str], *, stdout: int | None = None) -> subprocess.Popen[str] | None:
         """Start one supervisor, or none once the runner is stopping or this one cannot start."""
         with guard:
             if stopping.is_set():
                 return None
             try:
-                supervisor = subprocess.Popen(argv, text=True, **options)  # type: ignore[call-overload]
+                supervisor = subprocess.Popen(argv, text=True, stdout=stdout)
             except OSError as error:
                 unsupervised.append(f"{label}: {error}")
                 stopping.set()  # before the guard opens, so no sibling starts in the gap
-                supervisor = None
             else:
                 running.add(supervisor)
-        if supervisor is None:
-            stop()
-        return supervisor
+                return supervisor
+        stop()
+        return None
 
     def finish(supervisor: subprocess.Popen[str]) -> None:
         with guard:

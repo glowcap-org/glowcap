@@ -26,35 +26,29 @@
  * their boxes, the pointer's track, and the reel's length, and the JPEG
  * frames sit beside it.
  */
+import { z } from "zod";
 import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from "playwright";
 
-/** What `reel.json` holds. */
-export type ReelIndex = {
-	width: number;
-	height: number;
-	/** Milliseconds, including the hold on the last frame. */
-	length: number;
-	frames: { at: number; file: string }[];
-	/** Each mark's time in milliseconds, by name. */
-	marks: Record<string, number>;
-	/** Where each mark looks, by name, as fractions of the frame, and the
-	 * part of the frame the camera keeps to there, when the film names one. */
-	focus: Record<string, Box & { within?: Box }>;
-	/** What the video shows of the frame between its marks, as fractions of
-	 * the frame: all of it, unless the film crops the app's chrome away. */
-	rest: Box;
-	/** The pointer: each move starts at `at` and reaches (`x`, `y`), in CSS
-	 * pixels of `viewport`, `ms` later, and each press's time. */
-	pointer: {
-		viewport: { width: number; height: number };
-		moves: { at: number; ms: number; x: number; y: number }[];
-		presses: number[];
-	};
-};
+/** Boxes are fractions of the frame. Pointer positions are CSS pixels. */
+const box = z.strictObject({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
+export type Box = z.infer<typeof box>;
+const pixels = z.int().positive();
+const dimensions = z.strictObject({ width: pixels, height: pixels });
 
-/** A box on the frame: its left, top, width, and height, as fractions of the
- * frame's width and height. */
-export type Box = { x: number; y: number; w: number; h: number };
+/** The recorder and renderer share the on-disk format. Times are milliseconds. */
+export const reelIndex = dimensions.extend({
+	length: z.number().positive(),
+	frames: z.array(z.strictObject({ at: z.number(), file: z.string().regex(/^\d+\.jpg$/) })).min(1),
+	marks: z.record(z.string(), z.number()),
+	focus: z.record(z.string(), box.extend({ within: box.optional() })),
+	rest: box,
+	pointer: z.strictObject({
+		viewport: dimensions,
+		moves: z.array(z.strictObject({ at: z.number(), ms: z.number(), x: z.number(), y: z.number() })),
+		presses: z.array(z.number()),
+	}),
+});
+export type ReelIndex = z.infer<typeof reelIndex>;
 
 /** What a mark looks at: an element, or a box in CSS pixels. */
 export type Look = Locator | { x: number; y: number; width: number; height: number };

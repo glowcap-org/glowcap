@@ -7,6 +7,7 @@
  * `--disable-gpu` skips the device probe. Without them the launch fails or
  * stalls before the first page.
  */
+import type {} from "../../src/inspection.ts";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 
 /** Start the container's headless Chromium, with `more` after the arguments
@@ -61,30 +62,64 @@ export async function openBuildStage(url: string): Promise<BuildStage> {
 	await page.getByRole("radio", { name: "Build" }).click();
 	await page.waitForTimeout(300);
 
-	const peers = await page.evaluate(() => {
-		type Peer = { peer: { id: string }; position?: { x: number; y: number } };
-		type VP = { toScreen: (x: number, y: number) => { x: number; y: number } };
-		const g = globalThis as unknown as {
-			__ocv?: { engine?: { queries?: { peers?: Iterable<Peer> } } };
-			__ocvViewport?: VP;
-		};
-		const list = g.__ocv?.engine?.queries?.peers;
-		const vp = g.__ocvViewport;
-		if (!list || !vp) return [];
-		const out: { id: string; sx: number; sy: number }[] = [];
-		for (const p of list) {
-			if (!p.position) continue;
-			const s = vp.toScreen(p.position.x, p.position.y);
-			out.push({ id: p.peer.id, sx: s.x, sy: s.y });
-		}
-		return out;
-	});
-	if (peers.length === 0) {
+	const { peers: [first] } = await targets(page);
+	if (!first) {
 		console.log("FAIL — no peers on stage");
 		await browser.close();
 		Deno.exit(1);
 	}
-	await page.mouse.click(peers[0]!.sx, peers[0]!.sy);
+	await page.mouse.click(first.sx, first.sy);
 	await page.waitForTimeout(300);
 	return { browser, page, failures };
+}
+
+export type Pt = { id: string; sx: number; sy: number };
+
+/** Convert the engine's world coordinates to browser click targets. */
+export function targets(page: Page) {
+	return page.evaluate(() => {
+		const engine = globalThis.__ocv?.engine;
+		const vp = globalThis.__ocvViewport;
+		const peers: Pt[] = [];
+		const sessions: Pt[] = [];
+		const ends: Pt[] = [];
+		const messages: Pt[] = [];
+		if (!engine || !vp) return { peers, sessions, ends, messages };
+		const positions = new Map<string, { x: number; y: number }>();
+		const point = (id: string, x: number, y: number) => {
+			const s = vp.toScreen(x, y);
+			return { id, sx: s.x, sy: s.y };
+		};
+		for (const { peer, position } of engine.queries.peers) {
+			if (!position) continue;
+			positions.set(peer.id, position);
+			peers.push(point(peer.id, position.x, position.y));
+		}
+		for (const { endpoint, position } of engine.world.with("endpoint", "position")) {
+			positions.set(endpoint.id, position);
+			ends.push(point(endpoint.id, position.x, position.y));
+		}
+		for (const { session, endpoints } of engine.queries.sessions) {
+			const a = positions.get(endpoints.a);
+			const b = positions.get(endpoints.b);
+			if (a && b) sessions.push(point(session.id, (a.x + b.x) / 2, (a.y + b.y) / 2));
+		}
+		for (const { messageInFlight, position } of engine.world.with("messageInFlight", "position")) {
+			messages.push(point(messageInFlight.id, position.x, position.y));
+		}
+		return { peers, sessions, ends, messages };
+	});
+}
+
+export async function seekTo(page: Page, t: number) {
+	await page.evaluate((ms) => {
+		const engine = globalThis.__ocv?.engine;
+		if (!engine) throw new Error("No visualization engine on this page");
+		engine.enqueue({ kind: "seekTo", t: ms });
+	}, t);
+	await page.waitForTimeout(300);
+}
+
+export function selection(page: Page) {
+	return page.evaluate(() => [...(globalThis.__ocv?.selection?.selection ?? [])]);
 }

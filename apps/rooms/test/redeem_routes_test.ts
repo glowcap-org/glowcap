@@ -5,6 +5,15 @@ import { Ref } from "@glowcap/runtime";
 import { Unanswered } from "../lib/deadline.ts";
 import { assert } from "./assert.ts";
 
+function reserve(
+	routes: RedeemRouteCoordinator<object>,
+	route: object,
+	signal: AbortSignal,
+	operation: () => Promise<void>,
+) {
+	return routes.claimWithin(route, signal, operation, { what: "redeem", timeoutMs: 1000, abandon: () => {} });
+}
+
 Deno.test("redeem routes batch one directory and give the next directory its turn", async () => {
 	const routes = new RedeemRouteCoordinator<object>(4, 1_000);
 	const first = {};
@@ -13,15 +22,15 @@ Deno.test("redeem routes batch one directory and give the next directory its tur
 	const two = Promise.withResolvers<void>();
 	const later = Promise.withResolvers<void>();
 	const running: string[] = [];
-	const firstOne = routes.run(first, new AbortController().signal, async () => {
+	const firstOne = reserve(routes, first, new AbortController().signal, async () => {
 		running.push("first-one");
 		await one.promise;
 	});
-	const firstTwo = routes.run(first, new AbortController().signal, async () => {
+	const firstTwo = reserve(routes, first, new AbortController().signal, async () => {
 		running.push("first-two");
 		await two.promise;
 	});
-	const secondOne = routes.run(second, new AbortController().signal, async () => {
+	const secondOne = reserve(routes, second, new AbortController().signal, async () => {
 		running.push("second");
 		await later.promise;
 	});
@@ -47,10 +56,10 @@ Deno.test("redeem routes bound active and waiting work together", async () => {
 	const route = {};
 	const first = Promise.withResolvers<void>();
 	const second = Promise.withResolvers<void>();
-	const a = routes.run(route, new AbortController().signal, () => first.promise);
-	const b = routes.run(route, new AbortController().signal, () => second.promise);
+	const a = reserve(routes, route, new AbortController().signal, () => first.promise);
+	const b = reserve(routes, route, new AbortController().signal, () => second.promise);
 	await Promise.resolve();
-	const refusal = await routes.run(route, new AbortController().signal, () => Promise.resolve()).then(
+	const refusal = await reserve(routes, route, new AbortController().signal, () => Promise.resolve()).then(
 		() => "",
 		(error) => error instanceof Error ? error.message : String(error),
 	);
@@ -65,15 +74,15 @@ Deno.test("a queued redeem times out or aborts without retaining its seat", asyn
 	const activeRoute = {};
 	const waitingRoute = {};
 	const active = Promise.withResolvers<void>();
-	const running = routes.run(activeRoute, new AbortController().signal, () => active.promise);
+	const running = reserve(routes, activeRoute, new AbortController().signal, () => active.promise);
 	await Promise.resolve();
-	const timedOut = await routes.run(waitingRoute, new AbortController().signal, () => Promise.resolve()).then(
+	const timedOut = await reserve(routes, waitingRoute, new AbortController().signal, () => Promise.resolve()).then(
 		() => null,
 		(error) => error,
 	);
 	assert(timedOut instanceof Unanswered, `a queued redeem timed out as ${timedOut}`);
 	const closing = new AbortController();
-	const aborted = routes.run(waitingRoute, closing.signal, () => Promise.resolve()).then(
+	const aborted = reserve(routes, waitingRoute, closing.signal, () => Promise.resolve()).then(
 		() => "",
 		(error) => error instanceof Error ? error.message : String(error),
 	);
@@ -117,11 +126,12 @@ Deno.test("a queued introduction retains its server-wait and redeem budgets afte
 		for (let i = 0; i < 2; i++) {
 			const inbox = Object.create(Ref.prototype) as Ref;
 			const started = Promise.withResolvers<void>();
-			const answer = Promise.withResolvers<{ reply: Ref; via: null }>();
+			const answer = Promise.withResolvers<Ref>();
 			const session = {
 				serve: () => Promise.resolve(),
 				fetch: () => Promise.resolve(inbox),
-				sendRedeeming: () => {
+				host: { exporterFor: () => null },
+				send: () => {
 					started.resolve();
 					return answer.promise;
 				},
@@ -130,7 +140,7 @@ Deno.test("a queued introduction retains its server-wait and redeem budgets afte
 			} as unknown as import("@glowcap/runtime").Session;
 			fixtures.push({
 				directory: await Directory.connect("ocapn://fixture.tcp", () => Promise.resolve(session)),
-				finish: () => answer.resolve({ reply: inbox, via: null }),
+				finish: () => answer.resolve(inbox),
 				started: started.promise,
 			});
 		}
@@ -164,7 +174,7 @@ Deno.test("an expired claim keeps its signaling route until the late redeem sett
 	const second = {};
 	const answer = Promise.withResolvers<string>();
 	const abandoned: string[] = [];
-	const result = await routes.claim(first, new AbortController().signal, () => answer.promise, {
+	const result = await routes.claimWithin(first, new AbortController().signal, () => answer.promise, {
 		what: "held redeem",
 		timeoutMs: 1,
 		abandon: (late) => {
@@ -174,7 +184,7 @@ Deno.test("an expired claim keeps its signaling route until the late redeem sett
 	assert(result instanceof Unanswered, "the caller's claim expires");
 	assert(routes.current() === first, "an unsettled redeem still owns its signaling route");
 	let entered = false;
-	const later = routes.run(second, new AbortController().signal, () => {
+	const later = reserve(routes, second, new AbortController().signal, () => {
 		entered = true;
 		return Promise.resolve();
 	});
@@ -184,4 +194,39 @@ Deno.test("an expired claim keeps its signaling route until the late redeem sett
 	await later;
 	assert(entered && abandoned.join() === "late capability", "the late result has one cleanup owner");
 	assert(routes.current() === null, "both route reservations retire");
+});
+
+Deno.test("closing a route before its admission resumes prevents the send", async () => {
+	const routes = new RedeemRouteCoordinator<object>(1, 1000);
+	const closing = new AbortController();
+	const reason = new Error("directory closed");
+	let sent = false;
+	const claim = routes.claimWithin({}, closing.signal, () => {
+		sent = true;
+		return Promise.resolve();
+	}, { what: "redeem", timeoutMs: 1000, abandon: () => {} });
+	closing.abort(reason);
+	assert(await claim.catch((error) => error) === reason, "the claim outlived its directory");
+	assert(!sent && routes.current() === null, "a cancelled reservation issued a send or kept its route");
+});
+
+Deno.test("a closed directory cannot hand a late introduction to the caller", async () => {
+	const routes = new RedeemRouteCoordinator<object>(1, 1000);
+	const route = {};
+	const closing = new AbortController();
+	const reason = new Error("directory closed");
+	const answer = Promise.withResolvers<string>();
+	const released: string[] = [];
+	const claim = routes.claimWithin(route, closing.signal, () => answer.promise, {
+		what: "redeem",
+		timeoutMs: 1000,
+		abandon: (reply) => released.push(reply),
+	});
+	await Promise.resolve();
+	closing.abort(reason);
+	assert(routes.current() === route, "the underlying send still owns its route");
+	answer.resolve("late");
+	assert(await claim.catch((error) => error) === reason, "the caller received a revoked claim");
+	await Promise.resolve();
+	assert(released.join() === "late" && routes.current() === null, "the late occurrence must have one owner");
 });

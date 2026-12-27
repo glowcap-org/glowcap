@@ -6,7 +6,7 @@
 // projections to the readers, so the application and clients cannot disagree
 // about a method, tag, arity, field, or nullable slot.
 
-import type { Argument, Session } from "@glowcap/runtime";
+import type { Argument } from "@glowcap/runtime";
 import * as z from "zod/mini";
 import * as gen from "../clients/deno/protocol_gen.ts";
 import * as spec from "../lib/protocol.ts";
@@ -49,34 +49,12 @@ function sample(field: gen.Field): Argument {
 	}
 }
 
-/** The strings a zod enumeration admits, read off the schema object itself,
- * through a nullable wrapper when there is one. */
-function enumValues(schema: unknown): string[] {
-	const seen = schema as {
-		options?: unknown;
-		_zod?: { def?: { innerType?: unknown; entries?: Record<string, unknown> } };
-	};
-	if (Array.isArray(seen.options)) return seen.options.filter((v): v is string => typeof v === "string");
-	if (seen._zod?.def?.innerType != null) return enumValues(seen._zod.def.innerType);
-	if (seen._zod?.def?.entries != null) return Object.keys(seen._zod.def.entries);
-	throw new Error("the schema is not an enumeration");
-}
-
-/** The kind each option of a discriminated union admits: a literal, or every
- * value of an enumeration. */
-function unionKinds(schema: unknown): string[] {
-	const options = (schema as { _zod?: { def?: { options?: unknown } } })._zod?.def?.options;
-	if (!Array.isArray(options)) throw new Error("the schema is not a union");
-	return options.flatMap((option) => {
-		const kind = (option as { shape?: { kind?: unknown } }).shape?.kind;
-		if (kind == null) throw new Error("a union option carries no kind");
-		// A literal and an enumeration both keep their admitted values here,
-		// as an array for the first and a set for the second.
-		const values = (kind as { _zod?: { def?: { values?: unknown } } })._zod?.def?.values;
-		if (values != null) {
-			return [...(values as Iterable<unknown>)].filter((v): v is string => typeof v === "string");
-		}
-		return enumValues(kind);
+function enumValues(schema: z.ZodMiniType): string[] {
+	const inner = schema instanceof z.ZodMiniNullable ? schema.def.innerType : schema;
+	if (!(inner instanceof z.ZodMiniEnum)) throw new Error("expected an enumeration");
+	return inner.options.map((value) => {
+		if (typeof value !== "string") throw new Error("expected a string enumeration");
+		return value;
 	});
 }
 
@@ -133,8 +111,7 @@ Deno.test("the watch kinds and their arities are the directory's", () => {
 });
 
 Deno.test("the publication record is the directory's schema, field for field", () => {
-	const shape = (RoomInfoSchema as { shape?: Record<string, unknown> }).shape;
-	if (shape == null) throw new Error("the publication schema has no shape");
+	const shape: Record<string, z.ZodMiniType> = RoomInfoSchema.shape;
 	assertEquals(gen.PUBLICATION_FIELDS.map((field) => field.name).sort(), Object.keys(shape).sort(), "fields");
 	// One valid row per publication kind, because the schema ties a kind to
 	// which slots may be null.
@@ -163,7 +140,10 @@ Deno.test("the publication record is the directory's schema, field for field", (
 
 Deno.test("the presence tails are the ones the room's reader admits", () => {
 	const presence = gen.ROOM_TAILS.filter((tail) => tail.effect !== null);
-	assertEquals(presence.map((tail) => tail.tag).sort(), unionKinds(PresenceSchema).sort(), "presence kinds");
+	const kinds = PresenceSchema.def.options.flatMap(({ shape: { kind } }) =>
+		kind.type === "literal" ? kind.def.values : kind.options
+	);
+	assertEquals(presence.map((tail) => tail.tag).sort(), kinds.sort(), "presence kinds");
 	for (const tail of presence) {
 		const rest = tail.tag === spec.PROFILES
 			? ["ada", "person", "hi"]
@@ -177,7 +157,11 @@ Deno.test("the presence tails are the ones the room's reader admits", () => {
 
 Deno.test("the membership-ended tail is the shape the room inbox holds it to", () => {
 	const ended: string[] = [];
-	const behavior = roomInboxBehavior({} as Session, {
+	const behavior = roomInboxBehavior({
+		release() {
+			throw new Error("unexpected capability");
+		},
+	}, {
 		typing() {},
 		listed() {},
 		line() {},

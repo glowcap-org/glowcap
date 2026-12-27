@@ -28,7 +28,7 @@ async def main() -> None:
     seed = os.urandom(32)
     async with await relay.noise.listen(relay_url, register_url, seed=seed) as server:
 
-        def greet(verb: str, args: list[Argument]) -> str:
+        def greet(verb: str | None, args: list[Argument]) -> str:
             if verb != "greet":
                 raise LookupError("no such method")
             if len(args) != 1 or not isinstance(args[0], str):

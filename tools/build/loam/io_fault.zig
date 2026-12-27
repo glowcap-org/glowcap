@@ -14,7 +14,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
         root.addImport("loam_core", core);
         root.addImport("glowcap", b.modules.get("glowcap").?);
         root.addImport("engine_fixture", engine.fixture);
-        root.addCSourceFile(.{ .file = b.path("test/loam/engines/io_fault/syscalls.c"), .flags = &.{} });
+        root.addCSourceFile(.{ .file = b.path("test/loam/engines/io_fault/syscalls.c"), .flags = &commands.c_warnings });
         root.linkSystemLibrary("dl", .{});
         const probe = b.addExecutable(.{ .name = b.fmt("loam-io-fault-{s}", .{engine.name}), .root_module = root });
         // The driver runs three bounded probe processes per write, sync and

@@ -31,7 +31,7 @@ from client_gate import fail, ignore_port_args, insert_bindings_path
 
 insert_bindings_path()
 
-from glowcap import TRANSPORT_IROH, Runtime, format_peer_uri  # noqa: E402
+from glowcap import TRANSPORT_IROH, Argument, Runtime, format_peer_uri  # noqa: E402
 from glowcap.iroh import IrohConfig, Reachability, dial_locator_for_relay, listen, provider  # noqa: E402
 
 # Concurrent connections, each served on the one server loop; calls each makes
@@ -44,7 +44,7 @@ GREETING = "hello over the iroh loop"
 ignore_port_args("python-iroh-loop")
 
 
-def _greeter(verb: str, args: list):
+def _greeter(verb: str | None, args: list[Argument]):
     """The published actor: answer ``greet`` with a static greeting."""
     if verb == "greet":
         return GREETING

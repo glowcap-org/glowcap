@@ -29,7 +29,7 @@ from client_gate import fail, ignore_port_args, insert_bindings_path
 
 insert_bindings_path()
 
-from glowcap import Runtime, webrtc  # noqa: E402
+from glowcap import Argument, Runtime, webrtc  # noqa: E402
 
 GATE = "python-webrtc-driver-provider"
 BIN = Path(__file__).resolve().parents[4] / "zig-out" / "bin"
@@ -179,7 +179,7 @@ async def dial_proof() -> None:
         await proc.wait()
 
 
-def greeter(verb: str, args: list):
+def greeter(verb: str | None, args: list[Argument]):
     if verb == "greet":
         return "hello over webrtc"
     return None

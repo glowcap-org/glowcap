@@ -9,7 +9,7 @@
 // signaling routed between two members who cannot dial each other at all.
 
 import { Ref, retainCleanupFailures, retainSecondaryFailure } from "@glowcap/runtime";
-import type { Session } from "@glowcap/runtime";
+import type { Argument, Session } from "@glowcap/runtime";
 import type { RoomsDirectoryDial } from "./locator.ts";
 import {
 	INTRODUCTION_TIMEOUT_MS,
@@ -45,7 +45,11 @@ import {
 	type RoomPage,
 } from "./directory_publications.ts";
 import { parseRoomsSturdyref } from "./locator.ts";
-import { refuseCapabilityArguments, releaseUnclaimedCapabilityArguments } from "./argument_custody.ts";
+import {
+	refuseCapabilityArguments,
+	releaseCapabilityArguments,
+	releaseUnclaimedCapabilityArguments,
+} from "./argument_custody.ts";
 import { openManagedRoom } from "./managed_room.ts";
 import { RedeemRouteCoordinator } from "./redeem_routes.ts";
 import { claimCapabilityWithin } from "./capability_cleanup.ts";
@@ -362,8 +366,9 @@ export class Directory {
 	 * inbox on `via` and sending the DM over `via` lets the member answer us back
 	 * over that same connection. That completes the introduction, and it is the
 	 * only way a member can reach a caller (a browser, say) that cannot itself be
-	 * dialed. `via` is null only if the reply named no fresh redeem. Requires a
-	 * `register`, like `introduce`. Rejects if no member with that nick is
+	 * dialed. An introduction may reuse an existing exporter session. `via`
+	 * is null when the reply has no separate live exporter session. Requires
+	 * a `register`, like `introduce`. Rejects if no member with that nick is
 	 * registered. */
 	async introduceVia(
 		nick: string,
@@ -382,36 +387,40 @@ export class Directory {
 	): Promise<{ dm: Ref; via: Session | null; registrationId: string }> {
 		// Named as this directory's redeem: the dial it raises may need signaling,
 		// and only this side knows which directory is vouching for the peer.
-		const result = await redeemRoutes.claim(
+		const reply = await redeemRoutes.claimWithin(
 			this,
 			this.#lifetime.signal,
-			() => this.session.sendRedeeming(this.#directory, INTRODUCE, [nick, expectedRegistrationId, opening]),
+			() => this.session.send(this.#directory, INTRODUCE, [nick, expectedRegistrationId, opening]),
 			{
 				what: `introduce("${nick}") did not finish redeeming its handoff`,
 				timeoutMs: INTRODUCTION_TIMEOUT_MS,
-				abandon: (late) => this.#releaseAbandonedRedeem(late.reply, late.via),
+				abandon: (late) => this.#releaseAbandonedRedeem(late),
 			},
 		);
-		const { reply, via } = result;
 		if (!(reply instanceof Ref)) {
-			refuseCapabilityArguments(via ?? this.session, [reply], `introduce("${nick}") did not return a capability`);
+			refuseCapabilityArguments(this.session, [reply], `introduce("${nick}") did not return a capability`);
 		}
-		return { dm: reply, via, registrationId: expectedRegistrationId };
+		let via: Session | null;
+		try {
+			this.#lifetime.signal.throwIfAborted();
+			// Resolving the exporter claims its application session handle. Only
+			// do that once a reader can take it. A late occurrence is releasable
+			// through the Host without claiming or closing a shared session.
+			via = this.session.host.exporterFor(reply);
+		} catch (error) {
+			await retainCleanupFailures(error, [() => this.session.release(reply)]);
+			throw error;
+		}
+		return { dm: reply, via: via === this.session ? null : via, registrationId: expectedRegistrationId };
 	}
 
-	#releaseAbandonedRedeem(reply: unknown, via: Session | null): void {
-		if (!(reply instanceof Ref)) return;
-		try {
-			(via ?? this.session).release(reply);
-		} catch (error) {
-			// Before close, preserve the cleanup refusal for its owning barrier. Once
-			// close has begun, session retirement is the remaining authority.
-			if (this.#closePromise === null) {
-				this.#retainedFailure = this.#retainedFailure === null
-					? error
-					: retainSecondaryFailure(this.#retainedFailure, error);
-			}
-		}
+	#releaseAbandonedRedeem(reply: Argument): void {
+		const error = releaseCapabilityArguments(this.session, [reply]);
+		if (error === null) return;
+		if (this.#closePromise !== null) throw error;
+		this.#retainedFailure = this.#retainedFailure === null
+			? error
+			: retainSecondaryFailure(this.#retainedFailure, error);
 	}
 
 	/** Offer the directory an inbox for one named peer, the answer to a

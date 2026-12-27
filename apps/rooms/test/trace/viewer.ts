@@ -58,12 +58,7 @@ export function vatTraceEnv(sturdyref: string): { GLOWCAP_ROOMS_TRACE_URL: strin
  * trace sturdyref when it passes by. The stream keeps flowing after the match,
  * so the run stays observable and the child never blocks on a full pipe. */
 export function scrapeTraceSturdyref(stderr: ReadableStream<Uint8Array>): Promise<string> {
-	let resolve!: (ref: string) => void;
-	let reject!: (err: Error) => void;
-	const found = new Promise<string>((res, rej) => {
-		resolve = res;
-		reject = rej;
-	});
+	const { promise: found, resolve, reject } = Promise.withResolvers<string>();
 	(async () => {
 		const decoder = new TextDecoder();
 		let tail = "";

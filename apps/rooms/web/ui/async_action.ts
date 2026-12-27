@@ -87,13 +87,9 @@ export class ActionRun<A extends unknown[]> {
 		// ones the control had then, whatever its fields hold by the answer.
 		const late = this.#late();
 		const work = this.#work();
-		let begin!: (value: unknown) => void;
-		let refuse!: (reason: unknown) => void;
-		const task = this.#pending = new Promise((resolve, reject) => {
-			begin = resolve;
-			refuse = reject;
-		}).then(
-			(refusal: unknown) => {
+		const { promise, resolve, reject } = Promise.withResolvers<string | void>();
+		const task = this.#pending = promise.then(
+			(refusal) => {
 				if (typeof refusal === "string" && !controller.signal.aborted) this.#why = refusal;
 			},
 			(error: unknown) => {
@@ -110,9 +106,9 @@ export class ActionRun<A extends unknown[]> {
 		});
 		this.#changed();
 		try {
-			begin(work(controller.signal, ...args));
+			resolve(work(controller.signal, ...args));
 		} catch (error) {
-			refuse(error);
+			reject(error);
 		}
 		return task;
 	};

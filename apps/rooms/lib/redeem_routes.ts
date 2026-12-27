@@ -18,7 +18,8 @@ function abortReason(signal: AbortSignal): unknown {
  * together. A different route waits FIFO until the active batch ends, because
  * the browser signaling authority can name exactly one directory at a time. */
 export class RedeemRouteCoordinator<Route extends object> {
-	readonly #active = new Map<Route, number>();
+	#route: Route | null = null;
+	#active = 0;
 	readonly #waiting: Waiter<Route>[] = [];
 
 	constructor(
@@ -35,72 +36,73 @@ export class RedeemRouteCoordinator<Route extends object> {
 
 	/** The sole directory whose redeems are active, or null when none are. */
 	current(): Route | null {
-		for (const route of this.#active.keys()) return route;
-		return null;
-	}
-
-	async run<T>(route: Route, signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
-		await this.#enter(route, signal);
-		try {
-			return await operation();
-		} finally {
-			this.#leave(route);
-		}
+		return this.#route;
 	}
 
 	/** Queue admission has its own deadline. Claiming starts only after admission,
 	 * while the route remains held until the underlying redeem actually ends. */
-	async claim<T>(
+	async claimWithin<T>(
 		route: Route,
 		signal: AbortSignal,
 		operation: () => Promise<T>,
 		options: { what: string; timeoutMs: number; abandon: (late: T) => void },
 	): Promise<T> {
-		const admitted = Promise.withResolvers<void>();
-		const redemption = this.run(route, signal, () => {
-			admitted.resolve();
-			return operation();
-		});
-		await Promise.race([admitted.promise, redemption.then(() => {})]);
-		return await claimWithin(redemption, options.what, options.timeoutMs, options.abandon);
+		await this.#enter(route, signal);
+		// Closing the directory cancels the caller's claim. It cannot recall
+		// a send, so the underlying operation owns the route through settlement.
+		return await claimWithin(
+			this.#redeem(signal, operation),
+			options.what,
+			options.timeoutMs,
+			options.abandon,
+			signal,
+		);
 	}
 
-	#outstanding(): number {
-		let count = this.#waiting.length;
-		for (const active of this.#active.values()) count += active;
-		return count;
+	async #redeem<T>(signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+		try {
+			signal.throwIfAborted();
+			return await operation();
+		} finally {
+			if (--this.#active === 0) this.#route = null;
+			this.#drain();
+		}
 	}
 
 	#canEnter(route: Route): boolean {
-		return this.#active.size === 0 || this.#active.has(route);
+		return this.#route === null || this.#route === route;
 	}
 
 	#activate(route: Route): void {
-		this.#active.set(route, (this.#active.get(route) ?? 0) + 1);
+		this.#route = route;
+		this.#active++;
 	}
 
 	#enter(route: Route, signal: AbortSignal): Promise<void> {
 		if (signal.aborted) return Promise.reject(abortReason(signal));
+		if (this.#active + this.#waiting.length >= this.maxOutstanding) return this.#full();
 		// Once somebody is queued, new work waits behind them even when it shares
 		// the active route. Otherwise a busy directory could starve every other one.
 		if (this.#waiting.length === 0 && this.#canEnter(route)) {
-			if (this.#outstanding() >= this.maxOutstanding) return this.#full();
 			this.#activate(route);
 			return Promise.resolve();
 		}
-		if (this.#outstanding() >= this.maxOutstanding) return this.#full();
 		return new Promise((resolve, reject) => {
-			const waiter = {} as Waiter<Route>;
-			waiter.route = route;
-			waiter.resolve = resolve;
-			waiter.reject = reject;
-			waiter.signal = signal;
-			waiter.abort = () => this.#refuse(waiter, abortReason(signal));
-			waiter.timer = setTimeout(
-				() =>
-					this.#refuse(waiter, new Unanswered("a direct introduction waited too long for its redeem route")),
-				this.waitMs,
-			);
+			const waiter: Waiter<Route> = {
+				route,
+				resolve,
+				reject,
+				signal,
+				abort: () => this.#refuse(waiter, abortReason(signal)),
+				timer: setTimeout(
+					() =>
+						this.#refuse(
+							waiter,
+							new Unanswered("a direct introduction waited too long for its redeem route"),
+						),
+					this.waitMs,
+				),
+			};
 			this.#waiting.push(waiter);
 			signal.addEventListener("abort", waiter.abort, { once: true });
 		});
@@ -124,13 +126,6 @@ export class RedeemRouteCoordinator<Route extends object> {
 	#retire(waiter: Waiter<Route>): void {
 		clearTimeout(waiter.timer);
 		waiter.signal.removeEventListener("abort", waiter.abort);
-	}
-
-	#leave(route: Route): void {
-		const remaining = (this.#active.get(route) ?? 1) - 1;
-		if (remaining > 0) this.#active.set(route, remaining);
-		else this.#active.delete(route);
-		this.#drain();
 	}
 
 	#drain(): void {

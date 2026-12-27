@@ -163,4 +163,10 @@ mapfile -t devcontainer_shell_files < <(
 )
 shellcheck --external-sources --source-path=SCRIPTDIR \
     "${devcontainer_shell_files[@]}" "${dir}/pane/host/.bashrc" "${dir}/../glowcap"
+# The other first-party scripts have no shared source path. Use Git's
+# inventory so a checked-out dependency never becomes a lint input.
+(
+    cd "${repo}"
+    git ls-files -z -- '*.sh' ':!.devcontainer/*' | xargs -0 -r shellcheck --severity=warning --
+)
 bash "${dir}/image/verify-toolchains.sh"

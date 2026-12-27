@@ -151,17 +151,17 @@ def blake3_256(data: bytes) -> bytes:
         return _b3.blake3(data).digest(length=32)
     except ImportError:
         # keripy bundles blake3 via its `coring` module.
-        from keri.kering import Diger  # type: ignore
+        from keri.kering import Diger
 
         return Diger(ser=data).raw  # uses Blake3 by default
 
 
 def ed25519_verify(pk_raw: bytes, msg: bytes, sig: bytes) -> bool:
     try:
-        from nacl.signing import VerifyKey  # type: ignore
+        from nacl.signing import VerifyKey
     except ImportError:
         # keripy has its own ed25519 wrappers; use those if pynacl missing.
-        from keri.kering import Verfer  # type: ignore
+        from keri.kering import Verfer
 
         v = Verfer(raw=pk_raw, code="D")
         return v.verify(sig=sig, ser=msg)

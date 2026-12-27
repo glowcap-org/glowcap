@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -74,7 +75,7 @@ class RecordTest(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
 
-    def record(self, note: bool = False) -> tuple[Path, dict]:
+    def record(self, note: bool = False) -> tuple[Path, dict[str, Any]]:
         """What gates.py does when a run ends: build, write, and attach."""
         body = evidence.record(ROWS, STARTED, "failed")
         path = evidence.write(Path("zig-out/evidence"), body)

@@ -107,19 +107,8 @@ if (await rows.count() === 0) {
  */
 function messageOnStageAt(t: number): Promise<{ x: number; y: number } | null> {
 	return page.evaluate(async (ms) => {
-		type Flying = { position: { x: number; y: number } };
-		type VP = { toScreen: (x: number, y: number) => { x: number; y: number } };
-		const g = globalThis as unknown as {
-			__ocv?: {
-				engine?: {
-					enqueue(cmd: unknown): void;
-					queries?: { messagesInFlight?: Iterable<Flying> };
-				};
-			};
-			__ocvViewport?: VP;
-		};
-		const engine = g.__ocv?.engine;
-		const vp = g.__ocvViewport;
+		const engine = globalThis.__ocv?.engine;
+		const vp = globalThis.__ocvViewport;
 		if (engine == null || vp == null) return null;
 		engine.enqueue({ kind: "seekTo", t: ms });
 		// Two frames: one for the engine to take the seek, one to draw it.

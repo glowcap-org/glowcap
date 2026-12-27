@@ -10,9 +10,8 @@
 
 import { Ref } from "@glowcap/runtime";
 import type { Argument, Behavior, Session } from "@glowcap/runtime";
-import { ATTACH, DISCARD, POST_FILES, READ, WRITE } from "./protocol.ts";
-import { askRef } from "./ask.ts";
-import { answerWithin } from "./deadline.ts";
+import { ATTACH, DISCARD, DM, POST_FILES, READ, WRITE } from "./protocol.ts";
+import { ask, askRef, askWithCapabilities, type RequestSession } from "./ask.ts";
 import { releaseUnclaimedCapabilityArguments } from "./argument_custody.ts";
 import {
 	ATTACHMENT_RECORD_SPAN,
@@ -23,7 +22,6 @@ import {
 	MAX_DIRECT_ATTACHMENTS,
 	MAX_IMAGE_DIM,
 	MAX_MESSAGE_FILES,
-	REQUEST_TIMEOUT_MS,
 	TRANSFER_STALL_MS,
 } from "./limits.ts";
 
@@ -241,13 +239,9 @@ export async function sendWithAttachments(
 	leading: Argument[],
 	sources: AttachmentSource[],
 ): Promise<Argument> {
-	if (sources.length === 0) {
-		return await answerWithin(
-			session.send(target, verb, leading),
-			"they did not answer the message",
-			REQUEST_TIMEOUT_MS,
-		);
-	}
+	// Only a direct message can return a new line capability.
+	const request = verb === DM ? askWithCapabilities : ask;
+	if (sources.length === 0) return request(session, target, verb, leading, "they did not answer the message");
 	if (sources.length > MAX_MESSAGE_FILES) {
 		throw new Error(`a message may carry at most ${MAX_MESSAGE_FILES} files`);
 	}
@@ -276,10 +270,12 @@ export async function sendWithAttachments(
 				height: sourcePixelCount(source.height),
 			}));
 		}
-		const answer = await answerWithin(
-			session.send(target, verb, [...leading, ...records]),
+		const answer = await request(
+			session,
+			target,
+			verb,
+			[...leading, ...records],
 			"they did not answer the message its files ride on",
-			REQUEST_TIMEOUT_MS,
 		);
 		delivered = true;
 		return answer;
@@ -358,13 +354,6 @@ export class UploadStopped extends Error {
 	}
 }
 
-/** Wait for one chunk's answer, and give up if it never comes. The bound is
- * larger than an ordinary request's because a read for bytes the room has not
- * received yet waits instead of answering short, and that wait is expected. */
-function chunkWithin<T>(answer: Promise<T>, what: string, stallMs: number): Promise<T> {
-	return answerWithin(answer, what, stallMs);
-}
-
 /** Fill one admitted file. Writes within a file stay ordered, and callers run
  * one of these per file concurrently.
  *
@@ -390,8 +379,11 @@ export async function fillUpload(
 		if (!(chunk instanceof Uint8Array) || chunk.length !== length) {
 			throw new Error(`attachment source answered ${chunk?.length ?? 0} of ${length} requested bytes`);
 		}
-		await chunkWithin(
-			session.send(upload, WRITE, [chunk]),
+		await ask(
+			session,
+			upload,
+			WRITE,
+			[chunk],
 			`"${source.name}" stopped being taken after ${sent} of ${size} bytes`,
 			stallMs,
 		);
@@ -401,20 +393,12 @@ export async function fillUpload(
 
 /** Throw away the staged file removed from a half-written message. */
 export function discardUpload(session: Session, upload: Ref): Promise<unknown> {
-	return answerWithin(
-		session.send(upload, DISCARD, []),
-		"the room did not answer discarding the file",
-		REQUEST_TIMEOUT_MS,
-	);
+	return ask(session, upload, DISCARD, [], "the room did not answer discarding the file");
 }
 
 /** Publish every file staged on this connection as one message. */
-export function postStagedFiles(session: Session, room: Ref, caption: string): Promise<unknown> {
-	return answerWithin(
-		session.send(room, POST_FILES, [caption]),
-		"the room did not answer posting the files",
-		REQUEST_TIMEOUT_MS,
-	);
+export function postStagedFiles(session: Session, room: Ref, caption: string): Promise<Argument> {
+	return askWithCapabilities(session, room, POST_FILES, [caption], "the room did not answer posting the files");
 }
 
 /** Pull a whole attachment through its blob capability, one bounded chunk per
@@ -422,25 +406,18 @@ export function postStagedFiles(session: Session, room: Ref, caption: string): P
  * answers more than it declared, or dries up short of it, is refused and not
  * trusted. `onProgress` hears bytes-so-far after each chunk. */
 export async function fetchBlob(
-	session: Session,
+	session: RequestSession,
 	attachment: Attachment,
 	onProgress?: (got: number) => void,
 	stallMs: number = TRANSFER_STALL_MS,
 ): Promise<Uint8Array> {
-	const { size, blob } = attachment;
+	const { size } = attachment;
+	if (!Number.isSafeInteger(size) || size < 0) throw new Error("invalid attachment size");
 	if (size > MAX_ATTACHMENT_BYTES) throw new Error(`attachment declares ${size} bytes, over the cap`);
 	const out = new Uint8Array(size);
 	let got = 0;
 	while (got < size) {
-		const chunk = await chunkWithin(
-			session.send(blob, READ, [BigInt(got), BigInt(BLOB_CHUNK)]),
-			`"${attachment.name}" stopped arriving after ${got} of ${size} bytes`,
-			stallMs,
-		);
-		if (!(chunk instanceof Uint8Array) || chunk.length === 0) {
-			throw new Error(`blob ended at ${got} of ${size} bytes`);
-		}
-		if (got + chunk.length > size) throw new Error(`blob answered past its ${size} bytes`);
+		const chunk = await fetchBlobChunk(session, attachment, got, BLOB_CHUNK, stallMs);
 		out.set(chunk, got);
 		got += chunk.length;
 		onProgress?.(got);
@@ -452,7 +429,7 @@ export async function fetchBlob(
  * durable session uses this to proxy a live attachment capability to each
  * attached view. */
 export async function fetchBlobChunk(
-	session: Session,
+	session: RequestSession,
 	attachment: Attachment,
 	offset: number,
 	maxLen: number,
@@ -462,8 +439,11 @@ export async function fetchBlobChunk(
 	if (!Number.isSafeInteger(maxLen) || maxLen <= 0) throw new Error("blob length must be a positive integer");
 	if (offset >= attachment.size) return new Uint8Array();
 	const expected = Math.min(maxLen, BLOB_CHUNK, attachment.size - offset);
-	const chunk = await chunkWithin(
-		session.send(attachment.blob, READ, [BigInt(offset), BigInt(expected)]),
+	const chunk = await ask(
+		session,
+		attachment.blob,
+		READ,
+		[BigInt(offset), BigInt(expected)],
 		`"${attachment.name}" stopped arriving at ${offset} of ${attachment.size} bytes`,
 		stallMs,
 	);

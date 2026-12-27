@@ -55,6 +55,7 @@ import xml.etree.ElementTree as ET
 from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import unquote, urlsplit
 
 ENTRY_HREF = re.compile(r'href="(/(?:[^"]*/)?)index\.html"')
@@ -218,6 +219,12 @@ WIDOW_MIN_WORDS = {"td": 3, "th": 3}
 WIDOW_SKIP = {"pre", "code", "kbd", "samp", "script", "style", "svg", "math", "textarea"}
 
 
+class _Block(TypedDict):
+    tag: str
+    words: list[dict[str, int]]
+    gaps: list[tuple[int, int, int]]
+
+
 class WidowBinder(HTMLParser):
     """Find each block's last two words and how to keep them together."""
 
@@ -227,7 +234,7 @@ class WidowBinder(HTMLParser):
         self.line_starts = [0]
         for line in text.splitlines(keepends=True):
             self.line_starts.append(self.line_starts[-1] + len(line))
-        self.blocks: list[dict] = []
+        self.blocks: list[_Block] = []
         self.skip = 0
         self.events = 0
         # (start, end, replacement), applied from the end of the page back.
@@ -238,7 +245,7 @@ class WidowBinder(HTMLParser):
         return self.line_starts[line - 1] + column
 
     def begin(self, tag: str) -> None:
-        self.blocks.append({"tag": tag, "words": [], "gap": None, "gaps": []})
+        self.blocks.append({"tag": tag, "words": [], "gaps": []})
 
     def finish(self) -> None:
         block = self.blocks[-1]
@@ -252,9 +259,10 @@ class WidowBinder(HTMLParser):
                     self.edits.append((before["start"], last["end"], f'<span class="keep">{pair}</span>'))
             elif before["chars"] + 1 + last["chars"] <= WIDOW_PAIR_LIMIT:
                 self.edits.append((start, end, "&nbsp;"))
-        block.update(words=[], gaps=[])
+        block["words"].clear()
+        block["gaps"].clear()
 
-    def handle_starttag(self, tag: str, attrs: list) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.events += 1
         if tag in WIDOW_SKIP:
             self.skip += 1

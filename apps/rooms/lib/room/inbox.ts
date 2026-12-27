@@ -1,8 +1,9 @@
 // Admission and ownership for calls to one room membership inbox.
 
-import { type Behavior, type Session } from "@glowcap/runtime";
+import type { Behavior } from "@glowcap/runtime";
 import { attachmentCapabilities, readAttachments } from "../attachment.ts";
 import {
+	type CapabilityReleaser,
 	refuseCapabilityArguments,
 	releaseUnclaimedCapabilityArguments,
 	releaseUnexpectedCapabilityArguments,
@@ -24,7 +25,7 @@ interface RoomInboxReceiver {
 	policyChanged?(policy: RoomPolicy): void;
 }
 
-export function roomInboxBehavior(session: Session, receiver: RoomInboxReceiver): Behavior {
+export function roomInboxBehavior(session: CapabilityReleaser, receiver: RoomInboxReceiver): Behavior {
 	return (verb, args) => {
 		if (verb !== NOTIFY) refuseCapabilityArguments(session, args, `inbox has no method ${verb}`);
 		if (args[2] === MEMBERSHIP_ENDED) {

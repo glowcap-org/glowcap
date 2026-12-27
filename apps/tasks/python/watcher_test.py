@@ -1,6 +1,7 @@
 """Keep Tasks observe/cancel while refusing only the first public poll call."""
 
 import asyncio
+from unittest.mock import patch
 
 from glowcap import RemotePromise
 from task_client import TaskBoard
@@ -41,16 +42,13 @@ async def watcher_startup(board: TaskBoard) -> None:
                 return reply
             return original(target, verb, args)
 
-        board._session.send = send
-        try:
+        with patch.object(board._session, "send", send):
             try:
                 await board.watch()
             except BaseException as error:
                 assert error is primary, "startup replaced its primary failure"
             else:
                 raise AssertionError("injected poll refusal was ignored")
-        finally:
-            board._session.send = original
         assert attempts == 1, "startup did not attempt exactly one cancellation"
         if refuse_cleanup:
             assert primary.__context__ is cleanup, "cleanup refusal was lost"

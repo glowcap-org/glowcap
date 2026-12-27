@@ -34,7 +34,7 @@ import bend_books
 class Group(NamedTuple):
     name: str
     shards: int
-    phases: dict
+    phases: dict[str, list[tuple[str, str]]]
 
 
 def gate(command):

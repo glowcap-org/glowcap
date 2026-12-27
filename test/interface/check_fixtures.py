@@ -9,9 +9,12 @@ import importlib.util
 import io
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("syrup", ROOT / "conformance/ocapn-conformance/upstream/contrib/syrup.py")
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("the pinned Syrup reader is unavailable")
 syrup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(syrup)
 
@@ -41,6 +44,11 @@ def record(value, label):
 
 
 class Fixtures(unittest.TestCase):
+    contract_bytes: ClassVar[bytes]
+    profiles: ClassVar[dict[str, object]]
+    defs: ClassVar[dict[str, object]]
+    messages: ClassVar[dict[str, object]]
+
     @classmethod
     def setUpClass(cls):
         cls.contract_bytes = (ROOT / "test/interface/contracts.syrup").read_bytes()
@@ -125,7 +133,9 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(name, "value")
         self.assertFalse(optional)
         self.assertEqual(record(kind, "promise")[0].name, "value")
-        verb, sequence, operation, argument = self.messages["prepared"]
+        prepared = self.messages["prepared"]
+        assert isinstance(prepared, list)
+        verb, sequence, operation, argument = prepared
         self.assertEqual((verb.name, sequence, operation), ("mutate", 1, "accept"))
         self.assertEqual(record(argument, "fixture:ref"), ["pending"])
 
@@ -152,6 +162,7 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(record(parameters[0], "parameter")[1].name, "null")
         self.assertEqual(record(methods["null-result"], "method")[1].name, "null")
         cases = self.messages["presence"]
+        assert isinstance(cases, dict)
         self.assertEqual(cases["absent"], [])
         self.assertEqual(record(cases["void"][0], "void"), [])
         self.assertEqual(cases["one"], ["first"])

@@ -19,9 +19,11 @@ interface Handler {
 
 /** A Pi API that records what the extension registers and hands it `listed` as Pi's tool list. */
 function stubPi(listed: string[]) {
+	const calls: string[] = [];
+	const registered: [string, unknown][] = [];
 	const pi = {
-		calls: [] as string[],
-		registered: [] as [string, unknown][],
+		calls,
+		registered,
 		handlers: new Map<string, Handler>(),
 		registerMcpServer(name: string, config: unknown) {
 			pi.calls.push("register");
@@ -35,7 +37,7 @@ function stubPi(listed: string[]) {
 	return pi;
 }
 
-async function withEnvironment(values: Record<string, string>, run: () => Promise<void>) {
+async function withEnvironment(values: Record<string, string>, run: () => void | Promise<void>) {
 	const before = Object.fromEntries(Object.keys(values).map((name) => [name, Deno.env.get(name)]));
 	for (const [name, value] of Object.entries(values)) Deno.env.set(name, value);
 	try {
@@ -108,7 +110,7 @@ Deno.test("a tool list that never catches up with the turn loses the Rooms tools
 		await withEnvironment(
 			{ GLOWCAP_ROOMS_MCP: JSON.stringify(REGISTRATION), GLOWCAP_ROOMS_TURN_FILE: file },
 			async () => {
-				await rooms(pi);
+				rooms(pi);
 				await pi.handlers.get("before_agent_start")?.(event);
 			},
 		);
@@ -126,7 +128,7 @@ Deno.test("a tool list that matches the turn keeps the Rooms tools, whatever the
 		await withEnvironment(
 			{ GLOWCAP_ROOMS_MCP: JSON.stringify(REGISTRATION), GLOWCAP_ROOMS_TURN_FILE: file },
 			async () => {
-				await rooms(pi);
+				rooms(pi);
 				await pi.handlers.get("before_agent_start")?.(event);
 			},
 		);

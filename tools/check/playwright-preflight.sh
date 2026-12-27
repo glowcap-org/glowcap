@@ -42,10 +42,6 @@ if command -v deno >/dev/null 2>&1; then
     fi
 fi
 
-shopt -s nullglob
-present=("${browsers}"/chromium-*)
-shopt -u nullglob
-
 if [[ -n "${expected}" && -x "${expected}" ]]; then
     exit 0
 elif [[ -z "${expected}" ]] && glowcap_playwright_binaries "${browsers}"; then
