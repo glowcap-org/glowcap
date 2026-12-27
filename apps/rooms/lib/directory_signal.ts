@@ -30,13 +30,16 @@ import { answerWithin } from "./deadline.ts";
 interface SignalRow {
 	reply: Ref;
 	readonly offerReady: PromiseWithResolvers<string>;
-	offer: { phase: "idle" } | { phase: "pending"; answer: PromiseWithResolvers<string> } | { phase: "settled" };
+	offer:
+		| { phase: "idle" }
+		| { phase: "pending"; answer: (sdp: string) => void; reject: (reason: unknown) => void }
+		| { phase: "settled" };
 	sink: ((ice: string) => void) | null;
 }
 
 function rejectOffer(row: SignalRow, error: unknown): void {
 	row.offerReady.reject(error);
-	if (row.offer.phase === "pending") row.offer.answer.reject(error);
+	if (row.offer.phase === "pending") row.offer.reject(error);
 }
 
 export class DirectorySignaling {
@@ -80,7 +83,8 @@ export class DirectorySignaling {
 			throw new Error(`rooms: a signaling exchange for ${designator} is already active`);
 		}
 		const answer = Promise.withResolvers<string>();
-		row.offer = { phase: "pending", answer };
+		const stopped = Promise.withResolvers<never>();
+		row.offer = { phase: "pending", answer: answer.resolve, reject: stopped.reject };
 		try {
 			const request = ask(
 				this.session,
@@ -92,7 +96,7 @@ export class DirectorySignaling {
 			// The peer can answer before the directory confirms admission. Both
 			// replies must arrive before the exchange deadline can be retired.
 			const [, , sdpAnswer] = await answerWithin(
-				Promise.all([request, row.offerReady.promise, answer.promise]),
+				Promise.race([Promise.all([request, row.offerReady.promise, answer.promise]), stopped.promise]),
 				"rooms: signaling exchange timed out",
 				SIGNAL_EXCHANGE_TIMEOUT_MS,
 			);
@@ -200,7 +204,7 @@ export class DirectorySignaling {
 					) {
 						throw new Error("signalAnswer needs one bounded session description");
 					}
-					if (fresh.offer.phase === "pending") fresh.offer.answer.resolve(args[0]);
+					if (fresh.offer.phase === "pending") fresh.offer.answer(args[0]);
 					return null;
 				}
 				if (verb === SIG_CANDIDATE) {

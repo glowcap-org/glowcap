@@ -7,7 +7,7 @@ import { SIGNAL_EXCHANGE_TIMEOUT_MS } from "../lib/limits.ts";
 import { SIG_ACCEPTED, SIG_ANSWER, SIG_CANDIDATE } from "../lib/protocol.ts";
 import { assert, assertEquals } from "./assert.ts";
 
-function exchange() {
+function exchange(admission = Promise.resolve(null)) {
 	const candidates: string[] = [];
 	const replies: Behavior[] = [];
 	const released: Ref[] = [];
@@ -16,7 +16,7 @@ function exchange() {
 			replies.push(behavior);
 			return refFromId(1n);
 		},
-		send: () => RemotePromise.local(() => Promise.resolve(null)),
+		send: () => RemotePromise.local(() => admission),
 		tell: () => Promise.resolve(),
 		release: (capability: Ref) => released.push(capability),
 	};
@@ -67,6 +67,19 @@ Deno.test("an early WebRTC answer waits for admission", async () => {
 	} finally {
 		stop();
 	}
+});
+
+Deno.test("stopping an answered offer still cancels pending directory admission", async () => {
+	const admission = Promise.withResolvers<null>();
+	const { signaling, reply, stop } = exchange(admission.promise);
+	const answer = signaling.signalOffer("peer", "offer");
+	reply(SIG_ACCEPTED, ["exchange"]);
+	reply(SIG_ANSWER, ["early"]);
+	stop();
+	admission.resolve(null);
+	const [result] = await Promise.allSettled([answer]);
+	assert(result.status === "rejected", "the stopped exchange must not return a usable answer");
+	assertEquals(result.reason.message, "rooms: signaling exchange stopped");
 });
 
 Deno.test("an early WebRTC answer cannot disarm the admission deadline", async () => {
