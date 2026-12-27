@@ -293,7 +293,7 @@ export function Deployment({ selection }: { selection: string }) {
 						approved={approved != null}
 						answer={answer}
 					/>
-					<Saved groups={groups} target={target} />
+					<Saved groups={groups} target={target} generation={report.generation} />
 				</>
 			)}
 		</div>

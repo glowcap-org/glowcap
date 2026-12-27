@@ -1,6 +1,7 @@
 // Everything the host saved: a row for each room and bot, which opens on its
 // settings, and the file itself at the foot.
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
+import { Change } from "./Change.tsx";
 import { inventory, type Subject } from "./inventory.ts";
 import { Entry, Fold, Reason, Section, Settings, StateTag } from "./parts.tsx";
 import type { Branch } from "./tree.ts";
@@ -70,7 +71,9 @@ function SubjectRow({ subject, quiet, detail }: { subject: Subject; quiet: boole
 	);
 }
 
-export function Saved({ groups, target }: { groups: readonly Branch[]; target: Target }) {
+export function Saved(
+	{ groups, target, generation }: { groups: readonly Branch[]; target: Target; generation?: string },
+) {
 	return (
 		<>
 			{inventory(groups).map(({ key, title, subjects, asSaved, unchecked, quiet }) => (
@@ -98,7 +101,6 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 				</Section>
 			))}
 			<Section id="deploymentSaved" title={copy.saved}>
-				<p className="hint guidance">{copy.edit}</p>
 				<Fold className="deployment-row" summary={<span className="entry-name">{copy.source}</span>}>
 					{() => (
 						<pre
@@ -109,6 +111,7 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 						>{JSON.stringify(target, null, 2)}</pre>
 					)}
 				</Fold>
+				{generation && <Change generation={generation} />}
 			</Section>
 		</>
 	);

@@ -423,3 +423,23 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+/* The host's commands, one to a step. A command breaks between its words, and
+   only the version it names breaks inside itself. */
+.deployment-change {
+	display: grid;
+	gap: var(--gap-group);
+	margin: var(--gap-row) 0 0;
+	padding-inline-start: 1.5em;
+}
+.deployment-change > li::marker {
+	font-weight: 700;
+	color: var(--ink-soft);
+}
+.deployment-change p {
+	margin: 0 0 var(--gap-row);
+	text-wrap: pretty;
+}
+.deployment-change .copy-field-text {
+	word-break: normal;
+	overflow-wrap: anywhere;
+}

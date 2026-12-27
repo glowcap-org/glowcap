@@ -3,6 +3,7 @@ import { opsPageDeployment } from "./ops_catalog.ts";
 
 export const deploymentLead =
 	"The rooms and bots this host is set up to run, what has changed since, and the repairs you can approve.";
+const configure = 'glowcap apps rooms deployment configure --dir "$PWD"';
 export const deployment = {
 	title: opsPageDeployment,
 	report: "the deployment report",
@@ -11,7 +12,7 @@ export const deployment = {
 	verified: "The host verified the requested changes.",
 	cancel: "Cancel",
 	unconfirmed: "The host did not confirm this repair. Review the latest check before trying again.",
-	host: "Ask the host administrator to review and apply this stop.",
+	host: "Only the host can stop this bot. The last step under Saved configuration shows how.",
 	waiting: "Waiting for the host to accept the request.",
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
@@ -56,7 +57,26 @@ export const deployment = {
 	approve: "Approve",
 	review: "Review",
 	saved: "Saved configuration",
-	edit: "The host sets the rooms, bots and access on this page with configure --register.",
+	change: "Change the configuration",
+	changeWhere:
+		"This page can restore what is saved. To save something different, run these on the host, in the deployment directory.",
+	changeSteps: (generation: string) => [
+		{
+			say: "Copy the saved configuration, then edit the copy.",
+			label: "Copy the command that copies the configuration",
+			command: "cp -i baseline.json target.json",
+		},
+		{
+			say: "Save your edit. Nothing running changes yet, and the host refuses it if someone saved another version first.",
+			label: "Copy the command that saves your edit",
+			command: `${configure} --register target.json --if-current ${generation}`,
+		},
+		{
+			say: "Review the changes here once this page shows them. Stopping or removing a bot finishes on the host: this prints the plan, then the command that applies it.",
+			label: "Copy the command that prints the plan",
+			command: configure,
+		},
+	],
 	thisChange: "this change",
 	changesTo: (name: string) => `the changes to ${name}`,
 	theseChanges: (count: number) => `these ${count} changes`,

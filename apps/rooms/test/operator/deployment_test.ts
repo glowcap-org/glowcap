@@ -39,6 +39,15 @@ Deno.test("the operator accepts only the public review contract", () => {
 	assertEquals(parseReport({ ...report, offers: { "stop/off": true } }), undefined);
 });
 
+Deno.test("the command that saves an edit names the reviewed version, and no other text reaches it", () => {
+	const report = fixture();
+	const [, save] = copy.changeSteps(review.generation);
+	assertEquals(save.command.endsWith(`--register target.json --if-current ${review.generation}`), true);
+	for (const generation of [undefined, "", "$(id)", `${review.generation}; id`, `${review.generation}\n`]) {
+		assertEquals(parseReport({ ...report, generation }), undefined);
+	}
+});
+
 Deno.test("a room review accounts for every seat selected by the controller", () => {
 	const report = structuredClone(fixture());
 	const room = report.target.rooms[0];
