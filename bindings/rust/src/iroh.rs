@@ -289,11 +289,13 @@ impl Netlayer {
 	/// driven by the stream's readiness loop. The returned stream owns this netlayer's
 	/// lifetime (an ephemeral dialing endpoint released with the connection).
 	pub async fn connect_owned(self, node_id: &str, direct_addresses: &str) -> Result<Stream> {
-		let iloop = IrohLoop::start(Arc::clone(&self.raw))?;
-		// If this future is dropped (cancelled) while the dial is awaiting, the
-		// guard's `Drop` shuts the loop down so the dispatcher task releases its
-		// endpoint rather than leaking it. The `?` below routes an early dial
-		// failure through the same shutdown.
+		let iloop = match IrohLoop::start(Arc::clone(&self.raw)) {
+			Ok(iloop) => iloop,
+			Err(primary) => return Err(crate::retain_cleanup_failure(primary, self.release_shared().await)),
+		};
+		// If this future is dropped (cancelled) while the dial or its cleanup
+		// is awaiting, the guard's `Drop` shuts the loop down so the dispatcher
+		// task releases its endpoint rather than leaking it.
 		let mut guard = LoopGuard {
 			iloop: Arc::clone(&iloop),
 			armed: true,
@@ -301,10 +303,22 @@ impl Netlayer {
 		// One transport attempt. A dial staged through the driver loop retries
 		// transient faults on the runtime's `GLOWCAP_DISCOVERY_DIAL_*` budget
 		// (ADR-0018); a raw transport dial reports its first fault.
-		let conn = iloop.dial(node_id, direct_addresses).await?;
-		let stream = Stream::new(conn, iloop, self);
-		guard.armed = false;
-		Ok(stream)
+		match iloop.dial(node_id, direct_addresses).await {
+			Ok(conn) => {
+				let stream = Stream::new(conn, iloop, self);
+				guard.armed = false;
+				Ok(stream)
+			}
+			// A refused dial is an ordinary result, so its endpoint is released
+			// the way `Stream::close` releases one, and a release failure stays
+			// on the dial error.
+			Err(primary) => {
+				let loop_result = iloop.shutdown_and_join().await;
+				guard.armed = false;
+				let primary = crate::retain_cleanup_failure(primary, loop_result);
+				Err(crate::retain_cleanup_failure(primary, self.release_shared().await))
+			}
+		}
 	}
 }
 

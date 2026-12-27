@@ -224,6 +224,26 @@ fn a_finished_dial_cannot_complete_a_later_dial_that_reuses_its_id() {
 	free_endpoint(ep);
 }
 
+/// A dial task that panics has no result to report. Its request still ends,
+/// so the caller is not left waiting for a record that never comes.
+#[test]
+fn a_dial_task_that_panics_still_ends_its_request() {
+	let ep = direct_endpoint(5_000);
+	let dials = endpoint_dials(&ep).expect("dial state").clone();
+	let admission = dials.admit(32).expect("admit the dial");
+	let task = ep.rt.spawn(async move {
+		let _outcome = DialOutcome::new(dials, admission);
+		panic!("the dial panicked");
+	});
+	assert!(ep.rt.block_on(task).expect_err("the task panicked").is_panic());
+	let mut conn = std::ptr::null_mut();
+	assert_eq!(
+		glowcap_iroh_sidecar_endpoint_finish_connect(&ep, 32, &mut conn, std::ptr::null_mut(), 0, std::ptr::null_mut()),
+		DIAL_LOST
+	);
+	free_endpoint(ep);
+}
+
 #[test]
 fn canceled_connect_finishes_once() {
 	let (_black_hole, unreachable_id, hint) = black_hole_target();

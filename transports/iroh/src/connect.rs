@@ -57,6 +57,32 @@ enum DialEntry {
 	Terminal(Result<AcceptedRaw, DialFailure>),
 }
 
+/// The one place a dial task settles its row, when the task ends. A task that
+/// ends without a result panicked inside the dial, and its request still gets
+/// its one `EV_CONNECT`. A cancelled task's row is already terminal.
+pub(crate) struct DialOutcome {
+	dials: Arc<DialState>,
+	admission: Admission,
+	pub(crate) result: Option<Result<AcceptedRaw, DialFailure>>,
+}
+
+impl DialOutcome {
+	pub(crate) fn new(dials: Arc<DialState>, admission: Admission) -> Self {
+		Self {
+			dials,
+			admission,
+			result: None,
+		}
+	}
+}
+
+impl Drop for DialOutcome {
+	fn drop(&mut self) {
+		let result = self.result.take().unwrap_or_else(|| Err(DIAL_LOST.into()));
+		self.dials.complete(self.admission, result);
+	}
+}
+
 /// Effects of a cancellation run only after releasing the table lock.
 struct Cancelled {
 	request_id: usize,
@@ -409,8 +435,8 @@ pub unsafe extern "C" fn glowcap_iroh_sidecar_endpoint_start_connect(
 		let endpoint = ep.ep.clone();
 		let timeout = ep.connect_timeout;
 		let task = ep.rt.spawn(async move {
-			let result = dial_raw(endpoint, addr, timeout).await;
-			task_dials.complete(admission, result);
+			let mut outcome = DialOutcome::new(task_dials, admission);
+			outcome.result = Some(dial_raw(endpoint, addr, timeout).await);
 		});
 		dials.arm(admission, &task);
 		Ok(())

@@ -165,6 +165,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- An iroh dial whose task ends without a result now completes with `GLOWCAP_IROH_DIAL_LOST`, so its caller is not left waiting. A failed Rust `iroh::Stream::connect` joins its readiness loop and reports a failed endpoint release with the dial error.
 - A relay connection the driver turns away no longer ends the driver loop. The loop used to stop with `ProviderContract` when a partner reached a relay listener that was over its pending-open limit, refused by its observer, closing, or not yet advertising a location. A connection failure reported while such a connection closes now goes to the unhandled-failure observer.
 - The bindings, installer and `tools/c-abi/fetch-c-abi.sh` stop waiting after 60 seconds of silence from the release server.
 - A TypeScript callback that throws a value that cannot be printed now breaks its own answer. A cancelled `Runtime.connect` through a provider stops waiting immediately. A failed driver loop reports its failure instead of returning a session it already released.
