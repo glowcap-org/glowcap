@@ -163,6 +163,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- The bindings, installer and `tools/c-abi/fetch-c-abi.sh` stop waiting after 60 seconds of silence from the release server.
 - A TypeScript callback that throws a value that cannot be printed now breaks its own answer. A cancelled `Runtime.connect` through a provider stops waiting immediately. A failed driver loop reports its failure instead of returning a session it already released.
 - TypeScript releases the iroh endpoint if its readiness loop cannot start. Closing a loop wakes the poller even when another step already consumed the loop’s readiness.
 - The browser WebRTC listener returns an accept slot if the channel fails to open within 30 seconds (`GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS`). The Host records the timeout. A pending candidate send no longer delays handing an open session to the caller.

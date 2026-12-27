@@ -115,7 +115,9 @@ class Installer(unittest.TestCase):
         lacking = mirror / "v0.9.2"
         lacking.mkdir()
         other = "aarch64-linux" if TARGET != "aarch64-linux" else "x86_64-linux"
-        (lacking / "SHA256SUMS").write_text(f"{'a' * 64}  glowcap-v0.9.2-{other}.tar.gz\n")
+        (lacking / "SHA256SUMS").write_text(
+            f"{'a' * 64}  glowcap-v0.9.2-{other}.tar.gz\n{'b' * 64}  glowcap-v0.9.2-{TARGET}.tarXgz\n"
+        )
         handler = functools.partial(QuietHandler, directory=str(mirror))
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -145,7 +147,9 @@ class Installer(unittest.TestCase):
         return result, record
 
     def test_installs_the_newest_release_after_verifying_its_checksum(self):
-        result, record = self.run_installer()
+        # A personal curl policy would refuse the local HTTP mirror.
+        (Path(self.temporary.name) / ".curlrc").write_text('proto = "=https"\n')
+        result, record = self.run_installer(CURL_HOME=self.temporary.name)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(record.read_text(), "install\n")
         self.assertIn(f"verified {ARCHIVE}", result.stdout)
@@ -212,11 +216,13 @@ class Installer(unittest.TestCase):
         self.assertNotIn("downloading", result.stdout)
 
     def test_refuses_a_malformed_version_without_any_request(self):
-        result, record = self.run_installer(GLOWCAP_VERSION="latest")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("unexpected version: latest", result.stderr)
-        self.assertEqual(QuietHandler.requests, [], "nothing is downloaded for a malformed version")
-        self.assertFalse(record.exists())
+        for version in ("latest", "0.9.1\nlatest"):
+            with self.subTest(version=version):
+                result, record = self.run_installer(GLOWCAP_VERSION=version)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("unexpected version", result.stderr)
+                self.assertEqual(QuietHandler.requests, [], "nothing is downloaded for a malformed version")
+                self.assertFalse(record.exists())
 
     def test_the_installer_is_the_documented_one_command(self):
         command = "curl -fsSL https://glowcap.org/install.sh | sh"

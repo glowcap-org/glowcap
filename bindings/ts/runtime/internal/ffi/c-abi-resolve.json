@@ -19,6 +19,7 @@
 	"require_checksum": true,
 	"max_tarball_bytes": 536870912,
 	"max_sums_bytes": 1048576,
+	"stall_seconds": 60,
 	"extract_prefix": "lib",
 	"user_agent": "glowcap-c-abi-fetch/0.1.10"
 }

@@ -61,6 +61,9 @@ pub fn checkCAbiResolvePorts(
         if (std.mem.find(u8, contents, "max_sums_bytes") == null) {
             try appendViolation(gpa, violations, "{s}: must read contract `max_sums_bytes`", .{path});
         }
+        if (std.mem.find(u8, contents, "stall_seconds") == null) {
+            try appendViolation(gpa, violations, "{s}: must read contract `stall_seconds`", .{path});
+        }
         if (std.mem.find(u8, contents, "cache_layout") == null) {
             try appendViolation(gpa, violations, "{s}: must read contract `cache_layout`", .{path});
         }
