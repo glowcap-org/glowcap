@@ -52,7 +52,7 @@ use webrtc::peer_connection::{
 	RTCPeerConnectionState, RTCSessionDescription,
 };
 
-use glowcap_sidecar_runtime::{RuntimeOwner, TaskBarrier};
+use glowcap_sidecar_runtime::{RuntimeOwner, Shutdown, TaskBarrier};
 
 #[path = "../../ffi_handles.rs"]
 mod ffi_handles;
@@ -354,6 +354,8 @@ struct EndpointInner {
 	/// wake or readiness record.
 	readiness: Subscription,
 	driver_readiness: Subscription,
+	/// The one task that runs release's wait without blocking.
+	shutdown: Shutdown,
 	next_peer_id: AtomicUsize,
 	build_slots: Arc<Semaphore>,
 	/// ICE server records every peer this endpoint creates offers to ICE. Empty
@@ -373,6 +375,26 @@ impl EndpointInner {
 	fn signal(&self, subject: usize, events: u32) {
 		self.readiness.signal(subject, events);
 		self.driver_readiness.signal(subject, events);
+	}
+
+	/// Start the one task that waits as release would, or answer whether it
+	/// has finished. The task holds the barrier and the channels and never
+	/// this endpoint, so it cannot keep the runtime it runs on alive.
+	fn shutdown(&self) -> i32 {
+		let finished = self.shutdown.poll(|report| {
+			let consumers = [self.readiness.get(), self.driver_readiness.get()];
+			let report = report.announcing(move || {
+				for readiness in consumers.into_iter().flatten() {
+					readiness.signal(0, EV_SHUTDOWN);
+				}
+			});
+			let tasks = self.close_tasks.clone();
+			drop(self.rt.spawn(async move {
+				let _report = report;
+				tasks.idle().await;
+			}));
+		});
+		if finished { OK } else { WOULD_BLOCK }
 	}
 }
 
@@ -515,6 +537,7 @@ impl GlowcapWebrtcEndpoint {
 				close_tasks: Arc::new(TaskBarrier::new()),
 				readiness: Subscription::default(),
 				driver_readiness: Subscription::default(),
+				shutdown: Shutdown::default(),
 				next_peer_id: AtomicUsize::new(1),
 				build_slots: Arc::new(Semaphore::new(constants_gen::MAX_PEER_BUILDS)),
 				ice_servers,
@@ -550,11 +573,31 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_new(
 	.map_or(std::ptr::null_mut(), Box::into_raw)
 }
 
+/// Do the waiting of `glowcap_webrtc_sidecar_endpoint_free` without blocking.
+/// The first call starts one task that waits for the closes and channel tasks
+/// of released peers. Answers `WOULD_BLOCK` until that task has finished, then
+/// `OK`, and the release that follows an `OK` returns without waiting. When
+/// the task finishes it publishes `EV_SHUTDOWN` with subject 0, which no peer
+/// has, to each readiness subscription that was open at the first call.
+/// Release every peer first, as for release. A peer created afterward is
+/// release's to wait for. A failure the wait finds is reported by release and
+/// not here. Answers `ERR` for a null handle.
+///
+/// # Safety
+/// `endpoint` must be null or a live endpoint handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_shutdown(endpoint: *const GlowcapWebrtcEndpoint) -> i32 {
+	// SAFETY: the handle contract `borrowed` states. Shutdown leaves the handle valid.
+	unsafe { borrowed(endpoint, ERR, |endpoint| endpoint.inner.shutdown()) }
+}
+
 /// Release an endpoint after every peer created from it is released. Waits for
 /// those peers' closes and channel tasks, which end within `PEER_CLOSE_TIMEOUT`
 /// of each peer's release. Answers `OK`, or `ERR` when a peer's close dropped
 /// admitted packets, failed or timed out, or one of its tasks panicked. A peer
-/// that is still unreleased has no such bound, and this call waits for it.
+/// that is still unreleased has no such bound, and this call waits for it. A
+/// release that follows a finished `glowcap_webrtc_sidecar_endpoint_shutdown`
+/// has nothing left to wait for.
 ///
 /// # Safety
 /// `endpoint` must be null or an owned endpoint handle not previously freed.

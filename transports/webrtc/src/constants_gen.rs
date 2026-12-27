@@ -29,3 +29,4 @@ pub(crate) const EV_READABLE: u32 = 4;
 pub(crate) const EV_WRITABLE: u32 = 8;
 pub(crate) const EV_CLOSED: u32 = 16;
 pub(crate) const EV_ACCEPT_EXPIRED: u32 = 32;
+pub(crate) const EV_SHUTDOWN: u32 = 64;

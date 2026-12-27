@@ -172,9 +172,11 @@ pub fn main(init: std.process.Init) !void {
     const server_seed: [32]u8 = @splat(0x51);
     const client_seed: [32]u8 = @splat(0x52);
     const server_netlayer = try newNetlayer(&server_seed);
-    defer glue.reportCleanup("iroh server netlayer teardown failed", ci.glowcap_iroh_netlayer_release(server_netlayer, null, 0, null));
+    var server_netlayer_held = true;
+    defer if (server_netlayer_held) glue.reportCleanup("iroh server netlayer teardown failed", ci.glowcap_iroh_netlayer_release(server_netlayer, null, 0, null));
     const client_netlayer = try newNetlayer(&client_seed);
-    defer glue.reportCleanup("iroh client netlayer teardown failed", ci.glowcap_iroh_netlayer_release(client_netlayer, null, 0, null));
+    var client_netlayer_held = true;
+    defer if (client_netlayer_held) glue.reportCleanup("iroh client netlayer teardown failed", ci.glowcap_iroh_netlayer_release(client_netlayer, null, 0, null));
 
     var ctx: ?*c.GlowcapContext = null;
     try expectOk(c.glowcap_context_new(&ctx));
@@ -190,6 +192,12 @@ pub fn main(init: std.process.Init) !void {
     var client_provider: cs.GlowcapTransportProvider = undefined;
     try expectOk(ci.glowcap_iroh_transport_provider(client_netlayer, &client_provider));
     try addDriverProvider(client_loop, &client_provider);
+    // Each driver holds its endpoint from here, as the header directs, so
+    // each close below ends its endpoint without a blocking release.
+    server_netlayer_held = false;
+    try expectOk(ci.glowcap_iroh_netlayer_release(server_netlayer, null, 0, null));
+    client_netlayer_held = false;
+    try expectOk(ci.glowcap_iroh_netlayer_release(client_netlayer, null, 0, null));
 
     var listener: u64 = 0;
     try expectOk(cdrv.glowcap_driver_listen(server_loop, model.transport.iroh.ptr, model.transport.iroh.len, null, 0, null, &listener));
@@ -252,5 +260,8 @@ pub fn main(init: std.process.Init) !void {
     try expectOk(cdrv.glowcap_driver_session_release(server_loop, server_seen.accepted_session));
     var listener_close_failure = cdrv.GlowcapDriverFailure.init();
     try expectOk(cdrv.glowcap_driver_listener_close(server_loop, listener, &listener_close_failure));
-    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table\n", .{});
+    // Each close completes on its endpoint's shutdown record.
+    try glue.closeDriver(client_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
+    try glue.closeDriver(server_loop, cd.GLOWCAP_LIFECYCLE_CLOSED);
+    std.debug.print("iroh-driver-provider: OK — generic dial and listen both crossed the multiplexed-transport table, and each close ended its endpoint\n", .{});
 }

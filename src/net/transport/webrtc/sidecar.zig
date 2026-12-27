@@ -41,6 +41,7 @@ extern fn glowcap_webrtc_sidecar_endpoint_readiness_fd(endpoint: *const CEndpoin
 extern fn glowcap_webrtc_sidecar_endpoint_drain_ready(endpoint: *const CEndpoint, out: [*]ReadyEvent, out_cap: usize) isize;
 extern fn glowcap_webrtc_sidecar_endpoint_driver_readiness_fd(endpoint: *const CEndpoint) i32;
 extern fn glowcap_webrtc_sidecar_endpoint_drain_driver_ready(endpoint: *const CEndpoint, out: [*]ReadyEvent, out_cap: usize) isize;
+extern fn glowcap_webrtc_sidecar_endpoint_shutdown(endpoint: *const CEndpoint) i32;
 extern fn glowcap_webrtc_sidecar_endpoint_free(endpoint: *CEndpoint) i32;
 extern fn glowcap_webrtc_sidecar_peer_create(endpoint: *CEndpoint, is_offerer: i32, out_peer: *?*CPeer) i32;
 extern fn glowcap_webrtc_sidecar_peer_create_offer(peer: *CPeer, out: [*]u8, cap: usize, out_len: *usize) i32;
@@ -84,6 +85,8 @@ pub const ev = struct {
     pub const closed: u32 = 16;
     /// Driver subscription only. The managed answerer missed its open deadline.
     pub const accept_expired: u32 = 32;
+    /// Subject zero, which no peer has. `Resident.shutdown` has finished.
+    pub const shutdown: u32 = 64;
 };
 pub const max_signal_bytes: usize = 16 * 1024;
 pub const max_ice_candidate_bytes: usize = max_signal_bytes;
@@ -403,6 +406,20 @@ pub const Resident = struct {
     pub fn deinit(self: *Resident) error{EndpointReleaseFailed}!void {
         if (glowcap_webrtc_sidecar_endpoint_free(self.endpoint) != 0) return error.EndpointReleaseFailed;
         self.* = undefined;
+    }
+
+    /// Do the waiting `deinit` would do, without blocking. `pending` means
+    /// one `ev.shutdown` record follows on each readiness descriptor already
+    /// borrowed, and `complete` means `deinit` will not wait. Every peer must
+    /// already be released, and `deinit` waits for one created afterward.
+    /// `deinit` reports any failure the wait finds. The error is the sidecar
+    /// breaking its contract.
+    pub fn shutdown(self: *const Resident) error{ShutdownFailed}!enum { complete, pending } {
+        return switch (glowcap_webrtc_sidecar_endpoint_shutdown(self.endpoint)) {
+            result.ok => .complete,
+            result.would_block => .pending,
+            else => error.ShutdownFailed,
+        };
     }
 
     pub const newPeer = Peer.init;

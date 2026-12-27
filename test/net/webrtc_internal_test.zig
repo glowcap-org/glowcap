@@ -40,7 +40,7 @@ test "supported WebRTC type surfaces and footprints stay exact" {
     try std.testing.expectEqual(peer_names.len, @typeInfo(webrtc.Peer).@"struct".decl_names.len);
     inline for (peer_names) |name| try std.testing.expect(@hasDecl(webrtc.Peer, name));
 
-    const resident_names = .{ "InitError", "Config", "init", "deinit", "newPeer", "readinessFd", "drainReady", "driverReadinessFd", "drainDriverReady", "pollReady" };
+    const resident_names = .{ "InitError", "Config", "init", "deinit", "shutdown", "newPeer", "readinessFd", "drainReady", "driverReadinessFd", "drainDriverReady", "pollReady" };
     try std.testing.expectEqual(resident_names.len, @typeInfo(webrtc.Resident).@"struct".decl_names.len);
     inline for (resident_names) |name| try std.testing.expect(@hasDecl(webrtc.Resident, name));
 
