@@ -17,6 +17,7 @@ from .state import HostMixinBase
 
 if TYPE_CHECKING:
     from .._session import Session
+    from .state import RetiringSession
 
 
 async def _next_loop_turn() -> None:
@@ -63,7 +64,7 @@ class _ProgressMixin(HostMixinBase):
         """Retire completion state for a public vow no Python handle owns."""
         self._vows.abandon(vow)
 
-    def get_session(self, ptr: int):
+    def get_session(self, ptr: int) -> Session | None:
         """Look up a live session by session address. Binding-internal: the
         action drain's FLUSH/CLOSE arms route through it."""
         return self._sessions.get(ptr)
@@ -164,7 +165,7 @@ class _ProgressMixin(HostMixinBase):
             self._session_writers.difference_update(pending)
             await self._join_action_drains()
 
-    def _own_session_retirement(self, session: Session) -> None:
+    def _own_session_retirement(self, session: RetiringSession) -> None:
         """Retain physical retirement after the native routing entry is gone."""
         self._session_retirements.add(session)
         try:
@@ -182,7 +183,7 @@ class _ProgressMixin(HostMixinBase):
 
         task.add_done_callback(done)
 
-    def _session_retired(self, session: Session) -> None:
+    def _session_retired(self, session: RetiringSession) -> None:
         """Give a retired session's failures their owner once. No caller holds a
         session the Host dialed for itself, so the first is its DIAL action's."""
         if session not in self._session_retirements:

@@ -33,7 +33,7 @@ from glowcap import (
 )
 from glowcap import _constants as _abi
 from glowcap._constants import DESIGNATOR_SCHEME_ADDRESS, ERR_INVALID_ARGUMENT, TRANSPORT_TCP
-from held_channel import accept, dial, held_pair, retire, turns
+from held_channel import accept, dial, held_pair, retire
 
 from scenarios.runtime import run_managed, tcp_connect
 
@@ -203,15 +203,19 @@ async def told_behavior_failures_are_each_recorded_once() -> None:
     ends = held_pair()
     pending: list[asyncio.Future] = []
 
+    finished = asyncio.Event()
+
     def raises(_verb, _args):
+        finished.set()
         raise RuntimeError("told behavior failed")
 
     async def rejects(_verb, _args):
         await asyncio.sleep(0)
-        raise RuntimeError("told behavior failed")
+        raises(_verb, _args)
 
     async def runs(_verb, _args):
         await asyncio.sleep(0)
+        finished.set()
 
     try:
         accepted, dialed = await asyncio.gather(accept(server, ends[0]), dial(client, ends[1]))
@@ -220,8 +224,9 @@ async def told_behavior_failures_are_each_recorded_once() -> None:
             server.publish(name, behavior)
             far = await asyncio.wait_for(dialed.fetch(name), 5)
             for teller, target in ((server, server.spawn(behavior)), (client, far)):
+                finished.clear()
                 teller.tell(target, "go")
-                await turns()
+                await asyncio.wait_for(finished.wait(), 5)
                 failures = server.take_failures()
                 assert len(failures) == expected, (name, failures)
                 for failure in failures:
@@ -288,7 +293,8 @@ async def told_async_behaviors_are_bounded() -> None:
             assert started == 4, started
             assert_refusals(4)
             client.tell(far, "refused")
-            await turns()
+            # A fetch on the same session passes the refused tell without running plain.
+            dialed.release(await asyncio.wait_for(dialed.fetch("plain"), 5))
             assert_refusals(1)
 
             served = host.spawn(plain)

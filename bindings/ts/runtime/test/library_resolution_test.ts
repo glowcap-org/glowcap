@@ -1,17 +1,55 @@
 // What library resolution settles for reaches the failure journal and the
 // load that follows.
 
+import { secondaryFailures } from "../cleanup.ts";
 import { takeRuntimeFailures } from "../failure_journal.ts";
 import * as path from "node:path";
 import { bareNameRefused, findDevRoot, isCompleteCachePath } from "../internal/ffi/load.ts";
-import { ffi } from "../internal/ffi/runtime.ts";
+import { archiveLoader, ffi } from "../internal/ffi/runtime.ts";
 import { noteResolution, resolveNoting } from "../internal/ffi/resolution_notes.ts";
-import { assert, assertEquals } from "../../test/assert.ts";
+import { assert, assertEquals, rejects } from "../../test/assert.ts";
 import contract from "../internal/ffi/c-abi-resolve.json" with { type: "json" };
 import cases from "../../../../tools/c-abi/c-abi-resolve-cases.json" with { type: "json" };
 
 /** A path no library is at: its directory does not exist. */
 const missing = () => `/glowcap-absent-${crypto.randomUUID()}/libglowcap_absent.so`;
+
+Deno.test("a stale archive stays refused on retry until a matching library opens", () => {
+	const original = ffi.dlopen;
+	let attempts = 0;
+	const closed: number[] = [];
+	const cleanup = new Error("close failed");
+	try {
+		ffi.dlopen = () => {
+			const attempt = ++attempts;
+			return {
+				bind() {
+					if (attempt === 1) throw new Error("could not bind");
+					return { fingerprint: () => attempt < 4 ? 1n : 2n };
+				},
+				close() {
+					closed.push(attempt);
+					if (attempt === 2) throw cleanup;
+				},
+			};
+		};
+		const open = archiveLoader(() => "test", { fingerprint: { parameters: [], result: "u64" } }, {
+			symbol: "fingerprint",
+			expected: 2n,
+			archive: "test",
+		});
+		rejects(open, "could not bind");
+		const mismatch = rejects(open, "callable surface does not match");
+		assert(secondaryFailures(mismatch)[0] === cleanup, "lost the failed close");
+		rejects(open, "callable surface does not match");
+		assertEquals(open().fingerprint(), 2n);
+		assert(open() === open(), "a verified archive was reopened");
+		assertEquals(attempts, 4);
+		assertEquals(closed.join(","), "1,2,3");
+	} finally {
+		ffi.dlopen = original;
+	}
+});
 
 Deno.test("ambient cache paths are independent of the current drive and working directory", () => {
 	for (const value of ["", "cache", "/cache", "\\cache", "C:", "C:cache", "\\\\server"]) {

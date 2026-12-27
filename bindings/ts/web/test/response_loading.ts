@@ -20,16 +20,26 @@ export async function proveHostFailure(runtime: Runtime): Promise<void> {
 	fail("malformed sturdyref unexpectedly reached an enliven result");
 }
 
-async function rejection(source: WasmSource): Promise<unknown> {
+async function rejection(source: WasmSource, seed = new Uint8Array(1)): Promise<unknown> {
 	try {
-		await init({ wasm: source, seed: new Uint8Array(1) });
+		await init({ wasm: source, seed });
 	} catch (error) {
 		return error;
 	}
-	fail("invalid Wasm response or Host seed unexpectedly initialized");
+	fail("invalid browser runtime input unexpectedly initialized");
 }
 
 export async function proveResponseLoading(wasmBytes: Uint8Array<ArrayBuffer>): Promise<void> {
+	// A valid empty Wasm module has no Host ABI.
+	const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]).buffer;
+	// Like a buffer from a different window, this has the right internal
+	// slots but does not inherit this window's ArrayBuffer.prototype.
+	Object.setPrototypeOf(bytes, null);
+	const empty = await rejection(bytes);
+	if (!(empty instanceof Error) || !empty.message.includes("missing Wasm memory")) {
+		fail("the loader did not identify a missing Host memory");
+	}
+
 	const missing = new Response("not found", { status: 404, statusText: "Not Found" });
 	Object.defineProperty(missing, "url", { value: "https://example.invalid/glowcap_host.wasm" });
 	const httpError = await rejection(Promise.resolve(missing));
@@ -55,6 +65,20 @@ export async function proveResponseLoading(wasmBytes: Uint8Array<ArrayBuffer>): 
 	}
 	if (typeof WebAssembly.instantiateStreaming === "function" && bufferedReads !== 0) {
 		fail("malformed streamed Wasm retried through a buffered read");
+	}
+
+	// Model an older build with the same layout and an outdated Host export.
+	// Rename the exported symbol in place to preserve the Wasm section sizes.
+	const stale = wasmBytes.slice();
+	const fingerprint = new TextEncoder().encode("glowcap_host_archive_fingerprint");
+	const offset = stale.findIndex((byte, i) =>
+		byte === fingerprint[0] && fingerprint.every((b, j) => stale[i + j] === b)
+	);
+	if (offset < 0) fail("could not find the Host fingerprint export in the Wasm fixture");
+	stale[offset] = "x".charCodeAt(0);
+	const staleError = await rejection(stale, new Uint8Array(32));
+	if (!(staleError instanceof Error) || !staleError.message.includes("glowcap_host_archive_fingerprint")) {
+		fail(`stale Wasm did not report the missing fingerprint: ${String(staleError)}`);
 	}
 
 	// Each valid source must reach Host construction, where the invalid seed

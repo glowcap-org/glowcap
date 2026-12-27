@@ -22,7 +22,7 @@ import { GlowcapError } from "../errors.ts";
 import { checkDriver, driverLastError, driverRelease } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
-import { ab, outPointer } from "../internal/seam.ts";
+import { outPointer } from "../internal/seam.ts";
 import { type CloseOptions, encodeCloseOptions, finishGraceSpent, lifecycleClosed } from "../lifecycle.ts";
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
@@ -86,7 +86,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 
 	protected _closeState(): { readonly closed: boolean; readonly timedOut: boolean } {
 		const out = new Uint8Array(4);
-		const rc = loopS.glowcap_driver_lifecycle_state(this._h, ab(out));
+		const rc = loopS.glowcap_driver_lifecycle_state(this._h, out);
 		if (rc !== OK && rc !== TIMEOUT) checkDriver(rc);
 		return {
 			closed: lifecycleClosed(new DataView(out.buffer).getUint32(0, true)),
@@ -222,7 +222,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	/** Resolve and claim the exporter session named by one Host capability. */
 	claimReferenceExporter(reference: Uint8Array): Ptr | null {
 		const out = new Uint8Array(8);
-		checkDriver(loopS.glowcap_driver_claim_reference_exporter(this._h, ab(reference), ab(out)));
+		checkDriver(loopS.glowcap_driver_claim_reference_exporter(this._h, reference, out));
 		const ptr = outPointer(out);
 		return ptr === NULL ? null : ptr;
 	}
@@ -294,7 +294,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	protected _finishSessionCloseIfClosed(ptr: Ptr): GlowcapError | null {
 		const waiter = this._sessionCloses.get(ptr);
 		const out = new Uint8Array(4);
-		const rc = loopS.glowcap_driver_session_lifecycle_state(this._h, ptr, ab(out));
+		const rc = loopS.glowcap_driver_session_lifecycle_state(this._h, ptr, out);
 		if (rc !== OK && rc !== TIMEOUT) {
 			const refusal = new GlowcapError(rc, driverLastError() ?? undefined);
 			this._sessionCloses.delete(ptr);

@@ -105,7 +105,7 @@ Deno.test("relayBytes retains a teardown failure after a refused config", async 
 
 Deno.test("relayBytes reads its limits once, so a mutated config changes nothing", async () => {
 	const config: RelayConfig = { idleTimeoutMs: 40, maxBytesPerSession: 0 };
-	let finishChannelRead!: (value: Uint8Array | null) => void;
+	const channelRead = Promise.withResolvers<Uint8Array | null>();
 	let deliveredChunk = false;
 	let finishSourceRead!: (value: Uint8Array | null) => void;
 	let sourceClosed = false;
@@ -121,10 +121,10 @@ Deno.test("relayBytes reads its limits once, so a mutated config changes nothing
 		},
 		{ write: () => Promise.resolve() },
 		{
-			read: () => new Promise<Uint8Array | null>((resolve) => finishChannelRead = resolve),
+			read: () => channelRead.promise,
 			write: () => Promise.resolve(),
 			close: () => {
-				finishChannelRead(null);
+				channelRead.resolve(null);
 				return Promise.resolve();
 			},
 		},

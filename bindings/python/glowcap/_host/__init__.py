@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from .._session import Session
     from .._trampoline import _BehaviorEntry
     from .._transport import Connector
+    from .state import RetiringSession
 from .._ffi_host import _host, _host_key_material
 from .._gc import HostGc, bind_host
 
@@ -191,7 +192,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         self._sessions: dict[int, Session] = {}
         # Native release removes a session from routing before its async
         # channel and workers finish. Keep that retirement under Host close.
-        self._session_retirements: set[Session] = set()
+        self._session_retirements: set[RetiringSession] = set()
         # The vow table the drain's SETTLE/FAIL arms settle.
         self._vows = VowTable(self._gc)
         # Host-owned async behavior settlements, retained because the event
@@ -402,7 +403,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         return self._raw is None
 
     @property
-    def driver_loop(self):
+    def driver_loop(self) -> DriverLoop | None:
         """The FFI driver loop that owns this Host, or None. Binding-internal."""
         return self._driver_loop
 

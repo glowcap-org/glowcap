@@ -23,6 +23,7 @@
 // the three layout sources (descriptor, manifest, host mirror) cannot
 // disagree on shape even though offsets legitimately differ by target width.
 
+import { hostExports } from "../../bindings/ts/web/host_exports.ts";
 import * as abi from "../../bindings/ts/runtime/internal/abi.ts";
 import { FFI_ONLY_LAYOUT_PREFIXES, WASM_LAYOUT_STRUCTS } from "../../bindings/ts/abi/constants.ts";
 import { fnv1a32 } from "../../bindings/ts/runtime/internal/layout.ts";
@@ -47,13 +48,6 @@ function mirrorFieldCount(prefix: string): number {
 
 const wasmPath = new URL("../../zig-out/wasm/glowcap_host.wasm", import.meta.url);
 
-type Exports = {
-	memory: WebAssembly.Memory;
-	glowcap_wasm_alloc: (len: number) => number;
-	glowcap_wasm_free: (ptr: number, len: number) => void;
-	glowcap_wasm_abi_layout: (out: number, cap: number) => number;
-};
-
 function fail(msg: string): never {
 	console.error("wasm-abi-layout-check: " + msg);
 	Deno.exit(1);
@@ -68,7 +62,7 @@ const { instance } = await WebAssembly.instantiate(wasmBytes, {
 		glowcap_hosted_free_trampoline: () => {},
 	},
 });
-const ex = instance.exports as unknown as Exports;
+const ex = hostExports(instance.exports);
 const mem = ex.memory;
 
 // Probe the size with a zero capacity: the descriptor must write nothing and

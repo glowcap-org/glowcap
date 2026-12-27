@@ -1,5 +1,14 @@
 {
-  "compilerOptions": { "lib": ["deno.window", "dom", "dom.iterable"] },
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "lib": ["deno.window", "dom", "dom.iterable"]
+  },
   "license": "Apache-2.0",
   "minimumDependencyAge": "P7D",
   "workspace": [

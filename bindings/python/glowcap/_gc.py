@@ -20,7 +20,7 @@ from ._abi_value import _arg_from_c, _ref_to_c
 from ._errors import GlowcapError, _host_error, _release_failure, _retain_cleanup_failure
 from ._ffi_host import _host
 from ._ffi_ocapn import _byte_buf, _Reference
-from ._value import Argument, Ref, Struct, Tagged, _ref_from_id
+from ._value import Argument, Ref, Struct, Tagged, _ref_from_id, _Release
 
 _Item = TypeVar("_Item")
 
@@ -181,7 +181,7 @@ class HostGc:
     def track_ref(self, ref: Ref) -> Ref:
         """Register a fresh occurrence on the owner thread. Only the finalizer
         crosses threads. It checks retirement under the queue lock."""
-        if self._h is None or ref._release is not None:
+        if self._h is None or ref._release is not _Release.MANUAL:
             return ref
         finalizer = weakref.finalize(ref, HostGc._on_capability_dropped, self, ref.id)
         try:
@@ -266,7 +266,7 @@ class HostGc:
         if not _abi.release_result_consumed(rc):
             object.__setattr__(ref, "_release", prior)
             raise _host_error(_abi.release_result_code(rc))
-        if prior is not None:
+        if isinstance(prior, weakref.finalize):
             prior.detach()
         failure = _release_failure(rc)
         if self._h is not None:
@@ -276,9 +276,9 @@ class HostGc:
 
     def disarm(self, ref: Ref) -> None:
         """Transfer cleanup of a discarded projection to the Host queue."""
-        if not ref.released and ref._release is not None:
+        if isinstance(ref._release, weakref.finalize):
             ref._release.detach()
-            object.__setattr__(ref, "_release", None)
+            object.__setattr__(ref, "_release", _Release.MANUAL)
 
     def _on_capability_dropped(self, token: int) -> None:
         # Runs when the last `Ref` is collected, possibly off the loop thread:

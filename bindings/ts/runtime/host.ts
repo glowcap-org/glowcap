@@ -25,12 +25,12 @@ export type HostProfile = "interop" | "glowcap";
  * refuses either. `features`, `context`, `frameCap`, and `localTurnBudget` apply either way. */
 export interface HostOptions {
 	/** Select a core-authored coherent codec/version pair. */
-	profile?: HostProfile;
-	codec?: Codec;
-	captpVersion?: CaptpVersion;
-	features?: FeatureSet;
+	profile?: HostProfile | undefined;
+	codec?: Codec | undefined;
+	captpVersion?: CaptpVersion | undefined;
+	features?: FeatureSet | undefined;
 	context?: Context;
-	frameCap?: number;
+	frameCap?: number | undefined;
 	localTurnBudget?: number;
 }
 export type { SessionLimitOptions } from "./host/application.ts";

@@ -170,16 +170,21 @@ Deno.test("an event the binding cannot read ends the loop behind the events befo
 	await withLoopSession(async (session, partner, runtime) => {
 		const partnerServing = outcome(partner.serve());
 		const serving = outcome(session.serve());
-		let completed = false;
+		let completedOn: Ptr | null = null;
 		const calls = {
 			glowcap_driver_next_event(loop: Ptr, out: Uint8Array) {
 				const event = new DataView(out.buffer, out.byteOffset);
-				if (completed) {
+				// Both peers use this FFI table. Corrupt only the next record
+				// on the loop that actually delivered the completion.
+				if (loop === completedOn) {
+					completedOn = null;
 					event.setUint32(L.DRIVER_EVENT_KIND_OFF, 0xffff, true);
 					return OK;
 				}
 				const rc = real.glowcap_driver_next_event(loop, out);
-				completed = rc === OK && event.getUint32(L.DRIVER_EVENT_KIND_OFF, true) === DRIVER_EVENT_COMPLETION;
+				if (rc === OK && event.getUint32(L.DRIVER_EVENT_KIND_OFF, true) === DRIVER_EVENT_COMPLETION) {
+					completedOn = loop;
+				}
 				return rc;
 			},
 		};

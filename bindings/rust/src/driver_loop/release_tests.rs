@@ -40,7 +40,7 @@ async fn a_release_asked_for_inside_a_callback_runs_after_it() {
 					};
 					lp.unclaimed_sessions
 						.borrow_mut()
-						.insert(session as usize, UnclaimedSession::Open);
+						.insert(session, UnclaimedSession::Open);
 					let callback = crate::trampoline::CallbackGuard::enter();
 					lp.release_unclaimed_session(session);
 					assert_eq!(lp.unclaimed_sessions.borrow().len(), 1, "released inside a callback");
@@ -66,7 +66,9 @@ async fn a_refused_session_release_is_recorded_and_not_retried() {
 			let host = crate::host::Host::from_shared(lp.wrapper_host().unwrap());
 			// The driver refuses a null handle for good.
 			let session = core::ptr::null_mut();
-			lp.unclaimed_sessions.borrow_mut().insert(0, UnclaimedSession::Open);
+			lp.unclaimed_sessions
+				.borrow_mut()
+				.insert(session, UnclaimedSession::Open);
 			lp.release_unclaimed_session(session);
 			assert!(lp.unclaimed_sessions.borrow().is_empty(), "kept for another try");
 			crate::finalizer::drain();

@@ -73,7 +73,7 @@ export type Profile = typeof TRANSPORT_TCP | typeof TRANSPORT_KEYED_TCP | typeof
  * `Netlayer.listen` and `Netlayer.connect` verbs speak plain `tcp` and are independent of the list. The C library
  * refuses an empty list with `INVALID_ARGUMENT` when the netlayer is created, which is when a provider is installed. */
 export interface Config {
-	readonly stream?: StreamOptions;
+	readonly stream?: StreamOptions | undefined;
 	readonly profiles?: readonly ProfileValue[];
 }
 

@@ -11,6 +11,7 @@
 // `PointerValue` and Bun's numeric pointers are converted to and from `bigint`
 // inside their adapters, so the layers above hold one pointer representation.
 
+import { retainSecondaryFailure } from "../../cleanup.ts";
 import { type AbiLayout, layout64, setActiveLayout } from "../layout.ts";
 // Deno's adapter constructs synchronously (it touches only `Deno.*` globals,
 // and only inside its methods), so it can be static-imported and selected
@@ -60,6 +61,21 @@ export interface SymbolDef {
 	outBuffers?: readonly number[];
 }
 
+// Preserve the generated signature all the way to the caller. Only the
+// adapter translates between these values and its runtime's native pointers.
+type FfiValue<T> = T extends "pointer" | "usize" | "i64" | "u64" ? bigint
+	: T extends "buffer" ? Uint8Array | null
+	: T extends "void" ? void
+	: T extends "bool" ? boolean
+	: number;
+type Arguments<P extends SymbolDef["parameters"]> = { -readonly [K in keyof P]: FfiValue<P[K]> };
+type ResultOf<D extends SymbolDef> = FfiValue<D["result"]>;
+type Archive<D extends Record<string, SymbolDef>> = {
+	[K in keyof D]: (
+		...args: Arguments<D[K]["parameters"]>
+	) => D[K] extends { nonblocking: true } ? ResultOf<D[K]> | Promise<ResultOf<D[K]>> : ResultOf<D[K]>;
+};
+
 /** A loaded archive's callable symbols. A `pointer` parameter takes a `Ptr`
  * (`bigint`); a `buffer` parameter takes a `Uint8Array` (or `null`); a `pointer`
  * result comes back as a `Ptr`. */
@@ -82,6 +98,12 @@ export interface FfiCallback {
 	close(): void;
 }
 
+/** The loader owns a library from open through symbol binding and verification. */
+export interface LoadedLibrary {
+	bind(): Symbols;
+	close(): void;
+}
+
 /** The FFI seam: load an archive, mint an FFI callback, take the address of a
  * JS buffer, read and write FFI memory, and name the platform's
  * shared-library suffix. */
@@ -90,9 +112,9 @@ export interface RuntimeFfi {
 	 * event-loop thread. A promise-shaped wrapper is not enough: transports use
 	 * this capability before entering an FFI call that may wait on I/O. */
 	offloadsBlockingCalls(): boolean;
-	/** Load the shared library at `path`, resolving `defs` into callable symbols.
-	 * Throws if the library or a symbol is missing. */
-	dlopen(path: string, defs: Record<string, SymbolDef>): Symbols;
+	/** Open the library at `path`. Throw on failure or return a handle the loader
+	 * can close if binding or verification fails. */
+	dlopen(path: string, defs: Record<string, SymbolDef>): LoadedLibrary;
 	/** An FFI callback over `fn` with signature `def`. Deno and Bun both
 	 * register callbacks globally (a callback pointer is callable from any
 	 * loaded archive), so one runtime-level factory serves every library. Keep
@@ -243,11 +265,14 @@ export const ffi: RuntimeFfi = {
 
 /** Throw when `symbols` lacks the fingerprint reader `contract` names, or when it reports a fingerprint other than the
  * one this binding was generated against. */
-export function requireArchiveFingerprint(symbols: Symbols, contract: ArchiveFingerprint): void {
+export function requireArchiveFingerprint(
+	symbols: Readonly<Record<string, unknown>>,
+	contract: ArchiveFingerprint,
+): void {
 	const read = symbols[contract.symbol];
 	if (typeof read !== "function") {
 		throw new Error(
-			`${contract.archive}: missing archive fingerprint; rebuild the FFI libraries from this checkout`,
+			`${contract.archive}: missing archive fingerprint (${contract.symbol}); rebuild the FFI libraries from this checkout`,
 		);
 	}
 	// The wasm boundary hands i64 back signed; normalize both sides to the
@@ -263,25 +288,63 @@ export function requireArchiveFingerprint(symbols: Symbols, contract: ArchiveFin
 	}
 }
 
+function loadOnce(open: () => LoadedLibrary, contract?: ArchiveFingerprint): () => Symbols {
+	let opened: Symbols | undefined;
+	return () => {
+		if (opened) return opened;
+		const library = open();
+		try {
+			const symbols = library.bind();
+			if (contract) requireArchiveFingerprint(symbols, contract);
+			return opened = symbols;
+		} catch (primary) {
+			try {
+				library.close();
+			} catch (secondary) {
+				retainSecondaryFailure(primary, secondary);
+			}
+			throw primary;
+		}
+	};
+}
+
+/** POSIX descriptor calls use the system library, which has no Glowcap ABI. */
+export function libcLoader<const D extends Record<string, SymbolDef>>(defs: D): () => Archive<D>;
+export function libcLoader(defs: Record<string, SymbolDef>): () => Symbols {
+	return loadOnce(() => ffi.dlopen(ffi.libSuffix() === "dylib" ? "libSystem.B.dylib" : "libc.so.6", defs));
+}
+
+/** Open once on demand. A failed fingerprint check must leave no cached calls. */
+export function archiveLoader<const D extends Record<string, SymbolDef>>(
+	pathFn: () => string,
+	defs: D,
+	contract: ArchiveFingerprint & { symbol: keyof D },
+): () => Archive<D>;
+export function archiveLoader(
+	pathFn: () => string,
+	defs: Record<string, SymbolDef>,
+	contract: ArchiveFingerprint,
+): () => Symbols {
+	return loadOnce(() => ffi.dlopen(pathFn(), defs), contract);
+}
+
 /** A lazily-opened archive: the library is `dlopen`ed on first symbol access,
  * not at module load, so a symbol table can be declared before the runtime is
  * ready (Bun) and a browser bundle carries no eager `dlopen` at import time.
  * `pathFn` is resolved on first open too (it reads `ffi.libSuffix()`, which
  * needs the runtime ready). Deno and the browser open on the first real call,
  * which is already past import. */
+export function lazySymbols<const D extends Record<string, SymbolDef>>(
+	pathFn: () => string,
+	defs: D,
+	contract: ArchiveFingerprint & { symbol: keyof D },
+): Archive<D>;
 export function lazySymbols(
 	pathFn: () => string,
 	defs: Record<string, SymbolDef>,
-	contract?: ArchiveFingerprint,
+	contract: ArchiveFingerprint,
 ): Symbols {
-	let opened: Symbols | undefined;
-	const open = (): Symbols => {
-		if (opened !== undefined) return opened;
-		const symbols = ffi.dlopen(pathFn(), defs);
-		if (contract !== undefined) requireArchiveFingerprint(symbols, contract);
-		opened = symbols;
-		return symbols;
-	};
+	const open = archiveLoader(pathFn, defs, contract);
 	const unopened: Symbols = {};
 	return new Proxy(unopened, {
 		get: (_t, prop) => Reflect.get(open(), prop),

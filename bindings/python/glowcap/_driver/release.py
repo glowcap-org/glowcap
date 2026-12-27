@@ -5,10 +5,14 @@ from __future__ import annotations
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .._driver_failure import _release
 from .._ffi_driver import _driver
 from .finalizer import _defer_live_driver_release, _DriverFinalizerState, _release_driver_finalizer_state
+
+if TYPE_CHECKING:
+    from .._host.finalizer import _HostFinalizerState
 
 
 @dataclass(frozen=True)
@@ -36,7 +40,7 @@ class _DriverReleaseOwner:
     def context(self):
         return self._state.context
 
-    def adopt_host_state(self, state) -> None:
+    def adopt_host_state(self, state: _HostFinalizerState) -> None:
         current = self._state.host_state
         if current is not None and current is not state:
             raise RuntimeError("driver release already owns a Host wrapper")

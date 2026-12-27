@@ -11,7 +11,7 @@ import {
 	checkedMaxFrameBytes,
 	FrameDescriptorScratch,
 } from "../transport/ffi_frame.ts";
-import { assertDeepEquals, assertEquals, assertRejects, deferred } from "../../test/assert.ts";
+import { assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
 import { within } from "../../test/channel_pair.ts";
 import { replacing } from "../../test/host_calls.ts";
 
@@ -49,7 +49,7 @@ Deno.test("AsyncFfiWriteQueue snapshots before queued execution", async () => {
 });
 
 Deno.test("AsyncFfiWriteQueue bounds retained payload bytes", async () => {
-	const held = deferred();
+	const held = Promise.withResolvers<void>();
 	const queue = new AsyncFfiWriteQueue("test", 4);
 	const first = queue.run(new Uint8Array(3), async () => await held.promise);
 	await assertRejects(
@@ -71,7 +71,7 @@ Deno.test("AsyncFfiWriteQueue refuses one frame larger than its byte budget", as
 });
 
 Deno.test("AsyncFfiWriteQueue bounds zero-length write closures", async () => {
-	const held = deferred();
+	const held = Promise.withResolvers<void>();
 	const queue = new AsyncFfiWriteQueue("test", 4);
 	const admitted = Array.from(
 		{ length: 16 },
@@ -86,7 +86,7 @@ Deno.test("AsyncFfiWriteQueue bounds zero-length write closures", async () => {
 });
 
 Deno.test("AsyncFfiWriteQueue releases admission before starting the next write", async () => {
-	const held = deferred();
+	const held = Promise.withResolvers<void>();
 	const queue = new AsyncFfiWriteQueue("test", 5);
 	let nested!: Promise<void>;
 	const first = queue.run(new Uint8Array(4), async () => await held.promise);
