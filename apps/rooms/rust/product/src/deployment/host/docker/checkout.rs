@@ -63,7 +63,7 @@ impl Checkout {
 			)
 			.await?;
 			if head(&stage).await? != self.commit {
-				return Err("The project changed during checkout. A new check will show the new commit.".into());
+				return Err("The project changed during checkout. The next plan shows the new commit.".into());
 			}
 			git(&stage, &["remote", "remove", "origin"], None).await?;
 			fs::rename(&stage, &path)?;

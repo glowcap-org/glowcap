@@ -37,6 +37,7 @@ export const deployment = {
 	attention: "Needs attention",
 	changes: "Changes to review",
 	lookOnly: "Repairs here need an operator’s approval.",
+	lookOnlyProblems: "An operator or the host administrator can act on these.",
 	affected: (count: number) => count === 1 ? "1 item depends on this" : `${count} items depend on this`,
 	reviewAll: (count: number) => `Review all ${count}`,
 	reviewFor: (action: string, name: string) => `${action}: ${name}`,
@@ -86,7 +87,7 @@ export const deployment = {
 		{
 			say: "To stop or remove a bot, or if no controller is running, print the plan.",
 			note:
-				"If nothing is blocked, it ends with the command that applies the whole plan. Any other change appears on this page after the controller’s next check, for an operator to review.",
+				"If there is something to apply and nothing is blocked, it ends with the command that applies the whole plan. Any other change appears on this page after the controller’s next check, for an operator to review.",
 			command: configure,
 		},
 	],

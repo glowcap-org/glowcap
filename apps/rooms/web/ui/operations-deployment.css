@@ -283,7 +283,8 @@
 .deployment .ops-kind-group {
 	gap: var(--gap-group);
 }
-.deployment .guidance + .ops-kind-group {
+.deployment .guidance + .ops-kind-group,
+.deployment .guidance + .entries {
 	margin-block-start: var(--gap-row);
 }
 .deployment .ops-kind-group + .ops-kind-group {

@@ -135,7 +135,7 @@ impl Report {
 			.iter()
 			.all(|(step, c)| c.status == State::Current || matches!(step, Step::Stop(_) | Step::Remove(_)))
 	}
-	/// Whether the run itself stopped and no resource it reached is in trouble.
+	/// Whether the check or change itself stopped and no resource is in trouble.
 	fn only_the_run_failed(&self) -> bool {
 		let mut failed = self.conditions.iter().filter(|(_, c)| c.failed());
 		matches!((failed.next(), failed.next()), (Some((Step::Deployment, _)), None))
@@ -169,7 +169,7 @@ impl Report {
 		} else if !done {
 			"Applying approved changes."
 		} else if self.only_the_run_failed() {
-			"The last run stopped before it finished."
+			"The last check or change did not finish."
 		} else if failed {
 			"Some resources need attention."
 		} else if current {

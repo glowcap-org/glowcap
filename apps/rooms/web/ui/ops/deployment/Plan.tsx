@@ -44,6 +44,7 @@ export function Plan({ groups, conditions, repair, reviewing, approved, acts, an
 		<>
 			{problems.length > 0 && (
 				<Section id="deploymentProblems" title={copy.attention} count={problems.length}>
+					{!acts && <p className="hint guidance">{copy.lookOnlyProblems}</p>}
 					<ul className="entries deployment-work">
 						{problems.map((row) => (
 							<Entry key={row.key} row={row}>
