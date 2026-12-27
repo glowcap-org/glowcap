@@ -65,10 +65,12 @@ export function useCopy(text: string | null) {
 	return { copied, copy };
 }
 
+const SAID = "Copied";
+
 /** The reply, rendered whether or not it says anything, so that saying it is a
  * change inside a region assistive software is already watching. */
 function Said({ copied }: { copied: boolean }) {
-	return <span className="copy-said" role="status">{copied ? "Copied" : ""}</span>;
+	return <span className="copy-said" role="status" data-said={SAID}>{copied ? SAID : ""}</span>;
 }
 
 type CopyButtonProps =

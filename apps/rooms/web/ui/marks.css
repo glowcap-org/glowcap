@@ -33,7 +33,7 @@
 }
 /* Holds the chip's shape while it fades. The slash keeps it from being read. */
 .copy-said:empty::before {
-	content: "Copied" / "";
+	content: attr(data-said) / "";
 }
 
 /* The little state marks (a padlock on a direct conversation, the sigil in the
