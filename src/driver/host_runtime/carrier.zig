@@ -214,7 +214,7 @@ pub fn releaseClosingClaims(self: *HostRuntime) void {
         const resident = self.residents.items[key.resident].resident;
         const outcome = resident.connAbortOutcome(key.conn, .no_wait) orelse
             resident.connCloseOutcome(key.conn, .no_wait);
-        if (outcome == .failed) @import("failures.zig").reportUnadoptedClose(self, outcome.failed);
+        if (outcome == .failed) @import("failures.zig").reportResidentTeardown(self, outcome.failed);
     }
     self.closing_claims.clearRetainingCapacity();
 }

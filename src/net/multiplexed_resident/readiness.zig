@@ -26,10 +26,14 @@ pub const ev_closed: u32 = 4;
 pub const ev_accept: u32 = 8;
 pub const ev_connect: u32 = 16;
 pub const ev_listen: u32 = 32;
+/// The resident finished the shutdown its `shutdown` verb answered `pending`
+/// for. The record names the resident itself, so its subject is zero.
+pub const ev_shutdown: u32 = 64;
 
 /// One drained readiness record. `subject` is the connection id for
 /// connection events, the caller's request id for `ev_connect`, and the
-/// driver-minted listener route id for `ev_listen` / `ev_accept`.
+/// driver-minted listener route id for `ev_listen` / `ev_accept`, and zero
+/// for `ev_shutdown`.
 /// Provider-owned connection ids are stable and never reused for the resident's
 /// lifetime. Request and listener ids belong to the caller's namespace within
 /// this runtime.

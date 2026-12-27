@@ -128,7 +128,7 @@ pub fn retireClaim(self: *HostRuntime, index: usize, claim: *net.multiplexed_res
     const id = claim.borrow() orelse return;
     switch (claim.deinit()) {
         .complete => {},
-        .failed => |failure| @import("failures.zig").reportUnadoptedClose(self, failure),
+        .failed => |failure| @import("failures.zig").reportResidentTeardown(self, failure),
         .pending => self.closing_claims.put(self.allocator, .{ .resident = index, .conn = id }, {}) catch |err|
             self.noteTerminalFailure(err),
     }
