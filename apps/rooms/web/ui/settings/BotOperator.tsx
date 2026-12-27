@@ -5,7 +5,7 @@
 // the other links this tab holds. Each row follows its bot at the brief depth
 // for its name and whether it runs, and opens its list of open turns over
 // Settings in the view a line's card opens.
-import { lazy, Suspense, useState, useSyncExternalStore } from "react";
+import { Suspense, useState, useSyncExternalStore } from "react";
 import { botAddRefused, botForgetRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
@@ -26,7 +26,7 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
-import { loadLiveLine } from "../chunks.ts";
+import { arriving, loadLiveLine } from "../chunks.ts";
 import { useChangeGroup, useUnsavedForm } from "../commitment.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -45,7 +45,7 @@ import { BOT_LINK_GROUP } from "./change_groups.ts";
 // most visits to Settings never load. Until its link and that chunk are here,
 // its line holds the card a line's object waits in, so the bot arriving
 // changes nothing around it.
-const KeptBotLine = lazy(() => loadLiveLine().then((m) => ({ default: m.KeptBotLine })));
+const KeptBotLine = arriving(async () => ({ default: (await loadLiveLine()).KeptBotLine }));
 
 /** One bot this workspace keeps, on one line with the act that forgets it. */
 export function KeptBot(

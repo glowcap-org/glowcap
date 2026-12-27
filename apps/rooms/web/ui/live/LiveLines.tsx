@@ -2,10 +2,10 @@
 // their own (`LiveLine.tsx`) that the first line linking an object loads.
 // Until it is here, the line holds the place of each card it will draw, so
 // the views arriving move nothing.
-import { lazy, memo, Suspense } from "react";
+import { memo, Suspense } from "react";
 import type { LineLink } from "../../../lib/archive/record.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
-import { loadLiveLine } from "../chunks.ts";
+import { arriving, loadLiveLine } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { drawsCard } from "./drawn.ts";
 import { LiveLinesBox } from "./LiveLinesBox.tsx";
@@ -19,7 +19,7 @@ export interface LiveLinesProps {
 	readonly lineThread?: string;
 }
 
-const Drawn = lazy(() => loadLiveLine().then((m) => ({ default: m.LiveLineViews })));
+const Drawn = arriving(async () => ({ default: (await loadLiveLine()).LiveLineViews }));
 
 /** The card an object waits in, once for each link the line will draw, where
  * its view will stand. */

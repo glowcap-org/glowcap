@@ -1,7 +1,44 @@
-// The page's async graphs, named once so a prefetch and a `lazy()` load the
-// same module. Each function is the one import() for that wait.
+// The page's async graphs, named once so a prefetch and the part it is for load
+// the same module. Each function is the one import() for that wait.
 
+import { createElement, type FunctionComponent, use } from "react";
 import type { OperationsCapability } from "./application_data.ts";
+
+const failed = new Set<() => void>();
+
+/** Forget every load that failed, so the part that needed it asks again. A
+ * boundary calls this as its reader asks to try again. */
+export function forgetFailedLoads(): void {
+	for (const forget of failed) forget();
+	failed.clear();
+}
+
+/** A load asked for once and kept. A failed one stays the answer until
+ * `forgetFailedLoads`, and the ask after that fetches again. */
+export function kept<T>(load: () => Promise<T>): () => Promise<T> {
+	let held: Promise<T> | null = null;
+	return () => {
+		held ??= load().catch((cause: unknown) => {
+			failed.add(() => {
+				held = null;
+			});
+			throw cause;
+		});
+		return held;
+	};
+}
+
+/** A part that arrives with its chunk, drawn under a `Suspense`. React's
+ * `lazy()` keeps a failed load for the life of the page. This one is asked
+ * for again once its boundary's reader tries again. */
+export function arriving<P extends object>(
+	load: () => Promise<{ default: FunctionComponent<P> }>,
+): FunctionComponent<P> {
+	const part = kept(load);
+	return function Arriving(props: P) {
+		return createElement(use(part()).default, props);
+	};
+}
 
 /** Hold a download whose failure this call must not explain. Hover prefetch
  * and an abandoned parallel import are not this page's opening. A required

@@ -13,10 +13,10 @@
 // place stays mounted while the line is open, so the press is already there
 // when it closes. The attempt reaches the chunk as a prop, so
 // the chunk shares no code with the session shell but what other chunks share.
-import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef } from "react";
+import { type ReactNode, Suspense, useLayoutEffect, useRef } from "react";
 import { directReconnectRefused } from "../../../lib/text/controls.ts";
 import { directReconnectPart } from "../../../lib/text/conversation.ts";
-import { loadDirectReconnect } from "../chunks.ts";
+import { arriving, loadDirectReconnect } from "../chunks.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsProjection } from "../hooks.ts";
 import { toast } from "../store/chrome.ts";
@@ -74,7 +74,7 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 	};
 }
 
-const Drawn = lazy(() => loadDirectReconnect().then((m) => ({ default: m.DirectReconnectView })));
+const Drawn = arriving(async () => ({ default: (await loadDirectReconnect()).DirectReconnectView }));
 
 /** A direct conversation's reconnect where it stands. With `send`, that is
  * the composer's send slot, which holds `send` for any other conversation and

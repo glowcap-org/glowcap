@@ -5,6 +5,7 @@
 // table's last row.
 
 import { type ReactNode, useLayoutEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { IconButton } from "../IconButton.tsx";
 import { Said } from "../Said.tsx";
 import { classNames } from "../classes.ts";
@@ -14,9 +15,10 @@ import { useRoomsState } from "../hooks.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import { opsRefresh, opsRefreshing, opsUnread } from "../../../lib/text/ops.ts";
 
-/** The pane whose Refresh left the page while it held focus. The head that
- * arrives for that pane takes the focus over, however much later it mounts. */
-let handing: OperationsCapability | null = null;
+/** The pane whose Refresh left the page while it held focus, and the history
+ * entry it stood on. The head that arrives for that pane on that entry takes
+ * the focus over, however much later it mounts. */
+let handing: { cap: OperationsCapability; at: string } | null = null;
 
 export function OpsHead({ cap, held = false, status = false, children }: {
 	cap: OperationsCapability;
@@ -31,15 +33,17 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 	const why = useRoomsState((state) => state.opsRefused[cap]);
 	const [asking, setAsking] = useState(false);
 	const refresh = `opsRefresh-${cap}`;
+	const at = useLocation().key;
 	useLayoutEffect(() => {
-		if (handing === cap) {
+		const owed = handing;
+		if (owed?.cap === cap) {
 			handing = null;
-			if (focusUnplaced()) document.getElementById(refresh)?.focus();
+			if (owed.at === at && focusUnplaced()) document.getElementById(refresh)?.focus();
 		}
 		return () => {
-			if (document.activeElement?.id === refresh) handing = cap;
+			if (document.activeElement?.id === refresh) handing = { cap, at };
 		};
-	}, [cap, refresh]);
+	}, [cap, refresh, at]);
 	return (
 		<div className="ops-head">
 			<div className="ops-head-copy">

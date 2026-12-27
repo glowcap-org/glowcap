@@ -11,7 +11,7 @@
 // `OpsRoute` is the navigation logic and draws nothing. This module is what
 // `App` puts in the content cell, loaded when the address stands in /ops.
 
-import { lazy, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import {
 	opsEditCapabilitySet,
 	opsIndex,
@@ -37,7 +37,15 @@ import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { peeringSourcesOf } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
-import { loadIrcPane, loadListenersPane, loadOpsPane, loadPeeringPane, loadTracePane, prefetch } from "../chunks.ts";
+import {
+	arriving,
+	loadIrcPane,
+	loadListenersPane,
+	loadOpsPane,
+	loadPeeringPane,
+	loadTracePane,
+	prefetch,
+} from "../chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
 import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, paneForCap, panesHeld } from "./panes.ts";
@@ -46,10 +54,10 @@ import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { DeferredSurface } from "../Loading.tsx";
 
-const ListenersPane = lazy(() => loadListenersPane());
-const GatewayPane = lazy(() => loadIrcPane());
-const PeeringPane = lazy(() => loadPeeringPane());
-const TracePane = lazy(() => loadTracePane());
+const ListenersPane = arriving(() => loadListenersPane());
+const GatewayPane = arriving(() => loadIrcPane());
+const PeeringPane = arriving(() => loadPeeringPane());
+const TracePane = arriving(() => loadTracePane());
 
 /** A held pane's body: start its chunk as soon as the address stands here,
  * keep the same sheen whether the wait is the chunk or the first answer, and

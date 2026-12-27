@@ -184,6 +184,8 @@ Releases before 0.1.10 are in the
 - A bulk act on the Rooms Operator page says how many rows it applies to, names a reference kind by its label, and keeps keyboard focus on **Stop** while it runs.
 - Loading more rows on the Rooms Operator page during a reread keeps that page, and a directory that changes between two pages is read again instead of joined.
 - A refusal that arrives after a search took its row off the Rooms Operator page is shown as a notice.
+- A part of the Rooms page whose download failed loads when you choose **Try again**. Before, only reloading the page recovered it.
+- A bulk question on the Rooms Operator page closes when its rows are gone, and a list that is cut back a second time says so again.
 - The Rooms Deployment page says why the directory refused its report.
 - A Rooms listener's switch keeps one name whether it is on or off.
 - A Rooms bridge form marks its optional fields, and sending it with a required field empty shows which one.

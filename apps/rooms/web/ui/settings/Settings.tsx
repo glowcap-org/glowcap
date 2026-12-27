@@ -3,7 +3,7 @@
 // from explicitly saved bearer authority. While any operations capability is
 // live, the head also offers the Operations page that can use it.
 
-import { lazy, memo, Suspense, useRef, useState } from "react";
+import { memo, Suspense, useRef, useState } from "react";
 import { settingsHoldingsTab } from "../../../lib/text/session_places.ts";
 import { connectionChoiceRefused, homeDirectoryRefused } from "../../../lib/text/controls.ts";
 import { useFormSave } from "../form_save.ts";
@@ -20,7 +20,7 @@ import { anyOpsHeld, type OpsHeld } from "../ops/capabilities.ts";
 import type { DirView } from "../directory.ts";
 import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
-import { loadSettingsConnection, loadSettingsHoldings, loadSettingsSession } from "../chunks.ts";
+import { arriving, loadSettingsConnection, loadSettingsHoldings, loadSettingsSession } from "../chunks.ts";
 import type { HomeChoosing } from "./Connection.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { LoadingSurface } from "../Loading.tsx";
@@ -34,9 +34,9 @@ import { Surface, useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
-const Holdings = lazy(loadSettingsHoldings);
-const ConnectionSettings = lazy(loadSettingsConnection);
-const SessionSettings = lazy(loadSettingsSession);
+const Holdings = arriving(loadSettingsHoldings);
+const ConnectionSettings = arriving(loadSettingsConnection);
+const SessionSettings = arriving(loadSettingsSession);
 
 interface SettingsProps {
 	open: boolean;

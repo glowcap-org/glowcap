@@ -3,6 +3,7 @@
 // leave before its answer arrives.
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { flushSync } from "react-dom";
 import { ActionFeedback } from "../../web/ui/ActionFeedback.tsx";
 import { keepRefusedJoin, rememberJoinRefusal, rememberRefusal } from "../../web/ui/admission_feedback.ts";
@@ -363,7 +364,9 @@ function Page() {
 			{view.card && <RoomCard projection={projection} directory={directory} />}
 			{view.seated && <SeatedCard projection={projection} directory={directory} />}
 			{view.unsent != null && <Unsent state={view.unsent} />}
-			<OpsHead cap="listeners">Listeners</OpsHead>
+			<MemoryRouter>
+				<OpsHead cap="listeners">Listeners</OpsHead>
+			</MemoryRouter>
 			<ul>
 				<JoinRefusal onCard={null} />
 			</ul>

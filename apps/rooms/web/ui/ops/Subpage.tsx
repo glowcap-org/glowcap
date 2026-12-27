@@ -25,11 +25,13 @@ export function OpsDoor({ pane, page, icon, lead, standing, load }: {
 }) {
 	const door = useRef<HTMLAnchorElement>(null);
 	const back: unknown = useLocation().state;
+	const arrival = useNavigationType();
 	// The way back went with the page that drew it. A reader who took it stands
-	// at the door they came in by, which also puts the door back on screen.
+	// at the door they came in by, which also puts the door back on screen. A
+	// reloaded page keeps the link's state without having taken the link.
 	useEffect(() => {
-		if (back === page.path && document.activeElement === document.body) door.current?.focus();
-	}, [back, page.path]);
+		if (arrival === "PUSH" && back === page.path && document.activeElement === document.body) door.current?.focus();
+	}, [arrival, back, page.path]);
 	return (
 		<Link
 			ref={door}

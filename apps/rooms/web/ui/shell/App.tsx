@@ -19,7 +19,7 @@ import {
 	cannotSendReadOnly,
 	cannotSendRegistrationEnded,
 } from "../../../lib/text/conversation.ts";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
@@ -50,7 +50,7 @@ import { Toasts } from "../Toast.tsx";
 import type { AdministeredBridge, IrcGatewayState } from "../ops/capabilities.ts";
 import { dirMarkIn, type LiveRooms } from "../directory.ts";
 import { directoryName, dirWhere, roomCalled } from "../text.ts";
-import { loadOpsPage } from "../chunks.ts";
+import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface } from "../Loading.tsx";
 import { directoryDestinationContext, resolveJoin } from "../joining.ts";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
@@ -77,7 +77,7 @@ function shellLayerReducer(state: ShellLayerState, action: ShellLayerAction): Sh
 const EMPTY_PEERS: ReadonlySet<string> = new Set();
 const EMPTY_ROOMS: LiveRooms = new Map();
 
-const OpsMain = lazy(() => loadOpsPage().then((m) => ({ default: m.OpsMain })));
+const OpsMain = arriving(async () => ({ default: (await loadOpsPage()).OpsMain }));
 
 /** The bridge lease this room is, when the reader holds the gateway that owns
  * it: what the room's moderation surface needs to retire it. */
