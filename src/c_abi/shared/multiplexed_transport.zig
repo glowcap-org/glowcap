@@ -151,8 +151,10 @@ pub const GlowcapMultiplexedStopListenFn = *const fn (
 ) callconv(.c) i32;
 
 /// End the provider ahead of the package release, without waiting. The driver
-/// calls it during its close, after every connection, dial, and listener it
-/// had here has retired, and starts nothing afterward. A shutdown event with
+/// calls it during its close, after every connection and listener it had
+/// here has retired and every dial has finished or been canceled, and starts
+/// nothing afterward. A cancel the provider finishes later is the provider's
+/// to cover in its answer. A shutdown event with
 /// a nonzero subject breaks the contract. GLOWCAP_OK means the provider has
 /// nothing more for the close to wait on, and a driver holding its last
 /// lease releases it without waiting. GLOWCAP_ERR_WOULD_BLOCK with an empty

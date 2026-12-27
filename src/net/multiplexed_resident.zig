@@ -227,9 +227,11 @@ pub const MultiplexedResident = struct {
         conn_remote_key: *const fn (ctx: *anyopaque, conn: usize) ContractError!?crypto.PeerKey,
         /// End the resident ahead of its owner's release, without waiting.
         /// A runtime that leases the resident through a provider package
-        /// calls this once its close has retired every connection and dial,
-        /// and every listener the runtime owns, and it starts nothing
-        /// afterward. A listener the caller still holds may be stopped
+        /// calls this once its close has retired every connection and every
+        /// listener the runtime owns, and has finished or canceled every
+        /// dial, and it starts nothing afterward. A resident whose cancel
+        /// retires later covers that work in its answer. A listener the
+        /// caller still holds may be stopped
         /// later. `complete` means the resident has nothing more for the
         /// close to wait on, and a runtime holding its last lease releases
         /// it without waiting. `pending` means the resident is finishing

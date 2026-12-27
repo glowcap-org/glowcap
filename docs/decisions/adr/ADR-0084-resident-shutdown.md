@@ -45,8 +45,9 @@ The resident contract gains one optional verb, `shutdown`, and one record,
 - **Absent** means the release joins only work the resident has already
   canceled.
 
-The runtime asks during its close, once every connection and dial on its
-residents has retired. A resident with a listener of the runtime's still
+The runtime asks during its close, once every connection on its residents
+has retired and every dial has finished or been canceled. A resident whose
+cancel retires later covers that work in its answer. A resident with a listener of the runtime's still
 stopping is asked when that stop's record arrives, and holds no other
 resident's ask. A listener the caller still holds is the caller's to stop,
 before or after. The runtime starts nothing on a resident it has asked.

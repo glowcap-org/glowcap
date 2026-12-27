@@ -14,8 +14,8 @@ const failures = @import("failures.zig");
 
 const HostRuntime = runtime.HostRuntime;
 
-/// Whether the close has retired every connection, dial, and pending listener
-/// the residents carried.
+/// Whether the close has retired every connection and pending listener the
+/// residents carried, and finished or canceled every dial.
 pub fn carriersRetired(self: *const HostRuntime) bool {
     return self.core.lifecyclePhase() == .closed and
         self.pending_opens.items.len == 0 and self.pending_listeners.items.len == 0 and
