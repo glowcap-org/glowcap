@@ -154,8 +154,8 @@ fn connRemoteKey(ctx: ?*anyopaque, conn: u64, out_key: ?[*]u8) callconv(.c) i32 
 
 /// The endpoint ends only for its last holder. Every peer holds a reference,
 /// so the last holder also has no peer left to release, and the wait is
-/// bounded. While the caller keeps a reference, this release closes nothing
-/// and so has nothing to wait for.
+/// bounded. While the caller keeps a reference, the endpoint is the
+/// caller's to end, and its release waits.
 fn shutdown(ctx: ?*anyopaque, out_failure: ?*c.GlowcapProviderFailure) callconv(.c) i32 {
     const payload: *NetlayerPayload = @ptrCast(@alignCast(ctx.?));
     if (payload.references.load(.acquire) != 1) return GLOWCAP_OK;

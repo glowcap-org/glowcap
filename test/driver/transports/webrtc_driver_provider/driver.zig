@@ -244,7 +244,8 @@ pub fn main(init: std.process.Init) !void {
     defer glue.reportCleanup("WebRTC offerer netlayer teardown failed", cw.glowcap_webrtc_netlayer_release(offerer_netlayer));
     var acceptor = signaling.Acceptor{ .offerer_designator = &offerer_designator };
     const answerer_netlayer = try newNetlayer(acceptor.signaling());
-    defer glue.reportCleanup("WebRTC answerer netlayer teardown failed", cw.glowcap_webrtc_netlayer_release(answerer_netlayer));
+    var answerer_netlayer_held = true;
+    defer if (answerer_netlayer_held) glue.reportCleanup("WebRTC answerer netlayer teardown failed", cw.glowcap_webrtc_netlayer_release(answerer_netlayer));
 
     var ctx: ?*c.GlowcapContext = null;
     try expectOk(c.glowcap_context_new(&ctx));
@@ -341,5 +342,11 @@ pub fn main(init: std.process.Init) !void {
     offerer_loop_released = true;
     glue.releaseDriver("WebRTC offerer driver teardown failed", offerer_loop);
     if (carrier.done_count != 2 or carrier.done_exchanges[1] != carrier.absent_exchange.?) return error.PendingDialNotCancelled;
-    std.debug.print("webrtc-driver-provider: OK - the generic driver dials and listens through the WebRTC provider, owns both byte paths and authenticated fetch provenance, and cancels a dial it releases\n", .{});
+
+    // The answerer's driver holds its netlayer's last reference from here, so
+    // its close waits for the peer's close on the endpoint's shutdown record.
+    answerer_netlayer_held = false;
+    try expectOk(cw.glowcap_webrtc_netlayer_release(answerer_netlayer));
+    try glue.closeDriver(answerer_loop, ch.GLOWCAP_LIFECYCLE_CLOSED);
+    std.debug.print("webrtc-driver-provider: OK - the generic driver dials and listens through the WebRTC provider, owns both byte paths and authenticated fetch provenance, cancels a dial it releases, and ends its endpoint in its close\n", .{});
 }

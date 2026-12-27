@@ -580,9 +580,8 @@ pub unsafe extern "C" fn glowcap_webrtc_sidecar_endpoint_new(
 /// the task finishes it publishes `EV_SHUTDOWN` with subject 0, which no peer
 /// has, to each readiness subscription that was open at the first call.
 /// Release every peer first, as for release. A peer created afterward is
-/// release's to wait for. A
-/// failure the wait finds is reported by release and not here. Answers `ERR`
-/// for a null handle.
+/// release's to wait for. A failure the wait finds is reported by release and
+/// not here. Answers `ERR` for a null handle.
 ///
 /// # Safety
 /// `endpoint` must be null or a live endpoint handle.

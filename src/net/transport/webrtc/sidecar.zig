@@ -411,9 +411,9 @@ pub const Resident = struct {
     /// Do the waiting `deinit` would do, without blocking. `pending` means
     /// one `ev.shutdown` record follows on each readiness descriptor already
     /// borrowed, and `complete` means `deinit` will not wait. Every peer must
-    /// already be released, and `deinit` waits for one created afterward. `deinit` reports
-    /// any failure the wait finds. The error is the sidecar breaking its
-    /// contract.
+    /// already be released, and `deinit` waits for one created afterward.
+    /// `deinit` reports any failure the wait finds. The error is the sidecar
+    /// breaking its contract.
     pub fn shutdown(self: *const Resident) error{ShutdownFailed}!enum { complete, pending } {
         return switch (glowcap_webrtc_sidecar_endpoint_shutdown(self.endpoint)) {
             result.ok => .complete,

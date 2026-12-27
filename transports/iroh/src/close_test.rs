@@ -173,7 +173,7 @@ fn shutdown_closes_only_after_the_writers_and_leaves_their_failure_for_release()
 
 	drop(writer);
 	wait_for_shutdown_record(&endpoint);
-	assert!(endpoint.ep.is_closed());
+	wait_for_close_start(&endpoint);
 	assert_eq!(shutdown_endpoint(&endpoint), 0);
 	assert_eq!(free_endpoint(endpoint), -1);
 }

@@ -48,6 +48,31 @@ pub fn Glue(comptime expectOk: anytype) type {
             reportCleanup(label, rc);
         }
 
+        /// Close a driver with CANCEL and step it until its lifecycle reads
+        /// `closed_state`, the Host archive's `GLOWCAP_LIFECYCLE_CLOSED`,
+        /// discarding the events the close produces. A provider that owes
+        /// the close a shutdown record and never sends it fails here.
+        pub fn closeDriver(loop: ?*cdrv.GlowcapDriverLoop, closed_state: u32) !void {
+            const cancel: cdrv.GlowcapCloseOptions = .{
+                .abi_version = cdrv.GLOWCAP_CLOSE_OPTIONS_ABI_VERSION,
+                .struct_size = @sizeOf(cdrv.GlowcapCloseOptions),
+                .pending = cs.GLOWCAP_PENDING_CANCEL,
+                .grace_mode = cdrv.GLOWCAP_CLOSE_GRACE_UNSPECIFIED,
+                .grace_ms = 0,
+            };
+            try expectOk(cdrv.glowcap_driver_close(loop, &cancel));
+            var rounds: usize = 0;
+            while (rounds < 1_500) : (rounds += 1) {
+                try expectStep(cdrv.glowcap_driver_step(loop, 10));
+                var event: cdrv.GlowcapDriverEvent = undefined;
+                while (cdrv.glowcap_driver_next_event(loop, &event) == cs.GLOWCAP_OK) {}
+                var state: u32 = undefined;
+                try expectOk(cdrv.glowcap_driver_lifecycle_state(loop, &state));
+                if (state == closed_state) return;
+            }
+            return error.DriverNeverClosed;
+        }
+
         /// A driver step that made progress or would block is not a failure.
         pub fn expectStep(rc: i32) !void {
             if (rc == cs.GLOWCAP_OK or rc == cs.GLOWCAP_ERR_WOULD_BLOCK) return;

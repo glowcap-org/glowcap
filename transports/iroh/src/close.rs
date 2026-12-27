@@ -65,7 +65,9 @@ impl EndpointClose {
 
 	/// `wait` for a caller that must park its own thread. The endpoint's
 	/// runtime polls the wait and this thread waits on a channel, because the
-	/// caller may itself be inside a Tokio runtime that refuses to block.
+	/// caller may itself be inside a Tokio runtime that refuses to block. A
+	/// caller on a runtime worker holds that worker for the wait, as the
+	/// writers' wait before it does.
 	pub(crate) fn wait_blocking(self: &Arc<Self>, ep: &Endpoint, rt: &Handle) -> Result<(), TaskFailure> {
 		let (done, outcome) = std::sync::mpsc::sync_channel(1);
 		let (close, ep, handle) = (self.clone(), ep.clone(), rt.clone());

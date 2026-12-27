@@ -60,8 +60,14 @@ runtime never asks it, and a resident lent before a package names it stays
 lent.
 
 A provider package shared by reference count answers for its last reference
-only. While another holder remains it reports `complete`, because this
-release will not wait.
+only. While another holder remains it reports `complete` and starts nothing,
+because the resident is that holder's to end. Whichever release turns out to
+be the last one does the waiting, so a caller that wants the close to carry
+it gives up its own reference before the close begins.
+
+A resident whose release waits only on a fault offers no shutdown. The
+stream stack's release drains cancellations the kernel has already
+completed, and its bound is the ceiling for a kernel that never answers.
 
 ### What does not change
 
