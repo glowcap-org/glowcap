@@ -492,6 +492,15 @@ impl DriverLoop {
 		Ok((wait_ms >= 0).then(|| std::time::Duration::from_millis(wait_ms as u64)))
 	}
 
+	/// Keep `value` for as long as the C driver can call back. A loop already
+	/// released calls nothing, so the value drops here.
+	#[cfg(feature = "webrtc")]
+	pub(super) fn lend(&self, value: Box<dyn std::any::Any>) {
+		if let Ok(handle) = self.live() {
+			handle.lend(value);
+		}
+	}
+
 	pub(super) fn release(&self) -> ReleaseOutcome {
 		let Ok(mut slot) = self.handle.try_borrow_mut() else {
 			return ReleaseOutcome::Refused(Error::with_detail(

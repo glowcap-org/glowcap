@@ -155,12 +155,13 @@ fn install(
 	signaling: Rc<dyn SignalingAuthority>,
 	config: &Config,
 ) -> Result<Rc<netlayer::State>> {
-	let netlayer = Netlayer::new(signaling, config)?;
+	let mut netlayer = Netlayer::new(signaling, config)?;
 	lp.add_provider(netlayer.transport_provider()?)?;
 	let state = netlayer.state();
-	// The driver's provider lease keeps the C library running, and the
-	// netlayer's callback state and handle must outlast that lease. The loop
-	// keeps them until its driver has been released.
+	// The driver's provider lease now keeps the netlayer, so the driver's
+	// close ends it without blocking. The callback state must outlast that
+	// lease, and the loop keeps it until its driver has been released.
+	netlayer.lend_to_driver();
 	lp.retain_until_teardown(Box::new(netlayer));
 	Ok(state)
 }
