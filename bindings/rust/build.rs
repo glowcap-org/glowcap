@@ -28,6 +28,7 @@ struct Contract {
 	user_agent: String,
 	max_tarball_bytes: u64,
 	max_sums_bytes: u64,
+	stall_seconds: u64,
 	extract_prefix: String,
 	require_https: bool,
 	require_checksum: bool,
@@ -370,6 +371,7 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 		&tarball_path,
 		&contract.user_agent,
 		contract.max_tarball_bytes,
+		contract.stall_seconds,
 		&curl_tls_args(&url),
 	)
 	.map_err(|e| format!("curl: {e}"))?;
@@ -384,6 +386,7 @@ fn fetch_into_cache(contract: &Contract, version: &str, target: &str, cache_lib:
 		&sums_path,
 		&contract.user_agent,
 		contract.max_sums_bytes,
+		contract.stall_seconds,
 		&curl_tls_args(&sums_url),
 	)
 	.unwrap_or(false);

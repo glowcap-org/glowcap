@@ -172,6 +172,7 @@ Releases before 0.1.10 are in the
 - A WebRTC offer or answer that outgrows the caller’s buffer can be retried with the reported length. The library checks the space before it sets the local description.
 - WebRTC applies the remote description and queued ICE candidates under one deadline. A refused candidate no longer discards the rest. Endpoint release now accounts for peers that finished building after the caller timed out.
 - TypeScript `DriverLoop.close()` waits for channel cleanup and reports the original step failure if a step fails during close. A late answer or ICE candidate for a closed WebRTC peer no longer records a second failure.
+- The bindings, installer and `tools/c-abi/fetch-c-abi.sh` stop waiting after 60 seconds of silence from the release server.
 - A TypeScript callback that throws a value that cannot be printed now breaks its own answer. A cancelled `Runtime.connect` through a provider stops waiting immediately. A failed driver loop reports its failure instead of returning a session it already released.
 - TypeScript releases the iroh endpoint if its readiness loop cannot start. Closing a loop wakes the poller even when another step already consumed the loop’s readiness.
 - The browser WebRTC listener returns an accept slot if the channel fails to open within 30 seconds (`GLOWCAP_WEBRTC_ACCEPT_ESTABLISH_TIMEOUT_MS`). The Host records the timeout. A pending candidate send no longer delays handing an open session to the caller.

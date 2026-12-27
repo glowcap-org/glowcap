@@ -258,11 +258,11 @@ class _ReleaseRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _download(url: str, dest: pathlib.Path, *, max_bytes: int, user_agent: str) -> None:
+def _download(url: str, dest: pathlib.Path, *, max_bytes: int, stall_seconds: int, user_agent: str) -> None:
     _require_https(url)
     req = urllib.request.Request(url, headers={"User-Agent": user_agent})
     opener = urllib.request.build_opener(_ReleaseRedirectHandler())
-    with opener.open(req, timeout=60) as resp:
+    with opener.open(req, timeout=stall_seconds) as resp:
         length = resp.headers.get("Content-Length")
         if length is not None and int(length) > max_bytes:
             raise OSError(f"Content-Length {length} exceeds max_tarball_bytes {max_bytes}")
@@ -366,17 +366,30 @@ def _install(
     contract: dict, cache_lib: pathlib.Path, stage: pathlib.Path, tarball: str, url: str, sums_url: str
 ) -> None:
     user_agent = str(contract["user_agent"])
+    stall_seconds = int(contract["stall_seconds"])
     tarball_path = stage / tarball
     print(f"glowcap: downloading {url}", file=sys.stderr)
     try:
-        _download(url, tarball_path, max_bytes=int(contract["max_tarball_bytes"]), user_agent=user_agent)
+        _download(
+            url,
+            tarball_path,
+            max_bytes=int(contract["max_tarball_bytes"]),
+            stall_seconds=stall_seconds,
+            user_agent=user_agent,
+        )
     except (urllib.error.URLError, OSError) as err:
         _soft_fail(f"download failed: {url} ({err})")
         return
 
     sums_path = stage / "SHA256SUMS"
     try:
-        _download(sums_url, sums_path, max_bytes=int(contract["max_sums_bytes"]), user_agent=user_agent)
+        _download(
+            sums_url,
+            sums_path,
+            max_bytes=int(contract["max_sums_bytes"]),
+            stall_seconds=stall_seconds,
+            user_agent=user_agent,
+        )
     except (urllib.error.URLError, OSError) as err:
         _hard_fail(f"checksum required before extract: SHA256SUMS download failed ({err})")
     try:
