@@ -67,7 +67,8 @@ export const deployment = {
 	changeSteps: [
 		{
 			say: "Copy the saved configuration and note its version.",
-			note: "If it asks to overwrite target.json, say yes only if nobody needs the edit in that file.",
+			note:
+				"If it asks to overwrite target.json and someone needs the edit in that file, say no, move the file aside and run this again.",
 			command:
 				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
 		},

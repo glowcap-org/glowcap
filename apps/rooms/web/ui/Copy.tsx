@@ -18,7 +18,7 @@
 // here rather than at each caller, so no site can half-handle them and leave a
 // press unanswered.
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
@@ -106,6 +106,8 @@ type CopyFieldProps = {
 	text: string | null;
 	/** What this copies, named for a reader who cannot see the mark. */
 	label: string;
+	/** The same text drawn another way, where it must break in its own places. */
+	drawn?: ReactNode;
 	/** Names the text itself, for anything that reads what the field shows. */
 	id?: string;
 	/** One line, cut with an ellipsis, while the whole value remains on the
@@ -127,7 +129,7 @@ type CopyFieldProps = {
  * the text run to any length. The corner is held open by the field's own
  * padding, so a value that wraps to three lines stops short of the mark on
  * every one of them, and a value that fits on one sits beside it. */
-export function CopyField({ text, label, id, compact = true }: CopyFieldProps) {
+export function CopyField({ text, drawn, label, id, compact = true }: CopyFieldProps) {
 	const { copied, copy } = useCopy(text);
 	return (
 		<button
@@ -140,7 +142,7 @@ export function CopyField({ text, label, id, compact = true }: CopyFieldProps) {
 			disabled={text === null}
 			onClick={copy}
 		>
-			<span id={id} className="copy-field-text" translate="no">{text ?? "…"}</span>
+			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? "…"}</span>
 			<span className="copy-field-mark" aria-hidden="true">
 				<Icon name={copied ? "check" : "copy"} size={15} />
 			</span>

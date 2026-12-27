@@ -40,7 +40,8 @@ export class Held extends Component<Props> {
 		if (before.under) this.read = reading(section, scroll);
 		return {
 			top: section.getBoundingClientRect().top,
-			hold: this.read || section.contains(document.activeElement),
+			hold: this.read || (!before.under && reading(section, scroll)) ||
+				section.contains(document.activeElement),
 		};
 	}
 
@@ -51,10 +52,11 @@ export class Held extends Component<Props> {
 		if (stood.hold) scroll.scrollTop += section.getBoundingClientRect().top - stood.top;
 		const by = stood.top - section.getBoundingClientRect().top;
 		if (Math.abs(by) < 1 || still()) return;
-		// A page too short to hold them lets them travel up. Down would take them
-		// across the sections that just came back, so they arrive as those do.
-		if (stood.hold && by > 0) move(section, by, pace(by));
-		else fillIn(section, SECTION_ARRIVAL);
+		// A page too short to hold them lets them travel. Up, they go alone. Down,
+		// the sections that just came back go with them, so none is crossed.
+		if (!stood.hold) fillIn(section, SECTION_ARRIVAL);
+		else if (by > 0) move(section, by, pace(by));
+		else if (section.parentElement) move(section.parentElement, by, pace(by));
 	}
 
 	override render(): ReactNode {

@@ -424,8 +424,7 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
-/* The host's commands, one to a step. A command breaks at its spaces and
-   hyphens, and anywhere only when one word is wider than the field. */
+/* The host's commands, one to a step. */
 .deployment-change {
 	display: grid;
 	gap: var(--gap-section);
@@ -452,8 +451,11 @@
 /* The step in hand stays marked, for a reader sent to it by a press or coming
    back to it from the terminal. */
 .deployment-change .copy-field:focus {
-	border-color: color-mix(in srgb, var(--accent) 34%, var(--rule));
-	background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+	border-color: color-mix(in srgb, var(--accent) 50%, var(--rule));
+	background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+}
+.deployment-change .copy-field:focus .copy-field-mark {
+	opacity: 1;
 }
 /* The reply stands in the gap under its command. Over it, it would cover the
    end of the step on a phone. */
@@ -463,5 +465,7 @@
 }
 .deployment-change .copy-field-text {
 	word-break: normal;
-	overflow-wrap: anywhere;
+}
+.deployment-word {
+	white-space: nowrap;
 }
