@@ -63,11 +63,11 @@ export const deployment = {
 	change: "Change the configuration",
 	changeWhere:
 		"This page can restore what is saved. To save something different, the host administrator runs these commands on the host, in one terminal, from the deployment directory.",
+	copyCommand: (command: string) => `Copy ${command}`,
 	changeGuide: {
 		text: "Open the configuration guide",
 		href: "https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/web/deploy/configure.md",
 	},
-	copyCommand: (command: string) => `Copy ${command}`,
 	changeSteps: [
 		{
 			say: "Copy the saved configuration and note its version.",
