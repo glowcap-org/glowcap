@@ -16,13 +16,20 @@ type Stood = { top: number; hold: boolean };
 /** The opacity a section's own `data-arrival="fade"` starts from. */
 const SECTION_ARRIVAL = .65;
 
-/** Whether the page is scrolled to `section`: at least half of it shows. A
- * reader working in a terminal has neither pointer nor focus here, so where
- * the page stands is what says they are reading it. */
-function reading(section: Element, scroll: Element): boolean {
+/** How much of `part` shows in `scroll`, in pixels down the page. */
+function shown(part: Element, scroll: Element): number {
 	const view = scroll.getBoundingClientRect();
-	const { top, bottom, height } = section.getBoundingClientRect();
-	return scroll.scrollTop > 0 && Math.min(bottom, view.bottom) - Math.max(top, view.top) >= height / 2;
+	const { top, bottom } = part.getBoundingClientRect();
+	return Math.min(bottom, view.bottom) - Math.max(top, view.top);
+}
+
+/** Whether the page is scrolled to `section`: half of it shows, or half the
+ * view when the section is the taller. A reader working in a terminal has
+ * neither pointer nor focus here, so where the page stands is what says they
+ * are reading it. */
+function reading(section: Element, scroll: Element): boolean {
+	const least = Math.min(section.getBoundingClientRect().height, scroll.clientHeight) / 2;
+	return scroll.scrollTop > 0 && shown(section, scroll) >= least;
 }
 
 /** React gives only a class component the moment before it changes the page. */
@@ -40,11 +47,13 @@ export class Held extends Component<Props> {
 		// report that stays are left to the browser.
 		if ((before.under && this.props.under) || section == null || scroll == null) return null;
 		const here = reading(section, scroll);
+		// A pressed command keeps focus after its reader scrolls away from it.
+		const focused = document.activeElement;
 		if (before.under) this.read = here;
 		return {
 			top: section.getBoundingClientRect().top,
 			hold: here || (this.read && scroll.scrollHeight <= scroll.clientHeight) ||
-				section.contains(document.activeElement),
+				(focused != null && section.contains(focused) && shown(focused, scroll) > 0),
 		};
 	}
 

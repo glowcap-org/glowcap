@@ -68,7 +68,7 @@ export const deployment = {
 		{
 			say: "Copy the saved configuration and note its version.",
 			note:
-				"If it asks to overwrite target.json and someone needs the edit in that file, say no, move the file aside and run this again. If it prints an error, this version cannot read the saved file, and the configuration guide says how to upgrade it.",
+				"If it asks to overwrite target.json and someone needs the edit in that file, say no, move the file aside and run this again. If validate reports an error, this version cannot read the saved file. If there is no baseline.json, nothing is saved yet. The configuration guide covers both.",
 			command:
 				`cp -i baseline.json target.json && generation=$(${rooms} validate < target.json | cut -d '"' -f 4)`,
 		},

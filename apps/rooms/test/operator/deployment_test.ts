@@ -473,9 +473,12 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 	assertEquals(parseReport({ ...report, offers: { [key]: true } }), undefined);
 });
 
-Deno.test("each command the page gives the host is one the configuration guide gives", () => {
+Deno.test("each glowcap call the page gives the host is one the configuration guide gives", () => {
 	const guide = Deno.readTextFileSync(new URL("../../web/deploy/configure.md", import.meta.url));
+	// Whole lines of the guide's code blocks and whole spans of its prose, so a
+	// command that lost a flag matches nothing.
+	const given = new Set([...guide.split("\n"), ...guide.matchAll(/`([^`\n]+)`/g).map(([, span]) => span)]);
 	const calls = copy.changeSteps.flatMap(({ command }) => command.match(/glowcap [^|)]*[^|) ]/g) ?? []);
 	assertEquals(calls.length, copy.changeSteps.length);
-	for (const call of calls) assert(guide.includes(call), `the guide has no ${call}`);
+	for (const call of calls) assert(given.has(call), `the guide has no ${call}`);
 });
