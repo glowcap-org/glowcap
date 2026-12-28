@@ -118,6 +118,15 @@ test "TCP provider operation options inherit, override, validate, and survive li
     try std.testing.expectEqual(c.GLOWCAP_OK, table.finish_connect.?(attempt, &client, &client_fd, null));
     defer std.testing.expectEqual(c.GLOWCAP_OK, table.conn_close.?(table.ctx, client, null)) catch unreachable;
     try std.testing.expect(try keepaliveEnabled(client_fd));
+    if (@import("builtin").target.os.tag == .linux) {
+        const sys = std.posix.system;
+        // TCP_USER_TIMEOUT holds the idle time and every failed probe.
+        var window_ms: c_uint = 0;
+        var len: std.posix.socklen_t = @sizeOf(c_uint);
+        if (sys.getsockopt(client_fd, sys.IPPROTO.TCP, 18, @ptrCast(&window_ms), &len) != 0)
+            return error.GetSockOptFailed;
+        try std.testing.expectEqual(@as(c_uint, 60_000), window_ms);
+    }
 
     try std.testing.expectEqual(c.GLOWCAP_OK, table.listener_wait_acceptable.?(
         table.ctx,

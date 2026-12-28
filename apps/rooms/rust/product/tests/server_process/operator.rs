@@ -75,7 +75,9 @@ async fn scenario() {
 	assert_eq!(after.last().unwrap().as_i64(), Some(0));
 	let kept = Document::decode(&std::fs::read_to_string(temp.join(FILE)).unwrap()).unwrap();
 	assert!(kept.linked_rooms.as_slice().is_empty());
-	assert_eq!(kept.revoked_rooms.as_slice().len(), LINKS);
+	// A plain name whose link is down holds no place in the registry.
+	assert!(kept.revoked_rooms.as_slice().is_empty());
+	assert!(kept.fresh_generation.is_some());
 
 	// Separate Hosts give separate sessions; each has called the directory
 	// before the operator captures its inventory.

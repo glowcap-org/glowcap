@@ -4,6 +4,7 @@
 use super::*;
 use crate::server::document::Document;
 use alloc::vec::Vec;
+mod release;
 
 /// A kept document for a server with one linked room, a steward, a
 /// manager, and a managed room under it. The derivation vectors below are
@@ -345,7 +346,8 @@ fn subjects_follow_durable_names_and_a_link_revocation() {
 	assert!(!revoked.room_link_active("garden"));
 	assert!(!revoked.has_steward("Garden"));
 	assert_eq!(description(&revoked, "Garden"), Some("seedlings"));
-	assert_eq!(revoked.document().revoked_rooms.as_slice().len(), 2);
+	// With nothing left standing on the name, its place in the registry is free.
+	assert_eq!(revoked.document().revoked_rooms.as_slice().len(), 1);
 	assert_eq!(
 		revoked.with_room_link_revoked("nowhere").unwrap_err().code,
 		Some(FailureCode::NoSuchRoom)

@@ -58,11 +58,18 @@ export async function proveWorkspaceInventory(browser: Browser, port: number): P
 		await large.addInitScript(() => {
 			const names = Array.from({ length: 513 }, (_, i) => ({ name: `rooms-session-inventory-${i}`, version: 1 }));
 			Object.defineProperty(indexedDB, "databases", { value: () => Promise.resolve(names) });
+			const eraseDatabase = indexedDB.deleteDatabase.bind(indexedDB);
+			const erased: string[] = [];
+			Object.defineProperty(globalThis, "proofErased", { value: erased });
+			indexedDB.deleteDatabase = (name) => {
+				erased.push(name);
+				return eraseDatabase(name);
+			};
 		});
 		await large.goto(origin);
 		const choices = large.getByRole("radiogroup", { name: savedWorkspaceTitle });
 		await choices.waitFor();
-		if (await choices.getByRole("radio").count() !== 513) fail("the deletion limit hid saved workspaces");
+		if (await choices.getByRole("radio").count() !== 513) fail("the list hid saved workspaces");
 		// However many there are, the list scrolls inside a bounded box and the
 		// act under it stays in reach.
 		const box = await choices.boundingBox();
@@ -72,7 +79,16 @@ export async function proveWorkspaceInventory(browser: Browser, port: number): P
 		}
 		await large.evaluate(() => sessionStorage.setItem("rooms.delete-browser-data", "yes"));
 		await large.reload();
-		await large.getByText("Rooms database inventory exceeds its deletion budget", { exact: false }).waitFor();
+		// Deleting browser data reaches every one of them, however many.
+		await large.waitForFunction(() => Reflect.get(globalThis, "proofErased").includes("rooms-history"));
+		const erased = await large.evaluate(() =>
+			Reflect.get(globalThis, "proofErased").filter((name: string) => name.startsWith("rooms-session-inventory-"))
+				.length
+		);
+		if (erased !== 513) fail(`deleting browser data erased ${erased} of 513 saved workspaces`);
+		if (await large.locator(".session-setup-inner > .said[data-kind=failure]").count() !== 0) {
+			fail("deleting 513 saved workspaces showed a failure");
+		}
 	} finally {
 		await context.close();
 	}

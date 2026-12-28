@@ -47,7 +47,8 @@ typedef struct GlowcapTcpConn GlowcapTcpConn;
    glowcap_tcp_listener_release. */
 typedef struct GlowcapTcpListener GlowcapTcpListener;
 /* Per-stream TCP policy. A zeroed value disables keepalive. Otherwise
-   every field is required and positive. */
+   every field is required and positive. On Linux the same window also
+   ends a stream whose sent data stays unacknowledged. */
 typedef struct GlowcapTcpStreamOptions {
   uint32_t keepalive_idle_sec;
   uint32_t keepalive_interval_sec;

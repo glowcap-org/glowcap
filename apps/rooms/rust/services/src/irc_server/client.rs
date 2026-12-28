@@ -1,50 +1,24 @@
-use super::{channels::Channel, direct::Directs, output::Output, peer::Context};
+use super::{channels::Channel, direct::Directs, input::Input, output::Output, peer::Context};
 use crate::irc::socket::Writer;
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use glowcap::{ConnectOptions, PendingWork, Runtime, RuntimeConfig, Session, iroh, tcp};
 use rooms_application::room::subject::{self, Subject};
 use rooms_application::server::irc::{
 	clients,
-	protocol::{self, LineReader, Message, fold},
+	protocol::{self, Message, fold},
 	registration::{NICK_MAX, validate_nick},
 };
 use rooms_glowcap::client::{Client, directory::Directory};
 use rooms_platform::HostPlatform;
-use std::{
-	collections::{BTreeMap, VecDeque},
-	rc::Rc,
-	time::Duration,
-};
+use std::{collections::BTreeMap, rc::Rc, time::Duration};
 use tokio::{
-	io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+	io::{AsyncRead, AsyncWrite, AsyncWriteExt},
 	sync::watch,
 };
 /// Directory pages one IRC `LIST` reads, each at most `directory::MAX_ROWS` rooms.
 const MAX_LIST_PAGES: usize = 64;
 pub(super) trait Stream: AsyncRead + AsyncWrite + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Unpin> Stream for T {}
-struct Input<R> {
-	reader: R,
-	framing: LineReader,
-	pending: VecDeque<Message>,
-}
-impl<R: AsyncRead + Unpin> Input<R> {
-	async fn next(&mut self) -> Result<Option<Message>, String> {
-		loop {
-			if let Some(message) = self.pending.pop_front() {
-				return Ok(Some(message));
-			}
-			let mut bytes = [0u8; 4096];
-			let size = self.reader.read(&mut bytes).await.map_err(|e| e.to_string())?;
-			if size == 0 {
-				self.framing.end().map_err(|e| e.to_string())?;
-				return Ok(None);
-			}
-			self.pending
-				.extend(self.framing.feed(&bytes[..size]).map_err(|e| e.to_string())?);
-		}
-	}
-}
 pub(super) async fn run(
 	stream: Box<dyn Stream>,
 	context: Rc<Context>,
@@ -64,11 +38,7 @@ pub(super) async fn run(
 		directs: None,
 		channels: BTreeMap::new(),
 	};
-	let mut input = Input {
-		reader: read,
-		framing: LineReader::default(),
-		pending: VecDeque::new(),
-	};
+	let mut input = Input::new(read);
 	let mut pumping = tokio::task::JoinSet::new();
 	let (finished, finish) = tokio::sync::oneshot::channel();
 	let (close, closing) = tokio::sync::oneshot::channel();
@@ -140,7 +110,12 @@ impl ClientState {
 					Err(error) => return (Err(error), None),
 				};
 				let result = async {
-					while let Some(message) = input.next().await? {
+					loop {
+						let output = registered.output.clone();
+						let ping = || async move { output.send("PING", &[output.server.as_str()], None).await };
+						let Some(message) = input.next_live(ping).await? else {
+							break;
+						};
 						if registered.command(message).await? {
 							break;
 						}
@@ -365,6 +340,8 @@ impl Registered {
 					)
 					.await?
 			}
+			// The answer to this server's own PING. Hearing it was the point.
+			"PONG" => {}
 			"NICK" => {
 				output
 					.numeric(

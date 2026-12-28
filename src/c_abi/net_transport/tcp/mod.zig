@@ -62,7 +62,8 @@ pub const GlowcapTcpConn = opaque {};
 pub const GlowcapTcpListener = opaque {};
 /// Per-stream TCP policy. All-zero disables keepalive. Otherwise all three
 /// fields must be positive. A null operation pointer inherits the provider
-/// default, while an explicit all-zero value overrides it off.
+/// default, while an explicit all-zero value overrides it off. On Linux the
+/// same window also ends a stream whose sent data stays unacknowledged.
 pub const GlowcapTcpStreamOptions = runtime.GlowcapTcpStreamOptions;
 /// Defaults inherited by every connection this netlayer dials or accepts.
 pub const GlowcapTcpConfig = extern struct {

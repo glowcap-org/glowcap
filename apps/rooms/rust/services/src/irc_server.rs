@@ -6,6 +6,7 @@ mod config;
 mod direct;
 mod failure;
 mod inboxes;
+mod input;
 mod names;
 mod notice;
 mod output;

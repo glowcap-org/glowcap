@@ -48,6 +48,12 @@ impl Authority {
 			));
 		}
 		let mut next = self.clone();
+		if let Some(fresh) = self.fresh
+			&& !self.linked.contains_key(&key)
+			&& !self.revoked.contains_key(&key)
+		{
+			next.generations.insert(key.clone(), fresh);
+		}
 		if !next.linked.contains_key(&key) && next.revoked.contains_key(&key) {
 			let generation = self.room_link_generation(name) + 1;
 			if generation > MAX_SAFE {
@@ -60,7 +66,7 @@ impl Authority {
 		}
 		next.linked.insert(key.clone(), name.into());
 		if steward && !next.has_steward(name) {
-			let generation = next.stewards.get(&key).map_or(self.floor, |row| row.generation) + 1;
+			let generation = next.stewards.get(&key).map_or(self.unissued(), |row| row.generation) + 1;
 			if generation > MAX_SAFE {
 				return Err(Refusal::plain(format!(
 					"room \"{name}\" has exhausted stewardship generations"
@@ -76,7 +82,7 @@ impl Authority {
 			);
 		}
 		if manager && !next.has_manager(name) {
-			let generation = next.managers.get(&key).map_or(self.floor, |row| row.generation) + 1;
+			let generation = next.managers.get(&key).map_or(self.unissued(), |row| row.generation) + 1;
 			if generation > MAX_SAFE {
 				return Err(Refusal::plain(format!("room \"{name}\" exhausted manager generations")));
 			}
@@ -162,11 +168,12 @@ impl Authority {
 		}
 		Ok(Some(Self::admitted(next)?))
 	}
-	/// Tombstone the current room publication generation. The name stays in
-	/// the bounded registry until a later issue advances its generation.
+	/// Take down the current room link. The name keeps its place in the
+	/// bounded registry only while something still stands on it.
 	pub fn with_room_link_revoked(&self, name: &str) -> Result<Self, Refusal> {
 		let mut next = self.clone();
 		next.revoke_room_link(name)?;
+		next.release_if_bare(name);
 		Self::admitted(next)
 	}
 	/// Invalidate the issued steward generation. Answers the next generation.
@@ -178,7 +185,50 @@ impl Authority {
 	pub fn with_manager_revoked(&self, name: &str) -> Result<(Self, u64), Refusal> {
 		let mut next = self.clone();
 		let generation = next.revoke_manager(name)?;
+		next.release_if_bare(name);
 		Ok((Self::admitted(next)?, generation))
+	}
+	/// The highest generation a link under `key` was minted from, or `None`
+	/// when the name holds no row. A managed room's generation mints no link.
+	/// It dates the public entrance, and it starts again with the room.
+	fn highest_held(&self, key: &str) -> Option<u64> {
+		let link = (self.linked.contains_key(key) || self.revoked.contains_key(key))
+			.then(|| self.generations.get(key).copied().unwrap_or(self.floor));
+		let issues = [self.stewards.get(key), self.managers.get(key)];
+		let issued = issues.into_iter().flatten().map(|row| row.generation);
+		let managed = self.managed.contains_key(key).then_some(self.floor);
+		link.into_iter().chain(issued).chain(managed).max()
+	}
+	/// Drop every row under `key`, whose highest generation is `highest`, and
+	/// move the fresh generation above it. The name comes back as a new one,
+	/// and no link minted for it afterward repeats one minted before.
+	fn release(&mut self, key: &str, highest: u64) {
+		self.fresh = Some(self.unissued().max(highest + 1));
+		self.linked.remove(key);
+		self.revoked.remove(key);
+		self.generations.remove(key);
+		self.stewards.remove(key);
+		self.managers.remove(key);
+		if self.managed.remove(key).is_some() {
+			self.refile_managed();
+		}
+	}
+	/// Release a name whose rows are only counters: its link is down, it
+	/// issues no manager, and it files no managed room. A recovery key keeps
+	/// its revoked link, which says the holder of the key makes the next one.
+	/// A name at the last generation keeps its rows.
+	fn release_if_bare(&mut self, name: &str) {
+		let key = fold(name);
+		let stands = self.linked.contains_key(&key)
+			|| self.has_manager(name)
+			|| self.managed.contains_key(&key)
+			|| RecoveryKey::accepts(name);
+		if !stands
+			&& let Some(highest) = self.highest_held(&key)
+			&& highest < MAX_SAFE
+		{
+			self.release(&key, highest);
+		}
 	}
 	/// The revocations below change rows without validating, so a caller that
 	/// composes several admits the whole successor once. A step between them
@@ -246,37 +296,23 @@ impl Authority {
 		);
 		Ok(generation)
 	}
-	/// Forget the room `name`: take down its room link, revoke its issued
-	/// moderator and manager links, drop its managed record and subject, and
-	/// free its name. The room link's generation counter stays and feeds the
-	/// derivation of every later link, so nothing minted after this repeats a
-	/// revoked link. `None` when this server holds nothing under the name.
-	/// Only the whole successor is validated.
+	/// Forget the room `name`: its room link, its moderator and manager
+	/// links, its managed record, and its subject all go, and its place in the
+	/// bounded registry is free. The fresh generation moves above every
+	/// generation the name carried, so nothing minted after this repeats a
+	/// link minted before. `None` when this server holds nothing under the
+	/// name.
 	pub fn with_room_forgotten(&self, name: &str) -> Result<Option<Self>, Refusal> {
 		let key = fold(name);
 		let mut next = self.clone();
-		let mut changed = false;
-		if next.linked.contains_key(&key) {
-			next.revoke_room_link(name)?;
-			changed = true;
-		}
-		if next.has_steward(name) {
-			next.revoke_steward(name)?;
-			changed = true;
-		}
-		if next.has_manager(name) {
-			next.revoke_manager(name)?;
-			changed = true;
-		}
-		if next.managed.remove(&key).is_some() {
-			next.refile_managed();
-			changed = true;
-		}
-		if next.subjects.remove(&key).is_some() {
-			changed = true;
-		}
-		if !changed {
-			return Ok(None);
+		let described = next.subjects.remove(&key).is_some();
+		match next.highest_held(&key) {
+			None if !described => return Ok(None),
+			None => {}
+			Some(MAX_SAFE) => {
+				return Err(Refusal::plain(format!("room \"{name}\" has exhausted its generations")));
+			}
+			Some(highest) => next.release(&key, highest),
 		}
 		Ok(Some(Self::admitted(next)?))
 	}
@@ -291,13 +327,14 @@ impl Authority {
 		let highest = (self.generations.values().copied())
 			.chain(issues.map(|row| row.generation))
 			.chain(self.managed.values().map(|room| room.generation))
-			.fold(self.floor, u64::max);
+			.fold(self.unissued(), u64::max);
 		if highest == MAX_SAFE {
 			return Err(Refusal::plain("this server has exhausted its generations"));
 		}
 		let mut next = self.clone();
 		next.secret = secret;
 		next.floor = highest + 1;
+		next.fresh = None;
 		next.linked.clear();
 		next.revoked.clear();
 		next.generations.clear();

@@ -1,5 +1,5 @@
 use super::config::{Config, DirectListener};
-use glowcap::{Host, ListenerIdentity, Locator, Runtime, RuntimeConfig, iroh, tcp};
+use glowcap::{Host, Locator, Runtime, RuntimeConfig, iroh, tcp};
 use rooms_platform::serving::{self, Listener, Transport};
 use std::{rc::Rc, sync::Arc};
 use tokio_rustls::{
@@ -59,11 +59,7 @@ pub(super) async fn open(config: &Config, host: &Host) -> Result<(Listener, Loca
 			announce,
 			port,
 		} => {
-			let options = tcp::ListenOptions {
-				identity: ListenerIdentity::Host(host.clone()),
-				advertised_host: announce.clone(),
-				..Default::default()
-			};
+			let options = serving::tcp_listen_options(host, announce.clone());
 			let server = if *noise {
 				tcp::noise::listen(bind, *port, options).await
 			} else {
