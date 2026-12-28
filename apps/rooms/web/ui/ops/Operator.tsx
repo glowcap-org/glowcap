@@ -210,6 +210,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState }) {
 				selection={state.selection}
 				search={state.search}
 				referenceKind={state.referenceKind}
+				lists={state}
 				onSettled={setSearchSettled}
 			/>
 			<OperatorInventory id="operatorRoomLinks" category="links" words={WORDS.links} {...inventory}>

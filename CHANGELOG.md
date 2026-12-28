@@ -189,6 +189,7 @@ Releases before 0.1.10 are in the
 - A part of the Rooms page whose download failed loads when you choose **Try again**. Before, only reloading the page recovered it. Its card says the download failed in plain words, and the operations links in the top bar and every other part missing that download come back with it.
 - On the Rooms Operator page, a kind of retained reference and a search wait for each other, so neither takes the other off the page. The IRC page marks the connection the gateway says it opened, named as it was first opened. A bridge form keeps each cleared secret's notice until that field is typed in again.
 - A Rooms Operator search that another read of the same lists took over is refused when that read is, so the box offers Try again in place of waiting on rows that never came.
+- A Rooms Operator search that another read of the same lists took over ends when that read does, without waiting for its own, and a refusal in the search box goes when fresh rows for that search arrive. A directory that refuses to be followed is said in one notice, and again when it still refuses after an answer or new rows.
 - A Rooms conversation opened from one whose message log had broken returns to the place it was last read, where it used to open at its oldest line.
 - A bulk question on the Rooms Operator page closes when its rows are gone.
 - The Rooms Deployment page says why the directory refused its report.

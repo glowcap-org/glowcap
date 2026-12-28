@@ -14,14 +14,16 @@ function directory() {
 	const waits: { ms: number; done(): void }[] = [];
 	const at = {
 		held: null as string | null,
+		selection: "first",
 		next: null as string | null,
 		rereads: 0,
+		refusals: 0,
 		now: 0,
 		seen: true,
 		back: () => {},
 	};
 	const live = followOperatorLists({
-		held: () => at.held,
+		held: () => at.held == null ? null : { selection: at.selection, revision: at.held },
 		changedSince: (since) =>
 			new Promise((answer, refuse) => {
 				asks.push({ since, answer, refuse });
@@ -31,6 +33,12 @@ function directory() {
 			if (at.next != null) at.held = at.next;
 			at.next = null;
 			return Promise.resolve();
+		},
+		// A link that ended has its own notice.
+		refused: (error) => {
+			if (error instanceof Error && error.message === "link ended") return false;
+			at.refusals += 1;
+			return true;
 		},
 	}, {
 		now: () => at.now,
@@ -158,4 +166,58 @@ Deno.test("lists shown during a wait are followed at once", async () => {
 	waits[1].done();
 	await settled();
 	assertEquals(asks.length, 3, "a wait that lists ended asked again when its time came");
+});
+
+Deno.test("a refusal the directory repeats is said once, until an answer or new lists", async () => {
+	const { asks, waits, at, live } = directory();
+	at.held = "1";
+	const close = live.open();
+	/** Refuses the ask held, then lets the wait after it pass. */
+	const refuse = async (reason: string) => {
+		asks[asks.length - 1].refuse(new Error(reason));
+		await settled();
+		waits[waits.length - 1].done();
+		await settled();
+	};
+	await refuse("busy");
+	await refuse("busy");
+	assertEquals(at.refusals, 1, "a repeated refusal was said again");
+	at.now += OPERATOR_LIVE_RETRY_MS;
+	asks[asks.length - 1].answer(null);
+	await settled();
+	await refuse("busy");
+	assertEquals(at.refusals, 2, "a refusal after an answer went unsaid");
+	at.now += OPERATOR_LIVE_RETRY_MS;
+	asks[asks.length - 1].answer(null);
+	await settled();
+	// A link that ended is not the directory refusing, so the refusal after it is said.
+	await refuse("link ended");
+	await refuse("busy");
+	assertEquals(at.refusals, 3, "a lost link hid the refusal after it");
+	// The ask held is for lists since replaced, so its refusal does not speak for the new ones.
+	at.held = "9";
+	live.arm();
+	await settled();
+	await refuse("busy");
+	assertEquals(at.refusals, 3, "an ask for lists since replaced said its refusal");
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "new lists did not let their refusal be said");
+	// A page back in view and a reader opening the lists show no new lists.
+	at.back();
+	await refuse("busy");
+	live.open()();
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "lists opened or seen again repeated their refusal");
+	at.held = "10";
+	live.arm();
+	await settled();
+	await refuse("busy");
+	// Another directory's lists at the same revision are other lists.
+	at.selection = "second";
+	live.arm();
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "an ask of the directory left said its refusal");
+	close();
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "lists no reader has open said a refusal");
 });

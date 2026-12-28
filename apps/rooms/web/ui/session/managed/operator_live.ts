@@ -10,15 +10,25 @@ export const OPERATOR_LIVE_GAP_MS = 3_000;
  * the directory is asked again. Lists shown meanwhile end the wait. */
 export const OPERATOR_LIVE_RETRY_MS = 10_000;
 
+export interface OperatorListsHeld {
+	selection: string;
+	revision: string;
+}
+
 export interface OperatorLiveDirectory {
-	/** The revision of the lists shown, or null when none are. */
-	held(): string | null;
+	/** The lists shown, as the selection that returned them and their
+	 * revision, or null when none are. */
+	held(): OperatorListsHeld | null;
 	/** The revision the lists moved to past `revision`, or null when they
 	 * stood for as long as the directory holds an ask. */
 	changedSince(revision: string): Promise<string | null>;
 	/** Reads the lists again and settles once that read has. A refusal is
 	 * its reader's to see and never this promise's. */
 	reread(): Promise<void>;
+	/** Says that the directory refused to be followed, and answers whether
+	 * it said so. A refusal that was said is not said again until an ask is
+	 * answered or lists are shown. */
+	refused(error: unknown): boolean;
 }
 
 const CLOCK = {
@@ -43,6 +53,7 @@ export function followOperatorLists(
 	let readers = 0;
 	let following = false;
 	let reread = -Infinity;
+	let refusing = false;
 	let shown = () => {};
 	/** Waits out a retry, or until lists are shown. */
 	const retry = () => Promise.race([clock.wait(OPERATOR_LIVE_RETRY_MS), new Promise<void>((done) => shown = done)]);
@@ -50,12 +61,21 @@ export function followOperatorLists(
 	const wanted = () => followed() ? directory.held() : null;
 	async function follow(): Promise<void> {
 		try {
-			for (let revision = wanted(); revision != null; revision = wanted()) {
+			for (let lists = wanted(); lists != null; lists = wanted()) {
+				const { selection, revision } = lists;
+				/** Whether the lists asked about are still the ones followed. */
+				const still = () => {
+					const now = wanted();
+					return now != null && now.selection === selection && now.revision === revision;
+				};
 				let moved: string | null;
 				const asked = clock.now();
 				try {
 					moved = await directory.changedSince(revision);
-				} catch {
+					refusing = false;
+				} catch (error) {
+					// A refusal about lists since replaced or closed is not said.
+					if (!refusing && still()) refusing = directory.refused(error);
 					// An ask over a link that ended waits for the next link, so a
 					// refusal of any kind is asked again after the same wait.
 					await retry();
@@ -65,31 +85,35 @@ export function followOperatorLists(
 				// sooner is asked no faster than a refusing one.
 				if (moved == null && clock.now() - asked < OPERATOR_LIVE_GAP_MS) await retry();
 				// Lists read since the ask are followed from their own revision.
-				if (moved == null || wanted() !== revision) continue;
+				if (moved == null || !still()) continue;
 				const due = reread + OPERATOR_LIVE_GAP_MS - clock.now();
 				if (due > 0) await clock.wait(due);
-				if (wanted() !== revision) continue;
+				if (!still()) continue;
 				await directory.reread();
 				reread = clock.now();
-				if (wanted() === revision) await retry();
+				if (still()) await retry();
 			}
 		} finally {
 			following = false;
 		}
 	}
-	function arm(): void {
+	/** Asks now, when no ask is held and lists are followed. */
+	function resume(): void {
 		shown();
 		if (following || wanted() == null) return;
 		following = true;
 		void follow();
 	}
 	return {
-		arm,
+		arm() {
+			refusing = false;
+			resume();
+		},
 		followed,
 		open() {
 			readers += 1;
-			const unseen = clock.onSeen(arm);
-			arm();
+			const unseen = clock.onSeen(resume);
+			resume();
 			return () => {
 				readers -= 1;
 				unseen();
