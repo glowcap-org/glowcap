@@ -276,6 +276,23 @@ mod tests {
 		assert_eq!(owned_name(&rooms, &authority, "nowhere"), None);
 	}
 
+	/// A public room nobody is in keeps its subject, which is one of a bounded
+	/// number. Its row is how an operator forgets it.
+	#[test]
+	fn a_subject_with_no_room_or_link_has_a_row_and_is_forgotten_through_it() {
+		let kept = Authority::read(&Document::decode(KEPT).unwrap()).unwrap();
+		let subject = crate::room::subject::Subject::new("left behind".into(), None).unwrap();
+		let authority = kept.with_subject("Empty", &subject).unwrap().unwrap();
+		let rooms = Rooms::<u8, u8>::new(None, crate::files::FileLimits::default());
+		let rows = stewardship_rows(&rooms, &authority, |_, _| None);
+		assert_eq!(rows.len(), 4);
+		assert_eq!(owned_name(&rooms, &authority, "EMPTY").as_deref(), Some("Empty"));
+		let forgotten = authority.with_room_forgotten("Empty").unwrap().unwrap();
+		assert_eq!(forgotten.subject("Empty"), None);
+		assert_eq!(stewardship_rows(&rooms, &forgotten, |_, _| None).len(), 3);
+		assert_eq!(owned_name(&rooms, &forgotten, "Empty"), None);
+	}
+
 	#[test]
 	fn a_manager_with_no_members_link_or_steward_still_has_a_row() {
 		let authority = Authority::read(&Document::decode(KEPT).unwrap()).unwrap();

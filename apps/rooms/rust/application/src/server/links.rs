@@ -363,8 +363,9 @@ impl Authority {
 		self.managed.get(&fold(id))
 	}
 	/// Every name this server holds something under: a published room link,
-	/// an issued moderator or manager link, or a managed room record. The
-	/// operator's room list and its verbs read this one set.
+	/// an issued moderator or manager link, a managed room record, or a
+	/// remembered subject. The operator's room list and its verbs read this
+	/// one set, so whatever fills a bounded table here can be forgotten.
 	pub fn owned_names(&self) -> impl Iterator<Item = &str> {
 		self.linked_rooms()
 			.chain(
@@ -378,6 +379,7 @@ impl Authority {
 					.map(|issue| issue.name.as_str()),
 			)
 			.chain(self.managed_rooms().map(|managed| managed.id.as_str()))
+			.chain(self.subjects.values().map(|(name, _)| name.as_str()))
 	}
 	/// The owned name `asked` names, folded the way links are filed.
 	pub fn owned_name(&self, asked: &str) -> Option<&str> {
@@ -399,6 +401,7 @@ impl Authority {
 					.map(|row| row.name.as_str())
 			})
 			.or_else(|| self.managed.get(&key).map(|room| room.id.as_str()))
+			.or_else(|| self.subjects.get(&key).map(|(name, _)| name.as_str()))
 	}
 	pub fn managed_room_id_for_name(&self, name: &str) -> Option<&str> {
 		self.managed_by_name.get(&fold(name)).map(String::as_str)
