@@ -417,13 +417,13 @@ int32_t glowcap_loam_collect_after(GlowcapLoamAttachment *raw, uint64_t baseline
 int32_t glowcap_loam_collect_stop(GlowcapLoamAttachment *raw);
 /* Report 1 when a collection cycle is in progress and 0 when none is. */
 int32_t glowcap_loam_store_collecting(GlowcapLoamStore *raw, uint32_t *out_collecting);
-/* After the startup transaction retires, report 0=completed plan, 1=known abort, 2=indeterminate write. Recovery refuses indeterminate or aborted outcomes and preserves its barrier. Only successful installation permits exposing provisional resource names. */
+/* After the startup transaction retires, report 0=completed plan, 1=known abort, 2=indeterminate write, 3=a write the database aborted for lack of room, returned like a known abort. Recovery admits only 0 and 1, refuses indeterminate or aborted outcomes and preserves its barrier. Only successful installation permits exposing provisional resource names. */
 int32_t glowcap_loam_store_finish(GlowcapLoamStore *raw, uint32_t recovery, uint32_t outcome);
 /* Report 0=read, 1=write, 2=name lookup, 3=recovery. Only writes need a readwrite transaction; recovery observes committed metadata. */
 int32_t glowcap_loam_work_kind(GlowcapLoamWork *raw, uint32_t *out_kind);
 /* Evaluate a submitted effect through transaction-local KV callbacks. Returned rows remain valid until the next callback; put/remove synchronously consume key/value bytes. Only get and next may return WOULD_BLOCK, preserving emitted writes in the same transaction. Other failures require abort and terminal finish. Callbacks cannot reenter or retire this Loam owner. Successful evaluation retains a plan until the terminal event; it does not install or retire work. */
 int32_t glowcap_loam_work_plan(GlowcapLoamWork *raw, GlowcapLoamKvFn callback, void *context);
-/* After physical database retirement, report 0=completed plan, 1=known abort, 2=indeterminate write. Then complete and release work on the Host thread. Only writes admit an indeterminate outcome. Duplicate retirement refuses. */
+/* After physical database retirement, report 0=completed plan, 1=known abort, 2=indeterminate write, 3=a write the database aborted for lack of room, which settles as StorageCapacity. Then complete and release work on the Host thread. Only writes admit outcomes 2 and 3. Duplicate retirement refuses. */
 int32_t glowcap_loam_work_finish(GlowcapLoamWork *raw, uint32_t outcome);
 /* Restore a rooted endpoint from adapter-owned transaction-local rows. WOULD_BLOCK means a row is missing, or the resident cache has no free slot until a lease or a read in flight is released. Any call while one of the Store's commits is in flight returns GLOWCAP_LOAM_ERR_STALE_COMPLETION. Retry after that work completes. The adapter retains the returned Host occurrence until the read transaction terminates and releases it on abort. Trusted persisted names never bypass endpoint validation. */
 int32_t glowcap_loam_restore_plan(GlowcapLoamAttachment *raw, const GlowcapLoamObject *object, GlowcapLoamKvFn callback, void *context, GlowcapReference *out_ref);

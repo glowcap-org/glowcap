@@ -157,7 +157,7 @@ impl Storage {
 					.map_err(js_error)?
 					.as_f64()
 					.ok_or_else(|| invalid("invalid browser transaction outcome"))?;
-				if outcome != 0.0 && outcome != 1.0 && outcome != 2.0 {
+				if outcome != 0.0 && outcome != 1.0 && outcome != 2.0 && !(write && outcome == 3.0) {
 					return Err(invalid("invalid browser transaction outcome"));
 				}
 				let error = Reflect::get(&result, &"error".into())
@@ -480,7 +480,7 @@ pub(super) async fn startup(inner: &Rc<StoreInner>, recovery: bool) -> Result<()
 		})
 		.await;
 	let mut rc = unsafe { ffi::glowcap_loam_store_finish(store, u32::from(recovery), terminal.outcome) };
-	if !recovery && terminal.outcome == 1 && rc == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION {
+	if !recovery && matches!(terminal.outcome, 1 | 3) && rc == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION {
 		// The database refused before evaluation prepared a write. Retire
 		// the still-unsubmitted staging through its ordinary abort boundary.
 		check(unsafe { ffi::glowcap_loam_store_abort(store) })?;

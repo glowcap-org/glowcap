@@ -31,7 +31,7 @@ export async function checkSessionGraph(page) {
 					release = resolve;
 				}),
 				retired(terminal) {
-					if (terminal.outcome !== (applied ? 0 : 1)) throw new Error("unexpected physical graph outcome");
+					if (terminal.outcome !== (applied ? 0 : 3)) throw new Error("unexpected physical graph outcome");
 					masked++;
 					this.phase = "unknown";
 				},
