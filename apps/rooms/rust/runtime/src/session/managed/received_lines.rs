@@ -4,9 +4,63 @@ use super::{InboxOrigin, Membership, Session, inbox, supervision};
 use glowcap::{Behavior, Ref, Result, loam};
 use rooms_application::room::message::LineId;
 use rooms_glowcap::client::{Deadline, Tasks};
-use std::rc::{Rc, Weak};
+use std::{
+	collections::BTreeMap,
+	rc::{Rc, Weak},
+};
 mod memory;
 pub use memory::{LineMemory, LineResize};
+
+/// The most received direct lines a session keeps open to their authors'
+/// edits and withdrawals. A line past it retires the oldest.
+pub const EDITABLE_LINES: usize = 256;
+/// The window's share of the line budget. The rest covers lines that are
+/// still retiring and lines a refile grows.
+const EDITABLE_BYTES: usize = memory::MAX_BYTES / 2;
+
+/// The received direct lines their authors can still change, oldest first.
+/// Keeping a line never fails: the oldest give up their place, so a session
+/// goes on receiving for as long as it runs.
+pub(super) struct Window<P: Tasks> {
+	lines: BTreeMap<u64, Rc<ReceivedLine<P>>>,
+	bytes: usize,
+}
+impl<P: Tasks> Default for Window<P> {
+	fn default() -> Self {
+		Self {
+			lines: BTreeMap::new(),
+			bytes: 0,
+		}
+	}
+}
+impl<P: Tasks> Window<P> {
+	pub(super) fn keep(&mut self, line: Rc<ReceivedLine<P>>) {
+		self.bytes += line.charged;
+		if let Some(replaced) = self.lines.insert(line.id.get(), line) {
+			self.release(&replaced);
+		}
+		while self.lines.len() > EDITABLE_LINES || (self.bytes > EDITABLE_BYTES && self.lines.len() > 1) {
+			let Some((_, oldest)) = self.lines.pop_first() else {
+				return;
+			};
+			self.release(&oldest);
+		}
+	}
+	pub(super) fn withdraw(&mut self, id: u64) {
+		if let Some(line) = self.lines.remove(&id) {
+			self.release(&line);
+		}
+	}
+	pub(super) fn close(&mut self) {
+		for line in std::mem::take(&mut self.lines).into_values() {
+			self.release(&line);
+		}
+	}
+	fn release(&mut self, line: &ReceivedLine<P>) {
+		self.bytes -= line.charged;
+		line.retire();
+	}
+}
 
 pub struct LineReceiver<P: Tasks + Deadline + Clone + 'static>(Weak<super::State<P>>);
 impl<P: Tasks + Deadline + Clone + 'static> LineReceiver<P> {
@@ -29,6 +83,8 @@ pub struct ReceivedLine<P: Tasks> {
 	id: LineId,
 	reference: Ref,
 	lifetime: Membership<P>,
+	/// What the line was charged when it was received.
+	charged: usize,
 }
 impl<P: Tasks> ReceivedLine<P> {
 	pub fn id(&self) -> LineId {
@@ -70,6 +126,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			retained_bytes,
 			size_of::<ReceivedLine<P>>(),
 		)?;
+		let charged = charge.bytes();
 		let mut behavior = build(id, charge.clone()).map_err(loam::refusal)?;
 		let mut inbox = inbox::open_line(
 			&self.state.writer.host,
@@ -110,6 +167,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			id,
 			reference,
 			lifetime,
+			charged,
 		})
 	}
 	pub async fn close_received_lines(&self) -> core::result::Result<(), crate::Error> {

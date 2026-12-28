@@ -15,7 +15,7 @@ use rooms_application::{content::session::custody, failure::FailureCode, room::a
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{
 	cell::{Cell, RefCell},
-	collections::{BTreeMap, VecDeque},
+	collections::VecDeque,
 	rc::{Rc, Weak},
 };
 use tokio::sync::Notify;
@@ -165,7 +165,7 @@ impl<P: Tasks> PreparedEvent<P> {
 			.next
 			.set(id.checked_add(1).expect("synchronously admitted event identity"));
 		if let Some(line) = &self.event.line {
-			activity.lines.borrow_mut().insert(line.id().get(), line.clone());
+			activity.lines.borrow_mut().keep(line.clone());
 		}
 		if self
 			.event
@@ -190,7 +190,8 @@ impl<P: Tasks> PreparedEvent<P> {
 	}
 }
 /// Backlog and direct-line lifetime have separate budgets. Display eviction
-/// cannot retire an editable direct line. Withdrawal and session close do.
+/// cannot retire an editable direct line. Withdrawal, session close and the
+/// line window do.
 pub struct Activity<P: Tasks> {
 	room_offers: std::cell::OnceCell<tokio::sync::broadcast::Sender<(u64, Rc<Event<P>>)>>,
 	host: glowcap::Host,
@@ -201,7 +202,7 @@ pub struct Activity<P: Tasks> {
 	bytes: Rc<Cell<usize>>,
 	next: Cell<u64>,
 	incarnation: Cell<Option<loam::LiveIncarnation>>,
-	lines: RefCell<BTreeMap<u64, Rc<ReceivedLine<P>>>>,
+	lines: RefCell<super::received_lines::Window<P>>,
 	closed: Cell<bool>,
 	changed: Rc<Notify>,
 	reads: Rc<super::deferred::Waits<P>>,
@@ -245,9 +246,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 			.get()
 			.checked_add(1)
 			.ok_or("Session activity tokens exhausted")?;
-		if event.line.is_some() && self.lines.borrow().len() == MAX_EVENTS {
-			return Err("Direct line custody is full".into());
-		}
 		let mut entries = self.entries.borrow_mut();
 		while bytes > MAX_BYTES - self.bytes.get() {
 			if !evict {
@@ -360,9 +358,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 			.ok_or_else(|| loam::refusal("activity token has expired"))
 	}
 	fn withdraw(&self, id: u64) {
-		if let Some(line) = self.lines.borrow_mut().remove(&id) {
-			line.retire();
-		}
+		self.lines.borrow_mut().withdraw(id);
 	}
 }
 impl<P: Tasks + Deadline + Clone + 'static> PreparedEvent<P> {
@@ -426,10 +422,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 		}
 		self.reader.borrow_mut().take();
 		self.entries.borrow_mut().clear();
-		for line in self.lines.borrow_mut().values() {
-			line.retire();
-		}
-		self.lines.borrow_mut().clear();
+		self.lines.borrow_mut().close();
 		match self.failure.borrow_mut().take() {
 			Some(error) => Err(error),
 			None => Ok(()),

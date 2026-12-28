@@ -187,6 +187,21 @@ pub(super) async fn run() {
 						platform.clone(),
 						std::num::NonZeroUsize::new(8192).unwrap(),
 					);
+					// The direct line window is proved with more lines than a
+					// peer may ordinarily send at once.
+					owner
+						.configure_admission(
+							rooms_application::admission::Settings::parse(
+								|key| {
+									(key == "admission-rates")
+										.then(|| "message=4096/4096,message-bytes=67108864/67108864".into())
+								},
+								rooms_application::admission::SESSION_ROWS,
+								rooms_application::admission::POOLED_AGGREGATE_SCALE,
+							)
+							.unwrap(),
+						)
+						.unwrap();
 					let acquisitions = Rc::new(Cell::new(0));
 					let failures = Rc::new(Cell::new(0));
 					owner

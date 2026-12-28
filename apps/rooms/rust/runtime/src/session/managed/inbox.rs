@@ -127,8 +127,11 @@ enum Admission<P> {
 }
 
 const QUEUED_PER_INBOX: usize = 16;
+/// Every directory and conversation the workspace can hold, and the received
+/// direct lines in their window with as many again still retiring.
 const MAX_INBOXES: usize = 2 * rooms_application::content::session::workspace::MAX_DIRECTORIES
-	+ rooms_application::content::session::workspace::MAX_CONVERSATIONS;
+	+ rooms_application::content::session::workspace::MAX_CONVERSATIONS
+	+ 2 * super::received_lines::EDITABLE_LINES;
 
 /// The session shares these limits across every callback, including waits in
 /// source admission. A peer cannot multiply the payload budget by room count.

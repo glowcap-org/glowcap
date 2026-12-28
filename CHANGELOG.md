@@ -180,6 +180,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A Rooms session keeps receiving direct messages for as long as it runs. It refused them after about 320, because every received line held a place until its sender withdrew it. The newest 256 received lines stay open to their senders' edits and withdrawals, and an older line no longer is.
 - Rooms reclaims obsolete session records as they accumulate. If a shared session has already reached its storage limit, [restart the updated service with its existing state](apps/rooms/operating.md#the-session-service) to run collection before it accepts connections.
 - **Upgrade the Rooms session service before the web page.** The page now registers viewers with `observe-linked` so reconnecting can reclaim abandoned registrations. Older services cannot read these new records. [Deployment and rollback](apps/rooms/operating.md#the-session-service).
 - A refused collection batch or a detached scheduler no longer leaves Loam recording new readers for a collection nobody is running. A waiting viewer or forwarded call can stay connected while collection runs.

@@ -30,7 +30,7 @@ mod manager_recovery;
 mod outgoing;
 mod received_lines;
 mod recording;
-pub use received_lines::{LineMemory, LineReceiver, LineResize, ReceivedLine};
+pub use received_lines::{EDITABLE_LINES, LineMemory, LineReceiver, LineResize, ReceivedLine};
 mod changes;
 pub use changes::Wake as SessionChanges;
 mod command_reply;
