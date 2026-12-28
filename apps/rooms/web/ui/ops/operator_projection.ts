@@ -29,6 +29,7 @@ export function operatorStateOf(
 ): RoomsOperatorState {
 	return {
 		selection,
+		revision: snapshot.revision,
 		totals: snapshot.totals,
 		search,
 		referenceKind,

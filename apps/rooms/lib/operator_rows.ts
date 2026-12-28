@@ -263,12 +263,19 @@ export const operatorCursor = z.string().check(z.minLength(1), z.maxLength(MAX_O
 
 /** Admit one category's page answer, `[revision, next, rows, total]`. */
 export function parseOperatorPageAnswer<C extends OperatorCategory>(category: C, raw: unknown): OperatorPageOf<C> {
+	const next = Array.isArray(raw) && raw[1] !== null ? z.safeParse(operatorCursor, raw[1]) : null;
 	if (
 		!Array.isArray(raw) || raw.length !== 4 || typeof raw[0] !== "bigint" || raw[0] < 0n ||
-		(raw[1] !== null && !z.safeParse(operatorCursor, raw[1]).success) ||
+		next?.success === false ||
 		typeof raw[3] !== "bigint" || raw[3] < 0n || raw[3] > BigInt(Number.MAX_SAFE_INTEGER)
 	) throw new Error("the Rooms operator answered an invalid snapshot page");
-	return { category, revision: raw[0], next: raw[1], total: Number(raw[3]), rows: ROW_PARSERS[category](raw[2]) };
+	return {
+		category,
+		revision: raw[0],
+		next: next?.data ?? null,
+		total: Number(raw[3]),
+		rows: ROW_PARSERS[category](raw[2]),
+	};
 }
 
 /** Encode a validated operator page back into its passable tuple. Durable

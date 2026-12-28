@@ -159,13 +159,17 @@ async fn operator() {
 	let (first, second) = (rows(&first[2]), rows(&second[2]));
 	assert_eq!((first.len(), second.len()), (1, 1));
 	assert_ne!(text(&first[0], 0), text(&second[0], 0));
-	for cursor in [Argument::Integer(0), Argument::String("no cursor".into())] {
+	for (cursor, why) in [
+		(Argument::Integer(0), "operatorSnapshot takes"),
+		(
+			Argument::String("no cursor".into()),
+			"operatorSnapshot cursor is invalid",
+		),
+		(Argument::String("3:ab".into()), "operatorSnapshot cursor is invalid"),
+	] {
 		let args = [Argument::String("sessions".into()), cursor, Argument::Integer(1)];
-		assert!(
-			refused(&session, &op, "operatorSnapshot", &args)
-				.await
-				.contains("operatorSnapshot")
-		);
+		let refusal = refused(&session, &op, "operatorSnapshot", &args).await;
+		assert!(refusal.contains(why), "{refusal}");
 	}
 	assert!(
 		refused(
@@ -193,7 +197,7 @@ async fn operator() {
 			],
 		)
 		.await
-		.contains("cursor or limit is out of range")
+		.contains("operatorSnapshot limit is out of range")
 	);
 	assert!(
 		refused(&session, &op, "nope", &[])

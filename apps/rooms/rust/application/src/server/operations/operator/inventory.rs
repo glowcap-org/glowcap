@@ -41,6 +41,11 @@ fn named(name: &str) -> Key {
 	Key::new(&name.to_lowercase(), name)
 }
 
+/// A journal row's place: newest first.
+fn trouble_key(seq: u64) -> Key {
+	Key::new(&ordinal(u64::MAX - seq), "")
+}
+
 /// A room's place: this directory's rooms, then the peered, then the
 /// bridged, each by name.
 fn room_key(group: char, name: &str, id: &str) -> Key {
@@ -278,8 +283,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.journal
 				.rows()
 				.map(|entry| Source {
-					// Newest first.
-					key: Key::new(&ordinal(u64::MAX - entry.seq), ""),
+					key: trouble_key(entry.seq),
 					text: search_text(&[&entry.source, &entry.reason]),
 					retire: None,
 					row: Row::Trouble {
@@ -450,5 +454,7 @@ mod tests {
 		assert!(shown_key("~0002", "Alpha", "") < shown_key("~0001", "beta", ""));
 		assert!(shown_key("alpha", "", "") < shown_key("~0001", "Beta", ""));
 		assert_ne!(shown_key("garden", "", "0"), shown_key("garden", "", "1"));
+		assert!(trouble_key(10) < trouble_key(9));
+		assert!(trouble_key(u64::MAX) < trouble_key(0));
 	}
 }

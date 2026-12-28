@@ -174,7 +174,9 @@ pub enum Invalid {
 	SnapshotSearch,
 	/// `operatorSnapshot`'s reference kind is not one.
 	SnapshotKind,
-	/// `operatorSnapshot`'s cursor or limit is out of range.
+	/// `operatorSnapshot`'s cursor is not one this directory wrote.
+	SnapshotCursor,
+	/// `operatorSnapshot`'s limit is out of range.
 	SnapshotRange,
 	/// `operatorSnapshot`'s category is unknown.
 	SnapshotCategory,
@@ -198,7 +200,8 @@ impl core::fmt::Display for Invalid {
 			Self::Shape(shape) => f.write_str(shape),
 			Self::SnapshotSearch => f.write_str("operatorSnapshot takes one optional search"),
 			Self::SnapshotKind => f.write_str("operatorSnapshot reference kind is invalid"),
-			Self::SnapshotRange => f.write_str("operatorSnapshot cursor or limit is out of range"),
+			Self::SnapshotCursor => f.write_str("operatorSnapshot cursor is invalid"),
+			Self::SnapshotRange => f.write_str("operatorSnapshot limit is out of range"),
 			Self::SnapshotCategory => f.write_str("operatorSnapshot category is unknown"),
 			Self::SnapshotKindCategory => f.write_str("operatorSnapshot reference kind is invalid for this category"),
 			Self::SnapshotQueryLength => f.write_str("operatorSnapshot query is too long"),
@@ -256,7 +259,7 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 	// An empty cursor asks for the first page.
 	let after = match cursor {
 		"" => None,
-		cursor => Some(page::Key::read(cursor).ok_or(Invalid::SnapshotRange)?),
+		cursor => Some(page::Key::read(cursor).ok_or(Invalid::SnapshotCursor)?),
 	};
 	if limit < 1 || limit > i128::from(MAX_PAGE) {
 		return Err(Invalid::SnapshotRange);
@@ -399,10 +402,8 @@ mod tests {
 			(Invalid::Shape("shape line".into()), "shape line"),
 			(Invalid::SnapshotSearch, "operatorSnapshot takes one optional search"),
 			(Invalid::SnapshotKind, "operatorSnapshot reference kind is invalid"),
-			(
-				Invalid::SnapshotRange,
-				"operatorSnapshot cursor or limit is out of range",
-			),
+			(Invalid::SnapshotCursor, "operatorSnapshot cursor is invalid"),
+			(Invalid::SnapshotRange, "operatorSnapshot limit is out of range"),
 			(Invalid::SnapshotCategory, "operatorSnapshot category is unknown"),
 			(
 				Invalid::SnapshotKindCategory,

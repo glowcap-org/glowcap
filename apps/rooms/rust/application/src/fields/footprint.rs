@@ -1,5 +1,5 @@
 //! Capacity accounting for owned bounded fields, without serialization.
-use super::{List, Nullable, Object, Text};
+use super::{List, Nullable, Text};
 use alloc::{boxed::Box, vec::Vec};
 pub(crate) trait HeapBytes {
 	fn heap_bytes(&self) -> usize;
@@ -47,11 +47,6 @@ impl<T: HeapBytes> HeapBytes for Option<T> {
 impl<T: HeapBytes> HeapBytes for Nullable<T> {
 	fn heap_bytes(&self) -> usize {
 		self.as_ref().map_or(0, HeapBytes::heap_bytes)
-	}
-}
-impl<T: HeapBytes> HeapBytes for Object<T> {
-	fn heap_bytes(&self) -> usize {
-		self.0.heap_bytes()
 	}
 }
 impl<T: HeapBytes> HeapBytes for Vec<T> {

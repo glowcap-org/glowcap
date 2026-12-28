@@ -67,10 +67,13 @@ export async function readOperatorLists(
 }
 
 /** Shows the next page of `category` after `shown`, unless the list is at
- * its end or its bound. When a reread replaced the lists under the page, the
- * search still wanted is read again one page deeper, and a reread that takes
- * over reads that deep too. A newer search owns the lists instead. A refused
- * reread answered the press, so its page is not asked for again. */
+ * its end or its bound. The page continues the list whatever changed, but the
+ * rows above it are as old as their read. So a directory that changed since
+ * is read again to this depth, and the rows, their count and the button
+ * agree. When a reread replaced the lists under the page, the search still
+ * wanted is read again one page deeper, and a reread that takes over reads
+ * that deep too. A newer search owns the lists instead. A refused reread
+ * answered the press, so its page is not asked for again. */
 export async function loadOperatorMore(
 	shown: RoomsOperatorState,
 	category: OperatorCategory,
@@ -86,11 +89,13 @@ export async function loadOperatorMore(
 	},
 ): Promise<void> {
 	if (shown.next[category] == null || shown[category].length >= MAX_OPERATOR_ROWS) return;
-	const longer = appendOperatorPage(shown, parseOperatorPage(category, await directory.page()));
-	if (directory.shown() === shown) return directory.keep(longer);
+	const page = parseOperatorPage(category, await directory.page());
+	const held = directory.shown() === shown;
+	if (held) directory.keep(appendOperatorPage(shown, page));
+	if (held && page.revision === shown.revision) return;
 	const wanted = directory.wanted();
 	if (wanted?.search !== shown.search || wanted.referenceKind !== shown.referenceKind) return;
-	asked.set(category, shown[category].length + 1);
+	if (!held) asked.set(category, shown[category].length + 1);
 	try {
 		await directory.reread();
 	} catch (error) {

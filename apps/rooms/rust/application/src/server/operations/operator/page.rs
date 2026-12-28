@@ -117,8 +117,8 @@ pub struct Page<T> {
 /// The first `limit` rows after `after` among those matching `query`, in key
 /// order. A page is cut by key and not by count, so the pages of a list join
 /// while rows come and go between them: no key is sent twice, and a row is
-/// missed only if it arrived behind the cursor after its page was read, new
-/// or renamed to sort there.
+/// missed only if its key came to sort behind the cursor after that page was
+/// read. A new row can, and so can one renamed or moved to an earlier kind.
 pub fn query_page<T, A>(
 	sources: impl Iterator<Item = Source<T, A>>,
 	query: &str,
