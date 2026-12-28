@@ -1,7 +1,7 @@
 //! One public inbox Host, independent directory Hosts. A Noise attachment
 //! transfers capabilities once. Subsequent DMs reach the public Host directly.
 use crate::cleanup;
-use glowcap::{ConnectOptions, Host, ListenerIdentity, Locator, PendingWork, Runtime, Session, tcp};
+use glowcap::{ConnectOptions, Host, Locator, PendingWork, Runtime, Session, tcp};
 use rooms_platform::serving;
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
 use tokio::{sync::oneshot, task::JoinSet};
@@ -38,10 +38,8 @@ impl Inboxes {
 				let listener = tcp::noise::listen(
 					"127.0.0.1",
 					0,
-					tcp::ListenOptions {
-						identity: ListenerIdentity::Host(host.clone()),
-						..Default::default()
-					},
+					// One Host's TCP listeners and dials share one configuration.
+					serving::tcp_listen_options(host, None),
 				)
 				.await
 				.map_err(|e| format!("opening the local inbox listener failed: {e}"))?;
