@@ -1,5 +1,6 @@
 //! Named checkpoints travel by handle while the bot uses the Rooms access
-//! under which they were saved.
+//! under which they were saved. A checkpoint stays until a turn finishes it,
+//! and the table's byte limit refuses a new one when none has room.
 use super::{error::Error, ledger::TurnId, request::Request, table::Table};
 use rooms_application::{fields::lower_hex, text::is_control_or_direction};
 use serde::{Deserialize, Serialize};
@@ -135,6 +136,46 @@ fn create(
 	})
 }
 
+fn revision(text: &str) -> Result<u64, Error> {
+	text.parse()
+		.map_err(|_| Error::Usage("--revision must be a whole revision number".into()))
+}
+
+fn stale(held: u64, expected: u64) -> Error {
+	Error::Usage(format!(
+		"the task is at checkpoint revision {held}, not {expected}. Read the checkpoint before changing it"
+	))
+}
+
+/// Remove the checkpoint a finished task no longer needs, which frees its
+/// room in the table. The revision shows the caller read what it removes.
+fn finish(
+	root: &Path,
+	handle: &str,
+	expected: &str,
+	authorize: impl FnOnce(Option<&str>) -> Result<String, Error>,
+) -> Result<Value, Error> {
+	if !valid_handle(handle) {
+		return Err(unavailable());
+	}
+	let expected = revision(expected)?;
+	Checkpoints::edit(root, |table| {
+		let grant = authorize(Some(handle))?;
+		let held = table
+			.0
+			.get(handle)
+			.filter(|saved| saved.grant == grant)
+			.ok_or_else(unavailable)?
+			.checkpoint
+			.revision;
+		if held != expected {
+			return Err(stale(held, expected));
+		}
+		table.0.remove(handle);
+		Ok((json!({"finished": handle}), true))
+	})
+}
+
 fn use_handle(
 	root: &Path,
 	handle: &str,
@@ -145,11 +186,9 @@ fn use_handle(
 		return Err(unavailable());
 	}
 	let update = update
-		.map(|(revision, text)| {
+		.map(|(expected, text)| {
 			check_text(text)?;
-			let expected = revision
-				.parse::<u64>()
-				.map_err(|_| Error::Usage("--revision must be a whole revision number".into()))?;
+			let expected = revision(expected)?;
 			let next = expected
 				.checked_add(1)
 				.ok_or_else(|| Error::Usage("the task checkpoint has no more revisions".into()))?;
@@ -173,12 +212,7 @@ fn use_handle(
 				true
 			}
 			Some((_, next, text)) if checkpoint.revision == next && checkpoint.text == text => false,
-			Some((expected, _, _)) => {
-				return Err(Error::Usage(format!(
-					"the task is at checkpoint revision {}, not {expected}. Read the checkpoint before updating it",
-					checkpoint.revision,
-				)));
-			}
+			Some((expected, _, _)) => return Err(stale(checkpoint.revision, expected)),
 		};
 		Ok((json!({"checkpoint": checkpoint}), changed))
 	})
@@ -199,8 +233,9 @@ pub fn run(
 		(Some(label), None, None, Some(text)) => create(root, id, label, text, authorize),
 		(None, Some(handle), None, None) => use_handle(root, handle, None, authorize),
 		(None, Some(handle), Some(revision), Some(text)) => use_handle(root, handle, Some((revision, text)), authorize),
+		(None, Some(handle), Some(revision), None) => finish(root, handle, revision, authorize),
 		_ => Err(Error::Usage(
-			"create with --label and --text, read with --handle, or update with --handle, --revision, and --text"
+			"create with --label and --text, read with --handle, update with --handle, --revision, and --text, or finish with --handle and --revision"
 				.into(),
 		)),
 	}
@@ -228,5 +263,28 @@ mod tests {
 		for other in [next, changed, replacement] {
 			assert_ne!(other["handle"], handle);
 		}
+	}
+
+	#[test]
+	fn finishing_removes_the_row_only_at_the_revision_read_under_its_access() {
+		let root = Scratch::create("task-finish");
+		let grant = |_: Option<&str>| Ok("a".repeat(64));
+		let other = |_: Option<&str>| Ok("b".repeat(64));
+		let created = create(&root, TurnId(1), "Release", "Draft", grant).unwrap();
+		let handle = created["handle"].as_str().unwrap();
+		let kept = create(&root, TurnId(2), "Notes", "Kept", grant).unwrap();
+		use_handle(&root, handle, Some(("1", "Reviewed")), grant).unwrap();
+
+		let stale = finish(&root, handle, "1", grant).unwrap_err().to_string();
+		assert!(stale.contains("revision 2, not 1"), "{stale}");
+		assert!(finish(&root, handle, "2", other).is_err());
+		assert!(finish(&root, handle, "two", grant).is_err());
+		assert_eq!(Checkpoints::read(&root).unwrap().0.len(), 2);
+
+		assert_eq!(finish(&root, handle, "2", grant).unwrap(), json!({"finished": handle}));
+		let table = Checkpoints::read(&root).unwrap();
+		assert_eq!(table.0.keys().collect::<Vec<_>>(), [kept["handle"].as_str().unwrap()]);
+		assert!(use_handle(&root, handle, None, grant).is_err());
+		assert!(finish(&root, handle, "2", grant).is_err());
 	}
 }
