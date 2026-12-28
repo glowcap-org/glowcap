@@ -45,8 +45,8 @@ mod sweep;
 pub use lock::{Held, hold, outwaited};
 pub use sweep::sweep;
 
-/// Why a file was not saved when the share of the reply's deadline that
-/// fetches may spend has passed.
+/// Why a file was not saved when the time its fetches may take has passed.
+/// A fetch that follows its file's arrival has no such time.
 const OUT_OF_TIME: &str = "fetching the message's files used up the time they may take of the reply's deadline";
 
 /// Why a file was not saved when the fetches' stop came first.
@@ -276,6 +276,34 @@ pub fn fetch_ends(ends: Instant) -> Instant {
 	now + ends.saturating_duration_since(now) / 2
 }
 
+/// When a turn's fetches end.
+#[derive(Clone, Copy)]
+pub struct Ends {
+	/// When the wait for the turn's inbox ends.
+	hold: Instant,
+	/// When the saves end, or none for saves that go on while their files
+	/// arrive and end by the fetch's own limits and the caller's stop.
+	save: Option<Instant>,
+}
+
+impl Ends {
+	/// The wait for the inbox ends by `hold`, and each file is saved for as
+	/// long as it arrives.
+	pub fn following(hold: Instant) -> Self {
+		Self { hold, save: None }
+	}
+}
+
+impl From<Instant> for Ends {
+	/// Everything ends by `ends`.
+	fn from(ends: Instant) -> Self {
+		Self {
+			hold: ends,
+			save: Some(ends),
+		}
+	}
+}
+
 /// Why a file did not go in the inbox.
 pub enum Unsaved<E> {
 	/// It passes a limit, so its fetch was not tried.
@@ -353,8 +381,8 @@ fn is_part(name: &std::ffi::OsStr) -> bool {
 }
 
 /// Save the attachments of `triggers`, one outcome per file in trigger order,
-/// into the turn's inbox, cleared first. The Rooms implementation bounds each
-/// fetch by its own deadline, and every fetch together ends by `ends` or
+/// into the turn's inbox, cleared first. The Rooms implementation ends a
+/// fetch whose sender falls silent, and every fetch together ends by `ends` or
 /// `stop`, whichever comes first: the file under way then fails at its next
 /// read and leaves nothing, and the files after it are skipped. When one of
 /// them comes while the clear waits for the inbox, nothing is cleared or
@@ -365,16 +393,17 @@ pub async fn fetch<R: Rooms>(
 	workdir: &Path,
 	turn: TurnId,
 	triggers: &[Trigger],
-	ends: Instant,
+	ends: impl Into<Ends>,
 	stop: impl Future<Output = ()>,
 ) -> Option<Vec<Vec<Fetched>>> {
+	let ends = ends.into();
 	let mut stop = pin!(stop);
 	// Held until the files are saved, so no other writer comes between the
 	// clear and them.
 	let held = tokio::select! {
 		biased;
 		() = stop.as_mut() => return None,
-		held = hold(store.root(), turn, sleep_until(ends)) => held,
+		held = hold(store.root(), turn, sleep_until(ends.hold)) => held,
 	};
 	let filed = triggers.iter().any(|trigger| !trigger.files.is_empty());
 	let filled = match &held {
@@ -388,7 +417,7 @@ pub async fn fetch<R: Rooms>(
 		// no file's own row to log the reason with.
 		store.log(&format!("turn {}: {reason}", turn.0));
 	}
-	Some(save((rooms, store), (workdir, turn), triggers, (filled, ends), stop).await)
+	Some(save((rooms, store), (workdir, turn), triggers, (filled, ends.save), stop).await)
 }
 
 /// Save the attachments of `triggers` after the highest index the turn's
@@ -416,7 +445,7 @@ pub async fn fetch_more<R: Rooms>(
 		Ok(_) => kept_inbox(workdir, turn),
 		Err(reason) => Err(reason.clone()),
 	};
-	save((rooms, store), (workdir, turn), triggers, (filled, ends), stop).await
+	save((rooms, store), (workdir, turn), triggers, (filled, Some(ends)), stop).await
 }
 
 /// The turn's inbox as it stands, made when it is not there, and how full it
@@ -456,7 +485,7 @@ async fn save<R: Rooms>(
 	(rooms, store): (&R, &Store),
 	(workdir, turn): (&Path, TurnId),
 	triggers: &[Trigger],
-	(filled, ends): (Result<Filled, Failure>, Instant),
+	(filled, ends): (Result<Filled, Failure>, Option<Instant>),
 	stop: impl Future<Output = ()>,
 ) -> Vec<Vec<Fetched>> {
 	let (mut filled, unready) = match filled {
@@ -470,7 +499,12 @@ async fn save<R: Rooms>(
 		let why = tokio::select! {
 			biased;
 			() = stop => STOPPED,
-			() = sleep_until(ends) => OUT_OF_TIME,
+			() = async {
+				match ends {
+					Some(ends) => sleep_until(ends).await,
+					None => std::future::pending().await,
+				}
+			} => OUT_OF_TIME,
 		};
 		ended.set(Some(why));
 	};
@@ -485,7 +519,7 @@ async fn save<R: Rooms>(
 				if let Some(why) = unready.as_deref().or(ended.get()) {
 					return Err(why.to_owned());
 				}
-				if Instant::now() >= ends {
+				if ends.is_some_and(|ends| Instant::now() >= ends) {
 					return Err(OUT_OF_TIME.to_owned());
 				}
 				match rooms.fetch(file, destination, ending.as_mut()).await {
