@@ -10,7 +10,21 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::PathBuf};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
-const MAX_ROWS: usize = 4096;
+pub(super) const MAX_ROWS: usize = 4096;
+/// Rows that leave together when the inbox is full of them, so one `dropped`
+/// row stands for them all.
+const DROP_ROWS: usize = MAX_ROWS / 8;
+/// Bytes that leave together when the inbox is full of them.
+const DROP_BYTES: usize = MAX_BYTES / 8;
+/// Which of its two bounds a full inbox met.
+enum Full {
+	Rows,
+	Bytes,
+}
+/// What a row's identifier and line ending add to its body.
+const ROW_FRAME: usize = 32;
+/// The largest row an inbox holding one `dropped` row has room for.
+const LARGEST_ROW: usize = MAX_BYTES - ACK_RESERVE - 256;
 /// Rows one `pending` read returns.
 const PAGE_ROWS: usize = 64;
 // Leave enough room to dismiss every retained identifier even when full.
@@ -157,15 +171,7 @@ impl Inbox {
 	/// own newline-delimited record so event and acknowledgment rows share one
 	/// writer.
 	fn write(&mut self, bytes: &[u8], limit: usize) -> Result<(), Failure> {
-		if self.uncertain {
-			return Err(Failure::uncertain(
-				"inbox needs restart to reconcile an uncertain write",
-			));
-		}
-		if self.bytes + bytes.len() > limit {
-			self.compact()?;
-		}
-		if self.bytes + bytes.len() > limit {
+		if !self.room(bytes.len(), limit)? {
 			return Err(Failure::exhausted("inbox is full; dismiss reviewed events"));
 		}
 		if let Err(error) = atomic::append(&self.directory, NAME, bytes) {
@@ -178,15 +184,88 @@ impl Inbox {
 		self.uncertain |= matches!(&error, WriteFailure::Indeterminate(_));
 		write_failure(error)
 	}
+	/// Whether `len` more bytes fit under `limit`, after compacting if needed.
+	fn room(&mut self, len: usize, limit: usize) -> Result<bool, Failure> {
+		if self.uncertain {
+			return Err(Failure::uncertain(
+				"inbox needs restart to reconcile an uncertain write",
+			));
+		}
+		if self.bytes + len > limit {
+			self.compact()?;
+		}
+		Ok(self.bytes + len <= limit)
+	}
+	/// Record an event. A full inbox makes room by dropping its oldest rows,
+	/// so recording stops only when a write fails. An event too large for an
+	/// empty inbox is recorded as dropped.
 	pub fn append(&mut self, row: Value) -> Result<u64, Failure> {
 		if let Some(gap) = &self.gap {
 			return Err(gap.clone());
 		}
+		let mut need = serde_json::to_vec(&row)?.len() + ROW_FRAME;
+		let row = if need > LARGEST_ROW {
+			need = 2 * ROW_FRAME;
+			json!({"dropped": 1})
+		} else {
+			row
+		};
 		if self.rows.len() >= MAX_ROWS {
-			return Err(Failure::exhausted(
-				"inbox is full; dismiss reviewed events, then resume observation",
-			));
+			self.drop_oldest(Full::Rows)?;
 		}
+		while !self.room(need, MAX_BYTES - ACK_RESERVE)? {
+			// Dropping a lone count only writes it again.
+			if self.rows.len() <= 1 && self.rows.first().is_none_or(|row| !row.body["dropped"].is_null()) {
+				return Err(Failure::exhausted("inbox cannot make room for an event"));
+			}
+			self.drop_oldest(Full::Bytes)?;
+		}
+		self.record(row)
+	}
+	/// Drop the oldest rows and leave one row that counts them, with the
+	/// rows any earlier count among them stood for.
+	fn drop_oldest(&mut self, full: Full) -> Result<(), Failure> {
+		let leaving = match full {
+			Full::Rows => DROP_ROWS.min(self.rows.len()),
+			Full::Bytes => {
+				let mut freed = 0;
+				let rows = self.rows.iter().take_while(|row| {
+					let more = freed < DROP_BYTES;
+					// tolerant: a row that cannot be measured frees nothing in
+					// this count, and the rows after it leave as well.
+					freed += serde_json::to_vec(row).map_or(0, |bytes| bytes.len());
+					more
+				});
+				rows.count()
+			}
+		};
+		let leaving = &self.rows[..leaving];
+		let count: u64 = leaving
+			.iter()
+			.map(|row| row.body["dropped"].as_u64().unwrap_or(1))
+			.sum();
+		let ids: Vec<_> = leaving.iter().map(|row| row.id).collect();
+		let next = self
+			.next
+			.checked_add(1)
+			.ok_or_else(|| Failure::exhausted("inbox identifiers exhausted"))?;
+		let counted = RetainedEvent {
+			id: self.next,
+			body: json!({"dropped": count}),
+		};
+		// One write carries both lines, so a failure leaves the rows or their
+		// count and never neither.
+		let mut bytes = serde_json::to_vec(&json!({"ack": ids}))?;
+		bytes.push(b'\n');
+		bytes.extend(serde_json::to_vec(&counted)?);
+		bytes.push(b'\n');
+		self.write(&bytes, MAX_BYTES)?;
+		self.rows.drain(..ids.len());
+		self.next = next;
+		self.rows.push(counted);
+		Ok(())
+	}
+	fn record(&mut self, row: Value) -> Result<u64, Failure> {
 		let next = self
 			.next
 			.checked_add(1)
@@ -252,9 +331,6 @@ impl Inbox {
 		if self.uncertain {
 			return Err(Failure::uncertain("restart to reconcile the inbox before resuming"));
 		}
-		if self.rows.len() >= MAX_ROWS {
-			return Err(Failure::exhausted("dismiss reviewed events before resuming"));
-		}
 		atomic::replace(&self.directory, "gap.json", [&b"null"[..]]).map_err(write_failure)?;
 		self.gap = None;
 		Ok(())
@@ -310,22 +386,52 @@ mod tests {
 		drop(inbox);
 	}
 	#[test]
-	fn full_journal_can_dismiss_and_resume_without_losing_identifier_sequence() {
+	fn a_journal_full_of_bytes_drops_its_oldest_rows_and_keeps_recording() {
 		let path = path();
 		let mut inbox = Inbox::open(path.to_path_buf()).unwrap();
-		inbox
-			.append(json!({"text":"x".repeat(MAX_BYTES - ACK_RESERVE - 128)}))
-			.unwrap();
-		let error = inbox.append(json!({"text":"y".repeat(1024)})).unwrap_err();
-		assert_eq!(error.class, "exhausted");
-		inbox.mark_gap(error).unwrap();
-		inbox.acknowledge(&[1]).unwrap();
-		inbox.resume().unwrap();
-		inbox.append(json!({"text":"recovered"})).unwrap();
-		assert_eq!(inbox.pending(0)["pending"][0]["id"], 2);
+		let large = json!({"text":"x".repeat(MAX_BYTES - ACK_RESERVE - 1024)});
+		inbox.append(large.clone()).unwrap();
+		// The large row leaves and one row counts it.
+		assert_eq!(inbox.append(json!({"text":"k".repeat(2048)})).unwrap(), 3);
+		let pending = inbox.pending(0);
+		assert_eq!(pending["pending"][0], json!({"id": 2, "dropped": 1}));
+		assert_eq!(pending["remaining"], 2);
+		assert!(pending["gap"].is_null());
+		// A count that leaves is carried by the count that follows it.
+		assert_eq!(inbox.append(large).unwrap(), 5);
+		assert_eq!(inbox.pending(0)["pending"][0], json!({"id": 4, "dropped": 2}));
+		// An event no inbox can hold is counted and recording goes on.
+		assert_eq!(inbox.append(json!({"text":"x".repeat(MAX_BYTES)})).unwrap(), 6);
+		assert_eq!(inbox.append(json!({"text":"after"})).unwrap(), 7);
+		let pending = inbox.pending(5);
+		assert_eq!(
+			pending["pending"],
+			json!([{"id": 6, "dropped": 1}, {"id": 7, "text": "after"}])
+		);
 		drop(inbox);
 		let inbox = Inbox::open(path.to_path_buf()).unwrap();
-		assert_eq!(inbox.pending(0)["pending"][0]["text"], "recovered");
+		assert_eq!(inbox.pending(5)["pending"][1]["text"], "after");
+		drop(inbox);
+	}
+	#[test]
+	fn a_journal_full_of_rows_drops_its_oldest_together_under_one_count() {
+		let path = path();
+		let mut inbox = Inbox::open(path.to_path_buf()).unwrap();
+		for _ in 0..MAX_ROWS {
+			inbox.append(json!({"n": 0})).unwrap();
+		}
+		let last = inbox.append(json!({"text":"newest"})).unwrap();
+		let pending = inbox.pending(0);
+		assert_eq!(pending["remaining"], MAX_ROWS - DROP_ROWS + 2);
+		assert_eq!(pending["pending"][0]["id"], DROP_ROWS + 1);
+		assert!(pending["gap"].is_null());
+		assert_eq!(
+			inbox.pending(last - 2)["pending"],
+			json!([{"id": last - 1, "dropped": DROP_ROWS}, {"id": last, "text": "newest"}])
+		);
+		drop(inbox);
+		let inbox = Inbox::open(path.to_path_buf()).unwrap();
+		assert_eq!(inbox.pending(0)["remaining"], MAX_ROWS - DROP_ROWS + 2);
 		drop(inbox);
 	}
 	#[test]

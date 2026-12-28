@@ -141,27 +141,29 @@ fn observe(feed: Rc<Feed>) -> Observer {
 				result = feed.app.activity.receive_after(&feed.app.host, rooms_platform::HostPlatform, feed.cursor.get(), true) => result,
 			};
 			let failure = match delivery {
-				Ok(delivery) if delivery.gap => {
-					feed.cursor.set(delivery.cursor);
-					Failure::uncertain("session activity backlog has a gap")
-				}
 				Ok(delivery) => {
-					if delivery.unavailable
-						&& let Err(error) = feed.inbox.event(json!({"unavailable":true})).await
-					{
-						*feed.failure.borrow_mut() = Some(error);
-						feed.inbox.wake();
-						return;
+					let recorded = async {
+						// Events that left activity before the observer read
+						// them are counted, like the rows a full inbox drops.
+						if delivery.gap {
+							let missed = delivery.cursor.saturating_sub(feed.cursor.get());
+							feed.inbox.event(json!({"dropped": missed})).await?;
+						}
+						if delivery.unavailable {
+							feed.inbox.event(json!({"unavailable":true})).await?;
+						}
+						if let Some(accepted) = delivery.event {
+							feed.receive(delivery.cursor, accepted.event).await?;
+						}
+						Ok(())
+					};
+					match recorded.await {
+						Ok(()) => {
+							feed.cursor.set(delivery.cursor);
+							continue;
+						}
+						Err(failure) => failure,
 					}
-					if let Some(accepted) = delivery.event
-						&& let Err(failure) = feed.receive(delivery.cursor, accepted.event).await
-					{
-						*feed.failure.borrow_mut() = Some(failure);
-						feed.inbox.wake();
-						return;
-					}
-					feed.cursor.set(delivery.cursor);
-					continue;
 				}
 				Err(error) => Failure::uncertain(error),
 			};
@@ -462,7 +464,6 @@ impl Control {
 				(self.report)(Failure::uncertain(error));
 			}
 		}
-		self.feed.retire();
 	}
 	/// Drain callback and command use of the Host while retaining the control
 	/// socket and journal lease through the peer's managed-store retirement.
