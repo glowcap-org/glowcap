@@ -415,6 +415,15 @@ pub fn pending_check_ins(root: &Path) -> Result<PendingCheckIns, Error> {
 	Ok(pending)
 }
 
+/// The conversations a schedule is still to post in or start a turn in.
+pub fn waiting_conversations(root: &Path) -> Result<Vec<String>, Error> {
+	let rows = Book::read(root)?.rows.into_iter();
+	Ok(rows
+		.filter(Reminder::active)
+		.map(|row| row.scope.conversation().to_owned())
+		.collect())
+}
+
 pub fn status(root: &Path) -> Result<Value, Error> {
 	let book = Book::read(root)?;
 	let mut counts = serde_json::Map::new();

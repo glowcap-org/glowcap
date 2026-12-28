@@ -24,7 +24,7 @@ const FLAG_DESCRIPTIONS: &[(&str, &str)] = &[
 	("handle", "The handle an earlier checkpoint returned."),
 	(
 		"revision",
-		"The checkpoint revision the update replaces, as the last read showed it.",
+		"The checkpoint revision the update replaces or the finish removes, as the last read showed it.",
 	),
 	("room", "Exact name of the room to join."),
 	("id", "The unique ID naming this schedule or background command."),
@@ -71,7 +71,7 @@ impl Verb {
 			Self::Command => "Run a Rooms command. Supply the command name first in arguments, then its arguments.",
 			Self::Actions => "Check what this turn already did before retrying an action.",
 			Self::TaskCheckpoint => {
-				"Create a checkpoint with label and text, or read and revise one by its supplied handle."
+				"Create a checkpoint with label and text, or read and revise one by its supplied handle. Handle and revision alone remove a finished task’s checkpoint."
 			}
 			Self::Join => "Join a listed room by exact name in this directory.",
 			Self::Remind => "Schedule a text reminder with a unique id and either in (e.g. 20m) or at (UTC).",

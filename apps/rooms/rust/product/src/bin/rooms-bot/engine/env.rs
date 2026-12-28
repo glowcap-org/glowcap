@@ -147,6 +147,10 @@ pub struct Env<'a, R: Rooms> {
 	/// Serializes access to the bot-wide provider session and its active turn.
 	pub shared_agent: tokio::sync::Mutex<()>,
 	pub conversations: RefCell<Conversations>,
+	/// The conversations the last batch heard or found in use. Every turn
+	/// begins with a batch that hears its conversation, so this holds each
+	/// conversation whose triggers wait for a turn.
+	pub in_use: RefCell<BTreeSet<crate::bot::rooms::ConversationId>>,
 	/// What the runs of each turn still thinking share, by turn.
 	pub replies: RefCell<BTreeMap<TurnId, Reply>>,
 	/// The replies whose ledger write has not landed, by turn.
@@ -195,6 +199,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 			chosen: crate::bot::harness::Choices::default(),
 			shared_agent: tokio::sync::Mutex::new(()),
 			conversations: conversations.into(),
+			in_use: RefCell::default(),
 			replies: RefCell::default(),
 			unsaved: RefCell::default(),
 			feeds: RefCell::default(),

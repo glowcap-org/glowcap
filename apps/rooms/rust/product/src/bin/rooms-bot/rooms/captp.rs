@@ -36,6 +36,7 @@ use tokio::sync::{Mutex, Notify, mpsc};
 /// The session command by which any access that speaks as the member says
 /// the member is a bot in a room where it names no kind.
 const DECLARE_BOT: &str = "declareBot";
+const LEAVE_CONVERSATION: &str = "leaveConversation";
 /// The most reads one echo check makes: enough to pass every event a
 /// session retains, a page of [`attached::MAX_BATCH`] at a time.
 const MAX_ECHO_READS: usize = attached::MAX_ACTIVITY_EVENTS / attached::MAX_BATCH + 1;
@@ -370,6 +371,43 @@ impl Rooms for Attached {
 			said => said,
 		};
 		self.answered(&live, Ask::Send, said, |_| ()).await
+	}
+
+	async fn crowded_directs(&self) -> Result<Option<super::Crowded>, RoomsError> {
+		let live = self.live().await?;
+		match live.view.snapshot().await {
+			Ok(snapshot) => Ok(super::crowding::crowded(
+				snapshot.intent.conversations.as_slice(),
+				Base(snapshot.revision),
+			)),
+			Err(cause) => Err(self.failed(&live, cause, Ask::Read).await),
+		}
+	}
+
+	async fn leave_direct(
+		&self,
+		operation: &str,
+		conversation: &ConversationId,
+		base: Base,
+	) -> Result<bool, RoomsError> {
+		let live = self.live().await?;
+		let said = match live
+			.view
+			.command(
+				operation,
+				base.0,
+				LEAVE_CONVERSATION,
+				&[conversation.as_str().to_owned()],
+			)
+			.await
+		{
+			// The conversation is left. A receipt the session would not take
+			// back yet is one of this bot's own, which the opens' owner settles.
+			Err(attached::Error::Forfeited { .. }) => Ok(EffectStatus::Committed),
+			said => said,
+		};
+		self.answered(&live, Ask::Send, said, |status| status == EffectStatus::Committed)
+			.await
 	}
 
 	/// Read activity from `after` to its head, at most [`MAX_ECHO_READS`]

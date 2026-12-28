@@ -538,6 +538,7 @@ async fn serve<R: Rooms>(
 			never = engine::run_background(&env) => match never {},
 			never = engine::settle_replaced(&env, mine) => match never {},
 			never = engine::declare(&env) => match never {},
+			never = engine::keep_direct_room(&env) => match never {},
 			never = env.keep_chosen_while_serving() => match never {},
 		};
 		// Each waiting thread closes its session, and its process ends within

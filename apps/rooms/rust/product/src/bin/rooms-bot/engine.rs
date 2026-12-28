@@ -22,6 +22,7 @@ mod continuation;
 mod declare;
 mod deliver;
 pub(super) mod direct_calls;
+mod direct_room;
 mod env;
 mod feed;
 mod finalizing;
@@ -58,6 +59,7 @@ pub use background::run as run_background;
 pub use backoff::Backoff;
 pub use declare::declare;
 pub use deliver::{receipt, settle_replaced};
+pub use direct_room::keep_direct_room;
 pub use env::{Core, Env, Publishing, TryAgain};
 pub(crate) use env::{access_of, ends_serving};
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -277,6 +279,7 @@ impl<'a, R: Rooms> Loop<'a, R> {
 		let mut open = ledger.open_conversations();
 		open.extend(self.lanes.waiting_conversations().cloned());
 		open.extend(env.threads.borrow().conversations().cloned());
+		*env.in_use.borrow_mut() = open.union(heard).cloned().collect();
 		env.conversations
 			.borrow_mut()
 			.heard(env.store, &mut env.harness_sessions.borrow_mut(), &open, heard)
