@@ -31,6 +31,11 @@ export const LOCAL_REFUSALS = {
 	"mentions-offline": { summary: "Choose members currently online in this room.", retry: "never" },
 	"mentions-members": { summary: "Choose each member once and leave out your own name.", retry: "never" },
 	"mentions-limit": { summary: `Choose up to ${MAX_ROOM_AUDIENCE} members per room.`, retry: "never" },
+	"shared-session-full": {
+		summary:
+			"The shared session has reached its storage limit. Keep your saved workspace. Ask the operator to make space, then reload this page.",
+		retry: "after-state-change",
+	},
 	"session-startup-failed": {
 		summary: "Rooms couldn’t open or cleanly close this session. Reload the page before opening it again.",
 		retry: "never",
