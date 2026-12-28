@@ -253,6 +253,10 @@ Deno.test("ticked rows go in batches, and one that stays does not stop the rest"
 		assert(typeof plan !== "string", "the lists are the selected link's");
 		return plan;
 	};
+	// The act beside an empty room asks for the same protection as a tick.
+	answers.push(() => Promise.resolve({ retired: 0, remaining: 0, refused: "Someone joined." }));
+	assertEquals(await operations.retireOperatorRoom("stewardships", ticked[0]), "Someone joined.");
+	assertEquals(sent.pop(), ["retireChosen", "stewardships", JSON.stringify([ticked[0]])]);
 	const plan = ticks();
 	answers.push(
 		() => Promise.resolve({ retired: 1, remaining: 0, refused: "Shed stays." }),

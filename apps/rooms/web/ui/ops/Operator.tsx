@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
+import { choiceAct, listRow } from "./operator_choice.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
 import type { OperatorResetScope } from "../../../lib/operator.ts";
@@ -295,7 +296,8 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 			>
 				<ul className="entries">
 					{state.rooms.map((row) => {
-						const key = `room:${row.id}`;
+						const removal = choiceAct(listRow("rooms", row));
+						const key = "room:" + JSON.stringify(removal);
 						const proof = ROOM_PROOF_FACE[row.proof];
 						const { action, effect } = operatorRoomRemoveAct(row.kind);
 						const name = operatorRoomNamed(row.name, row.id);
@@ -321,7 +323,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 								{acts.confirm(key, {
 									say: effect,
 									label: action,
-									request: () => session.removeOperatorRoom(row.id),
+									request: () => session.retireOperatorRoom("rooms", removal),
 									about: name,
 								})}
 							</li>

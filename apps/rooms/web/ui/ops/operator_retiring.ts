@@ -3,7 +3,7 @@
 
 import type { OperatorRetireBatch } from "../../../lib/operator.ts";
 import { narrowed, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
-import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
 import {
 	operatorSweepFilterRequired,
 	operatorSweepNoProgress,
@@ -26,20 +26,6 @@ export interface OperatorSweepPlan {
 	 * count of what this batch did. */
 	retireBatch(limit: number): Promise<OperatorSweepStep | string>;
 	refresh(): Promise<void>;
-}
-
-/** A receipt names a completed effect. Never start another one on the
- * strength of a count the request could not have produced. */
-function receipt(value: unknown, limit: number): OperatorRetireBatch {
-	if (
-		value == null || typeof value !== "object" ||
-		!("retired" in value) || typeof value.retired !== "number" ||
-		!("remaining" in value) || typeof value.remaining !== "number" ||
-		!("refused" in value) || typeof value.refused !== "string" ||
-		!Number.isSafeInteger(value.retired) || value.retired < 0 || value.retired > limit ||
-		!Number.isSafeInteger(value.remaining) || value.remaining < 0
-	) throw new LocalRefusal("change-unconfirmed");
-	return { retired: value.retired, remaining: value.remaining, refused: value.refused };
 }
 
 /** A run over `inventory`, each batch asked of the link it was drawn for. */
@@ -74,7 +60,7 @@ export function planSweep(
 	if (!narrowed(category, inventory)) return operatorSweepFilterRequired;
 	const { search, filter } = inventory;
 	return plan(reach, inventory, async (send, limit) => {
-		const answer = receipt(await send("retireMatching", [category, search, String(limit), filter]), limit);
+		const answer = await send({ category, search, limit, filter });
 		if (answer.retired > 0 || answer.remaining === 0) {
 			return { ...answer, next: answer.remaining > 0 ? "continue" : "done" };
 		}
@@ -99,11 +85,7 @@ export function planChoice(
 		const batch = rows.slice(next, next + (single ? 1 : limit));
 		// Here the directory counts the rows it did not get to, which it
 		// leaves when it could not do the act at all.
-		const answer = await send("retireChosen", [category, JSON.stringify(batch)]);
-		const { retired, remaining: untried, refused } = receipt(answer, batch.length);
-		if (retired + untried > batch.length || refused === "" && retired !== batch.length) {
-			throw new LocalRefusal("change-unconfirmed");
-		}
+		const { retired, remaining: untried, refused } = await send({ category, rows: batch });
 		next += batch.length;
 		remaining -= retired;
 		// A refusal with every row gone means cleanup failed after commit.

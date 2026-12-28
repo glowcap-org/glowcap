@@ -44,6 +44,7 @@ import { Submodal } from "../Submodal.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { useRoomsSession } from "../controller/session.ts";
+import { choiceAct, listRow } from "./operator_choice.ts";
 
 export function OperatorRoomLinksCard(
 	{ row, open, onClose, acts }: {
@@ -58,7 +59,8 @@ export function OperatorRoomLinksCard(
 	// Keep bearer material out of the DOM keys. The version dismisses a
 	// stale question, and the publication token binds the send to its link.
 	const keyFor = (part: string) => [part, row.version, row.name].join(":");
-	const forgetKey = keyFor("forget");
+	const removal = choiceAct(listRow("stewardships", row));
+	const forgetKey = "forget:" + JSON.stringify(removal);
 	const keys = [keyFor("manager"), keyFor("moderator"), forgetKey];
 	const parts = [
 		{
@@ -166,7 +168,7 @@ export function OperatorRoomLinksCard(
 						{acts.confirm(forgetKey, {
 							say: operatorForgetRoomEffect,
 							label: operatorForgetRoom,
-							request: () => session.forgetRoom(row.name, row.version),
+							request: () => session.retireOperatorRoom("stewardships", removal),
 							about: title,
 						})}
 					</div>

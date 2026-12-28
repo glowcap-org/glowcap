@@ -4,7 +4,7 @@
 import type { ProfileKind } from "../../../lib/room/presence.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext } from "react";
-import type { OperatorResetScope } from "../../../lib/operator.ts";
+import type { OperatorResetScope, OperatorRetireBatch } from "../../../lib/operator.ts";
 import type { OperatorFilter } from "../../../lib/operator_vocabulary.ts";
 import type { OperatorInventoryScope } from "../ops/capabilities.ts";
 import type { OperatorActivity } from "../session/operator_activity.ts";
@@ -208,16 +208,14 @@ export interface RoomsOperationsController {
 	listenerDown(id: number): Promise<string>;
 	giveRoomStewardship(name: string): Promise<string>;
 	giveRoomManager(name: string): Promise<string>;
-	/** Remove a room from the server entirely: its members, its links, and its
-	 * record. A room no longer at `version` stays. */
-	forgetRoom(name: string, version: string): Promise<string>;
+	/** Send the same guarded choice for one room as for several. */
+	retireOperatorRoom(category: "rooms" | "stewardships", row: readonly string[]): Promise<string>;
 	revokeRoomLink(name: string, version: string): Promise<string>;
-	/** Retire one exact room-link or moderator generation for every holder. */
+	/** Retire one exact room, moderator, or manager link for every holder. */
 	revokeRoomAuthority(kind: RoomAuthorityKind, token: string): Promise<string>;
 	recoverRoomManager(key: string): Promise<string>;
 	revokeNick(nick: string, sessionId: string): Promise<string>;
 	disconnectSession(id: string): Promise<string>;
-	removeOperatorRoom(id: string): Promise<string>;
 	releaseOperatorReference(id: string): Promise<string>;
 	clearOperatorTrouble(): Promise<string>;
 	resumeSessionEffect(id: string): Promise<string>;
@@ -242,10 +240,15 @@ export interface RoomsOperationsController {
 	revokePeeredPublication(id: string | number): Promise<string>;
 }
 
+/** The directory takes either exact rows or a bounded pass over a filter. */
+export type OperatorBatch =
+	| { category: Exclude<OperatorCategory, "trouble">; rows: readonly (readonly string[])[] }
+	| { category: OperatorCategory; search: string; limit: number; filter: OperatorFilter };
+
 /** The operator link as a run over its rows needs it. */
 export interface OperatorReach {
 	/** The way to the operator link held now, whatever is held later. */
-	hold(): (name: string, args: string[]) => Promise<unknown>;
+	hold(): (batch: OperatorBatch) => Promise<OperatorRetireBatch>;
 	selection(): string | null;
 	/** The one read after a run, while it still holds the lists. */
 	refresh(inventory: OperatorInventoryScope): Promise<void>;

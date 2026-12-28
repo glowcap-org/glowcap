@@ -34,7 +34,7 @@ import type { RoomsOperatorState } from "./capabilities.ts";
 import { useHeldBar } from "./held_bar.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {
-	choiceActs,
+	choiceAct,
 	type ChoiceCategory,
 	filterAnswers,
 	filterBy,
@@ -378,7 +378,7 @@ export function OperatorChoiceBar(
 					onKeep={() => setQuestion(null)}
 					onCommit={() => {
 						setQuestion(null);
-						const plan = planChoice(session.operatorReach, category, state, choiceActs(question.rows));
+						const plan = planChoice(session.operatorReach, category, state, question.rows.map(choiceAct));
 						if (typeof plan === "string") run.refuse(plan);
 						else run.start(plan, count);
 					}}

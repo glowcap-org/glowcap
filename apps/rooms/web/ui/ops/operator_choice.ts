@@ -98,10 +98,9 @@ export function listRows<C extends ChoiceCategory>(state: Lists, category: C): L
 	return rows.map((row) => listRow(category, row));
 }
 
-/** What the act on each of `rows` is asked with. A room chosen while it is
+/** What one row is asked with. A room chosen while it is
  * empty says so, and the directory keeps it if somebody has joined since. */
-export const choiceActs = (rows: readonly ListRow[]) =>
-	rows.map(({ args, members }) => members === 0 ? [...args, OPERATOR_ONLY_EMPTY] : args);
+export const choiceAct = ({ args, members }: ListRow) => members === 0 ? [...args, OPERATOR_ONLY_EMPTY] : args;
 
 type Choices = Extract<Question, { kind: "choices" }>;
 

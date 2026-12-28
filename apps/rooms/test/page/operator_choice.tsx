@@ -68,7 +68,7 @@ export function Choosing({ ask }: { ask: () => Promise<void> }) {
 				? rows.filter(({ members }) => members === 0)
 				: rows;
 		let draw = (_: RoomsOperatorState) => {};
-		const sent: string[][] = [];
+		const sent: (readonly string[])[] = [];
 		const state = () =>
 			fakeHandle<RoomsOperatorState>({
 				selection: "first",
@@ -120,9 +120,10 @@ export function Choosing({ ask }: { ask: () => Promise<void> }) {
 					});
 				},
 				operatorReach: {
-					hold: () => (_name, [, batch]) =>
+					hold: () => (batch) =>
 						ask().then(() => {
-							const asked: string[][] = JSON.parse(batch);
+							if (!("rows" in batch)) throw new Error("expected chosen rooms");
+							const asked = batch.rows;
 							sent.push(...asked);
 							rows = rows.filter((row) => !asked.some(([name]) => name === row.name));
 							return { retired: asked.length, remaining: 0, refused: "" };

@@ -26,6 +26,7 @@ import { inspectCapability } from "../../application.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { createOperatorActivity } from "../operator_activity.ts";
 import { operatorAnswers, type OperatorAsk } from "./operator_answers.ts";
+import { retireBatch } from "./operator_batch.ts";
 import { followOperatorLists } from "./operator_live.ts";
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
@@ -385,7 +386,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	const operatorReach: OperatorReach = {
 		hold: () => {
 			const operator = selected("operator");
-			return (name, args) => sendOperation("operator", name, args, operator);
+			return (batch) => retireBatch(batch, (name, args) => sendOperation("operator", name, args, operator));
 		},
 		selection: () => operationSelection(session.current?.intent, "operator"),
 		refresh: (inventory) =>
@@ -465,12 +466,17 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		listenerDown: (id) => outcome(() => operation("listeners", "down", [String(id)])),
 		giveRoomStewardship: (name) => operator("giveModerator", [name]),
 		giveRoomManager: (name) => operator("issueManager", [name]),
-		forgetRoom: (name, version) => operator("forgetRoom", [name, version]),
+		retireOperatorRoom: async (category, row) => {
+			const answer = await retireBatch(
+				{ category, rows: [row] },
+				(name, args) => operation("operator", name, args),
+			);
+			return answer.refused;
+		},
 		revokeRoomLink: (name, version) => operator("revokeRoomLink", [name, version]),
 		revokeRoomAuthority: (kind, token) => operator("revokeRoomAuthority", [kind, token]),
 		revokeNick: (nick, id) => operator("revokeNick", [nick, id]),
 		disconnectSession: (id) => operator("disconnectSession", [id]),
-		removeOperatorRoom: (id) => operator("removeRoom", [id]),
 		releaseOperatorReference: (id) => operator("releaseReference", [id]),
 		clearOperatorTrouble: () => operator("clearTrouble"),
 		resetOperatorScope: (scope) => operator("reset", [scope]),
