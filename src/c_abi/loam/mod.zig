@@ -118,6 +118,7 @@ pub const glowcap_loam_store_finish = @import("execution_abi.zig").glowcap_loam_
 pub const glowcap_loam_store_collect_plan = @import("execution_abi.zig").glowcap_loam_store_collect_plan;
 pub const glowcap_loam_store_record_bytes = @import("execution_abi.zig").glowcap_loam_store_record_bytes;
 pub const glowcap_loam_collect_after = @import("execution_abi.zig").glowcap_loam_collect_after;
+pub const glowcap_loam_collect_stop = @import("execution_abi.zig").glowcap_loam_collect_stop;
 pub const glowcap_loam_store_collecting = @import("execution_abi.zig").glowcap_loam_store_collecting;
 pub const glowcap_loam_work_kind = @import("execution_abi.zig").glowcap_loam_work_kind;
 pub const glowcap_loam_work_plan = @import("execution_abi.zig").glowcap_loam_work_plan;

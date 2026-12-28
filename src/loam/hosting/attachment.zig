@@ -267,6 +267,7 @@ pub const Attachment = struct {
     pub const recoveryBatch = storage.recoveryBatch;
     pub const resolve = storage.resolve;
     pub const collectAfter = storage.collectAfter;
+    pub const collectStop = storage.collectStop;
     pub const submit = storage.submit;
 
     /// Work still owned by this attachment, including cold discovery after

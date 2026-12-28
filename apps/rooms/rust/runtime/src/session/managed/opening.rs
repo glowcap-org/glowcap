@@ -7,7 +7,7 @@ use glowcap::{
 };
 use rooms_application::content::session;
 use rooms_glowcap::client::{Deadline, Tasks, access::Control, workspace::Workspace};
-use std::{future::Future, num::NonZeroUsize};
+use std::future::Future;
 
 /// Private embedding metadata, separate from exported workspace intent. These
 /// names select the actual committed root. They contain no grant inventory,
@@ -71,14 +71,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		host: Host,
 		platform: P,
 		anchor: StartupAnchor,
-		reply_bytes: NonZeroUsize,
-		live_capacity: u32,
+		options: &super::BootstrapOptions,
 		persist: impl FnOnce(StartupAnchor) -> F,
 	) -> core::result::Result<Self, crate::Error>
 	where
 		P: crate::wall_clock::WallClock,
 	{
-		let session = Session::new(host.clone(), platform.clone(), reply_bytes);
+		let session = Session::new(host.clone(), platform.clone(), options.reply_bytes);
 		let attachment = store.attach(&host, vec![session.registration()])?;
 		let mut owner = Self {
 			store,
@@ -90,7 +89,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 			anchor,
 			activity: None,
 		};
-		if let Err(error) = owner.start(live_capacity, persist).await {
+		if let Err(error) = owner.start(options.live_capacity, options.count_stored, persist).await {
 			return Err(crate::cleanup::failed(crate::Error::from(error), owner.close().await));
 		}
 		Ok(owner)
@@ -98,6 +97,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 	async fn start<F: Future<Output = Result<()>>>(
 		&mut self,
 		live_capacity: u32,
+		count_stored: bool,
 		persist: impl FnOnce(StartupAnchor) -> F,
 	) -> Result<()> {
 		let (root, private_control) = self.attachment.restore(self.anchor.resource).await?;
@@ -119,13 +119,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		self.session.activity().bind_incarnation(incarnation)?;
 		persist(self.anchor).await?;
 		self.access = Some(public_branch(&self.host, &root).await?);
-		// The service's startup already collected large stores before admission.
-		// A browser carries previous growth into its worker so opening a tab
-		// never waits for an entire IndexedDB sweep.
-		#[cfg(not(target_arch = "wasm32"))]
-		let baseline = self.store.record_bytes()?;
-		#[cfg(target_arch = "wasm32")]
-		let baseline = 0;
+		// Records no earlier collection has seen count as growth, so their
+		// collection starts with the session and runs in its small batches.
+		let baseline = if count_stored { 0 } else { self.store.record_bytes()? };
 		self.attachment.collect_after(
 			baseline,
 			super::COLLECTION_GROWTH_BYTES,

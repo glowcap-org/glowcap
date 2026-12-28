@@ -61,6 +61,7 @@ async fn inspection_cannot_issue_the_first_public_branch() {
 					reply_bytes: NonZeroUsize::new(limits().forward_reply_bytes).unwrap(),
 					live_capacity: 128,
 					initial_connection: rooms_application::content::session::workspace::Connection::Relay,
+					count_stored: false,
 				},
 				|bootstrap| {
 					persist(&prepared.directory, bootstrap).unwrap();
@@ -115,7 +116,7 @@ fn fill_session_store(prepared: &Prepared) -> u64 {
 			}
 			let full = store.record_bytes().unwrap();
 			assert!(full >= COLLECTION_GROWTH_BYTES);
-			let error = store.collect(STARTUP_STEPS).unwrap_err();
+			let error = store.collect(prepared.collection_steps).unwrap_err();
 			assert!(error.message().unwrap().contains("StorageCapacity"), "{error}");
 			store.close().unwrap();
 			return full;
@@ -180,8 +181,25 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 				full = fill_session_store(&prepared);
 			}
 			assert_eq!(prepared.seed(), seed);
+			let heard = std::cell::RefCell::new(Vec::new());
 			let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
-			let mut session = prepared.start(host.clone(), limits(), CAPACITY, 128).await.unwrap();
+			let mut session = prepared
+				.start(
+					host.clone(),
+					limits(),
+					CAPACITY,
+					128,
+					|recovery| heard.borrow_mut().push(recovery),
+					std::future::pending(),
+				)
+				.await
+				.unwrap()
+				.unwrap();
+			match heard.into_inner().as_slice() {
+				[] => assert!(!reopening, "a full store opened without a startup collection"),
+				[Recovery::Collecting(bytes)] => assert_eq!((reopening, *bytes), (true, full)),
+				other => panic!("{other:?}"),
+			}
 			let anchor = session.opened.anchor();
 			assert_ne!(
 				anchor.resource.encode(),
@@ -242,6 +260,68 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 			"{remaining} of {full} bytes"
 		);
 		collected.close().unwrap();
+		drop(prepared);
+		// A startup collection that fails is told, and the session opens on
+		// the records as they are.
+		let mut failing = Prepared::open(&path).unwrap();
+		failing.collection_steps = 0;
+		let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
+		let heard = std::cell::RefCell::new(Vec::new());
+		let mut session = failing
+			.start(
+				host.clone(),
+				limits(),
+				CAPACITY,
+				128,
+				|recovery| heard.borrow_mut().push(recovery),
+				std::future::pending(),
+			)
+			.await
+			.unwrap()
+			.unwrap();
+		assert!(
+			matches!(
+				heard.into_inner().as_slice(),
+				[Recovery::Collecting(bytes), Recovery::Failed(_)] if *bytes == remaining
+			),
+			"a failed startup collection went untold"
+		);
+		session.opened.close().await.unwrap();
+		drop(session);
+		host.close(PendingWork::Cancel).await.unwrap();
+		// A stop that arrives during startup collection refuses the start.
+		let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
+		let stopped = Prepared::open(&path)
+			.unwrap()
+			.start(host.clone(), limits(), CAPACITY, 128, |_| (), std::future::ready(()))
+			.await
+			.unwrap();
+		assert!(stopped.is_none(), "a stopped startup collection opened a session");
+		// A stop outranks a collection that also failed, and the cause is still told.
+		let mut failing = Prepared::open(&path).unwrap();
+		failing.collection_steps = 0;
+		let heard = std::cell::RefCell::new(Vec::new());
+		let stopped = failing
+			.start(
+				host.clone(),
+				limits(),
+				CAPACITY,
+				128,
+				|recovery| heard.borrow_mut().push(recovery),
+				std::future::ready(()),
+			)
+			.await
+			.unwrap();
+		assert!(stopped.is_none(), "a stop was lost behind a failed collection");
+		assert!(
+			matches!(
+				heard.into_inner().as_slice(),
+				[Recovery::Collecting(_), Recovery::Failed(_)]
+			),
+			"the failed collection went untold"
+		);
+		host.close(PendingWork::Cancel).await.unwrap();
+		let prepared = Prepared::open(&path).unwrap();
 		// Known absence after a confirmed live marker must never create another
 		// owner. Preserve the exact failed metadata for the operator to inspect.
 		let broken = Bootstrap {
@@ -256,7 +336,14 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		let prepared = Prepared::open(&path).unwrap();
 		let host = Host::from_seed(seed).unwrap();
 		let error = prepared
-			.start(host.clone(), limits(), 32 * 1024 * 1024, 128)
+			.start(
+				host.clone(),
+				limits(),
+				32 * 1024 * 1024,
+				128,
+				|_| (),
+				std::future::pending(),
+			)
 			.await
 			.err()
 			.expect("confirmed absence refuses");

@@ -317,6 +317,14 @@ impl Attachment {
 		owner.host.kick_committed();
 		Ok(())
 	}
+	/// Send no further collection batch. One already with the worker finishes.
+	/// [`Attachment::close`] stops collection itself.
+	pub fn stop_collecting(&self) -> Result<()> {
+		let owner = self.inner()?;
+		owner.host.guard_handle()?;
+		// SAFETY: The open attachment holds its handle for this synchronous configuration call.
+		check(unsafe { ffi::glowcap_loam_collect_stop(owner.raw.get()) })
+	}
 	fn inner(&self) -> Result<&Rc<AttachmentInner>> {
 		self.inner
 			.as_ref()
@@ -348,6 +356,7 @@ impl Attachment {
 		while owner.active_restores.get() != 0 {
 			owner.restores_changed.notified().await;
 		}
+		owner.stop_collecting()?;
 		// A reply may arrive before the task driving its physical work retires.
 		// Join that owner rather than racing its final portable completion.
 		// Each drain may start works whose completions owe another advance,
@@ -407,6 +416,15 @@ impl AttachmentInner {
 			self.progress()?;
 		}
 		self.host.drain().await.map(|_| ())
+	}
+	/// A cycle over a large store is minutes of batches. A close finishes the
+	/// one in flight and leaves the rest to the next opening.
+	fn stop_collecting(&self) -> Result<()> {
+		if self.raw.get().is_null() {
+			return Ok(());
+		}
+		// SAFETY: The handle is non-null and this owner releases it only in `try_close`.
+		check(unsafe { ffi::glowcap_loam_collect_stop(self.raw.get()) })
 	}
 	async fn join_progress(&self) {
 		loop {
@@ -566,6 +584,15 @@ impl Registry {
 		for owner in entries.iter().filter_map(Weak::upgrade) {
 			owner.join_progress().await;
 		}
+	}
+	/// Stop every attachment's collection ahead of a Host close that settles
+	/// storage, so the close waits on one batch and never on a cycle.
+	pub(crate) fn stop_collecting(&self) -> Result<()> {
+		let entries = Rc::clone(&self.entries.borrow());
+		for owner in entries.iter().filter_map(Weak::upgrade) {
+			owner.stop_collecting()?;
+		}
+		Ok(())
 	}
 	/// Whether any attachment has storage work in flight.
 	pub(crate) fn working(&self) -> bool {

@@ -182,7 +182,9 @@ async fn serve(
 				Err(error) => Err(error),
 			};
 			match opened {
-				Ok(peer) => Some(peer),
+				Ok(Some(peer)) => Some(peer),
+				// The stop arrived while the session collected stored records.
+				Ok(None) => return settle(Ok(()), &stop, &web_stop, peers, workers, tor).await,
 				Err(error) => return settle(Err(error), &stop, &web_stop, peers, workers, tor).await,
 			}
 		}
@@ -430,7 +432,7 @@ async fn open_shared_session(
 	tor: &mut Option<tor::Tor>,
 	stop: &watch::Sender<bool>,
 	report: &Report,
-) -> Result<crate::session::Peer, String> {
+) -> Result<Option<crate::session::Peer>, String> {
 	if config.relay_url.is_none() {
 		config.relay_url = Some(own.reach.clone());
 		if config.relay_alias_url.is_none() {
@@ -438,16 +440,19 @@ async fn open_shared_session(
 		}
 	}
 	let session_report = report.clone();
+	let mut stopping = stop.subscribe();
 	let opening = async {
-		crate::session::Peer::open(
+		crate::session::Peer::open_until(
 			config,
 			Rc::new(move |notice| session_report(Notice::SharedSession(notice))),
+			stopped(&mut stopping),
 		)
 		.await
 		.map_err(|error| error.to_string())
 	};
-	open_beside_tor(opening, tor, stop, async |peer| {
-		peer.close_embedded().await.map_err(|error| error.to_string())
+	open_beside_tor(opening, tor, stop, async |peer| match peer {
+		Some(peer) => peer.close_embedded().await.map_err(|error| error.to_string()),
+		None => Ok(()),
 	})
 	.await
 }

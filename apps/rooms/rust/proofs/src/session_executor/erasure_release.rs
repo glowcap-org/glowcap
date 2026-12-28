@@ -54,6 +54,7 @@ async fn run(name: &'static str, after: After) {
 							reply_bytes: NonZeroUsize::new(65536).unwrap(),
 							live_capacity: 128,
 							initial_connection: rooms_application::content::session::workspace::Connection::Relay,
+							count_stored: cfg!(target_arch = "wasm32"),
 						},
 						|_| std::future::ready(Ok(())),
 					)
