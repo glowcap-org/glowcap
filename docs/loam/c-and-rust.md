@@ -525,7 +525,9 @@ For a running actor, call
 `Attachment::collect_after(baseline_bytes, growth_bytes, work_limit)` once.
 In C, use `glowcap_loam_collect_after`. Pass zero as the baseline to count
 records from earlier runs, or the current record size if you just collected.
-The baseline cannot exceed the current size. Once growth reaches the threshold,
+The baseline cannot exceed the current size.
+
+Once growth reaches the threshold,
 the attachment sends one batch at a time to its usual storage worker.
 It takes one turn between writes and uses idle turns to finish.
 A refused batch reports its cause and waits for a foreground write before
@@ -536,7 +538,7 @@ Each completed cycle sets a new baseline. `Store::record_bytes()` and
 Leave room in the engine for indexes, partially filled pages and the
 collector’s own writes.
 
-If a native collection commit has an unknown outcome, Rust asks the archive
+If an engine archive's collection commit has an unknown outcome, Rust asks the archive
 to resolve it. If recovery itself fails, close and reopen the archive.
 Opening reads the committed state and clears any unfinished trace. This
 applies only to collection. An uncertain resource creation still requires

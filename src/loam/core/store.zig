@@ -458,10 +458,19 @@ pub const Store = struct {
         if (work_limit == 0) return error.InvalidLimits;
         try self.begin();
         errdefer self.discard();
-        if (self.collector == null) try self.captureCollectionCustody();
+        if (self.collector == null) self.collector = try custody.Custody.init(self.allocator, self.limits.max_collection_roots, self.limits.records.max_record_bytes);
         const work = &self.collector.?;
+        // Erasing an earlier trace deletes no record, so it owes no holder a
+        // mark and journals none. Its batches can be many, and none retires
+        // an entry.
+        const erasing = self.restart_collection or self.metadata.collection.phase == .clearing;
+        std.debug.assert(!(erasing and work.tracking));
+        if (!erasing and !work.tracking) self.captureCollectionCustody(work) catch |err| {
+            self.releaseCollector();
+            return err;
+        };
         self.collection_work = .{
-            .roots = if (!self.restart_collection and (self.metadata.collection.phase == .idle or self.metadata.collection.tracing())) work.roots.items else &.{},
+            .roots = if (work.tracking and (self.metadata.collection.phase == .idle or self.metadata.collection.tracing())) work.roots.items else &.{},
             .work_limit = work_limit,
             .scratch = work.scratch,
         };
@@ -470,9 +479,8 @@ pub const Store = struct {
         return self.ticket.?;
     }
 
-    fn captureCollectionCustody(self: *Store) !void {
-        var work = try custody.Custody.init(self.allocator, self.limits.max_collection_roots, self.limits.records.max_record_bytes);
-        errdefer work.deinit();
+    /// Every current holder becomes a root of the trace about to begin.
+    fn captureCollectionCustody(self: *Store, work: *custody.Custody) !void {
         for (self.retentions.entries) |entry| if (entry.sequence != 0) {
             try work.reserve(1);
             work.append(entry.id);
@@ -493,14 +501,20 @@ pub const Store = struct {
         for (self.cache.slots) |*slot| if (slot.contents == .resident) {
             slot.contents.resident.collection_reported = slot.pins != 0;
         };
-        self.collector = work;
+        work.tracking = true;
+    }
+
+    /// The holder journal is half spent and a collection batch would retire it.
+    pub fn collectionPressed(self: *const Store) bool {
+        if (self.collector) |*work| return work.pressed();
+        return false;
     }
 
     fn collectionCustody(self: *Store) ?*custody.Custody {
         // Finishing cannot delete another record. Its surviving holders are
         // captured at the next cycle, so admission creates no mark obligation.
         if (self.metadata.collection.phase == .finishing) return null;
-        if (self.collector) |*work| return work;
+        if (self.collector) |*work| if (work.tracking) return work;
         return null;
     }
 

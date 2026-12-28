@@ -241,7 +241,9 @@ pub fn collectDue(owner: *h.Attachment) !bool {
     const policy = if (owner.collection) |*value| value else return false;
     const store = owner.store;
     if (store.phase != .idle or !policy.due(store)) return false;
-    if (policy.turn != .after_write) {
+    // A half spent holder journal outranks the wait for a quiet turn: only a
+    // batch retires it, and a full one refuses every reader.
+    if (policy.turn != .after_write and !store.collectionPressed()) {
         if (owner.hasStorageWork()) return false;
         // Neither a forwarded call nor a parked observation promises a
         // future storage wake. The observation already released its working

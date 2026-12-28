@@ -31,9 +31,11 @@ pub fn advanceProgress(owner: *h.Attachment) !bool {
     // A submitted collector borrows the roots. New acquisitions wait for
     // its completion, including on other attachments of this Store.
     if (owner.store.collection_work != null) return false;
-    // Give collection one turn after a foreground write. Between batches
-    // refresh parked receives first, even when that leaves them parked.
+    // Give collection one turn after a foreground write, once that write's
+    // caller has its answer. Between batches refresh parked receives first,
+    // even when that leaves them parked.
     const after_write = if (owner.collection) |policy| policy.turn == .after_write else false;
+    if (after_write) try settleWritten(owner);
     if (after_write and try storage.collectDue(owner)) return true;
     // Released endpoint rows still borrow their fixed entries until the next
     // ordinary Vat boundary. Host progress owns that retirement even with no
@@ -51,6 +53,17 @@ pub fn advanceProgress(owner: *h.Attachment) !bool {
     // Preparation can emit a fetch or dial while its operation stays waiting.
     // The embedder must drain that Host work before parking for its reply.
     return progressed or owner.host.hasRunnableWork();
+}
+
+/// Answer the calls whose own write has finished. A forwarded result still
+/// owes its disclosure pass and waits for the ordinary ladder.
+fn settleWritten(owner: *h.Attachment) !void {
+    owner.advancing = true;
+    defer owner.advancing = false;
+    for (owner.operations) |*op| {
+        if (op.pending_read or op.forwarded.call != null) continue;
+        if (op.phase == .settling or op.phase == .failed) try settle(owner, op);
+    }
 }
 
 /// Where one phase block leaves its operation for the rest of the pass: the

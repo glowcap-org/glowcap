@@ -44,7 +44,7 @@ test "loam collection clearing and finishing preserve custody across phase bound
     try std.testing.expectEqual(@as(usize, 0), store.collection_work.?.roots.len);
     try finish(store, &fixture.backend, ticket);
     try std.testing.expectEqual(.roots, store.metadata.collection.phase);
-    try std.testing.expectEqual(@as(usize, 1), store.collector.?.roots.items.len);
+    try std.testing.expect(!store.collector.?.tracking);
     while (store.metadata.collection.phase != .finishing) try f.collectionStep(store, &fixture.backend, 1);
     try store.releaseRetention(first);
     for (0..4) |_| {
@@ -58,6 +58,54 @@ test "loam collection clearing and finishing preserve custody across phase bound
     try std.testing.expect(store.collector == null);
     try f.collect(store, &fixture.backend);
     try std.testing.expectEqual(@as(u64, 2), store.metadata.objects);
+}
+
+test "loam collection erasing an earlier trace journals no holder" {
+    var fixture = try f.Fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const store = &fixture.store;
+    const ids = try pair(store, &fixture.backend);
+    store.limits.max_collection_roots = 1;
+    const interrupted = try store.retain(ids[0]);
+    try f.collectionStep(store, &fixture.backend, 1);
+    try store.releaseRetention(interrupted);
+    const limits = store.limits;
+    try store.deinit();
+    try fixture.backend.close();
+    store.* = try f.core.Store.init(std.testing.allocator, try fixture.backend.open(), &f.schemas, limits);
+    try std.testing.expectEqual(.clearing, store.metadata.collection.phase);
+    _ = try store.prepareCollection(1);
+    try store.abort();
+    // More holders than the journal has room for, and no batch retires one.
+    for (0..3) |_| {
+        const transient = try store.retain(ids[0]);
+        try store.releaseRetention(transient);
+    }
+    const held = try store.retain(ids[0]);
+    defer store.releaseRetention(held) catch unreachable;
+    try std.testing.expect(!store.collectionPressed());
+    try f.collect(store, &fixture.backend);
+    try std.testing.expectEqual(@as(u64, 2), store.metadata.objects);
+}
+
+test "loam collection reports a half spent journal until a batch retires it" {
+    var fixture = try f.Fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const store = &fixture.store;
+    const ids = try pair(store, &fixture.backend);
+    store.limits.max_collection_roots = 4;
+    const held = try store.retain(ids[0]);
+    defer store.releaseRetention(held) catch unreachable;
+    try f.collectionStep(store, &fixture.backend, 1);
+    try std.testing.expect(store.metadata.collection.tracing());
+    try std.testing.expect(!store.collectionPressed());
+    for (0..2) |_| {
+        const transient = try store.retain(ids[1]);
+        try store.releaseRetention(transient);
+    }
+    try std.testing.expect(store.collectionPressed());
+    try f.collectionStep(store, &fixture.backend, 1);
+    try std.testing.expect(!store.collectionPressed());
 }
 
 test "loam collection that commits no batch leaves later acquisitions unjournaled" {

@@ -264,6 +264,7 @@ The collector can use up to 8 MiB beyond the usual limit to mark records it
 must keep. The session reopens requesting 512 MiB. SQLite cannot lower the
 page limit below the existing file size, so pages added during recovery
 remain reusable. Repeated restarts request at most 520 MiB.
+
 While the session runs, each 8 MiB of record growth starts another cycle
 in small batches.
 

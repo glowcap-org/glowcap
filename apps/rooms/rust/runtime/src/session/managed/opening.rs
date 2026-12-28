@@ -119,7 +119,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		self.session.activity().bind_incarnation(incarnation)?;
 		persist(self.anchor).await?;
 		self.access = Some(public_branch(&self.host, &root).await?);
-		// Native recovery already collected large stores before admission.
+		// The service's startup already collected large stores before admission.
 		// A browser carries previous growth into its worker so opening a tab
 		// never waits for an entire IndexedDB sweep.
 		#[cfg(not(target_arch = "wasm32"))]
