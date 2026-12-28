@@ -165,7 +165,8 @@ export const LOCAL_REFUSALS = {
 		retry: "never",
 	},
 	"operator-lists-moving": {
-		summary: "The directory kept changing while its lists were read. Refresh to read them again.",
+		summary:
+			"The directory kept changing while its lists were read. Search for fewer rows, or refresh to try again.",
 		retry: "soon",
 	},
 	"connection-gone": {

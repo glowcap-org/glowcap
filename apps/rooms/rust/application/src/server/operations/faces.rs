@@ -83,8 +83,8 @@ pub struct StewardshipRow {
 	pub bridged: bool,
 }
 
-/// The rows the operator's "Rooms and their links" section lists, sorted by
-/// what a reader sees each room called. They are every live room, every room
+/// Every room with something to steward, sorted by what a reader sees each
+/// room called. They are every live room, every room
 /// a link stands for (a published room link, an issued moderator link, an
 /// issued manager link), and every managed room record, which holds a public
 /// name and a policy until the operator forgets it. `link` answers the
