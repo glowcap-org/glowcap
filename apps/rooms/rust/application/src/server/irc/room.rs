@@ -320,7 +320,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			)));
 		}
 		let member = self.speaker(connection)?;
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		if member.away == why {
 			return Ok(effects);
 		}

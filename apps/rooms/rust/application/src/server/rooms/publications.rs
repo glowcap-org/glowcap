@@ -65,7 +65,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				}
 				PublishRefusal::OtherSeat => Refusal::plain("another room seat publishes for this thread"),
 			})?;
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		if changed {
 			self.broadcast(key, &mut effects, Notice::ThreadPublicationsChanged, None);
 		}
@@ -80,7 +80,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		word: ThreadWord,
 		incarnation: &PublicationIncarnation,
 	) -> Effects<C, R> {
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		if self
 			.rooms
 			.get_mut(key)

@@ -141,11 +141,11 @@ pub struct Effects<C, R> {
 	/// gone, or a room taken out from under its members. The adapter states
 	/// each one's presence for whoever watches the live trace.
 	pub presence: Vec<C>,
-	/// Whether a room, its name or listing, or a member's seat, name or
-	/// away word may have changed. False only for a verb that says
-	/// something and leaves all of those standing, so whoever lists rooms
-	/// and members has nothing to read again.
-	pub roster: bool,
+	/// Whether a row an operator inventory lists may have changed: a room,
+	/// its name or listing, or a member's seat, name or away word. False
+	/// only for a verb that leaves all of those standing, so whoever lists
+	/// them has nothing to read again.
+	pub inventory_changed: bool,
 }
 impl<C, R> Default for Effects<C, R> {
 	fn default() -> Self {
@@ -154,16 +154,16 @@ impl<C, R> Default for Effects<C, R> {
 			tells: Vec::new(),
 			events: Vec::new(),
 			presence: Vec::new(),
-			roster: true,
+			inventory_changed: true,
 		}
 	}
 }
 impl<C, R> Effects<C, R> {
 	/// The effects of a verb that only says something: a line, a receipt,
-	/// a typing word or a profile.
+	/// a typing word, a profile, or a thread's publications.
 	pub(super) fn said() -> Self {
 		Self {
-			roster: false,
+			inventory_changed: false,
 			..Self::default()
 		}
 	}
@@ -184,6 +184,7 @@ impl<C: Copy, R: Clone> Effects<C, R> {
 		self.tells.extend(other.tells);
 		self.events.extend(other.events);
 		self.presence.extend(other.presence);
+		self.inventory_changed |= other.inventory_changed;
 	}
 }
 

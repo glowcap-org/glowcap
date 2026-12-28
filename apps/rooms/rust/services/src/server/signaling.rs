@@ -90,6 +90,8 @@ fn offer(state: &Shared, connection: u64, args: &[Argument]) -> Reply {
 	for dropped in offered.dropped {
 		state.reject(dropped);
 	}
+	// The operator lists an exchange from its offer to its end.
+	state.changed();
 	Ok(Argument::Void)
 }
 

@@ -533,7 +533,7 @@ impl State {
 			self.state_presence(connection);
 		}
 		// A verb that only said something left every operator list as it was.
-		if effects.roster {
+		if effects.inventory_changed {
 			self.changed();
 		}
 	}
@@ -584,7 +584,8 @@ impl State {
 		self.tell(tell.connection, &tell.inbox, NOTIFY, &notice_args(&tell.notice));
 	}
 	/// An exchange let go: the originator hears why when there is a why, and
-	/// its reply capability goes back either way.
+	/// its reply capability goes back either way. The operator lists it no
+	/// longer.
 	pub fn reject(&self, dropped: Dropped<u64, Ref>) {
 		if let Some(reason) = &dropped.reason {
 			self.tell(
@@ -595,6 +596,7 @@ impl State {
 			);
 		}
 		self.give_back(dropped.originator, dropped.reply);
+		self.changed();
 	}
 	/// Queue one notification on the session `connection` is served over. A
 	/// connection that has gone hears nothing and nobody is told: retirement

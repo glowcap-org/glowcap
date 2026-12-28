@@ -132,7 +132,7 @@ fn apply(state: &State, key: &str, mut effects: Effects<u64, Ref>) -> Result<(),
 	if effects.count_changed {
 		announce(state, key, RoomChange::Count);
 	}
-	if effects.roster {
+	if effects.inventory_changed {
 		state.changed();
 	}
 	delivery

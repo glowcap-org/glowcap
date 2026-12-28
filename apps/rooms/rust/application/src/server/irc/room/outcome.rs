@@ -14,10 +14,10 @@ pub struct Effects<C, R> {
 	pub count_changed: bool,
 	/// What the feed must do for this channel's membership.
 	pub relay: Vec<relay::Action>,
-	/// Whether a seat here, its name or its link may have changed. False for
-	/// what is only said and for the channel's own traffic, so whoever lists
-	/// rooms and their seats has nothing to read again.
-	pub roster: bool,
+	/// Whether a row an operator inventory lists may have changed: a seat
+	/// here, its name or its link. False for what is only said and for the
+	/// channel's own traffic, so whoever lists them has nothing to read again.
+	pub inventory_changed: bool,
 }
 
 impl<C, R> Default for Effects<C, R> {
@@ -28,17 +28,17 @@ impl<C, R> Default for Effects<C, R> {
 			releases: Vec::new(),
 			count_changed: false,
 			relay: Vec::new(),
-			roster: true,
+			inventory_changed: true,
 		}
 	}
 }
 
 impl<C, R> Effects<C, R> {
-	/// The effects of what leaves every seat as it was: a line, a note to
-	/// one member, or what the channel was heard to do.
+	/// The effects of what leaves every seat as it was: a line, an away
+	/// word, a note to one member, or what the channel was heard to do.
 	pub(super) fn said() -> Self {
 		Self {
-			roster: false,
+			inventory_changed: false,
 			..Self::default()
 		}
 	}
@@ -48,7 +48,7 @@ impl<C, R> Effects<C, R> {
 		self.releases.extend(other.releases);
 		self.count_changed |= other.count_changed;
 		self.relay.extend(other.relay);
-		self.roster |= other.roster;
+		self.inventory_changed |= other.inventory_changed;
 	}
 }
 
