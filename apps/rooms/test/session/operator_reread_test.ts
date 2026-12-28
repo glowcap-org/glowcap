@@ -374,11 +374,11 @@ Deno.test("a reread no reader asked for holds nothing back, and a sweep that sta
 	await taken(dir);
 	assertEquals(operations.operatorActivity.snapshot().reading, false, "the search box and sweeps were held");
 	assert(operations.operatorActivity.beginSweep(), "a sweep was refused");
-	close();
 	gate.resolve();
 	await new Promise((next) => setTimeout(next));
 	await new Promise((next) => setTimeout(next));
 	assertEquals(shown().revision, "1", "a read begun before the sweep replaced its lists");
+	close();
 	operations.operatorActivity.endSweep();
 });
 

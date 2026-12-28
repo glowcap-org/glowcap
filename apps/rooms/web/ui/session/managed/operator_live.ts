@@ -3,8 +3,8 @@
 // revision the page shows, and the page then reads them again. Nothing is
 // asked while the page is hidden, the lists are closed, or none are shown.
 
-/** The least time between two rereads a moving directory causes, so a run
- * of arrivals is read once. */
+/** The least time from one reread a moving directory causes to the start of
+ * the next, so a run of arrivals is read once. */
 export const OPERATOR_LIVE_GAP_MS = 3_000;
 /** How long a refused ask, or lists a reread left as they were, wait before
  * the directory is asked again. Lists shown meanwhile end the wait. */
@@ -69,8 +69,8 @@ export function followOperatorLists(
 				const due = reread + OPERATOR_LIVE_GAP_MS - clock.now();
 				if (due > 0) await clock.wait(due);
 				if (wanted() !== revision) continue;
-				reread = clock.now();
 				await directory.reread();
+				reread = clock.now();
 				if (wanted() === revision) await retry();
 			}
 		} finally {
