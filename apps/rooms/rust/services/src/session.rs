@@ -24,14 +24,18 @@ use std::future::Future;
 /// Run one peer inside a current-thread `LocalSet` until `shutdown` resolves.
 /// `ready` receives the workspace use sturdyref after storage and publication
 /// are admitted, followed by its independent management sturdyref. `report`
-/// receives every failure that has no caller left to answer.
+/// receives every failure that has no caller left to answer. A `shutdown`
+/// that resolves while the peer opens ends the run before `ready`.
 pub async fn run(
 	config: Config,
 	shutdown: impl Future<Output = ()>,
 	ready: impl FnOnce(&str, &str),
 	report: Report,
 ) -> Result<(), Error> {
-	let peer = Peer::open(config, report).await?;
+	let mut shutdown = std::pin::pin!(shutdown);
+	let Some(peer) = Peer::open_until(config, report, &mut shutdown).await? else {
+		return Ok(());
+	};
 	ready(peer.link(), peer.management_link());
 	peer.run(shutdown).await
 }

@@ -4,6 +4,7 @@ use super::{Failure, Options, request, workspace};
 use rooms_application::failure::{FailureCode, Retry};
 use rooms_application::server::operations::listeners;
 use rooms_platform::serving::{Family, Transport};
+use rooms_services::session::Notice;
 use serde_json::{Value, json};
 use std::os::unix::process::CommandExt;
 use std::{collections::BTreeMap, path::Path, process::Stdio, time::Duration};
@@ -170,9 +171,10 @@ pub async fn start(options: &Options) -> Result<Value, Failure> {
 				.stderr(log)
 				.current_dir(&options.state);
 			launch.as_std_mut().process_group(0);
+			let logged = log_length(&options.state)?;
 			let mut child = launch.spawn()?;
 			let started = async {
-				let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+				let mut deadline = Some(tokio::time::Instant::now() + Duration::from_secs(30));
 				loop {
 					if let Some(status) = child.try_wait()? {
 						return Err(exited(status));
@@ -184,7 +186,14 @@ pub async fn start(options: &Options) -> Result<Value, Failure> {
 						request(&options.state, json!({"verb":"status"})).await?;
 						return Ok(());
 					}
-					if tokio::time::Instant::now() >= deadline {
+					if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+						// A session collecting its stored records is starting, however
+						// long that takes. Ending it here would discard the collection.
+						if collecting(&options.state, logged)? {
+							eprintln!("rooms session: still {}", Notice::COLLECTING);
+							deadline = None;
+							continue;
+						}
 						return Err(Failure::new(
 							"timeout",
 							Retry::AfterStateChange,
@@ -220,6 +229,21 @@ pub async fn start(options: &Options) -> Result<Value, Failure> {
 	}
 }
 
+fn log_length(state: &Path) -> std::io::Result<u64> {
+	Ok(std::fs::metadata(state.join("control.log"))?.len())
+}
+
+/// Whether the session launched when its log held `from` bytes has said it
+/// is collecting stored records.
+fn collecting(state: &Path, from: u64) -> std::io::Result<bool> {
+	use std::io::{Read, Seek, SeekFrom};
+	let mut log = std::fs::File::open(state.join("control.log"))?;
+	log.seek(SeekFrom::Start(from))?;
+	let mut said = Vec::new();
+	log.read_to_end(&mut said)?;
+	Ok(String::from_utf8_lossy(&said).contains(Notice::COLLECTING))
+}
+
 pub fn state_path(root: &Path, nick: &str) -> Result<std::path::PathBuf, Failure> {
 	if nick.is_empty()
 		|| nick.len() > rooms_application::room::inbox::MAX_NICK
@@ -248,6 +272,22 @@ mod tests {
 		assert_eq!(refused.message, other_form().message);
 		let failed = exited(std::process::ExitStatus::from_raw(1 << 8));
 		assert_eq!(failed.class, "closed");
+	}
+
+	/// Only what this launch wrote counts: an earlier run's notice sits
+	/// before the offset and says nothing about the session starting now.
+	#[test]
+	fn a_start_waits_only_on_a_collection_this_launch_announced() {
+		let root = rooms_testing::scratch::Scratch::new("supervise-collecting");
+		std::fs::create_dir_all(&*root).unwrap();
+		let earlier = format!("rooms session: {}: 9 MiB\n", Notice::COLLECTING);
+		std::fs::write(root.join("control.log"), &earlier).unwrap();
+		let from = log_length(&root).unwrap();
+		assert_eq!(from, earlier.len() as u64);
+		assert!(!collecting(&root, from).unwrap());
+		let notice = Notice::Recovery(rooms_platform::storage::session::Recovery::Collecting(9 << 20));
+		std::fs::write(root.join("control.log"), format!("{earlier}rooms session: {notice}\n")).unwrap();
+		assert!(collecting(&root, from).unwrap());
 	}
 
 	fn settled(stored: &[(&str, &str)], named: &[(&str, &str)]) -> Vec<(String, String)> {

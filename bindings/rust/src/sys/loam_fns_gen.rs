@@ -172,6 +172,7 @@ unsafe extern "C" {
 		growth_bytes: u64,
 		work_limit: usize,
 	) -> c_int;
+	pub fn glowcap_loam_collect_stop(raw: *mut GlowcapLoamAttachment) -> c_int;
 	pub fn glowcap_loam_store_collecting(raw: *mut GlowcapLoamStore, out_collecting: *mut u32) -> c_int;
 	pub fn glowcap_loam_work_kind(raw: *mut GlowcapLoamWork, out_kind: *mut u32) -> c_int;
 	pub fn glowcap_loam_work_plan(

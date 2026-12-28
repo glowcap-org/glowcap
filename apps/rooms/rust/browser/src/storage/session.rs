@@ -185,6 +185,8 @@ impl Prepared {
 					reply_bytes,
 					live_capacity,
 					initial_connection: rooms_application::content::session::workspace::Connection::Fastest,
+					// Opening a tab never waits for an IndexedDB sweep.
+					count_stored: true,
 				},
 				move |bootstrap| {
 					let previous = expected;

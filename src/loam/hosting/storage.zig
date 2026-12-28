@@ -183,14 +183,16 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         owner.writing = null;
         const policy = &owner.collection.?;
         if (failure) |err| {
-            policy.turn = .blocked;
+            if (policy.turn != .stopped) policy.turn = .blocked;
             try owner.store.pauseCollection();
             return err;
         }
         if (owner.store.metadata.collection.phase == .idle) policy.baseline = owner.store.metadata.record_bytes;
         return;
     }
-    if (owner.collection) |*policy| policy.turn = .after_write;
+    if (owner.collection) |*policy| if (policy.turn != .stopped) {
+        policy.turn = .after_write;
+    };
     if (owner.options.live_scope) |scope| scope.writeFinished(owner.writing.?.batch.ticket, failure);
     if (owner.writing.?.operation) |index| {
         const operation = &owner.operations[index];
@@ -222,10 +224,10 @@ pub const Collection = struct {
     growth: u64,
     work: usize,
     baseline: u64,
-    turn: enum { idle, after_write, blocked } = .idle,
+    turn: enum { idle, after_write, blocked, stopped } = .idle,
 
     pub fn due(self: Collection, store: *const core.Store) bool {
-        return self.turn != .blocked and (store.metadata.collection.phase != .idle or
+        return self.turn != .blocked and self.turn != .stopped and (store.metadata.collection.phase != .idle or
             store.metadata.record_bytes -| self.baseline >= self.growth);
     }
 };
@@ -237,9 +239,32 @@ pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64
     owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = baseline_bytes };
 }
 
+/// Send no further collection batch. One already with the worker finishes,
+/// and the cycle it leaves restarts from the current holders under the next
+/// collector. A close calls this so it never runs a cycle to its end.
+pub fn collectStop(owner: *h.Attachment) !void {
+    try owner.topLevel();
+    const policy = if (owner.collection) |*value| value else return;
+    policy.turn = .stopped;
+    retireStopped(owner);
+}
+
+/// A stopped policy leaves once the Store is idle. No scheduler remains to
+/// drain the holder journal, so readers stop being charged to it.
+fn retireStopped(owner: *h.Attachment) void {
+    if (owner.store.phase != .idle) return;
+    // Idle is the only refusal a pause has.
+    owner.store.pauseCollection() catch unreachable;
+    owner.collection = null;
+}
+
 pub fn collectDue(owner: *h.Attachment) !bool {
     const policy = if (owner.collection) |*value| value else return false;
     const store = owner.store;
+    if (policy.turn == .stopped) {
+        retireStopped(owner);
+        return false;
+    }
     if (store.phase != .idle or !policy.due(store)) return false;
     // A half spent holder journal outranks the wait for a quiet turn: only a
     // batch retires it, and a full one refuses every reader.

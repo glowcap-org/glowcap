@@ -33,6 +33,7 @@ pub(super) async fn run() {
 					let mut opened = persisted.get().open(store, host.clone(), Platform::default(), BootstrapOptions {
 						reply_bytes: std::num::NonZeroUsize::new(65536).unwrap(), live_capacity: 64,
 						initial_connection: Connection::Relay,
+						count_stored: cfg!(target_arch = "wasm32"),
 					}, {
 						let persisted = persisted.clone();
 						move |next| { persisted.set(next); std::future::ready(Ok(())) }

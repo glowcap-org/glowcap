@@ -20,6 +20,22 @@ use tokio::task::JoinSet;
 /// The physical bytes a member session's SQLite store may hold before writes
 /// are refused for capacity.
 const SESSION_CAPACITY_BYTES: usize = 512 * 1024 * 1024;
+/// How often the peer reads the failures its Host recorded.
+const HOST_FAILURE_PERIOD: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Tell the operator each failure the Host recorded because no caller was
+/// left to answer, such as a background collection batch that was refused.
+fn tell_host_failures(host: &Host, report: &Report) {
+	match host.take_failures() {
+		Ok(failures) => failures
+			.into_iter()
+			.for_each(|failure| report(Notice::Host(Box::new(failure)))),
+		Err(cause) => report(Notice::Activity {
+			operation: "host failure record".into(),
+			cause: Box::new(cause),
+		}),
+	}
+}
 
 async fn retry_close(mut close: impl AsyncFnMut() -> Result<(), Error>, report: &Report, operation: &str) {
 	while let Err(error) = close().await {
@@ -43,6 +59,8 @@ struct Owners {
 	archive: Option<std::rc::Rc<crate::session_archive::SessionArchive>>,
 	archive_worker: Option<tokio::task::JoinHandle<crate::session_archive::Report>>,
 	trace: Option<std::rc::Rc<rooms_runtime::trace::Trace<rooms_platform::HostPlatform>>>,
+	/// Read for the failures the Host recorded with no caller to answer.
+	host: Option<Host>,
 }
 impl Owners {
 	async fn stop_consumers(&mut self) -> Result<(), Error> {
@@ -60,7 +78,9 @@ impl Owners {
 		}
 		Ok(())
 	}
-	async fn retire_session(&mut self) -> Result<(), Error> {
+	/// `report` hears what the Host recorded while its storage closed, which
+	/// no later reader would claim.
+	async fn retire_session(&mut self, report: &Report) -> Result<(), Error> {
 		if let Some(session) = self.session.as_mut() {
 			// The Host must remain alive until every managed close barrier succeeds.
 			session.opened.close().await.map_err(Error::from)?;
@@ -75,6 +95,9 @@ impl Owners {
 			}
 			self.archive_worker.take();
 			self.archive.take();
+		}
+		if let Some(host) = self.host.take() {
+			tell_host_failures(&host, report);
 		}
 		match self.transports.take() {
 			Some(transports) => transports.close().await,
@@ -115,9 +138,24 @@ impl Peer {
 	/// steps before it and returns the first cause with any cleanup failure
 	/// retained beside it.
 	pub async fn open(config: Config, report: Report) -> Result<Self, Error> {
+		match Self::open_until(config, report, std::future::pending()).await? {
+			Some(peer) => Ok(peer),
+			None => Err(Error::Closed("session opening halted with no halt given".into())),
+		}
+	}
+	/// [`Peer::open`], answering `None` when `halt` resolves while stored
+	/// records are collected before opening. Nothing stays open then, and
+	/// that halt is spent. A halt still unresolved is the caller's to give
+	/// to [`Peer::serve`].
+	pub async fn open_until(
+		config: Config,
+		report: Report,
+		halt: impl Future<Output = ()>,
+	) -> Result<Option<Self>, Error> {
 		let mut owners = Owners::default();
-		match assemble(&config, &report, &mut owners).await {
-			Ok((link, management_link)) => Ok(Self {
+		let assembled = assemble(&config, &report, &mut owners, halt).await;
+		if let Ok(Some((link, management_link))) = assembled {
+			return Ok(Some(Self {
 				owners,
 				link,
 				management_link,
@@ -125,19 +163,21 @@ impl Peer {
 				connections: JoinSet::new(),
 				connections_stop: tokio::sync::watch::channel(false).0,
 				state_directory: config.state,
-			}),
-			Err(error) => {
-				retry_close(
-					async || {
-						owners.stop_consumers().await?;
-						owners.retire_session().await
-					},
-					&report,
-					"startup close",
-				)
-				.await;
-				Err(crate::cleanup::failed(error, owners.remove_readiness().await))
-			}
+			}));
+		}
+		retry_close(
+			async || {
+				owners.stop_consumers().await?;
+				owners.retire_session(&report).await
+			},
+			&report,
+			"startup close",
+		)
+		.await;
+		let removed = owners.remove_readiness().await;
+		match assembled {
+			Err(error) => Err(crate::cleanup::failed(error, removed)),
+			Ok(_) => removed.map(|()| None),
 		}
 	}
 	/// The managed workspace use endpoint this peer published.
@@ -186,6 +226,8 @@ impl Peer {
 			..
 		} = self;
 		tokio::pin!(halt);
+		let mut failures = tokio::time::interval(HOST_FAILURE_PERIOD);
+		failures.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 		'serving: {
 			// `open` never returns a peer without both, so a missing one is a
 			// peer to close, not one to serve.
@@ -207,6 +249,11 @@ impl Peer {
 						}
 					},
 					_ = retry.wait() => {}
+					_ = failures.tick() => {
+						if let Some(host) = owners.host.as_ref() {
+							tell_host_failures(host, report);
+						}
+					}
 					Some(ended) = connections.join_next(), if !connections.is_empty() => {
 						if let Err(join) = ended {
 							report(Notice::Partner(PartnerNotice::TaskFailed(join)));
@@ -229,7 +276,7 @@ impl Peer {
 				(self.report)(Notice::Partner(PartnerNotice::TaskFailed(join)));
 			}
 		}
-		self.owners.retire_session().await
+		self.owners.retire_session(&self.report).await
 	}
 }
 
@@ -258,7 +305,12 @@ pub async fn released(path: &std::path::Path) -> Result<super::ReleaseState, Err
 	Ok(result?)
 }
 
-async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Result<(String, String), Error> {
+async fn assemble(
+	config: &Config,
+	report: &Report,
+	owners: &mut Owners,
+	halt: impl Future<Output = ()>,
+) -> Result<Option<(String, String)>, Error> {
 	// Readiness belongs to the process holding this directory's lease. A
 	// refused contender must leave the running owner's mirrors intact.
 	let custody = Custody::acquire(&config.state)?;
@@ -308,14 +360,20 @@ async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Resu
 	let runtime = transports.runtime();
 	owners.transports = Some(transports);
 	let credentials = crate::documents::DocumentFile::bridge_secrets(prepared.directory().clone());
-	let session = prepared
+	let Some(session) = prepared
 		.start(
 			host.clone(),
 			production_limits()?,
 			SESSION_CAPACITY_BYTES,
 			rooms_application::content::session::custody::MAX_CUSTODY_FIELDS as u32,
+			|recovery| report(Notice::Recovery(recovery)),
+			halt,
 		)
-		.await?;
+		.await?
+	else {
+		return Ok(None);
+	};
+	owners.host = Some(host.clone());
 	let opened = &mut owners.session.insert(session).opened;
 	opened.session().configure_admission(config.admission)?;
 	let trouble_report = report.clone();
@@ -409,5 +467,5 @@ async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Resu
 	if let Some(readiness) = owners.readiness.as_ref() {
 		readiness.publish(&link).await?;
 	}
-	Ok((link, management_link))
+	Ok(Some((link, management_link)))
 }

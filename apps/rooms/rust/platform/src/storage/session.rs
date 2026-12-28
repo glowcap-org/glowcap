@@ -7,7 +7,16 @@ use glowcap::{
 	loam::{self, Limits, OpenMode, Sqlite, Store},
 };
 use rooms_runtime::session::managed::{Bootstrap, BootstrapOptions, COLLECTION_GROWTH_BYTES, Opened, schemas};
-use std::{num::NonZeroUsize, path::Path, sync::Arc};
+use std::{
+	future::Future,
+	num::NonZeroUsize,
+	path::Path,
+	pin::pin,
+	sync::{
+		Arc,
+		atomic::{AtomicBool, Ordering},
+	},
+};
 
 const METADATA: &str = "rooms-bootstrap";
 const STORE: &str = "loam";
@@ -92,7 +101,11 @@ impl Custody {
 				bootstrap
 			}
 		};
-		Ok(Prepared { directory, bootstrap })
+		Ok(Prepared {
+			directory,
+			bootstrap,
+			collection_steps: STARTUP_STEPS,
+		})
 	}
 }
 /// Fixed startup metadata and its directory lease. Preparation finishes before
@@ -100,6 +113,18 @@ impl Custody {
 pub struct Prepared {
 	directory: Arc<Directory>,
 	bootstrap: Bootstrap,
+	/// Work in one startup collection batch.
+	collection_steps: usize,
+}
+/// What startup collection tells the process that owns the session. It runs
+/// before any connection is accepted and can take minutes on a large store.
+#[derive(Debug)]
+pub enum Recovery {
+	/// Collection of this many record bytes has begun.
+	Collecting(u64),
+	/// Collection ended on this cause. The session opens on the records as
+	/// they are and collects them while it runs.
+	Failed(rooms_runtime::Error),
 }
 impl Prepared {
 	pub fn open(path: &Path) -> Result<Self> {
@@ -165,25 +190,56 @@ impl Prepared {
 	/// A full file needs space for marks before the first deletion. Only
 	/// recovery may request extra pages. SQLite can reuse those pages on
 	/// later opens even when they exceed the requested foreground limit.
+	///
+	/// Returns the store and whether its records still await a collection. A
+	/// collection that fails is no reason to refuse the session: the store
+	/// answers for its own health when it reopens.
 	async fn start_store(
 		&self,
 		limits: Limits,
 		capacity_bytes: usize,
-	) -> core::result::Result<Store, rooms_runtime::Error> {
+		recovery: impl Fn(Recovery),
+		halt: impl Future<Output = ()>,
+	) -> core::result::Result<Option<(Store, bool)>, rooms_runtime::Error> {
 		let mut store = self.store(limits, capacity_bytes)?;
-		if self.bootstrap.anchor.is_none() || store.record_bytes()? < COLLECTION_GROWTH_BYTES {
-			return Ok(store);
+		let stored = store.record_bytes()?;
+		if self.bootstrap.anchor.is_none() || stored < COLLECTION_GROWTH_BYTES {
+			return Ok(Some((store, false)));
 		}
 		store.close()?;
-		self.reclaim(limits, capacity_bytes).await?;
-		self.store(limits, capacity_bytes)
+		recovery(Recovery::Collecting(stored));
+		let (halted, collected) = self.reclaim(limits, capacity_bytes, halt).await;
+		let uncollected = match collected {
+			Ok(()) => false,
+			Err(cause) => {
+				recovery(Recovery::Failed(cause));
+				true
+			}
+		};
+		// A halt ends the start whatever the collection answered, because
+		// its future has resolved and no later owner can wait on it again.
+		if halted {
+			return Ok(None);
+		}
+		Ok(Some((self.store(limits, capacity_bytes)?, uncollected)))
 	}
 
-	async fn reclaim(&self, limits: Limits, capacity_bytes: usize) -> core::result::Result<(), rooms_runtime::Error> {
+	/// Collect until the cycle ends or `halt` resolves. Answers whether the
+	/// halt resolved, beside what the collection answered. A halt is seen
+	/// between batches, and the store closes either way.
+	async fn reclaim(
+		&self,
+		limits: Limits,
+		capacity_bytes: usize,
+		halt: impl Future<Output = ()>,
+	) -> (bool, core::result::Result<(), rooms_runtime::Error>) {
 		// Keep exclusive custody even if the opening future is cancelled.
 		let directory = Arc::clone(&self.directory);
 		let identity = self.bootstrap.store_identity;
-		tokio::task::spawn_blocking(move || {
+		let steps = self.collection_steps;
+		let halted = Arc::new(AtomicBool::new(false));
+		let stop = Arc::clone(&halted);
+		let mut collecting = pin!(tokio::task::spawn_blocking(move || {
 			let engine = Sqlite {
 				path: directory.path().join(STORE),
 				identity,
@@ -194,29 +250,44 @@ impl Prepared {
 			};
 			let mut store = Store::open(engine, &schemas(), limits)?;
 			loop {
-				match store.collect(STARTUP_STEPS) {
-					Ok(true) => continue,
-					Ok(false) => return store.close(),
+				match store.collect(steps) {
+					Ok(true) if !stop.load(Ordering::Relaxed) => continue,
+					Ok(_) => return store.close(),
 					Err(error) => return Err(error.with_cleanup(store.close())),
 				}
 			}
+		}));
+		let mut halt = pin!(halt);
+		let collected = std::future::poll_fn(|context| {
+			// A resolved halt is never polled again.
+			if !halted.load(Ordering::Relaxed) && halt.as_mut().poll(context).is_ready() {
+				halted.store(true, Ordering::Relaxed);
+			}
+			collecting.as_mut().poll(context)
 		})
 		.await
-		.map_err(rooms_runtime::Error::platform)??;
-		Ok(())
+		.map_err(rooms_runtime::Error::platform)
+		.and_then(|closed| closed.map_err(Into::into));
+		(halted.load(Ordering::Relaxed), collected)
 	}
 
 	/// Opens the session's SQLite store under explicit physical and resident
 	/// budgets. A confirmed anchor cannot create a missing Store. Unknown open
 	/// outcomes are refused and keep the metadata for an exact next attempt.
+	/// `recovery` hears a startup collection begin and fail. A `halt` that
+	/// resolves during that collection ends the start with `None`.
 	pub async fn start(
 		self,
 		host: Host,
 		limits: Limits,
 		capacity_bytes: usize,
 		live_capacity: u32,
-	) -> core::result::Result<Session, rooms_runtime::Error> {
-		let store = self.start_store(limits, capacity_bytes).await?;
+		recovery: impl Fn(Recovery),
+		halt: impl Future<Output = ()>,
+	) -> core::result::Result<Option<Session>, rooms_runtime::Error> {
+		let Some((store, count_stored)) = self.start_store(limits, capacity_bytes, recovery, halt).await? else {
+			return Ok(None);
+		};
 		let directory = self.directory;
 		let opened = self
 			.bootstrap
@@ -229,14 +300,15 @@ impl Prepared {
 						.ok_or_else(|| loam::refusal("Rooms reply budget is zero"))?,
 					live_capacity,
 					initial_connection: rooms_application::content::session::workspace::Connection::Relay,
+					count_stored,
 				},
 				|bootstrap| std::future::ready(persist(&directory, bootstrap)),
 			)
 			.await?;
-		Ok(Session {
+		Ok(Some(Session {
 			opened,
 			_directory: directory,
-		})
+		}))
 	}
 }
 /// Session storage and its directory lease retire in dependency order. Held

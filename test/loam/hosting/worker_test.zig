@@ -331,6 +331,37 @@ test "loam attached collection answers a finished write before it takes its turn
     try fixture.drain();
 }
 
+test "loam attached collection stopped mid cycle sends no further batch" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    try owner.collectStop();
+    try owner.collectAfter(0, 1, 1);
+    try owner.advance();
+    const first = (try owner.nextWrite()).?;
+    try std.testing.expect(first.collection != null);
+    // Stopped with a batch at the worker: that batch finishes and is the last.
+    try owner.collectStop();
+    try std.testing.expectError(error.Busy, owner.collectAfter(0, 1, 1));
+    try owner.completeWrite(first.ticket, fixture.data.backend.commit(first));
+    try std.testing.expect(store.metadata.collection.phase != .idle);
+    try owner.advance();
+    try std.testing.expect((try owner.nextWrite()) == null);
+    try std.testing.expect(!owner.hasPendingWork());
+    try std.testing.expect(owner.collection == null and store.collector == null);
+    // The next collector restarts the unfinished cycle.
+    try owner.collectAfter(0, 1, 1);
+    try owner.advance();
+    const again = (try owner.nextWrite()).?;
+    try std.testing.expect(again.collection != null);
+    try owner.completeWrite(again.ticket, fixture.data.backend.commit(again));
+    try owner.collectStop();
+    try std.testing.expect(owner.collection == null);
+    try fixture.drain();
+}
+
 test "loam attached collection recovers an uncertain batch before serving a waiting call" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});

@@ -275,6 +275,9 @@ impl HostShared {
 	/// pass starts nothing.
 	#[cfg(feature = "loam")]
 	pub(crate) async fn settle_storage(self: &Rc<Self>) {
+		if let Err(error) = self.loam.stop_collecting() {
+			self.report_host_failure("host.storage", &error);
+		}
 		loop {
 			self.loam.join_progress().await;
 			if !self.progress_storage() && !self.loam.working() {

@@ -533,6 +533,10 @@ It takes one turn between writes and uses idle turns to finish.
 A refused batch reports its cause and waits for a foreground write before
 trying again.
 
+`Attachment::stop_collecting()` and `glowcap_loam_collect_stop` send no
+further batch. `Attachment::close` stops collection itself, so closing never
+runs a cycle to its end. The next collector restarts an unfinished cycle.
+
 Each completed cycle sets a new baseline. `Store::record_bytes()` and
 `glowcap_loam_store_record_bytes` report the size of the committed records.
 Leave room in the engine for indexes, partially filled pages and the

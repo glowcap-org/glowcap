@@ -25,6 +25,9 @@ pub struct BootstrapOptions {
 	pub reply_bytes: NonZeroUsize,
 	pub live_capacity: u32,
 	pub initial_connection: session::workspace::Connection,
+	/// Count the records already stored toward the first collection. False
+	/// when the embedding collected them before opening.
+	pub count_stored: bool,
 }
 impl Bootstrap {
 	pub const BYTES: usize = 8 + 32 + 16 + 16 + 1 + StartupAnchor::BYTES;
@@ -75,13 +78,15 @@ impl Bootstrap {
 		P: Tasks + Deadline + crate::wall_clock::WallClock + Clone + 'static,
 		F: Future<Output = Result<()>>,
 	{
-		let BootstrapOptions {
-			reply_bytes,
-			live_capacity,
-			initial_connection,
-		} = options;
 		let result = self
-			.prepare(&store, &host, &platform, reply_bytes, initial_connection, &mut persist)
+			.prepare(
+				&store,
+				&host,
+				&platform,
+				options.reply_bytes,
+				options.initial_connection,
+				&mut persist,
+			)
 			.await;
 		let anchor = match result {
 			Ok(anchor) => anchor,
@@ -96,18 +101,10 @@ impl Bootstrap {
 				));
 			}
 		};
-		Opened::open(
-			store,
-			host,
-			platform,
-			anchor,
-			reply_bytes,
-			live_capacity,
-			move |anchor| {
-				self.anchor = Some(anchor);
-				persist(self)
-			},
-		)
+		Opened::open(store, host, platform, anchor, &options, move |anchor| {
+			self.anchor = Some(anchor);
+			persist(self)
+		})
 		.await
 	}
 	async fn prepare<P, F>(
