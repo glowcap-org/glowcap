@@ -184,6 +184,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A full Rooms session inbox records the count of the events it dropped in the same write that removes them. Before, a write that failed between the two lost the events without a `dropped` row.
 - A Rooms session keeps sending direct messages. It refused every send once it held about 250 lines it had sent, until it closed those conversations. It now forgets the oldest line it sent, which it can no longer edit or withdraw.
 - A Rooms session keeps receiving direct messages for as long as it runs. It refused them after about 320, because every received line held a place until its sender withdrew it. The newest 256 received lines stay open to their senders' edits and withdrawals, and an older line no longer is.
 - Rooms reclaims obsolete session records as they accumulate. If a shared session has already reached its storage limit, [restart the updated service with its existing state](apps/rooms/operating.md#the-session-service) to run collection before it accepts connections.

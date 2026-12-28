@@ -464,7 +464,6 @@ impl Control {
 				(self.report)(Failure::uncertain(error));
 			}
 		}
-		self.feed.retire();
 	}
 	/// Drain callback and command use of the Host while retaining the control
 	/// socket and journal lease through the peer's managed-store retirement.
