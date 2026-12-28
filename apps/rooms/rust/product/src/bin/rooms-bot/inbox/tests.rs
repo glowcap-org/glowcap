@@ -1,8 +1,9 @@
 use super::*;
 use crate::bot::rooms::ConversationId;
 use futures_util::FutureExt;
+use std::future::pending;
 #[cfg(feature = "test-support")]
-use std::{future::pending, time::Duration};
+use std::time::Duration;
 
 /// The names `inbox` holds, hidden ones included, or none before it is made.
 pub(crate) fn names(inbox: &Path) -> Vec<String> {
