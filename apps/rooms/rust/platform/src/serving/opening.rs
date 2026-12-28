@@ -108,11 +108,7 @@ impl Listener {
 				};
 				Runtime::open(RuntimeConfig::providers([tcp::provider(super::tcp_config([named]))]).adopt_host(host))
 					.await?;
-				let options = tcp::ListenOptions {
-					identity: ListenerIdentity::Host(host.clone()),
-					advertised_host: announce.clone(),
-					..Default::default()
-				};
+				let options = super::tcp_listen_options(host, announce.clone());
 				let bound = match profile {
 					TcpProfile::Plain => tcp::listen(bind, *port, options).await,
 					TcpProfile::Keyed => tcp::keyed::listen(bind, *port, options).await,

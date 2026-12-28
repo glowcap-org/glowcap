@@ -307,6 +307,32 @@ async fn startup_finishes_a_committed_forget_before_or_after_unlink() {
 }
 
 #[tokio::test]
+async fn forget_reaches_a_room_that_holds_only_a_subject() {
+	rooms_testing::local_set::run_within(Duration::from_secs(60), async {
+		let root = Scratch::create("forget-subject");
+		let peer = Peer::start(&root, false).await;
+		let (meadow, _messages) = peer.seat(peer.directory.open("Meadow").await.unwrap()).await;
+		let subject = rooms_application::room::subject::Subject::new("left behind".into(), None).unwrap();
+		meadow.set_subject(&subject).await.unwrap();
+		drop(meadow);
+		peer.stop().await;
+		let kept = read_document(&root);
+		assert_eq!(kept.subjects.as_slice().len(), 1);
+		assert!(
+			kept.linked_rooms.as_slice().is_empty(),
+			"only the subject names the room"
+		);
+
+		// After a restart nobody is in the room.
+		let peer = Peer::start(&root, false).await;
+		peer.forget("Meadow").await;
+		assert!(read_document(&root).subjects.as_slice().is_empty());
+		peer.stop().await;
+	})
+	.await;
+}
+
+#[tokio::test]
 async fn forget_reaches_rooms_only_history_holds_after_a_factory_reset() {
 	rooms_testing::local_set::run_within(Duration::from_secs(60), async {
 		// With history off, only the kept file still remembers the room.

@@ -17,7 +17,6 @@ const META: &str = "archive-meta";
 const OWNER_PREFIX: &str = "session-owner:";
 pub(super) const SESSION_PREFIX: &str = "rooms-session-";
 pub(super) const PROFILE_LOCK: &str = "rooms-browser-data";
-pub(super) const WORKSPACE_LIMIT: usize = 512;
 pub(crate) const TAB_LIMIT: usize = 64;
 
 pub(crate) fn valid_tab(id: &str) -> bool {

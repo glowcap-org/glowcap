@@ -11,6 +11,11 @@
 //! timers are required so the failure mode is chosen at the API boundary, not
 //! inherited as a silent default.
 //!
+//! Linux sends no probe while sent data waits for its acknowledgment, so a
+//! remote host that vanishes mid-write would ride the retransmission limit,
+//! minutes past the configured window. There the same window also bounds
+//! unacknowledged data (`TCP_USER_TIMEOUT`).
+//!
 //! Configuration is transactional and fallible. If `SO_KEEPALIVE` enables but a
 //! timer `setsockopt` then fails, keepalive is rolled back off and the refusal
 //! reaches the caller. A requested liveness window is never silently absent or
@@ -93,6 +98,22 @@ pub fn apply(fd: std.posix.socket_t, ka: Keepalive) ApplyError!void {
         return rollbackKeepalive(fd, err);
     std.posix.setsockopt(fd, std.posix.IPPROTO.TCP, cnt_opt, std.mem.asBytes(&cnt)) catch |err|
         return rollbackKeepalive(fd, err);
+
+    if (builtin.target.os.tag == .linux) {
+        const window_ms = windowMillis(ka) orelse return rollbackKeepalive(fd, error.InvalidKeepalive);
+        std.posix.setsockopt(fd, std.posix.IPPROTO.TCP, linux_user_timeout, std.mem.asBytes(&window_ms)) catch |err|
+            return rollbackKeepalive(fd, err);
+    }
+}
+
+/// Linux `TCP_USER_TIMEOUT`, in milliseconds.
+const linux_user_timeout: c_int = 18;
+
+/// The whole window in milliseconds: the idle time and every failed probe.
+/// Null when it does not fit the kernel's option.
+fn windowMillis(ka: Keepalive) ?c_uint {
+    const seconds = @as(u128, ka.idle_sec) + @as(u128, ka.interval_sec) * ka.count;
+    return std.math.cast(c_uint, seconds * std.time.ms_per_s);
 }
 
 /// Roll `SO_KEEPALIVE` back off after a timer `setsockopt` failed, so a partly
