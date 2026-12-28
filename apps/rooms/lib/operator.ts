@@ -64,7 +64,7 @@ export async function operatorPage<C extends OperatorCategory>(
 	session: Session,
 	cap: Ref,
 	category: C,
-	cursor = 0,
+	cursor = "",
 	query = "",
 	referenceKind: OperatorReferenceKind | null = null,
 ): Promise<OperatorPageOf<C>> {
@@ -74,7 +74,7 @@ export async function operatorPage<C extends OperatorCategory>(
 		OPERATOR_SNAPSHOT,
 		[
 			category,
-			BigInt(cursor),
+			cursor,
 			BigInt(MAX_OPERATOR_PAGE),
 			query.slice(0, MAX_OPERATOR_QUERY),
 			...(category === "references" && referenceKind !== null ? [referenceKind] : []),

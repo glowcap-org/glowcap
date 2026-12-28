@@ -32,11 +32,11 @@ pub(crate) fn number<const POSITIVE: bool>(value: &impl ListArgument) -> Result<
 pub(crate) fn boolean(value: &impl ListArgument) -> Result<bool, Refusal> {
 	value.boolean().ok_or(Refusal::Shape)
 }
-fn nullable(value: &impl ListArgument) -> Result<Nullable<SafeInteger>, Refusal> {
+fn nullable<T>(value: &impl ListArgument, read: impl FnOnce() -> Result<T, Refusal>) -> Result<Nullable<T>, Refusal> {
 	if value.is_null() {
 		Ok(Nullable::Null)
 	} else {
-		number(value).map(Nullable::Value)
+		read().map(Nullable::Value)
 	}
 }
 fn revision(value: &impl ListArgument) -> Result<Revision, Refusal> {
@@ -113,7 +113,7 @@ fn room<A: ListArgument>(value: &A) -> Result<Room, Refusal> {
 			Some("bridge") => Proof::Bridge,
 			_ => return Err(Refusal::Kind),
 		},
-		retained_capabilities: nullable(&retained)?,
+		retained_capabilities: nullable(&retained, || number(&retained))?,
 		members: list(&members, |value| {
 			let [nick, session, state] = tuple(value)?;
 			Ok(Member {
@@ -211,7 +211,7 @@ pub fn read_page<A: ListArgument>(category: Category, value: &A) -> Result<Page,
 	let [rev, next, raw, total] = tuple(value)?;
 	Ok(Page {
 		revision: revision(&rev)?,
-		next: nullable(&next)?,
+		next: nullable(&next, || text(&next))?,
 		total: number(&total)?,
 		rows: rows(category, &raw)?,
 	})
@@ -267,7 +267,7 @@ pub fn read_snapshot<A: ListArgument>(value: &A) -> Result<Snapshot, Refusal> {
 		if core::mem::replace(&mut seen[category as usize], true) {
 			return Err(Refusal::Relation);
 		}
-		*snapshot.next.0.get_mut(category) = nullable(&next)?;
+		*snapshot.next.0.get_mut(category) = nullable(&next, || text(&next))?;
 		*snapshot.totals.0.get_mut(category) = number(&total)?;
 		match rows(category, &raw)? {
 			PageRows::Stewardships(r) => snapshot.stewardships = r,

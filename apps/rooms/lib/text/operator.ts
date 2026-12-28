@@ -83,8 +83,6 @@ export const operatorForgetReceiptInvalid =
 export const operatorLoadMore = "Load more";
 /** Where Load more would stand under a list at the most rows a page shows. */
 export const operatorListFull = "This list is as long as the page shows. Search to find rows beyond it.";
-/** Under a list a busy directory cut back, by the way to load it on. */
-export const operatorListCut = "The directory kept changing while this list was read, so it is back to its first page.";
 /** A list with no rows while a search or a kind narrows it. Its own empty
  * sentence speaks for the whole directory, which a search does not show. */
 export const operatorNothingMatches = "Nothing here matches.";

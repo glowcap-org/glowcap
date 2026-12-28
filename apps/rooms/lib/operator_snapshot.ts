@@ -4,6 +4,7 @@ import { MAX_OPERATOR_PAGE } from "./limits.ts";
 import { nonnegativeSafeInteger } from "./schema.ts";
 import type { OperatorCategory } from "./operator_vocabulary.ts";
 import {
+	operatorCursor,
 	type OperatorLinkRow,
 	OperatorLinkRowSchema,
 	type OperatorPage,
@@ -32,7 +33,7 @@ export interface OperatorSnapshot {
 	rooms: OperatorRoomRow[];
 	references: OperatorReferenceRow[];
 	trouble: OperatorTroubleRow[];
-	next: Record<OperatorCategory, number | null>;
+	next: Record<OperatorCategory, string | null>;
 	/** Every row each category holds that matches the search in force, whether
 	 * or not it was sent. The page's counts and its bulk acts speak from this,
 	 * and the row arrays are one page. */
@@ -51,13 +52,13 @@ export const OperatorSnapshotJsonSchema = z.strictObject({
 	references: z.array(OperatorReferenceRowSchema).check(z.maxLength(MAX_OPERATOR_PAGE)),
 	trouble: z.array(OperatorTroubleRowSchema).check(z.maxLength(MAX_OPERATOR_PAGE)),
 	next: z.strictObject({
-		stewardships: z.nullable(nonnegativeSafeInteger),
-		links: z.nullable(nonnegativeSafeInteger),
-		registrations: z.nullable(nonnegativeSafeInteger),
-		sessions: z.nullable(nonnegativeSafeInteger),
-		rooms: z.nullable(nonnegativeSafeInteger),
-		references: z.nullable(nonnegativeSafeInteger),
-		trouble: z.nullable(nonnegativeSafeInteger),
+		stewardships: z.nullable(operatorCursor),
+		links: z.nullable(operatorCursor),
+		registrations: z.nullable(operatorCursor),
+		sessions: z.nullable(operatorCursor),
+		rooms: z.nullable(operatorCursor),
+		references: z.nullable(operatorCursor),
+		trouble: z.nullable(operatorCursor),
 	}),
 	totals: z.strictObject({
 		stewardships: nonnegativeSafeInteger,
@@ -74,11 +75,11 @@ function pageOf<C extends OperatorCategory, Row>(
 	category: C,
 	row: z.ZodMiniType<Row>,
 	decoded: unknown,
-): { category: C; revision: bigint; next: number | null; total: number; rows: Row[] } {
+): { category: C; revision: bigint; next: string | null; total: number; rows: Row[] } {
 	const parsed = z.safeParse(
 		z.strictObject({
 			revision: revisionText,
-			next: z.nullable(nonnegativeSafeInteger),
+			next: z.nullable(operatorCursor),
 			total: nonnegativeSafeInteger,
 			rows: z.array(row).check(z.maxLength(MAX_OPERATOR_PAGE)),
 		}),
@@ -90,8 +91,7 @@ function pageOf<C extends OperatorCategory, Row>(
 	return { ...parsed.data, category, revision: BigInt(parsed.data.revision) };
 }
 
-/** Admit one list's next page as the session answered it. Its revision is
- * what says whether it continues the list already read. */
+/** Admit one list's next page as the session answered it. */
 export function parseOperatorPage(category: OperatorCategory, decoded: unknown): OperatorPage {
 	switch (category) {
 		case "stewardships":

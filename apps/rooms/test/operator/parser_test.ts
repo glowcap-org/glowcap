@@ -2,7 +2,10 @@
 import { parseDiagnosticRows } from "../../lib/diagnostics.ts";
 import { parseListenerRows } from "../../lib/listeners.ts";
 import { type OperatorPage, operatorPageAnswer, parseOperatorPageAnswer } from "../../lib/operator.ts";
-import { assertEquals } from "../assert.ts";
+import { MAX_OPERATOR_CURSOR } from "../../lib/limits.ts";
+import { parseOperatorSnapshotJson } from "../../lib/operator_snapshot.ts";
+import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
+import { assert, assertEquals } from "../assert.ts";
 
 function refusal(work: () => unknown): string {
 	try {
@@ -67,6 +70,21 @@ Deno.test("a malformed operator page names the page it refuses", () => {
 	);
 });
 
+Deno.test("a cursor that is not text a directory writes is refused by every reader of one", () => {
+	const each = <T>(value: T) => Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, value]));
+	const snapshot = (next: unknown) =>
+		JSON.stringify({ ...each([]), revision: "1", next: { ...each(null), links: next }, totals: each(0) });
+	assertEquals(parseOperatorSnapshotJson(snapshot("4:nameid")).next.links, "4:nameid");
+	assertEquals(parseOperatorPageAnswer("links", [1n, "4:nameid", [], 0n]).next, "4:nameid");
+	for (const next of [3, "", "x".repeat(MAX_OPERATOR_CURSOR + 1)]) {
+		assertEquals(
+			refusal(() => parseOperatorPageAnswer("links", [1n, next, [], 0n])),
+			"the Rooms operator answered an invalid snapshot page",
+		);
+		assert(refused(() => parseOperatorSnapshotJson(snapshot(next))), `a snapshot took ${String(next).slice(0, 8)}`);
+	}
+});
+
 Deno.test("an operator page survives the answer-and-parse round trip", () => {
 	// The encoder and the parser are the two directions of one wire form, and
 	// a durable session facet re-encodes what it parsed, so a field one side
@@ -76,7 +94,7 @@ Deno.test("an operator page survives the answer-and-parse round trip", () => {
 		{
 			category: "registrations",
 			revision: 7n,
-			next: 32,
+			next: "2:20alice",
 			total: 40,
 			rows: [
 				{ nick: "alice", sessionId: "one", you: false },

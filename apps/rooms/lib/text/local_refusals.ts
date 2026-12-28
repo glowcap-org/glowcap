@@ -164,6 +164,11 @@ export const LOCAL_REFUSALS = {
 		summary: `This change is no longer under ${sessionChangesName}. Start it again if you still want it.`,
 		retry: "never",
 	},
+	"operator-lists-moving": {
+		summary:
+			"The directory kept changing while its lists were read. Search for fewer rows, or refresh to try again.",
+		retry: "soon",
+	},
 	"connection-gone": {
 		summary: "This connection is no longer in the session. Open its settings again to see what it holds.",
 		retry: "never",

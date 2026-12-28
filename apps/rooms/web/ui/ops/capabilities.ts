@@ -100,7 +100,6 @@ export interface StewardshipView extends Omit<StewardshipRow, "steward" | "manag
 export interface RoomsOperatorState {
 	/** The operator selection that returned this inventory. */
 	readonly selection: string;
-	readonly revision: bigint;
 	readonly stewardships: readonly StewardshipView[];
 	readonly links: readonly OperatorLinkRow[];
 	readonly registrations: readonly OperatorRegistrationRow[];
@@ -108,7 +107,9 @@ export interface RoomsOperatorState {
 	readonly rooms: readonly OperatorRoomRow[];
 	readonly references: readonly OperatorReferenceRow[];
 	readonly trouble: readonly OperatorTroubleRow[];
-	readonly next: Readonly<Record<OperatorCategory, number | null>>;
+	/** Where each list's next page starts, as the directory wrote it, or null
+	 * at the list's end. */
+	readonly next: Readonly<Record<OperatorCategory, string | null>>;
 	/** How many rows each inventory holds that match the search in force. The
 	 * row arrays above are one page of that. A directory holding a hundred
 	 * thousand references sends thirty-two of them. */
@@ -118,10 +119,6 @@ export interface RoomsOperatorState {
 	readonly search: string;
 	/** An exact retained-reference subtype filter, independent of free text. */
 	readonly referenceKind: OperatorReferenceKind | null;
-	/** The lists a directory that kept changing cut back to a first page, short
-	 * of what their reader had loaded. One stands until it is loaded on or the
-	 * lists are read again. */
-	readonly cut: readonly OperatorCategory[];
 }
 
 export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">;

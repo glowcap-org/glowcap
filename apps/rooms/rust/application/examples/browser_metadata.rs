@@ -145,6 +145,7 @@ fn main() -> Result<(), String> {
 			server::operations::journal::MAX_REASON_BYTES,
 		),
 		("MAX_OPERATOR_PAGE", server::operations::operator::MAX_PAGE as usize),
+		("MAX_OPERATOR_CURSOR", server::operations::operator::page::MAX_CURSOR),
 		("MAX_OPERATOR_QUERY", server::operations::operator::MAX_QUERY),
 		(
 			"MAX_OPERATOR_RETIRE_BATCH",

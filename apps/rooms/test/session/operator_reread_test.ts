@@ -11,23 +11,31 @@ import { operationSelection } from "../../web/ui/session/managed/operations_sele
 const PAGE = 2;
 
 /** A directory holding `held` trouble rows for every search, read two at a
- * time. `gate` holds the next answer back, and `after` runs before each page
- * is read from the directory. */
+ * time, each page cut after the row its cursor names. `left` of its first
+ * rows have gone. `gate` holds the next answer back, and `after` runs before
+ * each page is read from the directory. */
 function operator(held: number) {
 	const dir = {
 		revision: 1,
+		left: 0,
 		pages: 0,
 		gate: null as Promise<unknown> | null,
 		refusePages: false,
 		after: () => {},
 	};
 	const each = <T>(value: T) => Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, value]));
-	const rows = (query: string, from: number) =>
-		Array.from({ length: Math.min(PAGE, held - from) }, (_, at) => ({
+	const rows = (query: string, after: number) => {
+		const from = Math.max(after, dir.left);
+		return Array.from({ length: Math.min(PAGE, held - from) }, (_, at) => ({
 			source: `${query}#${from + at}`,
 			reason: "",
 			count: 1,
 		}));
+	};
+	const next = (after: number) => {
+		const end = Math.max(after, dir.left) + PAGE;
+		return end < held ? String(end) : null;
+	};
 	const heldBack = async () => {
 		const gate = dir.gate;
 		dir.gate = null;
@@ -44,8 +52,8 @@ function operator(held: number) {
 						...each([]),
 						trouble: rows(query, 0),
 						revision: String(dir.revision),
-						next: { ...each(null), trouble: PAGE < held ? PAGE : null },
-						totals: { ...each(0), trouble: held },
+						next: { ...each(null), trouble: next(0) },
+						totals: { ...each(0), trouble: held - dir.left },
 					};
 				},
 				operatorPage: async (_category: string, cursor: string, query: string) => {
@@ -53,14 +61,13 @@ function operator(held: number) {
 					dir.pages += 1;
 					if (dir.refusePages) throw new Error("page refused");
 					dir.after();
-					const from = Number(cursor);
-					const page = {
+					const after = Number(cursor);
+					return {
 						revision: String(dir.revision),
-						rows: rows(query, from),
-						next: from + PAGE < held ? from + PAGE : null,
-						total: held,
+						rows: rows(query, after),
+						next: next(after),
+						total: held - dir.left,
 					};
-					return page;
 				},
 				free() {},
 			}),
@@ -90,14 +97,71 @@ async function when(reached: () => boolean): Promise<void> {
 /** Waits until a read has taken the gate set for it. */
 const taken = (dir: { gate: Promise<unknown> | null }) => when(() => dir.gate === null);
 
-Deno.test("a page asked for after the directory changed is read with the list, one page deeper", async () => {
-	const { dir, operations, selection, shown, sources } = operator(8);
+Deno.test("a page asked for of a directory that has not changed is one read", async () => {
+	const { dir, operations, selection, sources } = operator(8);
 	assertEquals(await operations.searchOperator(selection, ""), "");
 	assertEquals(await operations.loadMoreOperator("trouble"), "");
-	assertEquals([sources().length, shown().revision === 1n], [4, true]);
-	dir.revision = 2;
+	assertEquals([sources().length, dir.pages], [4, 1]);
+});
+
+Deno.test("a list that ends holding a row that left is read again, so its rows and their count agree", async () => {
+	const { dir, operations, selection, shown, sources } = operator(6);
+	assertEquals(await operations.searchOperator(selection, ""), "");
 	assertEquals(await operations.loadMoreOperator("trouble"), "");
-	assertEquals([sources().length, shown().revision === 2n], [6, true]);
+	dir.left = 1;
+	dir.pages = 0;
+	assertEquals(await operations.loadMoreOperator("trouble"), "");
+	assertEquals(sources(), ["#1", "#2", "#3", "#4", "#5"]);
+	assertEquals([shown().totals.trouble, shown().next.trouble, dir.pages], [5, null, 3]);
+});
+
+Deno.test("a last page that disagrees with its rows is not shown when the reread after it is refused", async () => {
+	const { dir, operations, selection, shown, sources } = operator(6);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(await operations.loadMoreOperator("trouble"), "");
+	dir.left = 1;
+	// The press reads the last page, and every page of the reread is refused.
+	dir.after = () => {
+		dir.refusePages = true;
+	};
+	const refused = await operations.loadMoreOperator("trouble");
+	assert(refused.includes("page refused"), `the press answered ${JSON.stringify(refused)}`);
+	assertEquals([sources().length, shown().totals.trouble, shown().next.trouble != null], [4, 6, true]);
+});
+
+/** Loads every row of the directory `operator(held)` made. */
+async function loadAll(
+	{ operations, selection, shown }: Pick<ReturnType<typeof operator>, "operations" | "selection" | "shown">,
+): Promise<void> {
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	for (let page = 0; page < 8 && shown().next.trouble != null; page += 1) {
+		assertEquals(await operations.loadMoreOperator("trouble"), "");
+	}
+	assertEquals(shown().next.trouble, null);
+}
+
+Deno.test("a row that leaves between two pages of a reread starts the reread again", async () => {
+	const held = operator(6);
+	const { dir, operations, selection, shown, sources } = held;
+	await loadAll(held);
+	dir.after = () => {
+		dir.left = 1;
+	};
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(sources(), ["#1", "#2", "#3", "#4", "#5"]);
+	assertEquals([shown().totals.trouble, shown().next.trouble], [5, null]);
+});
+
+Deno.test("a directory that loses a row under every page is refused, and the rows shown stay", async () => {
+	const held = operator(8);
+	const { dir, operations, selection, shown, sources } = held;
+	await loadAll(held);
+	dir.after = () => {
+		dir.left += 1;
+	};
+	const refused = await operations.searchOperator(selection, "");
+	assert(refused.includes("kept changing"), `the reread answered ${JSON.stringify(refused)}`);
+	assertEquals([sources().length, shown().totals.trouble], [8, 8]);
 });
 
 Deno.test("a page of the search before does not take the list from the search asked since", async () => {
@@ -119,21 +183,35 @@ Deno.test("a page of the search before does not take the list from the search as
 	assertEquals([shown().search, shown().trouble[0]?.source], ["plans", "plans#0"]);
 });
 
-Deno.test("a page asked for survives another reread taking over the read that fetches it", async () => {
+Deno.test("a page asked for survives a reread replacing the lists it was read for", async () => {
 	const { dir, operations, selection, sources } = operator(8);
 	assertEquals(await operations.searchOperator(selection, ""), "");
-	// The page comes back from the changed directory, and the reread it
-	// starts is held at its first answer.
-	const held = deferred<void>();
-	let armed = false;
-	dir.after = () => {
-		dir.after = () => {};
-		dir.revision = 2;
-		dir.gate = held.promise;
-		armed = true;
-	};
+	const pageGate = deferred<void>();
+	dir.gate = pageGate.promise;
 	const more = operations.loadMoreOperator("trouble");
-	await when(() => armed);
+	await taken(dir);
+	// The same search is read again while the page is out, and its lists
+	// replace the ones the page continues.
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(sources().length, PAGE);
+	pageGate.resolve();
+	assertEquals(await more, "");
+	assertEquals(sources().length, 2 * PAGE, "the reread that took over dropped the page asked for");
+});
+
+Deno.test("a page asked for survives another reread taking over the one that reads it", async () => {
+	const { dir, operations, selection, sources } = operator(8);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	const pageGate = deferred<void>();
+	dir.gate = pageGate.promise;
+	const more = operations.loadMoreOperator("trouble");
+	await taken(dir);
+	// The lists are replaced while the page is out, so the page starts a
+	// reread, and that reread is held at its first answer.
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	const held = deferred<void>();
+	dir.gate = held.promise;
+	pageGate.resolve();
 	await taken(dir);
 	const taking = deferred<void>();
 	dir.gate = taking.promise;
@@ -143,7 +221,7 @@ Deno.test("a page asked for survives another reread taking over the read that fe
 	assertEquals(await more, "");
 	taking.resolve();
 	assertEquals(await reread, "");
-	assertEquals(sources().length, 4, "the reread that took over dropped the page asked for");
+	assertEquals(sources().length, 2 * PAGE, "the reread that took over dropped the page asked for");
 });
 
 Deno.test("a reread whose page is refused leaves the rows shown and says why", async () => {
@@ -159,23 +237,15 @@ Deno.test("a reread whose page is refused leaves the rows shown and says why", a
 	assertEquals(sources().length, 4, "the next reread forgot the depth its reader loaded");
 });
 
-Deno.test("a directory that changes under every read cuts the lists back to a first page and says so", async () => {
+Deno.test("a directory that changes under every read is still read to the depth its reader loaded", async () => {
 	const { dir, operations, selection, shown, sources } = operator(8);
 	assertEquals(await operations.searchOperator(selection, ""), "");
 	assertEquals(await operations.loadMoreOperator("trouble"), "");
 	dir.pages = 0;
-	// Each page comes from a directory newer than the first page before it.
+	// Each page comes from a directory newer than the page before it.
 	dir.after = () => dir.revision += 1;
 	assertEquals(await operations.searchOperator(selection, ""), "");
-	// The first page of the last start: one list, marked, with the rest to load.
-	assertEquals(
-		[dir.pages, sources().length, String(shown().revision), String(shown().next.trouble), shown().cut],
-		[3, PAGE, "3", String(PAGE), ["trouble"]],
-	);
-	// Load more over the same directory ends the same way.
+	assertEquals([dir.pages, sources().length, shown().next.trouble], [1, 2 * PAGE, String(2 * PAGE)]);
 	assertEquals(await operations.loadMoreOperator("trouble"), "");
-	assertEquals([sources().length, shown().cut], [PAGE, ["trouble"]]);
-	dir.after = () => {};
-	assertEquals(await operations.loadMoreOperator("trouble"), "");
-	assertEquals([sources().length, shown().cut], [2 * PAGE, []]);
+	assertEquals([dir.pages, sources().length], [2, 3 * PAGE]);
 });

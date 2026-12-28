@@ -310,23 +310,18 @@ impl<D: Deadline> OperationsReader<D> {
 	pub async fn operator_page(
 		&self,
 		category: Category,
-		cursor: u64,
+		cursor: &str,
 		query: &str,
 		kind: Option<ReferenceKind>,
 	) -> Result<view::Page, Error> {
 		view::validate_query("selected", query).map_err(|e| loam::refusal(e.to_string()))?;
 		if self.kind.is_some()
 			|| (kind.is_some() && category != Category::References)
-			|| cursor > rooms_application::fields::MAX_SAFE_INTEGER
+			|| !rooms_application::server::operations::operator::page::fits(cursor)
 		{
 			return Err(loam::refusal("invalid operator page selection").into());
 		}
-		let mut args = vec![
-			category.name().into(),
-			(cursor as i64).into(),
-			32i64.into(),
-			query.into(),
-		];
+		let mut args = vec![category.name().into(), cursor.into(), 32i64.into(), query.into()];
 		args.extend(kind.map(|kind| kind.name().into()));
 		Ok(view::read_page(
 			category,

@@ -2,7 +2,7 @@
 //! map or scope-to-capability reconstruction enters these requests.
 use super::*;
 use rooms_application::{
-	server::operations::operator::{Category, MAX_QUERY, ReferenceKind, view::PageRows},
+	server::operations::operator::{Category, MAX_QUERY, ReferenceKind, page::MAX_CURSOR, view::PageRows},
 	session::operations::mutation::Kind,
 };
 use rooms_glowcap::client::workspace::OperationsReader;
@@ -247,7 +247,7 @@ impl RoomsManagedOperationsReader {
 			Ok((
 				Category::parse(&scalar(category, 32)?)
 					.ok_or_else(|| RuntimeError::invalid("Invalid operator category"))?,
-				revision(&scalar(cursor, 20)?)?,
+				scalar(cursor, MAX_CURSOR)?,
 				scalar(query, MAX_QUERY)?,
 				reference_kind(kind)?,
 			))
@@ -257,9 +257,9 @@ impl RoomsManagedOperationsReader {
 			Err(error) => return rejected(error),
 		};
 		let reader = self.reader.clone();
-		self.driver.submit(512, move |_| async move {
+		self.driver.submit(512 + cursor.len(), move |_| async move {
 			let page = reader
-				.operator_page(category, cursor, &query, kind)
+				.operator_page(category, &cursor, &query, kind)
 				.await
 				.map_err(RuntimeError::from)?;
 			let rows = match page.rows {

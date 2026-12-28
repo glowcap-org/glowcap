@@ -291,8 +291,7 @@
 	flex: none;
 }
 /* Two lines where the reply appeared, and the rest where it stands. */
-.said:empty,
-.hint[role="status"]:empty {
+.said:empty {
 	position: absolute;
 	inline-size: 1px;
 	block-size: 1px;

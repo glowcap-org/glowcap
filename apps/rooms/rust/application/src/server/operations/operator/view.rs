@@ -1,7 +1,5 @@
 //! Operator response admission and attached-session JSON. Raw capability
 //! arguments stay with the binding. This layer owns bounded inventory data.
-mod footprint;
-pub mod inventory;
 pub mod rows;
 pub(crate) mod wire;
 use super::Category;
@@ -13,6 +11,9 @@ use serde::{Deserialize, Serialize};
 pub use wire::{read_page, read_retire, read_snapshot, read_stewardship};
 
 pub const MAX_JSON_UNITS: usize = 512 * 1024;
+/// Where a list's next page starts, as its server wrote it. A holder hands it
+/// back unread.
+pub type Cursor = Text<{ super::page::MAX_CURSOR }, true>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
 	Shape,
@@ -39,9 +40,6 @@ fn decimal<S: serde::Serializer>(value: &u128, s: S) -> Result<S::Ok, S::Error> 
 	s.collect_str(value)
 }
 impl Revision {
-	pub fn get(&self) -> u128 {
-		self.0
-	}
 	pub(super) fn new(value: u128) -> Result<Self, Refusal> {
 		if value.to_string().len() > 32 {
 			return Err(Refusal::Number);
@@ -73,17 +71,6 @@ pub struct Categories<T> {
 	pub trouble: T,
 }
 impl<T> Categories<T> {
-	pub fn get(&self, category: Category) -> &T {
-		match category {
-			Category::Stewardships => &self.stewardships,
-			Category::Links => &self.links,
-			Category::Registrations => &self.registrations,
-			Category::Sessions => &self.sessions,
-			Category::Rooms => &self.rooms,
-			Category::References => &self.references,
-			Category::Trouble => &self.trouble,
-		}
-	}
 	pub(super) fn get_mut(&mut self, category: Category) -> &mut T {
 		match category {
 			Category::Stewardships => &mut self.stewardships,
@@ -107,7 +94,7 @@ pub struct Snapshot {
 	pub rooms: Rows<Room>,
 	pub references: Rows<Reference>,
 	pub trouble: Rows<Trouble>,
-	pub next: Object<Categories<Nullable<SafeInteger>>>,
+	pub next: Object<Categories<Nullable<Cursor>>>,
 	pub totals: Object<Categories<SafeInteger>>,
 }
 impl Snapshot {
@@ -147,7 +134,7 @@ pub enum PageRows {
 #[derive(Clone, Debug)]
 pub struct Page {
 	pub revision: Revision,
-	pub next: Nullable<SafeInteger>,
+	pub next: Nullable<Cursor>,
 	pub total: SafeInteger,
 	pub rows: PageRows,
 }

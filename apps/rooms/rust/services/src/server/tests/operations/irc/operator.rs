@@ -8,12 +8,7 @@ pub(super) async fn rows(session: &Session, operator: &Ref, category: &str, quer
 		.send(
 			operator,
 			"operatorSnapshot",
-			&[
-				category.into(),
-				Argument::Integer(0),
-				Argument::Integer(32),
-				query.into(),
-			],
+			&[category.into(), "".into(), Argument::Integer(32), query.into()],
 		)
 		.await
 		.unwrap();

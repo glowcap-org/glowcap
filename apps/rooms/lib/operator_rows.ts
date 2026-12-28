@@ -8,7 +8,12 @@
 
 import type { Argument } from "@glowcap/runtime";
 import * as z from "zod/mini";
-import { MAX_OPERATOR_PAGE, MAX_TROUBLE_REASON_BYTES, MAX_TROUBLE_SOURCE_BYTES } from "./limits.ts";
+import {
+	MAX_OPERATOR_CURSOR,
+	MAX_OPERATOR_PAGE,
+	MAX_TROUBLE_REASON_BYTES,
+	MAX_TROUBLE_SOURCE_BYTES,
+} from "./limits.ts";
 import { boundedText, nonemptyText, nonnegativeSafeInteger, positiveSafeInteger } from "./schema.ts";
 import type { OperatorCategory } from "./operator_vocabulary.ts";
 
@@ -113,7 +118,8 @@ export type OperatorPageRows = OperatorRowsByCategory[OperatorCategory];
 
 interface OperatorPageBase {
 	revision: bigint;
-	next: number | null;
+	/** Where the next page starts, handed back unread, or null at the end. */
+	next: string | null;
 	/** Every row of this category matching the search, whether or not it was
 	 * sent. A page is a page, and this is what the directory holds. */
 	total: number;
@@ -252,21 +258,30 @@ const ROW_PARSERS: { readonly [C in OperatorCategory]: (raw: unknown) => Operato
 	trouble: (raw) => pageRows(raw, parseOperatorTrouble, "trouble"),
 };
 
+/** A cursor as a directory writes it. */
+export const operatorCursor = z.string().check(z.minLength(1), z.maxLength(MAX_OPERATOR_CURSOR));
+
 /** Admit one category's page answer, `[revision, next, rows, total]`. */
 export function parseOperatorPageAnswer<C extends OperatorCategory>(category: C, raw: unknown): OperatorPageOf<C> {
+	const next = Array.isArray(raw) && raw[1] !== null ? z.safeParse(operatorCursor, raw[1]) : null;
 	if (
 		!Array.isArray(raw) || raw.length !== 4 || typeof raw[0] !== "bigint" || raw[0] < 0n ||
-		(raw[1] !== null && (typeof raw[1] !== "bigint" || raw[1] < 0n || raw[1] > BigInt(Number.MAX_SAFE_INTEGER))) ||
+		next?.success === false ||
 		typeof raw[3] !== "bigint" || raw[3] < 0n || raw[3] > BigInt(Number.MAX_SAFE_INTEGER)
 	) throw new Error("the Rooms operator answered an invalid snapshot page");
-	const next = raw[1] == null ? null : Number(raw[1]);
-	return { category, revision: raw[0], next, total: Number(raw[3]), rows: ROW_PARSERS[category](raw[2]) };
+	return {
+		category,
+		revision: raw[0],
+		next: next?.data ?? null,
+		total: Number(raw[3]),
+		rows: ROW_PARSERS[category](raw[2]),
+	};
 }
 
 /** Encode a validated operator page back into its passable tuple. Durable
  * session facets use this instead of defining a second inventory schema. */
 export function operatorPageAnswer(page: OperatorPage): Argument {
-	return [page.revision, page.next == null ? null : BigInt(page.next), rowsAnswer(page), BigInt(page.total)];
+	return [page.revision, page.next, rowsAnswer(page), BigInt(page.total)];
 }
 
 function rowsAnswer(page: OperatorPage): Argument[] {

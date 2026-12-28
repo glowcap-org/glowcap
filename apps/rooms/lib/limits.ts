@@ -292,6 +292,8 @@ export const MAX_ROOM_LINKS = APPLICATION_DATA.MAX_ROOM_LINKS;
 export const MAX_TROUBLE_SOURCE_BYTES = APPLICATION_DATA.MAX_TROUBLE_SOURCE_BYTES;
 export const MAX_TROUBLE_REASON_BYTES = APPLICATION_DATA.MAX_TROUBLE_REASON_BYTES;
 export const MAX_OPERATOR_PAGE = APPLICATION_DATA.MAX_OPERATOR_PAGE;
+/** How long the cursor of an operator list's next page may be. */
+export const MAX_OPERATOR_CURSOR = APPLICATION_DATA.MAX_OPERATOR_CURSOR;
 /** How long a search over an operator list may be. A search is scanned
  * against every row, so its length is peer-influenced work per row. */
 export const MAX_OPERATOR_QUERY = APPLICATION_DATA.MAX_OPERATOR_QUERY;

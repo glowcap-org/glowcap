@@ -4,12 +4,7 @@
 
 import { type ReactNode, useRef } from "react";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
-import {
-	operatorListCut,
-	operatorListFull,
-	operatorLoadMore,
-	operatorNothingMatches,
-} from "../../../lib/text/operator.ts";
+import { operatorListFull, operatorLoadMore, operatorNothingMatches } from "../../../lib/text/operator.ts";
 import type { Counted } from "../../../lib/text/ops.ts";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -116,10 +111,6 @@ export function OperatorInventory(
 							</Button>
 						</div>
 						{acts.refusal(more)}
-						{/* Gone while the list is asked again, so the same answer is heard to be new. */}
-						<p className="hint" role="status">
-							{state.cut.includes(category) && !acts.busy(more) ? operatorListCut : ""}
-						</p>
 					</div>
 				)}
 			{words.sweep != null && (

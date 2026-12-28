@@ -22,6 +22,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			let name = &bridge.stewardship.label;
 			match category {
 				Category::Stewardships => out.push(Source {
+					key: shown_key(&bridge.stewardship.name, &bridge.stewardship.label, "1"),
 					text: search_text(&[id, name, "listed"]),
 					row: Row::Stewardship(bridge.stewardship.clone()),
 					retire: bridge.steward_token.as_ref().map(|token| Act::RevokeIrcSteward {
@@ -33,6 +34,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					let mut parts = alloc::vec![id.as_str(), name.as_str(), "irc", bridge.origin.as_str()];
 					parts.extend(bridge.members.iter().map(|member| member.nick.as_str()));
 					out.push(Source {
+						key: room_key('2', name, id),
 						text: search_text(&parts),
 						retire: Some(Act::RemoveIrc(id.clone())),
 						row: Row::Room {
@@ -62,6 +64,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					for member in bridge.members.iter().rev() {
 						let reference = alloc::format!("ref-irc-{id}-{}", member.id);
 						out.push(Source {
+							key: reference_key(ReferenceKind::Membership, name, &member.nick, &reference),
 							text: search_text(&[
 								&reference,
 								"membership",

@@ -39,6 +39,7 @@ export const MAX_ROOM_LINKS = 4096;
 export const MAX_TROUBLE_SOURCE_BYTES = 128;
 export const MAX_TROUBLE_REASON_BYTES = 1024;
 export const MAX_OPERATOR_PAGE = 32;
+export const MAX_OPERATOR_CURSOR = 8192;
 export const MAX_OPERATOR_QUERY = 128;
 export const MAX_OPERATOR_RETIRE_BATCH = 256;
 export const MAX_OPERATIONS_ROWS = 1024;

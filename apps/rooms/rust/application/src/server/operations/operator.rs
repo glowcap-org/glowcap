@@ -146,8 +146,8 @@ impl ResetScope {
 	}
 }
 
-/// A snapshot ask, read from the wire: the whole inventory at cursor zero,
-/// or one category's page.
+/// A snapshot ask, read from the wire: the first page of every category, or
+/// one category's page after a cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SnapshotAsk {
 	Whole {
@@ -156,7 +156,8 @@ pub enum SnapshotAsk {
 	},
 	Page {
 		category: Category,
-		cursor: u64,
+		/// The place the page starts after, or none for the first page.
+		after: Option<page::Key>,
 		limit: u64,
 		query: String,
 		kind: Option<ReferenceKind>,
@@ -173,7 +174,9 @@ pub enum Invalid {
 	SnapshotSearch,
 	/// `operatorSnapshot`'s reference kind is not one.
 	SnapshotKind,
-	/// `operatorSnapshot`'s cursor or limit is out of range.
+	/// `operatorSnapshot`'s cursor is not a cursor.
+	SnapshotCursor,
+	/// `operatorSnapshot`'s limit is out of range.
 	SnapshotRange,
 	/// `operatorSnapshot`'s category is unknown.
 	SnapshotCategory,
@@ -197,7 +200,8 @@ impl core::fmt::Display for Invalid {
 			Self::Shape(shape) => f.write_str(shape),
 			Self::SnapshotSearch => f.write_str("operatorSnapshot takes one optional search"),
 			Self::SnapshotKind => f.write_str("operatorSnapshot reference kind is invalid"),
-			Self::SnapshotRange => f.write_str("operatorSnapshot cursor or limit is out of range"),
+			Self::SnapshotCursor => f.write_str("operatorSnapshot cursor is invalid"),
+			Self::SnapshotRange => f.write_str("operatorSnapshot limit is out of range"),
 			Self::SnapshotCategory => f.write_str("operatorSnapshot category is unknown"),
 			Self::SnapshotKindCategory => f.write_str("operatorSnapshot reference kind is invalid for this category"),
 			Self::SnapshotQueryLength => f.write_str("operatorSnapshot query is too long"),
@@ -245,14 +249,19 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 	if args.len() > 5 {
 		return Err(Invalid::Shape(shape.into()));
 	}
-	let (Some(category), Some(cursor), Some(limit)) = (args[0].text(), args[1].integer(), args[2].integer()) else {
+	let (Some(category), Some(cursor), Some(limit)) = (args[0].text(), args[1].text(), args[2].integer()) else {
 		return Err(Invalid::Shape(shape.into()));
 	};
 	let query = match args.get(3) {
 		None => "",
 		Some(query) => query.text().ok_or_else(|| Invalid::Shape(shape.into()))?,
 	};
-	if cursor < 0 || cursor > i128::from(i64::MAX) || limit < 1 || limit > i128::from(MAX_PAGE) {
+	// An empty cursor asks for the first page.
+	let after = match cursor {
+		"" => None,
+		cursor => Some(page::Key::read(cursor).ok_or(Invalid::SnapshotCursor)?),
+	};
+	if limit < 1 || limit > i128::from(MAX_PAGE) {
 		return Err(Invalid::SnapshotRange);
 	}
 	let category = Category::parse(category).ok_or(Invalid::SnapshotCategory)?;
@@ -271,7 +280,7 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 	}
 	Ok(SnapshotAsk::Page {
 		category,
-		cursor: cursor as u64,
+		after,
 		limit: limit as u64,
 		query: query.into(),
 		kind,
@@ -367,8 +376,8 @@ pub mod verbs {
 	pub const GIVE_MANAGER: &str = "giveManager";
 }
 
-/// The categories a whole snapshot answers, each as one page at cursor
-/// zero, in order.
+/// The categories a whole snapshot answers, each as its first page, in
+/// order.
 pub fn whole_pages<'a>(
 	query: &str,
 	kind: Option<ReferenceKind>,
@@ -393,10 +402,8 @@ mod tests {
 			(Invalid::Shape("shape line".into()), "shape line"),
 			(Invalid::SnapshotSearch, "operatorSnapshot takes one optional search"),
 			(Invalid::SnapshotKind, "operatorSnapshot reference kind is invalid"),
-			(
-				Invalid::SnapshotRange,
-				"operatorSnapshot cursor or limit is out of range",
-			),
+			(Invalid::SnapshotCursor, "operatorSnapshot cursor is invalid"),
+			(Invalid::SnapshotRange, "operatorSnapshot limit is out of range"),
 			(Invalid::SnapshotCategory, "operatorSnapshot category is unknown"),
 			(
 				Invalid::SnapshotKindCategory,
