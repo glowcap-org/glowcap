@@ -10,7 +10,10 @@ pub mod revision;
 pub mod rows;
 pub mod view;
 
-use crate::room::{ArgumentView, ListArgument};
+use crate::{
+	fields::List,
+	room::{ArgumentView, ListArgument},
+};
 use alloc::{
 	string::{String, ToString},
 	vec::Vec,
@@ -378,12 +381,9 @@ pub enum Chosen {
 pub const ONLY_EMPTY: &str = filter::EMPTY;
 
 impl Chosen {
-	fn read(category: Category, row: Vec<String>) -> Option<Self> {
-		let mut row = row.into_iter();
+	fn read(category: Category, row: List<String, 3>) -> Option<Self> {
+		let mut row = row.0.into_iter();
 		let (first, second, third) = (row.next()?, row.next(), row.next());
-		if row.next().is_some() {
-			return None;
-		}
 		Some(match (category, second, third) {
 			(Category::Stewardships, Some(version), only) if only.as_deref().is_none_or(|only| only == ONLY_EMPTY) => {
 				Self::Forget(ForgetAsk {
@@ -412,17 +412,21 @@ pub fn read_chosen<A: ArgumentView>(args: &[A]) -> Result<(Category, Vec<Chosen>
 			"operatorRetireChosen takes a category and 1 to {MAX_RETIRE_BATCH} of its rows"
 		))
 	};
-	let (category, rows) = two_texts(args, "")
-		.ok()
-		.and_then(|(category, rows)| {
-			let rows: Vec<Vec<String>> = serde_json::from_str(&rows).ok()?;
-			Some((Category::parse(&category)?, rows))
-		})
+	let [category, rows] = args else {
+		return Err(shape());
+	};
+	let category = category
+		.text()
+		.and_then(Category::parse)
+		.filter(|c| *c != Category::Trouble)
 		.ok_or_else(shape)?;
-	if rows.is_empty() || rows.len() as u64 > MAX_RETIRE_BATCH {
+	// Bound both dimensions while decoding, before collecting a caller's rows.
+	let rows: List<List<String, 3>, { MAX_RETIRE_BATCH as usize }> =
+		serde_json::from_str(rows.text().ok_or_else(shape)?).map_err(|_| shape())?;
+	if rows.is_empty() {
 		return Err(shape());
 	}
-	let chosen: Option<Vec<_>> = rows.into_iter().map(|row| Chosen::read(category, row)).collect();
+	let chosen: Option<Vec<_>> = rows.0.into_iter().map(|row| Chosen::read(category, row)).collect();
 	Ok((category, chosen.ok_or_else(shape)?))
 }
 
@@ -489,6 +493,7 @@ mod tests {
 		assert_eq!(rows, vec![room(false), room(true)]);
 		for (category, rows) in [
 			("stewardships", r#"[["Garden"]]"#),
+			("stewardships", r#"[["Garden","a.1","empty","extra"]]"#),
 			("stewardships", r#"[["Garden","a.1","full"]]"#),
 			("rooms", r#"[["r1","full"]]"#),
 			("registrations", r#"[["amy"]]"#),

@@ -54,7 +54,7 @@ export function OperatorRoomLinksCard(
 ) {
 	const session = useRoomsSession();
 	const title = operatorRoomNamed(row.label, row.name);
-	const forgetKey = `forget:${row.name}`;
+	const forgetKey = `forget:${row.version}:${row.name}`;
 	const keys = [`manager:${row.name}`, `moderator:${row.name}`, forgetKey];
 	const parts = [
 		{

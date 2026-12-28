@@ -65,7 +65,7 @@ export interface ListRow {
 	members?: number;
 }
 
-const named = (args: string[], more: Partial<ListRow> = {}): ListRow => ({
+const named = (args: string[], more: Partial<Pick<ListRow, "fixed" | "members">> = {}): ListRow => ({
 	key: JSON.stringify(args),
 	args,
 	fixed: false,
@@ -75,9 +75,8 @@ const named = (args: string[], more: Partial<ListRow> = {}): ListRow => ({
 type Lists = { readonly [C in ChoiceCategory]: readonly RoomsOperatorState[C][number][] };
 
 const LIST_ROWS: { readonly [C in ChoiceCategory]: (row: Lists[C][number]) => ListRow } = {
-	// The tick stays with the name while what it stands for changes, and the act
-	// is for the link or the room as the question showed it.
-	links: ({ name, version }) => named([name], { args: [name, version] }),
+	// A name can be reused. Membership can change without replacing the room.
+	links: ({ name, version }) => named([name, version]),
 	registrations: ({ nick, sessionId, you }) => named([nick, sessionId], { fixed: you }),
 	sessions: ({ id, you }) => named([id], { fixed: you }),
 	rooms: ({ id, kind, members }) =>
@@ -85,8 +84,7 @@ const LIST_ROWS: { readonly [C in ChoiceCategory]: (row: Lists[C][number]) => Li
 			members: kind === "peered" || kind === "pending-peered" ? undefined : members.length,
 		}),
 	references: ({ id, you }) => named([id], { fixed: you }),
-	stewardships: ({ name, version, bridged, members }) =>
-		named([name], { args: [name, version], members, fixed: bridged }),
+	stewardships: ({ name, version, bridged, members }) => named([name, version], { members, fixed: bridged }),
 };
 
 /** One row of `category`, as its list is chosen from. */

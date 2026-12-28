@@ -14,7 +14,7 @@ import { fakeHandle } from "../support/managed_link.ts";
 
 export interface ChoosingPage {
 	/** Put `names` in the directory, those in `joined` with somebody in them. */
-	hold(names: readonly string[], joined?: readonly string[]): void;
+	hold(names: readonly string[], joined?: readonly string[], version?: string): void;
 	/** What the last act on the rooms was asked with. */
 	sent(): readonly (readonly string[])[];
 }
@@ -22,11 +22,11 @@ export interface ChoosingPage {
 /** The first page holds two rooms, and the rest come with the next. */
 const FIRST = 2;
 
-const stewardship = (name: string, joined: boolean): StewardshipView => ({
+const stewardship = (name: string, joined: boolean, version: string): StewardshipView => ({
 	name,
 	label: name,
 	visibility: "private",
-	version: "1",
+	version,
 	stewardLink: null,
 	managerLink: null,
 	bridged: false,
@@ -87,8 +87,8 @@ export function Choosing({ ask }: { ask: () => Promise<void> }) {
 				totals: { ...fakeHandle<RoomsOperatorState["totals"]>({}), stewardships: held().length },
 			});
 		const read = () => ask().then(() => (draw(state()), ""), (error: Error) => error.message);
-		const hold: ChoosingPage["hold"] = (names, joined = []) => {
-			rows = names.map((name) => stewardship(name, joined.includes(name)));
+		const hold: ChoosingPage["hold"] = (names, joined = [], version = "1") => {
+			rows = names.map((name) => stewardship(name, joined.includes(name), version));
 			draw(state());
 		};
 		return {

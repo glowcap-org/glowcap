@@ -25,11 +25,11 @@ export async function operatorChoosing(
 	const refuse = (why: string) => page.evaluate((why) => notices.refuseActs(why), why);
 	const late = page.locator("#late");
 	/** Change the directory, and wait for the page to draw it. */
-	const hold = (names: string[], joined: string[] = []) =>
-		page.evaluate(async ([names, joined]) => {
-			choosing.hold(names, joined);
+	const hold = (names: string[], joined: string[] = [], version = "1") =>
+		page.evaluate(async ([names, joined, version]) => {
+			choosing.hold(names, joined, version);
 			await new Promise((next) => requestAnimationFrame(() => setTimeout(next)));
-		}, [names, joined] as const);
+		}, [names, joined, version] as const);
 	const tick = (name: string) => late.getByRole("checkbox", { name: operatorChoiceTick(name), exact: true });
 	const all = page.locator("#operatorChoiceAll-stewardships");
 	const ask = page.locator("#operatorChoiceAsk-stewardships");
@@ -39,14 +39,18 @@ export async function operatorChoosing(
 	await show({ late: "choice" });
 	await hold(["ash", "elm"]);
 	await tick("ash").check();
-	await hold(["elm", "fir"]);
-	await hold(["ash", "elm"]);
+	await hold(["ash", "elm"], [], "2");
+	if (await tick("ash").isChecked()) fail("a replacement room inherited the old room’s tick");
+	await tick("ash").check();
+	await hold(["elm", "fir"], [], "2");
+	await hold(["ash", "elm"], [], "2");
 	if (await tick("ash").isChecked()) fail("a room that came back by an old name came back ticked");
 
 	// Select all reads the rooms past the page before it ticks any.
 	await hold(["ash", "elm", "fir", "oak"], ["elm"]);
 	const stop = late.getByRole("button", { name: sweepStop, exact: true });
 	await all.click();
+	if (!await tick("ash").isDisabled()) fail("Select all still accepted changes it would overwrite");
 	await stop.click();
 	if (await focused() !== "operatorChoiceAll-stewardships") fail(`Stop left the focus on "${await focused()}"`);
 	await land();

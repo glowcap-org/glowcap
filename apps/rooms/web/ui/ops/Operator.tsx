@@ -172,7 +172,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 			>
 				<ul className="entries">
 					{state.links.map((row) => {
-						const key = `link:${row.name}`;
+						const key = `link:${row.version}:${row.name}`;
 						const name = operatorRoomNamed(row.label, row.name);
 						return (
 							<li className="entry" key={row.name}>

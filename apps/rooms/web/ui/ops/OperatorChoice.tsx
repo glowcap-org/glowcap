@@ -200,7 +200,7 @@ export function useOperatorChoice(state: RoomsOperatorState) {
 					<Checkbox
 						aria-label={operatorChoiceTick(name)}
 						checked={ticks[category]?.has(key) ?? false}
-						disabled={sweeping}
+						disabled={sweeping || rest.asked === category}
 						onChange={(event) => {
 							const next = new Set(ticks[category]);
 							if (event.currentTarget.checked) next.add(key);
