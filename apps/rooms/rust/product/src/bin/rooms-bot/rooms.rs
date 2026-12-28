@@ -79,8 +79,6 @@ pub mod files;
 /// How long the bot waits for one send or observe call before it treats the
 /// line as unsettled and tries the same operation again.
 pub const SEND_DEADLINE: Duration = Duration::from_secs(30);
-/// How long the bot waits to save one attachment.
-pub const FETCH_DEADLINE: Duration = Duration::from_secs(120);
 /// How long the bot waits for one read of events, including the session's
 /// own long poll.
 pub const READ_DEADLINE: Duration = Duration::from_secs(120);

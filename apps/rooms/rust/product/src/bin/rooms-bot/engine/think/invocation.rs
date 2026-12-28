@@ -396,6 +396,14 @@ pub(super) async fn attempt<R: Rooms>(
 	let managed_workdir = env.store.workdir(&stem)?;
 	// Each turn's attachments live in its own managed directory. Fetch them
 	// without holding the shared provider, so another turn can run meanwhile.
+	// A file is saved for as long as it arrives, unless no reader can stop
+	// the turn, and the agent's wait starts once its files are in.
+	let fetch_ends = inbox::fetch_ends(ends);
+	let fetch_ends = if deadline.held() {
+		fetch_ends.into()
+	} else {
+		inbox::Ends::following(fetch_ends)
+	};
 	let fetched = {
 		let mut called_off = env.feed(id).map(|feed| feed.called_off());
 		let ending = async {
@@ -409,11 +417,14 @@ pub(super) async fn attempt<R: Rooms>(
 			&managed_workdir,
 			id,
 			&asked.triggers,
-			inbox::fetch_ends(ends),
+			fetch_ends,
 			ending,
 		)
 		.await
 	};
+	if !deadline.held() {
+		deadline.heard();
+	}
 	if *stop.borrow() {
 		return Ok(Run::NotStarted);
 	}

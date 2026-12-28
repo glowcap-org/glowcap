@@ -358,6 +358,29 @@ async fn a_fetch_out_of_time_mid_write_leaves_no_sibling() {
 	assert_eq!(names(&inbox), Vec::<String>::new());
 }
 
+/// A fetch that follows its file's arrival is saved however long the file
+/// takes, past the time its wait for the inbox could take.
+#[cfg(feature = "test-support")]
+#[tokio::test(start_paused = true)]
+async fn a_fetch_that_follows_its_file_outlasts_the_wait_for_the_inbox() {
+	use crate::bot::rooms::files::Files;
+	let (scratch, store, [first, ..]) = pictures("bot-inbox-follows-arrival");
+	let (session, work) = (scratch.join("session"), scratch.join("work"));
+	let gate = std::rc::Rc::new(tokio::sync::Notify::new());
+	let rooms = Files::gated(&session, gate.clone());
+	let ends = Ends::following(Instant::now() + Duration::from_secs(1));
+	let inbox = work.join("inbox/1");
+	let first = [first];
+	let mut fetching = pin!(fetch((&rooms, &store), &work, TurnId(1), &first, ends, pending()));
+	between(fetching.as_mut(), &inbox).await;
+	tokio::time::advance(Duration::from_secs(600)).await;
+	assert!(fetching.as_mut().now_or_never().is_none(), "the fetch ended by a clock");
+	gate.notify_one();
+	let saved = fetching.await.unwrap();
+	assert!(matches!(saved[0][0], Fetched::Saved(_)), "{saved:?}");
+	assert_eq!(names(&inbox), ["1-image.png"]);
+}
+
 /// A clear whose stop comes while it waits for a write in flight clears and
 /// saves nothing, and tells no outcome.
 #[cfg(feature = "test-support")]
