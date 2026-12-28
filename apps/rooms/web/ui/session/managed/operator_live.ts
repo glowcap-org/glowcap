@@ -62,7 +62,8 @@ export function followOperatorLists(
 					moved = await directory.changedSince(revision);
 					refusing = false;
 				} catch (error) {
-					if (!refusing && followed()) refusing = directory.refused(error);
+					// A refusal about lists since replaced or closed is not said.
+					if (!refusing && wanted() === revision) refusing = directory.refused(error);
 					// An ask over a link that ended waits for the next link, so a
 					// refusal of any kind is asked again after the same wait.
 					await retry();
@@ -84,20 +85,23 @@ export function followOperatorLists(
 			following = false;
 		}
 	}
-	function arm(): void {
+	/** Asks now, when no ask is held and lists are followed. */
+	function resume(): void {
 		shown();
-		refusing = false;
 		if (following || wanted() == null) return;
 		following = true;
 		void follow();
 	}
 	return {
-		arm,
+		arm() {
+			refusing = false;
+			resume();
+		},
 		followed,
 		open() {
 			readers += 1;
-			const unseen = clock.onSeen(arm);
-			arm();
+			const unseen = clock.onSeen(resume);
+			resume();
 			return () => {
 				readers -= 1;
 				unseen();

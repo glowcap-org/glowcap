@@ -468,3 +468,17 @@ Deno.test("a directory that refuses to be followed is said in a notice", async (
 	await when(() => noted().length === 1);
 	close();
 });
+
+Deno.test("rows that Load more brings are followed at once", async () => {
+	const { dir, operations, selection } = operator(8);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	const close = operations.followOperator();
+	await when(() => dir.asks.length === 1);
+	// A refused ask waits before the next, and lists shown end that wait.
+	dir.asks[0].refuse(new Error("busy"));
+	await new Promise((next) => setTimeout(next));
+	assertEquals(dir.asks.length, 1);
+	assertEquals(await operations.loadMoreOperator("trouble"), "");
+	await when(() => dir.asks.length === 2);
+	close();
+});

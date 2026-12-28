@@ -193,14 +193,24 @@ Deno.test("a refusal the directory repeats is said once, until an answer or new 
 	await refuse("link ended");
 	await refuse("busy");
 	assertEquals(at.refusals, 3, "a lost link hid the refusal after it");
+	// The ask held is for lists since replaced, so its refusal does not speak for the new ones.
 	at.held = "9";
 	live.arm();
 	await settled();
 	await refuse("busy");
+	assertEquals(at.refusals, 3, "an ask for lists since replaced said its refusal");
+	await refuse("busy");
 	assertEquals(at.refusals, 4, "new lists did not let their refusal be said");
+	// A page back in view and a reader opening the lists show no new lists.
+	at.back();
+	await refuse("busy");
+	live.open()();
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "lists opened or seen again repeated their refusal");
 	at.held = "10";
 	live.arm();
 	await settled();
+	await refuse("busy");
 	close();
 	await refuse("busy");
 	assertEquals(at.refusals, 4, "lists no reader has open said a refusal");
