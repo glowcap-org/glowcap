@@ -15,6 +15,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { coveringReload, handOffNow } from "./boot.ts";
 import { Button } from "./Button.tsx";
+import { forgetFailedLoads } from "./chunks.ts";
 import { Said } from "./Said.tsx";
 import { crashPartTitle, partSessionKept, partTryAgain, partWentWrong } from "../../lib/text/page.ts";
 
@@ -69,7 +70,12 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 		const { failed } = this.state;
 		if (!failed) return this.props.children;
 		if (coveringReload()) return null;
-		const reset = () => this.setState({ failed: null });
+		// A part whose chunk never arrived is asked for again, not drawn from the
+		// failure it kept.
+		const reset = () => {
+			forgetFailedLoads();
+			this.setState({ failed: null });
+		};
 		const retry = this.props.retry;
 		const card = (
 			<CrashCard

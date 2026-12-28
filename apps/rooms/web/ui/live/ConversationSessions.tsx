@@ -1,5 +1,6 @@
 // The composer's way into the agent sessions in its room or direct conversation.
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { arriving } from "../chunks.ts";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
@@ -10,7 +11,7 @@ import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
 import { SessionRow, type StandingSession } from "./SessionRow.tsx";
 
-const DirectConversationSessions = lazy(() => import("./DirectConversationSessions.tsx"));
+const DirectConversationSessions = arriving(() => import("./DirectConversationSessions.tsx"));
 export { newestTurns } from "./SessionRow.tsx";
 
 const unsubscribe = () => () => {};

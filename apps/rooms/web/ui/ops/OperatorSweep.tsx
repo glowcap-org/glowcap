@@ -92,6 +92,14 @@ export function OperatorSweep(
 	useEffect(() => {
 		if (!scopeReady) setPlan(null);
 	}, [scopeReady]);
+	// A search being typed holds the control in its place, so nothing below it
+	// moves with each letter.
+	const canStart = narrowing && total > 0;
+	// A question about rows that are gone goes with them, so rows that come
+	// back later are not asked about unprompted.
+	useEffect(() => {
+		if (!canStart) setPlan(null);
+	}, [canStart]);
 	// The control that limits a run is where the reader is while it runs, and
 	// the run's answer is where they are when it ends.
 	const stop = useRef<HTMLButtonElement>(null);
@@ -104,9 +112,6 @@ export function OperatorSweep(
 		if (running) stop.current?.focus();
 		else (answer.current ?? document.getElementById(`operatorSweepAsk-${category}`))?.focus();
 	}, [running, category]);
-	// A search being typed holds the control in its place, so nothing below it
-	// moves with each letter.
-	const canStart = narrowing && total > 0;
 	if (!canStart && said === "" && why === "" && !running) {
 		return null;
 	}

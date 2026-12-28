@@ -116,7 +116,10 @@ export function OperatorInventory(
 							</Button>
 						</div>
 						{acts.refusal(more)}
-						{state.cut.includes(category) && <p className="hint" role="status">{operatorListCut}</p>}
+						{/* Gone while the list is asked again, so the same answer is heard to be new. */}
+						<p className="hint" role="status">
+							{state.cut.includes(category) && !acts.busy(more) ? operatorListCut : ""}
+						</p>
 					</div>
 				)}
 			{words.sweep != null && (

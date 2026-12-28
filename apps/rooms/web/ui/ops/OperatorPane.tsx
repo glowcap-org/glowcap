@@ -15,10 +15,10 @@
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
 
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
-import { loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
+import { arriving, loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { OpsLoading } from "../Loading.tsx";
 import { Section } from "./Section.tsx";
@@ -38,9 +38,9 @@ import {
 	opsWorkBudgetsKept,
 } from "../../../lib/text/ops.ts";
 
-const OperatorBody = lazy(() => loadOperatorBody());
-const DiagnosticsPane = lazy(() => loadDiagnosticsPane());
-const Deployment = lazy(() => loadDeployment());
+const OperatorBody = arriving(() => loadOperatorBody());
+const DiagnosticsPane = arriving(() => loadDiagnosticsPane());
+const Deployment = arriving(() => loadDeployment());
 
 export function OperatorPane(
 	{ page, operatorHeld, operator, inspectHeld, rows, trouble }: {

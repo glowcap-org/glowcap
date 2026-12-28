@@ -1,16 +1,16 @@
 // Keep the session row mounted while its opened record belongs to this conversation.
-import { lazy, type ReactNode, Suspense, useContext, useLayoutEffect, useState } from "react";
+import { type ReactNode, Suspense, useContext, useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { loadSessionChips } from "../chunks.ts";
+import { arriving, loadSessionChips } from "../chunks.ts";
 import type { Conv } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import { ConversationSettingsContext } from "../panes/conversation_settings.ts";
 import type { State } from "../store/projection.ts";
 import { livePlace } from "./place.ts";
 
-const SessionChips = lazy(loadSessionChips);
+const SessionChips = arriving(loadSessionChips);
 
 /** What `newestTurns` read from each history it was given. A history is
  * replaced whole when it changes, so the chips and the roster share one scan

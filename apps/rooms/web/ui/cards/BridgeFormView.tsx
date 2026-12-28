@@ -167,12 +167,13 @@ export function BridgeFormView(
 	 * button stays live, so a press says what is missing instead of doing
 	 * nothing. */
 	const [stoppedAt, setStoppedAt] = useState<string | null>(null);
-	/** A refused send cleared a secret its reader typed, until they type again. */
-	const [unkept, setUnkept] = useState(false);
+	/** The secrets a refused send cleared after their reader typed them, until
+	 * they type again. */
+	const [unkept, setUnkept] = useState<readonly string[]>([]);
 	const setAnswer = (id: string, value: string) => {
 		// A refusal answered the entries as they were.
 		setWhy("");
-		setUnkept(false);
+		setUnkept([]);
 		setStoppedAt(null);
 		setValues((current) => ({ ...current, [id]: value }));
 	};
@@ -258,9 +259,9 @@ export function BridgeFormView(
 				if (request.current !== own) return;
 				// A stacked secret field says it was emptied. A field in a row has
 				// no line of its own, so the form's line says it.
-				const cleared = refused !== "" && Object.keys(values).some((id) => values[id] !== sent[id]);
+				const cleared = refused === "" ? [] : Object.keys(values).filter((id) => values[id] !== sent[id]);
 				setUnkept(cleared);
-				setWhy(cleared && layout === "row" ? `${refused} ${secretNotKept}` : refused);
+				setWhy(cleared.length > 0 && layout === "row" ? `${refused} ${secretNotKept}` : refused);
 				commit.finish(refused !== "");
 				if (refused !== "" || !submits) return;
 				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));
@@ -300,7 +301,7 @@ export function BridgeFormView(
 					off={off}
 					held={submitting}
 					wanted={wanted(leaf.id)}
-					unkept={unkept}
+					unkept={unkept.includes(leaf.id)}
 					onChange={(value) => setAnswer(leaf.id, value)}
 				/>
 			))}
@@ -315,7 +316,7 @@ export function BridgeFormView(
 			off={off}
 			held={submitting}
 			wanted={wanted(field.id)}
-			unkept={unkept}
+			unkept={unkept.includes(field.id)}
 			bare={layout === "row"}
 			onChange={(value) => setAnswer(field.id, value)}
 		/>

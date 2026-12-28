@@ -7,7 +7,7 @@
 // screen. A header that several functions each set part of ends up with one of
 // them rewriting a label another left describing a wait that was over.
 
-import { lazy, memo, Suspense, useLayoutEffect, useRef } from "react";
+import { memo, Suspense, useLayoutEffect, useRef } from "react";
 import { GoesWithPage } from "../commitment.tsx";
 import { RollingCount } from "../RollingCount.tsx";
 import { still, TRAVEL } from "../motion.ts";
@@ -36,7 +36,7 @@ import { roomMarkGlyph } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { IconButton } from "../IconButton.tsx";
 import { panesHeld } from "../ops/panes.ts";
-import { loadOpsPage } from "../chunks.ts";
+import { arriving, loadOpsPage } from "../chunks.ts";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -81,7 +81,7 @@ function provenanceOf(conv: Conv, online: boolean, narrow: boolean): string {
 }
 
 /** The way between Operations panes, which arrives with the Operations page. */
-const OpsPlace = lazy(() =>
+const OpsPlace = arriving(() =>
 	loadOpsPage().then(
 		(m) => ({ default: m.OpsPlace }),
 		// tolerant: the title stands alone, and the content cell says why the page could not load.

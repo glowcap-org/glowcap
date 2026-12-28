@@ -8,11 +8,11 @@
 // Help control stays on screen and can sit pressed while this layer is the
 // one answering.
 
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Theme } from "../../../lib/view_state.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
-import { loadHelpPanel, loadKitchen } from "../chunks.ts";
+import { arriving, loadHelpPanel, loadKitchen } from "../chunks.ts";
 import { DeferredSurface, LoadingSurface } from "../Loading.tsx";
 import { SettingsHead } from "../settings/SettingsHead.tsx";
 import { Button } from "../Button.tsx";
@@ -32,8 +32,8 @@ import {
 } from "../../../lib/text/help.ts";
 import { useRoomsState } from "../hooks.ts";
 
-const HelpPanel = lazy(loadHelpPanel);
-const KitchenSink = lazy(() => loadKitchen().then((m) => ({ default: m.default })));
+const HelpPanel = arriving(loadHelpPanel);
+const KitchenSink = arriving(loadKitchen);
 
 const tabs: readonly TabFace<HelpTab>[] = [
 	{ id: "about", domId: "helpAboutTab", label: helpTabAbout, panelId: "helpAboutPanel" },
