@@ -27,6 +27,20 @@ fn told(run: &mut Run, update: Value) -> Vec<String> {
 	run.update(update).0.iter().map(said).collect::<Vec<_>>()
 }
 
+/// What a running command prints shows the agent at work. A terminal no
+/// call holds, and one whose call ended, show nothing.
+#[test]
+fn a_running_commands_output_shows_the_agent_at_work() {
+	let mut run = working(false);
+	assert!(!run.works(output("t1", "early\r\n")));
+	told(&mut run, command("c1", "t1", "in_progress"));
+	assert!(run.works(output("t1", "built\r\n")));
+	assert!(run.works(status("c1", "in_progress")));
+	told(&mut run, status("c1", "completed"));
+	assert!(!run.works(output("t1", "late\r\n")));
+	assert!(!run.works(status("c1", "in_progress")));
+}
+
 /// Output written before any call names the terminal waits for the call,
 /// and no terminal update is a step of its own.
 #[test]

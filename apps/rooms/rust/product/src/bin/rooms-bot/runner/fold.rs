@@ -108,6 +108,7 @@ impl Fold {
 		self.engaged |= match signal {
 			Signal::Failure(..)
 			| Signal::ResumeMissing { .. }
+			| Signal::Working
 			| Signal::Thread(_)
 			| Signal::SetAnswer { .. }
 			| Signal::Chosen { .. } => false,
@@ -129,7 +130,11 @@ impl Fold {
 				let text = self.bounded(text.clone(), MAX_ANSWER_BYTES.saturating_sub(self.text.len()));
 				self.text.push_str(&text);
 			}
-			Signal::Step(_) | Signal::Thread(_) | Signal::SetAnswer { .. } | Signal::Chosen { .. } => {}
+			Signal::Step(_)
+			| Signal::Working
+			| Signal::Thread(_)
+			| Signal::SetAnswer { .. }
+			| Signal::Chosen { .. } => {}
 			Signal::Final(_) if self.withdrawn => {}
 			Signal::Final(answer) => {
 				// A harness that answers again, after a message said late, adds

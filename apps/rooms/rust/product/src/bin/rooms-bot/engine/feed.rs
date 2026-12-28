@@ -21,6 +21,7 @@ use crate::bot::{
 	ledger::TurnId,
 	record::{Out, Record, STOP},
 	rooms::{ConversationId, Handle, LineLink, Rooms, RoomsError, Scope, Transcript, TranscriptChange},
+	runner::Deadline,
 	store::Log,
 };
 use rooms_application::{
@@ -112,6 +113,9 @@ pub struct Feed {
 	/// Order the original thread link with a direct continuation clearing it.
 	thread_write: Mutex<()>,
 	publication: RefCell<Option<watch::Receiver<()>>>,
+	/// The deadline of the reply the turn belongs to, which holds once the
+	/// feed stops and takes no reader's stop.
+	bound: RefCell<Option<Deadline>>,
 }
 
 /// The sender and route named by an admitted line that asked this turn.
@@ -447,7 +451,19 @@ impl Feed {
 			};
 			inner.queue.clear();
 			drop(self.answers.replied.borrow_mut().take());
+			if let Some(deadline) = self.bound.borrow().as_ref() {
+				deadline.hold();
+			}
 		}
+	}
+
+	/// Bound the turn by `deadline`, which moves with the agent's work only
+	/// while a reader can stop the turn through this feed.
+	pub fn bound_by(&self, deadline: &Deadline) {
+		if matches!(self.inner.borrow().state, Lifecycle::Stopped { .. }) {
+			deadline.hold();
+		}
+		*self.bound.borrow_mut() = Some(deadline.clone());
 	}
 
 	/// Send `out` by the one rule for a turn's steps: a call that fails stops

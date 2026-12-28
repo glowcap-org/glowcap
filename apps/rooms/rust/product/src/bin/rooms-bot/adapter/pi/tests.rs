@@ -497,6 +497,27 @@ fn a_failed_model_call_is_read_from_its_message() {
 	);
 }
 
+/// A tool that reports while it runs shows its call still under way, and
+/// a report of a tool that is not running says nothing.
+#[test]
+fn a_running_tools_report_shows_its_call_under_way() {
+	let mut pi = pi(Extensions::None);
+	opened(&mut pi);
+	let report = |key: &str| {
+		json!({"type": "tool_execution_update", "toolCallId": key, "toolName": "bash",
+			"args": {"command": "make"}, "partialResult": {"content": [{"type": "text", "text": "built"}]}})
+	};
+	assert!(read(&mut pi, report("k")).events.is_empty());
+	let start =
+		json!({"type": "tool_execution_start", "toolCallId": "k", "toolName": "bash", "args": {"command": "make"}});
+	read(&mut pi, start);
+	let out = read(&mut pi, report("k"));
+	assert_eq!(updates(&out.events), [&records::running("k")]);
+	let end = json!({"type": "tool_execution_end", "toolCallId": "k", "isError": false, "result": {}});
+	read(&mut pi, end);
+	assert!(read(&mut pi, report("k")).events.is_empty());
+}
+
 /// A record too long to read goes on when the plug needs only its top
 /// level: a tool's end, cut, and a record the plug does not read. One whose
 /// body the plug needs, or with no type, cannot.

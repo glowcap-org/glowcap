@@ -94,14 +94,26 @@ impl Run {
 		self.update_in(&session, update)
 	}
 
-	/// What the client does with one `session/update` of `session`.
+	/// What the client does with one `session/update` of `session`, less the
+	/// sign that the agent works, which [`Run::works`] reads.
 	pub(in crate::bot::harness::acp) fn update_in(
 		&mut self,
 		session: &str,
 		update: Value,
 	) -> (Vec<Signal>, Vec<Value>) {
-		self.read(json!({"jsonrpc": "2.0", "method": "session/update",
-			"params": {"sessionId": session, "update": update}}))
+		let (mut signals, lines) = self.read(json!({"jsonrpc": "2.0", "method": "session/update",
+			"params": {"sessionId": session, "update": update}}));
+		signals.retain(|signal| *signal != Signal::Working);
+		(signals, lines)
+	}
+
+	/// Whether one `session/update` of the session shows the agent at work
+	/// and nothing else.
+	pub(in crate::bot::harness::acp) fn works(&mut self, update: Value) -> bool {
+		let session = self.session.clone();
+		let (signals, _) = self.read(json!({"jsonrpc": "2.0", "method": "session/update",
+			"params": {"sessionId": session, "update": update}}));
+		signals == [Signal::Working]
 	}
 
 	/// What the client does with a chunk of the answer that names the prompt

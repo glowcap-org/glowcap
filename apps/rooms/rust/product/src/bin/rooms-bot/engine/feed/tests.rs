@@ -52,7 +52,26 @@ pub(super) fn feeding(root: &Scratch) -> Feed {
 		direct: RefCell::default(),
 		thread_write: Default::default(),
 		publication: Default::default(),
+		bound: RefCell::default(),
 	}
+}
+
+/// A feed that stops takes no reader's stop, so the reply's deadline holds
+/// from then on, and one bound after its feed stopped holds at once.
+#[tokio::test(start_paused = true)]
+async fn a_feed_that_stops_holds_its_replys_deadline() {
+	use std::time::Duration;
+	let root = Scratch::create("bot-feed-holds-deadline");
+	let feed = feeding(&root);
+	let deadline = Deadline::starting(Duration::from_secs(10));
+	feed.bound_by(&deadline);
+	deadline.heard();
+	assert!(!deadline.held());
+	feed.stop("the session closed");
+	assert!(deadline.held());
+	let later = Deadline::starting(Duration::from_secs(10));
+	feed.bound_by(&later);
+	assert!(later.held());
 }
 
 #[test]

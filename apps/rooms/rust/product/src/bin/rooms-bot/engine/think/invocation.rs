@@ -28,8 +28,8 @@ struct Inputs<'a> {
 	inbox: Option<&'a inbox::Reach>,
 	/// What became of the files of the lines the turn holds.
 	files: &'a inbox::Outcomes,
-	/// When the reply's deadline passes.
-	ends: Instant,
+	/// The reply's deadline, which the agent's work moves.
+	deadline: &'a Deadline,
 }
 
 async fn invoke<R: Rooms>(
@@ -38,13 +38,12 @@ async fn invoke<R: Rooms>(
 	session: Option<&str>,
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, Error> {
-	let left = inputs.ends.saturating_duration_since(Instant::now());
 	let turn_file = env.store.turn_file(inputs.place.whose.record())?;
 	let project = inputs.shared || env.config.workdir.is_some();
 	let mut current = act::turn_file::Current::new(
 		inputs.id,
 		inputs.sends,
-		left,
+		inputs.deadline.record(),
 		project.then(|| inputs.place.workdir.to_path_buf()),
 	)?;
 	if !inputs.scheduled {
@@ -54,7 +53,7 @@ async fn invoke<R: Rooms>(
 		current.route = Some(act::turn_file::Route::new(inputs.conversation.as_str())?);
 	}
 	current.write(&turn_file)?;
-	let ran = invoke_with(env, inputs, session, (&turn_file, left), current.route.as_ref(), stop).await;
+	let ran = invoke_with(env, inputs, session, (&turn_file, &mut current), stop).await;
 	if let Err(error) = act::turn_file::clear(&turn_file) {
 		// tolerant: a verb run before the next turn then acts for this one, and
 		// the ledger refuses it as a turn no longer running.
@@ -70,10 +69,11 @@ async fn invoke_with<R: Rooms>(
 	env: &Env<'_, R>,
 	inputs: &Inputs<'_>,
 	session: Option<&str>,
-	(turn_file, left): (&std::path::Path, Duration),
-	route: Option<&act::turn_file::Route>,
+	(turn_file, current): (&std::path::Path, &mut act::turn_file::Current),
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, Error> {
+	let route = current.route.clone();
+	let route = route.as_ref();
 	let prompt_for = |resume| {
 		let prompt = (inputs.prompt)(resume)?;
 		Ok(match route {
@@ -83,9 +83,21 @@ async fn invoke_with<R: Rooms>(
 	};
 	let feed = env.feed(inputs.id);
 	let accepts_answer_to = |key: &str| feed.as_ref().is_some_and(|feed| feed.accepts_answer_to(key));
+	// A verb reads the deadline from the turn file, so the file follows the
+	// deadline as the agent's work moves it.
 	let mut sink = |step| {
 		if let Some(feed) = &feed {
 			feed.step(step);
+		}
+		let Some(left) = inputs.deadline.record_if_moved() else {
+			return;
+		};
+		current.ending(left);
+		if let Err(error) = current.write(turn_file) {
+			// tolerant: verbs then stop at the deadline the file last held,
+			// and the next step's write tries again.
+			env.store
+				.log(&format!("turn {}: renewing the turn file failed: {error}", inputs.id.0));
 		}
 	};
 	let save_shared = inputs.shared && session.is_none();
@@ -149,7 +161,6 @@ async fn invoke_with<R: Rooms>(
 		}
 		parked => parked,
 	};
-	let mut left = left;
 	if let Some(thread::Parked { live, mut shown, .. }) = parked {
 		let watch = live.watch();
 		let prompt = match prompt_for(true) {
@@ -160,13 +171,13 @@ async fn invoke_with<R: Rooms>(
 			}
 		};
 		if inputs.shared
-			&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.ends, stop)
+			&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.deadline.ends(), stop)
 		{
 			park(env, inputs, Some(live), shown);
 			return Ok(ran);
 		}
 		let (_open, told) = told();
-		log_start(env, inputs, left);
+		log_start(env, inputs);
 		match thread::take(live, prompt, stop, inputs.shared).await {
 			Ok(taken) => {
 				if inputs.shared {
@@ -184,11 +195,9 @@ async fn invoke_with<R: Rooms>(
 							.await;
 					}
 				}
-				// Showing and linking the turn took time.
-				left = inputs.ends.saturating_duration_since(Instant::now());
 				let hearing = thread::Hearing {
 					told,
-					deadline: left,
+					deadline: inputs.deadline.clone(),
 					shutdown: &mut *stop,
 					sink: &mut sink,
 				};
@@ -211,8 +220,6 @@ async fn invoke_with<R: Rooms>(
 			"turn {}: the conversation's waiting agent could not take the turn, so a new one starts",
 			inputs.id.0
 		));
-		// Its process took time to close.
-		left = inputs.ends.saturating_duration_since(Instant::now());
 	}
 	let prompt = prompt_for(session.is_some())?;
 	let turn = Turn {
@@ -251,11 +258,11 @@ async fn invoke_with<R: Rooms>(
 		(!inputs.shared).then(|| inputs.conversation.as_str()),
 	));
 	if inputs.shared
-		&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.ends, stop)
+		&& let Some(ran) = session::stopped_before_prompt(env, inputs.id, inputs.deadline.ends(), stop)
 	{
 		return Ok(ran);
 	}
-	log_start(env, inputs, left);
+	log_start(env, inputs);
 	let (_open, told) = told();
 	let opened = match thread::open_for_turn(
 		invocation,
@@ -285,11 +292,9 @@ async fn invoke_with<R: Rooms>(
 		}
 		shown
 	};
-	// Showing and linking the thread took time.
-	left = inputs.ends.saturating_duration_since(Instant::now());
 	let hearing = thread::Hearing {
 		told,
-		deadline: left,
+		deadline: inputs.deadline.clone(),
 		shutdown: &mut *stop,
 		sink: &mut sink,
 	};
@@ -302,11 +307,11 @@ async fn invoke_with<R: Rooms>(
 	Ok(ran)
 }
 
-fn log_start<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>, left: Duration) {
+fn log_start<R: Rooms>(env: &Env<'_, R>, inputs: &Inputs<'_>) {
 	env.store.log(&format!(
 		"turn {}: the agent starts with {} ms of the reply's deadline left",
 		inputs.id.0,
-		left.as_millis()
+		inputs.deadline.left().as_millis()
 	));
 }
 
@@ -362,9 +367,10 @@ pub(super) async fn attempt<R: Rooms>(
 	id: TurnId,
 	asked: &Asked,
 	(spent, before): (u32, Runs),
-	ends: Instant,
+	deadline: &Deadline,
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Run, Error> {
+	let ends = deadline.ends();
 	let interrupted = before.progress != Progress::Ready;
 	let conversation = &asked.conversation;
 	let name = env.harness.name();
@@ -426,7 +432,7 @@ pub(super) async fn attempt<R: Rooms>(
 	};
 	// Scheduled turns use a fresh session, but share the bot's execution slot.
 	let _agent = if env.config.shared_session() {
-		match session::acquire(env, id, (&origin, &stem), ends, stop).await {
+		match session::acquire(env, id, (&origin, &stem), deadline, stop).await {
 			Ok(lease) => Some(lease),
 			Err(ended) => return Ok(ended),
 		}
@@ -551,7 +557,7 @@ pub(super) async fn attempt<R: Rooms>(
 		home: &home,
 		inbox: inbox.as_ref(),
 		files: &files,
-		ends,
+		deadline,
 	};
 	let stored = if !scheduled {
 		actions::open(env.store.root(), conversation, id)?;
@@ -583,7 +589,7 @@ pub(super) async fn attempt<R: Rooms>(
 			(stored.as_deref(), fresh),
 		);
 	}
-	Ok(run_of(env, &tag, ran.finish))
+	Ok(run_of(env, &tag, ran.finish, deadline.outran()))
 }
 
 /// Resume the stored session. A shared session can only be cleared on a

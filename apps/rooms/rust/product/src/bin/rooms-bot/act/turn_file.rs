@@ -17,7 +17,7 @@ const MAX_TURN_FILE_BYTES: usize = 32 * 1024;
 /// serves.
 pub const TURN_FILE: &str = "GLOWCAP_ROOMS_TURN_FILE";
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
 	pub conversation: String,
 	pub token: String,
@@ -65,7 +65,8 @@ pub struct Current {
 	/// The ledger id of the turn.
 	pub id: u64,
 	/// When the turn's reply deadline passes, in milliseconds since the Unix
-	/// epoch. It is the one record of that deadline a verb can read.
+	/// epoch. It is the one record of that deadline a verb can read. The
+	/// bot renews it as the agent's work moves the deadline.
 	pub ends: Option<u64>,
 	/// Where the lines the turn sends belong: the thread the turn answers,
 	/// or the main stream.
@@ -83,10 +84,7 @@ impl Current {
 	/// before the epoch leaves the deadline unrecorded, and a verb then waits
 	/// its shortest time.
 	pub fn new(id: TurnId, place: Spot, left: Duration, workdir: Option<PathBuf>) -> Result<Self, Error> {
-		let ends = SystemTime::now()
-			.checked_add(left)
-			.and_then(|at| at.duration_since(UNIX_EPOCH).ok())
-			.and_then(|ends| u64::try_from(ends.as_millis()).ok());
+		let ends = ends_in(left);
 		Ok(Self {
 			generation: nonce::hex()?,
 			serving_pid: std::process::id(),
@@ -104,6 +102,11 @@ impl Current {
 	pub fn serving(&self, root: &Path) -> Result<bool, Error> {
 		let pid = crate::bot::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
 		Ok(pid == Some(u64::from(self.serving_pid)))
+	}
+
+	/// Record that the reply deadline now passes `left` from now.
+	pub fn ending(&mut self, left: Duration) {
+		self.ends = ends_in(left);
 	}
 
 	/// The turn is serving and its reply deadline has not passed. A tool
@@ -137,6 +140,14 @@ impl Current {
 		let (directory, name) = parts(Path::new(&path))?;
 		store::read_unleased_bounded(directory, name, MAX_TURN_FILE_BYTES)
 	}
+}
+
+/// The time `left` from now, in milliseconds since the Unix epoch.
+fn ends_in(left: Duration) -> Option<u64> {
+	SystemTime::now()
+		.checked_add(left)
+		.and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+		.and_then(|ends| u64::try_from(ends.as_millis()).ok())
 }
 
 fn parts(path: &Path) -> Result<(&Path, &str), Error> {

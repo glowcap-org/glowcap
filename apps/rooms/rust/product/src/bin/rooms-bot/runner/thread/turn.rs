@@ -3,7 +3,7 @@
 use super::waiting::Requests;
 use super::*;
 use crate::bot::engine::DirectRun;
-use crate::bot::runner::{AskerPresence, AskerWatch, OperatorListing};
+use crate::bot::runner::{AskerPresence, AskerWatch, Deadline, OperatorListing};
 
 /// How a turn on a thread stopped.
 enum Stop {
@@ -20,7 +20,8 @@ enum Stop {
 /// [`super::super::run`] takes them.
 pub struct Hearing<'a> {
 	pub told: Told<'a>,
-	pub deadline: Duration,
+	/// The reply's deadline, which the agent's work moves.
+	pub deadline: Deadline,
 	pub shutdown: &'a mut watch::Receiver<bool>,
 	pub sink: &'a mut dyn FnMut(Step),
 }
@@ -128,7 +129,6 @@ pub(super) async fn turn(
 		mut session_opened,
 		..
 	} = told;
-	let ends = Instant::now() + deadline;
 	let mut listening = true;
 	let mut answer_route_lost = false;
 	let mut operator_can_answer = operator_listing
@@ -141,7 +141,12 @@ pub(super) async fn turn(
 	// the last time it settled.
 	let mut sent: u64 = 0;
 	let mut taken: u64 = 0;
+	// Whether the agent holds the prompt behind work that is not this turn's.
+	// The wait for its work starts again for as long as it does, as a wait
+	// for the bot's own agent does, unless no reader can stop the turn.
+	let mut queued = false;
 	let stop = 'running: loop {
+		let ends = deadline.ends();
 		if let Some(run) = &direct {
 			let now = Instant::now();
 			run.retire_if(|key| now < ends && waiting.can_move(key, now));
@@ -155,7 +160,13 @@ pub(super) async fn turn(
 			biased;
 			() = stopping(shutdown) => break Stop::Shutdown,
 			() = stopping(&mut called_off) => break Stop::CalledOff,
-			() = sleep_until(ends) => break Stop::Deadline,
+			() = sleep_until(ends) => {
+				if queued && !deadline.held() {
+					deadline.heard();
+					continue;
+				}
+				break Stop::Deadline;
+			}
 			() = sleep_until(wait_ends.unwrap_or(ends)), if wait_ends.is_some() => {
 				if let Some(status) = waiting.expire(Instant::now(), &live, asker.as_ref()) {
 					sink(Step::of(Act::QuestionStatus(status)));
@@ -232,11 +243,23 @@ pub(super) async fn turn(
 					let _ = receipt.send(());
 				}
 				Some(Event::Signals(signals, receipt)) => {
+					// A step or other work shows the agent at work, and the wait
+					// for its next sign starts again. A failure it reports is
+					// not work.
+					if signals
+						.iter()
+						.any(|signal| matches!(signal, Signal::Step(_) | Signal::Working))
+					{
+						deadline.heard();
+					}
 					for signal in signals {
 						if let Err(error) = fold.observe(&signal, &mut session_opened) {
 							break 'running Stop::SessionNotSaved(error.to_string());
 						}
 						if let Signal::Step(step) = signal {
+							if let Act::AgentAvailability { waiting } = step.act {
+								queued = waiting;
+							}
 							let request = match &step.act {
 								Act::Ask { key, ask } => {
 									if answer_route_lost {
@@ -271,7 +294,7 @@ pub(super) async fn turn(
 								if let Some(run) = &direct
 									&& asking == Asking::Question
 								{
-									run.opened(&key, now, (now + wait).min(ends));
+									run.opened(&key, now, (now + wait).min(deadline.ends()));
 								}
 								if waiting.open(key, asking, operator_only, now, wait) {
 									sink(Step::of(Act::QuestionStatus(QuestionStatus::WaitingForAsker)));
@@ -330,8 +353,9 @@ pub(super) async fn turn(
 		Stop::CalledOff => (Finish::CalledOff, halted(live).await),
 		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, halted(live).await),
 		Stop::Deadline => {
-			// A prompt still queued behind unrelated foreground can expire
-			// without ending that provider's work. What the thread's holder
+			// A prompt no reader can stop, still queued behind unrelated
+			// foreground, expires without ending that provider's work. What
+			// the thread's holder
 			// read of the agent before it took the cancel still counts: an
 			// answer that crossed it is the turn's answer, as one a moment
 			// earlier is.

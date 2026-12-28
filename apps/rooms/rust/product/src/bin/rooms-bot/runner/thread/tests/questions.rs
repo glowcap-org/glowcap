@@ -24,7 +24,7 @@ async fn a_late_operator_listing_takes_answers_during_the_active_prompt() {
 		told: Told::new(mpsc::channel(1).1, None)
 			.answered(replied, Answering::default(), REQUEST_WAIT)
 			.listing(listing, false),
-		deadline: REQUEST_WAIT + Duration::from_secs(10),
+		deadline: Deadline::starting(REQUEST_WAIT + Duration::from_secs(10)),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
@@ -82,7 +82,7 @@ async fn losing_the_restored_operator_declines_only_the_approval() {
 				REQUEST_WAIT,
 			)
 			.listing(listing, true),
-		deadline: REQUEST_WAIT + Duration::from_secs(10),
+		deadline: Deadline::starting(REQUEST_WAIT + Duration::from_secs(10)),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
@@ -154,7 +154,7 @@ async fn a_dead_answer_route_ends_only_a_turn_with_an_inaccessible_request() {
 				},
 				REQUEST_WAIT,
 			),
-			deadline: REQUEST_WAIT + Duration::from_secs(10),
+			deadline: Deadline::starting(REQUEST_WAIT + Duration::from_secs(10)),
 			shutdown: &mut shutdown,
 			sink: &mut sink,
 		};
@@ -239,7 +239,7 @@ async fn a_healthy_feed_that_cannot_place_the_question_releases_the_agent() {
 				REQUEST_WAIT,
 			)
 			.checking_requests(&accepts_answer_to),
-		deadline: REQUEST_WAIT + Duration::from_secs(10),
+		deadline: Deadline::starting(REQUEST_WAIT + Duration::from_secs(10)),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
@@ -294,7 +294,7 @@ async fn a_question_nobody_answers_is_declined_when_its_wait_ends() {
 	let mut sink = |step: Step| steps.push(step.act);
 	let hearing = Hearing {
 		told: Told::new(mpsc::channel(1).1, None).answered(replied, answering, wait),
-		deadline: LONG,
+		deadline: Deadline::starting(LONG),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
@@ -351,7 +351,7 @@ async fn a_stop_cannot_acknowledge_an_answer_the_turn_did_not_record() {
 	let mut sink = |_| panic!("a stopped turn must not record a later answer");
 	let hearing = Hearing {
 		told: Told::new(mpsc::channel(1).1, Some(called_off)),
-		deadline: LONG,
+		deadline: Deadline::starting(LONG),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
@@ -395,7 +395,7 @@ async fn a_missed_return_cannot_expire_a_question_and_a_later_absence_declines_o
 					changes: changes.clone(),
 				})
 			}),
-		deadline: REQUEST_WAIT + Duration::from_secs(10),
+		deadline: Deadline::starting(REQUEST_WAIT + Duration::from_secs(10)),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};

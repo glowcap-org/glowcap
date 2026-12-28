@@ -76,6 +76,7 @@ fn transcripts(session: &Session) -> (Transcript, BTreeMap<u32, Transcript>) {
 				Signal::Failure(..) | Signal::ResumeMissing { .. } => ending = Ending::Failed,
 				Signal::Session(_)
 				| Signal::Final(_)
+				| Signal::Working
 				| Signal::Thread(_)
 				| Signal::SetAnswer { .. }
 				| Signal::Chosen { .. } => {}

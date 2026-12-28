@@ -56,7 +56,7 @@ pub const commands = [_]types.Command{
         setting("permission", "PERMISSION", "What the agent may do: safe keeps it to its own working directory and the bot's actions, full lets it do anything you can (safe unless set, and codex, pi, and external need full)"),
         setting("extensions", "EXTENSIONS", "What the agent loads of what you installed in it yourself, such as extensions, skills, and MCP servers: none runs the agent as it ships, installed loads them (none unless set, claude takes installed only with --permission full, codex and pi take either, and external needs installed)"),
         setting("watch-detail", "WATCH_DETAIL", "What each turn's card shows every reader: outline shows each step's title and the first line of each of the agent's thoughts, full adds each step's commands, diffs, and results (outline unless set)"),
-        setting("deadline", "DEADLINE", "Seconds one reply may take before it is stopped, from 1 up to a day (600 unless set)"),
+        setting("deadline", "DEADLINE", "Seconds one reply may show no work before it is stopped, from 1 up to a day (600 unless set)"),
         setting("glowcap", "GLOWCAP", "Path of the glowcap program the agent runs, when this one was not installed as a package"),
         setting("workdir", "WORKDIR", "Use an existing project directory for all turns with either session scope"),
         setting("session-scope", "SESSION_SCOPE", "Use one agent session per conversation (default), or bot to share agent context across rooms and direct messages, which external needs"),

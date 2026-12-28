@@ -245,6 +245,9 @@ impl Work {
 			_ if self.separate_audiences => Vec::new(),
 			_ => updates::signals(params),
 		});
+		if signals.is_empty() && self.at_work(update, None) {
+			signals.push(Signal::Working);
+		}
 		Ok(signals)
 	}
 

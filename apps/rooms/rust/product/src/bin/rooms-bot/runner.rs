@@ -6,6 +6,7 @@
 //! The harness gets its prompt only after its group is recorded, so a harness
 //! started by a bot killed before the record is written reads end of input.
 //! [`thread`] drives each turn on the process.
+mod deadline;
 mod fold;
 mod input;
 mod lines;
@@ -22,6 +23,7 @@ use super::{
 	rooms::ConversationId,
 	store::Log,
 };
+pub use deadline::Deadline;
 pub use fold::Finish;
 use input::Ids;
 use lines::{LONG_LINE, Lines, Read};

@@ -302,7 +302,7 @@ async fn every_step_the_agent_takes_reaches_the_sink_in_order_by_value() {
 	let mut sink = |step| seen.push(step);
 	let hearing = Hearing {
 		told: Told::new(mpsc::channel(1).1, None),
-		deadline: LONG,
+		deadline: Deadline::starting(LONG),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};

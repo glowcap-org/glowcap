@@ -318,6 +318,9 @@ pub enum Signal {
 	Session(String),
 	/// What the agent did, which also shows that it is at work on the turn.
 	Step(Step),
+	/// The agent is at work on the turn and has nothing new to show for it: a
+	/// command it runs printed, or a call's content grew.
+	Working,
 	/// An answer. A harness that answers again, because more was said to it
 	/// as it finished, gives its answers in order.
 	Final(String),
