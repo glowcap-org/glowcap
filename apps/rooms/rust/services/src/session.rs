@@ -31,7 +31,8 @@ pub async fn run(
 	ready: impl FnOnce(&str, &str),
 	report: Report,
 ) -> Result<(), Error> {
-	let peer = Peer::open(config, report).await?;
+	let mut shutdown = std::pin::pin!(shutdown);
+	let peer = Peer::open_until(config, report, &mut shutdown).await?;
 	ready(peer.link(), peer.management_link());
 	peer.run(shutdown).await
 }

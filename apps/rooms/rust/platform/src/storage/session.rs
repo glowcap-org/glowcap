@@ -7,7 +7,16 @@ use glowcap::{
 	loam::{self, Limits, OpenMode, Sqlite, Store},
 };
 use rooms_runtime::session::managed::{Bootstrap, BootstrapOptions, COLLECTION_GROWTH_BYTES, Opened, schemas};
-use std::{num::NonZeroUsize, path::Path, sync::Arc};
+use std::{
+	future::Future,
+	num::NonZeroUsize,
+	path::Path,
+	pin::pin,
+	sync::{
+		Arc,
+		atomic::{AtomicBool, Ordering},
+	},
+};
 
 const METADATA: &str = "rooms-bootstrap";
 const STORE: &str = "loam";
@@ -190,6 +199,7 @@ impl Prepared {
 		limits: Limits,
 		capacity_bytes: usize,
 		recovery: impl Fn(Recovery),
+		halt: impl Future<Output = ()>,
 	) -> core::result::Result<(Store, bool), rooms_runtime::Error> {
 		let mut store = self.store(limits, capacity_bytes)?;
 		let stored = store.record_bytes()?;
@@ -198,8 +208,9 @@ impl Prepared {
 		}
 		store.close()?;
 		recovery(Recovery::Collecting(stored));
-		let uncollected = match self.reclaim(limits, capacity_bytes).await {
-			Ok(()) => false,
+		let uncollected = match self.reclaim(limits, capacity_bytes, halt).await {
+			Ok(true) => false,
+			Ok(false) => return Err(loam::refusal("stopped during startup collection").into()),
 			Err(cause) => {
 				recovery(Recovery::Failed(cause));
 				true
@@ -208,12 +219,21 @@ impl Prepared {
 		Ok((self.store(limits, capacity_bytes)?, uncollected))
 	}
 
-	async fn reclaim(&self, limits: Limits, capacity_bytes: usize) -> core::result::Result<(), rooms_runtime::Error> {
+	/// Collect until the cycle ends or `halt` resolves, and report whether it
+	/// ended. A halt is seen between batches, and the store closes either way.
+	async fn reclaim(
+		&self,
+		limits: Limits,
+		capacity_bytes: usize,
+		halt: impl Future<Output = ()>,
+	) -> core::result::Result<bool, rooms_runtime::Error> {
 		// Keep exclusive custody even if the opening future is cancelled.
 		let directory = Arc::clone(&self.directory);
 		let identity = self.bootstrap.store_identity;
 		let steps = self.collection_steps;
-		tokio::task::spawn_blocking(move || {
+		let halted = Arc::new(AtomicBool::new(false));
+		let stop = Arc::clone(&halted);
+		let mut collecting = pin!(tokio::task::spawn_blocking(move || {
 			let engine = Sqlite {
 				path: directory.path().join(STORE),
 				identity,
@@ -224,22 +244,34 @@ impl Prepared {
 			};
 			let mut store = Store::open(engine, &schemas(), limits)?;
 			loop {
+				if stop.load(Ordering::Relaxed) {
+					return store.close();
+				}
 				match store.collect(steps) {
 					Ok(true) => continue,
 					Ok(false) => return store.close(),
 					Err(error) => return Err(error.with_cleanup(store.close())),
 				}
 			}
+		}));
+		let mut halt = pin!(halt);
+		std::future::poll_fn(|context| {
+			// A resolved halt is never polled again.
+			if !halted.load(Ordering::Relaxed) && halt.as_mut().poll(context).is_ready() {
+				halted.store(true, Ordering::Relaxed);
+			}
+			collecting.as_mut().poll(context)
 		})
 		.await
 		.map_err(rooms_runtime::Error::platform)??;
-		Ok(())
+		Ok(!halted.load(Ordering::Relaxed))
 	}
 
 	/// Opens the session's SQLite store under explicit physical and resident
 	/// budgets. A confirmed anchor cannot create a missing Store. Unknown open
 	/// outcomes are refused and keep the metadata for an exact next attempt.
-	/// `recovery` hears a startup collection begin and fail.
+	/// `recovery` hears a startup collection begin and fail. A `halt` that
+	/// resolves during that collection refuses the start.
 	pub async fn start(
 		self,
 		host: Host,
@@ -247,8 +279,9 @@ impl Prepared {
 		capacity_bytes: usize,
 		live_capacity: u32,
 		recovery: impl Fn(Recovery),
+		halt: impl Future<Output = ()>,
 	) -> core::result::Result<Session, rooms_runtime::Error> {
-		let (store, count_stored) = self.start_store(limits, capacity_bytes, recovery).await?;
+		let (store, count_stored) = self.start_store(limits, capacity_bytes, recovery, halt).await?;
 		let directory = self.directory;
 		let opened = self
 			.bootstrap

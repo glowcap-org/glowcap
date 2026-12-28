@@ -184,9 +184,14 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 			let heard = std::cell::RefCell::new(Vec::new());
 			let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
 			let mut session = prepared
-				.start(host.clone(), limits(), CAPACITY, 128, |recovery| {
-					heard.borrow_mut().push(recovery)
-				})
+				.start(
+					host.clone(),
+					limits(),
+					CAPACITY,
+					128,
+					|recovery| heard.borrow_mut().push(recovery),
+					std::future::pending(),
+				)
 				.await
 				.unwrap();
 			match heard.into_inner().as_slice() {
@@ -262,9 +267,14 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
 		let heard = std::cell::RefCell::new(Vec::new());
 		let mut session = failing
-			.start(host.clone(), limits(), CAPACITY, 128, |recovery| {
-				heard.borrow_mut().push(recovery)
-			})
+			.start(
+				host.clone(),
+				limits(),
+				CAPACITY,
+				128,
+				|recovery| heard.borrow_mut().push(recovery),
+				std::future::pending(),
+			)
 			.await
 			.unwrap();
 		assert!(
@@ -276,6 +286,19 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		);
 		session.opened.close().await.unwrap();
 		drop(session);
+		host.close(PendingWork::Cancel).await.unwrap();
+		// A stop that arrives during startup collection refuses the start.
+		let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
+		let stopped = Prepared::open(&path)
+			.unwrap()
+			.start(host.clone(), limits(), CAPACITY, 128, |_| (), std::future::ready(()))
+			.await
+			.err()
+			.expect("a stopped startup collection opened a session");
+		assert!(
+			stopped.to_string().contains("stopped during startup collection"),
+			"{stopped}"
+		);
 		host.close(PendingWork::Cancel).await.unwrap();
 		let prepared = Prepared::open(&path).unwrap();
 		// Known absence after a confirmed live marker must never create another
@@ -292,7 +315,14 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		let prepared = Prepared::open(&path).unwrap();
 		let host = Host::from_seed(seed).unwrap();
 		let error = prepared
-			.start(host.clone(), limits(), 32 * 1024 * 1024, 128, |_| ())
+			.start(
+				host.clone(),
+				limits(),
+				32 * 1024 * 1024,
+				128,
+				|_| (),
+				std::future::pending(),
+			)
 			.await
 			.err()
 			.expect("confirmed absence refuses");

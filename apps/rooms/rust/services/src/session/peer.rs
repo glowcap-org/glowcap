@@ -134,8 +134,14 @@ impl Peer {
 	/// steps before it and returns the first cause with any cleanup failure
 	/// retained beside it.
 	pub async fn open(config: Config, report: Report) -> Result<Self, Error> {
+		Self::open_until(config, report, std::future::pending()).await
+	}
+	/// [`Peer::open`], refused when `halt` resolves while stored records are
+	/// collected before opening. A halt that resolves later is the caller's
+	/// to give to [`Peer::serve`].
+	pub async fn open_until(config: Config, report: Report, halt: impl Future<Output = ()>) -> Result<Self, Error> {
 		let mut owners = Owners::default();
-		match assemble(&config, &report, &mut owners).await {
+		match assemble(&config, &report, &mut owners, halt).await {
 			Ok((link, management_link)) => Ok(Self {
 				owners,
 				link,
@@ -288,7 +294,12 @@ pub async fn released(path: &std::path::Path) -> Result<super::ReleaseState, Err
 	Ok(result?)
 }
 
-async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Result<(String, String), Error> {
+async fn assemble(
+	config: &Config,
+	report: &Report,
+	owners: &mut Owners,
+	halt: impl Future<Output = ()>,
+) -> Result<(String, String), Error> {
 	// Readiness belongs to the process holding this directory's lease. A
 	// refused contender must leave the running owner's mirrors intact.
 	let custody = Custody::acquire(&config.state)?;
@@ -345,6 +356,7 @@ async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Resu
 			SESSION_CAPACITY_BYTES,
 			rooms_application::content::session::custody::MAX_CUSTODY_FIELDS as u32,
 			|recovery| report(Notice::Recovery(recovery)),
+			halt,
 		)
 		.await?;
 	owners.host = Some(host.clone());

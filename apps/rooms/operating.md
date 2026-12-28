@@ -267,7 +267,9 @@ remain reusable. Repeated restarts request at most 520 MiB.
 
 The service prints a line when this collection begins, and it can take
 minutes on a large database. If the collection fails, the service prints the
-cause, starts anyway and collects while it runs.
+cause, starts anyway and collects while it runs. A stop signal during this
+collection takes effect after the batch in progress, and the next start
+collects again.
 
 While the session runs, each 8 MiB of record growth starts another cycle
 in small batches.

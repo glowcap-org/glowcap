@@ -143,7 +143,10 @@ async fn start() -> Result<(), Stop> {
 	};
 	let report = Rc::new(|notice: Notice| eprintln!("rooms session: {notice}"));
 	if control == 1 {
-		let mut peer = session::Peer::open(config, report).await.map_err(stopped)?;
+		let mut stop = std::pin::pin!(stop);
+		let mut peer = session::Peer::open_until(config, report, &mut stop)
+			.await
+			.map_err(stopped)?;
 		let mut control =
 			match session::control::Control::open(&peer, Rc::new(|error| eprintln!("Rooms local control: {error}")))
 				.await
