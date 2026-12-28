@@ -157,6 +157,9 @@ Deno.test("a missing person has left only once their directory's whole list says
 	assert(reads() === "unknown", "a list not read yet said somebody had left");
 	list([{ name: "alice", registrationId: alice }, { name: "me", registrationId: me }]);
 	assert(reads() === "here", "somebody listed was not here");
+	dirs.patchDir(projection, home, { session: "disconnected" });
+	assert(reads() === "unknown", "a cached registration offered a reconnect while the directory was offline");
+	dirs.patchDir(projection, home, { session: "connected" });
 	list([{ name: "me", registrationId: me }], 1);
 	assert(reads() === "unknown", "a list that left rows out said somebody had left");
 	list([{ name: "alice", registrationId: later }, { name: "me", registrationId: me }]);

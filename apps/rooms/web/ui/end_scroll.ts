@@ -207,8 +207,10 @@ export function useEndScroll(
 		if (element == null || element.clientHeight === 0) return;
 		const { width, moved } = seen.current;
 		const read = reading.current;
-		if (ended.current) {
-			const end = endOf(element);
+		const end = endOf(element);
+		// Dismissing a keyboard can uncover the end without a scroll event.
+		if (ended.current || element.clientWidth === width && end - element.scrollTop < 1) {
+			ended.current = true;
 			if (Math.abs(element.scrollTop - end) >= 1) element.scrollTop = end;
 			owed.current = 0;
 			settle(element);
@@ -217,6 +219,7 @@ export function useEndScroll(
 			// and a distance would not.
 			const top = read && topIn(element, read.at);
 			if (read != null && top != null) element.scrollTop = top + read.share * read.at.offsetHeight;
+			ended.current = end - element.scrollTop < 1;
 			owed.current = 0;
 			settle(element);
 		} else {
@@ -233,7 +236,7 @@ export function useEndScroll(
 			}
 			// The line and the position stay as the reader left them, so a write
 			// the browser makes to hold the line is not taken for a scroll.
-			seen.current.end = endOf(element);
+			seen.current.end = end;
 			setUnder(element.scrollTop > 1);
 		}
 	}, [region, settle, shifted]);

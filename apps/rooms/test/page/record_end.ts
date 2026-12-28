@@ -107,6 +107,14 @@ async function returnedToEnd(
 		if (now !== wanted) fail(`five new rows left the reader of a log ${now}px from its end, not ${wanted}px`);
 		await show({ returned: null });
 	}
+	// Dismissing the keyboard uncovers the last row without moving scrollTop.
+	await show({ returned: { rows: 15, top: 0 } });
+	if (await short() !== 200) fail("the short window already showed the last row");
+	await page.locator("#returned").evaluate((log) => log.style.height = "600px");
+	if (await short() !== 0) fail("the taller window did not uncover the last row");
+	await show({ returned: { rows: 20, top: 0 } });
+	if (await short() !== 0) fail("new lines left the reader behind after the window grew");
+	await show({ returned: null });
 }
 
 /** What only a page wearing its own styles can show of the cards over it. */
