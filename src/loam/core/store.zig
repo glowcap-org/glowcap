@@ -16,6 +16,7 @@ pub const Store = struct {
     retentions: retention.Registry,
     collection_work: ?collection.Request = null,
     collector: ?custody.Custody = null,
+    restart_collection: bool = false,
     /// Each staged row keeps the view decoded when it was staged, so composing
     /// onto it and evaluating the batch never re-validate the envelope and its
     /// checksum.
@@ -81,9 +82,12 @@ pub const Store = struct {
         return .{ .allocator = allocator, .metadata = metadata, .sequence = metadata.last_sequence, .cache = cache, .retentions = retentions, .changes = changes, .order = order, .limits = limits };
     }
 
-    /// Refuses while a write, read completion, or lease still owns store memory.
+    /// Refuses while a worker, lease or application outcome owns Store memory.
+    /// Once a collection worker has returned, closing can leave its outcome
+    /// unknown. A new exclusive opening reads committed metadata and clears
+    /// any unfinished trace. No application receipt depends on that choice.
     pub fn deinit(self: *Store) !void {
-        if (self.phase != .idle) return error.Busy;
+        if (self.phase != .idle and !(self.phase == .uncertain and self.collection_work != null)) return error.Busy;
         for (self.retentions.entries) |entry| if (entry.sequence != 0) return error.Busy;
         try self.cache.deinit();
         try self.retentions.deinit(self.allocator);
@@ -373,7 +377,14 @@ pub const Store = struct {
     }
 
     fn batch(self: *Store) transaction.Batch {
-        return .{ .ticket = self.ticket.?, .changes = self.changes[0..self.count], .limits = self.limits.records, .schemas = self.cache.schemas, .collection = self.collection_work };
+        return .{
+            .ticket = self.ticket.?,
+            .changes = self.changes[0..self.count],
+            .limits = self.limits.records,
+            .schemas = self.cache.schemas,
+            .collection = self.collection_work,
+            .restart_collection = self.restart_collection,
+        };
     }
 
     fn install(self: *Store, meta: transaction.Metadata) !void {
@@ -383,13 +394,8 @@ pub const Store = struct {
         if (resolution != .committed) return error.RecoveryRequired;
         self.cache.install(self.metadata, meta, self.batch(), self.collection_work != null);
         self.metadata = meta;
-        if (self.collection_work) |work| {
-            self.collector.?.acknowledge(work.roots.len);
-            if (meta.collection.phase == .idle) {
-                self.collector.?.deinit();
-                self.collector = null;
-            }
-        }
+        self.restart_collection = false;
+        if (self.collection_work) |work| self.collector.?.acknowledge(work.roots.len);
         if (self.retain_committed) for (self.changes[0..self.count]) |*change| {
             if (change.staged) |staged| {
                 if (self.cache.adoptCommitted(meta, change.id, staged.bytes)) change.staged = null;
@@ -398,14 +404,25 @@ pub const Store = struct {
         self.discard();
     }
 
-    fn discard(self: *Store) void {
-        // A cycle no batch has committed protects nothing durable. Its journal
-        // would take every later acquisition until a batch commits, which a
-        // Store that refuses writes never does, and then refuse them.
-        if (self.collection_work != null and self.metadata.collection.phase == .idle) if (self.collector) |*work| {
+    /// A suspended scheduler cannot drain a journal. Stop charging readers
+    /// and force a fresh trace from current holders when writes resume.
+    pub fn pauseCollection(self: *Store) !void {
+        if (self.phase != .idle) return error.Busy;
+        self.restart_collection = self.metadata.collection.tracing();
+        self.releaseCollector();
+    }
+
+    fn releaseCollector(self: *Store) void {
+        if (self.collector) |*work| {
             work.deinit();
             self.collector = null;
-        };
+        }
+    }
+
+    fn discard(self: *Store) void {
+        // Neither a completed cycle nor an uncommitted first batch owns roots.
+        if (self.collection_work != null and (self.metadata.collection.phase == .idle or self.restart_collection))
+            self.releaseCollector();
         self.collection_work = null;
         for (self.changes[0..self.count]) |*change| if (change.staged) |staged| self.allocator.free(staged.bytes);
         self.count = 0;
@@ -441,10 +458,19 @@ pub const Store = struct {
         if (work_limit == 0) return error.InvalidLimits;
         try self.begin();
         errdefer self.discard();
-        if (self.collector == null) try self.captureCollectionCustody();
+        if (self.collector == null) self.collector = try custody.Custody.init(self.allocator, self.limits.max_collection_roots, self.limits.records.max_record_bytes);
         const work = &self.collector.?;
+        // Erasing an earlier trace deletes no record, so it owes no holder a
+        // mark and journals none. Its batches can be many, and none retires
+        // an entry.
+        const erasing = self.restart_collection or self.metadata.collection.phase == .clearing;
+        std.debug.assert(!(erasing and work.tracking));
+        if (!erasing and !work.tracking) self.captureCollectionCustody(work) catch |err| {
+            self.releaseCollector();
+            return err;
+        };
         self.collection_work = .{
-            .roots = if (self.metadata.collection.phase == .idle or self.metadata.collection.tracing()) work.roots.items else &.{},
+            .roots = if (work.tracking and (self.metadata.collection.phase == .idle or self.metadata.collection.tracing())) work.roots.items else &.{},
             .work_limit = work_limit,
             .scratch = work.scratch,
         };
@@ -453,9 +479,8 @@ pub const Store = struct {
         return self.ticket.?;
     }
 
-    fn captureCollectionCustody(self: *Store) !void {
-        var work = try custody.Custody.init(self.allocator, self.limits.max_collection_roots, self.limits.records.max_record_bytes);
-        errdefer work.deinit();
+    /// Every current holder becomes a root of the trace about to begin.
+    fn captureCollectionCustody(self: *Store, work: *custody.Custody) !void {
         for (self.retentions.entries) |entry| if (entry.sequence != 0) {
             try work.reserve(1);
             work.append(entry.id);
@@ -476,14 +501,20 @@ pub const Store = struct {
         for (self.cache.slots) |*slot| if (slot.contents == .resident) {
             slot.contents.resident.collection_reported = slot.pins != 0;
         };
-        self.collector = work;
+        work.tracking = true;
+    }
+
+    /// The holder journal is half spent and a collection batch would retire it.
+    pub fn collectionPressed(self: *const Store) bool {
+        if (self.collector) |*work| return work.pressed();
+        return false;
     }
 
     fn collectionCustody(self: *Store) ?*custody.Custody {
         // Finishing cannot delete another record. Its surviving holders are
         // captured at the next cycle, so admission creates no mark obligation.
         if (self.metadata.collection.phase == .finishing) return null;
-        if (self.collector) |*work| return work;
+        if (self.collector) |*work| if (work.tracking) return work;
         return null;
     }
 

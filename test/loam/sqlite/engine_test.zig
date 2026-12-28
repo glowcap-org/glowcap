@@ -109,6 +109,41 @@ const Foreign = struct {
     }
 };
 
+test "loam SQLite reopens after an uncertain collection whose recovery checkpoint was busy" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try create(tmp.path);
+    var store = try core.Store.init(std.testing.allocator, db.metadata, &f.schemas, f.limits);
+    try store.begin();
+    const id = try store.allocateId();
+    var root = f.record(id, "keep");
+    root.rooted = true;
+    try store.putCopying(root, null);
+    try f.commit(&store, &db);
+    {
+        // Hold a WAL snapshot across the commit so a FULL checkpoint
+        // cannot finish even though the committed metadata is readable.
+        const reader = try Foreign.open(tmp.path);
+        defer reader.close();
+        try reader.exec("BEGIN; SELECT * FROM sqlite_schema");
+        const ticket = try store.prepareCollection(1);
+        const batch = try store.beginWrite(ticket);
+        try std.testing.expect(db.commit(batch) == .committed);
+        try store.completeWrite(ticket, .unknown);
+        try std.testing.expectError(error.Busy, db.recover(try store.recoveryBatch()));
+        try store.deinit();
+        try db.close();
+    }
+    var reopened = try Sqlite.open(tmp.path, .{ .capacity_bytes = capacity, .opening = .{ .id = f.id, .mode = .open } });
+    defer reopened.close() catch unreachable;
+    var next = try core.Store.init(std.testing.allocator, reopened.metadata, &f.schemas, f.limits);
+    defer next.deinit() catch unreachable;
+    try f.collect(&next, &reopened);
+    const lease = try f.load(&next, &reopened, id);
+    defer next.release(lease) catch unreachable;
+    try std.testing.expectEqualStrings("keep", (try next.view(lease)).payload);
+}
+
 test "loam SQLite engine flushes fully from the writer and bounds every connection's page cache" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();

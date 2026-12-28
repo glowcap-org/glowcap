@@ -60,6 +60,7 @@ pub const Evaluation = struct {
                     .gt => return error.InvalidBatch,
                 };
                 self.next = old;
+                if (batch.restart_collection) self.next.collection = .{ .phase = .clearing };
                 self.next.revision = try std.math.add(u64, old.revision, 1);
                 self.phase = .change;
             },

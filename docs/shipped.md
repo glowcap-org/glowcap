@@ -258,7 +258,8 @@ bindings. Rooms follows workspaces locally and over CapTP.
 Membership and directory discovery use verified snapshots and wake when paused access returns.
 
 The Rooms page checks the same observation cursor around each update. It keeps stale display data
-during reconnect and clears it when access is withdrawn.
+during reconnect and clears it when access is withdrawn. If a tab disappears before it can cancel,
+the next viewer can reclaim its [registration](loam/access-observation.md) after the connection closes.
 [Known limitations](boundaries.md#managed-access) lists what remains.
 
 ## Actors and hosting

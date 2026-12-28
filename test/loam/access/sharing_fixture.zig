@@ -10,15 +10,19 @@ pub const Client = struct {
     pair: pairs.Pair,
     parent: model.Reference,
     entropy_counter: u64 = 100,
+    swiss: h.driver.Host.DurableSwiss = undefined,
 
     pub fn init(self: *Client, server: *h.Hosted) !void {
         server.service.decode_derive = decode;
         server.service.entropy = .{ .context = &self.entropy_counter, .fill = entropy };
         self.host = h.host_support.init(h.a, @splat(0x63), h.driver.Host.Options.init(.unchecked, 4096));
+        self.swiss = try server.host.publishDurableCapability(@splat(0x53), server.use);
+        try self.connect(server);
+    }
+    pub fn connect(self: *Client, server: *h.Hosted) !void {
         self.pair = try pairs.openPair(&self.host, &server.host, "127.0.0.1:9731");
-        const swiss = try server.host.publishDurableCapability(@splat(0x53), server.use);
         var capture: captures.CapturedRef = .{};
-        try self.host.vowOn(try self.host.fetch(self.pair.a, swiss.slice()), .{ .ctx = &capture, .func = captures.CapturedRef.record });
+        try self.host.vowOn(try self.host.fetch(self.pair.a, self.swiss.slice()), .{ .ctx = &capture, .func = captures.CapturedRef.record });
         try self.pump();
         self.parent = try capture.require();
     }

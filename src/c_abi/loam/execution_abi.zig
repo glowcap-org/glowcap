@@ -77,10 +77,10 @@ pub fn glowcap_loam_store_record_bytes(raw: ?*c.GlowcapLoamStore, out_bytes: ?*u
 }
 
 /// Opt into bounded collection through the attachment's ordinary write worker.
-pub fn glowcap_loam_collect_after(raw: ?*c.GlowcapLoamAttachment, growth_bytes: u64, work_limit: usize) callconv(.c) i32 {
+pub fn glowcap_loam_collect_after(raw: ?*c.GlowcapLoamAttachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) callconv(.c) i32 {
     shared.lastErrorClear();
     const owner = attached.attachment(raw) catch |err| return refusal.code(err);
-    owner.value.collectAfter(growth_bytes, work_limit) catch |err| return refusal.code(err);
+    owner.value.collectAfter(baseline_bytes, growth_bytes, work_limit) catch |err| return refusal.code(err);
     return shared.GLOWCAP_OK;
 }
 

@@ -38,6 +38,7 @@ comptime {
         _ = @import("loam/core/collection_resume_test.zig");
         _ = @import("loam/core/collection_custody_test.zig");
         _ = @import("loam/hosting/actors_test.zig");
+        _ = @import("loam/hosting/forwarding_test.zig");
         _ = @import("loam/hosting/retry_gate_test.zig");
         _ = @import("loam/hosting/failure_test.zig");
         _ = @import("loam/hosting/reference_test.zig");

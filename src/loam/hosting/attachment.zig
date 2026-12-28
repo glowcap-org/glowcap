@@ -169,6 +169,7 @@ pub const Attachment = struct {
         for (self.reads) |read| if (read != null) return error.Busy;
         for (self.retirements) |retirement| if (retirement != null) return error.Busy;
         if (self.options.live_scope) |scope| if (scope.hasPendingWork()) return error.Busy;
+        if (self.collection != null and self.store.phase != .idle) return error.Busy;
         // Cross a normal Vat boundary to retire released proxy boxes before
         // freeing the entry storage their destructors reference. The boundary
         // changes nothing this attachment owns, so its refusal leaves it whole.
@@ -176,6 +177,9 @@ pub const Attachment = struct {
         // The commit point. Uninstalling discovery is the last refusal, and
         // the teardown after it has none.
         if (self.discovery) |discovery| try discovery.destroy();
+        // No scheduler remains responsible for draining this journal.
+        // A sibling can restart from the current holders on its next turn.
+        if (self.collection != null) self.store.pauseCollection() catch unreachable;
         self.host.vat.releaseActor(self.runner.local);
         for (self.entries) |*entry| if (entry.retention) |token| {
             // Every held token came from this Store's current opening.
@@ -269,11 +273,11 @@ pub const Attachment = struct {
     /// its last caller leaves. Shutdown must deliver every submitted completion.
     pub fn hasPendingWork(self: *const Attachment) bool {
         if (self.collection) |policy| if (policy.due(self.store)) return true;
-        return self.hasForegroundWork();
+        return self.pending_bytes != 0 or self.hasStorageWork();
     }
 
-    pub fn hasForegroundWork(self: *const Attachment) bool {
-        if (self.pending_bytes != 0 or self.writing != null) return true;
+    pub fn hasStorageWork(self: *const Attachment) bool {
+        if (self.writing != null) return true;
         for (self.reads) |read| if (read != null) return true;
         for (self.retirements) |retirement| if (retirement != null) return true;
         if (self.discovery) |discovery| for (discovery.groups) |group| if (group != null) return true;

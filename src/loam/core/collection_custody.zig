@@ -8,6 +8,10 @@ pub const Custody = struct {
     roots: std.ArrayList(records.ObjectId) = .empty,
     scratch: []u8,
     limit: usize,
+    /// Whether new holders are journaled. False while the cycle erases an
+    /// earlier trace: that deletes no record, and every holder is captured
+    /// when tracing begins.
+    tracking: bool = false,
 
     /// One record buffer per cycle. Root capacity grows only as admitted debt
     /// requires, never beyond the configured bound, and is reused after shading.
@@ -29,6 +33,12 @@ pub const Custody = struct {
         if (required <= self.roots.capacity) return;
         const growth = std.math.mul(usize, self.roots.capacity, 2) catch self.limit;
         try self.roots.ensureTotalCapacityPrecise(self.allocator, @min(self.limit, @max(required, @max(16, growth))));
+    }
+
+    /// Half the journal is spent. One batch retires all of it, so a scheduler
+    /// runs that batch before a reader is refused.
+    pub fn pressed(self: *const Custody) bool {
+        return self.tracking and self.roots.items.len >= self.limit / 2;
     }
 
     pub fn append(self: *Custody, id: records.ObjectId) void {

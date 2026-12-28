@@ -23,8 +23,8 @@ impl RoomsManagedWorkspace {
 				.clone()
 				.fill(&mut identity)
 				.map_err(RuntimeError::platform)?;
-			let request = ObservationRequest::new_live(sequence, identity).map_err(RuntimeError::from)?;
-			let request = driver.hold(request, size_of::<ObservationRequest>() + 12 + 16)?;
+			let request = ObservationRequest::new_linked(sequence, identity).map_err(RuntimeError::from)?;
+			let request = driver.hold(request, ObservationRequest::LINKED_BYTES)?;
 			Ok(RoomsManagedObservationRequest {
 				driver,
 				workspace,

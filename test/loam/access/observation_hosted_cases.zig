@@ -5,11 +5,19 @@ const f = d.f;
 const h = d.h;
 
 pub fn driveWaiting(server: *h.Hosted, backend: anytype) !void {
-    for (0..64) |_| {
+    // A parked receive still owns its call. Drive until only those calls
+    // remain, even when cold reads spread a sweep over many turns.
+    for (0..256) |_| {
         _ = try server.host.vat.driveIngressBudgeted(.local, 64);
         try server.attached.advance();
-        if (try server.reads(backend)) |batch| try server.attached.completeWrite(batch.ticket, backend.commit(batch));
-    }
+        if (server.attached.hasStorageWork()) {
+            if (try server.reads(backend)) |batch| try server.attached.completeWrite(batch.ticket, backend.commit(batch));
+            continue;
+        }
+        for (server.attached.operations) |*op| {
+            if (op.phase != .free and op.concurrentRead() == null) break;
+        } else break;
+    } else return error.DidNotQuiesce;
     try std.testing.expectEqual(@as(usize, 0), server.caps.operations);
     try std.testing.expectEqual(@as(usize, 0), server.caps.observations);
 }
@@ -79,13 +87,28 @@ pub fn live(store: *h.loam.core.Store, backend: anytype) !void {
     try std.testing.expectEqual(cursor, try response(try check.require(), "active", false));
     try std.testing.expect(waiting.value == null and !waiting.failed);
     for (0..40) |_| _ = try h.f.resource(store, backend, data.owner, null);
+    try std.testing.expectError(error.InvalidLimits, server.attached.collectAfter(store.metadata.record_bytes + 1, 1, 2));
+    try server.attached.collectAfter(0, 1, 32);
+    const before_collection = store.metadata.revision;
     try driveWaiting(&server, backend);
+    try std.testing.expect(store.metadata.revision > before_collection);
+    try std.testing.expectEqual(.idle, store.metadata.collection.phase);
     try client.pump();
     try std.testing.expect(waiting.value == null and !waiting.failed);
     // A committed content edit wakes a parked receiver without retaining model
     // leases between calls, even after hidden activity expired its old history.
     var edit: h.Answer = .{};
     try server.mutate(server.use, 2, "add", &.{.{ .integer = 5 }}, &edit);
+    // A changed receive gets a turn before the new cycle finishes.
+    const write = try server.untilWrite(backend);
+    try server.attached.completeWrite(write.ticket, backend.commit(write));
+    const first_batch = try server.untilWrite(backend);
+    try std.testing.expect(first_batch.collection != null);
+    try server.attached.completeWrite(first_batch.ticket, backend.commit(first_batch));
+    const next_batch = try server.untilWrite(backend);
+    try client.pump();
+    try std.testing.expect(waiting.value != null);
+    try server.attached.completeWrite(next_batch.ticket, backend.commit(next_batch));
     try server.drain(backend);
     try client.pump();
     try std.testing.expectEqual(@as(?i64, 5), edit.number);

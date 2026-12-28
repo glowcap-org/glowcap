@@ -119,7 +119,7 @@ export function failureView(err: unknown): FailureView {
 			subject: "storage",
 			retry: "after-state-change",
 			summary: "The service has reached its storage limit.",
-			action: "Ask the operator to make space before trying again.",
+			action: "Check the available space where this session runs before trying again.",
 			detail,
 		};
 	}

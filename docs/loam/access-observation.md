@@ -50,6 +50,18 @@ A receiver that should end with the Host process registers with
   clearing its access and retiring its durable names in the same transaction
   that adds the new one.
 
+If a viewer discards both capabilities when its connection ends, it can use
+`mutate(sequence, "observe-linked", identity)`. The Host remembers which
+connection delivered the request. Retry a lost reply on that connection.
+After reconnecting, register a new viewer with a fresh identity and sequence.
+A local call has the usual Host lifetime.
+
+Disconnect makes a linked registration eligible for cleanup. A later live
+registration can retire its receiver and canceler together, even in the same
+Host run. Until that transaction commits, anyone already holding either
+capability can still use it. To stop access immediately, cancel explicitly.
+Use `observe` for a receiver you intend to keep across restarts.
+
 ## Reading changes
 
 The receiver accepts `poll()` or `receive()`, optionally with the last cursor

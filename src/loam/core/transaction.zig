@@ -107,6 +107,9 @@ pub const Batch = struct {
     limits: records.Limits,
     schemas: []const records.Schema,
     collection: ?collection.Request = null,
+    /// Local roots were released after a paused trace. Clear its marks before
+    /// any sweep can run, even when the next transaction is a content write.
+    restart_collection: bool = false,
 
     pub const Evaluation = @import("evaluation.zig").Evaluation;
 

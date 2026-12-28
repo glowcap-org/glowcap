@@ -84,7 +84,7 @@ pub fn Header(comptime engine: Engine, comptime c_module: type) type {
             try E.emitFn(&b, gpa, prefix ++ "collect", &.{ "raw", "work_limit" }, "Run one bounded collection batch of work_limit steps on the " ++ engine.owner ++ " and commit it like commit. Returns OK when the batch commits and UNCHANGED when it is refused or aborted, with the cause in last_error. Poll glowcap_loam_store_collecting on the paired Store for whether a cycle remains.");
             try E.emitFn(&b, gpa, prefix ++ "last_error", &.{ "buf", "len" }, "Read the immediate storage companion error." ++ header_emit.last_error_copy_doc);
             try E.emitFn(&b, gpa, prefix ++ "archive_fingerprint", &.{}, "Return this archive's reflected callable and layout fingerprint before the first ordinary call.");
-            try E.emitFn(&b, gpa, prefix ++ "recover", &.{"raw"}, "Resolve an indeterminate unattached creation after its commit worker has terminated. Committed installs once; proven absence returns UNCHANGED and frees staging. No receipt is inspected while a worker may still commit.");
+            try E.emitFn(&b, gpa, prefix ++ "recover", &.{"raw"}, "Resolve an indeterminate unattached creation or collection after its commit worker has terminated. Committed installs once. Proven absence returns UNCHANGED and frees staging. If recovery fails, only a collection may be left unresolved on release.");
             try E.emitFn(&b, gpa, prefix ++ "clear_last_error", &.{}, "Clear this archive's thread-local diagnostic slot.");
             try E.assertAllEmitted(&b, step_name);
             try b.appendSlice(gpa, "#ifdef __cplusplus\n}\n#endif\n#endif\n");

@@ -314,3 +314,33 @@ Deno.test("a full shared session keeps the failed close guard and names the stor
 	assertEquals(local.code, "local-session-startup-failed");
 	assert(refusalText(local).includes("close failed"), "a different cleanup failure must remain visible");
 });
+
+Deno.test("a full attached observation closes its link without repeating the refused registration", async () => {
+	const application = failingApplication("attached");
+	const events: string[] = [];
+	const full = browserFailure(-12, "StorageCapacity");
+	application.savedWorkspace = () =>
+		Promise.resolve(fakeHandle<RoomsManagedWorkspace>({
+			prepareObservation: () =>
+				Promise.resolve({
+					submit: () => {
+						events.push("register");
+						return Promise.reject(full);
+					},
+					free: () => events.push("free request"),
+				}),
+			free() {},
+		}));
+	application.close = () => {
+		events.push("close");
+		return Promise.resolve();
+	};
+	const refused = await openOn(application, () => {}, "saved", (error, origin) => {
+		assertEquals(error, full);
+		events.push(origin);
+	}).then(() => null, (error: unknown) => error);
+	assertEquals(events, ["register", "free request", "close", "attached"]);
+	assert(!(refused instanceof ManagedSessionStartupFailure), "successful cleanup permits another open");
+	const message = refusalText(refused);
+	assert(message.includes("Keep your saved workspace"), message);
+});

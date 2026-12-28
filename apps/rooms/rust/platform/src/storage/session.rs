@@ -163,8 +163,8 @@ impl Prepared {
 		)?)
 	}
 	/// A full file needs space for marks before the first deletion. Only
-	/// the collector gets this fixed allowance. The session reopens under
-	/// its normal ceiling and reuses the pages the sweep released.
+	/// recovery may request extra pages. SQLite can reuse those pages on
+	/// later opens even when they exceed the requested foreground limit.
 	async fn start_store(
 		&self,
 		limits: Limits,

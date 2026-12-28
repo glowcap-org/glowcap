@@ -521,10 +521,15 @@ a fetch sent while a reference is still being prepared. Run that work before
 you wait for the reply. Replies still owed by other peers, and work waiting on
 the network, do not keep that flag set.
 
-For a running actor, call `Attachment::collect_after(growth_bytes, work_limit)`
-once. In C, use `glowcap_loam_collect_after`. When the records have grown by
-that many bytes, the attachment sends collection work to its usual storage
-worker. It takes one batch between writes and uses idle turns to finish.
+For a running actor, call
+`Attachment::collect_after(baseline_bytes, growth_bytes, work_limit)` once.
+In C, use `glowcap_loam_collect_after`. Pass zero as the baseline to count
+records from earlier runs, or the current record size if you just collected.
+The baseline cannot exceed the current size.
+
+Once growth reaches the threshold,
+the attachment sends one batch at a time to its usual storage worker.
+It takes one turn between writes and uses idle turns to finish.
 A refused batch reports its cause and waits for a foreground write before
 trying again.
 
@@ -532,6 +537,12 @@ Each completed cycle sets a new baseline. `Store::record_bytes()` and
 `glowcap_loam_store_record_bytes` report the size of the committed records.
 Leave room in the engine for indexes, partially filled pages and the
 collector’s own writes.
+
+If an engine archive's collection commit has an unknown outcome, Rust asks the archive
+to resolve it. If recovery itself fails, close and reopen the archive.
+Opening reads the committed state and clears any unfinished trace. This
+applies only to collection. An uncertain resource creation still requires
+`recover_creation`.
 
 Before attaching, `Store::collect(work_limit)` runs one
 bounded step and returns whether the cycle has more to do. A step does
