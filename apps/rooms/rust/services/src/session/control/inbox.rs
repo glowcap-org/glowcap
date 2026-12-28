@@ -245,11 +245,25 @@ impl Inbox {
 			.map(|row| row.body["dropped"].as_u64().unwrap_or(1))
 			.sum();
 		let ids: Vec<_> = leaving.iter().map(|row| row.id).collect();
+		let next = self
+			.next
+			.checked_add(1)
+			.ok_or_else(|| Failure::exhausted("inbox identifiers exhausted"))?;
+		let counted = RetainedEvent {
+			id: self.next,
+			body: json!({"dropped": count}),
+		};
+		// One write carries both lines, so a failure leaves the rows or their
+		// count and never neither.
 		let mut bytes = serde_json::to_vec(&json!({"ack": ids}))?;
+		bytes.push(b'\n');
+		bytes.extend(serde_json::to_vec(&counted)?);
 		bytes.push(b'\n');
 		self.write(&bytes, MAX_BYTES)?;
 		self.rows.drain(..ids.len());
-		self.record(json!({"dropped": count})).map(|_| ())
+		self.next = next;
+		self.rows.push(counted);
+		Ok(())
 	}
 	fn record(&mut self, row: Value) -> Result<u64, Failure> {
 		let next = self
