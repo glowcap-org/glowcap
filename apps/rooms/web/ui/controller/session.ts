@@ -208,8 +208,6 @@ export interface RoomsOperationsController {
 	listenerDown(id: number): Promise<string>;
 	giveRoomStewardship(name: string): Promise<string>;
 	giveRoomManager(name: string): Promise<string>;
-	revokeRoomStewardship(name: string): Promise<string>;
-	revokeRoomManager(name: string): Promise<string>;
 	/** Remove a room from the server entirely: its members, its links, and its
 	 * record. A room no longer at `version` stays. */
 	forgetRoom(name: string, version: string): Promise<string>;

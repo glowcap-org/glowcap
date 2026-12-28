@@ -47,20 +47,25 @@ async fn managed_issue() {
 	let first = manager_cell(&session.send(&op, "issueManager", &name).await.unwrap())
 		.expect("issuing answers the manager link");
 	assert!(first.starts_with("ocapn://"));
-	assert_eq!(
-		manager_cell(&session.send(&op, "revokeManager", &name).await.unwrap()),
-		None
-	);
+	let token = rooms_glowcap::routes::authority_token(&first).unwrap().unwrap();
+	let revoke = ["manager".into(), token.into()];
+	assert!(matches!(
+		session.send(&op, "revokeRoomAuthority", &revoke).await.unwrap(),
+		Argument::Void
+	));
 	let second = manager_cell(&session.send(&op, "issueManager", &name).await.unwrap())
 		.expect("a second issue answers the manager link");
 	assert_ne!(first, second);
+	// A confirmation still showing the first link must leave the new one live.
+	assert!(session.send(&op, "revokeRoomAuthority", &revoke).await.is_err());
+	let manager = session.enliven(&second).await.unwrap();
+	assert!(session.send(&manager, "governs", &[]).await.is_ok());
 	assert!(
 		refused(&session, &op, "issueManager", &[Argument::String("nowhere".into())])
 			.await
 			.contains("no-such-room")
 	);
 	// Forgetting the room takes its row, its manager link, and its name.
-	let manager = session.enliven(&second).await.unwrap();
 	assert!(matches!(
 		session.send(&op, "forgetRoom", &name).await.unwrap(),
 		Argument::Void

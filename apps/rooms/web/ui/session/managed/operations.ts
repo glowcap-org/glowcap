@@ -465,8 +465,6 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		listenerDown: (id) => outcome(() => operation("listeners", "down", [String(id)])),
 		giveRoomStewardship: (name) => operator("giveModerator", [name]),
 		giveRoomManager: (name) => operator("issueManager", [name]),
-		revokeRoomStewardship: (name) => operator("revokeModerator", [name]),
-		revokeRoomManager: (name) => operator("revokeManager", [name]),
 		forgetRoom: (name, version) => operator("forgetRoom", [name, version]),
 		revokeRoomLink: (name, version) => operator("revokeRoomLink", [name, version]),
 		revokeRoomAuthority: (kind, token) => operator("revokeRoomAuthority", [kind, token]),

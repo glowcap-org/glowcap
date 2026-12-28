@@ -36,6 +36,7 @@ import {
 	operatorRoomLinksLead,
 	operatorRoomNamed,
 } from "../../../lib/text/operator.ts";
+import { roomAuthorityToken } from "../application.ts";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
 import { useFocusHeir } from "../focus_heir.ts";
@@ -54,8 +55,11 @@ export function OperatorRoomLinksCard(
 ) {
 	const session = useRoomsSession();
 	const title = operatorRoomNamed(row.label, row.name);
-	const forgetKey = `forget:${row.version}:${row.name}`;
-	const keys = [`manager:${row.name}`, `moderator:${row.name}`, forgetKey];
+	// Keep bearer material out of the DOM keys. The version dismisses a
+	// stale question, and the publication token binds the send to its link.
+	const keyFor = (part: string) => [part, row.version, row.name].join(":");
+	const forgetKey = keyFor("forget");
+	const keys = [keyFor("manager"), keyFor("moderator"), forgetKey];
 	const parts = [
 		{
 			kind: "manager",
@@ -68,7 +72,6 @@ export function OperatorRoomLinksCard(
 			effect: operatorManagerRevokeEffect,
 			revoke: operatorManagerRevoke,
 			give: () => session.giveRoomManager(row.name),
-			drop: () => session.revokeRoomManager(row.name),
 		},
 		{
 			kind: "moderator",
@@ -81,7 +84,6 @@ export function OperatorRoomLinksCard(
 			effect: operatorModeratorRevokeEffect,
 			revoke: operatorModeratorRevoke,
 			give: () => session.giveRoomStewardship(row.name),
-			drop: () => session.revokeRoomStewardship(row.name),
 		},
 	];
 	// A question or a refusal belongs to the card that raised it, and closing
@@ -104,24 +106,29 @@ export function OperatorRoomLinksCard(
 		>
 			<p className="lead guidance">{operatorRoomLinksLead}</p>
 			{parts.map((part) => {
-				const key = `${part.kind}:${row.name}`;
-				const titleId = `operatorRoomLinks-${part.kind}`;
+				const { kind, link } = part;
+				const key = keyFor(kind);
+				const titleId = `operatorRoomLinks-${kind}`;
 				return (
-					<Fragment key={part.kind}>
+					<Fragment key={kind}>
 						<SectionTitle id={titleId}>{part.title}</SectionTitle>
-						<div className="group well" role="group" aria-labelledby={titleId} data-part={part.kind}>
-							{part.kind === "manager" && row.bridged
+						<div className="group well" role="group" aria-labelledby={titleId} data-part={kind}>
+							{kind === "manager" && row.bridged
 								? <p className="hint guidance">{operatorBridgedManagerHint}</p>
-								: part.link !== null
+								: link !== null
 								? (
 									<>
-										<CopyField text={part.link} label={part.copy} />
+										<CopyField text={link} label={part.copy} />
 										<p className="hint guidance">{part.held}</p>
 										<div className="actions">{acts.asker(key, operatorRevokeAsk)}</div>
 										{acts.confirm(key, {
 											say: part.effect,
 											label: part.revoke,
-											request: part.drop,
+											request: () =>
+												session.revokeRoomAuthority(
+													kind === "manager" ? "manager" : "steward",
+													roomAuthorityToken(link),
+												),
 											about: title,
 										})}
 									</>
@@ -129,7 +136,7 @@ export function OperatorRoomLinksCard(
 								: (
 									<>
 										<p className="hint guidance">{part.none}</p>
-										<div className="actions" {...kept.from(part.kind)}>
+										<div className="actions" {...kept.from(kind)}>
 											<Button
 												busy={acts.busy(key)}
 												disabled={acts.locked}
