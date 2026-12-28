@@ -25,26 +25,26 @@ async fn operator() {
 	let session = runtime.connect(&dial, ConnectOptions::default()).await.unwrap();
 	let op = session.fetch(&swiss).await.unwrap();
 
-	// A watcher hears the revision at admission and on every change.
-	let heard = Rc::new(RefCell::new(Vec::<i64>::new()));
-	let sink = heard.clone();
-	let observer = session
-		.spawn(move |verb, args| {
-			let verb = verb.ok_or("fixture requires a method")?;
-			match (verb, args.first()) {
-				("changed", Some(Argument::Integer(revision))) => sink.borrow_mut().push(*revision),
-				other => sink.borrow_mut().push(-(other.1.map_or(1, |_| 2))),
-			}
-			Ok(Argument::Void)
-		})
-		.unwrap();
-	let admitted = session
-		.send(&op, "watch", &[Argument::Reference(observer)])
-		.await
-		.unwrap();
-	let Argument::Integer(admitted) = admitted else {
-		panic!("a revision, not {admitted:?}");
-	};
+	// An ask holding the revision the lists stand at is held until they move.
+	let (admitted, _) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
+	let ask = |since: i64| session.send(&op, "operatorChangedSince", &[Argument::Integer(since)]);
+	let mut held = Box::pin(ask(admitted).into_future());
+	assert!(
+		tokio::time::timeout(Duration::from_millis(200), &mut held)
+			.await
+			.is_err(),
+		"an ask at the standing revision was answered"
+	);
+	// One behind is answered at once, and so is one from another lifetime.
+	assert_eq!(ask(admitted - 1).await.unwrap(), Argument::Integer(admitted));
+	assert_eq!(ask(admitted + 50).await.unwrap(), Argument::Integer(admitted));
+	for bad in [vec![], vec![Argument::Integer(-1)], vec![Argument::String("1".into())]] {
+		let refused = session.send(&op, "operatorChangedSince", &bad).await.unwrap_err();
+		assert!(
+			refused.to_string().contains("takes the revision its caller holds"),
+			"{refused}"
+		);
+	}
 
 	// A member in a room fills the inventories. Its own runtime, because one
 	// Host keeps one session per partner.
@@ -76,13 +76,14 @@ async fn operator() {
 		.expect("the roster in time")
 		.expect("the room stayed open")
 		.expect("the roster line");
-	tokio::time::timeout(Duration::from_secs(5), async {
-		while heard.borrow().last().is_none_or(|last| *last <= admitted) {
-			tokio::time::sleep(Duration::from_millis(10)).await;
-		}
-	})
-	.await
-	.expect("the watcher heard the room change");
+	let moved = tokio::time::timeout(Duration::from_secs(5), held)
+		.await
+		.expect("the held ask heard the room change")
+		.unwrap();
+	assert!(
+		matches!(moved, Argument::Integer(moved) if moved > admitted),
+		"{moved:?}"
+	);
 
 	// The whole inventory, every category in order under one revision.
 	let (revision, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
@@ -122,6 +123,37 @@ async fn operator() {
 	);
 	assert_eq!(pages["stewardships"].2, 1, "the live room is a stewardship row");
 	assert!(matches!(pages["stewardships"].1[0][4], Argument::Void));
+
+	// A line leaves every list as it was, so the revision stands and a
+	// held ask stays held. An away word shows on the member's row, so it
+	// moves and answers the ask.
+	let mut held = Box::pin(ask(revision).into_future());
+	room.say("hello").await.unwrap();
+	let (after_line, _) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
+	assert_eq!(after_line, revision, "a posted line moved the operator revision");
+	assert!(
+		tokio::time::timeout(Duration::from_millis(200), &mut held)
+			.await
+			.is_err(),
+		"a posted line answered the held ask"
+	);
+	room.away("lunch").await.unwrap();
+	let moved = tokio::time::timeout(Duration::from_secs(5), held)
+		.await
+		.expect("the held ask heard the away word")
+		.unwrap();
+	assert!(
+		matches!(moved, Argument::Integer(moved) if moved > revision),
+		"{moved:?}"
+	);
+	let (after_away, _) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
+	assert!(after_away > revision, "an away word left the operator revision");
+	room.away("").await.unwrap();
+	let (revision, _) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
+	assert!(
+		revision > after_away,
+		"a withdrawn away word left the operator revision"
+	);
 
 	// One page, cut by category, cursor, and limit, and the refusals.
 	let page = cells(
@@ -513,7 +545,6 @@ async fn operator() {
 		.expect("factory reset closed the second retired room session")
 		.ok();
 	drop((reset_room, reset_directory, second_room, second_directory));
-	session.send(&op, "unwatch", &[]).await.unwrap();
 	session.close(PendingWork::Cancel).await.unwrap();
 	running.stop.send(()).unwrap();
 	running.task.await.unwrap().unwrap();

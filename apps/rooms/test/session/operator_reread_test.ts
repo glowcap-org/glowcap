@@ -22,6 +22,7 @@ function operator(held: number) {
 		gate: null as Promise<unknown> | null,
 		refusePages: false,
 		after: () => {},
+		asks: [] as { since: string; answer(moved: string | null): void }[],
 	};
 	const each = <T>(value: T) => Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, value]));
 	const rows = (query: string, after: number) => {
@@ -69,6 +70,10 @@ function operator(held: number) {
 						total: held - dir.left,
 					};
 				},
+				operatorChangedSince: (since: string) =>
+					new Promise<string | null>((answer) => {
+						dir.asks.push({ since, answer });
+					}),
 				free() {},
 			}),
 	});
@@ -338,4 +343,41 @@ Deno.test("a directory that changes under every read is still read to the depth 
 	assertEquals([dir.pages, sources().length, shown().next.trouble], [1, 2 * PAGE, String(2 * PAGE)]);
 	assertEquals(await operations.loadMoreOperator("trouble"), "");
 	assertEquals([dir.pages, sources().length], [2, 3 * PAGE]);
+});
+
+Deno.test("lists a reader has open are read again when their directory says they moved", async () => {
+	const { dir, operations, selection, shown, sources } = operator(4);
+	assertEquals(await operations.searchOperator(selection, "late"), "");
+	assertEquals(dir.asks.length, 0, "lists no reader has open were followed");
+	const close = operations.followOperator();
+	await when(() => dir.asks.length === 1);
+	assertEquals(dir.asks[0].since, "1");
+	dir.revision = 2;
+	dir.left = 2;
+	dir.asks[0].answer("2");
+	await when(() => shown().revision === "2");
+	assertEquals([sources(), shown().search], [["late#2", "late#3"], "late"]);
+	await when(() => dir.asks.length === 2);
+	assertEquals(dir.asks[1].since, "2");
+	close();
+});
+
+Deno.test("a reread no reader asked for holds nothing back, and a sweep that starts takes the lists from it", async () => {
+	const { dir, operations, selection, shown } = operator(4);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	const close = operations.followOperator();
+	await when(() => dir.asks.length === 1);
+	const gate = deferred<void>();
+	dir.gate = gate.promise;
+	dir.revision = 2;
+	dir.asks[0].answer("2");
+	await taken(dir);
+	assertEquals(operations.operatorActivity.snapshot().reading, false, "the search box and sweeps were held");
+	assert(operations.operatorActivity.beginSweep(), "a sweep was refused");
+	close();
+	gate.resolve();
+	await new Promise((next) => setTimeout(next));
+	await new Promise((next) => setTimeout(next));
+	assertEquals(shown().revision, "1", "a read begun before the sweep replaced its lists");
+	operations.operatorActivity.endSweep();
 });

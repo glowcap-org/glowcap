@@ -250,7 +250,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			act,
 			at: now,
 		});
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		let mut mutation = super::Mutation::default();
 		let kept = match self.history.as_mut() {
 			Some(history) => {
@@ -390,13 +390,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		now: u64,
 	) -> Result<Effects<C, R>, Refusal> {
 		if !self.typing_needed(room, membership, on, now)? {
-			return Ok(Effects::default());
+			return Ok(Effects::said());
 		}
 		let member = participant(&self.rooms, room, membership)?;
 		member
 			.typing_until
 			.set(if on { now.saturating_add(TYPING_CLEAR_MS) } else { 0 });
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		self.broadcast(
 			room,
 			&mut effects,
@@ -441,7 +441,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		membership: MembershipKey,
 		profile: crate::room::profile::MemberProfile,
 	) -> Result<Effects<C, R>, Refusal> {
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		if self.profile_needed(room, membership, &profile)? {
 			let member = live(&mut self.rooms, room)?.member_mut(membership).ok_or_else(ended)?;
 			member.profile = (!profile.is_empty()).then(|| alloc::sync::Arc::new(profile));

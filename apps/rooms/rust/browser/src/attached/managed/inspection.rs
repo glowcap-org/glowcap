@@ -235,6 +235,27 @@ impl RoomsManagedOperationsReader {
 			json(&serde_json::to_string(&snapshot).map_err(RuntimeError::invalid_by)?)
 		})
 	}
+	/// The revision the lists moved to past `since`, a decimal string as
+	/// the lists carry theirs, or null when they stood.
+	#[wasm_bindgen(js_name = operatorChangedSince)]
+	pub fn operator_changed_since(&self, since: js_sys::JsString) -> js_sys::Promise {
+		let since = match scalar(since, 20).and_then(|since| {
+			since
+				.parse::<u64>()
+				.map_err(|_| RuntimeError::invalid("Invalid operator revision"))
+		}) {
+			Ok(since) => since,
+			Err(error) => return rejected(error),
+		};
+		let reader = self.reader.clone();
+		self.driver.submit(0, move |_| async move {
+			let moved = reader.operator_changed_since(since).await.map_err(RuntimeError::from)?;
+			Ok(match moved {
+				Some(moved) => js_sys::JsString::from(moved.to_string()).into(),
+				None => wasm_bindgen::JsValue::NULL,
+			})
+		})
+	}
 	#[wasm_bindgen(js_name = operatorPage)]
 	pub fn operator_page(
 		&self,

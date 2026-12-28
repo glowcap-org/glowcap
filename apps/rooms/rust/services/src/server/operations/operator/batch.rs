@@ -14,10 +14,8 @@ impl Notices {
 impl Drop for Notices {
 	fn drop(&mut self) {
 		let state = self.0.borrow();
-		let announce = state.operator.borrow_mut().release_hold();
-		if let Some(revision) = announce {
-			state.announce_revision(revision.0);
-		}
+		let woken = state.operator.borrow_mut().release_hold();
+		super::super::super::state::wake(woken);
 	}
 }
 pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]) -> Result<Argument, String> {

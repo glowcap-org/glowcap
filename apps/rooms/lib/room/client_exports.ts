@@ -23,6 +23,7 @@ export {
 	giveRoomManager,
 	giveStewardship,
 	type OperatorCategory,
+	operatorChangedSince,
 	type OperatorLinkRow,
 	type OperatorPage,
 	operatorPage,
@@ -46,7 +47,6 @@ export {
 	revokeStewardship,
 	snapshotOperator,
 	type StewardshipRow,
-	subscribeOperator,
 	takeRoomsOperator,
 } from "../operator.ts";
 export {

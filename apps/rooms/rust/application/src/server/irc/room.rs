@@ -302,7 +302,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	}
 	/// Echo a post already accepted by its IRC delivery.
 	pub fn commit_post(&self, post: &Post) -> Effects<C, R> {
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		self.tell_all(
 			&mut effects,
 			Notice::Line {
@@ -364,7 +364,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	}
 	/// Say one room line to one member: seat news that concerns only them.
 	pub fn note_to(&self, connection: C, text: &str) -> Effects<C, R> {
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		self.tell_one(&mut effects, connection, Notice::room(text));
 		effects
 	}
@@ -425,7 +425,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		let (own, actions) = self.relay.observe(message);
 		let mut effects = Effects {
 			relay: actions,
-			..Effects::default()
+			..Effects::said()
 		};
 		match own {
 			SelfEvent::Left => {
@@ -501,6 +501,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 				None => raw.into(),
 			};
 			let line = self.reserve_line()?;
+			let mut effects = Effects::said();
 			self.tell_all(
 				&mut effects,
 				Notice::Line {

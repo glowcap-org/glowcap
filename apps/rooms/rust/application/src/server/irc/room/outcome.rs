@@ -14,6 +14,8 @@ pub struct Effects<C, R> {
 	pub count_changed: bool,
 	/// What the feed must do for this channel's membership.
 	pub relay: Vec<relay::Action>,
+	/// Whether an operator's lists may show the room differently after it.
+	pub roster: bool,
 }
 
 impl<C, R> Default for Effects<C, R> {
@@ -24,17 +26,26 @@ impl<C, R> Default for Effects<C, R> {
 			releases: Vec::new(),
 			count_changed: false,
 			relay: Vec::new(),
+			roster: true,
 		}
 	}
 }
 
 impl<C, R> Effects<C, R> {
+	/// The effects of something only said: a line, or a note to one member.
+	pub(super) fn said() -> Self {
+		Self {
+			roster: false,
+			..Self::default()
+		}
+	}
 	pub fn extend(&mut self, other: Self) {
 		self.tells.extend(other.tells);
 		self.presence.extend(other.presence);
 		self.releases.extend(other.releases);
 		self.count_changed |= other.count_changed;
 		self.relay.extend(other.relay);
+		self.roster |= other.roster;
 	}
 }
 

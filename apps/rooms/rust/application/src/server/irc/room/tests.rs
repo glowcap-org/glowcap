@@ -183,6 +183,27 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 }
 
 #[test]
+fn only_what_is_said_leaves_an_operators_lists_as_they_were() {
+	let mut room = room();
+	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "note", 400, &no_view)
+		.unwrap();
+	let said = room
+		.observe(&line(":ada!u@h PRIVMSG #news :hello"), &no_seat, &no_view)
+		.unwrap();
+	assert_eq!(tells(&said, 1).len(), 1);
+	assert!(!said.roster);
+	assert!(!room.note_to(1, "seat news").roster);
+	let post = room.prepare_post(1, "hello back").unwrap();
+	assert!(!room.commit_post(&post).roster);
+	assert!(
+		room.observe(&line(":ada!u@h PART #news"), &no_seat, &no_view)
+			.unwrap()
+			.roster
+	);
+	assert!(room.leave(1).roster);
+}
+
+#[test]
 fn a_disconnect_clears_the_irc_roster_once() {
 	let mut room = room();
 	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "", 1, &no_view)

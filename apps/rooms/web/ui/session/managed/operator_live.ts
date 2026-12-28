@@ -1,0 +1,93 @@
+// Keeps the operator's lists as their directory has them while a reader has
+// them open. The directory holds one ask until its lists move past the
+// revision the page shows, and the page then reads them again. Nothing is
+// asked while the page is hidden, the lists are closed, or none are shown.
+
+/** The least time between two rereads a moving directory causes, so a run
+ * of arrivals is read once. */
+export const OPERATOR_LIVE_GAP_MS = 3_000;
+/** How long a refused ask, or lists a reread left as they were, wait before
+ * the directory is asked again. Lists shown meanwhile end the wait. */
+export const OPERATOR_LIVE_RETRY_MS = 10_000;
+
+export interface OperatorLiveDirectory {
+	/** The revision of the lists shown, or null when none are. */
+	held(): string | null;
+	/** The revision the lists moved to past `revision`, or null when they
+	 * stood for as long as the directory holds an ask. */
+	changedSince(revision: string): Promise<string | null>;
+	/** Reads the lists again and settles once that read has. A refusal is
+	 * its reader's to see and never this promise's. */
+	reread(): Promise<void>;
+}
+
+const CLOCK = {
+	now: () => Date.now(),
+	wait: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
+	seen: () => typeof document === "undefined" || document.visibilityState !== "hidden",
+	onSeen(listener: () => void): () => void {
+		if (typeof document === "undefined") return () => {};
+		document.addEventListener("visibilitychange", listener);
+		return () => document.removeEventListener("visibilitychange", listener);
+	},
+};
+
+/** Follows the lists while a reader has them open. `arm` is called whenever
+ * lists are shown, and `open` when a reader opens them, answering with how
+ * they close. One ask is held at a time. An ask a closing reader leaves held
+ * ends by itself, and a reader who opens the lists meanwhile is served by it. */
+export function followOperatorLists(
+	directory: OperatorLiveDirectory,
+	clock: typeof CLOCK = CLOCK,
+): { arm(): void; open(): () => void } {
+	let readers = 0;
+	let following = false;
+	let reread = -Infinity;
+	let shown = () => {};
+	/** Waits out a retry, or until lists are shown. */
+	const retry = () => Promise.race([clock.wait(OPERATOR_LIVE_RETRY_MS), new Promise<void>((done) => shown = done)]);
+	const wanted = () => readers > 0 && clock.seen() ? directory.held() : null;
+	async function follow(): Promise<void> {
+		try {
+			for (let revision = wanted(); revision != null; revision = wanted()) {
+				let moved: string | null;
+				try {
+					moved = await directory.changedSince(revision);
+				} catch {
+					// An ask over a link that ended waits for the next link, so a
+					// refusal of any kind is asked again after the same wait.
+					await retry();
+					continue;
+				}
+				// Lists read since the ask are followed from their own revision.
+				if (moved == null || wanted() !== revision) continue;
+				const due = reread + OPERATOR_LIVE_GAP_MS - clock.now();
+				if (due > 0) await clock.wait(due);
+				if (wanted() !== revision) continue;
+				reread = clock.now();
+				await directory.reread();
+				if (wanted() === revision) await retry();
+			}
+		} finally {
+			following = false;
+		}
+	}
+	function arm(): void {
+		shown();
+		if (following || wanted() == null) return;
+		following = true;
+		void follow();
+	}
+	return {
+		arm,
+		open() {
+			readers += 1;
+			const unseen = clock.onSeen(arm);
+			arm();
+			return () => {
+				readers -= 1;
+				unseen();
+			};
+		},
+	};
+}

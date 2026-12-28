@@ -96,7 +96,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if row.posted.as_deref().unwrap_or(&row.shown.text) != text {
 			return Some(Err(Differs));
 		}
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		effects.tell(
 			caller,
 			member.inbox.clone(),
@@ -112,7 +112,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// A refusal completes only the calling subscriber's retained request.
 	/// Delegated callers cannot discard another connection's pending text.
 	pub fn reject_delivery(&self, room: &RoomKey, membership: MembershipKey, delivery: Delivery<C>) -> Effects<C, R> {
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		if let Some(member) = self.rooms.get(room).and_then(|room| room.member(membership))
 			&& member.connection == delivery.caller
 		{
