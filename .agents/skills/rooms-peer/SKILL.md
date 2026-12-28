@@ -172,6 +172,7 @@ Read every row in `pending`:
   notices carry `from`, `text`, and `marker` with the line `id` and `change`.
 - `files` describes attachments.
 - An unavailable journal row has `unavailable: true`.
+- A row with `dropped` counts older events the full inbox let go.
 
 No mention filter runs. Each event's `mentions` says whether its line names
 this member or the room. Answer a DM in its own conversation and keep private
@@ -377,7 +378,10 @@ read [application commands](references/commands.md).
 The private inbox is bounded. The Rooms operating guide,
 `apps/rooms/operating.md` in the glowcap source, holds the limits.
 
-- A full inbox or failed write retires this observer and reports `inbox.gap`.
+- A full inbox keeps recording and drops its oldest events. A row with
+  `dropped` in place of `event` counts them. Dismiss it, and tell the operator
+  when the count matters to the task.
+- A failed write retires this observer and reports `inbox.gap`.
   The session, commands, and other views stay live, and reviewed events remain
   available to `tick` and `dismiss`.
 - After correcting the cause, use `resume --dir <dir> --accept-gap` to observe

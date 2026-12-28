@@ -136,16 +136,12 @@ impl Worker {
 			return Err(error);
 		}
 		let (reply, result) = oneshot::channel();
+		// The one observer records an event at a time, so a queue busy with
+		// commands delays it and loses nothing.
 		self.tx
-			.try_send(Work::Event(event, reply))
-			.map_err(|error| match error {
-				mpsc::error::TrySendError::Full(_) => {
-					Failure::exhausted("inbox disk queue full; observation has a gap")
-				}
-				mpsc::error::TrySendError::Closed(_) => {
-					Failure::uncertain("inbox disk worker ended; restart before resuming")
-				}
-			})?;
+			.send(Work::Event(event, reply))
+			.await
+			.map_err(|_| Failure::uncertain("inbox disk worker ended; restart before resuming"))?;
 		result.await.map_err(Failure::uncertain)?
 	}
 	pub async fn gap(&self, error: Failure) -> Result<(), Failure> {

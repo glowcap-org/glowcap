@@ -1,19 +1,16 @@
-//! The local journal records presentation only. Live event custody remains
-//! independently held until acknowledgment or observer retirement.
+//! The local journal records presentation only. A row names its live event
+//! by token, and the session's activity holds that event for as long as the
+//! token answers.
 use super::{failure::Failure, worker};
 use crate::session::{Event, Local};
 use serde_json::json;
-use std::{
-	cell::{Cell, RefCell},
-	collections::BTreeMap,
-};
+use std::cell::{Cell, RefCell};
 pub(super) type Application = Local;
 pub(super) struct Feed {
 	pub app: Application,
 	pub inbox: worker::Worker,
 	pub invitations: super::invitations::Invitations,
 	pub failure: RefCell<Option<Failure>>,
-	live: RefCell<BTreeMap<u64, Event>>,
 	pub cursor: Cell<u64>,
 }
 impl Feed {
@@ -23,14 +20,10 @@ impl Feed {
 			inbox,
 			invitations,
 			failure: RefCell::new(None),
-			live: RefCell::new(BTreeMap::new()),
 			cursor: Cell::new(0),
 		}
 	}
 	pub async fn receive(&self, token: u64, event: Event) -> Result<(), Failure> {
-		if self.live.borrow().len() >= 4096 {
-			return Err(Failure::exhausted("acknowledge retained local events"));
-		}
 		let files = event
 			.files
 			.iter()
@@ -44,22 +37,13 @@ impl Feed {
 			.history()
 			.map_or(serde_json::Value::Null, rooms_application::archive::history_data);
 		let token = self.app.activity.token(token).map_err(Failure::uncertain)?;
-		let id = self
-			.inbox
+		self.inbox
 			.event(json!({"event":data,"live":token,"files":files,
 			"incoming":event.incoming.as_ref().map(|incoming|incoming.role())}))
-			.await?;
-		self.live.borrow_mut().insert(id, event);
-		Ok(())
+			.await
+			.map(|_| ())
 	}
 	pub async fn ack(&self, ids: Vec<u64>) -> Result<serde_json::Value, Failure> {
-		let result = self.inbox.ack(ids.clone()).await?;
-		for id in ids {
-			self.live.borrow_mut().remove(&id);
-		}
-		Ok(result)
-	}
-	pub fn retire(&self) {
-		self.live.borrow_mut().clear();
+		self.inbox.ack(ids).await
 	}
 }

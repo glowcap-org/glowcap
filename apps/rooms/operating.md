@@ -343,14 +343,15 @@ conversation, even while another one is selected.
 - Unacknowledged events and their IDs survive a restart.
 - File events describe the file and carry no bytes.
 
-**Received direct lines.** A sender can edit or withdraw the newest
-<!-- value rust/runtime/src/session/managed/received_lines.rs EDITABLE_LINES -->256<!-- /value --> direct lines a session received from
-all its conversations. An older line stays as it was last read.
+**Received direct lines.** A sender can edit or withdraw the newest <!-- value rust/runtime/src/session/managed/received_lines.rs EDITABLE_LINES -->256<!-- /value -->
+direct lines a session received. An older line stays as it was last read.
 
 **The inbox and gaps.** The inbox holds at most
 <!-- value rust/services/src/session/control/inbox.rs MAX_ROWS -->4,096<!-- /value --> events within a
 <!-- value rust/services/src/session/control/inbox.rs MAX_BYTES bytes -->16 MiB<!-- /value --> log, written to disk in the background.
-Queue pressure, a full disk, or a failed write stops only the inbox, and
+A full inbox keeps recording: its oldest events leave together, and a
+`{"id": <n>, "dropped": <count>}` row counts them. Dismiss it like any other
+row. A full disk or a failed write stops only the inbox, and
 `status` reports `inbox.gap`. To recover, fix the cause, dismiss the events you
 have reviewed, then run
 `glowcap apps rooms session resume --dir <directory> --accept-gap`. That
