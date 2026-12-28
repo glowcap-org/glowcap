@@ -30,6 +30,7 @@ import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
 import { inspectCapability } from "../../application.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { createOperatorActivity } from "../operator_activity.ts";
+import { operatorAnswers, type OperatorAsk } from "./operator_answers.ts";
 import { followOperatorLists } from "./operator_live.ts";
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
@@ -68,10 +69,6 @@ export type OperationsSession =
  * first send does, and `requestNow` never waits, for a press that has sent. */
 type Reach = ManagedRoomsSession["request"];
 
-/** The lists an operator read asks for. */
-type OperatorAsk = Pick<RoomsOperatorState, "search" | "referenceKind"> & { selection: string | null };
-type OperatorRead = OperatorAsk & { answer: Promise<{ error: unknown } | null>; next: OperatorRead | null };
-
 export function managedOperations(page: RoomsPageContext, session: OperationsSession): RoomsOperationsController {
 	const projection = page.projection;
 	let deferredOperatorRefresh = false;
@@ -87,9 +84,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	}
 	/** The operator read under way, until the newest one ends. */
 	let asking: OperatorAsk | null = null;
-	/** The newest operator read: what it asks for, the refusal of the read
-	 * that answered its lists, and the read that took the lists from it. */
-	let newest: OperatorRead | null = null;
+	const answers = operatorAnswers();
 	/** The search a reread of `cap` keeps: the one being asked for, or the one
 	 * shown. */
 	function filterFor(cap: OperationsCapability): Pick<RoomsOperatorState, "search" | "referenceKind"> | null {
@@ -167,12 +162,10 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		governing.set(key, dir);
 		return dir;
 	}
-	/** Reads `cap`'s inventory. An operator read that the next one took over
-	 * keeps nothing of its own. When the next one asks for the same lists, the
-	 * answer to these lists is that read's answer, through every read that took
-	 * them in turn and whatever became of this one. A read that answers its own
-	 * asker ends with that answer. A read whose refusal the pane says ends by
-	 * itself, so a press never waits on another read. */
+	/** Reads `cap`'s inventory. An operator read that answers its own asker
+	 * ends as its lists were answered, by this read or the one that took them.
+	 * A read whose refusal the pane says ends by itself, so a press never waits
+	 * on another read. */
 	function refreshInventory(
 		cap: OperationsCapability,
 		query = "",
@@ -182,22 +175,10 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	): Promise<void> {
 		if (cap !== "operator") return readShown(cap, query, kind, reach, answered);
 		const own = readShown(cap, query, kind, reach, answered);
-		const mine: OperatorRead = {
-			selection: operationSelection(session.current?.intent, cap),
-			search: query,
-			referenceKind: kind,
-			answer: own.then(() => null, (error: unknown) => ({ error })).then((refused) => {
-				const took = mine.next;
-				const same = took != null && took.selection === mine.selection && took.search === query &&
-					took.referenceKind === kind;
-				return same ? took.answer : refused;
-			}),
-			next: null,
-		};
-		if (newest != null) newest.next = mine;
-		newest = mine;
+		const selection = operationSelection(session.current?.intent, cap);
+		const answer = answers({ selection, search: query, referenceKind: kind }, own);
 		if (!answered) return own;
-		return mine.answer.then((refused) => {
+		return answer.then((refused) => {
 			if (refused != null) throw refused.error;
 		});
 	}
@@ -291,17 +272,28 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			keep: (lists) => {
 				moreAsked.clear();
 				deferredOperatorRefresh = false;
-				store.setRoomsOperator(projection, lists);
-				live.arm();
+				keepOperator(lists);
 			},
 		});
+	}
+	/** Shows `lists`, which are followed from their own revision. */
+	function keepOperator(lists: RoomsOperatorState): void {
+		store.setRoomsOperator(projection, lists);
+		live.arm();
+	}
+	/** Says a refusal of following the lists, which no reader asked for. The
+	 * link has its own notice. */
+	function noteUnasked(error: unknown): void {
+		if (!session.linkTells(error)) store.noteTrouble(projection, OPS_CATALOG.operator.label, refusalText(error));
 	}
 	const live = followOperatorLists({
 		held: () => visibleOperatorFilter()?.revision ?? null,
 		changedSince: (revision) => read("operator", (reader) => reader.operatorChangedSince(revision)),
+		refused: noteUnasked,
 		// No reader asked for this read. It starts only while no read or sweep
 		// runs, never holds one back, and keeps nothing once a read or sweep
-		// starts or the lists stop being followed. Its refusal is a notice.
+		// starts or the lists stop being followed. Its refusal is a notice
+		// while it is still the read these lists wait on.
 		reread: async () => {
 			const shown = visibleOperatorFilter();
 			const { sweeping, reading } = operatorActivity.snapshot();
@@ -309,9 +301,8 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			const reach: Reach = (call) => session.request(call);
 			await readShown("operator", shown.search, shown.referenceKind, reach, true, live.followed)
 				.catch((error: unknown) => {
-					if (!session.linkTells(error)) {
-						store.noteTrouble(projection, OPS_CATALOG.operator.label, refusalText(error));
-					}
+					const { sweeping, reading } = operatorActivity.snapshot();
+					if (live.followed() && !sweeping && !reading) noteUnasked(error);
 				});
 		},
 	});
@@ -544,7 +535,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 					await (await loadOperatorReader()).loadOperatorMore(shown, category, moreAsked, {
 						page: () => rawPage(shown, category),
 						shown: () => projection.get().operator,
-						keep: (lists) => store.setRoomsOperator(projection, lists),
+						keep: keepOperator,
 						wanted: () => filterFor("operator"),
 						reread: () => refreshInventory("operator", shown.search, shown.referenceKind, undefined, true),
 					});

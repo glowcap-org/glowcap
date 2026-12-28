@@ -319,6 +319,18 @@ Deno.test("a search is not refused by a read between it and the one that answere
 	assertEquals(sources(), ["ada#0", "ada#1"]);
 });
 
+Deno.test("a search hears the read that took its lists while its own read is still out", async () => {
+	const { dir, operations, selection, sources } = operator(4);
+	const first = deferred<void>();
+	dir.gate = first.promise;
+	const search = operations.searchOperator(selection, "ada");
+	await taken(dir);
+	assertEquals(await operations.searchOperator(selection, "ada"), "");
+	assertEquals(await search, "");
+	assertEquals(sources(), ["ada#0", "ada#1"]);
+	first.resolve();
+});
+
 Deno.test("a reread whose page is refused leaves the rows shown and says why", async () => {
 	const { dir, operations, selection, sources } = operator(8);
 	assertEquals(await operations.searchOperator(selection, ""), "");

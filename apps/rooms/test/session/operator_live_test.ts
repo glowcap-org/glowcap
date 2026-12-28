@@ -16,6 +16,7 @@ function directory() {
 		held: null as string | null,
 		next: null as string | null,
 		rereads: 0,
+		refusals: 0,
 		now: 0,
 		seen: true,
 		back: () => {},
@@ -31,6 +32,9 @@ function directory() {
 			if (at.next != null) at.held = at.next;
 			at.next = null;
 			return Promise.resolve();
+		},
+		refused: () => {
+			at.refusals += 1;
 		},
 	}, {
 		now: () => at.now,
@@ -149,11 +153,24 @@ Deno.test("lists shown during a wait are followed at once", async () => {
 	// A refused ask waits the same way, and the lists a new link shows end that wait.
 	asks[1].refuse(new Error("link ended"));
 	await settled();
-	assertEquals([asks.length, waits.length], [2, 2]);
+	assertEquals([asks.length, waits.length, at.refusals], [2, 2, 1]);
 	at.held = "7";
 	live.arm();
 	await settled();
 	assertEquals(asks.map((ask) => ask.since), ["1", "2", "7"]);
+	// A refusal that repeats is said once, and again only after an answer.
+	asks[2].refuse(new Error("link ended"));
+	await settled();
+	assertEquals(at.refusals, 1);
+	live.arm();
+	await settled();
+	at.now += OPERATOR_LIVE_RETRY_MS;
+	asks[3].answer(null);
+	await settled();
+	asks[4].refuse(new Error("busy"));
+	await settled();
+	assertEquals(at.refusals, 2);
+	asks.length = 3;
 	waits[0].done();
 	waits[1].done();
 	await settled();

@@ -1,6 +1,6 @@
 // Controls for the notices proof that change something kept elsewhere, each
 // drawn by itself so its card or row can go before the answer.
-import { type ComponentProps, useRef, useState } from "react";
+import { type ComponentProps, useMemo, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { Surface } from "../../web/ui/async_action.ts";
@@ -295,6 +295,8 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 				}, (error: Error) => error.message),
 		})
 	);
+	// New lists come with each search that is answered.
+	const lists = useMemo(() => ({ held }), [held]);
 	return (
 		<RoomsSessionProvider value={session}>
 			<OperatorActivityProvider>
@@ -302,6 +304,7 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 					selection="first"
 					search={held}
 					referenceKind={null}
+					lists={lists}
 					onSettled={noop}
 				/>
 			</OperatorActivityProvider>

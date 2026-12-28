@@ -19,6 +19,9 @@ export interface OperatorLiveDirectory {
 	/** Reads the lists again and settles once that read has. A refusal is
 	 * its reader's to see and never this promise's. */
 	reread(): Promise<void>;
+	/** Says that the directory refused to be followed. Called for the first
+	 * refusal since an ask was answered, and not for those that repeat it. */
+	refused(error: unknown): void;
 }
 
 const CLOCK = {
@@ -43,6 +46,7 @@ export function followOperatorLists(
 	let readers = 0;
 	let following = false;
 	let reread = -Infinity;
+	let refusing = false;
 	let shown = () => {};
 	/** Waits out a retry, or until lists are shown. */
 	const retry = () => Promise.race([clock.wait(OPERATOR_LIVE_RETRY_MS), new Promise<void>((done) => shown = done)]);
@@ -55,7 +59,10 @@ export function followOperatorLists(
 				const asked = clock.now();
 				try {
 					moved = await directory.changedSince(revision);
-				} catch {
+					refusing = false;
+				} catch (error) {
+					if (!refusing) directory.refused(error);
+					refusing = true;
 					// An ask over a link that ended waits for the next link, so a
 					// refusal of any kind is asked again after the same wait.
 					await retry();
