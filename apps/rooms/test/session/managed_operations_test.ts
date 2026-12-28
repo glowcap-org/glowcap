@@ -313,11 +313,13 @@ Deno.test("a reread while a search is on its way asks for that search", async ()
 	const refresh = f.operations.refreshOpsCap("operator");
 	await settle();
 	searched.resolve();
-	assertEquals(await search, "");
+	await settle();
 	const again = f.operations.refreshOpsCap("operator");
 	await settle();
 	reread.resolve();
 	last.resolve();
+	// The search ends as the reread that took it over does.
+	assertEquals(await search, "");
 	await Promise.all([refresh, again]);
 	assertEquals([f.asked, f.shown()], [["", "ada", "ada", "ada"], "ada"]);
 });
