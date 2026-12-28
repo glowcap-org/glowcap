@@ -1,4 +1,4 @@
-//! Device deletion retains its bounded plan and exact blocked browser request.
+//! Device deletion retains its plan and exact blocked browser request.
 //! Session databases go first, so a refused deletion keeps bootstrap metadata.
 use super::{Error, erase::Deletion, session, session::SESSION_PREFIX};
 use glowcap::loam::{BrowserStorageFence, BrowserStoreLock, Store};
@@ -15,7 +15,9 @@ struct Plan {
 	serial: tokio::sync::Mutex<()>,
 }
 
-async fn session_ids(limit: Option<usize>) -> Result<Vec<String>, Error> {
+/// Every saved workspace the browser lists. The browser's own answer is the
+/// bound: it already holds each name this reads.
+async fn session_ids() -> Result<Vec<String>, Error> {
 	let factory = js_sys::Reflect::get(&js_sys::global(), &"indexedDB".into())?;
 	let enumerate = js_sys::Reflect::get(&factory, &"databases".into())?
 		.dyn_into::<js_sys::Function>()
@@ -33,11 +35,6 @@ async fn session_ids(limit: Option<usize>) -> Result<Vec<String>, Error> {
 		let Some(id) = name.strip_prefix(SESSION_PREFIX).filter(|id| session::valid_tab(id)) else {
 			continue;
 		};
-		if limit.is_some_and(|limit| selected.len() >= limit) {
-			return Err(Error::Platform(
-				"Rooms database inventory exceeds its deletion budget".into(),
-			));
-		}
 		selected.push(id.to_owned());
 	}
 	selected.sort();
@@ -60,7 +57,7 @@ impl Plan {
 		if let Some(pending) = pending {
 			self.wait(pending).await?;
 		}
-		let ids = session_ids(Some(session::WORKSPACE_LIMIT)).await?;
+		let ids = session_ids().await?;
 		let mut ready = Vec::with_capacity(ids.len());
 		for id in ids {
 			let name = format!("{SESSION_PREFIX}{id}");
@@ -111,7 +108,7 @@ impl RoomsBrowserData {
 	/// List workspace IDs without opening their Stores or claiming their locks.
 	#[wasm_bindgen(js_name = savedWorkspaces)]
 	pub async fn saved_workspaces() -> Result<Vec<String>, JsValue> {
-		session_ids(None)
+		session_ids()
 			.await
 			.map_err(|e| js_sys::Error::new(&e.to_string()).into())
 	}
