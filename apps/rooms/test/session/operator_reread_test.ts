@@ -218,10 +218,100 @@ Deno.test("a page asked for survives another reread taking over the one that rea
 	const reread = operations.searchOperator(selection, "");
 	await taken(dir);
 	held.resolve();
-	assertEquals(await more, "");
+	// The page's reread ends as the one that took it over does.
 	taking.resolve();
+	assertEquals(await more, "");
 	assertEquals(await reread, "");
 	assertEquals(sources().length, 2 * PAGE, "the reread that took over dropped the page asked for");
+});
+
+Deno.test("a search that a refused reread of the same lists took over is refused with it", async () => {
+	const { dir, operations, selection, sources } = operator(8);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(await operations.loadMoreOperator("trouble"), "");
+	const held = deferred<void>();
+	dir.gate = held.promise;
+	const search = operations.searchOperator(selection, "");
+	await taken(dir);
+	dir.refusePages = true;
+	const taking = await operations.searchOperator(selection, "");
+	assert(taking.includes("page refused"), `the read that took over answered ${JSON.stringify(taking)}`);
+	held.resolve();
+	const refused = await search;
+	assert(refused.includes("page refused"), `the search taken over answered ${JSON.stringify(refused)}`);
+	assertEquals(sources().length, 4);
+});
+
+Deno.test("a search is refused with the read that took it over, whatever is read after", async () => {
+	const { dir, operations, selection } = operator(8);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(await operations.loadMoreOperator("trouble"), "");
+	const held = deferred<void>();
+	dir.gate = held.promise;
+	const search = operations.searchOperator(selection, "");
+	await taken(dir);
+	dir.refusePages = true;
+	const taking = await operations.searchOperator(selection, "");
+	assert(taking.includes("page refused"), `the read that took over answered ${JSON.stringify(taking)}`);
+	dir.refusePages = false;
+	assertEquals(await operations.searchOperator(selection, "other"), "");
+	held.resolve();
+	const refused = await search;
+	assert(refused.includes("page refused"), `the search taken over answered ${JSON.stringify(refused)}`);
+});
+
+Deno.test("a search whose own read fails after a read of the same lists took over ends as that read did", async () => {
+	const { dir, operations, selection, sources } = operator(4);
+	const held = deferred<void>();
+	dir.gate = held.promise;
+	const search = operations.searchOperator(selection, "ada");
+	await taken(dir);
+	assertEquals(await operations.searchOperator(selection, "ada"), "");
+	held.reject(new Error("answered too late"));
+	assertEquals(await search, "", "rows on the page were said to be refused");
+	assertEquals(sources(), ["ada#0", "ada#1"]);
+});
+
+Deno.test("a search hears the last of the reads that took its lists in turn", async () => {
+	const { dir, operations, selection } = operator(8);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(await operations.loadMoreOperator("trouble"), "");
+	const first = deferred<void>();
+	dir.gate = first.promise;
+	const search = operations.searchOperator(selection, "");
+	await taken(dir);
+	const second = deferred<void>();
+	dir.gate = second.promise;
+	const refresh = operations.refreshOpsCap("operator");
+	await taken(dir);
+	dir.refusePages = true;
+	const last = await operations.searchOperator(selection, "");
+	assert(last.includes("page refused"), `the last read answered ${JSON.stringify(last)}`);
+	dir.refusePages = false;
+	first.resolve();
+	second.resolve();
+	await refresh;
+	const refused = await search;
+	assert(refused.includes("page refused"), `the search taken over answered ${JSON.stringify(refused)}`);
+});
+
+Deno.test("a search is not refused by a read between it and the one that answered its lists", async () => {
+	const { dir, operations, selection, sources } = operator(4);
+	const first = deferred<void>();
+	dir.gate = first.promise;
+	const search = operations.searchOperator(selection, "ada");
+	await taken(dir);
+	const second = deferred<void>();
+	dir.gate = second.promise;
+	const refresh = operations.refreshOpsCap("operator");
+	await taken(dir);
+	assertEquals(await operations.searchOperator(selection, "ada"), "");
+	second.reject(new Error("answered too late"));
+	const [between] = await Promise.allSettled([refresh]);
+	assertEquals(between.status, "rejected", "the read between kept its own ending");
+	first.resolve();
+	assertEquals(await search, "", "rows on the page were said to be refused");
+	assertEquals(sources(), ["ada#0", "ada#1"]);
 });
 
 Deno.test("a reread whose page is refused leaves the rows shown and says why", async () => {

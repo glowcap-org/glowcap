@@ -84,6 +84,10 @@ async function retireConnection(after: Committed, handle: Coordinate): Promise<v
 	await after.replace(retired);
 }
 
+/** The lists an operator read asks for. */
+type OperatorAsk = Pick<RoomsOperatorState, "search" | "referenceKind"> & { selection: string | null };
+type OperatorRead = OperatorAsk & { answer: Promise<{ error: unknown } | null>; next: OperatorRead | null };
+
 export function managedOperations(page: RoomsPageContext, session: OperationsSession): RoomsOperationsController {
 	const projection = page.projection;
 	let deferredOperatorRefresh = false;
@@ -98,7 +102,10 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		return visible?.selection === operationSelection(session.current?.intent, "operator") ? visible : null;
 	}
 	/** The operator read under way, until the newest one ends. */
-	let asking: Pick<RoomsOperatorState, "search" | "referenceKind"> & { selection: string | null } | null = null;
+	let asking: OperatorAsk | null = null;
+	/** The newest operator read: what it asks for, the refusal of the read
+	 * that answered its lists, and the read that took the lists from it. */
+	let newest: OperatorRead | null = null;
 	/** The search a reread of `cap` keeps: the one being asked for, or the one
 	 * shown. */
 	function filterFor(cap: OperationsCapability): Pick<RoomsOperatorState, "search" | "referenceKind"> | null {
@@ -176,12 +183,46 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		governing.set(key, dir);
 		return dir;
 	}
-	async function refreshInventory(
+	/** Reads `cap`'s inventory. An operator read that the next one took over
+	 * keeps nothing of its own. When the next one asks for the same lists, the
+	 * answer to these lists is that read's answer, through every read that took
+	 * them in turn and whatever became of this one. A read that answers its own
+	 * asker ends with that answer. A read whose refusal the pane says ends by
+	 * itself, so a press never waits on another read. */
+	function refreshInventory(
 		cap: OperationsCapability,
 		query = "",
 		kind: OperatorReferenceKind | null = null,
 		reach: Reach = (call) => session.request(call),
 		answered = false,
+	): Promise<void> {
+		if (cap !== "operator") return readShown(cap, query, kind, reach, answered);
+		const own = readShown(cap, query, kind, reach, answered);
+		const mine: OperatorRead = {
+			selection: operationSelection(session.current?.intent, cap),
+			search: query,
+			referenceKind: kind,
+			answer: own.then(() => null, (error: unknown) => ({ error })).then((refused) => {
+				const took = mine.next;
+				const same = took != null && took.selection === mine.selection && took.search === query &&
+					took.referenceKind === kind;
+				return same ? took.answer : refused;
+			}),
+			next: null,
+		};
+		if (newest != null) newest.next = mine;
+		newest = mine;
+		if (!answered) return own;
+		return mine.answer.then((refused) => {
+			if (refused != null) throw refused.error;
+		});
+	}
+	async function readShown(
+		cap: OperationsCapability,
+		query: string,
+		kind: OperatorReferenceKind | null,
+		reach: Reach,
+		answered: boolean,
 	): Promise<void> {
 		const row = selected(cap);
 		const selection = operationSelection(session.current?.intent, cap);
