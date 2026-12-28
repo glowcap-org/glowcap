@@ -88,10 +88,10 @@ A review or an external requirement can still block a small change.
     refusal. Record the setup and completed run beside the
     [cleartext result](https://glowcap.org/performance/#live-sessions)
     ([plan to plan](planning/plan-to-plan.md)).
-10. **Give room back under pressure.** Charge every byte in memory and
-    storage to a payer with a promised share. A full system gives back
-    cache, moves records to the storage below and holds queued work before
-    it ends anything live. See the
+10. **Stay within memory and storage.** Give a Host one memory number and
+    a store one size. At a soft limit glowcap gives room back, and before a
+    hard limit it pauses the largest sessions and refuses ordinary writes,
+    so neither limit ends the program. See the
     [pressure plan](planning/resource-pressure.md).
 
 ### Product and interface changes
