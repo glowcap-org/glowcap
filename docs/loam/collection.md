@@ -87,7 +87,9 @@ next batch without waiting for a quiet turn.
 Collection reuses one record-sized scratch buffer, plus a work list of at most
 `max_collection_roots` identifiers until the cycle finishes. If the work list
 has no room, the cycle's first batch or the new retention is refused before it
-takes effect.
+takes effect. `Store.Limits.captureRoots` is the most the first batch can
+need. The C library sets the limit to that plus the Store's default, so a
+store opened through it never refuses a first batch for room.
 
 - Each tracing batch takes all queued marking work, and only a confirmed
   commit clears it. An abort or unknown outcome keeps it.
