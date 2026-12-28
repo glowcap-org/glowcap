@@ -207,6 +207,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		kind: OperatorReferenceKind | null,
 		reach: Reach,
 		answered: boolean,
+		wanted = () => true,
 	): Promise<void> {
 		const row = selected(cap);
 		const selection = operationSelection(session.current?.intent, cap);
@@ -216,7 +217,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		// keeps nothing once it runs.
 		const swept = operatorActivity.snapshot().sweeping;
 		const current = () =>
-			refreshApplies(cap, request, selection) && (swept || !operatorActivity.snapshot().sweeping);
+			refreshApplies(cap, request, selection) && (swept || !operatorActivity.snapshot().sweeping) && wanted();
 		if (cap === "operator") asking = { selection, search: query, referenceKind: kind };
 		try {
 			await readInventory(cap, row, selection, current, query, kind, reach);
@@ -299,13 +300,14 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		held: () => visibleOperatorFilter()?.revision ?? null,
 		changedSince: (revision) => read("operator", (reader) => reader.operatorChangedSince(revision)),
 		// No reader asked for this read. It starts only while no read or sweep
-		// runs, never holds one back, and a read or sweep that starts takes the
-		// lists from it. Its refusal is a notice.
+		// runs, never holds one back, and keeps nothing once a read or sweep
+		// starts or the lists stop being followed. Its refusal is a notice.
 		reread: async () => {
 			const shown = visibleOperatorFilter();
 			const { sweeping, reading } = operatorActivity.snapshot();
 			if (shown == null || sweeping || reading) return;
-			await readShown("operator", shown.search, shown.referenceKind, (call) => session.request(call), true)
+			const reach: Reach = (call) => session.request(call);
+			await readShown("operator", shown.search, shown.referenceKind, reach, true, live.followed)
 				.catch((error: unknown) => {
 					if (!session.linkTells(error)) {
 						store.noteTrouble(projection, OPS_CATALOG.operator.label, refusalText(error));

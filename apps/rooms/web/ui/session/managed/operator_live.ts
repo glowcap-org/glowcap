@@ -39,18 +39,20 @@ const CLOCK = {
 export function followOperatorLists(
 	directory: OperatorLiveDirectory,
 	clock: typeof CLOCK = CLOCK,
-): { arm(): void; open(): () => void } {
+): { arm(): void; open(): () => void; followed(): boolean } {
 	let readers = 0;
 	let following = false;
 	let reread = -Infinity;
 	let shown = () => {};
 	/** Waits out a retry, or until lists are shown. */
 	const retry = () => Promise.race([clock.wait(OPERATOR_LIVE_RETRY_MS), new Promise<void>((done) => shown = done)]);
-	const wanted = () => readers > 0 && clock.seen() ? directory.held() : null;
+	const followed = () => readers > 0 && clock.seen();
+	const wanted = () => followed() ? directory.held() : null;
 	async function follow(): Promise<void> {
 		try {
 			for (let revision = wanted(); revision != null; revision = wanted()) {
 				let moved: string | null;
+				const asked = clock.now();
 				try {
 					moved = await directory.changedSince(revision);
 				} catch {
@@ -59,6 +61,9 @@ export function followOperatorLists(
 					await retry();
 					continue;
 				}
+				// A directory holds an ask its lists stand for. One that answers
+				// sooner is asked no faster than a refusing one.
+				if (moved == null && clock.now() - asked < OPERATOR_LIVE_GAP_MS) await retry();
 				// Lists read since the ask are followed from their own revision.
 				if (moved == null || wanted() !== revision) continue;
 				const due = reread + OPERATOR_LIVE_GAP_MS - clock.now();
@@ -80,6 +85,7 @@ export function followOperatorLists(
 	}
 	return {
 		arm,
+		followed,
 		open() {
 			readers += 1;
 			const unseen = clock.onSeen(arm);

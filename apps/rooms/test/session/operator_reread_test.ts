@@ -381,3 +381,22 @@ Deno.test("a reread no reader asked for holds nothing back, and a sweep that sta
 	assertEquals(shown().revision, "1", "a read begun before the sweep replaced its lists");
 	operations.operatorActivity.endSweep();
 });
+
+Deno.test("a reread no reader asked for keeps nothing once the lists stop being followed", async () => {
+	const { dir, operations, selection, shown } = operator(4);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	const close = operations.followOperator();
+	await when(() => dir.asks.length === 1);
+	const gate = deferred<void>();
+	dir.gate = gate.promise;
+	dir.revision = 2;
+	dir.asks[0].answer("2");
+	await taken(dir);
+	close();
+	gate.resolve();
+	await new Promise((next) => setTimeout(next));
+	await new Promise((next) => setTimeout(next));
+	assertEquals(shown().revision, "1", "lists nobody followed were replaced");
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(shown().revision, "2");
+});

@@ -82,9 +82,17 @@ Deno.test("lists that moved are read again once and followed from what that read
 	const { asks, waits, at, live } = directory();
 	at.held = "4";
 	live.open();
+	// An answer that the lists stood, sooner than a directory holds an ask, waits like a refusal.
 	asks[0].answer(null);
 	await settled();
-	assertEquals([at.rereads, asks.map((ask) => ask.since)], [0, ["4", "4"]], "lists that stood were read again");
+	assertEquals([asks.length, waits.map((wait) => wait.ms)], [1, [OPERATOR_LIVE_RETRY_MS]]);
+	waits.shift()?.done();
+	await settled();
+	at.now += OPERATOR_LIVE_RETRY_MS;
+	asks[1].answer(null);
+	await settled();
+	assertEquals([at.rereads, asks.map((ask) => ask.since)], [0, ["4", "4", "4"]], "lists that stood were read again");
+	asks.shift();
 	at.next = "7";
 	asks[1].answer("6");
 	await settled();

@@ -448,7 +448,8 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		seat_nick: &dyn Fn(&str) -> bool,
 		seat_view: &dyn Fn(C) -> Option<View>,
 	) -> Result<Effects<C, R>, Refusal> {
-		let mut effects = Effects::default();
+		// The channel's traffic moves its own roster and never a seat here.
+		let mut effects = Effects::said();
 		let ours = |value: Option<&str>| value.is_some_and(|v| fold(v) == fold(&self.channel));
 		if message.is("353") {
 			let n = message.params.len();
@@ -501,7 +502,6 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 				None => raw.into(),
 			};
 			let line = self.reserve_line()?;
-			let mut effects = Effects::said();
 			self.tell_all(
 				&mut effects,
 				Notice::Line {

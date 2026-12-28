@@ -183,7 +183,7 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 }
 
 #[test]
-fn only_what_is_said_leaves_an_operators_lists_as_they_were() {
+fn what_is_said_and_what_the_channel_does_leave_every_seat_as_it_was() {
 	let mut room = room();
 	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "note", 400, &no_view)
 		.unwrap();
@@ -195,11 +195,18 @@ fn only_what_is_said_leaves_an_operators_lists_as_they_were() {
 	assert!(!room.note_to(1, "seat news").roster);
 	let post = room.prepare_post(1, "hello back").unwrap();
 	assert!(!room.commit_post(&post).roster);
-	assert!(
-		room.observe(&line(":ada!u@h PART #news"), &no_seat, &no_view)
-			.unwrap()
-			.roster
-	);
+	let seated = |nick: &str| nick == "reader";
+	for heard in [
+		":reader!u@h PRIVMSG #news :hello back",
+		":ada!u@h PRIVMSG #other :elsewhere",
+		":bob!u@h JOIN #news",
+		":ada!u@h PART #news",
+	] {
+		assert!(
+			!room.observe(&line(heard), &seated, &no_view).unwrap().roster,
+			"{heard}"
+		);
+	}
 	assert!(room.leave(1).roster);
 }
 
