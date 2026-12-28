@@ -11,7 +11,15 @@ pub const Client = struct {
     parent: model.Reference,
     entropy_counter: u64 = 100,
     swiss: h.driver.Host.DurableSwiss = undefined,
+    address: []const u8 = "127.0.0.1:9731",
 
+    /// A second client of the server `first` opened, on its own Host and link.
+    pub fn join(self: *Client, server: *h.Hosted, first: *const Client, seed: u8, address: []const u8) !void {
+        self.host = h.host_support.init(h.a, @splat(seed), h.driver.Host.Options.init(.unchecked, 4096));
+        self.swiss = first.swiss;
+        self.address = address;
+        try self.connect(server);
+    }
     pub fn init(self: *Client, server: *h.Hosted) !void {
         server.service.decode_derive = decode;
         server.service.entropy = .{ .context = &self.entropy_counter, .fill = entropy };
@@ -20,7 +28,7 @@ pub const Client = struct {
         try self.connect(server);
     }
     pub fn connect(self: *Client, server: *h.Hosted) !void {
-        self.pair = try pairs.openPair(&self.host, &server.host, "127.0.0.1:9731");
+        self.pair = try pairs.openPair(&self.host, &server.host, self.address);
         var capture: captures.CapturedRef = .{};
         try self.host.vowOn(try self.host.fetch(self.pair.a, self.swiss.slice()), .{ .ctx = &capture, .func = captures.CapturedRef.record });
         try self.pump();
