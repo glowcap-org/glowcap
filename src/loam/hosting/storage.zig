@@ -147,9 +147,9 @@ pub fn completeWrite(owner: *h.Attachment, ticket: core.Ticket, outcome: core.Ou
         },
         .committed => {
             publication.releaseRetirements(owner, .release_fenced);
-            finish(owner, null);
+            try finish(owner, null);
         },
-        .unchanged => |err| finish(owner, err),
+        .unchanged => |err| try finish(owner, err),
     }
 }
 
@@ -171,14 +171,25 @@ pub fn resolve(owner: *h.Attachment, ticket: core.Ticket, resolution: core.Resol
     try owner.store.resolve(ticket, resolution);
     if (resolution == .committed) {
         publication.releaseRetirements(owner, .release_fenced);
-        finish(owner, null);
+        try finish(owner, null);
     } else {
         publication.restoreRetirements(owner);
-        finish(owner, error.WriteNotCommitted);
+        try finish(owner, error.WriteNotCommitted);
     }
 }
 
-fn finish(owner: *h.Attachment, failure: ?anyerror) void {
+fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
+    if (owner.writing.?.batch.collection != null) {
+        owner.writing = null;
+        const policy = &owner.collection.?;
+        if (failure) |err| {
+            policy.turn = .blocked;
+            return err;
+        }
+        if (owner.store.metadata.collection.phase == .idle) policy.baseline = owner.store.metadata.record_bytes;
+        return;
+    }
+    if (owner.collection) |*policy| policy.turn = .after_write;
     if (owner.options.live_scope) |scope| scope.writeFinished(owner.writing.?.batch.ticket, failure);
     if (owner.writing.?.operation) |index| {
         const operation = &owner.operations[index];
@@ -202,4 +213,39 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
     const ticket = try owner.store.prepare();
     owner.writing = .{ .batch = try owner.store.beginWrite(ticket), .operation = null };
     return ticket;
+}
+
+/// One bounded step between foreground writes, then spend idle turns
+/// finishing the cycle. A refused batch cannot cause an idle retry loop.
+pub const Collection = struct {
+    growth: u64,
+    work: usize,
+    baseline: u64,
+    turn: enum { idle, after_write, blocked } = .idle,
+
+    pub fn due(self: Collection, store: *const core.Store) bool {
+        return self.turn != .blocked and (store.metadata.collection.phase != .idle or
+            store.metadata.record_bytes -| self.baseline >= self.growth);
+    }
+};
+
+pub fn collectAfter(owner: *h.Attachment, growth_bytes: u64, work_limit: usize) !void {
+    try owner.topLevel();
+    if (growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
+    if (owner.collection != null) return error.Busy;
+    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = owner.store.metadata.record_bytes };
+}
+
+pub fn collectDue(owner: *h.Attachment) !bool {
+    const policy = if (owner.collection) |*value| value else return false;
+    const store = owner.store;
+    if (store.phase != .idle or !policy.due(store)) return false;
+    if (policy.turn != .after_write and owner.hasForegroundWork()) return false;
+    policy.turn = .idle;
+    const ticket = store.prepareCollection(policy.work) catch |err| {
+        policy.turn = .blocked;
+        return err;
+    };
+    owner.writing = .{ .batch = try store.beginWrite(ticket), .operation = null };
+    return true;
 }

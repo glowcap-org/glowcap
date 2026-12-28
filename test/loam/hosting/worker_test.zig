@@ -262,3 +262,67 @@ test "loam worker lands a carried name outside the storage contract as a storage
     try driveUntilQuiet(&fixture, &worker);
     try std.testing.expect(capture.broken);
 }
+
+test "loam attached collection reclaims only unreachable records and stops between growth intervals" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    try std.testing.expectError(error.InvalidLimits, owner.collectAfter(1, 0));
+    try owner.collectAfter(1, 2);
+    try std.testing.expectError(error.Busy, owner.collectAfter(1, 2));
+    try store.begin();
+    const records = @import("../core/fixture.zig");
+    const kept = try store.allocateId();
+    try store.putCopying(records.record(kept, "held"), null);
+    try store.putCopying(records.record(try store.allocateId(), "garbage"), null);
+    _ = try owner.submit();
+    const first = (try owner.nextWrite()).?;
+    try owner.completeWrite(first.ticket, fixture.data.backend.commit(first));
+    const retention = try store.retain(kept);
+    defer store.releaseRetention(retention) catch unreachable;
+
+    try owner.advance();
+    const batch = (try owner.nextWrite()).?;
+    try std.testing.expectEqual(@as(usize, 2), batch.collection.?.work_limit);
+    try std.testing.expectError(error.StorageCapacity, owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity }));
+    try std.testing.expect(!owner.hasPendingWork());
+    try std.testing.expect(!try owner.advanceProgress());
+
+    var result: f.Capture = .{};
+    try fixture.send("add", &.{.{ .integer = 4 }}, &result);
+    try fixture.drain();
+    try std.testing.expectEqual(@as(?i64, 4), result.value);
+    try std.testing.expectEqual(@as(u64, 2), store.metadata.objects);
+    try std.testing.expect(store.metadata.collection.phase == .idle);
+    try std.testing.expect(!try owner.advanceProgress());
+    const lease = try records.load(store, &fixture.data.backend, kept);
+    try store.release(lease);
+}
+
+test "loam attached collection recovers an uncertain batch before serving a waiting call" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    try owner.collectAfter(1, 2);
+    try store.begin();
+    try store.putCopying(@import("../core/fixture.zig").record(try store.allocateId(), "obsolete"), null);
+    _ = try owner.submit();
+    const first = (try owner.nextWrite()).?;
+    try owner.completeWrite(first.ticket, fixture.data.backend.commit(first));
+    try owner.advance();
+    const batch = (try owner.nextWrite()).?;
+    try std.testing.expect(batch.collection != null);
+    try std.testing.expect(fixture.data.backend.commit(batch) == .committed);
+    try owner.completeWrite(batch.ticket, .unknown);
+    var result: f.Capture = .{};
+    try fixture.send("get", &.{}, &result);
+    try std.testing.expect(owner.awaitsRecovery());
+    try fixture.drain();
+    try std.testing.expectEqual(@as(?i64, 0), result.value);
+    try std.testing.expectEqual(@as(u64, 1), store.metadata.objects);
+    try std.testing.expect(!owner.hasPendingWork());
+}

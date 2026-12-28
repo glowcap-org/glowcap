@@ -165,6 +165,8 @@ unsafe extern "C" {
 		callback: Option<GlowcapLoamKvFn>,
 		context: *mut c_void,
 	) -> c_int;
+	pub fn glowcap_loam_store_record_bytes(raw: *mut GlowcapLoamStore, out_bytes: *mut u64) -> c_int;
+	pub fn glowcap_loam_collect_after(raw: *mut GlowcapLoamAttachment, growth_bytes: u64, work_limit: usize) -> c_int;
 	pub fn glowcap_loam_store_collecting(raw: *mut GlowcapLoamStore, out_collecting: *mut u32) -> c_int;
 	pub fn glowcap_loam_work_kind(raw: *mut GlowcapLoamWork, out_kind: *mut u32) -> c_int;
 	pub fn glowcap_loam_work_plan(

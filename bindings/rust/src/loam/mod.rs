@@ -187,6 +187,14 @@ pub(super) struct StoreInner {
 	pending_creation: RefCell<Option<Resource>>,
 }
 impl Store {
+	/// Committed record bytes, excluding indexes, collection work and engine pages.
+	pub fn record_bytes(&self) -> Result<u64> {
+		self.inner.live()?;
+		let mut bytes = 0;
+		// SAFETY: The live Store owns the handle and the local output lasts through the call.
+		check(unsafe { ffi::glowcap_loam_store_record_bytes(self.inner.store, &mut bytes) })?;
+		Ok(bytes)
+	}
 	pub fn attach(&self, host: &Host, registrations: Vec<Registration>) -> Result<Attachment> {
 		self.inner.live()?;
 		let shared = host.shared();
@@ -298,6 +306,14 @@ pub(crate) struct AttachmentInner {
 	restores_changed: tokio::sync::Notify,
 }
 impl Attachment {
+	/// Start a collection cycle each time committed records grow by `growth_bytes`.
+	/// The ordinary storage worker runs at most one bounded batch per advance.
+	pub fn collect_after(&self, growth_bytes: u64, work_limit: usize) -> Result<()> {
+		let owner = self.inner()?;
+		owner.host.guard_handle()?;
+		// SAFETY: The open attachment holds its handle for this synchronous configuration call.
+		check(unsafe { ffi::glowcap_loam_collect_after(owner.raw.get(), growth_bytes, work_limit) })
+	}
 	fn inner(&self) -> Result<&Rc<AttachmentInner>> {
 		self.inner
 			.as_ref()

@@ -521,13 +521,25 @@ a fetch sent while a reference is still being prepared. Run that work before
 you wait for the reply. Replies still owed by other peers, and work waiting on
 the network, do not keep that flag set.
 
-Collection runs in the same loop. `Store::collect(work_limit)` runs one
+For a running actor, call `Attachment::collect_after(growth_bytes, work_limit)`
+once. In C, use `glowcap_loam_collect_after`. When the records have grown by
+that many bytes, the attachment sends collection work to its usual storage
+worker. It takes one batch between writes and uses idle turns to finish.
+A refused batch reports its cause and waits for a foreground write before
+trying again.
+
+Each completed cycle sets a new baseline. `Store::record_bytes()` and
+`glowcap_loam_store_record_bytes` report the size of the committed records.
+Leave room in the engine for indexes, partially filled pages and the
+collector’s own writes.
+
+Before attaching, `Store::collect(work_limit)` runs one
 bounded step and returns whether the cycle has more to do. A step does
 `work_limit` units of work, plus whatever finishes the unit it started, so
 call it until it returns false. Over an engine archive it calls the archive's
 `collect` function (`glowcap_loam_lmdb_collect` for LMDB). A C program that
 brings its own storage calls `glowcap_loam_store_collect_plan`, as its header
-comment describes. Collection is refused while an attachment exists or a
+comment describes. These direct calls refuse while an attachment exists or a
 resource is staged.
 
 ## Tests
