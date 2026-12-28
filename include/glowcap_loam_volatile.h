@@ -26,7 +26,7 @@ int32_t glowcap_loam_volatile_collect(GlowcapLoamVolatile *raw, size_t work_limi
 size_t glowcap_loam_volatile_last_error(uint8_t *buf, size_t len);
 /* Return this archive's reflected callable and layout fingerprint before the first ordinary call. */
 uint64_t glowcap_loam_volatile_archive_fingerprint(void);
-/* Resolve an indeterminate unattached creation after its commit worker has terminated. Committed installs once; proven absence returns UNCHANGED and frees staging. No receipt is inspected while a worker may still commit. */
+/* Resolve an indeterminate unattached creation or collection after its commit worker has terminated. Committed installs once. Proven absence returns UNCHANGED and frees staging. If recovery fails, only a collection may be left unresolved on release. */
 int32_t glowcap_loam_volatile_recover(GlowcapLoamVolatile *raw);
 /* Clear this archive's thread-local diagnostic slot. */
 void glowcap_loam_volatile_clear_last_error(void);

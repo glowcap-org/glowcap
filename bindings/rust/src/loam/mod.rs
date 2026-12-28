@@ -306,13 +306,16 @@ pub(crate) struct AttachmentInner {
 	restores_changed: tokio::sync::Notify,
 }
 impl Attachment {
-	/// Start a collection cycle each time committed records grow by `growth_bytes`.
+	/// Collect after `growth_bytes` of growth above the baseline, then above
+	/// each completed cycle. Pass zero to count records from previous openings.
 	/// The ordinary storage worker runs at most one bounded batch per advance.
-	pub fn collect_after(&self, growth_bytes: u64, work_limit: usize) -> Result<()> {
+	pub fn collect_after(&self, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) -> Result<()> {
 		let owner = self.inner()?;
 		owner.host.guard_handle()?;
 		// SAFETY: The open attachment holds its handle for this synchronous configuration call.
-		check(unsafe { ffi::glowcap_loam_collect_after(owner.raw.get(), growth_bytes, work_limit) })
+		check(unsafe { ffi::glowcap_loam_collect_after(owner.raw.get(), baseline_bytes, growth_bytes, work_limit) })?;
+		owner.host.kick_committed();
+		Ok(())
 	}
 	fn inner(&self) -> Result<&Rc<AttachmentInner>> {
 		self.inner

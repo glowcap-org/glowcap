@@ -149,7 +149,7 @@ test "loam attached collection continues while a forwarded call waits for its ta
     }
     try std.testing.expectEqual(@as(usize, 1), source.calls);
     try std.testing.expectEqual(@as(usize, 0), effects);
-    try owner.collectAfter(1, 2);
+    try owner.collectAfter(owner.store.metadata.record_bytes, 1, 2);
     const store = &fixture.data.store;
     try store.begin();
     try store.putCopying(@import("../core/fixture.zig").record(try store.allocateId(), "unused"), null);

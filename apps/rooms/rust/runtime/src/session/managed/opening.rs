@@ -119,8 +119,18 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		self.session.activity().bind_incarnation(incarnation)?;
 		persist(self.anchor).await?;
 		self.access = Some(public_branch(&self.host, &root).await?);
-		self.attachment
-			.collect_after(super::COLLECTION_GROWTH_BYTES, super::profile::COLLECTION_STEPS)?;
+		// Native recovery already collected large stores before admission.
+		// A browser carries previous growth into its worker so opening a tab
+		// never waits for an entire IndexedDB sweep.
+		#[cfg(not(target_arch = "wasm32"))]
+		let baseline = self.store.record_bytes()?;
+		#[cfg(target_arch = "wasm32")]
+		let baseline = 0;
+		self.attachment.collect_after(
+			baseline,
+			super::COLLECTION_GROWTH_BYTES,
+			super::profile::COLLECTION_STEPS,
+		)?;
 		Ok(())
 	}
 	pub fn session(&self) -> &Session<P> {

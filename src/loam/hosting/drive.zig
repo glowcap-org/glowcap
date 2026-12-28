@@ -31,7 +31,10 @@ pub fn advanceProgress(owner: *h.Attachment) !bool {
     // A submitted collector borrows the roots. New acquisitions wait for
     // its completion, including on other attachments of this Store.
     if (owner.store.collection_work != null) return false;
-    if (try storage.collectDue(owner)) return true;
+    // Give collection one turn after a foreground write. Between batches
+    // refresh parked receives first, even when that leaves them parked.
+    const after_write = if (owner.collection) |policy| policy.turn == .after_write else false;
+    if (after_write and try storage.collectDue(owner)) return true;
     // Released endpoint rows still borrow their fixed entries until the next
     // ordinary Vat boundary. Host progress owns that retirement even with no
     // queued invocation; otherwise idle release leaves capacity occupied.
@@ -44,6 +47,7 @@ pub fn advanceProgress(owner: *h.Attachment) !bool {
     progressed = (if (owner.discovery) |discovery| try discovery.advanceProgress() else false) or progressed;
     if (owner.options.live_scope) |scope| progressed = (try scope.advanceProgress()) or progressed;
     progressed = (try advanceOperations(owner)) or progressed;
+    if (!after_write and try storage.collectDue(owner)) return true;
     // Preparation can emit a fetch or dial while its operation stays waiting.
     // The embedder must drain that Host work before parking for its reply.
     return progressed or owner.host.hasRunnableWork();
@@ -215,7 +219,7 @@ fn prepare(owner: *h.Attachment, op: *calls.Operation) !void {
     if (op.call != null) return;
     const view = try owner.store.view(op.lease.?);
     const behavior = try owner.findBehavior(view);
-    op.call = .{ .memory = &op.memory, .attachment = owner, .view = view, .context = behavior.context, .dependent_target = op.dependent_target, .dispatch = op.dispatch, .work = &op.lifetime };
+    op.call = .{ .memory = &op.memory, .attachment = owner, .view = view, .context = behavior.context, .dependent_target = op.dependent_target, .dispatch = op.dispatch, .work = &op.lifetime, .peer = op.peer };
     if (behavior.prepare) |factory| op.call.?.preparation = try factory(&op.call.?, op.verb, op.args);
 }
 

@@ -47,6 +47,8 @@ pub const Call = struct {
     /// One inline pointer per operation slot adds no allocation or owner.
     /// The enclosing Operation keeps the actual lease stable until settlement.
     work: ?*const driver.Host.PendingWorkLease = null,
+    /// Host-issued generation of the delivering session, absent on local calls.
+    peer: ?@FieldType(driver.HostSession, "peer_handle") = null,
     view: core.RecordView,
     context: ?*anyopaque = null,
     preparation: ?Preparation = null,

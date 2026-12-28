@@ -230,11 +230,11 @@ pub const Collection = struct {
     }
 };
 
-pub fn collectAfter(owner: *h.Attachment, growth_bytes: u64, work_limit: usize) !void {
+pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) !void {
     try owner.topLevel();
-    if (growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
+    if (baseline_bytes > owner.store.metadata.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
     if (owner.collection != null) return error.Busy;
-    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = owner.store.metadata.record_bytes };
+    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = baseline_bytes };
 }
 
 pub fn collectDue(owner: *h.Attachment) !bool {
@@ -248,7 +248,7 @@ pub fn collectDue(owner: *h.Attachment) !bool {
         // set to admit concurrent reads. Its portrait stays pinned.
         if (owner.pending_bytes != 0) for (owner.operations) |*op| {
             if (op.phase == .free or (op.phase == .forwarded and op.forwarded.poll() == .pending)) continue;
-            if (op.concurrentRead() != null) continue;
+            if (op.snapshot_revision == store.metadata.revision and op.concurrentRead() != null) continue;
             return false;
         };
     }

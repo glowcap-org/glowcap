@@ -97,22 +97,28 @@ const CAPACITY: usize = 12 * 1024 * 1024;
 
 /// Leave no room for the first mark batch under the foreground ceiling.
 /// Keep the session's own records and publication intact for the next open.
-fn fill_session_store(prepared: &Prepared) {
+fn fill_session_store(prepared: &Prepared) -> u64 {
 	let mut store = prepared.store(limits(), CAPACITY).unwrap();
 	let policy = rooms_glowcap::policy::descriptor().unwrap();
 	let schema = schemas()[0];
-	let payload = vec![0; schema.max_payload];
-	for _ in 0..=CAPACITY / payload.len() {
+	let mut payload = vec![0; schema.max_payload];
+	for _ in 0..=CAPACITY / 4096 {
 		if let Err(error) =
 			store.create_resource(&policy, schema, rooms_application::content::session::KIND, &payload, 0)
 		{
 			assert_eq!(error.code(), loam::UNCHANGED);
 			assert!(error.message().unwrap().contains("StorageCapacity"));
-			assert!(store.record_bytes().unwrap() >= COLLECTION_GROWTH_BYTES);
+			// A large refusal can still leave many free SQLite pages.
+			if payload.len() > 4096 {
+				payload.truncate(payload.len() / 2);
+				continue;
+			}
+			let full = store.record_bytes().unwrap();
+			assert!(full >= COLLECTION_GROWTH_BYTES);
 			let error = store.collect(STARTUP_STEPS).unwrap_err();
 			assert!(error.message().unwrap().contains("StorageCapacity"), "{error}");
 			store.close().unwrap();
-			return;
+			return full;
 		}
 	}
 	panic!("session exceeded its configured capacity");
@@ -167,10 +173,11 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		drop((staged, store, prepared));
 		let mut original = None;
 		let mut committed_anchor = None;
+		let mut full = 0;
 		for reopening in [false, true] {
 			let prepared = Prepared::open(&path).unwrap();
 			if reopening {
-				fill_session_store(&prepared);
+				full = fill_session_store(&prepared);
 			}
 			assert_eq!(prepared.seed(), seed);
 			let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
@@ -197,26 +204,46 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 				original = Some(link);
 			}
 			let workspace = session.opened.workspace().unwrap();
-			let snapshot = workspace.snapshot().await.unwrap();
 			if reopening {
+				let snapshot = workspace.snapshot().await.unwrap();
 				assert_eq!(snapshot.intent.standing.text().as_str(), Some("still here"));
 			} else {
-				workspace
-					.prepare_command("preserve", snapshot.revision, "setStanding", &["still here".into()])
-					.await
-					.unwrap()
-					.submit()
-					.await
-					.unwrap();
+				for (i, standing) in ["morning", "away", "lunch", "back", "still here"]
+					.into_iter()
+					.enumerate()
+				{
+					let snapshot = workspace.snapshot().await.unwrap();
+					workspace
+						.prepare_command(
+							&format!("standing-{i}"),
+							snapshot.revision,
+							"setStanding",
+							&[standing.into()],
+						)
+						.await
+						.unwrap()
+						.submit()
+						.await
+						.unwrap();
+				}
 			}
 			drop(workspace);
 			session.opened.close().await.unwrap();
 			drop(session);
 			host.close(PendingWork::Cancel).await.unwrap();
 		}
+		let prepared = Prepared::open(&path).unwrap();
+		let mut collected = prepared.store(limits(), CAPACITY).unwrap();
+		// The filler resources have rooted endpoints. Only the replaced
+		// workspace graph should disappear during the startup sweep.
+		let remaining = collected.record_bytes().unwrap();
+		assert!(
+			(COLLECTION_GROWTH_BYTES..full).contains(&remaining),
+			"{remaining} of {full} bytes"
+		);
+		collected.close().unwrap();
 		// Known absence after a confirmed live marker must never create another
 		// owner. Preserve the exact failed metadata for the operator to inspect.
-		let prepared = Prepared::open(&path).unwrap();
 		let broken = Bootstrap {
 			anchor: Some(StartupAnchor {
 				resource: loam::Resource::decode(abandoned),

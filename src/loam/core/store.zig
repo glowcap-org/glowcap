@@ -82,9 +82,12 @@ pub const Store = struct {
         return .{ .allocator = allocator, .metadata = metadata, .sequence = metadata.last_sequence, .cache = cache, .retentions = retentions, .changes = changes, .order = order, .limits = limits };
     }
 
-    /// Refuses while a write, read completion, or lease still owns store memory.
+    /// Refuses while a worker, lease or application outcome owns Store memory.
+    /// Once a collection worker has returned, closing can leave its outcome
+    /// unknown. A new exclusive opening reads committed metadata and clears
+    /// any unfinished trace. No application receipt depends on that choice.
     pub fn deinit(self: *Store) !void {
-        if (self.phase != .idle) return error.Busy;
+        if (self.phase != .idle and !(self.phase == .uncertain and self.collection_work != null)) return error.Busy;
         for (self.retentions.entries) |entry| if (entry.sequence != 0) return error.Busy;
         try self.cache.deinit();
         try self.retentions.deinit(self.allocator);

@@ -269,9 +269,9 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     defer fixture.deinit();
     const owner = fixture.attached;
     const store = &fixture.data.store;
-    try std.testing.expectError(error.InvalidLimits, owner.collectAfter(1, 0));
-    try owner.collectAfter(1, 2);
-    try std.testing.expectError(error.Busy, owner.collectAfter(1, 2));
+    try std.testing.expectError(error.InvalidLimits, owner.collectAfter(owner.store.metadata.record_bytes, 1, 0));
+    try owner.collectAfter(owner.store.metadata.record_bytes, 1, 2);
+    try std.testing.expectError(error.Busy, owner.collectAfter(owner.store.metadata.record_bytes, 1, 2));
     try store.begin();
     const records = @import("../core/fixture.zig");
     const kept = try store.allocateId();
@@ -307,7 +307,7 @@ test "loam attached collection recovers an uncertain batch before serving a wait
     defer fixture.deinit();
     const owner = fixture.attached;
     const store = &fixture.data.store;
-    try owner.collectAfter(1, 2);
+    try owner.collectAfter(owner.store.metadata.record_bytes, 1, 2);
     try store.begin();
     try store.putCopying(@import("../core/fixture.zig").record(try store.allocateId(), "obsolete"), null);
     _ = try owner.submit();
@@ -327,6 +327,30 @@ test "loam attached collection recovers an uncertain batch before serving a wait
     try std.testing.expect(!owner.hasPendingWork());
 }
 
+test "loam attached collection releases its journal when the scheduler detaches between batches" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const store = &fixture.data.store;
+    store.limits.max_collection_roots = 4;
+    const scheduler = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    try scheduler.collectAfter(0, 1, 1);
+    try scheduler.advance();
+    const batch = (try scheduler.nextWrite()).?;
+    try std.testing.expectError(error.Busy, scheduler.destroy());
+    try scheduler.completeWrite(batch.ticket, fixture.data.backend.commit(batch));
+    try std.testing.expect(store.metadata.collection.tracing());
+    try scheduler.destroy();
+    for (0..8) |_| {
+        const transient = try store.retain(fixture.id);
+        try store.releaseRetention(transient);
+    }
+    try fixture.attached.collectAfter(0, 1, 1);
+    try fixture.drain();
+    try std.testing.expectEqual(.idle, store.metadata.collection.phase);
+    try std.testing.expectEqual(@as(u64, 1), store.metadata.objects);
+}
+
 test "loam attached collection releases journal pressure after a later refusal and retraces new holders" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});
@@ -334,7 +358,7 @@ test "loam attached collection releases journal pressure after a later refusal a
     const owner = fixture.attached;
     const store = &fixture.data.store;
     store.limits.max_collection_roots = 4;
-    try owner.collectAfter(1, 1);
+    try owner.collectAfter(owner.store.metadata.record_bytes, 1, 1);
     try store.begin();
     const records = @import("../core/fixture.zig");
     const kept = try store.allocateId();
