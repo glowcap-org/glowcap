@@ -192,7 +192,7 @@ pub fn Executor(comptime Engine: type) type {
             return shared.GLOWCAP_OK;
         }
 
-        /// Resolve unattached creation only after its commit worker has terminated.
+        /// Resolve unattached creation or collection after the commit worker exits.
         pub fn recover(self: *Self) i32 {
             shared.lastErrorClear();
             if (self.store.attachments != 0) return bridge.code(error.Busy);

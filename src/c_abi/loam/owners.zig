@@ -64,7 +64,9 @@ pub const Store = struct {
     pub fn destroy(self: *Store) !void {
         const gpa = self.allocator;
         if (self.attachments != 0) return error.Busy;
-        if (self.value.phase == .uncertain) return error.RecoveryRequired;
+        // An archive joins its synchronous collector before release and
+        // closes the engine here. Portable callers own their recovery.
+        if (self.value.phase == .uncertain and !(self.backend_owned and self.value.collection_work != null)) return error.RecoveryRequired;
         try self.value.deinit();
         gpa.free(self.schemas);
         gpa.destroy(self);

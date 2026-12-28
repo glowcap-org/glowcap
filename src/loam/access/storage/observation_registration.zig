@@ -15,6 +15,7 @@ const State = struct {
     target: ?core.ResourceId,
     key: [32]u8,
     lifetime: ?Lifetime = null,
+    links: ?Registration.Links = null,
     load: Load = .{},
     index: records.ObservationIndexRecord = .{},
     index_expected: ?u64 = null,
@@ -70,9 +71,11 @@ const State = struct {
                 defer row.release(store);
                 const context = try records.ObservationRecord.decode(row.view);
                 if (context.lifetime) |prior| {
-                    if (prior.marker.eql(lifetime.marker) and prior.revision != lifetime.revision) {
+                    if (prior.marker.eql(lifetime.marker)) {
                         if (prior.revision > lifetime.revision) return error.InvalidRecord;
-                        self.expired = try Cancellation.init(store, row.lease orelse return error.WrongPhase);
+                        if (prior.revision < lifetime.revision or self.disconnected(prior)) {
+                            self.expired = try Cancellation.init(store, row.lease orelse return error.WrongPhase);
+                        }
                     }
                 }
                 self.scanned += 1;
@@ -85,6 +88,12 @@ const State = struct {
         if (self.index.count == records.ObservationIndexRecord.capacity and self.expired == null) return error.ObservationCapacity;
         self.ready = true;
         return .ready;
+    }
+
+    fn disconnected(self: *const State, prior: Lifetime) bool {
+        const link = prior.link orelse return false;
+        const links = self.links orelse return false;
+        return !links.active(links.context, link);
     }
 
     pub fn completeRead(self: *State, ticket: loam.Ticket, result: loam.ReadResult) !void {
@@ -142,6 +151,10 @@ const State = struct {
 };
 
 pub const Registration = opaque {
+    pub const Links = struct {
+        context: *const anyopaque,
+        active: *const fn (*const anyopaque, u64) bool,
+    };
     pub fn init(operation: *op.Operation, target: ?core.ResourceId, key: [32]u8) !*Registration {
         const allocator = op.state(operation).binding.owner.allocator;
         const value = try allocator.create(State);
@@ -161,11 +174,12 @@ pub const Registration = opaque {
     /// Runtime observations borrow an explicitly supplied trusted marker. One
     /// optional cancellation owns stale-context preparation through commit.
     /// No population-sized allocation or permanent runtime index is added.
-    pub fn initLifetime(operation: *op.Operation, target: ?core.ResourceId, key: [32]u8, lifetime: Lifetime) !*Registration {
+    pub fn initLifetime(operation: *op.Operation, target: ?core.ResourceId, key: [32]u8, lifetime: Lifetime, links: ?Links) !*Registration {
         const store = op.state(operation).binding.owner.store;
         if (lifetime.marker.store != store.metadata.store or lifetime.revision == 0) return error.InvalidRecord;
         const result = try init(operation, target, key);
         backing(result).lifetime = lifetime;
+        backing(result).links = links;
         return result;
     }
     pub fn expiredPublications(self: *Registration) !records.ObservationRecord.Publications {

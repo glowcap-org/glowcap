@@ -419,9 +419,9 @@ and residency.
     task registry is introduced.
 - **Rooms shared observation**: `ObservationRequest::new` owns two Arguments
   and seven verb bytes in its fixed three-slot spine for durable registration
-  replay. `ObservationRequest::new_live` owns a twelve-byte verb and sixteen
-  request identity bytes in that same spine, avoiding accidental shared
-  cancellation custody when callers discover the same mutation sequence.
+  replay. `new_live` and `new_linked` own a verb of twelve or fourteen bytes
+  and sixteen request identity bytes in that same spine (`LINKED_BYTES`), so
+  callers that discover the same sequence share no cancellation custody.
   - Only a proved sequence collision allows resequencing. Pending and unknown
     outcomes retain the original request.
   - `Observation::poll` and `receive` copy one 56-byte cursor into temporary

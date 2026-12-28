@@ -72,8 +72,15 @@ rules keep that safe:
 - Once the cycle starts scanning roots, new or changed records survive it.
 - The sweep finishes queued tracing work before it deletes another record.
 
-Reopening the store drops an unfinished cycle, and the next one starts from
-the roots again.
+When an attachment detaches or a batch is confirmed to have failed, the
+attachment stops collecting. New readers are no longer recorded for a cycle
+nobody is running. The next cycle clears any unfinished trace and starts
+from the current roots. Reopening the store also starts a fresh trace.
+
+Clearing an unfinished trace deletes no record, so it records no readers.
+The batch after it records every holder that exists then. A running trace records each new reader until its next batch, up to
+`max_collection_roots`. Once half of that is used, an attachment sends the
+next batch without waiting for a quiet turn.
 
 ## Bounds
 

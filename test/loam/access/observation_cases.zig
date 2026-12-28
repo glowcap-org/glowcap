@@ -22,7 +22,7 @@ pub fn registerLifetime(caps: *storage.Capabilities, backend: anytype, descripto
     defer operation.deinit() catch unreachable;
     _ = try f.pump(operation, backend);
     const registration = if (lifetime) |marker|
-        try f.loaded(operation, backend, storage.ObservationRegistration.initLifetime, .{ operation, target, key, marker })
+        try f.loaded(operation, backend, storage.ObservationRegistration.initLifetime, .{ operation, target, key, marker, null })
     else
         try f.loaded(operation, backend, storage.ObservationRegistration.init, .{ operation, target, key });
     defer registration.deinit() catch unreachable;

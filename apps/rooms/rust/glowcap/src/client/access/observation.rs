@@ -4,13 +4,15 @@ use glowcap::loam::{ObservationCursor, ObservationDescription};
 
 /// Keep the original sequence through timeout or lost reply. A new sequence
 /// creates a different durable observation, not recovery of the original one.
-/// The two-element spine and seven verb bytes are owned here until registration
-/// is confirmed. The ordinary binding copies them only at vow admission.
+/// Own the arguments until registration is confirmed. The binding copies
+/// them only at vow admission.
 pub struct ObservationRequest {
 	arguments: std::cell::RefCell<[Argument; 3]>,
 	live: bool,
 }
 impl ObservationRequest {
+	const LINKED: &'static str = "observe-linked";
+	pub const LINKED_BYTES: usize = size_of::<Self>() + Self::LINKED.len() + size_of::<[u8; 16]>();
 	pub fn new(sequence: u32) -> Result<Self, Error> {
 		if sequence == 0 {
 			return Err(glowcap::loam::refusal("invalid observation sequence").into());
@@ -24,13 +26,21 @@ impl ObservationRequest {
 	/// request identity prevents concurrent viewers from sharing cancellation
 	/// custody. The request owns one verb and 16 nonce bytes through exact replay.
 	pub fn new_live(sequence: u32, identity: [u8; 16]) -> Result<Self, Error> {
+		Self::scoped(sequence, identity, "observe-live")
+	}
+	/// A viewer never transfers its registration. A remote one can be
+	/// reclaimed when the connection that registered it goes away.
+	pub fn new_linked(sequence: u32, identity: [u8; 16]) -> Result<Self, Error> {
+		Self::scoped(sequence, identity, Self::LINKED)
+	}
+	fn scoped(sequence: u32, identity: [u8; 16], method: &'static str) -> Result<Self, Error> {
 		if sequence == 0 {
 			return Err(glowcap::loam::refusal("invalid observation sequence").into());
 		}
 		Ok(Self {
 			arguments: std::cell::RefCell::new([
 				i64::from(sequence).into(),
-				"observe-live".into(),
+				method.into(),
 				Argument::Bytes(identity.to_vec()),
 			]),
 			live: true,

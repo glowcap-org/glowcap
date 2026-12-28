@@ -13,6 +13,12 @@ const inspection = @import("inspection.zig");
 /// The verbs hosting answers itself, which a mutate wrapper cannot carry.
 const unwrapped = std.StaticStringMap(void).initComptime(.{ .{"mutate"}, .{"derive"}, .{"derive-managed"}, .{"describe-control"}, .{"mutation-sequence"}, .{"derivation-sequence"}, .{"describe-access"}, .{"durable-name"} });
 
+const observations = std.StaticStringMap(ObservationRegistration.Duration).initComptime(.{
+    .{ "observe", .durable },
+    .{ "observe-live", .live },
+    .{ "observe-linked", .linked },
+});
+
 pub const Request = union(enum) {
     content,
     forward,
@@ -45,15 +51,14 @@ pub const Request = union(enum) {
             if (args.len != 0) return error.InvalidArguments;
             value.request = .mutation_sequence;
         }
-        if (std.mem.eql(u8, value.verb, "observe") or std.mem.eql(u8, value.verb, "observe-live")) {
-            const live = std.mem.eql(u8, value.verb, "observe-live");
+        if (observations.get(value.verb)) |duration| {
             if (value.mutation == null) return error.RetryRequired;
-            if (live) {
+            if (duration != .durable) {
                 if (value.args.len != 1 or value.args[0] != .bytes or value.args[0].bytes.len != 16) return error.InvalidArguments;
             } else if (value.args.len != 0) return error.InvalidArguments;
             if (value.dependent_object != null) return error.NoSuchMethod;
             const registration = try call.arena().create(ObservationRegistration);
-            registration.* = .{ .call = call, .config = config, .endpoint = &value.endpoint, .mutation = value.mutation.?, .live = live };
+            registration.* = .{ .call = call, .config = config, .endpoint = &value.endpoint, .mutation = value.mutation.?, .duration = duration };
             value.request = .{ .observe = registration };
         }
         if (value.endpoint.content == null and value.request == .content) {

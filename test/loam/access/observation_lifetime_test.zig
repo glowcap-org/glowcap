@@ -172,3 +172,58 @@ test "access observation hosted live registration fences restart and distinct co
         _ = try Fronts.from(try replacement.require());
     }
 }
+
+test "access observation linked viewers can disconnect more times than the registration quota" {
+    const Client = @import("sharing_fixture.zig").Client;
+    const Capture = @import("description_fixture.zig").Capture;
+    const Fronts = @import("observation_fixture.zig").Fronts;
+    var backend = try loam.Volatile.init(h.a, h.f.store_id, 16 * 1024 * 1024);
+    defer backend.deinit();
+    var store = try loam.core.Store.init(h.a, try backend.open(), &schemas, h.limits);
+    defer store.deinit() catch unreachable;
+    const data = try h.seed(&store, &backend);
+    var server: h.Hosted = undefined;
+    try server.init(&store, &backend, data);
+    var scope = try loam.hosting.LiveScope.init(h.a, &server.host, &store, 16);
+    defer closeHosted(&server, &scope);
+    try scope.startHosted(server.attached, null);
+    try server.drain(&backend);
+    var client: Client = .{ .host = undefined, .pair = undefined, .parent = undefined };
+    try client.init(&server);
+    defer client.deinit();
+    for (1..loam.access.records.ObservationIndexRecord.capacity + 3) |sequence| {
+        var memory = std.heap.ArenaAllocator.init(h.a);
+        defer memory.deinit();
+        if (sequence > 1) try client.connect(&server);
+        if (sequence == 2) {
+            // Knowing the other viewer's mutation identity is insufficient
+            // to lift its cancellation capability over a replacement link.
+            var replay: h.Answer = .{};
+            const prior: [16]u8 = @splat(1);
+            try client.send(client.parent, "mutate", &.{ .{ .integer = 1 }, .{ .string = "observe-linked" }, .{ .bytes = &prior } }, &replay);
+            try server.drain(&backend);
+            try client.pump();
+            try std.testing.expectEqualStrings("ObservationClosed", replay.reason());
+        }
+        const identity: [16]u8 = @splat(@intCast(sequence));
+        var answer: Capture = .{ .arena = memory.allocator() };
+        try client.send(client.parent, "mutate", &.{ .{ .integer = @intCast(sequence) }, .{ .string = "observe-linked" }, .{ .bytes = &identity } }, &answer);
+        try server.drain(&backend);
+        try client.pump();
+        _ = try Fronts.from(try answer.require());
+        try std.testing.expectEqual(@as(u32, 3), server.host.publications.count());
+        if (sequence == loam.access.records.ObservationIndexRecord.capacity + 2) {
+            // Two viewers on a surviving link retain independent cancellation.
+            var other: Capture = .{ .arena = memory.allocator() };
+            const second: [16]u8 = @splat(77);
+            try client.send(client.parent, "mutate", &.{ .{ .integer = @intCast(sequence + 1) }, .{ .string = "observe-linked" }, .{ .bytes = &second } }, &other);
+            try server.drain(&backend);
+            try client.pump();
+            _ = try Fronts.from(try other.require());
+            try std.testing.expectEqual(@as(u32, 5), server.host.publications.count());
+        }
+        try client.host.releaseSession(client.pair.a);
+        try server.host.releaseSession(client.pair.b);
+        try server.drain(&backend);
+    }
+}

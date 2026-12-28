@@ -184,6 +184,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         const policy = &owner.collection.?;
         if (failure) |err| {
             policy.turn = .blocked;
+            try owner.store.pauseCollection();
             return err;
         }
         if (owner.store.metadata.collection.phase == .idle) policy.baseline = owner.store.metadata.record_bytes;
@@ -229,18 +230,30 @@ pub const Collection = struct {
     }
 };
 
-pub fn collectAfter(owner: *h.Attachment, growth_bytes: u64, work_limit: usize) !void {
+pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) !void {
     try owner.topLevel();
-    if (growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
+    if (baseline_bytes > owner.store.metadata.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
     if (owner.collection != null) return error.Busy;
-    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = owner.store.metadata.record_bytes };
+    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = baseline_bytes };
 }
 
 pub fn collectDue(owner: *h.Attachment) !bool {
     const policy = if (owner.collection) |*value| value else return false;
     const store = owner.store;
     if (store.phase != .idle or !policy.due(store)) return false;
-    if (policy.turn != .after_write and owner.hasForegroundWork()) return false;
+    // A half spent holder journal outranks the wait for a quiet turn: only a
+    // batch retires it, and a full one refuses every reader.
+    if (policy.turn != .after_write and !store.collectionPressed()) {
+        if (owner.hasStorageWork()) return false;
+        // Neither a forwarded call nor a parked observation promises a
+        // future storage wake. The observation already released its working
+        // set to admit concurrent reads. Its portrait stays pinned.
+        if (owner.pending_bytes != 0) for (owner.operations) |*op| {
+            if (op.phase == .free or (op.phase == .forwarded and op.forwarded.poll() == .pending)) continue;
+            if (op.snapshot_revision == store.metadata.revision and op.concurrentRead() != null) continue;
+            return false;
+        };
+    }
     policy.turn = .idle;
     const ticket = store.prepareCollection(policy.work) catch |err| {
         policy.turn = .blocked;
