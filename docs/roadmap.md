@@ -88,17 +88,22 @@ A review or an external requirement can still block a small change.
     refusal. Record the setup and completed run beside the
     [cleartext result](https://glowcap.org/performance/#live-sessions)
     ([plan to plan](planning/plan-to-plan.md)).
+10. **Give room back under pressure.** Charge every byte in memory and
+    storage to a payer with a promised share. A full system gives back
+    cache, moves records to the storage below and holds queued work before
+    it ends anything live. See the
+    [pressure plan](planning/resource-pressure.md).
 
 ### Product and interface changes
 
-10. **Integrate Rooms content and access.** Deliver the shared access editor
+11. **Integrate Rooms content and access.** Deliver the shared access editor
     with recursive rooms, directory access, branching conversations and
     reorganization. Start with the policy catalog and room-owned grants.
     The [Rooms plan](planning/rooms.md) and
     [interaction contract](planning/rooms-design.md) define acceptance.
     Preserve the [session](rooms/session.md) and
     [committed effect](rooms/session-effects.md) guarantees.
-11. **Prove interface generation.** Generate clients and server checks from
+12. **Prove interface generation.** Generate clients and server checks from
     one canonical Syrup description covering capabilities, promises,
     ownership and retained mutations. Compare authoring options and their
     costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig
