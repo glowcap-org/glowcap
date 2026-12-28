@@ -93,6 +93,7 @@ pub const Attachment = struct {
     reads: []?Loading,
     retirements: []?Retirement,
     discovery: ?*Discovery = null,
+    collection: ?storage.Collection = null,
     writing: ?Writing = null,
     runner: actors.Ref,
     sequence: u64 = 0,
@@ -261,11 +262,17 @@ pub const Attachment = struct {
     pub const awaitsRecovery = storage.awaitsRecovery;
     pub const recoveryBatch = storage.recoveryBatch;
     pub const resolve = storage.resolve;
+    pub const collectAfter = storage.collectAfter;
     pub const submit = storage.submit;
 
     /// Work still owned by this attachment, including cold discovery after
     /// its last caller leaves. Shutdown must deliver every submitted completion.
     pub fn hasPendingWork(self: *const Attachment) bool {
+        if (self.collection) |policy| if (policy.due(self.store)) return true;
+        return self.hasForegroundWork();
+    }
+
+    pub fn hasForegroundWork(self: *const Attachment) bool {
         if (self.pending_bytes != 0 or self.writing != null) return true;
         for (self.reads) |read| if (read != null) return true;
         for (self.retirements) |retirement| if (retirement != null) return true;

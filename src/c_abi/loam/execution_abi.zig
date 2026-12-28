@@ -66,6 +66,24 @@ pub fn glowcap_loam_store_collect_plan(raw: ?*c.GlowcapLoamStore, work_limit: us
     execution.collectPlan(owner, work_limit, &kv) catch |err| return refusal.code(err);
     return shared.GLOWCAP_OK;
 }
+/// Committed record bytes, excluding indexes, collection work and engine pages.
+pub fn glowcap_loam_store_record_bytes(raw: ?*c.GlowcapLoamStore, out_bytes: ?*u64) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const out = out_bytes orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    out.* = 0;
+    const owner = owners.store(raw) catch |err| return refusal.code(err);
+    out.* = owner.value.metadata.record_bytes;
+    return shared.GLOWCAP_OK;
+}
+
+/// Opt into bounded collection through the attachment's ordinary write worker.
+pub fn glowcap_loam_collect_after(raw: ?*c.GlowcapLoamAttachment, growth_bytes: u64, work_limit: usize) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const owner = attached.attachment(raw) catch |err| return refusal.code(err);
+    owner.value.collectAfter(growth_bytes, work_limit) catch |err| return refusal.code(err);
+    return shared.GLOWCAP_OK;
+}
+
 /// Report with 1 that a collection cycle is in progress, and 0 when none is.
 pub fn glowcap_loam_store_collecting(raw: ?*c.GlowcapLoamStore, out_collecting: ?*u32) callconv(.c) i32 {
     shared.lastErrorClear();
