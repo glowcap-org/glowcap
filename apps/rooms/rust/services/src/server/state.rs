@@ -72,6 +72,18 @@ struct Connection {
 	handoff_locator: Option<Locator>,
 }
 
+/// What answers one held operator ask: the revision told.
+pub type Wake = tokio::sync::oneshot::Sender<u64>;
+
+/// Answer every ask a word woke.
+pub fn wake(woken: rooms_application::server::operations::operator::revision::Woken<Wake>) {
+	for waiter in woken.waiters {
+		// tolerant: an ask that gave up as the word came is answered that
+		// nothing moved, and asks again holding the revision it still has.
+		let _ = waiter.send(woken.revision);
+	}
+}
+
 /// One accepted session as an operator inventory reads it.
 pub(super) struct SessionFace {
 	pub id: String,
@@ -101,9 +113,14 @@ pub(super) struct State {
 	/// A cell, because every report writes it and reports come from shared
 	/// borrows.
 	pub journal: RefCell<Journal>,
-	/// The operator's revision and watchers, moved by every change an
-	/// inventory reads. A cell for the same reason as the journal.
-	pub operator: RefCell<Revision<u64, Ref>>,
+	/// The operator's revision and the asks held until it moves, moved by
+	/// every change an inventory reads. A cell for the same reason as the
+	/// journal.
+	pub operator: RefCell<Revision<u64, Wake>>,
+	/// The answer of each held operator ask. Every task ends within
+	/// `HOLD_MS`, the revision bounds how many are held, and the serving
+	/// loop and the next ask join those that ended.
+	pub operator_asks: tokio::task::JoinSet<()>,
 	/// Rooms other directories publish here.
 	pub foreign: Foreign<u64, Ref>,
 	/// What each pending publication's lease waits on, by publication id.
@@ -164,6 +181,7 @@ impl State {
 			boot_listener: None,
 			journal: RefCell::new(Journal::default()),
 			operator: RefCell::new(Revision::default()),
+			operator_asks: tokio::task::JoinSet::new(),
 			foreign: Foreign::default(),
 			peering_ready: BTreeMap::new(),
 			connections: BTreeMap::new(),
@@ -323,9 +341,7 @@ impl State {
 		let rooms = self.rooms.connection_closed(connection);
 		self.forget_foreign_from(connection);
 		self.connections.remove(&connection);
-		if let Some(observer) = self.operator.borrow_mut().unwatch(connection) {
-			drop(observer);
-		}
+		self.operator.borrow_mut().closed(connection);
 		self.apply(effects);
 		self.apply_rooms(rooms);
 	}
@@ -366,31 +382,11 @@ impl State {
 		self.changed();
 	}
 	/// Something an operator inventory reads changed: the revision moves,
-	/// and every watcher hears it unless a hold is coalescing the word.
+	/// and every held ask it passed is answered unless a hold is coalescing
+	/// the word.
 	pub fn changed(&self) {
-		let announce = self.operator.borrow_mut().note();
-		if let Some(announce) = announce {
-			self.announce_revision(announce.0);
-		}
-	}
-	pub fn announce_revision(&self, revision: u64) {
-		let watchers: Vec<(u64, Ref)> = self
-			.operator
-			.borrow()
-			.watchers()
-			.map(|(connection, observer)| (connection, observer.clone()))
-			.collect();
-		for (connection, observer) in watchers {
-			let Some(held) = self.connections.get(&connection) else {
-				continue;
-			};
-			// tolerant: a watcher whose word cannot be queued is withdrawn
-			// when its connection ends; reporting it here would move the
-			// revision again and announce again, without end.
-			let _ = held
-				.session
-				.tell(&observer, "changed", &[Argument::Integer(revision as i64)]);
-		}
+		let woken = self.operator.borrow_mut().note();
+		wake(woken);
 	}
 	pub fn reporter(&self) -> Report {
 		self.report.clone()
@@ -536,7 +532,10 @@ impl State {
 		for connection in effects.presence {
 			self.state_presence(connection);
 		}
-		self.changed();
+		// A verb that only said something left every operator list as it was.
+		if effects.roster {
+			self.changed();
+		}
 	}
 	/// State this connection's room presence on the live trace, or withdraw
 	/// the claim when it holds none. A claim, not identity: a viewer only

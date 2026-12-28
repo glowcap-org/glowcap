@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { removeCapability, takeCapability } from "./capability_set.ts";
 import { fail } from "../support/fail.ts";
 import { fillSettled } from "./harness.ts";
+import { joinAs } from "../support/join.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { titleAboutDirectory } from "../../lib/text/conversation.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
@@ -55,6 +56,17 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await tab.waitForSelector("#opsBtn");
 	await tab.click("#opsBtn");
 	await tab.waitForFunction(() => location.pathname === "/ops/operator");
+	// The lists follow their directory with no press: a member who arrives is
+	// on the peer sessions list, and off it again once gone.
+	const browser = tab.context().browser();
+	if (browser === null) fail("the operator proof has no browser to bring a second member in");
+	const arrival = await joinAs(browser, Number(new URL(tab.url()).port), "live-proof");
+	const arrived = tab.locator("#operatorSessions .entry-name", { hasText: "live-proof" });
+	await arrived.waitFor({ timeout: 20_000 })
+		.catch(() => fail("a member who arrived never reached the open operator lists"));
+	await arrival.context().close();
+	await arrived.waitFor({ state: "detached", timeout: 30_000 })
+		.catch(() => fail("a member who left stayed on the open operator lists"));
 	await tab.locator("#operatorReferences .ops-kind-head button").first().click();
 	await tab.click("#operatorSweepAsk-references");
 	await tab.locator("#operatorSweepGo-references").waitFor({ timeout: 10_000 });

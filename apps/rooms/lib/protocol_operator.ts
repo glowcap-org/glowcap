@@ -40,9 +40,9 @@ export const REVOKE_STEWARD = "revokeSteward";
  * session ids or durable room names, never diagnostic display strings. */
 export const OPERATOR_SNAPSHOT = "operatorSnapshot";
 export const OPERATOR_RETIRE_MATCHING = "operatorRetireMatching";
-export const OPERATOR_WATCH = "watch";
-export const OPERATOR_UNWATCH = "unwatch";
-export const OPERATOR_CHANGED = "changed";
+/** Answers the inventory revision once it has moved past the one the
+ * caller holds, or nothing after the wait the operator keeps an ask. */
+export const OPERATOR_CHANGED_SINCE = "operatorChangedSince";
 export const REVOKE_ROOM_LINK = "revokeRoomLink";
 /** Release a managed public room's registered name and retire its entry,
  * moderator, and manager authority together. Current memberships remain until

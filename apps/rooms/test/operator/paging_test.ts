@@ -23,6 +23,7 @@ const each = <T>(value: T): Record<OperatorCategory, T> => ({
 function inventory(read: number, held: number): RoomsOperatorState {
 	return {
 		selection: "s",
+		revision: "1",
 		stewardships: [],
 		links: [],
 		registrations: [],

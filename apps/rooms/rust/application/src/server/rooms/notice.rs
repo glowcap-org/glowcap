@@ -141,6 +141,11 @@ pub struct Effects<C, R> {
 	/// gone, or a room taken out from under its members. The adapter states
 	/// each one's presence for whoever watches the live trace.
 	pub presence: Vec<C>,
+	/// Whether a room, its name or listing, or a member's seat, name or
+	/// away word may have changed. False only for a verb that says
+	/// something and leaves all of those standing, so whoever lists rooms
+	/// and members has nothing to read again.
+	pub roster: bool,
 }
 impl<C, R> Default for Effects<C, R> {
 	fn default() -> Self {
@@ -149,6 +154,17 @@ impl<C, R> Default for Effects<C, R> {
 			tells: Vec::new(),
 			events: Vec::new(),
 			presence: Vec::new(),
+			roster: true,
+		}
+	}
+}
+impl<C, R> Effects<C, R> {
+	/// The effects of a verb that only says something: a line, a receipt,
+	/// a typing word or a profile.
+	pub(super) fn said() -> Self {
+		Self {
+			roster: false,
+			..Self::default()
 		}
 	}
 }

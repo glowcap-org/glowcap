@@ -307,6 +307,27 @@ impl<D: Deadline> OperationsReader<D> {
 		))
 		.map_err(|e| loam::refusal(e.to_string()))?)
 	}
+	/// The revision the operator lists moved to past `since`, or none when
+	/// they stood for as long as the operator holds an ask.
+	pub async fn operator_changed_since(&self, since: u64) -> Result<Option<u64>, Error> {
+		if self.kind.is_some() {
+			return Err(loam::refusal("not an operator interface").into());
+		}
+		let since = i64::try_from(since).map_err(|_| loam::refusal("invalid operator revision"))?;
+		match self
+			.call(
+				rooms_application::server::operations::operator::verbs::CHANGED_SINCE,
+				&[since.into()],
+			)
+			.await?
+		{
+			Argument::Void => Ok(None),
+			Argument::Integer(moved) => u64::try_from(moved)
+				.map(Some)
+				.map_err(|_| loam::refusal("invalid operator revision").into()),
+			_ => Err(loam::refusal("invalid operator revision").into()),
+		}
+	}
 	pub async fn operator_page(
 		&self,
 		category: Category,

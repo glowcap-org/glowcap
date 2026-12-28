@@ -5,7 +5,6 @@ import { invariant } from "../../../../lib/invariant.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
-import type { Committed } from "./committed.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { ManagedActions } from "./actions.ts";
 import type { RoomsOperationsController } from "../../controller/session.ts";
@@ -23,7 +22,7 @@ import type { Coordinate, WorkspaceSnapshot } from "./model.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedOperationsReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { operationCommand, operationHolding, operationSelection } from "./operations_selection.ts";
+import { operationCommand, operationHolding, operationSelection, retireConnection } from "./operations_selection.ts";
 import { mayHaveCommitted } from "./operation.ts";
 import { OPS_CATALOG } from "../../ops/catalog.ts";
 import { managedOpsBundle } from "./operations_bundle.ts";
@@ -31,6 +30,7 @@ import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
 import { inspectCapability } from "../../application.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { createOperatorActivity } from "../operator_activity.ts";
+import { followOperatorLists } from "./operator_live.ts";
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
  * each answer loads. Keyed exhaustively: a new snapshot capability without a
@@ -67,22 +67,6 @@ export type OperationsSession =
 /** How a pane read reaches the workspace: `request` waits for the link as a
  * first send does, and `requestNow` never waits, for a press that has sent. */
 type Reach = ManagedRoomsSession["request"];
-
-/** A connection's selection ends with the act on it. The retire is the act's
- * own finish, so a loss runs it again over the next link, which reads the
- * selection first: one already gone sends nothing, and a retire that went
- * through on the lost link loses to the session's revision fence if it was
- * sent twice. A selection the session could not be read for stays, and the
- * next act on that connection finds and uses it. */
-async function retireConnection(after: Committed, handle: Coordinate): Promise<void> {
-	const retired = await after.readOr<WorkspaceSnapshot | null>(null, (reads) => reads.candidateNow());
-	if (retired == null) return;
-	const held = retired.intent.operations ?? [];
-	const remaining = held.filter((entry) => entry.handle.key !== handle.key || entry.handle.role !== handle.role);
-	if (remaining.length === held.length) return;
-	retired.intent.operations = remaining;
-	await after.replace(retired);
-}
 
 /** The lists an operator read asks for. */
 type OperatorAsk = Pick<RoomsOperatorState, "search" | "referenceKind"> & { selection: string | null };
@@ -223,12 +207,17 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		kind: OperatorReferenceKind | null,
 		reach: Reach,
 		answered: boolean,
+		wanted = () => true,
 	): Promise<void> {
 		const row = selected(cap);
 		const selection = operationSelection(session.current?.intent, cap);
 		const request = (refreshes.get(cap) ?? 0) + 1;
 		refreshes.set(cap, request);
-		const current = () => refreshApplies(cap, request, selection);
+		// A sweep owns the lists from its start, so a read begun before one
+		// keeps nothing once it runs.
+		const swept = operatorActivity.snapshot().sweeping;
+		const current = () =>
+			refreshApplies(cap, request, selection) && (swept || !operatorActivity.snapshot().sweeping) && wanted();
 		if (cap === "operator") asking = { selection, search: query, referenceKind: kind };
 		try {
 			await readInventory(cap, row, selection, current, query, kind, reach);
@@ -303,9 +292,29 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 				moreAsked.clear();
 				deferredOperatorRefresh = false;
 				store.setRoomsOperator(projection, lists);
+				live.arm();
 			},
 		});
 	}
+	const live = followOperatorLists({
+		held: () => visibleOperatorFilter()?.revision ?? null,
+		changedSince: (revision) => read("operator", (reader) => reader.operatorChangedSince(revision)),
+		// No reader asked for this read. It starts only while no read or sweep
+		// runs, never holds one back, and keeps nothing once a read or sweep
+		// starts or the lists stop being followed. Its refusal is a notice.
+		reread: async () => {
+			const shown = visibleOperatorFilter();
+			const { sweeping, reading } = operatorActivity.snapshot();
+			if (shown == null || sweeping || reading) return;
+			const reach: Reach = (call) => session.request(call);
+			await readShown("operator", shown.search, shown.referenceKind, reach, true, live.followed)
+				.catch((error: unknown) => {
+					if (!session.linkTells(error)) {
+						store.noteTrouble(projection, OPS_CATALOG.operator.label, refusalText(error));
+					}
+				});
+		},
+	});
 	/** The next page of one of `state`'s lists, as the directory answers it. */
 	function rawPage(
 		state: RoomsOperatorState,
@@ -501,6 +510,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		releaseOperatorReference: (id) => operator("releaseReference", [id]),
 		clearOperatorTrouble: () => operator("clearTrouble"),
 		resetOperatorScope: (scope) => operator("reset", [scope]),
+		followOperator: live.open,
 		searchOperator: (selection, query, kind) => {
 			const current = operationSelection(session.current?.intent, "operator");
 			return current != null && current !== selection

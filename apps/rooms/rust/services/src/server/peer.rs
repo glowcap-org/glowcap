@@ -296,6 +296,9 @@ impl Peer {
 					Some(ended) = joined(&state, |state| &mut state.introductions.tasks), if !state.borrow().introductions.tasks.is_empty() => {
 						if let Err(join) = ended { report(Notice::Partner(PartnerNotice::TaskFailed(join))); }
 					}
+					Some(ended) = joined(&state, |state| &mut state.operator_asks), if !state.borrow().operator_asks.is_empty() => {
+						if let Err(join) = ended { report(Notice::Partner(PartnerNotice::TaskFailed(join))); }
+					}
 					Some(ended) = tasks.join_next(), if !tasks.is_empty() => {
 						if let Err(join) = ended {
 							report(Notice::Partner(PartnerNotice::TaskFailed(join)));
@@ -362,6 +365,12 @@ impl Peer {
 		}
 		// Every connection has closed, which ended each held introduction.
 		while let Some(ended) = joined(&state, |state| &mut state.introductions.tasks).await {
+			if let Err(join) = ended {
+				report(Notice::Partner(PartnerNotice::TaskFailed(join)));
+			}
+		}
+		// It also dropped each held operator ask, which ended its answer.
+		while let Some(ended) = joined(&state, |state| &mut state.operator_asks).await {
 			if let Err(join) = ended {
 				report(Notice::Partner(PartnerNotice::TaskFailed(join)));
 			}
