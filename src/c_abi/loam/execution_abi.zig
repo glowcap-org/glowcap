@@ -84,6 +84,14 @@ pub fn glowcap_loam_collect_after(raw: ?*c.GlowcapLoamAttachment, baseline_bytes
     return shared.GLOWCAP_OK;
 }
 
+/// Stop the collection `glowcap_loam_collect_after` scheduled.
+pub fn glowcap_loam_collect_stop(raw: ?*c.GlowcapLoamAttachment) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const owner = attached.attachment(raw) catch |err| return refusal.code(err);
+    owner.value.collectStop() catch |err| return refusal.code(err);
+    return shared.GLOWCAP_OK;
+}
+
 /// Report with 1 that a collection cycle is in progress, and 0 when none is.
 pub fn glowcap_loam_store_collecting(raw: ?*c.GlowcapLoamStore, out_collecting: ?*u32) callconv(.c) i32 {
     shared.lastErrorClear();

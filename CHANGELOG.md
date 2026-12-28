@@ -185,6 +185,7 @@ Releases before 0.1.10 are in the
 - A refused collection batch or a detached scheduler no longer leaves Loam recording new readers for a collection nobody is running. A waiting viewer or forwarded call can stay connected while collection runs.
 - A Rooms session service whose startup collection fails now prints the cause, starts, and collects while it runs. Before, it stopped, and a supervisor restarted it into the same failure. It also prints a line when that collection begins.
 - A Rooms session service prints each failure its background work recorded, such as a refused collection batch. Before, nothing read them.
+- Closing a Loam attachment stops its collection after the batch in flight. Before, close ran the whole remaining cycle, which on a large store could outlast a service's stop timeout. `Attachment::stop_collecting()` and `glowcap_loam_collect_stop` stop it without closing.
 - Loam records no readers while it erases an interrupted collection, and runs the next batch without waiting for a quiet turn once half its room for recorded readers is used. Before, a long erase or a busy attachment could use all of it, and every later read was refused. A write's caller now hears its answer before the collection batch that follows it.
 
 - Refreshing the Rooms Operator page keeps every row you loaded with **Load more**.

@@ -317,6 +317,14 @@ impl Attachment {
 		owner.host.kick_committed();
 		Ok(())
 	}
+	/// Send no further collection batch. One already with the worker finishes.
+	/// [`Attachment::close`] stops collection itself.
+	pub fn stop_collecting(&self) -> Result<()> {
+		let owner = self.inner()?;
+		owner.host.guard_handle()?;
+		// SAFETY: The open attachment holds its handle for this synchronous configuration call.
+		check(unsafe { ffi::glowcap_loam_collect_stop(owner.raw.get()) })
+	}
 	fn inner(&self) -> Result<&Rc<AttachmentInner>> {
 		self.inner
 			.as_ref()
@@ -347,6 +355,12 @@ impl Attachment {
 		#[cfg(target_arch = "wasm32")]
 		while owner.active_restores.get() != 0 {
 			owner.restores_changed.notified().await;
+		}
+		// A cycle over a large store is minutes of batches. Close finishes
+		// the one in flight and leaves the rest to the next opening.
+		if !owner.raw.get().is_null() {
+			// SAFETY: The handle is non-null and this owner releases it only in `try_close` below.
+			check(unsafe { ffi::glowcap_loam_collect_stop(owner.raw.get()) })?;
 		}
 		// A reply may arrive before the task driving its physical work retires.
 		// Join that owner rather than racing its final portable completion.

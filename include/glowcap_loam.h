@@ -291,7 +291,7 @@ typedef int32_t (*GlowcapLoamKvFn)(void *, uint32_t, const uint8_t *, size_t, co
 #define GLOWCAP_LOAM_METADATA_SIZE 142
 #define GLOWCAP_LOAM_MAX_KEY_BYTES 35
 #define GLOWCAP_LOAM_MAX_URI_BYTES 4096
-#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 18428322312208946125
+#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 15885337199602908375
 /* Construct a portable Store from exclusively claimed encoded metadata. Schema descriptors are copied. Inputs borrow for this call; out_store owns one release. No backend is opened. */
 int32_t glowcap_loam_store_new(const uint8_t *metadata, size_t metadata_len, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamStore **out_store);
 /* Construct a portable Store using the Context allocator for every Store and attachment allocation. The Context and its allocator callbacks outlive the Store and all its borrows. Metadata and schema rules match store_new. */
@@ -413,6 +413,8 @@ int32_t glowcap_loam_store_collect_plan(GlowcapLoamStore *raw, size_t work_limit
 int32_t glowcap_loam_store_record_bytes(GlowcapLoamStore *raw, uint64_t *out_bytes);
 /* Collect after growth_bytes of committed record growth above baseline_bytes or the last completed cycle. Use zero to count existing records. The baseline cannot exceed current record bytes. Growth and work limits must be positive. Advance emits bounded write work through the ordinary worker. A refused step reports its cause on completion and waits for another write before retrying. */
 int32_t glowcap_loam_collect_after(GlowcapLoamAttachment *raw, uint64_t baseline_bytes, uint64_t growth_bytes, size_t work_limit);
+/* Stop the collection collect_after scheduled. A batch already emitted finishes, and no further one is emitted. An unfinished cycle restarts from the current holders under the next collector. After the attachment has no write in flight, collect_after may schedule again. Stopping an attachment that schedules none succeeds. */
+int32_t glowcap_loam_collect_stop(GlowcapLoamAttachment *raw);
 /* Report 1 when a collection cycle is in progress and 0 when none is. */
 int32_t glowcap_loam_store_collecting(GlowcapLoamStore *raw, uint32_t *out_collecting);
 /* After the startup transaction retires, report 0=completed plan, 1=known abort, 2=indeterminate write. Recovery refuses indeterminate or aborted outcomes and preserves its barrier. Only successful installation permits exposing provisional resource names. */
