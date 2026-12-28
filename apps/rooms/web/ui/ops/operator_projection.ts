@@ -52,7 +52,9 @@ export const MAX_OPERATOR_ROWS = 256 * MAX_OPERATOR_PAGE;
 
 /** Whether the rows of `category` agree with their count: a list at its end
  * holds every row, and one that goes on holds fewer. Pages read on either
- * side of a row coming or going fail this once the list ends. */
+ * side of the directory gaining or losing rows fail this once the list ends.
+ * One row going as another comes passes, and the list is then as old as its
+ * first page until the next read. */
 export function operatorListWhole(state: RoomsOperatorState, category: OperatorCategory): boolean {
 	const held = state[category].length;
 	return state.next[category] == null ? held === state.totals[category] : held < state.totals[category];

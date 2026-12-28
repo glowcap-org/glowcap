@@ -28,11 +28,10 @@ import {
 const OPERATOR_READS = 3;
 
 /** Reads the lists `query` and `kind` answer, each on to the depth wanted,
- * and hands them to `keep`. Pages read on either side of a row coming or
- * going leave a list whose rows and count disagree, and that read starts
- * again. A directory that never stands still that long is refused, with the
- * lists shown left as they were. A read that no longer owns the lists keeps
- * nothing. */
+ * and hands them to `keep`. A read whose pages leave a list's rows and count
+ * disagreeing starts again. A directory that never stands still that long is
+ * refused, with the lists shown left as they were. A read that no longer
+ * owns the lists keeps nothing. */
 export async function readOperatorLists(
 	selection: string | null,
 	query: string,
@@ -81,11 +80,13 @@ export async function readOperatorLists(
 
 /** Shows the next page of `category` after `shown`, unless the list is at
  * its end or its bound. The page continues the list whatever changed, but the
- * rows above it are as old as their read. So a list whose rows and count
- * then disagree is read again to this depth. When a reread replaced the
- * lists under the page, the search still wanted is read again one page
- * deeper, and a reread that takes over reads that deep too. A newer search owns the lists instead. A refused reread
- * answered the press, so its page is not asked for again. */
+ * rows above it are as old as their read. A page that would leave the
+ * list's rows and count disagreeing is not shown: the list is read again to
+ * that depth instead. When a reread replaced the lists under the page, the
+ * search still wanted is read again one page deeper, and a reread that takes
+ * over reads that deep too. A newer search owns the lists instead. A refused
+ * reread answered the press and leaves the rows as they were, so its page is
+ * not asked for again. */
 export async function loadOperatorMore(
 	shown: RoomsOperatorState,
 	category: OperatorCategory,
@@ -104,11 +105,10 @@ export async function loadOperatorMore(
 	const page = parseOperatorPage(category, await directory.page());
 	const held = directory.shown() === shown;
 	const longer = appendOperatorPage(shown, page);
-	if (held) directory.keep(longer);
-	if (held && operatorListWhole(longer, category)) return;
+	if (held && operatorListWhole(longer, category)) return directory.keep(longer);
 	const wanted = directory.wanted();
 	if (wanted?.search !== shown.search || wanted.referenceKind !== shown.referenceKind) return;
-	if (!held) asked.set(category, shown[category].length + 1);
+	asked.set(category, shown[category].length + 1);
 	try {
 		await directory.reread();
 	} catch (error) {

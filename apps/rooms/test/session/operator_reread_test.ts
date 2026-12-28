@@ -115,6 +115,20 @@ Deno.test("a list that ends holding a row that left is read again, so its rows a
 	assertEquals([shown().totals.trouble, shown().next.trouble, dir.pages], [5, null, 3]);
 });
 
+Deno.test("a last page that disagrees with its rows is not shown when the reread after it is refused", async () => {
+	const { dir, operations, selection, shown, sources } = operator(6);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	assertEquals(await operations.loadMoreOperator("trouble"), "");
+	dir.left = 1;
+	// The press reads the last page, and every page of the reread is refused.
+	dir.after = () => {
+		dir.refusePages = true;
+	};
+	const refused = await operations.loadMoreOperator("trouble");
+	assert(refused.includes("page refused"), `the press answered ${JSON.stringify(refused)}`);
+	assertEquals([sources().length, shown().totals.trouble, shown().next.trouble != null], [4, 6, true]);
+});
+
 /** Loads every row of the directory `operator(held)` made. */
 async function loadAll(
 	{ operations, selection, shown }: Pick<ReturnType<typeof operator>, "operations" | "selection" | "shown">,
