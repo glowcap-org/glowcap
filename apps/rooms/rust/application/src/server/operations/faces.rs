@@ -244,15 +244,19 @@ mod tests {
 			.unwrap()
 			.expect("a record to drop");
 		assert!(stewardship_rows(&rooms, &forgotten, link).is_empty());
-		assert_eq!(
-			forgotten.manager_generation("~00000000000000000000000000000001"),
-			2,
-			"the counter stays"
-		);
+		let again = forgotten
+			.remembered("~00000000000000000000000000000001", false, true, None)
+			.unwrap()
+			.expect("a manager to issue");
 		assert!(
-			forgotten.with_room_forgotten("garden").unwrap().is_none(),
-			"a tombstone alone is nothing to forget"
+			again.manager_generation("~00000000000000000000000000000001") > 2,
+			"a forgotten room's manager link is never minted again"
 		);
+		let cleared = forgotten
+			.with_room_forgotten("garden")
+			.unwrap()
+			.expect("counters to drop");
+		assert!(cleared.document().revoked_rooms.as_slice().is_empty());
 	}
 
 	#[test]

@@ -69,6 +69,9 @@ pub struct Authority {
 	/// generation is above it, so no link entrance, steward, or manager
 	/// issued before a factory reset reads as current after one.
 	floor: u64,
+	/// Where a name with no row starts once any name was released. See
+	/// `Document::fresh_generation`.
+	fresh: Option<u64>,
 	stewards: BTreeMap<String, Issue>,
 	managers: BTreeMap<String, Issue>,
 	managed: BTreeMap<String, Managed>,
@@ -122,6 +125,7 @@ impl Authority {
 			revoked: BTreeMap::new(),
 			generations: BTreeMap::new(),
 			floor: document.generation_floor.map_or(0, SafeInteger::get),
+			fresh: document.fresh_generation.map(SafeInteger::get),
 			stewards: BTreeMap::new(),
 			managers: BTreeMap::new(),
 			managed: BTreeMap::new(),
@@ -198,6 +202,7 @@ impl Authority {
 			room_link_secret: Hex(self.secret),
 			// A positive integer has no zero, so a floor of zero is absent.
 			generation_floor: SafeInteger::new(self.floor),
+			fresh_generation: self.fresh.map(positive),
 			linked_rooms: List(self.linked.values().map(|name| durable(name)).collect()),
 			revoked_rooms: List(self.revoked.values().map(|name| durable(name)).collect()),
 			room_link_generations: List(
@@ -251,6 +256,11 @@ impl Authority {
 			.map_err(|error| Refusal::plain(format!("rooms state change is invalid: {error}")))?;
 		next.reindex_publications();
 		Ok(next)
+	}
+	/// The generation below every one this server may still issue to a name
+	/// that holds no row.
+	fn unissued(&self) -> u64 {
+		self.fresh.unwrap_or(self.floor)
 	}
 	fn file_managed(&mut self, room: Managed) {
 		let key = fold(&room.id);

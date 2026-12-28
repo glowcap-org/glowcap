@@ -73,6 +73,11 @@ pub struct Document {
 	/// moves it above every generation it clears. Absent is zero.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub generation_floor: Option<SafeInteger<true>>,
+	/// The generation a name starts from once any name was released. It is
+	/// above the floor and above every generation a released name carried, so
+	/// a released name comes back as a new one. Absent is the floor.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub fresh_generation: Option<SafeInteger<true>>,
 	pub linked_rooms: List<DurableName, MAX_ROOM_LINKS>,
 	pub revoked_rooms: List<DurableName, MAX_ROOM_LINKS>,
 	pub room_link_generations: List<Generation, MAX_ROOM_LINKS>,
@@ -145,6 +150,7 @@ impl Document {
 			identity_seed: Hex(identity_seed),
 			room_link_secret: Hex(room_link_secret),
 			generation_floor: None,
+			fresh_generation: None,
 			linked_rooms: List(Vec::new()),
 			revoked_rooms: List(Vec::new()),
 			room_link_generations: List(Vec::new()),
@@ -202,10 +208,13 @@ impl Document {
 		}
 		let floor = self.generation_floor.map_or(0, SafeInteger::get);
 		let issues = self.stewards.0.iter().chain(&self.managers.0);
-		let mut issued = (self.room_link_generations.0.iter().map(|row| row.generation))
+		let issued = (self.room_link_generations.0.iter().map(|row| row.generation))
 			.chain(issues.map(|row| row.generation))
 			.chain(self.managed_rooms.0.iter().map(|room| room.generation));
-		if issued.any(|generation| generation.get() <= floor) {
+		if issued
+			.chain(self.fresh_generation)
+			.any(|generation| generation.get() <= floor)
+		{
 			return Err(Error::Relations);
 		}
 		let mut linked = BTreeSet::new();
