@@ -443,6 +443,23 @@ fn sources(
 	Ok(view(state, &journal, connection)?.sources(category, &|link, name| state.held_link(link, name, None)))
 }
 
+/// Resolve only the references the caller named. A missing row and a
+/// protected registration (present without an act) have different outcomes.
+fn reference_acts(
+	state: &State,
+	caller: u64,
+	selected: impl Fn(&str) -> bool,
+) -> Result<impl Iterator<Item = (String, Option<operator::inventory::Act>)>, String> {
+	let journal = state.journal.borrow();
+	Ok(view(state, &journal, caller)?
+		.references(selected)
+		.into_iter()
+		.filter_map(|source| match source.row {
+			rows::Row::Reference { id, .. } => Some((id, source.retire)),
+			_ => None,
+		}))
+}
+
 fn page_of(
 	view: &View<'_, u64, glowcap::Ref>,
 	state: &State,

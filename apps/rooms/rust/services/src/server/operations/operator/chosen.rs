@@ -1,7 +1,7 @@
 //! Retiring the rows an operator chose, a batch at a time.
 use super::{
 	super::document::Store, Category, ForgetAsk, RetireError, Shared, Value, acts, batch, forgettable, history,
-	link_as_shown, prepare_forget, retire_forgotten, rows, sources, verbs,
+	link_as_shown, prepare_forget, reference_acts, retire_forgotten, verbs,
 };
 use crate::server::authority;
 use glowcap::Argument;
@@ -9,7 +9,11 @@ use rooms_application::{
 	failure::{Failure, FailureCode},
 	server::operations::operator::{Chosen, inventory::Act, read_chosen},
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{
+	cell::Cell,
+	collections::{HashMap, HashSet},
+	rc::Rc,
+};
 
 /// Answer how many rows went, how many were not tried, and why the first one
 /// stayed. A row that went before its act counts as gone, since that is what
@@ -22,7 +26,16 @@ pub(super) fn retire(shared: &Shared, caller: u64, values: &[Value<'_>]) -> Resu
 		Box::pin(async move {
 			let _notices = batch::Notices::hold(&shared);
 			let mut references = match category {
-				Category::References => references(&shared, caller)?,
+				Category::References => {
+					let ids: HashSet<_> = chosen
+						.iter()
+						.filter_map(|row| match row {
+							Chosen::Reference(id) => Some(id.as_str()),
+							_ => None,
+						})
+						.collect();
+					reference_acts(&shared.borrow(), caller, |id| ids.contains(id))?.collect()
+				}
 				_ => HashMap::new(),
 			};
 			let (mut retired, mut left) = (0, chosen.len() as i64);
@@ -62,18 +75,6 @@ fn gone(reason: &str) -> bool {
 			FailureCode::AlreadyGone | FailureCode::NoSuchRoom | FailureCode::RoomRetired
 		)
 	})
-}
-
-/// The act of every retained reference, read once for the batch. The
-/// operator's own has none.
-fn references(shared: &Shared, caller: u64) -> Result<HashMap<String, Option<Act>>, String> {
-	Ok(sources(&shared.borrow(), caller, Category::References)?
-		.into_iter()
-		.filter_map(|source| match source.row {
-			rows::Row::Reference { id, .. } => Some((id, source.retire)),
-			_ => None,
-		})
-		.collect())
 }
 
 async fn act(

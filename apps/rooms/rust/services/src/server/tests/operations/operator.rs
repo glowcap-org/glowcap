@@ -502,10 +502,13 @@ async fn operator() {
 		.await
 		.contains("this operator's own")
 	);
-	// Ticked, the operator's own name stays. A reference that went first counts
-	// as gone.
+	// A protected registration is still present. Treating it as missing
+	// would falsely report that the operator released their own name.
+	let own_reference = pages["references"].1.iter().find(|row| boolean(row, 6)).unwrap();
+	let own_reference = text(own_reference, 0);
 	for (category, rows, retired) in [
 		("registrations", format!(r#"[["op","{own_session}"]]"#), 0),
+		("references", format!(r#"[["{own_reference}"]]"#), 0),
 		("references", r#"[["gone"],["gone too"]]"#.to_string(), 2),
 	] {
 		let args = [Argument::String(category.into()), Argument::String(rows)];

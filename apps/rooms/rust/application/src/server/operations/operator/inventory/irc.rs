@@ -60,35 +60,6 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 						},
 					});
 				}
-				Category::References => {
-					for member in bridge.members.iter().rev() {
-						let reference = alloc::format!("ref-irc-{id}-{}", member.id);
-						out.push(Source {
-							key: reference_key(ReferenceKind::Membership, name, &member.nick, &reference),
-							text: search_text(&[
-								&reference,
-								"membership",
-								"IRC room membership",
-								name,
-								&member.nick,
-								"membership inbox",
-							]),
-							row: Row::Reference {
-								id: reference,
-								kind: ReferenceKind::Membership,
-								owner: "IRC room membership",
-								room: name.clone(),
-								member: member.nick.clone(),
-								detail: "membership inbox".into(),
-								you: false,
-							},
-							retire: Some(Act::EndIrcMembership {
-								publication: id.clone(),
-								membership: member.id,
-							}),
-						});
-					}
-				}
 				_ => {}
 			}
 		}

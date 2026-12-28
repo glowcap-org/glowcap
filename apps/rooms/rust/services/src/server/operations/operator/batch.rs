@@ -2,7 +2,7 @@
 //! The operations worker owns the batch even after its caller disconnects.
 use super::{super::document::Store, Category, ResetScope, RetireError, Shared, Value, acts, irc, sources};
 use glowcap::Argument;
-use rooms_application::server::operations::operator::{inventory::Act, page, read_retire, rows, verbs};
+use rooms_application::server::operations::operator::{inventory::Act, page, read_retire, verbs};
 use std::{future::Future, pin::Pin};
 
 pub(super) struct Notices(Shared);
@@ -126,12 +126,10 @@ pub(super) fn release_reference(shared: &Shared, caller: u64, id: String) -> Res
 	let shared = shared.clone();
 	state.operations.later(&state, verbs::RELEASE_REFERENCE, move |store| {
 		Box::pin(async move {
-			let act = sources(&shared.borrow(), caller, Category::References)?
-				.into_iter()
-				.find(|source| matches!(&source.row, rows::Row::Reference { id: held, .. } if *held == id))
-				.ok_or_else(|| acts::gone("that retained reference is no longer present"))?
-				.retire
-				.ok_or("that nickname is this operator's own")?;
+			let (_, act) = super::reference_acts(&shared.borrow(), caller, |held| held == id)?
+				.next()
+				.ok_or_else(|| acts::gone("that retained reference is no longer present"))?;
+			let act = act.ok_or("that nickname is this operator's own")?;
 			acts::prepare(&shared, &store, caller, act).await?;
 			Ok(Argument::Void)
 		})

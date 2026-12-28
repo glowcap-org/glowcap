@@ -272,7 +272,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					},
 				}))
 				.collect(),
-			Category::References => self.references(),
+			Category::References => return self.references(|_| true),
 			Category::Trouble => self
 				.journal
 				.rows()
@@ -294,7 +294,9 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 	/// The retained references, children before their owners, so one act
 	/// removes exactly the row it names rather than cascading. A page keeps
 	/// that order between kinds, and sorts one kind by room and member.
-	fn references(&self) -> Vec<Source<Row, Act>> {
+	/// Test the id before building the row, search text or action. A release
+	/// needs only the chosen references, even in a large directory.
+	pub fn references(&self, selected: impl Fn(&str) -> bool) -> Vec<Source<Row, Act>> {
 		let mut out = Vec::new();
 		let mut push = |kind: ReferenceKind,
 		                id: String,
@@ -321,9 +323,13 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 		};
 		for room in self.rooms.live() {
 			for member in room.members.iter().rev() {
+				let id = format!("ref-m{}", member.membership.raw());
+				if !selected(&id) {
+					continue;
+				}
 				push(
 					ReferenceKind::Membership,
-					format!("ref-m{}", member.membership.raw()),
+					id,
 					"room membership",
 					room.name.to_string(),
 					member.nick.to_string(),
@@ -345,9 +351,13 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					"pending foreign publication",
 				)
 			};
+			let id = format!("{prefix}{}", foreign.id);
+			if !selected(&id) {
+				continue;
+			}
 			push(
 				kind,
-				format!("{prefix}{}", foreign.id),
+				id,
 				owner,
 				foreign.name.clone(),
 				String::new(),
@@ -356,9 +366,13 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			);
 		}
 		for exchange in self.directory.exchanges() {
+			let id = format!("ref-x{}", exchange.id);
+			if !selected(&id) {
+				continue;
+			}
 			push(
 				ReferenceKind::SignalExchange,
-				format!("ref-x{}", exchange.id),
+				id,
 				"signaling exchange",
 				String::new(),
 				self.session_id(exchange.originator).unwrap_or("").to_string(),
@@ -373,10 +387,14 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			.collect();
 		for registration in &registrations {
 			for peer in &registration.offered {
+				let id = format!("ref-o{}-{peer}", registration.id);
+				if !selected(&id) {
+					continue;
+				}
 				let named = ids.get(peer.as_str()).copied().unwrap_or("departed registration");
 				push(
 					ReferenceKind::OfferedInbox,
-					format!("ref-o{}-{peer}", registration.id),
+					id,
 					"directory registration",
 					String::new(),
 					registration.nick.clone(),
@@ -388,9 +406,13 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				);
 			}
 			if registration.signaling {
+				let id = format!("ref-s{}", registration.id);
+				if !selected(&id) {
+					continue;
+				}
 				push(
 					ReferenceKind::Signaling,
-					format!("ref-s{}", registration.id),
+					id,
 					"directory registration",
 					String::new(),
 					registration.nick.clone(),
@@ -400,9 +422,13 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			}
 		}
 		for registration in &registrations {
+			let id = format!("ref-r{}", registration.id);
+			if !selected(&id) {
+				continue;
+			}
 			push(
 				ReferenceKind::Registration,
-				format!("ref-r{}", registration.id),
+				id,
 				"directory registration",
 				String::new(),
 				registration.nick.clone(),
@@ -410,6 +436,27 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				// The caller's own name stays, as its Registration row says.
 				(registration.connection != self.caller).then(|| Act::RevokeRegistration(registration.nick.clone())),
 			);
+		}
+		for bridge in &self.irc {
+			let publication = &bridge.stewardship.name;
+			for member in bridge.members.iter().rev() {
+				let id = format!("ref-irc-{publication}-{}", member.id);
+				if !selected(&id) {
+					continue;
+				}
+				push(
+					ReferenceKind::Membership,
+					id,
+					"IRC room membership",
+					bridge.stewardship.label.clone(),
+					member.nick.clone(),
+					"membership inbox".into(),
+					Some(Act::EndIrcMembership {
+						publication: publication.clone(),
+						membership: member.id,
+					}),
+				);
+			}
 		}
 		out
 	}
