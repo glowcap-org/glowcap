@@ -363,9 +363,7 @@ pub mod verbs {
 	pub const RETIRE_MATCHING: &str = "operatorRetireMatching";
 	pub const PREVIEW_FORGET_ROOMS: &str = "operatorPreviewForgetRooms";
 	pub const FORGET_MATCHING_ROOMS: &str = "operatorForgetMatchingRooms";
-	pub const WATCH: &str = "watch";
-	pub const UNWATCH: &str = "unwatch";
-	pub const CHANGED: &str = "changed";
+	pub const CHANGED_SINCE: &str = "operatorChangedSince";
 	pub const REVOKE_ROOM_AUTHORITY: &str = "revokeRoomAuthority";
 	pub const REVOKE_NICK: &str = "revokeNick";
 	pub const DISCONNECT_SESSION: &str = "disconnectSession";

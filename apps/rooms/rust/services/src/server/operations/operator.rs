@@ -1,6 +1,6 @@
 //! The Rooms operator capability: the inventories under one revision, the
 //! search that cuts them, the acts each row offers, the stewardship verbs,
-//! and the watch that tells a holder when anything moved. The policy in
+//! and the held ask that answers when anything moved. The policy in
 //! `rooms_application::server::operations::operator` decides. This reads the
 //! live state into it and performs what it names.
 mod acts;
@@ -36,7 +36,7 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 		let session = current_session()
 			.map_err(|e| e.to_string())?
 			.ok_or("the Rooms operator is reachable only over a session")?;
-		if verb != verbs::WATCH && super::carries_capability(args) {
+		if super::carries_capability(args) {
 			return Err(format!("Rooms operator {verb} does not take capability arguments"));
 		}
 		let connection = shared.borrow_mut().admit(session.borrowed());
@@ -48,18 +48,7 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 			verbs::RETIRE_MATCHING => batch::retire_matching(&shared, connection, &values),
 			verbs::PREVIEW_FORGET_ROOMS => forget_matching::preview(&shared.borrow(), &values),
 			verbs::FORGET_MATCHING_ROOMS => forget_matching::execute(&shared, &values),
-			verbs::WATCH => watch(&shared, connection, &session, args),
-			verbs::UNWATCH => {
-				if !args.is_empty() {
-					return Err("unwatch takes no arguments".into());
-				}
-				let state = shared.borrow();
-				let withdrawn = state.operator.borrow_mut().unwatch(connection);
-				if let Some(observer) = withdrawn {
-					state.give_back(connection, observer);
-				}
-				Ok(Argument::Void)
-			}
+			verbs::CHANGED_SINCE => changed_since(&shared, connection, &values),
 			verbs::REVOKE_ROOM_LINK => {
 				let name = operator::one_text(&values, "revokeRoomLink takes one room name")?;
 				let state = shared.borrow();
@@ -426,30 +415,54 @@ fn snapshot(shared: &Shared, connection: u64, values: &[Value<'_>]) -> Result<Ar
 	}
 }
 
-/// Admit a watcher: it hears the current revision at once, and every move
-/// after. A word that cannot be queued during admission ends it.
-fn watch(shared: &Shared, connection: u64, session: &Session, args: &[Argument]) -> Result<Argument, String> {
-	let [Argument::Reference(observer)] = args else {
-		return Err("watch takes one callback capability".into());
+/// Answer the revision once the lists move past the one the caller holds.
+/// An ask nothing passes within `HOLD_MS` is answered with nothing, so the
+/// caller asks again and no answer outlives the bound it waits.
+fn changed_since(shared: &Shared, connection: u64, values: &[Value<'_>]) -> Result<Argument, String> {
+	use rooms_application::room::ArgumentView;
+	let [since] = values else {
+		return Err(format!("{} takes the revision its caller holds", verbs::CHANGED_SINCE));
 	};
-	let state = shared.borrow();
-	let replaced = state
-		.operator
-		.borrow_mut()
-		.watch(connection, observer.clone())
-		.inspect_err(|_| state.give_back(connection, observer.clone()))?;
-	if let Some(replaced) = replaced {
-		state.give_back(connection, replaced);
+	let since = since
+		.integer()
+		.and_then(|n| u64::try_from(n).ok())
+		.ok_or_else(|| format!("{} takes the revision its caller holds", verbs::CHANGED_SINCE))?;
+	let mut state = shared.borrow_mut();
+	if let Some(revision) = state.operator.borrow().moved(since) {
+		return Ok(Argument::Integer(revision as i64));
 	}
-	let revision = state.operator.borrow().current();
-	if session
-		.tell(observer, verbs::CHANGED, &[Argument::Integer(revision as i64)])
-		.is_err()
-	{
-		if let Some(observer) = state.operator.borrow_mut().unwatch(connection) {
-			state.give_back(connection, observer);
+	let (wake, woken) = tokio::sync::oneshot::channel();
+	let ask = state.operator.borrow_mut().wait(connection, since, wake)?;
+	let held = shared.clone();
+	let answer = super::super::answer::deferred(&state, verbs::CHANGED_SINCE, async move {
+		let hold = std::time::Duration::from_millis(operator::revision::HOLD_MS);
+		Ok(match tokio::time::timeout(hold, woken).await {
+			Ok(Ok(revision)) => Argument::Integer(revision as i64),
+			// The connection ended, and this answer has nobody to reach.
+			Ok(Err(_)) => Argument::Void,
+			Err(_) => {
+				drop(held.borrow().operator.borrow_mut().give_up(ask));
+				Argument::Void
+			}
+		})
+	});
+	match answer {
+		Ok(answer) => {
+			// The serving loop joins these when something else wakes it, so
+			// each ask first takes the answers that have ended.
+			while let Some(ended) = state.operator_asks.try_join_next() {
+				if let Err(join) = ended {
+					(state.reporter())(crate::server::Notice::Partner(
+						rooms_platform::serving::PartnerNotice::TaskFailed(join),
+					));
+				}
+			}
+			state.operator_asks.spawn_local(answer);
+			Ok(Argument::Void)
 		}
-		return Err("the Rooms operator watch ended during admission".into());
+		Err(refused) => {
+			drop(state.operator.borrow_mut().give_up(ask));
+			Err(refused)
+		}
 	}
-	Ok(Argument::Integer(revision as i64))
 }

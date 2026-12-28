@@ -229,6 +229,9 @@ export interface RoomsOperationsController {
 	/** Null once the directory has the request. */
 	requestDeployment(input: string): Promise<DeploymentFailure | null>;
 	loadMoreOperator(category: OperatorCategory): Promise<string>;
+	/** Keeps the operator lists as their directory has them until the answer
+	 * is called. The pane that draws them holds this while it is up. */
+	followOperator(): () => void;
 	/** Read every inventory again through one search, empty for all of them. */
 	searchOperator(selection: string, query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;
 	/** Dispatch a row action only for the selection that drew that row. */

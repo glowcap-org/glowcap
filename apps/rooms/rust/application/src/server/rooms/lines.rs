@@ -77,7 +77,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			line.posted = Some(line.shown.text.as_str().into());
 		}
 		line.shown = shown.clone();
-		let mut effects = Effects::default();
+		let mut effects = Effects::said();
 		let mut mutation = super::Mutation::default();
 		if let (Some(history), Some(token)) = (self.history.as_mut(), kept) {
 			let persist: Option<Persist> = match kind {

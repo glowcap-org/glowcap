@@ -1,18 +1,15 @@
 // The client side of the Rooms operator capability.
 
-import { type Ref, retainCleanupFailures, type Session } from "@glowcap/runtime";
+import type { Ref, Session } from "@glowcap/runtime";
 import { ask } from "./ask.ts";
-import { errorMessage } from "./error_message.ts";
 import { takeOperationsCap } from "./operations.ts";
 import { MAX_OPERATOR_PAGE, MAX_OPERATOR_QUERY, MAX_OPERATOR_RETIRE_BATCH } from "./limits.ts";
 import {
 	GIVE_MANAGER,
 	GIVE_STEWARD,
-	OPERATOR_CHANGED,
+	OPERATOR_CHANGED_SINCE,
 	OPERATOR_RETIRE_MATCHING,
 	OPERATOR_SNAPSHOT,
-	OPERATOR_UNWATCH,
-	OPERATOR_WATCH,
 	REVOKE_STEWARD,
 } from "./protocol_operator.ts";
 import {
@@ -31,8 +28,6 @@ export {
 	revokeRoomAuthority,
 	revokeRoomLink,
 } from "./operator_mutations.ts";
-import { cleanupSettledBySessionClose } from "./capability_cleanup.ts";
-import { releaseUnclaimedCapabilityArguments } from "./argument_custody.ts";
 
 export { type OperatorCategory, type OperatorReferenceKind, type OperatorResetScope } from "./operator_vocabulary.ts";
 
@@ -198,46 +193,22 @@ export async function snapshotOperator(
 	};
 }
 
-/** Subscribe one operator holder to monotonic inventory revisions. The returned
- * stop action removes the server watcher before the caller releases the cap. */
-export async function subscribeOperator(
-	session: Session,
-	cap: Ref,
-	changed: (revision: bigint) => void,
-): Promise<() => void> {
-	const observer = session.spawn((verb, args) => {
-		releaseUnclaimedCapabilityArguments(
-			session,
-			args,
-			"the Rooms operator observer could not return an unexpected capability",
-		);
-		if (verb !== OPERATOR_CHANGED || args.length !== 1 || typeof args[0] !== "bigint" || args[0] < 0n) {
-			throw new Error("the Rooms operator sent an invalid revision notification");
-		}
-		changed(args[0]);
-		return null;
-	});
-	try {
-		const raw = await ask(session, cap, OPERATOR_WATCH, [observer], "the Rooms operator did not accept watching");
-		if (typeof raw !== "bigint" || raw < 0n) {
-			throw new Error("the Rooms operator answered an invalid watch revision");
-		}
-		session.release(observer);
-		let stopped = false;
-		return () => {
-			if (stopped) return;
-			stopped = true;
-			void ask(session, cap, OPERATOR_UNWATCH, [], "the Rooms operator did not stop watching").catch((error) => {
-				if (cleanupSettledBySessionClose(error)) return;
-				console.error(
-					`Rooms operator watcher cleanup failed: ${errorMessage(error)}`,
-				);
-			});
-		};
-	} catch (error) {
-		await retainCleanupFailures(error, [() => session.release(observer)]);
-		throw error;
+/** The revision the operator's lists moved to past `since`, or null when
+ * they stood for as long as the operator holds an ask. A holder follows the
+ * lists by reading them and asking again from the revision that read shows. */
+export async function operatorChangedSince(session: Session, cap: Ref, since: bigint): Promise<bigint | null> {
+	const raw = await ask(
+		session,
+		cap,
+		OPERATOR_CHANGED_SINCE,
+		[since],
+		"the Rooms operator did not say whether its lists moved",
+	);
+	if (raw === null) return null;
+	if (typeof raw !== "bigint" || raw < 0n) {
+		throw new Error("the Rooms operator answered an invalid revision");
 	}
+	return raw;
 }
 
 /** Fetch the operator capability and take its first inventory. */

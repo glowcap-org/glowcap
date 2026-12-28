@@ -34,6 +34,8 @@ export interface OperatorActs {
 	readonly locked: boolean;
 	/** Whether a row's act is in flight. */
 	readonly busy: (key: string) => boolean;
+	/** Whether a row's question is open. */
+	readonly asking: boolean;
 	/** The refusal a row's act met, drawn where the act was pressed. */
 	refusal(key: string): ReactNode;
 	/** The quiet button that opens a row's question, held while it is open and
@@ -129,6 +131,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 	const acts: OperatorActs = {
 		locked: sweeping,
 		busy: (key) => busy.has(key),
+		asking: confirming !== null,
 		refusal,
 		dismiss: (keys) => {
 			for (const key of keys) if (running.current.has(key)) putAway.current.add(key);

@@ -1,7 +1,8 @@
 // Custody intent owns possession. Loaded inventory is only a pane's last answer.
 import type { OpsHeld } from "../../ops/capabilities.ts";
 import type { OperationsCapability } from "../../application_data.ts";
-import type { Coordinate, WorkspaceIntent } from "./model.ts";
+import type { Committed } from "./committed.ts";
+import type { Coordinate, WorkspaceIntent, WorkspaceSnapshot } from "./model.ts";
 
 export const operationKind = (cap: OperationsCapability): string => cap === "irc" ? "ircGateway" : cap;
 
@@ -43,4 +44,20 @@ export function operationsHeld(intent?: WorkspaceIntent): OpsHeld {
 		peering: operationHolding(intent, "peering") != null,
 		trace: operationHolding(intent, "trace") != null,
 	};
+}
+
+/** A connection's selection ends with the act on it. The retire is the act's
+ * own finish, so a loss runs it again over the next link, which reads the
+ * selection first: one already gone sends nothing, and a retire that went
+ * through on the lost link loses to the session's revision fence if it was
+ * sent twice. A selection the session could not be read for stays, and the
+ * next act on that connection finds and uses it. */
+export async function retireConnection(after: Committed, handle: Coordinate): Promise<void> {
+	const retired = await after.readOr<WorkspaceSnapshot | null>(null, (reads) => reads.candidateNow());
+	if (retired == null) return;
+	const held = retired.intent.operations ?? [];
+	const remaining = held.filter((entry) => entry.handle.key !== handle.key || entry.handle.role !== handle.role);
+	if (remaining.length === held.length) return;
+	retired.intent.operations = remaining;
+	await after.replace(retired);
 }

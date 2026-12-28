@@ -39,10 +39,13 @@ import { Input } from "../Input.tsx";
 const settleMs = 220;
 
 export function OperatorSearch(
-	{ selection, search, referenceKind, onSettled }: {
+	{ selection, search, referenceKind, lists, onSettled }: {
 		selection: string;
 		search: string;
 		referenceKind: OperatorReferenceKind | null;
+		/** The lists shown. New ones for the search last asked for answer it,
+		 * whoever read them, so its refusal goes. */
+		lists: object;
 		/** Whether the box shows the search the rows answer. Only this leaves
 		 * the box, so typing redraws the box and not every list under it. */
 		onSettled(settled: boolean): void;
@@ -93,6 +96,9 @@ export function OperatorSearch(
 			if (moved) setTyped(search);
 		}
 	}, [selection, search, referenceKind]);
+	useEffect(() => {
+		if (search === asked.current.search && referenceKind === asked.current.referenceKind) setWhy("");
+	}, [lists, search, referenceKind]);
 	useEffect(() => {
 		if (sweeping || held || typed === asked.current.search) return;
 		const timer = setTimeout(() => {

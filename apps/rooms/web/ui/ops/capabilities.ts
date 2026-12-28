@@ -100,6 +100,9 @@ export interface StewardshipView extends Omit<StewardshipRow, "steward" | "manag
 export interface RoomsOperatorState {
 	/** The operator selection that returned this inventory. */
 	readonly selection: string;
+	/** The directory's revision when the read of these lists began. A change
+	 * to any of them moves the directory past it. */
+	readonly revision: string;
 	readonly stewardships: readonly StewardshipView[];
 	readonly links: readonly OperatorLinkRow[];
 	readonly registrations: readonly OperatorRegistrationRow[];

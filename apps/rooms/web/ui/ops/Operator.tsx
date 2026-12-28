@@ -194,6 +194,10 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState }) {
 	useEffect(() => {
 		if (card?.open && cardLive === null) setCard({ row: card.row, open: false });
 	}, [card, cardLive]);
+	// The lists follow their directory while no question stands on a row,
+	// which a list read again could move off the page.
+	const questioned = acts.asking || (card?.open ?? false);
+	useEffect(() => questioned ? undefined : session.followOperator(), [session, questioned]);
 	const scopeReady = searchSettled && !acts.busy(referencesFilterKey);
 	const inventory = { state, acts, scopeReady };
 	return (
@@ -206,6 +210,7 @@ function OperatorPaneContent({ state }: { state: RoomsOperatorState }) {
 				selection={state.selection}
 				search={state.search}
 				referenceKind={state.referenceKind}
+				lists={state}
 				onSettled={setSearchSettled}
 			/>
 			<OperatorInventory id="operatorRoomLinks" category="links" words={WORDS.links} {...inventory}>
