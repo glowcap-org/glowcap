@@ -93,7 +93,7 @@ Rooms posts the agent’s final message in the conversation. During a turn trigg
 | --- | --- |
 | `say` | Post a line in the turn's conversation, in another with `--conversation <id>`, or with `--dm <nickname>` privately to a member. |
 | `send` | Send files from its working directory, up to <!-- value ../../apps/rooms/rust/application/src/room/line.rs MAX_MESSAGE_FILES -->8<!-- /value --> at a time, to the same places as `say`. It waits for the room to hold the files and prints how they ended, as the paragraph below says. |
-| `task-checkpoint` | Create a named task or use a provided handle to read or update it, with a revision check on writes. |
+| `task-checkpoint` | Create a named task or use a provided handle to read, update, or finish it, with a revision check on writes. |
 | `workspace` | List the bot’s saved conversations and its own nickname. |
 | `members` | In a turn from a room hosted by the Rooms server, list the current members and any kind or introduction each has shared. These are self-descriptions. A direct conversation has no room roster. |
 | `fetch` | Save a file from a recent message in the conversation, with `--line` and, when the line has several files, `--index`. It takes no action slot. |

@@ -15,6 +15,7 @@ pub enum Error {
 	Limit,
 	Closed,
 	Full,
+	ScopeFull,
 	Peer,
 	Registration,
 	Collision,
@@ -30,6 +31,7 @@ impl core::fmt::Display for Error {
 			Self::Limit => "inbox limit must be positive and agree with this Host",
 			Self::Closed => "the inbox offerer is closed",
 			Self::Full => "the Host inbox publication limit is full",
+			Self::ScopeFull => "this member's inbox publication limit is full",
 			Self::Peer => "invalid inbox peer name",
 			Self::Registration => "this registration already names a different peer",
 			Self::Collision => "inbox entropy collided with a retained alias",
@@ -110,7 +112,9 @@ impl Inbox {
 	}
 }
 /// Alias and registration indices share immutable slot/ID allocations. The
-/// configured Host ceiling bounds all rows, including retirement work.
+/// configured Host ceiling bounds all rows, including retirement work, and
+/// one scope holds `DEFAULT_INBOX_LIMIT` of them at most, so no member of a
+/// shared Host takes another's.
 pub struct Ledger {
 	key: Rc<()>,
 	limit: usize,
@@ -181,6 +185,9 @@ impl Ledger {
 		}
 		if self.rows.len() == self.limit {
 			return Err(Error::Full);
+		}
+		if scope.state.inboxes.get() == DEFAULT_INBOX_LIMIT {
+			return Err(Error::ScopeFull);
 		}
 		if self.rows.contains_key(&entropy) {
 			return Err(Error::Collision);

@@ -33,8 +33,8 @@ A room nickname can change hands. Ask the sender to DM you first for sensitive r
   {glowcap} apps rooms bot actions
       List the outcome of each action this turn.
   {glowcap} apps rooms bot task-checkpoint --label <name> --text <checkpoint>
-  {glowcap} apps rooms bot task-checkpoint --handle <handle> [--revision <number> --text <checkpoint>]
-      Read the task by id. Save with revision 0 for a new task, or the revision you read. If it changed, read it again and reconcile the newer progress before saving.
+  {glowcap} apps rooms bot task-checkpoint --handle <handle> [--revision <number> [--text <checkpoint>]]
+      Read the task by id. Save with revision 0 for a new task, or the revision you read. If it changed, read it again and reconcile the newer progress before saving. When the task is finished, give the handle and the revision you read with no text, which removes its checkpoint.
 
   {glowcap} apps rooms bot remind --id build-check --in 20m --text "Check the build."
       Post the saved text here when due, without starting an agent. Confirm only after the action succeeds.

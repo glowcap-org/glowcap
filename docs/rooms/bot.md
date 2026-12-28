@@ -294,9 +294,9 @@ Ask the bot to save a shareable task by name, such as “Save this as the releas
 
 Anyone who has the handle and can ask the bot to work can use it to read and update the task. Share a handle with the people who should have that access. A handle shown in a room is available to its readers. The bot checks for the handle in a message the turn is answering. Replacing the bot's Rooms link makes checkpoints saved under the previous link unavailable.
 
-The agent creates a task with `task-checkpoint --label <name> --text <checkpoint>` and gets the handle at revision 1. It reads with `task-checkpoint --handle <handle>` and adds `--revision <number> --text <checkpoint>` to update. The revision must match the last read so competing edits can be reconciled. Retrying the same creation in the same turn returns its original handle.
+The agent creates a task with `task-checkpoint --label <name> --text <checkpoint>` and gets the handle at revision 1. It reads with `task-checkpoint --handle <handle>` and adds `--revision <number> --text <checkpoint>` to update. The revision must match the last read so competing edits can be reconciled. A handle and revision with no text remove the checkpoint of a finished task. Retrying the same creation in the same turn returns its original handle.
 
-Each checkpoint can hold up to 4,096 bytes of text. The bot stores them in a 1 MiB table at `task-checkpoints/handles.json` under the bot's state directory. The operator and a provider with filesystem access to that directory can read the table. The handle check applies to the `task-checkpoint` command. To remove completed tasks when the table fills, stop the bot, back up that file, and remove their handles from its JSON object before restarting.
+Each checkpoint can hold up to 4,096 bytes of text. The bot stores them in a 1 MiB table at `task-checkpoints/handles.json` under the bot's state directory. The operator and a provider with filesystem access to that directory can read the table. The handle check applies to the `task-checkpoint` command. A checkpoint saved under a link the bot no longer holds cannot be finished by the agent. To remove those, stop the bot, back up that file, and remove their handles from its JSON object before restarting.
 
 ### Background commands
 

@@ -55,13 +55,57 @@ impl Conversations {
 			next.0.remove(&oldest);
 			gone.push(oldest);
 		}
-		for conversation in &gone {
+		self.release(store, sessions, next, &gone)
+	}
+
+	/// Let one conversation go whatever the bound says, because the bot is
+	/// leaving it.
+	pub fn let_go(
+		&mut self,
+		store: &Store,
+		sessions: &mut HarnessSessions,
+		conversation: &ConversationId,
+	) -> Result<(), Error> {
+		let mut next = self.clone();
+		next.0.remove(conversation);
+		self.release(store, sessions, next, std::slice::from_ref(conversation))
+	}
+
+	/// Remove what the bot kept for `gone`, then take `next` as what is kept.
+	fn release(
+		&mut self,
+		store: &Store,
+		sessions: &mut HarnessSessions,
+		next: Self,
+		gone: &[ConversationId],
+	) -> Result<(), Error> {
+		for conversation in gone {
 			store.forget_conversation(conversation)?;
 		}
-		sessions.forget_all(store, &gone)?;
+		sessions.forget_all(store, gone)?;
 		store.write(FILE, &next.0)?;
 		*self = next;
 		Ok(())
+	}
+
+	/// The conversations of `among` this holds no time for.
+	pub fn unheard<'a>(&self, among: impl Iterator<Item = &'a ConversationId>) -> BTreeSet<ConversationId> {
+		among
+			.filter(|conversation| !self.0.contains_key(*conversation))
+			.cloned()
+			.collect()
+	}
+
+	/// Of `among`, the conversation heard from longest ago, one never heard
+	/// from before any other, and never one in `in_use`.
+	pub fn longest_quiet<'a>(
+		&self,
+		among: impl Iterator<Item = &'a ConversationId>,
+		in_use: &BTreeSet<ConversationId>,
+	) -> Option<&'a ConversationId> {
+		among
+			.filter(|conversation| !in_use.contains(*conversation))
+			.min_by_key(|conversation| self.0.get(*conversation).map_or(0, |last| last.saturating_add(1)))
 	}
 
 	#[cfg(test)]
@@ -123,6 +167,38 @@ mod tests {
 			"Saved while c1 was kept\n",
 			"letting a conversation go touched the home"
 		);
+	}
+
+	#[test]
+	fn the_longest_quiet_conversation_not_in_use_is_let_go_alone() {
+		let dir = Scratch::create("bot-conversations-quiet");
+		let store = Store::open(&dir).unwrap();
+		let mut sessions = HarnessSessions::default();
+		let mut kept = Conversations::default();
+		let none = BTreeSet::new();
+		for name in ["old", "mid", "new"] {
+			kept.heard(&store, &mut sessions, &none, &ids(&[name.into()])).unwrap();
+			store.workdir(name).unwrap();
+		}
+		let all = ids(&["old".into(), "mid".into(), "new".into(), "unheard".into()]);
+		let quiet = |in_use: &[&str]| {
+			let in_use = in_use.iter().map(|name| ConversationId::new(*name)).collect();
+			kept.longest_quiet(all.iter(), &in_use).map(ConversationId::as_str)
+		};
+		assert_eq!(quiet(&[]), Some("unheard"));
+		assert_eq!(quiet(&["unheard"]), Some("old"));
+		assert_eq!(quiet(&["unheard", "old"]), Some("mid"));
+		assert_eq!(quiet(&["unheard", "old", "mid", "new"]), None);
+
+		let old = ConversationId::new("old");
+		kept.let_go(&store, &mut sessions, &old).unwrap();
+		assert!(!kept.kept(&old) && !store.root().join("work/old").exists());
+		assert!(kept.kept(&ConversationId::new("mid")) && store.root().join("work/mid").exists());
+		assert_eq!(Conversations::load(&store).unwrap(), kept);
+		// One the bot kept nothing for is let go the same way.
+		kept.let_go(&store, &mut sessions, &ConversationId::new("unheard"))
+			.unwrap();
+		assert_eq!(kept.0.len(), 2);
 	}
 
 	#[test]

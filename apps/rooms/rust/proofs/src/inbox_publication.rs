@@ -139,6 +139,22 @@ pub fn run() {
 		ledger.published(&inbox).unwrap();
 	}
 	assert_eq!(ledger.held(), total);
+	// One member's scope is full while the Host has room for the others.
+	let mut shared = Ledger::new(total).unwrap();
+	let (crowded, other) = (shared.scope().unwrap(), shared.scope().unwrap());
+	for index in 0..default {
+		let mut entropy = [1; 32];
+		entropy[..8].copy_from_slice(&(index as u64).to_le_bytes());
+		shared.reserve(&crowded, "alice", &id(index), entropy).unwrap();
+	}
+	assert!(matches!(
+		shared.reserve(&crowded, "alice", &id(default), [254; 32]),
+		Err(Error::ScopeFull)
+	));
+	assert_eq!(shared.held(), default);
+	shared.reserve(&other, "alice", &id(default), [254; 32]).unwrap();
+	shared.forget(&crowded, &id(0)).unwrap();
+	shared.reserve(&crowded, "alice", &id(default), [253; 32]).unwrap();
 	assert!(matches!(
 		ledger.reserve(&scopes[0], "alice", &id(total), [255; 32]),
 		Err(Error::Full)
