@@ -144,6 +144,17 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		let mut committed_anchor = None;
 		for reopening in [false, true] {
 			let prepared = Prepared::open(&path).unwrap();
+			if reopening {
+				let stored_bytes = || {
+					let mut store = prepared.store(limits(), 32 * 1024 * 1024).unwrap();
+					let bytes = store.record_bytes().unwrap();
+					store.close().unwrap();
+					bytes
+				};
+				let before = stored_bytes();
+				prepared.reclaim(limits(), 32 * 1024 * 1024).await.unwrap();
+				assert!(stored_bytes() < before, "the replaced graph was reclaimed");
+			}
 			assert_eq!(prepared.seed(), seed);
 			let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
 			let mut session = prepared

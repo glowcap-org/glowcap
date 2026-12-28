@@ -46,7 +46,7 @@ mod revoked_receipts;
 mod supervision;
 mod sweeper;
 mod watching;
-pub use profile::{production_limits, reader_limits, storage_limits};
+pub use profile::{COLLECTION_GROWTH_BYTES, production_limits, reader_limits, storage_limits};
 pub use supervision::{DirectoryRegistrations, Membership};
 pub use watching::WorkspaceActivity;
 mod following;

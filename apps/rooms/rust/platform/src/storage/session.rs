@@ -6,11 +6,13 @@ use glowcap::{
 	Host, Result,
 	loam::{self, Limits, OpenMode, Sqlite, Store},
 };
-use rooms_runtime::session::managed::{Bootstrap, BootstrapOptions, Opened, schemas};
+use rooms_runtime::session::managed::{Bootstrap, BootstrapOptions, COLLECTION_GROWTH_BYTES, Opened, schemas};
 use std::{num::NonZeroUsize, path::Path, sync::Arc};
 
 const METADATA: &str = "rooms-bootstrap";
 const STORE: &str = "loam";
+const RECOVERY_RESERVE: usize = 8 * 1024 * 1024;
+const STARTUP_STEPS: usize = 4096;
 #[cfg(test)]
 mod tests;
 
@@ -160,6 +162,50 @@ impl Prepared {
 			limits,
 		)?)
 	}
+	/// A full file needs space for marks before the first deletion. Only
+	/// the collector gets this fixed allowance. The session reopens under
+	/// its normal ceiling and reuses the pages the sweep released.
+	async fn start_store(
+		&self,
+		limits: Limits,
+		capacity_bytes: usize,
+	) -> core::result::Result<Store, rooms_runtime::Error> {
+		let mut store = self.store(limits, capacity_bytes)?;
+		if self.bootstrap.anchor.is_none() || store.record_bytes()? < COLLECTION_GROWTH_BYTES {
+			return Ok(store);
+		}
+		store.close()?;
+		self.reclaim(limits, capacity_bytes).await?;
+		self.store(limits, capacity_bytes)
+	}
+
+	async fn reclaim(&self, limits: Limits, capacity_bytes: usize) -> core::result::Result<(), rooms_runtime::Error> {
+		// Keep exclusive custody even if the opening future is cancelled.
+		let directory = Arc::clone(&self.directory);
+		let identity = self.bootstrap.store_identity;
+		tokio::task::spawn_blocking(move || {
+			let engine = Sqlite {
+				path: directory.path().join(STORE),
+				identity,
+				mode: OpenMode::Open,
+				capacity_bytes: capacity_bytes
+					.checked_add(RECOVERY_RESERVE)
+					.ok_or_else(|| loam::refusal("session storage capacity overflow"))?,
+			};
+			let mut store = Store::open(engine, &schemas(), limits)?;
+			loop {
+				match store.collect(STARTUP_STEPS) {
+					Ok(true) => continue,
+					Ok(false) => return store.close(),
+					Err(error) => return Err(error.with_cleanup(store.close())),
+				}
+			}
+		})
+		.await
+		.map_err(rooms_runtime::Error::platform)??;
+		Ok(())
+	}
+
 	/// Opens the session's SQLite store under explicit physical and resident
 	/// budgets. A confirmed anchor cannot create a missing Store. Unknown open
 	/// outcomes are refused and keep the metadata for an exact next attempt.
@@ -170,7 +216,7 @@ impl Prepared {
 		capacity_bytes: usize,
 		live_capacity: u32,
 	) -> core::result::Result<Session, rooms_runtime::Error> {
-		let store = self.store(limits, capacity_bytes)?;
+		let store = self.start_store(limits, capacity_bytes).await?;
 		let directory = self.directory;
 		let opened = self
 			.bootstrap
