@@ -77,6 +77,10 @@ attachment stops collecting. New readers are no longer recorded for a cycle
 nobody is running. The next cycle clears any unfinished trace and starts
 from the current roots. Reopening the store also starts a fresh trace.
 
+A caller that steps a cycle by hand and attaches the Store before the cycle
+ends still has readers recorded for it. Finish the cycle first, or give the
+attachment its collection policy as soon as it exists.
+
 Clearing an unfinished trace deletes no record, so it records no readers.
 The batch after it records every holder that exists then. A running trace records each new reader until its next batch, up to
 `max_collection_roots`. Once half of that is used, an attachment sends the
