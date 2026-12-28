@@ -227,3 +227,66 @@ test "access observation linked viewers can disconnect more times than the regis
         try server.drain(&backend);
     }
 }
+
+test "access observation a full quota refuses another live viewer and retires only an abandoned one" {
+    const Client = @import("sharing_fixture.zig").Client;
+    const Capture = @import("description_fixture.zig").Capture;
+    const Fronts = @import("observation_fixture.zig").Fronts;
+    const capacity = loam.access.records.ObservationIndexRecord.capacity;
+    var backend = try loam.Volatile.init(h.a, h.f.store_id, 16 * 1024 * 1024);
+    defer backend.deinit();
+    var store = try loam.core.Store.init(h.a, try backend.open(), &schemas, h.limits);
+    defer store.deinit() catch unreachable;
+    const data = try h.seed(&store, &backend);
+    var server: h.Hosted = undefined;
+    try server.init(&store, &backend, data);
+    var scope = try loam.hosting.LiveScope.init(h.a, &server.host, &store, 16);
+    defer closeHosted(&server, &scope);
+    try scope.startHosted(server.attached, null);
+    try server.drain(&backend);
+    var memory = std.heap.ArenaAllocator.init(h.a);
+    defer memory.deinit();
+    var staying: Client = .{ .host = undefined, .pair = undefined, .parent = undefined };
+    try staying.init(&server);
+    defer staying.deinit();
+    var kept: Capture = .{ .arena = memory.allocator() };
+    const first: [16]u8 = @splat(200);
+    try staying.send(staying.parent, "mutate", &.{ .{ .integer = 1 }, .{ .string = "observe-linked" }, .{ .bytes = &first } }, &kept);
+    try server.drain(&backend);
+    try staying.pump();
+    const fronts = try Fronts.from(try kept.require());
+    var leaving: Client = .{ .host = undefined, .pair = undefined, .parent = undefined };
+    try leaving.join(&server, &staying, 0x64, "127.0.0.1:9732");
+    defer leaving.deinit();
+    for (1..capacity) |viewer| {
+        var answer: Capture = .{ .arena = memory.allocator() };
+        const identity: [16]u8 = @splat(@intCast(viewer));
+        try leaving.send(leaving.parent, "mutate", &.{ .{ .integer = @intCast(viewer + 1) }, .{ .string = "observe-linked" }, .{ .bytes = &identity } }, &answer);
+        try server.drain(&backend);
+        try leaving.pump();
+        _ = try Fronts.from(try answer.require());
+    }
+    // Every viewer's link is up, so none is retired for the next.
+    var full: h.Answer = .{};
+    const refused: [16]u8 = @splat(201);
+    try leaving.send(leaving.parent, "mutate", &.{ .{ .integer = @intCast(capacity + 1) }, .{ .string = "observe-linked" }, .{ .bytes = &refused } }, &full);
+    try server.drain(&backend);
+    try leaving.pump();
+    try std.testing.expectEqualStrings("ObservationCapacity", full.reason());
+    try leaving.host.releaseSession(leaving.pair.a);
+    try server.host.releaseSession(leaving.pair.b);
+    try server.drain(&backend);
+    try leaving.connect(&server);
+    var replaced: Capture = .{ .arena = memory.allocator() };
+    const next: [16]u8 = @splat(202);
+    try leaving.send(leaving.parent, "mutate", &.{ .{ .integer = @intCast(capacity + 1) }, .{ .string = "observe-linked" }, .{ .bytes = &next } }, &replaced);
+    try server.drain(&backend);
+    try leaving.pump();
+    _ = try Fronts.from(try replaced.require());
+    // The viewer whose link stayed up was not the one retired.
+    var polled: Capture = .{ .arena = memory.allocator() };
+    try staying.send(fronts.receiver, "poll", &.{}, &polled);
+    try server.drain(&backend);
+    try staying.pump();
+    _ = try polled.require();
+}

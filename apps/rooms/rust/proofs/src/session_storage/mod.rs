@@ -110,7 +110,7 @@ async fn exercise(store: &Store, resource: Resource, writing: bool) {
 			refuse_write(reply.as_i64().unwrap() as usize + 2);
 			let failure = client.send(&root, "mutate", &replacement).await.unwrap_err();
 			assert_eq!(failure.kind(), glowcap::ErrorKind::Broken);
-			assert_eq!(failure.message(), Some("WriteNotCommitted"));
+			assert_eq!(failure.message(), Some("StorageCapacity"));
 			assert_eq!(
 				client.send(&root, "mutation-sequence", &[]).await.unwrap().as_i64(),
 				Some(2)

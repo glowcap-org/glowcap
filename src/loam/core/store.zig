@@ -54,6 +54,24 @@ pub const Store = struct {
         staging_bytes: usize = 4 * 1024 * 1024,
         max_retentions: usize = 128,
         max_collection_roots: usize = 4096,
+
+        /// The most roots the batch that begins a trace can capture: every
+        /// retention, and every cached record with its strong edges. A
+        /// `max_collection_roots` below this can refuse that batch.
+        pub fn captureRoots(limits: Limits) error{InvalidLimits}!usize {
+            const edges = std.math.add(usize, limits.records.max_edges, 1) catch return error.InvalidLimits;
+            const cached = std.math.mul(usize, limits.cache_slots, edges) catch return error.InvalidLimits;
+            return std.math.add(usize, limits.max_retentions, cached) catch error.InvalidLimits;
+        }
+
+        /// These limits with a work list that takes the batch that begins a
+        /// trace and `window` more roots for readers that arrive while the
+        /// trace runs. The list grows only as it is used.
+        pub fn withCollectionWindow(limits: Limits, window: usize) error{InvalidLimits}!Limits {
+            var sized = limits;
+            sized.max_collection_roots = std.math.add(usize, try limits.captureRoots(), window) catch return error.InvalidLimits;
+            return sized;
+        }
     };
 
     /// Validate a Store configuration without opening or claiming a backend.
