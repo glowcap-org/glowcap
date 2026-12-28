@@ -77,6 +77,10 @@ attachment stops collecting. New readers are no longer recorded for a cycle
 nobody is running. The next cycle clears any unfinished trace and starts
 from the current roots. Reopening the store also starts a fresh trace.
 
+A caller that steps a cycle by hand and attaches the Store before the cycle
+ends still has readers recorded for it. Finish the cycle first, or give the
+attachment its collection policy as soon as it exists.
+
 Clearing an unfinished trace deletes no record, so it records no readers.
 The batch after it records every holder that exists then. A running trace records each new reader until its next batch, up to
 `max_collection_roots`. Once half of that is used, an attachment sends the
@@ -87,7 +91,11 @@ next batch without waiting for a quiet turn.
 Collection reuses one record-sized scratch buffer, plus a work list of at most
 `max_collection_roots` identifiers until the cycle finishes. If the work list
 has no room, the cycle's first batch or the new retention is refused before it
-takes effect.
+takes effect. `Store.Limits.captureRoots` is the most the first batch can
+need, and `Store.Limits.withCollectionWindow` sets the limit to that plus a
+window for readers that arrive while a trace runs. The C library uses it with
+the Store's default as the window, so a store opened through it never refuses
+a first batch for room.
 
 - Each tracing batch takes all queued marking work, and only a confirmed
   commit clears it. An abort or unknown outcome keeps it.

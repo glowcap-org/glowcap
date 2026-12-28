@@ -217,6 +217,18 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 0, 1));
     try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
     try std.testing.expectEqual(.idle, owner.value.phase);
+    // A write the database aborted for lack of room retires the same way,
+    // and recovery, which writes nothing, cannot report it.
+    try owner.value.begin();
+    const full = try owner.value.allocateId();
+    try owner.value.putCopying(.{ .id = full, .revision = 0, .schema = 7, .payload = "full", .edges = &.{} }, null);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
+    kv.clearWrites();
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_finish(store, 1, 3));
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_finish(store, 0, 4));
+    try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 0, 3));
+    try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
+    try std.testing.expectEqual(.idle, owner.value.phase);
 
     // A recovery that found nothing committed is not a write's result:
     // finishing it as a write is refused and leaves it for its own finish.

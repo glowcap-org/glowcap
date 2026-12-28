@@ -36,14 +36,16 @@ pub const Store = struct {
         var declarations: [128 + access.hosting.system_schemas.len]core.Schema = undefined;
         const configured = declarations[0 .. schemas.len + access.hosting.system_schemas.len];
         populateSchemas(schemas, configured);
-        try core.Store.validateConfiguration(configured, coreLimits(limits));
+        try core.Store.validateConfiguration(configured, try coreLimits(limits));
     }
     fn populateSchemas(schemas: []const c.GlowcapLoamSchema, declarations: []core.Schema) void {
         @memcpy(declarations[0..access.hosting.system_schemas.len], &access.hosting.system_schemas);
         for (schemas, declarations[access.hosting.system_schemas.len..]) |schema, *target| target.* = .{ .id = schema.id, .version = schema.version, .max_payload = schema.max_payload, .max_edges = schema.max_edges };
     }
-    fn coreLimits(limits: c.GlowcapLoamLimits) core.Store.Limits {
-        return .{ .records = .{ .max_record_bytes = limits.record_bytes, .max_edges = max_content_fields }, .resident_bytes = limits.resident_bytes, .staging_bytes = limits.staging_bytes, .cache_slots = limits.cache_slots, .read_ahead = limits.read_ahead, .max_leases = limits.max_leases, .max_changes = limits.max_changes, .max_retentions = limits.max_retentions };
+    /// The collection work list keeps the Store's default as its window.
+    fn coreLimits(limits: c.GlowcapLoamLimits) error{InvalidLimits}!core.Store.Limits {
+        const configured: core.Store.Limits = .{ .records = .{ .max_record_bytes = limits.record_bytes, .max_edges = max_content_fields }, .resident_bytes = limits.resident_bytes, .staging_bytes = limits.staging_bytes, .cache_slots = limits.cache_slots, .read_ahead = limits.read_ahead, .max_leases = limits.max_leases, .max_changes = limits.max_changes, .max_retentions = limits.max_retentions };
+        return configured.withCollectionWindow(configured.max_collection_roots);
     }
     /// One projection owns every portable attachment limit. The same options
     /// validate before storage opens and configure the eventual Host attachment.
@@ -57,7 +59,7 @@ pub const Store = struct {
         populateSchemas(schemas, declarations);
         const owner = try gpa.create(Store);
         errdefer gpa.destroy(owner);
-        const value = try core.Store.init(gpa, metadata, declarations, coreLimits(limits));
+        const value = try core.Store.init(gpa, metadata, declarations, try coreLimits(limits));
         owner.* = .{ .allocator = gpa, .value = value, .schemas = declarations, .limits = limits };
         return owner;
     }

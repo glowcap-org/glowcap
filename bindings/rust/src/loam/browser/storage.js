@@ -159,9 +159,18 @@ export function close(owner) {
 	return owner.ownership;
 }
 
+// Transactions whose write the database refused for lack of room. The
+// refusal crosses Rust and Zig as a code, so its cause is kept here.
+const full = new WeakSet();
+
 export function put(rows, key, value) {
-	if (value == null) rows.delete(key);
-	else rows.put(value, key);
+	try {
+		if (value == null) rows.delete(key);
+		else rows.put(value, key);
+	} catch (error) {
+		if (error?.name === "QuotaExceededError") full.add(rows.transaction);
+		throw error;
+	}
 }
 
 // The least key after every key that starts with `prefix`, or undefined when
@@ -198,7 +207,13 @@ export function execute(owner, write, step) {
 			pending = undefined;
 			owner.active--;
 			const error = failure || transaction.error || (!planned && new Error("Loam transaction had no plan"));
-			resolve({ outcome: aborted ? 1 : error ? (write ? 2 : 1) : 0, error: error ? String(error) : "" });
+			// A write the database aborted for lack of room committed nothing.
+			const refused = write && aborted &&
+				(full.has(transaction) || transaction.error?.name === "QuotaExceededError");
+			resolve({
+				outcome: refused ? 3 : aborted ? 1 : error ? (write ? 2 : 1) : 0,
+				error: error ? String(error) : "",
+			});
 		};
 		transaction.oncomplete = () => finish(false);
 		transaction.onabort = () => finish(true);

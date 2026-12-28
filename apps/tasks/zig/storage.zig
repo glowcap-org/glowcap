@@ -27,14 +27,10 @@ const max_record_bytes = 16 * 1024;
 /// task on a full board once, and as many again for shares, watchers, and
 /// other clients. Each one keeps an endpoint live and its record retained.
 const max_live = 2 * (1 + board.max_lists * (1 + board.max_tasks));
-const cache_slots = (core.Store.Limits{}).cache_slots;
-const limits: core.Store.Limits = .{
+const limits = (core.Store.Limits{
     .records = .{ .max_record_bytes = max_record_bytes, .max_edges = board.max_tasks },
     .max_retentions = max_live,
-    // A collection pass roots every retention and every cached record with
-    // its edges.
-    .max_collection_roots = max_live + cache_slots * (1 + board.max_tasks),
-};
+}).withCollectionWindow(0) catch unreachable;
 /// Every Tasks store carries this identity, and opening checks it.
 const store_id: core.StoreId = @fromBackingInt(0x5441534b53);
 

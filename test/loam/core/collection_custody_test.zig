@@ -262,6 +262,42 @@ test "loam collection failed initial capture publishes no portrait reports" {
     try store.abort();
 }
 
+test "loam collection begins a trace over a full store within its capture bound" {
+    var fixture = try f.Fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const store = &fixture.store;
+    const edges = store.limits.records.max_edges;
+    try store.begin();
+    var children: [f.limits.records.max_edges]f.core.Edge = undefined;
+    for (children[0..edges]) |*child| {
+        child.* = .{ .target = try store.allocateId() };
+        try store.putCopying(f.record(child.target, "child"), null);
+    }
+    try f.commit(store, &fixture.backend);
+    try store.begin();
+    var parents: [f.limits.cache_slots]f.core.ObjectId = undefined;
+    for (&parents) |*parent| {
+        parent.* = try store.allocateId();
+        var record = f.record(parent.*, "parent");
+        record.edges = children[0..edges];
+        try store.putCopying(record, null);
+    }
+    try f.commit(store, &fixture.backend);
+    var leases: [f.limits.cache_slots]f.core.Lease = undefined;
+    for (&leases, parents) |*lease, parent| lease.* = try f.load(store, &fixture.backend, parent);
+    defer for (leases) |lease| store.release(lease) catch unreachable;
+    var tokens: [f.limits.max_retentions]f.core.Retention = undefined;
+    for (&tokens) |*token| token.* = try store.retain(parents[0]);
+    defer for (tokens) |token| store.releaseRetention(token) catch unreachable;
+    const bound = try store.limits.captureRoots();
+    store.limits.max_collection_roots = bound - 1;
+    try std.testing.expectError(error.RetentionCapacity, store.prepareCollection(1));
+    store.limits.max_collection_roots = bound;
+    _ = try store.prepareCollection(1);
+    try std.testing.expectEqual(bound, store.collector.?.roots.items.len);
+    try store.abort();
+}
+
 fn pair(store: *f.core.Store, backend: anytype) ![2]f.core.ObjectId {
     try store.begin();
     const parent = try store.allocateId();

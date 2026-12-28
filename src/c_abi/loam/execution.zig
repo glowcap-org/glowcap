@@ -77,6 +77,7 @@ pub fn finish(request: work.Request, planned: ?work.Result, outcome: u32) !work.
             .recover => .{ .failed = error.RecoveryRequired },
         },
         2 => if (request == .write) .{ .write = .unknown } else error.InvalidArgument,
+        3 => if (request == .write) .{ .write = .{ .unchanged = error.StorageCapacity } } else error.InvalidArgument,
         else => error.InvalidArgument,
     };
 }
@@ -118,7 +119,7 @@ fn evaluate(owner: *owners.Store, kv: *Kv) !void {
 }
 pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
     if (owner.attachments != 0) return error.Busy;
-    if (outcome > 2 or (recovery and outcome == 2)) return error.InvalidArgument;
+    if (outcome > 3 or (recovery and outcome >= 2)) return error.InvalidArgument;
     if (recovery) {
         if (outcome != 0) {
             owner.store_result = null;
@@ -141,6 +142,7 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
             },
             1 => .{ .unchanged = error.WriteNotCommitted },
             2 => .unknown,
+            3 => .{ .unchanged = error.StorageCapacity },
             else => unreachable,
         };
         defer {
@@ -153,6 +155,7 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
         };
         if (owner.value.phase == .uncertain) return error.RecoveryRequired;
         owner.store_batch = null;
-        if (outcome == 1) return error.WriteNotCommitted;
+        // Either abort committed nothing, and the caller holds the database's cause.
+        if (outcome == 1 or outcome == 3) return error.WriteNotCommitted;
     }
 }
