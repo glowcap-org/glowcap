@@ -2,6 +2,7 @@
 import { MAX_ROOM_AUDIENCE } from "../application_data.ts";
 import type { RoomsFailureRetry } from "../error_codes.ts";
 import { roomMade, roomMayExist } from "./admission.ts";
+import { partNotLoaded } from "./page.ts";
 import { recoveryFinish, recoveryLetGoAsk } from "./recovery.ts";
 import {
 	historyReadAgain,
@@ -164,6 +165,7 @@ export const LOCAL_REFUSALS = {
 		summary: `This change is no longer under ${sessionChangesName}. Start it again if you still want it.`,
 		retry: "never",
 	},
+	"part-not-loaded": { summary: partNotLoaded, retry: "soon" },
 	"operator-lists-moving": {
 		summary:
 			"The directory kept changing while its lists were read. Search for fewer rows, or refresh to try again.",

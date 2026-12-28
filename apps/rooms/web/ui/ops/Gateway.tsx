@@ -63,22 +63,17 @@ function primaryOnly(form: BridgeForm, action: string, send: () => Promise<strin
 export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	const session = useRoomsSession();
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
-	/** The connections held when the form last opened one, until the new one
-	 * is drawn. */
-	const [before, setBefore] = useState<ReadonlySet<string> | null>(null);
-	/** The connection the form opened. The answer under the form stands until
-	 * something is added to it or it goes. */
-	const [fresh, setFresh] = useState<string | null>(null);
+	/** The connection the form opened, as the gateway named it, and whether its
+	 * row has been drawn. The answer under the form stands from then until
+	 * something is added to the connection or it goes. */
+	const [fresh, setFresh] = useState<{ readonly id: string; readonly drawn: boolean } | null>(null);
 	useEffect(() => {
-		const rows = state?.connections ?? [];
-		if (before !== null) {
-			const row = rows.find((row) => !before.has(row.id));
-			if (row == null) return;
-			setBefore(null);
-			setFresh(row.id);
-		} else if (fresh !== null && rows.find((row) => row.id === fresh)?.leases.length !== 0) setFresh(null);
-	}, [state, before, fresh]);
-	const opened = fresh !== null;
+		if (fresh === null) return;
+		const row = state?.connections.find((row) => row.id === fresh.id);
+		if (row == null ? fresh.drawn : row.leases.length !== 0) setFresh(null);
+		else if (row != null && !fresh.drawn) setFresh({ id: fresh.id, drawn: true });
+	}, [state, fresh]);
+	const opened = fresh?.drawn === true;
 
 	// Every answer the gateway gives, this watch's or the reader's own Refresh,
 	// is a new `state`, and starts the wait over.
@@ -159,12 +154,11 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 						layout="grid"
 						onAct={(action, answers, secrets) =>
 							primaryOnly(state.connectionForm, action, async () => {
-								const held = new Set(state.connections.map((row) => row.id));
-								setBefore(null);
 								setFresh(null);
-								const why = await session.openBridgeConnection({ ...answers, ...secrets });
-								if (why === "") setBefore(held);
-								return why;
+								const opened = await session.openBridgeConnection({ ...answers, ...secrets });
+								if (typeof opened === "string") return opened;
+								setFresh({ id: opened.id, drawn: false });
+								return "";
 							})}
 					/>
 					{opened && <Said kind="success">{gatewayOpened(state.connectionNoun, state.leaseNoun)}</Said>}

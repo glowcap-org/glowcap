@@ -123,7 +123,19 @@ async fn scenario() {
 	.to_string();
 	assert_eq!(
 		session
-			.send(&gateway, "openConnection", &[choice.into()])
+			.send(&gateway, "openConnection", &[choice.clone().into()])
+			.await
+			.unwrap(),
+		Argument::from("net")
+	);
+	// Opened again in another case, it answers the name its row carries.
+	assert_eq!(
+		session
+			.send(
+				&gateway,
+				"openConnection",
+				&[choice.replace(r#""name":"net""#, r#""name":"NET""#).into()]
+			)
 			.await
 			.unwrap(),
 		Argument::from("net")

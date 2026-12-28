@@ -180,12 +180,13 @@ Releases before 0.1.10 are in the
 ### Fixed
 
 - Refreshing the Rooms Operator page keeps every row you loaded with **Load more**.
-- The Rooms Deployment page opens while the Operator page's lists are still loading or were refused.
+- The Rooms Deployment page opens, and the Operator page offers the way to it, while the Operator page's lists are still loading or were refused.
 - After you answer a question in Rooms, keyboard focus returns to the button that asked, and to the row beside it when its row is gone.
 - A bulk act on the Rooms Operator page says how many rows it applies to, names a reference kind by its label, and keeps keyboard focus on **Stop** while it runs.
 - Loading more rows on the Rooms Operator page during a reread keeps that page.
 - A refusal that arrives after a search took its row off the Rooms Operator page is shown as a notice.
-- A part of the Rooms page whose download failed loads when you choose **Try again**. Before, only reloading the page recovered it.
+- A part of the Rooms page whose download failed loads when you choose **Try again**. Before, only reloading the page recovered it. Its card says the download failed in plain words, and the operations links in the top bar and every other part missing that download come back with it.
+- On the Rooms Operator page, a kind of retained reference and a search wait for each other, so neither takes the other off the page. The IRC page marks the connection the gateway says it opened, named as it was first opened. A bridge form keeps each cleared secret's notice until that field is typed in again.
 - A bulk question on the Rooms Operator page closes when its rows are gone.
 - The Rooms Deployment page says why the directory refused its report.
 - A Rooms listener's switch keeps one name whether it is on or off.
@@ -194,7 +195,6 @@ Releases before 0.1.10 are in the
 - On a narrow phone the Rooms Operations tabs keep their full height when they run on to a second row, so a tap lands on the tab under the finger.
 - A refresh of the Rooms Operator page that cannot read every row you loaded is refused whole and leaves the rows shown as they were.
 - **Load more** on a Rooms Operator list continues after the last row shown while the directory changes, and a list that reaches 8,192 rows says to search in place of Load more.
-- The Rooms Operator page offers the way to Deployment while its lists are loading or refused.
 - Editing the Rooms Operator search takes the Forget rooms question off the page at once, instead of a moment later.
 - The Rooms Deployment page opens afresh when the link it reads through is replaced.
 - The Rooms operations Refresh keeps keyboard focus when a refused first read succeeds, and a diagnostics link offers the way to Deployment while its rows are loading or refused.

@@ -20,6 +20,7 @@ import type { Page } from "playwright";
 import { Buffer } from "node:buffer";
 import { fail } from "../support/fail.ts";
 import { takesPress } from "../support/takes_press.ts";
+import { proveLostPartAskedAgain } from "./operations_lost_part.ts";
 import { verifyCompleteOperationsNav } from "./operations_nav.ts";
 import { runOperatorScene } from "./operations_operator.ts";
 import { runIrcScene } from "./operations_irc.ts";
@@ -402,8 +403,7 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	await tab.waitForSelector("#opsNav");
 	const three = await tab.getAttribute("#opsNav", "data-count");
 	if (three !== "3") fail(`three held capabilities drew a pane nav of ${three}`);
-	await tab.click("#traceOpsLink");
-	await tab.waitForSelector("#tracePublishing");
+	await proveLostPartAskedAgain(tab, /\/Trace-[\w-]+\.js$/, "#traceOpsLink", "#tracePublishing");
 	const publishing = await tab.evaluate(() => ({
 		connected: document.getElementById("tracePublishing")?.getAttribute("data-connected"),
 		// The endpoint is the answer beside its own question, in the pane's

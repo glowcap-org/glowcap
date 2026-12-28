@@ -2,7 +2,7 @@
 // tries again, and one that arrived is fetched once.
 
 import { assert, assertEquals } from "./assert.ts";
-import { forgetFailedLoads, kept } from "../web/ui/chunks.ts";
+import { forgetFailedLoads, kept, lostLoad } from "../web/ui/chunks.ts";
 
 Deno.test("a failed load stays the answer until it is forgotten, then is asked for again", async () => {
 	let asked = 0;
@@ -11,11 +11,16 @@ Deno.test("a failed load stays the answer until it is forgotten, then is asked f
 		return asked === 1 ? Promise.reject(new TypeError("offline")) : Promise.resolve("part");
 	});
 	const first = part();
-	assertEquals(await first.catch((cause: unknown) => String(cause)), "TypeError: offline");
+	const cause: unknown = await first.catch((cause: unknown) => cause);
+	assertEquals(String(cause), "TypeError: offline");
+	assert(lostLoad(cause), "the failure is known as a download that did not arrive");
+	assert(!lostLoad(new TypeError("offline")), "a failure no load raised is a part that broke");
 	assert(part() === first, "a redraw meets the same failure and starts no fetch");
 	assertEquals(asked, 1);
 	forgetFailedLoads();
+	assertEquals(part.landed(), undefined);
 	assertEquals(await part(), "part");
+	assertEquals(part.landed(), "part");
 	forgetFailedLoads();
 	assertEquals(await part(), "part", "a load that arrived is kept");
 	assertEquals(asked, 2);

@@ -234,7 +234,7 @@ export function Deployment({ selection }: {
 			>
 				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
-				{lost && <p className="hint" id="deploymentLostWhy">{lost}</p>}
+				{lost && <p className="hint" id="deploymentLostWhy" role="alert">{lost}</p>}
 				{report && stops(report).filter(({ said }) => said !== ended?.said).map(({ said, asked }) =>
 					asked
 						? <p key={said} className="entry-meta" role="status">{said}</p>

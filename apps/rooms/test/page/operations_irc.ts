@@ -9,6 +9,7 @@
 // the surrounding scenes keep their held-capability counts.
 
 import type { Page } from "playwright";
+import { gatewayOpened } from "../../lib/text/ops.ts";
 import { fail } from "../support/fail.ts";
 import { removeCapability, takeCapability } from "./capability_set.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
@@ -47,6 +48,9 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	if (!(await connection.textContent())?.includes("No channels")) {
 		fail("an opened IRC connection did not exist independently of a channel");
 	}
+	// The form says what it opened, whatever the gateway calls its nouns.
+	const saved = gatewayOpened("\u0000", "\u0000").split("\u0000").at(-1) ?? "";
+	await tab.getByText(saved).waitFor({ timeout: 10_000 });
 	await connection.locator('.irc-channel-add input[type="text"]').fill("nowhere");
 	await connection.getByLabel("The channel's operators permit this bridge").check();
 	await connection.locator('.irc-channel-add button:has-text("Join")').click();

@@ -71,7 +71,10 @@ export function useConvBody(open: boolean): { load: BodyLoad; again: () => void 
 /** What stands in the body's place until it arrives: the loading surface, or
  * the card that says a load failed and asks for it again. */
 export function BodyPending({ load, again }: { load: Exclude<BodyLoad, { state: "ready" }>; again: () => void }) {
-	if (load.state === "failed") return <CrashCard part={convBodyPart} message={load.cause.message} onRetry={again} />;
+	// `again` belongs to the card that owns this load and lasts as long as it does.
+	if (load.state === "failed") {
+		return <CrashCard part={convBodyPart} place={again} message={load.cause.message} onRetry={again} />;
+	}
 	return <LoadingSurface what={convBodyPart} layout="pane" />;
 }
 

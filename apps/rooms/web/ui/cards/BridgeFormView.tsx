@@ -173,7 +173,7 @@ export function BridgeFormView(
 	const setAnswer = (id: string, value: string) => {
 		// A refusal answered the entries as they were.
 		setWhy("");
-		setUnkept([]);
+		setUnkept((cleared) => cleared.filter((secret) => secret !== id));
 		setStoppedAt(null);
 		setValues((current) => ({ ...current, [id]: value }));
 	};
@@ -259,9 +259,14 @@ export function BridgeFormView(
 				if (request.current !== own) return;
 				// A stacked secret field says it was emptied. A field in a row has
 				// no line of its own, so the form's line says it.
-				const cleared = refused === "" ? [] : Object.keys(values).filter((id) => values[id] !== sent[id]);
-				setUnkept(cleared);
-				setWhy(cleared.length > 0 && layout === "row" ? `${refused} ${secretNotKept}` : refused);
+				// A cleared secret stays so until its field is typed in or the
+				// entries are sent. The fields are held while this runs.
+				const cleared = Object.keys(values).filter((id) => values[id] !== sent[id]);
+				const dropped = refused !== "" ? [...new Set([...unkept, ...cleared])] : submits ? [] : unkept;
+				setUnkept(dropped);
+				setWhy(
+					refused !== "" && dropped.length > 0 && layout === "row" ? `${refused} ${secretNotKept}` : refused,
+				);
 				commit.finish(refused !== "");
 				if (refused !== "" || !submits) return;
 				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));

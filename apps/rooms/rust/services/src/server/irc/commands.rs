@@ -46,9 +46,12 @@ pub(in crate::server) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[
 				state.operations.later(&state, gateway::OPEN_CONNECTION, move |store| {
 					Box::pin(async move {
 						let _held = gate.lock_owned().await;
-						let name = choice.network.clone();
+						let asked = choice.network.clone();
 						open(&shared, &store, choice, true).await?;
-						Ok(name.into())
+						// The connection's row is named as it was first opened.
+						let core = shared.borrow().irc.core.clone();
+						let held = core.borrow().network(&asked).map(|held| held.choice.network.clone());
+						Ok(held.unwrap_or(asked).into())
 					})
 				})
 			}

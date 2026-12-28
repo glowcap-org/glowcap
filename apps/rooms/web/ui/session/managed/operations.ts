@@ -404,7 +404,12 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		operatorActivity,
 		...managedOpsBundle(projection, session),
 		refreshOpsCap: refreshShownInventory,
-		openBridgeConnection: (answers) => outcome(() => operation("irc", "openConnection", [JSON.stringify(answers)])),
+		openBridgeConnection: (answers) =>
+			operation("irc", "openConnection", [JSON.stringify(answers)]).then(
+				// An answer that names no connection marks no row as the one opened.
+				(id) => ({ id: typeof id === "string" ? id : "" }),
+				refusalText,
+			),
 		closeBridgeConnection: (id) => outcome(() => connection(id, "closeConnection")),
 		addBridgeLease: (id, answers) => outcome(() => connection(id, "addLease", [JSON.stringify(answers)])),
 		removeBridgeLease: (id, lease) => outcome(() => connection(id, "removeLease", [lease])),

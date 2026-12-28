@@ -10,7 +10,7 @@ import { activeRefusal, admissionRefusal, joinRefusalKeys, remaining } from "../
 import { useSayJoinLate } from "./join_late.ts";
 import { memo, useActionState, useContext, useEffect, useRef } from "react";
 import { SurfaceShown } from "../async_action.ts";
-import { avatarLabel } from "../../../lib/text/controls.ts";
+import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
 import { directoryName, tooLong } from "../text.ts";
@@ -59,7 +59,6 @@ import {
 	joinAccessLabel,
 	joinAddressHintFor,
 	joinAddressLabel,
-	joinAddressOptional,
 	joinBrowseLiveRooms,
 	joinCallIt,
 	joinChooseAnotherName,
@@ -459,7 +458,7 @@ export const JoinCard = memo(function JoinCard(
 						<Field
 							id="joinAddressField"
 							label={asLink ? joinLinkLabel : joinAddressLabel}
-							optional={!asLink && !addressRequired ? joinAddressOptional : undefined}
+							optional={!asLink && !addressRequired ? fieldOptional : undefined}
 							hint={asLink ? undefined : addressCaption}
 							said={standingError?.field === "address" ? standingError.text : undefined}
 						>
