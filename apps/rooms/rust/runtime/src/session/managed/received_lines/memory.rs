@@ -3,7 +3,7 @@
 use glowcap::{Result, loam};
 use std::{cell::Cell, rc::Rc};
 
-const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;
 #[derive(Clone)]
 pub struct LineMemory(Rc<Allocation>);
 struct Allocation {
@@ -31,6 +31,9 @@ impl LineMemory {
 			preparing: Cell::new(false),
 			fixed,
 		})))
+	}
+	pub(super) fn bytes(&self) -> usize {
+		self.0.bytes.get()
 	}
 	/// The trusted consumer derives the full post-mutation metadata cost from
 	/// Proposal's validated selection. Positive growth is charged before copying.

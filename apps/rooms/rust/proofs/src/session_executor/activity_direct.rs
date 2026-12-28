@@ -123,6 +123,7 @@ pub(super) async fn run(
 			.await
 			.is_err()
 	);
+	windowed(exporter, &inbox).await;
 	membership.close().await.unwrap();
 	// The original callback is now retired. Exact replay owns its receipt;
 	// a fresh mutation may not acquire from the same old event token.
@@ -199,4 +200,28 @@ async fn numbered(
 		(data["notice"]["text"].as_str(), data["notice"]["number"].as_u64()),
 		(Some("plain"), Some(42))
 	);
+}
+
+/// A session keeps receiving direct lines for as long as it runs. The newest
+/// stay open to their author's edits, and the oldest give that up to make
+/// room.
+async fn windowed(exporter: &Host, inbox: &Ref) {
+	let mut lines = Vec::new();
+	for number in 0..2 * managed::EDITABLE_LINES as u64 {
+		let carried = Carried {
+			number: LineId::new(100 + number),
+			..Carried::default()
+		};
+		let mut said = vec!["one of many".into(), Argument::Boolean(false)];
+		tail::direct(&mut rooms_glowcap::Arguments, &carried, &mut said);
+		let line = exporter
+			.send(inbox, rooms_application::direct::DM, &said)
+			.await
+			.unwrap_or_else(|error| panic!("line {number} was refused: {error:?}"));
+		lines.push(Ref::try_from(&line).unwrap());
+	}
+	let edit = |line: &Ref| exporter.send(line, "edit", &["edited".into()]);
+	assert!(edit(&lines[0]).await.is_err(), "the oldest line stayed editable");
+	edit(lines.last().unwrap()).await.unwrap();
+	edit(&lines[lines.len() - managed::EDITABLE_LINES]).await.unwrap();
 }
