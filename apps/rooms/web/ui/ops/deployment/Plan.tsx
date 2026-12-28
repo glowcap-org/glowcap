@@ -3,7 +3,8 @@
 import type { ReactNode } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { ToPlan } from "./Change.tsx";
-import { Entry, Fold, Reason, Section } from "./parts.tsx";
+import { Entry, Fold, Reason } from "./parts.tsx";
+import { Section } from "../Section.tsx";
 import { type Branch, dependencies, type Row, work } from "./tree.ts";
 import type { Conditions } from "./report.ts";
 
@@ -45,7 +46,7 @@ export function Plan({ groups, conditions, repair, reviewing, approved, acts, an
 	return (
 		<>
 			{problems.length > 0 && (
-				<Section id="deploymentProblems" title={copy.attention} count={problems.length}>
+				<Section arrives id="deploymentProblems" title={copy.attention} count={problems.length}>
 					{!acts && !problems.every(hostNamed) && <p className="hint guidance">{copy.lookOnlyProblems}</p>}
 					<ul className="entries deployment-work">
 						{problems.map((row) => (
@@ -59,10 +60,10 @@ export function Plan({ groups, conditions, repair, reviewing, approved, acts, an
 				</Section>
 			)}
 			{!approved && changes.length > 0 && (
-				<Section id="deploymentChanges" title={copy.changes} count={toReview}>
-					{!acts && changes.some((group) => !group.changes.every(hostOnly)) && (
-						<p className="hint guidance">{copy.lookOnly}</p>
-					)}
+				<Section arrives id="deploymentChanges" title={copy.changes} count={toReview}>
+					{!acts && changes.some((group) =>
+						!group.changes.every(hostOnly)
+					) && <p className="hint guidance">{copy.lookOnly}</p>}
 					{changes.map((group) => {
 						const all = group.changes.length > 1 ? repair(group.key, group.title, group.changes) : null;
 						return (

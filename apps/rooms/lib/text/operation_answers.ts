@@ -9,4 +9,3 @@ export const operatorSweepSelectionChanged =
 	"The operator selection changed. Review the inventory before starting another sweep.";
 export const operatorInventorySelectionChanged = "The operator selection changed. Refresh the inventory.";
 export const operatorSweepFilterRequired = "Choose a search or a reference kind before sweeping.";
-export const operatorForgetReceiptInvalid = "The directory returned an invalid room erasure receipt.";

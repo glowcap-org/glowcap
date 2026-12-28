@@ -14,7 +14,8 @@ import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
 import type { DirView } from "../../web/ui/directory.ts";
-import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRemoveAsk } from "../../lib/text/operator.ts";
+import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRevokeAsk } from "../../lib/text/operator.ts";
+import { referencesSweepSubject } from "../../lib/text/ops.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { Deployment } from "../../web/ui/ops/Deployment.tsx";
@@ -164,13 +165,20 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 	);
 }
 
+const noop = () => {};
+
 /** One operator row, which asks before it acts. */
 function OperatorRow({ request }: { request: () => Promise<string> }) {
 	const acts = useOperatorActs("first");
 	return (
 		<>
-			{acts.asker("link", operatorRemoveAsk)}
-			{acts.confirm("link", operatorLinkRemoveEffect, operatorLinkRemove, request, "plans")}
+			{acts.asker("link", operatorRevokeAsk)}
+			{acts.confirm("link", {
+				say: operatorLinkRemoveEffect,
+				label: operatorLinkRemove,
+				request,
+				about: "plans",
+			})}
 			<button type="button" id="putAway" onClick={() => acts.dismiss(["link"])}>Put away</button>
 		</>
 	);
@@ -276,9 +284,7 @@ function Recovery({ ask }: { ask: () => Promise<void> }) {
 
 /** The operator page's search, over a directory that holds every answer. */
 function Search({ ask }: { ask: () => Promise<void> }) {
-	const [typed, setTyped] = useState("");
 	const [held, setHeld] = useState("");
-	const [busy, setBusy] = useState(false);
 	const [session] = useState(() =>
 		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
 			operatorActivity: createOperatorActivity(),
@@ -296,10 +302,7 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 					selection="first"
 					search={held}
 					referenceKind={null}
-					typed={typed}
-					setTyped={setTyped}
-					busy={busy}
-					setBusy={setBusy}
+					onSettled={noop}
 				/>
 			</OperatorActivityProvider>
 		</RoomsSessionProvider>
@@ -327,7 +330,7 @@ function Sweep({ ask }: { ask: () => Promise<void> }) {
 					category="references"
 					act="Release"
 					past="Released"
-					subject="references"
+					subject={referencesSweepSubject}
 					effect=""
 					inventory={fakeHandle<RoomsOperatorState>({
 						selection: "first",

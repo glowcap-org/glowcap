@@ -8,14 +8,14 @@ import {
 	recoveryPrivateRetry,
 	recoveryPublicRetry,
 	recoverySpentListed,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/settings_panels.ts";
 import {
 	recoveryRejoinByName,
 	recoveryRestoring,
 	recoveryRetrySaved,
 	recoveryUseCurrent,
 	roomRecoveryTitle,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/settings_panels.ts";
 import { composerJoinRefused } from "../../../lib/text/controls.ts";
 import { useJoinWait } from "../ActionFeedback.tsx";
 import { useFormSave } from "../form_save.ts";

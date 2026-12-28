@@ -31,10 +31,10 @@ import {
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
-import { archiveNeedsPeerLink, historyKeepLabel } from "../../lib/text/settings.ts";
+import { archiveNeedsPeerLink, historyKeepLabel } from "../../lib/text/settings_panels.ts";
 import { historyUseSessionArchive, sessionDataClearLocalCommit } from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
-import { operatorLinkRemove, operatorRemoveAsk } from "../../lib/text/operator.ts";
+import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
 import { peeringPublish } from "../../lib/text/ops.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
@@ -317,7 +317,7 @@ try {
 	await gone();
 	// An operator's card that closes over its act leaves the refusal to a notice.
 	await show({ late: "operator" });
-	await page.click(`#late button:text-is("${operatorRemoveAsk}")`);
+	await page.click(`#late button:text-is("${operatorRevokeAsk}")`);
 	await page.click(`#late button:text-is("${operatorLinkRemove}")`);
 	await page.click("#putAway");
 	await page.mouse.move(1200, 700);
@@ -435,7 +435,7 @@ try {
 		readonly [presses: readonly string[], said: string]
 	> = {
 		operator: [
-			[`#late button:text-is("${operatorRemoveAsk}")`, `#late button:text-is("${operatorLinkRemove}")`],
+			[`#late button:text-is("${operatorRevokeAsk}")`, `#late button:text-is("${operatorLinkRemove}")`],
 			pressRefused(operatorLinkRemove, "", "plans"),
 		],
 		history: [["#keepHistoryToggle"], pressRefused(historyKeepLabel, "")],

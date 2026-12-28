@@ -71,7 +71,7 @@ pub fn connection_form() -> Result<Form, crate::bridge::Error> {
 			label,
 			required,
 			TextOptions {
-				placeholder: Some(placeholder),
+				placeholder,
 				hint,
 				value: if id == NAME { Some("") } else { None },
 				..Default::default()
@@ -84,18 +84,18 @@ pub fn connection_form() -> Result<Form, crate::bridge::Error> {
 		"New IRC connection",
 		"This creates the network capability only. Add channels after it appears.",
 		alloc::vec![
-			text_field(NAME, "Name", "Libera", None, true)?,
-			text_field(HOST, "Server", "irc.libera.chat", None, true)?,
-			text_field(PORT, "Port", "6697", Some("6697 with TLS, 6667 without"), false)?,
-			text_field(NICK, "Feed nick", "glowcap-rooms", None, true)?,
+			text_field(NAME, "Name", Some("Libera"), None, true)?,
+			text_field(HOST, "Server", Some("irc.libera.chat"), None, true)?,
+			text_field(PORT, "Port", Some("6697"), Some("6697 with TLS, 6667 without"), false)?,
+			text_field(NICK, "Feed nick", Some("glowcap-rooms"), None, true)?,
 			text_field(
 				REALNAME,
 				"Bot real name",
-				"glowcap Rooms bridge bot; admin: your Libera nick",
+				Some("Rooms bridge bot; admin: your nick"),
 				Some("Identify this as a bot and name an administrator reachable on IRC."),
 				true,
 			)?,
-			text_field(ACCOUNT, "Account", "optional", None, false)?,
+			text_field(ACCOUNT, "Account", None, None, false)?,
 			Field::Leaf(Leaf::Secret(SecretField::new(
 				PASSWORD,
 				"Password",

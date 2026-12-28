@@ -1,6 +1,8 @@
 // The page's async graphs, named once so a prefetch and a `lazy()` load the
 // same module. Each function is the one import() for that wait.
 
+import type { OperationsCapability } from "./application_data.ts";
+
 /** Hold a download whose failure this call must not explain. Hover prefetch
  * and an abandoned parallel import are not this page's opening. A required
  * load is the one that can stamp the opening screen lost. */
@@ -29,6 +31,11 @@ export function loadSettingsHoldings() {
 	return import("./settings/Holdings.tsx").then((module) => ({ default: module.Holdings }));
 }
 
+/** The Connection tab, which loads inside the open dialog as its siblings do. */
+export function loadSettingsConnection() {
+	return import("./settings/Connection.tsx").then((module) => ({ default: module.ConnectionSettings }));
+}
+
 export function loadSettingsSession() {
 	return import("./settings/Session.tsx").then((module) => ({ default: module.SessionSettings }));
 }
@@ -36,6 +43,12 @@ export function loadSettingsSession() {
 /** The conversation card's body, which loads inside its open dialog. */
 export function loadConvBody() {
 	return import("./cards/ConvBody.tsx").then((m) => ({ default: m.ConvBody }));
+}
+
+/** What reads the operator's lists, which waits for a session that holds an
+ * operator link to read one. */
+export function loadOperatorReader(): Promise<typeof import("./session/managed/operator_reader.ts")> {
+	return import("./session/managed/operator_reader.ts");
 }
 
 export function loadOpsPage(): Promise<typeof import("./ops/OpsPage.tsx")> {
@@ -99,9 +112,9 @@ export function loadDiagnosticsPane() {
 	return import("./ops/Diagnostics.tsx").then((m) => ({ default: m.DiagnosticsPane }));
 }
 
-/** Prefetch a pane, or one capability that fills the directory pane. */
-export function loadOpsPane(id: string): Promise<unknown> {
-	switch (id) {
+/** The chunk that draws one capability's pane. */
+export function loadOpsPane(cap: OperationsCapability): Promise<unknown> {
+	switch (cap) {
 		case "listeners":
 			return loadListenersPane();
 		case "irc":
@@ -114,7 +127,5 @@ export function loadOpsPane(id: string): Promise<unknown> {
 			return loadOperatorBody();
 		case "diagnostics":
 			return loadDiagnosticsPane();
-		default:
-			return Promise.resolve();
 	}
 }

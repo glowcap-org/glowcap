@@ -12,7 +12,7 @@ import { waitForFiniteAnimations } from "../support/animations.ts";
 
 /** Each control whose touch margin covers part of another control's drawn box,
  * within `root`, one line per pair: the margin's owner, then the neighbor. */
-function coveredNeighbors(tab: Page, root: string): Promise<string[]> {
+export function coveredNeighbors(tab: Page, root: string): Promise<string[]> {
 	return tab.evaluate((root) => {
 		type Box = { left: number; top: number; right: number; bottom: number };
 		const scope = document.querySelector(root);

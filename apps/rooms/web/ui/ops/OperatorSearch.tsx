@@ -12,12 +12,13 @@
 // arrive out of order are dropped by comparing what was asked with what is in
 // force.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	operatorCountsAll,
 	operatorCountsMatching,
 	operatorFilteredTo,
 	operatorSearching,
+	opsSearchClear,
 	opsSearchLabel,
 	opsSearchPlaceholder,
 } from "../../../lib/text/ops.ts";
@@ -38,17 +39,21 @@ import { Input } from "../Input.tsx";
 const settleMs = 220;
 
 export function OperatorSearch(
-	{ selection, search, referenceKind, typed, setTyped, busy, setBusy }: {
+	{ selection, search, referenceKind, onSettled }: {
 		selection: string;
 		search: string;
 		referenceKind: OperatorReferenceKind | null;
-		typed: string;
-		setTyped(value: string): void;
-		busy: boolean;
-		setBusy(value: boolean): void;
+		/** Whether the box shows the search the rows answer. Only this leaves
+		 * the box, so typing redraws the box and not every list under it. */
+		onSettled(settled: boolean): void;
 	},
 ) {
 	const session = useRoomsSession();
+	const [typed, setTyped] = useState(search);
+	const [busy, setBusy] = useState(false);
+	const settled = typed === search && !busy;
+	// Before the paint, so no frame offers a sweep of rows the box no longer names.
+	useLayoutEffect(() => onSettled(settled), [onSettled, settled]);
 	const { sweeping } = useOperatorActivity();
 	const [why, setWhy] = useState("");
 	const asked = useRef({ selection, search, referenceKind });
@@ -69,7 +74,7 @@ export function OperatorSearch(
 				if (generation.current === request) setBusy(false);
 			}
 		})();
-	}, [selection, session, setBusy]);
+	}, [selection, session]);
 	// The search in force is the store's, so a refresh from elsewhere (another
 	// tab retiring rows, this pane's own sweep) cannot leave the box saying
 	// something the rows do not answer.
@@ -84,7 +89,7 @@ export function OperatorSearch(
 			asked.current = { selection, search, referenceKind };
 			setTyped(search);
 		}
-	}, [selection, search, referenceKind, setBusy, setTyped]);
+	}, [selection, search, referenceKind]);
 	useEffect(() => {
 		if (sweeping || typed === asked.current.search) return;
 		const timer = setTimeout(() => {
@@ -132,9 +137,11 @@ export function OperatorSearch(
 						onClick={() => {
 							setTyped("");
 							if (referenceKind !== null) submit("", null);
+							// The button leaves with what it cleared.
+							field.current?.focus();
 						}}
 					>
-						Clear
+						{opsSearchClear}
 					</Button>
 				)}
 			</div>
@@ -142,7 +149,7 @@ export function OperatorSearch(
 				{busy
 					? operatorSearching
 					: referenceKind !== null
-					? operatorFilteredTo(referenceKind)
+					? operatorFilteredTo(referenceKind, search)
 					: operatorSearchHasWords(search)
 					? operatorCountsMatching(search)
 					: operatorCountsAll}

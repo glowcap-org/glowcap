@@ -28,7 +28,7 @@ import { useManagedSession } from "../session/managed/context.tsx";
 import { useOpenChanges } from "../session/managed/open_changes.ts";
 import { SessionShare } from "./SessionShare.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
-import { sessionShareLinkCopy } from "../../../lib/text/settings.ts";
+import { sessionShareLinkCopy } from "../../../lib/text/settings_panels.ts";
 import {
 	currentSessionAdmin,
 	currentSessionAttached,

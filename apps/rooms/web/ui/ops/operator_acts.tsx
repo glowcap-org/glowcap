@@ -5,29 +5,41 @@
 // or it says why it could not. That shape is here once, so a section file is
 // the list it draws and nothing else.
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import type { RoomsSessionController } from "../controller/session.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { actionRefusal } from "../async_action.ts";
 import { useLateRefusal, useSayLate } from "../late_refusal.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 
+/** A row's question and the act it commits. */
+export interface OperatorQuestion {
+	/** What the act costs. */
+	say: string;
+	/** The act in full, on the button that commits it. */
+	label: string;
+	request: () => Promise<string>;
+	/** Which row, for a refusal that lands after the row has gone. */
+	about?: string;
+	/** The answer where the row stays and nothing on it changes. */
+	done?: string;
+}
+
 export interface OperatorActs {
-	/** Which row is holding its question open, keyed by the caller's own key. */
-	readonly confirming: string | null;
 	/** A sweep is retiring rows, so no row starts an act of its own. */
 	readonly locked: boolean;
 	/** Whether a row's act is in flight. */
 	readonly busy: (key: string) => boolean;
 	/** The refusal a row's act met, drawn where the act was pressed. */
 	refusal(key: string): ReactNode;
-	/** The quiet button that opens a row's question, held while it is open. */
-	asker(key: string, label: string, ariaLabel?: string): ReactNode;
+	/** The quiet button that opens a row's question, held while it is open and
+	 * busy while its act runs. `name` says which row it acts on for a screen
+	 * reader, which hears a list of these buttons apart from their rows. */
+	asker(key: string, label: string, name?: string): ReactNode;
 	/** End the questions and drop the refusals under `keys`, when the rows
 	 * that raised them leave the page. */
 	dismiss(keys: readonly string[]): void;
@@ -36,12 +48,13 @@ export interface OperatorActs {
 	 * One that only reads passes no label, and its refusal goes with the row. */
 	run(key: string, request: () => Promise<string>, label?: string, about?: string): void;
 	/** The row's question, drawn only while that row is the one asking, and the
-	 * refusal its act met. The question stands beside the refusal until it is
+	 * answer its act met. The question stands beside a refusal until it is
 	 * answered or put away. */
-	confirm(key: string, say: string, label: string, request: () => Promise<string>, about?: string): ReactNode;
-	/** The verbs a section calls, so a section file needs no hook of its own. */
-	readonly session: RoomsSessionController;
+	confirm(key: string, question: OperatorQuestion): ReactNode;
 }
+
+/** Whether the button that asks `key`'s question is on the page. */
+const asked = (key: string) => document.querySelector(`[data-asks="${CSS.escape(key)}"]`) !== null;
 
 export function useOperatorActs(selection: string | undefined): OperatorActs {
 	const session = useRoomsSession();
@@ -49,23 +62,28 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 	const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const [why, setWhy] = useState<Partial<Record<string, string>>>({});
+	const [done, setDone] = useState<Partial<Record<string, string>>>({});
 	const running = useRef(new Set<string>());
 	const sayLate = useSayLate();
 	const notice = useLateRefusal((why) => why);
 	/** The acts in flight whose rows have been put away. */
 	const putAway = useRef(new Set<string>());
-	const dropWhy = (keys: readonly string[]) =>
-		setWhy((prior) => {
-			const next = { ...prior };
-			for (const key of keys) delete next[key];
-			return next;
-		});
+	const without = (keys: readonly string[]) => (prior: Partial<Record<string, string>>) => {
+		if (!keys.some((key) => key in prior)) return prior;
+		const next = { ...prior };
+		for (const key of keys) delete next[key];
+		return next;
+	};
+	const dropWhy = (keys: readonly string[]) => {
+		setWhy(without(keys));
+		setDone(without(keys));
+	};
 	/** Open or close a row's question, which puts away its last refusal. */
 	const ask = (key: string, asked: boolean) => {
 		dropWhy([key]);
 		setConfirming(asked ? key : null);
 	};
-	const run: OperatorActs["run"] = (key, request, label, about) => {
+	const run = (key: string, request: () => Promise<string>, label?: string, about?: string, answer?: string) => {
 		if (selection == null || running.current.has(key) || sweeping) return;
 		// Whether this act is the commitment of a question already open on its
 		// row. An act pressed without one (a grant, a reset) must not put away
@@ -83,9 +101,14 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				next.delete(key);
 				return next;
 			});
-			const gone = putAway.current.delete(key);
+			// A question is always asked from its row's button, so a row a search
+			// took off the page while its act ran has no button left.
+			const left = commitsQuestion && !asked(key);
+			const gone = putAway.current.delete(key) || left;
 			if (refused === "") {
-				if (commitsQuestion) setConfirming((current) => current === key ? null : current);
+				if (!commitsQuestion) return;
+				setConfirming((current) => current === key ? null : current);
+				if (answer != null && !gone) setDone((prior) => ({ ...prior, [key]: answer }));
 				return;
 			}
 			const said = (why: string) => pressRefused(label ?? "", why, about);
@@ -97,9 +120,13 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 			if (label != null) sayLate(refused, said);
 		})();
 	};
+	// A row a search took off the page takes its open question with it, so
+	// the question is not standing there, and taking focus, when the row returns.
+	useEffect(() => {
+		if (confirming !== null && !running.current.has(confirming) && !asked(confirming)) setConfirming(null);
+	});
 	const refusal = (key: string) => why[key] != null && <Said kind="failure">{why[key]}</Said>;
 	const acts: OperatorActs = {
-		confirming,
 		locked: sweeping,
 		busy: (key) => busy.has(key),
 		refusal,
@@ -109,12 +136,13 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 			dropWhy(keys);
 		},
 		run,
-		session,
-		asker: (key, label, ariaLabel) => (
+		asker: (key, label, name) => (
 			<Button
 				variant="quiet"
+				busy={busy.has(key) && confirming !== key}
 				disabled={confirming === key || sweeping}
-				aria-label={ariaLabel}
+				aria-label={name}
+				data-asks={key}
 				onClick={() => {
 					if (!sweeping) ask(key, true);
 				}}
@@ -122,7 +150,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				{label}
 			</Button>
 		),
-		confirm: (key, say, label, request, about) => (
+		confirm: (key, { say, label, request, about, done: answer }) => (
 			<>
 				{confirming === key && (
 					<Confirm
@@ -131,10 +159,12 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 						keep={sessionConfirmKeep}
 						commit={label}
 						busy={busy.has(key)}
+						commitDisabled={sweeping}
 						onKeep={() => ask(key, false)}
-						onCommit={() => run(key, request, label, about)}
+						onCommit={() => run(key, request, label, about, answer)}
 					/>
 				)}
+				{done[key] != null && <Said kind="success">{done[key]}</Said>}
 				{refusal(key)}
 			</>
 		),

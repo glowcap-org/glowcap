@@ -1,6 +1,6 @@
 // One saved operations-capability bundle, projected as switches or text.
 
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Button } from "../Button.tsx";
 import {
 	capabilitySetDiscard,
@@ -10,7 +10,7 @@ import {
 	capabilitySetRetry,
 	capabilitySetSave,
 	capabilitySetTitle,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/settings_panels.ts";
 import { holdingsEditAsControls, holdingsEditAsText } from "../../../lib/text/ops.ts";
 import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
@@ -36,6 +36,15 @@ export function CapabilitySetForm() {
 			drawn.current = false;
 		};
 	}, [drawn]);
+	// Save and Discard switch off when nothing is left to save. The one that
+	// held focus hands it to the control that edits the links.
+	const actions = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const active = document.activeElement;
+		if (active instanceof HTMLButtonElement && active.disabled && actions.current?.contains(active)) {
+			document.querySelector<HTMLElement>("#opsCapabilitySetEditText, #opsCapabilitySetEditControls")?.focus();
+		}
+	});
 
 	const showText = () => {
 		setText(formatOpsBundle(model.draft));
@@ -114,7 +123,7 @@ export function CapabilitySetForm() {
 						/>
 					)
 					: (
-						<div className="capability-set-controls" aria-labelledby="opsCapabilitySetLabel">
+						<div className="capability-set-controls" role="group" aria-labelledby="opsCapabilitySetLabel">
 							{OPS_BUNDLE_CAPABILITIES.map(({ capability }) => {
 								const enabled = model.draft.has(capability);
 								const face = OPS_CATALOG[capability];
@@ -165,7 +174,7 @@ export function CapabilitySetForm() {
 							})}
 						</div>
 					)}
-				<div className="actions">
+				<div className="actions" ref={actions}>
 					<Button
 						id="opsCapabilitySetDiscard"
 						type="button"

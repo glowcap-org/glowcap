@@ -29,7 +29,7 @@ import {
 	peeringRevokeSay,
 } from "../../../lib/text/ops.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
+import { fieldRequired, publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../late_refusal.ts";
 import { useFormSave } from "../form_save.ts";
 import { useChangeGroup } from "../commitment.tsx";
@@ -40,7 +40,7 @@ import { Said } from "../Said.tsx";
 import { identifierField } from "../field.ts";
 import type { PeeringSource, PeeringState } from "./capabilities.ts";
 import { OpsHead } from "./Head.tsx";
-import { SectionTitle } from "./Section.tsx";
+import { Section } from "./Section.tsx";
 import {
 	peeringAsPlaceholder,
 	peeringFrom,
@@ -48,6 +48,7 @@ import {
 	peeringPublish,
 	peeringPublishing,
 	peeringPublishingAction,
+	peeringSourceOption,
 } from "../../../lib/text/ops.ts";
 import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
@@ -70,11 +71,15 @@ export function PeeringPane(
 	const asked = useRef("");
 	const { save: publish, settling } = useFormSave(
 		async (chosen: PeeringSource, as: string) => {
+			if (as === "") {
+				document.getElementById("peeringName")?.focus();
+				return fieldRequired;
+			}
 			asked.current = as;
 			setPublished("");
 			const why = await session.publishPeeredRoom(chosen.key, as);
 			if (why === "") {
-				setPublished(peeringListedAs(as));
+				setPublished(as);
 				setNamed(null);
 			}
 			return why;
@@ -103,101 +108,100 @@ export function PeeringPane(
 	return (
 		<div className="ops-pane">
 			<OpsHead cap="peering">{peeringLead}</OpsHead>
-			<section className="ops-section">
-				<SectionTitle id="peeringPublishLabel">{peeringPublishTitle}</SectionTitle>
-				<div className="group well" role="group" aria-labelledby="peeringPublishLabel">
-					{sources.length === 0 ? <p className="empty">{peeringNothingToPublish}</p> : (
-						<form
-							className="group"
-							onSubmit={(event) => {
-								event.preventDefault();
-								// The submitted controls are authoritative. Reading the
-								// rendered-state closure here can lag a very fast type-and-submit
-								// sequence by one React commit and publish the previous name.
-								const submitted = new FormData(event.currentTarget);
-								const sourceKey = String(submitted.get("source") ?? "");
-								const chosen = sources.find((row) => row.key === sourceKey) ?? null;
-								const as = String(submitted.get("name") ?? "");
-								if (chosen !== null && as !== "") void publish.run(chosen, as);
-							}}
-						>
-							<Field id="peeringSource" label={opsPeeringRoomLabel}>
-								{(wiring) => (
-									<span className="select-wrap">
-										<Select
-											id={wiring.id}
-											name="source"
-											value={source?.key ?? ""}
-											disabled={publish.busy}
-											onChange={(event) => {
-												setPicked(event.target.value);
-												setNamed(null);
-												publish.clear();
-											}}
-										>
-											{source === null && <option value="" disabled>{peeringPickRoom}</option>}
-											{sources.map((row) => (
-												<option key={row.key} value={row.key}>
-													{row.room} · on {row.directory}
-												</option>
-											))}
-										</Select>
-									</span>
-								)}
-							</Field>
-							<Field
-								id="peeringName"
-								label={opsPeeringAsLabel}
-								hint={peeringAsHint}
-								said={publish.why}
-							>
-								{(wiring) => (
-									<Input
+			<Section title={peeringPublishTitle}>
+				{sources.length === 0 ? <p className="empty">{peeringNothingToPublish}</p> : (
+					<form
+						className="group"
+						onSubmit={(event) => {
+							event.preventDefault();
+							// The submitted controls are authoritative. Reading the
+							// rendered-state closure here can lag a very fast type-and-submit
+							// sequence by one React commit and publish the previous name.
+							const submitted = new FormData(event.currentTarget);
+							const sourceKey = String(submitted.get("source") ?? "");
+							const chosen = sources.find((row) => row.key === sourceKey) ?? null;
+							const as = String(submitted.get("name") ?? "");
+							if (chosen !== null) void publish.run(chosen, as);
+						}}
+					>
+						<Field id="peeringSource" label={opsPeeringRoomLabel}>
+							{(wiring) => (
+								<span className="select-wrap">
+									<Select
 										id={wiring.id}
-										name="name"
-										type="text"
-										enterKeyHint="go"
-										value={name}
-										busy={publish.busy}
+										name="source"
+										value={source?.key ?? ""}
+										disabled={publish.busy}
 										onChange={(event) => {
-											setNamed(event.target.value);
-											if (source !== null) setPicked(source.key);
+											setPicked(event.target.value);
+											setNamed(null);
+											setPublished("");
 											publish.clear();
 										}}
-										{...identifierField}
-										placeholder={peeringAsPlaceholder}
-										aria-describedby={wiring.describedBy}
-										aria-invalid={wiring.invalid}
-									/>
-								)}
-							</Field>
-							<div className="actions">
-								<Button
-									id="peeringPublish"
-									type="submit"
+									>
+										{source === null && <option value="" disabled>{peeringPickRoom}</option>}
+										{sources.map((row) => (
+											<option key={row.key} value={row.key}>
+												{peeringSourceOption(row.room, row.directory)}
+											</option>
+										))}
+									</Select>
+								</span>
+							)}
+						</Field>
+						<Field
+							id="peeringName"
+							label={opsPeeringAsLabel}
+							hint={peeringAsHint}
+							said={publish.why}
+						>
+							{(wiring) => (
+								<Input
+									id={wiring.id}
+									name="name"
+									type="text"
+									enterKeyHint="go"
+									value={name}
 									busy={publish.busy}
-									disabled={name === "" || source === null}
-								>
-									{publish.busy ? peeringPublishingAction : peeringPublish}
-								</Button>
-							</div>
-							{published !== "" && <Said kind="success">{published}</Said>}
-						</form>
-					)}
-				</div>
-			</section>
-			<section className="ops-section">
-				<SectionTitle id="peeringListLabel">{peeringPublishedTitle}</SectionTitle>
-				<div className="group well" role="group" aria-labelledby="peeringListLabel">
-					{state.publications.length === 0
-						? <p className="empty">{peeringPublishedEmpty}</p>
-						: (
-							<ul className="entries" id="peeringList">
-								{state.publications.map((row) => <Publication key={row.id} row={row} />)}
-							</ul>
+									onChange={(event) => {
+										setNamed(event.target.value);
+										if (source !== null) setPicked(source.key);
+										setPublished("");
+										publish.clear();
+									}}
+									{...identifierField}
+									placeholder={peeringAsPlaceholder}
+									aria-describedby={wiring.describedBy}
+									aria-invalid={wiring.invalid}
+								/>
+							)}
+						</Field>
+						<div className="actions">
+							<Button
+								id="peeringPublish"
+								type="submit"
+								busy={publish.busy}
+								disabled={source === null}
+							>
+								{publish.busy ? peeringPublishingAction : peeringPublish}
+							</Button>
+						</div>
+						{/* It stands while the list below holds the room under that name. */}
+						{state.publications.some((row) => row.name === published) && (
+							<Said kind="success">{peeringListedAs(published)}</Said>
 						)}
-				</div>
-			</section>
+					</form>
+				)}
+			</Section>
+			<Section title={peeringPublishedTitle} count={state.publications.length}>
+				{state.publications.length === 0
+					? <p className="empty">{peeringPublishedEmpty}</p>
+					: (
+						<ul className="entries" id="peeringList">
+							{state.publications.map((row) => <Publication key={row.id} row={row} />)}
+						</ul>
+					)}
+			</Section>
 		</div>
 	);
 }
@@ -222,13 +226,15 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 				}
 				{row.phase === "publishing"
 					? <span className="entry-meta">{peeringPublishing}</span>
-					: !asking && (
+					: (
 						<div className="actions">
 							<Button
 								id={`peeringRevokeAsk-${row.id}`}
 								type="button"
 								variant="quiet"
 								busy={revoking}
+								disabled={asking}
+								aria-label={peeringRevokeLabel(row.name)}
 								onClick={() => ask(true)}
 							>
 								{peeringRevokeAsk}

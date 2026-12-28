@@ -2,7 +2,7 @@
 // capabilities and panes themselves are named in `ops_catalog.ts`.
 
 import { operatorLinksTitle, operatorNamesLead, operatorNamesTitle, operatorSessionsTitle } from "./operator.ts";
-import { operatorSearchHasWords } from "../operator_vocabulary.ts";
+import { type OperatorReferenceKind, operatorSearchHasWords } from "../operator_vocabulary.ts";
 
 /** Holdings, where the toggles live. The lead separates holding something now
  * from having saved it for next time. */
@@ -12,8 +12,9 @@ export const holdingsEditAsText = "Edit links as text";
 export const holdingsEditAsControls = "Edit links as controls";
 
 export const opsSearchLabel = "Search everything this directory holds";
-export const opsSearchPlaceholder = "Search rooms, names, connections, references…";
-export const opsListenerServingThisPage = "This listener is serving this page";
+export const opsSearchPlaceholder = "Search this directory";
+export const opsSearchClear = "Clear";
+export const opsListenerServingThisPage = "This listener serves this page, so it stays up.";
 export const opsSweepKeep = "Keep them";
 export const opsIrcBridgesWhat = "IRC bridges";
 export const opsPeeringRoomLabel = "Room to publish";
@@ -29,18 +30,18 @@ export function opsUnread(what: string): string {
 }
 export const opsWorkBudgetsKept = "These work budgets are from the last time Rooms could read them.";
 export const tracePublishing = "Publishing";
-export const traceOn = "on";
-export const traceRefused = "refused";
-export const traceReconnecting = "reconnecting…";
+export const traceOn = "On";
+export const traceRefused = "Refused";
+export const traceReconnecting = "Reconnecting…";
 export const opsListenersLoading = "listeners";
 export const opsPeeredRoomsLoading = "peered rooms";
 export const opsVisualizerStatusLoading = "visualizer status";
 export const opsOperatorStateLoading = "the operator page";
-export const opsOperatorInventoryWaiting = "Waiting for the operator inventory…";
-export const opsOperatorInventoryUnavailable = "The operator inventory is unavailable.";
 export const opsDirectoryHoldingsLoading = "what this server holds";
 export const opsOperatorPane = "operator page";
 export const opsInspectPane = "inspect page";
+/** A pane by the name its tab wears, for the card that says it broke. */
+export const opsPanePart = (name: string): string => `${name} page`;
 
 /** The Inspect page: each list it reads, what it is, and what an empty one
  * says. Inspect sees that a thing exists, never the thing. */
@@ -99,15 +100,17 @@ export const inspectLead =
 	"What this directory holds, as the inspect capability sees it. Nothing on this page can be changed.";
 
 /** Retained references, on the operator page. */
-export const referencesMembership = "Room memberships";
-export const referencesLine = "Direct messages";
-export const referencesUpload = "Uploads in flight";
-export const referencesForeignRoom = "Peered rooms";
-export const referencesPendingPeering = "Peerings being set up";
-export const referencesRegistration = "Nickname registrations";
-export const referencesOfferedInbox = "Offered inboxes";
-export const referencesSignaling = "Signaling routes";
-export const referencesSignalExchange = "Signaling exchanges";
+export const referenceKindLabels: Readonly<Record<OperatorReferenceKind, string>> = {
+	membership: "Room memberships",
+	line: "Direct messages",
+	upload: "Uploads in flight",
+	"foreign-room": "Peered rooms",
+	"pending-peering": "Peerings being set up",
+	registration: "Nickname claims",
+	"offered-inbox": "Offered inboxes",
+	signaling: "Signaling routes",
+	"signal-exchange": "Signaling exchanges",
+};
 export const referencesTitle = "Retained references";
 export const referencesLead =
 	"Live connections this server is holding. Releasing one frees this server’s copy and leaves anyone else’s alone.";
@@ -117,54 +120,72 @@ export function referencesSearchFor(label: string): string {
 }
 export const referenceReleaseEffect = "Frees this server’s copy only.";
 export const referenceRelease = "Release this server’s copy";
-export const referencesSweepSubject = "references";
+export const referenceReleaseAsk = "Release…";
+export const referencesSweepSubject: Counted = { one: "reference", many: "references" };
 export const referencesSweepEffect = "Only this server’s copies are released. Whoever else holds one can still use it.";
 
 /** The operator search box, and what the lists below it count. */
 export const operatorSearching = "Searching this directory…";
-export function operatorFilteredTo(kind: string): string {
-	return `Retained references show only the ${kind} kind.`;
+export function operatorFilteredTo(kind: OperatorReferenceKind, search: string): string {
+	const only = `Retained references show only “${referenceKindLabels[kind]}”.`;
+	return operatorSearchHasWords(search) ? `${operatorCountsMatching(search)} ${only}` : only;
 }
 export const operatorCountsAll = "Every list below counts what this directory holds.";
 export function operatorCountsMatching(search: string): string {
 	return `Every list below counts what matches “${search}”.`;
 }
 
-/** A sweep over a list, and how far it got. */
-export function sweepAction(act: string, subject: string): string {
-	return `${act} matching ${subject}`;
+/** What a sweep counts, as one of them and as several. */
+export interface Counted {
+	readonly one: string;
+	readonly many: string;
+}
+function counted(count: number, { one, many }: Counted): string {
+	return `${count} ${count === 1 ? one : many}`;
 }
 
+/** A sweep over a list, and how far it got. */
+export const sweepStop = "Stop";
+export const sweepStopping = "Stopping…";
+/** A running sweep: how many rows are gone and how many still match. */
+export function sweepProgress(past: string, done: number, left: number | null): string {
+	return left === null ? `${past} ${done}` : `${past} ${done}, ${left} left`;
+}
+export function sweepAction(act: string, subject: Counted): string {
+	return `${act} matching ${subject.many}`;
+}
+
+/** `count` is how many match as the question is asked. */
 export function sweepConfirmation(
 	search: string,
-	referenceKind: string | null,
-	subject: string,
+	referenceKind: OperatorReferenceKind | null,
+	count: number,
+	subject: Counted,
 	effect: string,
 ): string {
 	const scope = [
 		operatorSearchHasWords(search) ? `the search “${search}”` : null,
-		referenceKind === null ? null : `the ${referenceKind} kind`,
+		referenceKind === null ? null : `the kind “${referenceKindLabels[referenceKind]}”`,
 	].filter((part) => part !== null).join(" and ");
-	return `This applies to ${subject} matching ${scope}. ${effect} Protected rows stay. Later batches can include newly matching rows.`;
+	return `This applies to the ${
+		counted(count, subject)
+	} matching ${scope}. ${effect} Protected rows stay. Later batches can include newly matching rows.`;
 }
-export function sweepStopped(past: string, retired: number, subject: string): string {
+export function sweepStopped(past: string, retired: number, subject: Counted): string {
 	return `Stopped. ${sweepDone(past, retired, subject)}`;
 }
 /** For a reader who left the page while rows were still going. */
-export function sweepLeft(past: string, retired: number, subject: string, left: number): string {
+export function sweepLeft(past: string, retired: number, subject: Counted, left: number): string {
 	return `Stopped when you left the page. ${sweepDone(past, retired, subject)} ${left} still match.`;
 }
-export function sweepDone(past: string, retired: number, subject: string): string {
-	return `${past} ${retired} ${subject}.`;
+export function sweepDone(past: string, retired: number, subject: Counted): string {
+	return `${past} ${counted(retired, subject)}.`;
 }
-export function sweepRefused(firstRefusal: string, past: string, retired: number, subject: string): string {
+export function sweepRefused(firstRefusal: string, past: string, retired: number, subject: Counted): string {
 	return `${firstRefusal} ${sweepDone(past, retired, subject)}`;
 }
 
 export const operatorSweepNoProgress = "Matching rows remain, but the last batch retired none.";
-export function sectionCountMore(count: number): string {
-	return `${count} read so far, and more remain`;
-}
 
 /** The live trace page. */
 export const tracePublisherShared = "The shared session publishes every connection it opens";
@@ -172,16 +193,22 @@ export const tracePublisherTab = "This tab publishes every session it opens";
 export function traceLead(publisher: string): string {
 	return `${publisher}, direct messages included, to the live timeline: who it talked to and when, never the words. Room messages show their contents, which the room server publishes.`;
 }
-export const traceNowTitle = "Publishing now";
+export const traceNowTitle = "This publisher";
 export const traceEndpointLabel = "Endpoint";
 
 /** The listeners page. */
 export const listenersLead = "Where this server accepts connections: one listener per transport, switched here.";
-export function listenerTakeDown(transport: string): string {
-	return `Take the ${transport} listener down`;
+export const listenerServing = "This page";
+export function listenerPortRefused(name: string): string {
+	return `${name} is a whole number between 0 and 65535.`;
 }
-export function listenerBringUp(transport: string): string {
-	return `Bring the ${transport} listener up`;
+export function listenerKnobLabel(name: string, transport: string): string {
+	return `${name} for the ${transport} listener`;
+}
+/** One name whichever way the switch stands, so its state is the only thing
+ * that changes when it is pressed. */
+export function listenerSwitchLabel(transport: string): string {
+	return `${transport} listener`;
 }
 export function listenerCopyLocator(transport: string): string {
 	return `Copy the ${transport} listener’s locator`;
@@ -194,6 +221,9 @@ export function peeringListedAs(name: string): string {
 export const peeringLead = "List a durable room from another directory here, and revoke what this tab published.";
 export const peeringPublishTitle = "Publish a room";
 export const peeringPickRoom = "Choose a room";
+export function peeringSourceOption(room: string, directory: string): string {
+	return `${room} on ${directory}`;
+}
 export const peeringNothingToPublish =
 	"Nothing to publish yet. Hold a room link on another connected directory, and it will be offered here.";
 export const peeringAsHint =
@@ -205,7 +235,7 @@ export const peeringRevokeSay =
 	"This directory stops listing the room. People who already reached it through here keep their access.";
 export const peeringRevokeKeep = "Keep listed";
 export const peeringPublishedTitle = "Published by this tab";
-export const peeringPublishedEmpty = "No rooms published from this tab yet.";
+export const peeringPublishedEmpty = "No rooms are published from this tab.";
 
 /** The operations index and its permission note. */
 export const opsEditCapabilitySet = "Edit operations links";
@@ -214,17 +244,8 @@ export const opsNotFoundTitle = "Nothing answers this address";
 export function opsNotFoundSaid(segment: string): string {
 	return `/ops/${segment} isn’t one of the operations pages.`;
 }
-/** The sentence naming every pane, whole, so it reads in one place. Each
- * pane is passed through untouched, so the caller can make it a link. */
-export function opsPanesSentence<T>(panes: readonly T[]): (T | string)[] {
-	const parts: (T | string)[] = ["The pages are "];
-	panes.forEach((pane, at) => {
-		if (at > 0) parts.push(at < panes.length - 1 ? ", " : panes.length === 2 ? " and " : ", and ");
-		parts.push(pane);
-	});
-	parts.push(". Each opens when this tab holds a link that fills it.");
-	return parts;
-}
+export const opsPagesSaid = "Each of these pages opens when this tab holds a link that fills it.";
+export const opsPagesLabel = "Operations pages";
 export const opsIndex = "The operations index";
 export const opsNothingHeld =
 	"Nothing is held yet. Each page below opens when this tab takes its link from the server that issued it.";
@@ -246,6 +267,9 @@ export function gatewayRemoveLeaseSay(label: string, lease: string, connection: 
 	return `${label} ${lease} from ${connection}? ${say}`;
 }
 export const gatewayOpenRoom = "Open room";
+export function gatewayAddLease(leaseNoun: string): string {
+	return `Add ${leaseNoun}`;
+}
 export function gatewayCloseLabel(connection: string): string {
 	return `Close ${connection}`;
 }
@@ -258,10 +282,19 @@ export function opsMintedWithFlag(flag: string): string {
 	return `The server prints this link when started with ${flag}.`;
 }
 export function gatewayDeleteSavedSay(connection: string, connectionNoun: string): string {
-	return `Delete the saved ${connection} ${connectionNoun}?`;
+	return `Close ${connection} and delete this saved ${connectionNoun}?`;
 }
-export function gatewayDeleteWithLeasesSay(connectionNoun: string, count: number, leasesNoun: string): string {
-	return `Delete this ${connectionNoun} and its ${count} bridged ${leasesNoun}?`;
+export function gatewayDeleteWithLeasesSay(
+	connection: string,
+	connectionNoun: string,
+	count: number,
+	leasesNoun: string,
+): string {
+	return `Close ${connection} and its ${count} bridged ${leasesNoun}, and delete this saved ${connectionNoun}?`;
+}
+/** Said under the form that opened a connection, which is now a card above it. */
+export function gatewayOpened(connectionNoun: string, leaseNoun: string): string {
+	return `The ${connectionNoun} is saved. Add a ${leaseNoun} to it above to connect.`;
 }
 export function gatewayKeep(connectionNoun: string): string {
 	return `Keep ${connectionNoun}`;
@@ -270,7 +303,7 @@ export function gatewayClose(connectionNoun: string): string {
 	return `Close ${connectionNoun}`;
 }
 export function listenerAbout(name: string): string {
-	return `about ${name}`;
+	return `About ${name}`;
 }
 export function peeringFrom(source: string): string {
 	return `from ${source}`;

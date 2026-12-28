@@ -14,14 +14,15 @@ import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
 import { dayLabel, fmtTime } from "../text.ts";
 import { dayToday } from "../../../lib/text/directory.ts";
-import { OpsLoading } from "./Loading.tsx";
+import { OpsLoading } from "../Loading.tsx";
 import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Change } from "./deployment/Change.tsx";
 import { Held } from "./deployment/Held.tsx";
 import { Plan } from "./deployment/Plan.tsx";
 import { Saved } from "./deployment/Saved.tsx";
-import { Entry, Fold, Reason, Section, Settings, StateTag } from "./deployment/parts.tsx";
+import { Entry, Fold, Reason, Settings, StateTag } from "./deployment/parts.tsx";
+import { Section } from "./Section.tsx";
 import { StandingTag } from "./deployment/Standing.tsx";
 import { advance, failed, fresh, placeOf, reviewClosed } from "./deployment/interaction.ts";
 import { useInteraction } from "./deployment/asked.ts";
@@ -233,6 +234,7 @@ export function Deployment({ selection }: {
 			>
 				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
+				{lost && <p className="hint" id="deploymentLostWhy">{lost}</p>}
 				{report && stops(report).filter(({ said }) => said !== ended?.said).map(({ said, asked }) =>
 					asked
 						? <p key={said} className="entry-meta" role="status">{said}</p>
@@ -248,7 +250,7 @@ export function Deployment({ selection }: {
 					</div>
 				)}
 				{approved && (
-					<Section id="deploymentApproved" title={copy.approved}>
+					<Section arrives id="deploymentApproved" title={copy.approved}>
 						<div className="deployment-work">
 							<div
 								className="entry"
@@ -306,7 +308,9 @@ export function Deployment({ selection }: {
 						<Saved groups={groups} target={target} />
 					</>
 				)}
-				{report !== undefined && <Held under={target != null}>{(held) => <Change held={held} />}</Held>}
+				{(report !== undefined || lost) && (
+					<Held under={target != null}>{(held) => <Change held={held} />}</Held>
+				)}
 			</div>
 		</div>
 	);

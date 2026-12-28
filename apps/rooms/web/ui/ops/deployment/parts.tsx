@@ -1,9 +1,8 @@
-// What every row on the deployment page is drawn from: a section, an entry in
-// it, why the entry is not as saved, what the host saved for it, and a fold.
-import { type ReactNode, type Ref, useState } from "react";
+// What every row on the deployment page is drawn from: an entry, why the
+// entry is not as saved, what the host saved for it, and a fold.
+import { type ReactNode, useState } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { classNames } from "../../classes.ts";
-import { SectionTitle } from "../Section.tsx";
 import type { Row } from "./tree.ts";
 
 const TONE: Partial<Record<Row["state"], string>> = {
@@ -14,26 +13,6 @@ const TONE: Partial<Record<Row["state"], string>> = {
 	waiting: "quiet",
 	unchecked: "quiet",
 };
-
-export function Section({ id, title, count, aside, ref, children }: {
-	id: string;
-	ref?: Ref<HTMLElement>;
-	title: string;
-	count?: number;
-	/** A short fact about every row, at the title's end. */
-	aside?: string;
-	children: ReactNode;
-}) {
-	return (
-		<section ref={ref} className="ops-section" id={id} data-arrival="fade">
-			<div className="deployment-title">
-				<SectionTitle count={count}>{title}</SectionTitle>
-				{aside && <span className="entry-meta">{aside}</span>}
-			</div>
-			<div className="group well">{children}</div>
-		</section>
-	);
-}
 
 export function StateTag({ row, tone = TONE[row.state] }: { row: Pick<Row, "state" | "label">; tone?: string }) {
 	return <span className="tag" data-tone={tone}>{row.label}</span>;

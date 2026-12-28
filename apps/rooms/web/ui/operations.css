@@ -32,8 +32,19 @@
 }
 /* The section's own gap already holds its title close to the well, so the
    title takes none of the tuck a card's wider rows need. */
-.card-plane .ops-section > .well-title {
+.card-plane .ops-section > .well-title,
+.card-plane .ops-section-head > .well-title {
 	margin-block: 0;
+}
+/* The section's name, and at its far end how its rows stand together. */
+.ops-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gap-row);
+}
+.ops-section-head > .entry-meta {
+	margin-inline-end: 2px;
 }
 .ops-head {
 	display: flex;
@@ -78,6 +89,11 @@
 	border-radius: 50%;
 	background: var(--teal-ink);
 }
+/* A name beside the mark claims only itself, so the mark and the switch keep
+   its line on the narrowest phone. */
+.entry-head:has(> .ops-serving) > .entry-name {
+	flex-basis: auto;
+}
 
 /* The trouble journal's rows: the source in the kind voice, the reason
    beside it, and a fold count at the line's end when a failure repeated. */
@@ -94,6 +110,15 @@
 	grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto;
 	align-items: baseline;
 	gap: var(--gap-row);
+}
+/* On a phone the source leads its own line, so the reason keeps the width. */
+@container (max-width: 430px) {
+	.ops-trouble li {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	.ops-trouble .ops-kind {
+		grid-column: 1 / -1;
+	}
 }
 .ops-trouble li + li {
 	padding-top: 8px;
@@ -360,6 +385,11 @@
 	letter-spacing: 0;
 	justify-content: center;
 }
+/* What listens for a list's rows leaving draws no box of its own. */
+.ops-rows {
+	display: contents;
+}
+
 /* Within a section, rows that are all one kind stand under that kind's name.
    The heading is quieter than the section's own title, so a reader still
    reads the page as sections first and kinds inside them. */

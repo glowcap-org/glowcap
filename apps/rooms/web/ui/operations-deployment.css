@@ -112,19 +112,6 @@
 	font-size: var(--type-caption);
 	line-height: 1.6;
 }
-/* The section's name, and at its far end how its rows stand together. */
-.deployment-title {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--gap-row);
-}
-.card-plane .deployment-title > .well-title {
-	margin-block: 0;
-}
-.deployment-title > .entry-meta {
-	margin-inline-end: 2px;
-}
 /* Steps are one passage, so they sit closer than two facts would. */
 .deployment-steps {
 	list-style: none;

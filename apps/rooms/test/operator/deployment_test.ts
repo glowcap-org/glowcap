@@ -16,6 +16,7 @@ import { inventory } from "../../web/ui/ops/deployment/inventory.ts";
 import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
 import { opsAddressOf } from "../../web/ui/ops/address.ts";
 import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/ops/panes.ts";
+import { holds, leaving, type Seen } from "../../web/ui/ops/deployment/Held.tsx";
 import { Plan } from "../../web/ui/ops/deployment/Plan.tsx";
 import { deployment as copy } from "../../lib/text/deployment.ts";
 import { assert, assertEquals } from "../assert.ts";
@@ -106,17 +107,17 @@ Deno.test("an Operations address names a pane, a page under it, or neither", () 
 
 Deno.test("one tag says how the deployment stands, the most pressing thing first", () => {
 	const report = fixture();
-	const said = (next: Partial<Report>, lost = false, stale = false) =>
+	const said = (next: Partial<Report>, lost = "", stale = false) =>
 		standing({ report: { ...report, ...next }, lost, stale })?.said;
 	const all = (status: string) =>
 		Object.fromEntries(
 			Object.entries(report.conditions).map(([key, row]) => [key, { ...row, status, messages: [], needs: [] }]),
 		) as unknown as Report["conditions"];
-	assertEquals(standing({ report: undefined, lost: false, stale: true }), null);
-	assertEquals(standing({ report: undefined, lost: true, stale: true }), null);
-	assertEquals(standing({ report: null, lost: false, stale: true })?.said, copy.noReport);
+	assertEquals(standing({ report: undefined, lost: "", stale: true }), null);
+	assertEquals(standing({ report: undefined, lost: "refused", stale: true }), null);
+	assertEquals(standing({ report: null, lost: "", stale: true })?.said, copy.noReport);
 	assertEquals(said({}), copy.problems(1));
-	assertEquals(said({}, true, true), copy.notUpdating);
+	assertEquals(said({}, "refused", true), copy.notUpdating);
 	assertEquals(said({ active: { request: "a", node: "bot/desk" } }), copy.repairing);
 	assertEquals(said({ conditions: all("current") }), copy.states.reconciled);
 	const changed = all("current");
@@ -265,7 +266,7 @@ Deno.test("a bot's repair tells each step once, and a withdrawal is no trouble",
 	};
 	const ack = { request: "a", node: "bot/desk", verified: false, reason };
 	const said = (withdrawn: boolean) =>
-		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, lost: false, stale: false })
+		standing({ report: { ...stopped, receipts: [{ ...ack, withdrawn }] }, lost: "", stale: false })
 			?.said;
 	assertEquals(said(false), copy.problems(1));
 	assertEquals(said(true) === copy.problems(1), false);
@@ -466,7 +467,7 @@ Deno.test("a removal needs a host check and never becomes an operator repair", (
 	report.conditions[key].managed = true;
 	assertEquals(removed()?.rows[0].label, copy.states.removal);
 	assertEquals([bots().asSaved, bots().subjects[0].row.key], [2, key]);
-	assertEquals(standing({ report, lost: false, stale: false })?.said, copy.states.removal);
+	assertEquals(standing({ report, lost: "", stale: false })?.said, copy.states.removal);
 	report.conditions[key] = { ...report.conditions[key], status: "pending", managed: false };
 	assertEquals(removed()?.rows[0].label, copy.states.removal);
 	assertEquals(removed()?.changes, []);
@@ -521,4 +522,33 @@ Deno.test("a reader who cannot act on what needs attention is told who can", () 
 	const stop = failing("stop/off", "Stop failed");
 	assert(page(false, stop).includes("Stop failed"), "the failed stop is not drawn");
 	assert(!page(false, stop).includes(copy.lookOnlyProblems), "an operator is named for the host's own work");
+});
+
+Deno.test("the change steps stay put only for a reader who is at them", () => {
+	const command = {};
+	const top: Seen = { here: false, fits: false, focus: null, focusShown: false };
+	// The report's sections are gone, so the page no longer scrolls.
+	const short = { fits: true };
+	const through = (before: Seen, gone: Partial<Seen>, back: Partial<Seen>) => {
+		const left = leaving(before);
+		return [
+			holds(before, left),
+			holds({ ...before, ...short, ...gone }, left),
+			holds({ ...before, ...back }, left),
+		];
+	};
+	const steps = { ...top, here: true };
+	// Scrolled to the steps. The short page stands at its top while the report is away.
+	assertEquals(through(steps, { here: false }, {}), [true, true, true]);
+	assertEquals(
+		through({ ...steps, focus: command, focusShown: true }, { here: false }, {}),
+		[true, true, true],
+	);
+	// Waiting at the top for the report.
+	assertEquals(through(top, {}, {}), [false, false, false]);
+	// At the top, with focus still on a command copied earlier. The short page shows it again.
+	const copied = { ...top, focus: command };
+	assertEquals(through(copied, { focusShown: true }, {}), [false, false, false]);
+	// Then the reader goes back to another command, and is held.
+	assertEquals(holds({ ...copied, ...short, focus: {}, focusShown: true }, leaving(copied)), true);
 });

@@ -7,7 +7,7 @@
 // address from the one table in `panes.ts`.
 
 import { type ReactNode, useEffect, useRef } from "react";
-import { Link, useNavigationType } from "react-router";
+import { Link, useLocation, useNavigationType } from "react-router";
 import { prefetch } from "../chunks.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { opsAddress, type OpsPageFace, type OpsPaneFace } from "./panes.ts";
@@ -23,8 +23,16 @@ export function OpsDoor({ pane, page, icon, lead, standing, load }: {
 	/** The page's own chunk, fetched as the reader reaches for the door. */
 	load: () => Promise<unknown>;
 }) {
+	const door = useRef<HTMLAnchorElement>(null);
+	const back: unknown = useLocation().state;
+	// The way back went with the page that drew it. A reader who took it stands
+	// at the door they came in by, which also puts the door back on screen.
+	useEffect(() => {
+		if (back === page.path && document.activeElement === document.body) door.current?.focus();
+	}, [back, page.path]);
 	return (
 		<Link
+			ref={door}
 			id={`${page.path}OpsDoor`}
 			className="ops-door launch well"
 			to={opsAddress(pane, page)}
@@ -66,7 +74,7 @@ export function OpsSubpageHead({ pane, page, standing, aside, children }: {
 	}, [arrival]);
 	return (
 		<header className="ops-subpage-head">
-			<Link id="opsBack" className="ops-back" to={opsAddress(pane)}>
+			<Link id="opsBack" className="ops-back" to={opsAddress(pane)} state={page.path}>
 				<span className="ops-turn" aria-hidden="true" />
 				{pane.label}
 			</Link>

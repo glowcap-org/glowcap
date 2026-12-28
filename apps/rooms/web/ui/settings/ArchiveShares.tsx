@@ -22,7 +22,7 @@ import {
 	archiveSharesLead,
 	archiveSharesReading,
 	archiveSharesTitle,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/settings_panels.ts";
 
 /** Whether there is a peer on the other end to ask. */
 function reachesPeer(target: ArchiveTargetView): boolean {

@@ -10,7 +10,7 @@
 
 import type { Browser, Page } from "playwright";
 import { SIGNAL_CONNECT_TIMEOUT_MS } from "../../lib/limits.ts";
-import { settingsDmNoServer } from "../../lib/text/settings.ts";
+import { settingsDmNoServer } from "../../lib/text/settings_panels.ts";
 import { serverAskAfterDirect, sessionServerTitle } from "../../lib/text/session.ts";
 import { stopOwned } from "../support/children.ts";
 import { fail } from "../support/fail.ts";

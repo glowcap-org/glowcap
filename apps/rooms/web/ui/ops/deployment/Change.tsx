@@ -5,7 +5,7 @@ import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { Button } from "../../Button.tsx";
 import { CopyField } from "../../Copy.tsx";
 import { still } from "../../motion.ts";
-import { Section } from "./parts.tsx";
+import { Section } from "../Section.tsx";
 
 const SECTION = "deploymentChange";
 
@@ -42,7 +42,7 @@ function Words({ of }: { of: string }) {
  * newer report would name a version the reader's edit was not made from. */
 export function Change({ held }: { held: Ref<HTMLElement> }) {
 	return (
-		<Section ref={held} id={SECTION} title={copy.change}>
+		<Section arrives ref={held} id={SECTION} title={copy.change}>
 			<p className="hint guidance">
 				{copy.changeWhere}{" "}
 				<a href={copy.changeGuide.href} target="_blank" rel="noreferrer">{copy.changeGuide.text}</a>

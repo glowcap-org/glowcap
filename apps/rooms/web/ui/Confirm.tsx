@@ -22,8 +22,9 @@
 // here rather than closing the card the question sits in, and keeping hands
 // focus back to the act that asked, which is where the reader was.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
+import { focusHomeOf, returnFocus } from "./focus.ts";
 
 export function Confirm(
 	{
@@ -75,24 +76,34 @@ export function Confirm(
 	// this question and draws it again after. Read while this first renders,
 	// because a site that swaps removes the act in the same commit that puts
 	// this in, and by the time an effect runs the focus it held is gone.
-	const [opener] = useState(() => {
-		const active = document.activeElement;
-		return { element: active, id: active instanceof HTMLElement ? active.id : "" };
-	});
+	const [home] = useState(() => focusHomeOf(document.activeElement));
 	useEffect(() => {
 		if (focusOnMount) keepButton.current?.focus();
 	}, [focusOnMount]);
+	// However the question ends, the focus it held does not end with it. Read
+	// as the question leaves, while it is still on the page: focus a reader took
+	// elsewhere stays theirs. The frame lets the control that asked come back.
+	const question = useRef<HTMLDivElement>(null);
+	const gone = useRef(onOpenerGone);
+	gone.current = onOpenerGone;
+	const declined = useRef(false);
+	useLayoutEffect(() => {
+		const leaving = question.current;
+		return () => {
+			const active = document.activeElement;
+			if (active !== null && active !== document.body && leaving?.contains(active) !== true) return;
+			requestAnimationFrame(() => {
+				if (!returnFocus(home, declined.current)) gone.current?.();
+			});
+		};
+	}, [home]);
 	const back = () => {
+		declined.current = true;
 		onKeep();
-		const { element, id } = opener;
-		requestAnimationFrame(() => {
-			const target = element?.isConnected ? element : id === "" ? null : document.getElementById(id);
-			if (target instanceof HTMLElement && !(target as HTMLButtonElement).disabled) target.focus();
-			else onOpenerGone?.();
-		});
 	};
 	return (
 		<div
+			ref={question}
 			id={id}
 			className="confirm"
 			data-tone={tone}

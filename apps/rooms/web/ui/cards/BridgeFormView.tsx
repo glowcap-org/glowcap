@@ -38,7 +38,13 @@ import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../Input.tsx";
 import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
 import { useSayLate } from "../late_refusal.ts";
-import { pressRefused } from "../../../lib/text/controls.ts";
+import {
+	fieldOptional,
+	fieldRequired,
+	fieldRequiredNamed,
+	pressRefused,
+	secretNotKept,
+} from "../../../lib/text/controls.ts";
 
 const SECRET_PROMISE = secretPromise;
 
@@ -53,8 +59,12 @@ function prefixed(prefix: string | undefined, input: ReactNode): ReactNode {
 }
 
 function LeafField(
-	{ idPrefix, field, value, off, held, bare = false, onChange }: {
+	{ idPrefix, field, value, off, held, wanted, unkept, bare = false, onChange }: {
 		idPrefix: string;
+		/** A refused send emptied the secrets its reader had typed. */
+		unkept: boolean;
+		/** The form was sent without this required answer. */
+		wanted: boolean;
 		field: BridgeTextField | BridgeSecretField;
 		value: string;
 		off: boolean;
@@ -84,12 +94,21 @@ function LeafField(
 			{...identifierField}
 			aria-label={bare ? field.label : undefined}
 			aria-describedby={describedBy}
+			aria-invalid={wanted || undefined}
+			aria-required={field.required || undefined}
 			onChange={(event) => onChange(event.currentTarget.value)}
 		/>
 	);
-	if (bare) return prefixed(prefix, control(`${idPrefix}-${field.id}`));
+	// A field in a row has no line of its own, so the form's line says it.
+	if (bare) return prefixed(prefix, control(`${idPrefix}-${field.id}`, wanted ? `${idPrefix}Why` : undefined));
 	return (
-		<Field id={`${idPrefix}-${field.id}`} label={field.label} hint={hint}>
+		<Field
+			id={`${idPrefix}-${field.id}`}
+			label={field.label}
+			optional={field.required ? undefined : fieldOptional}
+			hint={hint}
+			said={wanted ? fieldRequired : unkept && secret ? secretNotKept : undefined}
+		>
 			{(wiring) => prefixed(prefix, control(wiring.id, wiring.describedBy))}
 		</Field>
 	);
@@ -144,13 +163,22 @@ export function BridgeFormView(
 	const commit = useCommitSettling();
 	useChangeGroup(group, { dirty: edited, discard: () => open(held), settling: commit.current });
 	const [why, setWhy] = useState("");
-	// A refusal answered the entries as they were.
+	/** The required field a send stopped at, until the reader answers it. The
+	 * button stays live, so a press says what is missing instead of doing
+	 * nothing. */
+	const [stoppedAt, setStoppedAt] = useState<string | null>(null);
+	/** A refused send cleared a secret its reader typed, until they type again. */
+	const [unkept, setUnkept] = useState(false);
 	const setAnswer = (id: string, value: string) => {
+		// A refusal answered the entries as they were.
 		setWhy("");
+		setUnkept(false);
+		setStoppedAt(null);
 		setValues((current) => ({ ...current, [id]: value }));
 	};
 	const setToggle = (id: string, on: boolean) => {
 		setWhy("");
+		setStoppedAt(null);
 		setToggles((current) => {
 			const next = new Set(current);
 			if (on) next.add(id);
@@ -180,6 +208,7 @@ export function BridgeFormView(
 		if (previous === form || JSON.stringify(previous) === JSON.stringify(form)) return;
 		seeded.current = form;
 		setConfirming(null);
+		setStoppedAt(null);
 		if (working === null) setWhy("");
 		const declared = declaredBridgeEntries(form);
 		if (!edited) return open(declared);
@@ -195,7 +224,7 @@ export function BridgeFormView(
 	}
 
 	const off = !connected || working !== null;
-	const requiredMissing = bridgeFormFields(form).some((field) => {
+	const missing = bridgeFormFields(form).find((field) => {
 		if (field.kind === "toggle" || !field.required) return false;
 		const revealedBy = form.fields.find((toggle) =>
 			toggle.kind === "toggle" && toggle.reveals.some((leaf) => leaf.id === field.id)
@@ -203,6 +232,7 @@ export function BridgeFormView(
 		if (revealedBy != null && !toggles.has(revealedBy.id)) return false;
 		return (values[field.id] ?? "") === "";
 	});
+	const wanted = (id: string) => stoppedAt === id;
 
 	const act = (action: BridgeAction) => {
 		const own = ++request.current;
@@ -226,7 +256,11 @@ export function BridgeFormView(
 			.then((refused) => {
 				sayLate(refused, (why) => pressRefused(action.label, why));
 				if (request.current !== own) return;
-				setWhy(refused);
+				// A stacked secret field says it was emptied. A field in a row has
+				// no line of its own, so the form's line says it.
+				const cleared = refused !== "" && Object.keys(values).some((id) => values[id] !== sent[id]);
+				setUnkept(cleared);
+				setWhy(cleared && layout === "row" ? `${refused} ${secretNotKept}` : refused);
 				commit.finish(refused !== "");
 				if (refused !== "" || !submits) return;
 				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));
@@ -265,6 +299,8 @@ export function BridgeFormView(
 					value={values[leaf.id] ?? ""}
 					off={off}
 					held={submitting}
+					wanted={wanted(leaf.id)}
+					unkept={unkept}
 					onChange={(value) => setAnswer(leaf.id, value)}
 				/>
 			))}
@@ -278,6 +314,8 @@ export function BridgeFormView(
 			value={values[field.id] ?? ""}
 			off={off}
 			held={submitting}
+			wanted={wanted(field.id)}
+			unkept={unkept}
 			bare={layout === "row"}
 			onChange={(value) => setAnswer(field.id, value)}
 		/>
@@ -305,9 +343,7 @@ export function BridgeFormView(
 						type={action.tone === "primary" ? "submit" : "button"}
 						variant={action.tone as ButtonVariant}
 						busy={working === action.id}
-						disabled={action.tone === "primary"
-							? !connected || working !== null || requiredMissing
-							: !connected || working !== null}
+						disabled={off}
 						onClick={action.tone === "primary" ? undefined : () => press(action)}
 					>
 						{working === action.id ? action.busyLabel : action.label}
@@ -329,8 +365,11 @@ export function BridgeFormView(
 			aria-label={form.title}
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (primary == null || off || requiredMissing) return;
-				press(primary);
+				if (primary == null || off) return;
+				setStoppedAt(missing?.id ?? null);
+				if (missing == null) return press(primary);
+				if (layout === "row") setWhy(fieldRequiredNamed(missing.label));
+				event.currentTarget.querySelector<HTMLElement>(`[id="${idPrefix}-${missing.id}"]`)?.focus();
 			}}
 		>
 			{form.fields.map((field) =>

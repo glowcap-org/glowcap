@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { focusUnplaced } from "../focus.ts";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	operatorForgetMatching,
 	operatorForgetMatchingEffect,
@@ -9,6 +10,7 @@ import {
 	operatorForgotMatching,
 	operatorPreviewForgetRooms,
 	operatorPrivateRoom,
+	operatorRoomsToForget,
 } from "../../../lib/text/operator.ts";
 import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
 import { Button } from "../Button.tsx";
@@ -19,11 +21,23 @@ import { useRoomsSession } from "../controller/session.ts";
 import type { OperatorForgetPreview, RoomsOperatorState } from "./capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 
-export function OperatorForgetRooms({ inventory }: { inventory: RoomsOperatorState }) {
+export function OperatorForgetRooms(
+	{ inventory, scopeReady }: {
+		inventory: RoomsOperatorState;
+		/** The search shown is the search typed, so a question asks about it. */
+		scopeReady: boolean;
+	},
+) {
 	const session = useRoomsSession();
 	const activity = useOperatorActivity();
-	const [preview, setPreview] = useState<OperatorForgetPreview | null>(null);
+	const [reviewed, setPreview] = useState<OperatorForgetPreview | null>(null);
 	const [previewError, setPreviewError] = useState("");
+	// A preview answers the search it was asked under. An edited search takes
+	// its question off the page in the same draw, and the effect forgets it.
+	const preview = scopeReady ? reviewed : null;
+	useEffect(() => {
+		if (!scopeReady) setPreview(null);
+	}, [scopeReady]);
 	const [busy, setBusy] = useState(false);
 	const action = useRoomsState(({ operatorForgetReceipt }) =>
 		operatorForgetReceipt?.scope.selection === inventory.selection &&
@@ -35,8 +49,14 @@ export function OperatorForgetRooms({ inventory }: { inventory: RoomsOperatorSta
 	const receipt = action?.answer ?? null;
 	const pending = action !== null && action.answer === null;
 	const result = useRef<HTMLDivElement>(null);
+	// The question goes when its act starts, so the line that says it is
+	// running takes the focus the question held, and the answer takes it next.
+	const running = useRef<HTMLParagraphElement>(null);
+	useLayoutEffect(() => {
+		if (pending && focusUnplaced()) running.current?.focus();
+	}, [pending]);
 	useEffect(() => {
-		if ((receipt !== null || previewError !== "") && document.activeElement === document.body) {
+		if ((receipt !== null || previewError !== "") && focusUnplaced()) {
 			result.current?.focus();
 		}
 	}, [receipt, previewError]);
@@ -65,14 +85,14 @@ export function OperatorForgetRooms({ inventory }: { inventory: RoomsOperatorSta
 	if (!operatorSearchHasWords(inventory.search)) return null;
 	return (
 		<>
-			{pending ? <p role="status">{operatorForgettingMatching}</p> : preview === null
+			{pending ? <p role="status" ref={running} tabIndex={-1}>{operatorForgettingMatching}</p> : preview === null
 				? (
 					inventory.totals.stewardships > 0 && (
 						<div className="actions">
 							<Button
 								id="operatorForgetRoomsAsk"
 								variant="quiet"
-								disabled={activity.sweeping || activity.reading}
+								disabled={!scopeReady || activity.sweeping || activity.reading}
 								busy={busy}
 								onClick={review}
 							>
@@ -83,9 +103,9 @@ export function OperatorForgetRooms({ inventory }: { inventory: RoomsOperatorSta
 				)
 				: (
 					<>
-						<ul className="entries" aria-label={operatorPreviewForgetRooms}>
+						<ul className="entries" aria-label={operatorRoomsToForget}>
 							{preview.rooms.map((room) => (
-								<li key={room.name}>
+								<li key={room.name} className="entry">
 									{room.label || operatorPrivateRoom}
 									{(room.label === "" ||
 										preview.rooms.some((candidate) =>

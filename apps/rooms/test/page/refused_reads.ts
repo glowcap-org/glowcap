@@ -3,7 +3,7 @@
 // page was left says in a notice how far it got.
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
-import { operatorCountsMatching, sweepLeft, sweepRefused } from "../../lib/text/ops.ts";
+import { operatorCountsMatching, referencesSweepSubject, sweepLeft, sweepRefused } from "../../lib/text/ops.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 
@@ -66,8 +66,8 @@ export async function refusedReads(
 		await show({ late: null });
 		await (refused ? refuse() : land());
 		const said = refused
-			? sweepRefused(WHY, "Released", 0, "references")
-			: sweepLeft("Released", 100, "references", 500);
+			? sweepRefused(WHY, "Released", 0, referencesSweepSubject)
+			: sweepLeft("Released", 100, referencesSweepSubject, 500);
 		await page.locator(".toast-text", { hasText: said }).waitFor()
 			.catch(() => fail(`a sweep whose page was left did not say "${said}"`));
 	}

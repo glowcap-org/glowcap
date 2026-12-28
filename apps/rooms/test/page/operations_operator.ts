@@ -20,14 +20,13 @@ import {
 	operatorModeratorPart,
 	operatorModeratorRevoke,
 	operatorModeratorRevokeEffect,
-	operatorPreviewForgetRooms,
-	operatorRemoveAsk,
 	operatorResetLead,
 	operatorResetSessions,
 	operatorRevokeAsk,
 	operatorRoomLinksOpen,
 	operatorRoomsSweepSubject,
-	operatorSweepRemove,
+	operatorRoomsToForget,
+	operatorSweepClose,
 } from "../../lib/text/operator.ts";
 import { operatorCountsAll, opsRefresh, sweepAction } from "../../lib/text/ops.ts";
 import { modalClose } from "../../lib/text/controls.ts";
@@ -255,9 +254,11 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	).catch(() => fail("clearing the operator search did not empty it"));
 
 	const linked = tab.locator("#operatorRoomLinks .entry", { hasText: "operator-proof" });
-	await linked.getByRole("button", { name: operatorRemoveAsk }).click();
+	await linked.getByRole("button", { name: operatorRevokeAsk }).click();
 	await linked.getByRole("button", { name: operatorLinkRemove }).click();
 	await linked.waitFor({ state: "detached", timeout: 10_000 });
+	await tab.waitForFunction(() => document.activeElement !== document.body, undefined, { timeout: 5_000 })
+		.catch(() => fail("revoking a row's link left keyboard focus nowhere"));
 	// Removing the room's entry link rotates the room, so the moderator link
 	// issued for the ended generation is gone from the card too.
 	await room.getByRole("button", { name: operatorRoomLinksOpen }).click();
@@ -272,14 +273,14 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await card.waitFor({ state: "hidden", timeout: 10_000 });
 	const reissuedLink = tab.locator("#operatorRoomLinks .entry", { hasText: "operator-proof" });
 	await reissuedLink.waitFor({ timeout: 10_000 });
-	await reissuedLink.getByRole("button", { name: operatorRemoveAsk }).click();
-	await reissuedLink.getByRole("button", { name: "Remove room entry link" }).click();
+	await reissuedLink.getByRole("button", { name: operatorRevokeAsk }).click();
+	await reissuedLink.getByRole("button", { name: operatorLinkRemove }).click();
 	await reissuedLink.waitFor({ state: "detached", timeout: 10_000 });
 	// Retire the room through the search rather than through its own row.
 	await tab.fill("#operatorSearch", "operator-proof");
 	await tab.waitForSelector("#operatorSweepAsk-rooms", { timeout: 10_000 })
 		.catch(() => fail("a search with matches did not offer to retire them"));
-	const roomSweep = sweepAction(operatorSweepRemove, operatorRoomsSweepSubject);
+	const roomSweep = sweepAction(operatorSweepClose, operatorRoomsSweepSubject);
 	if (await tab.textContent("#operatorSweepAsk-rooms") !== `${roomSweep}…`) {
 		fail("the sweep label should name the action without promising a match count");
 	}
@@ -312,7 +313,7 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await fillSettled(tab, "#operatorSearch", "bulk-proof");
 	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({ timeout: 10_000 });
 	await tab.click("#operatorForgetRoomsAsk");
-	await moderationSection.getByRole("list", { name: operatorPreviewForgetRooms })
+	await moderationSection.getByRole("list", { name: operatorRoomsToForget })
 		.getByText("bulk-proof", { exact: true }).waitFor({ timeout: 10_000 });
 	await draftMustCloseConfirmation(tab, "operatorForgetRoomsGo");
 	await fillSettled(tab, "#operatorSearch", "bulk-proof");

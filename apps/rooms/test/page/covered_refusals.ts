@@ -10,7 +10,7 @@ import {
 	historyShareRefused,
 	modalClose,
 } from "../../lib/text/controls.ts";
-import { operatorLinkRemove, operatorRemoveAsk } from "../../lib/text/operator.ts";
+import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
 import { recoveryPickUp } from "../../lib/text/recovery.ts";
 import { sessionConfirmKeep } from "../../lib/text/session.ts";
 import { fail } from "../support/fail.ts";
@@ -57,7 +57,7 @@ export async function putAwayRefusals(
 	// An operator's refused question stands with its reason until it is put away.
 	await show({ late: "operator" });
 	const row = page.locator("#late");
-	const ask = row.getByRole("button", { name: operatorRemoveAsk, exact: true });
+	const ask = row.getByRole("button", { name: operatorRevokeAsk, exact: true });
 	const commit = row.getByRole("button", { name: operatorLinkRemove, exact: true });
 	await ask.click();
 	await commit.click();

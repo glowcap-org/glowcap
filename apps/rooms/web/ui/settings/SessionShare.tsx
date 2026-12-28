@@ -3,7 +3,7 @@
 // link takes the line's place in the same well.
 
 import { useState } from "react";
-import { sessionKeepLocal, sessionShareLabel, sessionShareSay } from "../../../lib/text/settings.ts";
+import { sessionKeepLocal, sessionShareLabel, sessionShareSay } from "../../../lib/text/settings_panels.ts";
 import { sessionMoveThis, sessionShareAsk } from "../../../lib/text/session_settings.ts";
 import { serverNeedLink } from "../../../lib/text/session.ts";
 import { sessionMoveRefused } from "../../../lib/text/controls.ts";

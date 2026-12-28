@@ -3,7 +3,8 @@
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
 import { ToPlan } from "./Change.tsx";
 import { inventory, type Subject } from "./inventory.ts";
-import { Entry, Fold, Reason, Section, Settings, StateTag } from "./parts.tsx";
+import { Entry, Fold, Reason, Settings, StateTag } from "./parts.tsx";
+import { Section } from "../Section.tsx";
 import type { Branch } from "./tree.ts";
 import type { Target } from "./report.ts";
 
@@ -81,6 +82,7 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 		<>
 			{inventory(groups).map(({ key, title, subjects, asSaved, unchecked, quiet }) => (
 				<Section
+					arrives
 					key={key}
 					id={`deployment-${key}`}
 					title={title}
@@ -103,7 +105,7 @@ export function Saved({ groups, target }: { groups: readonly Branch[]; target: T
 					</ul>
 				</Section>
 			))}
-			<Section id="deploymentSaved" title={copy.saved}>
+			<Section arrives id="deploymentSaved" title={copy.saved}>
 				<Fold className="deployment-row" summary={<span className="entry-name">{copy.source}</span>}>
 					{() => (
 						<pre

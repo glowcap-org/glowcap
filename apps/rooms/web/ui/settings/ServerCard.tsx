@@ -14,9 +14,9 @@ import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { Icon } from "../icons.tsx";
 import { useOpenModal } from "../modal.ts";
+import { serverAddressName, serverReplyTimedOut, serverReplyUnavailable } from "../../../lib/text/settings.ts";
 import {
 	reachServerTitle,
-	serverAddressName,
 	serverAwayBlocked,
 	serverBlockedByBrowser,
 	serverChange,
@@ -38,13 +38,11 @@ import {
 	serverRemoveKeep,
 	serverRemoveName,
 	serverRemoveSaid,
-	serverReplyTimedOut,
-	serverReplyUnavailable,
 	settingsCopyDirectory,
 	settingsCopyServer,
 	settingsRelayAway,
 	settingsShareDirectory,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/settings_panels.ts";
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import { reloadNow } from "../boot.ts";
 import { CopyField } from "../Copy.tsx";

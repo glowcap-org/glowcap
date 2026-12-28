@@ -575,6 +575,7 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 		await provePhoneSettingsTabs(relayTab);
 		await proveSessionActsLieAsEntries(relayTab);
 		await relayTab.click("#connectionTab");
+		await relayTab.waitForSelector("#serverLegend");
 		const relayDm = await relayTab.evaluate(() =>
 			(document.querySelector('input[name="dm"]:checked') as HTMLInputElement | null)?.value ?? ""
 		);

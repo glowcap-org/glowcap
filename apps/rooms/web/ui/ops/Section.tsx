@@ -1,36 +1,64 @@
-// The name over one well on an Operations pane.
+// One titled well on an Operations pane.
 //
-// Every pane is a stack of these, so the shape lives here once rather than as
-// a bare heading each pane spells for itself. Spelled by hand it drifts, and
-// the way it drifted was a count: the component hides a zero and one written
-// out longhand showed one.
+// Every pane is a stack of these, so the shape lives here once: the section,
+// the name it is known by, and the well under it.
 
-import type { ReactNode } from "react";
-import { sectionCountMore } from "../../../lib/text/ops.ts";
+import { type ReactNode, type Ref, useId } from "react";
 
 /** A section's name over its well, with how many rows are under it. The count
  * is the first thing an operator wants from a page of inventories, and it
  * belongs where the eye already stops.
  *
- * A directory holds as many of these as it has been asked to hold, and the
- * pane reads one page at a time, so the number is what has been read rather
- * than what exists. It says so with a trailing `+` while more remain: a bare
- * "20" over the first page of twenty thousand is the one thing this chip must
- * never say. A count of nothing draws no chip at all: the well under it
+ * The number of a paged list is the directory's own total, never how many
+ * rows this page has read. A count of nothing draws no chip at all: the well under it
  * already says the inventory is empty, and a row of zeros down the page is
  * noise where every one of them is the same word twice. */
 export function SectionTitle(
-	{ id, count, more = false, children }: { id?: string; count?: number; more?: boolean; children: ReactNode },
+	{ id, count, children }: { id?: string; count?: number; children: ReactNode },
 ) {
 	return (
-		<h3 className="well-title overline" id={id}>
+		<h3 className="well-title overline" id={id} tabIndex={-1}>
 			{children}
-			{count != null && count > 0 && (
-				<span className="ops-section-count" title={more ? sectionCountMore(count) : undefined}>
-					{count}
-					{more ? "+" : ""}
-				</span>
-			)}
+			{count != null && count > 0 && <span className="ops-section-count">{count}</span>}
 		</h3>
+	);
+}
+
+/** A section a screen reader can find by its title. The title also takes
+ * focus when a row that held it leaves (`focus.ts`). */
+export function Section({ id, titleId, wellId, title, count, aside, arrives, ref, children }: {
+	id?: string;
+	titleId?: string;
+	wellId?: string;
+	ref?: Ref<HTMLElement>;
+	title: string;
+	count?: number;
+	/** A short fact about every row, at the title's end. */
+	aside?: string;
+	/** Its content comes after the page does, so it fades in. */
+	arrives?: boolean;
+	children: ReactNode;
+}) {
+	const own = useId();
+	const named = titleId ?? own;
+	const name = <SectionTitle id={named} count={count}>{title}</SectionTitle>;
+	return (
+		<section
+			ref={ref}
+			className="ops-section"
+			id={id}
+			aria-labelledby={named}
+			data-arrival={arrives ? "fade" : undefined}
+		>
+			{aside
+				? (
+					<div className="ops-section-head">
+						{name}
+						<span className="entry-meta">{aside}</span>
+					</div>
+				)
+				: name}
+			<div className="group well" id={wellId}>{children}</div>
+		</section>
 	);
 }

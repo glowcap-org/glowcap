@@ -211,6 +211,8 @@
 }
 .ops-nav-item {
 	flex: 1 0 auto;
+	/* A short name is still a fingertip wide. */
+	min-width: var(--hit);
 	position: relative;
 	display: grid;
 	align-content: center;
@@ -295,8 +297,12 @@ a.ops-nav-item:focus-visible {
 		flex: 1 0 100%;
 		margin-inline-start: 0;
 		min-height: calc(var(--control-h) + 2 * var(--ops-nav-pad) + 2px);
+		/* A second row keeps the height of the first, far enough under it that
+		   neither row's touch size reaches the other. */
+		row-gap: max(var(--ops-nav-pad), calc(var(--hit) - var(--control-h)));
 	}
 	.ops-nav-item {
+		min-height: var(--control-h);
 		padding-inline: 4px;
 	}
 }

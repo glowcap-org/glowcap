@@ -87,7 +87,7 @@ export async function proveActionRowsStayShort(page: Page): Promise<void> {
 	const panels = [
 		["sessionTab", "#currentSessionLegend"],
 		["holdingsTab", "#liveHoldingsLegend"],
-		["connectionTab", "#connectionPanel"],
+		["connectionTab", "#serverLegend"],
 	];
 	for (const [id, ready] of panels) {
 		if (await page.$(`#${id}`) == null) continue;

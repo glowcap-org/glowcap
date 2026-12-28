@@ -19,8 +19,9 @@ export const deployment = {
 	alreadyFinished: "The host finished and verified the repair before it could be withdrawn.",
 	withdrawing: "Waiting for the host to confirm withdrawal.",
 	unknown: "No acknowledgment. Check the next report before retrying.",
-	lost: "The directory couldn’t return a report. Any results below are from the last check.",
-	lostFirst: "The directory couldn’t return a report. Rooms keeps asking.",
+	malformed: "The report isn’t in a form this page reads.",
+	lost: "Rooms couldn’t read a report. Any results below are from the last check.",
+	lostFirst: "Rooms couldn’t read a report. It keeps asking.",
 	empty:
 		"This directory has no report. After the host saves a change, it returns with the controller’s next check. If no controller is running, ask the host administrator to connect one.",
 	expired: "Rooms checked the deployment again. Review the latest changes before approving.",

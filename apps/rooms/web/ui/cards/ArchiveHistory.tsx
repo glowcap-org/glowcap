@@ -10,7 +10,11 @@ import {
 	historyReadRefused,
 	historyShareRefused,
 } from "../../../lib/text/controls.ts";
-import { archiveNeedsPeerAfter, archiveNeedsPeerLead, archiveNeedsPeerLink } from "../../../lib/text/settings.ts";
+import {
+	archiveNeedsPeerAfter,
+	archiveNeedsPeerLead,
+	archiveNeedsPeerLink,
+} from "../../../lib/text/settings_panels.ts";
 import {
 	archiveDiscardAsk,
 	archiveDiscardCommit,

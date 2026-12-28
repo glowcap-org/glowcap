@@ -58,7 +58,7 @@ export const joinNotAnAddress = "That isn’t a directory’s address or a room 
 /** A pasted link shaped like a room link whose parts do not name a room. */
 export const joinNotARoomLink = "That link doesn’t open a room. Check that it is all there, from ocapn:// to the end.";
 export const joinAddressHere = "This server";
-export const joinAddressOptional = "Optional";
+export { fieldOptional as joinAddressOptional } from "./controls.ts";
 /** The address hint for what a blank field means: the home directory, named,
  * else the directory served with the page, else nothing. */
 export function joinAddressHintFor(home: string | null, served: boolean):

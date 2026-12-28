@@ -25,6 +25,7 @@ import { runOperatorScene } from "./operations_operator.ts";
 import { runIrcScene } from "./operations_irc.ts";
 import { addCapability, removeCapability, savedCapabilityNames, takeCapability } from "./capability_set.ts";
 import { runPeeringScene } from "./operations_peering.ts";
+import { runTouchScene } from "./operations_touch.ts";
 import { takeAndInspectDiagnostics } from "./operations_diagnostics.ts";
 import * as archiveOffline from "./archive_offline.ts";
 import { opsDiagnosticsLabel, opsListenersLabel, opsListenersShort } from "../../lib/text/ops_catalog.ts";
@@ -407,7 +408,7 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 		connected: document.getElementById("tracePublishing")?.getAttribute("data-connected"),
 		// The endpoint is the answer beside its own question, in the pane's
 		// ordinary voice: nothing on this page is set in code type.
-		endpoint: document.querySelector("#traceOpsPanel .dirfacts dd")?.textContent ?? "",
+		endpoint: document.getElementById("traceEndpoint")?.textContent ?? "",
 	}));
 	if (publishing.connected !== "true") {
 		fail(`the held trace capability is not publishing: ${JSON.stringify(publishing)}`);
@@ -611,4 +612,12 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 		peering: peeringSwiss,
 		trace: traceSwiss,
 	});
+	const browser = tab.context().browser();
+	if (browser === null) fail("the Operations proof has no browser to open a phone in");
+	await runTouchScene(browser, Number(new URL(tab.url()).port), [
+		["#opsListenersToggle", listenersSwiss],
+		["#opsOperatorToggle", operatorSwiss],
+		["#opsIrcToggle", ircSwiss],
+		["#opsPeeringToggle", peeringSwiss],
+	]);
 }

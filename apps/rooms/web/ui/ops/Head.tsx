@@ -4,18 +4,24 @@
 // belongs to the whole pane and a button under a table reads as acting on the
 // table's last row.
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { IconButton } from "../IconButton.tsx";
 import { Said } from "../Said.tsx";
 import { classNames } from "../classes.ts";
+import { focusUnplaced } from "../focus.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import { opsRefresh, opsRefreshing, opsUnread } from "../../../lib/text/ops.ts";
 
+/** The pane whose Refresh left the page while it held focus. The head that
+ * arrives for that pane takes the focus over, however much later it mounts. */
+let handing: OperationsCapability | null = null;
+
 export function OpsHead({ cap, held = false, status = false, children }: {
 	cap: OperationsCapability;
-	/** A sweep or a read under way owns the next answer, so there is nothing to ask. */
+	/** A sweep or a read under way owns the next answer, so there is nothing to
+	 * ask. The control stays where it is. */
 	held?: boolean;
 	/** The words say how things stand now, rather than what the pane is for. */
 	status?: boolean;
@@ -24,6 +30,16 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 	const session = useRoomsSession();
 	const why = useRoomsState((state) => state.opsRefused[cap]);
 	const [asking, setAsking] = useState(false);
+	const refresh = `opsRefresh-${cap}`;
+	useLayoutEffect(() => {
+		if (handing === cap) {
+			handing = null;
+			if (focusUnplaced()) document.getElementById(refresh)?.focus();
+		}
+		return () => {
+			if (document.activeElement?.id === refresh) handing = cap;
+		};
+	}, [cap, refresh]);
 	return (
 		<div className="ops-head">
 			<div className="ops-head-copy">
@@ -31,22 +47,21 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 				{/* Gone while the pane is asked again, so the same answer is seen to be new. */}
 				<Said kind="failure">{asking ? "" : why}</Said>
 			</div>
-			{!held && (
-				<IconButton
-					icon="retry"
-					label={asking ? opsRefreshing : opsRefresh}
-					title={asking ? opsRefreshing : opsRefresh}
-					size="small"
-					variant="ghost"
-					className="ops-refresh"
-					busy={asking}
-					onClick={() => {
-						setAsking(true);
-						// tolerant: the read records its own refusal, drawn above.
-						void session.refreshOpsCap(cap).catch(() => {}).finally(() => setAsking(false));
-					}}
-				/>
-			)}
+			<IconButton
+				id={refresh}
+				icon="retry"
+				label={asking ? opsRefreshing : opsRefresh}
+				title={asking ? opsRefreshing : opsRefresh}
+				size="small"
+				variant="ghost"
+				busy={asking}
+				disabled={held}
+				onClick={() => {
+					setAsking(true);
+					// tolerant: the read records its own refusal, drawn above.
+					void session.refreshOpsCap(cap).catch(() => {}).finally(() => setAsking(false));
+				}}
+			/>
 		</div>
 	);
 }

@@ -5,23 +5,25 @@
 // Nothing here knows IRC. It knows a gateway. IRC is the one bridge that fills
 // it, so the words below read as IRC's.
 
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
+import { asking as askingFor } from "../../../lib/text/operator.ts";
 import { BridgeFormView } from "../cards/BridgeFormView.tsx";
 import { useLeavePage } from "../commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
 import { roomAddress } from "../route_address.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
-import type { BridgeGateway, GatewayConnection, GatewayLease, GatewayStatus } from "../../../lib/bridge/gateway.ts";
+import type { BridgeGateway, GatewayConnection, GatewayLease } from "../../../lib/bridge/gateway.ts";
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { gatewayCloseRefused, gatewayRemoveRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../late_refusal.ts";
 import {
+	gatewayAddLease,
 	gatewayClose,
 	gatewayCloseAsk,
 	gatewayCloseLabel,
@@ -30,6 +32,7 @@ import {
 	gatewayKeep,
 	gatewayNoLeases,
 	gatewayNoneYet,
+	gatewayOpened,
 	gatewayOpenOneBelow,
 	gatewayOpenRoom,
 	gatewayPrimaryOnly,
@@ -40,20 +43,6 @@ import {
  * gateway slows that to. */
 const WATCH_MS = 3_000;
 const WATCH_MOST_MS = 30_000;
-
-/** Map a bridge's link tone onto the status styles the pane already ships. */
-function toneClass(status: GatewayStatus): string {
-	switch (status.tone) {
-		case "ok":
-			return "status-up";
-		case "pending":
-			return "status-connecting";
-		case "failed":
-			return "status-backoff";
-		default:
-			return "status-dormant";
-	}
-}
 
 function capitalize(word: string): string {
 	return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
@@ -74,6 +63,22 @@ function primaryOnly(form: BridgeForm, action: string, send: () => Promise<strin
 export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	const session = useRoomsSession();
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
+	/** The connections held when the form last opened one, until the new one
+	 * is drawn. */
+	const [before, setBefore] = useState<ReadonlySet<string> | null>(null);
+	/** The connection the form opened. The answer under the form stands until
+	 * something is added to it or it goes. */
+	const [fresh, setFresh] = useState<string | null>(null);
+	useEffect(() => {
+		const rows = state?.connections ?? [];
+		if (before !== null) {
+			const row = rows.find((row) => !before.has(row.id));
+			if (row == null) return;
+			setBefore(null);
+			setFresh(row.id);
+		} else if (fresh !== null && rows.find((row) => row.id === fresh)?.leases.length !== 0) setFresh(null);
+	}, [state, before, fresh]);
+	const opened = fresh !== null;
 
 	// Every answer the gateway gives, this watch's or the reader's own Refresh,
 	// is a new `state`, and starts the wait over.
@@ -120,7 +125,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	if (state === null) return null;
 
 	return (
-		<div className="ops-pane irc-operations">
+		<div className="ops-pane">
 			<OpsHead cap="irc">{state.description}</OpsHead>
 
 			<section className="ops-section" aria-labelledby="gatewayConnectionsTitle">
@@ -143,7 +148,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 					)}
 			</section>
 
-			<section className="ops-section irc-new" aria-labelledby="gatewayNewTitle">
+			<section className="ops-section" aria-labelledby="gatewayNewTitle">
 				<SectionTitle id="gatewayNewTitle">{state.connectionForm.title}</SectionTitle>
 				<div className="well">
 					<BridgeFormView
@@ -153,9 +158,16 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 						resetOnDone
 						layout="grid"
 						onAct={(action, answers, secrets) =>
-							primaryOnly(state.connectionForm, action, () =>
-								session.openBridgeConnection({ ...answers, ...secrets }))}
+							primaryOnly(state.connectionForm, action, async () => {
+								const held = new Set(state.connections.map((row) => row.id));
+								setBefore(null);
+								setFresh(null);
+								const why = await session.openBridgeConnection({ ...answers, ...secrets });
+								if (why === "") setBefore(held);
+								return why;
+							})}
 					/>
+					{opened && <Said kind="success">{gatewayOpened(state.connectionNoun, state.leaseNoun)}</Said>}
 				</div>
 			</section>
 		</div>
@@ -180,20 +192,13 @@ function Connection({ gateway, connection }: { gateway: BridgeGateway; connectio
 					<p className="irc-connection-meta">
 						{connection.facts.map((fact, index) => (
 							<Fragment key={fact.label}>
-								{index > 0 && (
-									<span
-										className="irc-connection-meta-sep"
-										aria-hidden="true"
-									>
-										·
-									</span>
-								)}
+								{index > 0 && <span aria-hidden="true">·</span>}
 								<span>{fact.value}</span>
 							</Fragment>
 						))}
 					</p>
 				</div>
-				<span className={`irc-connection-status ${toneClass(connection.status)}`}>
+				<span className="irc-connection-status" data-tone={connection.status.tone}>
 					{connection.status.label}
 				</span>
 			</header>
@@ -224,8 +229,12 @@ function Connection({ gateway, connection }: { gateway: BridgeGateway; connectio
 						</ul>
 					)}
 				<div className="irc-channel-add">
-					<label id={`gatewayLease-${connection.id}-label`}>
-						Add {gateway.leaseNoun}
+					<label
+						htmlFor={gateway.leaseForm.fields.slice(0, 1).map((field) =>
+							`gatewayLease-${connection.id}-${field.id}`
+						)[0]}
+					>
+						{gatewayAddLease(gateway.leaseNoun)}
 					</label>
 					<BridgeFormView
 						form={gateway.leaseForm}
@@ -250,6 +259,7 @@ function Connection({ gateway, connection }: { gateway: BridgeGateway; connectio
 						say={connection.leases.length === 0
 							? gatewayDeleteSavedSay(connection.title, gateway.connectionNoun)
 							: gatewayDeleteWithLeasesSay(
+								connection.title,
 								gateway.connectionNoun,
 								connection.leases.length,
 								connection.leases.length === 1 ? gateway.leaseNoun : gateway.leaseNounPlural,
@@ -344,7 +354,7 @@ function Lease(
 							disabled={closing}
 							onClick={() => ask(true)}
 						>
-							{`${gateway.leaseRemoval.label}…`}
+							{askingFor(gateway.leaseRemoval.label)}
 						</Button>
 					</div>
 				)}
