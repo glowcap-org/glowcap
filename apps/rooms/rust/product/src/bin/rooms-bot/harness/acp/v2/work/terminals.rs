@@ -133,6 +133,19 @@ impl Work {
 		self.write(&Key::new(owner, id), written)
 	}
 
+	/// Whether `update`, of the session `owner`, names a call under way or a
+	/// terminal one holds. Such an update shows the agent at work even when
+	/// it shows a reader nothing new.
+	pub(super) fn at_work(&self, update: &Value, owner: Option<&str>) -> bool {
+		let under_way = |call: &Key| self.calls.get(call).is_some_and(|call| !call.ended());
+		let call = str_at(update, "/toolCallId").map(|id| Key::new(owner, id));
+		let terminal = str_at(update, "/terminalId").map(|id| Key::new(owner, id));
+		call.as_ref().is_some_and(under_way)
+			|| terminal
+				.and_then(|terminal| self.terminals.get(&terminal)?.call.as_ref())
+				.is_some_and(under_way)
+	}
+
 	/// A `terminal_update` of the session `owner`. Only the whole output it may carry is read,
 	/// because the call that holds the terminal says what it ran and how it
 	/// ended.

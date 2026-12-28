@@ -196,6 +196,11 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			progress,
 		};
 		feed::open(env, id, &asked, deadline.ends(), stop).await;
+		// A turn with no transcript takes no reader's stop.
+		match env.feed(id) {
+			Some(feed) => feed.bound_by(&deadline),
+			None => deadline.hold(),
+		}
 		let run = if env.ledger.borrow().called_off(id) {
 			Run::CalledOff
 		} else {
@@ -400,10 +405,24 @@ async fn fix_reply<R: Rooms>(
 }
 
 /// What a finished run means for the turn.
-fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish) -> Run {
+/// `cut_short` is whether the agent still worked when a deadline held
+/// because no reader could stop the turn passed.
+fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish, cut_short: bool) -> Run {
 	match finish {
 		Finish::Cancelled => Run::Stopped,
 		Finish::CalledOff => Run::CalledOff,
+		Finish::TimedOut if cut_short => {
+			let secs = env.config.deadline_secs;
+			env.store.log(&format!(
+				"{tag}: no reader could stop it, and it did not finish in {secs} seconds"
+			));
+			let said = format!("no one could stop the agent, and it did not finish in {secs} seconds");
+			Run::GiveUp(Cause::decided(
+				None,
+				&said,
+				Some("Raise --deadline if the work needs longer"),
+			))
+		}
 		Finish::TimedOut => {
 			env.store.log(&format!(
 				"{tag}: showed no work for {} seconds",

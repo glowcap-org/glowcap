@@ -428,6 +428,9 @@ impl Work {
 				Vec::new()
 			}
 		});
+		if signals.is_empty() && self.at_work(update, owner) {
+			signals.push(Signal::Working);
+		}
 		Ok(signals)
 	}
 

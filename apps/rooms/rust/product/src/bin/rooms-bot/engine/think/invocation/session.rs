@@ -12,9 +12,9 @@ use crate::bot::{
 use tokio::sync::MutexGuard;
 
 /// Take the shared agent, waiting behind the turn that holds it. The wait
-/// has no clock of its own: the holder ends by its own deadline, and a
-/// reader can stop a queued turn. The reply's wait for work starts again
-/// once the agent is free to do some.
+/// has no clock of its own: the holder ends by its own deadline or a
+/// reader's stop, and a reader can stop a queued turn that shows a
+/// transcript. The reply's wait for work starts once the agent is free.
 pub(super) async fn acquire<'a, R: Rooms>(
 	env: &'a Env<'_, R>,
 	id: TurnId,
@@ -39,7 +39,7 @@ pub(super) async fn acquire<'a, R: Rooms>(
 		() = stopping_turn(&mut called_off) => Err(Run::CalledOff),
 		lease = env.shared_agent.lock() => Ok(lease),
 	}?;
-	deadline.heard();
+	deadline.freed();
 	check_admission(env, id, deadline.ends(), shutdown)?;
 	if let Some(feed) = &feed {
 		feed.step(Step::of(Act::AgentAvailability { waiting: false }));

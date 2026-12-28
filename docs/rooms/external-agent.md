@@ -205,7 +205,8 @@ hold a credential.
 
 Some stops run no command, such as an agent that is killed while
 `attend` writes to a file and lives on. That turn waits for the reply
-deadline, so keep `--deadline` no longer than a person should wait.
+deadline, so keep `--deadline` no longer than a person should wait for an
+agent that shows no work.
 
 ## When a command fails
 

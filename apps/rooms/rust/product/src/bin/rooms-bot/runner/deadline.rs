@@ -1,6 +1,7 @@
 //! A reply's deadline: the configured wait, counted from the agent's last
 //! sign of work. An agent that keeps working is never stopped by it, and one
-//! that goes silent is stopped after the wait.
+//! that goes silent is stopped after the wait. A reply no reader can stop
+//! holds its deadline where it stands, so its work ends by then.
 use std::{cell::Cell, rc::Rc, time::Duration};
 use tokio::time::Instant;
 
@@ -12,6 +13,10 @@ pub struct Deadline {
 	ends: Rc<Cell<Instant>>,
 	/// Where the deadline stood when it was last recorded.
 	recorded: Rc<Cell<Instant>>,
+	/// Whether the deadline stays where it stands whatever the agent shows.
+	held: Rc<Cell<bool>>,
+	/// Whether the agent showed work that a held deadline did not follow.
+	outran: Rc<Cell<bool>>,
 }
 
 impl Deadline {
@@ -22,6 +27,8 @@ impl Deadline {
 			wait,
 			ends: Rc::new(Cell::new(ends)),
 			recorded: Rc::new(Cell::new(ends)),
+			held: Rc::default(),
+			outran: Rc::default(),
 		}
 	}
 
@@ -35,9 +42,37 @@ impl Deadline {
 		self.ends().saturating_duration_since(Instant::now())
 	}
 
-	/// The agent showed work now, or became free to, so the wait starts again.
+	/// The agent showed work now, so the wait starts again. A held deadline
+	/// stays where it stands.
 	pub fn heard(&self) {
+		if self.held() {
+			self.outran.set(true);
+		} else {
+			self.freed();
+		}
+	}
+
+	/// The agent became free to start the reply's work now, so the wait
+	/// starts here whether or not the deadline is held.
+	pub fn freed(&self) {
 		self.ends.set(Instant::now() + self.wait);
+	}
+
+	/// No reader can stop the reply from here on, so work no longer moves
+	/// the deadline and the reply ends by it.
+	pub fn hold(&self) {
+		self.held.set(true);
+	}
+
+	/// Whether the deadline is held where it stands.
+	pub fn held(&self) -> bool {
+		self.held.get()
+	}
+
+	/// Whether the agent showed work after the deadline was held, so the
+	/// deadline passing says the work was cut short and not that it stopped.
+	pub fn outran(&self) -> bool {
+		self.outran.get()
 	}
 
 	/// How far a record of this deadline runs ahead of it. A record renewed
@@ -71,9 +106,24 @@ mod tests {
 		tokio::time::advance(Duration::from_secs(8)).await;
 		assert_eq!(deadline.left(), Duration::from_secs(2));
 		deadline.heard();
+		assert!(!deadline.held());
 		assert_eq!(deadline.ends(), began + Duration::from_secs(18));
 		tokio::time::advance(Duration::from_secs(10)).await;
 		assert_eq!(deadline.left(), Duration::ZERO);
+	}
+
+	#[tokio::test(start_paused = true)]
+	async fn a_held_deadline_stays_where_it_stands() {
+		let deadline = Deadline::starting(Duration::from_secs(10));
+		let ends = deadline.ends();
+		tokio::time::advance(Duration::from_secs(4)).await;
+		deadline.clone().hold();
+		assert!(!deadline.outran());
+		deadline.heard();
+		assert!(deadline.outran());
+		assert_eq!(deadline.ends(), ends);
+		deadline.freed();
+		assert_eq!(deadline.left(), Duration::from_secs(10));
 	}
 
 	/// A record is renewed once per eighth of the wait the deadline moves,

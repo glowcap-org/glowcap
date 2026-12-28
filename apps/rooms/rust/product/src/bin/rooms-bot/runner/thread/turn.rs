@@ -141,6 +141,10 @@ pub(super) async fn turn(
 	// the last time it settled.
 	let mut sent: u64 = 0;
 	let mut taken: u64 = 0;
+	// Whether the agent holds the prompt behind work that is not this turn's.
+	// The wait for its work starts again for as long as it does, as a wait
+	// for the bot's own agent does, unless no reader can stop the turn.
+	let mut queued = false;
 	let stop = 'running: loop {
 		let ends = deadline.ends();
 		if let Some(run) = &direct {
@@ -156,7 +160,13 @@ pub(super) async fn turn(
 			biased;
 			() = stopping(shutdown) => break Stop::Shutdown,
 			() = stopping(&mut called_off) => break Stop::CalledOff,
-			() = sleep_until(ends) => break Stop::Deadline,
+			() = sleep_until(ends) => {
+				if queued && !deadline.held() {
+					deadline.heard();
+					continue;
+				}
+				break Stop::Deadline;
+			}
 			() = sleep_until(wait_ends.unwrap_or(ends)), if wait_ends.is_some() => {
 				if let Some(status) = waiting.expire(Instant::now(), &live, asker.as_ref()) {
 					sink(Step::of(Act::QuestionStatus(status)));
@@ -233,9 +243,13 @@ pub(super) async fn turn(
 					let _ = receipt.send(());
 				}
 				Some(Event::Signals(signals, receipt)) => {
-					// A step shows the agent at work, and the wait for its
-					// next one starts again. A failure it reports is not work.
-					if signals.iter().any(|signal| matches!(signal, Signal::Step(_))) {
+					// A step or other work shows the agent at work, and the wait
+					// for its next sign starts again. A failure it reports is
+					// not work.
+					if signals
+						.iter()
+						.any(|signal| matches!(signal, Signal::Step(_) | Signal::Working))
+					{
 						deadline.heard();
 					}
 					for signal in signals {
@@ -243,6 +257,9 @@ pub(super) async fn turn(
 							break 'running Stop::SessionNotSaved(error.to_string());
 						}
 						if let Signal::Step(step) = signal {
+							if let Act::AgentAvailability { waiting } = step.act {
+								queued = waiting;
+							}
 							let request = match &step.act {
 								Act::Ask { key, ask } => {
 									if answer_route_lost {
@@ -336,8 +353,9 @@ pub(super) async fn turn(
 		Stop::CalledOff => (Finish::CalledOff, halted(live).await),
 		Stop::RequestsUnavailable => (Finish::RequestsUnavailable, halted(live).await),
 		Stop::Deadline => {
-			// A prompt still queued behind unrelated foreground can expire
-			// without ending that provider's work. What the thread's holder
+			// A prompt no reader can stop, still queued behind unrelated
+			// foreground, expires without ending that provider's work. What
+			// the thread's holder
 			// read of the agent before it took the cancel still counts: an
 			// answer that crossed it is the turn's answer, as one a moment
 			// earlier is.

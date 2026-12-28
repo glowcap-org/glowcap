@@ -413,6 +413,10 @@ impl Plug for Pi {
 				}
 				Out::events(began.updates.into_iter().map(Event::Update))
 			}
+			Record::ToolUpdate => match str_at(&line, "/toolCallId") {
+				Some(key) if self.under_way.contains_key(key) => Out::events([Event::Update(records::running(key))]),
+				_ => Out::default(),
+			},
 			Record::ToolEnd => {
 				let under_way = str_at(&line, "/toolCallId")
 					.and_then(|key| self.under_way.remove(key))
@@ -454,6 +458,14 @@ impl Plug for Pi {
 				let failed = skipped.member("isError") == Some("true");
 				let updates = records::cut(&key, failed, &under_way);
 				Some(Out::events(updates.into_iter().map(Event::Update)))
+			}
+			Record::ToolUpdate => {
+				let key = skipped.text("toolCallId")?;
+				Some(if self.under_way.contains_key(&key) {
+					Out::events([Event::Update(records::running(&key))])
+				} else {
+					Out::default()
+				})
 			}
 			Record::MessageStart => {
 				// Never a steer: classify bounds a steer's text to 8 KiB and 8

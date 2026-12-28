@@ -182,6 +182,7 @@ async fn begin<R: Rooms>(
 			})
 			.collect(),
 		id,
+		bound: RefCell::default(),
 		log: env.store.logger(),
 		began: Instant::now(),
 		news: Notify::new(),

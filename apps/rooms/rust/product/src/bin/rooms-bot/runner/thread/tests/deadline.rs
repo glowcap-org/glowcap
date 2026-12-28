@@ -107,9 +107,15 @@ async fn an_answer_that_crosses_with_its_follow_up_taken_is_returned() {
 	live.unwrap().close().await;
 }
 
-/// A thread whose agent shows `steps` steps, one every `every`, and then
-/// answers.
-fn working(steps: usize, every: Duration) -> Live {
+/// A thread whose agent shows `sign` `steps` times, once every `every`, and
+/// then answers.
+fn working(sign: fn() -> Signal, steps: usize, every: Duration) -> Live {
+	showing(sign, steps, every, every)
+}
+
+/// A thread whose agent shows `sign` `steps` times, once every `every`, and
+/// answers `last` after that.
+fn showing(sign: fn() -> Signal, steps: usize, every: Duration, last: Duration) -> Live {
 	let (commands, mut commanded) = mpsc::unbounded_channel();
 	let (told, events) = Publisher::channel();
 	let (_, reported) = watch::channel(Reported::default());
@@ -118,10 +124,9 @@ fn working(steps: usize, every: Duration) -> Live {
 		let _ending = ending;
 		for _ in 0..steps {
 			tokio::time::sleep(every).await;
-			let step = Signal::Step(Step::of(Act::Prose("still working".into())));
-			told.tell(Event::Signals(vec![step], None)).await;
+			told.tell(Event::Signals(vec![sign()], None)).await;
 		}
-		tokio::time::sleep(every).await;
+		tokio::time::sleep(last).await;
 		told.tell(Event::Signals(vec![Signal::Final("done".into())], None))
 			.await;
 		told.tell(Event::Settled { ready: true, taken: 0 }).await;
@@ -140,26 +145,61 @@ fn working(steps: usize, every: Duration) -> Live {
 	}
 }
 
+fn step() -> Signal {
+	Signal::Step(Step::of(Act::Prose("still working".into())))
+}
+
 /// The deadline is a wait for the agent's next sign of work. A turn whose
-/// steps each arrive inside it runs far past it and answers.
+/// signs each arrive inside it runs far past it and answers, whether they
+/// are steps or work that shows a reader nothing new.
 #[tokio::test(start_paused = true)]
 async fn a_turn_that_keeps_showing_work_outlasts_the_wait() {
+	for sign in [step, || Signal::Working] {
+		let wait = Duration::from_secs(10);
+		let began = Instant::now();
+		let (ran, live) = hear(None, wait, async |hearing| {
+			let live = working(sign, 20, Duration::from_secs(6));
+			turn::turn(live, Fold::new(), None, hearing).await
+		})
+		.await;
+		assert!(began.elapsed() > wait * 10, "the turn ran for many waits");
+		assert_eq!(answer(&ran), "done");
+		live.unwrap().close().await;
+	}
+}
+
+/// An agent that holds the prompt behind other work has not started the
+/// turn, so the wait for its work starts when it is free. A turn no reader
+/// can stop still ends by its deadline.
+#[tokio::test(start_paused = true)]
+async fn a_turn_the_agent_holds_queued_waits_unless_no_reader_can_stop_it() {
+	fn queued() -> Signal {
+		Signal::Step(Step::of(Act::AgentAvailability { waiting: true }))
+	}
 	let wait = Duration::from_secs(10);
 	let began = Instant::now();
 	let (ran, live) = hear(None, wait, async |hearing| {
-		turn::turn(working(20, Duration::from_secs(6)), Fold::new(), None, hearing).await
+		let live = showing(queued, 1, Duration::from_secs(1), wait * 12);
+		turn::turn(live, Fold::new(), None, hearing).await
 	})
 	.await;
 	assert_eq!(answer(&ran), "done");
-	assert!(began.elapsed() > wait * 10, "the turn ran for many waits");
+	assert!(began.elapsed() > wait * 10, "the turn waited many waits");
 	live.unwrap().close().await;
+	let (ran, _) = hear(None, wait, async |hearing| {
+		hearing.deadline.hold();
+		let live = showing(queued, 1, Duration::from_secs(1), wait * 12);
+		turn::turn(live, Fold::new(), None, hearing).await
+	})
+	.await;
+	assert_eq!(ran.finish, Finish::TimedOut);
 }
 
 /// A silence longer than the wait still ends the turn.
 #[tokio::test(start_paused = true)]
 async fn a_turn_that_falls_silent_is_stopped_after_the_wait() {
 	let (ran, _) = hear(None, Duration::from_secs(10), async |hearing| {
-		turn::turn(working(3, Duration::from_secs(11)), Fold::new(), None, hearing).await
+		turn::turn(working(step, 3, Duration::from_secs(11)), Fold::new(), None, hearing).await
 	})
 	.await;
 	assert_eq!(ran.finish, Finish::TimedOut);

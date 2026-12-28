@@ -589,7 +589,7 @@ pub(super) async fn attempt<R: Rooms>(
 			(stored.as_deref(), fresh),
 		);
 	}
-	Ok(run_of(env, &tag, ran.finish))
+	Ok(run_of(env, &tag, ran.finish, deadline.outran()))
 }
 
 /// Resume the stored session. A shared session can only be cleared on a

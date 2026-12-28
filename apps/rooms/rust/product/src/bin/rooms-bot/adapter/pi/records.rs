@@ -24,6 +24,7 @@ pub enum Record {
 	MessageEnd,
 	MessageUpdate,
 	ToolStart,
+	ToolUpdate,
 	ToolEnd,
 	RetryEnd,
 	Settled,
@@ -41,6 +42,7 @@ impl Record {
 			"message_end" => Self::MessageEnd,
 			"message_update" => Self::MessageUpdate,
 			"tool_execution_start" => Self::ToolStart,
+			"tool_execution_update" => Self::ToolUpdate,
 			"tool_execution_end" => Self::ToolEnd,
 			"auto_retry_end" => Self::RetryEnd,
 			"agent_settled" => Self::Settled,
@@ -236,6 +238,12 @@ pub fn finished(line: &Value, under_way: &UnderWay) -> Option<Vec<Value>> {
 	updates.push(json!({"sessionUpdate": "tool_call_update", "toolCallId": key,
 		"status": if failed { "failed" } else { "completed" }, "content": content}));
 	Some(updates)
+}
+
+/// A tool use `key` is still running. Its partial output is not read: the
+/// end of the tool use carries the whole of it.
+pub fn running(key: &str) -> Value {
+	json!({"sessionUpdate": "tool_call_update", "toolCallId": key, "status": "in_progress"})
 }
 
 /// A tool use ended in a record too long to read: it returned [`CUT`],

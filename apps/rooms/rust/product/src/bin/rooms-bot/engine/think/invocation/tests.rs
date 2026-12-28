@@ -101,7 +101,7 @@ async fn a_waiting_turn_rechecks_admission_at_unlock() {
 		drop(waiting.await.ok().expect("the queued turn was refused the free agent"));
 	}
 	assert_eq!(deadline.left(), wait);
-	// A stop still ends the wait in the queue.
+	// A stop made while the turn waits ends it once the agent is free.
 	let held = env.shared_agent.lock().await;
 	{
 		let mut waiting = std::pin::pin!(session::acquire(&env, id, (&origin, "room"), &deadline, &mut shutdown));
