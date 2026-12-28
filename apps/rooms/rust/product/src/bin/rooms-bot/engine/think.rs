@@ -28,7 +28,7 @@ use crate::bot::{
 	ledger::{Asked, Content, Ledger, MAX_RUNS, Part, Phase, Progress, Runs, TurnId},
 	opens, prompt, reply,
 	rooms::{ConversationId, Rooms},
-	runner::{Finish, Heard, Place, Ran, Told, Whose},
+	runner::{Deadline, Finish, Heard, Place, Ran, Told, Whose},
 	status::Activity,
 	store, words,
 };
@@ -70,13 +70,14 @@ impl Run {
 }
 
 /// What the runs of one reply share while this process serves it: the
-/// deadline that bounds them all, and the kind of the last run that ended in
-/// a retry, for the give-up after the last try. [`run`] keeps it while a
-/// failure that may clear sends the turn back to think, and drops it once the
-/// turn stops thinking, so a restart or a halt starts both afresh.
-#[derive(Clone, Copy)]
+/// deadline the agent's work moves for them all, and the kind of the last
+/// run that ended in a retry, for the give-up after the last try. [`run`]
+/// keeps it while a failure that may clear sends the turn back to think, and
+/// drops it once the turn stops thinking, so a restart or a halt starts both
+/// afresh.
+#[derive(Clone)]
 pub struct Reply {
-	ends: Instant,
+	deadline: Deadline,
 	last_kind: Option<FailureKind>,
 }
 
@@ -112,19 +113,26 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Recei
 }
 
 async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receiver<bool>) -> Result<Step, Error> {
-	// `--deadline` bounds one reply, so every run of this turn shares it,
-	// across a think a failure sent back here too.
-	let deadline = Duration::from_secs(env.config.deadline_secs);
+	// `--deadline` is how long one reply may show no work, so every run of
+	// this turn shares it, across a think a failure sent back here too.
 	// A turn the bot restarted between tries has no memory of its last kind, so
 	// the note its ledger row keeps for that run names it.
 	let stored = match env.ledger.borrow().phase(id) {
 		Some(Phase::Running { note: Some(note), .. }) => FailureKind::of_label(note),
 		_ => None,
 	};
-	let Reply { ends, mut last_kind } = *env.replies.borrow_mut().entry(id).or_insert_with(|| Reply {
-		ends: Instant::now() + deadline,
-		last_kind: stored,
-	});
+	let Reply {
+		deadline,
+		mut last_kind,
+	} = env
+		.replies
+		.borrow_mut()
+		.entry(id)
+		.or_insert_with(|| Reply {
+			deadline: Deadline::starting(Duration::from_secs(env.config.deadline_secs)),
+			last_kind: stored,
+		})
+		.clone();
 	let mut unsaved = env.unsaved.borrow_mut().remove(&id);
 	loop {
 		let phase = env.ledger.borrow().phase(id).cloned();
@@ -187,11 +195,11 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			spent: stored_spent,
 			progress,
 		};
-		feed::open(env, id, &asked, ends, stop).await;
+		feed::open(env, id, &asked, deadline.ends(), stop).await;
 		let run = if env.ledger.borrow().called_off(id) {
 			Run::CalledOff
 		} else {
-			let attempt = invocation::attempt(env, id, &asked, (spent, before), ends, stop);
+			let attempt = invocation::attempt(env, id, &asked, (spent, before), &deadline, stop);
 			// The attempt releases its provider lease before the feed waits
 			// for its final in-flight publication.
 			match env.feed(id) {
@@ -218,7 +226,13 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 					feed.retrying(kind.label());
 				}
 				last_kind = Some(kind);
-				env.replies.borrow_mut().insert(id, Reply { ends, last_kind });
+				env.replies.borrow_mut().insert(
+					id,
+					Reply {
+						deadline: deadline.clone(),
+						last_kind,
+					},
+				);
 				if fault::fails(Fail::RetryWrite) {
 					return Err(Error::Storage(StorageError::Io(std::io::Error::from_raw_os_error(5))));
 				}
@@ -391,13 +405,15 @@ fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish) -> Run {
 		Finish::Cancelled => Run::Stopped,
 		Finish::CalledOff => Run::CalledOff,
 		Finish::TimedOut => {
-			env.store
-				.log(&format!("{tag}: timed out after {} seconds", env.config.deadline_secs));
-			let said = format!("the agent did not finish within {} seconds", env.config.deadline_secs);
+			env.store.log(&format!(
+				"{tag}: showed no work for {} seconds",
+				env.config.deadline_secs
+			));
+			let said = format!("the agent showed no work for {} seconds", env.config.deadline_secs);
 			Run::GiveUp(Cause::decided(
 				None,
 				&said,
-				Some("Raise --deadline if the work needs longer"),
+				Some("Raise --deadline if one step of the work needs longer"),
 			))
 		}
 		Finish::ResumeMissing(detail) if env.config.shared_session() => {

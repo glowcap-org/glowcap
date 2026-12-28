@@ -47,6 +47,8 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- A Rooms bot's `--deadline` now counts from the agent's last step, so an agent that keeps working is no longer stopped at 600 seconds and only a silent one is. The line it posts reads `the agent showed no work for <n> seconds`.
+- A Rooms bot turn waiting behind a busy shared agent no longer expires in the queue. Its deadline starts once the agent is free, and **Stop** still ends it.
 - The Rooms Operator page follows its directory while it is open: a member who arrives or leaves, a room, a link or an away word shows without a press. The operator capability answers `operatorChangedSince` in place of `watch`, `unwatch` and `changed`. A client that called those asks with the revision it holds and reads the lists again when the answer differs. A posted line no longer moves the revision. A read that takes longer than three seconds is followed by a wait as long as it took.
 - The Rooms `operatorSnapshot` verb takes and answers a text cursor where it counted rows, and the Operator page lists a room by the name shown, a room link by its label and a retained reference by its room and member within its kind. Update the Rooms server and page together: a mismatched pair cannot load the Operator page once any list is longer than one page.
 - Rooms downloads the Settings Connection tab and what the Settings tabs say when a tab opens, which takes about 4.6 KB off the compressed startup download.

@@ -7,7 +7,7 @@ use super::*;
 use crate::bot::{
 	harness::{Ask, Asking, Exchanged, FailureKind, Prepare, Skipped},
 	rooms::ConversationId,
-	runner::Whose,
+	runner::{Deadline, Whose},
 };
 use rooms_application::agents::thread::{Change, Context, Set, SetValue};
 use rooms_testing::scratch::Scratch;
@@ -226,7 +226,7 @@ async fn hear<T>(
 	let mut sink = |_| {};
 	turn(Hearing {
 		told: Told::new(mpsc::channel(1).1, called_off),
-		deadline,
+		deadline: Deadline::starting(deadline),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	})
@@ -592,7 +592,7 @@ async fn a_line_said_as_the_turn_settles_starts_the_turn_that_answers_it() {
 	let mut sink = |_| {};
 	let hearing = Hearing {
 		told: Told::new(said, None),
-		deadline: LONG,
+		deadline: Deadline::starting(LONG),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
@@ -616,7 +616,7 @@ async fn a_line_unanswered_at_the_deadline_is_noted() {
 	let mut sink = |_| {};
 	let hearing = Hearing {
 		told: Told::new(said, None),
-		deadline: Duration::from_millis(200),
+		deadline: Deadline::starting(Duration::from_millis(200)),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};

@@ -45,12 +45,12 @@ async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
 	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
 	let _writing = crate::bot::inbox::tests::holding(&parts.store, id);
 	let (_stop, mut stop) = watch::channel(false);
-	let ends = Instant::now() + Duration::from_secs(60);
+	let deadline = Deadline::starting(Duration::from_secs(60));
 	let before = Runs {
 		spent: 0,
 		progress: Progress::Ready,
 	};
-	let mut attempting = std::pin::pin!(attempt(&env, id, &asked, (1, before), ends, &mut stop));
+	let mut attempting = std::pin::pin!(attempt(&env, id, &asked, (1, before), &deadline, &mut stop));
 	assert!(
 		attempting.as_mut().now_or_never().is_none(),
 		"the inbox is still waiting"
@@ -87,27 +87,36 @@ async fn a_waiting_turn_rechecks_admission_at_unlock() {
 	};
 	let id = env.ledger.borrow_mut().begin(&parts.store, asked).unwrap();
 	let (stop, mut shutdown) = watch::channel(false);
-	for expire in [true, false] {
-		let held = env.shared_agent.lock().await;
-		let ends = Instant::now() + Duration::from_secs(1);
-		let mut waiting = std::pin::pin!(session::acquire(&env, id, (&origin, "room"), ends, &mut shutdown));
+	// A turn queued behind a busy agent outlasts its own wait, and starts
+	// with a whole wait once the agent is free.
+	let wait = Duration::from_secs(1);
+	let deadline = Deadline::starting(wait);
+	let held = env.shared_agent.lock().await;
+	{
+		let mut waiting = std::pin::pin!(session::acquire(&env, id, (&origin, "room"), &deadline, &mut shutdown));
 		assert!(waiting.as_mut().now_or_never().is_none());
-		if expire {
-			tokio::time::advance(Duration::from_secs(1)).await;
-		} else {
-			assert!(env.ledger.borrow_mut().call_off(&parts.store, id).unwrap());
-		}
+		tokio::time::advance(wait * 5).await;
+		assert!(waiting.as_mut().now_or_never().is_none(), "the queued turn expired");
 		drop(held);
-		match (expire, waiting.await) {
-			(true, Err(Run::GiveUp(cause))) => assert!(cause.room.contains("still busy"), "{}", cause.room),
-			(false, Err(Run::CalledOff)) => {}
-			_ => panic!("a queued refusal was lost at unlock"),
-		}
-		assert!(env.shared_agent.try_lock().is_ok());
+		drop(waiting.await.ok().expect("the queued turn was refused the free agent"));
 	}
+	assert_eq!(deadline.left(), wait);
+	// A stop still ends the wait in the queue.
+	let held = env.shared_agent.lock().await;
+	{
+		let mut waiting = std::pin::pin!(session::acquire(&env, id, (&origin, "room"), &deadline, &mut shutdown));
+		assert!(waiting.as_mut().now_or_never().is_none());
+		assert!(env.ledger.borrow_mut().call_off(&parts.store, id).unwrap());
+		drop(held);
+		assert!(
+			matches!(waiting.await, Err(Run::CalledOff)),
+			"a queued stop was lost at unlock"
+		);
+	}
+	assert!(env.shared_agent.try_lock().is_ok());
 	stop.send(true).unwrap();
 	assert!(matches!(
-		session::acquire(&env, id, (&origin, "room"), Instant::now(), &mut shutdown).await,
+		session::acquire(&env, id, (&origin, "room"), &deadline, &mut shutdown).await,
 		Err(Run::NotStarted)
 	));
 }
@@ -141,6 +150,7 @@ async fn the_agent_that_replaces_a_waiting_one_is_given_a_prompt_made_after_it_e
 		direct_scope: None,
 	};
 	let here = parts.store.root();
+	let deadline = Deadline::starting(Duration::from_secs(60));
 	let inputs = Inputs {
 		shared: false,
 		route_stem: "room",
@@ -165,7 +175,7 @@ async fn the_agent_that_replaces_a_waiting_one_is_given_a_prompt_made_after_it_e
 		home: here,
 		inbox: None,
 		files: &inbox::Outcomes::default(),
-		ends: Instant::now() + Duration::from_secs(60),
+		deadline: &deadline,
 	};
 	let (stop, mut stopped) = watch::channel(false);
 	let mut invoking = std::pin::pin!(invoke(&env, &inputs, None, &mut stopped));

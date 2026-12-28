@@ -349,10 +349,7 @@ fn a_hung_harness_is_killed_with_everything_it_started() {
 	let sent = rig.wait_for_replies(1);
 	assert_eq!(
 		sent[0]["text"],
-		format!(
-			"{}: the agent did not finish within 2 seconds.",
-			words::COULD_NOT_ANSWER
-		)
+		format!("{}: the agent showed no work for 2 seconds.", words::COULD_NOT_ANSWER)
 	);
 	rig.wait_for_cursor(1);
 	let workdir = rig.workdir("c1");
@@ -535,10 +532,7 @@ fn a_new_session_after_a_silent_resume_gets_only_what_is_left_of_the_reply_deadl
 	let sent = rig.wait_for_replies(2);
 	assert_eq!(
 		sent[1]["text"],
-		format!(
-			"{}: the agent did not finish within 4 seconds.",
-			words::COULD_NOT_ANSWER
-		)
+		format!("{}: the agent showed no work for 4 seconds.", words::COULD_NOT_ANSWER)
 	);
 	rig.wait_for_cursor(2);
 	assert!(bot.stop().success(), "the bot exited with a failure");

@@ -66,7 +66,7 @@ async fn followed_up(settles: bool) -> (Ran, Option<Live>, usize) {
 	let mut sink = |_| steps += 1;
 	let hearing = Hearing {
 		told: Told::new(said, None),
-		deadline: Duration::from_millis(50),
+		deadline: Deadline::starting(Duration::from_millis(50)),
 		shutdown: &mut shutdown,
 		sink: &mut sink,
 	};
@@ -105,4 +105,62 @@ async fn an_answer_that_crosses_with_its_follow_up_taken_is_returned() {
 	assert_eq!(answer(&ran), "crossed");
 	assert_eq!(steps, 1);
 	live.unwrap().close().await;
+}
+
+/// A thread whose agent shows `steps` steps, one every `every`, and then
+/// answers.
+fn working(steps: usize, every: Duration) -> Live {
+	let (commands, mut commanded) = mpsc::unbounded_channel();
+	let (told, events) = Publisher::channel();
+	let (_, reported) = watch::channel(Reported::default());
+	let (ending, ended) = watch::channel(());
+	let task = tokio::spawn(async move {
+		let _ending = ending;
+		for _ in 0..steps {
+			tokio::time::sleep(every).await;
+			let step = Signal::Step(Step::of(Act::Prose("still working".into())));
+			told.tell(Event::Signals(vec![step], None)).await;
+		}
+		tokio::time::sleep(every).await;
+		told.tell(Event::Signals(vec![Signal::Final("done".into())], None))
+			.await;
+		told.tell(Event::Settled { ready: true, taken: 0 }).await;
+		while let Some(command) = commanded.recv().await {
+			if matches!(command, Command::End) {
+				break;
+			}
+		}
+	});
+	Live {
+		commands,
+		events,
+		reported,
+		task,
+		ended,
+	}
+}
+
+/// The deadline is a wait for the agent's next sign of work. A turn whose
+/// steps each arrive inside it runs far past it and answers.
+#[tokio::test(start_paused = true)]
+async fn a_turn_that_keeps_showing_work_outlasts_the_wait() {
+	let wait = Duration::from_secs(10);
+	let began = Instant::now();
+	let (ran, live) = hear(None, wait, async |hearing| {
+		turn::turn(working(20, Duration::from_secs(6)), Fold::new(), None, hearing).await
+	})
+	.await;
+	assert_eq!(answer(&ran), "done");
+	assert!(began.elapsed() > wait * 10, "the turn ran for many waits");
+	live.unwrap().close().await;
+}
+
+/// A silence longer than the wait still ends the turn.
+#[tokio::test(start_paused = true)]
+async fn a_turn_that_falls_silent_is_stopped_after_the_wait() {
+	let (ran, _) = hear(None, Duration::from_secs(10), async |hearing| {
+		turn::turn(working(3, Duration::from_secs(11)), Fold::new(), None, hearing).await
+	})
+	.await;
+	assert_eq!(ran.finish, Finish::TimedOut);
 }

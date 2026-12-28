@@ -1,7 +1,7 @@
 //! Admission and persistence for the bot’s shared provider session.
 use super::{
-	Cause, ConversationId, Env, Finish, Inputs, Instant, Ran, Rooms, Run, Told, TurnId, shown_threads::Origin,
-	stopping, turn_link, watch,
+	Cause, ConversationId, Deadline, Env, Finish, Inputs, Instant, Ran, Rooms, Run, Told, TurnId,
+	shown_threads::Origin, stopping, turn_link, watch,
 };
 use crate::bot::{
 	engine::feed::Feed,
@@ -11,14 +11,18 @@ use crate::bot::{
 };
 use tokio::sync::MutexGuard;
 
+/// Take the shared agent, waiting behind the turn that holds it. The wait
+/// has no clock of its own: the holder ends by its own deadline, and a
+/// reader can stop a queued turn. The reply's wait for work starts again
+/// once the agent is free to do some.
 pub(super) async fn acquire<'a, R: Rooms>(
 	env: &'a Env<'_, R>,
 	id: TurnId,
 	(origin, stem): (&Origin, &str),
-	ends: Instant,
+	deadline: &Deadline,
 	shutdown: &mut watch::Receiver<bool>,
 ) -> Result<MutexGuard<'a, ()>, Run> {
-	check_admission(env, id, ends, shutdown, false)?;
+	check_admission(env, id, deadline.ends(), shutdown)?;
 	if let Ok(lease) = env.shared_agent.try_lock() {
 		return Ok(lease);
 	}
@@ -33,10 +37,10 @@ pub(super) async fn acquire<'a, R: Rooms>(
 		biased;
 		() = stopping(shutdown) => Err(Run::NotStarted),
 		() = stopping_turn(&mut called_off) => Err(Run::CalledOff),
-		() = tokio::time::sleep_until(ends) => Err(admission_expired(true)),
 		lease = env.shared_agent.lock() => Ok(lease),
 	}?;
-	check_admission(env, id, ends, shutdown, true)?;
+	deadline.heard();
+	check_admission(env, id, deadline.ends(), shutdown)?;
 	if let Some(feed) = &feed {
 		feed.step(Step::of(Act::AgentAvailability { waiting: false }));
 	}
@@ -50,13 +54,12 @@ pub(super) async fn stopping_turn(called_off: &mut Option<watch::Receiver<bool>>
 	}
 }
 
-fn admission_expired(waited_for_agent: bool) -> Run {
-	let reason = if waited_for_agent {
-		"the agent was still busy when this turn's time ran out. Send your message again when the agent is available"
-	} else {
-		"the turn ran out of time before it could start. Send your message again"
-	};
-	Run::GiveUp(Cause::decided(None, reason, None))
+fn admission_expired() -> Run {
+	Run::GiveUp(Cause::decided(
+		None,
+		"the turn ran out of time before it could start. Send your message again",
+		None,
+	))
 }
 
 /// A shared turn can expire while its room-facing setup is still running.
@@ -67,7 +70,7 @@ pub(super) fn before_inbox<R: Rooms>(
 	shutdown: &watch::Receiver<bool>,
 ) -> Result<(), Run> {
 	if env.config.shared_session() {
-		check_admission(env, id, ends, shutdown, false)?;
+		check_admission(env, id, ends, shutdown)?;
 	}
 	Ok(())
 }
@@ -77,14 +80,13 @@ fn check_admission<R: Rooms>(
 	id: TurnId,
 	ends: Instant,
 	shutdown: &watch::Receiver<bool>,
-	waited_for_agent: bool,
 ) -> Result<(), Run> {
 	if *shutdown.borrow() {
 		Err(Run::NotStarted)
 	} else if env.ledger.borrow().called_off(id) {
 		Err(Run::CalledOff)
 	} else if Instant::now() >= ends {
-		Err(admission_expired(waited_for_agent))
+		Err(admission_expired())
 	} else {
 		Ok(())
 	}
@@ -221,7 +223,7 @@ async fn a_turn_that_expired_before_admission_does_not_blame_the_agent() {
 	let env = parts.env();
 	let (_stop, shutdown) = watch::channel(false);
 	let ends = Instant::now();
-	let Err(Run::GiveUp(cause)) = check_admission(&env, TurnId(1), ends, &shutdown, false) else {
+	let Err(Run::GiveUp(cause)) = check_admission(&env, TurnId(1), ends, &shutdown) else {
 		panic!("an expired turn was admitted")
 	};
 	assert!(cause.room.contains("before it could start"), "{}", cause.room);

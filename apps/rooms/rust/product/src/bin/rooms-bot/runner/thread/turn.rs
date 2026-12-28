@@ -3,7 +3,7 @@
 use super::waiting::Requests;
 use super::*;
 use crate::bot::engine::DirectRun;
-use crate::bot::runner::{AskerPresence, AskerWatch, OperatorListing};
+use crate::bot::runner::{AskerPresence, AskerWatch, Deadline, OperatorListing};
 
 /// How a turn on a thread stopped.
 enum Stop {
@@ -20,7 +20,8 @@ enum Stop {
 /// [`super::super::run`] takes them.
 pub struct Hearing<'a> {
 	pub told: Told<'a>,
-	pub deadline: Duration,
+	/// The reply's deadline, which the agent's work moves.
+	pub deadline: Deadline,
 	pub shutdown: &'a mut watch::Receiver<bool>,
 	pub sink: &'a mut dyn FnMut(Step),
 }
@@ -128,7 +129,6 @@ pub(super) async fn turn(
 		mut session_opened,
 		..
 	} = told;
-	let ends = Instant::now() + deadline;
 	let mut listening = true;
 	let mut answer_route_lost = false;
 	let mut operator_can_answer = operator_listing
@@ -142,6 +142,7 @@ pub(super) async fn turn(
 	let mut sent: u64 = 0;
 	let mut taken: u64 = 0;
 	let stop = 'running: loop {
+		let ends = deadline.ends();
 		if let Some(run) = &direct {
 			let now = Instant::now();
 			run.retire_if(|key| now < ends && waiting.can_move(key, now));
@@ -232,6 +233,11 @@ pub(super) async fn turn(
 					let _ = receipt.send(());
 				}
 				Some(Event::Signals(signals, receipt)) => {
+					// A step shows the agent at work, and the wait for its
+					// next one starts again. A failure it reports is not work.
+					if signals.iter().any(|signal| matches!(signal, Signal::Step(_))) {
+						deadline.heard();
+					}
 					for signal in signals {
 						if let Err(error) = fold.observe(&signal, &mut session_opened) {
 							break 'running Stop::SessionNotSaved(error.to_string());
@@ -271,7 +277,7 @@ pub(super) async fn turn(
 								if let Some(run) = &direct
 									&& asking == Asking::Question
 								{
-									run.opened(&key, now, (now + wait).min(ends));
+									run.opened(&key, now, (now + wait).min(deadline.ends()));
 								}
 								if waiting.open(key, asking, operator_only, now, wait) {
 									sink(Step::of(Act::QuestionStatus(QuestionStatus::WaitingForAsker)));
