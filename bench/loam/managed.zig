@@ -174,24 +174,24 @@ pub const Managed = struct {
 
     pub fn initShaped(self: *Managed, allocator: std.mem.Allocator, db: *w.Lmdb, shape: Shape, depth: u16, identity: u8, call_bytes: usize) !void {
         const count = shape.held;
-        const max_retentions = count * 2 + 32;
+        var limits: loam.core.Store.Limits = .{
+            .records = .{ .max_record_bytes = 64 * 1024, .max_edges = max_record_edges },
+            .cache_slots = shape.cache_slots,
+            // Eight admitted preparations each declare record_capacity;
+            // two extra slots cover the native issuer's current read.
+            .max_leases = max_calls * record_capacity + 2,
+            .resident_bytes = shape.resident_bytes,
+            .max_changes = shape.max_changes,
+            .staging_bytes = shape.staging_bytes,
+            .max_retentions = count * 2 + 32,
+        };
+        // What a first batch captures plus the declared calibration window.
+        // The list grows only as needed.
+        limits.max_collection_roots = try limits.captureRoots() + collection_window_roots;
         self.* = .{
             .allocator = allocator,
             .db = db,
-            .store = try loam.core.Store.init(allocator, db.metadata, &schemas, .{
-                .records = .{ .max_record_bytes = 64 * 1024, .max_edges = max_record_edges },
-                .cache_slots = shape.cache_slots,
-                // Eight admitted preparations each declare record_capacity;
-                // two extra slots cover the native issuer's current read.
-                .max_leases = max_calls * record_capacity + 2,
-                .resident_bytes = shape.resident_bytes,
-                .max_changes = shape.max_changes,
-                .staging_bytes = shape.staging_bytes,
-                .max_retentions = max_retentions,
-                // Initial registry/loading/pinned custody plus the declared
-                // calibration window. Journal allocation grows only as needed.
-                .max_collection_roots = max_retentions + shape.cache_slots * (1 + max_record_edges) + collection_window_roots,
-            }),
+            .store = try loam.core.Store.init(allocator, db.metadata, &schemas, limits),
             .host = undefined,
             .capabilities = undefined,
             .service = undefined,
