@@ -2,8 +2,11 @@
 //! minted for it afterward repeats one minted before.
 use super::*;
 
+/// A kept document for a server that holds nothing yet.
+const BARE: &str = r#"{"version":1,"identitySeed":"0101010101010101010101010101010101010101010101010101010101010101","roomLinkSecret":"0202020202020202020202020202020202020202020202020202020202020202","linkedRooms":[],"revokedRooms":[],"roomLinkGenerations":[],"stewards":[],"managers":[],"managedRooms":[],"subjects":[]}"#;
+
 fn full() -> Authority {
-	let mut full = Document::fresh([1; KEY_BYTES], [2; KEY_BYTES]);
+	let mut full = Document::decode(BARE).unwrap();
 	full.linked_rooms = List(
 		(0..document::MAX_ROOM_LINKS)
 			.map(|n| durable(&format!("r{n}")))
