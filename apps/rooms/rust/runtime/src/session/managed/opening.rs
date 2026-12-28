@@ -119,6 +119,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		self.session.activity().bind_incarnation(incarnation)?;
 		persist(self.anchor).await?;
 		self.access = Some(public_branch(&self.host, &root).await?);
+		self.attachment
+			.collect_after(super::COLLECTION_GROWTH_BYTES, super::profile::COLLECTION_STEPS)?;
 		Ok(())
 	}
 	pub fn session(&self) -> &Session<P> {

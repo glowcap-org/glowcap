@@ -180,6 +180,9 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Rooms reclaims obsolete session records as they accumulate. If a shared session has already reached its storage limit, [restart the updated service with its existing state](apps/rooms/operating.md#the-session-service) to run collection before it accepts connections.
+- A Loam Store whose first collection batch is refused, as a full one refuses it, drops that cycle. Before, every later lease and retention was recorded for it, and once the record was full they were refused too.
+
 - Refreshing the Rooms Operator page keeps every row you loaded with **Load more**.
 - The Rooms Deployment page opens, and the Operator page offers the way to it, while the Operator page's lists are still loading or were refused.
 - After you answer a question in Rooms, keyboard focus returns to the button that asked, and to the row beside it when its row is gone.

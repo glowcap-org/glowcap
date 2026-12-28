@@ -60,7 +60,7 @@ export class LocalRefusal extends Error {
 /** Causes supply diagnostics, never classification or retry authority. */
 function diagnosticText(cause: unknown): string {
 	if (cause == null) return "";
-	if (Array.isArray(cause)) return cause.map(diagnosticText).filter(Boolean).join("\n");
+	if (Array.isArray(cause)) return [...new Set(cause.map(diagnosticText).filter(Boolean))].join("\n");
 	if (cause instanceof LocalRefusal) return diagnosticText(cause.cause) || cause.code;
 	return errorMessage(cause);
 }
@@ -113,6 +113,16 @@ export function failureView(err: unknown): FailureView {
 			detail,
 		};
 	}
+	if (failure?.status === -12 && failure.reason === "StorageCapacity") {
+		return {
+			code: "storage-capacity",
+			subject: "storage",
+			retry: "after-state-change",
+			summary: "The service has reached its storage limit.",
+			action: "Ask the operator to make space before trying again.",
+			detail,
+		};
+	}
 	// -12 is a broken call. Only this reason from glowcap establishes denial, and
 	// detail that merely contains the word says nothing about access.
 	if (failure?.status === -12 && failure.reason === "Denied") {
@@ -137,7 +147,7 @@ export function failureView(err: unknown): FailureView {
 
 // The arms of `failureView` that read an untyped error keep its whole
 // message as the detail, which already names itself.
-const UNTYPED: ReadonlySet<string> = new Set(["unexpected", "access-denied", "unreadable-value"]);
+const UNTYPED: ReadonlySet<string> = new Set(["unexpected", "access-denied", "unreadable-value", "storage-capacity"]);
 export function renderFailure(view: FailureView): string {
 	const said = view.action === null ? view.summary : `${view.summary} ${view.action}`;
 	if (view.detail === "") return said;

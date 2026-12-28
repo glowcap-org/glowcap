@@ -2,6 +2,12 @@
 use glowcap::loam::{Graph, InvocationBounds, Limits, ReferenceRequest, StagingBounds, ValueBounds};
 use rooms_application::content::session::{custody, records};
 
+/// Schedule from committed growth, independent of how often the session
+/// reconnects or how much space SQLite has already made reusable.
+pub const COLLECTION_GROWTH_BYTES: u64 = 8 * 1024 * 1024;
+/// Limit how much work one live storage transaction adds between calls.
+pub(super) const COLLECTION_STEPS: usize = 512;
+
 /// Bound the declared input, result, graph and save shapes before opening either
 /// physical backend. Resident cache windows remain independent of population.
 pub fn storage_limits(

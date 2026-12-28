@@ -124,6 +124,12 @@ impl Bootstrap {
 		F: Future<Output = Result<()>>,
 	{
 		if let Some(anchor) = self.anchor {
+			// A device may reopen often enough never to grow by a full interval
+			// during a single visit. IndexedDB yields between transactions.
+			#[cfg(target_arch = "wasm32")]
+			if store.record_bytes()? >= super::COLLECTION_GROWTH_BYTES {
+				while store.collect(super::profile::COLLECTION_STEPS).await? {}
+			}
 			// Probe exact committed names. An I/O, corruption or policy refusal
 			// cannot justify replacing a root; neither can absence after live use.
 			let session = Session::new(host.clone(), platform.clone(), reply_bytes);

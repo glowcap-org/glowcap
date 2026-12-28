@@ -12,6 +12,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { snapshot } from "../support/managed_viewer.ts";
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
+import { refusalText } from "../../lib/text/failure.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
 import { SESSION_STATE_UNREADABLE, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
@@ -26,7 +27,7 @@ const { createRoomsBrowserController } = await import("../../web/ui/controller/c
 const { managedWorkspaceActions } = await import("../../web/ui/session/managed/workspace.ts");
 const { noteSessionOpenFailure } = await import("../../web/ui/store/chrome.ts");
 const { finishCoveredReload } = await import("../../web/ui/boot.ts");
-const { openOn } = await import("../../web/ui/session/managed/open.ts");
+const { ManagedSessionStartupFailure, openOn } = await import("../../web/ui/session/managed/open.ts");
 
 /** A session whose selection and settings land, then whose teardown refuses:
  * what an attached session with an unreachable peer does. */
@@ -289,3 +290,27 @@ for (const origin of origins) {
 		assertEquals(page.projection.get().savedSessionUnreadable, origin === "this-browser");
 	});
 }
+
+Deno.test("a full shared session keeps the failed close guard and names the storage owner once", async () => {
+	const application = failingApplication("attached");
+	const full = () => Promise.reject(browserFailure(-12, "StorageCapacity"));
+	application.savedWorkspace = full;
+	application.close = full;
+	const refused = await openOn(application, () => {}, "saved", () => {}).then(
+		() => null,
+		(error: unknown) => error,
+	);
+	assert(refused instanceof ManagedSessionStartupFailure, "a failed close must still block reopening");
+	assertEquals(refused.code, "local-shared-session-full");
+	const message = refusalText(refused);
+	assert(message.includes("shared session"), message);
+	assert(message.includes("Keep your saved workspace"), message);
+	assertEquals(message.split("StorageCapacity").length, 2);
+	const local = new ManagedSessionStartupFailure(
+		browserFailure(-12, "StorageCapacity"),
+		new Error("close failed"),
+		"this-browser",
+	);
+	assertEquals(local.code, "local-session-startup-failed");
+	assert(refusalText(local).includes("close failed"), "a different cleanup failure must remain visible");
+});

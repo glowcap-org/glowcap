@@ -399,6 +399,13 @@ pub const Store = struct {
     }
 
     fn discard(self: *Store) void {
+        // A cycle no batch has committed protects nothing durable. Its journal
+        // would take every later acquisition until a batch commits, which a
+        // Store that refuses writes never does, and then refuse them.
+        if (self.collection_work != null and self.metadata.collection.phase == .idle) if (self.collector) |*work| {
+            work.deinit();
+            self.collector = null;
+        };
         self.collection_work = null;
         for (self.changes[0..self.count]) |*change| if (change.staged) |staged| self.allocator.free(staged.bytes);
         self.count = 0;

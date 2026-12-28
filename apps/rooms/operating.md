@@ -5,6 +5,8 @@ audience: human
 sources:
   - resource: /apps/rooms/rust/application/src/
   - resource: /apps/rooms/rust/services/src/
+  - resource: /apps/rooms/rust/platform/src/storage/
+  - resource: /apps/rooms/rust/runtime/src/session/managed/
   - resource: /apps/rooms/web/deploy/
 ---
 
@@ -243,6 +245,20 @@ deployment uses a private tmpfs.
 In the browser, **Attach** (on the first screen, or under **Settings**, **Session**)
 opens the shared session. It does not copy the browser's previous
 session into it. Every attached browser is a view of the same session.
+
+**If the shared session reports `StorageCapacity`**, keep the saved workspace
+in your browser. Ask the operator to check free space on the session host
+and restart the session service with its existing state directory. Wait for
+the service to be ready, then reload the page. If it still refuses writes,
+keep the entire directory intact for inspection.
+
+A session can fill its 512 MiB SQLite database even when the host has room.
+On startup, a session with at least 8 MiB of records runs
+[Loam collection](../../docs/loam/collection.md) before it accepts connections.
+The collector can use up to 8 MiB beyond the usual limit to mark records it
+must keep. SQLite reuses freed pages, so the file can stay large.
+While the session runs, each 8 MiB of record growth starts another cycle
+in small batches.
 
 **Session access** offers presets for reading, conversation actions, session
 changes, and access management. A management link with permission to issue
