@@ -14,6 +14,7 @@ function directory() {
 	const waits: { ms: number; done(): void }[] = [];
 	const at = {
 		held: null as string | null,
+		selection: "first",
 		next: null as string | null,
 		rereads: 0,
 		refusals: 0,
@@ -22,7 +23,7 @@ function directory() {
 		back: () => {},
 	};
 	const live = followOperatorLists({
-		held: () => at.held,
+		held: () => at.held == null ? null : { selection: at.selection, revision: at.held },
 		changedSince: (since) =>
 			new Promise((answer, refuse) => {
 				asks.push({ since, answer, refuse });
@@ -211,6 +212,11 @@ Deno.test("a refusal the directory repeats is said once, until an answer or new 
 	live.arm();
 	await settled();
 	await refuse("busy");
+	// Another directory's lists at the same revision are other lists.
+	at.selection = "second";
+	live.arm();
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "an ask of the directory left said its refusal");
 	close();
 	await refuse("busy");
 	assertEquals(at.refusals, 4, "lists no reader has open said a refusal");

@@ -294,7 +294,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		return true;
 	}
 	const live = followOperatorLists({
-		held: () => visibleOperatorFilter()?.revision ?? null,
+		held: visibleOperatorFilter,
 		changedSince: (revision) => read("operator", (reader) => reader.operatorChangedSince(revision)),
 		refused: noteUnasked,
 		// No reader asked for this read. It starts only while no read or sweep
@@ -307,7 +307,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			if (shown == null || sweeping || reading) return;
 			const reach: Reach = (call) => session.request(call);
 			await readShown("operator", shown.search, shown.referenceKind, reach, true, live.followed)
-				// tolerant: the read said its own refusal in a notice.
+				// tolerant: the read says its own refusal while the lists wait on it.
 				.catch(() => {});
 		},
 	});

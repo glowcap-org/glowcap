@@ -480,5 +480,6 @@ Deno.test("rows that Load more brings are followed at once", async () => {
 	assertEquals(dir.asks.length, 1);
 	assertEquals(await operations.loadMoreOperator("trouble"), "");
 	await when(() => dir.asks.length === 2);
+	assertEquals(dir.asks[1].since, "1");
 	close();
 });
