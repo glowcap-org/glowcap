@@ -344,7 +344,7 @@ conversation, even while another one is selected.
 - File events describe the file and carry no bytes.
 
 **Received direct lines.** A sender can edit or withdraw the newest <!-- value rust/runtime/src/session/managed/received_lines.rs EDITABLE_LINES -->256<!-- /value -->
-direct lines a session received. An older line stays as it was last read.
+direct lines a session received. An older line stays as it was last read. A session keeps at most <!-- value rust/application/src/content/session/custody.rs MAX_FIELDS_PER_ROLE -->256<!-- /value --> of the direct lines it sent, across its conversations, to edit or withdraw. Sending another forgets the oldest.
 
 **The inbox and gaps.** The inbox holds at most
 <!-- value rust/services/src/session/control/inbox.rs MAX_ROWS -->4,096<!-- /value --> events within a

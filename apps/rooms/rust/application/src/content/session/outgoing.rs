@@ -118,6 +118,87 @@ pub fn retire<R: custody::References, C>(record: &mut workspace::Record<R, C>) {
 		release_sources(record, &keys);
 	}
 }
+/// The unsettled posts and edits of `record`, which have reserved room they
+/// have not yet taken.
+pub fn pending<R: custody::References, C>(record: &workspace::Record<R, C>) -> impl Iterator<Item = &Update> {
+	record
+		.effects
+		.as_slice()
+		.iter()
+		.filter(|effect| matches!(effect.outcome, custody::Outcome::Unresolved))
+		.filter_map(|effect| effect.outgoing.as_ref())
+}
+
+/// What the lines a session posted hold of its record once every unsettled
+/// post settles: fields in each role, and posted lines.
+pub struct Occupancy {
+	pub fields: [usize; custody::Role::ALL.len()],
+	pub posts: usize,
+}
+impl Occupancy {
+	pub fn of<R: custody::References, C>(record: &workspace::Record<R, C>) -> Self {
+		let mut fields = [0; custody::Role::ALL.len()];
+		for field in record.custody.fields() {
+			fields[field.coordinate().role.index()] += 1;
+		}
+		let mut posts = record.outgoing.as_slice().len();
+		for update in pending(record) {
+			for key in update.reserved() {
+				fields[key.role.index()] += 1;
+			}
+			posts += usize::from(!update.existing);
+		}
+		Self { fields, posts }
+	}
+	/// Whether the record holds no more than it may.
+	pub fn fits(&self) -> bool {
+		self.posts <= custody::MAX_FIELDS_PER_ROLE
+			&& self.fields.iter().all(|count| *count <= custody::MAX_FIELDS_PER_ROLE)
+	}
+}
+
+/// Make room for one more posted line with `files` files by forgetting the
+/// lines this session posted longest ago, oldest first. A forgotten line
+/// stays as it was sent. This session can no longer edit or withdraw it, and
+/// the sources of its files are released. A line an unsettled edit names is
+/// kept.
+/// When forgetting cannot make room, the record is left for the caller to
+/// refuse. Returns whether a line was forgotten, which the caller must save
+/// with the post it admits.
+pub fn make_room<R: custody::References, C>(record: &mut workspace::Record<R, C>, files: usize) -> bool {
+	let mut forgot = false;
+	loop {
+		let mut held = Occupancy::of(record);
+		held.posts += 1;
+		held.fields[custody::Role::Line.index()] += 1;
+		held.fields[custody::Role::SessionAccess.index()] += 1;
+		held.fields[custody::Role::SourceBlob.index()] += files;
+		if held.fits() {
+			return forgot;
+		}
+		let Some(oldest) = record
+			.outgoing
+			.as_slice()
+			.iter()
+			.find(|origin| !pending(record).any(|update| update.origin.line == origin.line))
+			.map(|origin| (origin.conversation.clone(), origin.line))
+		else {
+			return forgot;
+		};
+		forgot = true;
+		for row in record.intent.conversations.as_mut_slice() {
+			if let workspace::Conversation::Direct(direct) = row
+				&& direct.id == oldest.0
+			{
+				direct.lines.partition_out(|line| line.handle != oldest.1);
+			}
+		}
+		record
+			.custody
+			.remove(custody::Coordinate::new(custody::Role::Line, oldest.1));
+		retire(record);
+	}
+}
 impl Origin {
 	/// Match the peer-supplied author number to the posting call captured on this exact route.
 	pub fn posting_grant(

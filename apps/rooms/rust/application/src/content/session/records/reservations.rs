@@ -58,13 +58,7 @@ pub(super) fn check_sizes<R: References, C>(
 	record: &super::super::workspace::Record<R, C>,
 	payloads: impl IntoIterator<Item = (u64, usize)>,
 ) -> Result<(), Error> {
-	let pending: Vec<_> = record
-		.effects
-		.as_slice()
-		.iter()
-		.filter(|effect| matches!(effect.outcome, Outcome::Unresolved))
-		.filter_map(|effect| effect.outgoing.as_ref())
-		.collect();
+	let pending: Vec<_> = super::super::outgoing::pending(record).collect();
 	let observations = record
 		.effects
 		.as_slice()
@@ -74,19 +68,15 @@ pub(super) fn check_sizes<R: References, C>(
 	if pending.is_empty() && observations == 0 {
 		return Ok(());
 	}
-	let mut counts = [0; custody::Role::ALL.len()];
 	let mut slots = BTreeSet::new();
 	if !pending.is_empty() {
 		for field in record.custody.fields() {
-			let key = field.coordinate();
-			counts[role(key)] += 1;
-			slots.insert(slot(key));
+			slots.insert(slot(field.coordinate()));
 		}
 	}
 	let mut extra_fields = 0;
 	let mut origins = 0;
 	let mut lines = 0;
-	let mut posts = 0;
 	for update in &pending {
 		if update.files.as_slice().len() != update.origin.files.as_slice().len() {
 			return Err(Error::Fields);
@@ -100,21 +90,18 @@ pub(super) fn check_sizes<R: References, C>(
 			if !slots.insert(slot(key)) {
 				return Err(Error::Fields);
 			}
-			counts[role(key)] += 1;
 			extra_fields += 1;
 		}
 		origins += size(&update.origin)? + 1;
 		if !update.existing {
-			posts += 1;
 			lines += size(&workspace::PostedLine {
 				id: update.origin.id,
 				handle: update.origin.line,
 			})? + 1;
 		}
 	}
-	if counts.iter().any(|count| *count > custody::MAX_FIELDS_PER_ROLE)
+	if (!pending.is_empty() && !super::super::outgoing::Occupancy::of(record).fits())
 		|| record.custody.len() + extra_fields > custody::MAX_CUSTODY_FIELDS
-		|| record.outgoing.as_slice().len() + posts > custody::MAX_FIELDS_PER_ROLE
 	{
 		return Err(Error::Capacity);
 	}
