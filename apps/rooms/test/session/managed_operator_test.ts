@@ -122,12 +122,15 @@ Deno.test("a non-reference sweep refreshes the entire operator filter", async ()
 						next: Object.fromEntries(
 							OPERATOR_CATEGORIES.map((category) => [category, category === "rooms" ? "32" : null]),
 						),
-						totals: Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, 0])),
+						// The rooms went on past the first page, and have gone by the next.
+						totals: Object.fromEntries(
+							OPERATOR_CATEGORIES.map((category) => [category, category === "rooms" ? 40 : 0]),
+						),
 					});
 				},
 				operatorPage: (...args: unknown[]) => {
 					pages.push(args);
-					return Promise.resolve({ revision: "0", rows: [], next: null, total: 40 });
+					return Promise.resolve({ revision: "0", rows: [], next: null, total: 0 });
 				},
 				free() {},
 			}),

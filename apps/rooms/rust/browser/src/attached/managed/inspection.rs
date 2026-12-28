@@ -257,7 +257,7 @@ impl RoomsManagedOperationsReader {
 			Err(error) => return rejected(error),
 		};
 		let reader = self.reader.clone();
-		self.driver.submit(512, move |_| async move {
+		self.driver.submit(512 + cursor.len(), move |_| async move {
 			let page = reader
 				.operator_page(category, &cursor, &query, kind)
 				.await

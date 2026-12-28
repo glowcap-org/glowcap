@@ -11,18 +11,27 @@ import { parseOperatorPage, parseOperatorSnapshotJson } from "../../../../lib/op
 import * as z from "zod/mini";
 import type { OperatorRetireBatch } from "../../../../lib/operator.ts";
 import { nonnegativeSafeInteger } from "../../../../lib/schema.ts";
+import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { operatorForgetReceiptInvalid } from "../../../../lib/text/operator.ts";
 import type { RoomsOperatorState } from "../../ops/capabilities.ts";
 import {
 	appendOperatorPage,
 	MAX_OPERATOR_ROWS,
 	type OperatorDepth,
+	operatorListWhole,
 	operatorStateOf,
 	readToDepth,
 } from "../../ops/operator_projection.ts";
 
+/** How many times one read starts, each later one because a row came or
+ * went between two pages of the one before. */
+const OPERATOR_READS = 3;
+
 /** Reads the lists `query` and `kind` answer, each on to the depth wanted,
- * and hands them to `keep`. A read that no longer owns the lists keeps
+ * and hands them to `keep`. Pages read on either side of a row coming or
+ * going leave a list whose rows and count disagree, and that read starts
+ * again. A directory that never stands still that long is refused, with the
+ * lists shown left as they were. A read that no longer owns the lists keeps
  * nothing. */
 export async function readOperatorLists(
 	selection: string | null,
@@ -55,24 +64,27 @@ export async function readOperatorLists(
 		}
 		return depth;
 	};
-	const snapshot = parseOperatorSnapshotJson(JSON.stringify(await directory.snapshot()));
-	if (selection == null) return;
-	const first = operatorStateOf(snapshot, selection, query, kind);
-	await readToDepth(
-		first,
-		() => wanted(first),
-		async (state, category) => parseOperatorPage(category, await directory.page(state, category)),
-		directory.keep,
-	);
+	for (let read = 0; read < OPERATOR_READS; read += 1) {
+		const snapshot = parseOperatorSnapshotJson(JSON.stringify(await directory.snapshot()));
+		if (selection == null) return;
+		const first = operatorStateOf(snapshot, selection, query, kind);
+		const whole = await readToDepth(
+			first,
+			() => wanted(first),
+			async (state, category) => parseOperatorPage(category, await directory.page(state, category)),
+			directory.keep,
+		);
+		if (whole) return;
+	}
+	throw new LocalRefusal("operator-lists-moving");
 }
 
 /** Shows the next page of `category` after `shown`, unless the list is at
  * its end or its bound. The page continues the list whatever changed, but the
- * rows above it are as old as their read. So a directory that changed since
- * is read again to this depth, and the rows, their count and the button
- * agree. When a reread replaced the lists under the page, the search still
- * wanted is read again one page deeper, and a reread that takes over reads
- * that deep too. A newer search owns the lists instead. A refused reread
+ * rows above it are as old as their read. So a list whose rows and count
+ * then disagree is read again to this depth. When a reread replaced the
+ * lists under the page, the search still wanted is read again one page
+ * deeper, and a reread that takes over reads that deep too. A newer search owns the lists instead. A refused reread
  * answered the press, so its page is not asked for again. */
 export async function loadOperatorMore(
 	shown: RoomsOperatorState,
@@ -91,8 +103,9 @@ export async function loadOperatorMore(
 	if (shown.next[category] == null || shown[category].length >= MAX_OPERATOR_ROWS) return;
 	const page = parseOperatorPage(category, await directory.page());
 	const held = directory.shown() === shown;
-	if (held) directory.keep(appendOperatorPage(shown, page));
-	if (held && page.revision === shown.revision) return;
+	const longer = appendOperatorPage(shown, page);
+	if (held) directory.keep(longer);
+	if (held && operatorListWhole(longer, category)) return;
 	const wanted = directory.wanted();
 	if (wanted?.search !== shown.search || wanted.referenceKind !== shown.referenceKind) return;
 	if (!held) asked.set(category, shown[category].length + 1);

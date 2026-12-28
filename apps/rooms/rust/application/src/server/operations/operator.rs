@@ -174,7 +174,7 @@ pub enum Invalid {
 	SnapshotSearch,
 	/// `operatorSnapshot`'s reference kind is not one.
 	SnapshotKind,
-	/// `operatorSnapshot`'s cursor is not one this directory wrote.
+	/// `operatorSnapshot`'s cursor is not a cursor.
 	SnapshotCursor,
 	/// `operatorSnapshot`'s limit is out of range.
 	SnapshotRange,

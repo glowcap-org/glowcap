@@ -29,7 +29,6 @@ export function operatorStateOf(
 ): RoomsOperatorState {
 	return {
 		selection,
-		revision: snapshot.revision,
 		totals: snapshot.totals,
 		search,
 		referenceKind,
@@ -51,19 +50,28 @@ export type OperatorDepth = Partial<Record<OperatorCategory, number>>;
  * longer than that is one to search. */
 export const MAX_OPERATOR_ROWS = 256 * MAX_OPERATOR_PAGE;
 
+/** Whether the rows of `category` agree with their count: a list at its end
+ * holds every row, and one that goes on holds fewer. Pages read on either
+ * side of a row coming or going fail this once the list ends. */
+export function operatorListWhole(state: RoomsOperatorState, category: OperatorCategory): boolean {
+	const held = state[category].length;
+	return state.next[category] == null ? held === state.totals[category] : held < state.totals[category];
+}
+
 /** Reads `fresh` on until each list is as long as `want` says, then hands
  * the lists to `keep`, so a reread keeps the rows its reader loaded. That is
  * one read for each page they loaded, and none for a reader who loaded no
  * more. `want` is asked before every page, so it may grow while the read
  * runs. The last asking and `keep` are one step, so no page asked for
  * between them is lost. A null `want` ends the read with nothing kept. A
- * page that adds no row ends its list, so every read makes a list longer. */
+ * page that adds no row ends its list, so every read makes a list longer.
+ * Answers false, with nothing kept, when a list's rows and count disagree. */
 export async function readToDepth(
 	fresh: RoomsOperatorState,
 	want: () => OperatorDepth | null,
 	nextPage: (state: RoomsOperatorState, category: OperatorCategory) => Promise<OperatorPage>,
 	keep: (lists: RoomsOperatorState) => void,
-): Promise<void> {
+): Promise<boolean> {
 	const ended = new Set<OperatorCategory>();
 	/** The first list of `state` still short of `depth`. */
 	const short = (state: RoomsOperatorState, depth: OperatorDepth) =>
@@ -72,11 +80,17 @@ export async function readToDepth(
 		);
 	for (let depth = want(); depth != null; depth = want()) {
 		const category = short(fresh, depth);
-		if (category == null) return keep(fresh);
+		if (category == null) {
+			const lists = fresh;
+			if (!OPERATOR_CATEGORIES.every((category) => operatorListWhole(lists, category))) return false;
+			keep(lists);
+			return true;
+		}
 		const longer = appendOperatorPage(fresh, await nextPage(fresh, category));
 		if (longer[category].length === fresh[category].length) ended.add(category);
 		fresh = longer;
 	}
+	return true;
 }
 
 /** `held` with the rows of `more` it does not hold yet. */
