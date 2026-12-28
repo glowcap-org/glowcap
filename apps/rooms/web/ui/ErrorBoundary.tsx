@@ -32,6 +32,9 @@ interface Props {
 
 interface Boundary {
 	failed: Error | null;
+	/** What the boundary stood over when it last drew. */
+	part: string;
+	over: string | null | undefined;
 }
 
 /** The place whose card had the keyboard when its reader tried again, until
@@ -79,7 +82,7 @@ export function CrashCard(
 }
 
 export class ErrorBoundary extends Component<Props, Boundary> {
-	override state: Boundary = { failed: null };
+	override state: Boundary = { failed: null, part: this.props.part, over: this.props.over };
 
 	/** Stops watching for lost downloads being asked for again. */
 	private unwatch = () => {};
@@ -96,8 +99,16 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 		this.unwatch();
 	}
 
-	static getDerivedStateFromError(failed: Error): Boundary {
+	static getDerivedStateFromError(failed: Error): Pick<Boundary, "failed"> {
 		return { failed };
+	}
+
+	/** A failure belongs to the part it happened in. When the boundary comes
+	 * to stand over another part, or the part shows something else, that is
+	 * drawn in the same commit, so whoever places it finds it there. A failure
+	 * it then throws is caught as its own. */
+	static getDerivedStateFromProps({ part, over }: Props, held: Boundary): Partial<Boundary> | null {
+		return held.part === part && held.over === over ? null : { failed: null, part, over };
 	}
 
 	override componentDidCatch(failed: Error, info: ErrorInfo) {
@@ -112,15 +123,6 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 		// still over the page, and it would sit on top of that card waiting for a
 		// session that may never open.
 		handOffNow();
-	}
-
-	/** A failure belongs to the part it happened in. When the boundary comes
-	 * to stand over another part, or the part shows something else, that is
-	 * drawn. */
-	override componentDidUpdate(before: Props, held: Boundary) {
-		const moved = before.part !== this.props.part || before.over !== this.props.over;
-		// A failure caught in this same update is the new part's own.
-		if (moved && held.failed !== null && held.failed === this.state.failed) this.setState({ failed: null });
 	}
 
 	override render() {
