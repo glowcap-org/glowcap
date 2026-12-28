@@ -21,6 +21,8 @@ mod client;
 mod direct_continuation;
 #[path = "session_process/direct_copy.rs"]
 mod direct_copy;
+#[path = "session_process/direct_window.rs"]
+mod direct_window;
 #[path = "session_process/fallback.rs"]
 mod fallback;
 #[path = "session_process/journey.rs"]

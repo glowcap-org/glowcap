@@ -225,6 +225,7 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	let source = reservation.source()?;
 	let mut record = records::decode(input)?;
 	let mut number = None;
+	let mut made_room = false;
 	let outgoing = if direct {
 		let files = request
 			.intent
@@ -241,6 +242,7 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 			.collect::<Result<Vec<_>>>()?;
 		match request.intent.upload {
 			Kind::Post => {
+				made_room = rooms_application::content::session::outgoing::make_room(&mut record, files.len());
 				let id = super::super::outgoing::next_id(owner, &record)?;
 				number = rooms_application::room::message::LineId::new(id.get());
 				Some(
@@ -305,7 +307,11 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	let mut admitted = content::receipt(input, id, intent, source.clone(), retained)?;
 	admitted.outgoing = outgoing.as_ref().map(super::super::outgoing::Capture::reservation);
 	content::reserve(owner, &mut record, admitted)?;
-	records::replace_effects(call, input, &record)?;
+	if made_room {
+		records::replace(call, input, &mut record)?;
+	} else {
+		records::replace_effects(call, input, &record)?;
+	}
 	let route = match elsewhere {
 		Some(elsewhere) => super::Route::Direct { number, elsewhere },
 		None => super::Route::Room,

@@ -248,7 +248,9 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		args.insert(index, Argument::Reference(reservation.target(1)?));
 	}
 	let source = reservation.source()?;
+	let mut made_room = false;
 	let outgoing = if let (Some(carried), Some(id)) = (carried, number) {
+		made_room = rooms_application::content::session::outgoing::make_room(&mut record, 0);
 		let arguments: Vec<_> = request.args().collect();
 		let conversation = arguments[0];
 		let text = arguments[1];
@@ -336,7 +338,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	}
 	admitted.outgoing = outgoing.as_ref().map(super::super::outgoing::Capture::reservation);
 	reserve(owner, &mut record, admitted)?;
-	if retiring_membership || retiring_publication {
+	if retiring_membership || retiring_publication || made_room {
 		records::replace(call, input, &mut record)?;
 	} else {
 		records::replace_effects(call, input, &record)?;
