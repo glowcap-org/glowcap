@@ -12,18 +12,21 @@
 // taking them while a boundary is showing. Recovering re-reads the state that
 // accumulated meanwhile.
 
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode, useEffect, useRef } from "react";
 import { coveringReload, handOffNow } from "./boot.ts";
 import { Button } from "./Button.tsx";
-import { forgetFailedLoads } from "./chunks.ts";
+import { forgetFailedLoads, lostLoad, watchForgotten } from "./chunks.ts";
+import { focusUnplaced } from "./focus.ts";
 import { Said } from "./Said.tsx";
-import { crashPartTitle, partSessionKept, partTryAgain, partWentWrong } from "../../lib/text/page.ts";
+import { crashPartTitle, partNotLoaded, partSessionKept, partTryAgain, partWentWrong } from "../../lib/text/page.ts";
 
 interface Props {
 	/** What this boundary protects, in words a reader would use. */
 	part: string;
+	/** What the part is showing, when it shows one thing after another. A
+	 * failure belongs to the one it happened over. */
+	over?: string | null;
 	fallback?: (card: ReactNode) => ReactNode;
-	retry?: (failure: Error, reset: () => void) => void;
 	children: ReactNode;
 }
 
@@ -31,22 +34,67 @@ interface Boundary {
 	failed: Error | null;
 }
 
-/** The card a boundary puts up in place of the part it was protecting. */
+/** The place whose card had the keyboard when its reader tried again, until
+ * a card there answers them or they put the keyboard somewhere. Several
+ * places can carry one part's name, so a place is its owner and not its name. */
+let retried: object | null = null;
+function forgetRetried(): void {
+	retried = null;
+}
+
+/** The card a boundary puts up in place of the part it was protecting. One
+ * that answers a reader who tried again from the card before it takes the
+ * keyboard that card held. */
 export function CrashCard(
-	{ part, message, onRetry }: { part: string; message: string; onRetry: () => void },
+	{ part, place, message, onRetry }: {
+		part: string;
+		/** What outlives this card and draws the next one in the same place.
+		 * A card that is not asked again in place has none. */
+		place?: object;
+		message: string;
+		onRetry: () => void;
+	},
 ) {
+	const card = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (place == null || retried !== place) return;
+		forgetRetried();
+		if (focusUnplaced()) card.current?.querySelector("button")?.focus();
+	}, [place]);
+	const again = () => {
+		if (place != null && card.current?.contains(document.activeElement) === true) {
+			retried = place;
+			document.addEventListener("focusin", forgetRetried, { once: true });
+		}
+		onRetry();
+	};
 	return (
-		<div className="crash" data-arrival="rise" role="alert">
+		<div className="crash" data-arrival="rise" role="alert" ref={card}>
 			<h2>{crashPartTitle(part)}</h2>
 			<Said kind="failure">{message}</Said>
 			<p>{partSessionKept}</p>
-			<Button variant="quiet" onClick={onRetry}>{partTryAgain}</Button>
+			<Button variant="quiet" onClick={again}>{partTryAgain}</Button>
 		</div>
 	);
 }
 
 export class ErrorBoundary extends Component<Props, Boundary> {
 	override state: Boundary = { failed: null };
+
+	/** Stops watching for lost downloads being asked for again. */
+	private unwatch = () => {};
+
+	/** One download can be missing from several parts. When a reader asks for
+	 * it again from any card, every part it is missing from is drawn again. */
+	override componentDidMount() {
+		this.unwatch = watchForgotten(() => {
+			if (this.state.failed !== null && lostLoad(this.state.failed)) this.setState({ failed: null });
+		});
+	}
+
+	override componentWillUnmount() {
+		this.unwatch();
+	}
 
 	static getDerivedStateFromError(failed: Error): Boundary {
 		return { failed };
@@ -66,6 +114,15 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 		handOffNow();
 	}
 
+	/** A failure belongs to the part it happened in. When the boundary comes
+	 * to stand over another part, or the part shows something else, that is
+	 * drawn. */
+	override componentDidUpdate(before: Props, held: Boundary) {
+		const moved = before.part !== this.props.part || before.over !== this.props.over;
+		// A failure caught in this same update is the new part's own.
+		if (moved && held.failed !== null && held.failed === this.state.failed) this.setState({ failed: null });
+	}
+
 	override render() {
 		const { failed } = this.state;
 		if (!failed) return this.props.children;
@@ -76,12 +133,12 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 			forgetFailedLoads();
 			this.setState({ failed: null });
 		};
-		const retry = this.props.retry;
 		const card = (
 			<CrashCard
 				part={this.props.part}
-				message={failed.message || partWentWrong}
-				onRetry={retry == null ? reset : () => retry(failed, reset)}
+				place={this}
+				message={lostLoad(failed) ? partNotLoaded : failed.message || partWentWrong}
+				onRetry={reset}
 			/>
 		);
 		return this.props.fallback == null ? card : this.props.fallback(card);

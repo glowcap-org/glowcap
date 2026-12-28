@@ -15,6 +15,7 @@
 // beside a kind is drawn only while the page holds every matching row. Over
 // more than a page it would be counting what was sent.
 
+import { useState } from "react";
 import type { OperatorReferenceRow } from "../../../lib/operator.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { Button } from "../Button.tsx";
@@ -85,6 +86,9 @@ export function OperatorReferences(
 	const activity = useOperatorActivity();
 	const rows = inventory.references;
 	const whole = rows.length === inventory.totals.references;
+	/** The kind whose rows were last asked for, which is the one that waits. */
+	const [asked, setAsked] = useState<OperatorReferenceRow["kind"] | null>(null);
+	const filtering = acts.busy(referencesFilterKey);
 	return (
 		<OperatorInventory
 			id="operatorReferences"
@@ -104,10 +108,16 @@ export function OperatorReferences(
 						<p className="ops-kind-head">
 							<Button
 								variant="link"
-								busy={acts.busy(referencesFilterKey)}
-								disabled={activity.sweeping}
+								busy={filtering && asked === kind}
+								// A search on its way would answer after this one and take
+								// the kind with it, and after a refused one the box does not
+								// say what the rows answer. The kind waits for either.
+								disabled={activity.sweeping || (!scopeReady && !(filtering && asked === kind))}
 								title={referencesSearchFor(label.toLowerCase())}
-								onClick={() => onFilter(kind)}
+								onClick={() => {
+									setAsked(kind);
+									onFilter(kind);
+								}}
 							>
 								{label}
 							</Button>

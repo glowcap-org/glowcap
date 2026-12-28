@@ -7,7 +7,7 @@
 // screen. A header that several functions each set part of ends up with one of
 // them rewriting a label another left describing a wait that was over.
 
-import { memo, Suspense, useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import { GoesWithPage } from "../commitment.tsx";
 import { RollingCount } from "../RollingCount.tsx";
 import { still, TRAVEL } from "../motion.ts";
@@ -36,7 +36,7 @@ import { roomMarkGlyph } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { IconButton } from "../IconButton.tsx";
 import { panesHeld } from "../ops/panes.ts";
-import { arriving, loadOpsPage } from "../chunks.ts";
+import { kept, loadOpsPage, useArrived } from "../chunks.ts";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -80,14 +80,15 @@ function provenanceOf(conv: Conv, online: boolean, narrow: boolean): string {
 	return narrow ? titleDmEncrypted : titleDmEncryptedLong;
 }
 
-/** The way between Operations panes, which arrives with the Operations page. */
-const OpsPlace = arriving(() =>
-	loadOpsPage().then(
-		(m) => ({ default: m.OpsPlace }),
-		// tolerant: the title stands alone, and the content cell says why the page could not load.
-		() => ({ default: () => null }),
-	)
-);
+const opsPage = kept(loadOpsPage);
+
+/** The way between Operations panes, which arrives with the Operations page.
+ * Until then its place is held, so the bar does not move when it lands. */
+function OpsPlace({ held }: { held: boolean }) {
+	const page = useArrived(opsPage);
+	if (page == null) return held && <span className="ops-nav" />;
+	return <page.OpsPlace />;
+}
 
 function TopbarPane(
 	{
@@ -167,9 +168,7 @@ function TopbarPane(
 						<span id="operationsTitle" data-arrival="fade">{operationsTitle}</span>
 					</span>
 				</h1>
-				<Suspense fallback={panesHeld(opsHeld).length > 1 && <span className="ops-nav" />}>
-					<OpsPlace />
-				</Suspense>
+				<OpsPlace held={panesHeld(opsHeld).length > 1} />
 				<span className="spacer" />
 				{settings}
 			</header>

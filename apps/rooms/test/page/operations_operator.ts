@@ -257,8 +257,11 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await linked.getByRole("button", { name: operatorRevokeAsk }).click();
 	await linked.getByRole("button", { name: operatorLinkRemove }).click();
 	await linked.waitFor({ state: "detached", timeout: 10_000 });
-	await tab.waitForFunction(() => document.activeElement !== document.body, undefined, { timeout: 5_000 })
-		.catch(() => fail("revoking a row's link left keyboard focus nowhere"));
+	await tab.waitForFunction(
+		() => document.getElementById("operatorRoomLinks")?.contains(document.activeElement) === true,
+		undefined,
+		{ timeout: 5_000 },
+	).catch(() => fail("revoking a row's link did not leave keyboard focus in its list"));
 	// Removing the room's entry link rotates the room, so the moderator link
 	// issued for the ended generation is gone from the card too.
 	await room.getByRole("button", { name: operatorRoomLinksOpen }).click();

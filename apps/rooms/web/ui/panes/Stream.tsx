@@ -375,7 +375,7 @@ export function Stream(
 				   stops clear of the field at any height of the band. */
 				}
 				<div className="log-scroll" ref={region}>
-					<ErrorBoundary part="message log">
+					<ErrorBoundary part="message log" over={key}>
 						<LogRowContext.Provider value={row}>
 							<Log ref={log} id="log" {...drawn} lead={intro} hidden={conv === null} />
 						</LogRowContext.Provider>

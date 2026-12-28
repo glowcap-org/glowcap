@@ -9,6 +9,8 @@ export const crashReload = "Reload";
 export const partSessionKept = "Your session is still open, so nothing has been lost.";
 export const partTryAgain = "Try again";
 export const partWentWrong = "Something in this part of the page went wrong.";
+/** A part whose download did not arrive. */
+export const partNotLoaded = "Couldn’t load this part of the page.";
 export function crashPartTitle(part: string): string {
 	return `The ${part} ran into a problem`;
 }

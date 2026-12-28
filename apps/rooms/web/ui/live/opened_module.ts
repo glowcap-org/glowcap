@@ -20,7 +20,7 @@ export async function loadOpened(): Promise<OpenedModule> {
 }
 
 /** The code once it is here, null while it is on its way, and "lost" when the
- * download failed. A browser keeps a failed module, so only a reload asks for it again. */
+ * download failed. Its card offers the reload, which asks again in every browser. */
 export function useOpenedModule(): OpenedModule | "lost" | null {
 	const [module, setModule] = useState<OpenedModule | "lost" | null>(loaded);
 	useEffect(() => {

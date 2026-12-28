@@ -1,24 +1,49 @@
 // The page's async graphs, named once so a prefetch and the part it is for load
 // the same module. Each function is the one import() for that wait.
 
-import { createElement, type FunctionComponent, use } from "react";
+import { createElement, type FunctionComponent, use, useEffect, useState, useSyncExternalStore } from "react";
 import type { OperationsCapability } from "./application_data.ts";
+import { LocalRefusal } from "../../lib/text/failure.ts";
 
 const failed = new Set<() => void>();
+const lost = new WeakSet<object>();
+const waiting = new Set<() => void>();
+let forgotten = 0;
 
 /** Forget every load that failed, so the part that needed it asks again. A
- * boundary calls this as its reader asks to try again. */
+ * boundary calls this as its reader asks to try again. A browser fetches a
+ * module again after a failed fetch. One that kept the failure instead answers
+ * as before, and the same card comes back. */
 export function forgetFailedLoads(): void {
 	for (const forget of failed) forget();
 	failed.clear();
+	forgotten += 1;
+	for (const again of waiting) again();
+}
+
+/** Whether `cause` is a download that did not arrive, as against a part that
+ * broke while it drew. */
+export function lostLoad(cause: unknown): boolean {
+	return typeof cause === "object" && cause !== null && lost.has(cause);
+}
+
+/** A kept load, and what it brought once that is here. */
+export interface Kept<T> {
+	(): Promise<T>;
+	landed(): T | undefined;
 }
 
 /** A load asked for once and kept. A failed one stays the answer until
  * `forgetFailedLoads`, and the ask after that fetches again. */
-export function kept<T>(load: () => Promise<T>): () => Promise<T> {
+export function kept<T>(load: () => Promise<T>): Kept<T> {
 	let held: Promise<T> | null = null;
-	return () => {
-		held ??= load().catch((cause: unknown) => {
+	let here: T | undefined;
+	const ask = () => {
+		held ??= load().then((value) => {
+			here = value;
+			return value;
+		}, (cause: unknown) => {
+			if (typeof cause === "object" && cause !== null) lost.add(cause);
 			failed.add(() => {
 				held = null;
 			});
@@ -26,6 +51,32 @@ export function kept<T>(load: () => Promise<T>): () => Promise<T> {
 		});
 		return held;
 	};
+	return Object.assign(ask, { landed: () => here });
+}
+
+/** Calls `again` each time the failed loads are forgotten, until the answer
+ * is called. */
+export function watchForgotten(again: () => void): () => void {
+	waiting.add(again);
+	return () => waiting.delete(again);
+}
+
+/** What a kept load brought, and null until it arrives. One already here is
+ * drawn at once. For a part that leaves its place empty when its download
+ * fails because another part's card says so: it asks again when that card's
+ * reader does. */
+export function useArrived<T>(part: Kept<T>): T | null {
+	const round = useSyncExternalStore(watchForgotten, () => forgotten);
+	const [here, setHere] = useState<T | null>(() => part.landed() ?? null);
+	useEffect(() => {
+		let wanted = true;
+		// tolerant: the place stays empty, and the card of the part beside it reports the failed download.
+		part().then((value) => wanted && setHere(() => value), () => {});
+		return () => {
+			wanted = false;
+		};
+	}, [part, round]);
+	return here;
 }
 
 /** A part that arrives with its chunk, drawn under a `Suspense`. React's
@@ -83,9 +134,12 @@ export function loadConvBody() {
 }
 
 /** What reads the operator's lists, which waits for a session that holds an
- * operator link to read one. */
+ * operator link to read one. A download that did not arrive is refused in
+ * the page's words, and the next read asks for it again. */
 export function loadOperatorReader(): Promise<typeof import("./session/managed/operator_reader.ts")> {
-	return import("./session/managed/operator_reader.ts");
+	return import("./session/managed/operator_reader.ts").catch((cause: unknown) => {
+		throw new LocalRefusal("part-not-loaded", { cause });
+	});
 }
 
 export function loadOpsPage(): Promise<typeof import("./ops/OpsPage.tsx")> {

@@ -452,6 +452,8 @@ mod tests {
 		let mut gateway: Gateway<u32, u8> = Gateway::default();
 		assert!(gateway.open_network(choice("Libera")).unwrap());
 		assert!(!gateway.open_network(choice("libera")).unwrap());
+		assert_eq!(gateway.network("LIBERA").unwrap().choice.network, "Libera");
+		assert!(gateway.network("oftc").is_none());
 		let mut other = choice("libera");
 		other.port = 6697;
 		assert!(gateway.open_network(other).is_err());

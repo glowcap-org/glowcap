@@ -83,7 +83,7 @@ export function DirectReconnect({ conv, send }: { conv: Conv | null; send?: Reac
 	const attempt = useDirectAttempt(conv);
 	if (conv?.type !== "dm") return send;
 	return (
-		<ErrorBoundary part={directReconnectPart}>
+		<ErrorBoundary part={directReconnectPart} over={conv.key}>
 			<Suspense fallback={send}>
 				<Drawn conv={conv} attempt={attempt} send={send} />
 			</Suspense>

@@ -219,9 +219,8 @@ export function OperatorSweep(
 									id={`operatorSweepAsk-${category}`}
 									type="button"
 									variant="quiet"
-									busy={activity.reading}
 									// Held in place while another act runs, so the page does not move.
-									disabled={!scopeReady || activity.sweeping}
+									disabled={!scopeReady || activity.sweeping || activity.reading}
 									onClick={() => {
 										const next = session.prepareOperatorSweep(category, inventory);
 										setWhy("");

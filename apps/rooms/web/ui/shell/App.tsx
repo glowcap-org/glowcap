@@ -504,7 +504,7 @@ export function App() {
 						<GoesWithPage value>
 							{ops.on
 								? (
-									<ErrorBoundary part="operations">
+									<ErrorBoundary part="operations" over={path}>
 										<Suspense
 											fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}
 										>
@@ -535,7 +535,7 @@ export function App() {
 											mobile={mobile}
 											over={over}
 										/>
-										<ErrorBoundary part="member list">
+										<ErrorBoundary part="member list" over={conv?.key}>
 											<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
 												<Members
 													canInteract={canInteract}

@@ -6,7 +6,8 @@
 // the other.
 
 import type { Page } from "playwright";
-import { joinAddressLabel, joinAddressOptional } from "../../lib/text/join.ts";
+import { fieldOptional } from "../../lib/text/controls.ts";
+import { joinAddressLabel } from "../../lib/text/join.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
 import { fail } from "../support/fail.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
@@ -183,7 +184,7 @@ export async function run(
 		fail(`a refused address was not left in the field to correct; it holds ${JSON.stringify(kept)}`);
 	}
 	if (
-		await tab.getByRole("textbox", { name: `${joinAddressLabel} ${joinAddressOptional}`, exact: true }).count() !==
+		await tab.getByRole("textbox", { name: `${joinAddressLabel} ${fieldOptional}`, exact: true }).count() !==
 			1
 	) {
 		fail("the optional address field did not keep the words of its accessible name separate");

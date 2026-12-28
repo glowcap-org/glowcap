@@ -188,8 +188,9 @@ export interface RoomsOperationsController {
 	readonly operatorActivity: OperatorActivity;
 	watchOpsBundle(changed: () => void | Promise<void>): () => void;
 	/** Open a bridge-gateway connection from the answers a reader filled into
-	 * the gateway's own connection form. */
-	openBridgeConnection(answers: Record<string, string>): Promise<string>;
+	 * the gateway's own connection form. Answers the connection's id, or why
+	 * the gateway refused. */
+	openBridgeConnection(answers: Record<string, string>): Promise<string | { readonly id: string }>;
 	closeBridgeConnection(connectionId: string): Promise<string>;
 	/** Add a lease under a connection from the gateway's lease-form answers. */
 	addBridgeLease(connectionId: string, answers: Record<string, string>): Promise<string>;

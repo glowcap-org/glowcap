@@ -107,10 +107,7 @@ export function SessionSetup(
 		setError("");
 		setBusy("local");
 		try {
-			const why = await browser.useLocalRoomsSession();
-			if (why !== "") setError(why);
-		} catch (error) {
-			setError(refusalText(error));
+			setError(await actionRefusal(() => browser.useLocalRoomsSession()));
 		} finally {
 			setBusy(null);
 			running.current = null;

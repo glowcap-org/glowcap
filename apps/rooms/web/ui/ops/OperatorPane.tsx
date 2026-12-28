@@ -35,6 +35,7 @@ import {
 	opsInspectPane,
 	opsOperatorPane,
 	opsOperatorStateLoading,
+	opsPanePart,
 	opsWorkBudgetsKept,
 } from "../../../lib/text/ops.ts";
 
@@ -65,7 +66,9 @@ export function OperatorPane(
 	// The link the Deployment page reads through. Another link opens it afresh.
 	const reads = useRoomsState((state) => state.opsSelections[operatorHeld ? "operator" : "diagnostics"] ?? null);
 	const wait = operatorHeld ? opsOperatorStateLoading : opsDirectoryHoldingsLoading;
-	const crash = operatorHeld ? opsOperatorPane : opsInspectPane;
+	// The card names the page that broke, so one over Deployment does not stay
+	// when the reader goes back to the lists.
+	const crash = deployment ? opsPanePart(DEPLOYMENT_PAGE.label) : operatorHeld ? opsOperatorPane : opsInspectPane;
 	// The Deployment page reads its own report, so it waits on no inventory.
 	const drawn = deployment
 		? (operatorHeld || inspectHeld) && <Deployment key={reads} selection={operatorHeld ? selection : null} />
