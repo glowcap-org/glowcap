@@ -1,5 +1,5 @@
 //! Operator capability admission and durable network/channel mutations.
-use super::super::operations::document::Store;
+use super::super::operations::{document::Store, operator::RetireError};
 use super::*;
 use glowcap::{Argument, current_session};
 use rooms_application::{
@@ -105,7 +105,10 @@ fn connection(shared: Shared, network: Rc<Network>) -> impl FnMut(Option<&str>, 
 					gateway::ADD_LEASE => join(&shared, &store, &network, argument, None)
 						.await
 						.map(Argument::from),
-					gateway::REMOVE_LEASE => part(&shared, &store, &network, argument).await.map(Argument::from),
+					gateway::REMOVE_LEASE => part(&shared, &store, &network, argument)
+						.await
+						.map(Argument::from)
+						.map_err(String::from),
 					_ => {
 						close(&shared, &store, &network).await?;
 						Ok(Argument::Void)
@@ -312,7 +315,7 @@ pub(super) async fn part(
 	store: &Store,
 	network: &Rc<Network>,
 	channel: String,
-) -> Result<String, String> {
+) -> Result<String, RetireError> {
 	let key = channel_key(&network.key, &channel);
 	let name = shared
 		.borrow()
@@ -322,7 +325,7 @@ pub(super) async fn part(
 		.bridge(&key)
 		.map(|bridge| bridge.room.name().to_owned())
 		.unwrap_or_else(|| format!("{}/{channel}", network.key));
-	store
+	let cleanup = store
 		.change(
 			|current| {
 				let mut next = current.clone();
@@ -333,8 +336,11 @@ pub(super) async fn part(
 			},
 			|_| retire(shared, &key),
 		)
-		.await??;
+		.await
+		.map_err(RetireError::Failed)?;
+	// The lease is gone even if releasing its durable links failed.
 	network.feed.changed();
+	cleanup.map_err(RetireError::Unfinished)?;
 	Ok(name)
 }
 fn retire(shared: &Shared, key: &str) -> Result<(), String> {

@@ -93,8 +93,12 @@ export function useOperatorRun(words: RetiringWords, askId: string): OperatorRun
 				retired += answer.retired;
 				remaining = answer.remaining;
 				setTurn({ done: retired, left: remaining, stopping: stopped.current });
+				if (answer.next === "blocked") {
+					firstRefusal = answer.refused;
+					break;
+				}
 				firstRefusal ||= answer.refused;
-				if (!answer.more) break;
+				if (answer.next === "done") break;
 			}
 			setTurn(null);
 			if (firstRefusal !== "") {

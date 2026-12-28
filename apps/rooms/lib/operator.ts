@@ -85,7 +85,7 @@ export async function operatorPage<C extends OperatorCategory>(
 export interface OperatorRetireBatch {
 	retired: number;
 	remaining: number;
-	/** The first row-level refusal this sweep met, or empty. */
+	/** A failure that stopped the batch, otherwise its first row refusal or empty. */
 	refused: string;
 }
 

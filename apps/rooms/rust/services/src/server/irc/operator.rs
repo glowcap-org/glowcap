@@ -1,7 +1,7 @@
 //! The operator's view and exact retirement acts for host IRC owners.
 use super::super::operations::{
 	document::Store,
-	operator::{Kept, nobody_in},
+	operator::{RetireError, nobody_in},
 };
 use super::*;
 use rooms_application::server::operations::operator::inventory::irc::{Face, Member};
@@ -58,8 +58,13 @@ pub(in crate::server) fn contains(state: &State, id: &str) -> bool {
 
 /// Part the bridge `id` names. With `only_empty`, one somebody is in by then is
 /// refused and stays. Nobody joins it while the removal is being saved.
-pub(in crate::server) async fn remove(shared: &Shared, store: &Store, id: &str, only_empty: bool) -> Result<(), Kept> {
-	let held = publication(&shared.borrow(), id).map_err(Kept::Refused)?;
+pub(in crate::server) async fn remove(
+	shared: &Shared,
+	store: &Store,
+	id: &str,
+	only_empty: bool,
+) -> Result<(), RetireError> {
+	let held = publication(&shared.borrow(), id).map_err(RetireError::Refused)?;
 	let (network, channel) = {
 		let state = shared.borrow();
 		let core = state.irc.core.borrow();
@@ -68,21 +73,21 @@ pub(in crate::server) async fn remove(shared: &Shared, store: &Store, id: &str, 
 				let network = state.irc.networks.get(&bridge.network)?;
 				Some((network.clone(), bridge.room.channel().to_owned()))
 			})
-			.ok_or_else(|| Kept::Refused(retired()))?
+			.ok_or_else(|| RetireError::Refused(retired()))?
 	};
 	let gate = shared.borrow_mut().irc.gate(&network.key);
 	let _held = gate.lock_owned().await;
 	if !held.active.get() {
-		return Err(Kept::Refused(retired()));
+		return Err(RetireError::Refused(retired()));
 	}
-	current(&shared.borrow(), &network).map_err(Kept::Refused)?;
+	current(&shared.borrow(), &network).map_err(RetireError::Refused)?;
 	if only_empty {
-		nobody_in(held.seats.borrow().len()).map_err(Kept::Refused)?;
+		nobody_in(held.seats.borrow().len()).map_err(RetireError::Refused)?;
 	}
 	held.closing.set(true);
 	let parted = commands::part(shared, store, &network, channel).await;
 	held.closing.set(false);
-	parted.map(|_| ()).map_err(Kept::Failed)
+	parted.map(|_| ())
 }
 pub(in crate::server) async fn revoke(shared: &Shared, store: &Store, id: &str, token: &str) -> Result<(), String> {
 	let publication = publication(&shared.borrow(), id)?;

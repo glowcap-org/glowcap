@@ -61,7 +61,7 @@ Deno.test("an operator sweep keeps its confirmed selection and refreshes separat
 	const inventory = { selection, search: "room", filter: "references:membership" };
 	const sweep = planSweep(operations.operatorReach, "sessions", inventory);
 	assert(typeof sweep !== "string", "the presented session scope can be confirmed");
-	assertEquals(await sweep.retireBatch(1), { ...receipt, more: true });
+	assertEquals(await sweep.retireBatch(1), { ...receipt, next: "continue" });
 	assertEquals(reads, 0);
 	await sweep.refresh();
 	assertEquals(reads, 1);
@@ -112,7 +112,7 @@ Deno.test("operator confirmation and sends use the effective search scope", asyn
 		"the copy names the filter",
 	);
 	assert(!confirmation.includes("matching “"), "whitespace does not narrow the scope");
-	assertEquals(await sweep.retireBatch(1), { retired: 1, remaining: 0, refused: "", more: false });
+	assertEquals(await sweep.retireBatch(1), { retired: 1, remaining: 0, refused: "", next: "done" });
 	assertEquals(
 		sweepRefused("One row stayed protected.", referencesRetiring, 3, 1),
 		"Released 3 references. 1 left. One row stayed protected.",
@@ -258,8 +258,8 @@ Deno.test("ticked rows go in batches, and one that stays does not stop the rest"
 		() => Promise.resolve({ retired: 1, remaining: 0, refused: "Shed stays." }),
 		() => Promise.resolve({ retired: 1, remaining: 0, refused: "" }),
 	);
-	assertEquals(await plan.retireBatch(2), { retired: 1, remaining: 2, refused: "Shed stays.", more: true });
-	assertEquals(await plan.retireBatch(2), { retired: 1, remaining: 1, refused: "", more: false });
+	assertEquals(await plan.retireBatch(2), { retired: 1, remaining: 2, refused: "Shed stays.", next: "continue" });
+	assertEquals(await plan.retireBatch(2), { retired: 1, remaining: 1, refused: "", next: "done" });
 	assertEquals(sent, [
 		["retireChosen", "links", JSON.stringify(ticked.slice(0, 2))],
 		["retireChosen", "links", JSON.stringify(ticked.slice(2))],
@@ -274,7 +274,31 @@ Deno.test("ticked rows go in batches, and one that stays does not stop the rest"
 	}
 	// A directory that stopped partway would refuse the next batch the same way.
 	answers.push(() => Promise.resolve({ retired: 0, remaining: 2, refused: "Storage is full." }));
-	assertEquals(await ticks().retireBatch(2), { retired: 0, remaining: 3, refused: "Storage is full.", more: false });
+	assertEquals(await ticks().retireBatch(2), {
+		retired: 0,
+		remaining: 3,
+		refused: "Storage is full.",
+		next: "blocked",
+	});
+	// The first room stays, the second goes but its history needs recovery.
+	// The run must report the failure and stop before the third room.
+	const partial = ticks("stewardships");
+	const cleanup = "Room history cleanup requires restart.";
+	answers.push(
+		() => Promise.resolve({ retired: 0, remaining: 0, refused: "Garden changed." }),
+		() => Promise.resolve({ retired: 1, remaining: 0, refused: cleanup }),
+	);
+	assertEquals(await partial.retireBatch(256), {
+		retired: 0,
+		remaining: 3,
+		refused: "Garden changed.",
+		next: "continue",
+	});
+	assertEquals(await partial.retireBatch(256), { retired: 1, remaining: 2, refused: cleanup, next: "blocked" });
+	// The session cannot confirm two removals for one room.
+	answers.push(() => Promise.resolve({ retired: 2, remaining: 0, refused: "" }));
+	const invalid = refusalText(new LocalRefusal("change-unconfirmed"));
+	assertEquals(await ticks("stewardships").retireBatch(256), operatorSweepUnsure(invalid));
 	// An answer that was lost does not say that nothing went.
 	answers.push(() => Promise.reject(new LocalRefusal("receipt-lost")));
 	const lost = refusalText(new LocalRefusal("receipt-lost"));

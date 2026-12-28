@@ -1,6 +1,6 @@
 //! Operator mutations observe their owners' completion before reporting counts.
 //! The operations worker owns the batch even after its caller disconnects.
-use super::{super::document::Store, Category, Kept, ResetScope, Shared, Value, acts, irc, sources};
+use super::{super::document::Store, Category, ResetScope, RetireError, Shared, Value, acts, irc, sources};
 use glowcap::Argument;
 use rooms_application::server::operations::operator::{inventory::Act, page, read_retire, rows, verbs};
 use std::{future::Future, pin::Pin};
@@ -102,7 +102,7 @@ pub(super) fn removing(
 	caller: u64,
 	id: String,
 	only_empty: bool,
-) -> Pin<Box<dyn Future<Output = Result<(), Kept>>>> {
+) -> Pin<Box<dyn Future<Output = Result<(), RetireError>>>> {
 	let state = shared.borrow();
 	if irc::operator::contains(&state, &id) {
 		let (shared, store) = (shared.clone(), store.clone());
@@ -114,12 +114,12 @@ pub(super) fn removing(
 			.room_by_entry(&id)
 			.and_then(|key| state.rooms.face_by_key(key));
 		if let Err(joined) = super::nobody_in(room.map_or(0, |room| room.members)) {
-			return Box::pin(std::future::ready(Err(Kept::Refused(joined))));
+			return Box::pin(std::future::ready(Err(RetireError::Refused(joined))));
 		}
 	}
 	drop(state);
 	let removal = acts::prepare(shared, store, caller, Act::RemoveRoom(id));
-	Box::pin(async move { removal.await.map_err(Kept::Refused) })
+	Box::pin(async move { removal.await.map_err(RetireError::Refused) })
 }
 pub(super) fn release_reference(shared: &Shared, caller: u64, id: String) -> Result<Argument, String> {
 	let state = shared.borrow();

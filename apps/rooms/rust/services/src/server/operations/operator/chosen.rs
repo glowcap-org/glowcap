@@ -1,7 +1,7 @@
 //! Retiring the rows an operator chose, a batch at a time.
 use super::{
-	super::document::Store, Category, ForgetAsk, Kept, Shared, Value, acts, batch, forgettable, history, link_as_shown,
-	prepare_forget, retire_forgotten, rows, sources, verbs,
+	super::document::Store, Category, ForgetAsk, RetireError, Shared, Value, acts, batch, forgettable, history,
+	link_as_shown, prepare_forget, retire_forgotten, rows, sources, verbs,
 };
 use crate::server::authority;
 use glowcap::Argument;
@@ -30,14 +30,14 @@ pub(super) fn retire(shared: &Shared, caller: u64, values: &[Value<'_>]) -> Resu
 			for row in chosen {
 				match act(&shared, &store, caller, row, &mut references).await {
 					Ok(()) => retired += 1,
-					Err(Kept::Refused(reason)) if gone(&reason) => retired += 1,
-					Err(Kept::Refused(reason)) if refused.is_empty() => refused = reason,
-					Err(Kept::Refused(_)) => {}
-					Err(Kept::Failed(reason)) => {
+					Err(RetireError::Refused(reason)) if gone(&reason) => retired += 1,
+					Err(RetireError::Refused(reason)) if refused.is_empty() => refused = reason,
+					Err(RetireError::Refused(_)) => {}
+					Err(RetireError::Failed(reason)) => {
 						refused = reason;
 						break;
 					}
-					Err(Kept::Unfinished(reason)) => {
+					Err(RetireError::Unfinished(reason)) => {
 						retired += 1;
 						left -= 1;
 						refused = reason;
@@ -82,62 +82,67 @@ async fn act(
 	caller: u64,
 	row: Chosen,
 	references: &mut HashMap<String, Option<Act>>,
-) -> Result<(), Kept> {
+) -> Result<(), RetireError> {
 	let pending = match row {
 		Chosen::Forget(ask) => return forget(shared, ask).await,
 		Chosen::Link { name, version } => {
-			link_as_shown(&shared.borrow(), &name, &version).map_err(Kept::Refused)?;
+			link_as_shown(&shared.borrow(), &name, &version).map_err(RetireError::Refused)?;
 			let revoked = acts::prepare(shared, store, caller, Act::RevokeRoomLink(name)).await;
 			return revoked.map_err(|reason| {
 				if gone(&reason) {
-					Kept::Refused(reason)
+					RetireError::Refused(reason)
 				} else {
-					Kept::Failed(reason)
+					RetireError::Failed(reason)
 				}
 			});
 		}
 		Chosen::Registration { nick, session } => {
-			return acts::revoke_nick(&mut shared.borrow_mut(), caller, &nick, &session).map_err(Kept::Refused);
+			return acts::revoke_nick(&mut shared.borrow_mut(), caller, &nick, &session).map_err(RetireError::Refused);
 		}
 		Chosen::Session(id) => acts::prepare(shared, store, caller, Act::Disconnect(id)),
 		Chosen::Room { id, only_empty } => return batch::removing(shared, store, caller, id, only_empty).await,
 		Chosen::Reference(id) => match references.remove(&id) {
 			Some(Some(act)) => acts::prepare(shared, store, caller, act),
-			Some(None) => return Err(Kept::Refused("that nickname is this operator's own".into())),
+			Some(None) => return Err(RetireError::Refused("that nickname is this operator's own".into())),
 			None => return Ok(()),
 		},
 	};
-	pending.await.map_err(Kept::Refused)
+	pending.await.map_err(RetireError::Refused)
 }
 
 /// Forget one room, saved before it is gone. What its record or its members
 /// refuse is about this room. Anything after that is about the save.
-async fn forget(shared: &Shared, ask: ForgetAsk) -> Result<(), Kept> {
-	let about_room = Rc::new(Cell::new(false));
-	let went = Rc::new(Cell::new(false));
+async fn forget(shared: &Shared, ask: ForgetAsk) -> Result<(), RetireError> {
+	#[derive(Clone, Copy)]
+	enum Stage {
+		Refused,
+		Saving,
+		Committed,
+	}
+	let stage = Rc::new(Cell::new(Stage::Saving));
 	let saved = {
 		let state = shared.borrow();
-		let ask = forgettable(&state, ask).map_err(Kept::Refused)?;
-		let reserved = history::reserve_worker(&state).map_err(Kept::Failed)?;
+		let ask = forgettable(&state, ask).map_err(RetireError::Refused)?;
+		let reserved = history::reserve_worker(&state).map_err(RetireError::Failed)?;
 		let name = ask.name.clone();
 		let prepare = prepare_forget(ask);
 		let retire = retire_forgotten(name);
-		let (about_room, went) = (about_room.clone(), went.clone());
+		let checking = stage.clone();
+		let committing = stage.clone();
 		authority::queue::request_forget(
 			&state,
 			verbs::RETIRE_CHOSEN,
 			reserved,
-			move |state| prepare(state).inspect_err(|_| about_room.set(true)),
+			move |state| prepare(state).inspect_err(|_| checking.set(Stage::Refused)),
 			move |state, key| {
-				went.set(true);
+				committing.set(Stage::Committed);
 				retire(state, key);
 			},
 		)
 	};
-	match saved.await {
-		Ok(_) => Ok(()),
-		Err(reason) if about_room.get() => Err(Kept::Refused(reason)),
-		Err(reason) if went.get() => Err(Kept::Unfinished(reason)),
-		Err(reason) => Err(Kept::Failed(reason)),
-	}
+	saved.await.map(|_| ()).map_err(|reason| match stage.get() {
+		Stage::Refused => RetireError::Refused(reason),
+		Stage::Saving => RetireError::Failed(reason),
+		Stage::Committed => RetireError::Unfinished(reason),
+	})
 }

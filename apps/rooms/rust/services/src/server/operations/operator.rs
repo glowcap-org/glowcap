@@ -307,21 +307,21 @@ fn forgotten_key(state: &State, name: &str) -> Result<rooms_application::server:
 	Ok(public)
 }
 
-/// Why a row stays where it is.
-pub(in crate::server) enum Kept {
+/// Whether retirement stopped before or after the change committed.
+pub(in crate::server) enum RetireError {
 	/// The row is not as it was chosen, or was never one to retire. The rows
 	/// after it still go.
 	Refused(String),
 	/// The directory could not do this act, and would fail the next one too.
 	Failed(String),
-	/// The room is gone, and erasing what was kept of it failed.
+	/// The room is gone, but its cleanup failed.
 	Unfinished(String),
 }
 
-impl From<Kept> for String {
-	fn from(kept: Kept) -> Self {
+impl From<RetireError> for String {
+	fn from(kept: RetireError) -> Self {
 		match kept {
-			Kept::Refused(reason) | Kept::Failed(reason) | Kept::Unfinished(reason) => reason,
+			RetireError::Refused(reason) | RetireError::Failed(reason) | RetireError::Unfinished(reason) => reason,
 		}
 	}
 }

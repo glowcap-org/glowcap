@@ -3,7 +3,7 @@
 
 import type { OperatorRetireBatch } from "../../../lib/operator.ts";
 import { narrowed, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import {
 	operatorSweepFilterRequired,
 	operatorSweepNoProgress,
@@ -15,10 +15,10 @@ import { mayHaveCommitted } from "../session/managed/operation.ts";
 import type { OperatorInventoryScope } from "./capabilities.ts";
 import type { ChoiceCategory } from "./operator_choice.ts";
 
-/** What one batch did. `remaining` rows are still there, and `more` is whether
- * another batch would meet rows this run has not tried. */
+/** A blocked batch stops the run and its failure takes precedence over any
+ * earlier refusal of a particular row. */
 interface OperatorSweepStep extends OperatorRetireBatch {
-	more: boolean;
+	next: "continue" | "done" | "blocked";
 }
 
 export interface OperatorSweepPlan {
@@ -28,18 +28,29 @@ export interface OperatorSweepPlan {
 	refresh(): Promise<void>;
 }
 
-type Send = (name: string, args: string[]) => Promise<OperatorRetireBatch>;
+/** A receipt names a completed effect. Never start another one on the
+ * strength of a count the request could not have produced. */
+function receipt(value: unknown, limit: number): OperatorRetireBatch {
+	if (
+		value == null || typeof value !== "object" ||
+		!("retired" in value) || typeof value.retired !== "number" ||
+		!("remaining" in value) || typeof value.remaining !== "number" ||
+		!("refused" in value) || typeof value.refused !== "string" ||
+		!Number.isSafeInteger(value.retired) || value.retired < 0 || value.retired > limit ||
+		!Number.isSafeInteger(value.remaining) || value.remaining < 0
+	) throw new LocalRefusal("change-unconfirmed");
+	return { retired: value.retired, remaining: value.remaining, refused: value.refused };
+}
 
 /** A run over `inventory`, each batch asked of the link it was drawn for. */
 function plan(
 	reach: OperatorReach,
 	inventory: OperatorInventoryScope,
-	batch: (send: Send, limit: number) => Promise<OperatorSweepStep>,
+	batch: (send: ReturnType<OperatorReach["hold"]>, limit: number) => Promise<OperatorSweepStep>,
 ): OperatorSweepPlan | string {
 	const moved = () => reach.selection() !== inventory.selection;
 	if (moved()) return operatorSweepSelectionChanged;
-	const ask = reach.hold();
-	const send: Send = (name, args) => ask(name, args) as Promise<OperatorRetireBatch>;
+	const send = reach.hold();
 	return {
 		retireBatch: async (limit) => {
 			if (moved()) return operatorSweepSelectionChanged;
@@ -63,10 +74,12 @@ export function planSweep(
 	if (!narrowed(category, inventory)) return operatorSweepFilterRequired;
 	const { search, filter } = inventory;
 	return plan(reach, inventory, async (send, limit) => {
-		const answer = await send("retireMatching", [category, search, String(limit), filter]);
-		if (answer.retired > 0 || answer.remaining === 0) return { ...answer, more: answer.remaining > 0 };
+		const answer = receipt(await send("retireMatching", [category, search, String(limit), filter]), limit);
+		if (answer.retired > 0 || answer.remaining === 0) {
+			return { ...answer, next: answer.remaining > 0 ? "continue" : "done" };
+		}
 		// Another batch would meet the same rows.
-		return { ...answer, refused: answer.refused || operatorSweepNoProgress, more: false };
+		return { ...answer, refused: answer.refused || operatorSweepNoProgress, next: "blocked" };
 	});
 }
 
@@ -86,12 +99,16 @@ export function planChoice(
 		const batch = rows.slice(next, next + (single ? 1 : limit));
 		// Here the directory counts the rows it did not get to, which it
 		// leaves when it could not do the act at all.
-		const { retired, remaining: untried, refused } = await send("retireChosen", [
-			category,
-			JSON.stringify(batch),
-		]);
+		const answer = await send("retireChosen", [category, JSON.stringify(batch)]);
+		const { retired, remaining: untried, refused } = receipt(answer, batch.length);
+		if (retired + untried > batch.length || refused === "" && retired !== batch.length) {
+			throw new LocalRefusal("change-unconfirmed");
+		}
 		next += batch.length;
 		remaining -= retired;
-		return { retired, remaining, refused, more: untried === 0 && next < rows.length };
+		// A refusal with every row gone means cleanup failed after commit.
+		// Rooms travel singly, so a different row cannot mask that failure.
+		const blocked = untried > 0 || retired === batch.length && refused !== "";
+		return { retired, remaining, refused, next: blocked ? "blocked" : next < rows.length ? "continue" : "done" };
 	});
 }
