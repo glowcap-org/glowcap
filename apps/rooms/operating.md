@@ -246,6 +246,11 @@ In the browser, **Attach** (on the first screen, or under **Settings**, **Sessio
 opens the shared session. It does not copy the browser's previous
 session into it. Every attached browser is a view of the same session.
 
+Upgrade the session service before serving the new page. The page uses
+`observe-linked` so reconnecting can free the previous viewer's registration.
+An older service cannot read those registrations. Keep a copy of the state
+directory from before the upgrade if you need to roll back.
+
 **If the shared session reports `StorageCapacity`**, keep the saved workspace
 in your browser. Ask the operator to check free space on the session host
 and restart the session service with its existing state directory. Wait for
@@ -256,9 +261,16 @@ A session can fill its 512 MiB SQLite database even when the host has room.
 On startup, a session with at least 8 MiB of records runs
 [Loam collection](../../docs/loam/collection.md) before it accepts connections.
 The collector can use up to 8 MiB beyond the usual limit to mark records it
-must keep. SQLite reuses freed pages, so the file can stay large.
+must keep. The session reopens requesting 512 MiB. SQLite cannot lower the
+page limit below the existing file size, so pages added during recovery
+remain reusable. Repeated restarts request at most 520 MiB.
 While the session runs, each 8 MiB of record growth starts another cycle
 in small batches.
+
+Browser sessions count records from previous visits and collect in the
+background. If the browser has already run out of space, it may refuse
+the first write before collection can start. Free space on the device
+without clearing Rooms site data, then reopen the saved workspace.
 
 **Session access** offers presets for reading, conversation actions, session
 changes, and access management. A management link with permission to issue

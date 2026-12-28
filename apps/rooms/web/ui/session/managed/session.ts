@@ -410,9 +410,13 @@ export class ManagedRoomsSession {
 		invariant(this.#observation == null, "this workspace viewer is already running");
 		let observation: RoomsManagedObservation | null = null;
 		try {
-			// A registration a refused submit leaves is kept for close to retry.
+			// Local cancellation needs the exact request. A remote registration
+			// can be reclaimed after disconnect. Never repeat a refused write.
 			observation = await this.#port.over((link) =>
-				registerObservation(link.workspace, (request) => this.#observationRequest = request)
+				registerObservation(
+					link.workspace,
+					this.local ? (request) => this.#observationRequest = request : undefined,
+				)
 			);
 			this.#observation = observation;
 			const registered = observation;
@@ -421,9 +425,6 @@ export class ManagedRoomsSession {
 			this.#observing = this.#observe(first.cursor, registered, this.#port.current());
 		} catch (error) {
 			if (!this.linkTells(error)) throw error;
-			// A registration the loss cut off retired with its link.
-			this.#observationRequest?.free();
-			this.#observationRequest = null;
 			// No loop observes what this registered, and the new link holds its own.
 			if (observation != null) {
 				if (this.#observation === observation) this.#observation = null;

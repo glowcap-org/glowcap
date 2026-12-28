@@ -15,9 +15,17 @@ import type {
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 
+function sharedSessionFull(error: unknown, origin: OpenOrigin): boolean {
+	return origin === "attached" && failureView(error).code === "storage-capacity";
+}
+
+function openingError(error: unknown, origin: OpenOrigin): unknown {
+	return sharedSessionFull(error, origin) ? new LocalRefusal("shared-session-full", { cause: error }) : error;
+}
+
 export class ManagedSessionStartupFailure extends LocalRefusal {
 	constructor(cause: unknown, readonly cleanup: unknown, origin: OpenOrigin) {
-		const full = origin === "attached" && failureView(cause).code === "storage-capacity";
+		const full = sharedSessionFull(cause, origin);
 		super(full ? "shared-session-full" : "session-startup-failed", { cause: [cause, cleanup] });
 	}
 }
@@ -128,7 +136,7 @@ export async function openOn(
 			throw new ManagedSessionStartupFailure(error, cleanup, origin);
 		}
 		failed(error, origin);
-		throw error;
+		throw openingError(error, origin);
 	}
 }
 
@@ -221,6 +229,6 @@ export async function openOver(
 		} catch (cleanup) {
 			throw new ManagedSessionStartupFailure(error, cleanup, session.local ? "this-browser" : "attached");
 		}
-		throw error;
+		throw openingError(error, session.local ? "this-browser" : "attached");
 	}
 }

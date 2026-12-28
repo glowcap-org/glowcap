@@ -104,7 +104,7 @@ Deno.test("a Loam access denial explains permissions and keeps the exact diagnos
 	}
 });
 
-Deno.test("only a call broken for storage capacity asks the operator to make space", () => {
+Deno.test("only an exact storage capacity refusal identifies a full store", () => {
 	const view = failureView(browserFailure(-12, "StorageCapacity"));
 	assertEquals(view.code, "storage-capacity");
 	assertEquals(view.retry, "after-state-change");

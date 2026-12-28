@@ -20,11 +20,12 @@ comptime {
 }
 
 pub const Registration = struct {
+    pub const Duration = enum { durable, live, linked };
     call: *hosting.Call,
     config: *service.Service,
     endpoint: *const records.EndpointRecord,
     mutation: *Mutation,
-    live: bool = false,
+    duration: Duration,
     registration: ?*storage.ObservationRegistration = null,
     key: Key = undefined,
     initialized: bool = false,
@@ -49,6 +50,12 @@ pub const Registration = struct {
         const count = expired + role_count;
     };
 
+    fn active(context: *const anyopaque, link: u64) bool {
+        const host: *const driver.Host = @ptrCast(@alignCast(context));
+        const session = host.sessionForPeer(.from(link)) orelse return false;
+        return session.wireLive();
+    }
+
     pub fn advance(self: *Registration, source: *storage.Operation) !Step {
         if (self.endpoint.content) |content| {
             const description = try loam.reload(source.describe(content.resource)) orelse return .more;
@@ -65,14 +72,21 @@ pub const Registration = struct {
             }
             if (self.registration == null) {
                 const target = if (self.endpoint.content) |content| @as(?core.ResourceId, content.resource) else null;
-                const lifetime: ?records.ObservationRecord.Lifetime = if (self.live) lifetime: {
+                const lifetime: ?records.ObservationRecord.Lifetime = if (self.duration != .durable) lifetime: {
                     const scope = self.call.attachment.options.live_scope orelse return error.LiveScopeRequired;
                     const epoch = scope.epoch orelse return error.LiveScopeNotStarted;
                     if (try self.load(Slot.marker, epoch.object)) |step| return step;
                     try epoch.check(self.store(), self.leases[Slot.marker].?);
-                    break :lifetime .{ .marker = epoch.object, .revision = (try self.store().currentView(self.leases[Slot.marker].?)).revision };
+                    break :lifetime .{
+                        .marker = epoch.object,
+                        .revision = (try self.store().currentView(self.leases[Slot.marker].?)).revision,
+                        .link = if (self.duration == .linked and self.call.peer != null) self.call.peer.?.int() else null,
+                    };
                 } else null;
-                self.registration = try loam.reload((if (lifetime) |value| storage.ObservationRegistration.initLifetime(source, target, self.key, value) else storage.ObservationRegistration.init(source, target, self.key))) orelse return .more;
+                self.registration = try loam.reload((if (lifetime) |value| storage.ObservationRegistration.initLifetime(source, target, self.key, value, .{
+                    .context = self.call.attachment.host,
+                    .active = active,
+                }) else storage.ObservationRegistration.init(source, target, self.key))) orelse return .more;
             }
             switch (try self.registration.?.advance()) {
                 .ready => {},
@@ -102,6 +116,10 @@ pub const Registration = struct {
             const context = try records.ObservationRecord.decode(try self.store().currentView(self.leases[Slot.context].?));
             if (context.descriptor == null) return error.ObservationClosed;
             if (context.lifetime) |lifetime| {
+                if (lifetime.link) |link| {
+                    const peer = self.call.peer orelse return error.ObservationClosed;
+                    if (link != peer.int()) return error.ObservationClosed;
+                }
                 if (try self.load(Slot.marker, lifetime.marker)) |step| return step;
                 if ((try self.store().currentView(self.leases[Slot.marker].?)).revision != lifetime.revision) return error.ObservationClosed;
             }
