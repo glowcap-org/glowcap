@@ -5,7 +5,8 @@
 
 /** The least time from one reread a moving directory causes to the start of
  * the next, so a run of arrivals is read once. A reread that took longer
- * waits as long as it took, so a slow directory is read half the time at most. */
+ * waits as long as it took, up to `OPERATOR_LIVE_RETRY_MS`, so a clock that
+ * jumped during a reread never holds the lists still. */
 export const OPERATOR_LIVE_GAP_MS = 3_000;
 /** An answer that the lists stood, sooner than this, came from a directory
  * that held no ask. */
@@ -97,7 +98,7 @@ export function followOperatorLists(
 				const began = clock.now();
 				await directory.reread();
 				reread = clock.now();
-				gap = Math.max(OPERATOR_LIVE_GAP_MS, reread - began);
+				gap = Math.min(OPERATOR_LIVE_RETRY_MS, Math.max(OPERATOR_LIVE_GAP_MS, reread - began));
 				if (still()) await retry();
 			}
 		} finally {

@@ -127,19 +127,30 @@ Deno.test("a directory that keeps moving is read no more often than the gap", as
 	assertEquals([at.rereads, asks[2].since], [1, "5"]);
 });
 
-Deno.test("a reread that took longer than the gap is followed by a wait as long as it took", async () => {
+/** The wait before the second reread, after a first one that took `took`. */
+async function waitAfterReread(took: number): Promise<number[]> {
 	const { asks, waits, at, live } = directory();
-	const slow = 4 * OPERATOR_LIVE_GAP_MS;
 	at.held = "1";
 	live.open();
-	at.took = slow;
+	at.took = took;
 	at.next = "2";
 	asks[0].answer("2");
 	await settled();
 	at.now += OPERATOR_LIVE_GAP_MS;
 	asks[1].answer("3");
 	await settled();
-	assertEquals([at.rereads, waits.map((wait) => wait.ms)], [1, [slow - OPERATOR_LIVE_GAP_MS]]);
+	assertEquals(at.rereads, 1);
+	return waits.map((wait) => wait.ms);
+}
+
+Deno.test("a reread that took longer than the gap is followed by a wait as long as it took", async () => {
+	const slow = 2 * OPERATOR_LIVE_GAP_MS;
+	assertEquals(await waitAfterReread(slow), [slow - OPERATOR_LIVE_GAP_MS]);
+});
+
+Deno.test("a reread a sleeping page stretched is followed by the retry wait at most", async () => {
+	const asleep = 3_600_000;
+	assertEquals(await waitAfterReread(asleep), [OPERATOR_LIVE_RETRY_MS - OPERATOR_LIVE_GAP_MS]);
 });
 
 Deno.test("a refused ask and a reread that showed nothing new wait before the next ask", async () => {

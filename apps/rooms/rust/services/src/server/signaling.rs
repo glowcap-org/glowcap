@@ -47,6 +47,8 @@ fn offer_signaling(state: &Shared, connection: u64, args: &[Argument]) -> Reply 
 	{
 		state.give_back(replaced.connection, replaced.capability);
 	}
+	// The operator lists a registration's signaling inbox.
+	state.changed();
 	Ok(Argument::Void)
 }
 
