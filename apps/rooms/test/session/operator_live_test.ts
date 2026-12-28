@@ -17,6 +17,7 @@ function directory() {
 		selection: "first",
 		next: null as string | null,
 		rereads: 0,
+		took: 0,
 		refusals: 0,
 		now: 0,
 		seen: true,
@@ -30,6 +31,7 @@ function directory() {
 			}),
 		reread: () => {
 			at.rereads += 1;
+			at.now += at.took;
 			if (at.next != null) at.held = at.next;
 			at.next = null;
 			return Promise.resolve();
@@ -123,6 +125,21 @@ Deno.test("a directory that keeps moving is read no more often than the gap", as
 	waits[0].done();
 	await settled();
 	assertEquals([at.rereads, asks[2].since], [1, "5"]);
+});
+
+Deno.test("a reread that took longer than the gap is followed by a wait as long as it took", async () => {
+	const { asks, waits, at, live } = directory();
+	const slow = 4 * OPERATOR_LIVE_GAP_MS;
+	at.held = "1";
+	live.open();
+	at.took = slow;
+	at.next = "2";
+	asks[0].answer("2");
+	await settled();
+	at.now += OPERATOR_LIVE_GAP_MS;
+	asks[1].answer("3");
+	await settled();
+	assertEquals([at.rereads, waits.map((wait) => wait.ms)], [1, [slow - OPERATOR_LIVE_GAP_MS]]);
 });
 
 Deno.test("a refused ask and a reread that showed nothing new wait before the next ask", async () => {

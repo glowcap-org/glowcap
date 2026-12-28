@@ -204,6 +204,12 @@ export async function operatorChangedSince(session: Session, cap: Ref, since: bi
 		[since],
 		"the Rooms operator did not say whether its lists moved",
 	);
+	return parseChangedSinceAnswer(raw);
+}
+
+/** The revision an operator answered its lists moved to, or null for lists
+ * that stood. */
+export function parseChangedSinceAnswer(raw: unknown): bigint | null {
 	if (raw === null) return null;
 	if (typeof raw !== "bigint" || raw < 0n) {
 		throw new Error("the Rooms operator answered an invalid revision");
