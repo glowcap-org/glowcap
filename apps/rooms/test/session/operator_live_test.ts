@@ -33,8 +33,11 @@ function directory() {
 			at.next = null;
 			return Promise.resolve();
 		},
-		refused: () => {
+		// A link that ended has its own notice.
+		refused: (error) => {
+			if (error instanceof Error && error.message === "link ended") return false;
 			at.refusals += 1;
+			return true;
 		},
 	}, {
 		now: () => at.now,
@@ -153,26 +156,52 @@ Deno.test("lists shown during a wait are followed at once", async () => {
 	// A refused ask waits the same way, and the lists a new link shows end that wait.
 	asks[1].refuse(new Error("link ended"));
 	await settled();
-	assertEquals([asks.length, waits.length, at.refusals], [2, 2, 1]);
+	assertEquals([asks.length, waits.length], [2, 2]);
 	at.held = "7";
 	live.arm();
 	await settled();
 	assertEquals(asks.map((ask) => ask.since), ["1", "2", "7"]);
-	// A refusal that repeats is said once, and again only after an answer.
-	asks[2].refuse(new Error("link ended"));
-	await settled();
-	assertEquals(at.refusals, 1);
-	live.arm();
-	await settled();
-	at.now += OPERATOR_LIVE_RETRY_MS;
-	asks[3].answer(null);
-	await settled();
-	asks[4].refuse(new Error("busy"));
-	await settled();
-	assertEquals(at.refusals, 2);
-	asks.length = 3;
 	waits[0].done();
 	waits[1].done();
 	await settled();
 	assertEquals(asks.length, 3, "a wait that lists ended asked again when its time came");
+});
+
+Deno.test("a refusal the directory repeats is said once, until an answer or new lists", async () => {
+	const { asks, waits, at, live } = directory();
+	at.held = "1";
+	const close = live.open();
+	/** Refuses the ask held, then lets the wait after it pass. */
+	const refuse = async (reason: string) => {
+		asks[asks.length - 1].refuse(new Error(reason));
+		await settled();
+		waits[waits.length - 1].done();
+		await settled();
+	};
+	await refuse("busy");
+	await refuse("busy");
+	assertEquals(at.refusals, 1, "a repeated refusal was said again");
+	at.now += OPERATOR_LIVE_RETRY_MS;
+	asks[asks.length - 1].answer(null);
+	await settled();
+	await refuse("busy");
+	assertEquals(at.refusals, 2, "a refusal after an answer went unsaid");
+	at.now += OPERATOR_LIVE_RETRY_MS;
+	asks[asks.length - 1].answer(null);
+	await settled();
+	// A link that ended is not the directory refusing, so the refusal after it is said.
+	await refuse("link ended");
+	await refuse("busy");
+	assertEquals(at.refusals, 3, "a lost link hid the refusal after it");
+	at.held = "9";
+	live.arm();
+	await settled();
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "new lists did not let their refusal be said");
+	at.held = "10";
+	live.arm();
+	await settled();
+	close();
+	await refuse("busy");
+	assertEquals(at.refusals, 4, "lists no reader has open said a refusal");
 });

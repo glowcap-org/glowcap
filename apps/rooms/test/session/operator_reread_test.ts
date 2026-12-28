@@ -21,8 +21,9 @@ function operator(held: number) {
 		pages: 0,
 		gate: null as Promise<unknown> | null,
 		refusePages: false,
+		refuseLists: false,
 		after: () => {},
-		asks: [] as { since: string; answer(moved: string | null): void }[],
+		asks: [] as { since: string; answer(moved: string | null): void; refuse(error: Error): void }[],
 	};
 	const each = <T>(value: T) => Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, value]));
 	const rows = (query: string, after: number) => {
@@ -49,6 +50,7 @@ function operator(held: number) {
 			Promise.resolve({
 				operatorSnapshot: async (query: string) => {
 					await heldBack();
+					if (dir.refuseLists) throw new Error("lists refused");
 					return {
 						...each([]),
 						trouble: rows(query, 0),
@@ -71,8 +73,8 @@ function operator(held: number) {
 					};
 				},
 				operatorChangedSince: (since: string) =>
-					new Promise<string | null>((answer) => {
-						dir.asks.push({ since, answer });
+					new Promise<string | null>((answer, refuse) => {
+						dir.asks.push({ since, answer, refuse });
 					}),
 				free() {},
 			}),
@@ -91,7 +93,14 @@ function operator(held: number) {
 		if (state == null) throw new Error("no operator inventory is shown");
 		return state;
 	};
-	return { dir, operations, selection, shown, sources: () => shown().trouble.map((row) => row.source) };
+	return {
+		dir,
+		operations,
+		selection,
+		shown,
+		sources: () => shown().trouble.map((row) => row.source),
+		noted: () => page.projection.get().trouble.map((row) => row.count),
+	};
 }
 
 /** Lets the reads under way run until `reached`. */
@@ -411,4 +420,51 @@ Deno.test("a reread no reader asked for keeps nothing once the lists stop being 
 	assertEquals(shown().revision, "1", "lists nobody followed were replaced");
 	assertEquals(await operations.searchOperator(selection, ""), "");
 	assertEquals(shown().revision, "2");
+});
+
+/** A directory followed with rows held past the first page, so each reread
+ * reads a page. */
+async function followedPastAPage() {
+	const made = operator(8);
+	assertEquals(await made.operations.searchOperator(made.selection, ""), "");
+	assertEquals(await made.operations.loadMoreOperator("trouble"), "");
+	const close = made.operations.followOperator();
+	await when(() => made.dir.asks.length === 1);
+	return { ...made, close };
+}
+
+Deno.test("a reread no reader asked for says its refusal in a notice", async () => {
+	const { dir, noted, close } = await followedPastAPage();
+	dir.refusePages = true;
+	dir.revision = 2;
+	dir.asks[0].answer("2");
+	await when(() => noted().length === 1);
+	close();
+});
+
+Deno.test("a reread no reader asked for says nothing of its refusal once a read took its lists", async () => {
+	const { dir, operations, selection, noted, close } = await followedPastAPage();
+	const gate = deferred<void>();
+	dir.gate = gate.promise;
+	dir.revision = 2;
+	dir.asks[0].answer("2");
+	await taken(dir);
+	// A search takes the lists and ends, so nothing reads when the reread is refused.
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	dir.refuseLists = true;
+	gate.resolve();
+	await new Promise((next) => setTimeout(next));
+	await new Promise((next) => setTimeout(next));
+	assertEquals(noted(), [], "a read that owned nothing said its refusal");
+	close();
+});
+
+Deno.test("a directory that refuses to be followed is said in a notice", async () => {
+	const { dir, operations, selection, noted } = operator(4);
+	assertEquals(await operations.searchOperator(selection, ""), "");
+	const close = operations.followOperator();
+	await when(() => dir.asks.length === 1);
+	dir.asks[0].refuse(new Error("no such verb"));
+	await when(() => noted().length === 1);
+	close();
 });

@@ -188,7 +188,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		kind: OperatorReferenceKind | null,
 		reach: Reach,
 		answered: boolean,
-		wanted = () => true,
+		unasked: (() => boolean) | null = null,
 	): Promise<void> {
 		const row = selected(cap);
 		const selection = operationSelection(session.current?.intent, cap);
@@ -198,16 +198,21 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		// keeps nothing once it runs.
 		const swept = operatorActivity.snapshot().sweeping;
 		const current = () =>
-			refreshApplies(cap, request, selection) && (swept || !operatorActivity.snapshot().sweeping) && wanted();
+			refreshApplies(cap, request, selection) && (swept || !operatorActivity.snapshot().sweeping) &&
+			(unasked?.() ?? true);
 		if (cap === "operator") asking = { selection, search: query, referenceKind: kind };
 		try {
 			await readInventory(cap, row, selection, current, query, kind, reach);
 			if (current()) store.setOpsRefused(projection, cap, "");
 		} catch (error) {
 			// The link has its own notice, and the next link reads the pane again.
-			// A caller that answers for itself says the refusal where it was asked.
-			if (current() && !answered && !session.linkEnded(error)) {
-				store.setOpsRefused(projection, cap, refusalText(error));
+			// A caller that answers for itself says the refusal where it was asked,
+			// and a read no reader asked for says its own in a notice.
+			if (current()) {
+				if (unasked != null) noteUnasked(error);
+				else if (!answered && !session.linkEnded(error)) {
+					store.setOpsRefused(projection, cap, refusalText(error));
+				}
 			}
 			throw error;
 		} finally {
@@ -281,10 +286,12 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		store.setRoomsOperator(projection, lists);
 		live.arm();
 	}
-	/** Says a refusal of following the lists, which no reader asked for. The
-	 * link has its own notice. */
-	function noteUnasked(error: unknown): void {
-		if (!session.linkTells(error)) store.noteTrouble(projection, OPS_CATALOG.operator.label, refusalText(error));
+	/** Says a refusal of following the lists, which no reader asked for, and
+	 * answers whether it did. A link that ended has its own notice. */
+	function noteUnasked(error: unknown): boolean {
+		if (session.linkEnded(error)) return false;
+		store.noteTrouble(projection, OPS_CATALOG.operator.label, refusalText(error));
+		return true;
 	}
 	const live = followOperatorLists({
 		held: () => visibleOperatorFilter()?.revision ?? null,
@@ -292,18 +299,16 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		refused: noteUnasked,
 		// No reader asked for this read. It starts only while no read or sweep
 		// runs, never holds one back, and keeps nothing once a read or sweep
-		// starts or the lists stop being followed. Its refusal is a notice
-		// while it is still the read these lists wait on.
+		// starts or the lists stop being followed. The read says its refusal
+		// in a notice while it is still the one these lists wait on.
 		reread: async () => {
 			const shown = visibleOperatorFilter();
 			const { sweeping, reading } = operatorActivity.snapshot();
 			if (shown == null || sweeping || reading) return;
 			const reach: Reach = (call) => session.request(call);
 			await readShown("operator", shown.search, shown.referenceKind, reach, true, live.followed)
-				.catch((error: unknown) => {
-					const { sweeping, reading } = operatorActivity.snapshot();
-					if (live.followed() && !sweeping && !reading) noteUnasked(error);
-				});
+				// tolerant: the read said its own refusal in a notice.
+				.catch(() => {});
 		},
 	});
 	/** The next page of one of `state`'s lists, as the directory answers it. */
