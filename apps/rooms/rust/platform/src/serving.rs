@@ -13,6 +13,26 @@ mod opening;
 pub mod relay;
 pub use opening::{BindError, HostPort, OpenError};
 
+/// How a Rooms peer finds a TCP partner that vanished without closing: after
+/// a silent minute, three probes ten seconds apart. Without it such a partner
+/// keeps its connection slot until the process restarts.
+pub const TCP_STREAM: tcp::StreamOptions = tcp::StreamOptions {
+	keepalive: Some(tcp::Keepalive {
+		idle_seconds: 60,
+		interval_seconds: 10,
+		count: 3,
+	}),
+};
+
+/// The options of a TCP listener that announces `host` to the network.
+pub fn tcp_listen_options(host: &glowcap::Host, advertised_host: Option<String>) -> tcp::ListenOptions {
+	tcp::ListenOptions {
+		identity: glowcap::ListenerIdentity::Host(host.clone()),
+		advertised_host,
+		stream: TCP_STREAM,
+	}
+}
+
 /// iroh's idle timeout for a peer's listener and its dial endpoint alike.
 const IROH_IDLE_TIMEOUT_MS: u64 = 8_000;
 
@@ -300,7 +320,7 @@ pub fn tcp_config<'a>(named: impl IntoIterator<Item = &'a str>) -> glowcap::tcp:
 	}
 	glowcap::tcp::Config {
 		profiles,
-		..Default::default()
+		stream: TCP_STREAM,
 	}
 }
 
@@ -480,6 +500,14 @@ mod tests {
 			tcp_config([glowcap::TRANSPORT_KEYED_TCP]).profiles,
 			Profiles::NOISE_TCP.with(Profiles::KEYED_TCP)
 		);
+	}
+
+	#[test]
+	fn tcp_dials_and_listeners_probe_a_silent_partner() {
+		let host = glowcap::Host::from_seed([63; 32]).unwrap();
+		assert!(TCP_STREAM.keepalive.is_some());
+		assert_eq!(tcp_config([]).stream, TCP_STREAM);
+		assert_eq!(tcp_listen_options(&host, None).stream, TCP_STREAM);
 	}
 
 	#[tokio::test]
