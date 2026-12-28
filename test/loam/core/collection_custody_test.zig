@@ -60,6 +60,27 @@ test "loam collection clearing and finishing preserve custody across phase bound
     try std.testing.expectEqual(@as(u64, 2), store.metadata.objects);
 }
 
+test "loam collection that commits no batch leaves later acquisitions unjournaled" {
+    var fixture = try f.Fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const store = &fixture.store;
+    const ids = try pair(store, &fixture.backend);
+    store.limits.max_collection_roots = 1;
+    _ = try store.prepareCollection(1);
+    try store.abort();
+    try std.testing.expectEqual(.idle, store.metadata.collection.phase);
+    try std.testing.expect(store.collector == null);
+    // More holders than one cycle journals, with no batch to retire them.
+    for (ids) |id| for (0..2) |_| {
+        const token = try store.retain(id);
+        try store.releaseRetention(token);
+    };
+    const held = try store.retain(ids[0]);
+    defer store.releaseRetention(held) catch unreachable;
+    try f.collect(store, &fixture.backend);
+    try std.testing.expectEqual(@as(u64, 2), store.metadata.objects);
+}
+
 test "loam collection abort and recovery acknowledge only submitted committed debt" {
     var fixture = try f.Fixture.init(std.testing.allocator);
     defer fixture.deinit();

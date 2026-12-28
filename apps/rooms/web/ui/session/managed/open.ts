@@ -1,6 +1,6 @@
 // The startup anchor and saved strong fields choose actual authority. A local
 // storage document or an inventory row cannot reconstruct an attached view.
-import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { failureView, LocalRefusal } from "../../../../lib/text/failure.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { applicationModule } from "../../application.ts";
 import type { ControllerSelection } from "../../controller/selection.ts";
@@ -16,8 +16,9 @@ import type {
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 export class ManagedSessionStartupFailure extends LocalRefusal {
-	constructor(cause: unknown, readonly cleanup: unknown) {
-		super("session-startup-failed", { cause: [cause, cleanup] });
+	constructor(cause: unknown, readonly cleanup: unknown, origin: OpenOrigin) {
+		const full = origin === "attached" && failureView(cause).code === "storage-capacity";
+		super(full ? "shared-session-full" : "session-startup-failed", { cause: [cause, cleanup] });
 	}
 }
 
@@ -124,7 +125,7 @@ export async function openOn(
 		try {
 			await closeOpening();
 		} catch (cleanup) {
-			throw new ManagedSessionStartupFailure(error, cleanup);
+			throw new ManagedSessionStartupFailure(error, cleanup, origin);
 		}
 		failed(error, origin);
 		throw error;
@@ -218,7 +219,7 @@ export async function openOver(
 		try {
 			await session.close();
 		} catch (cleanup) {
-			throw new ManagedSessionStartupFailure(error, cleanup);
+			throw new ManagedSessionStartupFailure(error, cleanup, session.local ? "this-browser" : "attached");
 		}
 		throw error;
 	}

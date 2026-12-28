@@ -104,6 +104,20 @@ Deno.test("a Loam access denial explains permissions and keeps the exact diagnos
 	}
 });
 
+Deno.test("only a call broken for storage capacity asks the operator to make space", () => {
+	const view = failureView(browserFailure(-12, "StorageCapacity"));
+	assertEquals(view.code, "storage-capacity");
+	assertEquals(view.retry, "after-state-change");
+	assertEquals(view.detail, "glowcap error -12: StorageCapacity");
+	assertEquals(failureView(browserFailure(-2, "StorageCapacity")).code, "unreadable-value");
+	for (
+		const other of [
+			new Error(view.detail),
+			browserFailure(-12, "upstream: StorageCapacity"),
+		]
+	) assertEquals(failureView(other).code, "unexpected");
+});
+
 Deno.test("a short refusal stays beside the control", () => {
 	assertEquals(needsErrorDetail("That name is too long for this room (32 characters)."), false);
 	assertEquals(needsErrorDetail("Not sent"), false);
