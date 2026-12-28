@@ -269,11 +269,11 @@ pub const Attachment = struct {
     /// its last caller leaves. Shutdown must deliver every submitted completion.
     pub fn hasPendingWork(self: *const Attachment) bool {
         if (self.collection) |policy| if (policy.due(self.store)) return true;
-        return self.hasForegroundWork();
+        return self.pending_bytes != 0 or self.hasStorageWork();
     }
 
-    pub fn hasForegroundWork(self: *const Attachment) bool {
-        if (self.pending_bytes != 0 or self.writing != null) return true;
+    pub fn hasStorageWork(self: *const Attachment) bool {
+        if (self.writing != null) return true;
         for (self.reads) |read| if (read != null) return true;
         for (self.retirements) |retirement| if (retirement != null) return true;
         if (self.discovery) |discovery| for (discovery.groups) |group| if (group != null) return true;

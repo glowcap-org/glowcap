@@ -68,6 +68,14 @@ pub const Operation = struct {
     /// source admission. Internal receipt settlement has a different owner.
     disclosure: enum { none, pending, checked } = .none,
     forwarded_failure: bool = false,
+
+    /// A parked preparation released its working set to admit this read.
+    pub fn concurrentRead(self: *const Operation) ?[]const u8 {
+        if (self.phase != .waiting) return null;
+        const call = self.call orelse return null;
+        const working = call.preparation orelse return null;
+        return working.concurrent_read;
+    }
 };
 
 /// Which error of an endpoint is the durable behavior's refusal. Every

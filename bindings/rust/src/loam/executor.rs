@@ -111,7 +111,15 @@ impl Store {
 	pub fn collect(&self, work_limit: usize) -> Result<bool> {
 		self.inner.live()?;
 		let executor = &self.inner.executor;
-		executor.check(executor.collect(work_limit))?;
+		let result = executor.collect(work_limit);
+		// Collection has no retained creation result. Resolve its exact batch
+		// on this owner, before a startup worker can close or leave the thread.
+		// A caller with a creation in doubt must still recover that resource.
+		if result == ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED && self.inner.pending_creation.borrow().is_none() {
+			executor.check(executor.recover())?;
+		} else {
+			executor.check(result)?;
+		}
 		let mut collecting = 0u32;
 		// SAFETY: `store` is the live portable Store the executor serves, released only by `close`, and
 		// `collecting` is a valid output for the call.

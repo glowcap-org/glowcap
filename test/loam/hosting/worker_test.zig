@@ -326,3 +326,42 @@ test "loam attached collection recovers an uncertain batch before serving a wait
     try std.testing.expectEqual(@as(u64, 1), store.metadata.objects);
     try std.testing.expect(!owner.hasPendingWork());
 }
+
+test "loam attached collection releases journal pressure after a later refusal and retraces new holders" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    store.limits.max_collection_roots = 4;
+    try owner.collectAfter(1, 1);
+    try store.begin();
+    const records = @import("../core/fixture.zig");
+    const kept = try store.allocateId();
+    try store.putCopying(records.record(kept, "retained after refusal"), null);
+    try store.putCopying(records.record(try store.allocateId(), "garbage"), null);
+    _ = try owner.submit();
+    var slot: [1]Worker.Slot = undefined;
+    var worker: Worker = .init(&slot, 1);
+    try worker.drive(owner, &fixture.data.backend);
+    try owner.advance();
+    try worker.drive(owner, &fixture.data.backend);
+    try std.testing.expect(store.metadata.collection.tracing());
+    try owner.advance();
+    const refused = (try owner.nextWrite()).?;
+    try std.testing.expectError(error.StorageCapacity, owner.completeWrite(refused.ticket, .{ .unchanged = error.StorageCapacity }));
+    try std.testing.expect(!try owner.advanceProgress());
+    for (0..8) |_| {
+        const transient = try store.retain(kept);
+        try store.releaseRetention(transient);
+    }
+    const held = try store.retain(kept);
+    defer store.releaseRetention(held) catch unreachable;
+    var reply: f.Capture = .{};
+    try fixture.send("add", &.{.{ .integer = 3 }}, &reply);
+    try fixture.drain();
+    try std.testing.expectEqual(@as(?i64, 3), reply.value);
+    try std.testing.expectEqual(@as(u64, 2), store.metadata.objects);
+    const lease = try records.load(store, &fixture.data.backend, kept);
+    try store.release(lease);
+}

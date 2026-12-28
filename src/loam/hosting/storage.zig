@@ -184,6 +184,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         const policy = &owner.collection.?;
         if (failure) |err| {
             policy.turn = .blocked;
+            try owner.store.pauseCollection();
             return err;
         }
         if (owner.store.metadata.collection.phase == .idle) policy.baseline = owner.store.metadata.record_bytes;
@@ -240,7 +241,17 @@ pub fn collectDue(owner: *h.Attachment) !bool {
     const policy = if (owner.collection) |*value| value else return false;
     const store = owner.store;
     if (store.phase != .idle or !policy.due(store)) return false;
-    if (policy.turn != .after_write and owner.hasForegroundWork()) return false;
+    if (policy.turn != .after_write) {
+        if (owner.hasStorageWork()) return false;
+        // Neither a forwarded call nor a parked observation promises a
+        // future storage wake. The observation already released its working
+        // set to admit concurrent reads. Its portrait stays pinned.
+        if (owner.pending_bytes != 0) for (owner.operations) |*op| {
+            if (op.phase == .free or (op.phase == .forwarded and op.forwarded.poll() == .pending)) continue;
+            if (op.concurrentRead() != null) continue;
+            return false;
+        };
+    }
     policy.turn = .idle;
     const ticket = store.prepareCollection(policy.work) catch |err| {
         policy.turn = .blocked;

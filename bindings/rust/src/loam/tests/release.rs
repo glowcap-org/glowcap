@@ -43,10 +43,12 @@ impl Executor for Scripted {
 		self.touch()
 	}
 	fn collect(&self, _work_limit: usize) -> i32 {
-		self.touch()
+		self.touch();
+		ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED
 	}
 	fn recover(&self) -> i32 {
-		self.touch()
+		self.touch();
+		ffi::GLOWCAP_LOAM_ERR_UNCHANGED
 	}
 	fn release(&self) -> i32 {
 		self.calls.fetch_add(1, Ordering::SeqCst);
@@ -81,6 +83,20 @@ fn scripted_store(executor: &Arc<Scripted>) -> Store {
 			})),
 		}),
 	}
+}
+
+#[test]
+fn uncertain_collection_recovers_on_the_caller_without_consuming_a_creation() {
+	let executor = Scripted::new(vec![crate::sys::OK]);
+	let mut store = scripted_store(&executor);
+	assert_eq!(store.collect(1).unwrap_err().code(), RECOVERY_REQUIRED);
+	assert_eq!(executor.calls.load(Ordering::SeqCst), 1);
+	assert!(store.inner.pending_creation.borrow().is_some());
+	store.inner.pending_creation.borrow_mut().take();
+	assert_eq!(store.collect(1).unwrap_err().code(), ffi::GLOWCAP_LOAM_ERR_UNCHANGED);
+	assert_eq!(executor.calls.load(Ordering::SeqCst), 3);
+	store.close().unwrap();
+	assert_eq!(executor.released.load(Ordering::SeqCst), 1);
 }
 
 #[test]

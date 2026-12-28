@@ -93,6 +93,31 @@ async fn inspection_cannot_issue_the_first_public_branch() {
 	.await;
 }
 
+const CAPACITY: usize = 12 * 1024 * 1024;
+
+/// Leave no room for the first mark batch under the foreground ceiling.
+/// Keep the session's own records and publication intact for the next open.
+fn fill_session_store(prepared: &Prepared) {
+	let mut store = prepared.store(limits(), CAPACITY).unwrap();
+	let policy = rooms_glowcap::policy::descriptor().unwrap();
+	let schema = schemas()[0];
+	let payload = vec![0; schema.max_payload];
+	for _ in 0..=CAPACITY / payload.len() {
+		if let Err(error) =
+			store.create_resource(&policy, schema, rooms_application::content::session::KIND, &payload, 0)
+		{
+			assert_eq!(error.code(), loam::UNCHANGED);
+			assert!(error.message().unwrap().contains("StorageCapacity"));
+			assert!(store.record_bytes().unwrap() >= COLLECTION_GROWTH_BYTES);
+			let error = store.collect(STARTUP_STEPS).unwrap_err();
+			assert!(error.message().unwrap().contains("StorageCapacity"), "{error}");
+			store.close().unwrap();
+			return;
+		}
+	}
+	panic!("session exceeded its configured capacity");
+}
+
 #[tokio::test]
 async fn session_bootstrap_preserves_private_identity_and_content_across_physical_restart() {
 	rooms_testing::local_set::run(async {
@@ -145,22 +170,11 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		for reopening in [false, true] {
 			let prepared = Prepared::open(&path).unwrap();
 			if reopening {
-				let stored_bytes = || {
-					let mut store = prepared.store(limits(), 32 * 1024 * 1024).unwrap();
-					let bytes = store.record_bytes().unwrap();
-					store.close().unwrap();
-					bytes
-				};
-				let before = stored_bytes();
-				prepared.reclaim(limits(), 32 * 1024 * 1024).await.unwrap();
-				assert!(stored_bytes() < before, "the replaced graph was reclaimed");
+				fill_session_store(&prepared);
 			}
 			assert_eq!(prepared.seed(), seed);
 			let host = Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
-			let mut session = prepared
-				.start(host.clone(), limits(), 32 * 1024 * 1024, 128)
-				.await
-				.unwrap();
+			let mut session = prepared.start(host.clone(), limits(), CAPACITY, 128).await.unwrap();
 			let anchor = session.opened.anchor();
 			assert_ne!(
 				anchor.resource.encode(),

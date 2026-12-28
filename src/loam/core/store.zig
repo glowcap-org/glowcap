@@ -16,6 +16,7 @@ pub const Store = struct {
     retentions: retention.Registry,
     collection_work: ?collection.Request = null,
     collector: ?custody.Custody = null,
+    restart_collection: bool = false,
     /// Each staged row keeps the view decoded when it was staged, so composing
     /// onto it and evaluating the batch never re-validate the envelope and its
     /// checksum.
@@ -373,7 +374,14 @@ pub const Store = struct {
     }
 
     fn batch(self: *Store) transaction.Batch {
-        return .{ .ticket = self.ticket.?, .changes = self.changes[0..self.count], .limits = self.limits.records, .schemas = self.cache.schemas, .collection = self.collection_work };
+        return .{
+            .ticket = self.ticket.?,
+            .changes = self.changes[0..self.count],
+            .limits = self.limits.records,
+            .schemas = self.cache.schemas,
+            .collection = self.collection_work,
+            .restart_collection = self.restart_collection,
+        };
     }
 
     fn install(self: *Store, meta: transaction.Metadata) !void {
@@ -383,13 +391,8 @@ pub const Store = struct {
         if (resolution != .committed) return error.RecoveryRequired;
         self.cache.install(self.metadata, meta, self.batch(), self.collection_work != null);
         self.metadata = meta;
-        if (self.collection_work) |work| {
-            self.collector.?.acknowledge(work.roots.len);
-            if (meta.collection.phase == .idle) {
-                self.collector.?.deinit();
-                self.collector = null;
-            }
-        }
+        self.restart_collection = false;
+        if (self.collection_work) |work| self.collector.?.acknowledge(work.roots.len);
         if (self.retain_committed) for (self.changes[0..self.count]) |*change| {
             if (change.staged) |staged| {
                 if (self.cache.adoptCommitted(meta, change.id, staged.bytes)) change.staged = null;
@@ -398,14 +401,25 @@ pub const Store = struct {
         self.discard();
     }
 
-    fn discard(self: *Store) void {
-        // A cycle no batch has committed protects nothing durable. Its journal
-        // would take every later acquisition until a batch commits, which a
-        // Store that refuses writes never does, and then refuse them.
-        if (self.collection_work != null and self.metadata.collection.phase == .idle) if (self.collector) |*work| {
+    /// A suspended scheduler cannot drain a journal. Stop charging readers
+    /// and force a fresh trace from current holders when writes resume.
+    pub fn pauseCollection(self: *Store) !void {
+        if (self.phase != .idle) return error.Busy;
+        self.restart_collection = self.metadata.collection.tracing();
+        self.releaseCollector();
+    }
+
+    fn releaseCollector(self: *Store) void {
+        if (self.collector) |*work| {
             work.deinit();
             self.collector = null;
-        };
+        }
+    }
+
+    fn discard(self: *Store) void {
+        // Neither a completed cycle nor an uncommitted first batch owns roots.
+        if (self.collection_work != null and (self.metadata.collection.phase == .idle or self.restart_collection))
+            self.releaseCollector();
         self.collection_work = null;
         for (self.changes[0..self.count]) |*change| if (change.staged) |staged| self.allocator.free(staged.bytes);
         self.count = 0;
@@ -444,7 +458,7 @@ pub const Store = struct {
         if (self.collector == null) try self.captureCollectionCustody();
         const work = &self.collector.?;
         self.collection_work = .{
-            .roots = if (self.metadata.collection.phase == .idle or self.metadata.collection.tracing()) work.roots.items else &.{},
+            .roots = if (!self.restart_collection and (self.metadata.collection.phase == .idle or self.metadata.collection.tracing())) work.roots.items else &.{},
             .work_limit = work_limit,
             .scratch = work.scratch,
         };

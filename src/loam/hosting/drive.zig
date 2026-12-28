@@ -168,10 +168,7 @@ fn disclose(owner: *h.Attachment, op: *calls.Operation, index: usize) Flow {
 }
 
 fn allowsConcurrentRead(op: *const calls.Operation, verb: []const u8) bool {
-    if (op.phase != .waiting) return false;
-    const call = op.call orelse return false;
-    const working = call.preparation orelse return false;
-    const allowed = working.concurrent_read orelse return false;
+    const allowed = op.concurrentRead() orelse return false;
     return std.mem.eql(u8, allowed, verb);
 }
 

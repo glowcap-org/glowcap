@@ -78,8 +78,12 @@ pub fn live(store: *h.loam.core.Store, backend: anytype) !void {
     try client.pump();
     try std.testing.expectEqual(cursor, try response(try check.require(), "active", false));
     try std.testing.expect(waiting.value == null and !waiting.failed);
+    try server.attached.collectAfter(1, 512);
     for (0..40) |_| _ = try h.f.resource(store, backend, data.owner, null);
+    const before_collection = store.metadata.revision;
     try driveWaiting(&server, backend);
+    try std.testing.expect(store.metadata.revision > before_collection);
+    try std.testing.expectEqual(.idle, store.metadata.collection.phase);
     try client.pump();
     try std.testing.expect(waiting.value == null and !waiting.failed);
     // A committed content edit wakes a parked receiver without retaining model
