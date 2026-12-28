@@ -1,6 +1,6 @@
 //! What the peer tells its operator about failures that have no caller left to
 //! answer. The library records them. The binary decides where they go.
-use rooms_platform::serving::PartnerNotice;
+use rooms_platform::{serving::PartnerNotice, storage::session::Recovery};
 use rooms_runtime::session::managed::MembershipTarget;
 use std::{collections::BTreeMap, fmt, rc::Rc};
 
@@ -15,6 +15,10 @@ pub enum Notice {
 	},
 	/// What the serving loop says about partners and accepts.
 	Partner(PartnerNotice),
+	/// A failure the Host recorded because no caller was left to answer.
+	Host(Box<glowcap::FailureEvent>),
+	/// What the collection of stored records before opening says.
+	Recovery(Recovery),
 }
 
 impl fmt::Display for Notice {
@@ -22,6 +26,26 @@ impl fmt::Display for Notice {
 		match self {
 			Self::Activity { operation, cause } => write!(f, "session {operation}: {cause}"),
 			Self::Partner(notice) => notice.fmt(f),
+			Self::Host(failure) => {
+				write!(
+					f,
+					"{}: {} {}",
+					failure.operation, failure.primary_name, failure.primary_message
+				)?;
+				if failure.dropped_before > 0 {
+					write!(f, " ({} earlier failures were not kept)", failure.dropped_before)?;
+				}
+				Ok(())
+			}
+			Self::Recovery(Recovery::Collecting(bytes)) => write!(
+				f,
+				"collecting {} MiB of stored records before accepting connections",
+				bytes / (1024 * 1024)
+			),
+			Self::Recovery(Recovery::Failed(cause)) => write!(
+				f,
+				"startup collection failed and continues while the session runs: {cause}"
+			),
 		}
 	}
 }

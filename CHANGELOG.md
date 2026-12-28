@@ -183,6 +183,8 @@ Releases before 0.1.10 are in the
 - Rooms reclaims obsolete session records as they accumulate. If a shared session has already reached its storage limit, [restart the updated service with its existing state](apps/rooms/operating.md#the-session-service) to run collection before it accepts connections.
 - **Upgrade the Rooms session service before the web page.** The page now registers viewers with `observe-linked` so reconnecting can reclaim abandoned registrations. Older services cannot read these new records. [Deployment and rollback](apps/rooms/operating.md#the-session-service).
 - A refused collection batch or a detached scheduler no longer leaves Loam recording new readers for a collection nobody is running. A waiting viewer or forwarded call can stay connected while collection runs.
+- A Rooms session service whose startup collection fails now prints the cause, starts, and collects while it runs. Before, it stopped, and a supervisor restarted it into the same failure. It also prints a line when that collection begins.
+- A Rooms session service prints each failure its background work recorded, such as a refused collection batch. Before, nothing read them.
 - Loam records no readers while it erases an interrupted collection, and runs the next batch without waiting for a quiet turn once half its room for recorded readers is used. Before, a long erase or a busy attachment could use all of it, and every later read was refused. A write's caller now hears its answer before the collection batch that follows it.
 
 - Refreshing the Rooms Operator page keeps every row you loaded with **Load more**.

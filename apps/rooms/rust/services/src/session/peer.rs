@@ -20,6 +20,22 @@ use tokio::task::JoinSet;
 /// The physical bytes a member session's SQLite store may hold before writes
 /// are refused for capacity.
 const SESSION_CAPACITY_BYTES: usize = 512 * 1024 * 1024;
+/// How often the peer reads the failures its Host recorded.
+const HOST_FAILURE_PERIOD: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Tell the operator each failure the Host recorded because no caller was
+/// left to answer, such as a background collection batch that was refused.
+fn tell_host_failures(host: &Host, report: &Report) {
+	match host.take_failures() {
+		Ok(failures) => failures
+			.into_iter()
+			.for_each(|failure| report(Notice::Host(Box::new(failure)))),
+		Err(cause) => report(Notice::Activity {
+			operation: "host failure record".into(),
+			cause: Box::new(cause),
+		}),
+	}
+}
 
 async fn retry_close(mut close: impl AsyncFnMut() -> Result<(), Error>, report: &Report, operation: &str) {
 	while let Err(error) = close().await {
@@ -43,6 +59,8 @@ struct Owners {
 	archive: Option<std::rc::Rc<crate::session_archive::SessionArchive>>,
 	archive_worker: Option<tokio::task::JoinHandle<crate::session_archive::Report>>,
 	trace: Option<std::rc::Rc<rooms_runtime::trace::Trace<rooms_platform::HostPlatform>>>,
+	/// Read for the failures the Host recorded with no caller to answer.
+	host: Option<Host>,
 }
 impl Owners {
 	async fn stop_consumers(&mut self) -> Result<(), Error> {
@@ -61,6 +79,7 @@ impl Owners {
 		Ok(())
 	}
 	async fn retire_session(&mut self) -> Result<(), Error> {
+		self.host.take();
 		if let Some(session) = self.session.as_mut() {
 			// The Host must remain alive until every managed close barrier succeeds.
 			session.opened.close().await.map_err(Error::from)?;
@@ -186,7 +205,9 @@ impl Peer {
 			..
 		} = self;
 		tokio::pin!(halt);
-		'serving: {
+		let mut failures = tokio::time::interval(HOST_FAILURE_PERIOD);
+		failures.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+		let served = 'serving: {
 			// `open` never returns a peer without both, so a missing one is a
 			// peer to close, not one to serve.
 			let (Some(_session), Some(transports)) = (owners.session.as_mut(), owners.transports.as_ref()) else {
@@ -207,6 +228,11 @@ impl Peer {
 						}
 					},
 					_ = retry.wait() => {}
+					_ = failures.tick() => {
+						if let Some(host) = owners.host.as_ref() {
+							tell_host_failures(host, report);
+						}
+					}
 					Some(ended) = connections.join_next(), if !connections.is_empty() => {
 						if let Err(join) = ended {
 							report(Notice::Partner(PartnerNotice::TaskFailed(join)));
@@ -214,7 +240,11 @@ impl Peer {
 					}
 				}
 			}
+		};
+		if let Some(host) = owners.host.as_ref() {
+			tell_host_failures(host, report);
 		}
+		served
 	}
 	/// Retire without serving: the same order a finished `serve` uses.
 	pub async fn close(&mut self) -> Result<(), Error> {
@@ -314,8 +344,10 @@ async fn assemble(config: &Config, report: &Report, owners: &mut Owners) -> Resu
 			production_limits()?,
 			SESSION_CAPACITY_BYTES,
 			rooms_application::content::session::custody::MAX_CUSTODY_FIELDS as u32,
+			|recovery| report(Notice::Recovery(recovery)),
 		)
 		.await?;
+	owners.host = Some(host.clone());
 	let opened = &mut owners.session.insert(session).opened;
 	opened.session().configure_admission(config.admission)?;
 	let trouble_report = report.clone();
