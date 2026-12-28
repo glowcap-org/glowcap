@@ -23,6 +23,7 @@ import {
 	previewImageUrl,
 	previewSelection,
 } from "../link_preview.ts";
+import { RowChange } from "./log_row.ts";
 
 const FETCH_SETTLE_MS = 300;
 
@@ -174,22 +175,18 @@ function MessagePreview({ service, url }: { service: string; url: string }) {
 		return () => abort.abort();
 	}, [read, service, url]);
 	const arriving = useFilledIn<HTMLElement>(read.state, .65);
-	if (read.state === "loading") {
-		return (
-			<article className="link-preview-card loading" ref={arriving} data-arrival="fade">
-				<span>{linkPreviewLoading}</span>
-			</article>
-		);
-	}
-	if (read.state === "failed") {
-		// The authored link remains the useful fallback. A reader-side preview
-		// refusal should not turn a delivered message into an error panel.
-		return null;
-	}
+	// The authored link stands on its own, so the message says nothing of a
+	// preview on its way or refused. Only one that is here takes a place.
+	// It makes the message taller, and the lines around it travel to make room.
 	return (
-		<article className="link-preview-card ready" ref={arriving} data-arrival="fade">
-			<PreviewLink service={service} url={url} metadata={read.metadata} />
-		</article>
+		<>
+			<RowChange of={read.state === "ready"} />
+			{read.state === "ready" && (
+				<article className="link-preview-card ready" ref={arriving} data-arrival="fade">
+					<PreviewLink service={service} url={url} metadata={read.metadata} />
+				</article>
+			)}
+		</>
 	);
 }
 

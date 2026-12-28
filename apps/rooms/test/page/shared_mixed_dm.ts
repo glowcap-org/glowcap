@@ -97,7 +97,9 @@ export async function proveSharedMixedDirect(
 	}
 	await context.close();
 	for (const page of attached) {
-		await namedDirectRow(page, "ordinary-member").locator(".closed-mark").waitFor({ timeout: 30_000 })
+		await namedDirectRow(page, "ordinary-member").locator('.row-state:text-is("closed")').waitFor({
+			timeout: 30_000,
+		})
 			.catch(() => fail("the disconnected browser's DM did not close automatically"));
 		if (await page.locator("#line").isEnabled()) fail("the closed DM still permits sending");
 		await awaitBubble(page, "ordinary browser replied to the shared member", "closed attached browser");

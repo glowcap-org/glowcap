@@ -52,6 +52,14 @@ export function menuEscape(event: Pick<KeyboardEvent, "key" | "preventDefault" |
 	return true;
 }
 
+/** The control Tab leaves `menu` from, or Shift+Tab when `back`. */
+function lastStop(menu: Element, back: boolean): Element | undefined {
+	const stops = [
+		...menu.querySelectorAll(":is(a[href], button, input, select, textarea):not(:disabled, [tabindex='-1'])"),
+	];
+	return stops.at(back ? 0 : -1);
+}
+
 /** Open state and the wiring that closes it, for one menu.
  *
  * `holder` goes on the element that contains both the control and the menu, so
@@ -64,7 +72,8 @@ export function menuEscape(event: Pick<KeyboardEvent, "key" | "preventDefault" |
  * the row away before it could be pressed. */
 export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
 	dismissOnDragOut?: boolean;
-	/** Tab past a list of choices as one control. Menus with fields keep their own tab stops. */
+	/** Tab past a list of choices as one control. A menu with fields keeps its own
+	 * tab stops, and Tab leaves it from the last of them. */
 	tabFromTrigger?: boolean;
 } = {}): {
 	open: boolean;
@@ -106,7 +115,8 @@ export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
 			if (over(event.target)) return;
 			// The portal is at the end of the dialog. Start native Tab or
 			// Shift+Tab at the trigger so the adjacent control receives focus.
-			const leaving = tabFromTrigger && event.key === "Tab" && layer.current?.contains(event.target as Node);
+			const leaving = event.key === "Tab" && layer.current?.contains(event.target as Node) &&
+				(tabFromTrigger || event.target === lastStop(layer.current, event.shiftKey));
 			if (!leaving && !menuEscape(event)) return;
 			setOpen(false);
 			trigger.current?.focus();

@@ -37,12 +37,14 @@ function checked(at: number): string {
 	return copy.checked(day === dayToday ? time : copy.on(day, time));
 }
 
-export function Deployment({ selection }: {
+export function Deployment({ link, selection }: {
+	/** The directory link the report is read through. */
+	link: string | null;
 	/** The operator link that acts here, or null for a reader who only looks. */
 	selection: string | null;
 }) {
 	const session = useRoomsSession();
-	const watch = useDeploymentReport(selection, READ_MS);
+	const watch = useDeploymentReport(link, READ_MS);
 	const { report, lost, stale } = watch;
 	const { interaction, setInteraction, sayAway } = useInteraction(selection);
 	const pending = interaction != null && "request" in interaction ? interaction : undefined;

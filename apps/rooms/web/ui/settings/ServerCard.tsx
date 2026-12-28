@@ -12,6 +12,7 @@
 import { useEffect, useState } from "react";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { TextLine } from "../TextLine.tsx";
+import { useAsyncAction } from "../async_action.ts";
 import { Icon } from "../icons.tsx";
 import { useOpenModal } from "../modal.ts";
 import { serverAddressName, serverReplyTimedOut, serverReplyUnavailable } from "../../../lib/text/settings.ts";
@@ -26,6 +27,7 @@ import {
 	serverChosenHere,
 	serverConnected,
 	serverConnecting,
+	serverDirectoryUnread,
 	serverFactDirectory,
 	serverFromPage,
 	serverNoDirectory,
@@ -49,8 +51,12 @@ import { CopyField } from "../Copy.tsx";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { chooseServer, serverName } from "../server_choice.ts";
-import { probeOutcome, type ServerProbe } from "../server_probe.ts";
-import { useRoomsState } from "../hooks.ts";
+import { type ProbeOutcome, probeOutcome, type ServerProbe } from "../server_probe.ts";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { Button } from "../Button.tsx";
+import { partTryAgain } from "../../../lib/text/page.ts";
+import { readServedDirectory } from "../served_directory.ts";
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { servedByRooms } from "../page_base.ts";
 import { Confirm } from "../Confirm.tsx";
 import { relayAway, type RelayReach } from "../store/projection.ts";
@@ -70,6 +76,22 @@ function phase(
 	return { tone: "warn", said: serverNotConnected };
 }
 
+/** The server ended a read without naming its directory. Asking again keeps the
+ * button until the directory takes its place. */
+function DirectoryUnread() {
+	const projection = useRoomsProjection();
+	const again = useAsyncAction(() => readServedDirectory(projection));
+	return (
+		<>
+			<span className="dirfact-why">{serverDirectoryUnread}</span>
+			<div className="actions">
+				<Button variant="quiet" busy={again.busy} onClick={() => void again.run()}>{partTryAgain}</Button>
+			</div>
+			{again.why !== "" && <Said kind="failure">{again.why}</Said>}
+		</>
+	);
+}
+
 export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	// The server is fixed for this page's life: choosing another reloads it.
 	const server = useRoomsState((state) => state.server);
@@ -81,33 +103,27 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	const [removeRefused, setRemoveRefused] = useState<string | null>(null);
 	const openModalFrom = useOpenModal();
 	const away = relayAway(relay);
-	// While registration is closed, check what the browser can read.
-	const [cause, setCause] = useState<ServerProbe | null>(null);
-	// A probe that failed outright says so where the card says the server is away.
-	const [probeRefused, setProbeRefused] = useState("");
+	const base = server?.base;
+	// While registration is closed, check what the browser can read. A probe
+	// that failed outright says so where the card says the server is away.
+	const [probed, setProbed] = useState<ProbeOutcome | null>(null);
 	useEffect(() => {
-		setProbeRefused("");
-		if (!away || server == null) {
-			setCause(null);
-			return;
-		}
+		setProbed(null);
+		if (!away || base == null) return;
 		let current = true;
-		void probeOutcome(server.base).then((outcome) => {
-			if (!current) return;
-			if (outcome.kind === "said") setCause(outcome.said);
-			else {
-				setCause(null);
-				setProbeRefused(outcome.why);
-			}
+		void probeOutcome(base).then((outcome) => {
+			if (current) setProbed(outcome);
 		});
 		return () => {
 			current = false;
 		};
-	}, [away, server]);
+	}, [away, base]);
+	const cause = probed?.kind === "said" ? probed.said : null;
+	// The probe's own reason is the better one, so the general one is said
+	// only when the probe is slow to answer.
+	const slow = useProgress(away && probed == null, PRESENTATION.connection);
+	const awaySaid = away && (probed != null || slow);
 	const said = relay == null ? null : phase(relay, cause);
-	// A directory the page could not read is unknown, not absent, while the
-	// server is away, so its row waits for a server that answers.
-	const directoryKnown = directory != null || !away;
 	return (
 		<>
 			<h3 className="well-title overline" id="serverLegend">{reachServerTitle}</h3>
@@ -137,29 +153,29 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 						<dd>
 							<CopyField id="serverBase" text={server.base} label={settingsCopyServer} />
 						</dd>
-						{directoryKnown && (
-							<>
-								<dt>{serverFactDirectory}</dt>
-								<dd>
-									{directory == null ? <span className="dirfact-why">{serverNoDirectory}</span> : (
-										<>
-											<CopyField
-												id="directoryLocator"
-												text={directory}
-												label={settingsCopyDirectory}
-											/>
-											<span className="hint guidance">{settingsShareDirectory}</span>
-										</>
-									)}
-								</dd>
-							</>
-						)}
+						<dt>{serverFactDirectory}</dt>
+						<dd>
+							{directory == null && server.directoryRead === "answered"
+								? <span className="dirfact-why">{serverNoDirectory}</span>
+								: directory == null && server.directoryRead === "failed"
+								? <DirectoryUnread />
+								: (
+									<>
+										<CopyField
+											id={directory == null ? undefined : "directoryLocator"}
+											text={directory}
+											label={settingsCopyDirectory}
+										/>
+										<span className="hint guidance">{settingsShareDirectory}</span>
+									</>
+								)}
+						</dd>
 					</dl>
 				)}
-				{away && server != null && (
+				{awaySaid && server != null && (
 					<Said id="relayAway" kind="warning">
-						{probeRefused !== ""
-							? probeRefused
+						{probed?.kind === "refused"
+							? probed.why
 							: cause?.kind === "unavailable"
 							? serverReplyUnavailable(location.origin)
 							: cause?.kind === "blocked"

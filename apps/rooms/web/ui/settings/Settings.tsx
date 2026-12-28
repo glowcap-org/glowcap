@@ -4,7 +4,7 @@
 // live, the head also offers the Operations page that can use it.
 
 import { memo, Suspense, useRef, useState } from "react";
-import { settingsHoldingsTab } from "../../../lib/text/session_places.ts";
+import { settingsHoldingsTab, settingsSessionTab } from "../../../lib/text/session_places.ts";
 import { connectionChoiceRefused, homeDirectoryRefused } from "../../../lib/text/controls.ts";
 import { useFormSave } from "../form_save.ts";
 import { serverNeedDm } from "../../../lib/text/session.ts";
@@ -26,17 +26,15 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { LoadingSurface } from "../Loading.tsx";
 import { useRequestReload } from "./request_reload.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
-import { settingsTitle } from "../../../lib/text/settings.ts";
-import { settingsConnectionTab } from "../../../lib/text/settings.ts";
-import { settingsSessionTab } from "../../../lib/text/session_places.ts";
+import { settingsConnectionTab, settingsTitle } from "../../../lib/text/settings.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Surface, useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
-const Holdings = arriving(loadSettingsHoldings);
-const ConnectionSettings = arriving(loadSettingsConnection);
-const SessionSettings = arriving(loadSettingsSession);
+const Holdings = arriving(loadSettingsHoldings, (module) => module.Holdings);
+const ConnectionSettings = arriving(loadSettingsConnection, (module) => module.ConnectionSettings);
+const SessionSettings = arriving(loadSettingsSession, (module) => module.SessionSettings);
 
 interface SettingsProps {
 	open: boolean;
@@ -246,7 +244,9 @@ function SettingsDialog(
 							aria-labelledby="sessionTab"
 						>
 							<ErrorBoundary part={settingsSessionTab}>
-								<Suspense fallback={<LoadingSurface what={settingsSessionTab} layout="pane" />}>
+								<Suspense
+									fallback={<LoadingSurface what={settingsSessionTab} layout="pane" now />}
+								>
 									<SessionSettings keepHistory={keepHistory} archiveTarget={archiveTarget} />
 								</Suspense>
 							</ErrorBoundary>
@@ -259,7 +259,9 @@ function SettingsDialog(
 							aria-labelledby="holdingsTab"
 						>
 							<ErrorBoundary part={settingsHoldingsTab}>
-								<Suspense fallback={<LoadingSurface what={settingsHoldingsTab} layout="pane" />}>
+								<Suspense
+									fallback={<LoadingSurface what={settingsHoldingsTab} layout="pane" now />}
+								>
 									<Holdings archiveTarget={archiveTarget} />
 								</Suspense>
 							</ErrorBoundary>
@@ -272,7 +274,9 @@ function SettingsDialog(
 							aria-labelledby="connectionTab"
 						>
 							<ErrorBoundary part={settingsConnectionTab}>
-								<Suspense fallback={<LoadingSurface what={settingsConnectionTab} layout="pane" />}>
+								<Suspense
+									fallback={<LoadingSurface what={settingsConnectionTab} layout="pane" now />}
+								>
 									<ConnectionSettings
 										dir={dir}
 										home={{ why: home.why, busy: homeBusy, choose: chooseHome }}

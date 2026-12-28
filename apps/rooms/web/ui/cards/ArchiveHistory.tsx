@@ -14,7 +14,7 @@ import {
 	archiveNeedsPeerAfter,
 	archiveNeedsPeerLead,
 	archiveNeedsPeerLink,
-} from "../../../lib/text/settings_panels.ts";
+} from "../../../lib/text/conversation_card.ts";
 import {
 	archiveDiscardAsk,
 	archiveDiscardCommit,
@@ -50,7 +50,8 @@ import {
 } from "../../../lib/text/archive.ts";
 import type { Conv, RoomConv } from "../conversation.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
-import { useArchiveShareBearer, useConversationMembers, useRoomsState } from "../hooks.ts";
+import { useConversationMembers, useRoomsState } from "../hooks.ts";
+import { useArchiveShareBearer } from "../session_fact.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Button } from "../Button.tsx";
@@ -58,7 +59,7 @@ import { Submodal } from "../Submodal.tsx";
 import { Icon } from "../icons.tsx";
 import { useOpenModal } from "../modal.ts";
 import { Confirm } from "../Confirm.tsx";
-import { CopyField } from "../Copy.tsx";
+import { KeptLink } from "../KeptLink.tsx";
 import { Said } from "../Said.tsx";
 import { Field } from "../Field.tsx";
 import { identifierField } from "../field.ts";
@@ -173,9 +174,9 @@ function ArchiveNeedsPeer() {
 }
 
 function ArchiveOfferLink({ id }: { id: string }) {
-	const uri = useArchiveShareBearer(id);
-	return uri == null ? null : <CopyField id={`archiveShareLink-${id}`} text={uri} label={archiveShareCopy} />;
+	return <KeptLink link={useArchiveShareBearer(id)} id={`archiveShareLink-${id}`} label={archiveShareCopy} />;
 }
+
 function IncomingShares({ shares, shown }: { shares: readonly ArchiveShareView[]; shown: boolean }) {
 	if (shares.length === 0) return null;
 	return (

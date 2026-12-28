@@ -51,7 +51,7 @@ import type { AdministeredBridge, IrcGatewayState } from "../ops/capabilities.ts
 import { dirMarkIn, type LiveRooms } from "../directory.ts";
 import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
-import { LoadingSurface } from "../Loading.tsx";
+import { LoadingSurface, OneWait } from "../Loading.tsx";
 import { directoryDestinationContext, resolveJoin } from "../joining.ts";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
 import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
@@ -77,7 +77,7 @@ function shellLayerReducer(state: ShellLayerState, action: ShellLayerAction): Sh
 const EMPTY_PEERS: ReadonlySet<string> = new Set();
 const EMPTY_ROOMS: LiveRooms = new Map();
 
-const OpsMain = arriving(async () => ({ default: (await loadOpsPage()).OpsMain }));
+const OpsMain = arriving(loadOpsPage, (module) => module.OpsMain);
 
 /** The bridge lease this room is, when the reader holds the gateway that owns
  * it: what the room's moderation surface needs to retire it. */
@@ -331,8 +331,9 @@ export function App() {
 	// Leave persists `none` and reloads. That write can notify this tree before
 	// the document unloads. Every hook above has already run, so drawing nothing
 	// is not a crash card and not a change in hook order. The cover is already up.
-	const openingHere = conv?.type === "dm" && state.navigationTarget?.kind === "direct" &&
-		state.navigationTarget.directory === conv.dir && state.navigationTarget.peer === conv.id;
+	const openingHere = conv?.type === "dm" && (state.opening.has(conv.key) ||
+		state.navigationTarget?.kind === "direct" && state.navigationTarget.directory === conv.dir &&
+			state.navigationTarget.peer === conv.id);
 	const openingProgress = useProgress(openingHere, PRESENTATION.busy, conv?.key);
 	const joiningProgress = useProgress(
 		conv?.type === "room" && store.roomJoiningNow(conv, state.dirs),
@@ -353,8 +354,7 @@ export function App() {
 	// the rules that draw it; this says only that one is up, which is all the
 	// page needs to know to hold still underneath. A new overlay adds itself
 	// here and inherits that without going looking for what covering entails:
-	// `settings.css`, beside the cover's own paint, decides what the page does,
-	// and the conversation holds its own scroll writes until the cover goes.
+	// `settings.css`, beside the cover's own paint, decides what the page does.
 	const over = mobile && (state.listScreen || rosterSheet);
 	if (over) appClass.push("covered");
 	// The member column is the wide layout's preference, with a room open or
@@ -505,11 +505,13 @@ export function App() {
 							{ops.on
 								? (
 									<ErrorBoundary part="operations" over={path}>
-										<Suspense
-											fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}
-										>
-											<OpsMain segment={ops.segment} page={ops.page} />
-										</Suspense>
+										<OneWait at={path}>
+											<Suspense
+												fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}
+											>
+												<OpsMain segment={ops.segment} page={ops.page} />
+											</Suspense>
+										</OneWait>
 									</ErrorBoundary>
 								)
 								: (
@@ -533,7 +535,6 @@ export function App() {
 											composerAvailability={composerAvailability}
 											ignored={state.ignored}
 											mobile={mobile}
-											over={over}
 										/>
 										<ErrorBoundary part="member list" over={conv?.key}>
 											<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>

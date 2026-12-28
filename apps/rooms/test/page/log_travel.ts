@@ -10,16 +10,15 @@
 // A row on its way to its place can be drawn past the log's end. The reader
 // stays at the end through that, and through a line that lands while such a
 // row is still on its way. The last part holds both, with every move held at
-// its start so that the second line lands while the first is as far out as it
-// gets. A reader who then scrolls a little way up stays there when a line
-// lands. Back at the end, a draft that grows by lines moves the log up with
-// it, so the newest line stays clear of the field.
+// its start. A reader who then scrolls a little way up stays there when a line
+// lands, and the way back to the latest reaches it while lines still land.
+// Back at the end, a draft that grows by lines moves the log up with it, so
+// the newest line stays clear of the field.
 
 import type { Browser, Page } from "playwright";
 import { describePresence } from "../../lib/text/admission.ts";
 import { fail } from "../support/fail.ts";
 import { joinAs } from "../support/join.ts";
-import { NEAR_END } from "../../web/ui/panes/log_travel.tsx";
 import { awaitBubble, confirmTitleLeave, say } from "./harness.ts";
 
 const ROOM = "travel";
@@ -29,6 +28,11 @@ const AGAIN = "a line for a reader who wants motion back";
 const SHORT = "a short line first";
 const LAST = "a line after both tall ones";
 const AFTER = "a line for a reader who scrolled up a little";
+const OWN = "a line of my own from further up";
+const BELOW = "another line under a reader further up";
+const ON_THE_WAY = "a line that lands on the way back";
+/** A scroll of about one line of text. */
+const A_LITTLE = 20;
 /** A line that wraps taller than the room the composer leaves under the log,
  * and well short of a screen. */
 export function tall(what: string, parts = 20): string {
@@ -70,15 +74,18 @@ export async function holdMoves(tab: Page, held: boolean): Promise<void> {
 	}, held);
 }
 
-/** How far the log's region reports itself past where its reader is, once the page has
- * been told of every scroll so far. A reader at the end is at no distance from
- * it, so this is how far rows in motion are drawn past the end. */
+/** How far a reader is from the log's end, once the page has been told of
+ * every scroll so far. */
 async function pastEnd(tab: Page, who: string): Promise<number> {
 	const past = await tab.evaluate(async () => {
 		// A scroll is told to the page before the frame after it is drawn.
 		await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
 		const region = document.querySelector(".log-scroll");
-		return region == null ? null : region.scrollHeight - region.scrollTop - region.clientHeight;
+		// The glide back to the end moves the column's drawing, which counts in
+		// scrollHeight, so the column's own height is what says where it ends.
+		const column = region?.firstElementChild;
+		if (region == null || !(column instanceof HTMLElement)) return null;
+		return Math.abs(column.offsetHeight - region.clientHeight - region.scrollTop);
 	});
 	if (past == null) fail(`${who} has no log to read`);
 	return past;
@@ -162,9 +169,9 @@ async function presenceScroll(
 	await reading.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, 0));
 	await pinned.waitForFunction(() => {
 		const root = document.querySelector(".log-scroll")!;
-		return root.scrollHeight > root.clientHeight && root.scrollHeight - root.scrollTop - root.clientHeight <= 1;
+		return root.scrollHeight > root.clientHeight && root.scrollHeight - root.clientHeight - root.scrollTop <= 1;
 	});
-	await reading.waitForFunction(() => document.querySelector(".log-scroll")!.scrollTop === 0);
+	const readingAt = await reading.evaluate(() => document.querySelector("#log > *")!.getBoundingClientRect().top);
 
 	await confirmTitleLeave(second);
 	const updated = "#log .sys-line[data-presence-proof]";
@@ -176,10 +183,11 @@ async function presenceScroll(
 	if (after <= before) fail("the presence notice did not wrap when the second member left");
 	await pinned.waitForFunction(() => {
 		const root = document.querySelector(".log-scroll")!;
-		return root.scrollHeight - root.scrollTop - root.clientHeight <= 1;
+		return root.scrollHeight - root.clientHeight - root.scrollTop <= 1;
 	});
 	await reading.locator(updated).filter({ hasText: secondName }).waitFor({ timeout: 5_000 });
-	if (await reading.evaluate(() => document.querySelector(".log-scroll")!.scrollTop) !== 0) {
+	const stillAt = await reading.evaluate(() => document.querySelector("#log > *")!.getBoundingClientRect().top);
+	if (Math.abs(stillAt - readingAt) > 1) {
 		fail("a presence notice moved a reader who had scrolled up");
 	}
 }
@@ -227,12 +235,9 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		const wanted = await moves(calm);
 		if (wanted.rows === 0) fail(`a reader who wants motion again was started none: ${JSON.stringify(wanted)}`);
 
-		// A tall line joins its author's group, so the group grows by more than
-		// the room under the log and starts its move drawn past the log's end.
-		// The move is held there while a second tall line lands. A reader the
-		// page kept at the end is as far from the log's reported end after
-		// the second line as after the first, because the one group is still
-		// drawn where it was.
+		// A tall line joins its author's group, so the group starts its move
+		// drawn past the log's end. The move is held there while a second tall
+		// line lands. The reader is at the end through both.
 		await say(calm, SHORT);
 		await awaitBubble(moving, SHORT, "travel-moving");
 		await rowsAtRest(moving, "travel-moving");
@@ -240,17 +245,19 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		await say(calm, TALL);
 		await awaitBubble(moving, TALL, "travel-moving");
 		const first = await pastEnd(moving, "travel-moving");
-		if (first <= NEAR_END) {
-			fail(`the tall line drew its group ${first}px past the log's end, too little to hold anything`);
-		}
+		if (first > 1) fail(`a tall line on its way left its reader ${first}px from the end`);
+		// The line is still held where its move began, or the next one would
+		// land behind nothing.
+		const held = await moving.evaluate(() =>
+			[...document.querySelectorAll("#log > *")].filter((row) =>
+				row.getAnimations().some((move) => move.playState === "paused")
+			).length
+		);
+		if (held === 0) fail("a tall line landed with no row on its way");
 		await say(third, BEHIND);
 		await awaitBubble(moving, BEHIND, "travel-moving");
 		const second = await pastEnd(moving, "travel-moving");
-		if (Math.abs(second - first) > 2) {
-			fail(
-				`a line that landed behind a group drawn ${first}px past the log's end left its reader ${second}px from the end the log reports`,
-			);
-		}
+		if (second > 1) fail(`a line behind one still on its way left its reader ${second}px from the end`);
 		await holdMoves(moving, false);
 		await rowsAtRest(moving, "travel-moving");
 		await say(calm, LAST);
@@ -263,30 +270,43 @@ export async function run(browser: Browser, port: number): Promise<void> {
 
 		// A reader who scrolls a little way up has left the end, though still
 		// near it, and a line that lands leaves them where they scrolled to.
-		const left = await moving.evaluate(async (by) => {
-			const region = document.querySelector(".log-scroll");
-			if (region == null) return null;
-			region.scrollTop -= by;
-			await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-			return region.scrollTop;
-		}, NEAR_END / 4);
-		if (left == null) fail("travel-moving has no log to scroll");
+		const place = () =>
+			moving.evaluate(async () => {
+				await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+				return document.querySelector("#log > *")!.getBoundingClientRect().top;
+			});
+		await moving.evaluate((by) => document.querySelector(".log-scroll")!.scrollBy(0, -by), A_LITTLE);
+		const left = await place();
 		await say(calm, AFTER);
 		await awaitBubble(moving, AFTER, "travel-moving");
 		await rowsAtRest(moving, "travel-moving");
-		const stayed = await moving.evaluate(() => document.querySelector(".log-scroll")?.scrollTop ?? null);
-		if (stayed == null || Math.abs(stayed - left) > 1) {
-			fail(
-				`a reader who scrolled ${
-					NEAR_END / 4
-				}px up from the end was moved from ${left} to ${stayed} by a line landing`,
-			);
+		const stayed = await place();
+		if (Math.abs(stayed - left) > 1) {
+			fail(`a reader who scrolled ${A_LITTLE}px up was moved from ${left} to ${stayed} by a line landing`);
 		}
 
-		await moving.evaluate(() => {
-			const region = document.querySelector(".log-scroll");
-			if (region != null) region.scrollTop = region.scrollHeight;
-		});
+		// A line of the reader's own is always shown to them, so posting it from
+		// further up brings them to the end.
+		await say(moving, OWN);
+		await awaitBubble(moving, OWN, "travel-moving");
+		const own = await pastEnd(moving, "travel-moving");
+		if (own > 1) fail(`a reader who posted from further up was left ${own}px from their own line`);
+		await rowsAtRest(moving, "travel-moving");
+		await moving.evaluate((by) => document.querySelector(".log-scroll")!.scrollBy(0, -by), A_LITTLE);
+		await place();
+		await say(calm, BELOW);
+		await awaitBubble(moving, BELOW, "travel-moving");
+
+		// The way back is the end at once, so a line that lands on the way
+		// there leaves the reader at it.
+		await moving.locator("#jump").click();
+		await say(calm, ON_THE_WAY);
+		await awaitBubble(moving, ON_THE_WAY, "travel-moving");
+		const back = await pastEnd(moving, "travel-moving");
+		if (back > 1) fail(`the way back to the latest stopped ${back}px short of it`);
+		await rowsAtRest(moving, "travel-moving");
+		// The glide back draws the whole column on its way to the end.
+		await moving.waitForFunction(() => document.querySelector("#log")!.getAnimations().length === 0);
 		await moving.locator("#line").click();
 		for (let lines = 0; lines <= 6; lines++) {
 			if (lines > 0) await moving.keyboard.press("Shift+Enter");

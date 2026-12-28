@@ -21,7 +21,7 @@
 import { Link, useNavigate } from "react-router";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
-import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
+import { filterCount, railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLeavePage, usePageHolds } from "../commitment.tsx";
@@ -46,18 +46,9 @@ import { DirectMessages } from "../sidebar/dms.tsx";
 import { JoinRefusal } from "../sidebar/JoinRefusal.tsx";
 import { YourRooms } from "../sidebar/rooms.tsx";
 import { useRailSelectionMotion } from "../sidebar/selection_motion.ts";
-import { RailFilter } from "../sidebar/Filter.tsx";
-import {
-	askedNothing,
-	dirRow,
-	dmRow,
-	type FilterAnswers,
-	inviteRow,
-	railCriteria,
-	type RailRow,
-	roomRow,
-	rowShows,
-} from "../sidebar/filter.ts";
+import { ListFilter } from "../ListFilter.tsx";
+import { askedNothing, type FilterAnswers, rowShows } from "../list_filter.ts";
+import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from "../sidebar/filter.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../DirectoryPicks.tsx";
 import { Wordmark } from "../icons.tsx";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
@@ -407,13 +398,13 @@ function SidebarPane(
 						listId="roomList"
 						field={roomField}
 						heading={(title, head) => (
-							<RailFilter
+							<ListFilter
+								id="railFilter"
 								title={title}
 								anchor={head}
 								criteria={criteria}
 								answers={filter}
-								shown={shown}
-								total={railRows.length}
+								count={filterCount(shown, railRows.length)}
 								onAnswers={setFilter}
 							/>
 						)}

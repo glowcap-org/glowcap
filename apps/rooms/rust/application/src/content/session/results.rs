@@ -55,7 +55,7 @@ pub struct Stewardship {
 	pub name: Name,
 	pub label: Field,
 	pub visibility: Visibility,
-	pub generation: SafeInteger,
+	pub version: Name,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

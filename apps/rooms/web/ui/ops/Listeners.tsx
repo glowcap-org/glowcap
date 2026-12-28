@@ -19,13 +19,15 @@ import { useRef, useState } from "react";
 import {
 	listenerAbout,
 	listenerCopyLocator,
+	listenerDownRefused,
 	listenerKnobLabel,
 	listenerPortRefused,
 	listenerServing,
 	listenersLead,
 	listenerSwitchLabel,
+	listenerUpRefused,
 	opsListenerServingThisPage,
-} from "../../../lib/text/ops.ts";
+} from "../../../lib/text/listeners.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { CopyField } from "../Copy.tsx";
 import { Field } from "../Field.tsx";
@@ -34,8 +36,8 @@ import { Switch } from "../Switch.tsx";
 import { identifierField } from "../field.ts";
 import { useFocusHeir } from "../focus_heir.ts";
 import type { ListenerRow } from "../../../lib/room/client.ts";
+import { standingParts } from "../standing_parts.ts";
 import { OpsHead } from "./Head.tsx";
-import { listenerDownRefused, listenerUpRefused } from "../../../lib/text/controls.ts";
 import { useFormSave } from "../form_save.ts";
 import { Input } from "../Input.tsx";
 import { useChangeGroup } from "../commitment.tsx";
@@ -61,7 +63,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 	// one render before the modal follows.
 	if (rows === null) return null;
 	return (
-		<div className="ops-pane">
+		<div className="ops-pane" ref={standingParts}>
 			<OpsHead cap="listeners">{listenersLead}</OpsHead>
 			<ul id="listenersList" className="entries ops-tiles">
 				{rows.map((row) => <Listener key={row.transport} row={row} />)}

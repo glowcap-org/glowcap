@@ -53,6 +53,9 @@ export interface DirView {
 	address: string;
 	liveRooms: LiveRooms;
 	dmablePeers: ReadonlyMap<string, DirectoryMember>;
+	/** Whether `liveRooms` and `dmablePeers` hold every row the directory has. A
+	 * crowded one lists as many as fit. */
+	listsAll: boolean;
 	/** The exact nickname this workspace will ask for on reconstruction. */
 	requestedNick: string;
 	/** Whether the directory grants `requestedNick` exactly or a free name
@@ -72,6 +75,17 @@ export interface DirView {
 	transport: string;
 	dmUnreachable: string;
 	standing: string | null;
+}
+
+/** Whether the person a direct conversation was opened with is still on `dir`.
+ * A directory registers every connection afresh, so once one has left it never
+ * comes back, and the same name later is somebody else. A connected directory
+ * lists this tab too, so no rows at all means the list has not been read, and
+ * one that leaves rows out may have left out this person. */
+export function directPeer(dir: DirView | undefined, name: string, registration: string): "here" | "left" | "unknown" {
+	if (dir == null) return "unknown";
+	if (dir.dmablePeers.get(name.toLowerCase())?.registrationId === registration) return "here";
+	return dir.session === "connected" && dir.listsAll && dir.dmablePeers.size > 0 ? "left" : "unknown";
 }
 
 export type SessionPhase = "connecting" | "connected" | "disconnected" | "reconnecting";

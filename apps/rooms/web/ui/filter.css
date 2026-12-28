@@ -1,6 +1,6 @@
-/* ── How much of the rail you are looking at ──────────────────────────────
-   The rooms heading, which is also what opens the rail's questions, and the
-   panel it opens.
+/* ── How much of a list you are looking at ────────────────────────────────
+   A list's heading, which is also what opens the questions that narrow it, and
+   the panel it opens.
 
    The control is the heading and nothing more: the funnel, the words the
    section is called, and the count once something is hidden. A line of its own
@@ -11,7 +11,7 @@
    question, each given the same room as the one above it, because the
    questions are peers and a panel that gave one of them the width and the
    others a corner would be answering a different question than the one asked. */
-.rail-filter {
+.list-filter {
 	min-width: 0;
 }
 /* The label's own type, taken from the heading it stands in rather than
@@ -31,7 +31,7 @@
    sigil, so following the rule in both places would have set the two headings
    at two different indents. They are a pair in one column and a reader compares
    them to each other before comparing either to the rows beneath it. */
-.rail-filter-head {
+.list-filter-head {
 	all: unset;
 	box-sizing: border-box;
 	display: flex;
@@ -45,16 +45,16 @@
 	cursor: pointer;
 	transition: background-color var(--motion-state) ease, color var(--motion-state) ease;
 }
-.rail-filter-head .icon-svg {
+.list-filter-head .icon-svg {
 	flex: none;
 }
-.rail-filter-title {
+.list-filter-title {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-/* How much of the rail is on screen, said on the heading once something is
+/* How much of the list is on screen, said on the heading once something is
    hidden and absent while nothing is. It is the one thing on this line that is
    not the section's name, so it takes the teal the rest of the page gives to a
    fact about a state rather than to the state itself.
@@ -64,7 +64,7 @@
    spent to say one thing. Nothing is riding on the colour either: the words
    read "2 of 4", so a reader who cannot tell teal from the ink around it still
    has the whole fact. */
-.rail-filter-count {
+.list-filter-count {
 	flex: none;
 	letter-spacing: 0;
 	text-transform: none;
@@ -72,12 +72,12 @@
 	color: var(--teal-ink);
 }
 @media (hover: hover) {
-	.rail-filter-head:hover {
+	.list-filter-head:hover {
 		background: var(--hover);
 		color: var(--ink);
 	}
 }
-.rail-filter-head:active {
+.list-filter-head:active {
 	background: var(--hover);
 	color: var(--ink);
 }
@@ -87,7 +87,7 @@
    taller for it, so the "+" beside it does not move and the two rails' headings
    stay level. */
 @media (hover: none) {
-	.rail-filter-head {
+	.list-filter-head {
 		padding-block: 8px;
 		margin-block: -8px;
 	}
@@ -95,7 +95,7 @@
 /* It rises over the rows it covers, so it floats the way the page's other
    menus float, and it is as wide as the section it hangs from rather than as
    the words that opened it. The edges below are measured against the section
-   head, which `Filter.tsx` hands the menu layer as its anchor: measured
+   head, which `ListFilter.tsx` hands the menu layer as its anchor: measured
    against the heading, as every other menu is measured against its control,
    the panel came out the width of "Your rooms" and cut every answer short.
 
@@ -128,6 +128,8 @@
 	top: calc(100% + 2px);
 	left: 0;
 	right: 0;
+	/* Hung from words alone, it is as wide as its questions need. */
+	min-width: 220px;
 	z-index: 8;
 	display: flex;
 	flex-direction: column;
@@ -137,6 +139,12 @@
 	border-radius: var(--radius-well);
 	padding: 8px;
 	box-shadow: var(--shadow);
+}
+/* A finger takes a taller row than a pointer. */
+@media (hover: none) {
+	.filter-panel {
+		--filter-row-h: var(--hit);
+	}
 }
 /* One question. A grid rather than a flow, so a question whose answers wrap
    onto a second line keeps its label where every other question's label is. */
@@ -250,6 +258,14 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+/* The wait stands at the row's end, where nothing makes room for it. */
+.filter-wait {
+	margin-inline-start: auto;
+}
+.filter-refused {
+	margin: 0;
+	color: var(--danger);
 }
 .filter-none {
 	font-size: var(--filter-answer);

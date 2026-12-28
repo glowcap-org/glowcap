@@ -19,7 +19,7 @@ import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { historyKeptBy, historyKeptByOff } from "../../lib/text/session_settings.ts";
 import { historyReadAgain, historyTitle, sessionSettingsLocation } from "../../lib/text/session_places.ts";
-import { historyPeerUnavailable } from "../../lib/text/settings_panels.ts";
+import { historyPeerUnavailable } from "../../lib/text/holdings.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 
 for (

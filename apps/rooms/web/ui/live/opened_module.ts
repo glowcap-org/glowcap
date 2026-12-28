@@ -15,7 +15,7 @@ type OpenedModule = Awaited<ReturnType<typeof loadLiveOpened>>;
 
 let loaded: OpenedModule | null = null;
 
-export async function loadOpened(): Promise<OpenedModule> {
+async function loadOpened(): Promise<OpenedModule> {
 	return loaded ??= await loadLiveOpened();
 }
 

@@ -14,8 +14,12 @@ import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
 import type { DirView } from "../../web/ui/directory.ts";
-import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import { referencesSweepSubject } from "../../lib/text/ops.ts";
+import {
+	operatorLinkRemove,
+	operatorLinkRemoveEffect,
+	operatorRevokeAsk,
+	referencesRetiring,
+} from "../../lib/text/operator.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { Deployment } from "../../web/ui/ops/Deployment.tsx";
@@ -42,6 +46,7 @@ import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import deploymentReview from "../operator/deployment.json" with { type: "json" };
 import { fakeHandle } from "../support/managed_link.ts";
 import { managedRoom } from "./notices_card.tsx";
+import { Choosing } from "./operator_choice.tsx";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 export type LateControl =
@@ -65,7 +70,8 @@ export type LateControl =
 	| "search"
 	| "bridgeRead"
 	| "sweep"
-	| "question";
+	| "question"
+	| "choice";
 
 type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
 
@@ -226,7 +232,9 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	});
 	return (
 		<RoomsSessionProvider value={session}>
-			<Surface shown={!covered}>{open && <Deployment selection={looks ? null : selection} />}</Surface>
+			<Surface shown={!covered}>
+				{open && <Deployment link="directory" selection={looks ? null : selection} />}
+			</Surface>
 			<button type="button" id="deploymentCover" onClick={() => setCovered((held) => !held)}>Cover</button>
 			<button type="button" id="deploymentLeave" onClick={() => setOpen((shown) => !shown)}>Leave</button>
 			<button type="button" id="deploymentFail" onClick={() => void (failing.current = !failing.current)}>
@@ -290,7 +298,7 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 			operatorActivity: createOperatorActivity(),
 			searchOperator: (_selection, search) =>
 				ask().then(() => {
-					setHeld(search);
+					setHeld(search ?? "");
 					return "";
 				}, (error: Error) => error.message),
 		})
@@ -303,7 +311,6 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 				<OperatorSearch
 					selection="first"
 					search={held}
-					referenceKind={null}
 					lists={lists}
 					onSettled={noop}
 				/>
@@ -317,13 +324,11 @@ function Sweep({ ask }: { ask: () => Promise<void> }) {
 	const [session] = useState(() =>
 		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
 			operatorActivity: createOperatorActivity(),
-			prepareOperatorSweep: () => ({
-				search: "old",
-				referenceKind: null,
-				retireBatch: () =>
-					ask().then(() => ({ retired: 100, remaining: 500, refused: "" }), (error: Error) => error.message),
+			operatorReach: {
+				hold: () => () => ask().then(() => ({ retired: 100, remaining: 500, refused: "" })),
+				selection: () => "first",
 				refresh: () => Promise.resolve(),
-			}),
+			},
 		})
 	);
 	return (
@@ -331,15 +336,13 @@ function Sweep({ ask }: { ask: () => Promise<void> }) {
 			<OperatorActivityProvider>
 				<OperatorSweep
 					category="references"
-					act="Release"
-					past="Released"
-					subject={referencesSweepSubject}
-					effect=""
+					words={referencesRetiring}
 					inventory={fakeHandle<RoomsOperatorState>({
 						selection: "first",
 						search: "old",
-						referenceKind: null,
+						filter: "",
 						totals: { ...fakeHandle<RoomsOperatorState["totals"]>({}), references: 600 },
+						next: { ...fakeHandle<RoomsOperatorState["next"]>({}), references: "more" },
 					})}
 					scopeReady
 				/>
@@ -468,6 +471,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 		bridgeRead: () => <BridgeRead ask={ask} />,
 		sweep: () => <Sweep ask={ask} />,
 		question: () => <Question ask={ask} />,
+		choice: () => <Choosing ask={ask} />,
 	};
 	return (
 		<MemoryRouter>

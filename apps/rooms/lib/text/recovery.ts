@@ -8,6 +8,7 @@ export function recoveryTitle(count: number): string {
 	return count === 1 ? "Unfinished change" : "Unfinished changes";
 }
 
+export const recoveryReading = "Reading…";
 export function recoveryLead(count: number): string {
 	if (count === 0) return "There are no unfinished changes to review.";
 	return count === 1

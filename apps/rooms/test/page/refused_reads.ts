@@ -3,7 +3,7 @@
 // page was left says in a notice how far it got.
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
-import { operatorCountsMatching, referencesSweepSubject, sweepLeft, sweepRefused } from "../../lib/text/ops.ts";
+import { operatorSearchMatching, referencesRetiring, sweepLeft } from "../../lib/text/operator.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 
@@ -34,7 +34,7 @@ export async function refusedReads(
 	await searching.waitFor().catch(() => fail("Try again did not ask a refused search again"));
 	if (!await field.evaluate((at) => at === document.activeElement)) fail("asking again dropped the keyboard");
 	await land();
-	await page.locator("#operatorSearchSaid", { hasText: operatorCountsMatching("alice") }).waitFor()
+	await page.locator("#operatorSearchSaid", { hasText: operatorSearchMatching("alice") }).waitFor()
 		.catch(() => fail("a search asked again did not search for what the field says"));
 	if (await why.count() > 0) fail("a search that answered kept its old refusal");
 	await show({ late: null });
@@ -65,9 +65,7 @@ export async function refusedReads(
 		await page.click("#operatorSweepGo-references");
 		await show({ late: null });
 		await (refused ? refuse() : land());
-		const said = refused
-			? sweepRefused(WHY, "Released", 0, referencesSweepSubject)
-			: sweepLeft("Released", 100, referencesSweepSubject, 500);
+		const said = refused ? WHY : sweepLeft(referencesRetiring, 100, 500);
 		await page.locator(".toast-text", { hasText: said }).waitFor()
 			.catch(() => fail(`a sweep whose page was left did not say "${said}"`));
 	}

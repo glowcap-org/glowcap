@@ -380,7 +380,7 @@
    The card grows with its lines, as a turn's record does, until the screen
    holds no more and they scroll. The rows take the dialog's edge, where its
    composer stands too, as the log's rows and field share theirs. */
-.live-scroll:has(> .thread-log) {
+.record-body:has(> .thread-log) {
 	display: flex;
 	flex-direction: column;
 }
@@ -437,7 +437,7 @@
    composer.css): the region keeps the composer's clear at its end, the band
    reaches up over it, and the lines pass under the composer's own fade. So the
    last line rests as far above the field here as it does in the main chat. */
-.live-scroll:has(+ .scroll-foot > .live-compose) {
+.live-scroll:has(+ .scroll-foot > .live-compose) > .record-body {
 	padding-bottom: var(--composer-clear);
 }
 .live-scroll + .scroll-foot:has(> .live-compose) {

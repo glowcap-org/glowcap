@@ -115,8 +115,17 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	// never to Settings.
 	await tab.click("#settingsClose");
 	await tab.waitForSelector("#settingsTitle", { state: "hidden" });
+	// One dropped download costs the page nothing a second one brings back:
+	// the way between panes arrives with the page itself.
+	let dropped = 0;
+	const opsPage = /\/OpsPage-[\w-]+\.js$/;
+	await tab.route(opsPage, (route) => dropped++ === 0 ? route.abort() : route.continue());
 	await tab.goto(new URL("/ops/nope", tab.url()).href);
+	await tab.locator("#opsNotFound, .crash button").first().waitFor();
+	if (await tab.locator(".crash button").count() > 0) await tab.click(".crash button");
 	await tab.waitForSelector("#opsNotFound");
+	if (dropped < 2) fail("the dropped Operations download was never asked for again");
+	await tab.unroute(opsPage);
 	if (!(await tab.url()).endsWith("/ops/nope")) {
 		fail("an unknown pane address was silently rewritten instead of answered");
 	}

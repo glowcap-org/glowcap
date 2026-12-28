@@ -141,13 +141,27 @@ pub(in crate::server) fn submit_forget(
 	prepare: impl FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
 	retire: impl FnOnce(&mut State, &RoomKey) + 'static,
 ) -> Outcome {
-	submit_turn(seat, verb, {
-		let prepare = prepare_forget(history, prepare, retire);
-		move |state, _| prepare(state)
-	})
+	let prepare = forgetting(history, prepare, retire);
+	submit_turn(seat, verb, move |state, _| prepare(state))
 }
 
-fn prepare_forget(
+/// `submit_forget` for a command the operations worker has admitted, which
+/// may wait for its place in the queue and hears the outcome itself.
+pub(in crate::server) fn request_forget<P, R>(
+	state: &State,
+	verb: &'static str,
+	history: history::Reserved,
+	prepare: P,
+	retire: R,
+) -> impl std::future::Future<Output = Outcome> + 'static + use<P, R>
+where
+	P: FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
+	R: FnOnce(&mut State, &RoomKey) + 'static,
+{
+	request_prepared(state, verb, forgetting(history, prepare, retire))
+}
+
+fn forgetting(
 	history: history::Reserved,
 	prepare: impl FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
 	retire: impl FnOnce(&mut State, &RoomKey) + 'static,
@@ -163,20 +177,6 @@ fn prepare_forget(
 			},
 		})
 	})
-}
-
-pub(in crate::server) fn request_forget<P, R>(
-	state: &State,
-	verb: &'static str,
-	history: history::Reserved,
-	prepare: P,
-	retire: R,
-) -> impl std::future::Future<Output = Outcome> + 'static + use<P, R>
-where
-	P: FnOnce(&State) -> Result<(Option<Authority>, RoomKey), String> + 'static,
-	R: FnOnce(&mut State, &RoomKey) + 'static,
-{
-	request_prepared(state, verb, prepare_forget(history, prepare, retire))
 }
 
 fn submit_turn(

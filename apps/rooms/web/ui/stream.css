@@ -24,7 +24,7 @@
 	background: color-mix(in srgb, var(--teal) 23%, transparent);
 }
 /* A room row carries one trailing mark, so the leave mark can take its place. A
-   direct row carries several (presence, the lock or a closed label, unread)
+   direct row carries several (the lock or a state badge, unread)
    and dropping the leave mark on top of them drew the two over each other. They
    hang off one group element and step aside together, which is the same gesture
    the room row makes and leaves one mark where there were several. The group is
@@ -82,20 +82,12 @@
    row is left out here and does not say the milder of the two states on top
    of the truer one. The line through the name is what tells that one. The
    open conversation is left out too: it is the one being read. */
-#dmList li.off:not(.closed, .here) .avatar-chip {
+#dmList li.off:not(.ended, .here) .avatar-chip {
 	opacity: .55;
 }
-#dmList li.closed .rname {
+#dmList li.ended .rname {
 	text-decoration: line-through;
 	text-decoration-color: color-mix(in srgb, var(--ink-soft) 60%, transparent);
-}
-#dmList .closed-mark {
-	flex: none;
-	padding-inline: var(--gap-line);
-	font-size: var(--type-fine);
-	letter-spacing: .04em;
-	text-transform: uppercase;
-	color: var(--ink-soft);
 }
 
 /* A direct line to a member the room says is reachable, marked with two
@@ -144,7 +136,7 @@
 .provenance .lock {
 	font-size: var(--type-caption);
 }
-/* When the peer is offline there is no live direct line, so drop the lock and
+/* When the peer is offline or the conversation closed there is no live direct line, so drop the lock and
    mute the chip rather than imply a secure connection that is not there. */
 .provenance.offline {
 	color: var(--ink-soft);
@@ -296,8 +288,7 @@
 	.topbar {
 		--topbar-gap: var(--gap-row);
 		/* Height comes from `--header-total`, which this query already grew. */
-		padding: calc(10px + var(--accent-line) + env(safe-area-inset-top)) calc(var(--rail-pad) +
-			var(--row-pad)) 10px;
+		padding: calc(10px + var(--accent-line) + env(safe-area-inset-top)) var(--page-gutter) 10px;
 	}
 	.app .topbar .rail-toggle-space {
 		inline-size: calc(var(--rail-toggle-size) + var(--topbar-gap) + 2px);

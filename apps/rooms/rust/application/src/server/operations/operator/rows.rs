@@ -5,13 +5,14 @@ use alloc::{string::String, vec, vec::Vec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-	/// `[name, label, visibility, generation, issued, steward|null]`.
+	/// `[name, label, visibility, version, steward|null, manager|null, bridged, members]`.
 	Stewardship(StewardshipRow),
-	/// `[name, label, visibility]`.
+	/// `[name, label, visibility, version]`.
 	Link {
 		name: String,
 		label: String,
 		visibility: Visibility,
+		version: String,
 	},
 	/// `[nick, sessionId, you]`.
 	Registration { nick: String, session: String, you: bool },
@@ -34,7 +35,7 @@ pub enum Row {
 		members: Vec<(String, String, String)>,
 		members_more: bool,
 	},
-	/// `[id, kind, owner, room, member, detail]`.
+	/// `[id, kind, owner, room, member, detail, you]`.
 	Reference {
 		id: String,
 		kind: super::ReferenceKind,
@@ -42,6 +43,8 @@ pub enum Row {
 		room: String,
 		member: String,
 		detail: String,
+		/// The caller's own registration, which it cannot release.
+		you: bool,
 	},
 	/// `[source, reason, count]`.
 	Trouble { source: String, reason: String, count: u64 },
@@ -76,7 +79,13 @@ pub fn wire<W: BuildArguments>(row: &Row) -> W::Value {
 			name,
 			label,
 			visibility,
-		} => W::list(vec![W::text(name), W::text(label), W::text(visibility.name())]),
+			version,
+		} => W::list(vec![
+			W::text(name),
+			W::text(label),
+			W::text(visibility.name()),
+			W::text(version),
+		]),
 		Row::Registration { nick, session, you } => W::list(vec![W::text(nick), W::text(session), W::boolean(*you)]),
 		Row::Session {
 			id,
@@ -118,6 +127,7 @@ pub fn wire<W: BuildArguments>(row: &Row) -> W::Value {
 			room,
 			member,
 			detail,
+			you,
 		} => W::list(vec![
 			W::text(id),
 			W::text(kind.name()),
@@ -125,6 +135,7 @@ pub fn wire<W: BuildArguments>(row: &Row) -> W::Value {
 			W::text(room),
 			W::text(member),
 			W::text(detail),
+			W::boolean(*you),
 		]),
 		Row::Trouble { source, reason, count } => W::list(vec![W::text(source), W::text(reason), W::integer(*count)]),
 	}
@@ -135,7 +146,7 @@ pub fn wire_stewardship<W: BuildArguments>(row: &StewardshipRow) -> W::Value {
 		W::text(&row.name),
 		W::text(&row.label),
 		W::text(row.visibility.name()),
-		W::integer(row.generation),
+		W::text(&row.version),
 		match &row.steward {
 			Some(steward) => W::text(steward),
 			None => W::null(),
@@ -145,6 +156,7 @@ pub fn wire_stewardship<W: BuildArguments>(row: &StewardshipRow) -> W::Value {
 			None => W::null(),
 		},
 		W::boolean(row.bridged),
+		W::integer(row.members),
 	])
 }
 

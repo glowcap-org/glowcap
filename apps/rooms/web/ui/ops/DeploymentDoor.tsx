@@ -1,25 +1,24 @@
 // The way from the directory pane to the Deployment page, with how the
-// deployment stands. Either link to the directory opens it.
-import { deploymentLead } from "../../../lib/text/deployment.ts";
+// deployment stands, once that is known. Either link to the directory opens it.
+import { deploymentLead } from "../../../lib/text/ops.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import { loadDeployment } from "../chunks.ts";
-import { DeploymentStanding } from "./deployment/Standing.tsx";
+import { loadDeploymentStanding, useArrived } from "../chunks.ts";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { OpsDoor } from "./Subpage.tsx";
 
-export function DeploymentDoor({ cap, selection }: {
+export function DeploymentDoor({ cap, link }: {
 	cap: OperationsCapability;
-	/** The operator selection that can act there, or null to look only. */
-	selection: string | null;
+	/** The directory link the report is read through. */
+	link: string | null;
 }) {
+	const now = useArrived(loadDeploymentStanding);
 	return (
 		<OpsDoor
 			pane={paneForCap(cap)}
 			page={DEPLOYMENT_PAGE}
 			icon="wrench"
 			lead={deploymentLead}
-			standing={<DeploymentStanding selection={selection} />}
-			load={loadDeployment}
+			standing={now && <now.DeploymentStanding link={link} />}
 		/>
 	);
 }

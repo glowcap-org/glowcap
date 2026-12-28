@@ -175,6 +175,32 @@ export const COMMAND_EFFECT_OPS = [
 	"kick",
 ] as const;
 export type CommandEffectOp = (typeof COMMAND_EFFECT_OPS)[number];
+export const OPERATOR_VISIBILITIES = [
+	"listed",
+	"private",
+] as const;
+export const OPERATOR_ROOM_KINDS = [
+	"local",
+	"private",
+	"peered",
+	"pending-peered",
+	"irc",
+] as const;
+export const OPERATOR_OCCUPANCY = [
+	"empty",
+	"occupied",
+	"uncounted",
+] as const;
+export const OPERATOR_REFERENCE_KINDS = [
+	"membership",
+	"foreign-room",
+	"pending-peering",
+	"registration",
+	"offered-inbox",
+	"signaling",
+	"signal-exchange",
+] as const;
+export const OPERATOR_ONLY_EMPTY = "empty";
 export const TRANSCRIPT_KIND = "transcript";
 export const TRANSCRIPT_STOP_VERB = "stop";
 export const TRANSCRIPT_ANSWER_VERB = "answer";

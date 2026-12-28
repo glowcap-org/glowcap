@@ -3,15 +3,13 @@ import { useLayoutEffect, useState } from "react";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { Said } from "../Said.tsx";
 import { failureSaid, refusalText } from "../../../lib/text/failure.ts";
+import { savedWorkspaceOptions, savedWorkspaceTitle, separateWorkspace } from "../../../lib/text/session.ts";
 import {
 	resumeWorkspace,
 	savedWorkspaceHint,
-	savedWorkspaceOptions,
 	savedWorkspacesHint,
-	savedWorkspaceTitle,
 	selectedWorkspaceRemoved,
-	separateWorkspace,
-} from "../../../lib/text/session.ts";
+} from "../../../lib/text/workspaces.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
 import { chooseWorkspace, lastWorkspace } from "../workspace_choice.ts";

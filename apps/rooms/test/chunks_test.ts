@@ -2,7 +2,7 @@
 // tries again, and one that arrived is fetched once.
 
 import { assert, assertEquals } from "./assert.ts";
-import { forgetFailedLoads, kept, lostLoad } from "../web/ui/chunks.ts";
+import { forgetFailedLoads, kept, lostLoad, prefetch } from "../web/ui/chunks.ts";
 
 Deno.test("a failed load stays the answer until it is forgotten, then is asked for again", async () => {
 	let asked = 0;
@@ -23,5 +23,21 @@ Deno.test("a failed load stays the answer until it is forgotten, then is asked f
 	assertEquals(part.landed(), "part");
 	forgetFailedLoads();
 	assertEquals(await part(), "part", "a load that arrived is kept");
+	assertEquals(asked, 2);
+});
+
+Deno.test("a prefetch and the part it is for share one load, and a failed prefetch leaves the part to ask again", async () => {
+	let asked = 0;
+	const part = kept(() => {
+		asked += 1;
+		return asked === 1 ? Promise.reject(new TypeError("offline")) : Promise.resolve("part");
+	});
+	prefetch(part);
+	const early = part();
+	await early.catch(() => {});
+	await Promise.resolve();
+	assertEquals(await part(), "part");
+	prefetch(part);
+	assertEquals(await part(), "part");
 	assertEquals(asked, 2);
 });

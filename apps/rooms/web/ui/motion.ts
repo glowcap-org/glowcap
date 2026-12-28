@@ -17,6 +17,12 @@ export function still(): boolean {
 	return lessMotion() || globalThis.document?.hidden === true;
 }
 
+/** Whether its reader can hardly see `layer` yet. An opening card only rises,
+ * so what it holds takes its place and size at once. */
+export function hardlyShown(layer: Element | null | undefined): boolean {
+	return layer != null && Number(getComputedStyle(layer).opacity) < .5;
+}
+
 /** Something already on the page going to where the page now puts it. */
 export const TRAVEL = { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" } as const;
 

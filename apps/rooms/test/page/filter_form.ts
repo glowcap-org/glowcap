@@ -38,12 +38,12 @@ export async function run(
 	// it. Pressed on its words, which is where a reader aims when the target is
 	// a line of text: a control that only answered on its glyph would look like
 	// this one and be a fifteen-pixel target in a rail two hundred wide.
-	await tab.click("#railFilter .rail-filter-title");
+	await tab.click("#railFilter .list-filter-title");
 	await tab.waitForSelector("#railFilterPanel", { timeout: 5_000 })
 		.catch(() => fail("pressing the words of the rooms heading opened no questions"));
 	const opener = await tab.evaluate(() => {
 		const head = document.getElementById("railFilter");
-		const title = head?.querySelector(".rail-filter-title");
+		const title = head?.querySelector(".list-filter-title");
 		const list = document.getElementById("dmList")?.closest(".section")?.querySelector(".section-head");
 		if (head == null || title == null || list == null) return null;
 		const box = head.getBoundingClientRect(), words = title.getBoundingClientRect();
@@ -57,9 +57,9 @@ export async function run(
 			// filters that have to agree. Its own "+" is a button and stays one,
 			// so what is asked is whether the words of that heading open
 			// anything, not whether its line carries a control at all.
-			otherHeadIsPlain: list.querySelector(".rail-filter") === null &&
+			otherHeadIsPlain: list.querySelector(".list-filter") == null &&
 				list.querySelector(":scope > span") !== null,
-			controls: document.querySelectorAll(".rail-filter").length,
+			controls: document.querySelectorAll(".list-filter").length,
 		};
 	});
 	if (opener === null) fail("the rail has no rooms heading, or no direct-message heading beside it");
@@ -253,7 +253,7 @@ export async function run(
 			// On the heading rather than in the panel, and only drawn once
 			// something is hidden. This block has an answer turned off, so this
 			// is the one place in the run where it can be read at all.
-			["how much of the rail is on screen", "#railFilter .rail-filter-count"],
+			["how much of the rail is on screen", "#railFilter .list-filter-count"],
 			// The way out of every answer, drawn as one more row and readable only
 			// while there is something to come out of. This block has an answer
 			// turned off, so it is live here and nowhere else in the run. Its word

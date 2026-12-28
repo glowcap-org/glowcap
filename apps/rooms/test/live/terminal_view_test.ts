@@ -115,7 +115,9 @@ Deno.test("an opened command shows its rows as its terminal draws them", () => {
 	// The record's one region scrolls both ways, so a row wider than the card
 	// scrolls without a pointer.
 	ok(
-		html.includes(`tabindex="0" role="region" aria-label="${liveTerminalOutput}"><pre class="live-terminal"`),
+		html.includes(
+			`tabindex="0" role="region" aria-label="${liveTerminalOutput}"><div class="record-body"><pre class="live-terminal"`,
+		),
 		html,
 	);
 	ok(html.includes("test result: "), html);

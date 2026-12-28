@@ -58,7 +58,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: var(--gap-tight);
-	min-height: var(--hit);
+	position: relative;
 	font-size: var(--type-caption);
 	font-weight: 700;
 	text-decoration: none;

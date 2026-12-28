@@ -29,19 +29,17 @@ import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
 import { useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { onOperations } from "../ops/address.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { memberStanding } from "../../../lib/text/conversation.ts";
-import { directoryLeaveKeep } from "../../../lib/text/conversation.ts";
-import { roomAboutTab, roomBridgeDefault, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
 import {
 	leaveDmAsk,
 	leaveDmCommit,
 	leaveDmSay,
-	leaveDropsUnsent,
 	leavePrivateRoomSay,
 	leaveRoomAsk,
 	leaveRoomCommit,
 	leaveRoomSay,
-} from "../../../lib/text/conversation.ts";
+} from "../../../lib/text/conversation_card.ts";
+import { directoryLeaveKeep, leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
+import { roomAboutTab, roomBridgeDefault, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
 
 function leaveAsk(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmAsk : leaveRoomAsk;
@@ -145,9 +143,10 @@ function RoomCardBody(
 		: undefined;
 	const tabs: TabFace<RoomPane>[] = [
 		ABOUT_TAB,
-		...(ownSeat !== undefined ? [bridgeTab(conv.bridge?.badge ?? roomBridgeDefault)] : []),
 		...(canInteract ? [CAPABILITIES_TAB] : []),
 		...(canInteract && canModerate ? [MODERATION_TAB] : []),
+		// Last, because it waits for the roster and would push the others over.
+		...(ownSeat != null ? [bridgeTab(conv.bridge?.badge ?? roomBridgeDefault)] : []),
 	];
 	const pane = !canInteract
 		? "about"

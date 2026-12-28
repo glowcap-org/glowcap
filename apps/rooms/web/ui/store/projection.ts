@@ -26,7 +26,6 @@ import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
 import type { DirId, DirView } from "../directory.ts";
 import type {
 	IrcGatewayState,
-	OperatorForgetReceipt,
 	OpsHeld,
 	PeeringState,
 	RoomsOperatorState,
@@ -43,12 +42,6 @@ import type { ToastNotice } from "../toast.ts";
 // decides which layout's field a control writes.
 const mobileQuery = matchMedia("(max-width: 820px)");
 
-/** Whether the page is laid out for a phone now. The state's `mobile` says
- * the same once the page has drawn the change. */
-export function phoneLayout(): boolean {
-	return mobileQuery.matches;
-}
-
 /** How a browser's registration at its Rooms server's relay stands. */
 export type RelayReach = "connecting" | "reached" | { away: string };
 /** Whether the registration closed, as opposed to open or still opening. */
@@ -63,10 +56,12 @@ export interface RoomsServerView {
 	readonly base: string;
 	/** Whether this device chose it, else the page came from it. */
 	readonly chosen: boolean;
-	/** The directory it hosts, which a blank address names, or null while none
-	 * is known: it is read when the page opens and again when the server is
-	 * first reached. */
+	/** The directory it hosts, which a blank address names. It is read when the
+	 * page opens and again when the server is first reached. */
 	readonly directory: string | null;
+	/** How the last read of the directory ended. A server that answered with no
+	 * directory hosts none. Missing until a read has ended. */
+	readonly directoryRead?: "answered" | "failed";
 }
 
 /** A conversation's unsent composer: what is typed, and what is attached.
@@ -125,6 +120,8 @@ export interface State {
 	activeKey: string | null;
 	/** The destination being acquired by the current navigation gesture. */
 	navigationTarget: import("../session/managed/openings.ts").AcquisitionTarget | null;
+	/** The openings under way, a reconnect under its direct conversation's key. */
+	opening: ReadonlyMap<string | null, unknown>;
 	/** Every conversation this tab has open, keyed as `makeConv` describes.
 	 *
 	 * This is also the answer to which rooms we are in. A room conversation is
@@ -277,7 +274,6 @@ export interface State {
 	irc: IrcGatewayState | null;
 	/** Room stewardships reported by the held Rooms operator capability. */
 	operator: RoomsOperatorState | null;
-	operatorForgetReceipt: OperatorForgetReceipt | null;
 	/** The deployment review or request in hand, and the Operator link it was
 	 * made through. */
 	deploymentAsked: { readonly selection: string; readonly at: Interaction } | null;
@@ -378,6 +374,7 @@ export function initialState(): State {
 	return {
 		activeKey: null,
 		navigationTarget: null,
+		opening: new Map(),
 		standing: "",
 		invites: [],
 		convs: new Map(),
@@ -423,7 +420,6 @@ export function initialState(): State {
 		archiveShares: [],
 		irc: null,
 		operator: null,
-		operatorForgetReceipt: null,
 		deploymentAsked: null,
 		deploymentShown: null,
 		opsDirs: {},

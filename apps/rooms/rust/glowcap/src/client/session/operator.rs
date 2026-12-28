@@ -1,5 +1,5 @@
 use super::*;
-use rooms_application::server::operations::operator::{self, Category, ReferenceKind, view};
+use rooms_application::server::operations::operator::{self, Category, Filter, view};
 
 impl<D: Deadline> Session<D> {
 	pub async fn operations_snapshot(
@@ -17,15 +17,10 @@ impl<D: Deadline> Session<D> {
 				.ok_or(Error::Reply("Rooms session returned no operations snapshot"))?,
 		)?)
 	}
-	pub async fn operator_snapshot(
-		&self,
-		scope: &str,
-		query: &str,
-		kind: Option<ReferenceKind>,
-	) -> Result<view::Snapshot, Error> {
+	pub async fn operator_snapshot(&self, scope: &str, query: &str, filter: &Filter) -> Result<view::Snapshot, Error> {
 		let mut args = scope_query(scope, query)?;
 		args.push(query.into());
-		args.extend(kind.map(|kind| Argument::from(kind.name())));
+		args.push(filter.to_string().into());
 		let reply = self.call(verbs::OPERATOR_SNAPSHOT, &args).await?;
 		Ok(view::Snapshot::decode(
 			reply
@@ -39,15 +34,14 @@ impl<D: Deadline> Session<D> {
 		category: Category,
 		cursor: &str,
 		query: &str,
-		kind: Option<ReferenceKind>,
+		filter: &Filter,
 	) -> Result<view::Page, Error> {
 		let mut args = scope_query(scope, query)?;
 		if !operator::page::fits(cursor) {
 			return Err(view::Refusal::Text.into());
 		}
-		category_kind(category, kind)?;
 		args.extend([category.name().into(), cursor.into(), query.into()]);
-		args.extend(kind.map(|kind| Argument::from(kind.name())));
+		args.push(filter.to_string().into());
 		Ok(view::read_page(
 			category,
 			&Value(&self.call(verbs::OPERATOR_PAGE, &args).await?),
@@ -59,9 +53,10 @@ impl<D: Deadline> Session<D> {
 		category: Category,
 		query: &str,
 		limit: u64,
-		kind: Option<ReferenceKind>,
+		filter: &Filter,
 	) -> Result<view::RetireBatch, Error> {
-		self.operator_retire_at(scope, category, query, limit, kind, None).await
+		self.operator_retire_at(scope, category, query, limit, filter, None)
+			.await
 	}
 	async fn operator_retire_at(
 		&self,
@@ -69,16 +64,15 @@ impl<D: Deadline> Session<D> {
 		category: Category,
 		query: &str,
 		limit: u64,
-		kind: Option<ReferenceKind>,
+		filter: &Filter,
 		base: Option<u64>,
 	) -> Result<view::RetireBatch, Error> {
 		let mut args = scope_query(scope, query)?;
 		if !(1..=operator::MAX_RETIRE_BATCH).contains(&limit) {
 			return Err(view::Refusal::Number.into());
 		}
-		category_kind(category, kind)?;
 		args.extend([category.name().into(), query.into(), Argument::Integer(limit as i64)]);
-		args.extend(kind.map(|kind| Argument::from(kind.name())));
+		args.push(filter.to_string().into());
 		if let Some(base) = base {
 			let base = rooms_application::fields::SafeInteger::<false>::new(base).ok_or(view::Refusal::Number)?;
 			args.push(Argument::Integer(base.get() as i64));
@@ -93,10 +87,4 @@ fn scope_query(scope: &str, query: &str) -> Result<Vec<Argument>, Error> {
 	let mut args = Vec::with_capacity(5);
 	args.push(scope.into());
 	Ok(args)
-}
-fn category_kind(category: Category, kind: Option<ReferenceKind>) -> Result<(), Error> {
-	if kind.is_some() && category != Category::References {
-		return Err(view::Refusal::Kind.into());
-	}
-	Ok(())
 }

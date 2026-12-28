@@ -379,7 +379,8 @@ async function showEstablishedPage(
 	presenting(stopPresenting);
 	noteBootPhase(local ? "rooms" : "session");
 	const establishedUi = loadEstablished();
-	prefetch(() => establishedUi);
+	// tolerant: the await below reports a failure. This only keeps one that comes first from counting as unhandled.
+	establishedUi.catch(() => {});
 	if (pagePath().startsWith("/ops")) prefetch(loadOpsPage);
 	const history = new ManagedHistory(page, managed, report);
 	if (managed.link != null) {

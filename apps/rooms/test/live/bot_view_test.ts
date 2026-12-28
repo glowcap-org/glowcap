@@ -130,7 +130,7 @@ Deno.test("a bot kept in Settings stands on one line with its Forget, as a saved
 				onRetry: () => {},
 			}),
 		);
-		assert(line.includes(`<div class="live-line">${waiting}</div>`), html);
+		assert(line.includes(`<div class="live-line" tabindex="-1">${waiting}</div>`), html);
 	} finally {
 		await f.close();
 	}

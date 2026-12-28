@@ -95,6 +95,7 @@ codes! {
 	ListenerUnsupported => ("listener-unsupported", "listener", AfterStateChange, "This server can't listen on that transport.", Some("Install and configure that transport before trying again.")),
 	ListenerServing => ("listener-serving", "listener", Never, "This page arrived on that listener.", Some("Use another administration path before taking it down.")),
 	ListenerTransportHeld => ("listener-transport-held", "listener", AfterStateChange, "This server already has a listener on that transport.", Some("Take that listener down first.")),
+	AlreadyGone => ("already-gone", "operation", Never, "That was already gone.", Some("There is nothing left to do.")),
 	NoSuchListener => ("no-such-listener", "listener", AfterRequestChange, "There's no listener by that name.", None),
 	NoRoomManagers => ("no-room-managers", "room-authority", AfterRequestChange, "This server doesn't hand out room management.", Some("Open the room without requesting management.")),
 	SessionUnreachable => ("session-unreachable", "session-peer", AfterStateChange, "Rooms couldn't reach the session this link opens.", Some("Check that the device or server keeping it is still running, then try again.")),

@@ -44,13 +44,6 @@ pub(super) async fn scenario(session: &Session, operator: &Ref, network: &Ref, s
 	assert_eq!(before[0][1], Argument::from("irc"));
 	assert_eq!(before[0][4], Argument::from("bridge"));
 	assert_eq!(before[0][5], Argument::Integer(0));
-	let preview = session
-		.send(operator, "operatorPreviewForgetRooms", &["net/#b".into()])
-		.await
-		.unwrap();
-	let preview: rooms_application::server::operations::operator::view::ForgetPreview =
-		serde_json::from_str(preview.as_str().unwrap()).unwrap();
-	assert!(preview.rooms.is_empty(), "an IRC bridge's room cannot be forgotten");
 	let id = before[0][0].clone();
 	// Disk failure must leave both the visible row and its durable intent.
 	let document = state.join(rooms_application::server::operations::document::FILE);
@@ -81,6 +74,20 @@ pub(super) async fn scenario(session: &Session, operator: &Ref, network: &Ref, s
 	let replacement = rows(session, operator, "rooms", "net/#b").await[0][0].clone();
 	assert_ne!(replacement, id);
 	assert!(session.send(operator, "removeOperatorRoom", &[id]).await.is_err());
+	// A removal that cannot be saved ends the batch, since the next cannot be
+	// saved either.
+	let other = rows(session, operator, "rooms", "net/#c").await[0][0].clone();
+	let both = serde_json::json!([[replacement.as_str().unwrap()], [other.as_str().unwrap()]]).to_string();
+	std::fs::rename(state, &saved).unwrap();
+	let stopped = session
+		.send(operator, "operatorRetireChosen", &["rooms".into(), both.into()])
+		.await;
+	std::fs::rename(&saved, state).unwrap();
+	let stopped = super::super::cells(&stopped.unwrap());
+	assert_eq!(stopped[..2], [Argument::Integer(0), Argument::Integer(2)]);
+	assert!(super::super::text(&stopped, 2).contains("keeping the operations document failed"));
+	assert_eq!(rows(session, operator, "rooms", "net/#b").await[0][0], replacement);
+	assert_eq!(rows(session, operator, "rooms", "net/#c").await[0][0], other);
 	let issued = session.send(operator, "giveSteward", &["net/#c".into()]).await.unwrap();
 	let Argument::List(row) = issued else {
 		panic!("stewardship");
@@ -127,9 +134,50 @@ pub(super) async fn scenario(session: &Session, operator: &Ref, network: &Ref, s
 		session.send(&seats[1], "membershipKind", &[]).await.unwrap(),
 		Argument::from("participant")
 	);
+	let occupied = rows(session, operator, "rooms", "net/#d").await[0][0].clone();
+	let chosen = format!(r#"[["{}","empty"]]"#, occupied.as_str().unwrap());
+	let kept = super::super::cells(
+		&session
+			.send(
+				operator,
+				"operatorRetireChosen",
+				&["rooms".into(), chosen.as_str().into()],
+			)
+			.await
+			.unwrap(),
+	);
+	assert!(super::super::text(&kept, 2).contains("Someone joined"), "{kept:?}");
+	assert!(session.send(&seats[1], "membershipKind", &[]).await.is_ok());
+	// The rooms go in turn. Somebody who gets into one that was empty when the
+	// act was asked keeps it. The others give the last one time to be joined.
+	let last = "z";
+	for name in ["e", "f", "g", "h", "i", "j", last] {
+		let ask = serde_json::json!({"channel":name,"permission":"on"}).to_string();
+		session.send(network, "addLease", &[ask.into()]).await.unwrap();
+	}
+	let room = cap(session
+		.send(&directory, "enter", &[format!("net/#{last}").into()])
+		.await
+		.unwrap());
+	let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
+	let empties = [
+		"rooms".into(),
+		"irc".into(),
+		Argument::Integer(16),
+		"rooms:-occupied".into(),
+	];
+	let join = async {
+		while !rows(session, operator, "rooms", "net/#b").await.is_empty() {}
+		let name = ["late".into(), Argument::Reference(inbox)];
+		session.send(&room, "subscribe", &name).await
+	};
+	let (swept, joined) = tokio::join!(session.send(operator, "operatorRetireMatching", &empties), join);
+	let swept = super::super::cells(&swept.unwrap());
+	let late = super::member(joined.expect("the join lands while the rooms before it are removed"));
+	assert!(super::super::text(&swept, 2).contains("Someone joined"), "{swept:?}");
+	assert!(session.send(&late, "membershipKind", &[]).await.is_ok());
 	let batch = retire(session, operator, "rooms", "irc").await;
-	assert_eq!(batch, [Argument::Integer(3), Argument::Integer(0), "".into()]);
-	assert!(session.send(&seats[1], "membershipKind", &[]).await.is_err());
+	assert_eq!(batch, [Argument::Integer(2), Argument::Integer(0), "".into()]);
 	session
 		.send(
 			network,

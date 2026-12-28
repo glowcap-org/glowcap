@@ -5,15 +5,14 @@
 import type {
 	OperatorCategory,
 	OperatorLinkRow,
-	OperatorReferenceKind,
 	OperatorReferenceRow,
 	OperatorRegistrationRow,
-	OperatorRetireBatch,
 	OperatorRoomRow,
 	OperatorSessionRow,
 	OperatorTroubleRow,
 	StewardshipRow,
 } from "../../../lib/room/client.ts";
+import type { OperatorFilter } from "../../../lib/operator_vocabulary.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 
 /** The operations capabilities the page knows how to hold. Holdings keeps one
@@ -120,21 +119,11 @@ export interface RoomsOperatorState {
 	/** The search these rows and totals answer, empty when the pane is showing
 	 * the whole directory. */
 	readonly search: string;
-	/** An exact retained-reference subtype filter, independent of free text. */
-	readonly referenceKind: OperatorReferenceKind | null;
+	/** What narrows each list beside the search. */
+	readonly filter: OperatorFilter;
 }
 
-export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">;
-
-export interface OperatorForgetPreview {
-	selection: string;
-	rooms: { name: string; label: string }[];
-}
-
-export interface OperatorForgetReceipt {
-	readonly scope: OperatorInventoryScope;
-	readonly answer: OperatorRetireBatch | string | null;
-}
+export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "filter">;
 
 /** Scalar possession projected from the managed workspace's custody intent. */
 export type OpsHeld = Readonly<Record<OperationsCapability, boolean>>;

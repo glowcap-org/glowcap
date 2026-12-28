@@ -370,9 +370,12 @@
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	padding: 10px var(--opened-side) 24px;
 	border-top: 1px solid transparent;
 	transition: border-color var(--motion-state) ease;
+}
+.record-body {
+	box-sizing: border-box;
+	padding: 10px var(--opened-side) 24px;
 }
 .live-scroll:focus {
 	outline: none;

@@ -31,7 +31,7 @@ import {
 import { Link, useNavigate } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
@@ -41,23 +41,22 @@ import {
 	arriving,
 	loadIrcPane,
 	loadListenersPane,
-	loadOpsPane,
 	loadPeeringPane,
 	loadTracePane,
+	OPS_PANE_LOADS,
 	prefetch,
 } from "../chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
 import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, paneForCap, panesHeld } from "./panes.ts";
-import { useSessionPermission } from "../hooks.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { DeferredSurface } from "../Loading.tsx";
 
-const ListenersPane = arriving(() => loadListenersPane());
-const GatewayPane = arriving(() => loadIrcPane());
-const PeeringPane = arriving(() => loadPeeringPane());
-const TracePane = arriving(() => loadTracePane());
+const ListenersPane = arriving(loadListenersPane, (module) => module.ListenersPane);
+const GatewayPane = arriving(loadIrcPane, (module) => module.GatewayPane);
+const PeeringPane = arriving(loadPeeringPane, (module) => module.PeeringPane);
+const TracePane = arriving(loadTracePane, (module) => module.TracePane);
 
 /** A held pane's body: start its chunk as soon as the address stands here,
  * keep the same sheen whether the wait is the chunk or the first answer, and
@@ -73,7 +72,7 @@ function HeldPane(
 ) {
 	const unread = useRoomsState((state) => state.opsRefused[id] != null);
 	useEffect(() => {
-		prefetch(() => loadOpsPane(id));
+		prefetch(OPS_PANE_LOADS[id]);
 	}, [id]);
 	return (
 		<div id={panelId} className="card-plane">
@@ -217,7 +216,13 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 					</HeldPane>
 				)}
 				{open && pane?.id === "operator" && (
-					<div id="operatorOpsPanel" className="card-plane" data-arrival="fade">
+					<div
+						id="operatorOpsPanel"
+						className="card-plane"
+						data-arrival="fade"
+						// Each page under the pane comes in as a page of its own.
+						key={under?.path ?? "lists"}
+					>
 						<OperatorPane
 							page={under}
 							operatorHeld={held.operator}

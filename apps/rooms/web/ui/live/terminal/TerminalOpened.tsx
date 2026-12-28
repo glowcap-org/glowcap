@@ -4,6 +4,7 @@
 // types into it with a click or Tab, from before it prints anything.
 // A note at its top says when the copy keeps the output back, when the source
 // gave up the earliest output, and when there are no rows to show.
+import { terminalStopRefused } from "../../../../lib/text/live.ts";
 import { type CSSProperties, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	TERMINAL_INPUT_VERB,
@@ -22,7 +23,6 @@ import {
 	liveTypeName,
 } from "../../../../lib/text/live_opened.ts";
 import { Clamp } from "../../Clamp.tsx";
-import { terminalStopRefused } from "../../../../lib/text/controls.ts";
 import { ControlRefused, useControl } from "../control.tsx";
 import type { LiveDrawn } from "../kind.ts";
 import { LiveStatus } from "../LiveStatus.tsx";

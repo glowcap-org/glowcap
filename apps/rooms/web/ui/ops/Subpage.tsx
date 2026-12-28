@@ -8,11 +8,10 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigationType } from "react-router";
-import { prefetch } from "../chunks.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { opsAddress, type OpsPageFace, type OpsPaneFace } from "./panes.ts";
 
-export function OpsDoor({ pane, page, icon, lead, standing, load }: {
+export function OpsDoor({ pane, page, icon, lead, standing }: {
 	pane: OpsPaneFace;
 	page: OpsPageFace;
 	icon: IconName;
@@ -20,8 +19,6 @@ export function OpsDoor({ pane, page, icon, lead, standing, load }: {
 	lead: string;
 	/** How the page stands right now, as a tag. */
 	standing?: ReactNode;
-	/** The page's own chunk, fetched as the reader reaches for the door. */
-	load: () => Promise<unknown>;
 }) {
 	const door = useRef<HTMLAnchorElement>(null);
 	const back: unknown = useLocation().state;
@@ -38,8 +35,6 @@ export function OpsDoor({ pane, page, icon, lead, standing, load }: {
 			id={`${page.path}OpsDoor`}
 			className="ops-door launch well"
 			to={opsAddress(pane, page)}
-			onPointerEnter={() => prefetch(load)}
-			onFocus={() => prefetch(load)}
 		>
 			<span className="launch-mark" aria-hidden="true">
 				<Icon name={icon} size={18} />

@@ -39,13 +39,15 @@ pub use receipts::{Delivery, Differs};
 pub use seating::Subscribed;
 pub use state::{InvitationKey, LineKey, MembershipKey, RoomKey, UploadKey};
 
-/// The identity and display of a live room, without its members or activity.
+/// The identity and display of a live room, without who is in it or activity.
 pub struct RoomFace<'a> {
 	pub key: &'a RoomKey,
 	pub entry_id: &'a str,
 	pub name: &'a str,
 	pub durable_name: &'a str,
 	pub listed: bool,
+	/// How many people and bots are in it.
+	pub members: usize,
 }
 
 /// One live room as an inventory reads it.
@@ -178,13 +180,23 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 	}
 
-	/// Keep this room key closed until the previous room's history is erased.
+	/// Admit nobody under this room key until the room's history is erased.
 	pub fn hold_history_delete(&mut self, room: RoomKey) {
 		self.pending_history_delete = Some(room);
 	}
 
 	pub fn release_history_delete(&mut self) {
 		self.pending_history_delete = None;
+	}
+
+	fn not_being_forgotten(&self, room: &RoomKey) -> Result<(), Refusal> {
+		if self.pending_history_delete.as_ref() == Some(room) {
+			return Err(Refusal::coded(
+				FailureCode::AdmissionBusy,
+				"the server is removing this room's kept lines",
+			));
+		}
+		Ok(())
 	}
 
 	pub fn keeps_history(&self) -> bool {
@@ -221,20 +233,6 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Look up a live room by its exact key for an operation that owns that identity.
 	pub fn face_by_key(&self, key: &RoomKey) -> Option<RoomFace<'_>> {
 		self.rooms.get(key).map(Room::face)
-	}
-	/// Find a room by the text of its key or by its listed name.
-	pub fn face(&self, name: &str) -> Option<RoomFace<'_>> {
-		let exact = RoomKey::from_text(&name.to_ascii_lowercase());
-		let exact = self.rooms.get(&exact);
-		let listed = self
-			.public
-			.get(&state::folded(name))
-			.and_then(|key| self.rooms.get(key));
-		let room = match (exact, listed) {
-			(Some(exact), Some(listed)) if listed.key < exact.key => listed,
-			(exact, listed) => exact.or(listed)?,
-		};
-		Some(room.face())
 	}
 	/// Every live room, listed or not, for the inventories an operator reads.
 	pub fn live(&self) -> impl Iterator<Item = LiveRoom<'_, C>> + '_ {

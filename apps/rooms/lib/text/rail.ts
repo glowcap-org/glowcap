@@ -22,10 +22,15 @@ export const railChange = "Change";
 export const railLeave = "Leave";
 export const railNoRoomsYet = "no rooms yet";
 export const railClosed = "closed";
+export const railClosedTitle = "This person has left, so it can’t be reconnected";
+export const railReconnectTitle = "Open to reconnect";
 
 /** Direct messages. */
 export function dmOpenClosed(nick: string): string {
 	return `Open the closed conversation with ${nick}`;
+}
+export function dmOpenReconnect(nick: string): string {
+	return `Open the conversation with ${nick} to reconnect`;
 }
 export function dmOpen(nick: string): string {
 	return `Open direct message with ${nick}`;
@@ -43,7 +48,8 @@ export const dmJoinARoomFirst = dmJoinFirstAction + dmJoinFirstTail;
 export const dmStart = "Start a direct message";
 export const dmMemberNamePlaceholder = "member name";
 
-/** The filter over the sidebar. */
+/** The filter in a list's heading, and the sidebar's questions for it. */
+export const filterPanelLabel = "What is shown";
 export const filterNameLabel = "Name";
 export const filterNamePlaceholder = "part of a name";
 export const filterDirectoryLabel = "Directory";
@@ -54,21 +60,20 @@ export const filterUnread = "Unread";
 export const filterCaughtUp = "Caught up";
 export const filterNothingToChoose = "Nothing to choose from yet";
 export function filterChangeSaid(title: string, count: string): string {
-	return `${title}. Change what the sidebar shows. ${count}`;
+	return `${title}. Change what is shown. ${count}`;
 }
 export function filterChooseSaid(title: string): string {
-	return `${title}. Choose what the sidebar shows. Nothing is hidden`;
+	return `${title}. Choose what is shown. Nothing is hidden`;
 }
-/** How much of the sidebar is on screen, as the two numbers alone. The heading
+/** How much of the list is on screen, as the two numbers alone. The heading
  * has room for these and not for a sentence. */
 export function filterCount(shown: number, total: number): string {
 	return `${shown} of ${total}`;
 }
 /** The same fact written out, for a reader who hears the name rather than
- * sees the badge. Both come from `filterCount`, so what is seen and what is
- * said match. */
-export function filterCountSaid(shown: number, total: number): string {
-	return `${filterCount(shown, total)} shown`;
+ * sees the badge. */
+export function filterCountSaid(count: string): string {
+	return `${count} match`;
 }
 export const filterShowEverything = "Show everything";
 

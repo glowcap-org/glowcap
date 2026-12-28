@@ -340,6 +340,9 @@ pre > code {
 	   icon buttons and control heights the ring stands in, so the ring centers
 	   on a whole pixel in each. An odd side leaves it half a pixel to one side. */
 	--progress-ring: 14px;
+	/* How long a wait stands before it is drawn, as PRESENTATION.busy has it
+	   (presentation.ts). */
+	--wait-shown: .4s;
 	--control-h: 36px;
 	/* The touch-primary height: a single-line field on the card plane, the
 	   button beside one, and a card's own commitment. In-row buttons stay at
@@ -445,6 +448,9 @@ pre > code {
 	--rail-w: 264px;
 	--rail-pad: 12px;
 	--row-pad: 8px;
+	/* What stands between the content cell's edge and its words: the header's,
+	   and the Operations column under it. */
+	--page-gutter: calc(var(--rail-pad) + var(--row-pad));
 	/* Space between a #, lock, or directory mark and the name it labels: the
 	   title chip, the welcome heading, the rails, and the directory card. One
 	   number, because a gutter that only the rail remembered is how those

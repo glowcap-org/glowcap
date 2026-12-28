@@ -9,10 +9,10 @@
 // keyboard can reach it, so the control a reader chose with keys keeps focus.
 // A copy outside the conversation, or of an ended session, shows the same
 // words as plain text. The session's view is the one place a setting changes.
+import { liveSettingRefused } from "../../../../lib/text/live.ts";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
-import { liveSettingRefused } from "../../../../lib/text/controls.ts";
 import {
 	liveSessionPrepare,
 	liveSessionPrepareNotice,

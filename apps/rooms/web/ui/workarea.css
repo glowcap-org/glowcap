@@ -94,6 +94,18 @@
 	display: flex;
 	flex-direction: column;
 }
+/* A region whose newest content is at its end (end_scroll.ts). Its content
+   clips what is drawn past its own end, which is the region's edge for a
+   reader there, so a row travelling to its place never lengthens what the
+   region scrolls. */
+.end-scroll {
+	display: flex;
+	flex-direction: column;
+}
+.end-scroll > :is(#log, .record-body) {
+	flex: 1 0 auto;
+	overflow-y: clip;
+}
 /* The log keeps the composer's clear under its last line, so a resting line
    stops at the band's top edge. */
 #log {

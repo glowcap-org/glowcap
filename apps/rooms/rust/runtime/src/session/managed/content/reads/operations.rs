@@ -59,12 +59,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		.ok_or_else(|| refuse("operations custody is absent"))?;
 	let target = records::reference(&field).resolve(call, input)?;
 	let names: &[&str] = match kind {
-		None => &[
-			verbs::SNAPSHOT,
-			verbs::PREVIEW_FORGET_ROOMS,
-			verbs::DEPLOYMENT,
-			verbs::CHANGED_SINCE,
-		],
+		None => &[verbs::SNAPSHOT, verbs::DEPLOYMENT, verbs::CHANGED_SINCE],
 		Some(Kind::Listeners) => &["list"],
 		Some(Kind::Diagnostics) => &["snapshot", verbs::DEPLOYMENT],
 		Some(Kind::IrcGateway) => &["snapshot"],

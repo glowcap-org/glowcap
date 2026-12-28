@@ -9,7 +9,7 @@ import {
 	tracePublishing,
 	traceReconnecting,
 	traceRefused,
-} from "../../../lib/text/ops.ts";
+} from "../../../lib/text/trace.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { Said } from "../Said.tsx";
 import type { TracePublishState } from "./capabilities.ts";

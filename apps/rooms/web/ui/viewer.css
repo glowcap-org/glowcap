@@ -40,8 +40,8 @@
 	}
 }
 /* The picture rises the way the settings panel does. Its ground does not, because
-   that ground is the whole screen and scaling it would show the page around its
-   edges. No blur either: the ground is opaque, so there is nothing behind it left
+   that ground is the whole screen and moving it would show the page past its
+   edge. No blur either: the ground is opaque, so there is nothing behind it left
    to see. The wait mark and the failure line are left out: one is already turning,
    and the other is an error, which should arrive rather than make an entrance. */
 .viewer img,
@@ -56,7 +56,7 @@
 	border-radius: var(--radius-chip);
 	cursor: default;
 	opacity: 0;
-	transform: translateY(6px) scale(.98);
+	transform: translateY(var(--layer-rise));
 	transition: opacity var(--layer-time) ease, transform var(--layer-time) var(--ease-travel);
 	user-select: none;
 }
@@ -69,7 +69,7 @@
 	.viewer[open] img,
 	.viewer[open] video {
 		opacity: 0;
-		transform: translateY(6px) scale(.98);
+		transform: translateY(var(--layer-rise));
 	}
 }
 .viewer::backdrop {

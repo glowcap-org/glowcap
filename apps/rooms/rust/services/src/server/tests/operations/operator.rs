@@ -123,6 +123,7 @@ async fn operator() {
 	);
 	assert_eq!(pages["stewardships"].2, 1, "the live room is a stewardship row");
 	assert!(matches!(pages["stewardships"].1[0][4], Argument::Void));
+	assert_eq!(pages["stewardships"].1[0][7], Argument::Integer(1), "alice is in it");
 
 	// A line leaves every list as it was, so the revision stands and a
 	// held ask stays held. An away word shows on the member's row, so it
@@ -329,8 +330,25 @@ async fn operator() {
 	// listed and revocable by name.
 	let (_, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
 	assert_eq!(pages["links"].2, 1);
+	// A link made since the row was read is another one, and stays.
+	let link = &pages["links"].1[0];
+	let chosen = format!(r#"[["{}","another"]]"#, text(link, 0));
+	let answer = cells(
+		&session
+			.send(&op, "operatorRetireChosen", &["links".into(), chosen.as_str().into()])
+			.await
+			.unwrap(),
+	);
+	assert_eq!((int(&answer, 0), int(&answer, 1)), (0, 0));
+	assert!(text(&answer, 2).contains("new link"), "{}", text(&answer, 2));
+	let by_version = |version: &str| [Argument::from("garden"), version.into()];
+	assert!(
+		refused(&session, &op, "revokeRoomLink", &by_version("another"))
+			.await
+			.contains("new link")
+	);
 	session
-		.send(&op, "revokeRoomLink", &[Argument::String("garden".into())])
+		.send(&op, "revokeRoomLink", &by_version(text(link, 3)))
 		.await
 		.unwrap();
 	let (_, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
@@ -479,11 +497,26 @@ async fn operator() {
 			&session,
 			&op,
 			"revokeNick",
-			&[Argument::String("op".into()), Argument::String(own_session)],
+			&[Argument::String("op".into()), Argument::String(own_session.clone())],
 		)
 		.await
 		.contains("this operator's own")
 	);
+	// Ticked, the operator's own name stays. A reference that went first counts
+	// as gone.
+	for (category, rows, retired) in [
+		("registrations", format!(r#"[["op","{own_session}"]]"#), 0),
+		("references", r#"[["gone"],["gone too"]]"#.to_string(), 2),
+	] {
+		let args = [Argument::String(category.into()), Argument::String(rows)];
+		let answer = cells(&session.send(&op, "operatorRetireChosen", &args).await.unwrap());
+		assert_eq!((int(&answer, 0), int(&answer, 1)), (retired, 0), "{category}");
+		assert_eq!(
+			text(&answer, 2).contains("this operator's own"),
+			retired == 0,
+			"{category}"
+		);
+	}
 	// The operator's own nickname stays in the inventory and outside the sweep count.
 	let batch = cells(
 		&session
@@ -553,86 +586,8 @@ async fn operator() {
 	second_runtime.close(PendingWork::Cancel).await.unwrap();
 }
 
-#[tokio::test]
-async fn rooms_server_operator_issues_a_manager_link_for_a_managed_room() {
-	rooms_testing::local_set::run_within(Duration::from_secs(30), managed_issue()).await;
-}
-
-async fn managed_issue() {
-	use rooms_application::{directory::creation::RecoveryKey, room::policy::RoomPolicy};
-	use rooms_glowcap::client::{Client, directory::Directory};
-	let temp = Scratch::create("server");
-	let running = start_with(temp.to_path_buf(), tcp(), Asked::parse("operator").unwrap()).await;
-	let swiss = running.capabilities[0].swiss.clone();
-	let runtime = runtime().await;
-	let dial = glowcap::parse_locator(&running.location).unwrap();
-	let session = runtime.connect(&dial, ConnectOptions::default()).await.unwrap();
-	let op = session.fetch(&swiss).await.unwrap();
-	let directory = Directory::fetch(Client::new(session.borrowed(), rooms_platform::HostPlatform))
-		.await
-		.unwrap();
-	directory
-		.open_managed("Vault", RoomPolicy::Open, &RecoveryKey::from_entropy([43; 16]))
-		.await
-		.unwrap();
-	let (_, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
-	let id = pages["stewardships"]
-		.1
-		.iter()
-		.find(|row| text(row, 1) == "Vault")
-		.map(|row| text(row, 0).to_string())
-		.expect("the managed room is a stewardship row");
-	let name = [Argument::String(id)];
-	let held = pages["stewardships"]
-		.1
-		.iter()
-		.find(|row| text(row, 1) == "Vault")
-		.unwrap();
-	assert!(matches!(&held[5], Argument::String(link) if link.starts_with("ocapn://")));
-	assert_eq!(
-		manager_cell(&session.send(&op, "revokeManager", &name).await.unwrap()),
-		None
-	);
-	let first = manager_cell(&session.send(&op, "issueManager", &name).await.unwrap())
-		.expect("issuing answers the manager link");
-	assert!(first.starts_with("ocapn://"));
-	assert_eq!(
-		manager_cell(&session.send(&op, "revokeManager", &name).await.unwrap()),
-		None
-	);
-	let second = manager_cell(&session.send(&op, "issueManager", &name).await.unwrap())
-		.expect("a second issue answers the manager link");
-	assert_ne!(first, second);
-	assert!(
-		refused(&session, &op, "issueManager", &[Argument::String("nowhere".into())])
-			.await
-			.contains("no-such-room")
-	);
-	// Forgetting the room takes its row, its manager link, and its name.
-	let manager = session.enliven(&second).await.unwrap();
-	assert!(matches!(
-		session.send(&op, "forgetRoom", &name).await.unwrap(),
-		Argument::Void
-	));
-	assert!(session.send(&manager, "governs", &[]).await.is_err());
-	let (_, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
-	assert!(
-		pages["stewardships"].1.iter().all(|row| text(row, 1) != "Vault"),
-		"a forgotten room has no row"
-	);
-	assert!(
-		refused(&session, &op, "forgetRoom", &name)
-			.await
-			.contains("no-such-room")
-	);
-	directory
-		.open_managed("Vault", RoomPolicy::Open, &RecoveryKey::from_entropy([44; 16]))
-		.await
-		.expect("the forgotten room's name is free");
-}
-
 /// The manager link cell of a stewardship row: a sturdyref or null.
-fn manager_cell(answer: &Argument) -> Option<String> {
+pub(super) fn manager_cell(answer: &Argument) -> Option<String> {
 	match &cells(answer)[5] {
 		Argument::String(link) => Some(link.clone()),
 		Argument::Void => None,

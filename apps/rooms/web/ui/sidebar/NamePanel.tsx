@@ -131,6 +131,7 @@ export function AddButton({ id, label, open, canAdd, onOpen }: {
 			tone="accent"
 			aria-controls={id}
 			aria-expanded={open && canAdd}
+			data-arrival="fade"
 			hidden={!canAdd}
 			onClick={() => onOpen(!(open && canAdd))}
 		/>

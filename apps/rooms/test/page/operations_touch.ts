@@ -2,15 +2,35 @@
 //
 // Every pane a reader holds is measured on the narrowest phone, where the pane
 // names run on to a second row and each list stacks its actions under its
-// rows. No control's touch size may reach over a neighbor, and no pane may
-// widen the page.
+// rows. No control's touch size may reach over a neighbor, no page may slide
+// sideways, and every page starts where the others do.
 
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { fail } from "../support/fail.ts";
 import { joinAs } from "../support/join.ts";
 import { waitForFiniteAnimations } from "../support/animations.ts";
 import { takeCapability } from "./capability_set.ts";
+import { sidewaysReach } from "./sideways.ts";
 import { coveredNeighbors } from "./touch_targets.ts";
+
+/** The header's own inset, `--page-gutter` in page.css. */
+const GUTTER = 20;
+
+/** Where a page's first words stand from the corner of what scrolls. */
+function firstWords(tab: Page): Promise<{ left: number; top: number }> {
+	return tab.evaluate(() => {
+		const page = document.querySelector(".ops-main")!;
+		page.scrollTop = 0;
+		const head = document.querySelector(".ops-head .lead, .ops-back")!;
+		const words = document.createRange();
+		words.selectNodeContents(head.lastChild!);
+		const from = page.getBoundingClientRect();
+		return {
+			left: head.getBoundingClientRect().left - from.left,
+			top: words.getBoundingClientRect().top - from.top,
+		};
+	});
+}
 
 export async function runTouchScene(
 	browser: Browser,
@@ -33,6 +53,15 @@ export async function runTouchScene(
 		const panes = await tab.locator("#opsNav a").count();
 		if (panes !== held.length) fail(`${held.length} held capabilities drew ${panes} panes on a phone`);
 		const found: string[] = [];
+		const measure = async (name: string) => {
+			for (const line of [...await coveredNeighbors(tab, "body"), ...await sidewaysReach(tab, "body")]) {
+				found.push(`${name}: ${line}`);
+			}
+			const { left, top } = await firstWords(tab);
+			if (Math.abs(left - GUTTER) > 1 || top < GUTTER || top > GUTTER + 6) {
+				found.push(`${name}: its first words stand ${left}px in and ${top}px down, not on the page's gutter`);
+			}
+		};
 		for (let at = 0; at < panes; at += 1) {
 			const pane = tab.locator("#opsNav a").nth(at);
 			const name = (await pane.textContent() ?? "").trim();
@@ -42,9 +71,25 @@ export async function runTouchScene(
 			// The page is measured with its lists, never with their placeholders.
 			await tab.locator(".ops-main .ops-loading-line").first().waitFor({ state: "detached" });
 			await waitForFiniteAnimations(tab);
-			for (const line of await coveredNeighbors(tab, "body")) found.push(`${name}: ${line}`);
-			const wider = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-			if (wider > 1) found.push(`${name}: the page is ${wider}px wider than the phone`);
+			await measure(name);
+			// The operator's lists again, with rows ticked and the question asked.
+			const all = tab.locator("#operatorChoiceAll-stewardships");
+			if (await all.count() > 0) {
+				await all.tap();
+				await tab.locator("#operatorChoiceAsk-stewardships").tap();
+				await tab.locator("#operatorChoiceGo-stewardships").waitFor();
+				await waitForFiniteAnimations(tab);
+				await measure(`${name}, with rooms ticked`);
+				await all.tap();
+				await tab.locator("#operatorChoiceGo-stewardships").waitFor({ state: "detached" });
+			}
+			if (await tab.locator("#deploymentOpsDoor").count() === 0) continue;
+			await tab.tap("#deploymentOpsDoor");
+			await tab.waitForSelector("#opsBack");
+			await waitForFiniteAnimations(tab);
+			await measure("Deployment");
+			await tab.tap("#opsBack");
+			await tab.waitForSelector("#deploymentOpsDoor");
 		}
 		if (found.length > 0) fail(`the Operations page fails a finger on a phone:\n${found.join("\n")}`);
 	} finally {

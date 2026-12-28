@@ -31,10 +31,10 @@ import {
 	operatorModeratorNoneHint,
 	operatorModeratorRevoke,
 	operatorModeratorRevokeEffect,
-	operatorPrivateRoom,
 	operatorRevokeAsk,
 	operatorRoomLinksCardTitle,
 	operatorRoomLinksLead,
+	operatorRoomNamed,
 } from "../../../lib/text/operator.ts";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
@@ -53,7 +53,7 @@ export function OperatorRoomLinksCard(
 	},
 ) {
 	const session = useRoomsSession();
-	const title = row.label || operatorPrivateRoom;
+	const title = operatorRoomNamed(row.label, row.name);
 	const forgetKey = `forget:${row.name}`;
 	const keys = [`manager:${row.name}`, `moderator:${row.name}`, forgetKey];
 	const parts = [
@@ -159,7 +159,7 @@ export function OperatorRoomLinksCard(
 						{acts.confirm(forgetKey, {
 							say: operatorForgetRoomEffect,
 							label: operatorForgetRoom,
-							request: () => session.forgetRoom(row.name),
+							request: () => session.forgetRoom(row.name, row.version),
 							about: title,
 						})}
 					</div>

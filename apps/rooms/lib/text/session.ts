@@ -94,10 +94,6 @@ export const sessionUnreadableSay =
 	"This version of Rooms can’t read this saved workspace. You can set up a separate workspace and keep the original on this device.";
 
 export const savedWorkspaceTitle = "Saved on this device";
-export const savedWorkspaceHint = "Resume a workspace with its rooms, messages and access.";
-export const savedWorkspacesHint = "Each workspace keeps its own rooms and access.";
-export const resumeWorkspace = "Resume workspace";
-export const selectedWorkspaceRemoved = "The selected workspace was removed. You can choose another.";
 /** Under a saved workspace this tab has open. */
 export const workspaceOpenHere = "Open in this tab.";
 /** A Store lock is held during startup, use, and removal. */
@@ -108,12 +104,6 @@ export type WorkspaceDataGap = "setup-interrupted" | "missing";
 const workspaceSetupInterrupted = "Setup stopped before this workspace was saved. You can delete its remaining data.";
 export const workspaceStorageMissing = "This workspace can be deleted. Its saved workspace data is missing.";
 export const workspaceDeletionUnfinished = "Finish deleting this workspace to clear its remaining data.";
-/** Deleting one saved workspace, asked on its row. */
-export const workspaceDeleteAsk = (name: string) => `Delete ${name}…`;
-export const workspaceDeleteSay =
-	"Delete this workspace and its saved access from this browser? Shared browser history and copies on other devices or servers stay.";
-export const workspaceDeleteCommit = "Delete workspace";
-export const workspaceDeleteBlocked = "Deletion is waiting for the browser. Close the other tab using this workspace.";
 /** A delete's own words for the failures it meets, where the catalog's are
  * about opening a workspace. */
 export const deletingWorkspace: ReadonlyMap<RoomsErrorCode, FailureWords> = new Map([
@@ -173,4 +163,3 @@ export function savedWorkspaceOptions(
 	});
 }
 export const separateWorkspace = "Set up a separate workspace";
-export const browseWorkspaces = "Choose workspace…";

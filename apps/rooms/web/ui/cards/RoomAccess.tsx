@@ -2,25 +2,42 @@
 
 import { Button } from "../Button.tsx";
 import { Icon, type IconName } from "../icons.tsx";
+import { useWhileRunning } from "../presentation.ts";
 import { Said } from "../Said.tsx";
 import { nextRoomPreset, type RoomPolicy, type RoomPreset, roomPreset } from "../room_policy.ts";
 import {
-	accessChange,
+	accessClosing,
 	accessModerated,
 	accessModeratedSaid,
-	accessOpen,
+	accessModerating,
+	accessOpening,
 	accessOpenSaid,
 	accessPrivate,
 	accessPrivateSaid,
 	accessTitle,
-} from "../../../lib/text/conversation.ts";
+	accessToModerated,
+	accessToOpen,
+	accessToPrivate,
+} from "../../../lib/text/conversation_card.ts";
+import { accessOpen } from "../../../lib/text/conversation.ts";
 
-function roomPresetFace(preset: RoomPreset): { label: string; icon: IconName; description: string } {
+interface PresetFace {
+	label: string;
+	icon: IconName;
+	description: string;
+	/** The change that gives a room this access, and that change on its way. */
+	take: string;
+	taking: string;
+}
+
+function roomPresetFace(preset: RoomPreset): PresetFace {
 	if (preset === "moderated") {
 		return {
 			label: accessModerated,
 			icon: "observer",
 			description: accessModeratedSaid,
+			take: accessToModerated,
+			taking: accessModerating,
 		};
 	}
 	if (preset === "private") {
@@ -28,12 +45,16 @@ function roomPresetFace(preset: RoomPreset): { label: string; icon: IconName; de
 			label: accessPrivate,
 			icon: "lock",
 			description: accessPrivateSaid,
+			take: accessToPrivate,
+			taking: accessClosing,
 		};
 	}
 	return {
 		label: accessOpen,
 		icon: "group",
 		description: accessOpenSaid,
+		take: accessToOpen,
+		taking: accessOpening,
 	};
 }
 
@@ -52,6 +73,12 @@ export function RoomAccessControl({ policy, busy, disabled, said, onChange }: {
 }) {
 	const preset = roomPreset(policy);
 	const face = roomPresetFace(preset);
+	// The room keeps the access it has until its directory says otherwise: a
+	// reader told early that it is private could post what they would not.
+	// Only the button says what was asked for, and goes on saying it when the
+	// new access lands ahead of the answer.
+	const next = useWhileRunning(nextRoomPreset(preset), busy);
+	const change = roomPresetFace(next);
 	return (
 		<>
 			<h3 className="well-title overline" id="convcardRoomAccessTitle">{accessTitle}</h3>
@@ -59,10 +86,9 @@ export function RoomAccessControl({ policy, busy, disabled, said, onChange }: {
 				{
 					/* The standing that is set now leads the well, the way the archive
 				    peer's name leads its own. The icon marks that standing. The
-				    button below only says what pressing it does, because it moves
-				    to the next one rather than to the one drawn here. */
+				    button below names the access it would give. */
 				}
-				<div className="entry-head">
+				<div className="entry-head" aria-live="polite">
 					<Icon name={face.icon} size={16} />
 					<span className="entry-name" id="convcardRoomAccessStanding">{face.label}</span>
 				</div>
@@ -72,10 +98,11 @@ export function RoomAccessControl({ policy, busy, disabled, said, onChange }: {
 						id="convcardRoomPolicy"
 						variant="quiet"
 						busy={busy}
+						busyLabel={change.taking}
 						disabled={disabled}
-						onClick={() => onChange(nextRoomPreset(preset))}
+						onClick={() => onChange(next)}
 					>
-						{accessChange}
+						{change.take}
 					</Button>
 				</div>
 				{said !== undefined && said !== "" && <Said kind="failure">{said}</Said>}

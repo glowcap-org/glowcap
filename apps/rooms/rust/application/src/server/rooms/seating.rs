@@ -60,6 +60,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some(invalid) = nick_refusal(nick) {
 			return Err(refuse(invalid.into()));
 		}
+		if let Err(refusal) = self.not_being_forgotten(&entrance.room) {
+			return Err(refuse(refusal));
+		}
 		let created = if !self.rooms.contains_key(&entrance.room) {
 			let Some(durable) = entrance.durable.as_deref() else {
 				return Err(refuse(Refusal::coded(

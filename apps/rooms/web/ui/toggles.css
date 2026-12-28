@@ -211,7 +211,8 @@
 	position: relative;
 	cursor: pointer;
 	color: inherit;
-	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
+	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .switch::after {
 	content: "";
@@ -248,6 +249,7 @@
 .switch:disabled {
 	opacity: .45;
 	cursor: not-allowed;
+	transition-delay: var(--wait-shown);
 }
 /* A switch whose verb is in flight: the thumb pulses while the server is
    asked, so a slow up or down reads as working rather than stuck, parked,
@@ -328,7 +330,8 @@
 	background: var(--field-fill);
 	box-shadow: var(--field-lift);
 	cursor: pointer;
-	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
+	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .checkbox::before {
 	content: "";
@@ -339,16 +342,25 @@
 	transform: scale(0);
 	transition: transform var(--motion-travel) var(--ease-travel);
 }
-.checkbox:checked {
+.checkbox:is(:checked, :indeterminate) {
 	border-color: var(--accent);
 	background: var(--accent);
 }
-.checkbox:checked::before {
+.checkbox:is(:checked, :indeterminate)::before {
 	transform: scale(1);
+}
+/* Some of what it stands for is chosen, and not all of it. */
+.checkbox:indeterminate::before {
+	clip-path: inset(42% 8%);
 }
 .checkbox:focus-visible {
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-gap);
+}
+.checkbox:disabled {
+	opacity: .45;
+	cursor: not-allowed;
+	transition-delay: var(--wait-shown);
 }
 /* A labeled checkbox row: the label is the sentence, the mark answers it.
    The whole line is the press target, the way a choice card already works. */

@@ -16,7 +16,7 @@ import {
 	isOperatorCategory,
 	OPERATOR_CATEGORIES,
 	type OperatorCategory,
-	type OperatorReferenceKind,
+	type OperatorFilter,
 } from "./operator_vocabulary.ts";
 export {
 	clearOperatorTrouble,
@@ -61,7 +61,7 @@ export async function operatorPage<C extends OperatorCategory>(
 	category: C,
 	cursor = "",
 	query = "",
-	referenceKind: OperatorReferenceKind | null = null,
+	filter: OperatorFilter = "",
 ): Promise<OperatorPageOf<C>> {
 	const raw = await ask(
 		session,
@@ -72,15 +72,16 @@ export async function operatorPage<C extends OperatorCategory>(
 			cursor,
 			BigInt(MAX_OPERATOR_PAGE),
 			query.slice(0, MAX_OPERATOR_QUERY),
-			...(category === "references" && referenceKind !== null ? [referenceKind] : []),
+			filter,
 		],
 		"the Rooms operator did not answer",
 	);
 	return parseOperatorPageAnswer(category, raw);
 }
 
-/** The result of one bulk retire batch. `remaining` counts matching rows
- * that still offer a retire action. */
+/** The result of one bulk retire batch. `remaining` counts the rows
+ * it left that could still be retired: the rest that match, or the chosen rows
+ * a failure kept it from reaching. */
 export interface OperatorRetireBatch {
 	retired: number;
 	remaining: number;
@@ -94,7 +95,7 @@ export async function operatorRetireMatching(
 	category: OperatorCategory,
 	query: string,
 	limit = MAX_OPERATOR_RETIRE_BATCH,
-	referenceKind: OperatorReferenceKind | null = null,
+	filter: OperatorFilter = "",
 ): Promise<OperatorRetireBatch> {
 	const raw = await ask(
 		session,
@@ -104,7 +105,7 @@ export async function operatorRetireMatching(
 			category,
 			query.slice(0, MAX_OPERATOR_QUERY),
 			BigInt(Math.min(limit, MAX_OPERATOR_RETIRE_BATCH)),
-			...(category === "references" && referenceKind !== null ? [referenceKind] : []),
+			filter,
 		],
 		"the Rooms operator did not answer",
 	);
@@ -125,16 +126,13 @@ export async function snapshotOperator(
 	session: Session,
 	cap: Ref,
 	query = "",
-	referenceKind: OperatorReferenceKind | null = null,
+	filter: OperatorFilter = "",
 ): Promise<OperatorSnapshot> {
 	const raw = await ask(
 		session,
 		cap,
 		OPERATOR_SNAPSHOT,
-		referenceKind === null ? (query === "" ? [] : [query.slice(0, MAX_OPERATOR_QUERY)]) : [
-			query.slice(0, MAX_OPERATOR_QUERY),
-			referenceKind,
-		],
+		[query.slice(0, MAX_OPERATOR_QUERY), filter],
 		"the Rooms operator did not answer",
 	);
 	if (

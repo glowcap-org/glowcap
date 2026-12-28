@@ -4,8 +4,9 @@
 import type { ProfileKind } from "../../../lib/room/presence.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext } from "react";
-import type { OperatorReferenceKind, OperatorResetScope, OperatorRetireBatch } from "../../../lib/operator.ts";
-import type { OperatorForgetPreview, OperatorInventoryScope, RoomsOperatorState } from "../ops/capabilities.ts";
+import type { OperatorResetScope } from "../../../lib/operator.ts";
+import type { OperatorFilter } from "../../../lib/operator_vocabulary.ts";
+import type { OperatorInventoryScope } from "../ops/capabilities.ts";
 import type { OperatorActivity } from "../session/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
@@ -98,6 +99,8 @@ export interface RoomsConversationController {
 	/** Reconnect to the exact peer registration. An empty string is success,
 	 * or the page asking for a server. */
 	recoverDm(key: string): Promise<string>;
+	/** Give up a reconnect on its way. */
+	stopReconnect(key: string): void;
 	retry(key: string, id: number): void;
 	withdraw(key: string, id: number): void;
 	mention(who: string, thread?: string, conversation?: string): void;
@@ -207,14 +210,10 @@ export interface RoomsOperationsController {
 	giveRoomManager(name: string): Promise<string>;
 	revokeRoomStewardship(name: string): Promise<string>;
 	revokeRoomManager(name: string): Promise<string>;
-	/** Remove a room from the server entirely: its members, its links, and its record. */
-	forgetRoom(name: string): Promise<string>;
-	previewForgetRooms(inventory: OperatorInventoryScope): Promise<OperatorForgetPreview | string>;
-	forgetMatchingRooms(
-		inventory: OperatorInventoryScope,
-		preview: OperatorForgetPreview,
-	): Promise<void>;
-	revokeRoomLink(name: string): Promise<string>;
+	/** Remove a room from the server entirely: its members, its links, and its
+	 * record. A room no longer at `version` stays. */
+	forgetRoom(name: string, version: string): Promise<string>;
+	revokeRoomLink(name: string, version: string): Promise<string>;
 	/** Retire one exact room-link or moderator generation for every holder. */
 	revokeRoomAuthority(kind: RoomAuthorityKind, token: string): Promise<string>;
 	recoverRoomManager(key: string): Promise<string>;
@@ -228,28 +227,30 @@ export interface RoomsOperationsController {
 	deploymentSnapshot(): Promise<unknown>;
 	/** Null once the directory has the request. */
 	requestDeployment(input: string): Promise<DeploymentFailure | null>;
-	loadMoreOperator(category: OperatorCategory): Promise<string>;
+	/** Shows the next page of one list, or every page after it for as long as
+	 * `onward` says to go on. */
+	loadMoreOperator(category: OperatorCategory, onward?: () => boolean): Promise<string>;
 	/** Keeps the operator lists as their directory has them until the answer
 	 * is called. The pane that draws them holds this while it is up. */
 	followOperator(): () => void;
-	/** Read every inventory again through one search, empty for all of them. */
-	searchOperator(selection: string, query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;
+	/** Read every inventory again through a search and a filter. Whichever is
+	 * left out stays as it was last asked for. */
+	searchOperator(selection: string, search?: string, filter?: OperatorFilter): Promise<string>;
 	/** Dispatch a row action only for the selection that drew that row. */
 	runOperatorInventoryAction(selection: string, request: () => Promise<string>): Promise<string>;
-	/** Pin the inventory's owner and filter before asking for confirmation. */
-	prepareOperatorSweep(
-		category: OperatorCategory,
-		inventory: Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">,
-	): OperatorSweepPlan | string;
+	/** What a run over many operator rows acts through. */
+	operatorReach: OperatorReach;
 	publishPeeredRoom(key: string, name: string): Promise<string>;
 	revokePeeredPublication(id: string | number): Promise<string>;
 }
 
-export interface OperatorSweepPlan {
-	readonly search: string;
-	readonly referenceKind: OperatorReferenceKind | null;
-	retireBatch(limit: number): Promise<OperatorRetireBatch | string>;
-	refresh(): Promise<void>;
+/** The operator link as a run over its rows needs it. */
+export interface OperatorReach {
+	/** The way to the operator link held now, whatever is held later. */
+	hold(): (name: string, args: string[]) => Promise<unknown>;
+	selection(): string | null;
+	/** The one read after a run, while it still holds the lists. */
+	refresh(inventory: OperatorInventoryScope): Promise<void>;
 }
 
 /** UI-facing commands owned by the established local or attached session. */

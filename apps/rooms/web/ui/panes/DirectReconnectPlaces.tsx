@@ -74,7 +74,7 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 	};
 }
 
-const Drawn = arriving(async () => ({ default: (await loadDirectReconnect()).DirectReconnectView }));
+const Drawn = arriving(loadDirectReconnect, (module) => module.DirectReconnectView);
 
 /** A direct conversation's reconnect where it stands. With `send`, that is
  * the composer's send slot, which holds `send` for any other conversation and

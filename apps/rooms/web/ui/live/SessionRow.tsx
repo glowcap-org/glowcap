@@ -10,7 +10,7 @@ import { ConversationSettingsContext } from "../panes/conversation_settings.ts";
 import type { State } from "../store/projection.ts";
 import { livePlace } from "./place.ts";
 
-const SessionChips = arriving(loadSessionChips);
+const SessionChips = arriving(loadSessionChips, (module) => module.SessionChips);
 
 /** What `newestTurns` read from each history it was given. A history is
  * replaced whole when it changes, so the chips and the roster share one scan

@@ -29,6 +29,12 @@ export function roomJoinUncertain(conv: RoomConv): boolean {
 export function roomInvitationEnded(conv: RoomConv): boolean {
 	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(INVITATION_ENDED);
 }
+/** Whether Rooms is going back into `conv` by itself, with nothing for its
+ * reader to do. */
+export function roomReturning(conv: RoomConv): boolean {
+	return conv.reconnect === "requested" && conv.membership !== "joined" && !roomJoinUncertain(conv) &&
+		!roomInvitationEnded(conv);
+}
 /** Whether a room whose invitation was spent can be entered by name instead:
  * its directory lists a room of that name that anyone may join. Only the
  * listing this page holds is read, so an unread directory answers no. */

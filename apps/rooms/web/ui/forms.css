@@ -35,7 +35,8 @@
 	background: var(--field-fill);
 	box-shadow: var(--field-lift);
 	color: var(--ink);
-	transition: border-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
+	transition: border-color var(--motion-state) ease, box-shadow var(--motion-state) ease, opacity var(--motion-state)
+		ease;
 }
 .card-plane textarea.field {
 	height: auto;
@@ -56,6 +57,7 @@
 .card-plane .field:disabled {
 	opacity: .55;
 	cursor: not-allowed;
+	transition-delay: var(--wait-shown);
 }
 /* A field that wears aria-disabled is in flight, not refused: it keeps its
    resting look and says it is waiting. */
@@ -496,8 +498,8 @@
 /* The platform's own file control cannot be dressed, so the page draws the
    face and the real input lies transparent over the whole of it: a press or a
    Tab reaches the input, and the face shows what it holds. It stands at field
-   height beside the fields it sits with, and wears the field's focus ring
-   through `:focus-within` because the thing being focused is invisible. */
+   height beside the fields it sits with, and wears the focus ring for
+   the input, because the thing being focused is invisible. */
 .file-pick {
 	position: relative;
 	display: block;
@@ -547,7 +549,7 @@
 		background: var(--hover);
 	}
 }
-.file-pick:focus-within .file-pick-face {
+.file-pick:has(:focus-visible) .file-pick-face {
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-gap);
 }

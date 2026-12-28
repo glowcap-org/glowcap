@@ -414,13 +414,16 @@ export function createManagedController(
 			return row != null && row.type !== "directory" ? select(row.persistId) : Promise.resolve();
 		},
 		showConv: (key) => shows(key, act(controller.openConv(key))),
-		closeDm: (row) => run("leaveConversation", row.persistId).then(() => undefined),
+		closeDm: (row) => {
+			session.openings.dismiss(row.key);
+			return run("leaveConversation", row.persistId).then(() => undefined);
+		},
 		endConv: () => {
 			const row = current();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
-			return row != null && row.type !== "directory"
-				? answered(run("leaveConversation", row.persistId))
-				: Promise.resolve("");
+			if (row == null || row.type === "directory") return Promise.resolve("");
+			session.openings.dismiss(row.key);
+			return answered(run("leaveConversation", row.persistId));
 		},
 		releaseNick: (id) => actionRefusal(() => run("chooseDirectoryNickname", id, "", "exact").then(() => "")),
 		chooseHomeDirectory: (id) => actionRefusal(() => run("chooseHomeDirectory", id ?? "").then(() => "")),
@@ -542,22 +545,27 @@ export function createManagedController(
 					(error) => explained(error, null) ?? "",
 				);
 			}
-			const resume = row?.type === "dm" ? () => dmAddress(row.id) : null;
-			const explain = row?.type === "dm" ? dmExplained(row.id) : explained;
-			if (!reachableForDm(() => resume?.() ?? null)) return Promise.resolve("");
-			return session.openings.run(async (opening) => {
-				if (row?.type !== "dm" || row.peerRegistrationId === "") return directNoRegistration;
-				const { dir, id: peer, peerRegistrationId: registration } = row;
-				const directory = session.current?.intent.directories.find((held) => held.id === dir);
-				if (directory == null) return directDirectoryUnavailable;
-				await session.directoryRegistered(directory, opening.signal);
-				opening.signal.throwIfAborted();
-				const next = await session.actions.direct(dir, peer, false, registration, opening);
-				if (next != null) await opening.select(next);
-				return "";
-			}, row?.type === "dm" ? { kind: "direct", directory: row.dir, peer: row.id, conversation: key } : undefined)
-				.catch((error) => gaveUp(error) ? "" : explain(error, resume) ?? "");
+			if (row?.type !== "dm" || row.peerRegistrationId === "") return Promise.resolve(directNoRegistration);
+			const { dir, id: peer, peerRegistrationId: registration } = row;
+			const resume = () => dmAddress(peer);
+			if (!reachableForDm(resume)) return Promise.resolve("");
+			return session.openings.run(
+				async (opening) => {
+					const directory = session.current?.intent.directories.find((held) => held.id === dir);
+					if (directory == null) return directDirectoryUnavailable;
+					await session.directoryRegistered(directory, opening.signal);
+					opening.signal.throwIfAborted();
+					const next = await session.actions.direct(dir, peer, false, registration, opening);
+					if (next != null) await opening.select(next);
+					return "";
+				},
+				null,
+				undefined,
+				() => projection.get().activeKey !== key,
+				key,
+			).catch((error) => gaveUp(error) ? "" : dmExplained(peer)(error, resume) ?? "");
 		},
+		stopReconnect: (key) => session.openings.dismiss(key),
 		openFile: (key, id) => files.open(key, id),
 		openViewer: (key, id) => files.openViewer(key, id),
 		stepViewer: (direction) => files.stepViewer(direction),

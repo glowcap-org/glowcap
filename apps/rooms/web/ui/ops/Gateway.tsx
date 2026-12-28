@@ -10,23 +10,12 @@ import { useNavigate } from "react-router";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
-import { asking as askingFor } from "../../../lib/text/operator.ts";
-import { BridgeFormView } from "../cards/BridgeFormView.tsx";
-import { useLeavePage } from "../commitment.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
-import { roomAddress } from "../route_address.ts";
-import type { BridgeForm } from "../../../lib/bridge/form.ts";
-import type { BridgeGateway, GatewayConnection, GatewayLease } from "../../../lib/bridge/gateway.ts";
-import { OpsHead } from "./Head.tsx";
-import { SectionTitle } from "./Section.tsx";
-import { gatewayCloseRefused, gatewayRemoveRefused } from "../../../lib/text/controls.ts";
-import { useAskedAction } from "../late_refusal.ts";
 import {
 	gatewayAddLease,
 	gatewayClose,
 	gatewayCloseAsk,
 	gatewayCloseLabel,
+	gatewayCloseRefused,
 	gatewayDeleteSavedSay,
 	gatewayDeleteWithLeasesSay,
 	gatewayKeep,
@@ -37,7 +26,20 @@ import {
 	gatewayOpenRoom,
 	gatewayPrimaryOnly,
 	gatewayRemoveLeaseSay,
-} from "../../../lib/text/ops.ts";
+	gatewayRemoveRefused,
+} from "../../../lib/text/gateway.ts";
+import { asking as askingFor } from "../../../lib/text/ops.ts";
+import { BridgeFormView } from "../cards/BridgeFormView.tsx";
+import { useLeavePage } from "../commitment.tsx";
+import { useRoomsSession } from "../controller/session.ts";
+import { useRoomsState } from "../hooks.ts";
+import { roomAddress } from "../route_address.ts";
+import type { BridgeForm } from "../../../lib/bridge/form.ts";
+import type { BridgeGateway, GatewayConnection, GatewayLease } from "../../../lib/bridge/gateway.ts";
+import { standingParts } from "../standing_parts.ts";
+import { OpsHead } from "./Head.tsx";
+import { SectionTitle } from "./Section.tsx";
+import { useAskedAction } from "../late_refusal.ts";
 
 /** How often a pending connection is asked about, and the most a refusing
  * gateway slows that to. */
@@ -120,7 +122,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 	if (state === null) return null;
 
 	return (
-		<div className="ops-pane">
+		<div className="ops-pane" ref={standingParts}>
 			<OpsHead cap="irc">{state.description}</OpsHead>
 
 			<section className="ops-section" aria-labelledby="gatewayConnectionsTitle">

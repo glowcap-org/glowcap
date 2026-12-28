@@ -6,6 +6,7 @@
 // each says what stays and what goes: a session that keeps running for
 // everyone else, a browser that forgets, an archive that is not erased.
 
+import { couldnt } from "./controls.ts";
 import { accessAnswers } from "./access_answers.ts";
 
 /** Rooms and settings: what this browser works from. */
@@ -159,3 +160,6 @@ export const sessionChangesAct = "Review…";
 export const sessionAccessName = "Access";
 export const sessionAccessAct = "Manage…";
 export const sessionDataName = "Session data";
+
+export const sessionMoveRefused = (why: string): string => couldnt("move this browser’s session", why);
+export const accessHoldRefused = (why: string): string => couldnt("add that access", why);

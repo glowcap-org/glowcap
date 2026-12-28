@@ -114,6 +114,9 @@ fn subscribe(
 	let [Argument::String(nick), Argument::Reference(inbox)] = args else {
 		return Err("subscribe needs one name and inbox capability".into());
 	};
+	if publication.closing.get() {
+		return Err(rooms_application::failure::FailureCode::AdmissionBusy.line("the server is removing this IRC room"));
+	}
 	let mut state = shared.borrow_mut();
 	state
 		.irc

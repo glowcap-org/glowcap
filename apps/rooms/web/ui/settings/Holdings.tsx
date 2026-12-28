@@ -3,6 +3,7 @@
 // custody states, so this panel names both instead of calling configuration a
 // capability or pretending durable text is harmless metadata.
 
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { useCommitments } from "../commitment.tsx";
 import { useEffect, useRef, useState } from "react";
 import { Said } from "../Said.tsx";
@@ -33,8 +34,7 @@ import {
 	holdingsSavedTitle,
 } from "../../../lib/text/session_settings.ts";
 import { holdingsOpsTitle } from "../../../lib/text/session_places.ts";
-import { holdingsLocalLead, holdingsSharedLead } from "../../../lib/text/ops.ts";
-import { sessionAccessTitle } from "../../../lib/text/settings_panels.ts";
+import { holdingsLocalLead, holdingsSharedLead, sessionAccessTitle } from "../../../lib/text/holdings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import type { SharedRoomsControllerSelection } from "../../../lib/rooms_state.ts";
@@ -45,17 +45,20 @@ import type { SharedRoomsControllerSelection } from "../../../lib/rooms_state.ts
  * shows the link or the new failure, so the press holds no answer of its own. */
 export function SessionLinkHolding({ shared }: { shared: SharedRoomsControllerSelection }) {
 	const reread = useAsyncAction((_signal, readAgain: () => Promise<void>) => readAgain());
-	if (shared.sturdyref != null) {
+	const unread = shared.kind === "attached" ? shared.unread : undefined;
+	const slow = useProgress(shared.sturdyref == null && unread == null, PRESENTATION.connection);
+	if (shared.sturdyref != null || unread == null) {
 		return (
-			<CopyField
-				id="currentSessionCapability"
-				text={shared.sturdyref}
-				label={shared.kind === "hosted" ? holdingsCopyHosted : holdingsCopyAttached}
-			/>
+			<>
+				<CopyField
+					id={shared.sturdyref == null ? undefined : "currentSessionCapability"}
+					text={shared.sturdyref ?? null}
+					label={shared.kind === "hosted" ? holdingsCopyHosted : holdingsCopyAttached}
+				/>
+				{slow && <p className="hint">{holdingsLinkPending}</p>}
+			</>
 		);
 	}
-	const unread = shared.kind === "attached" ? shared.unread : undefined;
-	if (unread == null) return <p className="hint">{holdingsLinkPending}</p>;
 	return (
 		<>
 			<Said kind="failure">{holdingsLinkUnread(refusalText(unread.failure))}</Said>

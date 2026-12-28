@@ -27,6 +27,21 @@ fn tuple(text: &mut String, name: &str, words: impl IntoIterator<Item = impl AsR
 	text.push_str("] as const;\n");
 }
 
+/// The words the operator's lists are filtered by, and what marks a room chosen
+/// only while nobody is in it.
+fn operator_words(text: &mut String) {
+	use server::operations::operator::{ONLY_EMPTY, REFERENCE_KINDS, ReferenceKind, filter};
+	tuple(text, "OPERATOR_VISIBILITIES", filter::VISIBILITIES);
+	tuple(text, "OPERATOR_ROOM_KINDS", filter::ROOM_KINDS);
+	tuple(text, "OPERATOR_OCCUPANCY", filter::OCCUPANCY);
+	tuple(
+		text,
+		"OPERATOR_REFERENCE_KINDS",
+		REFERENCE_KINDS.map(ReferenceKind::name),
+	);
+	let _ = writeln!(text, "export const OPERATOR_ONLY_EMPTY = {};", json!(ONLY_EMPTY));
+}
+
 fn write_property(output: &mut String, name: &str, value: impl std::fmt::Display) {
 	let value = value.to_string();
 	let line = format!("\t\t{name}: {value},");
@@ -297,6 +312,7 @@ fn main() -> Result<(), String> {
 	}
 	text.push_str("] as const;\n");
 	text.push_str("export type CommandEffectOp = (typeof COMMAND_EFFECT_OPS)[number];\n");
+	operator_words(&mut text);
 	transcript::words(&mut text);
 	terminal::words(&mut text)?;
 	thread::words(&mut text)?;

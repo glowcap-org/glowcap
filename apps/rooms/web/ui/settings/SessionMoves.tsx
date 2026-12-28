@@ -37,6 +37,7 @@ import {
 	sessionLeaveKeep,
 	sessionLeaveSharedSay,
 	sessionMoveAnother,
+	sessionMoveRefused,
 	sessionMovesTitle,
 	sessionMoveThis,
 	sessionMoveThisBrowser,
@@ -53,7 +54,8 @@ import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
 import { withSessionOffer } from "../session_offer.ts";
-import { browseWorkspaces, savedWorkspaceTitle, serverNeedAddress } from "../../../lib/text/session.ts";
+import { savedWorkspaceTitle, serverNeedAddress } from "../../../lib/text/session.ts";
+import { browseWorkspaces } from "../../../lib/text/workspaces.ts";
 import { Said } from "../Said.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Submodal } from "../Submodal.tsx";
@@ -63,7 +65,7 @@ import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.t
 import { useFormSave } from "../form_save.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
-import { sessionMoveRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
 

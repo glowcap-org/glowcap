@@ -5,7 +5,4 @@
 
 export const holdingsSetChanged = "The saved links changed. Your unsaved edits are still here.";
 export const holdingsSetSaved = "Links saved.";
-export const operatorSweepSelectionChanged =
-	"The operator selection changed. Review the inventory before starting another sweep.";
 export const operatorInventorySelectionChanged = "The operator selection changed. Refresh the inventory.";
-export const operatorSweepFilterRequired = "Choose a search or a reference kind before sweeping.";

@@ -24,7 +24,7 @@ import {
 	roomModerationTitle,
 	roomUnbridgeSay,
 } from "../../../lib/text/room_authority.ts";
-import { kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
+import { factPending, kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
 import { useState } from "react";
 import { useAskedAction } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
@@ -66,7 +66,9 @@ export function RoomModeration(
 					<h3 className="well-title overline" id="convcardMemberModerationTitle">{moderationMembers}</h3>
 					<div className="group well" role="group" aria-labelledby="convcardMemberModerationTitle">
 						<p className="hint guidance">{moderationKickHint}</p>
-						{targets.length === 0
+						{members.size === 0
+							? <p className="empty">{factPending}</p>
+							: targets.length === 0
 							? <p className="empty">{moderationNobodyElse}</p>
 							: (
 								<ul className="entries">

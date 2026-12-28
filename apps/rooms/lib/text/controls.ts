@@ -20,7 +20,6 @@ export const yourRooms = "Your rooms";
 export const dmMarkTitle = "Direct message";
 export const dmRemove = "Remove this direct message";
 export const dmSectionTitle = "Direct messages";
-export const railFilterLabel = "What the sidebar shows";
 export const messageRetry = "Retry failed message";
 export const messageSendAgain = "Send again";
 export const discardChangesTitle = "Discard unsaved changes?";
@@ -34,6 +33,8 @@ export const clampMore = "More";
 export const clampLess = "Less";
 /** Ends text cut before it reached the page. */
 export const clampEllipsis = "…";
+/** Stands where a short fact will be once it is read. */
+export const factPending = "…";
 export const toastDismiss = "Dismiss";
 export const noticesLabel = "Notices";
 export const emojiLabel = "Emoji";
@@ -73,16 +74,14 @@ export const composerRestoreAccess = "Restore access…";
 export const composerJoin = "Join";
 export const composerRetryJoining = "Retry joining";
 /** What did not happen, and why. */
-const couldnt = (act: string, why: string) => `Rooms couldn’t ${act}. ${why}`;
+export const couldnt = (act: string, why: string) => `Rooms couldn’t ${act}. ${why}`;
 export const composerJoinRefused = (room: string, why: string): string => couldnt(`rejoin ${room}`, why);
 export const directReconnectRefused = (name: string, why: string): string => couldnt(`reconnect with ${name}`, why);
 export const standingRefused = (about: string, why: string): string =>
 	couldnt(`change your standing${about === "you" ? "" : ` in ${about}`}`, why);
-export const sessionMoveRefused = (why: string): string => couldnt("move this browser’s session", why);
 export const savedMentionsRefused = (room: string, why: string): string =>
 	couldnt(`stop the saved mentions in ${room}`, why);
 export const accessChangeRefused = (name: string, why: string): string => couldnt(`finish your change to ${name}`, why);
-export const accessHoldRefused = (why: string): string => couldnt("add that access", why);
 export const connectionChoiceRefused = (why: string): string => couldnt("save your direct-message choice", why);
 export const homeDirectoryRefused = (why: string): string => couldnt("change your home directory", why);
 export const leaveRefused = (name: string, why: string): string => couldnt(`leave ${name}`, why);
@@ -97,7 +96,6 @@ export const historyReadRefused = (name: string, why: string): string =>
 	couldnt(`read the history ${name} shared`, why);
 export const historyShareRefused = (name: string, why: string): string =>
 	couldnt(`share the history with ${name}`, why);
-export const publishRefused = (room: string, why: string): string => couldnt(`publish ${room}`, why);
 export const roomAccessRefused = (room: string, why: string): string => couldnt(`change access to ${room}`, why);
 export const kickRefused = (name: string, room: string, why: string): string =>
 	couldnt(`remove ${name} from ${room}`, why);
@@ -115,21 +113,7 @@ export function pressRefused(action: string, why: string, about = ""): string {
 	return `“${action}”${about === "" ? "" : ` for ${about}`} didn’t go through. ${why}`;
 }
 export const workspaceDeleteRefused = (why: string): string => couldnt("delete that saved workspace", why);
-export const gatewayRemoveRefused = (channel: string, connection: string, why: string): string =>
-	couldnt(`remove ${channel} from ${connection}`, why);
-export const gatewayCloseRefused = (connection: string, why: string): string => couldnt(`close ${connection}`, why);
-export const listenerUpRefused = (transport: string, why: string): string =>
-	couldnt(`bring up the ${transport} listener`, why);
-export const listenerDownRefused = (transport: string, why: string): string =>
-	couldnt(`take down the ${transport} listener`, why);
 export const operationsLinksRefused = (why: string): string => couldnt("save your operations links", why);
-export const botAddRefused = (why: string): string => couldnt("add the bot", why);
-export const botForgetRefused = (why: string): string => couldnt("forget one of your bots", why);
-export const liveAnswerRefused = (why: string): string => couldnt("send your answer to the bot", why);
-export const liveDeclineRefused = (why: string): string => couldnt("decline the bot’s question", why);
-export const liveStopRefused = (why: string): string => couldnt("stop the bot’s turn", why);
-export const liveSettingRefused = (why: string): string => couldnt("change the bot’s setting", why);
-export const terminalStopRefused = (why: string): string => couldnt("stop the command", why);
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";
 export const composerReadDraft = "Read draft aloud";

@@ -62,6 +62,7 @@ export function openDir(projection: PageProjection, dir: DirId, address: string)
 		reached: false,
 		liveRooms: new Map(),
 		dmablePeers: new Map(),
+		listsAll: true,
 		session: "connecting",
 		// Empty is settled: the foot derives its resting words, and the net
 		// layer writes a sentence here only while an act or failure needs one.
@@ -176,7 +177,10 @@ export function setDmable(
 	const current = held.dmablePeers.get(key);
 	if (reachable && current?.name === name && current.registrationId === registrationId) return true;
 	if (!reachable && current?.registrationId !== registrationId) return true;
-	if (reachable && current == null && held.dmablePeers.size >= MAX_DIRECTORY_DISCOVERY_ROWS) return false;
+	if (reachable && current == null && held.dmablePeers.size >= MAX_DIRECTORY_DISCOVERY_ROWS) {
+		patchDir(projection, dir, { listsAll: false });
+		return false;
+	}
 	const dmablePeers = new Map(held.dmablePeers);
 	if (reachable) dmablePeers.set(key, { name, registrationId });
 	else dmablePeers.delete(key);
@@ -189,6 +193,7 @@ export function resetDirectoryDiscovery(
 	dir: DirId,
 	rooms: Iterable<RoomInfo>,
 	peers: Iterable<DirectoryMember>,
+	omitted: number,
 ): void {
 	const held = projection.get().dirs.get(dir);
 	if (held == null) return;
@@ -197,5 +202,6 @@ export function resetDirectoryDiscovery(
 	patchDir(projection, dir, {
 		liveRooms: sameRows(held.liveRooms, liveRooms) ? held.liveRooms : liveRooms,
 		dmablePeers: sameRows(held.dmablePeers, dmablePeers) ? held.dmablePeers : dmablePeers,
+		listsAll: omitted === 0,
 	});
 }

@@ -53,9 +53,27 @@ const MAX_BOOT_GZIP_BYTES = 265_000;
 const MAX_RETURNING_MINIFIED_BYTES = 1_148_000;
 const MAX_RETURNING_GZIP_BYTES = 370_000;
 const MAX_KITCHEN_BUNDLE_BYTES = 31_000;
-const MAX_OPS_BUNDLE_BYTES = 8_000;
 const MAX_SESSION_SETUP_BYTES = 8_000;
-const MAX_OPERATOR_PANE_BYTES = 26_000;
+/** What opening each of these fetches, compressed, once a session is on screen.
+ * A visit names every chunk it asks for, and counts all that those bring, so
+ * neither words another page owns nor a second download can ride along unseen. */
+const MAX_OPENED_GZIP_BYTES: Readonly<Record<string, { chunks: readonly string[]; gzip: number }>> = {
+	"Operations, listeners": { chunks: ["OpsPage-", "Listeners-"], gzip: 9_600 },
+	"Operations, IRC": { chunks: ["OpsPage-", "Gateway-"], gzip: 12_700 },
+	"Operations, peering": { chunks: ["OpsPage-", "Peering-"], gzip: 9_100 },
+	"Operations, trace": { chunks: ["OpsPage-", "Trace-"], gzip: 7_800 },
+	"Operations, diagnostics": { chunks: ["OpsPage-", "Diagnostics-", "Standing-"], gzip: 15_200 },
+	"Operations, operator": { chunks: ["OpsPage-", "Operator-", "Standing-", "operator_reader-"], gzip: 32_500 },
+	"Operations, deployment": { chunks: ["OpsPage-", "Deployment-"], gzip: 20_300 },
+	"Settings, session": { chunks: ["Session-"], gzip: 28_000 },
+	"Settings, holdings": { chunks: ["Holdings-"], gzip: 11_700 },
+	"Settings, connection": { chunks: ["Connection-"], gzip: 6_800 },
+	"Help": { chunks: ["HelpPanel-"], gzip: 3_200 },
+	"A conversation's card": { chunks: ["ConvBody-"], gzip: 17_600 },
+	"A line that links an object": { chunks: ["LiveLine-"], gzip: 15_900 },
+	"A linked object": { chunks: ["LiveLine-", "LiveOpened-"], gzip: 31_700 },
+	"A direct line's sessions": { chunks: ["DirectConversationSessions-"], gzip: 17_800 },
+};
 
 Deno.test("bundle accounting follows ESM edges across minifiers and rejects unresolved imports", () => {
 	const sources = new Map([
@@ -152,17 +170,9 @@ for (const compiler of ["configured", "deno"] as const) {
 			if (kitchenBytes > MAX_KITCHEN_BUNDLE_BYTES) {
 				throw new Error(`the async parts catalog is ${kitchenBytes} bytes; budget ${MAX_KITCHEN_BUNDLE_BYTES}`);
 			}
-			const opsBytes = namedSize(files, "OpsPage-");
-			if (opsBytes > MAX_OPS_BUNDLE_BYTES) {
-				throw new Error(`the async operations surface is ${opsBytes} bytes; budget ${MAX_OPS_BUNDLE_BYTES}`);
-			}
 			const sessionSetupBytes = namedSize(files, "SessionSetup-");
 			if (sessionSetupBytes > MAX_SESSION_SETUP_BYTES) {
 				throw new Error(`session choice is ${sessionSetupBytes} bytes; budget ${MAX_SESSION_SETUP_BYTES}`);
-			}
-			const operatorBytes = namedSize(files, "Operator-");
-			if (operatorBytes > MAX_OPERATOR_PANE_BYTES) {
-				throw new Error(`the operator pane is ${operatorBytes} bytes; budget ${MAX_OPERATOR_PANE_BYTES}`);
 			}
 			if (namedSize(files, "Directory-") > 0) {
 				throw new Error("the directory pane shell must stay in the operations chunk");
@@ -197,6 +207,26 @@ for (const compiler of ["configured", "deno"] as const) {
 			if ([...returning].some((name) => name.startsWith("DirectConversationSessions-"))) {
 				throw new Error("the returning session graph includes direct turn recovery before opening a DM");
 			}
+			const opened: string[] = [];
+			const over: string[] = [];
+			for (const [visit, budget] of Object.entries(MAX_OPENED_GZIP_BYTES)) {
+				const brought = new Set<string>();
+				for (const prefix of budget.chunks) {
+					const part = [...files.keys()].find((name) => name.startsWith(prefix));
+					if (part == null) throw new Error(`the Rooms browser bundle produced no ${prefix}* chunk`);
+					for (const name of closure(part, graph)) if (!returning.has(name)) brought.add(name);
+				}
+				const { gzip } = await graphBytes(brought, files);
+				opened.push(`${visit}: ${gzip}`);
+				if (gzip > budget.gzip) {
+					over.push(
+						`${visit} fetches ${gzip} compressed bytes, budget ${budget.gzip}: ${
+							[...brought].sort().join(", ")
+						}`,
+					);
+				}
+			}
+			if (over.length > 0) throw new Error(over.join("\n"));
 			const bootSize = await graphBytes(boot, files);
 			if (bootSize.minified > MAX_BOOT_MINIFIED_BYTES) {
 				throw new Error(`the boot graph is ${bootSize.minified} bytes; budget ${MAX_BOOT_MINIFIED_BYTES}`);
@@ -206,9 +236,9 @@ for (const compiler of ["configured", "deno"] as const) {
 			}
 			const returningSize = await graphBytes(returning, files);
 			console.log(
-				`Rooms payload bytes: operator ${operatorBytes}, deployment ${namedSize(files, "Deployment-")}, boot ${
-					JSON.stringify(bootSize)
-				}, returning ${JSON.stringify(returningSize)}`,
+				`Rooms payload bytes: boot ${JSON.stringify(bootSize)}, returning ${
+					JSON.stringify(returningSize)
+				}, opened ${opened.join(", ")}`,
 			);
 			if (returningSize.minified > MAX_RETURNING_MINIFIED_BYTES) {
 				throw new Error(

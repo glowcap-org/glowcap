@@ -1,5 +1,6 @@
 // The rows of a held control's Manage card. Each reads what the card offers
 // and the edit's answer from `access_card.ts`, and presses through the card.
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { TextLine } from "../TextLine.tsx";
 import type { ReactNode } from "react";
 import {
@@ -252,21 +253,24 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 
 /** The accesses made from this one that can still be used, a page at a
  * time. The list describes them and manages none, so the section appears
- * once it has a row to show or another page to read. A first page that did
- * not land offers Try now (`listingAgain`). */
+ * once it has a row to show, another page to read, or a first read long
+ * enough to notice. A first page that did not land offers Try now
+ * (`listingAgain`). */
 export function DescendantsSection({ descendants, inspect }: {
 	descendants: { rows: GrantView[]; cursor: Uint8Array | null } | null;
 	inspect: { busy: boolean; refused: string | null; again: boolean; run(): void };
 }) {
 	const rows = descendants == null ? [] : usableGrants(descendants.rows);
 	const more = descendants?.cursor ?? null;
-	if (descendants != null && rows.length === 0 && more == null) return null;
+	const slow = useProgress(descendants == null && inspect.busy, PRESENTATION.connection);
+	const nothing = rows.length === 0 && more == null && inspect.refused == null && !inspect.again;
+	if (nothing && !slow) return null;
 	return (
 		<>
 			<h3 className="well-title overline" id="sessionGrantDescendantsTitle">{text.descendantsTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="sessionGrantDescendantsTitle">
 				{descendants == null
-					? inspect.busy && <p className="empty" role="status">{text.loadingDescendants}</p>
+					? slow && <p className="empty" role="status">{text.loadingDescendants}</p>
 					: rows.length > 0 && (
 						<ul className="entries">
 							{rows.map((row) => (

@@ -11,6 +11,7 @@ import { openDirectoryCardFromSettings } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import {
 	proveActionRowsStayShort,
+	proveOpenedPartsFetched,
 	provePhoneSettingsTabs,
 	proveSelectedTabContrast,
 	proveSessionActsLieAsEntries,
@@ -207,8 +208,7 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	// It has to be there before join, and a URL that names a transport still
 	// wins over whatever this browser last saved. The opening screen has to
 	// have left first: it covers the topbar until then.
-	await tab.click("#settingsBtn");
-	await tab.waitForSelector("#settingsTitle");
+	await proveOpenedPartsFetched(tab, () => tab.click("#settingsBtn"));
 	await tab.waitForFunction(() => {
 		const layer = document.querySelector("dialog.modal");
 		return layer?.matches(":modal") === true && document.activeElement?.id === "sessionTab";

@@ -16,20 +16,28 @@ import {
 	opsPeeringAsLabel,
 	opsPeeringRoomLabel,
 	peeringAsHint,
+	peeringAsPlaceholder,
+	peeringFrom,
 	peeringLead,
 	peeringListedAs,
 	peeringNothingToPublish,
+	peeringPickRoom,
+	peeringPublish,
 	peeringPublishedEmpty,
 	peeringPublishedTitle,
+	peeringPublishing,
+	peeringPublishingAction,
 	peeringPublishTitle,
 	peeringRevoke,
 	peeringRevokeAsk,
 	peeringRevokeKeep,
 	peeringRevokeLabel,
 	peeringRevokeSay,
-} from "../../../lib/text/ops.ts";
+	peeringSourceOption,
+	publishRefused,
+} from "../../../lib/text/peering.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { fieldRequired, publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
+import { fieldRequired, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../late_refusal.ts";
 import { useFormSave } from "../form_save.ts";
 import { useChangeGroup } from "../commitment.tsx";
@@ -39,17 +47,9 @@ import { Field } from "../Field.tsx";
 import { Said } from "../Said.tsx";
 import { identifierField } from "../field.ts";
 import type { PeeringSource, PeeringState } from "./capabilities.ts";
+import { standingParts } from "../standing_parts.ts";
 import { OpsHead } from "./Head.tsx";
 import { Section } from "./Section.tsx";
-import {
-	peeringAsPlaceholder,
-	peeringFrom,
-	peeringPickRoom,
-	peeringPublish,
-	peeringPublishing,
-	peeringPublishingAction,
-	peeringSourceOption,
-} from "../../../lib/text/ops.ts";
 import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
 
@@ -106,7 +106,7 @@ export function PeeringPane(
 	const name = named ?? source?.room ?? "";
 
 	return (
-		<div className="ops-pane">
+		<div className="ops-pane" ref={standingParts}>
 			<OpsHead cap="peering">{peeringLead}</OpsHead>
 			<Section title={peeringPublishTitle}>
 				{sources.length === 0 ? <p className="empty">{peeringNothingToPublish}</p> : (

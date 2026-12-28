@@ -56,7 +56,7 @@ export function useRoomCapabilityActs(
 		setConfirming(next);
 	};
 	const commit = useCommitSettling();
-	const sayLate = useSayLate();
+	const sayLate = useSayLate<string>();
 	/** Start `act`. A refusal keeps the card open to say it, and a card already
 	 * gone leaves it to a notice. */
 	const run = (act: Act, work: () => Promise<string>, landed = () => {}) => {
@@ -82,7 +82,7 @@ export function useRoomCapabilityActs(
 		run(
 			"policy",
 			() => session.setManagedRoomPolicy(conv.key, policyForRoomPreset(next)),
-			() => browser.toast("success", roomAccessNow(next)),
+			() => sayLate(next, roomAccessNow, "success"),
 		);
 	// Whether each paste field is on screen. One authority for it, because the
 	// same answer decides two things that must agree: whether the field renders,

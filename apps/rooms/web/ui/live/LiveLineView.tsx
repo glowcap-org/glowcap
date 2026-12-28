@@ -26,15 +26,13 @@ import { LiveWaitingCard } from "./LiveWaiting.tsx";
 import { CardWords } from "./LiveWork.tsx";
 
 export function LiveLineView(
-	{ frame, words, hasText, onOpen, onReach, onRetry }: {
+	{ frame, words, hasText, onOpen, onRetry }: {
 		frame: Frame<LiveLineReading>;
 		/** The id the card gives the words that say how its work stands. */
 		words: string;
 		/** Whether the line has words of its own. */
 		hasText: boolean;
 		onOpen: (opener: HTMLElement) => void;
-		/** A pointer over the card or focus on it, before it is opened. */
-		onReach?: () => void;
 		onRetry: () => void;
 	},
 ) {
@@ -73,8 +71,6 @@ export function LiveLineView(
 							aria-label={liveOpenName(frame.reading.title)}
 							aria-describedby={words}
 							onClick={(event) => onOpen(event.currentTarget)}
-							onPointerEnter={onReach}
-							onFocus={onReach}
 						/>
 						<CardWords.Provider value={words}>{frame.reading.line.card}</CardWords.Provider>
 						{frame.note != null && <LiveNote note={frame.note} retry={frame.retry} onRetry={onRetry} />}

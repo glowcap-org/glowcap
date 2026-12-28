@@ -3,6 +3,8 @@
 // stands. Only code that loads on demand imports it, so these words stay off
 // the returning page, which says what it needs from `live_parts.ts`. The view
 // a line opens speaks from `live_opened.ts`.
+
+import { couldnt } from "./controls.ts";
 import type {
 	BOT_STATUS_WORDS,
 	ENDING_WORDS,
@@ -118,3 +120,9 @@ export const liveDirectContinuationRetrying = "Reconnecting to pending questions
 export const liveDirectContinuationFound = "Found records for pending questions.";
 export const liveDirectContinuationEmpty = "No pending question records found.";
 export const liveDirectContinuationLoading = "Loading a recovered turn…";
+
+export const liveAnswerRefused = (why: string): string => couldnt("send your answer to the bot", why);
+export const liveDeclineRefused = (why: string): string => couldnt("decline the bot’s question", why);
+export const liveStopRefused = (why: string): string => couldnt("stop the bot’s turn", why);
+export const liveSettingRefused = (why: string): string => couldnt("change the bot’s setting", why);
+export const terminalStopRefused = (why: string): string => couldnt("stop the command", why);

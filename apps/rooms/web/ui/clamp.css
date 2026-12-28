@@ -22,7 +22,7 @@
 	display: block;
 	-webkit-line-clamp: none;
 	line-clamp: none;
-	max-height: calc(var(--clamp-whole-lines, 10) * 1lh);
+	max-height: calc(10 * 1lh);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
@@ -134,7 +134,7 @@
 	max-height: calc(var(--clamp-lines, 1) * 1lh);
 }
 .clamp-more[data-cue="word"] > .clamp[data-whole] {
-	max-height: calc(var(--clamp-whole-lines, 10) * 1lh);
+	max-height: calc(10 * 1lh);
 }
 .clamp-more[data-cue="word"] > .clamp::before {
 	content: "";

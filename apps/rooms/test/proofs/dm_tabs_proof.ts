@@ -374,9 +374,14 @@ try {
 		undefined,
 		{ timeout: 20_000 },
 	).catch(() => fail("Alice closed the direct message but its thread stayed in her rail"));
-	await namedDirectRow(bob.tab, "web-alice").locator(".closed-mark").waitFor({ timeout: 20_000 })
-		.catch(() => fail("Bob's retired DM did not display CLOSED without a local close click"));
+	await namedDirectRow(bob.tab, "web-alice").locator(".row-state svg").waitFor({ timeout: 20_000 })
+		.catch(() => fail("Bob's row did not offer to reconnect once Alice, who is still here, closed the DM"));
 	if (await bob.tab.locator("#line").isEnabled()) fail("Bob's closed DM still permits sending");
+	const said = await bob.tab.locator("#provenanceText").textContent();
+	if (said !== "Closed") fail(`the title bar calls Bob's closed DM ${said}`);
+	if (await bob.tab.locator("#dmList .presence-pip, #roomSigil .presence-pip").count() > 0) {
+		fail("Alice's presence shows beside a DM that does not reach her");
+	}
 
 	// The person is still there. Who can be reached directly is the room's
 	// answer, not this conversation's, so the members list still offers Alice a
@@ -427,7 +432,7 @@ try {
 	// Bob also retains the earlier closed introduction to Alice. The selected
 	// row names this conversation; the peer's name alone does not.
 	const bobDirect = namedDirectRow(bob.tab, "web-alice", true);
-	await bobDirect.locator(".closed-mark").waitFor({ timeout: 20_000 });
+	await bobDirect.locator(".row-state svg").waitFor({ timeout: 20_000 });
 	await awaitBubble(bob.tab, SECOND_TEXT, "Bob's remotely closed thread");
 	await bobDirect.hover();
 	await bobDirect.locator(".room-leave").click();
@@ -435,6 +440,18 @@ try {
 	if (await namedDirectRow(bob.tab, "web-alice").count() !== 1) {
 		fail("removing one closed DM changed another conversation with the same peer");
 	}
+
+	// A reconnect belongs to the conversation, so looking at a room while it is
+	// on its way neither ends it nor brings the reader back.
+	const returning = namedDirectRow(bob.tab, "web-alice");
+	await returning.locator(".dm-open").click();
+	await bob.tab.locator("#dmReconnect").click();
+	await namedRoomRow(bob.tab, ROOM).locator(".room-open").click();
+	await returning.locator(".lock").waitFor({ timeout: 20_000 })
+		.catch(() => fail("a reconnect ended when Bob went to a room"));
+	const undone = await returning.locator(".row-state").waitFor({ timeout: 3_000 }).then(() => true, () => false);
+	if (undone) fail("a reconnected DM closed again behind the room Bob went to");
+	if (await namedRoomRow(bob.tab, ROOM, true).count() !== 1) fail("a finished reconnect took Bob from his room");
 
 	console.log(
 		`PASS: two browser tabs direct-messaged each other on the default Fastest route, where one ` +

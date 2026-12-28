@@ -2,15 +2,16 @@
 // asks for it does not carry the text.
 
 import { Fragment } from "react";
-import { loadKitchen, prefetch } from "../chunks.ts";
 import { keyLabel } from "../composer/keys.ts";
 import type { HelpTab } from "../store/projection.ts";
 import {
 	helpAbout,
 	helpAboutCredit,
 	helpAboutLead,
+	helpBuild,
 	helpCapability,
 	helpCapabilitySaid,
+	helpCopyBuild,
 	helpDirectory,
 	helpDirectorySaid,
 	helpGlossaryLead,
@@ -37,6 +38,7 @@ import {
 	writingShortcutsTitle,
 	writingTypeColumn,
 } from "../../../lib/text/writing_help.ts";
+import { CopyField } from "../Copy.tsx";
 import { RichText } from "./RichText.tsx";
 
 /** A catalog sentence with links in it. Every link leaves the page, so each
@@ -65,6 +67,15 @@ export function HelpPanel({ tab, onSecret }: { tab: HelpTab; onSecret: () => voi
 								<dd>{fact.said}</dd>
 							</div>
 						))}
+						<div>
+							<dt>{helpBuild}</dt>
+							<dd>
+								<CopyField
+									text={document.documentElement.dataset.uiBuild ?? null}
+									label={helpCopyBuild}
+								/>
+							</dd>
+						</div>
 					</dl>
 					<p className="hint guidance">
 						<Linked parts={helpAboutCredit} />
@@ -161,8 +172,6 @@ export function HelpPanel({ tab, onSecret }: { tab: HelpTab; onSecret: () => voi
 									id="glossarySecret"
 									type="button"
 									className="secret-door"
-									onPointerEnter={() => prefetch(loadKitchen)}
-									onFocus={() => prefetch(loadKitchen)}
 									onClick={onSecret}
 								>
 									{helpSwissSecret}

@@ -91,57 +91,17 @@ export function presenceTitle(state: string, reason?: string): string {
 /** The part of the conversation card that loads after its head. */
 export const convBodyPart = "conversation details";
 
-/** The facts on a conversation card. */
-export const factPrivateRoom = "Private room";
-export const factPublicRoom = "Public room";
-export const factModeratedRoom = "Moderated room";
-export const factDirectMessage = "Direct message";
-export const factDirectory = "Directory";
-export const factLineOpen = "Open";
-export const factLineClosed = "Closed";
 export const factLineNotOpen = "Not open yet";
+export const factLineClosed = "Closed";
 export const factDmRelay = "Through the Rooms server, encrypted end to end";
 export const factDmDirect = "Browser to browser, encrypted";
-export const factDirectoryAddress = "Directory address";
 export function factCopyAddressFor(directory: string): string {
 	return `Copy the address for ${directory}`;
 }
-export const factCopyRoomLink = "Copy the room link";
 export const factThisIs = "This is";
 export const factYourName = "Your name";
-export const factIrcChannel = "IRC channel";
-export function factBridgedVia(origin: string): string {
-	return `Bridged via ${origin}`;
-}
-export const factSubject = "Subject";
-export const factSubjectNone = "None set";
-export const factSubjectLink = "Subject link";
-export const factMembersHere = "Members here";
 export const membersTitle = "Members";
 export const directoryConnection = "Connection";
-export const factLine = "Line";
-export const factPath = "Path";
-export function factPeopleHere(count: number): string {
-	return count === 1 ? "1 person" : `${count} people`;
-}
-export const factLineLimit = "Message limit";
-export function factUpToBytes(bytes: number): string {
-	return `Up to ${bytes} bytes`;
-}
-/** What a message can carry here. It shows only when something ordinary is
- * missing, since an ordinary room carries everything. Files depend on this
- * membership. Previews and typing depend on what the room said it keeps. */
-export const factCarries = "Messages here";
-export function factCarriesSaid(files: boolean, previews: boolean, typing: boolean): string {
-	const without: string[] = [];
-	if (!files) without.push("files");
-	if (!previews) without.push("link previews");
-	if (!typing) without.push("typing indicators");
-	const lead = files ? "Text and files" : "Text only";
-	if (without.length === 0) return lead;
-	const list = without.length === 1 ? without[0] : `${without.slice(0, -1).join(", ")} or ${without.at(-1)}`;
-	return `${lead}. No ${list}.`;
-}
 
 /** The title bar over a conversation, and what its controls say aloud. */
 export const titleNoRoomYet = "No room yet";
@@ -240,9 +200,6 @@ export const cannotSendNotInPrivateRoom = "You aren’t in this private room. Re
 export const cannotSendNotInRoom = "You aren’t in this room.";
 export const cannotSendJoining = "Joining this room…";
 
-/** Leaving a conversation from its card. */
-export const leaveDmAsk = "Close this conversation";
-export const leaveRoomAsk = "Leave this room";
 /** Added when leaving drops work this page alone holds. */
 export const leaveDropsUnsent = "What you haven’t sent there goes too.";
 /** Work that went with a conversation closed somewhere else. */
@@ -257,17 +214,6 @@ export const unsentGoneWithAccess =
  * page no longer holds their names. */
 export const unsentGoneInPause =
 	"A conversation ended while your access was paused, and what you hadn’t sent there went with it.";
-export const leaveDmCommit = "Close";
-export const leaveRoomCommit = "Leave";
-export function leaveDmSay(nick: string): string {
-	return `Close the direct message with ${nick}? Its messages go with it. You can start a new one from the room.`;
-}
-export function leavePrivateRoomSay(room: string): string {
-	return `Leave ${room}? You can only return if somebody hands it to you again.`;
-}
-export function leaveRoomSay(named: string): string {
-	return `Leave ${named}? You can come back by its name.`;
-}
 
 /** The directory card. */
 export function directoryRoomsCount(rooms: number): string {
@@ -335,13 +281,6 @@ export function standingWhyLabel(about: string): string {
  * offers. */
 export const markPrivateRoom = "A private room: it isn’t listed, and only people it was handed to are here";
 export const markModeratedRoom = "A moderated room: it is listed, and its name lets people watch but not post";
-export const accessModeratedSaid = "Anyone with the name can come and watch. Only an invitation lets somebody post.";
-export const accessPrivateSaid = "The name gets nobody in. A room link or an invitation still does.";
-export const accessOpenSaid = "Anyone with the name can come in and post.";
-export const accessTitle = "Room access";
-export const accessChange = "Change room access";
-export const accessModerated = "Moderated";
-export const accessPrivate = "Private";
 export const accessOpen = "Open";
 
 /** Delivery state shown on the message it qualifies. */

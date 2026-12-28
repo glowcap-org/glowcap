@@ -342,6 +342,7 @@ export function Composer(
 					<SavedMentions key={conv.key} room={conv} focusDraft={() => field.current?.focus()} />}
 				<form
 					id={id("composer")}
+					data-arrival="fade"
 					hidden={conv === null}
 					onSubmit={(e) => {
 						e.preventDefault();

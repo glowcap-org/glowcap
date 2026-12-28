@@ -266,6 +266,7 @@ pub(super) async fn join(
 					key: key.clone(),
 					id: id.clone(),
 					active: Cell::new(false),
+					closing: Cell::new(false),
 					swiss: RefCell::new(None),
 					steward: RefCell::new(None),
 					authority: RefCell::new(authority),

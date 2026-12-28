@@ -1,6 +1,7 @@
 // Session access: the management controls this viewer holds, each a row with
 // the doors it opens. Issuing access, holding a pasted control, and managing
 // one control each take a card of their own.
+import { accessHoldRefused } from "../../../lib/text/session_settings.ts";
 import { managedAccessText as text, permissionLine } from "../../../lib/text/managed_access.ts";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
@@ -27,7 +28,7 @@ import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { useAccessLate } from "./access_press.ts";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
-import { accessHoldRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { useFormSave } from "../form_save.ts";
 import { useOpenModal } from "../modal.ts";

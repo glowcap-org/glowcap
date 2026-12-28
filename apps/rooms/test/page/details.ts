@@ -13,7 +13,8 @@ import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
 import { openDirectoryCard } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
-import { factDirectoryAddress, factPublicRoom, reachPublicRoom } from "../../lib/text/conversation.ts";
+import { factDirectoryAddress, factPublicRoom } from "../../lib/text/conversation_card.ts";
+import { reachPublicRoom } from "../../lib/text/conversation.ts";
 import { phaseConnected } from "../../lib/text/directory.ts";
 import { roomManagerDiscardSay, roomManagerHeldHint, roomModeratorHeldHint } from "../../lib/text/room_authority.ts";
 
@@ -113,8 +114,8 @@ export async function run(tab: Page): Promise<void> {
 		tab.locator("#kitchenLongSaid .clamp[data-whole]").evaluate(
 			(text, lines) =>
 				lines === null
-					? text.style.removeProperty("--clamp-whole-lines")
-					: text.style.setProperty("--clamp-whole-lines", String(lines)),
+					? text.style.removeProperty("max-height")
+					: text.style.setProperty("max-height", `calc(${lines} * 1lh)`),
 			lines,
 		);
 	await bound(1);

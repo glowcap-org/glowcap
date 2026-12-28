@@ -159,9 +159,8 @@ export class ManagedProjection {
 			}
 		}
 		projection.set({ managedAccess: this.#session.access });
-		if (projection.get().navigationTarget !== this.#session.openings.destination) {
-			projection.set({ navigationTarget: this.#session.openings.destination });
-		}
+		const { destination, underWay } = this.#session.openings;
+		if (projection.get().opening !== underWay) projection.set({ navigationTarget: destination, opening: underWay });
 		const effects = [...this.#session.recoverable, ...this.#session.actions.recoverable];
 		const previous = projection.get().sessionEffects;
 		if (effects.length !== previous.length || effects.some((id, i) => id !== previous[i])) {
@@ -468,7 +467,8 @@ export class ManagedProjection {
 	#applyDiscoveryNotice(directory: DirId, notice: ActivityNotice): void {
 		const projection = this.#page.projection;
 		if (notice.kind === "discoverySnapshot" && notice.snapshot != null) {
-			store.resetDirectoryDiscovery(projection, directory, notice.snapshot.rooms, notice.snapshot.peers);
+			const { rooms, peers, omitted } = notice.snapshot;
+			store.resetDirectoryDiscovery(projection, directory, rooms, peers, omitted);
 			store.patchDir(projection, directory, { session: "connected", reached: true, statusText: "" });
 			return;
 		}
@@ -482,7 +482,9 @@ export class ManagedProjection {
 				change.registrationId,
 				change.kind === "registered",
 			);
-		} else if (change.kind !== "truncated" && change.entry != null) {
+		} else if (change.kind === "truncated") {
+			store.patchDir(projection, directory, { listsAll: false });
+		} else if (change.entry != null) {
 			if (change.kind === "closed") store.dropLiveRoom(projection, directory, change.entry);
 			else store.setLiveRoom(projection, directory, change.entry);
 		}

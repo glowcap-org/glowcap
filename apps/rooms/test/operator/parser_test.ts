@@ -67,7 +67,7 @@ Deno.test("a malformed operator page names the page it refuses", () => {
 	const page = (category: Parameters<typeof parseOperatorPageAnswer>[0], rows: unknown) =>
 		refusal(() => parseOperatorPageAnswer(category, [1n, null, rows, 1n]));
 	assertEquals(
-		page("references", [["id", "line", "owner", "room", "member", 7]]),
+		page("references", [["id", "membership", "owner", "room", "member", 7, false]]),
 		"the Rooms operator answered an invalid reference page",
 	);
 	assertEquals(page("trouble", [["source", "reason", 0n]]), "the Rooms operator answered an invalid trouble page");
@@ -79,7 +79,7 @@ Deno.test("a malformed operator page names the page it refuses", () => {
 		page("sessions", [["id", "tcp", "nick", "yes"]]),
 		"the Rooms operator answered an invalid inventory row",
 	);
-	assertEquals(page("links", [["name", 3, "listed"]]), "the Rooms operator answered an invalid inventory row");
+	assertEquals(page("links", [["name", 3, "listed", "1"]]), "the Rooms operator answered an invalid inventory row");
 	assertEquals(page("trouble", "rows"), "the Rooms operator answered an invalid category page");
 	assertEquals(
 		refusal(() => parseOperatorPageAnswer("links", [1n, null, []])),
@@ -127,6 +127,44 @@ Deno.test("an operator page survives the answer-and-parse round trip", () => {
 				{ id: "one", transport: "iroh", nick: "alice", you: false },
 				{ id: "two", transport: "iroh", nick: "jim", you: true },
 			],
+		},
+		{
+			category: "references",
+			revision: 7n,
+			next: null,
+			total: 1,
+			rows: [{
+				id: "one",
+				kind: "registration",
+				owner: "jim",
+				room: "",
+				member: "",
+				detail: "nickname registration",
+				you: true,
+			}],
+		},
+		{
+			category: "links",
+			revision: 7n,
+			next: null,
+			total: 1,
+			rows: [{ name: "garden", label: "Garden", visibility: "private", version: "4" }],
+		},
+		{
+			category: "stewardships",
+			revision: 7n,
+			next: null,
+			total: 1,
+			rows: [{
+				name: "garden",
+				label: "Garden",
+				visibility: "private",
+				version: "a.1.0.0.0",
+				steward: null,
+				manager: null,
+				bridged: false,
+				members: 2,
+			}],
 		},
 	];
 	for (const page of pages) {

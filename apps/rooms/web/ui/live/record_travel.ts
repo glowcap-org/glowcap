@@ -19,13 +19,24 @@ export type RecordStanding = {
 	card: number;
 };
 
+/** The list a record's body draws its rows in, if it draws one. */
+function recordRows(scroll: Element): Element | null {
+	return scroll.querySelector(":scope > .record-body > :is(ol, .thread-log)");
+}
+
+/** The rows a reader of a record reads, which stay where they are on screen as
+ * others change. A terminal's rows are read and never travel. */
+export function readRows(scroll: Element): Element | null {
+	return recordRows(scroll) ?? scroll.querySelector(":scope > .record-body > .live-terminal");
+}
+
 /** What moves around a record that scrolls: the list a body draws its rows
  * in, if it draws one, the card's parts, the record's foot, and the card. */
 function around(
 	scroll: Element,
 ): { rows: Element | null; parts: Element | null; foot: Element | null; card: Element | null } {
 	return {
-		rows: scroll.querySelector(":scope > ol"),
+		rows: recordRows(scroll),
 		parts: scroll.closest(".modal-body"),
 		foot: scroll.parentElement?.querySelector(":scope > .scroll-foot") ?? null,
 		card: scroll.closest(".modal-card"),
@@ -62,7 +73,7 @@ export function recordMoves(
 
 /** Where the record that scrolls in `scroll` stands now, for a change about
  * to be drawn, or null when a move started from it would be unwanted or unseen. */
-function standRecord(scroll: Element | null): RecordStanding | null {
+export function standRecord(scroll: Element | null): RecordStanding | null {
 	if (scroll == null || still()) return null;
 	const { rows, parts, foot, card } = around(scroll);
 	return { rows: stand(rows), parts: stand(parts), ...edges(scroll, card, foot) };

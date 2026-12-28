@@ -40,6 +40,7 @@ import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
 import { type BridgedOver, type LeftSave, LeftSaves } from "./left_saves.tsx";
 import { GrowingCard, type Growth } from "./card_growth.tsx";
+import { type GrowingRecord, RecordCard, type ReturnedLog, ReturnedTo } from "./record_end.tsx";
 import { AskedInThread, AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
@@ -76,6 +77,9 @@ interface View {
 	question: "in its thread" | "in its view" | "in a view within it" | "reached" | "cut off" | "settled" | null;
 	/** An opened record's card, closed or open, before and after its record. */
 	growth: Growth | null;
+	record: GrowingRecord | null;
+	/** A log whose reader comes back to where they left it. */
+	returned: ReturnedLog | null;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 	/** One form to leave while its save runs. */
@@ -309,6 +313,8 @@ function Page() {
 		late: null,
 		left: null,
 		growth: null,
+		record: null,
+		returned: null,
 	});
 	const [forms] = useState(() => new UnsavedForms());
 	const detail = useRoomsState((held) => held.errorDetail);
@@ -356,6 +362,8 @@ function Page() {
 			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
 			{view.growth != null && <GrowingCard {...view.growth} />}
+			{view.record != null && <RecordCard {...view.record} />}
+			{view.returned != null && <ReturnedTo {...view.returned} />}
 			{view.left != null && <LeftSaves shown={view.left} room={room} ask={ask} />}
 			<div id="wait">
 				<ActionFeedback action="probe" />

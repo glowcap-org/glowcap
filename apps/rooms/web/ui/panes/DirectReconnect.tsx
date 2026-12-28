@@ -3,6 +3,7 @@
 // why there are two places and how they share one attempt.
 import type { ReactNode } from "react";
 import type { DmConv } from "../conversation.ts";
+import { directPeer } from "../directory.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
@@ -17,9 +18,10 @@ import { failureSaid, failureSummary } from "../../../lib/text/failure.ts";
  * whose outcome is unknown, which the session retries as it stands. */
 function useOffer(conv: DmConv): { available: boolean; offered: boolean; permitted: boolean } {
 	const permitted = useSessionPermission("interactWorkspace");
-	const peer = useRoomsState((state) => state.dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase()));
-	const available = conv.openingUncertain === true ||
-		(conv.peerRegistrationId !== "" && peer?.registrationId === conv.peerRegistrationId);
+	const here = useRoomsState((state) =>
+		directPeer(state.dirs.get(conv.dir), conv.id, conv.peerRegistrationId) === "here"
+	);
+	const available = conv.openingUncertain === true || here;
 	const shown = conv.line === "closed" || conv.openingUncertain === true;
 	return { available, offered: shown && available && permitted, permitted };
 }

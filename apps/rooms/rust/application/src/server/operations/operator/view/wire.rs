@@ -66,12 +66,12 @@ pub(crate) fn list<A: ListArgument, T, const N: usize>(
 	List::new(out).ok_or(Refusal::Budget)
 }
 pub fn read_stewardship<A: ListArgument>(value: &A) -> Result<Stewardship, Refusal> {
-	let [name, label, visible, generation, steward, manager, bridged] = tuple(value)?;
+	let [name, label, visible, version, steward, manager, bridged, members] = tuple(value)?;
 	let row = Stewardship {
 		name: text(&name)?,
 		label: text(&label)?,
 		visibility: visibility(&visible)?,
-		generation: number(&generation)?,
+		version: text(&version)?,
 		steward: if steward.is_null() {
 			Nullable::Null
 		} else {
@@ -83,6 +83,7 @@ pub fn read_stewardship<A: ListArgument>(value: &A) -> Result<Stewardship, Refus
 			Nullable::Value(text(&manager)?)
 		},
 		bridged: boolean(&bridged)?,
+		members: number(&members)?,
 	};
 	row.validate()?;
 	Ok(row)
@@ -129,11 +130,12 @@ fn rows<A: ListArgument>(category: Category, value: &A) -> Result<PageRows, Refu
 	Ok(match category {
 		Category::Stewardships => PageRows::Stewardships(list(value, read_stewardship)?),
 		Category::Links => PageRows::Links(list(value, |value| {
-			let [name, label, visible] = tuple(value)?;
+			let [name, label, visible, version] = tuple(value)?;
 			Ok(Link {
 				name: text(&name)?,
 				label: text(&label)?,
 				visibility: visibility(&visible)?,
+				version: text(&version)?,
 			})
 		})?),
 		Category::Registrations => PageRows::Registrations(list(value, |value| {
@@ -155,7 +157,7 @@ fn rows<A: ListArgument>(category: Category, value: &A) -> Result<PageRows, Refu
 		})?),
 		Category::Rooms => PageRows::Rooms(list(value, room)?),
 		Category::References => PageRows::References(list(value, |value| {
-			let [id, kind, owner, room, member, detail] = tuple(value)?;
+			let [id, kind, owner, room, member, detail, you] = tuple(value)?;
 			Ok(Reference {
 				id: text(&id)?,
 				kind: kind.text().and_then(ReferenceKind::parse).ok_or(Refusal::Kind)?,
@@ -163,6 +165,7 @@ fn rows<A: ListArgument>(category: Category, value: &A) -> Result<PageRows, Refu
 				room: text(&room)?,
 				member: text(&member)?,
 				detail: text(&detail)?,
+				you: boolean(&you)?,
 			})
 		})?),
 		Category::Trouble => PageRows::Trouble(list(value, |value| {

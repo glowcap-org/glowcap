@@ -4,9 +4,8 @@
 
 import { useState } from "react";
 import { sessionKeepLocal, sessionShareLabel, sessionShareSay } from "../../../lib/text/settings_panels.ts";
-import { sessionMoveThis, sessionShareAsk } from "../../../lib/text/session_settings.ts";
+import { sessionMoveRefused, sessionMoveThis, sessionShareAsk } from "../../../lib/text/session_settings.ts";
 import { serverNeedLink } from "../../../lib/text/session.ts";
-import { sessionMoveRefused } from "../../../lib/text/controls.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { Confirm } from "../Confirm.tsx";

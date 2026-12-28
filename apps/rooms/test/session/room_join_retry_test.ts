@@ -15,7 +15,7 @@ import { retryCountdown } from "../../lib/text/admission.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { rememberJoinRefusal } from "../../web/ui/admission_feedback.ts";
 import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../lib/failure_data.ts";
-import { failureSaid } from "../../lib/text/failure.ts";
+import { failureSaid, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import {
 	recoveryLinkRevoked,
 	recoveryPrivateNeedsLink,
@@ -23,8 +23,7 @@ import {
 	recoveryRestoring,
 	recoverySpentListed,
 	recoveryUseCurrent,
-} from "../../lib/text/settings_panels.ts";
-import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
+} from "../../lib/text/conversation_card.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { attributes, pressState } from "../support/markup.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
@@ -236,6 +235,12 @@ Deno.test("a private room entered by invitation retries its unknown join", async
 		assert(card.includes(composerRetryJoining), card);
 		assert(!/id="convcardRecoverRoom"[^>]*disabled/.test(card), card);
 		assert(card.includes(failureSaid(JOIN_UNCERTAIN)), card);
+		// A room Rooms is going back into by itself asks nothing of its reader.
+		assert(!store.roomReturning(room), "an unknown join waits for its reader");
+		assert(
+			store.roomReturning({ ...room, membershipIssue: "", reconnect: "requested" }),
+			"a room on its way back asks nothing",
+		);
 		// The markup escapes the hint's apostrophe, so its first sentence stands
 		// for it.
 		assert(!card.includes(recoveryPrivateNeedsLink.split(".")[0]), card);

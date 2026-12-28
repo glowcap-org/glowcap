@@ -3,11 +3,11 @@
 // reads. It names the object by the link the view's line carries (`place.ts`),
 // never by the link this page follows it through. A reader whose copy holds
 // the object's own control calls that instead (`control.tsx`).
+import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/live.ts";
 import { createContext, useContext, useEffect, useRef } from "react";
 import { distinctNames } from "../../../lib/limits.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
 import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
-import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
 import { SurfaceShown, useAsyncAction } from "../async_action.ts";

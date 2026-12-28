@@ -6,7 +6,7 @@
 pub mod irc;
 use super::{
 	super::{
-		faces::{StewardshipRow, link_face, stewardship_candidates, stewardship_order},
+		faces::{StewardshipRow, link_face, link_version, stewardship_candidates, stewardship_order},
 		journal::Journal,
 	},
 	Category, MAX_MEMBERS_PER_ROOM, ReferenceKind,
@@ -58,19 +58,17 @@ fn room_key(group: char, name: &str, id: &str) -> Key {
 fn reference_key(kind: ReferenceKind, room: &str, member: &str, id: &str) -> Key {
 	let rank = match kind {
 		ReferenceKind::Membership => '0',
-		ReferenceKind::Line => '1',
-		ReferenceKind::Upload => '2',
-		ReferenceKind::ForeignRoom => '3',
-		ReferenceKind::PendingPeering => '4',
-		ReferenceKind::SignalExchange => '5',
-		ReferenceKind::OfferedInbox => '6',
-		ReferenceKind::Signaling => '7',
-		ReferenceKind::Registration => '8',
+		ReferenceKind::ForeignRoom => '1',
+		ReferenceKind::PendingPeering => '2',
+		ReferenceKind::SignalExchange => '3',
+		ReferenceKind::OfferedInbox => '4',
+		ReferenceKind::Signaling => '5',
+		ReferenceKind::Registration => '6',
 	};
 	Key::new(&format!("{rank}{}\0{}", room.to_lowercase(), member.to_lowercase()), id)
 }
 
-pub fn stewardship_search_text(row: &StewardshipRow) -> String {
+fn stewardship_search_text(row: &StewardshipRow) -> String {
 	search_text(&[&row.name, &row.label, row.visibility.name()])
 }
 
@@ -147,12 +145,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 			.map(|session| session.id.as_str())
 	}
 	/// The sources of one category, each with its place in the list.
-	pub fn sources(
-		&self,
-		category: Category,
-		kind: Option<ReferenceKind>,
-		link: &dyn Fn(Kind, &str) -> Option<String>,
-	) -> Vec<Source<Row, Act>> {
+	pub fn sources(&self, category: Category, link: &dyn Fn(Kind, &str) -> Option<String>) -> Vec<Source<Row, Act>> {
 		let mut sources: Vec<_> = match category {
 			Category::Stewardships => stewardship_candidates(self.rooms, self.authority, link)
 				.map(|row| Source {
@@ -175,6 +168,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 							name: face.name,
 							label: face.label,
 							visibility: face.visibility,
+							version: link_version(self.authority, name),
 						},
 					}
 				})
@@ -278,7 +272,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					},
 				}))
 				.collect(),
-			Category::References => self.references(kind),
+			Category::References => self.references(),
 			Category::Trouble => self
 				.journal
 				.rows()
@@ -294,13 +288,13 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				})
 				.collect(),
 		};
-		sources.extend(self.irc_sources(category, kind));
+		sources.extend(self.irc_sources(category));
 		sources
 	}
 	/// The retained references, children before their owners, so one act
 	/// removes exactly the row it names rather than cascading. A page keeps
 	/// that order between kinds, and sorts one kind by room and member.
-	fn references(&self, wanted: Option<ReferenceKind>) -> Vec<Source<Row, Act>> {
+	fn references(&self) -> Vec<Source<Row, Act>> {
 		let mut out = Vec::new();
 		let mut push = |kind: ReferenceKind,
 		                id: String,
@@ -309,14 +303,12 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 		                member: String,
 		                detail: String,
 		                act: Option<Act>| {
-			if wanted.is_some_and(|wanted| wanted != kind) {
-				return;
-			}
 			out.push(Source {
 				key: reference_key(kind, &room, &member, &id),
 				text: search_text(&[&id, kind.name(), owner, &room, &member, &detail]),
-				retire: act,
 				row: Row::Reference {
+					// Every reference can be released but the caller's own.
+					you: act.is_none(),
 					id,
 					kind,
 					owner,
@@ -324,6 +316,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					member,
 					detail,
 				},
+				retire: act,
 			});
 		};
 		for room in self.rooms.live() {

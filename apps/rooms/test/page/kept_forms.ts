@@ -1,10 +1,10 @@
 // What a half-written form does when its card closes or its connection breaks:
 // a card asks before it drops typed words and never over an untouched form, and
 // an answer to an agent is still in its field once the agent can be reached.
+import { liveAnswerRefused } from "../../lib/text/live.ts";
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
-import { liveAnswerRefused } from "../../lib/text/controls.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import {
 	liveAnswerField,

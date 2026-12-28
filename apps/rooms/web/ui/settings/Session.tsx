@@ -25,6 +25,7 @@ import { SessionMoves } from "./SessionMoves.tsx";
 import { SessionAccessModal } from "./SessionAccess.tsx";
 import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
 import { useManagedSession } from "../session/managed/context.tsx";
+import { useProgress } from "../presentation.ts";
 import { useOpenChanges } from "../session/managed/open_changes.ts";
 import { SessionShare } from "./SessionShare.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
@@ -77,7 +78,11 @@ export function SessionSettings(
 	// is offered too, so the card can say what it could not read.
 	const session = useManagedSession();
 	const open = useOpenChanges(session, canResolve);
-	const unfinished = open.changes.length > 0 || open.failure !== "";
+	// A change that is only running asks nothing of its reader, and most are
+	// over before a row for them could be read.
+	const asks = open.failure !== "" || open.changes.some((change) => change.act != null || change.letGo);
+	const lasting = useProgress(open.changes.length > 0);
+	const unfinished = asks || lasting;
 	// Read only is what the last arm here means, so a capability carrying nothing
 	// has to be answered before it. While paused, this said the link was read
 	// only, its future state rather than its present one.
@@ -138,14 +143,6 @@ export function SessionSettings(
 				)}
 				<EntryActs busy={canResolve && open.rows == null && open.failure === ""}>
 					{!sharedSession && <SessionShare />}
-					{canResolve && unfinished && (
-						<EntryAct
-							name={sessionChangesName}
-							id="sessionChangesOpen"
-							act={sessionChangesAct}
-							onClick={(event) => openModalFrom(event.currentTarget, () => setRecoveryOpen(true))}
-						/>
-					)}
 					<EntryAct
 						name={sessionAccessName}
 						id="sessionAccessOpen"
@@ -158,6 +155,15 @@ export function SessionSettings(
 						act={canAdminister ? currentSessionExportOrReset : currentSessionExport}
 						onClick={(event) => openModalFrom(event.currentTarget, () => setDataOpen(true))}
 					/>
+					{/* Last, because it waits for a read and would push the others down. */}
+					{canResolve && unfinished && (
+						<EntryAct
+							name={sessionChangesName}
+							id="sessionChangesOpen"
+							act={sessionChangesAct}
+							onClick={(event) => openModalFrom(event.currentTarget, () => setRecoveryOpen(true))}
+						/>
+					)}
 				</EntryActs>
 			</div>
 			{(!sharedSession || canAdminister || canRead) && (

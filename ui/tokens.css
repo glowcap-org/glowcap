@@ -138,6 +138,8 @@
 	--motion-travel: 200ms;
 	--motion-open: 240ms;
 	--motion-rise: 4px;
+	/* How far a layer over the page, a card or a picture, rises as it opens. */
+	--layer-rise: 8px;
 	--ease-travel: cubic-bezier(.22, 1, .36, 1);
 
 	color-scheme: light;

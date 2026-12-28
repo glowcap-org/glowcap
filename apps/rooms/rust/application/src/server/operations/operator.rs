@@ -3,6 +3,7 @@
 //! and the acts each row offers. The policy names every act exactly. The
 //! adapter performs it and answers what changed.
 pub mod deployment;
+pub mod filter;
 pub mod inventory;
 pub mod page;
 pub mod revision;
@@ -14,6 +15,7 @@ use alloc::{
 	string::{String, ToString},
 	vec::Vec,
 };
+pub use filter::Filter;
 
 /// Rows one page carries.
 pub const MAX_PAGE: u64 = 32;
@@ -22,16 +24,6 @@ pub const MAX_QUERY: usize = 128;
 /// Rows one retire batch acts on.
 pub const MAX_RETIRE_BATCH: u64 = 256;
 
-pub fn forget_query(query: &str) -> bool {
-	query.encode_utf16().take(MAX_QUERY + 1).count() <= MAX_QUERY && !query.trim().is_empty()
-}
-
-pub fn forget_selection(selection: &str) -> bool {
-	selection.len() == 64
-		&& selection
-			.bytes()
-			.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
 /// Members one room row names before `membersMore`.
 pub const MAX_MEMBERS_PER_ROOM: usize = MAX_PAGE as usize;
 
@@ -80,8 +72,6 @@ impl Category {
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceKind {
 	Membership,
-	Line,
-	Upload,
 	ForeignRoom,
 	PendingPeering,
 	Registration,
@@ -90,10 +80,8 @@ pub enum ReferenceKind {
 	SignalExchange,
 }
 
-const REFERENCE_KINDS: [ReferenceKind; 9] = [
+pub const REFERENCE_KINDS: [ReferenceKind; 7] = [
 	ReferenceKind::Membership,
-	ReferenceKind::Line,
-	ReferenceKind::Upload,
 	ReferenceKind::ForeignRoom,
 	ReferenceKind::PendingPeering,
 	ReferenceKind::Registration,
@@ -109,8 +97,6 @@ impl ReferenceKind {
 	pub const fn name(self) -> &'static str {
 		match self {
 			Self::Membership => "membership",
-			Self::Line => "line",
-			Self::Upload => "upload",
 			Self::ForeignRoom => "foreign-room",
 			Self::PendingPeering => "pending-peering",
 			Self::Registration => "registration",
@@ -152,7 +138,7 @@ impl ResetScope {
 pub enum SnapshotAsk {
 	Whole {
 		query: String,
-		kind: Option<ReferenceKind>,
+		filter: Filter,
 	},
 	Page {
 		category: Category,
@@ -160,7 +146,7 @@ pub enum SnapshotAsk {
 		after: Option<page::Key>,
 		limit: u64,
 		query: String,
-		kind: Option<ReferenceKind>,
+		filter: Filter,
 	},
 }
 
@@ -172,16 +158,14 @@ pub enum Invalid {
 	Shape(String),
 	/// `operatorSnapshot`'s whole-inventory search is not one text.
 	SnapshotSearch,
-	/// `operatorSnapshot`'s reference kind is not one.
-	SnapshotKind,
+	/// `operatorSnapshot`'s filter is not one.
+	SnapshotFilter,
 	/// `operatorSnapshot`'s cursor is not a cursor.
 	SnapshotCursor,
 	/// `operatorSnapshot`'s limit is out of range.
 	SnapshotRange,
 	/// `operatorSnapshot`'s category is unknown.
 	SnapshotCategory,
-	/// A reference kind was given for a category other than references.
-	SnapshotKindCategory,
 	/// `operatorSnapshot`'s query is over the limit.
 	SnapshotQueryLength,
 	/// `operatorRetireMatching`'s category is unknown.
@@ -190,8 +174,9 @@ pub enum Invalid {
 	RetireQueryLength,
 	/// `operatorRetireMatching`'s batch limit is out of range.
 	RetireLimit,
-	/// A reference kind was given for a category other than references.
-	RetireKindCategory,
+	/// `operatorRetireMatching`'s filter is not one, or narrows other lists
+	/// where nothing narrows this one.
+	RetireFilter,
 }
 
 impl core::fmt::Display for Invalid {
@@ -199,18 +184,15 @@ impl core::fmt::Display for Invalid {
 		match self {
 			Self::Shape(shape) => f.write_str(shape),
 			Self::SnapshotSearch => f.write_str("operatorSnapshot takes one optional search"),
-			Self::SnapshotKind => f.write_str("operatorSnapshot reference kind is invalid"),
+			Self::SnapshotFilter => f.write_str("operatorSnapshot filter is invalid"),
 			Self::SnapshotCursor => f.write_str("operatorSnapshot cursor is invalid"),
 			Self::SnapshotRange => f.write_str("operatorSnapshot limit is out of range"),
 			Self::SnapshotCategory => f.write_str("operatorSnapshot category is unknown"),
-			Self::SnapshotKindCategory => f.write_str("operatorSnapshot reference kind is invalid for this category"),
 			Self::SnapshotQueryLength => f.write_str("operatorSnapshot query is too long"),
 			Self::RetireCategory => f.write_str("operatorRetireMatching category is unknown"),
 			Self::RetireQueryLength => f.write_str("operatorRetireMatching query is too long"),
 			Self::RetireLimit => f.write_str("operatorRetireMatching batch limit is out of range"),
-			Self::RetireKindCategory => {
-				f.write_str("operatorRetireMatching reference kind is invalid for this category")
-			}
+			Self::RetireFilter => f.write_str("operatorRetireMatching filter is invalid"),
 		}
 	}
 }
@@ -221,6 +203,11 @@ impl From<Invalid> for String {
 	fn from(invalid: Invalid) -> Self {
 		invalid.to_string()
 	}
+}
+
+/// The filter an ask carries, or one that narrows nothing.
+fn filter_of<A: ArgumentView>(text: Option<&A>) -> Option<Filter> {
+	text.map_or_else(|| Some(Filter::default()), |text| Filter::parse(text.text()?))
 }
 
 /// Read `operatorSnapshot`'s arguments. Two or fewer name the whole
@@ -235,17 +222,10 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 				.ok_or(Invalid::SnapshotSearch)?
 				.into(),
 		};
-		let kind = match args.get(1) {
-			None => None,
-			Some(kind) => Some(
-				kind.text()
-					.and_then(ReferenceKind::parse)
-					.ok_or(Invalid::SnapshotKind)?,
-			),
-		};
-		return Ok(SnapshotAsk::Whole { query, kind });
+		let filter = filter_of(args.get(1)).ok_or(Invalid::SnapshotFilter)?;
+		return Ok(SnapshotAsk::Whole { query, filter });
 	}
-	let shape = "operatorSnapshot takes a category, cursor, limit, optional query, and optional reference kind";
+	let shape = "operatorSnapshot takes a category, cursor, limit, optional query, and optional filter";
 	if args.len() > 5 {
 		return Err(Invalid::Shape(shape.into()));
 	}
@@ -265,16 +245,7 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 		return Err(Invalid::SnapshotRange);
 	}
 	let category = Category::parse(category).ok_or(Invalid::SnapshotCategory)?;
-	let kind = match args.get(4) {
-		None => None,
-		Some(kind) => {
-			let kind = kind.text().and_then(ReferenceKind::parse);
-			if kind.is_none() || category != Category::References {
-				return Err(Invalid::SnapshotKindCategory);
-			}
-			kind
-		}
-	};
+	let filter = filter_of(args.get(4)).ok_or(Invalid::SnapshotFilter)?;
 	if query.chars().count() > MAX_QUERY {
 		return Err(Invalid::SnapshotQueryLength);
 	}
@@ -283,7 +254,7 @@ pub fn read_snapshot<A: ListArgument>(args: &[A]) -> Result<SnapshotAsk, Invalid
 		after,
 		limit: limit as u64,
 		query: query.into(),
-		kind,
+		filter,
 	})
 }
 
@@ -294,11 +265,11 @@ pub struct RetireAsk {
 	pub category: Category,
 	pub query: String,
 	pub limit: u64,
-	pub kind: Option<ReferenceKind>,
+	pub filter: Filter,
 }
 
 pub fn read_retire<A: ArgumentView>(args: &[A]) -> Result<RetireAsk, Invalid> {
-	let shape = "operatorRetireMatching takes a category, query, batch limit, and optional reference kind";
+	let shape = "operatorRetireMatching takes a category, query, batch limit, and optional filter";
 	if args.len() < 3 || args.len() > 4 {
 		return Err(Invalid::Shape(shape.into()));
 	}
@@ -312,21 +283,15 @@ pub fn read_retire<A: ArgumentView>(args: &[A]) -> Result<RetireAsk, Invalid> {
 	if limit < 1 || limit > i128::from(MAX_RETIRE_BATCH) {
 		return Err(Invalid::RetireLimit);
 	}
-	let kind = match args.get(3) {
-		None => None,
-		Some(kind) => {
-			let kind = kind.text().and_then(ReferenceKind::parse);
-			if kind.is_none() || category != Category::References {
-				return Err(Invalid::RetireKindCategory);
-			}
-			kind
-		}
-	};
+	// A filter for other lists would otherwise retire all of this one.
+	let filter = filter_of(args.get(3))
+		.filter(|filter| *filter == Filter::default() || !query.trim().is_empty() || filter.speaks_of(category))
+		.ok_or(Invalid::RetireFilter)?;
 	Ok(RetireAsk {
 		category,
 		query: query.into(),
 		limit: limit as u64,
-		kind,
+		filter,
 	})
 }
 
@@ -352,6 +317,115 @@ pub fn two_texts<A: ArgumentView>(args: &[A], shape: &str) -> Result<(String, St
 	}
 }
 
+/// A room by name, and the version its row showed when the ask is only for
+/// what that row showed.
+fn named_as_shown<A: ArgumentView>(args: &[A], shape: &str) -> Result<(String, Option<String>), Invalid> {
+	match args {
+		[_, _] => two_texts(args, shape).map(|(name, version)| (name, Some(version))),
+		_ => Ok((one_text(args, shape)?, None)),
+	}
+}
+
+/// The room whose link to revoke, and the version its row showed. A name alone
+/// revokes whichever link stands.
+pub fn read_revoke_link<A: ArgumentView>(args: &[A]) -> Result<(String, Option<String>), Invalid> {
+	named_as_shown(args, "revokeRoomLink takes one room name, and the version of its row")
+}
+
+/// The room to forget.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForgetAsk {
+	pub name: String,
+	/// The version its row showed. A room that is no longer at it stays. A
+	/// name alone forgets whatever is filed under it.
+	pub version: Option<String>,
+	/// Keep the room if somebody is in it.
+	pub only_empty: bool,
+}
+
+pub fn read_forget<A: ArgumentView>(args: &[A]) -> Result<ForgetAsk, Invalid> {
+	let shape = "forgetting a room takes one durable room name, and the version of its row";
+	let (name, version) = named_as_shown(args, shape)?;
+	Ok(ForgetAsk {
+		name,
+		version,
+		only_empty: false,
+	})
+}
+
+/// One row an operator chose, by what names it and no other row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Chosen {
+	Forget(ForgetAsk),
+	Link {
+		name: String,
+		/// The version its row showed. A link made since stays.
+		version: String,
+	},
+	Registration {
+		nick: String,
+		session: String,
+	},
+	Session(String),
+	Room {
+		id: String,
+		only_empty: bool,
+	},
+	Reference(String),
+}
+
+/// What follows a room chosen while nobody was in it.
+pub const ONLY_EMPTY: &str = filter::EMPTY;
+
+impl Chosen {
+	fn read(category: Category, row: Vec<String>) -> Option<Self> {
+		let mut row = row.into_iter();
+		let (first, second, third) = (row.next()?, row.next(), row.next());
+		if row.next().is_some() {
+			return None;
+		}
+		Some(match (category, second, third) {
+			(Category::Stewardships, Some(version), only) if only.as_deref().is_none_or(|only| only == ONLY_EMPTY) => {
+				Self::Forget(ForgetAsk {
+					name: first,
+					version: Some(version),
+					only_empty: only.is_some(),
+				})
+			}
+			(Category::Rooms, only, None) if only.as_deref().is_none_or(|only| only == ONLY_EMPTY) => Self::Room {
+				id: first,
+				only_empty: only.is_some(),
+			},
+			(Category::Registrations, Some(session), None) => Self::Registration { nick: first, session },
+			(Category::Links, Some(version), None) => Self::Link { name: first, version },
+			(Category::Sessions, None, None) => Self::Session(first),
+			(Category::References, None, None) => Self::Reference(first),
+			_ => return None,
+		})
+	}
+}
+
+/// The rows an operator chose, at most a batch of them.
+pub fn read_chosen<A: ArgumentView>(args: &[A]) -> Result<(Category, Vec<Chosen>), Invalid> {
+	let shape = || {
+		Invalid::Shape(alloc::format!(
+			"operatorRetireChosen takes a category and 1 to {MAX_RETIRE_BATCH} of its rows"
+		))
+	};
+	let (category, rows) = two_texts(args, "")
+		.ok()
+		.and_then(|(category, rows)| {
+			let rows: Vec<Vec<String>> = serde_json::from_str(&rows).ok()?;
+			Some((Category::parse(&category)?, rows))
+		})
+		.ok_or_else(shape)?;
+	if rows.is_empty() || rows.len() as u64 > MAX_RETIRE_BATCH {
+		return Err(shape());
+	}
+	let chosen: Option<Vec<_>> = rows.into_iter().map(|row| Chosen::read(category, row)).collect();
+	Ok((category, chosen.ok_or_else(shape)?))
+}
+
 /// The verbs, as the wire names them.
 pub mod verbs {
 	pub use crate::room::authority::{
@@ -361,8 +435,7 @@ pub mod verbs {
 	pub const DEPLOYMENT: &str = "deploymentSnapshot";
 	pub const REQUEST_DEPLOYMENT: &str = "requestDeployment";
 	pub const RETIRE_MATCHING: &str = "operatorRetireMatching";
-	pub const PREVIEW_FORGET_ROOMS: &str = "operatorPreviewForgetRooms";
-	pub const FORGET_MATCHING_ROOMS: &str = "operatorForgetMatchingRooms";
+	pub const RETIRE_CHOSEN: &str = "operatorRetireChosen";
 	pub const CHANGED_SINCE: &str = "operatorChangedSince";
 	pub const REVOKE_ROOM_AUTHORITY: &str = "revokeRoomAuthority";
 	pub const REVOKE_NICK: &str = "revokeNick";
@@ -376,37 +449,82 @@ pub mod verbs {
 
 /// The categories a whole snapshot answers, each as its first page, in
 /// order.
-pub fn whole_pages<'a>(
-	query: &str,
-	kind: Option<ReferenceKind>,
-	mut page: impl FnMut(Category, &str, Option<ReferenceKind>) -> page::Page<rows::Row> + 'a,
-) -> Vec<(Category, page::Page<rows::Row>)> {
+pub fn whole_pages(mut page: impl FnMut(Category) -> page::Page<rows::Row>) -> Vec<(Category, page::Page<rows::Row>)> {
 	CATEGORIES
 		.into_iter()
-		.map(|category| {
-			let kind = if category == Category::References { kind } else { None };
-			(category, page(category, query, kind))
-		})
+		.map(|category| (category, page(category)))
 		.collect()
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::session::effect::Argument;
+	use alloc::vec;
+
+	fn text(value: &str) -> Argument {
+		Argument::Text(value.into())
+	}
+
+	#[test]
+	fn a_chosen_row_is_read_as_its_list_names_it() {
+		let read = |category: &str, rows: &str| read_chosen(&[text(category), text(rows)]);
+		let forget = |only_empty| {
+			Chosen::Forget(ForgetAsk {
+				name: "Garden".into(),
+				version: Some("a.1".into()),
+				only_empty,
+			})
+		};
+		let (category, rows) = read("stewardships", r#"[["Garden","a.1"],["Garden","a.1","empty"]]"#).unwrap();
+		assert_eq!(
+			(category, rows),
+			(Category::Stewardships, vec![forget(false), forget(true)])
+		);
+		let (_, rows) = read("rooms", r#"[["r1"],["r1","empty"]]"#).unwrap();
+		let room = |only_empty| Chosen::Room {
+			id: "r1".into(),
+			only_empty,
+		};
+		assert_eq!(rows, vec![room(false), room(true)]);
+		for (category, rows) in [
+			("stewardships", r#"[["Garden"]]"#),
+			("stewardships", r#"[["Garden","a.1","full"]]"#),
+			("rooms", r#"[["r1","full"]]"#),
+			("registrations", r#"[["amy"]]"#),
+			("links", r#"[["Garden"]]"#),
+			("links", "[[]]"),
+			("links", "[]"),
+			("links", "Garden"),
+			("trouble", r#"[["1"]]"#),
+		] {
+			assert!(read(category, rows).is_err(), "{category} {rows}");
+		}
+		let many = |rows: usize| alloc::format!("[{}]", vec![r#"["a","1"]"#; rows].join(","));
+		assert!(read("links", &many(MAX_RETIRE_BATCH as usize)).is_ok());
+		assert!(read("links", &many(MAX_RETIRE_BATCH as usize + 1)).is_err());
+	}
+
+	#[test]
+	fn a_filter_for_another_list_does_not_retire_all_of_this_one() {
+		let read =
+			|query: &str, filter: &str| read_retire(&[text("links"), text(query), Argument::Integer(4), text(filter)]);
+		assert_eq!(read("", "rooms:-local"), Err(Invalid::RetireFilter));
+		assert_eq!(read(" ", "rooms:-local"), Err(Invalid::RetireFilter));
+		assert!(read("garden", "rooms:-local").is_ok());
+		assert!(read("", "rooms:-local links:private").is_ok());
+		assert!(read("", "").is_ok(), "an ask that narrows nothing says so plainly");
+	}
 
 	#[test]
 	fn every_invalid_variant_displays_its_operator_line() {
 		let lines = [
 			(Invalid::Shape("shape line".into()), "shape line"),
 			(Invalid::SnapshotSearch, "operatorSnapshot takes one optional search"),
-			(Invalid::SnapshotKind, "operatorSnapshot reference kind is invalid"),
+			(Invalid::SnapshotFilter, "operatorSnapshot filter is invalid"),
 			(Invalid::SnapshotCursor, "operatorSnapshot cursor is invalid"),
 			(Invalid::SnapshotRange, "operatorSnapshot limit is out of range"),
 			(Invalid::SnapshotCategory, "operatorSnapshot category is unknown"),
-			(
-				Invalid::SnapshotKindCategory,
-				"operatorSnapshot reference kind is invalid for this category",
-			),
 			(Invalid::SnapshotQueryLength, "operatorSnapshot query is too long"),
 			(Invalid::RetireCategory, "operatorRetireMatching category is unknown"),
 			(Invalid::RetireQueryLength, "operatorRetireMatching query is too long"),
@@ -414,10 +532,7 @@ mod tests {
 				Invalid::RetireLimit,
 				"operatorRetireMatching batch limit is out of range",
 			),
-			(
-				Invalid::RetireKindCategory,
-				"operatorRetireMatching reference kind is invalid for this category",
-			),
+			(Invalid::RetireFilter, "operatorRetireMatching filter is invalid"),
 		];
 		for (invalid, line) in lines {
 			assert_eq!(invalid.to_string(), line);

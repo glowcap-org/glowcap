@@ -8,66 +8,44 @@
 // drawing, the secret custody, and the declared second steps. This owns only
 // fetching the declaration and routing a submission to the session.
 
-import { useEffect, useRef, useState } from "react";
+import { LoadingSurface } from "../Loading.tsx";
+import { roomBridgeAway, roomBridgeDefault, roomBridgeNoForm } from "../../../lib/text/room_authority.ts";
+import { useCallback } from "react";
+import { useAnswer } from "../answer.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { BridgeFormView } from "./BridgeFormView.tsx";
-import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { RoomConv } from "../conversation.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 
 export function BridgeIdentityForm(
 	{ conv, connected, stateKey }: { conv: RoomConv; connected: boolean; stateKey: string },
 ) {
 	const session = useRoomsSession();
-	const [loaded, setLoaded] = useState<
-		{
-			session: typeof session;
-			key: string;
-			form: BridgeForm | null;
-		} | null
-	>(null);
-	const form = loaded?.session === session && loaded.key === conv.key ? loaded.form : null;
-	const [fetchWhy, setFetchWhy] = useState("");
-	const [attempt, setAttempt] = useState(0);
-	const [reading, setReading] = useState(false);
-	// A seat change asks for the form again and keeps the one on screen until the
+	// A seat that moves asks again and keeps the form on screen until the
 	// answer, so what is half-typed in it stays.
-	// A superseded promise no longer owns this form: a seat change refetching
-	// the declaration must not install a stale one over the newer state.
-	const fetchRequest = useRef(0);
-
-	useEffect(() => {
-		const own = ++fetchRequest.current;
-		setReading(true);
-		void Promise.resolve().then(() => session.bridgeForm(conv.key)).then((declared) => {
-			if (fetchRequest.current !== own) return;
-			setFetchWhy("");
-			setLoaded({ session, key: conv.key, form: declared });
-		}).catch((error) => {
-			if (fetchRequest.current === own) setFetchWhy(refusalText(error));
-		}).finally(() => {
-			if (fetchRequest.current === own) setReading(false);
-		});
-		return () => {
-			fetchRequest.current += 1;
-		};
-	}, [session, conv.key, stateKey, attempt]);
+	const ask = useCallback(async () => await session.bridgeForm(conv.key), [session, conv.key]);
+	const { value: form, refused, reading, again } = useAnswer(ask, stateKey);
 
 	// Under a form already read, what it says may have changed since.
-	const unread = fetchWhy !== "" && (
+	const unread = refused != null && (
 		<>
-			<Said id="convcardBridgeUnread" kind="failure">{fetchWhy}</Said>
+			<Said id="convcardBridgeUnread" kind="failure">{refused}</Said>
 			<div className="actions">
-				<Button variant="quiet" busy={reading} onClick={() => setAttempt((value) => value + 1)}>
+				<Button variant="quiet" busy={reading} onClick={again}>
 					{partTryAgain}
 				</Button>
 			</div>
 		</>
 	);
-	if (form == null) return unread && <div className="group well">{unread}</div>;
+	if (form == null) {
+		// A member not seated now is asked for a form once they are again.
+		const none = form === null && <p className="empty">{connected ? roomBridgeNoForm : roomBridgeAway}</p>;
+		return unread || none
+			? <div className="group well">{unread || none}</div>
+			: <LoadingSurface what={conv.bridge?.badge ?? roomBridgeDefault} layout="pane" />;
+	}
 	return (
 		<div className="group well" role="group" aria-label={form.title}>
 			<p className="group-label">{form.title}</p>

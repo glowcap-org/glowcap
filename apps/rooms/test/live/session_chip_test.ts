@@ -401,7 +401,7 @@ function rule(css: string, selector: string): string {
 Deno.test("a cut always shows: whole text scrolls in its bound with a fading edge", () => {
 	const controls = source("clamp.css");
 	const whole = rule(controls, ".clamp[data-whole]");
-	assert(whole.includes("max-height: calc(var(--clamp-whole-lines, 10) * 1lh)"), whole);
+	assert(whole.includes("max-height: calc(10 * 1lh)"), whole);
 	assert(whole.includes("overflow-y: auto"), whole);
 	// Only text measured as scrolling draws the edge, so text that fits draws none.
 	assert(
@@ -483,7 +483,7 @@ Deno.test("an opened view's head and plain foot are flat chrome, and a session's
 	// composer's own clear and fade, so the last line rests as far above it.
 	const band = rule(thread, ".live-scroll + .scroll-foot:has(> .live-compose)");
 	assert(band.includes("margin-top: calc(-1 * var(--composer-clear))"), "the lines pass behind the field");
-	const lines = rule(thread, ".live-scroll:has(+ .scroll-foot > .live-compose)");
+	const lines = rule(thread, ".live-scroll:has(+ .scroll-foot > .live-compose) > .record-body");
 	assert(lines.includes("padding-bottom: var(--composer-clear)"), "which stands the composer's clear below them");
 	assert(!thread.includes("--opened-fade"), "with no fade of the session's own");
 	assert(rule(source("composer.css"), ".scroll-foot .composer::before").includes("var(--log-fade-h)"), "one fade");

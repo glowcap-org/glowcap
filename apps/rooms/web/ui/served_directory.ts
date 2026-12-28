@@ -7,17 +7,11 @@ import type { RoomsPage } from "./page.ts";
 import type { ManagedRoomsSession } from "./session/managed/session.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
 import { membershipStatus } from "./session/managed/membership_status.ts";
-import { relayAway } from "./store/projection.ts";
+import { type PageProjection, relayAway } from "./store/projection.ts";
 import { serverInUse } from "./server_choice.ts";
 import { locateRoomsServer } from "./server_probe.ts";
 
 type Report = (source: string, error: unknown) => void;
-
-/** The directory the Rooms server at `base` names, or null while it does not answer. */
-async function directoryOf(base: string): Promise<string | null> {
-	const reply = await locateRoomsServer(base);
-	return reply.kind === "answers" ? reply.directory : null;
-}
 
 /** Show the Rooms server this browser uses and the directory it names, and
  * return that directory. The server is the one this device chose, else the
@@ -27,18 +21,29 @@ export async function showServedDirectory(page: RoomsPage): Promise<string | nul
 	const server = serverInUse();
 	page.projection.set({ server: server == null ? null : { ...server, directory: null } });
 	if (server == null) return null;
-	const directory = await directoryOf(server.base);
-	if (page.projection.get().server?.base === server.base) page.projection.set({ server: { ...server, directory } });
-	return directory;
+	await readServedDirectory(page.projection);
+	return page.projection.get().server?.directory ?? null;
 }
 
-/** Name the served directory once a server that was not answering when the
- * page opened is reached, so a blank address finds it without a reload. */
-async function readServedDirectory(page: RoomsPage): Promise<void> {
-	const held = page.projection.get().server;
+/** Name the served directory, unless the page has it. It is read as the page
+ * opens, once a server that was not answering then is reached, and when a
+ * reader asks again, so a blank address finds it without a reload. */
+export async function readServedDirectory(projection: PageProjection): Promise<void> {
+	const held = projection.get().server;
 	if (held == null || held.directory != null) return;
-	const directory = await directoryOf(held.base);
-	if (directory != null) page.projection.set({ server: { ...held, directory } });
+	let directory: string | null = null;
+	let directoryRead: "answered" | "failed" = "failed";
+	try {
+		const reply = await locateRoomsServer(held.base);
+		if (reply.kind === "answers") directory = reply.directory;
+		if (reply.kind === "answers" || reply.kind === "elsewhere") directoryRead = "answered";
+	} finally {
+		const now = projection.get().server;
+		// Another read may have answered while this one waited.
+		if (now?.base === held.base && now.directory == null) {
+			projection.set({ server: { ...now, directory, directoryRead } });
+		}
+	}
 }
 
 /** Start a local session's Rooms over the server in use, and return this
@@ -73,7 +78,7 @@ export async function startLocalRooms(
 		page.projection.set({ relay: reason == null ? "reached" : { away: reason } });
 		if (reason == null) {
 			// Let front discovery finish before retrying a missing locator.
-			void discovery.then(() => readServedDirectory(page)).catch((error) =>
+			void discovery.then(() => readServedDirectory(page.projection)).catch((error) =>
 				report(managedText.roomsServer, error)
 			);
 		}

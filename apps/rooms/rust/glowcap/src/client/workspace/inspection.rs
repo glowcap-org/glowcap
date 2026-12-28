@@ -4,7 +4,7 @@ use super::super::direct::continuation::{ContinuationReply, REDEEMER, Redemption
 use super::*;
 use rooms_application::{
 	content::session::records::continuation::Route,
-	server::operations::operator::{Category, ReferenceKind, view},
+	server::operations::operator::{Category, Filter, view},
 	session::operations::{self, mutation::Kind},
 };
 
@@ -238,22 +238,6 @@ pub struct OperationsReader<D> {
 	kind: Option<Kind>,
 }
 impl<D: Deadline> OperationsReader<D> {
-	pub async fn preview_forget_rooms(&self, query: &str) -> Result<view::ForgetPreview, Error> {
-		view::validate_query("selected", query).map_err(|e| loam::refusal(e.to_string()))?;
-		if self.kind.is_some() {
-			return Err(loam::refusal("not an operator interface").into());
-		}
-		let value = self
-			.call(
-				rooms_application::server::operations::operator::verbs::PREVIEW_FORGET_ROOMS,
-				&[query.into()],
-			)
-			.await?;
-		let json = value
-			.as_str()
-			.ok_or_else(|| loam::refusal("invalid room forget preview"))?;
-		view::ForgetPreview::decode(json).map_err(|error| loam::refusal(error.to_string()).into())
-	}
 	pub async fn publication_phase(&self) -> Result<operations::Phase, Error> {
 		if self.kind != Some(Kind::Peering) {
 			return Err(loam::refusal("not a publication lease reader").into());
@@ -293,13 +277,12 @@ impl<D: Deadline> OperationsReader<D> {
 			.ok_or_else(|| loam::refusal("invalid deployment report"))?
 			.into())
 	}
-	pub async fn operator_snapshot(&self, query: &str, kind: Option<ReferenceKind>) -> Result<view::Snapshot, Error> {
+	pub async fn operator_snapshot(&self, query: &str, filter: &Filter) -> Result<view::Snapshot, Error> {
 		view::validate_query("selected", query).map_err(|e| loam::refusal(e.to_string()))?;
 		if self.kind.is_some() {
 			return Err(loam::refusal("not an operator interface").into());
 		}
-		let mut args = vec![query.into()];
-		args.extend(kind.map(|kind| kind.name().into()));
+		let args = [query.into(), filter.to_string().into()];
 		Ok(view::read_snapshot(&crate::Value(
 			&self
 				.call(rooms_application::server::operations::operator::verbs::SNAPSHOT, &args)
@@ -333,17 +316,19 @@ impl<D: Deadline> OperationsReader<D> {
 		category: Category,
 		cursor: &str,
 		query: &str,
-		kind: Option<ReferenceKind>,
+		filter: &Filter,
 	) -> Result<view::Page, Error> {
 		view::validate_query("selected", query).map_err(|e| loam::refusal(e.to_string()))?;
-		if self.kind.is_some()
-			|| (kind.is_some() && category != Category::References)
-			|| !rooms_application::server::operations::operator::page::fits(cursor)
-		{
+		if self.kind.is_some() || !rooms_application::server::operations::operator::page::fits(cursor) {
 			return Err(loam::refusal("invalid operator page selection").into());
 		}
-		let mut args = vec![category.name().into(), cursor.into(), 32i64.into(), query.into()];
-		args.extend(kind.map(|kind| kind.name().into()));
+		let args = [
+			category.name().into(),
+			cursor.into(),
+			32i64.into(),
+			query.into(),
+			filter.to_string().into(),
+		];
 		Ok(view::read_page(
 			category,
 			&crate::Value(

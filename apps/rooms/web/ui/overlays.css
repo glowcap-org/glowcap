@@ -340,7 +340,7 @@
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 .composer-file:hover,
-.composer-file:focus-within {
+.composer-file:has(:focus-visible) {
 	background: color-mix(in srgb, var(--accent) 11%, var(--paper-raised));
 	border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
 }
@@ -371,7 +371,7 @@
 		ease;
 }
 .composer-file:hover .composer-file-remove,
-.composer-file:focus-within .composer-file-remove {
+.composer-file:has(:focus-visible) .composer-file-remove {
 	opacity: 1;
 }
 @media (hover: none) {

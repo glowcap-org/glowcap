@@ -123,123 +123,21 @@ async fn assert_restored(path: &Path, a: &RecoveryKey) {
 	peer.stop().await;
 }
 
+/// A public room's name can read as the text of another's key.
 #[tokio::test]
-async fn bulk_forget_erases_only_the_reviewed_public_name() {
+async fn forget_erases_only_the_room_its_row_names() {
 	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
-		use rooms_application::server::operations::operator::{verbs, view::ForgetPreview};
 		let root = Scratch::create("forget-public-name-alias");
 		let peer = Peer::start(&root, true).await;
 		let (keep, _keep_messages) = peer.seat(peer.directory.open("!garden").await.unwrap()).await;
 		let (forget, _forget_messages) = peer.seat(peer.directory.open("#!garden").await.unwrap()).await;
-		assert!(keep.say("A line outside the search").await.unwrap().is_some());
-		assert!(forget.say("A line in the reviewed room").await.unwrap().is_some());
-
-		let op = peer.session.fetch(&peer.running.capabilities[0].swiss).await.unwrap();
-		let answer = peer
-			.session
-			.send(&op, verbs::PREVIEW_FORGET_ROOMS, &["#!garden".into()])
-			.await
-			.unwrap();
-		let preview = serde_json::from_str::<ForgetPreview>(answer.as_str().unwrap()).unwrap();
-		assert_eq!(
-			preview.rooms.iter().map(|room| room.label.as_str()).collect::<Vec<_>>(),
-			["#!garden"]
-		);
-		let deleted = peer
-			.session
-			.send(
-				&op,
-				verbs::FORGET_MATCHING_ROOMS,
-				&["#!garden".into(), preview.selection.into()],
-			)
-			.await
-			.unwrap();
-		assert_eq!(deleted, Argument::List(vec![1i64.into(), 0i64.into(), "".into()]));
+		assert!(keep.say("A line in the other room").await.unwrap().is_some());
+		assert!(forget.say("A line in the named room").await.unwrap().is_some());
+		peer.forget("#!garden").await;
 		assert!(peer.directory.enter("#!garden").await.is_err());
-		assert_eq!(keep.history().await.unwrap()[0].text, "A line outside the search");
+		assert_eq!(keep.history().await.unwrap()[0].text, "A line in the other room");
 		let (reopened, _messages) = peer.seat(peer.directory.open("#!garden").await.unwrap()).await;
 		assert!(reopened.history().await.unwrap().is_empty());
-		peer.stop().await;
-	})
-	.await;
-}
-
-#[tokio::test]
-async fn bulk_forget_requires_the_same_selection_and_waits_for_each_erase() {
-	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
-		use rooms_application::server::operations::operator::{verbs, view::ForgetPreview};
-		let root = Scratch::create("forget-confirmed-selection");
-		let old = RecoveryKey::from_entropy([41; 16]);
-		let keep = RecoveryKey::from_entropy([42; 16]);
-		let second = RecoveryKey::from_entropy([43; 16]);
-		let replacement = RecoveryKey::from_entropy([44; 16]);
-		let peer = seed(&root, &old, &keep).await;
-		let op = peer.session.fetch(&peer.running.capabilities[0].swiss).await.unwrap();
-		let over_budget = "\u{1f331}".repeat(65);
-		assert!(
-			refused(&peer.session, &op, verbs::PREVIEW_FORGET_ROOMS, &[over_budget.into()])
-				.await
-				.contains("search length limit")
-		);
-		let preview = async || {
-			let answer = peer
-				.session
-				.send(&op, verbs::PREVIEW_FORGET_ROOMS, &["Garden".into()])
-				.await
-				.unwrap();
-			serde_json::from_str::<ForgetPreview>(answer.as_str().unwrap()).unwrap()
-		};
-		let first = preview().await;
-		assert_eq!(
-			first.rooms.iter().map(|room| room.label.as_str()).collect::<Vec<_>>(),
-			["Garden"]
-		);
-		let (extra, _messages) = peer.make("Garden Two", &second).await;
-		assert!(extra.say("a second garden's line").await.unwrap().is_some());
-		let stale = |selection: String| ["Garden".into(), Argument::from(selection)];
-		assert!(
-			refused(
-				&peer.session,
-				&op,
-				verbs::FORGET_MATCHING_ROOMS,
-				&stale(first.selection)
-			)
-			.await
-			.contains("matching rooms changed")
-		);
-		let before_replacement = preview().await;
-		peer.forget(old.as_str()).await;
-		let (garden, _messages) = peer.make("Garden", &replacement).await;
-		assert!(garden.say("a new garden's line").await.unwrap().is_some());
-		assert!(
-			refused(
-				&peer.session,
-				&op,
-				verbs::FORGET_MATCHING_ROOMS,
-				&stale(before_replacement.selection)
-			)
-			.await
-			.contains("matching rooms changed")
-		);
-		let reviewed = preview().await;
-		assert_eq!(
-			reviewed
-				.rooms
-				.iter()
-				.map(|room| room.label.as_str())
-				.collect::<Vec<_>>(),
-			["Garden", "Garden Two"]
-		);
-		let forgotten = peer
-			.session
-			.send(&op, verbs::FORGET_MATCHING_ROOMS, &stale(reviewed.selection))
-			.await
-			.unwrap();
-		assert_eq!(forgotten, Argument::List(vec![2i64.into(), 0i64.into(), "".into()]));
-		assert!(!room_history(&root, &replacement).exists());
-		assert!(!room_history(&root, &second).exists());
-		assert!(room_history(&root, &keep).is_file());
-		assert!(read_document(&root).pending_history_delete.is_none());
 		peer.stop().await;
 	})
 	.await;
@@ -427,6 +325,142 @@ async fn a_failed_unlink_leaves_the_committed_room_removal_for_startup() {
 		std::fs::rename(&saved, &history).unwrap();
 		assert_restored(&root, &a).await;
 		assert!(read_document(&root).pending_history_delete.is_none());
+	})
+	.await;
+}
+
+/// A public room's leftovers and a keyed room labeled with its name are two
+/// rows, and each is forgotten alone.
+#[tokio::test]
+async fn forgetting_a_name_leaves_a_room_that_only_wears_it() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		let root = Scratch::create("history-forget-label");
+		let peer = Peer::start(&root, true).await;
+		let (meadow, _messages) = peer.seat(peer.directory.open("Meadow").await.unwrap()).await;
+		let subject = rooms_application::room::subject::Subject::new("left behind".into(), None).unwrap();
+		meadow.set_subject(&subject).await.unwrap();
+		drop(meadow);
+		peer.stop().await;
+
+		let peer = Peer::start(&root, true).await;
+		let key = RecoveryKey::from_entropy([61; 16]);
+		let (live, _messages) = peer.make("Meadow", &key).await;
+		assert!(live.say("a live line").await.unwrap().is_some());
+		peer.forget("Meadow").await;
+		assert_eq!(live.history().await.unwrap().len(), 1, "the keyed room keeps its lines");
+		assert!(room_history(&root, &key).exists());
+		assert!(
+			read_document(&root).subjects.as_slice().is_empty(),
+			"the leftovers are gone"
+		);
+		peer.stop().await;
+	})
+	.await;
+}
+
+/// A row's act is for the room its version names, and not for another that has
+/// taken the name since.
+#[tokio::test]
+async fn a_room_that_replaced_the_chosen_one_stays() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		let root = Scratch::create("history-forget-replaced");
+		let peer = Peer::start(&root, true).await;
+		let op = peer.session.fetch(&peer.running.capabilities[0].swiss).await.unwrap();
+		let row = async || {
+			let (_, pages) = whole(&peer.session.send(&op, "operatorSnapshot", &[]).await.unwrap());
+			let rows = &pages["stewardships"].1;
+			let row = rows.iter().find(|row| text(row, 1) == "Orchard").unwrap();
+			[Argument::from(text(row, 0)), text(row, 3).into()]
+		};
+		let (first, _messages) = peer.seat(peer.directory.open("Orchard").await.unwrap()).await;
+		assert!(first.say("the first room").await.unwrap().is_some());
+		let chosen = row().await;
+		peer.forget("Orchard").await;
+		let (second, _messages) = peer.seat(peer.directory.open("Orchard").await.unwrap()).await;
+		assert!(second.say("the second room").await.unwrap().is_some());
+		let why = refused(&peer.session, &op, "forgetRoom", &chosen).await;
+		assert!(why.contains("changed after you chose it"), "{why}");
+		assert_eq!(
+			second.history().await.unwrap().len(),
+			1,
+			"the second room keeps its lines"
+		);
+		assert!(matches!(
+			peer.session.send(&op, "forgetRoom", &row().await).await.unwrap(),
+			Argument::Void
+		));
+		let why = refused(&peer.session, &op, "forgetRoom", &chosen).await;
+		assert!(why.contains("no-such-room"), "a room already gone says so: {why}");
+		peer.stop().await;
+	})
+	.await;
+}
+
+/// An act meant for an empty room is refused once somebody is in it.
+#[tokio::test]
+async fn a_room_chosen_while_empty_stays_once_somebody_joins() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		let root = Scratch::create("history-forget-joined");
+		let peer = Peer::start(&root, true).await;
+		let key = RecoveryKey::from_entropy([62; 16]);
+		let (live, _messages) = peer.make("Orchard", &key).await;
+		let op = peer.session.fetch(&peer.running.capabilities[0].swiss).await.unwrap();
+		let (_, pages) = whole(&peer.session.send(&op, "operatorSnapshot", &[]).await.unwrap());
+		let entry = text(&pages["rooms"].1[0], 0).to_string();
+		let steward = &pages["stewardships"].1[0];
+		let orchard = [text(steward, 0), text(steward, 3)];
+		let chosen = async |category: &str, rows: String| {
+			let args = [category.into(), rows.as_str().into()];
+			let answer = cells(&peer.session.send(&op, "operatorRetireChosen", &args).await.unwrap());
+			(int(&answer, 0), int(&answer, 1), text(&answer, 2).to_string())
+		};
+		for (category, rows) in [
+			(
+				"stewardships",
+				format!(r#"[["{}","{}","empty"]]"#, orchard[0], orchard[1]),
+			),
+			("rooms", format!(r#"[["{entry}","empty"]]"#)),
+		] {
+			let (retired, left, why) = chosen(category, rows).await;
+			assert_eq!((retired, left), (0, 0), "{category}");
+			assert!(why.contains("Someone joined"), "{category}: {why}");
+			assert!(
+				live.say("still here").await.unwrap().is_some(),
+				"{category} left the room as it was"
+			);
+		}
+		let empty = RecoveryKey::from_entropy([63; 16]);
+		peer.directory
+			.open_managed("Shed", RoomPolicy::Open, &empty)
+			.await
+			.unwrap();
+		// A filter leaves the empty room alone in its list, counted by the directory.
+		let only_empty = ["".into(), "stewardships:-occupied".into()];
+		let (_, pages) = whole(&peer.session.send(&op, "operatorSnapshot", &only_empty).await.unwrap());
+		let (_, rows, total) = &pages["stewardships"];
+		assert_eq!((rows.len(), *total), (1, 1));
+		let shed = [text(&rows[0], 0), text(&rows[0], 3)];
+		assert_eq!(text(&rows[0], 1), "Shed");
+		assert_eq!(pages["rooms"].2, 2, "each term is for its own list");
+		// The room somebody is in stays, and the one after it goes. A room
+		// already gone is counted, since that is what was asked for.
+		let both = format!(
+			r#"[["{}","{}","empty"],["{}","{}","empty"]]"#,
+			orchard[0], orchard[1], shed[0], shed[1]
+		);
+		let (retired, left, why) = chosen("stewardships", both.clone()).await;
+		assert_eq!((retired, left), (1, 0), "{why}");
+		assert!(why.contains("Someone joined"), "{why}");
+		assert_eq!(chosen("stewardships", both).await.0, 1);
+		let refusal = refused(
+			&peer.session,
+			&op,
+			"operatorSnapshot",
+			&["".into(), "stewardships:-busy".into()],
+		)
+		.await;
+		assert!(refusal.contains("filter is invalid"), "{refusal}");
+		peer.stop().await;
 	})
 	.await;
 }

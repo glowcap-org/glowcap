@@ -9,12 +9,11 @@ import { namedRoomRow } from "../support/conversation_row.ts";
 import { until } from "../support/wait.ts";
 import {
 	deletingWorkspace,
-	resumeWorkspace,
 	savedWorkspaceTitle,
 	separateWorkspace,
 	sessionUnreadableSay,
-	workspaceDeleteCommit,
 } from "../../lib/text/session.ts";
+import { resumeWorkspace, workspaceDeleteCommit } from "../../lib/text/workspaces.ts";
 
 export async function proveColdWorkspace(browser: Browser, port: number): Promise<void> {
 	const context = await browser.newContext();

@@ -1,8 +1,9 @@
 //! Operator mutations observe their owners' completion before reporting counts.
 //! The operations worker owns the batch even after its caller disconnects.
-use super::{Category, ResetScope, Shared, Value, acts, irc, sources};
+use super::{super::document::Store, Category, Kept, ResetScope, Shared, Value, acts, irc, sources};
 use glowcap::Argument;
 use rooms_application::server::operations::operator::{inventory::Act, page, read_retire, rows, verbs};
+use std::{future::Future, pin::Pin};
 
 pub(super) struct Notices(Shared);
 impl Notices {
@@ -22,18 +23,28 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 	let ask = read_retire(values)?;
 	let state = shared.borrow();
 	let shared = shared.clone();
-	state.operations.later(&state, "operatorRetireMatching", move |store| {
+	state.operations.later(&state, verbs::RETIRE_MATCHING, move |store| {
 		Box::pin(async move {
 			let _notices = Notices::hold(&shared);
 			let selected = page::query_batch(
-				sources(&shared.borrow(), caller, ask.category, ask.kind)?.into_iter(),
+				sources(&shared.borrow(), caller, ask.category)?
+					.into_iter()
+					.filter(|source| ask.filter.shows(ask.category, &source.row)),
 				&ask.query,
 				ask.limit,
 			)
 			.0;
-			let pending: Vec<_> = selected
+			let only_empty = ask.filter.only_empty(ask.category);
+			let pending: Vec<acts::Pending> = selected
 				.into_iter()
-				.map(|act| acts::prepare(&shared, &store, caller, act))
+				.map(|act| match act {
+					// A bridge is parted in its turn, and somebody can join it first.
+					Act::RemoveIrc(id) => {
+						let removal = removing(&shared, &store, caller, id, only_empty);
+						Box::pin(async move { Ok(removal.await?) })
+					}
+					act => acts::prepare(&shared, &store, caller, act),
+				})
 				.collect();
 			let mut retired = 0;
 			let mut refused = String::new();
@@ -45,7 +56,9 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 				}
 			}
 			let remaining = page::query_batch(
-				sources(&shared.borrow(), caller, ask.category, ask.kind)?.into_iter(),
+				sources(&shared.borrow(), caller, ask.category)?
+					.into_iter()
+					.filter(|source| ask.filter.shows(ask.category, &source.row)),
 				&ask.query,
 				0,
 			)
@@ -75,28 +88,50 @@ pub(super) fn remove_room(shared: &Shared, caller: u64, id: String) -> Result<Ar
 	let shared = shared.clone();
 	state.operations.later(&state, verbs::REMOVE_ROOM, move |store| {
 		Box::pin(async move {
-			let act = if irc::operator::contains(&shared.borrow(), &id) {
-				Act::RemoveIrc(id)
-			} else {
-				Act::RemoveRoom(id)
-			};
-			acts::prepare(&shared, &store, caller, act).await?;
+			removing(&shared, &store, caller, id, false).await?;
 			Ok(Argument::Void)
 		})
 	})
+}
+
+/// Remove the room `id` names. With `only_empty`, one somebody is in by then
+/// is refused and stays.
+pub(super) fn removing(
+	shared: &Shared,
+	store: &Store,
+	caller: u64,
+	id: String,
+	only_empty: bool,
+) -> Pin<Box<dyn Future<Output = Result<(), Kept>>>> {
+	let state = shared.borrow();
+	if irc::operator::contains(&state, &id) {
+		let (shared, store) = (shared.clone(), store.clone());
+		return Box::pin(async move { irc::operator::remove(&shared, &store, &id, only_empty).await });
+	}
+	if only_empty {
+		let room = state
+			.rooms
+			.room_by_entry(&id)
+			.and_then(|key| state.rooms.face_by_key(key));
+		if let Err(joined) = super::nobody_in(room.map_or(0, |room| room.members)) {
+			return Box::pin(std::future::ready(Err(Kept::Refused(joined))));
+		}
+	}
+	drop(state);
+	let removal = acts::prepare(shared, store, caller, Act::RemoveRoom(id));
+	Box::pin(async move { removal.await.map_err(Kept::Refused) })
 }
 pub(super) fn release_reference(shared: &Shared, caller: u64, id: String) -> Result<Argument, String> {
 	let state = shared.borrow();
 	let shared = shared.clone();
 	state.operations.later(&state, verbs::RELEASE_REFERENCE, move |store| {
 		Box::pin(async move {
-			let act = sources(&shared.borrow(), caller, Category::References, None)?
+			let act = sources(&shared.borrow(), caller, Category::References)?
 				.into_iter()
-				.find_map(|source| match &source.row {
-					rows::Row::Reference { id: held, .. } if *held == id => source.retire,
-					_ => None,
-				})
-				.ok_or("that retained reference is no longer present")?;
+				.find(|source| matches!(&source.row, rows::Row::Reference { id: held, .. } if *held == id))
+				.ok_or_else(|| acts::gone("that retained reference is no longer present"))?
+				.retire
+				.ok_or("that nickname is this operator's own")?;
 			acts::prepare(&shared, &store, caller, act).await?;
 			Ok(Argument::Void)
 		})
@@ -131,7 +166,7 @@ pub(super) fn reset(shared: &Shared, caller: u64, scope: ResetScope) -> Result<A
 			let mut selected = Vec::new();
 			for category in categories {
 				selected.extend(
-					sources(&shared.borrow(), caller, *category, None)?
+					sources(&shared.borrow(), caller, *category)?
 						.into_iter()
 						.filter_map(|source| source.retire),
 				);

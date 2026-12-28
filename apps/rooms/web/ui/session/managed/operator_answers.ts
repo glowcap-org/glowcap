@@ -5,7 +5,7 @@
 import type { RoomsOperatorState } from "../../ops/capabilities.ts";
 
 /** The lists an operator read asks for. */
-export type OperatorAsk = Pick<RoomsOperatorState, "search" | "referenceKind"> & { selection: string | null };
+export type OperatorAsk = Pick<RoomsOperatorState, "search" | "filter"> & { selection: string | null };
 
 /** How the read that answered some lists ended: its refusal, or null. */
 export type OperatorAnswer = Promise<{ error: unknown } | null>;
@@ -34,8 +34,7 @@ export function operatorAnswers(): (ask: OperatorAsk, own: Promise<void>) => Ope
 			]),
 			took(next) {
 				if (
-					next.selection !== ask.selection || next.search !== ask.search ||
-					next.referenceKind !== ask.referenceKind
+					next.selection !== ask.selection || next.search !== ask.search || next.filter !== ask.filter
 				) return;
 				taker = next;
 				taken.resolve(next);

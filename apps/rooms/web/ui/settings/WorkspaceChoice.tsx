@@ -13,14 +13,8 @@ import { Submodal } from "../Submodal.tsx";
 import { Said } from "../Said.tsx";
 import { workspaceDeleteRefused } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import {
-	resumeWorkspace,
-	savedWorkspaceOptions,
-	savedWorkspacesHint,
-	savedWorkspaceTitle,
-	separateWorkspace,
-	workspaceDeleteBlocked,
-} from "../../../lib/text/session.ts";
+import { savedWorkspaceOptions, savedWorkspaceTitle, separateWorkspace } from "../../../lib/text/session.ts";
+import { resumeWorkspace, savedWorkspacesHint, workspaceDeleteBlocked } from "../../../lib/text/workspaces.ts";
 import { sessionLeaveHostingSay, sessionLeaveKeep } from "../../../lib/text/session_settings.ts";
 import { sessionLeaveLabel } from "../../../lib/text/settings_panels.ts";
 import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../workspace_choice.ts";

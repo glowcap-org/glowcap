@@ -24,14 +24,23 @@ export interface ReportWatch {
  * report that went out of date only because nobody was reading. */
 const RETURN_MS = 5_000;
 
-/** Read the report at least every `every` milliseconds while the page is seen. */
-export function useDeploymentReport(selection: string | null, every: number): ReportWatch {
+/** The last report each session read and the link it came through, so the
+ * door and the page it opens each start from what the other read. */
+const lastRead = new WeakMap<object, { link: string | null; report: Report | null }>();
+
+/** Read the report through `link` at least every `every` milliseconds while the
+ * page is seen. Another link is another directory, so whoever draws this gives
+ * it a new key for one. */
+export function useDeploymentReport(link: string | null, every: number): ReportWatch {
 	const session = useRoomsSession();
-	const [report, setReport] = useState<Report | null>();
+	const [report, setReport] = useState(() => {
+		const last = lastRead.get(session);
+		return last?.link === link ? last.report : undefined;
+	});
 	const [lost, setLost] = useState("");
 	const [clock, setClock] = useState(Date.now);
 	const [hidden, setHidden] = useState(() => document.hidden);
-	const held = useRef<Report | null>(undefined);
+	const held = useRef(report);
 	useEffect(() => {
 		const turned = () => setHidden(document.hidden);
 		document.addEventListener("visibilitychange", turned);
@@ -57,7 +66,10 @@ export function useDeploymentReport(selection: string | null, every: number): Re
 				why = refusalText(error);
 			}
 			if (done) return;
-			if (next !== undefined) setReport(held.current = next);
+			if (next !== undefined) {
+				setReport(held.current = next);
+				lastRead.set(session, { link, report: next });
+			}
 			setLost(next === undefined && why === "" ? copy.malformed : why);
 			setClock(Date.now());
 			judge(0);
@@ -70,6 +82,6 @@ export function useDeploymentReport(selection: string | null, every: number): Re
 			clearTimeout(timer);
 			clearTimeout(expiry);
 		};
-	}, [session, selection, every, hidden]);
+	}, [session, link, every, hidden]);
 	return { report, lost, stale: !report || !fresh(report, clock) };
 }

@@ -24,7 +24,7 @@ import { useHeldModal, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
-import { Avatar, PresenceAvatar, presenceState } from "../Avatar.tsx";
+import { DirectAvatar } from "../Avatar.tsx";
 import { convCalled, directoryName } from "../text.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
 import { GoesWithPage, useCommitments } from "../commitment.tsx";
@@ -146,16 +146,7 @@ export const ConvCard = memo(function ConvCard(
 function ConvMark(
 	{ conv, online, away }: { conv: SessionConv; online: boolean; away: string | null },
 ) {
-	if (conv.type === "dm") {
-		if (conv.line === "closed") return <Avatar name={conv.id} />;
-		return (
-			<PresenceAvatar
-				name={conv.id}
-				state={presenceState(online, away)}
-				reason={away ?? undefined}
-			/>
-		);
-	}
+	if (conv.type === "dm") return <DirectAvatar conv={conv} online={online} away={away} />;
 	return (
 		<span
 			className={conv.held ? "hash held-lock" : "hash"}

@@ -1,9 +1,9 @@
 // The transcript's stop control. A reader whose copy names the head's stop
 // calls it, and the turn's askers, whose copies do not, post a stop act while
 // the turn is under way.
+import { liveStopRefused } from "../../../../lib/text/live.ts";
 import { TRANSCRIPT_STOP_VERB } from "../../../../lib/application_data.ts";
 import type { Transcript } from "../../../../lib/live/transcript.ts";
-import { liveStopRefused } from "../../../../lib/text/controls.ts";
 import { useAct, useAsked } from "../act.ts";
 import { type ControlPress, useControl } from "../control.tsx";
 import type { LiveCall } from "../kind.ts";

@@ -33,6 +33,7 @@
 // (`transcript/waiting.ts`). Each follow is shared with any view that wants
 // the same object. A session that ended or went away draws no chip, and the
 // menu lists one that lost contact as lost.
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
@@ -354,7 +355,12 @@ export function SessionChips(
 		const held = chipReport(poster);
 		return held == null ? [] : [{ id: poster, poster: links.get(poster)?.poster ?? poster, report: held }];
 	}).sort((a, b) => sessionRank(a.report.standing) - sessionRank(b.report.standing));
-	const unlisted = posters.filter((poster) => !followed.includes(poster) || chipReport(poster) == null);
+	// A session that has yet to report is most often a chip in a moment, so the
+	// menu counts it only once its answer is slow.
+	const slow = useProgress(followed.some((poster) => standingReport(poster) == null), PRESENTATION.connection);
+	const unlisted = posters.filter((poster) =>
+		!followed.includes(poster) || (standingReport(poster) == null ? slow : chipReport(poster) == null)
+	);
 	const order = chips.map(({ id }) => id).join("\n");
 	const [row, setRow] = useState<HTMLDivElement | null>(null);
 	const hidden = useHiddenChips(row, order);

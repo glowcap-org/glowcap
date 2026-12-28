@@ -34,7 +34,7 @@ function inventory(read: number, held: number): RoomsOperatorState {
 		next: { ...each(null), trouble: read < held ? String(read) : null },
 		totals: { ...each(0), trouble: held },
 		search: "",
-		referenceKind: null,
+		filter: "",
 	};
 }
 
@@ -118,7 +118,12 @@ Deno.test("a page of a directory that changed since continues the rows before it
 Deno.test("a row that moved down its list between two pages is shown once", async () => {
 	const held: RoomsOperatorState = {
 		...inventory(0, 0),
-		links: [{ name: "a", label: "", visibility: "listed" }, { name: "b", label: "", visibility: "listed" }],
+		links: [{ name: "a", label: "", visibility: "listed", version: "1" }, {
+			name: "b",
+			label: "",
+			visibility: "listed",
+			version: "1",
+		}],
 		next: { ...each(null), links: "b" },
 	};
 	const page: OperatorPage = {
@@ -126,7 +131,12 @@ Deno.test("a row that moved down its list between two pages is shown once", asyn
 		revision: 2n,
 		next: null,
 		total: 3,
-		rows: [{ name: "a", label: "", visibility: "listed" }, { name: "c", label: "", visibility: "listed" }],
+		rows: [{ name: "a", label: "", visibility: "listed", version: "1" }, {
+			name: "c",
+			label: "",
+			visibility: "listed",
+			version: "1",
+		}],
 	};
 	const deep = await whole(held, () => ({ links: 4 }), () => Promise.resolve(page));
 	assertEquals(deep.links.map((row) => row.name), ["a", "b", "c"]);
@@ -155,7 +165,7 @@ Deno.test("a page that adds nothing ends the read of its list", async () => {
 	}, () => {});
 	assertEquals(reads, 1);
 	// A page of rows already held adds nothing either, whatever it says comes next.
-	const link = { name: "a", label: "", visibility: "listed" } as const;
+	const link = { name: "a", label: "", visibility: "listed", version: "1" } as const;
 	const held = { ...inventory(0, 0), links: [link], next: { ...each(null), links: "a" } };
 	const kept = await whole(held, () => ({ links: 4 }), () => {
 		reads += 1;
@@ -169,10 +179,11 @@ Deno.test("every list tells a row it holds from a new one by what names the row"
 		name,
 		label: "",
 		visibility: "listed",
-		generation: 0,
+		version: "1",
 		steward: null,
 		manager: null,
 		bridged,
+		members: 0,
 	});
 	const room = (id: string): OperatorRoomRow => ({
 		id,
@@ -191,13 +202,14 @@ Deno.test("every list tells a row it holds from a new one by what names the row"
 		room: "garden",
 		member: "amy",
 		detail: "",
+		you: false,
 	});
 	// Two rows of each list that differ only in what names them.
 	const pages: OperatorPage[] = [
 		{ category: "stewardships", rows: [stewardship("a", false), stewardship("a", true)], ...rest },
 		{
 			category: "links",
-			rows: ["a", "b"].map((name) => ({ name, label: "", visibility: "listed" })),
+			rows: ["a", "b"].map((name) => ({ name, label: "", visibility: "listed", version: "1" })),
 			...rest,
 		},
 		{ category: "registrations", rows: ["a", "b"].map((nick) => ({ nick, sessionId: "s", you: false })), ...rest },
@@ -236,6 +248,31 @@ Deno.test("a page as the session answers it names where the next one starts", ()
 			refused = true;
 		}
 		assert(refused, `the page ${JSON.stringify(wrong).slice(0, 60)} was admitted`);
+	}
+});
+
+Deno.test("a list read onward is shown once, whole, and stops where it is told to", async () => {
+	for (const [pages, rows] of [[Infinity, 5], [2, 3]] as const) {
+		const first = inventory(1, 5);
+		const shown: number[] = [];
+		let read = 0;
+		await loadOperatorMore(first, "trouble", new Map(), {
+			page: (state) => {
+				read += 1;
+				const { trouble, next, totals, revision } = inventory(state.trouble.length + 1, 5);
+				return Promise.resolve({
+					revision,
+					next: next.trouble,
+					total: totals.trouble,
+					rows: trouble.slice(-1),
+				});
+			},
+			shown: () => first,
+			keep: (lists) => shown.push(lists.trouble.length),
+			wanted: () => first,
+			reread: () => Promise.reject(new Error("the pages belonged together")),
+		}, () => read < pages);
+		assertEquals(shown, [rows]);
 	}
 });
 

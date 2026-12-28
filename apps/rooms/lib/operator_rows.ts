@@ -15,23 +15,28 @@ import {
 	MAX_TROUBLE_SOURCE_BYTES,
 } from "./limits.ts";
 import { boundedText, nonemptyText, nonnegativeSafeInteger, positiveSafeInteger } from "./schema.ts";
+import { OPERATOR_REFERENCE_KINDS, OPERATOR_ROOM_KINDS, OPERATOR_VISIBILITIES } from "./application_data.ts";
 import type { OperatorCategory } from "./operator_vocabulary.ts";
 
 const MAX_OPERATOR_TEXT_CHARS = 64 * 1024;
 const operatorText = boundedText(MAX_OPERATOR_TEXT_CHARS);
 const operatorName = nonemptyText(MAX_OPERATOR_TEXT_CHARS);
-const roomVisibility = z.enum(["listed", "private"]);
+const roomVisibility = z.enum(OPERATOR_VISIBILITIES);
 
 export const StewardshipRowSchema = z.strictObject({
 	name: operatorName,
 	label: operatorText,
 	visibility: roomVisibility,
-	generation: nonnegativeSafeInteger,
+	/** Which room this is, and as of when, as its directory wrote it. Forgetting
+	 * the room hands it back, so another room by the same name stays. */
+	version: operatorName,
 	steward: z.nullable(operatorText),
 	manager: z.nullable(operatorText),
 	/** Whether an IRC bridge runs the room, so it takes a moderator link and no
 	 * manager link, and only the bridge removes it. */
 	bridged: z.boolean(),
+	/** How many people are in the room now. */
+	members: nonnegativeSafeInteger,
 }).check(
 	z.refine((row) => row.steward !== "" && row.manager !== ""),
 );
@@ -40,6 +45,9 @@ export const OperatorLinkRowSchema = z.strictObject({
 	name: operatorName,
 	label: operatorText,
 	visibility: roomVisibility,
+	/** Which link this is. Revoking the ones an operator ticked hands it back,
+	 * so a link made since stays. */
+	version: operatorName,
 });
 
 export const OperatorRegistrationRowSchema = z.strictObject({
@@ -58,7 +66,7 @@ export const OperatorSessionRowSchema = z.strictObject({
 
 export const OperatorRoomRowSchema = z.strictObject({
 	id: operatorText,
-	kind: z.enum(["local", "private", "peered", "pending-peered", "irc"]),
+	kind: z.enum(OPERATOR_ROOM_KINDS),
 	name: operatorText,
 	origin: operatorText,
 	proof: z.enum(["local", "authenticated", "session", "bridge"]),
@@ -71,21 +79,13 @@ export const OperatorRoomRowSchema = z.strictObject({
 
 export const OperatorReferenceRowSchema = z.strictObject({
 	id: operatorName,
-	kind: z.enum([
-		"membership",
-		"line",
-		"upload",
-		"foreign-room",
-		"pending-peering",
-		"registration",
-		"offered-inbox",
-		"signaling",
-		"signal-exchange",
-	]),
+	kind: z.enum(OPERATOR_REFERENCE_KINDS),
 	owner: operatorName,
 	room: operatorText,
 	member: operatorText,
 	detail: operatorName,
+	/** Whether it is the caller's own registration, which it cannot release. */
+	you: z.boolean(),
 });
 
 export const OperatorTroubleRowSchema = z.strictObject({
@@ -135,23 +135,24 @@ export type OperatorPage = { [C in OperatorCategory]: OperatorPageOf<C> }[Operat
 
 /** Admit one stewardship tuple, the row shape `giveSteward` also answers. */
 export function parseRow(raw: unknown): StewardshipRow | null {
-	if (!Array.isArray(raw) || raw.length !== 7) return null;
-	const [name, label, visibility, generation, steward, manager, bridged] = raw;
+	if (!Array.isArray(raw) || raw.length !== 8) return null;
+	const [name, label, visibility, version, steward, manager, bridged, members] = raw;
 	if (
 		typeof name !== "string" || name === "" || typeof label !== "string" ||
-		(visibility !== "listed" && visibility !== "private") || typeof generation !== "bigint" ||
-		generation < 0n || generation > BigInt(Number.MAX_SAFE_INTEGER) ||
+		(visibility !== "listed" && visibility !== "private") || typeof version !== "string" ||
 		(manager !== null && typeof manager !== "string") || (steward !== null && typeof steward !== "string") ||
-		typeof bridged !== "boolean"
+		typeof bridged !== "boolean" || typeof members !== "bigint" || members < 0n ||
+		members > BigInt(Number.MAX_SAFE_INTEGER)
 	) return null;
 	const parsed = z.safeParse(StewardshipRowSchema, {
 		name,
 		label,
 		visibility,
-		generation: Number(generation),
+		version,
 		steward,
 		manager,
 		bridged,
+		members: Number(members),
 	});
 	return parsed.success ? parsed.data : null;
 }
@@ -234,10 +235,11 @@ function stringRows<T>(
 }
 
 function parseReference(entry: unknown): OperatorReferenceRow | null {
-	const row = Array.isArray(entry) && entry.length === 6 ? strings(entry) : null;
+	if (!Array.isArray(entry) || entry.length !== 7) return null;
+	const row = strings(entry.slice(0, 6));
 	if (row == null) return null;
 	const [id, kind, owner, room, member, detail] = row;
-	const parsed = z.safeParse(OperatorReferenceRowSchema, { id, kind, owner, room, member, detail });
+	const parsed = z.safeParse(OperatorReferenceRowSchema, { id, kind, owner, room, member, detail, you: entry[6] });
 	return parsed.success ? parsed.data : null;
 }
 
@@ -245,9 +247,9 @@ function parseReference(entry: unknown): OperatorReferenceRow | null {
 const ROW_PARSERS: { readonly [C in OperatorCategory]: (raw: unknown) => OperatorRowsByCategory[C] } = {
 	stewardships: parseRows,
 	links: (raw) =>
-		stringRows(raw, 3, ([name, label, visibility]) => {
+		stringRows(raw, 4, ([name, label, visibility, version]) => {
 			if (visibility !== "listed" && visibility !== "private") throw new Error("invalid room-link visibility");
-			return { name, label, visibility };
+			return { name, label, visibility, version };
 		}, OperatorLinkRowSchema),
 	registrations: (raw) =>
 		markedRows(raw, 2, ([nick, sessionId], you) => ({ nick, sessionId, you }), OperatorRegistrationRowSchema),
@@ -291,13 +293,14 @@ function rowsAnswer(page: OperatorPage): Argument[] {
 				row.name,
 				row.label,
 				row.visibility,
-				BigInt(row.generation),
+				row.version,
 				row.steward,
 				row.manager,
 				row.bridged,
+				BigInt(row.members),
 			]);
 		case "links":
-			return page.rows.map((row) => [row.name, row.label, row.visibility]);
+			return page.rows.map((row) => [row.name, row.label, row.visibility, row.version]);
 		case "registrations":
 			return page.rows.map((row) => [row.nick, row.sessionId, row.you]);
 		case "sessions":
@@ -314,7 +317,7 @@ function rowsAnswer(page: OperatorPage): Argument[] {
 				row.membersMore,
 			]);
 		case "references":
-			return page.rows.map((row) => [row.id, row.kind, row.owner, row.room, row.member, row.detail]);
+			return page.rows.map((row) => [row.id, row.kind, row.owner, row.room, row.member, row.detail, row.you]);
 		case "trouble":
 			return page.rows.map((row) => [row.source, row.reason, BigInt(row.count)]);
 	}

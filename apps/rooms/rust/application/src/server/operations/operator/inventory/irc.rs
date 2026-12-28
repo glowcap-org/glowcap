@@ -15,7 +15,7 @@ pub struct Face<C> {
 	pub members: Vec<Member<C>>,
 }
 impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
-	pub(super) fn irc_sources(&self, category: Category, kind: Option<ReferenceKind>) -> Vec<Source<Row, Act>> {
+	pub(super) fn irc_sources(&self, category: Category) -> Vec<Source<Row, Act>> {
 		let mut out = Vec::new();
 		for bridge in &self.irc {
 			let id = &bridge.stewardship.name;
@@ -60,7 +60,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 						},
 					});
 				}
-				Category::References if kind.is_none_or(|kind| kind == ReferenceKind::Membership) => {
+				Category::References => {
 					for member in bridge.members.iter().rev() {
 						let reference = alloc::format!("ref-irc-{id}-{}", member.id);
 						out.push(Source {
@@ -80,6 +80,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 								room: name.clone(),
 								member: member.nick.clone(),
 								detail: "membership inbox".into(),
+								you: false,
 							},
 							retire: Some(Act::EndIrcMembership {
 								publication: id.clone(),

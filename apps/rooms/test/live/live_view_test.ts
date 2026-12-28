@@ -62,7 +62,7 @@ import {
 	withHead,
 	withProse,
 } from "../../web/ui/live/sample.ts";
-import { standing as standsAt } from "../../web/ui/live/stick_to_end.ts";
+import { readsEnd } from "../../web/ui/end_scroll.ts";
 import type { Followed } from "../../web/ui/session/managed/following.ts";
 import { assertEquals } from "../assert.ts";
 import { count, frame, noop, ok, opened, withEntries } from "../support/live_view.ts";
@@ -499,16 +499,13 @@ Deno.test("a view follows only while its element is near the screen", () => {
 	assertEquals(without, [true]);
 });
 
-Deno.test("a record stays at its end only for a reader who is there", () => {
-	const at = (scrollTop: number) => ({ scrollHeight: 1000, scrollTop, clientHeight: 400 });
-	assertEquals(standsAt(at(600), 600), { following: true, under: true });
-	assertEquals(standsAt(at(590), 580), { following: true, under: true }, "a scroll toward the end nears it");
-	assertEquals(standsAt(at(590), 600).following, false, "a scroll toward older steps leaves the end");
-	assertEquals(standsAt(at(300), 300).following, false);
-	assertEquals(standsAt({ scrollHeight: 400, scrollTop: 0, clientHeight: 400 }, 0), {
-		following: true,
-		under: false,
-	});
+Deno.test("a reader leaves the end by scrolling up from it and is back by scrolling down near it", () => {
+	assertEquals(readsEnd(true, -2, 2), false, "the first pixels of a slow scroll up");
+	assertEquals(readsEnd(true, -40, 0), true, "content that shrank took the reader up with its end");
+	assertEquals(readsEnd(false, 30, 40), true, "a scroll down that stops a little short");
+	assertEquals(readsEnd(false, 30, 300), false);
+	assertEquals(readsEnd(true, 0, 200), true, "content that grew is not a scroll");
+	assertEquals(readsEnd(false, 0, 0), false);
 });
 
 Deno.test("a line with no words of its own draws the turn's outlined text above the card", () => {

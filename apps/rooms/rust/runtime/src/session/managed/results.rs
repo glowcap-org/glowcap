@@ -256,7 +256,7 @@ impl Prepared {
 					name: row.name,
 					label: row.label,
 					visibility: row.visibility,
-					generation: row.generation,
+					version: row.version,
 				})
 				.map_err(|_| loam::refusal("invalid stewardship data"))?;
 				if !Text::<32768>::accepts_utf16(data.encode_utf16()) {
@@ -570,10 +570,11 @@ mod tests {
 			"garden".into(),
 			"Garden".into(),
 			"listed".into(),
-			Argument::Integer(2),
+			"2.0.1.1.0".into(),
 			"ocapn://peer.tcp/s/steward".into(),
 			"ocapn://peer.tcp/s/manager".into(),
 			Argument::Boolean(false),
+			Argument::Integer(0),
 		]);
 		let Prepared::Complete(settlement) = Prepared::read(Reply::Stewardship, &row, "", None).unwrap() else {
 			panic!("a stewardship row settles as data")

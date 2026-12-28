@@ -44,7 +44,8 @@
 		background-color var(--motion-state) ease,
 		border-color var(--motion-state) ease,
 		box-shadow var(--motion-state) ease,
-		filter var(--motion-state) ease;
+		filter var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .icon-button[data-size="small"] {
 	width: var(--icon-button-small);
@@ -182,7 +183,9 @@
 	cursor: not-allowed;
 	filter: none;
 	transform: none;
+	transition-delay: var(--wait-shown);
 }
+.icon-button[aria-disabled="true"],
 .icon-button[data-busy] {
 	opacity: .7;
 	cursor: progress;
@@ -203,6 +206,7 @@
 .icon-button::before,
 .button::after,
 .ops-nav-item::before,
+.ops-back::after,
 .switch::before,
 .copy-field::after,
 .clamp-more::after,
@@ -219,6 +223,7 @@
 .live-card[data-form="waiting"]::before,
 .live-progress-mark[data-progress="working"]::after,
 .room-progress::after,
+.filter-wait,
 #roomList .inviterow .room-open[data-busy]::after {
 	content: "";
 	box-sizing: border-box;
@@ -325,9 +330,14 @@
 	--arrival-opacity: .65;
 	animation: rise-in var(--motion-arrive) var(--ease-travel);
 }
+/* A placeholder for something the reader just asked for. */
+[data-arrival="appear"] {
+	--arrival-opacity: 0;
+	animation: text-in var(--motion-open) ease-out;
+}
 @keyframes text-in {
 	from {
-		opacity: .65;
+		opacity: var(--arrival-opacity, .65);
 	}
 }
 
@@ -466,6 +476,7 @@ summary:focus-visible,
 		animation-delay: 0.01ms !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
+		transition-delay: 0.01ms !important;
 	}
 	/* Two exceptions, both of which fade rather than travel, and both of which
 	   would otherwise change between two frames with nothing to show for it.

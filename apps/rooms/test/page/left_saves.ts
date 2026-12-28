@@ -5,17 +5,15 @@ import type { NoticesPage } from "./notices_fixture.tsx";
 import type { LeftSave } from "./left_saves.tsx";
 import {
 	accessChangeRefused,
-	accessHoldRefused,
 	composerJoinRefused,
 	operationsLinksRefused,
 	pressRefused,
 	roomAccessRefused,
-	sessionMoveRefused,
 } from "../../lib/text/controls.ts";
 import { holdingsSetChanged } from "../../lib/text/operation_answers.ts";
 import { unsavedSavingLead } from "../../lib/text/page.ts";
 import { bridgeHasNoManagerLink } from "../../lib/text/room_authority.ts";
-import { historyPeerCommit } from "../../lib/text/session_settings.ts";
+import { accessHoldRefused, historyPeerCommit, sessionMoveRefused } from "../../lib/text/session_settings.ts";
 import { fail } from "../support/fail.ts";
 
 declare const notices: NoticesPage;

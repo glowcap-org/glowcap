@@ -573,4 +573,25 @@ export async function run(
 		undefined,
 		{ timeout: 5_000 },
 	).catch(() => fail("hovering a room row did not swap its badge for its way out"));
+
+	// A press leaves focus on the row it began on, wherever it is let go. Only
+	// the keyboard's focus shows the way out of a row nobody is pointing at.
+	const leaveReads = (shown: boolean) =>
+		tab.waitForFunction(
+			(shown) => {
+				const leave = document.querySelector("#roomList li .room-leave");
+				return leave !== null && (Number(getComputedStyle(leave).opacity) > 0.5) === shown;
+			},
+			shown,
+			{ timeout: 5_000 },
+		);
+	await tab.mouse.down();
+	await tab.hover("#log");
+	await tab.mouse.up();
+	await leaveReads(false)
+		.catch(() => fail("a press dragged off a room row left its way out showing"));
+	await tab.keyboard.press("Tab");
+	await tab.locator("#roomList li .room-open").first().focus();
+	await leaveReads(true)
+		.catch(() => fail("the keyboard reached a room row and its way out stayed hidden"));
 }

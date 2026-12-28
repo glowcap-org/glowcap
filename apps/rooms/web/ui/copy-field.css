@@ -96,21 +96,3 @@
 	bottom: calc(100% - 2px);
 	transform: none;
 }
-/* The build stamp at the foot of Help: the same field, shrunk to a chip. */
-.modal[aria-labelledby="helpTitle"] .modal-body > .copy-field:last-child {
-	align-self: center;
-	width: auto;
-	min-height: 26px;
-	padding: 0 26px 0 8px;
-	border-radius: var(--radius-chip);
-	font-size: var(--type-tiny);
-}
-.modal[aria-labelledby="helpTitle"] .modal-body > .copy-field:last-child::before {
-	content: "Build";
-	margin-right: var(--gap-row);
-	color: var(--ink-soft);
-	font-family: var(--font-sans);
-}
-.modal[aria-labelledby="helpTitle"] .modal-body > .copy-field:last-child .copy-field-mark {
-	right: 6px;
-}

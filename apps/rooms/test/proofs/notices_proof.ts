@@ -26,16 +26,16 @@ import {
 	operationsLinksRefused,
 	pressRefused,
 	profileRefused,
-	publishRefused,
 	roomAccessRefused,
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
-import { archiveNeedsPeerLink, historyKeepLabel } from "../../lib/text/settings_panels.ts";
+import { historyKeepLabel } from "../../lib/text/holdings.ts";
+import { archiveNeedsPeerLink } from "../../lib/text/conversation_card.ts";
 import { historyUseSessionArchive, sessionDataClearLocalCommit } from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import { peeringPublish } from "../../lib/text/ops.ts";
+import { peeringPublish, publishRefused } from "../../lib/text/peering.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
 	memberProfileText,
@@ -51,7 +51,9 @@ import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority
 import { scenarioDeadline } from "../support/deadline.ts";
 import { lateDeployment } from "../page/late_deployment.ts";
 import { cardGrowth } from "../page/card_growth.ts";
+import { drawnCards } from "../page/record_end.ts";
 import { openingDirect } from "../page/opening_direct.ts";
+import { operatorChoosing } from "../page/operator_choice.ts";
 import { refusedReads } from "../page/refused_reads.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
@@ -97,9 +99,15 @@ try {
 			if (pathname === "/tokens.css") {
 				return new Response(tokens, { headers: { "content-type": "text/css" } });
 			}
+			if (/^\/[a-z-]+\.css$/.test(pathname)) {
+				const sheet = await Deno.open(`${ROOT}apps/rooms/web/ui${pathname}`);
+				return new Response(sheet.readable, { headers: { "content-type": "text/css" } });
+			}
+			// What a card's size and place are proved on wears the page's own styles.
+			const styles = pathname === "/drawn" ? '<link rel="stylesheet" href="/page.css">' : "";
 			const src = pathname === "/phone" ? "/phone.js" : "/page.js";
 			return new Response(
-				`<!doctype html><link rel="stylesheet" href="/tokens.css"><div id="app"></div><script type="module" src="${src}"></script>`,
+				`<!doctype html><link rel="stylesheet" href="/tokens.css">${styles}<div id="app"></div><script type="module" src="${src}"></script>`,
 				{
 					headers: { "content-type": "text/html" },
 				},
@@ -328,6 +336,7 @@ try {
 	await lateDeployment(page, show, gone);
 	await openingDirect(page, show);
 	await cardGrowth(page, show);
+	await drawnCards(browser, `http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/drawn`);
 	// An answered question is over, so another can be answered while the act the
 	// first one held back is still running.
 	await show({ late: "question" });
@@ -341,6 +350,7 @@ try {
 	}
 	await show({ late: null });
 	await refusedReads(page, show);
+	await operatorChoosing(page, show);
 	// A bridge identity being filled in outlives the seat it was opened for. Its
 	// password does not, and no act leaves one behind.
 	await show({ seated: true });
@@ -430,7 +440,15 @@ try {
 	const late: Record<
 		Exclude<
 			LateControl,
-			"room" | "accessName" | "deployment" | "recovery" | "search" | "bridgeRead" | "sweep" | "question"
+			| "room"
+			| "accessName"
+			| "deployment"
+			| "recovery"
+			| "search"
+			| "bridgeRead"
+			| "sweep"
+			| "question"
+			| "choice"
 		>,
 		readonly [presses: readonly string[], said: string]
 	> = {

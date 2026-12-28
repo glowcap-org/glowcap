@@ -8,7 +8,7 @@
 // Help control stays on screen and can sit pressed while this layer is the
 // one answering.
 
-import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Theme } from "../../../lib/view_state.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
@@ -18,11 +18,9 @@ import { SettingsHead } from "../settings/SettingsHead.tsx";
 import { Button } from "../Button.tsx";
 import { ModalForm } from "../ModalCard.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { CopyField } from "../Copy.tsx";
 import { type TabFace, Tabs } from "../Tabs.tsx";
 import type { HelpTab } from "../store/projection.ts";
 import {
-	helpCopyBuild,
 	helpKitchenBack,
 	helpPartsCatalog,
 	helpTabAbout,
@@ -32,8 +30,8 @@ import {
 } from "../../../lib/text/help.ts";
 import { useRoomsState } from "../hooks.ts";
 
-const HelpPanel = arriving(loadHelpPanel);
-const KitchenSink = arriving(loadKitchen);
+const HelpPanel = arriving(loadHelpPanel, (module) => module.HelpPanel);
+const KitchenSink = arriving(loadKitchen, (module) => module.default);
 
 const tabs: readonly TabFace<HelpTab>[] = [
 	{ id: "about", domId: "helpAboutTab", label: helpTabAbout, panelId: "helpAboutPanel" },
@@ -50,25 +48,34 @@ export const Help = memo(function Help(
 		onLayer: (held: boolean) => void;
 	},
 ) {
-	const browser = useRoomsBrowser();
-	const titleId = "helpTitle";
-	const close = useRef<HTMLButtonElement>(null);
-	const dialog = useRef<HTMLDialogElement>(null);
 	const { held, onExited } = useHeldModal(open, retain);
-	const [sink, setSink] = useState(false);
-	useEffect(() => {
-		if (!open && !retain) setSink(false);
-	}, [open, retain]);
 	useLayoutEffect(() => {
 		onLayer(held);
 		return () => onLayer(false);
 	}, [held, onLayer]);
+	if (!held) return null;
+	return <HelpDialog open={open} retain={retain} theme={theme} notifyOn={notifyOn} onExited={onExited} />;
+});
+
+function HelpDialog(
+	{ open, retain, theme, notifyOn, onExited }: {
+		open: boolean;
+		retain: boolean;
+		theme: Theme;
+		notifyOn: boolean;
+		onExited: () => void;
+	},
+) {
+	const browser = useRoomsBrowser();
+	const titleId = "helpTitle";
+	const close = useRef<HTMLButtonElement>(null);
+	const dialog = useRef<HTMLDialogElement>(null);
+	const [sink, setSink] = useState(false);
 	useModalDialog(dialog, () => browser.closeHelp(), close, open, onExited, retain);
 	// The store is the one authority on the tab, so a control that opens Help
 	// on one and the tab bar itself cannot disagree.
 	const pane = useRoomsState((state) => state.helpTab);
 	const shown = tabs.find((tab) => tab.id === pane) ?? tabs[0];
-	if (!held) return null;
 
 	return (
 		<dialog
@@ -111,7 +118,7 @@ export const Help = memo(function Help(
 									</Button>
 								</div>
 								<ErrorBoundary part={helpPartsCatalog}>
-									<DeferredSurface what={helpPartsCatalog} layout="catalog">
+									<DeferredSurface what={helpPartsCatalog} layout="catalog" now>
 										<KitchenSink />
 									</DeferredSurface>
 								</ErrorBoundary>
@@ -120,23 +127,18 @@ export const Help = memo(function Help(
 						: (
 							<div
 								id={shown.panelId}
-								className="help-panel"
 								role="tabpanel"
 								aria-labelledby={shown.domId}
 							>
 								<ErrorBoundary part={shown.label}>
-									<Suspense fallback={<LoadingSurface what={shown.label} layout="pane" />}>
+									<Suspense fallback={<LoadingSurface what={shown.label} layout="pane" now />}>
 										<HelpPanel tab={pane} onSecret={() => setSink(true)} />
 									</Suspense>
 								</ErrorBoundary>
 							</div>
 						)}
-					<CopyField
-						text={document.documentElement.dataset.uiBuild ?? null}
-						label={helpCopyBuild}
-					/>
 				</div>
 			</ModalForm>
 		</dialog>
 	);
-});
+}

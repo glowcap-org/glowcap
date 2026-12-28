@@ -43,6 +43,7 @@ export const BLOB_EXPIRED = "blob-expired";
 export const LISTENER_UNSUPPORTED = "listener-unsupported";
 export const LISTENER_SERVING = "listener-serving";
 export const LISTENER_TRANSPORT_HELD = "listener-transport-held";
+export const ALREADY_GONE = "already-gone";
 export const NO_SUCH_LISTENER = "no-such-listener";
 export const NO_ROOM_MANAGERS = "no-room-managers";
 export const SESSION_UNREACHABLE = "session-unreachable";
@@ -380,6 +381,13 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "This server already has a listener on that transport.",
 		action: "Take that listener down first.",
+	},
+	"already-gone": {
+		subject: "operation",
+		retry: "never",
+		reach: false,
+		summary: "That was already gone.",
+		action: "There is nothing left to do.",
 	},
 	"no-such-listener": {
 		subject: "listener",

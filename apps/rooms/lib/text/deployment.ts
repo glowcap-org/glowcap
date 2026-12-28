@@ -1,8 +1,6 @@
 // Directory operators review host-authored changes before requesting a repair.
 import { opsPageDeployment } from "./ops_catalog.ts";
 
-export const deploymentLead =
-	"The rooms and bots this host is set up to run, what has changed since, and the repairs an operator can approve.";
 const rooms = "glowcap apps rooms deployment";
 const configure = `${rooms} configure --dir "$PWD"`;
 export const deployment = {

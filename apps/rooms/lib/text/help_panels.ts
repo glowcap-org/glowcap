@@ -116,3 +116,5 @@ export const helpSwissAfter =
 export const helpSturdyref = "Sturdyref";
 export const helpSturdyrefSaid =
 	"A locator and swiss number kept for later. Redeeming it asks that peer to honor the name. A room link is one.";
+export const helpBuild = "Build";
+export const helpCopyBuild = "Copy build";

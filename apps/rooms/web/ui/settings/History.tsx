@@ -22,7 +22,7 @@ import {
 	historyPeerLead,
 	historyPeerSaved,
 	historyPeerUnavailable,
-} from "../../../lib/text/settings_panels.ts";
+} from "../../../lib/text/holdings.ts";
 import {
 	historyArchiveTitle,
 	historyChangePeerAsk,

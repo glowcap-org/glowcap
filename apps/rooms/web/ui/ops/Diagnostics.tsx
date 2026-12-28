@@ -15,13 +15,9 @@
 // sentence.
 
 import type { DiagnosticRow } from "../../../lib/room/client.ts";
-import { OpsHead } from "./Head.tsx";
-import { DeploymentDoor } from "./DeploymentDoor.tsx";
 import { InspectSection } from "./InspectSection.tsx";
 import {
-	inspectAdmission,
 	inspectBootstrap,
-	inspectLead,
 	inspectLinks,
 	inspectModerators,
 	inspectOccupants,
@@ -29,8 +25,8 @@ import {
 	inspectRooms,
 	inspectSessions,
 	inspectTrouble,
-	type OpsInspectSection,
-} from "../../../lib/text/ops.ts";
+} from "../../../lib/text/inspect.ts";
+import { inspectAdmission, type OpsInspectSection } from "../../../lib/text/ops.ts";
 
 /** One inventory: the kind its rows carry, what the section is called, what
  * holding that kind of thing means, and what an empty one says. The order is
@@ -65,10 +61,6 @@ export function DiagnosticsPane({ rows }: { rows: readonly DiagnosticRow[] }) {
 
 	return (
 		<div className="ops-pane">
-			<OpsHead cap="diagnostics">
-				{inspectLead}
-			</OpsHead>
-			<DeploymentDoor cap="diagnostics" selection={null} />
 			{[
 				...INVENTORIES,
 				...unnamed.map((kind) => ({ kind, title: kind, lead: "", empty: "" })),

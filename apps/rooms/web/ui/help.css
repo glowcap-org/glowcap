@@ -8,12 +8,6 @@
 .help-card {
 	width: min(var(--card-rows), 100%);
 }
-/* One Help tab on screen at a time, laid out like the body it sits in. */
-.help-panel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--gap-group);
-}
 /* The one sentence that answers the screen, so it reads at the size the rest
    of the answers do rather than as a caption above them. */
 .help-lead {

@@ -20,6 +20,10 @@
    --button-inset, the least either end keeps clear of the label. Both ends
    take it so the label stays centred.
 
+   The wait's ring takes its room out of that padding, half from each end, so a
+   button keeps its width while it works and the row it stands in keeps its
+   lines. A `small` one has too little to give and grows.
+
    The ground, the edge, and a brightness lift fade while the ink lands at
    once, for the reason the icon family gives (controls.css): a control can
    sit on paper, on amber, or over a picture, and ink and ground moving
@@ -40,13 +44,15 @@
 		transform var(--motion-press) ease,
 		background-color var(--motion-state) ease,
 		border-color var(--motion-state) ease,
-		filter var(--motion-state) ease;
+		filter var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .button[data-variant="primary"],
 .button[data-variant="danger"],
 .button[data-variant="quiet"] {
 	min-height: var(--control-h);
-	padding: 0 max(14px, var(--button-inset, 0px));
+	--button-pad: max(14px, var(--button-inset, 0px));
+	padding: 0 var(--button-pad);
 	border: 1px solid transparent;
 	border-radius: var(--radius-control);
 	font-size: var(--type-ui);
@@ -66,7 +72,8 @@
 .button[data-size="large"][data-variant="danger"],
 .button[data-size="large"][data-variant="quiet"] {
 	min-height: var(--field-h);
-	padding: 0 max(18px, var(--button-inset, 0px));
+	--button-pad: max(18px, var(--button-inset, 0px));
+	padding: 0 var(--button-pad);
 	border-radius: var(--radius-well);
 	font-size: inherit;
 	font-weight: 800;
@@ -276,14 +283,25 @@
 }
 /* Refused and in flight read differently. A refused button is barred and
    dimmed. A busy one keeps more of its colour, because it is still the thing
-   you asked for, and its cursor says to wait rather than that you may not. */
+   you asked for, and its cursor says to wait rather than that you may not.
+
+   The button that was pressed answers at once. The ones that wait on it are
+   barred at once but dim only when its progress mark comes, so a quick answer
+   does not blink the rest of the card. */
 .button:disabled {
 	opacity: .45;
 	cursor: not-allowed;
+	transition-delay: var(--wait-shown);
 }
+.button[aria-disabled="true"],
 .button[data-busy] {
 	opacity: .7;
 	cursor: progress;
+}
+.button[data-busy]:is([data-variant="primary"], [data-variant="danger"], [data-variant="quiet"]):not([data-size="small"]) {
+	--progress-gap: 4px;
+	gap: var(--progress-gap);
+	padding-inline: calc(var(--button-pad) - (var(--progress-ring) + var(--progress-gap)) / 2);
 }
 /* In flight, and stoppable. The busy button is the wait. The × is how the
    wait ends, the same mark a send and a file chip already use. The × stands

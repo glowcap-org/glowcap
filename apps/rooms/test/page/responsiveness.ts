@@ -78,11 +78,15 @@ async function proveMobileComposer(page: Page): Promise<void> {
 	await resize(844);
 	const composer = page.locator(".log-scroll + .scroll-foot > .composer");
 	const measure = () =>
-		composer.evaluate((band) => ({
-			bottom: band.getBoundingClientRect().bottom,
-			viewport: globalThis.innerHeight,
-			scroll: document.querySelector(".log-scroll")!.scrollTop,
-		}));
+		composer.evaluate((band) => {
+			const log = document.querySelector(".log-scroll")!;
+			return {
+				bottom: band.getBoundingClientRect().bottom,
+				viewport: globalThis.innerHeight,
+				// How much of the log is above what the phone shows.
+				above: log.scrollTop,
+			};
+		});
 	const scrollLog = (end: boolean) =>
 		page.locator(".log-scroll").evaluate(async (log, end) => {
 			log.scrollTop = end ? log.scrollHeight : 0;
@@ -91,7 +95,7 @@ async function proveMobileComposer(page: Page): Promise<void> {
 		}, end);
 	await scrollLog(true);
 	const latest = await measure();
-	if (latest.scroll < 100) fail("mobile composer proof needs overflowing history");
+	if (latest.above < 100) fail("mobile composer proof needs overflowing history");
 	const atEnd = () => {
 		const log = document.querySelector(".log-scroll")!;
 		return log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
@@ -115,7 +119,7 @@ async function proveMobileComposer(page: Page): Promise<void> {
 		Math.abs(document.querySelector(".composer")!.getBoundingClientRect().bottom - 364) <= 1 &&
 		Math.abs(document.querySelector(".topbar")!.getBoundingClientRect().top - 44) <= 1
 	);
-	if ((await measure()).scroll !== 0 || await page.evaluate(() => scrollY !== 0)) {
+	if ((await measure()).above > 1 || await page.evaluate(() => scrollY !== 0)) {
 		fail("opening the keyboard displaced the reader");
 	}
 	// A full draft of wide file chips scrolls independently of the field.
@@ -154,7 +158,7 @@ async function proveMobileComposer(page: Page): Promise<void> {
 			fail(`the mobile composer left the lower edge: ${JSON.stringify(result)}`);
 		}
 	}
-	if (earlier.scroll !== 0 || (await measure()).scroll !== 0) {
+	if (earlier.above > 1 || (await measure()).above > 1) {
 		fail("docking the composer scrolled away from earlier messages");
 	}
 }

@@ -216,16 +216,19 @@
 	opacity: 0;
 	transition: opacity var(--motion-state) ease;
 }
+/* The keyboard's focus shows a row's marks as the pointer does. A press leaves
+   focus behind it too, and a row holding only that is no longer pointed at. A
+   leave on its way stays drawn wherever the pointer goes. */
 #roomList li:hover .rcount,
-#roomList li:focus-within .rcount,
+#roomList li:has(:focus-visible, .room-leave[data-busy]) .rcount,
 #dmList li:hover .dm-marks,
-#dmList li:focus-within .dm-marks {
+#dmList li:has(:focus-visible, .room-leave[data-busy]) .dm-marks {
 	opacity: 0;
 }
 #roomList li:hover .room-leave,
-#roomList li:focus-within .room-leave,
+#roomList li:has(:focus-visible, .room-leave[data-busy]) .room-leave,
 #dmList li:hover .room-leave,
-#dmList li:focus-within .room-leave {
+#dmList li:has(:focus-visible, .room-leave[data-busy]) .room-leave {
 	opacity: 1;
 }
 /* A finger cannot hover, so where there is no pointer the mark takes a place of
@@ -320,7 +323,8 @@
 }
 /* Counts sit on a coloured wash over the rail's gradient. Mostly page ink
    keeps their small text readable, as it does for the selected row's name. */
-#roomList .rcount {
+#roomList .rcount,
+#dmList .row-state {
 	font-size: var(--type-tiny);
 	font-variant-numeric: tabular-nums;
 	background: color-mix(in srgb, var(--teal) 16%, transparent);
@@ -334,6 +338,15 @@
 #roomList li.here .rcount {
 	background: color-mix(in srgb, var(--accent) 24%, transparent);
 	color: color-mix(in srgb, var(--accent-ink) 30%, var(--ink));
+}
+#dmList li.here .row-state {
+	background: color-mix(in srgb, var(--teal) 24%, transparent);
+}
+/* An arrow in the badge is centered on the line a word would stand on. */
+.row-state > svg {
+	display: block;
+	height: 1lh;
+	margin-inline: auto;
 }
 /* Two facts share one slot, so they must not look alike. How many people are in
    a room is a standing fact and stays in the quiet teal the badge has always

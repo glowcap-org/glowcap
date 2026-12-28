@@ -23,6 +23,7 @@ import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
 import { useRoomsBrowser } from "./controller/browser.ts";
+import { factPending } from "../../lib/text/controls.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 
 /** How long the reply stands. Long enough to read after the eye comes back to
@@ -144,7 +145,7 @@ export function CopyField({ text, drawn, label, id, compact = true }: CopyFieldP
 			disabled={text === null}
 			onClick={copy}
 		>
-			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? "…"}</span>
+			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? factPending}</span>
 			<span className="copy-field-mark" aria-hidden="true">
 				<Icon name={copied ? "check" : "copy"} size={15} />
 			</span>

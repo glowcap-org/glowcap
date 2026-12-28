@@ -9,7 +9,6 @@ import { IconButton } from "../IconButton.tsx";
 import { ModalHead } from "../ModalHead.tsx";
 import { useOpenModal } from "../modal.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { loadOpsPage, prefetch } from "../chunks.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { helpTitle } from "../../../lib/text/help.ts";
@@ -84,8 +83,6 @@ export function SettingsHead(
 						label={operationsTitle}
 						title={operationsTitle}
 						aria-pressed={ops.open}
-						onPointerEnter={() => prefetch(loadOpsPage)}
-						onFocus={() => prefetch(loadOpsPage)}
 						onClick={ops.onOpen}
 					/>
 				)}

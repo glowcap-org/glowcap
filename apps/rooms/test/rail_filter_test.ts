@@ -12,17 +12,8 @@ import { assertEquals } from "./assert.ts";
 import { registrationId } from "./support/registration.ts";
 import { type DirId, dirId, type DirView } from "../web/ui/directory.ts";
 import type { DmConv, Invitation, RoomConv } from "../web/ui/conversation.ts";
-import {
-	askedNothing,
-	dirRow,
-	dmRow,
-	inviteRow,
-	offKey,
-	railCriteria,
-	roomRow,
-	rowShows,
-	toggleChoice,
-} from "../web/ui/sidebar/filter.ts";
+import { askedNothing, offKey, rowShows, toggleChoice } from "../web/ui/list_filter.ts";
+import { dirRow, dmRow, inviteRow, railCriteria, roomRow } from "../web/ui/sidebar/filter.ts";
 
 const home: DirId = dirId("127.0.0.1:1");
 
@@ -109,6 +100,7 @@ Deno.test("a row with no conversation behind it stays in view either way", () =>
 		transport: "",
 		liveRooms: new Map(),
 		dmablePeers: new Map(),
+		listsAll: true,
 		requestedNick: "alice",
 		requestedAllocation: "exact",
 		nick: "alice",

@@ -3,6 +3,7 @@
 
 import { hueOf, initials } from "./member_identity.ts";
 import { presenceTitle } from "../../lib/text/conversation.ts";
+import type { DmConv } from "./conversation.ts";
 
 export type PresenceState = "online" | "away" | "offline";
 
@@ -54,4 +55,15 @@ export function PresenceAvatar(
 			/>
 		</span>
 	);
+}
+
+/** The person a direct conversation is with. Their presence shows only while
+ * the conversation is connected: beside one that is not, a dot saying they are
+ * here would read as saying that this conversation reaches them. */
+export function DirectAvatar(
+	{ conv, online, away }: { conv: Pick<DmConv, "id" | "line">; online: boolean; away: string | null },
+) {
+	return conv.line !== "live"
+		? <Avatar name={conv.id} />
+		: <PresenceAvatar name={conv.id} state={presenceState(online, away)} reason={away ?? undefined} />;
 }

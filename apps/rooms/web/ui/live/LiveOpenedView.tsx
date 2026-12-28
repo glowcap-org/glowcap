@@ -3,13 +3,16 @@
 // at the newest content for a reader who is there, the composer of a kind a
 // reader writes to follows it, and the status stands under them, where the
 // newest content is.
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { liveLoading } from "../../../lib/text/live_parts.ts";
 import { liveGone, liveJumpToLatest, liveLatest } from "../../../lib/text/live_opened.ts";
 import { JumpToLatest } from "../JumpToLatest.tsx";
+import { OPEN } from "../motion.ts";
+import { useEndScroll } from "../end_scroll.ts";
+import { LogRowContext, useRowTravel } from "../panes/log_row.ts";
 import type { Frame } from "./frame.ts";
 import { LiveNote } from "./LiveNote.tsx";
-import { RecordStood } from "./record_travel.ts";
-import { useStickToEnd } from "./stick_to_end.ts";
+import { readRows, type RecordStanding, RecordStood, standRecord, travelRecord } from "./record_travel.ts";
 
 /** The words a frame says in the opened view, where a gone object and a held place are said too. */
 function words(frame: Frame): { note: string; retry: boolean } | null {
@@ -33,7 +36,31 @@ function words(frame: Frame): { note: string; retry: boolean } | null {
  * left it. */
 export function LiveOpenedView({ frame, onRetry }: { frame: Frame; onRetry: () => void }) {
 	const reading = frame.form === "reading" ? frame.reading : null;
-	const { ref, onScroll, under, behind, toEnd, stood } = useStickToEnd<HTMLDivElement>(reading);
+	const ref = useRef<HTMLDivElement>(null);
+	const { under, behind, acts } = useEndScroll(ref, readRows, reading != null);
+	const { landed, toEnd } = acts;
+	// A card that fills in while the view is still opening is drawn where it
+	// ends, since the view's own move is on screen.
+	const opened = useRef(-Infinity);
+	useLayoutEffect(() => {
+		opened.current = performance.now();
+	}, []);
+	// The rows here answer to this record, and not to the conversation whose
+	// line opened it.
+	const { stood, answer, row } = useRowTravel(
+		acts,
+		useCallback(() => performance.now() - opened.current < OPEN.duration ? null : standRecord(ref.current), []),
+		useCallback((was: RecordStanding) => {
+			if (ref.current != null) travelRecord(ref.current, was);
+		}, []),
+	);
+	const drawn = useRef(reading);
+	useLayoutEffect(() => {
+		// A record that just arrived opens at its end, with nothing below it.
+		if (drawn.current != null && reading !== drawn.current) landed(false);
+		drawn.current = reading;
+		answer();
+	}, [reading, landed, answer]);
 	const said = words(frame);
 	return (
 		<>
@@ -46,16 +73,17 @@ export function LiveOpenedView({ frame, onRetry }: { frame: Frame; onRetry: () =
 				// composer follow the region, above the status.
 				<div className="live-record" data-arrival="fade">
 					<div
-						className="live-scroll"
+						className="live-scroll end-scroll"
 						ref={ref}
-						onScroll={onScroll}
 						tabIndex={0}
 						role="region"
 						aria-label={reading.opened.label}
 						data-under={under ? "" : undefined}
 						data-dim={frame.form === "reading" && frame.dim ? "" : undefined}
 					>
-						{reading.opened.body}
+						<LogRowContext.Provider value={row}>
+							<div className="record-body">{reading.opened.body}</div>
+						</LogRowContext.Provider>
 					</div>
 					<div className="scroll-foot">
 						<JumpToLatest
