@@ -137,6 +137,8 @@ pub fn Executor(comptime Engine: type) type {
         }
 
         fn load(self: *Self, id: loam.ObjectId) !loam.Lease {
+            // Collection freezes even resident acquisitions until its worker retires.
+            if (self.store.value.collection_work != null) return error.StaleCompletion;
             return switch (try self.store.value.acquire(id)) {
                 .ready => |lease| lease,
                 .read => |request| blk: {

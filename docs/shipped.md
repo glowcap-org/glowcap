@@ -230,7 +230,7 @@ transactions over SQLite, LMDB, or an in-memory engine.
 - **Durable names** let peers fetch an actor after a restart. Only the fetched actor wakes
   ([publications](loam/publications.md)).
 - **Collection** removes unreachable records in bounded batches while the program runs
-  ([collection](loam/collection.md)).
+  ([collection](loam/collection.md)). Applications can schedule it by [record growth](loam/c-and-rust.md#driving-storage-from-c).
 - **SQLite** is the default disk engine. It runs the same storage tests and crash tests from Zig, grows its capacity,
   and compacts in place ([SQLite operations](loam/sqlite.md)). It opens from C and Rust through `libglowcap_loam_sqlite`.
 - **LMDB** returns failed disk reads as errors, grows its size limit within a budget, and compacts offline.

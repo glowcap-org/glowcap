@@ -28,6 +28,10 @@ pub fn advance(owner: *h.Attachment) !void {
 /// during preparation. Parked foreign replies and storage workers stay idle.
 pub fn advanceProgress(owner: *h.Attachment) !bool {
     try owner.topLevel();
+    // A submitted collector borrows the roots. New acquisitions wait for
+    // its completion, including on other attachments of this Store.
+    if (owner.store.collection_work != null) return false;
+    if (try storage.collectDue(owner)) return true;
     // Released endpoint rows still borrow their fixed entries until the next
     // ordinary Vat boundary. Host progress owns that retirement even with no
     // queued invocation; otherwise idle release leaves capacity occupied.
