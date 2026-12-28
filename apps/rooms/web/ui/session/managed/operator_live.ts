@@ -4,8 +4,13 @@
 // asked while the page is hidden, the lists are closed, or none are shown.
 
 /** The least time from one reread a moving directory causes to the start of
- * the next, so a run of arrivals is read once. */
+ * the next, so a run of arrivals is read once. A reread that took longer
+ * waits as long as it took, up to `OPERATOR_LIVE_RETRY_MS`, so a clock that
+ * jumped during a reread never holds the lists still. */
 export const OPERATOR_LIVE_GAP_MS = 3_000;
+/** An answer that the lists stood, sooner than this, came from a directory
+ * that held no ask. */
+export const OPERATOR_LIVE_HELD_MS = 3_000;
 /** How long a refused ask, or lists a reread left as they were, wait before
  * the directory is asked again. Lists shown meanwhile end the wait. */
 export const OPERATOR_LIVE_RETRY_MS = 10_000;
@@ -53,6 +58,7 @@ export function followOperatorLists(
 	let readers = 0;
 	let following = false;
 	let reread = -Infinity;
+	let gap = OPERATOR_LIVE_GAP_MS;
 	let refusing = false;
 	let shown = () => {};
 	/** Waits out a retry, or until lists are shown. */
@@ -83,14 +89,16 @@ export function followOperatorLists(
 				}
 				// A directory holds an ask its lists stand for. One that answers
 				// sooner is asked no faster than a refusing one.
-				if (moved == null && clock.now() - asked < OPERATOR_LIVE_GAP_MS) await retry();
+				if (moved == null && clock.now() - asked < OPERATOR_LIVE_HELD_MS) await retry();
 				// Lists read since the ask are followed from their own revision.
 				if (moved == null || !still()) continue;
-				const due = reread + OPERATOR_LIVE_GAP_MS - clock.now();
+				const due = reread + gap - clock.now();
 				if (due > 0) await clock.wait(due);
 				if (!still()) continue;
+				const began = clock.now();
 				await directory.reread();
 				reread = clock.now();
+				gap = Math.min(OPERATOR_LIVE_RETRY_MS, Math.max(OPERATOR_LIVE_GAP_MS, reread - began));
 				if (still()) await retry();
 			}
 		} finally {

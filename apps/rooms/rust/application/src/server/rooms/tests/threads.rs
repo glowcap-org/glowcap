@@ -162,10 +162,11 @@ fn a_room_restarted_without_history_takes_an_opener_of_a_word_it_forgot() {
 		.unwrap_err();
 	assert!(absent.reason().starts_with("thread-not-open"));
 	say(&mut restarted, &entrance, alice, at(Place::Opens(thread))).expect("the opener opens the word again");
-	restarted
+	let published = restarted
 		.rooms
 		.publish_thread(&entrance.room, alice, &key, watch("kept"), |_| ())
 		.unwrap();
+	assert!(!published.inventory_changed, "no operator inventory lists a thread");
 	say(&mut restarted, &entrance, alice, at(Place::In(thread))).expect("the thread takes lines again");
 }
 

@@ -1,7 +1,12 @@
 // Operator tuple adapters enforce bounded schemas and preserve complete pages through their wire round trip.
 import { parseDiagnosticRows } from "../../lib/diagnostics.ts";
 import { parseListenerRows } from "../../lib/listeners.ts";
-import { type OperatorPage, operatorPageAnswer, parseOperatorPageAnswer } from "../../lib/operator.ts";
+import {
+	type OperatorPage,
+	operatorPageAnswer,
+	parseChangedSinceAnswer,
+	parseOperatorPageAnswer,
+} from "../../lib/operator.ts";
 import { MAX_OPERATOR_CURSOR } from "../../lib/limits.ts";
 import { parseOperatorSnapshotJson } from "../../lib/operator_snapshot.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
@@ -44,6 +49,18 @@ Deno.test("operator and diagnostic tuple adapters enforce their bounded row sche
 	);
 	assertEquals(refused(() => parseDiagnosticRows([["room", oversized, "live"]])), true);
 	assertEquals(refused(() => parseDiagnosticRows([["room", "general", "live", "surplus"]])), true);
+});
+
+Deno.test("lists that stood answer nothing, and only a revision answers that they moved", () => {
+	assertEquals(parseChangedSinceAnswer(null), null);
+	assert(parseChangedSinceAnswer(0n) === 0n, "the first revision was not answered");
+	assert(parseChangedSinceAnswer(7n) === 7n, "a revision was not answered as sent");
+	for (const raw of [-1n, 7, "7", undefined, [7n]]) {
+		assertEquals(
+			refusal(() => parseChangedSinceAnswer(raw)),
+			"the Rooms operator answered an invalid revision",
+		);
+	}
 });
 
 Deno.test("a malformed operator page names the page it refuses", () => {

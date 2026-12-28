@@ -191,10 +191,11 @@ fn what_is_said_and_what_the_channel_does_leave_every_seat_as_it_was() {
 		.observe(&line(":ada!u@h PRIVMSG #news :hello"), &no_seat, &no_view)
 		.unwrap();
 	assert_eq!(tells(&said, 1).len(), 1);
-	assert!(!said.roster);
-	assert!(!room.note_to(1, "seat news").roster);
+	assert!(!said.inventory_changed);
+	assert!(!room.note_to(1, "seat news").inventory_changed);
+	assert!(!room.away(1, "lunch").unwrap().inventory_changed);
 	let post = room.prepare_post(1, "hello back").unwrap();
-	assert!(!room.commit_post(&post).roster);
+	assert!(!room.commit_post(&post).inventory_changed);
 	let seated = |nick: &str| nick == "reader";
 	for heard in [
 		":reader!u@h PRIVMSG #news :hello back",
@@ -203,11 +204,11 @@ fn what_is_said_and_what_the_channel_does_leave_every_seat_as_it_was() {
 		":ada!u@h PART #news",
 	] {
 		assert!(
-			!room.observe(&line(heard), &seated, &no_view).unwrap().roster,
+			!room.observe(&line(heard), &seated, &no_view).unwrap().inventory_changed,
 			"{heard}"
 		);
 	}
-	assert!(room.leave(1).roster);
+	assert!(room.leave(1).inventory_changed);
 }
 
 #[test]

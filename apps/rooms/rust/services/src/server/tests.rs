@@ -473,13 +473,21 @@ async fn rooms_server_expires_an_unanswered_signaling_exchange() {
 
 /// An offer whose target never answers is retired by the directory's own
 /// clock, and the originator hears why on its reply. The clock is paused
-/// once the offer is on its way, so the thirty seconds pass at once.
+/// once the offer is on its way, so the thirty seconds pass at once. The
+/// operator lists the exchange between the two, so each end moves its
+/// revision.
 async fn expiry() {
 	let temp = Scratch::create("server");
-	let running = start(temp.to_path_buf(), tcp()).await;
+	let running = start_with(temp.to_path_buf(), tcp(), Asked::parse("operator").unwrap()).await;
 	let dial = glowcap::parse_locator(&running.location).unwrap();
 	// One Host holds one session per partner, so each member is its own.
-	let (bob_runtime, carol_runtime) = (runtime().await, runtime().await);
+	let (bob_runtime, carol_runtime, operator_runtime) = (runtime().await, runtime().await, runtime().await);
+	let operator = operator_runtime
+		.connect(&dial, ConnectOptions::default())
+		.await
+		.unwrap();
+	let lists = operator.fetch(&running.capabilities[0].swiss).await.unwrap();
+	let revision = async || operations::whole(&operator.send(&lists, "operatorSnapshot", &[]).await.unwrap()).0;
 	let bob = Client::new(
 		bob_runtime.connect(&dial, ConnectOptions::default()).await.unwrap(),
 		HostPlatform,
@@ -502,6 +510,7 @@ async fn expiry() {
 	// Carol's signaling inbox takes every offer and answers none.
 	let silent = carol.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
 	carol_dir.signaling().offer_signaling(&silent).await.unwrap();
+	let before = revision().await;
 	let (heard, mut replies) = tokio::sync::mpsc::unbounded_channel();
 	let reply = bob
 		.session()
@@ -523,18 +532,25 @@ async fn expiry() {
 	let (accepted, id) = replies.recv().await.unwrap();
 	assert_eq!(accepted, "accepted");
 	assert!(!id.is_empty());
+	let offered = revision().await;
+	assert!(offered > before, "an offered exchange left the operator revision");
 	tokio::time::pause();
 	let (rejected, reason) = replies.recv().await.unwrap();
 	tokio::time::resume();
 	assert_eq!(rejected, "reject");
 	assert_eq!(reason, "signaling exchange timed out");
-	drop((reply, silent, bob_name, carol_name, bob_dir, carol_dir));
+	assert!(
+		revision().await > offered,
+		"an expired exchange left the operator revision"
+	);
+	drop((reply, silent, bob_name, carol_name, bob_dir, carol_dir, lists));
+	closing_tolerated(operator.close(PendingWork::Cancel).await);
 	closing_tolerated(bob.session().close(PendingWork::Cancel).await);
 	closing_tolerated(carol.session().close(PendingWork::Cancel).await);
 	running.stop.send(()).unwrap();
 	running.task.await.unwrap().unwrap();
 	assert!(running.notices.borrow().is_empty(), "{:?}", running.notices.borrow());
-	for runtime in [bob_runtime, carol_runtime] {
+	for runtime in [bob_runtime, carol_runtime, operator_runtime] {
 		runtime.close(PendingWork::Cancel).await.unwrap();
 	}
 }
