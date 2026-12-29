@@ -468,7 +468,7 @@ Deno.test("a refused link is not taken for a room of the same name", async () =>
 	using f = fixture();
 	const { projection } = f.page;
 	const session = f.session;
-	store.ensureRoom(projection, f.id, "lobby");
+	store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby" });
 	session.actions.roomLink = () => Promise.reject(limited(1));
 	await f.controller.join({ room: "lobby", address: LINK }, ADA);
 	assertEquals(standingRefusedJoins(projection.get()).length, 1, "a held room of that name does not answer it");

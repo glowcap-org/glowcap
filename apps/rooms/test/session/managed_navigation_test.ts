@@ -369,7 +369,7 @@ for (const superseded of ["none", "room", "view"] as const) {
 		Object.assign(session, { navigation });
 		const openings = new ManagedOpenings(session);
 		const opening = openings.run(async (attempt) => {
-			const id = await session.actions.direct("directory", "bo", false);
+			const id = await session.actions.direct("directory", "bo");
 			assert(id != null, "the direct conversation was acquired");
 			await attempt.select(id);
 		}, { kind: "direct", directory: "directory", peer: "bo" });

@@ -30,7 +30,7 @@ export function ModalHead(
 		closeRef?: Ref<HTMLButtonElement>;
 		/** Marks that act on the whole card, drawn before the dismiss. */
 		actions?: ReactNode;
-		onClose?: () => void;
+		onClose: () => void;
 	},
 ) {
 	return (
@@ -40,24 +40,20 @@ export function ModalHead(
 				<ClampLabel className="clamp" cut={rest != null}>{title}</ClampLabel>
 			</h2>
 			{rest != null && <ClampRest>{rest}</ClampRest>}
-			{(actions !== undefined || onClose !== undefined) && (
-				<span className="modal-head-actions">
-					{actions}
-					{onClose !== undefined && (
-						<IconButton
-							id={closeId}
-							ref={closeRef}
-							className="modal-head-close"
-							icon="close"
-							label={modalClose}
-							title={modalClose}
-							size="small"
-							variant="ghost"
-							onClick={onClose}
-						/>
-					)}
-				</span>
-			)}
+			<span className="modal-head-actions">
+				{actions}
+				<IconButton
+					id={closeId}
+					ref={closeRef}
+					className="modal-head-close"
+					icon="close"
+					label={modalClose}
+					title={modalClose}
+					size="small"
+					variant="ghost"
+					onClick={onClose}
+				/>
+			</span>
 		</div>
 	);
 }

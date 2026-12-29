@@ -287,7 +287,6 @@ export class ManagedProjection {
 				(row.kind === "room"
 					? store.ensureRoom(projection, id, row.name, {
 						persistId: row.id,
-						key: `room:${row.id}`,
 						publicationId: row.publication,
 						reconnect: row.reconnect,
 					})

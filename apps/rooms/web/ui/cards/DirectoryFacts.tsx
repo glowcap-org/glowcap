@@ -20,13 +20,8 @@ import {
 	memberDirectMessages,
 } from "../../../lib/text/conversation.ts";
 
-/** Whether anyone can message you on this directory.
- *
- * Being reachable is a registration this directory can refuse, and a refused one
- * leaves this window in every roster looking ordinary while no direct message
- * can arrive. The name and the connection come first because both are needed
- * before the question means anything: no name, nothing to register. No
- * connection, nothing registered.
+/** Whether anyone can message you on this directory, which takes a name it
+ * granted and a connection to it.
  *
  * The person card asks this too, about the reader on the directory it is
  * reading them through. One answer, because two would drift and the drift would
@@ -34,9 +29,7 @@ import {
  * connected. */
 export function dmSaid(dir: DirView) {
 	if (dir.nick === "") return directoryNoNameYet;
-	if (dir.session !== "connected") return directoryDmBlocked(dir.session);
-	if (dir.dmUnreachable === "") return directoryReachable;
-	return <span className="dirfact-why">{dir.dmUnreachable}</span>;
+	return dir.session === "connected" ? directoryReachable : directoryDmBlocked(dir.session);
 }
 
 export function grantedNameSaid(dir: Pick<DirView, "nick"> | null): string {

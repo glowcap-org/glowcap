@@ -41,10 +41,10 @@ export function useActionCooldown(action: string | readonly string[], target?: J
 }
 
 /** A refusal, with the seconds left on its wait. */
-export function RefusalSaid({ text, seconds = 0, timed = seconds > 0 }: {
+export function RefusalSaid({ text, seconds, timed }: {
 	text: string;
-	seconds?: number;
-	timed?: boolean;
+	seconds: number;
+	timed: boolean;
 }) {
 	return (
 		<div className="action-feedback" data-timed={timed || undefined}>

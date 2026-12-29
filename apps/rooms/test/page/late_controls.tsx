@@ -178,7 +178,7 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 function Peering({ projection, dir }: { projection: PageProjection; dir: DirId }) {
 	useState(() => {
 		patchDir(projection, dir, { session: "connected" });
-		const room = ensureRoom(projection, dir, "library", { policy: OPEN_ROOM_POLICY });
+		const room = ensureRoom(projection, dir, "library", { persistId: "library", policy: OPEN_ROOM_POLICY });
 		put(projection, { ...room, linkToken: "library-link" });
 	});
 	return <PeeringPane state={{ publications: [] }} />;

@@ -237,7 +237,7 @@ export interface RoomsOperationsController {
 	/** What a run over many operator rows acts through. */
 	operatorReach: OperatorReach;
 	publishPeeredRoom(key: string, name: string): Promise<string>;
-	revokePeeredPublication(id: string | number): Promise<string>;
+	revokePeeredPublication(id: string): Promise<string>;
 }
 
 /** The directory takes either exact rows or a bounded pass over a filter. */

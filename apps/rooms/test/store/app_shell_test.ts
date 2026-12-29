@@ -27,8 +27,8 @@ function shellSame(
 
 Deno.test("a line does not replace the shell projection or the open conversation", () => {
 	projection.reset();
-	const open = store.ensureRoom(projection, dirId("test-dir"), "open-room");
-	const other = store.ensureRoom(projection, dirId("test-dir"), "other-room");
+	const open = store.ensureRoom(projection, dirId("test-dir"), "open-room", { persistId: "open-room" });
+	const other = store.ensureRoom(projection, dirId("test-dir"), "other-room", { persistId: "other-room" });
 	projection.set({ activeKey: open.key });
 	const shell = store.appShellState(projection.get());
 	const active = store.activeConvOf(projection.get());

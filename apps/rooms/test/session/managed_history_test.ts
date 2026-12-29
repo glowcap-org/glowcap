@@ -79,7 +79,7 @@ function fixture(read: (filter: { conversation: string }) => Promise<ArchivePage
 			standing: null,
 			draft: "",
 		});
-		return store.ensureRoom(page.projection, dirId("directory"), name, { persistId: id, key: `room:${id}` });
+		return store.ensureRoom(page.projection, dirId("directory"), name, { persistId: id });
 	}
 	function phase(id: string) {
 		const row = store.convByPersistId(page.projection, id);
@@ -230,7 +230,7 @@ for (const outcome of ["success", "refusal"] as const) {
 			if (row.kind !== "room") throw new Error("room fixture");
 			row.name = "replacement room";
 			store.forgetConv(f.page.projection, old.key);
-			store.ensureRoom(f.page.projection, dirId("directory"), row.name, { persistId: row.id, key: old.key });
+			store.ensureRoom(f.page.projection, dirId("directory"), row.name, { persistId: row.id });
 			await f.session.readNow();
 			if (outcome === "refusal") blocked.reject(new Error("old target refused"));
 			else {blocked.resolve({
@@ -451,7 +451,7 @@ Deno.test("managed history hydrates only changed exact conversations and archive
 			standing: null,
 			draft: "",
 		});
-		store.ensureRoom(page.projection, dirId("directory"), id, { persistId: id, key: id });
+		store.ensureRoom(page.projection, dirId("directory"), id, { persistId: id });
 	}
 	store.openDir(page.projection, dirId("directory"), "");
 	add("first");

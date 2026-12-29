@@ -281,7 +281,7 @@ export function createManagedController(
 		if (!reachableForDm(resume)) return Promise.resolve({ opened: false, said: "" });
 		return session.openings.run(
 			async (opening) => {
-				const id = await session.actions.direct(at, peer, false, undefined, opening);
+				const id = await session.actions.direct(at, peer, undefined, opening);
 				if (id != null) await opening.select(id);
 			},
 			{ kind: "direct", directory: at, peer },
@@ -559,7 +559,7 @@ export function createManagedController(
 					if (directory == null) return directDirectoryUnavailable;
 					await session.directoryRegistered(directory, opening.signal);
 					opening.signal.throwIfAborted();
-					const next = await session.actions.direct(dir, peer, false, registration, opening);
+					const next = await session.actions.direct(dir, peer, registration, opening);
 					if (next != null) await opening.select(next);
 					return "";
 				},

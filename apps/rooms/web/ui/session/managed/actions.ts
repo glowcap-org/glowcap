@@ -254,12 +254,10 @@ export class ManagedActions {
 	async direct(
 		directory: string,
 		peer: string,
-		select: boolean,
 		expectedRegistration?: string,
 		opening?: ConversationOpening,
 	): Promise<string | null> {
 		const row = await this.#direct(directory, peer, expectedRegistration, opening);
-		if (select && row != null) await this.#session.navigation.selectAfterCommit(row.id);
 		return row?.id ?? null;
 	}
 	#direct(directory: string, peer: string, registration?: string, opening?: ConversationOpening) {

@@ -2,6 +2,7 @@
 
 import type { ArchiveLine, LineLink } from "../../lib/archive/record.ts";
 import type { ArchivedAttachment } from "../../lib/archive/record_attachments.ts";
+import { filingOf } from "../../lib/archive/record_filing.ts";
 import { type AttachmentView, type Item, keptLinks } from "./conversation.ts";
 
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";
@@ -25,6 +26,22 @@ export function archivedWordsMatch(item: Extract<Item, { kind: "chat" }>, record
 		item.text === record.text && archivedPreviewsMatch(item.previewUrls, record.previewUrls) &&
 		archivedLinksMatch(item.links, record.links) && (item.edited === true) === (record.state === "edited") &&
 		item.withdrawn !== true;
+}
+
+/** A new line as its archive record gives it. Whose it is and its files belong
+ * to the archive it was read from. */
+export function archivedLine(record: ArchiveLine) {
+	return {
+		from: record.from,
+		text: record.text,
+		at: record.at,
+		order: record.order,
+		history: { source: record.source, generation: record.generation, id: record.id },
+		edited: record.state === "edited",
+		previewUrls: record.previewUrls,
+		links: record.links,
+		...filingOf(record),
+	};
 }
 
 /** What a drawn line takes from its archive record, its files aside. */

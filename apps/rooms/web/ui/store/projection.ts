@@ -154,8 +154,7 @@ export interface State {
 	/** The composers with a gesture sent and still waiting behind another. */
 	waitingSends: ReadonlySet<string>;
 	/** Whether the tab is being looked at, and a count that rises each time it is
-	 * returned to. One subscriber writes both. Everything that asks reads here,
-	 * so `document.hidden` is read in exactly one place in the tree (`hooks.ts`). */
+	 * returned to. One subscriber writes both, in `hooks.ts`. */
 	visible: boolean;
 	returns: number;
 	/** Whether the device reports a network. One subscriber writes it, in `hooks.ts`. */
@@ -524,11 +523,7 @@ export class PageProjection {
 	 * picture is drawn from, the capability its bytes come from, the reference
 	 * that governs one of our own. The projection knows when a line stops being
 	 * drawn and nothing about what it was holding. The data layer knows the
-	 * opposite, so it listens here.
-	 *
-	 * Lines leave three ways and only two of them are the log's doing: the
-	 * scrollback passing its far end, a reader emptying a conversation, and a
-	 * conversation being forgotten outright. */
+	 * opposite, so it listens here. */
 	onLinesDropped(hook: (key: string, gone: readonly Item[]) => void): () => void {
 		this.#lettingGo = hook;
 		return () => {
@@ -536,7 +531,7 @@ export class PageProjection {
 		};
 	}
 
-	/** Give `gone` up, from whichever of those three ways it was. */
+	/** Give `gone` up. Every line that leaves a conversation goes through here. */
 	letLinesGo(key: string, gone: readonly Item[]): void {
 		if (gone.length > 0) this.#lettingGo?.(key, gone);
 	}

@@ -106,7 +106,6 @@ Deno.test("a row with no conversation behind it stays in view either way", () =>
 		slot: 0,
 		session: "connected",
 		statusText: "",
-		dmUnreachable: "",
 		standing: null,
 	};
 	for (const answers of [askedNothing, onlyWaiting, onlyRead]) {

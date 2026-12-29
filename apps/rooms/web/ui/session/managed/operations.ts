@@ -579,7 +579,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			}),
 		revokePeeredPublication: (id) =>
 			outcome(async () => {
-				const row = session.current?.intent.peering.find((row) => row.id === String(id));
+				const row = session.current?.intent.peering.find((row) => row.id === id);
 				if (row == null) throw new LocalRefusal("publication-gone");
 				await session.actions.run("revokePeeredRoom", [row.id, JSON.stringify(row.lease)]);
 				await refreshAfter("peering");

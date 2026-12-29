@@ -73,7 +73,7 @@ export function managedArchiveReading(
 			const identity = conversationIdentity(original);
 			const recipient = conversation.type === "dm"
 				? conversation.persistId
-				: await session.actions.direct(conversation.dir, peer?.trim() || "", false);
+				: await session.actions.direct(conversation.dir, peer?.trim() || "");
 			// The introduction went through. The share needs its row, which an
 			// unread session does not name.
 			if (recipient == null) throw new LocalRefusal("archive-unsent");

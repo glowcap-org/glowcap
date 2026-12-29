@@ -4,12 +4,12 @@
 // withdrawal, and file shape without replacing unchanged file custody.
 
 import * as store from "../store.ts";
-import { filingOf } from "../../../lib/archive/record_filing.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts";
 import {
 	adoptableArchiveDigests,
 	archivedAttachmentsMatch,
 	archivedAttachmentViews,
+	archivedLine,
 	archivedWithdrawal,
 	archivedWords,
 	archivedWordsMatch,
@@ -30,16 +30,8 @@ export function reconcileAttachedHistory(
 ): boolean {
 	const history = store.historyOf(page.projection, key);
 	const materialize = (record: ArchiveLine) => ({
-		from: record.from,
-		text: record.text,
+		...archivedLine(record),
 		mine: record.mine,
-		at: record.at,
-		history: { source: record.source, generation: record.generation, id: record.id },
-		order: record.order,
-		edited: record.state === "edited",
-		previewUrls: record.previewUrls,
-		links: record.links,
-		...filingOf(record),
 		attachments: files == null
 			? archivedAttachmentViews(record.attachments).map((attachment) =>
 				store.attachmentView(page.projection, attachment)

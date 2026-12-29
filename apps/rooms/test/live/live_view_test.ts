@@ -623,7 +623,7 @@ Deno.test("a title cut short of an ask the record no longer keeps says so under 
 	ok(rest(asked(bound, false)).includes(liveAskNotKept), "it says the record no longer keeps the ask");
 	assertEquals(rest(asked(bound, true)), "", "a kept ask needs no line");
 	const head = (rest: string | null) =>
-		pageMarkup(createElement(ModalHead, { title: "Why does the reconnect test fail?", rest }));
+		pageMarkup(createElement(ModalHead, { title: "Why does the reconnect test fail?", rest, onClose: noop }));
 	ok(!head(null).includes("data-cut"), "a name that reached the card whole ends as it stands");
 	ok(head("where").includes('data-cut=""') && head("where").includes('<span class="clamp-rest">where</span>'));
 });

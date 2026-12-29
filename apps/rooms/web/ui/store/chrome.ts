@@ -239,8 +239,7 @@ export function setHelpTab(projection: PageProjection, helpTab: HelpTab): void {
 /** Close Help and nothing else. Settings was never closed beneath it, only
  * held back while Help was the top layer, so a reader who came from Settings
  * is back in Settings and a reader who came from the composer is back in the
- * room. Opening Settings here instead put a reader in a screen they had never
- * asked for. */
+ * room. */
 export function closeHelp(projection: PageProjection): void {
 	projection.set({ helpOpen: false });
 }

@@ -2,11 +2,11 @@
 import * as store from "../store.ts";
 import type { RoomsPageContext } from "../page.ts";
 import type { Item } from "../conversation.ts";
-import { filingOf } from "../../../lib/archive/record_filing.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts";
 import {
 	archivedAttachmentsMatch,
 	archivedAttachmentViews,
+	archivedLine,
 	archivedWithdrawal,
 	archivedWords,
 	archivedWordsMatch,
@@ -99,16 +99,8 @@ export function reconcileSharedArchive(
 				page.projection,
 				key,
 				fresh.map((record) => ({
-					from: record.from,
-					text: record.text,
+					...archivedLine(record),
 					mine: false,
-					at: record.at,
-					order: record.order,
-					history: { source: record.source, generation: record.generation, id: record.id },
-					edited: record.state === "edited",
-					previewUrls: record.previewUrls,
-					links: record.links,
-					...filingOf(record),
 					attachments: files == null
 						? archivedAttachmentViews(record.attachments)
 						: record.attachments.map((_attachment, index) => files.holdArchived(record, index, source)),

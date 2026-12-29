@@ -11,8 +11,8 @@ const { dirId } = await import("../../web/ui/directory.ts");
 
 function setup() {
 	projection.reset();
-	const read = store.ensureRoom(projection, dirId("test-dir"), "read-room");
-	const away = store.ensureRoom(projection, dirId("test-dir"), "away-room");
+	const read = store.ensureRoom(projection, dirId("test-dir"), "read-room", { persistId: "read-room" });
+	const away = store.ensureRoom(projection, dirId("test-dir"), "away-room", { persistId: "away-room" });
 	projection.set({ activeKey: read.key, visible: true });
 	return { read, away };
 }

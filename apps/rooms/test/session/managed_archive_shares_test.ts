@@ -268,7 +268,7 @@ Deno.test("managed room history opens a direct recipient without moving selectio
 		});
 		f.page.projection.set({ activeKey: room.key });
 		assertEquals(await f.reading.shareArchiveHistory(room.key, "bo"), "");
-		assertEquals(f.shares[0], [dirId("directory"), "bo", false]);
+		assertEquals(f.shares[0], [dirId("directory"), "bo"]);
 		assertEquals(f.page.projection.get().activeKey, room.key);
 	} finally {
 		f.close();
@@ -294,7 +294,7 @@ Deno.test("managed room history refuses changed source authority after recipient
 		const sharing = f.reading.shareArchiveHistory(room.key, "bo");
 		source.access = "replacement-room";
 		assert((await sharing).includes("changed"), "the original source must survive recipient acquisition");
-		assertEquals(f.shares, [[dirId("directory"), "bo", false]]);
+		assertEquals(f.shares, [[dirId("directory"), "bo"]]);
 	} finally {
 		f.close();
 	}

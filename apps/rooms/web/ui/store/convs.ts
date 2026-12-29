@@ -10,26 +10,6 @@ import type { PageProjection, State } from "./projection.ts";
 import { isSelf } from "./dirs.ts";
 
 // ── Conversations ─────────────────────────────────────────────────────────
-/** A room's key is its directory and its name together, because a room name only
- * means anything inside the directory that granted it. Two clients naming one
- * room on one directory mean one room. The same name on another directory is
- * somewhere else entirely.
- *
- * A direct line's key is minted per introduction and never derived from a name,
- * which is why only rooms have a key function. It carries its directory in a
- * field instead, for the same reason: the nickname it reaches is that
- * directory's to grant.
- *
- * The two halves are joined by a NUL, and it is written as an escape and never
- * as a raw byte. A locator may hold any character a URI may and a room name may
- * hold a space, so a separator drawn from that alphabet lets one pair spell
- * another pair's key. The typing timers join their two halves the same way and
- * for the same reason. A raw NUL in the source would make the file binary, and
- * every text tool then skips it without saying so. */
-function roomKey(dir: DirId, name: string): string {
-	return "room:" + dir + "\u0000" + name.toLowerCase();
-}
-
 /** One view per held directory. Recreated when shown. Never a workspace row. */
 function directoryKey(dir: DirId): string {
 	return "directory:" + dir;
@@ -148,12 +128,7 @@ export function patch<C extends Conv>(conv: C, fields: Partial<ConvBase>): C {
 /** Put a conversation into the map, replacing whatever was there.
  *
  * Whether a room is held is what its policy says, so it is settled here rather
- * than by whoever wrote the room. The two were set together when the room was
- * first seen and only the policy moved afterwards, which left every surface
- * reading `held` (the rail's mark, the topbar, the card, the log, the
- * composer's addressee) drawing the standing the room arrived with. Two
- * writers already move the policy and only one of them would have remembered.
- * Every writer comes through here. */
+ * than by whoever wrote the room. Every writer comes through here. */
 export function put(projection: PageProjection, conv: Conv): void {
 	// Leaving a closing retires its press, even when another device restored the line.
 	if (
@@ -170,36 +145,37 @@ export function put(projection: PageProjection, conv: Conv): void {
 }
 
 interface RoomIdentity {
-	key?: string;
-	persistId?: string;
+	/** The session row this room is drawn from. */
+	persistId: string;
 	publicationId?: string;
 	reconnect?: "manual" | "requested";
 	policy?: RoomPolicy;
 }
 
-/** The conversation for a room, made if this tab has none under its key. The
- * session gives each row's key, because a private room's name is not unique. */
-export function ensureRoom(projection: PageProjection, dir: DirId, name: string, identity?: RoomIdentity): RoomConv {
-	const existing = getConv(projection, identity?.key ?? roomKey(dir, name));
+/** The conversation for a room, made if this tab has none for its session row.
+ * The row names it, because a private room's name is not unique. */
+export function ensureRoom(projection: PageProjection, dir: DirId, name: string, identity: RoomIdentity): RoomConv {
+	const key = "room:" + identity.persistId;
+	const existing = getConv(projection, key);
 	if (existing?.type === "room") return existing;
 	const conv: RoomConv = {
 		id: name,
-		key: identity?.key ?? roomKey(dir, name),
+		key,
 		dir,
-		persistId: identity?.persistId ?? crypto.randomUUID(),
+		persistId: identity.persistId,
 		type: "room",
 		membership: "joining",
 		membershipIssue: "",
 		earlierHistory: "unasked",
 		grants: new Set(),
 		membershipKind: "participant",
-		policy: identity?.policy ?? openRoomPolicy(),
+		policy: identity.policy ?? openRoomPolicy(),
 		standing: null,
 		standingPending: false,
 		held: false,
 		policyHeard: false,
-		...(identity?.reconnect == null ? {} : { reconnect: identity.reconnect }),
-		...(identity?.publicationId == null ? {} : { publicationId: identity.publicationId }),
+		...(identity.reconnect == null ? {} : { reconnect: identity.reconnect }),
+		...(identity.publicationId == null ? {} : { publicationId: identity.publicationId }),
 	};
 	put(projection, conv);
 	return conv;

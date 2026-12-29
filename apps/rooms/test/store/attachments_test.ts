@@ -22,7 +22,7 @@ const { addFiles } = await import("../../web/ui/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
 
 Deno.test("parallel attachment progress is one immutable store update", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "batch-progress");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "batch-progress", { persistId: "batch-progress" });
 	const untouched = store.chatItem(projection, "alice", "before the files", false);
 	store.deliver(projection, room.key, untouched);
 	const first = store.attachmentView(projection, { name: "first.bin", mime: "application/octet-stream", size: 100 });
@@ -61,7 +61,7 @@ Deno.test("parallel attachment progress is one immutable store update", () => {
 });
 
 Deno.test("the viewer steps through conversation images in message order", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "viewer-order");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "viewer-order", { persistId: "viewer-order" });
 	const first = store.attachmentView(projection, { name: "first.png", mime: "image/png", size: 1 });
 	const documentFile = store.attachmentView(projection, { name: "notes.txt", mime: "text/plain", size: 1 });
 	const second = store.attachmentView(projection, { name: "second.jpg", mime: "image/jpeg", size: 1 });
@@ -98,7 +98,7 @@ Deno.test("the viewer steps through conversation images in message order", () =>
 });
 
 Deno.test("a draft changing a line keeps hold of which line while it is emptied", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "changing-draft");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "changing-draft", { persistId: "changing-draft" });
 	store.switchTo(projection, room.key);
 	const mine = store.chatItem(projection, "me", "frist post", true);
 	store.deliver(projection, room.key, mine);
@@ -116,7 +116,9 @@ Deno.test("a draft changing a line keeps hold of which line while it is emptied"
 });
 
 Deno.test("an authoritative withdrawal settles only the matching edit intent", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "withdrawal-reconciliation");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "withdrawal-reconciliation", {
+		persistId: "withdrawal-reconciliation",
+	});
 	store.switchTo(projection, room.key);
 	const mine = store.chatItem(projection, "me", "file caption", true);
 	store.deliver(projection, room.key, mine);
@@ -151,7 +153,7 @@ Deno.test("a message is unsent once it failed or nobody confirmed it", () => {
 });
 
 Deno.test("room history progress says what the membership actually learned", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir-history-state"), "archive");
+	const room = store.ensureRoom(projection, dirId("test-dir-history-state"), "archive", { persistId: "archive" });
 	assert(room.earlierHistory === "unasked", "a room invented a history answer before asking");
 	store.setEarlierHistory(projection, room.key, "loading");
 	const loading = store.getConv(projection, room.key);
@@ -162,7 +164,7 @@ Deno.test("room history progress says what the membership actually learned", () 
 });
 
 Deno.test("a saved room remains distinct from its live membership", () => {
-	const room = store.ensureRoom(projection, dirId("membership-directory"), "saved-room");
+	const room = store.ensureRoom(projection, dirId("membership-directory"), "saved-room", { persistId: "saved-room" });
 	assert(room.membership === "joining", "a new room intent claimed a live membership");
 	store.setRoomMembership(projection, room.key, "joined");
 	const joined = store.getConv(projection, room.key);
@@ -186,7 +188,7 @@ Deno.test("a conversation keeps its scrollback bounded, and says what left", () 
 	// the capability its bytes come from are held elsewhere, and nothing else
 	// would ever tell that side the line is gone.
 	const dir = dirId("test-dir-scrollback");
-	const room = store.ensureRoom(projection, dir, "long-running");
+	const room = store.ensureRoom(projection, dir, "long-running", { persistId: "long-running" });
 	store.switchTo(projection, room.key);
 	const dropped: number[] = [];
 	projection.onLinesDropped((key, gone) => {
@@ -251,8 +253,11 @@ Deno.test("an ignored line does not count at the reader, and their own always do
 	// And the unread count follows the same answer. The conversation is not the
 	// active one, so a counted line would light its badge.
 	projection.set({ ignored });
-	const room = store.ensureRoom(projection, dirId("test-dir"), "ignored-count");
-	store.switchTo(projection, store.ensureRoom(projection, dirId("test-dir"), "elsewhere").key);
+	const room = store.ensureRoom(projection, dirId("test-dir"), "ignored-count", { persistId: "ignored-count" });
+	store.switchTo(
+		projection,
+		store.ensureRoom(projection, dirId("test-dir"), "elsewhere", { persistId: "elsewhere" }).key,
+	);
 	store.deliver(projection, room.key, store.chatItem(projection, "Alice", "never drawn", false));
 	assert(
 		store.unreadOf(projection, room.key).kind === "caught-up",
@@ -271,7 +276,7 @@ Deno.test("clearing a conversation hands back what its lines were holding", () =
 	// the same door: the release seam that the scrollback trim and a closing
 	// conversation use to give back object URLs, blob capabilities, and the
 	// references governing our own lines.
-	const room = store.ensureRoom(projection, dirId("test-dir"), "clear-release");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "clear-release", { persistId: "clear-release" });
 	let released: readonly unknown[] = [];
 	projection.onLinesDropped((key, gone) => {
 		if (key === room.key) released = gone;
@@ -294,7 +299,7 @@ Deno.test("forgetting a conversation hands its lines back, while it can still be
 	// that listens finds the session by asking the store which directory the
 	// conversation was on, so a conversation deleted first is one whose lines
 	// cannot be given back.
-	const room = store.ensureRoom(projection, dirId("test-dir"), "forget-release");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "forget-release", { persistId: "forget-release" });
 	let released: readonly unknown[] = [];
 	let foundWhileReleasing = false;
 	projection.onLinesDropped((key, gone) => {
@@ -311,8 +316,8 @@ Deno.test("forgetting a conversation hands its lines back, while it can still be
 });
 
 Deno.test("the last submitted line is recalled per conversation, including a command", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "recall-here");
-	const other = store.ensureRoom(projection, dirId("test-dir"), "recall-there");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "recall-here", { persistId: "recall-here" });
+	const other = store.ensureRoom(projection, dirId("test-dir"), "recall-there", { persistId: "recall-there" });
 	store.rememberLastSent(projection, room.key, "/ignore alice");
 	store.rememberLastSent(projection, other.key, "hello");
 	assert(store.lastSentFor(projection, room.key) === "/ignore alice", "a command was not kept to recall");
@@ -440,7 +445,7 @@ Deno.test("room listings preserve exact local, foreign and bridge publication id
 });
 
 Deno.test("files kept on a line being changed count toward the files it may hold", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "kept-files");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "kept-files", { persistId: "kept-files" });
 	projection.set({ convs: new Map(projection.get().convs).set(room.key, { ...room, grants: new Set(["files"]) }) });
 	store.switchTo(projection, room.key);
 	const named = (name: string) => ({ name, mime: "text/plain", size: 1 });

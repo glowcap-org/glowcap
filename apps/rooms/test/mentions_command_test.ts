@@ -15,7 +15,10 @@ await initializeApplication();
 Deno.test("/mentions reports privately and changes only the named room selection", async () => {
 	const mentions = known().find((command) => command.name === "mentions");
 	if (!mentions) fail("the command catalog omitted /mentions");
-	const room = { ...ensureRoom(new PageProjection(), dirId("local"), "test"), audience: ["Saved"] };
+	const room = {
+		...ensureRoom(new PageProjection(), dirId("local"), "test", { persistId: "test" }),
+		audience: ["Saved"],
+	};
 	const said: string[] = [];
 	const writes: string[][] = [];
 	const powers: CommandPowers = {
@@ -50,7 +53,7 @@ Deno.test("/mentions reports privately and changes only the named room selection
 
 Deno.test("a partial or newly offline mention selection cannot overwrite the room checkpoint", async () => {
 	const projection = new PageProjection();
-	const row = ensureRoom(projection, dirId("local"), "room");
+	const row = ensureRoom(projection, dirId("local"), "room", { persistId: "room" });
 	setRoomMembership(projection, row.key, "joined");
 	const roster = (online: boolean) =>
 		projection.set({

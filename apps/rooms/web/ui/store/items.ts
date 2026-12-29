@@ -466,16 +466,10 @@ function count(unread: Unread, at: number): Unread {
 	return { kind: "unread", count: 1, from: unread.kind === "rule-only" ? unread.from : at };
 }
 
-/** Deliver into whatever conversation is on screen, and say whether one was.
- *
- * The answer matters to a caller latching "already said": a truth delivered
- * while the join card is up reaches nobody, and latching it anyway guarantees
- * it is never said at all. */
-export function deliverActive(projection: PageProjection, item: Item): boolean {
+/** Deliver into whatever conversation is on screen, if one is. */
+export function deliverActive(projection: PageProjection, item: Item): void {
 	const key = projection.get().activeKey;
-	if (key == null) return false;
-	deliver(projection, key, item);
-	return true;
+	if (key != null) deliver(projection, key, item);
 }
 
 /** Change one line in place, by id. This is how the data layer moves a message
@@ -544,12 +538,6 @@ export function clearHistory(projection: PageProjection, key: string): void {
 	const gone = history.filter((item) => !onlyCopy(item));
 	if (gone.length === 0) return;
 	writeHistory(projection, key, left.length === 0 ? NO_HISTORY : left, CAUGHT_UP);
-	// The third way lines leave the log, through the same door as the other
-	// two: the scrollback trim and a closing conversation both hand what their
-	// departing lines were holding (object URLs, blob capabilities, the
-	// references governing our own lines) to the release seam. Bypassing it
-	// here kept all of that alive until the directory session ended, for a
-	// reader who had just asked for the room to be emptied.
 	projection.letLinesGo(key, gone);
 }
 /** Retire the mutation names granted by one room membership without erasing

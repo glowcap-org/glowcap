@@ -21,7 +21,7 @@ import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../applicati
  * the pane needs is the words and where the publication stands. */
 interface PeeringPublication {
 	/** The row's handle for revoking, minted by the data layer. */
-	id: string | number;
+	id: string;
 	/** The name the destination lists the room under. */
 	name: string;
 	/** The directory the room lives on, as the address this tab used. */

@@ -31,7 +31,7 @@ const home = dirId("127.0.0.1:1");
 function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, string> {
 	const projection = new PageProjection();
 	openDir(projection, home, "127.0.0.1:1");
-	const conv = ensureRoom(projection, home, "general");
+	const conv = ensureRoom(projection, home, "general", { persistId: "general" });
 	projection.set({
 		members: new Map([[conv.key, members]]),
 		// sam's line links an agent's turn, and sam declares nothing.

@@ -1,6 +1,6 @@
 // Slash commands select exact conversation fields. Command names confer no
 // authority and never cause recovery through a stronger entrance.
-import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { editLine } from "./edit.ts";
 import type { Conv } from "../../conversation.ts";
@@ -40,7 +40,6 @@ import {
 	roomLinkLine,
 	thatLinkDidNotOpen,
 } from "../../../../lib/text/commands.ts";
-import { refusalText } from "../../../../lib/text/failure.ts";
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 
 /** Run work that opens a direct line to `who`. The directory answers a name

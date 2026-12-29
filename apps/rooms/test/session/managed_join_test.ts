@@ -63,7 +63,7 @@ Deno.test("a direct opening makes one call and waits for its inbox or failure", 
 				});
 			},
 		});
-		const work = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", false);
+		const work = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob");
 		const completion = Promise.allSettled([work]);
 		await submitted.promise;
 		assertEquals(openings.length, 1);
@@ -163,7 +163,7 @@ Deno.test("named direct contact reuses the open row of the current registration 
 				return Promise.resolve();
 			},
 		});
-		const direct = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", false);
+		const direct = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob");
 		if (change === "lookup" || change === "prepare") {
 			await direct.then(() => {
 				throw new Error("replaced registration was reused");

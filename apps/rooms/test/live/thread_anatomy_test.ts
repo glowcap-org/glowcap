@@ -61,7 +61,7 @@ const home = dirId("127.0.0.1:1");
 const room = (() => {
 	const projection = new PageProjection();
 	try {
-		return ensureRoom(projection, home, "general");
+		return ensureRoom(projection, home, "general", { persistId: "general" });
 	} finally {
 		projection.dispose();
 	}

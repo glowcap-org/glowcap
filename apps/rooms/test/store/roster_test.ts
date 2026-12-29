@@ -10,7 +10,7 @@ const { ActivityRosters } = await import("../../web/ui/session/managed/rosters.t
 const projection = new store.PageProjection();
 
 Deno.test("live presence changes only the roster", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-identity");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-identity", { persistId: "roster-identity" });
 	const rosters = new ActivityRosters(projection);
 	const join = { kind: "join", name: "bob" } as const;
 	rosters.apply(room.key, join, false);
@@ -26,7 +26,7 @@ Deno.test("live presence changes only the roster", () => {
 });
 
 Deno.test("catching up publishes the roster once and preserves room facts", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-replay");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-replay", { persistId: "roster-replay" });
 	const rosters = new ActivityRosters(projection);
 	store.setSubject(projection, room.key, { description: "Shared work" });
 	store.setLineBytes(projection, room.key, 4096);
@@ -44,7 +44,7 @@ Deno.test("catching up publishes the roster once and preserves room facts", () =
 
 Deno.test("a repeated bridge announcement leaves the conversation in place", () => {
 	const dir = dirId("test-dir");
-	const room = store.ensureRoom(projection, dir, "roster-bridge");
+	const room = store.ensureRoom(projection, dir, "roster-bridge", { persistId: "roster-bridge" });
 	const bridge = { prefix: "irc/", badge: "IRC", said: "Bridged from libera.", scope: "Libera" };
 	store.setBridgeFacts(projection, room.key, bridge);
 	const bridged = store.getConv(projection, room.key);
@@ -52,11 +52,11 @@ Deno.test("a repeated bridge announcement leaves the conversation in place", () 
 	store.setBridgeFacts(projection, room.key, { ...bridge });
 	assert(store.getConv(projection, room.key) === bridged, "an equal bridge replaced the conversation");
 	store.forgetConv(projection, room.key);
-	assertEquals(store.ensureRoom(projection, dir, room.id).bridge, undefined);
+	assertEquals(store.ensureRoom(projection, dir, room.id, { persistId: room.id }).bridge, undefined);
 });
 
 Deno.test("late activity cannot restore a forgotten conversation's roster", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-forget");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "roster-forget", { persistId: "roster-forget" });
 	const rosters = new ActivityRosters(projection);
 	rosters.apply(room.key, { kind: "join", name: "bob" }, false);
 	rosters.apply(room.key, { kind: "join", name: "ada" }, true);
@@ -69,7 +69,7 @@ Deno.test("late activity cannot restore a forgotten conversation's roster", () =
 
 Deno.test("a subject replaces its link exactly, and taking it down clears both", () => {
 	projection.reset();
-	const room = store.ensureRoom(projection, dirId("test-dir"), "subject-link");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "subject-link", { persistId: "subject-link" });
 	const subjectOf = () => {
 		const conv = store.getConv(projection, room.key);
 		return conv?.type === "room" ? conv.subject : null;

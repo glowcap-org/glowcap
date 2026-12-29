@@ -30,7 +30,7 @@ export function SettingsHead(
 		notifyOn,
 		helpOpen,
 		onOpenOps,
-		named = true,
+		named,
 		closeId,
 		closeRef,
 		onClose,
@@ -51,9 +51,9 @@ export function SettingsHead(
 		 * beside its submit is an action and stays in the form. */
 		closeId?: string;
 		closeRef?: Ref<HTMLButtonElement>;
-		onClose?: () => void;
+		onClose: () => void;
 		/** Stable ids belong to the dialog that is the top layer. */
-		named?: boolean;
+		named: boolean;
 		children?: ReactNode;
 	},
 ) {

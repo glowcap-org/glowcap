@@ -48,7 +48,7 @@ for (const meanwhile of ["stayed", "went elsewhere", "opened another", "stopped"
 		};
 		let landed = false;
 		session.actions.direct = (...args) => {
-			assertEquals(args.slice(0, 4), [f.id, "bob", false, "original-registration"]);
+			assertEquals(args.slice(0, 3), [f.id, "bob", "original-registration"]);
 			landed = true;
 			return Promise.resolve("saved");
 		};

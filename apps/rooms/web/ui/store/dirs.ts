@@ -2,9 +2,7 @@
 //
 // Split from `store.ts` by subject: a room list, a set of reachable peers,
 // and a connection's health all belong to one directory, and each verb here
-// names the directory it acts on. That is the whole of the change from one
-// directory to several, reporting these without saying which directory is
-// what made holding two of them unspellable.
+// names the directory it acts on.
 
 import type { DirId, DirView } from "../directory.ts";
 import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publications.ts";
@@ -59,7 +57,6 @@ export function openDir(projection: PageProjection, dir: DirId, address: string)
 		// layer writes a sentence here only while an act or failure needs one.
 		statusText: "",
 		transport: "",
-		dmUnreachable: "",
 		standing: null,
 	};
 	dirs.set(dir, view);
@@ -153,22 +150,21 @@ export function setDmable(
 	name: string,
 	registrationId: string,
 	reachable: boolean,
-): boolean {
+): void {
 	const held = projection.get().dirs.get(dir);
-	if (held == null) return true;
+	if (held == null) return;
 	const key = name.toLowerCase();
 	const current = held.dmablePeers.get(key);
-	if (reachable && current?.name === name && current.registrationId === registrationId) return true;
-	if (!reachable && current?.registrationId !== registrationId) return true;
+	if (reachable && current?.name === name && current.registrationId === registrationId) return;
+	if (!reachable && current?.registrationId !== registrationId) return;
 	if (reachable && current == null && held.dmablePeers.size >= MAX_DIRECTORY_DISCOVERY_ROWS) {
 		patchDir(projection, dir, { listsAll: false });
-		return false;
+		return;
 	}
 	const dmablePeers = new Map(held.dmablePeers);
 	if (reachable) dmablePeers.set(key, { name, registrationId });
 	else dmablePeers.delete(key);
 	patchDir(projection, dir, { dmablePeers });
-	return true;
 }
 
 export function resetDirectoryDiscovery(
