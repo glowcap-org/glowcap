@@ -43,9 +43,9 @@ export function useAskedAction(
  * answer: it raises one only once the surface has gone, or while `shown` is
  * false for one drawn on a card that closes around it. An answer is a refusal
  * unless `kind` says it is not. */
-export function useSayLate<Answer extends string>(
+export function useSayLate(
 	shown = true,
-): (answer: Answer, say: (answer: Answer) => string, kind?: "failure" | "success") => void {
+): (answer: string, say: (answer: string) => string, kind?: "failure" | "success") => void {
 	const projection = useRoomsProjection();
 	const surface = useContext(SurfaceShown);
 	const visible = surface && shown;

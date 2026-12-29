@@ -61,9 +61,28 @@ export async function managedSharing({ moduleUrl = "/rooms_contract_proofs.js" }
 		held.push(use, control);
 		const useLink = await use.publish();
 		const controlLink = await control.publish();
-		const rootLink = await first.publishManagement();
-		if (new Set([useLink, controlLink, rootLink]).size !== 3) {
-			throw new Error("issued publication substituted a use endpoint or root control");
+		const ownUse = await first.workspace();
+		held.push(ownUse);
+		for (const own of [ownUse, root]) {
+			const refusal = await own.publish().then(() => null, (error) => error);
+			if (refusal?.reason !== "RetiredPublication") {
+				throw new Error(`the browser published its own unrevocable link: ${JSON.stringify(refusal)}`);
+			}
+		}
+		const managing = await root.prepareIssue(
+			(await root.inspect()).revision,
+			JSON.stringify({ ceiling: permissions, configured: permissions }),
+			"Shared manager",
+			false,
+			0,
+			JSON.stringify({ ...powers, delegateControl: true, issueCeiling: permissions }),
+		);
+		held.push(managing);
+		const manager = await committed(managing, "manager issuance");
+		held.push(manager.access, manager.control);
+		const managerLink = await manager.control.publish();
+		if (new Set([useLink, controlLink, managerLink]).size !== 3) {
+			throw new Error("issued publication substituted a use endpoint or another control");
 		}
 		if (await control.publish() !== controlLink || await use.publish() !== useLink) {
 			throw new Error("sharing reissued the held branch");
@@ -95,7 +114,7 @@ export async function managedSharing({ moduleUrl = "/rooms_contract_proofs.js" }
 			throw new Error("restored foreign capability lost its canonical publication home");
 		}
 		// A real session link resolves, but the Add bot check must reject it.
-		const botLink = await first.publish();
+		const botLink = useLink;
 		if (await localCustody.checkBotLink(botLink) == null || (await localCustody.snapshot()).intent.bots != null) {
 			throw new Error("a session link passed as a bot or changed custody");
 		}
@@ -174,30 +193,30 @@ export async function managedSharing({ moduleUrl = "/rooms_contract_proofs.js" }
 			editCeiling: null,
 			issueCeiling: null,
 		};
-		const narrowing = await root.prepareAttenuation(JSON.stringify(inspection));
+		const narrowing = await manager.control.prepareAttenuation(JSON.stringify(inspection));
 		held.push(narrowing);
 		const narrow = await narrowing.submit();
 		held.push(narrow);
 		const narrowLink = await narrow.publish();
-		if (narrowLink === rootLink) throw new Error("control sharing widened an attenuated branch");
+		if (narrowLink === managerLink) throw new Error("control sharing widened an attenuated branch");
 		const remoteNarrow = await second.attachControl(narrowLink);
 		held.push(remoteNarrow);
 		const narrowState = await remoteNarrow.describe();
 		if (!narrowState.inspect || narrowState.pause || narrowState.delegateControl) {
 			throw new Error("shared attenuated control changed its powers");
 		}
-		const remoteRoot = await second.attachControl(rootLink);
-		held.push(remoteRoot);
-		const foreignNarrowing = await remoteRoot.prepareAttenuation(JSON.stringify(inspection));
+		const remoteManager = await second.attachControl(managerLink);
+		held.push(remoteManager);
+		const foreignNarrowing = await remoteManager.prepareAttenuation(JSON.stringify(inspection));
 		held.push(foreignNarrowing);
 		const foreignNarrow = await foreignNarrowing.submit();
 		held.push(foreignNarrow);
 		const foreignNarrowLink = await foreignNarrow.publish();
-		if (new URL(foreignNarrowLink).host !== new URL(rootLink).host || foreignNarrowLink === rootLink) {
+		if (new URL(foreignNarrowLink).host !== new URL(managerLink).host || foreignNarrowLink === managerLink) {
 			throw new Error("foreign derivation lost its publication owner or widened its endpoint");
 		}
-		const foreignIssuing = await remoteRoot.prepareIssue(
-			(await remoteRoot.inspect()).revision,
+		const foreignIssuing = await remoteManager.prepareIssue(
+			(await remoteManager.inspect()).revision,
 			JSON.stringify({ ceiling: permissions, configured: permissions }),
 			"Issued through remote management",
 			false,
@@ -210,8 +229,8 @@ export async function managedSharing({ moduleUrl = "/rooms_contract_proofs.js" }
 		const foreignIssuedLink = await foreignIssued.access.publish();
 		const foreignIssuedControlLink = await foreignIssued.control.publish();
 		if (
-			new URL(foreignIssuedLink).host !== new URL(rootLink).host ||
-			new URL(foreignIssuedControlLink).host !== new URL(rootLink).host
+			new URL(foreignIssuedLink).host !== new URL(managerLink).host ||
+			new URL(foreignIssuedControlLink).host !== new URL(managerLink).host
 		) {
 			throw new Error("foreign issuance published at the receiving Host");
 		}

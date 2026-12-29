@@ -127,7 +127,7 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		pendingOperations: [],
 		recoverable: [],
 		actions: fakeHandle<ManagedActions>({ pending: [], recoverable: [], cancelledConversations: [] }),
-		openings: fakeHandle<ManagedOpenings>({ destination: null }),
+		openings: fakeHandle<ManagedOpenings>({ underWay: new Map() }),
 		navigation: fakeHandle<ManagedNavigation>({}),
 		drafts: fakeHandle<ManagedDrafts>({ retireAbsent: () => false }),
 	});
@@ -430,7 +430,7 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		pending: [],
 		pendingOperations: [],
 		recoverable: [],
-		openings: fakeHandle<ManagedOpenings>({ destination: null }),
+		openings: fakeHandle<ManagedOpenings>({ underWay: new Map() }),
 		navigation: fakeHandle<ManagedNavigation>({}),
 		drafts: fakeHandle<ManagedDrafts>({
 			value: (_id: string, text: string) => text,

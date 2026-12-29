@@ -160,8 +160,8 @@ export class ManagedProjection {
 			}
 		}
 		projection.set({ managedAccess: this.#session.access });
-		const { destination, underWay } = this.#session.openings;
-		if (projection.get().opening !== underWay) projection.set({ navigationTarget: destination, opening: underWay });
+		const opening = this.#session.openings.underWay;
+		if (projection.get().opening !== opening) projection.set({ opening });
 		const effects = [...this.#session.recoverable, ...this.#session.actions.recoverable];
 		const previous = projection.get().sessionEffects;
 		if (effects.length !== previous.length || effects.some((id, i) => id !== previous[i])) {

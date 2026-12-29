@@ -205,7 +205,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		powers.editCeiling == null && !powers.delegateControl;
 	return (
 		<Submodal
-			title={controlName(control, text)}
+			title={controlName(control)}
 			titleId="sessionGrantEditTitle"
 			className="session-grant-edit-modal"
 			open={open}

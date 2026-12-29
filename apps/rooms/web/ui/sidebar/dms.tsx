@@ -244,7 +244,10 @@ function DmRows(
 		.sort((a, b) => a.id.localeCompare(b.id));
 	const open = rows.filter((conv) => shows(dmRow(conv, unreadOf(conv.key))));
 	const hidden = rows.length - open.length;
-	const target = useRoomsState((state) => state.navigationTarget?.kind === "direct" ? state.navigationTarget : null);
+	const target = useRoomsState((state) => {
+		const shown = state.opening.get(null)?.target;
+		return shown?.kind === "direct" ? shown : null;
+	});
 	const browser = useRoomsBrowser();
 	// A nickname granted again is somebody else, so the registration being
 	// reached names the row, and the name does when nothing says which it is.

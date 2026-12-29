@@ -105,10 +105,10 @@ function MemberRowView(
 	const leavePage = useLeavePage();
 	// The line being opened to this member spins on the button that asked for
 	// it. A boolean selector repaints only the row whose answer changes.
-	const opening = useRoomsState((state) =>
-		state.navigationTarget?.kind === "direct" && state.navigationTarget.peer === name &&
-		state.navigationTarget.directory === state.convs.get(conv)?.dir
-	);
+	const opening = useRoomsState((state) => {
+		const target = state.opening.get(null)?.target;
+		return target?.kind === "direct" && target.peer === name && target.directory === state.convs.get(conv)?.dir;
+	});
 	// Away is a third thing to be, and it is about somebody who is here rather
 	// than a way of being absent: the pip says away, and the reason goes beside
 	// the name where it answers the question the pip raises.

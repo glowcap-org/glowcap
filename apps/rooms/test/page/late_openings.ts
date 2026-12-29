@@ -11,6 +11,7 @@ import { openedWhileTyping, unsavedAwayLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 import { SERVER } from "../support/paths.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
+import { waitForPostedLine } from "./harness.ts";
 
 const REASON = ".standing-why input";
 
@@ -168,6 +169,9 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	}
 	await inRoom("departures").catch(() => fail("a footnote's number left the room"));
 
+	// The composer holds one command behind a line still sending, and refuses
+	// a second. Two follow here, so the line lands first.
+	await waitForPostedLine(tab, "the note");
 	await say("/join departures");
 	await tab.waitForFunction(() => (document.querySelector("#line") as HTMLInputElement).value === "");
 	if (await asked.count() > 0) fail("/join asked about words over the room already open");

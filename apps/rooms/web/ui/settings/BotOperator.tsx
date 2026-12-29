@@ -37,7 +37,8 @@ import { useBotBearer } from "../session_fact.ts";
 import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
-import { RefusedLink, useAskAgain } from "../KeptLink.tsx";
+import { useAskAgain } from "../KeptLink.tsx";
+import { ReadRefused } from "../ReadRefused.tsx";
 import { Said } from "../Said.tsx";
 import { BotLinkFailure, forgetBot, saveBot } from "../session/managed/bots.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
@@ -63,7 +64,7 @@ export function KeptBot(
 				{link.none
 					? <p className="hint">{holdingsBotUnavailable}</p>
 					: link.refused != null
-					? <RefusedLink link={link} again={again} />
+					? <ReadRefused why={link.refused} reading={link.reading} again={again} />
 					: (
 						<div className="live-line" ref={line} tabIndex={-1}>
 							{link.value == null ? <LiveWaitingCard /> : (

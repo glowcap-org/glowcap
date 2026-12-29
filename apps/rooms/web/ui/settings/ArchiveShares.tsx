@@ -12,7 +12,7 @@ import { CopyField } from "../Copy.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Said } from "../Said.tsx";
 import { useProgress } from "../presentation.ts";
-import { partTryAgain } from "../../../lib/text/page.ts";
+import { ReadRefused } from "../ReadRefused.tsx";
 import {
 	archiveShareKeep,
 	archiveShareRevoke,
@@ -70,12 +70,7 @@ export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveT
 						</ul>
 					)}
 				{unread != null && (
-					<>
-						<Said id="issuedArchiveSharesUnread" kind="failure">{unread}</Said>
-						<div className="actions">
-							<Button variant="quiet" busy={reading} onClick={again}>{partTryAgain}</Button>
-						</div>
-					</>
+					<ReadRefused id="issuedArchiveSharesUnread" why={unread} reading={reading} again={again} />
 				)}
 			</div>
 		</>

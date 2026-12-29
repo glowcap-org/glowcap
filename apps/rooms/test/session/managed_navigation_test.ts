@@ -80,7 +80,7 @@ Deno.test("an opening refusal reaches its form unchanged", async () => {
 	const [outcome] = await Promise.allSettled([openings.run(() => Promise.reject(refusal))]);
 	assertEquals(outcome.status, "rejected");
 	if (outcome.status === "rejected") assertEquals(outcome.reason, refusal);
-	assertEquals(openings.destination, null);
+	assertEquals(openings.underWay.size, 0);
 	await openings.close();
 });
 
@@ -100,12 +100,16 @@ for (const stop of ["button", "signal"] as const) {
 			{ kind: "room", directory: "directory", name: "slow-room" },
 			signal.signal,
 		);
-		assertEquals(navigation.destination, { kind: "room", directory: "directory", name: "slow-room" });
+		assertEquals(navigation.underWay.get(null)?.target, {
+			kind: "room",
+			directory: "directory",
+			name: "slow-room",
+		});
 		const outcome = Promise.allSettled([opening]);
 		if (stop === "button") navigation.dismiss();
 		else signal.abort();
 		assertEquals((await outcome)[0].status, "rejected");
-		assertEquals(navigation.destination, null);
+		assertEquals(navigation.underWay.size, 0);
 		let drained = false;
 		const closing = navigation.close().then(() => {
 			drained = true;
@@ -133,7 +137,7 @@ Deno.test("a late acquisition refusal remains owned after cancellation and canno
 	first.resolve();
 	await Promise.resolve();
 	await Promise.resolve();
-	assertEquals(navigation.destination, { kind: "room", directory: "dir", name: "new" });
+	assertEquals(navigation.underWay.get(null)?.target, { kind: "room", directory: "dir", name: "new" });
 	second.resolve();
 	await next;
 	await navigation.close();
@@ -369,7 +373,7 @@ for (const superseded of ["none", "room", "view"] as const) {
 			assert(id != null, "the direct conversation was acquired");
 			await attempt.select(id);
 		}, { kind: "direct", directory: "directory", peer: "bo" });
-		assertEquals(openings.destination, { kind: "direct", directory: "directory", peer: "bo" });
+		assertEquals(openings.underWay.get(null)?.target, { kind: "direct", directory: "directory", peer: "bo" });
 		const outcome = Promise.allSettled([opening]);
 		if (superseded === "room") {
 			openings.dismiss();
@@ -378,7 +382,7 @@ for (const superseded of ["none", "room", "view"] as const) {
 		acquired.resolve("direct");
 		const [result] = await outcome;
 		assertEquals(result.status, superseded === "none" ? "fulfilled" : "rejected");
-		assertEquals(openings.destination, null);
+		assertEquals(openings.underWay.size, 0);
 		assertEquals(selected, superseded === "view" ? [] : [superseded === "room" ? "room" : "direct"]);
 		await openings.close();
 		await navigation.close();

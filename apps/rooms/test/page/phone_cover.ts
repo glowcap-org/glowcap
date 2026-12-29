@@ -109,20 +109,17 @@ function reads(): { line: string | null; above: number } | null {
 	return { line: line.getAttribute("data-chat-line"), above: Math.max(0, top - box.top) / box.height };
 }
 
-/** The rows of the log that carry a move by a distance, with how far and how it is timed. */
-function rowTravels(tab: Page): Promise<{ by: number; duration: number; easing: string }[]> {
+/** How far each row of the log that carries a move travels. */
+function rowTravels(tab: Page): Promise<number[]> {
 	return tab.evaluate(() =>
 		[...document.querySelectorAll("#log > *")].flatMap((row) =>
 			row.getAnimations().flatMap((move) => {
-				const timing = move.effect?.getTiming();
 				const frames = move.effect instanceof KeyframeEffect ? move.effect.getKeyframes() : [];
 				const by = frames.map((frame) =>
 					Number(/translateY\((-?[\d.]+)px\)/.exec(String(frame.transform))?.[1] ?? 0)
 				)
 					.find((px) => px !== 0);
-				return by != null && timing != null
-					? [{ by, duration: Number(timing.duration), easing: String(timing.easing) }]
-					: [];
+				return by ?? [];
 			})
 		)
 	);

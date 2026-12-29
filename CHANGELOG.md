@@ -115,7 +115,7 @@ Releases before 0.1.10 are in the
 - In Rooms, a room that takes a while to open no longer takes the page from you if you start typing meanwhile. It waits in the sidebar, and a notice says so.
 - In Rooms, Back to the front page a tab started on closes the room and its card, where before the address changed and the room stayed. A reload then stays at the front. A tab that reopens your last room gives it its own address, so Back returns to it. On the published page, the front page link and Operations keep their own addresses.
 - In Rooms, pressing **no rooms yet** under a directory points the join card there and keeps the room name and nickname you had typed.
-- In Rooms, closing a room's card just after changing its links, manager or moderator waits up to a second for the answer, and a refusal in that time keeps the card open. A later one is a notice, and so is one for **Change room access**. If you confirm leaving meanwhile, the button shows that it waits, and you can still stay.
+- In Rooms, closing a room's card just after changing its links, manager or moderator waits up to a second for the answer, and a refusal in that time keeps the card open. A later one is a notice, and so is one for a change to room access. If you confirm leaving meanwhile, the button shows that it waits, and you can still stay.
 - **Retry join** in the Rooms sidebar repeats the join you asked for, with its link, nickname and access. Before, a private room the directory had put off was opened as a listed, open room, and a room link was dropped for a room of the same name. The refused join stays, with its latest reason, until it lands, you dismiss it, or you leave that room or its directory. A private room that may already have been made is not offered again, and neither is a room whose name is taken.
 - In Rooms, a `/join` the directory put off no longer stops you sending messages in the room you typed it in. A room or direct message that fails to open leaves you where you were, and a join that needs a Rooms server comes back after the reload with its nickname and private setting.
 - In Rooms, joining a room with the nickname field left empty keeps the nickname you already hold in that directory. Before, it could register you again and drop you out of every open room for a moment.
@@ -251,7 +251,6 @@ Releases before 0.1.10 are in the
 - On a narrow phone the Rooms Operations tabs keep their full height when they run on to a second row, so a tap lands on the tab under the finger.
 - A refresh of the Rooms Operator page that cannot read every row you loaded is refused whole and leaves the rows shown as they were.
 - **Load more** on a Rooms Operator list continues after the last row shown while the directory changes, and a list that reaches 8,192 rows says to search in place of Load more.
-- Editing the Rooms Operator search takes a question about rooms off the page at once, instead of a moment later.
 - The Rooms Deployment page opens afresh when the link it reads through is replaced.
 - The Rooms operations Refresh keeps keyboard focus when a refused first read succeeds, and a diagnostics link offers the way to Deployment while its rows are loading or refused.
 - Rooms Operator bulk buttons stay in place, switched off, while another bulk act runs, so the page does not move.

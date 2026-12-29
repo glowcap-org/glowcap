@@ -334,9 +334,9 @@ export function App() {
 	// Leave persists `none` and reloads. That write can notify this tree before
 	// the document unloads. Every hook above has already run, so drawing nothing
 	// is not a crash card and not a change in hook order. The cover is already up.
+	const target = state.opening.get(null)?.target;
 	const openingHere = conv?.type === "dm" && (state.opening.has(conv.key) ||
-		state.navigationTarget?.kind === "direct" && state.navigationTarget.directory === conv.dir &&
-			state.navigationTarget.peer === conv.id);
+		target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
 	const openingProgress = useProgress(openingHere, PRESENTATION.busy, conv?.key);
 	const joiningProgress = useProgress(
 		conv?.type === "room" && store.roomJoiningNow(conv, state.dirs),

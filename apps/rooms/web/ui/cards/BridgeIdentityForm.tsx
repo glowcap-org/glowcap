@@ -13,11 +13,9 @@ import { roomBridgeAway, roomBridgeDefault, roomBridgeNoForm } from "../../../li
 import { useCallback } from "react";
 import { useAnswer } from "../answer.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { Button } from "../Button.tsx";
-import { Said } from "../Said.tsx";
 import { BridgeFormView } from "./BridgeFormView.tsx";
 import type { RoomConv } from "../conversation.ts";
-import { partTryAgain } from "../../../lib/text/page.ts";
+import { ReadRefused } from "../ReadRefused.tsx";
 
 export function BridgeIdentityForm(
 	{ conv, connected, stateKey }: { conv: RoomConv; connected: boolean; stateKey: string },
@@ -29,16 +27,8 @@ export function BridgeIdentityForm(
 	const { value: form, refused, reading, again } = useAnswer(ask, stateKey);
 
 	// Under a form already read, what it says may have changed since.
-	const unread = refused != null && (
-		<>
-			<Said id="convcardBridgeUnread" kind="failure">{refused}</Said>
-			<div className="actions">
-				<Button variant="quiet" busy={reading} onClick={again}>
-					{partTryAgain}
-				</Button>
-			</div>
-		</>
-	);
+	const unread = refused != null &&
+		<ReadRefused id="convcardBridgeUnread" why={refused} reading={reading} again={again} />;
 	if (form == null) {
 		// A member not seated now is asked for a form once they are again.
 		const none = form === null && <p className="empty">{connected ? roomBridgeNoForm : roomBridgeAway}</p>;

@@ -161,19 +161,13 @@ mod tests {
 
 	#[test]
 	fn a_term_narrows_only_its_own_list() {
-		let filter = Filter::parse("references:membership rooms:-local rooms:-occupied").unwrap();
-		let shows = |row: &Row| filter.shows(Category::Rooms, row);
-		assert!(shows(&room(RoomKind::Private, 0)));
-		assert!(!shows(&room(RoomKind::Private, 1)));
-		assert!(!shows(&room(RoomKind::Local, 0)));
-		assert!(shows(&room(RoomKind::Peered, 0)), "a room nobody counted is not empty");
 		let link = Row::Link {
 			name: String::new(),
 			label: String::new(),
 			visibility: Visibility::Private,
 			version: String::new(),
 		};
-		assert!(filter.shows(Category::Links, &link));
+		assert!(Filter::parse("rooms:-private").unwrap().shows(Category::Links, &link));
 		assert!(!Filter::parse("links:-private").unwrap().shows(Category::Links, &link));
 	}
 
@@ -185,6 +179,7 @@ mod tests {
 			("", [true, true, true], false),
 			("rooms:irc", [false, true, false], false),
 			("rooms:empty rooms:occupied", [true, true, false], false),
+			("rooms:-irc", [true, false, true], false),
 			("rooms:-occupied", [true, false, true], true),
 			("rooms:private rooms:irc rooms:empty", [true, false, false], true),
 			("rooms:-empty rooms:-occupied rooms:-uncounted", [false; 3], true),

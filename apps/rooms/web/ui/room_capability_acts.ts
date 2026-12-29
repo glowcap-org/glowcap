@@ -56,7 +56,7 @@ export function useRoomCapabilityActs(
 		setConfirming(next);
 	};
 	const commit = useCommitSettling();
-	const sayLate = useSayLate<string>();
+	const sayLate = useSayLate();
 	/** Start `act`. A refusal keeps the card open to say it, and a card already
 	 * gone leaves it to a notice. */
 	const run = (act: Act, work: () => Promise<string>, landed = () => {}) => {

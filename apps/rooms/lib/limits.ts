@@ -542,8 +542,3 @@ export const TYPING_IDLE_MS = APPLICATION_DATA.TYPING_IDLE_MS;
 export const TYPING_RENEW_MS = APPLICATION_DATA.TYPING_RENEW_MS;
 /** How long a typing flag stands with no renewal before a reader clears it. */
 export const TYPING_CLEAR_MS = APPLICATION_DATA.TYPING_CLEAR_MS;
-
-/** Which transport a session holds to the room server, named for the UI so it
- * can label a direct-message path ("encrypted iroh QUIC" vs "a direct TCP
- * connection"). */
-export type Transport = "tcp" | "iroh";

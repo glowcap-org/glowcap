@@ -21,6 +21,10 @@ export type AcquisitionTarget =
 	}
 	| { readonly kind: "room"; readonly directory: string; readonly name: string };
 
+/** Where each opening goes: the one the page waits to show under null, and a
+ * reconnect under its direct conversation's key. */
+export type OpeningsUnderWay = ReadonlyMap<string | null, { readonly target: AcquisitionTarget | null }>;
+
 /** How many times a dismissed opening's departure is tried, and the first
  * wait between tries, which doubles. */
 export const LEAVE_ATTEMPTS = 6;
@@ -187,11 +191,8 @@ export class ManagedOpenings {
 		readonly changed: () => void = () => {},
 		readonly report: (error: unknown) => void = (error) => console.error(error),
 	) {}
-	get destination(): AcquisitionTarget | null {
-		return this.#open.get(null)?.target ?? null;
-	}
 	/** What is under way. A new map stands here after every change. */
-	get underWay(): ReadonlyMap<string | null, unknown> {
+	get underWay(): OpeningsUnderWay {
 		return this.#open;
 	}
 	/** Give up the opening the page waits to show, or `reconnect`'s. */

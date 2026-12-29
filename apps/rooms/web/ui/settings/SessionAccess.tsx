@@ -131,7 +131,7 @@ function AccessRow({ control, refused, running, waiting, press, go }: {
 	return (
 		<li className="entry">
 			<div className="entry-head" data-one-line>
-				<span className="entry-name">{controlName(control, text)}</span>
+				<span className="entry-name">{controlName(control)}</span>
 				<AccessStatusTag status={knownStatus(control)} />
 				{!saved(control) && <span className="tag" data-tone="warn">{text.notSaved}</span>}
 				<div className="actions">

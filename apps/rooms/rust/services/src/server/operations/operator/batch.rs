@@ -28,14 +28,13 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 	state.operations.later(&state, verbs::RETIRE_MATCHING, move |store| {
 		Box::pin(async move {
 			let _notices = Notices::hold(&shared);
-			let selected = page::query_batch(
-				sources(&shared.borrow(), caller, ask.category)?
+			let matching = |limit| {
+				let rows = sources(&shared.borrow(), caller, ask.category)?
 					.into_iter()
-					.filter(|source| ask.filter.shows(ask.category, &source.row)),
-				&ask.query,
-				ask.limit,
-			)
-			.0;
+					.filter(|source| ask.filter.shows(ask.category, &source.row));
+				Ok::<_, String>(page::query_batch(rows, &ask.query, limit))
+			};
+			let (selected, _) = matching(ask.limit)?;
 			let only_empty = ask.filter.only_empty(ask.category);
 			let pending: Vec<Retiring> = selected
 				.into_iter()
@@ -61,14 +60,7 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 					Err(_) => {}
 				}
 			}
-			let remaining = page::query_batch(
-				sources(&shared.borrow(), caller, ask.category)?
-					.into_iter()
-					.filter(|source| ask.filter.shows(ask.category, &source.row)),
-				&ask.query,
-				0,
-			)
-			.1;
+			let (_, remaining) = matching(0)?;
 			Ok(Argument::List(vec![
 				Argument::Integer(retired),
 				Argument::Integer(remaining as i64),

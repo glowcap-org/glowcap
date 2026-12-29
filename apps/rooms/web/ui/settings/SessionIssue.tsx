@@ -171,7 +171,7 @@ export function SessionIssueModal(
 			onExited={onExited}
 			onClose={() => commitments.request(close, { only: [group] })}
 		>
-			{issue?.phase !== "committed" && <p className="lead guidance">{issueLead(controlName(source, text))}</p>}
+			{issue?.phase !== "committed" && <p className="lead guidance">{issueLead(controlName(source))}</p>}
 			{issue?.phase === "committed"
 				? (
 					<div className="group well">

@@ -118,10 +118,8 @@ export type HelpTab = "about" | "writing" | "glossary";
 export interface State {
 	/** The conversation on screen, or null while the join card is up. */
 	activeKey: string | null;
-	/** The destination being acquired by the current navigation gesture. */
-	navigationTarget: import("../session/managed/openings.ts").AcquisitionTarget | null;
-	/** The openings under way, a reconnect under its direct conversation's key. */
-	opening: ReadonlyMap<string | null, unknown>;
+	/** The openings under way. */
+	opening: import("../session/managed/openings.ts").OpeningsUnderWay;
 	/** Every conversation this tab has open, keyed as `makeConv` describes.
 	 *
 	 * This is also the answer to which rooms we are in. A room conversation is
@@ -373,7 +371,6 @@ export interface State {
 export function initialState(): State {
 	return {
 		activeKey: null,
-		navigationTarget: null,
 		opening: new Map(),
 		standing: "",
 		invites: [],

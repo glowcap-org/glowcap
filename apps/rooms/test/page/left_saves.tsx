@@ -127,9 +127,9 @@ export function LeftSaves({ shown, room, ask }: {
 			toast: outer.toast,
 			attachRoomsSession: answered,
 			closeAboutConversation: () => setClosed((was) => was + 1),
-			controllerSelection: {
-				getSnapshot: () => ({ kind: "remote", hosted: false, sturdyref: LEFT_LINK }),
-			} as unknown as typeof outer.controllerSelection,
+			controllerSelection: fakeHandle<typeof outer.controllerSelection>({
+				getSnapshot: () => ({ kind: "attached", sturdyref: LEFT_LINK }),
+			}),
 		})
 	);
 	const [managed] = useState(() =>

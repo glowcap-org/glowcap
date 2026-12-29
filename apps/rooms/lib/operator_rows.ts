@@ -114,8 +114,6 @@ interface OperatorRowsByCategory {
 	trouble: OperatorTroubleRow[];
 }
 
-export type OperatorPageRows = OperatorRowsByCategory[OperatorCategory];
-
 interface OperatorPageBase {
 	revision: bigint;
 	/** Where the next page starts, handed back unread, or null at the end. */

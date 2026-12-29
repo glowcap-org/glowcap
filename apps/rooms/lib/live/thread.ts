@@ -128,7 +128,6 @@ const ThreadSchema = z.strictObject({
 ));
 
 export type Thread = z.infer<typeof ThreadSchema>;
-export type ThreadTurn = z.infer<typeof TurnSchema>;
 export type ThreadSetting = z.infer<typeof SettingSchema>;
 export type ThreadContext = NonNullable<Thread["context"]>;
 

@@ -74,7 +74,7 @@ export function YourRooms(
 	},
 ) {
 	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
-	const target = useRoomsState((state) => state.navigationTarget);
+	const target = useRoomsState((state) => state.opening.get(null)?.target ?? null);
 	const browser = useRoomsBrowser();
 	// A typed name is still discovery, even if a saved room has the same name.
 	// Its temporary row cannot claim that conversation's identity before lookup.

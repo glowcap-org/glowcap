@@ -437,7 +437,9 @@ const page: NoticesPage = {
 	pressed: [],
 	shows: 0,
 	openDirect: (peer, on = directory) =>
-		projection.set({ navigationTarget: peer == null ? null : { kind: "direct", directory: on, peer } }),
+		projection.set({
+			opening: new Map(peer == null ? [] : [[null, { target: { kind: "direct", directory: on, peer } }]]),
+		}),
 	stopped: 0,
 };
 // The operations links read what they are given through the Rust application.

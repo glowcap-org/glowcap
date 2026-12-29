@@ -69,7 +69,7 @@ function fixture(room: Partial<RoomIntent> = {}, operator = true) {
 		pending: [],
 		pendingOperations: [],
 		recoverable: [],
-		openings: fakeHandle<ManagedOpenings>({ destination: null }),
+		openings: fakeHandle<ManagedOpenings>({ underWay: new Map() }),
 		navigation: fakeHandle<ManagedNavigation>({}),
 		drafts: fakeHandle<ManagedDrafts>({
 			value: (_id: string, text: string) => text,
