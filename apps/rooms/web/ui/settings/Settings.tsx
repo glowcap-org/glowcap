@@ -46,8 +46,7 @@ interface SettingsProps {
 	dir: DirView | null;
 	/** Which operations capabilities this tab holds, which draws the Operations control in the head. */
 	opsHeld: OpsHeld;
-	/** Whether the selected archive keeps message history. The Capabilities switch
-	 * draws it and `session.setKeepHistory` flips it. */
+	/** Whether the selected archive keeps message history. */
 	keepHistory: boolean;
 	/** Where member-owned history is written. */
 	archiveTarget: ArchiveTargetView;
@@ -81,15 +80,9 @@ export const Settings = memo(function Settings(
 });
 
 function SettingsDialog(
-	{ open, retain, onExited, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }:
-		& Omit<
-			SettingsProps,
-			"retain"
-		>
-		& {
-			retain?: boolean;
-			onExited: () => void;
-		},
+	{ open, retain, onExited, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }: SettingsProps & {
+		onExited: () => void;
+	},
 ) {
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();
@@ -116,9 +109,9 @@ function SettingsDialog(
 			panelId: "connectionPanel",
 		},
 	];
-	const [pane, setPane] = useState<RoomsSettingsTab>(
-		tabs.some((candidate) => candidate.id === tab) ? tab : "session",
-	);
+	const [chosen, setPane] = useState(tab);
+	// Holdings leaves the bar with the permission it needs, even while it shows.
+	const pane = tabs.some((candidate) => candidate.id === chosen) ? chosen : "session";
 	const [dm, setDm] = useState<DmMode>(savedDm);
 	const serverGate = useServerGate();
 	// One choice runs at a time whichever control asks: a second press, even in
@@ -246,7 +239,7 @@ function SettingsDialog(
 							</ErrorBoundary>
 						</div>
 					)}
-					{pane === "holdings" && canAdminister && (
+					{pane === "holdings" && (
 						<div
 							id="holdingsPanel"
 							role="tabpanel"

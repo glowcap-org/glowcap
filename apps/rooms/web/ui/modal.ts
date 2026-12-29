@@ -30,6 +30,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { noSubscription } from "./hooks.ts";
 
 interface ModalCoordinator {
 	readonly nextOpener: RefObject<HTMLElement | null>;
@@ -130,12 +131,10 @@ export function useTopModalLayer(): HTMLDialogElement | null {
 	return useSyncExternalStore(coordinator.subscribe, coordinator.top, () => null);
 }
 
-const unchanging = () => () => {};
-
 /** The end of the document, where a card drawn over the page is placed, or
  * null in a render with no document, which draws the card in place. */
 export function usePageEnd(): HTMLElement | null {
-	return useSyncExternalStore(unchanging, () => document.body, () => null);
+	return useSyncExternalStore(noSubscription, () => document.body, () => null);
 }
 
 /** What a card last held, which it goes on showing while it closes. */

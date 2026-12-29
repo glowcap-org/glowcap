@@ -126,7 +126,7 @@ export function Composer(
 	const draftId = conv?.type === "room" || (conv?.type === "dm" && thread == null)
 		? draftKey(conv.persistId, thread)
 		: null;
-	const sendKey = `send:${conv == null ? "" : draftKey(conv.key, thread)}`;
+	const sendKey = `send:${draftSlot ?? ""}`;
 	const backOut = () => session.resumeDraft(thread);
 	// A failure to keep the reader's own draft waits until that is what shows.
 	const syncFailure = useDraftFailure(draftId);
@@ -157,7 +157,7 @@ export function Composer(
 	// in which the selection points past the end: out of range, Enter read an
 	// absent candidate and the key did nothing at all.
 	const pick = Math.min(picked, candidates.length - 1);
-	// A new token, a new list: reset the pick and forget the dismissal.
+	// A new token, a new list: reset the pick.
 	const triggerId = trigger === null ? null : `${trigger.kind}:${trigger.start}`;
 	useEffect(() => {
 		dispatch({ kind: "token", id: triggerId });
@@ -279,9 +279,7 @@ export function Composer(
 				? composerMessageDirectly(conv.id)
 				: conv.type === "room"
 				? composerMessageRoom(roomCalled(conv.id, conv.held))
-				: conv.type === "directory"
-				? composerCommandLike
-				: composerMessage)
+				: composerCommandLike)
 			: composerMessage);
 	// A placeholder names the addressee, and only while there is one to name. Why
 	// the field is unavailable is said once, on the line under it, which is where

@@ -362,7 +362,7 @@ function MemberDialog(
 									onClick={() =>
 										leaveCard(() => {
 											browser.aboutMember(null);
-											browser.manageBridgeIdentity();
+											browser.aboutConversation("bridge");
 										})}
 								>
 									{memberManageBridgeIdentity(view.bridgeBadge ?? "bridge")}

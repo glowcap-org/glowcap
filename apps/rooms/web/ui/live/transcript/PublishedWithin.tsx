@@ -5,7 +5,7 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/application_data.t
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
 import { type Item, NO_HISTORY } from "../../conversation.ts";
-import { useRoomsState } from "../../hooks.ts";
+import { noSubscription, useRoomsState } from "../../hooks.ts";
 import { type ConversationPublications, ConversationSettingsContext } from "../../panes/conversation_settings.ts";
 import { useFollowed, useManagedSessionOrNull } from "../../session/managed/context.tsx";
 import { conversationById } from "../../session/managed/conversation_lookup.ts";
@@ -30,8 +30,6 @@ export interface PublishedSelection {
 	readonly route: PublishedRoute;
 }
 
-const noSubscribe = () => () => {};
-
 export function usePublishedRoute(conversation: string): PublishedRoute | null {
 	const session = useManagedSessionOrNull();
 	const conv = useRoomsState((state) => state.convs.get(conversation));
@@ -48,7 +46,7 @@ export function usePublishedRoute(conversation: string): PublishedRoute | null {
 		}
 		return JSON.stringify([generation, conv.persistId, row.access, row.inbox, row.source]);
 	};
-	const key = useSyncExternalStore(session?.subscribe ?? noSubscribe, keyOfRoute, keyOfRoute);
+	const key = useSyncExternalStore(session?.subscribe ?? noSubscription, keyOfRoute, keyOfRoute);
 	return session == null || key == null ? null : { session, key };
 }
 

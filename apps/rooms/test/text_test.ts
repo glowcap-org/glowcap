@@ -10,8 +10,8 @@ import {
 	dmPath,
 	footState,
 	lineCapSaid,
-	tooLong,
 } from "../web/ui/text.ts";
+import { tooLong } from "../lib/text/directory.ts";
 import { peeringSourcesOf } from "../web/ui/ops/peering_sources.ts";
 import { composerLineRefusal } from "../web/ui/composer/send.ts";
 import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";

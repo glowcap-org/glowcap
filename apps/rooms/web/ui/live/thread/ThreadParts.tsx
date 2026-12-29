@@ -13,13 +13,12 @@ import type { Thread, ThreadContext } from "../../../../lib/live/thread.ts";
 import { QUESTION } from "../../../../lib/live/transcript.ts";
 import {
 	liveContextMeasures,
-	liveContextShort,
 	liveContextUsed,
 	liveProgressWords,
 	liveSessionTitle,
 	liveThreadStatusWords,
 } from "../../../../lib/text/live.ts";
-import { liveAnswerOpen, liveContextTokens } from "../../../../lib/text/live_opened.ts";
+import { liveAnswerOpen } from "../../../../lib/text/live_opened.ts";
 import { Button } from "../../Button.tsx";
 import { useConversationPosting } from "../posting.ts";
 import { Icon } from "../../icons.tsx";
@@ -76,11 +75,11 @@ export function ThreadChip({ value }: LiveDrawn<Thread>) {
  * shows the figure alone, as a chip does, while a screen reader still reads
  * them (`live-thread.css`). */
 function ContextUse({ context }: { context: ThreadContext | null }) {
-	const percent = context == null ? null : contextPercent(context);
-	if (context == null || percent == null) return null;
+	const figure = contextFigure(context);
+	if (figure == null) return null;
 	return (
-		<span className="live-context" title={liveContextTokens(context.used, context.size)}>
-			{liveContextShort(percent)}
+		<span className="live-context" title={figure.title}>
+			{figure.figure}
 			<span className="live-context-words">{liveContextMeasures}</span>
 		</span>
 	);

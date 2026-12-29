@@ -9,7 +9,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
 import { browserDoors, directoryId } from "../../application.ts";
-import { actionRefusal } from "../../async_action.ts";
+import { outcome } from "./outcome.ts";
 import { dirAddress } from "../../page_bootstrap.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { relayAway } from "../../store/projection.ts";
@@ -420,9 +420,9 @@ export function createManagedController(
 			session.openings.dismiss(row.key);
 			return answered(run("leaveConversation", row.persistId));
 		},
-		releaseNick: (id) => actionRefusal(() => run("chooseDirectoryNickname", id, "", "exact").then(() => "")),
+		releaseNick: (id) => outcome(() => run("chooseDirectoryNickname", id, "", "exact")),
 		chooseHomeDirectory: (id) =>
-			actionRefusal(async () => {
+			outcome(async () => {
 				const route = served()?.directory;
 				const held = session.current?.intent.directories.some((row) => row.id === id);
 				// The served directory can be chosen before this session holds it, and
@@ -430,7 +430,6 @@ export function createManagedController(
 				if (id != null && !held && route != null && directoryId(route) === id) {
 					await session.actions.directory(id, route, { kind: "exact", name: "" }, true);
 				} else await run("chooseHomeDirectory", id ?? "");
-				return "";
 			}),
 		dirAddress: dirAddressOf,
 		directoryId,

@@ -9,7 +9,7 @@
 // What the session says that the main chat does not is here: where each turn
 // was asked (`origin.tsx`), what its lines say before anything asked it, and
 // where to ask again once it ended.
-import { type DragEvent, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Thread } from "../../../../lib/live/thread.ts";
 import { logSettingToggled } from "../../../../lib/text/log.ts";
 import { listedCommands } from "./commands.ts";
@@ -25,6 +25,7 @@ import {
 } from "../../../../lib/text/live_opened.ts";
 import { CAUGHT_UP, type Item, NO_HISTORY } from "../../conversation.ts";
 import { draftKey } from "../../store.ts";
+import { carriesFiles } from "../../composer/files.ts";
 import { useRoomsBrowser } from "../../controller/browser.ts";
 import { useRoomsState } from "../../hooks.ts";
 import { roomCalled } from "../../text.ts";
@@ -178,11 +179,6 @@ function useComposing(value: Thread) {
 	if (conv == null || settings == null || value.status !== "open" || conv.type === "directory") return null;
 	if (conv.type === "room" && value.word == null) return null;
 	return { conv, settings, thread: conv.type === "room" ? value.word ?? undefined : undefined };
-}
-
-/** Whether a drag carries files, as the conversation's column asks. */
-function carriesFiles(event: DragEvent): boolean {
-	return event.dataTransfer.types.includes("Files");
 }
 
 /** The conversation's composer, posting into the session's thread in a room

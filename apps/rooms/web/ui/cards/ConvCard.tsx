@@ -31,6 +31,23 @@ import { GoesWithPage, useCommitments } from "../commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
 import { ModalCard } from "../ModalCard.tsx";
 
+/** What the card is given about its conversation, and what the reader asked of it. */
+interface ConversationCard {
+	canInteract: boolean;
+	archiveShares: readonly ArchiveShareView[];
+	dir: DirView | null;
+	homeDirectory: DirId | null;
+	mark: string | undefined;
+	standing: string;
+	follows: string;
+	online: boolean;
+	open: boolean;
+	initialPane: "about" | "bridge" | "capabilities";
+	request: number;
+	administeredBridge: AdministeredBridge | null;
+	askingLeave: boolean;
+}
+
 export const ConvCard = memo(function ConvCard(
 	{
 		canInteract,
@@ -49,22 +66,9 @@ export const ConvCard = memo(function ConvCard(
 		retain = false,
 		askingLeave,
 		onLayer,
-	}: {
-		canInteract: boolean;
+	}: ConversationCard & {
 		conv: SessionConv | null;
-		archiveShares: readonly ArchiveShareView[];
-		dir: DirView | null;
-		homeDirectory: DirId | null;
-		mark: string | undefined;
-		standing: string;
-		follows: string;
-		online: boolean;
-		open: boolean;
-		initialPane: "about" | "bridge" | "capabilities";
-		request: number;
-		administeredBridge: AdministeredBridge | null;
 		retain?: boolean;
-		askingLeave: boolean;
 		onLayer: (held: boolean) => void;
 	},
 ) {
@@ -144,26 +148,13 @@ function ConvDialog(
 		askingLeave,
 		load,
 		again,
-	}: {
+	}: ConversationCard & {
 		load: BodyLoad;
 		again: () => void;
-		open: boolean;
 		retain: boolean;
 		onExited: () => void;
 		conv: SessionConv;
-		archiveShares: readonly ArchiveShareView[];
-		dir: DirView | null;
-		homeDirectory: DirId | null;
-		mark: string | undefined;
-		standing: string;
-		follows: string;
-		online: boolean;
 		away: string | null;
-		initialPane: "about" | "bridge" | "capabilities";
-		request: number;
-		administeredBridge: AdministeredBridge | null;
-		canInteract: boolean;
-		askingLeave: boolean;
 	},
 ) {
 	const browser = useRoomsBrowser();

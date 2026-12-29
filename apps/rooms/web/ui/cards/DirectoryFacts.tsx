@@ -1,9 +1,5 @@
-// What a directory says about itself, wherever it is being asked.
-//
-// The rail's caption under a room, and Settings' button for the directory that
-// served this page, both open the same card. That split only works if the card
-// is the one authority for the three answers a locator raises and a name cannot
-// settle.
+// What a directory says about itself: the three answers a locator raises and a
+// name cannot settle.
 //
 // The third one is the one people are surprised by. A name here is granted by
 // the directory for the length of a connection and taken back when it ends, so
@@ -14,7 +10,6 @@ import { useManagedSession } from "../session/managed/context.tsx";
 import { dirConnection, directoryDmBlocked } from "../text.ts";
 import {
 	directoryConnection,
-	directoryGrantedNameNote,
 	directoryNameNotGranted,
 	directoryNoNameYet,
 	directoryReachable,
@@ -66,7 +61,7 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 					    saying. A row on this directory carries the phase, because a
 					    narrow caption line has room for that beside the name it also
 					    has to carry. The sentence is the half that needs a surface of
-					    its own, and this is the surface that caption opens.
+					    its own.
 
 					    It is said at every phase, because the net layer writes these
 					    for a healthy session too, reaching a locator or entering a
@@ -91,11 +86,4 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 			<dd>{rooms === 0 ? directoryRoomsNone : directoryRoomsCount(rooms)}</dd>
 		</dl>
 	);
-}
-
-/** Said wherever a granted name is shown, so the one thing about directories
- * that surprises people is not explained twice in two wordings that can drift
- * apart. */
-export function GrantedNameNote() {
-	return <p className="hint guidance">{directoryGrantedNameNote}</p>;
 }

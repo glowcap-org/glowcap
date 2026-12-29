@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { noSubscription, useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { noteTrouble } from "../store.ts";
 import { managedSessionText as managedText } from "../../../lib/text/managed_session.ts";
 import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
@@ -19,8 +19,6 @@ import {
 	updateDirectRecovery,
 } from "./direct_recovery.ts";
 
-const noSubscribe = () => () => {};
-
 export function useDirectSession(conversation: string | undefined): {
 	route: string;
 	generation: number;
@@ -33,7 +31,7 @@ export function useDirectSession(conversation: string | undefined): {
 	const visible = useRoomsState((state) => state.visible);
 	const projection = useRoomsProjection();
 	const snapshot = useMemo(() => observeDirectRoute(managed, conversation), [managed, conversation]);
-	const route = useSyncExternalStore(managed?.subscribe ?? noSubscribe, snapshot, snapshot);
+	const route = useSyncExternalStore(managed?.subscribe ?? noSubscription, snapshot, snapshot);
 	const [read, setRead] = useState<{ route: DirectRoute; link: string | null }>();
 	const [continued, setContinued] = useState<DirectRecoveryView>();
 	useLayoutEffect(() => {

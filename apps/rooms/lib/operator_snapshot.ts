@@ -5,34 +5,21 @@ import { nonnegativeSafeInteger } from "./schema.ts";
 import type { OperatorCategory } from "./operator_vocabulary.ts";
 import {
 	operatorCursor,
-	type OperatorLinkRow,
 	OperatorLinkRowSchema,
 	type OperatorPage,
 	type OperatorPageOf,
-	type OperatorReferenceRow,
 	OperatorReferenceRowSchema,
-	type OperatorRegistrationRow,
 	OperatorRegistrationRowSchema,
-	type OperatorRoomRow,
 	OperatorRoomRowSchema,
-	type OperatorSessionRow,
+	type OperatorRowsByCategory,
 	OperatorSessionRowSchema,
-	type OperatorTroubleRow,
 	OperatorTroubleRowSchema,
-	type StewardshipRow,
 	StewardshipRowSchema,
 } from "./operator_rows.ts";
 const MAX_OPERATOR_SNAPSHOT_CHARS = 512 * 1024;
 
-export interface OperatorSnapshot {
+export interface OperatorSnapshot extends OperatorRowsByCategory {
 	revision: bigint;
-	stewardships: StewardshipRow[];
-	links: OperatorLinkRow[];
-	registrations: OperatorRegistrationRow[];
-	sessions: OperatorSessionRow[];
-	rooms: OperatorRoomRow[];
-	references: OperatorReferenceRow[];
-	trouble: OperatorTroubleRow[];
 	next: Record<OperatorCategory, string | null>;
 	/** Every row each category holds that matches the search in force, whether
 	 * or not it was sent. The page's counts and its bulk acts speak from this,

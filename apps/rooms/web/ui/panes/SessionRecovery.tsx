@@ -173,10 +173,6 @@ export function SessionRecoveryModal(
 			ref={dialog}
 			className="modal"
 			aria-labelledby="sessionRecoveryTitle"
-			onCancel={(event) => {
-				event.preventDefault();
-				onClose();
-			}}
 		>
 			<ModalCard className="session-recovery-modal">
 				<div className="modal-body">

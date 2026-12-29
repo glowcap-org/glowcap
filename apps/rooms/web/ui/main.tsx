@@ -423,8 +423,8 @@ async function showEstablishedPage(
 		files.close();
 		await history.close();
 	});
-	const { EstablishedSession, bindEstablishedRouting } = await establishedUi;
-	bindEstablishedRouting(page);
+	const { EstablishedSession, bindRoomsRouting } = await establishedUi;
+	bindRoomsRouting(page);
 	root.render(
 		<StrictMode>
 			<PageSurface established>

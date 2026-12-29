@@ -65,7 +65,7 @@ const UNREAD_RULE_MS = 1500;
  * dialog is still held, animating out, after its content closed, and the
  * block rule below refuses Settings while any layer stands instead of it. */
 type ShellLayer = "help" | "dir" | "conv" | "member";
-type ShellLayerAction = { kind: "held"; layer: ShellLayer; held: boolean };
+type ShellLayerAction = { layer: ShellLayer; held: boolean };
 type ShellLayerState = Readonly<Record<ShellLayer, boolean>>;
 const noLayerHeld: ShellLayerState = { help: false, dir: false, conv: false, member: false };
 
@@ -257,10 +257,10 @@ export function App() {
 	}, [mobile, state.listScreen]);
 
 	const [layersHeld, dispatchLayer] = useReducer(shellLayerReducer, noLayerHeld);
-	const onHelpLayer = useCallback((held: boolean) => dispatchLayer({ kind: "held", layer: "help", held }), []);
-	const onDirLayer = useCallback((held: boolean) => dispatchLayer({ kind: "held", layer: "dir", held }), []);
-	const onMemberLayer = useCallback((held: boolean) => dispatchLayer({ kind: "held", layer: "member", held }), []);
-	const onConvLayer = useCallback((held: boolean) => dispatchLayer({ kind: "held", layer: "conv", held }), []);
+	const onHelpLayer = useCallback((held: boolean) => dispatchLayer({ layer: "help", held }), []);
+	const onDirLayer = useCallback((held: boolean) => dispatchLayer({ layer: "dir", held }), []);
+	const onMemberLayer = useCallback((held: boolean) => dispatchLayer({ layer: "member", held }), []);
+	const onConvLayer = useCallback((held: boolean) => dispatchLayer({ layer: "conv", held }), []);
 	// A layer that stands *instead of* Settings blocks it in the same commit
 	// that opens it, and the held state keeps it blocked while that layer
 	// animates out. Waiting for a child layout effect alone briefly leaves two
@@ -330,9 +330,6 @@ export function App() {
 		[joining, state.dirs, directoryContext, session],
 	);
 
-	// Leave persists `none` and reloads. That write can notify this tree before
-	// the document unloads. Every hook above has already run, so drawing nothing
-	// is not a crash card and not a change in hook order. The cover is already up.
 	const target = state.opening.get(null)?.target;
 	const openingHere = conv?.type === "dm" && (state.opening.has(conv.key) ||
 		target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
@@ -342,6 +339,9 @@ export function App() {
 		PRESENTATION.connection,
 		conv?.key,
 	);
+	// Leave persists `none` and reloads. That write can notify this tree before
+	// the document unloads. Every hook above has already run, so drawing nothing
+	// is not a crash card and not a change in hook order. The cover is already up.
 	if (controller.kind === "none") return null;
 	const permissions = state.managedAccess.status === "active"
 		? state.managedAccess.effective?.permissions

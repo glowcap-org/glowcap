@@ -444,7 +444,7 @@ export class ManagedEffects {
 			request,
 			link,
 			undefined,
-			(error) => record.lifecycle.orphan(error),
+			() => record.lifecycle.orphan(),
 		);
 		record.operation = pending;
 		record.lifecycle.phase = "admitting";
@@ -612,7 +612,7 @@ export class ManagedEffects {
 				recovered,
 				link,
 				status,
-				(error) => record.lifecycle.orphan(error),
+				() => record.lifecycle.orphan(),
 			);
 			record.operation = pending;
 			retained = true;

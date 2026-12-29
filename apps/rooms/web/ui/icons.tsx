@@ -187,8 +187,6 @@ export const paths = {
 			<path d="M8 12h8" />
 		</>
 	),
-	// Settings: three sliders. A cog at this size reads as a blob; this stays
-	// a control glyph next to the sun and the bell.
 	// A directory, drawn as the two stacked bars of a rack. At the size the rail
 	// uses it (under a room's sigil, a third of the height of the name beside it)
 	// anything with an interior detail closes up, so this has none: two bars and
@@ -243,6 +241,8 @@ export const paths = {
 			<path d="M14.8 14.8 20 20" />
 		</>
 	),
+	// Settings: three sliders. A cog at this size reads as a blob; this stays
+	// a control glyph next to the sun and the bell.
 	gear: (
 		<>
 			<path d="M4 7h16M4 12h16M4 17h16" />

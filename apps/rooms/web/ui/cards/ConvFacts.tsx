@@ -5,8 +5,7 @@
 // reaches it, and the facts a reader would open the title to check. The
 // directory's name is the door to that directory's conversation. A room shows
 // its held room link below the facts, and a directory shows its address.
-// Durable authority for either kind remains visible in the separate
-// Capabilities tab.
+// Durable authority for either kind remains visible in the separate Links tab.
 
 import { useLeavePage } from "../commitment.tsx";
 import { TextLine } from "../TextLine.tsx";

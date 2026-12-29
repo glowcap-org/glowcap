@@ -21,12 +21,10 @@ import {
 	operatorIssueManager,
 	operatorIssueModerator,
 	operatorIssuing,
-	operatorManagerHeldHint,
 	operatorManagerLinkTitle,
 	operatorManagerNoneHint,
 	operatorManagerRevoke,
 	operatorManagerRevokeEffect,
-	operatorModeratorHeldHint,
 	operatorModeratorLinkTitle,
 	operatorModeratorNoneHint,
 	operatorModeratorRevoke,
@@ -36,6 +34,7 @@ import {
 	operatorRoomLinksLead,
 	operatorRoomNamed,
 } from "../../../lib/text/operator.ts";
+import { managerLinkPower, moderatorLinkPower } from "../../../lib/text/room_authority.ts";
 import { roomAuthorityToken } from "../application.ts";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
@@ -74,7 +73,7 @@ export function OperatorRoomLinksCard(
 			kind: "manager",
 			title: operatorManagerLinkTitle,
 			link: row.managerLink,
-			held: operatorManagerHeldHint,
+			held: managerLinkPower,
 			none: operatorManagerNoneHint,
 			issue: operatorIssueManager,
 			copy: operatorCopyManager(title),
@@ -86,7 +85,7 @@ export function OperatorRoomLinksCard(
 			kind: "moderator",
 			title: operatorModeratorLinkTitle,
 			link: row.stewardLink,
-			held: operatorModeratorHeldHint,
+			held: moderatorLinkPower,
 			none: operatorModeratorNoneHint,
 			issue: operatorIssueModerator,
 			copy: operatorCopyModerator(title),

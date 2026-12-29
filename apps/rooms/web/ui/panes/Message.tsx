@@ -1,12 +1,12 @@
-import { messageEditing, messageWithdrawing } from "../../../lib/text/controls.ts";
-import { PRESENTATION, useProgress } from "../presentation.ts";
-// One stack of messages from one speaker, and the small toolbar that hangs off
-// it. Consecutive lines from the same person inside a few minutes share a row:
-// one avatar, one name, one timestamp, and a bubble each.
+// One stack of messages from one speaker. Consecutive lines from the same
+// person inside a few minutes share a row: one avatar, one name, one timestamp,
+// and a bubble each. Each line carries its own menu.
 //
 // The row is memoised on the group it was given, so a message arriving in a busy
 // room repaints the newest row and leaves the rest of the log alone.
 
+import { messageEditing, messageWithdrawing } from "../../../lib/text/controls.ts";
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { Fragment, memo, type ReactNode, useMemo, useState } from "react";
 import { messageRetry, messageSendAgain } from "../../../lib/text/controls.ts";
 import { sendsAgain } from "../session/managed/send_again.ts";
@@ -264,12 +264,6 @@ function Bubble(
 		(changing ? " changing" : "");
 	return (
 		<div className={className} data-chat-line={item.id} title={sending ? messageSendingLong : undefined}>
-			{
-				/* On your own lines, and on the line rather than on the group: a group
-			    is however many things you said close together, and changing one of
-			    them is about that one. The bar the group carries acts on all of
-			    them, which is right for copying and wrong for this. */
-			}
 			{
 				/* Taken back, and still here. A line that vanished would leave every
 			    reply to it reading as a non-sequitur, and would quietly rewrite what

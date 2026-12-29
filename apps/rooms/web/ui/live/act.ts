@@ -70,16 +70,10 @@ export function askedBy(askers: readonly string[] | undefined, place: LivePlace 
 	return place.seatAuthor != null && (askers?.includes(place.seatAuthor) ?? false);
 }
 
-/** Whether the reader at `place` asked the turn `transcript` records. */
+/** Whether the reader at `place` asked the turn `transcript` records. The head
+ * carries the turn's askers even in a brief copy. */
 export function askedTurn(transcript: Transcript, place: LivePlace | null): boolean {
 	return askedBy(transcript.head.room_askers, place);
-}
-
-/** The head carries the turn's askers even in a brief copy. */
-export function useAsked(transcript: Transcript, enabled: boolean): boolean {
-	const place = useLivePlace();
-	const available = useContext(ActAvailable);
-	return available && enabled && askedTurn(transcript, place);
 }
 
 /** The press that posts `verb` on the view's object as an act, with the body
@@ -135,9 +129,7 @@ export function useAct(
 			target.current = null;
 			return;
 		}
-		if (verb !== "set" || current.current != null) {
-			return await waitForActConfirmation(signal, verb, confirmation?.ms, confirmation?.message);
-		}
+		return await waitForActConfirmation(signal, verb, confirmation?.ms, confirmation?.message);
 	});
 	// The turn stopping withdraws its control. A change of target also ends the
 	// old wait while the view remains mounted. An answer waits on through a break

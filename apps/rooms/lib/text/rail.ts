@@ -10,9 +10,8 @@ export function railCreateOrOpenIn(where: string): string {
 	return `Create or open a room in ${where}`;
 }
 export const railRoomNameNoun = "room name";
-export const railRoomNamePlaceholder = "room name";
-export function railChangeDirectory(noun: string, where: string): string {
-	return `Change directory. This ${noun} is going in ${where}`;
+export function railChangeDirectory(where: string): string {
+	return `Change directory. This room is going in ${where}`;
 }
 export const railReachingDirectory = "Reaching a directory…";
 export const railRoomsAppearHere = "Rooms you join appear here.";

@@ -104,7 +104,7 @@ export type OperatorRoomKind = OperatorRoomRow["kind"];
 export type OperatorTroubleRow = z.infer<typeof OperatorTroubleRowSchema>;
 
 /** The rows each category's page carries. */
-interface OperatorRowsByCategory {
+export interface OperatorRowsByCategory {
 	stewardships: StewardshipRow[];
 	links: OperatorLinkRow[];
 	registrations: OperatorRegistrationRow[];

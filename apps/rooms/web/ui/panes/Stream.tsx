@@ -1,7 +1,6 @@
 // The conversation column: the log, the join card, the jump-to-latest button,
 // and the composer.
 
-import type React from "react";
 import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +25,7 @@ import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../motion.ts";
 import { type Left, useEndScroll } from "../end_scroll.ts";
+import { carriesFiles } from "../composer/files.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { LogRowContext, useRowTravel } from "./log_row.ts";
@@ -215,7 +215,6 @@ export function Stream(
 	// the same admission the picker uses, which says why in the log.
 	const dropEnabled = composerEnabled && conv?.type !== "directory";
 	const dropInvited = dropEnabled && conversationTakesFiles(conv);
-	const carriesFiles = (e: React.DragEvent): boolean => [...e.dataTransfer.types].includes("Files");
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
 	return (

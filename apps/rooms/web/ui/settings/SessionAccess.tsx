@@ -2,8 +2,8 @@
 // the doors it opens. Issuing access, holding a pasted control, and managing
 // one control each take a card of their own.
 import { managedAccessText as text, permissionLine } from "../../../lib/text/managed_access.ts";
-import { useState, useSyncExternalStore } from "react";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { useState } from "react";
+import { useManagedSession, useSessionManagement } from "../session/managed/context.tsx";
 import { described, type HeldControl, knownStatus, OWN_CONTROL, saved } from "../session/managed/held_control.ts";
 import { controlName, knownPermissions } from "./control_facts.ts";
 import { rowOffers } from "../session/managed/access_row.ts";
@@ -40,8 +40,7 @@ const rowSaid = (control: HeldControl): string | null =>
 type RowGesture = "reachAgain" | "save" | "forget";
 
 export function SessionAccessModal({ open, onClose }: { open: boolean; onClose(): void }) {
-	const { management } = useManagedSession();
-	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
+	const management = useSessionManagement();
 	/** The last gesture pressed, and the row it was pressed on. */
 	const [acting, setActing] = useState<{ id: string; gesture: RowGesture } | null>(null);
 	// Each row's last refused press, which its row shows by the rule

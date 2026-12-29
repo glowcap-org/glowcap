@@ -263,7 +263,7 @@ Deno.test("every member's settings stay open in the session's view, and a change
 			acts.push(asked);
 			return Promise.resolve();
 		},
-	});
+	}, () => acts.length > 0);
 	assert(press != null, "a member may change a setting");
 	await press.run('{"id":"model","value":"sonnet"}');
 	assertEquals(acts, [[room.key, act("set", '{"id":"model","value":"sonnet"}'), WORD]]);

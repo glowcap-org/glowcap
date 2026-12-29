@@ -12,6 +12,13 @@ export function useManagedSession(): ManagedRoomsSession {
 	return session;
 }
 
+/** The session's management of issued access, drawn again as it changes. */
+export function useSessionManagement(): ManagedRoomsSession["management"] {
+	const { management } = useManagedSession();
+	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
+	return management;
+}
+
 /** The managed workspace, or null on a page outside it. */
 export function useManagedSessionOrNull(): ManagedRoomsSession | null {
 	return useContext(Context);

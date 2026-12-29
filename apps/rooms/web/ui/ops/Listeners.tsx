@@ -58,9 +58,6 @@ function knobStartValue(kind: string, hint: string): string {
 }
 
 export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null }) {
-	// The modal draws one pane per held capability, so an unheld pane is never
-	// asked for; a race with a reconnect's drop draws nothing for the
-	// one render before the modal follows.
 	if (rows === null) return null;
 	return (
 		<div className="ops-pane" ref={standingParts}>

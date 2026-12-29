@@ -100,7 +100,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="Buttons"
-				note="Three boxed variants at two sizes. The commitment is amber, the commitment that takes something away is red, and the quiet way out is teal. Normal is the in-row height, large the field height. A wait keeps saying what it is doing and is not a second press. The × beside it stops that wait, the same mark that stops a file send."
+				note="Three boxed variants at three sizes. The commitment is amber, the commitment that takes something away is red, and the quiet way out is teal. Small is the height of the small icon button, normal the in-row height, large the field height. A wait keeps saying what it is doing and is not a second press. The × beside it stops that wait, the same mark that stops a file send."
 			>
 				<Row>
 					<Button>Save</Button>

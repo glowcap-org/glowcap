@@ -491,9 +491,6 @@ export class ManagedProjection {
 		const projection = this.#page.projection;
 		const conversation = store.convByPersistId(projection, event.target.id);
 		if (conversation == null) return;
-		if (notice.kind === "ready" && conversation.type === "dm") {
-			return;
-		}
 		if (notice.kind === "ended") {
 			this.#lines.endPresenceMoment(conversation.key);
 			// A room an operator removed says why after its failure code. The page

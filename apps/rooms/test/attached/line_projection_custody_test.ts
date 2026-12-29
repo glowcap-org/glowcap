@@ -7,9 +7,8 @@ import type { PresentedLine } from "../../web/ui/session/line_projection.ts";
 type RoomsSessionLineEvent = PresentedLine<Attachment>;
 import type { FileSources } from "../../web/ui/session/attached_files.ts";
 
-const { AttachedSessionFiles, EARLIER_CONNECTION_BYTES_UNAVAILABLE } = await import(
-	"../../web/ui/session/attached_files.ts"
-);
+const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
+const { earlierConnectionBytesUnavailable } = await import("../../lib/text/attached.ts");
 const { AttachedLineProjection } = await import("../../web/ui/session/line_projection.ts");
 const { dirId } = await import("../../web/ui/directory.ts");
 const { reconcileAttachedHistory } = await import("../../web/ui/session/history_reconciliation.ts");
@@ -201,7 +200,7 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 	);
 	assertEquals(
 		late?.kind === "chat" ? [late.attachments?.[0]?.lost, late.attachments?.[0]?.error] : null,
-		[true, EARLIER_CONNECTION_BYTES_UNAVAILABLE],
+		[true, earlierConnectionBytesUnavailable],
 		"a late event resurrected file authority from a disconnected directory",
 	);
 	assertEquals(released.at(-1), "late.txt");

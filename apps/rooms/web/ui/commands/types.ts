@@ -6,7 +6,7 @@ import type { MemberProfile } from "../../../lib/room/presence.ts";
 import type { Theme } from "../../../lib/view_state.ts";
 import type { Conv } from "../conversation.ts";
 
-/** Where a command's authority comes from. See the header. */
+/** Where a command's authority comes from. See `commands.ts`. */
 type CommandKind = "tab" | "line" | "granted";
 
 /** One directory this tab holds, as a command sees it.

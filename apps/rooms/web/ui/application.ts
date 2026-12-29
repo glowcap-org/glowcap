@@ -133,7 +133,8 @@ export function roomAuthorityToken(sturdyref: string): string {
 	return applicationModule().roomAuthorityToken(sturdyref);
 }
 
-type RustNicknameAvailability =
+/** What the live evidence can prove about one requested name. */
+export type NicknameAvailability =
 	| { readonly kind: "unknown" }
 	| { readonly kind: "available" }
 	| { readonly kind: "taken"; readonly source: "directory" | "room"; readonly suggestion: string };
@@ -157,7 +158,7 @@ export function nicknameAvailability(
 	own: OwnNick | null,
 	directory: readonly string[] | null,
 	room: readonly string[] | null,
-): RustNicknameAvailability {
+): NicknameAvailability {
 	// wasm-bindgen types every JavaScript Array as mutable. Rust only iterates
 	// these arrays, so keep the caller's read-only contract without copying.
 	return applicationProjection(

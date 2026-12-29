@@ -6,7 +6,6 @@ import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
 import { completeResult } from "../../web/ui/session/managed/completion.ts";
-import { readDirectReceipt } from "../../web/ui/session/managed/direct_receipt.ts";
 import { CompletedLine } from "../../web/ui/session/managed/completed_line.ts";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
@@ -147,11 +146,6 @@ Deno.test("canonical bridge intent completes without acquiring conversation cust
 		await operation.close();
 		await session.close();
 	}
-});
-
-Deno.test("direct receipt validation borrows the acquired inbox receipt", () => {
-	const receipt = { inbox: "returned-route" };
-	assert(readDirectReceipt(receipt) === receipt, "validation must borrow the original receipt");
 });
 
 for (const receipt of [{}, { inbox: 1 }, { status: "pending" }]) {

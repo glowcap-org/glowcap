@@ -101,6 +101,8 @@ export const HISTORY: readonly Item[] = [
 ];
 
 export const settings: ConversationSettings = {
+	publications: null,
+	publishSessions: () => {},
 	canInteract: true,
 	nick: "ann",
 	liveRooms: new Map(),

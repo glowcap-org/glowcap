@@ -10,7 +10,7 @@
 // Settings covers, and retained receipts the notice does not count stay
 // reachable here, so the unfinished-changes list is offered while it has rows.
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { Button } from "../Button.tsx";
@@ -24,7 +24,7 @@ import { SessionDataModal } from "./SessionData.tsx";
 import { SessionMoves } from "./SessionMoves.tsx";
 import { SessionAccessModal } from "./SessionAccess.tsx";
 import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { useManagedSession, useSessionManagement } from "../session/managed/context.tsx";
 import { useProgress } from "../presentation.ts";
 import { useOpenChanges } from "../session/managed/open_changes.ts";
 import { HeldCard, useAccessDoor } from "./access_door.tsx";
@@ -72,8 +72,7 @@ export function SessionSettings(
 	// The list's own rows decide whether it is offered, and a read that failed
 	// is offered too, so the card can say what it could not read.
 	const session = useManagedSession();
-	const { management } = session;
-	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
+	const management = useSessionManagement();
 	// Everything this browser shares comes from its own access.
 	const own = management.held.find((control) => control.id === OWN_CONTROL && described(control));
 	const sharing = useAccessDoor();

@@ -304,7 +304,7 @@ export class ManagedRoomsSession {
 	/** Read the session for a press that has sent nothing yet. A read while
 	 * the link is being replaced waits for the new one as `request` does, and
 	 * ends with the link's refusal when none comes in time. Never after this
-	 * press has sent: use `AfterCommit`. */
+	 * press has sent: use `Committed`. */
 	async readBeforeSending(): Promise<WorkspaceSnapshot> {
 		if (this.#stopped) throw new LocalRefusal("session-closed");
 		await this.#port.ready("session-unread");

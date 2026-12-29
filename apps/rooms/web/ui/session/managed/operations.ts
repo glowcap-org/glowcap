@@ -19,6 +19,7 @@ import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedOperationsReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { operationCommand, operationHolding, operationSelection, retireConnection } from "./operations_selection.ts";
 import { mayHaveCommitted } from "./operation.ts";
+import { outcome } from "./outcome.ts";
 import { OPS_CATALOG } from "../../ops/catalog.ts";
 import { managedOpsBundle } from "./operations_bundle.ts";
 import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
@@ -100,14 +101,6 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		if (row == null) throw new LocalRefusal("operations-access-missing", { cause: cap });
 		return row;
 	}
-	const outcome = async (work: () => Promise<unknown>): Promise<string> => {
-		try {
-			await work();
-			return "";
-		} catch (error) {
-			return refusalText(error);
-		}
-	};
 	/** An answer applies only while its request is the newest for its
 	 * capability and the held selection has not moved while the read was in
 	 * flight. */
@@ -516,10 +509,8 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		loadMoreOperator: (category, onward) =>
 			outcome(() =>
 				operatorActivity.readInventory(async () => {
-					const shown = projection.get().operator;
-					if (
-						shown == null || shown.selection !== operationSelection(session.current?.intent, "operator")
-					) return;
+					const shown = visibleOperatorFilter();
+					if (shown == null) return;
 					await (await loadOperatorReader()).loadOperatorMore(shown, category, moreAsked, {
 						page: (state) => rawPage(state, category),
 						shown: () => projection.get().operator,

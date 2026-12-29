@@ -57,7 +57,6 @@ export function RoomModeration(
 	// The session takes one such change to a room at a time.
 	const [kicking, setKicking] = useState(false);
 	const canRemoveMembers = available && conv.grants.has("steward");
-	if (!canRemoveMembers && administeredBridge === null) return null;
 	const targets = membersToModerate(members, you);
 	return (
 		<div className="group" role="group" aria-label={roomModerationTitle}>

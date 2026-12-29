@@ -1,14 +1,15 @@
 // Present an attributed archive account without acquiring archive authority.
 import * as store from "../store.ts";
 import type { RoomsPageContext } from "../page.ts";
-import { type Item, keptLinks } from "../conversation.ts";
+import type { Item } from "../conversation.ts";
 import { filingOf } from "../../../lib/archive/record_filing.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts";
 import {
 	archivedAttachmentsMatch,
 	archivedAttachmentViews,
-	archivedLinksMatch,
-	archivedPreviewsMatch,
+	archivedWithdrawal,
+	archivedWords,
+	archivedWordsMatch,
 } from "../archive_content.ts";
 import { sharedArchiveDivider, sharedArchiveStanding } from "../../../lib/text/attached.ts";
 import type { AttachedSessionFiles, FileDescription, HeldFile } from "./attached_files.ts";
@@ -60,14 +61,7 @@ export function reconcileSharedArchive(
 				// never showed stays unshown.
 				if (current != null && current.withdrawn !== true) {
 					files?.release(current.attachments ?? []);
-					revisions.set(current.id, {
-						at: record.at,
-						text: "",
-						withdrawn: true,
-						previewUrls: undefined,
-						links: undefined,
-						attachments: undefined,
-					});
+					revisions.set(current.id, archivedWithdrawal(record));
 				}
 				continue;
 			}
@@ -76,13 +70,7 @@ export function reconcileSharedArchive(
 				continue;
 			}
 			const attachmentsChanged = !archivedAttachmentsMatch(current, record);
-			if (
-				current.text !== record.text || current.from !== record.from || current.at !== record.at ||
-				current.order !== record.order || (current.edited === true) !== (record.state === "edited") ||
-				!archivedPreviewsMatch(current.previewUrls, record.previewUrls) ||
-				!archivedLinksMatch(current.links, record.links) || attachmentsChanged ||
-				current.withdrawn === true
-			) {
+			if (attachmentsChanged || !archivedWordsMatch(current, record)) {
 				if (attachmentsChanged) files?.release(current.attachments ?? []);
 				const attachments = attachmentsChanged
 					? record.attachments.map((attachment, index) =>
@@ -92,14 +80,7 @@ export function reconcileSharedArchive(
 					)
 					: null;
 				revisions.set(current.id, {
-					from: record.from,
-					at: record.at,
-					order: record.order,
-					text: record.text,
-					edited: record.state === "edited",
-					withdrawn: false,
-					previewUrls: record.previewUrls.length === 0 ? undefined : record.previewUrls,
-					links: keptLinks(record.links),
+					...archivedWords(record),
 					...(attachments == null ? {} : { attachments: attachments.length === 0 ? undefined : attachments }),
 				});
 			}

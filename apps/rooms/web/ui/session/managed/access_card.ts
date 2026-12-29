@@ -8,7 +8,7 @@ import type { RoomsManagedControl } from "../../../../../../zig-out/wasm/rooms/r
 import { invariant } from "../../../../lib/invariant.ts";
 import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
 import { accessAnswers as text } from "../../../../lib/text/access_answers.ts";
-import type { ManagedAccess } from "./access.ts";
+import type { ManagedAccess, ShareRequest } from "./access.ts";
 import type { GrantView } from "./access_powers.ts";
 import { rowOffers, type RowOwner, rowShows } from "./access_row.ts";
 import { type EditIntent, type EditState, sentUnconfirmed } from "./edit_state.ts";
@@ -233,9 +233,6 @@ export function closeFinishes(issue: PendingIssue | null, busy: boolean): boolea
 	const step = issue == null ? null : shareStep(issue).kind;
 	return !busy && (step === "done" || step === "send");
 }
-/** What a share asks for besides its source, as `ManagedAccess.prepareIssue`
- * takes it. */
-type ShareRequest = Parameters<ManagedAccess["prepareIssue"]> extends [unknown, ...infer Terms] ? Terms : never;
 /** The Hold card's press, answered as `ManagedAccess.answerAlone` says: null
  * once the row is saved, the row's failure when it holds one, or the
  * refusal's words. */

@@ -39,6 +39,7 @@ import {
 	sessionMoveThis,
 	sessionMoveThisBrowser,
 } from "../../../lib/text/session_settings.ts";
+import { SESSION_ATTACH_GROUP } from "./change_groups.ts";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
@@ -179,7 +180,7 @@ function AttachModal(
 		sessionMoveRefused,
 		open,
 	);
-	useChangeGroup("settings-session-attach", {
+	useChangeGroup(SESSION_ATTACH_GROUP, {
 		dirty: link !== "",
 		discard: () => {
 			setLink("");
@@ -210,7 +211,7 @@ function AttachModal(
 		) {
 			return;
 		}
-		requestReload(() => save.run(candidate), { except: ["settings-session-attach"] });
+		requestReload(() => save.run(candidate), { except: [SESSION_ATTACH_GROUP] });
 	};
 	return (
 		<Submodal
@@ -218,7 +219,7 @@ function AttachModal(
 			titleId="sessionAttachTitle"
 			className="session-attach-modal"
 			open={open}
-			onClose={() => commitments.request(onClose, { only: ["settings-session-attach"] })}
+			onClose={() => commitments.request(onClose, { only: [SESSION_ATTACH_GROUP] })}
 		>
 			<p className="lead guidance">
 				{attached ? sessionAttachSharedLead : sessionAttachLocalLead}

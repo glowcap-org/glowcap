@@ -13,7 +13,6 @@ import {
 	type OperatorReferenceKind,
 	operatorSearchHasWords,
 } from "../operator_vocabulary.ts";
-import { managerLinkPower, moderatorLinkPower } from "./room_authority.ts";
 
 /** One reset scope: what it is about, the act, its full name, and its effect. */
 export interface OperatorReset {
@@ -271,12 +270,10 @@ export function operatorRoomLinksCardTitle(title: string): string {
 export const operatorRoomLinksLead =
 	"Whoever holds a link has its power. Copy one to hand it on, or revoke it to stop every copy.";
 export const operatorManagerLinkTitle = "Manager link";
-export const operatorManagerHeldHint = managerLinkPower;
 export const operatorManagerNoneHint = "No manager link stands for this room. Issue one to copy it.";
 /** Said in place of the manager link on a room an IRC bridge runs. */
 export const operatorBridgedManagerHint = "An IRC bridge runs this room, so it has no manager link.";
 export const operatorModeratorLinkTitle = "Moderator link";
-export const operatorModeratorHeldHint = moderatorLinkPower;
 export const operatorModeratorNoneHint = "No moderator link stands for this room. Issue one to copy it.";
 /** The one act that removes a room from this server entirely. */
 export const operatorForgetRoomTitle = "Forget the room";

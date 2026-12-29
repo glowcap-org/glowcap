@@ -6,14 +6,13 @@ import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import type { Conv } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { useRoomsState } from "../hooks.ts";
+import { noSubscription, useRoomsState } from "../hooks.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
 import { SessionRow, type StandingSession } from "./SessionRow.tsx";
 
 const DirectConversationSessions = arriving(loadDirectSessions, (module) => module.default);
 
-const unsubscribe = () => () => {};
 const noStanding: readonly StandingSession[] = [];
 
 /** What each room last answered, so one visited before draws its sessions at
@@ -33,7 +32,7 @@ function useStandingSessions(conversation: string) {
 	const seat = room?.seat;
 	const revision = room?.threadPublicationsRevision;
 	const generationOf = () => managed?.link?.generation ?? 0;
-	const generation = useSyncExternalStore(managed?.subscribe ?? unsubscribe, generationOf, generationOf);
+	const generation = useSyncExternalStore(managed?.subscribe ?? noSubscription, generationOf, generationOf);
 	const [, redraw] = useReducer((answers: number) => answers + 1, 0);
 	useEffect(() => {
 		if (managed == null || id == null || seat == null) return;

@@ -4,7 +4,7 @@
 import type { Conv, Standing } from "./conversation.ts";
 import type { DirId, DirView } from "./directory.ts";
 import type { JoinNicknameIntent } from "./controller/session.ts";
-import { nicknameAvailability, type OwnNick } from "./application.ts";
+import { type NicknameAvailability, nicknameAvailability, type OwnNick } from "./application.ts";
 
 export interface JoinNickTarget {
 	readonly directory: DirId;
@@ -16,18 +16,13 @@ export interface JoinNickTarget {
 	readonly room: string;
 }
 
-type JoinNickAvailability =
-	| { readonly kind: "unknown" }
-	| { readonly kind: "available" }
-	| { readonly kind: "taken"; readonly source: "directory" | "room"; readonly suggestion: string };
-
 interface JoinNickAnswer {
 	/** The available name drawn in an empty field. */
 	readonly placeholder: string;
 	/** The exact name pressing Join will request. */
 	readonly request: string;
 	/** What the live evidence can prove about that exact request. */
-	readonly availability: JoinNickAvailability;
+	readonly availability: NicknameAvailability;
 }
 
 interface JoinNickRefusal {
@@ -91,7 +86,7 @@ export function joinNickAvailability(
 	registeredNames: Iterable<string> | null,
 	conversations: ReadonlyMap<string, Conv>,
 	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>,
-): JoinNickAvailability {
+): NicknameAvailability {
 	if (nick === "" || target === null) return { kind: "unknown" };
 	const directoryNames = registeredNames === null ? null : [...registeredNames];
 	const room = target.link !== null

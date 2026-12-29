@@ -104,7 +104,7 @@ type CapabilitySetAction =
 	| { kind: "text"; text: string }
 	| { kind: "draft"; draft: OpsBundleDraft }
 	| { kind: "error"; message: string }
-	| { kind: "edit"; capability: OperationsCapability | null }
+	| { kind: "edit"; capability: OperationsCapability }
 	| { kind: "stopEditing" }
 	| { kind: "saveValue"; capability: OperationsCapability; uri: string }
 	| { kind: "discard" }

@@ -21,7 +21,7 @@
 import { Link, useNavigate } from "react-router";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
-import { filterCount, railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
+import { filterCount, railCreateOrOpenIn, railRoomNameNoun } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLeavePage, usePageHolds } from "../commitment.tsx";
@@ -258,7 +258,6 @@ function SidebarPane(
 		// whatever this tab holds; a label that named the destination only
 		// sometimes left a listener with less than a reader had.
 		label: railCreateOrOpenIn(aimed.name),
-		placeholder: railRoomNamePlaceholder,
 		max: MAX_ROOM,
 		noun: railRoomNameNoun,
 		canAdd: canInteract,

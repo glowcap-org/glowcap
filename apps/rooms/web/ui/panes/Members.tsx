@@ -1,7 +1,7 @@
 // Who is in the room. On a wide screen this is the right-hand column. On a phone
 // it is a sheet that slides up over the conversation. Both are this component.
 //
-// The header's count button reads the same roster, through `rosterOf` below, so
+// The header's count button reads the same members, through `membersHere`, so
 // the number on the button and the list behind it cannot disagree.
 
 import { useLeavePage } from "../commitment.tsx";
@@ -21,7 +21,7 @@ import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { memberDetail, memberIdentity } from "../member_identity.ts";
-import { nothingWhilePaused } from "../text.ts";
+import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useOpenModal } from "../modal.ts";
 import { IconButton } from "../IconButton.tsx";
 import { PresenceAvatar } from "../Avatar.tsx";
@@ -182,7 +182,7 @@ function MemberRowView(
 						tone="teal"
 						onClick={(event) => {
 							event.stopPropagation();
-							browser.manageBridgeIdentity();
+							browser.aboutConversation("bridge");
 						}}
 					/>
 				)

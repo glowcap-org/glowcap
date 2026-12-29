@@ -95,9 +95,7 @@ export function ContinuedDirectTurn(
 					spoken
 				/>
 			)}
-			{!open && loading && (
-				<LiveNote note={liveDirectContinuationLoading} retry={false} onRetry={() => {}} spoken />
-			)}
+			{!open && loading && <LiveNote note={liveDirectContinuationLoading} spoken />}
 			{active != null && (
 				<SessionChipView
 					poster={poster}

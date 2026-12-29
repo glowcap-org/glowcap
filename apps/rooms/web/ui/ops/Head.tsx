@@ -55,7 +55,6 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 				id={refresh}
 				icon="retry"
 				label={asking ? opsRefreshing : opsRefresh}
-				title={asking ? opsRefreshing : opsRefresh}
 				size="small"
 				variant="ghost"
 				busy={asking}

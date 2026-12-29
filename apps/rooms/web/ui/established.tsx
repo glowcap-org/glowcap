@@ -9,12 +9,9 @@ import { CommitmentPrompt, CommitmentProvider, LeavePrompt } from "./commitment.
 import { RoomsSessionProvider } from "./controller/session.ts";
 import { bindRoomsRouting, RoomsRouter } from "./router.tsx";
 import type { RoomsSessionController } from "./controller/session.ts";
-import type { RoomsPageContext } from "./page.ts";
 import type { UnsavedForms } from "./unsaved_forms.ts";
 
-export function bindEstablishedRouting(page: RoomsPageContext): void {
-	bindRoomsRouting(page);
-}
+export { bindRoomsRouting };
 
 export function EstablishedSession(
 	{ session, unsavedForms }: { session: RoomsSessionController; unsavedForms: UnsavedForms },

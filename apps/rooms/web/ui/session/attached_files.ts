@@ -8,7 +8,6 @@ import { isSvg } from "../media.ts";
 import { type HeldSvgPicture, SvgPictures } from "../svg_picture.ts";
 import type { AttachmentView, Item, ViewerDirection } from "../conversation.ts";
 
-import { ARCHIVED_BYTES_UNAVAILABLE } from "../archive_content.ts";
 import { settleViewCleanup } from "./cleanup.ts";
 import type { PageProjection } from "../store/projection.ts";
 
@@ -22,9 +21,7 @@ export interface HeldFile {
 }
 
 import { svgPreviewName } from "../../../lib/text/page.ts";
-import { earlierConnectionBytesUnavailable } from "../../../lib/text/attached.ts";
-
-export const EARLIER_CONNECTION_BYTES_UNAVAILABLE = earlierConnectionBytesUnavailable;
+import { archivedBytesUnavailable, earlierConnectionBytesUnavailable } from "../../../lib/text/attached.ts";
 
 export interface FileDescription {
 	name: string;
@@ -100,7 +97,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			size: attachment.size,
 			width: attachment.width,
 			height: attachment.height,
-			...(attachment.blob == null ? { lost: true, error: ARCHIVED_BYTES_UNAVAILABLE } : {}),
+			...(attachment.blob == null ? { lost: true, error: archivedBytesUnavailable } : {}),
 			...(attachment.blob == null ? {} : { archiveDigest: attachment.blob }),
 		});
 		const file = source == null ? this.#archivedFile(record, index) : source(record, index);
@@ -183,7 +180,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		// silent no-op merely because connection cleanup won the race.
 		if (file == null) {
 			store.updateAttachment(this.#projection, key, id, {
-				error: EARLIER_CONNECTION_BYTES_UNAVAILABLE,
+				error: earlierConnectionBytesUnavailable,
 				lost: true,
 			});
 			return;

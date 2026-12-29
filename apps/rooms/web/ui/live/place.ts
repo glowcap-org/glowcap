@@ -10,7 +10,7 @@ import type { LineRef } from "../../../lib/live/line_ref.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { type ChatItem, type Conv, type Item, type RoomConv } from "../conversation.ts";
-import { useRoomsState } from "../hooks.ts";
+import { noSubscription, useRoomsState } from "../hooks.ts";
 import type { State } from "../store/projection.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
@@ -78,7 +78,6 @@ interface AuthorRead {
 	author?: string;
 }
 const authors = new WeakMap<Seat, AuthorRead>();
-const noSeatSubscription = () => () => {};
 
 function useSeatAuthor(convKey: string): string | undefined {
 	const session = useManagedSessionOrNull();
@@ -90,7 +89,7 @@ function useSeatAuthor(convKey: string): string | undefined {
 	const author = read?.seat === seat ? read?.author : undefined;
 	const generationOf = () => session?.link?.generation ?? 0;
 	const generation = useSyncExternalStore(
-		seat != null && author == null ? session?.subscribe ?? noSeatSubscription : noSeatSubscription,
+		seat != null && author == null ? session?.subscribe ?? noSubscription : noSubscription,
 		generationOf,
 		generationOf,
 	);

@@ -226,9 +226,7 @@ export function closeSettings(projection: PageProjection): void {
 	}
 }
 
-/** Close Settings beneath the glossary so only one native modal is open. The
- * Settings session stays open so the Settings control stays pressed, and Help's own
- * copy of that title row keeps the Help control on screen, pressed. */
+/** Open Help over whatever is on screen, on `tab` or the one it stood on. */
 export function openHelp(projection: PageProjection, tab?: HelpTab): void {
 	projection.set(tab === undefined ? { helpOpen: true } : { helpOpen: true, helpTab: tab });
 }
@@ -265,33 +263,21 @@ export function setArchiveTarget(projection: PageProjection, archiveTarget: Arch
 	projection.set({ archiveTarget });
 }
 
-/** Replace loaded inventory. Custody intent independently owns possession. */
-function patchOpsRows(projection: PageProjection, patch: {
-	diagnostics?: readonly DiagnosticRow[] | null;
-	listeners?: readonly ListenerRow[] | null;
-	irc?: IrcGatewayState | null;
-	operator?: RoomsOperatorState | null;
-	peering?: PeeringState | null;
-	trace?: TracePublishState | null;
-}): void {
-	projection.set(patch);
-}
-
 export function setDiagnostics(projection: PageProjection, diagnostics: readonly DiagnosticRow[] | null): void {
-	patchOpsRows(projection, { diagnostics });
+	projection.set({ diagnostics });
 }
 
 export function setListeners(projection: PageProjection, listeners: readonly ListenerRow[] | null): void {
-	patchOpsRows(projection, { listeners });
+	projection.set({ listeners });
 }
 
 /** The gateway's loaded connection and lease inventory. */
 export function setIrcGateway(projection: PageProjection, irc: IrcGatewayState | null): void {
-	patchOpsRows(projection, { irc });
+	projection.set({ irc });
 }
 
 export function setRoomsOperator(projection: PageProjection, operator: RoomsOperatorState | null): void {
-	patchOpsRows(projection, { operator });
+	projection.set({ operator });
 }
 
 /** Record the directory one held operations capability governs. */
@@ -316,12 +302,12 @@ export function setOpsRefused(projection: PageProjection, cap: OperationsCapabil
 
 /** Loaded publication state. */
 export function setPeering(projection: PageProjection, peering: PeeringState | null): void {
-	patchOpsRows(projection, { peering });
+	projection.set({ peering });
 }
 
 /** Loaded trace connectivity and publication state. */
 export function setTracePublish(projection: PageProjection, trace: TracePublishState | null): void {
-	patchOpsRows(projection, { trace });
+	projection.set({ trace });
 }
 
 /** Open one posted file full-screen, over everything. */

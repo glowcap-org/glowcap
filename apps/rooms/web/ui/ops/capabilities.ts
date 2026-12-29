@@ -14,10 +14,6 @@ import type {
 } from "../../../lib/room/client.ts";
 import type { OperatorFilter } from "../../../lib/operator_vocabulary.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-
-/** The operations capabilities the page knows how to hold. Holdings keeps one
- * toggle per capability. The Operations page draws one pane per held one.
- * The order here is the tab order when more than one is held. */
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../application_data.ts";
 
 /** One durable room this tab published into this directory while it holds the
@@ -38,7 +34,7 @@ interface PeeringPublication {
 
 /** What this tab holds while the peering capability is in hand: the durable
  * rooms it has published here, oldest first. Possession is this row being
- * non-null, the same rule as its three siblings. */
+ * non-null. */
 export interface PeeringState {
 	readonly publications: readonly PeeringPublication[];
 }
@@ -57,7 +53,7 @@ export interface PeeringSource {
 
 /** What this session knows about timeline publishing while it holds the
  * trace capability: where it publishes, whether the socket is up, and the
- * endpoint's sentence when that swiss is dead. Unlike its two siblings this
+ * endpoint's sentence when that swiss is dead. Unlike the others this
  * capability is presented to the timeline endpoint rather than fetched on the
  * directory session, so it survives a directory reconnect and dies only by
  * the reader's drop or the endpoint's refusal. */
@@ -129,8 +125,7 @@ export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "sea
 /** Scalar possession projected from the managed workspace's custody intent. */
 export type OpsHeld = Readonly<Record<OperationsCapability, boolean>>;
 
-/** Whether any operations capability is held. This one answer controls its
- * appearance in the head, the modal, and App. */
+/** Whether any operations capability is held, which offers the Operations page. */
 export function anyOpsHeld(held: OpsHeld): boolean {
 	return OPERATIONS_CAPABILITIES.some((cap) => held[cap]);
 }

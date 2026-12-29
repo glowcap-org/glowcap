@@ -18,7 +18,6 @@ import { applicationModule, directoryId, inspectCapability, inspectDirectory } f
 import {
 	openRoomPolicy,
 	policyForRoomPreset,
-	privateRoomPolicy,
 	type RoomPolicy,
 	type RoomPreset,
 	standingOffered,
@@ -153,7 +152,6 @@ function submittedRoomName(
 export interface RoomDestination {
 	room: string;
 	address: string;
-	hidden?: boolean;
 	policy?: RoomPolicy;
 }
 
@@ -173,9 +171,9 @@ export function submittedRoomDestination(
 	const linked = typedRoomLink(address, typedRoom);
 	const room = submittedRoomName(linked, typedRoom, roomFrom);
 	if (linked !== null || fixed) {
-		return { room, address: linked?.link ?? address, hidden: false, policy: undefined };
+		return { room, address: linked?.link ?? address };
 	}
-	return { room, address, hidden: roomPreset === "private", policy: policyForRoomPreset(roomPreset) };
+	return { room, address, policy: policyForRoomPreset(roomPreset) };
 }
 
 /** One submitted join, classified before either the local or attached owner
@@ -187,8 +185,8 @@ type JoinDestinationPlan =
 type RoomLinkDestination = Extract<JoinDestinationPlan, { kind: "room-link" }>;
 
 /** Whether a room this join makes would be private. */
-export function asksPrivate({ hidden, policy }: RoomDestination): boolean {
-	return hidden === true || policy?.visibility === "secret";
+export function asksPrivate({ policy }: RoomDestination): boolean {
+	return policy?.visibility === "secret";
 }
 
 export function planJoinDestination(destination: RoomDestination): JoinDestinationPlan {
@@ -198,7 +196,7 @@ export function planJoinDestination(destination: RoomDestination): JoinDestinati
 			kind: "directory",
 			room: destination.room,
 			address: destination.address,
-			policy: destination.policy ?? (destination.hidden === true ? privateRoomPolicy() : openRoomPolicy()),
+			policy: destination.policy ?? openRoomPolicy(),
 		};
 	}
 	const planned = roomLinkDestination(linked.link, linked.label);

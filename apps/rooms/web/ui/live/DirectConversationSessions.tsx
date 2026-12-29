@@ -29,11 +29,8 @@ export default function DirectConversationSessions(
 			link,
 		}], [route, link, conv.id]);
 	return (
-		<SessionRow
-			conv={conv}
-			mobile={mobile}
-			standing={standing}
-			continued={direct?.continued != null && (
+		<>
+			{direct?.continued != null && (
 				<ContinuedDirectTurns
 					key={JSON.stringify([direct.route, direct.generation])}
 					watches={direct.continued}
@@ -43,7 +40,8 @@ export default function DirectConversationSessions(
 					completed={direct.recoveryCompleted}
 				/>
 			)}
-		/>
+			<SessionRow conv={conv} mobile={mobile} standing={standing} />
+		</>
 	);
 }
 

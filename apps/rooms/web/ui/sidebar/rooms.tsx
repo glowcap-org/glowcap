@@ -8,7 +8,8 @@
 
 import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../conversation.ts";
 import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
-import { dirWhere, nothingWhilePaused } from "../text.ts";
+import { dirWhere } from "../text.ts";
+import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { dirRow, inviteRow, type RailRow, roomRow, unreadCount } from "./filter.ts";

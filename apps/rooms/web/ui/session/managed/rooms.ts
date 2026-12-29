@@ -5,12 +5,13 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import * as store from "../../store.ts";
-import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
+import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { outcome } from "./outcome.ts";
 import { coordinate, fieldKey, type RoomIntent, type WorkspaceSnapshot } from "./model.ts";
 import type { BridgeForm } from "../../../../lib/bridge/form.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { setRoomMentions } from "./mentions.ts";
-import type { RoomInfo } from "../../../../lib/directory_publications.ts";
+import { listedRoom } from "./named_room.ts";
 
 export function managedRoomActions(page: RoomsPageContext, session: ManagedRoomsSession): RoomsRoomController {
 	const projection = page.projection;
@@ -22,14 +23,6 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 	const room = (key: string) => {
 		const view = store.getConv(projection, key);
 		return held(session.current, view?.type === "room" ? view.persistId : undefined);
-	};
-	const outcome = async (work: () => Promise<unknown>): Promise<string> => {
-		try {
-			await work();
-			return "";
-		} catch (error) {
-			return refusalText(error);
-		}
 	};
 	async function role(key: string, property: "moderator" | "control", uri: string): Promise<void> {
 		const selected = room(key);
@@ -54,17 +47,8 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 	/** Enter `selected` through its directory's one open listing of its name,
 	 * in place of the entrance its row holds. */
 	async function rejoinByName(selected: RoomIntent): Promise<void> {
-		const listed = await session.request(async (workspace): Promise<RoomInfo[]> => {
-			const reader = await workspace.directoryReader(selected.directory);
-			try {
-				return await reader.namedRooms(selected.name);
-			} finally {
-				reader.free();
-			}
-		});
-		if (listed.length > 1) throw new LocalRefusal("name-ambiguous");
-		const [entry] = listed;
-		if (entry == null || entry.offers == null) throw new LocalRefusal("needs-invitation");
+		const entry = await listedRoom(session, selected.directory, selected.name);
+		if (entry?.offers == null) throw new LocalRefusal("needs-invitation");
 		const snapshot = await session.candidateBeforeSending();
 		const row = held(snapshot, selected.id);
 		const directory = snapshot.intent.directories.find((held) => held.id === row.directory);

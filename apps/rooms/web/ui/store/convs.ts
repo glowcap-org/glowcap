@@ -178,79 +178,32 @@ interface RoomIdentity {
 	policy?: RoomPolicy;
 }
 
-interface DirectIdentity {
-	persistId?: string;
-	peerRegistrationId: string;
-}
-
-/** Stable local archive identity for one exact directory registration. A
- * deliberate close removes the visible row, but reopening the same live member
- * must query the history it just kept. A new holder receives a new registration
- * id and therefore cannot inherit that record. */
-function directPersistId(dir: DirId, peerRegistrationId: string): string {
-	return `direct:${dir}:${peerRegistrationId}`;
-}
-
-function makeConv(projection: PageProjection, input: NewRoomConv): RoomConv;
-function makeConv(projection: PageProjection, input: NewDmConv): DmConv;
-function makeConv(projection: PageProjection, input: NewConv): Conv {
-	const { dir, id } = input;
-	if (input.type === "room") {
-		const roomIdentity = input.identity;
-		const key = roomIdentity?.key ?? roomKey(dir, id);
-		const persistId = roomIdentity?.persistId ?? crypto.randomUUID();
-		// Build only the fields the kind owns, so the union stays accurate: a room
-		// gets its membership and a direct line gets its standing.
-		const conv: RoomConv = {
-			id,
-			key,
-			dir,
-			persistId,
-			type: "room",
-			membership: "joining",
-			membershipIssue: "",
-			earlierHistory: "unasked",
-			grants: new Set(),
-			membershipKind: "participant",
-			policy: roomIdentity?.policy ?? openRoomPolicy(),
-			standing: null,
-			standingPending: false,
-			held: false,
-			policyHeard: false,
-			...(roomIdentity?.reconnect == null ? {} : { reconnect: roomIdentity.reconnect }),
-			...(roomIdentity?.publicationId != null ? { publicationId: roomIdentity.publicationId } : {}),
-		};
-		put(projection, conv);
-		return conv;
-	}
-	const directIdentity = input.identity;
-	const key = "dm:" + projection.nextIntroduction();
-	const persistId = directIdentity.persistId ?? directPersistId(dir, directIdentity.peerRegistrationId);
-	const conv: DmConv = {
-		id,
-		key,
-		dir,
-		persistId,
-		type: "dm",
-		peerRegistrationId: directIdentity.peerRegistrationId,
-		line: "introducing",
-	};
-	put(projection, conv);
-	return conv;
-}
-
-/** What a new conversation row is built from. The kind carries the identity
- * the kind owns, so the builder narrows the union instead of asserting. */
-type NewRoomConv = { type: "room"; dir: DirId; id: string; identity?: RoomIdentity };
-type NewDmConv = { type: "dm"; dir: DirId; id: string; identity: DirectIdentity };
-type NewConv = NewRoomConv | NewDmConv;
-
 /** The conversation for a room, made if this tab has none under its key. The
  * session gives each row's key, because a private room's name is not unique. */
 export function ensureRoom(projection: PageProjection, dir: DirId, name: string, identity?: RoomIdentity): RoomConv {
 	const existing = getConv(projection, identity?.key ?? roomKey(dir, name));
 	if (existing?.type === "room") return existing;
-	return makeConv(projection, { type: "room", dir, id: name, identity });
+	const conv: RoomConv = {
+		id: name,
+		key: identity?.key ?? roomKey(dir, name),
+		dir,
+		persistId: identity?.persistId ?? crypto.randomUUID(),
+		type: "room",
+		membership: "joining",
+		membershipIssue: "",
+		earlierHistory: "unasked",
+		grants: new Set(),
+		membershipKind: "participant",
+		policy: identity?.policy ?? openRoomPolicy(),
+		standing: null,
+		standingPending: false,
+		held: false,
+		policyHeard: false,
+		...(identity?.reconnect == null ? {} : { reconnect: identity.reconnect }),
+		...(identity?.publicationId == null ? {} : { publicationId: identity.publicationId }),
+	};
+	put(projection, conv);
+	return conv;
 }
 
 /** The conversation for a held directory, made if this tab has none.
@@ -311,11 +264,17 @@ export function restoreDm(
 	closed: boolean,
 ): DmConv | null {
 	if (isSelf(projection, dir, peer)) return null;
-	const conv = makeConv(projection, { type: "dm", dir, id: peer, identity: { persistId, peerRegistrationId } });
-	if (!closed) return conv;
-	const closedConv = { ...conv, line: "closed" as const };
-	put(projection, closedConv);
-	return closedConv;
+	const conv: DmConv = {
+		id: peer,
+		key: "dm:" + projection.nextIntroduction(),
+		dir,
+		persistId,
+		type: "dm",
+		peerRegistrationId,
+		line: closed ? "closed" : "introducing",
+	};
+	put(projection, conv);
+	return conv;
 }
 
 /** Drop a conversation. If it was the one on screen, nothing is on screen now:

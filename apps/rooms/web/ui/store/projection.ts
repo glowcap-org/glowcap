@@ -120,7 +120,7 @@ export interface State {
 	activeKey: string | null;
 	/** The openings under way. */
 	opening: import("../session/managed/openings.ts").OpeningsUnderWay;
-	/** Every conversation this tab has open, keyed as `makeConv` describes.
+	/** Every conversation this tab has open, by its key.
 	 *
 	 * This is also the answer to which rooms we are in. A room conversation is
 	 * made when the room admits us and forgotten when we leave, so membership has
@@ -257,11 +257,11 @@ export interface State {
 	rosterOpen: boolean;
 	/** Narrow layout: is the roster sheet up? */
 	rosterSheet: boolean;
-	/** Settings dialog: the query-param facts (DM transport, trace URL). */
+	/** Is the Settings dialog open? */
 	settingsOpen: boolean;
 	/** Which Settings panel to show when the dialog mounts. */
 	settingsTab: RoomsSettingsTab;
-	/** The glossary modal, which Settings closes beneath. */
+	/** Is the Help dialog open, over Settings or anything else? */
 	helpOpen: boolean;
 	/** The Help tab on screen, kept across closings the way `settingsTab` is,
 	 * and set outright by a control that opens Help on a tab. */
@@ -400,16 +400,9 @@ export function initialState(): State {
 		reaching: { source: "restore", seq: 0 },
 		edits: { seq: 0 },
 		...DEFAULT_ROOMS_VIEW_STATE,
-		// Syrup by default. The dark face is the product's own, not a
-		// concession to a desktop setting, so a reader who has never
-		// touched the switch gets it and the stylesheet agrees with this
-		// line before the bundle has run. Light is one press away and it
-		// is remembered.
 		listScreen: false,
 		rosterSheet: false,
 		settingsOpen: false,
-		// The panel selections survive a reload: a reader working the
-		// Holdings toggles or one operations pane lands back where they were.
 		helpOpen: false,
 		helpTab: "about",
 		keepHistory: true,

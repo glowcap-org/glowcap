@@ -49,6 +49,8 @@ import { installRouting } from "./routing_api.ts";
 import { Button } from "./Button.tsx";
 import { Said } from "./Said.tsx";
 import * as net from "./page_navigation.ts";
+import { dirAddress } from "./page_bootstrap.ts";
+import { directoryId } from "./application.ts";
 import { useRoomsSession } from "./controller/session.ts";
 import { implied, named } from "./intent.ts";
 import { holdHistory } from "./history_hold.ts";
@@ -151,7 +153,7 @@ export function addressOfActive(): string {
 		return s.reaching.source === "link" ? joinAddressOf(s.reaching) : withPageSearch("/", search);
 	}
 	if (conv.type === "directory") {
-		return directoryAddress(conv.dir === s.homeDirectory ? {} : { directory: net.dirAddress(s.dirs, conv.dir) });
+		return directoryAddress(conv.dir === s.homeDirectory ? {} : { directory: dirAddress(s.dirs, conv.dir) });
 	}
 	if (conv.type === "dm") return dmAddress(conv.id);
 	if (conv.held) {
@@ -159,7 +161,7 @@ export function addressOfActive(): string {
 		// out of the address.
 		return roomAddress(conv.id, { private: true });
 	}
-	return roomAddress(conv.id, conv.dir === s.homeDirectory ? {} : { directory: net.dirAddress(s.dirs, conv.dir) });
+	return roomAddress(conv.id, conv.dir === s.homeDirectory ? {} : { directory: dirAddress(s.dirs, conv.dir) });
 }
 
 /** Say where the reader ended up, when it is not where they asked to go.
@@ -254,11 +256,11 @@ function RoomRoute() {
 			return;
 		}
 		if (dirParam !== "") {
-			const known = net.directoryId(dirParam);
+			const known = directoryId(dirParam);
 			if (known !== null && routing().projection.get().dirs.has(known)) {
 				if (!net.showRoom(routing(), session, known, name)) {
 					replaceWith(
-						joinAddress({ room: name, directory: net.dirAddress(routing().projection.get().dirs, known) }),
+						joinAddress({ room: name, directory: dirAddress(routing().projection.get().dirs, known) }),
 					);
 				}
 			} else {
@@ -384,7 +386,7 @@ function DirectoryRoute() {
 			return;
 		}
 		if (dirParam !== "") {
-			const known = net.directoryId(dirParam);
+			const known = directoryId(dirParam);
 			if (known !== null && routing().projection.get().dirs.has(known)) {
 				net.selectDirectory(routing(), known);
 			} else replaceWith(joinAddress({ address: dirParam }));

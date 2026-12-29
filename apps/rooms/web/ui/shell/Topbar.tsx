@@ -298,19 +298,19 @@ function TopbarPane(
 			    controls already. The other two levels are reachable there, from the
 			    foot of the rail and from a directory's card. */
 			}
-			{isRoom && conv !== null && (
+			{isRoom && (
 				<GoesWithPage value>
 					<StandingMenu
 						// Each room's own, so a refusal or a reason typed for one is
 						// never said for the next.
 						key={conv.key}
 						id="roomStanding"
-						own={conv.type === "room" ? conv.standing : null}
+						own={conv.standing}
 						effective={standing}
 						follows={follows}
 						about={roomCalled(conv.id, conv.held)}
 						onSay={(said) => session.setRoomStanding(conv.key, said)}
-						pending={conv.type === "room" && conv.standingPending}
+						pending={conv.standingPending}
 						disabled={!canInteract}
 						undrawn={mobile}
 					/>
@@ -330,10 +330,6 @@ function TopbarPane(
 				mobile={mobile}
 				count={memberCount}
 				room={isRoom && counted ? conv.key : null}
-				// Past two digits the exact number stops being what anyone reads: a
-				// room of 143 and a room of 178 are the same room to a reader. The
-				// roster behind the button keeps the real figure, as does the label
-				// the button answers to.
 				pressed={rosterShown}
 				hidden={!isRoom && (conv !== null || mobile)}
 				onClick={onToggleRoster}
@@ -354,6 +350,10 @@ function MembersControl({ label, mobile, count, room, pressed, hidden, onClick }
 	const control = useRef<HTMLButtonElement>(null);
 	const width = useRef(0);
 	const resizing = useRef<Animation | undefined>(undefined);
+	// Past two digits the exact number stops being what anyone reads: a
+	// room of 143 and a room of 178 are the same room to a reader. The
+	// roster behind the button keeps the real figure, as does the label
+	// the button answers to.
 	const badge = room === null ? "" : count > 99 ? "99+" : String(count);
 	useLayoutEffect(() => {
 		const button = control.current;

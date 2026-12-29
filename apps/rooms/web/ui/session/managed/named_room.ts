@@ -82,6 +82,28 @@ export function savedRoom(session: ManagedRoomsSession, id: DirId, name: string)
 	return saved[0]?.id ?? null;
 }
 
+/** The one room its directory lists under `name`, or undefined. The listing is
+ * read in the link's request, so a connection lost under it is the link's. */
+export async function listedRoom(
+	session: ManagedRoomsSession,
+	directory: string,
+	name: string,
+	signal?: AbortSignal,
+): Promise<RoomInfo | undefined> {
+	const matches = await session.request(async (workspace): Promise<RoomInfo[]> => {
+		const reader = await workspace.directoryReader(directory);
+		try {
+			signal?.throwIfAborted();
+			return await reader.namedRooms(name);
+		} finally {
+			reader.free();
+		}
+	});
+	signal?.throwIfAborted();
+	if (matches.length > 1) throw new LocalRefusal("name-ambiguous");
+	return matches[0];
+}
+
 /** Enter the room `name` its directory lists, making it when nobody has. Settles only
  * once a room is selected: one given up on the way throws what aborted it, so a
  * caller never takes it for a join that landed. */
@@ -104,26 +126,14 @@ export async function enterNamedRoom(
 	if (original != null && original.nick !== "") await session.directoryRegistered(original, signal);
 	signal.throwIfAborted();
 	const read = async () => {
-		// The listing is read in the link's request, so a connection lost
-		// under it is the link's.
-		const matches = await session.request(async (workspace): Promise<RoomInfo[]> => {
-			const reader = await workspace.directoryReader(id);
-			try {
-				signal.throwIfAborted();
-				return await reader.namedRooms(name);
-			} finally {
-				reader.free();
-			}
-		});
-		signal.throwIfAborted();
+		const listed = await listedRoom(session, id, name, signal);
 		const snapshot = await session.readBeforeSending();
 		signal.throwIfAborted();
 		const current = snapshot.intent.directories.find((row) => row.id === id);
 		if (original == null || current?.access !== original.access || current.source !== original.source) {
 			throw new LocalRefusal("directory-changed");
 		}
-		if (matches.length > 1) throw new LocalRefusal("name-ambiguous");
-		return { listed: matches[0], snapshot };
+		return { listed, snapshot };
 	};
 	let found = await read();
 	if (found.listed == null) {

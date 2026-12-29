@@ -9,17 +9,12 @@ import type { DisplayStamp, Followed, Wanted } from "../session/managed/followin
 import { useFollowed } from "../session/managed/context.tsx";
 import { copyOf, unanswered } from "./followed.ts";
 import { sameName } from "../../../lib/limits.ts";
+import { noSubscription } from "../hooks.ts";
 import type { PageProjection } from "../store/projection.ts";
-
-const noHistorySubscription = () => () => {};
 
 /** The copy a follow holds, kept or live, or null before one arrives. */
 export function stateOf(followed: Followed | null): string | null {
 	return copyOf(followed)?.state ?? null;
-}
-
-export function useCopy(wanted: Wanted | null): string | null {
-	return stateOf(useFollowed(wanted));
 }
 
 /** A session as a turn names it: the turn's link and the number it links the session by. */
@@ -95,7 +90,7 @@ export function useThread(
 		) ?? false;
 	};
 	const keepPrevious = useSyncExternalStore(
-		chip?.projection.api.subscribe ?? noHistorySubscription,
+		chip?.projection.api.subscribe ?? noSubscription,
 		previousVisible,
 		previousVisible,
 	);

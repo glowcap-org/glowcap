@@ -23,11 +23,6 @@ import {
 	fileRetry,
 	fileUploading,
 } from "../../../lib/text/page.ts";
-/** The shape a picture or a video will take, from what its sender measured.
- * Reserving it before the bytes arrive is what keeps a log of media from
- * shoving every line below it down the page as each one loads. Without a
- * declared shape the box falls back to one landscape block, which costs one
- * reflow rather than one per file. */
 type MediaLayout = "natural" | "tile-full" | "tile-half" | "tile-third";
 
 interface ViewControl {
@@ -47,6 +42,11 @@ function tileClass(layout: MediaLayout): string {
 	return ` image-tile image-${layout}`;
 }
 
+/** The shape a picture or a video will take, from what its sender measured.
+ * Reserving it before the bytes arrive is what keeps a log of media from
+ * shoving every line below it down the page as each one loads. Without a
+ * declared shape the box falls back to one landscape block, which costs one
+ * reflow rather than one per file. */
 function shapeOf(file: AttachmentView, layout: MediaLayout): { aspectRatio: string } {
 	if (layout === "tile-third") return { aspectRatio: "1 / 1" };
 	if (layout === "tile-half") return { aspectRatio: "3 / 2" };
@@ -122,9 +122,8 @@ function TransferStatus(
  * the bytes are waiting to be asked for, the same box carries the ask, with
  * the size on it: that is the fact the reader is deciding about. */
 function MediaPlaceholder(
-	{ file, id, convKey, layout }: {
+	{ file, convKey, layout }: {
 		file: AttachmentView;
-		id: number;
 		convKey: string;
 		layout: MediaLayout;
 	},
@@ -168,7 +167,7 @@ function MediaPlaceholder(
 							className="act"
 							title={`${verb} ${file.name}`}
 							aria-label={`${verb} ${file.name}, ${fileSize(file.size)}`}
-							onClick={() => session.openFile(convKey, id)}
+							onClick={() => session.openFile(convKey, file.id)}
 						>
 							<Icon name={failed ? "retry" : kind === "video" ? "play" : "image"} />
 							<span>{failed ? attachmentRetry : fileSize(file.size)}</span>
@@ -189,9 +188,8 @@ function MediaPlaceholder(
  * a video gets a player, so a short clip can be watched where it was posted
  * without leaving the conversation. */
 export function AttachedMedia(
-	{ file, id, convKey, sending, layout, viewer }: {
+	{ file, convKey, sending, layout, viewer }: {
 		file: AttachmentView;
-		id: number;
 		convKey: string;
 		sending: boolean;
 		layout: MediaLayout;
@@ -202,7 +200,7 @@ export function AttachedMedia(
 	const pct = fetchedPercent(file);
 
 	if (file.url === undefined) {
-		return <MediaPlaceholder file={file} id={id} convKey={convKey} layout={layout} />;
+		return <MediaPlaceholder file={file} convKey={convKey} layout={layout} />;
 	}
 	if (kindOf(file.mime) === "video") {
 		return (
@@ -264,7 +262,7 @@ export function AttachedMedia(
  * whole of what a listener wants, so this fetches on the press that starts
  * it and then plays in place. */
 function AttachedAudio(
-	{ file, id, convKey, mine }: { file: AttachmentView; id: number; convKey: string; mine: boolean },
+	{ file, convKey, mine }: { file: AttachmentView; convKey: string; mine: boolean },
 ) {
 	const session = useRoomsSession();
 	const loading = file.got !== undefined;
@@ -283,7 +281,7 @@ function AttachedAudio(
 					icon={file.error !== undefined ? "retry" : "play"}
 					label={file.error !== undefined ? fileRetry(file.name) : filePlay(file.name)}
 					busy={loading}
-					onClick={() => session.openFile(convKey, id)}
+					onClick={() => session.openFile(convKey, file.id)}
 				/>
 			)}
 			<TransferStatus file={file} mine={mine} idle={`${file.name} · ${fileSize(file.size)}`} />
@@ -298,9 +296,8 @@ function AttachedAudio(
  * to fetch and one to save, is a seam from the implementation showing through:
  * the reader asked for the file, not for its transfer. */
 function AttachedFile(
-	{ file, id, convKey, mine, viewer }: {
+	{ file, convKey, mine, viewer }: {
 		file: AttachmentView;
-		id: number;
 		convKey: string;
 		mine: boolean;
 		viewer: ViewControl;
@@ -355,7 +352,7 @@ function AttachedFile(
 							return;
 						}
 						setWanted(true);
-						session.openFile(convKey, id);
+						session.openFile(convKey, file.id);
 					}}
 				/>
 			)}
@@ -387,7 +384,6 @@ function Attached(
 			return (
 				<AttachedMedia
 					file={file}
-					id={file.id}
 					convKey={convKey}
 					sending={sending}
 					layout={layout}
@@ -395,9 +391,9 @@ function Attached(
 				/>
 			);
 		case "audio":
-			return <AttachedAudio file={file} id={file.id} convKey={convKey} mine={mine} />;
+			return <AttachedAudio file={file} convKey={convKey} mine={mine} />;
 		default:
-			return <AttachedFile file={file} id={file.id} convKey={convKey} mine={mine} viewer={viewer} />;
+			return <AttachedFile file={file} convKey={convKey} mine={mine} viewer={viewer} />;
 	}
 }
 

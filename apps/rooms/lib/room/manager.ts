@@ -48,15 +48,17 @@ export class RoomManager {
 	}
 
 	async roomLink(): Promise<string> {
-		const answer = await this.#call(LINK, []);
-		if (typeof answer !== "string" || answer === "") throw new Error("the room manager named no room link");
-		return answer;
-	}
-
-	async #call(verb: string, args: string[]): Promise<unknown> {
 		const manager = await this.#session.enliven(this.sturdyref);
 		try {
-			return await ask(this.#session, manager, verb, args, `the room manager did not answer ${verb}`);
+			const answer = await ask(
+				this.#session,
+				manager,
+				LINK,
+				[],
+				"the room manager did not answer linking its room",
+			);
+			if (typeof answer !== "string" || answer === "") throw new Error("the room manager named no room link");
+			return answer;
 		} finally {
 			this.#session.release(manager);
 		}

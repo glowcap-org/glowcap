@@ -84,6 +84,8 @@ const viewer = fakeHandle<ManagedRoomsSession>({
 });
 
 const settings: ConversationSettings = {
+	publications: null,
+	publishSessions: () => {},
 	canInteract: true,
 	nick: "ann",
 	liveRooms: new Map(),

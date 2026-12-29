@@ -1,11 +1,8 @@
-// A room's moderation authorities and the operations they make possible.
+// A room's capabilities: its link, its access, its manager and its moderators.
 //
-// The application-wide Operations page supplied the useful shape, not this
-// layout: possession is a visible fact, taking a capability is an explicit
-// act, and only operations backed by a capability held are offered.
-// A local room moderator can remove members. An IRC gateway holder can retire
-// one exact bridge it administers. The tab shows only the powers this session
-// actually holds, without treating the broader gateway as room stewardship.
+// Possession is a visible fact, taking a capability is an explicit act, and
+// only what a held capability allows is offered. Removing members and retiring
+// a bridge are in `RoomModeration.tsx`.
 
 import { Link, useLocation, useNavigate } from "react-router";
 import { useRoomBearer } from "../session_fact.ts";
@@ -16,6 +13,8 @@ import {
 	bridgeHasNoManagerAfter,
 	bridgeHasNoManagerLead,
 	bridgeHasNoManagerLink,
+	managerLinkPower,
+	moderatorLinkPower,
 	roomAuthorityModerate,
 	roomAuthorityModerateHeld,
 	roomAuthorityModerateNotHeld,
@@ -27,7 +26,6 @@ import {
 	roomCapabilitiesLead,
 	roomCapabilitiesTitle,
 	roomDiscardCapability,
-	roomKeepCapability,
 	roomKeepLink,
 	roomKeepManagement,
 	roomKeepRegistration,
@@ -56,7 +54,6 @@ import {
 	roomManagerSourceOwned,
 	roomManagerTake,
 	roomManagerTakeCommit,
-	roomManagerTakeHint,
 	roomModerationRevokeAll,
 	roomModerationRevokeAllSay,
 	roomModeratorCopy,
@@ -72,7 +69,6 @@ import {
 	roomModeratorRevokedAll,
 	roomModeratorTake,
 	roomModeratorTakeCommit,
-	roomModeratorTakeHint,
 	roomModeratorTaking,
 	roomNameReleaseAsk,
 	roomNameReleased,
@@ -210,7 +206,7 @@ export function RoomCapabilities(
 								<Field
 									id="convcardManagerTake"
 									label={roomManagerTake}
-									hint={roomManagerTakeHint}
+									hint={managerLinkPower}
 									said={said["take-manager"]}
 								>
 									{(wiring) => (
@@ -472,7 +468,7 @@ export function RoomCapabilities(
 						<Field
 							id="convcardStewardTake"
 							label={roomModeratorTake}
-							hint={roomModeratorTakeHint}
+							hint={moderatorLinkPower}
 							said={said["take-steward"]}
 						>
 							{(wiring) => (
@@ -519,7 +515,7 @@ export function RoomCapabilities(
 										<Confirm
 											label={roomModeratorDiscard}
 											say={roomModeratorDiscardSay}
-											keep={roomKeepCapability}
+											keep={roomKeepLink}
 											commit={roomDiscardCapability}
 											busy={running === "drop-steward"}
 											onKeep={() => ask(null)}
@@ -536,7 +532,7 @@ export function RoomCapabilities(
 										<Confirm
 											label={roomModerationRevokeAll}
 											say={roomModerationRevokeAllSay}
-											keep={roomKeepCapability}
+											keep={roomKeepLink}
 											commit={roomRevokeModerator}
 											busy={running === "revoke-steward"}
 											onKeep={() => ask(null)}

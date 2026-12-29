@@ -296,14 +296,13 @@ export function completeCandidates(
 		// message does.
 		const named = trigger.kind === "nick"
 			? [
-				...sources.nicks.map((name) => ({ name, says: name, hint: undefined, after: false })),
+				...sources.nicks.map((name) => ({ name, hint: undefined, after: false })),
 				// Room-wide names are mention vocabulary: they address everyone here,
 				// they are not people. A command that declares `targets` is naming a
 				// person to act on (`/invite`, `/msg`) so they stay off that list.
 				...(here === "room" && sources.targets == null
 					? ROOM_MENTIONS_OFFERED.map((name) => ({
 						name,
-						says: name,
 						hint: "everyone in this room",
 						// Ranked behind the people. With nothing typed, `@` is nearly always
 						// reaching for somebody, and a handful of room-wide names at the top
@@ -313,8 +312,8 @@ export function completeCandidates(
 					}))
 					: []),
 			]
-			: sources.rooms.map((name) => ({ name, says: name, hint: undefined, after: false }));
-		for (const { name, says, hint, after } of named) {
+			: sources.rooms.map((name) => ({ name, hint: undefined, after: false }));
+		for (const { name, hint, after } of named) {
 			const profile = trigger.kind === "nick" && !after ? sources.roomMembers?.get(name)?.profile : undefined;
 			const nameRank = rank(name, query);
 			// A nickname match comes first. Someone who knows the job but not the
@@ -333,7 +332,7 @@ export function completeCandidates(
 				candidate: {
 					kind: trigger.kind,
 					insert: `${sigil}${name} `,
-					label: says,
+					label: name,
 					hint,
 					keepsEnter: !((trigger.argument === true || sources.targets === "room-members") &&
 						query === name.toLowerCase()),

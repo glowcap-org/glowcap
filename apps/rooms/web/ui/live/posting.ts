@@ -1,11 +1,7 @@
 // Whether a view of an agent's turn or session can post into the conversation
 // it stands in. A view drawn outside the page has none to post into.
 import { useContext, useSyncExternalStore } from "react";
-import { RoomsProjectionContext } from "../hooks.ts";
-
-function noWorkspaceSubscription(): () => void {
-	return () => {};
-}
+import { noSubscription, RoomsProjectionContext } from "../hooks.ts";
 
 /** Whether this workspace can post a line into the named conversation. */
 export function useConversationPosting(key: string | undefined): boolean {
@@ -24,5 +20,5 @@ export function useConversationPosting(key: string | undefined): boolean {
 			? conv.membership === "joined" && conv.membershipKind === "participant"
 			: conv?.type === "dm" && conv.line === "live";
 	};
-	return useSyncExternalStore(page?.api.subscribe ?? noWorkspaceSubscription, read, read);
+	return useSyncExternalStore(page?.api.subscribe ?? noSubscription, read, read);
 }

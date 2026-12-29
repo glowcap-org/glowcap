@@ -500,7 +500,7 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
  * aside among them. Empty input was the withdrawal intent and is complete. New words or files belong to the
  * reader, so preserve them while removing the stale edit target. Their next
  * submission becomes a new line instead of retrying an impossible mutation. */
-function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): boolean {
+function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): void {
 	const draftsState = projection.get().drafts;
 	let drafts: Map<string, Draft> | null = null;
 	for (const [slot, draft] of draftsState) {
@@ -511,9 +511,7 @@ function detachDraftsFromLines(projection: PageProjection, key: string, retired:
 		if (left == null) drafts.delete(slot);
 		else drafts.set(slot, left);
 	}
-	if (drafts == null) return false;
-	projection.set({ drafts });
-	return true;
+	if (drafts != null) projection.set({ drafts });
 }
 
 /** The reader has caught up with this conversation. The unread count clears at
@@ -559,7 +557,20 @@ export function clearHistory(projection: PageProjection, key: string): void {
  * old id must not survive to name an unrelated line in the next generation. */
 export function retireRoomLineIds(projection: PageProjection, key: string): void {
 	if (getConv(projection, key)?.type !== "room") return;
-	retireLineIds(projection, key);
+	const current = historyOf(projection, key);
+	let history: Item[] | null = null;
+	const retiredIds = new Set<number>();
+	for (let at = 0; at < current.length; at++) {
+		const item = current[at];
+		if (item.kind !== "chat" || (item.held !== true && item.lineId == null)) continue;
+		history ??= current.slice();
+		const { lineId: _lineId, ...retired } = item;
+		history[at] = { ...retired, held: false };
+		retiredIds.add(item.id);
+	}
+	if (history == null) return;
+	writeHistory(projection, key, history);
+	detachDraftsFromLines(projection, key, (id) => retiredIds.has(id));
 }
 
 /** Put `merged` where `into` stands and drop `gone`, in one history write. */
@@ -579,21 +590,4 @@ export function discardUnsent(projection: PageProjection, key: string, id: numbe
 	writeHistory(projection, key, left, repairUnreadAfterDrop(unreadOf(projection, key), left, [gone]));
 	projection.letLinesGo(key, [gone]);
 	return true;
-}
-
-/** Retire live names and edit authority together, preserving text and drafts. */
-function retireLineIds(projection: PageProjection, key: string): boolean {
-	const current = historyOf(projection, key);
-	let history: Item[] | null = null;
-	const retiredIds = new Set<number>();
-	for (let at = 0; at < current.length; at++) {
-		const item = current[at];
-		if (item.kind !== "chat" || (item.held !== true && item.lineId == null)) continue;
-		history ??= current.slice();
-		const { lineId: _lineId, ...retired } = item;
-		history[at] = { ...retired, held: false };
-		retiredIds.add(item.id);
-	}
-	if (history !== null) writeHistory(projection, key, history);
-	return retiredIds.size > 0 && detachDraftsFromLines(projection, key, (id) => retiredIds.has(id));
 }

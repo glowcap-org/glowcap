@@ -3,7 +3,6 @@ import { directoryId } from "./application.ts";
 import type { RoomsPageContext } from "./page.ts";
 import type { DirId, DirView } from "./directory.ts";
 import type { Given } from "./intent.ts";
-export { directoryId } from "./application.ts";
 
 /** The address a directory is reached at, as a link that leaves the page says
  * it: its address, or its id while no address is known. */

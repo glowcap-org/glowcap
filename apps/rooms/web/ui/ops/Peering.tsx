@@ -103,7 +103,6 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 		settling,
 	});
 
-	// The modal draws one pane per held capability; see the listeners pane.
 	if (state === null) return null;
 
 	const name = named ?? source?.room ?? "";

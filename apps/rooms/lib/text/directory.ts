@@ -49,8 +49,9 @@ export const footHere = "here";
 export const dayToday = "Today";
 export const dayYesterday = "Yesterday";
 
-/** How this page tells someone what they typed will not fit. */
-export function tooLongSaid(noun: string, max: number, unit: string): string {
+/** How this page tells someone what they typed will not fit. A name is held to
+ * its length and a message to its UTF-8 bytes, so each caller says which. */
+export function tooLong(noun: string, max: number, unit: "characters" | "bytes"): string {
 	return `${noun} too long (max ${max} ${unit})`;
 }
 

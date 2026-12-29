@@ -1,4 +1,4 @@
-// One rail section: a label, an optional "+" field, and the rows.
+// One rail section: a label, a "+" with its field, and the rows.
 //
 // The two sections differ only in what they are called and what they list, so
 // this is one component used twice. What it does not own is the field itself:
@@ -42,10 +42,10 @@ export function RailSection(
 		 * hands one in. The head is for a control whose panel spans the section
 		 * rather than the words, so it can measure against the line it labels. */
 		heading?: (title: string, head: { current: HTMLDivElement | null }) => ReactNode;
-		/** This section's own "+" and the field under it, when it has one. Where
+		/** This section's own "+" and the field under it. Where
 		 * what is named there lands is stated on the field, so one field answers
 		 * for the list however many directories this tab holds. */
-		field?: AddField;
+		field: AddField;
 		children: ReactNode;
 	},
 ) {
@@ -54,23 +54,19 @@ export function RailSection(
 		<div className={className ? "section " + className : "section"}>
 			<div className="section-head overline" ref={head}>
 				{heading === undefined ? <span>{title}</span> : heading(title, head)}
-				{field !== undefined && (
-					<AddButton
-						id={field.id}
-						label={field.label}
-						open={field.open}
-						canAdd={field.canAdd}
-						onOpen={field.onOpen}
-					/>
-				)}
+				<AddButton
+					id={field.id}
+					label={field.label}
+					open={field.open}
+					canAdd={field.canAdd}
+					onOpen={field.onOpen}
+				/>
 			</div>
-			{field !== undefined && (
-				<div className="name-panel-slot">
-					<div className="name-panel-content">
-						<NamePanel {...field} />
-					</div>
+			<div className="name-panel-slot">
+				<div className="name-panel-content">
+					<NamePanel {...field} />
 				</div>
-			)}
+			</div>
 			<ul id={listId} ref={rowsArrive}>{children}</ul>
 		</div>
 	);

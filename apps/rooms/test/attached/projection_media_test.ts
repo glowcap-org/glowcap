@@ -87,7 +87,6 @@ Deno.test("a picture still drawing names its button by the wait, with no status 
 		renderToStaticMarkup(
 			createElement(AttachedMedia, {
 				file: drawn,
-				id: 1,
 				convKey: "c",
 				sending: false,
 				layout: "natural",

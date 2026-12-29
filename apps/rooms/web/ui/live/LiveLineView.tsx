@@ -6,7 +6,7 @@
 // object's view, where what the card cuts stands whole (`Clamp.tsx`). The
 // card holds one mark, at its left edge, for how its own work stands. Whether
 // the agent session the work ran in still runs is the session's to say, on
-// its chip beside the send and on the opened view's top line. An object
+// its chip beside the send and on the opened view's status line. An object
 // that is gone draws nothing beside the line's own words, and says it is gone
 // in the card's place when the line has none, so no message stands empty.
 //
@@ -40,7 +40,7 @@ export function LiveLineView(
 		case "gone":
 			return hasText ? null : (
 				<div className="live-card" data-form="note">
-					<LiveNote note={liveGone} retry={false} onRetry={onRetry} />
+					<LiveNote note={liveGone} />
 				</div>
 			);
 		case "waiting":

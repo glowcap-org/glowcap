@@ -24,7 +24,7 @@ import type { PageProjection } from "./store/projection.ts";
 import { pageBase, pagePath, reloadPage } from "./page_base.ts";
 import { bootReload } from "../../lib/text/session.ts";
 
-/** The two states this module puts the document in. `running` closes the window
+/** The states this module puts the document in while it opens and leaves. `running` closes the window
  * in which page.html's watcher may call the page lost; `done` is the last word
  * on the screen, and the rooms stylesheets draw the fade from it. `leaving` is
  * a reload that has already committed: the same sheet covers the outgoing page

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
 import { useAnswer } from "../answer.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
-import { revokeRefused } from "../../../lib/text/controls.ts";
+import { copyNamed, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -90,7 +90,7 @@ function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onR
 			<div className="entry-head">
 				<span className="entry-name">{share.label}</span>
 			</div>
-			<CopyField id={`issuedArchiveShare-${share.id}`} text={share.sturdyref} label={`Copy ${share.label}`} />
+			<CopyField id={`issuedArchiveShare-${share.id}`} text={share.sturdyref} label={copyNamed(share.label)} />
 			{asking
 				? (
 					<Confirm

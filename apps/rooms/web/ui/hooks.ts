@@ -16,6 +16,9 @@ import { serverAskFor } from "../../lib/text/session.ts";
 import type { RoomsPermission } from "../../lib/session_content_data.ts";
 import type { Conv, Standing } from "./conversation.ts";
 
+/** The subscription of a store that is absent or never changes. */
+export const noSubscription = () => () => {};
+
 export const RoomsProjectionContext = createContext<PageProjection | null>(null);
 
 /** The page's presentation, for as long as the page. Every tree the page

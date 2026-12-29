@@ -10,11 +10,12 @@ import {
 	adoptableArchiveDigests,
 	archivedAttachmentsMatch,
 	archivedAttachmentViews,
-	archivedLinksMatch,
-	archivedPreviewsMatch,
+	archivedWithdrawal,
+	archivedWords,
+	archivedWordsMatch,
 } from "../archive_content.ts";
 import { fetchesOnArrival } from "../media.ts";
-import { type Item, keptLinks, silencedFrom } from "../conversation.ts";
+import { type Item, silencedFrom } from "../conversation.ts";
 import type { RoomsPageContext } from "../page.ts";
 import type { AttachedSessionFiles, FileDescription, HeldFile } from "./attached_files.ts";
 
@@ -63,14 +64,7 @@ export function reconcileAttachedHistory(
 		if (record.state === "withdrawn") {
 			if (current != null && current.withdrawn !== true) {
 				files?.release(current.attachments ?? []);
-				revisions.set(current.id, {
-					at: record.at,
-					text: "",
-					withdrawn: true,
-					previewUrls: undefined,
-					links: undefined,
-					attachments: undefined,
-				});
+				revisions.set(current.id, archivedWithdrawal(record));
 			} else if (current != null && current.at !== record.at) {
 				revisions.set(current.id, { at: record.at });
 			}
@@ -91,24 +85,13 @@ export function reconcileAttachedHistory(
 		}
 		const attachmentsChanged = !exactAttachments && adoptedDigests == null;
 		if (
-			!attachmentsChanged && current.from === record.from && current.mine === record.mine &&
-			current.at === record.at && current.order === record.order && current.text === record.text &&
-			archivedPreviewsMatch(current.previewUrls, record.previewUrls) &&
-			archivedLinksMatch(current.links, record.links) &&
-			(current.edited === true) === (record.state === "edited") && current.withdrawn !== true
+			!attachmentsChanged && current.mine === record.mine && archivedWordsMatch(current, record)
 		) continue;
 		const line = attachmentsChanged ? materialize(record) : null;
 		if (attachmentsChanged) files?.release(current.attachments ?? []);
 		revisions.set(current.id, {
-			from: record.from,
+			...archivedWords(record),
 			mine: record.mine,
-			at: record.at,
-			order: record.order,
-			text: record.text,
-			edited: record.state === "edited",
-			withdrawn: false,
-			previewUrls: record.previewUrls.length === 0 ? undefined : record.previewUrls,
-			links: keptLinks(record.links),
 			...(line == null ? {} : { attachments: line.attachments.length === 0 ? undefined : line.attachments }),
 		});
 		if (line !== null) openLine(line);

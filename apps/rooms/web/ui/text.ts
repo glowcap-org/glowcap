@@ -31,7 +31,6 @@ import {
 	routeRelay,
 	routeTcp,
 	routeThroughServer,
-	tooLongSaid,
 } from "../../lib/text/directory.ts";
 import {
 	TRANSPORT_IROH,
@@ -44,20 +43,6 @@ import {
 	TRANSPORT_WEBRTC,
 } from "@glowcap/abi";
 import { BROWSER_OWN_DOORS } from "../../lib/doors.ts";
-
-/** What a surface says while this browser's access to the session is paused and
- * there is consequently nothing in it to show.
- *
- * Not that there is nothing here: the session has stopped telling this browser
- * what it holds, and the rows may well still exist. Nor any of the invitations
- * the ordinary empty texts make, joining a room and messaging a member are both
- * closed to a reader in this state, and a surface that suggests one is offering
- * an act that will be refused.
- *
- * Said the same way by every surface that goes empty at once, and by none of
- * them said why: the reason and whatever note came with it stand on the bar
- * above the conversation, so a page in this state explains itself once. */
-export { nothingWhilePaused } from "../../lib/text/directory.ts";
 
 /** How a directory's connection reads in words. The dot beside it carries the
  * same fact in shape and color. This is what a reader who has neither gets.
@@ -208,19 +193,9 @@ interface DirNamed {
  * name behind it, stays unspellable. */
 export type DirWhere = DirNamed | { name: null; mark: undefined };
 
-/** The name and color of a directory a surface has already been told about.
- *
- * For a surface that has already been told which directory it is about and that
- * a name is worth saying: the card describing one is opened from a row that
- * only names its directory when there is more than one. Everything that could
- * be looking at a single directory asks `dirWhere` instead. */
-function dirNamed(dir: DirId, home: DirId | null, dirs: ReadonlyMap<DirId, DirView>): DirNamed {
-	return { name: directoryName(dir, home), mark: dirMarkIn(dir, home, dirs) };
-}
-
 export function dirWhere(dir: DirId, home: DirId | null, dirs: ReadonlyMap<DirId, DirView>): DirWhere {
 	if (!dirsAreNamed(dirs)) return { name: null, mark: undefined };
-	return dirNamed(dir, home, dirs);
+	return { name: directoryName(dir, home), mark: dirMarkIn(dir, home, dirs) };
 }
 
 /** The rail foot's state row, said under the reader's own name.
@@ -329,23 +304,6 @@ export function dayLabel(at: number): string {
 		month: "long",
 		day: "numeric",
 	});
-}
-
-/** How this page tells someone what they typed will not fit.
- *
- * One phrasing, because it is one thing to say: a room name in the rail, a name
- * on the join card, and a message in the composer were each wording it
- * separately, which is three places for one decision about how the page speaks.
- *
- * It is not one measure, though, and saying so is the caller's job. A name is
- * held to its length and a message to what it costs on the wire, which is its
- * UTF-8 bytes. So a reader writing anything but Latin met a message refused
- * thousands of characters below the number this sentence had just given them,
- * and the further their script is from ASCII the further off it was. The unit
- * has no default: a new limit is measured one way or the other, and which one
- * is not a thing to inherit by accident. */
-export function tooLong(noun: string, max: number, unit: "characters" | "bytes"): string {
-	return tooLongSaid(noun, max, unit);
 }
 
 /** Why a line from somebody else cannot be shown, or null when it can.

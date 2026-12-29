@@ -26,12 +26,13 @@ import { WorkingAction } from "../WorkingAction.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { CopyField } from "../Copy.tsx";
 import { Icon } from "../icons.tsx";
-import { DirectoryFacts, GrantedNameNote } from "./DirectoryFacts.tsx";
+import { DirectoryFacts } from "./DirectoryFacts.tsx";
 import { Said } from "../Said.tsx";
 import { Surface, useAsyncAction } from "../async_action.ts";
 import {
 	directoryAnd,
 	directoryDirectCount,
+	directoryGrantedNameNote,
 	directoryLeaveAsk,
 	directoryLeaveCommit,
 	directoryLeaveDoor,
@@ -208,7 +209,7 @@ function DirectoryDialog(
 							label={factCopyAddressFor(name)}
 						/>
 						<DirectoryFacts dir={dir} rooms={rooms} />
-						<GrantedNameNote />
+						<p className="hint guidance">{directoryGrantedNameNote}</p>
 					</div>
 					{
 						/* Where the reader stands on this one directory, in a well of its

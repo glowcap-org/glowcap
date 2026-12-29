@@ -7,10 +7,10 @@ import { liveRetry } from "../../../lib/text/live.ts";
 import type { Ref } from "react";
 
 export function LiveNote(
-	{ note, retry, onRetry, retryBusy = false, retryRef, spoken = false }: {
+	{ note, retry = false, onRetry, retryBusy = false, retryRef, spoken = false }: {
 		note: string;
-		retry: boolean;
-		onRetry: () => void;
+		retry?: boolean;
+		onRetry?: () => void;
 		retryBusy?: boolean;
 		retryRef?: Ref<HTMLButtonElement>;
 		/** Whether a reader is told of the note, as the opened view tells it. */

@@ -40,7 +40,7 @@ import { type PendingIssue, type ShareOutcome, shareStep, unfinished } from "./s
 import { TrackedJobs } from "./tracked_jobs.ts";
 
 /** What a share asks for besides its source, as `AccessShare.prepare` takes it. */
-type ShareRequest = Parameters<AccessShare["prepare"]> extends [unknown, ...infer Terms] ? Terms : never;
+export type ShareRequest = Parameters<AccessShare["prepare"]> extends [unknown, ...infer Terms] ? Terms : never;
 
 /** How one held control came through a move onto a new link: reached over
  * it, kept as it was (unreached, or a new access its share moves), or left to

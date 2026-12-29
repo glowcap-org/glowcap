@@ -78,7 +78,6 @@ export function SettingsHead(
 						className="ops-lead"
 						icon="wrench"
 						label={operationsTitle}
-						title={operationsTitle}
 						aria-pressed={false}
 						onClick={onOpenOps}
 					/>

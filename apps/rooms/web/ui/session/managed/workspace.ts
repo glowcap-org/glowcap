@@ -4,7 +4,8 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsWorkspaceController } from "../../controller/session.ts";
 import { type Coordinate, fieldKey, type WorkspaceIntent } from "./model.ts";
-import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
+import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { outcome } from "./outcome.ts";
 import { coverForReload, finishCommittedMove, uncoverReload } from "../../boot.ts";
 import { writeDmMode } from "../../dm_transport.ts";
 import { viewPreferences } from "../../view_preferences.ts";
@@ -26,14 +27,6 @@ export function managedWorkspaceActions(
 	session: ManagedRoomsSession,
 	retryHistory: () => Promise<void>,
 ): Configuration {
-	const outcome = async (work: () => Promise<unknown>): Promise<string> => {
-		try {
-			await work();
-			return "";
-		} catch (error) {
-			return refusalText(error);
-		}
-	};
 	return {
 		applySettings: async (next) => {
 			coverForReload();

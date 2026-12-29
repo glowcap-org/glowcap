@@ -3,8 +3,8 @@
 // because it carries every power this reader has.
 import { TextLine } from "../TextLine.tsx";
 import { managedAccessText as text, narrowerPending } from "../../../lib/text/managed_access.ts";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { type ReactNode, useState } from "react";
+import { useSessionManagement } from "../session/managed/context.tsx";
 import type { ManagementPowers } from "../session/managed/access_powers.ts";
 import { type DescribedControl, OWN_CONTROL } from "../session/managed/held_control.ts";
 import { publishesHere } from "./control_facts.ts";
@@ -33,8 +33,7 @@ function picksOf(powers: ManagementPowers) {
 }
 
 export function ShareControl({ control }: { control: DescribedControl }) {
-	const { management } = useManagedSession();
-	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
+	const management = useSessionManagement();
 	const serverGate = useServerGate();
 	const own = control.state.powers;
 	// Everything shared comes from the session's own access, so no link may
