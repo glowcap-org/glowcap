@@ -73,7 +73,8 @@ pub fn init(
 /// behind a held frame waits with it. An allocation by any other work that
 /// would pass the hard limit fails the work that asked. Memory an operation
 /// takes from its caller's allocator is not counted, and neither is an
-/// adopted peer, which keeps its embedder's.
+/// adopted peer, which keeps its embedder's. When a session's input stays
+/// refused, the Host ends the session that holds the most memory.
 pub fn initLimited(
     memory: *foundation.pressure.Allocator,
     seed: [crypto.seed_bytes]u8,

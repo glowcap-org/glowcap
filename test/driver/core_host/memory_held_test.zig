@@ -211,6 +211,9 @@ test "a Host waits on a session that ended holding the most before it ends anoth
         try std.testing.expect(server.hasRunnableWork());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!quiet.sessionClosed());
+        // It measures again at the next wait, so a session that grows past
+        // the ended one can still be ended.
+        try std.testing.expectEqual(null, server.memory_ended);
         try server.setMemoryLimits(fixture.roomy);
         try server.releaseSession(quiet);
     }

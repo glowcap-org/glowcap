@@ -201,7 +201,8 @@ impl Host {
 	/// Near its limit the Host holds each call a partner sends until there is
 	/// room, and still reads releases and answers. A limit too small for the
 	/// room the Host keeps to free memory is refused, and so is one below
-	/// what the Host holds now.
+	/// what the Host holds now. When a partner's input stays refused, the
+	/// Host ends the session that holds the most memory.
 	pub fn set_memory_limit(&self, limit_bytes: Option<core::num::NonZeroU64>) -> Result<()> {
 		self.shared.guard_handle()?;
 		let limit = limit_bytes.map_or(0, core::num::NonZeroU64::get);

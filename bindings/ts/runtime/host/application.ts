@@ -218,7 +218,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	 * limit with `null`. Near its limit the Host holds each call a partner
 	 * sends until there is room, and still reads releases and answers. A limit
 	 * too small for the room the Host keeps to free memory is refused, and so
-	 * is one below what the Host holds now. */
+	 * is one below what the Host holds now. When a partner's input stays
+	 * refused, the Host ends the session that holds the most memory. */
 	setMemoryLimit(limitBytes: number | null): void {
 		if (limitBytes != null && (!Number.isSafeInteger(limitBytes) || limitBytes <= 0)) {
 			throw new GlowcapError(INVALID_ARGUMENT, "a memory limit is a positive safe integer, or null for none");

@@ -409,8 +409,9 @@ pub const Lmdb = struct {
 
 /// Pages of the map no size limit counts. A transaction copies each page it
 /// changes and saves its free list in pages of its own, so a delete needs
-/// free pages to run. With these held back, a store at its limit always has
-/// them.
+/// free pages to run. With these held back, a store at its limit has them
+/// unless its map is too small to hold all of them back or a reader still
+/// pins the pages a delete freed.
 const reserve_pages = 32;
 
 /// The size limits for a map of `map_bytes` in pages of `page_bytes`.

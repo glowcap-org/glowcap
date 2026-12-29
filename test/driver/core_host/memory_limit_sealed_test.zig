@@ -80,10 +80,11 @@ test "a sealed session held at the soft limit keeps one record and takes nothing
             if (action == .flush) pair.b.resumeAtDrain();
         }
         try std.testing.expect(channel.pendingPlaintext() == null);
-        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0);
+        const first_answer = pair.b.served.queuedOutboundBytes();
+        try std.testing.expect(first_answer != 0);
         try b.feedBytes(pair.b, records[1].items);
         while (try b.nextAction()) |_| {}
-        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0);
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() > first_answer);
     }
     try expectEqual(0, limit.allocated());
 }
@@ -122,7 +123,7 @@ test "a sealed session at its hard limit holds a call and keeps the record behin
         try std.testing.expect(pair.b.sealed.?.pendingPlaintext() != null);
         try expectEqual(@as(usize, 0), pair.b.served.queuedOutboundBytes());
 
-        // With room, both calls are read in order.
+        // With room, both calls are read.
         try b.setMemoryLimits(roomy);
         var answered: usize = 0;
         while (try b.nextAction()) |action| {

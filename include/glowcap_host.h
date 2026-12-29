@@ -515,8 +515,9 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    Input the Host holds itself waits, and the first action drain after there is
    room hands out its FLUSH again.
 
-   A session whose feed or resume is refused this way twenty times, with none of
-   its frames read between, makes the next action drain end the session that
+   A session whose feed or resume is refused this way
+   GLOWCAP_HOST_TRANSPORT_CLOSE_MS / GLOWCAP_HOST_MEMORY_RETRY_MS times, with none
+   of its frames read between, makes the next action drain end the session that
    holds the most memory, which may be another session. It closes with an
    OutOfMemory last-abort, and the rest carry on. No other session is ended this
    way until the ended one is released, so release it on its CLOSE.

@@ -265,9 +265,9 @@ pub const Limiter = struct {
     /// The owner is drained: what it expects to free without loss, within
     /// a time it sets, would not bring kept bytes to the resume point. Waiting for that point would
     /// then never end, so refusing ends as soon as kept bytes are below the
-    /// soft limit. A store says so when a collection runs to its end, and
-    /// calls `reportFreeable` after it if anything became freeable while it
-    /// ran. A Host says so when the started work it expects to finish
+    /// soft limit. A store would say so when a collection runs to its end, and
+    /// call `reportFreeable` after it if anything became freeable while it
+    /// ran. A Host would say so when the started work it expects to finish
     /// within that time keeps fewer bytes than kept bytes are above the
     /// resume point. Work that has run longer is bytes held at rest, so a
     /// peer that answers slowly or not at all holds new work back no longer
@@ -286,10 +286,10 @@ pub const Limiter = struct {
 
     /// The owner's last `reportDrained` may no longer be true. The owner
     /// says so whenever more may have become freeable, without having to
-    /// know that it did. A store says so after every write it commits
+    /// know that it did. A store would say so after every write it commits
     /// other than a collection's own, because a write can leave a record
     /// nothing reaches, and when a
-    /// retention, a lease or a pending read ends. A Host says so when it
+    /// retention, a lease or a pending read ends. A Host would say so when it
     /// starts work, because finishing that work gives bytes back, and when
     /// bytes it held at rest go back. Saying so too often costs only the
     /// work `excess` then names, and the next `reportDrained` ends it. A

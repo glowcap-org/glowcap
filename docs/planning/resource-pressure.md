@@ -8,8 +8,6 @@ Delete this plan when its last step lands and its
 
 A program built on glowcap should not crash because it used more memory than
 its machine has, and it should not stop working because its store filled up.
-Today both can happen. A Host has no total for the memory it uses, and a
-store that fills stays full until an operator acts.
 
 This plan gives glowcap two guarantees.
 
@@ -212,18 +210,6 @@ Other ways this could go, and why not:
 Each step is one pull request with its own test, which sets the limit small
 enough to reach.
 
-### The limiter
-
-1. **A pressure limiter.** One small type with no dependencies counts bytes
-   in three kinds: bytes that must be kept, bytes that can be dropped at
-   once such as a cached copy, and bytes a collection borrows. Each kind has
-   its own room, so a full cache or a running collection never causes a
-   refusal. It holds the resume point, the soft and hard limits and the two
-   parts above them, and answers each request by what it is for: counted,
-   drop this much cache first, wait until this much is given back, or never.
-   Memory and storage both use it. Proved laws and a test that walks every
-   small state cover each rule.
-
 ### Memory
 
 2. **A Host memory total.** One Host setting sets one limiter, in Zig, in
@@ -250,8 +236,6 @@ enough to reach.
 
 ### Storage
 
-6. **A store limiter.** The store's bytes in use are held against soft and hard
-   limits taken from its size.
 7. **Collection runs on its own.**
    - It runs whenever use is above the resume point, so room comes back
      before writes are refused, and it is urgent for as long as new
@@ -285,16 +269,14 @@ enough to reach.
 
 ## Parallel work
 
-Step 1 is one lane, because every later step uses the limiter. After it lands
-the plan splits into two lanes.
+The plan runs in two lanes.
 
 - **Memory lane.** Steps 2 to 5. It owns the Host, the session layer and the
   call budget.
-- **Storage lane.** Steps 6 to 9. It owns the store, collection and the
+- **Storage lane.** Steps 7 to 9. It owns the store, collection and the
   Rooms records that declare windows.
 
-Step 3 touches the record cache, which the storage lane also reads, so step 3
-lands before step 6 starts. Step 10 follows steps 5 and 9 and belongs to
+Step 10 follows steps 5 and 9 and belongs to
 whichever lane finishes last. Each lane edits this plan only to delete its
 finished steps, and the lane that lands step 10 updates the shipped inventory
 and the known limitations.

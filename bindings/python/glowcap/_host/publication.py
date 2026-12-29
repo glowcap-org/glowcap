@@ -186,7 +186,8 @@ class _PublicationMixin(HostMixinBase):
         Near its limit the Host holds each call a partner sends until there
         is room, and still reads releases and answers. A limit too small for
         the room the Host keeps to free memory is refused, and so is one
-        below what the Host holds now.
+        below what the Host holds now. When a partner's input stays refused,
+        the Host ends the session that holds the most memory.
         """
         limit = 0 if limit_bytes is None else _c_uint("limit_bytes", limit_bytes, ctypes.c_uint64, minimum=1)
         _check_host(_host.glowcap_host_set_memory_limit(self.raw, limit))

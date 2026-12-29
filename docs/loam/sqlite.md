@@ -120,7 +120,7 @@ checkpoint, truncates it.
 
 `Sqlite.inspect()` reports the capacity, the file size, and the bytes on
 SQLite's free list, which later writes reuse first. A commit that adds data
-is refused from three quarters of the capacity, which keeps room to delete
+is refused from about three quarters of the capacity, which keeps room to delete
 and collect, as [When a store fills](store.md#when-a-store-fills) describes.
 
 ## Growing the capacity

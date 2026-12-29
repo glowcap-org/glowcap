@@ -58,7 +58,8 @@
 ;; with #f. Near its limit the Host holds each call a partner sends until
 ;; there is room, and still reads releases and answers. A limit too small for
 ;; the room the Host keeps to free memory is refused, and so is one below
-;; what the Host holds now.
+;; what the Host holds now. When a partner's input stays refused, the Host
+;; ends the session that holds the most memory.
 (define (host-set-memory-limit! m limit)
   (unless (or (not limit) (and (exact-positive-integer? limit) (<= limit #xffffffffffffffff)))
     (raise-glowcap 'host-set-memory-limit! ERR-INVALID-ARGUMENT
