@@ -80,7 +80,6 @@ fn record_message(owner: &SessionArchive, destination: Destination, id: u64, sou
 			destination,
 			&"source".into(),
 			&rooms_application::archive::recording::Message {
-				keep: true,
 				generation: Some(&"generation".into()),
 				kind: ConversationKind::Room,
 				directory: &"directory".into(),

@@ -314,7 +314,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 									<p className="entry-meta">{operatorRoomRetains(row.retainedCapabilities)}</p>
 								)}
 								{row.members.length > 0 && (
-									<p className="entry-meta">{operatorRoomWith(row.members)}</p>
+									<p className="entry-meta">{operatorRoomWith(row.members, row.membersMore)}</p>
 								)}
 								{acts.confirm(key, {
 									say: effect,

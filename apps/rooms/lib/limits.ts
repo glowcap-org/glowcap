@@ -293,13 +293,6 @@ export const MAX_IMAGE_DIM = APPLICATION_DATA.MAX_IMAGE_DIM;
  * file. */
 export const MAX_ROOM_ATTACHMENT_BYTES = APPLICATION_DATA.MAX_ROOM_ATTACHMENT_BYTES;
 
-/** What one TypeScript process will retain for direct-message recipients that
- * have not fetched their files yet. Direct files have no room server to own
- * this budget, so the sender-side attachment module applies one process-wide
- * oldest-first ceiling, the one Rust's sender custody holds. */
-export const MAX_DIRECT_ATTACHMENT_BYTES = APPLICATION_DATA.MAX_DIRECT_ATTACHMENT_BYTES;
-export const MAX_DIRECT_ATTACHMENTS = APPLICATION_DATA.MAX_DIRECT_ATTACHMENTS;
-
 /** How many files one message may carry, which is also how many uploads one
  * connection may stage into its next message. Published uploads may still be
  * streaming independently, and their declared bytes remain covered by the

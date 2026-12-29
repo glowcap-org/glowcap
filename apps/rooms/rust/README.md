@@ -44,7 +44,7 @@ records the boundary.
   and the client's view of history.
 - `files` is the upload and media budget: one server-wide and one per room,
   fixed-size chunks (`CHUNK_BYTES`), and the receiving budget a view or an
-  archive charges before it takes a file.
+  attached session charges before it takes a file.
 - `archive` is the member archive: records and their identity, filters,
   blob digests, retention, merging across keepers, and shares.
 - `content::session` declares the managed workspace, held-storage and effect schemas,

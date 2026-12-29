@@ -6,6 +6,7 @@ import type { OperatorPage, OperatorReferenceRow, OperatorRoomRow, StewardshipRo
 import type { RoomsOperatorState } from "../../web/ui/ops/capabilities.ts";
 import { appendOperatorPage, MAX_OPERATOR_ROWS, readToDepth } from "../../web/ui/ops/operator_projection.ts";
 import { loadOperatorMore } from "../../web/ui/session/managed/operator_reader.ts";
+import { operatorRoomWith } from "../../lib/text/operator.ts";
 import { assert, assertEquals } from "../assert.ts";
 
 const each = <T>(value: T): Record<OperatorCategory, T> => ({
@@ -287,4 +288,10 @@ Deno.test("a list at its bound reads no further page", async () => {
 		reread: count,
 	});
 	assertEquals(reads, 0);
+});
+
+Deno.test("a room row says when the server named only some of its members", () => {
+	const members = [{ nick: "amy", state: "" }, { nick: "bo", state: "away" }];
+	assertEquals(operatorRoomWith(members, false), "with amy, bo (away)");
+	assertEquals(operatorRoomWith(members, true), "with amy, bo (away), and more");
 });

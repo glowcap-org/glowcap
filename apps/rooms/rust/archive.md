@@ -113,9 +113,11 @@ A reader is bounded by the issued scope, the exact record address, the file
 position, and the expected digest, and every read rechecks the current
 record: replacement or removal of the digest disables an old reader. Each
 caller session may mint at most 512 readers over its life across every
-facet. Startup prunes orphans, a retained file is checked for size and
-digest on its first read, missing or corrupt bytes refuse the read, and
-uploading matching content again repairs a corrupt blob.
+facet. A share of an archive peer is read through the sharer's session, so
+files its recipients open count toward the sharer's limit. Startup prunes
+orphans, a retained file is checked for size and digest on its first read,
+missing or corrupt bytes refuse the read, and uploading matching content
+again repairs a corrupt blob.
 
 ## Shares
 
@@ -146,8 +148,9 @@ archive the member holds elsewhere. Its queue admits
 <!-- value runtime/src/archive/session/mod.rs MAX_BYTES bytes -->2 MiB<!-- /value --> of input and
 <!-- value runtime/src/archive/session/mod.rs MAX_FILE_BYTES bytes -->64 MiB<!-- /value --> of named file bytes.
 A recording sent to an unavailable archive fails instead of landing on this
-device, so a member never has a second history they did not choose. A store
-still waiting on its archive does not hold up reads. When a member reads this
+device, so a member never has a second history they did not choose. While
+a recording with files is being stored, files already open can still be read,
+and every other request waits its turn. When a member reads this
 device's history beside an archive peer's, the client combines both accounts
 and clones only the winning record handles
 ([`merge.rs`](application/src/archive/merge.rs) orders the candidates).

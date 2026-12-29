@@ -12,7 +12,6 @@ use crate::{
 use alloc::{collections::BTreeSet, string::ToString, sync::Arc};
 
 pub struct Message<'a> {
-	pub keep: bool,
 	pub generation: Option<&'a DocumentText>,
 	pub kind: ConversationKind,
 	pub directory: &'a DocumentText,
@@ -39,8 +38,7 @@ pub fn message<'a>(
 	let (Some(generation), Some(line)) = (input.generation, input.line) else {
 		return Ok(None);
 	};
-	if !input.keep
-		|| input.system
+	if input.system
 		|| (input.text.is_empty()
 			&& files.len() == 0
 			&& input.links.is_empty()

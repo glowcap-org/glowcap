@@ -89,20 +89,6 @@ export function placed(place: unknown, act: unknown): { place?: LinePlace; act?:
 	return { ...(where == null ? {} : { place: where }), ...(does == null ? {} : { act: does }) };
 }
 
-/** A row of a room's history as the seat answers it: the place as text and
- * the act as the text of its JSON list, each empty when the line has none. */
-export function readRowParts(place: unknown, act: unknown): { place?: LinePlace; act?: LineAct } {
-	let parsed = act;
-	if (typeof act === "string" && act !== "") {
-		try {
-			parsed = JSON.parse(act);
-		} catch {
-			// Keep the stated value so a malformed act cannot become a main-stream line.
-		}
-	}
-	return placed(place, parsed);
-}
-
 /** `text` as an act's body is written: its UTF-8 bytes in lowercase hex. */
 export function actBody(text: string): string {
 	return [...new TextEncoder().encode(text)].map((byte) => byte.toString(16).padStart(2, "0")).join("");

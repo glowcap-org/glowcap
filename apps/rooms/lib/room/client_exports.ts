@@ -21,4 +21,3 @@ export {
 	roomRecordAt,
 } from "./message.ts";
 export { isSubjectEmpty, type Subject, subject, subjectRefusal, SubjectSchema } from "./subject.ts";
-export { roomPolicy } from "./entrance.ts";

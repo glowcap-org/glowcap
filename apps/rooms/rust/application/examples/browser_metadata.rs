@@ -164,8 +164,6 @@ fn main() -> Result<(), String> {
 		("MAX_MIME", files::MAX_MIME_UNITS),
 		("MAX_IMAGE_DIM", files::MAX_IMAGE_DIMENSION as usize),
 		("MAX_ROOM_ATTACHMENT_BYTES", file_limits.room_bytes),
-		("MAX_DIRECT_ATTACHMENT_BYTES", files::sources::MAX_BYTES),
-		("MAX_DIRECT_ATTACHMENTS", files::sources::MAX_SOURCES),
 		("MAX_ARCHIVE_CONVERSATION_BYTES", archive::MAX_CONVERSATION_BYTES),
 		("MAX_DM_INBOXES", server::directory::MAX_DM_INBOXES),
 		("REQUEST_TIMEOUT_MS", room::authority::REQUEST_TIMEOUT_MS as usize),

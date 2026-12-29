@@ -234,10 +234,11 @@ export function operatorRoomFrom(origin: string): string {
 export function operatorRoomRetains(count: number): string {
 	return `holds ${count} live reference${count === 1 ? "" : "s"}`;
 }
-export function operatorRoomWith(members: readonly { nick: string; state: string }[]): string {
-	return `with ${
-		members.map((member) => member.state === "" ? member.nick : `${member.nick} (${member.state})`).join(", ")
-	}`;
+/** Who is in a room. `more` says the server left some members out. */
+export function operatorRoomWith(members: readonly { nick: string; state: string }[], more: boolean): string {
+	const named = members.map((member) => member.state === "" ? member.nick : `${member.nick} (${member.state})`)
+		.join(", ");
+	return more ? `with ${named}, and more` : `with ${named}`;
 }
 export const operatorRoomsRetiring: MatchingWords = {
 	ask: "Close…",
@@ -247,8 +248,8 @@ export const operatorRoomsRetiring: MatchingWords = {
 	done: (count) => count === 1 ? "Closed 1 room or connection." : `Closed ${count} rooms and connections.`,
 	effect: (count) =>
 		count === 1
-			? "The room closes, releasing its memberships and the live references it holds."
-			: "Each room closes, releasing its memberships and the live references it holds.",
+			? "It closes and releases the memberships and links it holds."
+			: "Each one closes and releases the memberships and links it holds.",
 };
 
 /** Room authority: every room the server owns with its manager and moderator links. */

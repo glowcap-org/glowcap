@@ -4,7 +4,7 @@
 
 import "../support/match_media.ts";
 import type { Attachment } from "../../lib/attachment.ts";
-import { placed, readAct, readPlace, readRowParts } from "../../lib/room/thread_line.ts";
+import { placed, readAct, readPlace } from "../../lib/room/thread_line.ts";
 import type { PresentedLine } from "../../web/ui/session/line_projection.ts";
 import { AttachedSessionFiles, type FileSources } from "../../web/ui/session/attached_files.ts";
 import { AttachedLineProjection } from "../../web/ui/session/line_projection.ts";
@@ -163,6 +163,4 @@ Deno.test("a place or act the room did not state well reads as unreadable, and n
 	assertEquals(readAct(["ocapn://x/s/y", "answer", "0a"]), { on: "ocapn://x/s/y", verb: "answer", body: "0a" });
 	assertEquals(placed("", ["bad"]), { place: { kind: "unreadable" } });
 	assertEquals(placed(null, null), {});
-	assertEquals(readRowParts("", "{"), { place: { kind: "unreadable" } });
-	assertEquals(readRowParts("", ""), {});
 });

@@ -6,7 +6,8 @@
 
 import type { Argument, Ref, Session } from "@glowcap/runtime";
 import { ask, askRef } from "../../../lib/ask.ts";
-import { type Attachment, type AttachmentSource, sendWithAttachments } from "../../../lib/attachment.ts";
+import type { Attachment, AttachmentSource } from "../../../lib/attachment.ts";
+import { sendWithAttachments } from "./files.ts";
 import {
 	MAX_ARCHIVE_CONTEXT_BYTES,
 	MAX_ARCHIVE_CONVERSATION_BYTES,

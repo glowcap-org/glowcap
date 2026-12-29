@@ -7,7 +7,7 @@ import { errorMessage } from "../lib/error_message.ts";
 import { Directory } from "../lib/directory.ts";
 import { DirectoryPeering, type DurableRoom } from "../lib/peering.ts";
 import { openManagedRoom } from "../lib/managed_room.ts";
-import { fetchBlob } from "../lib/attachment.ts";
+import { fetchBlob } from "./support/archive/files.ts";
 import { BLOB_CHUNK } from "../lib/limits.ts";
 import { assert, assertEquals } from "./assert.ts";
 

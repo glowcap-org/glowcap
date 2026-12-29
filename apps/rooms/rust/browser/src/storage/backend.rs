@@ -7,15 +7,12 @@ use rooms_application::{
 	text::DocumentText,
 };
 use rooms_runtime::archive::{Backend, BlobAccess, Source};
-use std::{cell::Cell, rc::Rc};
 
 pub struct PageArchive {
 	storage: Storage,
 	platform: Platform,
 	source: DocumentText,
 	unavailable: Option<String>,
-	erased: Rc<Cell<bool>>,
-	serial: Rc<tokio::sync::Mutex<()>>,
 }
 enum Storage {
 	Durable { archive: Archive, epoch: DocumentText },
@@ -53,12 +50,7 @@ impl PageArchive {
 			platform,
 			source,
 			unavailable,
-			erased: Rc::default(),
-			serial: Rc::default(),
 		})
-	}
-	fn require_retained(&self) -> Result<(), Error> {
-		if self.erased.get() { Err(Error::Closed) } else { Ok(()) }
 	}
 	pub fn source(&self) -> &DocumentText {
 		&self.source
@@ -77,9 +69,6 @@ impl PageArchive {
 		}
 	}
 	async fn commit<S: Source>(&mut self, record: Record, sources: &[S]) -> Result<u64, Error> {
-		let serial = self.serial.clone();
-		let _serial = serial.lock().await;
-		self.require_retained()?;
 		match &mut self.storage {
 			Storage::Durable { archive, epoch } => archive
 				.put_retained_files(record, sources, epoch.clone())
@@ -93,9 +82,6 @@ impl PageArchive {
 				} else {
 					blobs::stage(&record, sources).await?
 				};
-				if self.erased.get() {
-					return Err(Error::Closed);
-				}
 				memory.put(record, staged)
 			}
 		}
@@ -121,9 +107,6 @@ impl Backend for PageArchive {
 		true
 	}
 	async fn put(&mut self, record: Record) -> Result<u64, rooms_runtime::Error> {
-		let serial = self.serial.clone();
-		let _serial = serial.lock().await;
-		self.require_retained()?;
 		// Metadata updates preserve only digests already owned by this backend.
 		match &mut self.storage {
 			Storage::Durable { archive, epoch } => {
@@ -147,9 +130,6 @@ impl Backend for PageArchive {
 		}?)
 	}
 	async fn clear(&mut self) -> Result<(), rooms_runtime::Error> {
-		let serial = self.serial.clone();
-		let _serial = serial.lock().await;
-		self.require_retained()?;
 		match &mut self.storage {
 			Storage::Durable { archive, epoch } => {
 				archive.settle().await?;
@@ -163,9 +143,6 @@ impl Backend for PageArchive {
 		Ok(())
 	}
 	async fn clear_source(&mut self, source: &DocumentText) -> Result<(), rooms_runtime::Error> {
-		let serial = self.serial.clone();
-		let _serial = serial.lock().await;
-		self.require_retained()?;
 		match &mut self.storage {
 			Storage::Durable { archive, .. } => archive.clear_source(source.clone()).await?,
 			Storage::Volatile(memory) => memory.clear_source(source),

@@ -26,7 +26,6 @@ pub(super) fn try_admit(
 			Destination::Device,
 			&source,
 			&Message {
-				keep: true,
 				generation: Some(&generation),
 				kind,
 				directory: &directory,
@@ -165,7 +164,6 @@ async fn admission_charges_unused_source_capacity_but_withdrawal_releases_it() {
 		let excess = MAX_BYTES / core::mem::size_of::<File<HostPlatform>>() + 1;
 		let previews = Default::default();
 		let mut input = Message {
-			keep: true,
 			generation: Some(&"generation".into()),
 			kind: ConversationKind::Room,
 			directory: &"directory".into(),
@@ -206,7 +204,7 @@ async fn admission_charges_unused_source_capacity_but_withdrawal_releases_it() {
 		assert_eq!(owner.usage().requests, 1);
 		assert_eq!(held.files, 0);
 		assert!(held.bytes < 1024);
-		input.keep = false;
+		input.system = true;
 		assert!(
 			owner
 				.record_message(Destination::Device, &"source".into(), &input, vec![])

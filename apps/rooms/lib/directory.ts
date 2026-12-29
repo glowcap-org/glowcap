@@ -10,21 +10,9 @@
 import { Ref, retainCleanupFailures, retainSecondaryFailure } from "@glowcap/runtime";
 import type { Argument, Session } from "@glowcap/runtime";
 import type { RoomsDirectoryDial } from "./locator.ts";
-import { INTRODUCTION_TIMEOUT_MS, isManagedRoomId, newManagedRoomId, REQUEST_TIMEOUT_MS } from "./limits.ts";
+import { INTRODUCTION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "./limits.ts";
 import type { RoomPolicy } from "./room/policy.ts";
-import {
-	ADVERTISED_LOCATION,
-	DIRECTORY,
-	ENTER,
-	ENTER_PUBLICATION,
-	INTRODUCE,
-	LINK,
-	LIST_PUBLICATIONS,
-	NOTIFY,
-	OPEN,
-	OPEN_PRIVATE_LINK,
-	WATCH_PUBLICATIONS,
-} from "./protocol.ts";
+import { DIRECTORY, ENTER, INTRODUCE, LINK, LIST_PUBLICATIONS, NOTIFY, OPEN, WATCH_PUBLICATIONS } from "./protocol.ts";
 import { ask, askRef } from "./ask.ts";
 import { type DirectoryRegisterOptions, DirectoryRegistration } from "./directory_registration.ts";
 import {
@@ -143,23 +131,6 @@ export class Directory {
 		return openManagedRoom(this.session, this.#directory, name, options);
 	}
 
-	/** Persist and return a private room's durable authority as one directory
-	 * act. Repeating the opaque key returns the same sturdyref across restarts. */
-	async openPrivateLink(recoveryKey = newManagedRoomId()): Promise<string> {
-		if (!isManagedRoomId(recoveryKey)) throw new Error("a private room recovery key is invalid");
-		const answer = await ask(
-			this.session,
-			this.#directory,
-			OPEN_PRIVATE_LINK,
-			[recoveryKey],
-			"the directory did not answer creating a private room link",
-		);
-		if (typeof answer !== "string" || answer === "") {
-			throw new Error("the directory answered private room creation without a sturdyref");
-		}
-		return answer;
-	}
-
 	/** Return a reference to an existing room. Rejects if there is no such room. */
 	enter(name: string): Promise<Ref> {
 		return askRef(
@@ -169,18 +140,6 @@ export class Directory {
 			[name],
 			`the directory did not answer entering "${name}"`,
 			`the directory answered entering "${name}" without a room capability`,
-		);
-	}
-
-	/** Return the generation advertised by this wrapper's rich discovery verbs. */
-	enterPublication(id: string): Promise<Ref> {
-		return askRef(
-			this.session,
-			this.#directory,
-			ENTER_PUBLICATION,
-			[id],
-			"the directory did not answer entering that room publication",
-			"the directory answered entering that room publication without a room capability",
 		);
 	}
 
@@ -214,21 +173,6 @@ export class Directory {
 				"the directory did not answer its room list",
 			),
 		);
-	}
-
-	/** Ask the server that owns its listeners how durable links should reach it. */
-	async advertisedLocation(): Promise<string> {
-		const location = await ask(
-			this.session,
-			this.#directory,
-			ADVERTISED_LOCATION,
-			[],
-			"the directory did not answer its advertised location",
-		);
-		if (typeof location !== "string" || location.length === 0) {
-			throw new Error("advertisedLocation did not return a locator");
-		}
-		return location;
 	}
 
 	/** Follow the live room list: spawn an observer the directory calls back with
@@ -289,36 +233,8 @@ export class Directory {
 		return this.#registration.register(nick, locator, options);
 	}
 
-	/** Ask a registered peer to establish the reciprocal direct carrier after
-	 * this side learned it cannot dial the peer's advertised one. */
-	async requestDirect(peer: string, registrationId: string): Promise<void> {
-		await this.#registration.requestDirect(peer, registrationId);
-	}
-
 	async memberRegistration(peer: string): Promise<string> {
 		return await this.#registration.memberRegistration(peer);
-	}
-
-	/** A single-use proof that the caller holds this directory's registered
-	 * name, for a `subscribe` arriving on another connection. Null when this
-	 * directory created no name capability. Each voucher redeems once, and only
-	 * while the registration stands. */
-	async nameVoucher(): Promise<Uint8Array | null> {
-		return await this.#registration.nameVoucher();
-	}
-
-	/** Ask the directory to introduce us to a registered member, returning a live
-	 * reference to that member's `dm` object. The directory answers with a
-	 * `desc:handoff-give`, and the binding redeems it by dialing the member
-	 * directly. The reference we get back therefore talks to the member over our
-	 * own connection, not through the directory.
-	 *
-	 * `register` first. The directory reads the asker's name off its
-	 * registration, never from the message, so an unregistered caller has no name
-	 * an inbox could have been created for. Rejects if no member with that nick
-	 * is registered. */
-	async introduce(nick: string, registrationId: string): Promise<Ref> {
-		return (await this.introduceVia(nick, registrationId)).dm;
 	}
 
 	/** Introduce us to a member, returning both the member's `dm` reference and
@@ -328,8 +244,9 @@ export class Directory {
 	 * only way a member can reach a caller (a browser, say) that cannot itself be
 	 * dialed. An introduction may reuse an existing exporter session. `via`
 	 * is null when the reply has no separate live exporter session. Requires
-	 * a `register`, like `introduce`. Rejects if no member with that nick is
-	 * registered. */
+	 * a `register` first: the directory reads the asker's name off its
+	 * registration, never from the message. Rejects if no member with that nick
+	 * is registered. */
 	async introduceVia(
 		nick: string,
 		expectedRegistrationId?: string,

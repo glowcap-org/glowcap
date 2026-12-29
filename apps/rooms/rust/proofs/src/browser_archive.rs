@@ -117,7 +117,6 @@ pub async fn exercise(client: &Client<Platform>, accepted: &Session) {
 			Destination::Device,
 			&"wasm".into(),
 			&Message {
-				keep: true,
 				generation: Some(&"one".into()),
 				kind: ConversationKind::Direct,
 				directory: &"directory".into(),

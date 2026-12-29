@@ -17,7 +17,6 @@ import { lineCost, MAX_LINE, MAX_NICK, nickRefusal } from "../limits.ts";
 /** What a room's calls change for this client. A typing flag and a policy
  * change are checked and answered, and it shows neither. */
 interface RoomInboxReceiver {
-	listed(value: boolean): void;
 	line(message: Message): void;
 	arrived(): void;
 	ended(reason: string): void;
@@ -91,7 +90,6 @@ export function roomInboxBehavior(session: CapabilityReleaser, receiver: RoomInb
 		}
 		const facts = readRoomFacts(args);
 		const presence = readPresence(args);
-		if (facts?.listed != null) receiver.listed(facts.listed);
 		if (facts?.listed != null && text === "" && presence == null) {
 			releaseUnclaimedCapabilityArguments(
 				session,

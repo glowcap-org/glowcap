@@ -68,7 +68,6 @@ fn admit_to(owner: &SessionArchive, destination: Destination, id: u64, files: Ve
 			destination,
 			&"capture-source".into(),
 			&Message {
-				keep: true,
 				generation: Some(&"capture-generation".into()),
 				kind: ConversationKind::Room,
 				directory: &"capture-directory".into(),
