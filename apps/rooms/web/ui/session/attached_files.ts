@@ -18,6 +18,8 @@ import { refusalText } from "../../../lib/text/failure.ts";
 export interface HeldFile {
 	readonly mime: string;
 	readonly durable: boolean;
+	/** Whether the link this file is read over was replaced, so it answers no more. */
+	readonly ended?: () => boolean;
 	fetch(onProgress: (got: number) => void): Promise<FileData>;
 	release(): void;
 }
@@ -137,10 +139,11 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		return view;
 	}
 
-	/** Move an existing view from its live occurrence to the archive's durable
-	 * byte source. Presentation identity and any settled object URL stay put.
-	 * An in-flight automatic fetch resumes against the durable source instead of
-	 * leaving its original intent stranded on an aborted occurrence. */
+	/** Move an existing view from its live occurrence, or from an archive reader
+	 * whose link ended, to the archive's durable byte source. Presentation
+	 * identity and any settled object URL stay put. An in-flight automatic fetch
+	 * resumes against the durable source instead of leaving its original intent
+	 * stranded on an aborted occurrence. */
 	adoptArchived(
 		key: string,
 		id: number,
@@ -148,10 +151,10 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		index: number,
 		source: ArchivedFiles["source"],
 	): void {
-		if (this.#urls.has(id) || this.#files.get(id)?.durable === true) return;
+		const prior = this.#files.get(id);
+		if (this.#urls.has(id) || (prior?.durable && !prior.ended?.())) return;
 		const durable = source(record, index);
 		if (durable == null) return;
-		const prior = this.#files.get(id);
 		const transferring = this.#transfers.has(id);
 		if (prior != null) {
 			settleViewCleanup(this.#projection, "attached file capability release failed", prior.release);

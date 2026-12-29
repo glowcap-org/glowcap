@@ -85,6 +85,16 @@ export function useConversationMembers(key: string | null): ReadonlyMap<string, 
 	return useRoomsState((state) => key == null ? NO_MEMBERS : state.members.get(key) ?? NO_MEMBERS);
 }
 
+/** Whether the reader sits in this bridged room without being on the network
+ * behind it. They read what is said there, and the bridge takes no line from
+ * them. */
+export function useOffBridge(conv: Conv | null, nick: string): boolean {
+	return useRoomsState((state) =>
+		conv?.type === "room" && conv.membership === "joined" && conv.membershipKind === "participant" &&
+		state.members.get(conv.key)?.get(nick)?.seat?.state === "rooms"
+	);
+}
+
 // One list per distinct query, shared by every caller. Built lazily and never
 // replaced, so two components asking the same question subscribe to one object.
 const lists = new Map<string, MediaQueryList>();

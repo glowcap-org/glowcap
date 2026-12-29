@@ -39,7 +39,7 @@ impl Attachment {
 			.filter(|prior| self.metadata_matches(prior))
 			.and_then(|prior| prior.blob.clone());
 	}
-	fn metadata_matches(&self, other: &Self) -> bool {
+	pub(super) fn metadata_matches(&self, other: &Self) -> bool {
 		self.name == other.name
 			&& self.mime == other.mime
 			&& self.size == other.size

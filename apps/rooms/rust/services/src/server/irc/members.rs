@@ -1,10 +1,9 @@
 //! Member capabilities hold one exact Rooms seat. IRC identities are shared
 //! across that member's channels on a network, and sockets remain host.
 use super::*;
-use crate::irc::member::Membership;
+use crate::irc::{Delivery, WriteError, member::Membership};
 mod identity;
 pub(super) use identity::Identity;
-const POST: &str = rooms_application::protocol_data::POST;
 const KIND: &str = rooms_application::protocol_data::MEMBERSHIP_KIND;
 use glowcap::Argument;
 use rooms_application::{
@@ -12,8 +11,12 @@ use rooms_application::{
 	room::{
 		membership::{AWAY, LEAVE},
 		policy::MembershipKind,
+		post::Shape,
 	},
-	server::irc::seat::{self, Phase},
+	server::irc::{
+		room::{Admitted, Asked, Post},
+		seat::{self, Phase},
+	},
 };
 
 struct Lease {
@@ -271,6 +274,81 @@ fn watch_lease(state: &mut State, publication: Rc<Publication>, seat: Rc<Seat>, 
 	});
 }
 
+/// Deliver one post to IRC as the member who said it. Its name is let go when
+/// IRC never got it, so the member can send the same message again.
+fn say(
+	shared: &Shared,
+	publication: &Rc<Publication>,
+	seat: &Rc<Seat>,
+	shape: Shape,
+	args: &[Argument],
+) -> Result<Argument, String> {
+	let values: Vec<_> = args.iter().map(rooms_glowcap::Value).collect();
+	let asked = Asked::read(shape, &values).map_err(|e| e.reason())?;
+	// Bound before copying into an asynchronous command; IRC cannot
+	// carry a payload larger than its entire line limit.
+	if asked.text.len() > 512 {
+		return Err("this IRC post exceeds the line limit".into());
+	}
+	let mut state = shared.borrow_mut();
+	let (caller, _) = super::super::rooms::caller(&mut state)?;
+	state.ingress(caller)?;
+	let work = state.reserve()?;
+	state.admit_message(caller, asked.text.len())?;
+	let admitted = state
+		.irc
+		.core
+		.borrow_mut()
+		.bridge_mut(&publication.key)
+		.ok_or_else(retired)?
+		.room
+		.prepare_post(seat.connection, asked)
+		.map_err(|e| e.reason())?;
+	let post = match admitted {
+		Admitted::New(post) => post,
+		Admitted::Heard(effects) => {
+			apply(&state, &publication.key, effects)?;
+			return Ok(Argument::Void);
+		}
+	};
+	let (shared, publication, seat) = (shared.clone(), publication.clone(), seat.clone());
+	super::super::answer::later(&state, work, rooms_application::protocol_data::POST, async move {
+		let delivered = deliver(&shared, &publication, &seat, &post).await;
+		let state = shared.borrow();
+		if !publication.active.get() {
+			return delivered.map(|()| Argument::Void).map_err(|error| error.said());
+		}
+		let effects = {
+			let mut core = state.irc.core.borrow_mut();
+			let room = &mut core.bridge_mut(&publication.key).ok_or_else(retired)?.room;
+			if let Err(error) = delivered {
+				if error.delivery == Delivery::NotWritten {
+					room.abandon_post(&post);
+				}
+				return Err(error.said());
+			}
+			room.commit_post(&post)
+		};
+		apply(&state, &publication.key, effects)?;
+		Ok(Argument::Void)
+	})
+}
+async fn deliver(
+	shared: &Shared,
+	publication: &Rc<Publication>,
+	seat: &Rc<Seat>,
+	post: &Post<u64>,
+) -> Result<(), WriteError> {
+	let channel = membership(shared, publication, seat)
+		.await
+		.map_err(WriteError::unwritten)?;
+	let written = match post.text.strip_prefix("/me ") {
+		Some(action) => channel.action(action),
+		None => channel.say(&post.text),
+	};
+	written.map_err(WriteError::unwritten)?.wait().await
+}
+
 pub(super) fn behavior(
 	shared: Shared,
 	publication: Rc<Publication>,
@@ -284,7 +362,8 @@ pub(super) fn behavior(
 		valid(&shared.borrow(), &publication, &seat)?;
 		// A post and a bridge form are answered later, so each charges itself
 		// once it has its seat.
-		if verb != POST && verb != bridge::SUBMIT {
+		let posting = Asked::shape(verb);
+		if posting.is_none() && verb != bridge::SUBMIT {
 			let mut state = shared.borrow_mut();
 			let (caller, _) = super::super::rooms::caller(&mut state)?;
 			let class = match verb {
@@ -303,6 +382,9 @@ pub(super) fn behavior(
 			} else {
 				state.admit_work(caller, class, 1)?;
 			}
+		}
+		if let Some(shape) = posting {
+			return say(&shared, &publication, &seat, shape, args);
 		}
 		match verb {
 			rooms_application::room::invitation::MINT => invitation::mint(&shared, &publication, seat.kind, args),
@@ -327,56 +409,6 @@ pub(super) fn behavior(
 					.map_err(|e| e.reason())?;
 				apply(&state, &publication.key, effects)?;
 				Ok(Argument::Void)
-			}
-			POST => {
-				let [Argument::String(text)] = args else {
-					return Err("an IRC bridge post needs exactly one text line".into());
-				};
-				// Bound before copying into an asynchronous command; IRC cannot
-				// carry a payload larger than its entire line limit.
-				if text.len() > 512 {
-					return Err("this IRC post exceeds the line limit".into());
-				}
-				let mut state = shared.borrow_mut();
-				let (caller, _) = super::super::rooms::caller(&mut state)?;
-				state.ingress(caller)?;
-				let work = state.reserve()?;
-				state.admit_message(caller, text.len())?;
-				let post = state
-					.irc
-					.core
-					.borrow_mut()
-					.bridge_mut(&publication.key)
-					.ok_or_else(retired)?
-					.room
-					.prepare_post(seat.connection, text)
-					.map_err(|e| e.reason())?;
-				let (shared, publication, seat) = (shared.clone(), publication.clone(), seat.clone());
-				super::super::answer::later(&state, work, POST, async move {
-					let channel = membership(&shared, &publication, &seat).await?;
-					let receipt = if let Some(action) = post.text.strip_prefix("/me ") {
-						channel.action(action)?
-					} else {
-						channel.say(&post.text)?
-					};
-					receipt
-						.wait()
-						.await
-						.map_err(|e| format!("IRC delivery {:?}: {}", e.delivery, e.reason))?;
-					let state = shared.borrow();
-					if publication.active.get() {
-						let effects = state
-							.irc
-							.core
-							.borrow()
-							.bridge(&publication.key)
-							.ok_or_else(retired)?
-							.room
-							.commit_post(&post);
-						apply(&state, &publication.key, effects)?;
-					}
-					Ok(Argument::Void)
-				})
 			}
 			bridge::SUBMIT => {
 				if seat.kind != MembershipKind::Participant {
@@ -409,7 +441,7 @@ pub(super) fn behavior(
 				super::super::answer::later(&state, work, bridge::SUBMIT, async move {
 					identity::change(&shared, &publication, &seat, replacement)
 						.await
-						.map(Argument::from)
+						.map(|()| Argument::Void)
 				})
 			}
 			bridge::ASK if args.is_empty() => {

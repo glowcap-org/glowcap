@@ -4,10 +4,11 @@
 use super::seat::{self, View};
 use crate::room::{
 	DataEncoder,
-	carries::{self, Carries},
+	carries::{self, Carried, Carries},
 	inbox::{AUTHORITY_CHANGED, ENDED, ROOM},
 	message::LineId,
 	subject::Subject,
+	tail,
 };
 use alloc::{format, string::String, vec::Vec};
 
@@ -20,6 +21,8 @@ pub enum Notice {
 		text: String,
 		/// Its mandatory identity reconciles optimistic sends and admits history.
 		line: LineId,
+		/// The operation this line answers, told to its poster alone.
+		operation: Option<String>,
 	},
 	/// The room's own unmarked announcement.
 	Announcement(String),
@@ -105,11 +108,24 @@ pub fn arguments<E: DataEncoder>(notice: &Notice, e: &mut E) -> Vec<E::Value> {
 	let mut out = Vec::new();
 	let said = notice.said();
 	match notice {
-		Notice::Line { from, line, .. } => {
+		Notice::Line {
+			from, line, operation, ..
+		} => {
 			out.push(e.text(from.clone()));
 			out.push(e.text(said));
 			out.push(e.text(crate::protocol_data::LINE.into()));
 			out.push(e.integer(line.get()));
+			if operation.is_some() {
+				let nothing = Carried::default();
+				let line = tail::Line {
+					previews: &nothing.previews,
+					links: &nothing.links,
+					place: nothing.place,
+					act: None,
+					author: None,
+				};
+				tail::notice(e, line, operation.as_deref(), &mut out);
+			}
 		}
 		Notice::Announcement(_) => {
 			out.push(e.text(ROOM.into()));
@@ -215,6 +231,7 @@ mod tests {
 				from: "alice".into(),
 				text: "hello".into(),
 				line: LineId::new(7).unwrap(),
+				operation: None,
 			},
 			&mut ValueEncoder,
 		);

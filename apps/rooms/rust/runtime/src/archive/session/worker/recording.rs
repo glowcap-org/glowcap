@@ -4,7 +4,8 @@ use super::*;
 impl<B: Backend, P: Platform> Worker<B, P> {
 	/// Store a recording whose capture landed. Bytes the source could not
 	/// deliver leave the line archived without them, the same line the room
-	/// keeps. A capture cut short by an erasure or by closing is refused.
+	/// keeps. A line that dropped its files is stored without them. A capture
+	/// cut short by an erasure or by closing is refused.
 	pub(super) async fn captured(
 		&mut self,
 		landed: Result<(Id, Result<Vec<capture::Captured>, Error>), JoinError>,
@@ -29,7 +30,13 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 		else {
 			unreachable!("every capture task parks its recording");
 		};
-		let outcome = if erased { Err(Cut::Cancelled) } else { outcome };
+		let outcome = if erased {
+			Err(Cut::Cancelled)
+		} else if files == FileRecording::NoFiles {
+			Ok(Vec::new())
+		} else {
+			outcome
+		};
 		let result = match outcome {
 			Ok(captured) => self.store(&writer, record, &nick, captured, files, report).await,
 			Err(Cut::Failed(reason)) => {

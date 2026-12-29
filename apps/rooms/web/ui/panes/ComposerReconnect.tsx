@@ -2,7 +2,8 @@
 // line because its room is not joined: the join or its retry. It is the same
 // press the conversation offers elsewhere, so the slot says what the page
 // already says, where a reader who meant to write is looking. A closed direct
-// line's press stands there too (`DirectReconnectPlaces.tsx`).
+// line's press stands there too (`DirectReconnectPlaces.tsx`), and so does the
+// link for a reader who joined a bridged room without being on its network.
 //
 // A join the reader did not start stands there only once its progress shows,
 // so a join that ends at once does not flash a press. One they pressed here
@@ -15,15 +16,17 @@ import {
 	composerJoin,
 	composerJoining,
 	composerJoinRefused,
+	composerLink,
 	composerRestoreAccess,
 	composerRetryJoining,
 } from "../../../lib/text/controls.ts";
+import { roomBridgeDefault } from "../../../lib/text/room_authority.ts";
 import { useJoinWait } from "../ActionFeedback.tsx";
 import { Button } from "../Button.tsx";
 import type { Conv } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useOffBridge, useRoomsState } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomJoiningNow, roomJoinUncertain } from "../store/rooms.ts";
 import { PHASE_SAID } from "../text.ts";
@@ -79,6 +82,7 @@ export function useComposerReconnect(
 	const [started, setStarted] = useState<StartedJoin | null>(null);
 	const [refusal, setRefusal] = useState<{ room: string; why: string } | null>(null);
 	const room = conv?.type === "room" ? conv : null;
+	const offBridge = useOffBridge(conv, nick);
 	const wait = useJoinWait(room?.dir ?? "", room?.id ?? "");
 	const dirs = useRoomsState((state) => state.dirs);
 	const joiningNow = room != null && roomJoiningNow(room, dirs);
@@ -104,6 +108,19 @@ export function useComposerReconnect(
 		if (next !== started) setStarted(next);
 		if (joined || (refusal != null && refusal.room !== room?.key)) setRefusal(null);
 	}, [started, refusal, room?.key, joiningNow, joined, issue]);
+	if (room != null && offBridge && canInteract) {
+		const press = (
+			<JoinPress
+				busy={false}
+				disabled={false}
+				field={field}
+				onPress={() => browser.aboutConversation("bridge")}
+			>
+				{composerLink(room.bridge?.badge ?? roomBridgeDefault)}
+			</JoinPress>
+		);
+		return { press, why: "", wait: null };
+	}
 	if (
 		room == null || room.membership === "joined" || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)

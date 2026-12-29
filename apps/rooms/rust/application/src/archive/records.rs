@@ -245,6 +245,15 @@ impl Record {
 			*order = *original_order;
 		}
 	}
+	/// Whether bytes captured for `earlier` are this record's files too.
+	pub fn keeps_files_of(&self, earlier: &Record) -> bool {
+		match (&self.body, &earlier.body) {
+			(Body::Line { attachments, .. }, Body::Line { attachments: held, .. }) => {
+				attachments.len() == held.len() && attachments.iter().zip(held).all(|(a, b)| a.metadata_matches(b))
+			}
+			_ => false,
+		}
+	}
 	pub(super) fn preserve_blobs(&mut self, prior: Option<&Record>) {
 		if let Body::Line { attachments, .. } = &mut self.body {
 			let prior = prior.and_then(|record| match record.body() {

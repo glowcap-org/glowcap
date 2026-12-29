@@ -7,7 +7,10 @@
 
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
+import { fakeHandle } from "../support/managed_link.ts";
 import type { ArchiveLine } from "../../lib/archive/record.ts";
+import type { Attachment } from "../../lib/attachment.ts";
+import type { FileSources } from "../../web/ui/session/attached_files.ts";
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";
 
 Object.defineProperty(globalThis, "localStorage", {
@@ -17,6 +20,7 @@ Object.defineProperty(globalThis, "localStorage", {
 
 const store = await import("../../web/ui/store.ts");
 const { reconcileSharedArchive } = await import("../../web/ui/session/shared_archive_projection.ts");
+const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { dirId } = await import("../../web/ui/directory.ts");
 
@@ -226,4 +230,49 @@ Deno.test("a shared account fetches its pictures once they stand in the log, and
 	reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: () => null });
 	assertEquals(opened, ["cat.png"]);
 	store.forgetConv(page.projection, conv.key);
+});
+
+Deno.test("a file in shared history is read over the link that is live when it is opened", () => {
+	const page = new RoomsPage();
+	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	if (conv == null) throw new Error("the conversation was not restored");
+	const files = new AttachedSessionFiles(fakeHandle<FileSources<Attachment>>({}), page.projection);
+	const read: string[] = [];
+	const released: string[] = [];
+	const over = (link: string, ended: () => boolean) => () => ({
+		mime: "text/plain",
+		durable: true,
+		ended,
+		fetch: () => {
+			read.push(link);
+			return new Promise<never>(() => {});
+		},
+		release: () => void released.push(link),
+	});
+	const line = shared("files", 1, "", {
+		attachments: [{
+			name: "notes.txt",
+			mime: "text/plain",
+			size: 1,
+			width: 0,
+			height: 0,
+			blob: "a".repeat(64),
+		}],
+	});
+	let ended = false;
+	try {
+		reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: over("first", () => ended) });
+		reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: over("spare", () => false) });
+		assertEquals(released, [], "a link that still answers keeps its file");
+		ended = true;
+		reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: over("second", () => false) });
+		assertEquals(released, ["first"]);
+		const [view] = store.historyOf(page.projection, conv.key)
+			.flatMap((item) => item.kind === "chat" ? item.attachments ?? [] : []);
+		files.open(conv.key, view.id);
+		assertEquals(read, ["second"]);
+	} finally {
+		files.close();
+		store.forgetConv(page.projection, conv.key);
+	}
 });

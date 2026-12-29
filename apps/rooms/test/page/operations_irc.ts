@@ -9,6 +9,8 @@
 // the surrounding scenes keep their held-capability counts.
 
 import type { Page } from "playwright";
+import { composerLink } from "../../lib/text/controls.ts";
+import { cannotSendOffBridge } from "../../lib/text/conversation.ts";
 import { gatewayOpened } from "../../lib/text/gateway.ts";
 import { fail } from "../support/fail.ts";
 import { removeCapability, takeCapability } from "./capability_set.ts";
@@ -197,6 +199,18 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await tab.click("#convcardBridgeConfirm-disconnect");
 	await tab.waitForFunction(() => document.getElementById("convcardBridgeState")?.textContent?.includes("Rooms only"))
 		.catch(() => fail("disconnecting IRC did not leave the membership visibly Rooms-only"));
+	// A member off IRC reads the room, and the message box says so and opens
+	// the form that links them.
+	await tab.click("#convcardClose");
+	await tab.waitForFunction(
+		(said) =>
+			document.querySelector<HTMLTextAreaElement>("#line")?.disabled === true &&
+			document.getElementById("composerAvailability")?.textContent?.includes(said),
+		cannotSendOffBridge("IRC"),
+	).catch(() => fail("a member off IRC was offered a message box that IRC would refuse"));
+	await tab.getByRole("button", { name: composerLink("IRC") }).click();
+	await tab.waitForSelector("#convcardBridgePanel #convcardBridgeState")
+		.catch(() => fail("the message box's link press did not open the IRC identity form"));
 	// The bridge declares its form for the state it is in: over cleartext it
 	// refuses a SASL password, so the registered-account half is absent rather
 	// than offered and refused after the fact. It says why, rather than leaving a

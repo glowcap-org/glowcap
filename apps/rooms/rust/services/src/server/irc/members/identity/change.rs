@@ -27,7 +27,7 @@ pub(in crate::server::irc::members) async fn change(
 	publication: &Rc<Publication>,
 	seat: &Rc<Seat>,
 	replacement: Option<seat::Identity>,
-) -> Result<String, String> {
+) -> Result<(), String> {
 	let (network, gate) = {
 		let mut state = shared.borrow_mut();
 		valid(&state, publication, seat)?;
@@ -72,7 +72,7 @@ pub(in crate::server::irc::members) async fn change(
 		}
 		if replacement.is_none() {
 			show_all(&state, seat.connection, &network, Phase::Rooms, Some(&prior.irc_nick));
-			return Ok(seat::disconnected_said(&network));
+			return Ok(());
 		}
 		open_current(&mut state, seat.connection, &network, prior.incarnation)
 	};
@@ -84,10 +84,7 @@ pub(in crate::server::irc::members) async fn change(
 		if !current(&shared.borrow(), seat.connection, &network, prior.incarnation) {
 			return Err("this IRC identity ended".into());
 		}
-		let linked = replacement
-			.as_ref()
-			.ok_or("this IRC identity change names no replacement")?;
-		return Ok(seat::linked_said(&network, linked));
+		return Ok(());
 	};
 	let failed = {
 		let mut state = shared.borrow_mut();

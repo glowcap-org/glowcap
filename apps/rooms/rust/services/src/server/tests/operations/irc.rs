@@ -207,10 +207,32 @@ async fn scenario() {
 			.iter()
 			.any(|args| args.get(1).and_then(Argument::as_str) == Some("hello b"))
 	);
-	session
+	// The page's session names each message it sends. Sending one again under
+	// its name reaches the channel once.
+	let operation = "0123456789abcdef0123456789abcdef";
+	let named = ["named once".into(), "[]".into(), operation.into()];
+	for _ in 0..2 {
+		let answer = session
+			.send(&memberships[0], rooms_application::room::correlation::POST, &named)
+			.await
+			.unwrap();
+		assert_eq!(answer, Argument::Void);
+	}
+	assert_eq!(heard.recv().await.unwrap().1[1], "named once");
+	assert!(heard.try_recv().is_err(), "a repeated name spoke to the channel again");
+	assert!(
+		notices
+			.borrow()
+			.iter()
+			.any(|args| args.last().and_then(Argument::as_str) == Some(operation)),
+		"the poster was not told which message its line answers"
+	);
+	// The page's session takes only an empty answer to an identity change.
+	let disconnected = session
 		.send(&memberships[0], "submitBridgeForm", &["disconnect".into(), "{}".into()])
 		.await
 		.unwrap();
+	assert_eq!(disconnected, Argument::Void);
 	assert!(
 		session
 			.send(&memberships[1], "post", &["must not reach IRC".into()])
@@ -219,7 +241,7 @@ async fn scenario() {
 			.to_string()
 			.contains("Rooms only")
 	);
-	session
+	let linked = session
 		.send(
 			&memberships[1],
 			"submitBridgeForm",
@@ -227,6 +249,7 @@ async fn scenario() {
 		)
 		.await
 		.unwrap();
+	assert_eq!(linked, Argument::Void);
 	for membership in &memberships {
 		session
 			.send(membership, "post", &["new identity".into()])

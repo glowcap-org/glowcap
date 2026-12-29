@@ -23,6 +23,22 @@ pub struct WriteError {
 	pub delivery: Delivery,
 	pub reason: String,
 }
+impl WriteError {
+	/// A line that never reached the socket, so sending it again is safe.
+	pub fn unwritten(reason: impl Into<String>) -> Self {
+		Self {
+			delivery: Delivery::NotWritten,
+			reason: reason.into(),
+		}
+	}
+	/// What the member who posted the line is told.
+	pub fn said(&self) -> String {
+		match self.delivery {
+			Delivery::NotWritten => self.reason.clone(),
+			Delivery::Uncertain => format!("IRC delivery is uncertain: {}", self.reason),
+		}
+	}
+}
 impl fmt::Display for WriteError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.write_str(&self.reason)

@@ -20,6 +20,7 @@ use writer::Writer;
 struct Capturing<P: Platform> {
 	abort: tokio::task::AbortHandle,
 	erased: bool,
+	/// The line as it last changed. This is the one stored.
 	record: Record,
 	nick: String,
 	writer: Writer<P>,
@@ -59,6 +60,22 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			standings: Default::default(),
 			captures: JoinSet::new(),
 			capturing: HashMap::new(),
+		}
+	}
+	/// A line can change while its files are still arriving. Each recording in
+	/// flight stores the change, so bytes that land late never bring back text
+	/// its author replaced or withdrew. Files the change dropped are not waited for.
+	fn supersede(&mut self, changed: &Record) {
+		for capture in self
+			.capturing
+			.values_mut()
+			.filter(|capture| capture.record.coordinates() == changed.coordinates())
+		{
+			if !changed.keeps_files_of(&capture.record) {
+				capture.files = FileRecording::NoFiles;
+				capture.abort.abort();
+			}
+			capture.record = changed.clone();
 		}
 	}
 	pub async fn run(mut self) -> Report {
@@ -123,38 +140,41 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 					.await;
 					complete(answer, result, &mut report);
 				}
-				Command::Record(destination, record, nick, capture, files, answer) => match capture {
-					None => {
-						let result = match self.writer(destination).await {
-							Ok(writer) => self.store(&writer, record, &nick, Vec::new(), files, &mut report).await,
-							Err(error) => Err(error),
-						};
-						recorded(answer, result, &mut report);
+				Command::Record(destination, record, nick, capture, files, answer) => {
+					self.supersede(&record);
+					match capture {
+						None => {
+							let result = match self.writer(destination).await {
+								Ok(writer) => self.store(&writer, record, &nick, Vec::new(), files, &mut report).await,
+								Err(error) => Err(error),
+							};
+							recorded(answer, result, &mut report);
+						}
+						Some(capture) => match self.writer(destination).await {
+							Ok(writer) => {
+								let abort = self.captures.spawn_local(capture.finish());
+								let id = abort.id();
+								self.capturing.insert(
+									id,
+									Capturing {
+										abort,
+										erased: false,
+										record,
+										nick,
+										writer,
+										files,
+										answer,
+										_custody: _permit,
+									},
+								);
+							}
+							Err(error) => {
+								capture.discard().await;
+								complete(answer, Err(error), &mut report);
+							}
+						},
 					}
-					Some(capture) => match self.writer(destination).await {
-						Ok(writer) => {
-							let abort = self.captures.spawn_local(capture.finish());
-							let id = abort.id();
-							self.capturing.insert(
-								id,
-								Capturing {
-									abort,
-									erased: false,
-									record,
-									nick,
-									writer,
-									files,
-									answer,
-									_custody: _permit,
-								},
-							);
-						}
-						Err(error) => {
-							capture.discard().await;
-							complete(answer, Err(error), &mut report);
-						}
-					},
-				},
+				}
 			}
 		}
 		// Closing does not wait on sources that may never answer; a line still

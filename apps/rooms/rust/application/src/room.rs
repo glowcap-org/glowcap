@@ -69,6 +69,31 @@ pub trait ArgumentView {
 	fn contains_capability(&self) -> bool;
 }
 
+/// Borrowed arguments read as the arguments they borrow.
+impl<A: ArgumentView> ArgumentView for &A {
+	fn boolean(&self) -> Option<bool> {
+		(**self).boolean()
+	}
+	fn is_null(&self) -> bool {
+		(**self).is_null()
+	}
+	fn text(&self) -> Option<&str> {
+		(**self).text()
+	}
+	fn document(&self, maximum: usize) -> Option<crate::text::DocumentText> {
+		(**self).document(maximum)
+	}
+	fn integer(&self) -> Option<i128> {
+		(**self).integer()
+	}
+	fn float(&self) -> Option<f64> {
+		(**self).float()
+	}
+	fn contains_capability(&self) -> bool {
+		(**self).contains_capability()
+	}
+}
+
 /// Rust `String` command text is still text. Numeric-looking strings and Boolean
 /// words never acquire the semantics of another wire value.
 impl ArgumentView for alloc::string::String {

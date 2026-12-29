@@ -200,27 +200,6 @@ pub struct Identity {
 	pub sasl: Option<super::registration::SaslPlain>,
 }
 
-/// What the room answers a member who chose an identity.
-pub fn linked_said(network: &str, identity: &Identity) -> String {
-	match &identity.sasl {
-		None => format!("you now speak on IRC as <{}> across {network}", identity.nick),
-		Some(sasl) if sasl.account == identity.nick => {
-			format!(
-				"you now speak on IRC as <{}> across {network}, logged in",
-				identity.nick
-			)
-		}
-		Some(sasl) => format!(
-			"you now speak on IRC as <{}> across {network}, logged into {}",
-			identity.nick, sasl.account
-		),
-	}
-}
-
-pub fn disconnected_said(network: &str) -> String {
-	format!("you now appear only in Rooms across {network}")
-}
-
 /// Read one submitted identity form back: what makes a nick or a password
 /// valid on IRC is IRC's, checked whatever a client believed about the form
 /// it drew. A login on a cleartext bridge is refused before any dial.
@@ -354,9 +333,5 @@ mod tests {
 		assert!(read_identity(&login, true).unwrap().sasl.is_some());
 		let bad = Answers::decode(r#"{"nick":"1bad"}"#).unwrap();
 		assert!(read_identity(&bad, true).is_err());
-		assert_eq!(
-			linked_said("libera", &read_identity(&login, true).unwrap()),
-			"you now speak on IRC as <alice> across libera, logged into acct"
-		);
 	}
 }

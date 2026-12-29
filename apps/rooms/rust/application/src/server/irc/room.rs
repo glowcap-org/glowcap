@@ -5,6 +5,7 @@
 //! the adapter's. Here a member is a connection id and an inbox.
 mod invalid;
 mod outcome;
+mod posts;
 use super::{
 	VIEWER_LIMIT,
 	protocol::{Message, bare_names_nick, ctcp_action_text, fold, nick_from_prefix},
@@ -26,13 +27,14 @@ use crate::{
 	server::rooms::MAX_ROOM,
 };
 use alloc::{
-	collections::BTreeMap,
+	collections::{BTreeMap, VecDeque},
 	format,
 	string::{String, ToString},
 	vec::Vec,
 };
 pub use invalid::Invalid;
 pub use outcome::{Effects, Refusal};
+pub use posts::{Admitted, Asked, Post};
 
 /// The longest away reason, the Rooms room's bound.
 pub use crate::room::membership::MAX_AWAY;
@@ -43,15 +45,6 @@ struct Member<R> {
 	inbox: R,
 	away: String,
 	kind: MembershipKind,
-}
-
-/// A post admitted but not yet delivered to IRC: the gateway delivers it
-/// as the member, then commits the same authorship to Rooms.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Post {
-	pub from: String,
-	pub text: String,
-	line: LineId,
 }
 
 /// Whether a nick is reserved for members bridged from elsewhere.
@@ -88,6 +81,8 @@ pub struct Room<C, R> {
 	topic_heard: bool,
 	relay: Relay,
 	next_line: u64,
+	/// The latest posts that named their operation.
+	named: VecDeque<posts::Named>,
 }
 
 fn valid_network(network: &str) -> bool {
@@ -142,6 +137,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			topic_heard: true,
 			relay: Relay::new(channel, feed_nick),
 			next_line: 1,
+			named: VecDeque::new(),
 		})
 	}
 	pub fn network(&self) -> &str {
@@ -284,34 +280,11 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		}
 		Ok(member)
 	}
-	/// Admit one post without changing either side.
-	pub fn prepare_post(&mut self, connection: C, text: &str) -> Result<Post, Refusal> {
-		let from = self.speaker(connection)?.nick.clone();
-		let line = self.reserve_line()?;
-		Ok(Post {
-			from,
-			text: text.into(),
-			line,
-		})
-	}
 	fn reserve_line(&mut self) -> Result<LineId, Refusal> {
 		let line =
 			LineId::new(self.next_line).ok_or_else(|| Refusal::plain("IRC bridge line identifiers exhausted"))?;
 		self.next_line += 1;
 		Ok(line)
-	}
-	/// Echo a post already accepted by its IRC delivery.
-	pub fn commit_post(&self, post: &Post) -> Effects<C, R> {
-		let mut effects = Effects::said();
-		self.tell_all(
-			&mut effects,
-			Notice::Line {
-				from: post.from.clone(),
-				text: post.text.clone(),
-				line: post.line,
-			},
-		);
-		effects
 	}
 	pub fn away(&mut self, connection: C, why: &str) -> Result<Effects<C, R>, Refusal> {
 		if why.encode_utf16().count() > MAX_AWAY {
@@ -508,6 +481,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 					from: display_nick(&nick)?,
 					text,
 					line,
+					operation: None,
 				},
 			);
 			return Ok(effects);

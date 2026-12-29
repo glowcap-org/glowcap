@@ -16,6 +16,7 @@ import {
 	cannotSendNotInPrivateRoom,
 	cannotSendNotInRoom,
 	cannotSendObserver,
+	cannotSendOffBridge,
 	cannotSendPaused,
 	cannotSendReadOnly,
 	cannotSendRegistrationEnded,
@@ -23,7 +24,7 @@ import {
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useOffBridge, useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useVisualViewport } from "./viewport.ts";
@@ -55,6 +56,7 @@ import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface, OneWait } from "../Loading.tsx";
 import { directoryDestinationContext, resolveJoin } from "../joining.ts";
+import { roomBridgeDefault } from "../../../lib/text/room_authority.ts";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
 import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
 
@@ -304,6 +306,7 @@ export function App() {
 	// by the directory the conversation is in and by no other. Two directories
 	// may each have granted an `alice`, and they are two people.
 	const nick = activeDir?.nick ?? "";
+	const offBridge = useOffBridge(conv, nick);
 	// What the join card would show, resolved once here from the act the reader
 	// arrived by rather than read as fields. The rail's room panel is a second
 	// view of the same card while the card is up, so both are given the one
@@ -393,6 +396,8 @@ export function App() {
 		// it is said in the bridge's terms: no invitation would change it.
 		: conv?.type === "room" && conv.membership === "joined" && conv.membershipKind === "observer"
 		? (conv.bridge === undefined ? cannotSendObserver : cannotSendBridgeReadOnly(conv.bridge.badge))
+		: conv?.type === "room" && offBridge
+		? cannotSendOffBridge(conv.bridge?.badge ?? roomBridgeDefault)
 		: conv?.type !== "room" || conv.membership === "joined"
 		? ""
 		: conv.membership === "unavailable"
@@ -526,6 +531,7 @@ export function App() {
 											dirs={state.dirs}
 											directoryContext={directoryContext}
 											composerEnabled={canInteract && conv !== null && !openingHere &&
+												!offBridge &&
 												(conv.type === "directory" ||
 													(conv.type === "room"
 														? conv.membership === "joined"
