@@ -70,7 +70,6 @@ async fn operator() {
 	)
 	.await
 	.unwrap();
-	assert!(room.bridge_form().await.unwrap().is_none());
 	tokio::time::timeout(Duration::from_secs(5), messages.next())
 		.await
 		.expect("the roster in time")

@@ -5,7 +5,7 @@
 // regardless of transport. A `hostname:port` dials over TCP. An
 // `ocapn://<nodeid>.iroh?…` URI dials over iroh's encrypted QUIC. An
 // `ocapn://<serviceid>.onion` URI dials through Tor, directly from a terminal
-// or through serve.ts's `/relay` byte pipe from a browser (which has no socket
+// or through rooms-web's `/relay` byte pipe from a browser (which has no socket
 // API). An `ocapn://<key>.webrtc` URI is the default browser-to-browser door
 // for both DMs and a tab-hosted session, signaled through a directory. A
 // tab-hosted session sturdyref names that directory in its

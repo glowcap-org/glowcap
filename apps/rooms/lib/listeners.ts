@@ -1,158 +1,25 @@
-// The operator's hand on a directory's listeners, taken as a capability.
-//
-// Like inspect, the listeners object is a second Host publication under an
-// unguessable name (`--capabilities=admin-listeners`), and holding that name is the
-// authority. Taking it is the shared operations flow in `operations.ts`. This
-// module owns what it answers: the listener rows, `up`, and `down`. Rust's
-// server side lives under `server/operations`.
-
-import type { Ref, Session } from "@glowcap/runtime";
-import * as z from "zod/mini";
-import { LIST } from "./protocol.ts";
-import { DOWN, UP } from "./protocol_operator.ts";
-import { ask } from "./ask.ts";
-import { takeOperationsCap } from "./operations.ts";
-import { MAX_OPERATIONS_ROWS } from "./limits.ts";
-import { boundedText, naturalWireNumber, nonemptyText, positiveSafeInteger } from "./schema.ts";
-
-const listenerText = boundedText(64 * 1024);
-const listenerOptionKind = z.enum(["host", "port", "url"]);
-const listenerTakes = z.array(z.tuple([listenerText, listenerOptionKind, listenerText])).check(z.maxLength(32));
-
-/** One knob a seat's `up` accepts, as the server lists it. */
-const ListenerUpOptionSchema = z.strictObject({
-	name: listenerText,
-	kind: listenerOptionKind,
-	hint: listenerText,
-});
-
-const ListenerOptionsSchema = z.record(
-	nonemptyText(64),
-	z.union([boundedText(64 * 1024), z.int()]),
-).check(z.refine((options) => Object.keys(options).length <= 16));
-
-type ListenerOptions = z.infer<typeof ListenerOptionsSchema>;
-
 /** One transport seat, as the admin capability reports it: the server's
  * catalog entry (name, description, an optional reference page, what an `up`
  * may carry) plus its live state. The server names the set, so an operator
- * surface renders whatever arrives instead of keeping a copy.
- * `serving` marks the listener whose locator the server announced, the one the
- * web relay dials and the one `down` refuses to take. A standing
- * `unavailable` sentence means the server already knows an `up` would
- * refuse. */
-
-const ListenerRowSchema = z.strictObject({
-	transport: listenerText,
-	description: listenerText,
+ * surface renders whatever arrives instead of keeping a copy. */
+export interface ListenerRow {
+	transport: string;
+	description: string;
 	/** A page that explains the technology, or empty. */
-	reference: listenerText,
+	reference: string;
 	/** What the reference explains, as link text. Empty exactly when
 	 * `reference` is. */
-	referenceName: listenerText,
+	referenceName: string;
 	/** The knobs this seat's `up` accepts: name, value shape, and what a
 	 * blank field means in the server's words. */
-	takes: z.array(ListenerUpOptionSchema).check(z.maxLength(32)),
+	takes: { name: string; kind: "host" | "port" | "url"; hint: string }[];
 	/** Why an `up` would refuse, or empty. */
-	unavailable: listenerText,
+	unavailable: string;
 	/** The live listener's number, or null while down. */
-	id: z.nullable(positiveSafeInteger),
+	id: number | null;
 	/** The live listener's dialable locator, or null while down. */
-	locator: z.nullable(listenerText),
-	serving: z.boolean(),
-}).check(
-	z.refine((row) =>
-		(row.id == null) === (row.locator == null) && (!row.serving || row.id != null) &&
-		(row.reference === "") === (row.referenceName === "")
-	),
-);
-
-export type ListenerRow = z.infer<typeof ListenerRowSchema>;
-
-const ListenerWireRowSchema = z.tuple([
-	listenerText,
-	listenerText,
-	listenerText,
-	listenerText,
-	listenerTakes,
-	listenerText,
-	naturalWireNumber,
-	listenerText,
-	z.boolean(),
-]).check(
-	z.refine((row) =>
-		(row[6] === 0) === (row[7] === "") && (!row[8] || row[6] > 0) &&
-		(row[2] === "") === (row[3] === "")
-	),
-);
-const ListenerWireRowsSchema = z.array(ListenerWireRowSchema).check(z.maxLength(MAX_OPERATIONS_ROWS));
-
-function adaptListenerRow(row: z.infer<typeof ListenerWireRowSchema>): ListenerRow {
-	const [transport, description, reference, referenceName, rawTakes, unavailable, id, locator, serving] = row;
-	return {
-		transport,
-		description,
-		reference,
-		referenceName,
-		takes: rawTakes.map(([name, kind, hint]) => ({ name, kind, hint })),
-		unavailable,
-		id: id === 0 ? null : id,
-		locator: locator === "" ? null : locator,
-		serving,
-	};
-}
-
-export function parseListenerRows(raw: unknown): ListenerRow[] {
-	const parsed = z.safeParse(ListenerWireRowsSchema, raw);
-	if (!parsed.success) throw new Error("the listeners capability answered an invalid snapshot");
-	return parsed.data.map(adaptListenerRow);
-}
-
-function parseListenerRow(raw: unknown): ListenerRow {
-	const parsed = z.safeParse(ListenerWireRowSchema, raw);
-	if (!parsed.success) throw new Error("the listeners capability answered an invalid row");
-	return adaptListenerRow(parsed.data);
-}
-
-/** Fetch the listeners object and ask it for the live listeners. */
-export async function takeListeners(session: Session, pasted: string): Promise<{
-	cap: Ref;
-	rows: ListenerRow[];
-}> {
-	const { cap, taken } = await takeOperationsCap(session, pasted, (fetched) => listListeners(session, fetched));
-	return { cap, rows: taken };
-}
-
-/** Ask a listeners capability already in hand for the live listeners. */
-export async function listListeners(session: Session, cap: Ref): Promise<ListenerRow[]> {
-	return parseListenerRows(await ask(session, cap, LIST, [], "the listeners capability did not answer"));
-}
-
-/** Bring a listener up on `transport` (a name the server's list answered),
- * with values for whichever of the seat's declared knobs the caller sets. The
- * rest fall to the server's defaults. Answers the transport's refreshed
- * seat. */
-export async function listenerUp(
-	session: Session,
-	cap: Ref,
-	transport: string,
-	options?: ListenerOptions,
-): Promise<ListenerRow> {
-	const pairs = Object.entries(z.parse(ListenerOptionsSchema, options ?? {}))
-		.map(([name, value]) => [name, typeof value === "number" ? BigInt(value) : value]);
-	const args = pairs.length === 0 ? [transport] : [transport, pairs];
-	const raw = await ask(session, cap, UP, args, `the listeners capability did not bring up ${transport}`);
-	return parseListenerRow(raw);
-}
-
-/** Take the listener numbered `id` down. It stops admitting connections;
- * sessions it already accepted stay live. */
-export async function listenerDown(session: Session, cap: Ref, id: number): Promise<void> {
-	await ask(
-		session,
-		cap,
-		DOWN,
-		[BigInt(z.parse(positiveSafeInteger, id))],
-		`the listeners capability did not take listener ${id} down`,
-	);
+	locator: string | null;
+	/** Whether this is the listener whose locator the server announced, the one
+	 * the web relay dials and the one `down` refuses to take. */
+	serving: boolean;
 }

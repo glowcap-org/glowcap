@@ -2,8 +2,7 @@
 import { parseOperatorPage } from "../../lib/operator_snapshot.ts";
 import { OPERATOR_CATEGORIES, type OperatorCategory } from "../../lib/operator_vocabulary.ts";
 import { MAX_OPERATOR_CURSOR } from "../../lib/limits.ts";
-import type { OperatorReferenceRow, OperatorRoomRow, StewardshipRow } from "../../lib/operator_rows.ts";
-import type { OperatorPage } from "../../lib/room/client.ts";
+import type { OperatorPage, OperatorReferenceRow, OperatorRoomRow, StewardshipRow } from "../../lib/operator_rows.ts";
 import type { RoomsOperatorState } from "../../web/ui/ops/capabilities.ts";
 import { appendOperatorPage, MAX_OPERATOR_ROWS, readToDepth } from "../../web/ui/ops/operator_projection.ts";
 import { loadOperatorMore } from "../../web/ui/session/managed/operator_reader.ts";

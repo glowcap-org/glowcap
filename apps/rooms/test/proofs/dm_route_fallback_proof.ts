@@ -19,7 +19,7 @@ import { spawnWeb, webAnnouncements, webPort } from "../support/web_front.ts";
 // failure under **Browser trouble** for a line that opened.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
-// (serve.ts's room server is the Rust process), and a Playwright Chromium
+// (rooms-web's room server is the Rust process), and a Playwright Chromium
 // (the devcontainer image ships one).
 // Run: `zig build rooms-web-dm-fallback`.
 

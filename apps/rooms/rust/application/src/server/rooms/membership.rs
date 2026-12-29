@@ -144,27 +144,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	/// Publish every file staged by this membership as one line. Wall time
 	/// dates the history entry. Monotonic time governs upload lifetimes.
-	pub fn post_files(
-		&mut self,
-		room: &RoomKey,
-		membership: MembershipKey,
-		caption: &str,
-		wall_ms: u64,
-		monotonic_ms: u64,
-	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
-		self.post_files_delivered(
-			room,
-			membership,
-			caption,
-			Carried::default(),
-			wall_ms,
-			monotonic_ms,
-			None,
-		)
-	}
-
 	#[allow(clippy::too_many_arguments)]
-	pub fn post_files_delivered(
+	pub fn post_files(
 		&mut self,
 		room: &RoomKey,
 		membership: MembershipKey,
@@ -359,9 +340,6 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		Ok(key)
 	}
 
-	pub fn typing(&self, room: &RoomKey, membership: MembershipKey, on: bool) -> Result<Effects<C, R>, Refusal> {
-		self.typing_at(room, membership, on, 0)
-	}
 	/// A receiver expires its own indicator. The server keeps only one scalar
 	/// lease per live member, no timer or queue of transient states. The lease
 	/// lasts as long as a reader shows the level. A start the room already
@@ -382,7 +360,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			until > now
 		})
 	}
-	pub fn typing_at(
+	pub fn typing(
 		&self,
 		room: &RoomKey,
 		membership: MembershipKey,

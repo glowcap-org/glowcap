@@ -623,7 +623,7 @@ The server therefore enforces limits:
 
 | Path | Owns |
 | --- | --- |
-| `rust/application/` | Portable policy: documents, grants, the room protocol, files, the archive, the session, the server |
+| `rust/application/` | Portable policy: documents, the room protocol, files, the archive, the session, the server |
 | `rust/glowcap/` | The Rooms protocol clients over the Rust binding |
 | `rust/runtime/` | Shared execution and its typed failure boundary: session commands, directory supervision, rooms, direct messages, archives |
 | `rust/platform/` | Tokio, entropy, leased storage, listeners, TLS, WebSocket channels, WebRTC signaling through a directory |

@@ -128,7 +128,7 @@ fn file_receipts_carry_the_rooms_normalized_caption() {
 		world.rooms.attach(&entrance.room, alice, description, 0).unwrap();
 		let (_, mutation) = world
 			.rooms
-			.post_files_delivered(
+			.post_files(
 				&entrance.room,
 				alice,
 				caption,

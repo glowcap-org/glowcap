@@ -15,7 +15,6 @@ use std::{
 	future::poll_fn,
 	task::{Poll, Waker},
 };
-mod bridge;
 mod conversation;
 pub(super) use conversation::history_lines;
 mod messages;

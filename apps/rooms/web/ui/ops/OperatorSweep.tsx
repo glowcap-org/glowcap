@@ -7,7 +7,6 @@
 import { useEffect, useState } from "react";
 import { type MatchingWords, opsSweepKeep, sweepConfirmation } from "../../../lib/text/operator.ts";
 import { asking } from "../../../lib/text/ops.ts";
-import type { OperatorCategory } from "../../../lib/room/client.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
@@ -15,7 +14,7 @@ import type { RoomsOperatorState } from "./capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { type OperatorSweepPlan, planSweep } from "./operator_retiring.ts";
 import { useOperatorRun } from "./operator_run.tsx";
-import { narrowed } from "../../../lib/operator_vocabulary.ts";
+import { narrowed, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
 
 export function OperatorSweep(
 	{ category, words, inventory, scopeReady }: {

@@ -136,7 +136,7 @@ pub fn read<'a, A: AttachmentArgument>(verb: &str, args: &'a [A]) -> Result<Noti
 			// the line has none and a tail follows.
 			let reply = cap(1).ok().cloned();
 			let slot = reply.is_some() || args.get(1).is_some_and(|slot| slot.boolean() == Some(false));
-			let (attachments, extension) = attachment::read_prefix_with_end(args, if slot { 2 } else { 1 });
+			let (attachments, extension) = attachment::read_prefix(args, if slot { 2 } else { 1 });
 			let tail = crate::room::tail::Tail::read(text, args.get(extension..).unwrap_or_default())
 				.map_err(|_| Error::Line)?;
 			Ok(Notice::Message {

@@ -16,7 +16,7 @@
 // capability, so it stands under whichever half drew.
 
 import { type ReactNode, Suspense, useEffect } from "react";
-import type { DiagnosticRow } from "../../../lib/room/client.ts";
+import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
 import { arriving, loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";

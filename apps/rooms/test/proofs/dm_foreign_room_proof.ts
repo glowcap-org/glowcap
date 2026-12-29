@@ -21,7 +21,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //   bo   starts the direct message.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
-// (serve.ts's room server is the Rust process), and a Playwright Chromium.
+// (rooms-web's room server is the Rust process), and a Playwright Chromium.
 // Run: `zig build rooms-web-dm-foreign`.
 
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";

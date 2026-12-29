@@ -60,18 +60,11 @@ fn peer_unavailable() -> Error {
 	Error::closed("the selected archive peer is unavailable")
 }
 impl<B: Backend, P: Platform> Worker<B, P> {
-	/// The selected peer is lost: later work refuses as closed, with the cause
-	/// in the sentence the session shows as its selection issue.
+	/// The selected peer is lost: later work refuses as closed.
 	fn selected_peer_unavailable(&mut self, cause: impl std::fmt::Display) -> Error {
 		self.targets.mark_selected_unavailable();
-		let reason = format!("the selected archive peer is unavailable: {cause}");
-		let issue = Some(rooms_application::failure::reason_prefix(&reason).to_owned());
-		if *self.state.selection_issue.borrow() != issue {
-			*self.state.selection_issue.borrow_mut() = issue;
-			self.state.status.send_replace(());
-		}
 		let _ = self.state.changes.send(rooms_application::archive::change::Change::All);
-		Error::closed(reason)
+		Error::closed(format!("the selected archive peer is unavailable: {cause}"))
 	}
 	pub(super) fn new(
 		runtime: Rc<Runtime>,
@@ -198,14 +191,6 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 				}
 				Command::Select(link, answer) => {
 					let result = self.targets.select(link).await;
-					let issue = result
-						.as_ref()
-						.err()
-						.map(|reason| rooms_application::failure::reason_prefix(&reason.to_string()).to_owned());
-					if *self.state.selection_issue.borrow() != issue {
-						*self.state.selection_issue.borrow_mut() = issue;
-						self.state.status.send_replace(());
-					}
 					if !matches!(result, Ok(false)) {
 						let _ = self.state.changes.send(rooms_application::archive::change::Change::All);
 					}

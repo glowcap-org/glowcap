@@ -144,6 +144,15 @@ async fn dormant() {
 			.as_str(),
 		Some("observer")
 	);
+	assert_eq!(
+		client
+			.session()
+			.send(&seat, rooms_application::bridge::ASK, &[])
+			.await
+			.unwrap(),
+		Argument::Void,
+		"a room with no bridge has no form"
+	);
 	// The seat says which room it is in: the same manager identity its entrance
 	// gives, and the room identity a steward governs, derived from the room
 	// link. A member who came in by name proves handed links against it.

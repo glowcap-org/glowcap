@@ -20,7 +20,7 @@
 // delivery cannot pass for this proof.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
-// (serve.ts's room server is the Rust process), and a Playwright Chromium
+// (rooms-web's room server is the Rust process), and a Playwright Chromium
 // (the devcontainer image ships one).
 // Run: `zig build rooms-web-dm-webrtc`.
 
@@ -88,7 +88,7 @@ async function send(tab: Page, text: string): Promise<void> {
 // fast and still leaves room to tear down.
 const deadline = scenarioDeadline("web-dm-webrtc");
 
-// serve.ts serves the page and runs the room + relay over plain TCP (no
+// rooms-web serves the page and runs the room + relay over plain TCP (no
 // `--transport=iroh`); the DM channel itself is WebRTC, so no cargo either.
 const web = spawnWeb({
 	args: ["--transport=tcp", "0"],

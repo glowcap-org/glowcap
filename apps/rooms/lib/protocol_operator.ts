@@ -2,9 +2,8 @@
 // operator listeners publication answers, and the Rooms operator's stewardship
 // and inventory verbs. It sits beside the core contract as `protocol_handover.ts`
 // does, because its speakers have their own tree: the operator behaviors on the
-// server, the operator clients, and the ops pages. The room manager answers
-// several of the same verb strings on its own object, so it imports them from
-// here and does not spell them again.
+// server and the managed session. The room manager answers several of the same
+// verb strings on its own object.
 
 /** What the operator listeners object answers, when the process is started with
  * `--capabilities=admin-listeners`.

@@ -5,11 +5,7 @@ use glowcap::Runtime;
 use rooms_application::archive::{Filter, Record, index::Page};
 use rooms_application::text::DocumentText;
 use rooms_glowcap::client::files::File;
-use std::{
-	cell::{Cell, RefCell},
-	rc::Rc,
-	sync::Arc,
-};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 mod blobs;
 mod destination;
@@ -23,7 +19,6 @@ use sources::Sources;
 mod targets;
 pub use blobs::{ArchivedBlob, LocalBlob};
 mod worker;
-/// The share behavior the session service publishes for a share it hands out.
 use share::Work;
 pub use targets::{Blob, Keeper, KeptRecord, Local, Peer};
 pub use worker::Worker;
@@ -60,8 +55,6 @@ struct State<P: Platform> {
 	platform: P,
 	local_blobs: bool,
 	peer_selected: Cell<bool>,
-	selection_issue: RefCell<Option<String>>,
-	status: watch::Sender<()>,
 	captures: Rc<Cell<usize>>,
 	requests: mpsc::Sender<Pending<P>>,
 	stop: watch::Sender<bool>,
@@ -148,7 +141,6 @@ impl<P: Platform> SessionArchive<P> {
 	pub fn new<B: Backend>(platform: P, runtime: Rc<Runtime>, backend: B) -> (Self, Worker<B, P>) {
 		let (requests, rx) = mpsc::channel(MAX_PENDING);
 		let (stop, _) = watch::channel(false);
-		let status = watch::channel(()).0;
 		let (finished, done) = watch::channel(None);
 		let local_blobs = backend.retains_blobs();
 		let state = Rc::new(State {
@@ -158,8 +150,6 @@ impl<P: Platform> SessionArchive<P> {
 			platform,
 			local_blobs,
 			peer_selected: Cell::new(false),
-			selection_issue: RefCell::new(None),
-			status,
 			captures: Rc::new(Cell::new(0)),
 			requests,
 			stop,
@@ -179,9 +169,6 @@ impl<P: Platform> SessionArchive<P> {
 		// realization remains ordered in the worker and may explicitly refuse.
 		self.0.peer_selected.set(peer_selected);
 		Ok(reply)
-	}
-	pub fn selection_issue(&self) -> Option<String> {
-		self.0.selection_issue.borrow().clone()
 	}
 	pub fn prepare(&self, link: String) -> Result<Reply<()>, Error> {
 		self.0.admit(link.len(), 0, |reply| Command::Prepare(link, reply))

@@ -19,8 +19,14 @@ export type OperatorReferenceKind = (typeof OPERATOR_REFERENCE_KINDS)[number];
 
 export type OperatorResetScope = "links" | "registrations" | "sessions" | "rooms" | "runtime" | "all";
 
-export function isOperatorCategory(value: unknown): value is OperatorCategory {
-	return typeof value === "string" && (OPERATOR_CATEGORIES as readonly string[]).includes(value);
+/** The result of one bulk retire batch. `remaining` counts the rows
+ * it left that could still be retired: the rest that match, or the chosen rows
+ * a failure kept it from reaching. */
+export interface OperatorRetireBatch {
+	retired: number;
+	remaining: number;
+	/** A failure that stopped the batch, otherwise its first row refusal or empty. */
+	refused: string;
 }
 
 /** Matches Rust's whitespace-delimited operator query. */

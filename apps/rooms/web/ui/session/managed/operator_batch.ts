@@ -1,5 +1,5 @@
 // The managed operator command and its receipt share the batch bound.
-import type { OperatorRetireBatch } from "../../../../lib/operator.ts";
+import type { OperatorRetireBatch } from "../../../../lib/operator_vocabulary.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import type { OperatorBatch } from "../../controller/session.ts";
 

@@ -8,7 +8,8 @@
 
 import type { Theme } from "../../../lib/view_state.ts";
 import { type AttachmentView, type ViewerDirection } from "../conversation.ts";
-import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
+import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
+import type { ListenerRow } from "../../../lib/listeners.ts";
 import type { DirId } from "../directory.ts";
 import type { PeeringState, RoomsOperatorState, TracePublishState } from "../ops/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";

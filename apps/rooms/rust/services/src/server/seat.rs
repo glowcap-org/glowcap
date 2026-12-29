@@ -199,7 +199,7 @@ pub(super) fn seat(
 					return Ok(Argument::Void);
 				}
 				state.admit_transient(connection, &room)?;
-				let effects = state.rooms.typing_at(&room, membership, on, now).map_err(refusal)?;
+				let effects = state.rooms.typing(&room, membership, on, now).map_err(refusal)?;
 				state.apply_rooms(effects);
 				Ok(Argument::Void)
 			}

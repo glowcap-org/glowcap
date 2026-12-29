@@ -185,9 +185,6 @@ impl Ledger {
 		}
 		Ok(ledger)
 	}
-	pub fn needs_recovery(&self) -> bool {
-		self.recovery
-	}
 	fn ready(&self) -> Result<(), Error> {
 		if self.recovery { Err(Error::Recovery) } else { Ok(()) }
 	}

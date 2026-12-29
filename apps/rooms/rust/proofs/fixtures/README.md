@@ -25,12 +25,12 @@ The proof module named beside each file is under `src/`.
 | `session-documents.json` | `documents` | The document ceilings and how ordinary UTF-8, byte-order marks, and malformed bytes decode. |
 | `session-command-admission.json` | `command_admission` | How a session command request is admitted: argument count, UTF-16, encoded-byte, and revision limits. |
 | `operator-views.json` | `operator_views` | Operator page rows for every category, member bounds, stewardship relations, decimal revisions, listener relationships, and bridge gateway records. Nested objects refuse positional arrays. |
-| `conversation.json` | `conversation` | Room history under its line and byte bounds, file transfer state through chunked upload progress, and the authority a file post needs. |
+| `conversation.json` | `conversation` | Room history under its line and byte bounds, file transfer state through chunked upload progress, and the calls a client sends. |
 | `membership.json` | `membership` | Membership answers, and the inbox's messages, notices, presence, and queue behavior. |
 | `room-protocol.json` | `room` | Every room mode combination, public offers, the line and file limits, and line edit and withdraw sequences with their admission outcomes and notifications. Emoji cases separate UTF-8 wire bytes from character counts. |
 | `room-authority-client.json` | `authority_client` | Manager identity and policy replies, steward grants, and room-publication identity derivation from stubbed replies. |
 | `room-invitation-client.json` | `invitation_client` | Invitation receipts derived from fixture entropy, privacy and policy replies, and the exact calls the client makes. |
-| `bridge-client.json` | `bridge_client` | Bridge forms decoded and submitted, answers split into public values and transient secrets, their wire form, the calls made, and what the bridge says back. |
+| `bridge-client.json` | `bridge_client` | Bridge forms decoded and submitted, answers split into public values and transient secrets, and their wire form. |
 | `files-protocol.json` | `files` | The attachment prefix and exact readers: empty files, malformed and incomplete records, maximum record counts, UTF-16 name limits, integer and float distinctions, and image-dimension normalization. |
 | `direct-client.json` | `direct_client` | The direct-message receiver: messages, reciprocal routes, typing, room and archive offers, UTF-8 line limits, and malformed attachment suffixes. Large strings use a text-repetition descriptor. |
 | `direct-sources.json` | `sources` | Sender-hosted blob reads: chunk bounds, contiguous completion, failed delivery, empty files, and invalid read arguments. |

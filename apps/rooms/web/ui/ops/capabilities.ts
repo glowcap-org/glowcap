@@ -3,7 +3,6 @@
 // keyed. Its own file beside the panes that draw it.
 
 import type {
-	OperatorCategory,
 	OperatorLinkRow,
 	OperatorReferenceRow,
 	OperatorRegistrationRow,
@@ -11,8 +10,8 @@ import type {
 	OperatorSessionRow,
 	OperatorTroubleRow,
 	StewardshipRow,
-} from "../../../lib/room/client.ts";
-import type { OperatorFilter } from "../../../lib/operator_vocabulary.ts";
+} from "../../../lib/operator_rows.ts";
+import type { OperatorCategory, OperatorFilter } from "../../../lib/operator_vocabulary.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../application_data.ts";
 
 /** One durable room this tab published into this directory while it holds the

@@ -1,7 +1,7 @@
 import { spawnWeb, webPort } from "../support/web_front.ts";
 // A nickname is a claim the room grants and takes back, so a direct conversation
 // cannot be keyed on one. This drives the sequence that breaks that rule,
-// with three real browser peers against the page serve.ts serves:
+// with three real browser peers against the page rooms-web serves:
 //
 //   zoe is introduced to ada and they talk
 //   ada leaves, so the room has the name "ada" back

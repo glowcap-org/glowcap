@@ -142,5 +142,5 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   Every declared door is open before the server is ready, and `/locator` then names the directory by its key
   with the doors listed, sealed routes first.
 - *Running from a checkout.* The checkout launcher builds the product if it is missing, then runs the complete staged
-  installation without build tools. After editing source, run `glowcap-install` explicitly. The runtime proof exercises
+  installation without build tools. After editing source, run `zig build glowcap-release`. The runtime proof exercises
   this path without a binary override.

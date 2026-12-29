@@ -351,14 +351,17 @@ fn files_are_staged_posted_and_read_through_the_store() {
 	assert_eq!(
 		world
 			.rooms
-			.post_files(&entrance.room, alice, "", 1, 0)
+			.post_files(&entrance.room, alice, "", Carried::default(), 1, 0, None)
 			.unwrap_err()
 			.code,
 		Some(FailureCode::UploadIncomplete)
 	);
 	let description = crate::files::FileDescription::parse("pic.png", "image/png", 3, 2, 2).unwrap();
 	let upload = world.rooms.attach(&entrance.room, alice, description, 0).unwrap();
-	let (line, effects) = world.rooms.post_files(&entrance.room, alice, "", 1, 0).unwrap();
+	let (line, effects) = world
+		.rooms
+		.post_files(&entrance.room, alice, "", Carried::default(), 1, 0, None)
+		.unwrap();
 	assert!(
 		matches!(&effects.effects.tells[0].notice, Notice::Line { line, files, .. } if line.text == "pic.png" && files.len() == 1)
 	);
@@ -465,7 +468,7 @@ fn presence_subject_away_typing_and_kick_say_the_rooms_word() {
 			.iter()
 			.any(|n| matches!(n, Notice::Subject { subject, changed: false } if *subject == seeds))
 	);
-	let effects = world.rooms.typing(&entrance.room, bob.membership, true).unwrap();
+	let effects = world.rooms.typing(&entrance.room, bob.membership, true, 0).unwrap();
 	assert_eq!(effects.tells.len(), 1, "the typer is not told");
 	assert_eq!(effects.tells[0].connection, 1);
 	let effects = world.rooms.kick(&entrance.room, "bob").unwrap();

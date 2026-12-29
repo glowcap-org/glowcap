@@ -87,7 +87,6 @@ pub fn run() {
 		ledger.apply(Command::Issue(share(1)), |_| Err(WriteFailure::Unchanged("refused"))),
 		Err(ApplyError::Storage(WriteFailure::Unchanged("refused")))
 	);
-	assert!(!ledger.needs_recovery());
 	assert_eq!(ledger.records().unwrap().len(), 0);
 	let mut disk = Vec::new();
 	assert_eq!(
@@ -97,8 +96,7 @@ pub fn run() {
 		}),
 		Err(ApplyError::Storage(WriteFailure::Indeterminate("sync")))
 	);
-	assert!(ledger.needs_recovery());
-	assert!(ledger.records().is_err());
+	assert!(matches!(ledger.records(), Err(Error::Recovery)));
 	assert!(ledger.document().is_err());
 	let restored = Ledger::restore(&disk).unwrap();
 	assert_eq!(restored.records().unwrap().len(), 1);

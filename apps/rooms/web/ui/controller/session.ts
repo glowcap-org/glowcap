@@ -4,8 +4,12 @@
 import type { ProfileKind } from "../../../lib/room/presence.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext } from "react";
-import type { OperatorResetScope, OperatorRetireBatch } from "../../../lib/operator.ts";
-import type { OperatorFilter } from "../../../lib/operator_vocabulary.ts";
+import type {
+	OperatorCategory,
+	OperatorFilter,
+	OperatorResetScope,
+	OperatorRetireBatch,
+} from "../../../lib/operator_vocabulary.ts";
 import type { OperatorInventoryScope } from "../ops/capabilities.ts";
 import type { OperatorActivity } from "../session/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
@@ -14,7 +18,6 @@ import type { LineAct } from "../../../lib/room/thread_line.ts";
 import type { RoomPolicy } from "../room_policy.ts";
 import type { DirId } from "../directory.ts";
 import type { DmConv, ViewerDirection } from "../conversation.ts";
-import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { DmMode } from "../dm_transport.ts";
 import type { RoomDestination } from "../joining.ts";

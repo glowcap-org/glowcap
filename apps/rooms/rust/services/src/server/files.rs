@@ -202,7 +202,7 @@ pub(super) fn facet(
 				&mut state,
 				|| FailureCode::BadAttachment.line("postFiles needs a caption and the selected delivery fields"),
 				|rooms, caption, carried, delivery| {
-					rooms.post_files_delivered(&room, membership, caption, carried, State::wall_clock(), now, delivery)
+					rooms.post_files(&room, membership, caption, carried, State::wall_clock(), now, delivery)
 				},
 			);
 		}

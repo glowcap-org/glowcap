@@ -1,5 +1,6 @@
 // Render shared operator facts without loading a protocol client or Host.
-import type { OperatorPage, snapshotOperator, StewardshipRow } from "../../../lib/room/client.ts";
+import type { OperatorPage, StewardshipRow } from "../../../lib/operator_rows.ts";
+import type { OperatorSnapshot } from "../../../lib/operator_snapshot.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { MAX_OPERATOR_PAGE } from "../../../lib/limits.ts";
 import { OPERATOR_CATEGORIES, type OperatorCategory, type OperatorFilter } from "../../../lib/operator_vocabulary.ts";
@@ -18,7 +19,7 @@ function viewOf(row: StewardshipRow) {
 }
 
 export function operatorStateOf(
-	snapshot: Awaited<ReturnType<typeof snapshotOperator>>,
+	snapshot: OperatorSnapshot,
 	selection: string,
 	search: string,
 	filter: OperatorFilter,

@@ -3,7 +3,6 @@
 // them, and the acts on many of them at once.
 
 import { type ReactNode, useRef } from "react";
-import type { OperatorCategory } from "../../../lib/room/client.ts";
 import {
 	type MatchingWords,
 	operatorListFull,
@@ -20,7 +19,7 @@ import type { RoomsOperatorState } from "./capabilities.ts";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { MAX_OPERATOR_ROWS } from "./operator_projection.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
-import { narrowed, OPERATOR_CATEGORIES } from "../../../lib/operator_vocabulary.ts";
+import { narrowed, OPERATOR_CATEGORIES, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
 import { type OperatorChoice, OperatorChoiceBar } from "./OperatorChoice.tsx";
 import { type ChoiceCategory, LIST_QUESTIONS } from "./operator_choice.ts";
 import { OperatorRows } from "./OperatorRow.tsx";

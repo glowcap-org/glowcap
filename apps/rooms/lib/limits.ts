@@ -11,7 +11,6 @@
 // several authorities. A cap whose subject has an owning module keeps its rule
 // there.
 
-import { WEBRTC_MAX_SIGNAL_BYTES } from "@glowcap/abi";
 import { utf8ByteLengthUpTo } from "@glowcap/runtime/text";
 import * as APPLICATION_DATA from "./application_data.ts";
 
@@ -213,15 +212,6 @@ export const MAX_FORM_VALUE = APPLICATION_DATA.MAX_FORM_VALUE;
 export const MAX_FORM_FIELDS = APPLICATION_DATA.MAX_FORM_FIELDS;
 export const MAX_FORM_ACTIONS = APPLICATION_DATA.MAX_FORM_ACTIONS;
 
-/** The JSON one whole gateway description may cross as.
- *
- * A gateway carries its two forms plus every connection with its leases, so
- * the bound on one form is far too small for a loaded one, and the schema's
- * theoretical product (a thousand connections of a thousand leases) is not a
- * deployment size. A quarter mebibyte holds hundreds of fully loaded
- * connections and is checked before the description is parsed. */
-export const MAX_GATEWAY_JSON = APPLICATION_DATA.MAX_GATEWAY_JSON;
-
 /** What a bridge may name as the reach of one form's answers. Sized like a
  * room or a network name, because on every bridge so far it is one of those. */
 export const MAX_FORM_SCOPE = APPLICATION_DATA.MAX_FORM_SCOPE;
@@ -263,15 +253,10 @@ export const MAX_TROUBLE_REASON_BYTES = APPLICATION_DATA.MAX_TROUBLE_REASON_BYTE
 export const MAX_OPERATOR_PAGE = APPLICATION_DATA.MAX_OPERATOR_PAGE;
 /** How long the cursor of an operator list's next page may be. */
 export const MAX_OPERATOR_CURSOR = APPLICATION_DATA.MAX_OPERATOR_CURSOR;
-/** How long a search over an operator list may be. A search is scanned
- * against every row, so its length is peer-influenced work per row. */
-export const MAX_OPERATOR_QUERY = APPLICATION_DATA.MAX_OPERATOR_QUERY;
 /** How many rows one bulk retire may take in a single call. The operator's
  * client runs again for what remains, so this bounds the turn, not the act,
  * and keeps a hundred-thousand-row sweep interruptible. */
 export const MAX_OPERATOR_RETIRE_BATCH = APPLICATION_DATA.MAX_OPERATOR_RETIRE_BATCH;
-/** Largest low-frequency operations list accepted from one capability. */
-export const MAX_OPERATIONS_ROWS = APPLICATION_DATA.MAX_OPERATIONS_ROWS;
 
 /** Attachment caps.
  *
@@ -372,19 +357,6 @@ export const RUNNING_BOUND_MS = APPLICATION_DATA.RUNNING_BOUND_MS;
  * needs a ceiling that peer cannot argue with. The shared application owns
  * this bound, and the Goblins fixture checks the same contract. */
 export const MAX_DM_INBOXES = APPLICATION_DATA.MAX_DM_INBOXES;
-
-/** How much WebRTC bring-up text the directory will carry between two members.
- * A description follows the signal bound of the WebRTC package, and one ICE
- * candidate stays a smaller room relay policy. Both limits are bytes, not
- * UTF-16 code units. */
-export const MAX_SIGNAL_SDP = WEBRTC_MAX_SIGNAL_BYTES;
-export const MAX_SIGNAL_CANDIDATE = APPLICATION_DATA.MAX_SIGNAL_CANDIDATE;
-
-/** How long the directory's handle for a bring-up may be, and the key
- * designator naming its other side. Both are short identifiers, created here or
- * validated elsewhere. The bound keeps one from arriving as a megabyte of text
- * to be held as a map key. */
-export const MAX_SIGNAL_ID = APPLICATION_DATA.MAX_SIGNAL_ID;
 
 export function utf8Fits(text: string, maxBytes: number): boolean {
 	return utf8ByteLengthUpTo(text, maxBytes) <= maxBytes;
