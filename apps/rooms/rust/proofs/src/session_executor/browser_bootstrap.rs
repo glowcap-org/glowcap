@@ -8,7 +8,6 @@ pub(super) async fn run(limits: loam::Limits) {
 	let platform = rooms_browser::platform::Platform::new().unwrap();
 	let tab = "executor-bootstrap-proof";
 	let mut seed = None;
-	let mut publication = None;
 	let mut anchor = None;
 	for reopening in [false, true] {
 		let prepared = Prepared::open(tab, reopening, platform.clone(), || Ok(()))
@@ -52,15 +51,13 @@ pub(super) async fn run(limits: loam::Limits) {
 		} else {
 			anchor = Some(opened.anchor().encode());
 		}
-		let link = opened
-			.publish(&glowcap::Locator::bare("webrtc", "tab-bootstrap-proof"))
-			.await
-			.unwrap();
-		if let Some(prior) = &publication {
-			assert_eq!(&link, prior);
-		} else {
-			publication = Some(link);
-		}
+		assert!(
+			opened
+				.publish(&glowcap::Locator::bare("webrtc", "tab-bootstrap-proof"))
+				.await
+				.is_err(),
+			"a tab's original access keeps no link"
+		);
 		let workspace = opened.workspace().unwrap();
 		let snapshot = workspace.snapshot().await.unwrap();
 		if reopening {

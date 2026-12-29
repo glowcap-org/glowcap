@@ -29,6 +29,29 @@ struct Watching<P: Tasks> {
 	failure: Option<Error>,
 	snapshot: Option<rooms_application::directory::Snapshot>,
 }
+impl<P: Tasks> Entry<P> {
+	fn selected(&self) -> &workspace::DiscoverySelection {
+		match self {
+			Self::Failed { selected, .. } => selected,
+			Self::Watching(watching) => &watching.selected,
+		}
+	}
+}
+/// Each directory a watch can start from, under its ID.
+type Desired<'a> = BTreeMap<&'a str, (&'a workspace::Directory, workspace::DiscoverySelection)>;
+fn desired(intent: &Intent) -> Desired<'_> {
+	intent
+		.directories
+		.as_slice()
+		.iter()
+		.filter_map(|row| {
+			Some((
+				row.id.text().as_str()?,
+				(row, workspace::DiscoverySelection::directory(row)?),
+			))
+		})
+		.collect()
+}
 pub(super) struct Discoveries<P: Tasks>(BTreeMap<String, Entry<P>>);
 impl<P: Tasks> Default for Discoveries<P> {
 	fn default() -> Self {
@@ -36,8 +59,15 @@ impl<P: Tasks> Default for Discoveries<P> {
 	}
 }
 impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
-	pub(super) fn append_status(&self, report: &mut MembershipReport) {
+	pub(super) fn append_status(&self, intent: &Intent, report: &mut MembershipReport) {
+		let desired = desired(intent);
 		for (id, entry) in &self.0 {
+			if desired
+				.get(id.as_str())
+				.is_none_or(|(_, wanted)| wanted != entry.selected())
+			{
+				continue;
+			}
 			let failure = match entry {
 				Entry::Failed { failure, .. } => failure.clone(),
 				Entry::Watching(watching) => match watching.watch.status() {
@@ -53,6 +83,18 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 			report.failures.push((MembershipTarget::Discovery(id.clone()), failure));
 		}
 	}
+	/// Whether a directory one of the failures in `report` was watched from in
+	/// `then` is reached another way in `now`.
+	pub(super) fn outrun(&self, then: &Intent, now: &Intent, report: &MembershipReport) -> bool {
+		let (then, now) = (desired(then), desired(now));
+		report.failures.iter().any(|(target, _)| {
+			let MembershipTarget::Discovery(id) = target else {
+				return false;
+			};
+			let asked = |rows: &Desired<'_>| rows.get(id.as_str()).map(|(_, selected)| selected.clone());
+			asked(&then) != asked(&now)
+		})
+	}
 	/// Only an explicit outer retry reopens a standing startup refusal. The
 	/// next reconciliation finds the slot vacant and dials the address again.
 	pub(super) fn retry_failed(&mut self) {
@@ -65,17 +107,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 		mut receive: impl FnMut(&MembershipTarget) -> MembershipReceiver,
 	) -> MembershipReport {
 		let mut report = MembershipReport::default();
-		let desired: BTreeMap<_, _> = intent
-			.directories
-			.as_slice()
-			.iter()
-			.filter_map(|row| {
-				Some((
-					row.id.text().as_str()?,
-					(row, workspace::DiscoverySelection::directory(row)?),
-				))
-			})
-			.collect();
+		let desired = desired(intent);
 		loop {
 			let obsolete = self
 				.0
@@ -85,17 +117,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 						.failures
 						.iter()
 						.any(|(target, _)| target == &MembershipTarget::Discovery((*id).clone()))
-						&& match entry {
-							Entry::Failed { selected, .. } => {
-								desired.get(id.as_str()).is_none_or(|(_, wanted)| wanted != selected)
-							}
-							Entry::Watching(watching) => {
-								!watching.watch.is_active()
-									|| desired
-										.get(id.as_str())
-										.is_none_or(|(_, wanted)| wanted != &watching.selected)
-							}
-						}
+						&& (matches!(entry, Entry::Watching(watching) if !watching.watch.is_active())
+							|| desired
+								.get(id.as_str())
+								.is_none_or(|(_, wanted)| wanted != entry.selected()))
 				})
 				.map(|(id, _)| id.clone());
 			let Some(id) = obsolete else { break };

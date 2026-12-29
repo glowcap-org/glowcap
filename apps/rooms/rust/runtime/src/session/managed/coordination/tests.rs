@@ -97,3 +97,41 @@ async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 	})
 	.await;
 }
+
+fn directory_reached_through(access: u64) -> workspace::Intent {
+	let key = |slot: u64| format!("{slot:016x}{:016x}", 1);
+	workspace::Intent::decode(
+		&serde_json::json!({"version":1,"directories":[{"id":"d","access":key(access),"name":null,"source":key(3),
+			"inbox":key(4),"home":true,"nick":"bot","nickAllocation":"exact","standing":null}],
+			"conversations":[],"invitations":[],"active":null,"standing":"","ignored":[],"keepHistory":false,
+			"connection":"fastest","archive":null,"archiveControl":null,"operators":[],"peering":[]})
+		.to_string(),
+	)
+	.unwrap()
+}
+
+/// A directory keeps its id when its address changes, so a refusal through the
+/// old address must not be told of the new one.
+#[test]
+fn a_replaced_address_takes_its_failure_with_it() {
+	let (before, after) = (directory_reached_through(1), directory_reached_through(2));
+	let target = MembershipTarget::Directory("d".into());
+	let mut memberships = Memberships::<Platform>::default();
+	memberships.entries.insert(
+		target.clone(),
+		Entry {
+			origin: Origin::directory(&before.directories.as_slice()[0]).unwrap(),
+			worker: Worker::Refused(Error::closed("the old address is gone")),
+		},
+	);
+	let told = |intent: &workspace::Intent| {
+		let mut report = MembershipReport::default();
+		memberships.append_status(intent, &mut report);
+		report
+	};
+	let failed = told(&before);
+	assert_eq!(failed.failures.len(), 1, "the row it was asked for hears its failure");
+	assert!(told(&after).failures.is_empty(), "the new address hears nothing of it");
+	assert!(!memberships.outrun(&before, &before, &failed));
+	assert!(memberships.outrun(&before, &after, &failed));
+}
