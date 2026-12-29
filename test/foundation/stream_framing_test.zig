@@ -249,3 +249,32 @@ test "a prefix completes behind a frame the spill already gave up" {
     try std.testing.expectEqual(@as(usize, "0:0123456789".len), result.frame.used);
     try std.testing.expectEqualStrings("0123456789", result.frame.body);
 }
+
+test "the front of the first body reads the same however the stream is cut" {
+    const stream = "11:hello world5:after";
+    var whole: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("hello wo", stream_framing.firstBodyHead(&.{stream}, 64, &whole));
+    for (0..stream.len + 1) |first| {
+        for (first..stream.len + 1) |second| {
+            const parts: []const []const u8 = &.{ stream[0..first], stream[first..second], stream[second..] };
+            // The body starts after the three prefix bytes and stops at its
+            // own end, so the next frame never leaks into the head.
+            var wide: [16]u8 = undefined;
+            try std.testing.expectEqualStrings("hello world", stream_framing.firstBodyHead(parts, 64, &wide));
+            var narrow: [4]u8 = undefined;
+            try std.testing.expectEqualStrings("hell", stream_framing.firstBodyHead(parts, 64, &narrow));
+            // What the parts hold so far is all a shorter read can say.
+            const held = "hello world"[0..@min(second, 14) -| 3];
+            try std.testing.expectEqualStrings(held, stream_framing.firstBodyHead(parts[0..2], 64, &wide));
+        }
+    }
+}
+
+test "an unfinished, malformed, or oversize prefix has no body front" {
+    var head: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), stream_framing.firstBodyHead(&.{}, 64, &head).len);
+    try std.testing.expectEqual(@as(usize, 0), stream_framing.firstBodyHead(&.{ "1", "1" }, 64, &head).len);
+    try std.testing.expectEqual(@as(usize, 0), stream_framing.firstBodyHead(&.{"x1:hello"}, 64, &head).len);
+    try std.testing.expectEqual(@as(usize, 0), stream_framing.firstBodyHead(&.{"65:hello"}, 64, &head).len);
+    try std.testing.expectEqual(@as(usize, 0), stream_framing.firstBodyHead(&.{"0:5:hello"}, 64, &head).len);
+}

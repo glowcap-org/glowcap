@@ -45,7 +45,6 @@ test "new work crosses the soft limit once and waits for the resume point" {
 
 test "new work the size of the band always fits from below the soft limit" {
     var limiter = try sample();
-    try expectEqual(Answer.never, limiter.admit(.new, 21));
     try expectEqual(Answer.yes, limiter.admit(.new, 20));
     try expectEqual(Answer.yes, limiter.admit(.new, 20));
     try expectEqual(Answer.yes, limiter.admit(.new, 19));

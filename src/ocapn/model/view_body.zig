@@ -86,6 +86,16 @@ pub fn Types(
             index: Index,
             untag: Untag,
 
+            /// Whether a message of `kind` only gives its receiver room
+            /// back and starts no work: a release of exports or of answers,
+            /// or the session's abort.
+            pub fn givesRoomBack(kind: std.meta.Tag(Body)) bool {
+                return switch (kind) {
+                    .gc_export, .gc_answer, .abort => true,
+                    else => false,
+                };
+            }
+
             /// Project a borrowed body from an owned `model.Message`.
             pub fn fromOwned(owned: *const model.Message) Body {
                 return switch (owned.*) {

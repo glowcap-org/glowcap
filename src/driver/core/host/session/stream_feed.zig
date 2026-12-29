@@ -39,36 +39,91 @@ pub fn retryablePressure(session: *const HostSession, err: anyerror) bool {
 /// outbound pressure parks the remaining drive on the Host dirty queue instead
 /// of making an applied frame look unconsumed. A drive that the end of the
 /// session interrupts is no failure of its Peer.
-///
-/// Under a memory limit that refuses new work, only a frame that gives memory
-/// back is applied, and it and the drive that serves it may allocate above
-/// the hard limit. Any other frame is held and returns `error.OutOfMemory`
-/// with nothing recorded, the refusal a caller already retries.
 pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView) !void {
-    const peer = session.served.port.peer;
-    const memory = refusingMemory(session.host) orelse {
-        try peer.recvBorrowed(frame);
-        return driveCommitted(session);
-    };
-    memory.beginFreeing();
-    defer memory.endFreeing();
-    peer.recvBorrowedAdmitting(frame, .releases) catch |err| switch (err) {
-        error.InboundHeld => return error.OutOfMemory,
-        else => |refusal| return refusal,
-    };
+    try recvUnderLimit(session, frame);
     return driveCommitted(session);
 }
 
 /// One whole packet from a message-framed transport, under the same rule.
 pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
     const peer = session.served.port.peer;
-    const memory = refusingMemory(session.host) orelse return peer.recvPacket(packet);
-    memory.beginFreeing();
-    defer memory.endFreeing();
-    peer.recvPacketAdmitting(packet, .releases) catch |err| switch (err) {
-        error.InboundHeld => return error.OutOfMemory,
-        else => |refusal| return refusal,
+    // A codec without a frame shape is the Peer's refusal to project.
+    const shape = engine.frameShape(peer.inboundCodec()) orelse return peer.recvPacket(packet);
+    return recvUnderLimit(session, .{ .bytes = packet, .shape = shape });
+}
+
+/// Apply one borrowed frame under the Host's memory limit. While the limit
+/// refuses new work the frame is classified where it lies, before any copy:
+///
+/// - A frame that gives memory back is applied, and applying it may allocate
+///   above the hard limit.
+/// - The answer to one of this Host's own calls is applied as started work,
+///   up to the hard limit.
+/// - Any other frame is held: `error.OutOfMemory` with nothing recorded, the
+///   refusal a caller already retries.
+///
+/// A session's frames keep their order, so a release behind a held frame
+/// waits with it.
+fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView) !void {
+    const peer = session.served.port.peer;
+    const memory = refusingMemory(session.host) orelse return peer.recvBorrowed(frame);
+    switch (peer.classifyInbound(frame)) {
+        .request => return error.OutOfMemory,
+        .answer => return peer.recvBorrowed(frame),
+        .release => {
+            memory.beginFreeing();
+            defer memory.endFreeing();
+            return peer.recvBorrowed(frame);
+        },
+    }
+}
+
+/// The Host's memory limit when it refuses new work and the bytes about to
+/// be kept begin a frame that gives memory back, read from the front of the
+/// frame (`engine.headGivesRoomBack`). Keeping those bytes may then allocate
+/// above the hard limit, so a release that arrives in pieces is still
+/// gathered. Bytes too few to say are kept the same way, and they are fewer
+/// than `engine.head_bytes` and a length prefix for each session.
+fn gatheringRelease(session: *HostSession, parts: []const []const u8) ?*foundation.pressure.Allocator {
+    const memory = refusingMemory(session.host) orelse return null;
+    const peer = session.served.port.peer;
+    var buffer: [engine.head_bytes]u8 = undefined;
+    const head = foundation.stream_framing.firstBodyHead(parts, peer.limits().max_frame_bytes, &buffer);
+    return if (engine.headGivesRoomBack(peer.inboundCodec(), head) orelse true) memory else null;
+}
+
+/// Whether the first frame `session` holds is one the Host's memory limit
+/// refuses now, so a resume would move nothing. It reads the plaintext tail,
+/// or a sealed channel's opened record when the tail is empty. Held input
+/// that does not begin with a whole frame answers false, and its resume
+/// finds out.
+pub fn heldForMemory(session: *const HostSession) bool {
+    if (refusingMemory(session.host) == null) return false;
+    const peer = session.served.port.peer;
+    const held = if (session.feed_tail.isActive())
+        session.feed_tail.bytes()
+    else if (session.sealed) |channel|
+        channel.pendingPlaintext() orelse return false
+    else
+        return false;
+    const body = switch (foundation.stream_framing.parsePrefix(held, peer.limits().max_frame_bytes)) {
+        .decoded => |frame| frame.body,
+        else => return false,
     };
+    const shape = engine.frameShape(peer.inboundCodec()) orelse return false;
+    return peer.classifyInbound(.{ .bytes = body, .shape = shape }) == .request;
+}
+
+/// Hand out again the flush of each session whose held input waited for the
+/// memory limit, once the limit has stopped refusing. Each session's flush
+/// seat was reserved when it registered, so this allocates nothing.
+pub fn wakeMemoryHeld(host: *Host) void {
+    if (!host.memory_held or refusingMemory(host) != null) return;
+    host.memory_held = false;
+    var sessions = host.sessions.valueIterator();
+    while (sessions.next()) |session| {
+        if (session.*.flow.feed_resume_pending) host_pump.scheduleFeedResume(host, session.*);
+    }
 }
 
 /// The Host's memory limit while it refuses new work.
@@ -78,6 +133,9 @@ fn refusingMemory(host: *const Host) ?*foundation.pressure.Allocator {
 }
 
 fn driveCommitted(session: *HostSession) !void {
+    // The drive runs started work of any kind, so it never has the room
+    // above the hard limit that serving a release was given.
+    if (session.host.memory) |memory| std.debug.assert(!memory.freeing);
     session.served.driveFed(&session.host.vat) catch |err| {
         // tolerant: the dirty row carries the drive to a later drain.
         if (retryablePressure(session, err)) {
@@ -114,7 +172,13 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
     if (!tail.isActive()) return feedBorrowed(gpa, session, bytes, was_open, false);
     const peer = session.served.port.peer;
     const mark = tail.len;
-    switch (try foundation.stream_framing.completeFirstFrame(tail, gpa, bytes, peer.limits().max_frame_bytes)) {
+    const completed = completed: {
+        const freeing = gatheringRelease(session, &.{ tail.bytes(), bytes });
+        if (freeing) |memory| memory.beginFreeing();
+        defer if (freeing) |memory| memory.endFreeing();
+        break :completed try foundation.stream_framing.completeFirstFrame(tail, gpa, bytes, peer.limits().max_frame_bytes);
+    };
+    switch (completed) {
         .waiting => return,
         .frame => |frame| {
             // The frame's own allocation is the one refusal here that leaves
@@ -147,6 +211,10 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
 fn feedBorrowed(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool, committed: bool) !void {
     const parsed = try parseOuterStreamPrefix(session, bytes, was_open, committed);
     if (parsed.consumed < bytes.len) {
+        // A suffix held behind a whole frame is no frame being gathered.
+        const freeing = if (parsed.needs_resume) null else gatheringRelease(session, &.{bytes[parsed.consumed..]});
+        if (freeing) |memory| memory.beginFreeing();
+        defer if (freeing) |memory| memory.endFreeing();
         session.feed_tail.absorbBytes(gpa, bytes[parsed.consumed..]) catch |err| {
             if (!committed and parsed.consumed == 0) return err;
             return error.StreamTailOutOfMemory;

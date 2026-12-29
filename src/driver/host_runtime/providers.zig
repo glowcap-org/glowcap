@@ -73,7 +73,10 @@ pub fn init(
         // Only a refused Host frees the allocation here: once `result` holds
         // it, `result.deinit` destroys it.
         errdefer allocator.destroy(core);
-        core.* = try driver_core.Host.init(allocator, seed, session_root, core_opts);
+        core.* = if (opts.memory) |memory|
+            try driver_core.Host.initLimited(memory, seed, session_root, core_opts)
+        else
+            try driver_core.Host.init(allocator, seed, session_root, core_opts);
     }
     var result = HostRuntime{
         .allocator = allocator,

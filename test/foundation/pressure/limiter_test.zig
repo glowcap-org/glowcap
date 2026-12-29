@@ -115,14 +115,13 @@ fn expectedCollecting(marks: Marks, limiter: Limiter, bytes: u64) Answer {
 
 /// The answer the rules give to a request for kept bytes.
 fn expected(marks: Marks, limiter: Limiter, purpose: Purpose, bytes: u64) Answer {
-    if (bytes == 0) return .yes;
     if (purpose == .new) {
-        if (bytes > marks.hard - marks.soft) return .never;
         // Refusing ends at the resume point, or just below the soft limit
         // once the owner is drained.
         if (limiter.refusing and limiter.drained) return .{ .wait = limiter.kept + 1 - marks.soft };
         if (limiter.refusing) return .{ .wait = limiter.kept - marks.resume_at };
     }
+    if (bytes == 0) return .yes;
     const ceiling = if (purpose == .remove) marks.remove_limit else marks.hard;
     if (bytes > ceiling) return .never;
     if (limiter.kept + bytes > ceiling) return .{ .wait = limiter.kept + bytes - ceiling };
@@ -279,14 +278,20 @@ fn walk(allocator: std.mem.Allocator, marks: Marks, all: []const Marks, reached:
                         reached.wait = true;
                         try expectEqual(from, limiter);
                         try expect(short != 0 and short <= from.kept);
-                        // New work never waits for room, only for the latch.
-                        if (purpose == .new) try expect(from.refusing);
+                        // New work no larger than the band never waits for
+                        // room, only for the latch. Larger new work waits
+                        // for the latch first and then for room like growth.
+                        const within_band = bytes <= marks.hard - marks.soft;
+                        if (purpose == .new and within_band) try expect(from.refusing);
                         var fewer = from;
                         fewer.release(short - 1);
                         try expect(fewer.admit(purpose, bytes) == .wait);
                         limiter.release(short);
                         const asked = limiter.admit(purpose, bytes);
-                        try expect(asked == .yes or asked == .make_room);
+                        // Past the latch, larger new work is answered as
+                        // growth is.
+                        if (purpose != .new or within_band or !from.refusing)
+                            try expect(asked == .yes or asked == .make_room);
                     },
                     .never => {
                         reached.never = true;

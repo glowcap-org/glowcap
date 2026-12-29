@@ -53,9 +53,11 @@ pub const Marks = struct {
 
 /// Why kept bytes are asked for. The purpose picks their limit.
 pub const Purpose = enum {
-    /// Work that has not started. It asks for all it keeps, with any record
-    /// its later removal must keep, and that is at most the band. It starts
-    /// whenever the limiter is not refusing.
+    /// Work that has not started. It waits while the limiter is refusing,
+    /// whatever its size, and is otherwise counted as growth. Work no larger
+    /// than the band fits from anywhere below the soft limit, so the latch
+    /// alone turns it away. An owner that learns the size of new work only
+    /// as it grows reads `Limiter.refusing` and counts the growth.
     new,
     /// Growth of work already started that could not be asked for ahead,
     /// with any record its later removal must keep. When growth waits and
@@ -289,14 +291,10 @@ pub const Limiter = struct {
 
     /// The answer kept bytes alone decide, before spare is looked at.
     fn decide(self: Limiter, purpose: Purpose, bytes: u64) Answer {
-        // A request for nothing counts nothing and always fits.
+        // New work waits on the latch before its size is looked at.
+        if (purpose == .new and self.refusing) return .{ .wait = self.kept - self.resumeLevel() };
+        // A request for nothing counts nothing and otherwise always fits.
         if (bytes == 0) return .yes;
-        if (purpose == .new) {
-            // New work no larger than the band fits from anywhere below the
-            // soft limit, so it is refused by the latch alone.
-            if (bytes > self.marks.band()) return .never;
-            if (self.refusing) return .{ .wait = self.kept - self.resumeLevel() };
-        }
         const ceiling = purpose.ceiling(self.marks);
         if (bytes > ceiling) return .never;
         const over = self.kept -| (ceiling - bytes);

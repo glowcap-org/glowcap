@@ -62,6 +62,28 @@ pub fn decodeBodyInto(profile: model.CaptpVersion, frame: foundation.FrameView, 
     return decodeBodyUnder(.{ .profile = profile, .slab = slab }, frame, body);
 }
 
+/// Whether a frame that begins with `head` only gives its receiver room back
+/// (`model.view.Body.givesRoomBack`), read from the op label alone. Null
+/// while `head` is still the front of such a label, so more bytes decide. A
+/// stream reader asks before a frame is whole, to know which room may hold
+/// the rest of it. The answer grants nothing: the whole frame is decoded and
+/// validated when it arrives.
+pub fn headGivesRoomBack(head: []const u8) ?bool {
+    var undecided = false;
+    inline for (comptime std.meta.tags(std.meta.Tag(model.view.Body))) |kind| {
+        if (comptime model.view.Body.givesRoomBack(kind)) {
+            const label = comptime ops.messageOp(@field(std.meta.Tag(model.Message), @tagName(kind)));
+            const written = comptime std.fmt.comptimePrint("<{d}'{s}", .{ label.len, label });
+            const shared = @min(head.len, written.len);
+            if (std.mem.eql(u8, head[0..shared], written[0..shared])) {
+                if (shared == written.len) return true;
+                undecided = true;
+            }
+        }
+    }
+    return if (undecided) null else false;
+}
+
 /// What every message decoder reads under: the profile and the room lent for
 /// the argument list.
 const Decode = struct {

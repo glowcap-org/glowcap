@@ -250,6 +250,10 @@ pub const Host = struct {
     parked_node_actions: std.AutoHashMapUnmanaged(engine.PeerHandle, @import("host/pump/parked.zig").Row) = .empty,
     /// Runtime-owned retry deadline for work a memory refusal left queued.
     memory_retry_due_ms: ?i64 = null,
+    /// A session's held input waits for the memory limit to stop refusing
+    /// (`HostSession.resumeAtDrain`), and the next action drain that finds
+    /// room wakes it (`wakeMemoryHeld`).
+    memory_held: bool = false,
     /// Held while a top-level verb fires callbacks or pumps.
     callback_latch: host_admission.CallbackLatch = .{},
     /// Releases asked for inside a callback, run by that callback's verb tail.

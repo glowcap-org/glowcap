@@ -20,6 +20,7 @@ const Peer = engine.Peer;
 
 const abort_projection = @import("abort_projection.zig");
 const deliver = @import("inbound/deliver.zig");
+const deliver_route = @import("inbound/deliver_route.zig");
 const events = @import("events.zig");
 const pipeline = @import("pipeline.zig");
 
@@ -42,36 +43,39 @@ const codec = @import("codec");
 /// the partner sees a fail-loud abort, and the caller still receives the
 /// typed error (and should flush `takeOutbound` to send the abort frame).
 pub fn dispatchOwnedFrame(self: *Peer, frame_in: foundation.Frame) !void {
-    return dispatchOwnedFrameAdmitting(self, frame_in, .every);
-}
-
-/// Which inbound frames a receive applies.
-pub const Admission = enum {
-    every,
-    /// Only a frame that gives its receiver room back and starts no work: a
-    /// release of exports or of answers, or the session's abort. Any other
-    /// frame is decoded, found to start work, and held: the receive returns
-    /// `error.InboundHeld` with the session open and nothing recorded, so a
-    /// caller that still holds the bytes feeds them again. A session's frames
-    /// are applied in order, so a release behind a held frame waits with it.
-    releases,
-
-    fn holds(body: *const model.view.Body) bool {
-        return switch (body.*) {
-            .gc_export, .gc_answer, .abort => false,
-            else => true,
-        };
-    }
-};
-
-/// `dispatchOwnedFrame` for a receive that may hold the frame (`Admission`).
-/// The choice is known where the call is written, so a receive that admits
-/// every frame has no held outcome in its error set.
-pub fn dispatchOwnedFrameAdmitting(self: *Peer, frame_in: foundation.Frame, comptime admission: Admission) !void {
-    return dispatchOwnedFrameInner(self, frame_in, admission) catch |err| {
-        if (admission == .releases and err == error.InboundHeld) return err;
+    return dispatchOwnedFrameInner(self, frame_in) catch |err| {
         failClosed(self, err);
         return err;
+    };
+}
+
+/// What applying an inbound frame does to the room its receiver holds.
+pub const Class = enum {
+    /// It gives room back and starts no work: a release of exports or of
+    /// answers, or the session's abort. A frame the session refuses is here
+    /// too, because the refusal ends the session.
+    release,
+    /// It settles work this side started: the resolution of its own call.
+    answer,
+    /// Anything else. It starts work for the partner.
+    request,
+};
+
+/// Classify `frame` before it is copied. The body is decoded where the
+/// caller's bytes lie and nothing is allocated or recorded, so a caller under
+/// a memory limit learns what a frame costs before it pays for it, and a
+/// frame it holds back costs one decode each time it is offered.
+pub fn classify(self: *const Peer, frame: foundation.FrameView) Class {
+    if (self.sessionIsClosed()) return .release;
+    // tolerant: a frame the ordinary path refuses ends the session there, with the cause.
+    checkFrameSize(self, frame.bytes.len) catch return .release;
+    // tolerant: a frame that does not decode is refused by the ordinary path, which ends the session with the cause.
+    const body = codec.dispatch.decodeBodyForProfile(self.inboundCodec(), self.inboundProfile(), frame) catch return .release;
+    if (model.view.Body.givesRoomBack(body)) return .release;
+    return switch (body) {
+        .resolve => .answer,
+        .deliver => |*call| if (deliver_route.resolverCallback(self, call) != null) .answer else .request,
+        else => .request,
     };
 }
 
@@ -120,7 +124,7 @@ fn sendAbortFor(self: *Peer, err: anyerror) void {
     };
 }
 
-fn dispatchOwnedFrameInner(self: *Peer, frame_in: foundation.Frame, comptime admission: Admission) !void {
+fn dispatchOwnedFrameInner(self: *Peer, frame_in: foundation.Frame) !void {
     checkFrameSize(self, frame_in.bytes().len) catch |err| {
         var frame = frame_in;
         frame.deinit();
@@ -134,12 +138,6 @@ fn dispatchOwnedFrameInner(self: *Peer, frame_in: foundation.Frame, comptime adm
         frame.deinit();
         return err;
     };
-    if (admission == .releases and Admission.holds(parse.body())) {
-        parse.deinit(self.allocator);
-        var frame = frame_in;
-        frame.deinit();
-        return error.InboundHeld;
-    }
     try applyDecodedOwnedFrame(self, frame_in, parse, wire_profile);
 }
 

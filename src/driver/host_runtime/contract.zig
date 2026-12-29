@@ -4,6 +4,7 @@
 const std = @import("std");
 
 const model = @import("model");
+const foundation = @import("foundation");
 const driver_core = @import("driver_core");
 const lifecycle = @import("lifecycle.zig");
 const dial_retry = @import("../dial_retry.zig");
@@ -59,6 +60,13 @@ pub const FailureObserver = struct {
 /// accept no deadline spell `.unbounded` at construction.
 pub const Options = struct {
     frame_cap: usize = default_frame_cap,
+    /// The memory limit the runtime's Host is made under
+    /// (`driver_core.Host.initLimited`). The caller owns it and keeps it
+    /// until the runtime is gone. The Host's sessions, queues and tables
+    /// count against it, and the runtime's own buffers do not. Input the
+    /// Host holds at its soft limit stays on its wire and is fed again each
+    /// `memory_retry_ms`. Null sets no limit.
+    memory: ?*foundation.pressure.Allocator = null,
     /// The floor of the one read-staging buffer shared by every wire
     /// whose resident copies rather than lends its received bytes.
     wire_buffer_bytes: usize = default_wire_buffer_bytes,

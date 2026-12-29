@@ -95,6 +95,22 @@ pub fn frameShape(codec: model.CodecId) ?foundation.FrameShape {
     return null;
 }
 
+/// The most bytes from the front of a frame that `headGivesRoomBack` reads.
+pub const head_bytes: usize = 32;
+
+/// Whether a frame of `codec` that begins with `head` only gives its receiver
+/// room back (`model.view.Body.givesRoomBack`). Null while `head` is too
+/// short to say. A head of `head_bytes` always says, and so does every head
+/// of a codec this build does not speak. The answer grants nothing: the
+/// whole frame is decoded and validated when it arrives.
+pub fn headGivesRoomBack(codec: model.CodecId, head: []const u8) ?bool {
+    const read = head[0..@min(head.len, head_bytes)];
+    inline for (registry.active) |spec| {
+        if (codec == spec.id) return spec.module.headGivesRoomBack(read) orelse if (read.len == head_bytes) false else null;
+    }
+    return false;
+}
+
 /// Encode `message` for `codec` under `profile`.
 pub fn encodeMessageForProfile(
     codec: model.CodecId,

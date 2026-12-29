@@ -13,7 +13,9 @@
 //!
 //! A codec is identified on the wire by its `model.CodecId` (a stable `u16`).
 //! A `Spec` binds that id to the codec's frame shape and its implementation
-//! module, any type exposing `decodeBodyInto`, `encodeMessageForProfile`,
+//! module, any type exposing `decodeBodyInto`, `headGivesRoomBack` (what the
+//! first bytes of a frame say before the frame is whole),
+//! `encodeMessageForProfile`,
 //! `encodeBodyForProfile`, a `meter` (the type that sizes an outbound tree's
 //! values during the session's admission walk, or null when the codec sizes
 //! its own frames), and the `Error` and `EncodeError` sets, the shape `syrup`
@@ -77,7 +79,7 @@ comptime {
         }
         const M = spec.module;
         const name = @typeName(M);
-        for ([_][]const u8{ "decodeBodyInto", "encodeMessageForProfile", "encodeBodyForProfile", "meter", "Error", "EncodeError" }) |member| {
+        for ([_][]const u8{ "decodeBodyInto", "headGivesRoomBack", "encodeMessageForProfile", "encodeBodyForProfile", "meter", "Error", "EncodeError" }) |member| {
             if (!@hasDecl(M, member))
                 @compileError("codec module " ++ name ++ " is missing `" ++ member ++ "` (see registry.Spec.module)");
         }

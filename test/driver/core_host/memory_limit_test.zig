@@ -16,6 +16,7 @@ const pressure = glowcap.foundation.pressure;
 const stream_framing = glowcap.foundation.stream_framing;
 const model = glowcap.ocapn.model;
 const openWidgetPair = @import("vow/widget_pair.zig").open;
+const sealed_pair = @import("../../support/sealed_pair.zig");
 const frame_cap = harness.frame_cap;
 const publishAndOpenAccepted = harness.publishAndOpenAccepted;
 const tcpLocator = harness.tcpLocator;
@@ -36,6 +37,7 @@ const Peak = struct {
     child: std.mem.Allocator,
     live: usize = 0,
     most: usize = 0,
+    allocations: usize = 0,
 
     const vtable: std.mem.Allocator.VTable = .{ .alloc = alloc, .resize = resize, .remap = remap, .free = free };
 
@@ -52,6 +54,7 @@ const Peak = struct {
         const self: *Peak = @ptrCast(@alignCast(context));
         const memory = self.child.rawAlloc(len, alignment, ra) orelse return null;
         self.moved(0, len);
+        self.allocations += 1;
         return memory;
     }
 
@@ -306,9 +309,27 @@ test "a partner's release is served at the hard limit while its call is held" {
         try expectEqual(held, limit.allocated());
         try std.testing.expect(opened.pair.b.sessionOpen());
 
+        // A call arriving in pieces is not gathered: its front says it is
+        // no release, and nothing is kept.
+        const cut = call.bytes().len - 1;
+        both.clearRetainingCapacity();
+        try both.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, call.bytes().len));
+        try both.appendSlice(allocator, call.bytes()[0..cut]);
+        try expectError(error.OutOfMemory, server.feedBytes(opened.pair.b, both.items));
+        try expectEqual(held, limit.allocated());
+
         // The release is served, which takes room above the hard limit, and
-        // the server holds less for it.
-        try server.feed(opened.pair.b, release.view());
+        // the server holds less for it. It arrives in three pieces, and the
+        // room above the hard limit is what gathers them.
+        const prefix = stream_framing.renderPrefix(&prefix_buffer, release.bytes().len);
+        try server.feedBytes(opened.pair.b, prefix[0..1]);
+        both.clearRetainingCapacity();
+        try both.appendSlice(allocator, prefix[1..]);
+        try both.appendSlice(allocator, release.bytes()[0 .. release.bytes().len - 1]);
+        try server.feedBytes(opened.pair.b, both.items);
+        try std.testing.expect(limit.allocated() > held);
+        try expectEqual(rows, answers.len());
+        try server.feedBytes(opened.pair.b, release.bytes()[release.bytes().len - 1 ..]);
         try expectEqual(rows - 1, answers.len());
         try std.testing.expect(limit.allocated() < held);
 
@@ -316,6 +337,114 @@ test "a partner's release is served at the hard limit while its call is held" {
         try server.setMemoryLimits(roomy);
         try server.feed(opened.pair.b, call.view());
         try expectEqual(rows, answers.len());
+        while (try server.nextAction()) |_| {}
+        while (try opened.pair.b.takeOutbound()) |taken| {
+            var frame = taken;
+            frame.deinit();
+        }
+
+        // A release and a call arrive together while the server refuses new
+        // work. The release is served and the call stays with the server.
+        // An embedder that resumes held input as it drains actions keeps
+        // the session, and its drain ends.
+        const settled = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+        var again = harness.CapturedString{};
+        try client.vowOn(settled, .{ .ctx = &again, .func = harness.CapturedString.record });
+        rounds = 0;
+        while (again.len == 0 and !again.broken) : (rounds += 1) {
+            if (rounds == 16) return error.CallDidNotSettle;
+            _ = try harness.shuttleAll(&.{opened.pair});
+            while (try client.nextAction()) |_| {}
+            while (try server.nextAction()) |_| {}
+        }
+        _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+        both.clearRetainingCapacity();
+        var frames: usize = 0;
+        while (try opened.pair.a.takeOutbound()) |taken| : (frames += 1) {
+            var frame = taken;
+            defer frame.deinit();
+            try both.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, frame.bytes().len));
+            try both.appendSlice(allocator, frame.bytes());
+        }
+        try std.testing.expect(frames >= 2);
+        const full = limit.allocated();
+        try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full + band });
+        try server.feedBytes(opened.pair.b, both.items);
+        try std.testing.expect(opened.pair.b.feed_tail.isActive());
+        var drains: usize = 0;
+        while (try server.nextAction()) |action| : (drains += 1) {
+            try std.testing.expect(drains < 8);
+            if (action == .flush) opened.pair.b.resumeAtDrain();
+        }
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expect(opened.pair.b.feed_tail.isActive());
+        try expectEqual(@as(usize, 0), opened.pair.b.served.queuedOutboundBytes());
+
+        // The first drain after the server has room resumes the call.
+        try server.setMemoryLimits(roomy);
+        while (try server.nextAction()) |action| {
+            if (action == .flush) opened.pair.b.resumeAtDrain();
+        }
+        try std.testing.expect(!opened.pair.b.feed_tail.isActive());
+        try std.testing.expect(opened.pair.b.served.queuedOutboundBytes() != 0);
+    }
+    try expectEqual(0, limit.allocated());
+}
+
+test "the answer to a Host's own call is read at its soft limit, and a held frame allocates nothing" {
+    const allocator = std.testing.allocator;
+    var options = Host.Options.init(.unchecked, frame_cap);
+    options.captp_version = .next;
+    options.features = model.FeatureSet.full().forCaptpVersion(.next);
+    var peak: Peak = .{ .child = allocator };
+    var limit = try pressure.Allocator.init(peak.allocator(), roomy);
+    {
+        var client = try Host.initLimited(&limit, @splat(0xa1), @splat(0xa2), options);
+        defer client.deinit();
+        var server = test_host.init(allocator, @as([32]u8, @splat(0xa3)), options);
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+
+        // A second partner's hello waits for the client: a frame that starts
+        // work.
+        const waiting = try publishAndOpenAccepted(&client, "tcp", "127.0.0.1:7351", &.{});
+        var other = unlimited(0xa4);
+        defer other.deinit();
+        try other.ensureAdvertisedLocator("tcp");
+        const dialed = try other.openDialedLocator(tcpLocator("127.0.0.1:7351"));
+        defer other.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+
+        // The client calls, the server answers, and the answer is kept off
+        // the wire until the client refuses new work.
+        const call = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+        var captured = harness.CapturedString{};
+        try client.vowOn(call, .{ .ctx = &captured, .func = harness.CapturedString.record });
+        while (try opened.pair.a.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            try server.feed(opened.pair.b, frame.view());
+        }
+        while (try server.nextAction()) |_| {}
+        var answer = (try opened.pair.b.takeOutbound()) orelse return error.MissingFrame;
+        defer answer.deinit();
+        try std.testing.expect(captured.len == 0 and !captured.broken);
+
+        const held = limit.allocated();
+        try client.setMemoryLimits(refusingFrom(held));
+        const allocations = peak.allocations;
+        try expectError(error.OutOfMemory, client.feed(waiting, hello.view()));
+        try expectEqual(allocations, peak.allocations);
+        try std.testing.expect(!waiting.sessionOpen());
+
+        try client.feed(opened.pair.a, answer.view());
+        while (try client.nextAction()) |_| {}
+        try std.testing.expect(captured.len != 0);
+        try std.testing.expect(peak.most <= held + band);
+        try client.setMemoryLimits(roomy);
     }
     try expectEqual(0, limit.allocated());
 }
@@ -340,4 +469,56 @@ test "a Host under every hard limit from too small to roomy never passes it and 
         try std.testing.expect(peak.most <= hard);
     }
     try std.testing.expect(opened > 8 and failed > 8);
+}
+
+test "a sealed session held at the soft limit keeps one record and takes nothing behind it" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xb1);
+    const seed_b: [32]u8 = @splat(0xb2);
+    var limit = try pressure.Allocator.init(allocator, roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xb3, Host.Options.init(.unchecked, frame_cap));
+        defer a.deinit();
+        var b = try Host.initLimited(&limit, seed_b, @splat(0xb4), Host.Options.init(.unchecked, frame_cap));
+        defer b.deinit();
+        const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+        const channel = pair.b.sealed.?;
+
+        // Two calls, each its own sealed record.
+        var records: [2]std.ArrayList(u8) = .{ .empty, .empty };
+        defer for (&records) |*record| record.deinit(allocator);
+        for (&records) |*record| {
+            _ = try a.fetch(pair.a, "nothing");
+            while (try pair.a.takeOutbound()) |taken| {
+                var frame = taken;
+                defer frame.deinit();
+                try record.appendSlice(allocator, frame.bytes());
+            }
+            try std.testing.expect(record.items.len != 0);
+        }
+
+        // The first record opens, because a record cannot be opened twice,
+        // and its call is held as plaintext. The Host keeps that one record.
+        try b.setMemoryLimits(refusingFrom(limit.allocated()));
+        try b.feedBytes(pair.b, records[0].items);
+        try expectEqual(@as(usize, 0), pair.b.served.queuedOutboundBytes());
+        const held = limit.allocated();
+
+        // Everything behind it is refused with nothing kept, however often
+        // it is fed, so a held session holds no more than that record.
+        for (0..3) |_| {
+            try expectError(error.OutOfMemory, b.feedBytes(pair.b, records[1].items));
+            try expectEqual(held, limit.allocated());
+            try std.testing.expect(!channel.staged.isActive());
+        }
+        try std.testing.expect(pair.b.sessionOpen());
+
+        // With room again both calls are read, in order.
+        try b.setMemoryLimits(roomy);
+        try pair.b.resumeFeed();
+        try b.feedBytes(pair.b, records[1].items);
+        while (try b.nextAction()) |_| {}
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0);
+    }
+    try expectEqual(0, limit.allocated());
 }

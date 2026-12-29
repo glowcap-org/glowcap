@@ -133,6 +133,8 @@ pub const decodeBodyView = codec.dispatch.decodeBodyForProfile;
 /// Resolve the registered wire shape for a negotiated codec without exposing
 /// codec internals to higher layers that already depend on the engine.
 pub const frameShape = codec.dispatch.frameShape;
+pub const headGivesRoomBack = codec.dispatch.headGivesRoomBack;
+pub const head_bytes = codec.dispatch.head_bytes;
 
 /// The well-known bootstrap export position every OCapN peer answers `fetch` on,
 /// owned by the session and surfaced here so consumers above the engine name the
@@ -438,8 +440,7 @@ pub const Peer = struct {
     pub const takeEncoded = peer_send.takeEncoded;
 
     pub const recvBorrowed = peer_drive.recvBorrowed;
-    pub const recvBorrowedAdmitting = peer_drive.recvBorrowedAdmitting;
-    pub const recvPacketAdmitting = peer_drive.recvPacketAdmitting;
+    pub const classifyInbound = peer_drive.classifyInbound;
     pub const pollEvent = peer_drive.pollEvent;
 };
 

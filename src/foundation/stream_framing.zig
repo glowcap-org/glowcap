@@ -115,6 +115,34 @@ fn scanFrames(parts: []const []const u8, max_body_bytes: usize, comptime scope: 
     return .{ .ready = ready, .cut = body_left != 0 or prefix.used != 0 };
 }
 
+/// Copy into `head` the front of the first frame's body, read across `parts`
+/// without joining them. The result is as many bytes of that body as `parts`
+/// hold and `head` has room for, and empty while the prefix is unfinished or
+/// refused.
+pub fn firstBodyHead(parts: []const []const u8, max_body_bytes: usize, head: []u8) []const u8 {
+    var prefix: PrefixReader = .{};
+    var want: ?usize = null;
+    var len: usize = 0;
+    for (parts) |part| {
+        var rest = part;
+        if (want == null) {
+            const before = prefix.used;
+            switch (prefix.scan(rest, max_body_bytes)) {
+                .prefix => continue,
+                .malformed, .too_large => return head[0..0],
+                .colon => {
+                    rest = rest[prefix.used - before ..];
+                    want = @min(prefix.length, head.len);
+                },
+            }
+        }
+        const take = @min(want.? - len, rest.len);
+        @memcpy(head[len..][0..take], rest[0..take]);
+        len += take;
+    }
+    return head[0..len];
+}
+
 /// How far a chunk completes the frame a spill holds the front of.
 pub const Completed = union(enum) {
     /// Every byte of the chunk was absorbed and the frame is still incomplete.

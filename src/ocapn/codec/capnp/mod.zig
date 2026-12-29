@@ -15,6 +15,7 @@ pub const decodeMessageView = decode.decodeMessageView;
 pub const decodeBody = decode.decodeBody;
 pub const decodeBodyForProfile = decode.decodeBodyForProfile;
 pub const decodeBodyInto = decode.decodeBodyInto;
+pub const headGivesRoomBack = decode.headGivesRoomBack;
 pub const decodeOwned = decode.decodeOwned;
 pub const encodeMessage = encode.encodeMessage;
 pub const encodeMessageForProfile = encode.encodeMessageForProfile;

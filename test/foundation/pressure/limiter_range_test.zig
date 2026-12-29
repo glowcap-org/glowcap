@@ -64,14 +64,11 @@ const Model = struct {
 
     /// The answer to a request for kept bytes, before spare is considered.
     fn refusal(self: Model, purpose: Purpose, bytes: u128) ?Answer {
-        if (bytes == 0) return null;
-        if (purpose == .new) {
-            if (self.soft + bytes > self.hard) return .never;
-            if (self.refusing) {
-                const ends_at = if (self.drained) self.soft - 1 else self.resume_at;
-                return .{ .wait = @intCast(self.kept - ends_at) };
-            }
+        if (purpose == .new and self.refusing) {
+            const ends_at = if (self.drained) self.soft - 1 else self.resume_at;
+            return .{ .wait = @intCast(self.kept - ends_at) };
         }
+        if (bytes == 0) return null;
         const limit = self.ceiling(purpose);
         if (bytes > limit) return .never;
         if (self.kept + bytes > limit) return .{ .wait = @intCast(self.kept + bytes - limit) };

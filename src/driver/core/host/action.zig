@@ -175,6 +175,7 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
         return nextAction(self);
     }
+    @import("session/stream_feed.zig").wakeMemoryHeld(self);
     try resumeWorkForActionDrain(self);
     if (self.last_action) |last| {
         self.last_action = null;

@@ -46,6 +46,8 @@ pub const Spec = struct {
     /// The allocator the runtime and its core draw from, when a test refuses
     /// their allocations apart from the rig's own.
     runtime_allocator: ?std.mem.Allocator = null,
+    /// The memory limit the runtime's Host is made under.
+    memory: ?*glowcap.foundation.pressure.Allocator = null,
     /// Read the runtime's clock through a `SteppedClock` that moves this many
     /// nanoseconds per reading and otherwise only through `Rig.clock`, so a
     /// test crosses a deadline by naming the moment.
@@ -126,6 +128,7 @@ pub const Rig = struct {
         // One read carries a whole burst, so a chunk is never split by scratch.
         options.wire_buffer_bytes = 64 * 1024;
         options.busy_poll_ns = spec.busy_poll_ns;
+        options.memory = spec.memory;
         const runtime_io = if (spec.clock_step_ns) |step_ns| blk: {
             rig.clock = SteppedClock.init(rig.threaded.io(), 0, step_ns);
             break :blk rig.clock.io();

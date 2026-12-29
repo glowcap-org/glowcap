@@ -29,6 +29,7 @@ pub const EncodeError = errors.EncodeError;
 pub const decodeBody = decode.decodeBody;
 pub const decodeBodyForProfile = decode.decodeBodyForProfile;
 pub const decodeBodyInto = decode.decodeBodyInto;
+pub const headGivesRoomBack = decode.headGivesRoomBack;
 pub const decodeOwned = decode.decodeOwned;
 pub const readLocatorOwned = decode.readLocatorOwned;
 pub const readLocatorView = decode.readLocatorView;

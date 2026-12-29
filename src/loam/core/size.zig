@@ -109,23 +109,22 @@ pub const Account = struct {
     /// Growth the kind is not allowed refuses `error.StorageCapacity` and
     /// counts nothing.
     pub fn admit(self: *Account, kind: Kind, measured: u64) error{StorageCapacity}!void {
-        // An add waits on the latch, which holds from the soft limit until
-        // the store is back under it. It waits even when the engine has
-        // room for it in pages it already holds, so a full store answers
-        // the same on every engine.
-        if (kind == .adds and self.limiter.refusing) return error.StorageCapacity;
         const counted = self.used();
-        if (measured <= counted) return self.giveBack(counted - measured);
-        const growth = measured - counted;
+        const growth = measured -| counted;
         const marks = self.limiter.marks;
         const declared_ceiling = marks.remove_limit - (self.limits.removal - self.limits.hard + 1) / 2;
         const answer: pressure.Answer = switch (kind) {
-            .adds => self.limiter.admit(.grow, growth),
+            // An add is new work: it waits on the latch, which holds from
+            // the soft limit until the store is back under it. It waits
+            // even when the engine has room for it in pages it already
+            // holds, so a full store answers the same on every engine.
+            .adds => self.limiter.admit(.new, growth),
             .removes => if (growth > declared_ceiling -| self.limiter.kept) .never else self.limiter.admit(.remove, growth),
             .shrinks => self.limiter.admit(.remove, growth),
             .collects => self.limiter.admitCollecting(growth),
         };
         if (answer != .yes) return error.StorageCapacity;
+        if (measured < counted) self.giveBack(counted - measured);
     }
 
     /// Bytes a collection borrowed are the first given back, because the

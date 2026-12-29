@@ -180,6 +180,10 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                             s.channel.releasePlaintext();
                             return err;
                         }
+                        // A record held for memory before this call took
+                        // none of its bytes, so they stay the caller's to
+                        // feed again and the held session keeps no more.
+                        if (err == error.OutOfMemory and consumed == 0) return err;
                         // The Noise record is already authoritative. Keep
                         // its plaintext borrow and own the unread wire
                         // suffix before reporting or retrying upper-layer
