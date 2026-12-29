@@ -104,6 +104,9 @@ This plan gives glowcap two guarantees.
     then, which can reach past its size, where the engine refuses.
   - A collection step refused for room is tried again only after a write
     commits.
+  - A lease, read or retention that ends while a collection cycle runs
+    counts as a record that could be unreachable, so adds refused while
+    cycles run can start one cycle after another.
   - A refused add is evaluated and written to its transaction before the
     size rule refuses it, on each retry.
   - Name rows are never reclaimed, and they are not record bytes. A commit

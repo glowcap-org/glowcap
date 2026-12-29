@@ -36,9 +36,13 @@ pub const Store = struct {
     state_generation: u64 = 0,
     /// Counts each event that could have left a record unreachable: a
     /// committed batch that is no collection step, and the end of a lease, a
-    /// pending read or a retention. A collection that began at the current
-    /// count has nothing new to find.
+    /// pending read or a retention that a collection cycle kept as a root. A
+    /// collection that began at the current count has nothing new to find.
     could_orphan: u64 = 0,
+    /// The newest read or lease, and the newest retention, when the last
+    /// collection cycle ended. A holder that began later kept nothing from
+    /// that cycle.
+    cycle_end: struct { reads: u64 = 0, retentions: u64 = 0 } = .{},
     limits: Limits,
     sequence: u64 = 0,
     object_sequence: u64 = 0,
@@ -134,15 +138,22 @@ pub const Store = struct {
         return self.cache.acquireAhead(self.metadata, id, self.collectionCustody());
     }
 
+    /// A holder that began at `sequence` ends. It kept its record from a
+    /// collection cycle if one is running or it began before the last one
+    /// ended, at `cycle_end`.
+    fn holderEnded(self: *Store, sequence: u64, cycle_end: u64) void {
+        if (self.collector != null or sequence <= cycle_end) self.could_orphan +%= 1;
+    }
+
     pub fn completeRead(self: *Store, ticket: transaction.Ticket, result: residency.ReadResult) !void {
-        self.could_orphan +%= 1;
+        self.holderEnded(ticket.sequence, self.cycle_end.reads);
         if (self.phase == .uncertain) try self.cache.cancel(ticket);
         return self.cache.complete(self.metadata, ticket, result);
     }
 
     pub fn cancelRead(self: *Store, ticket: transaction.Ticket) !void {
         try self.cache.cancel(ticket);
-        self.could_orphan +%= 1;
+        self.holderEnded(ticket.sequence, self.cycle_end.reads);
     }
 
     /// The returned view borrows until release. It is a data snapshot, never
@@ -154,7 +165,7 @@ pub const Store = struct {
 
     pub fn release(self: *Store, lease: residency.Lease) !void {
         try self.cache.release(self.metadata, lease);
-        self.could_orphan +%= 1;
+        self.holderEnded(lease.sequence, self.cycle_end.reads);
     }
 
     /// Require a lease acquired at the current installed snapshot. Historical
@@ -454,6 +465,7 @@ pub const Store = struct {
         if (self.collector) |*work| {
             work.deinit();
             self.collector = null;
+            self.cycle_end = .{ .reads = self.cache.next, .retentions = self.retentions.sequence };
         }
     }
 
@@ -487,7 +499,7 @@ pub const Store = struct {
 
     pub fn releaseRetention(self: *Store, token: retention.Retention) !void {
         try self.retentions.release(self.metadata, token);
-        self.could_orphan +%= 1;
+        self.holderEnded(token.sequence, self.cycle_end.retentions);
     }
 
     /// Prepare a bounded tracing batch. Execute and settle it through the

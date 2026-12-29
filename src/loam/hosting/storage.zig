@@ -184,7 +184,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         const policy = &owner.collection.?;
         if (failure) |err| {
             policy.swept = null;
-            if (policy.turn != .stopped) policy.turn = .blocked;
+            if (policy.turn != .stopped) policy.turn = if (err == error.StorageCapacity) .no_room else .blocked;
             try owner.store.pauseCollection();
             return err;
         }
@@ -195,9 +195,9 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         return;
     }
     if (owner.collection) |*policy| if (policy.turn != .stopped) {
-        // A cycle that failed waits for a write that commits. A refused
-        // write changed nothing the cycle could do differently.
-        if (failure == null or policy.turn != .blocked) policy.turn = .after_write;
+        // A cycle refused for room waits for a write that commits. A
+        // refused write gave it no room.
+        if (failure == null or policy.turn != .no_room) policy.turn = .after_write;
         if (failure) |err| if (err == error.StorageCapacity and policy.swept != owner.store.could_orphan) {
             policy.full = true;
         };
@@ -239,14 +239,14 @@ pub const Collection = struct {
     growth: u64,
     work: usize,
     baseline: u64,
-    turn: enum { idle, after_write, blocked, stopped } = .idle,
+    turn: enum { idle, after_write, blocked, no_room, stopped } = .idle,
     /// A write was refused for room since the last finished cycle.
     full: bool = false,
     /// `Store.could_orphan` when the last cycle began.
     swept: ?u64 = null,
 
     pub fn due(self: Collection, store: *const core.Store) bool {
-        return self.turn != .blocked and self.turn != .stopped and (store.metadata.collection.phase != .idle or
+        return self.turn != .blocked and self.turn != .no_room and self.turn != .stopped and (store.metadata.collection.phase != .idle or
             self.full or store.metadata.record_bytes -| self.baseline >= self.growth);
     }
 };

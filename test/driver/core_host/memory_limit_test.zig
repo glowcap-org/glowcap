@@ -484,6 +484,20 @@ test "a partner's release is served at the hard limit while its call is held" {
         try expectError(error.OutOfMemory, server.feedBytes(opened.pair.b, both.items));
         try expectEqual(kept, limit.allocated());
 
+        // With room, a frame fed behind the held call is kept and the call
+        // is read, though keeping the frame takes the server to its soft
+        // limit.
+        _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+        var behind = (try opened.pair.a.takeOutbound()).?;
+        defer behind.deinit();
+        both.clearRetainingCapacity();
+        try both.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, behind.bytes().len));
+        try both.appendSlice(allocator, behind.bytes());
+        try server.setMemoryLimits(refusingFrom(kept + 1));
+        try server.feedBytes(opened.pair.b, both.items);
+        try std.testing.expect(limit.refusesNew());
+        try std.testing.expect(opened.pair.b.served.queuedOutboundBytes() != 0);
+
         // The first drain after the server has room resumes the call.
         try server.setMemoryLimits(roomy);
         while (try server.nextAction()) |action| {

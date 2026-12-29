@@ -289,8 +289,7 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try std.testing.expectError(error.StorageCapacity, owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity }));
     try std.testing.expect(!owner.hasPendingWork());
     try std.testing.expect(!try owner.advanceProgress());
-    // A refused write changed nothing, so the cycle that failed is not
-    // tried again for it.
+    // A refused write gave the cycle no room, so it is not tried again.
     try refuseWrite(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
 
@@ -350,9 +349,35 @@ test "a write refused for room starts one collection cycle, and no other until a
     // Nothing was committed since that cycle, so it has nothing new to find.
     try refuseWrite(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
-    // A retention that ends commits nothing, and leaves its record for the
-    // next cycle to find.
+    // A retention that began after the cycle kept nothing from it.
+    try store.releaseRetention(try store.retain(held));
+    try refuseWrite(owner, store);
+    try std.testing.expect(!owner.hasPendingWork());
+    // One the cycle kept as a root commits nothing when it ends, and leaves
+    // its record for the next cycle to find.
     try store.releaseRetention(retention);
+    try refuseWrite(owner, store);
+    try std.testing.expect(owner.hasPendingWork());
+}
+
+test "a collection step that fails for another cause is tried again after any write" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    const records = @import("../core/fixture.zig");
+    try owner.collectAfter(store.metadata.record_bytes, 1, 2);
+    try store.begin();
+    try store.putCopying(records.record(try store.allocateId(), "garbage"), null);
+    _ = try owner.submit();
+    const first = (try owner.nextWrite()).?;
+    try owner.completeWrite(first.ticket, fixture.data.backend.commit(first));
+    try owner.advance();
+    const batch = (try owner.nextWrite()).?;
+    try std.testing.expect(batch.collection != null);
+    try std.testing.expectError(error.OutOfMemory, owner.completeWrite(batch.ticket, .{ .unchanged = error.OutOfMemory }));
+    try std.testing.expect(!owner.hasPendingWork());
     try refuseWrite(owner, store);
     try std.testing.expect(owner.hasPendingWork());
 }

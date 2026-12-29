@@ -193,7 +193,9 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             // bad prefix before copying any bytes behind it into the tail.
             if (used < bytes.len) _ = try nextFrame(session, tail.bytes());
             try tail.absorbBytes(gpa, bytes[used..]);
-            const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false);
+            // The frame the tail already held is sorted by the room there
+            // was before these bytes were kept behind it.
+            const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false, room);
             tail.consume(gpa, parsed.consumed, steady_feed_tail_bytes);
             session.room.front_started = room and (parsed.cut or isCutFrame(session, tail.bytes()));
             if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
@@ -207,7 +209,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
 /// and `StreamTailOutOfMemory` once a frame did, because the stream position
 /// is lost with the suffix.
 fn feedBorrowed(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool, committed: bool) !void {
-    const parsed = try parseOuterStreamPrefix(session, bytes, was_open, committed);
+    const parsed = try parseOuterStreamPrefix(session, bytes, was_open, committed, false);
     if (parsed.consumed < bytes.len) {
         const suffix = bytes[parsed.consumed..];
         // A suffix held behind a pause may begin with whole frames, and
@@ -273,8 +275,9 @@ fn dispatchBody(session: *HostSession, body: []const u8, started: bool) !void {
 /// frame of this same call already dispatched, so pressure on the first frame
 /// here keeps the unread suffix instead of returning a retryable error. The
 /// bytes behind a frame that ended the session are consumed unread, because
-/// nothing can resume them.
-fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bool, committed: bool) !StreamParse {
+/// nothing can resume them. `first_started` reads the first frame as started
+/// work.
+fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bool, committed: bool, first_started: bool) !StreamParse {
     var consumed: usize = 0;
     while (consumed < bytes.len) {
         const dispatched = committed or consumed != 0;
@@ -288,7 +291,7 @@ fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bo
         if (dispatched and session.outboundAtWaterline())
             return .{ .consumed = consumed, .needs_resume = true };
         const outer = (try nextFrame(session, bytes[consumed..])) orelse return .{ .consumed = consumed, .cut = true };
-        dispatchBody(session, outer.body, false) catch |err| {
+        dispatchBody(session, outer.body, first_started and consumed == 0) catch |err| {
             // A prior frame makes the call committed. If the Peer is still
             // live, the failed allocation left this frame unapplied, so the
             // core keeps the suffix for its next wake.

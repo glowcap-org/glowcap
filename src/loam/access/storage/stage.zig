@@ -181,6 +181,9 @@ pub fn grant(view: *Read, plan: *const core.GrantPlan, append: ?*Append) !Staged
     try history.touchGrants(view, ancestors[1..ancestor_count]);
     try history.append(view, .{ .grant = .{ .change = changes.event, .path = ancestors[0..ancestor_count] } });
     try record.putOwner(view, &view.header);
+    // A revoke adds to the history, and a store that adds have filled must
+    // still take it.
+    if (plan.delta == .status and plan.delta.status == .revoked) try view.store.declareRemoval();
     return .{ .change = changes.event, .object = object };
 }
 

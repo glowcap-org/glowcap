@@ -162,6 +162,8 @@ pub fn change(store: *loam.core.Store, backend: anytype, owner: loam.core.Object
     try store.begin();
     errdefer if (store.phase == .staging or store.phase == .prepared) store.abort() catch unreachable;
     const event = try storage.stage.grant(&read, &plan, if (append) |*path| path else null);
+    // Only a revoke is declared a removal, so a full store still takes it.
+    try std.testing.expectEqual(plan.delta == .status and plan.delta.status == .revoked, store.removal);
     try commit(store, backend);
     return event.change;
 }
