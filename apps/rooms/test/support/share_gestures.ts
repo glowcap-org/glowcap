@@ -20,6 +20,19 @@ export function made(f: Page): HeldControl {
 	assert(control != null, "the share holds its new access");
 	return control;
 }
+/** Go on with the share, whose save storage refuses, so it stands with its new
+ * access made and not saved. */
+export async function makeUnsaved(f: Page): Promise<void> {
+	const save = f.plan.save;
+	f.plan.save = Promise.resolve({ status: "conflict" });
+	assert(await refused(() => f.management.goOnIssue()) != null, "the save is refused");
+	f.plan.save = save;
+}
+/** The link the share shows. */
+export function shownLink(f: Page): string | null {
+	const issue = f.management.issue;
+	return issue?.phase === "committed" ? issue.link : null;
+}
 /** Make the source lose its own connection, as a call through it would. */
 export async function loseSource(f: Page): Promise<void> {
 	if (f.sourceRow().state.kind !== "reached") return;

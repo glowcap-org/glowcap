@@ -16,7 +16,7 @@ import { ROOT, WEB } from "../support/paths.ts";
 import { reachRoomThroughRelay, startWeb, waitForIndex, withWeb } from "./serve_harness.ts";
 import { webPort } from "../support/web_front.ts";
 import { roomLocator, roomPortOf } from "../support/rooms_server.ts";
-import { HINT_RENDEZVOUS_RELAY } from "../../lib/doors.ts";
+import { HINT_RENDEZVOUS_RELAY } from "../support/relay_hint.ts";
 import { roomsIdentityDoors } from "../support/routes.ts";
 import { parseLocator, stringHint, TRANSPORT_ID, TRANSPORT_NOISE_RELAY, TRANSPORT_TCP } from "@glowcap/runtime";
 

@@ -104,7 +104,7 @@ export function DeferredSurface({ what, layout, now, waiting = false, children }
 	const pending = <LoadingSurface what={what} layout={layout} now={now} />;
 	return (
 		<Suspense fallback={pending}>
-			{waiting ? pending : <div className="surface-result" data-arrival="fade">{children}</div>}
+			{waiting ? pending : <div data-arrival="fade">{children}</div>}
 		</Suspense>
 	);
 }

@@ -34,7 +34,6 @@ import {
 import { AWAY, HISTORY, LEAVE, POST, SET_SUBJECT, SUBSCRIBE } from "../protocol.ts";
 import { RoomLinks } from "./links.ts";
 import { type LineAct, type LinePlace, readRowParts } from "./thread_line.ts";
-import type { RoomAuthorityChange } from "./authority.ts";
 import { readMembershipAnswer, type RoomMembershipKind } from "./membership.ts";
 import { RoomMessageStream } from "./message_stream.ts";
 import { settleCapabilityCleanup } from "../capability_cleanup.ts";
@@ -54,10 +53,7 @@ import type { Message } from "./message.ts";
 import { type Subject, subjectRefusal } from "./subject.ts";
 
 interface RoomSubscribeOptions {
-	readonly onTyping?: (from: string, on: boolean) => void;
 	readonly voucher?: Uint8Array;
-	readonly onAuthorityChanged?: (room: Room, change: RoomAuthorityChange) => void;
-	readonly onPolicyChanged?: (room: Room, policy: RoomPolicy) => void;
 }
 
 /** One kept line of a room, with where it was said and the act it performs
@@ -120,11 +116,7 @@ export class Room {
 
 	/** Subscribe to a room you already hold a reference to, on an open connection.
 	 * Publishes the inbox, hands the room that capability, and surfaces the
-	 * room's callbacks on `messages`. `onTyping`, if given, fires with each
-	 * other member's ephemeral typing flag and expires nothing. A caller that
-	 * shows a start drops it after `TYPING_CLEAR_MS` with no repeat, and at a
-	 * line from that member or that member leaving, because neither sends an
-	 * off. Those signals never reach `messages`. */
+	 * room's lines on `messages`. */
 	static async subscribe(
 		session: Session,
 		roomRef: Ref,
@@ -136,17 +128,11 @@ export class Room {
 		// The room calls this back with every line; surface it on `messages`. A system
 		// line may carry a structured presence change after its text.
 		const inbox = session.spawn(roomInboxBehavior(session, {
-			typing: (from, on) => options.onTyping?.(from, on),
 			listed: (listed) => self.#listed = listed,
 			line: (message) => self.#messageStream.push(message),
 			arrived: () => self.#arrive(),
 			ended: () => self.#endStream(),
-			authorityChanged: (change) => {
-				self.#links.forget(change);
-				options.onAuthorityChanged?.(self, change);
-			},
-			authorityStatus: () => {},
-			policyChanged: (policy) => options.onPolicyChanged?.(self, policy),
+			authorityChanged: (change) => self.#links.forget(change),
 		}));
 		// The membership owns this local occurrence until leave or replacement.
 		// The room owns the wire occurrence it adopted independently.

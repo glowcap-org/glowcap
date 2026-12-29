@@ -74,7 +74,7 @@ Deno.test("a Try now on a share's new access, not yet saved, is answered on the 
 	// The new access times out when read, so the share holds it unreached, and
 	// then its source loses its connection, which stays lost.
 	f.plan.read = "transient";
-	await refused(() => f.management.submitIssue());
+	await refused(() => f.management.goOnIssue());
 	await loseSource(f);
 	f.plan.sources.push(unreached);
 	const access = made(f);
@@ -114,9 +114,7 @@ Deno.test("what a share's source shows holds no part of the link the share's new
 	const link = secretLink();
 	f.plan.accessLink = link;
 	await prepareShare(f);
-	await f.management.submitIssue();
-	await f.management.save(made(f));
-	await f.management.publishIssue();
+	await f.management.goOnIssue();
 	const issue = f.management.issue;
 	assert(issue?.phase === "committed" && issue.link === link, "the share shows its new access's link");
 	const view = pressView(f.management, f.sourceRow());

@@ -11,7 +11,6 @@ export type RoomAuthorityKind = "manager" | "steward" | "room";
 export interface RoomAuthorityChange {
 	readonly kind: RoomAuthorityKind;
 	readonly token: string;
-	readonly claimable: boolean;
 }
 
 /** The opaque durable-publication identity carried by a Rooms sturdyref.

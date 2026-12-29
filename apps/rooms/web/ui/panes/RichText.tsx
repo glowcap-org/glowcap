@@ -159,12 +159,7 @@ function MarkdownNodeView(
 		case "inlineCode":
 			return <code>{node.text}</code>;
 		case "codeBlock":
-			return (
-				<pre
-					className="code-block"
-					data-language={node.language ?? undefined}
-				><code>{node.text}</code></pre>
-			);
+			return <pre className="code-block"><code>{node.text}</code></pre>;
 		case "break":
 			return node.hard ? <br /> : " ";
 		case "thematicBreak":

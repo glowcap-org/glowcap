@@ -208,7 +208,7 @@ Deno.test("a share whose preparation is under way when the link breaks moves onc
 	});
 	await moved();
 	await prepared;
-	await session.management.submitIssue();
+	await session.management.goOnIssue();
 	assertEquals(
 		[submits, held.state.kind, freed.toSorted()],
 		[["new link"], "reached", ["new request", "old control", "old request"]],

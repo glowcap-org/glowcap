@@ -180,14 +180,6 @@ export class ManagedAccess {
 			return this.#sharing.prepare(source, ...terms);
 		});
 	}
-	submitIssue(): Promise<ShareOutcome> {
-		this.#checkOpen();
-		return this.#inTurn(() => this.#sharing.submit());
-	}
-	publishIssue(): Promise<string> {
-		this.#checkOpen();
-		return this.#inTurn(() => this.#sharing.publish());
-	}
 	/** Take the share under way as far as it goes now, in one turn: send it, or
 	 * ask for its new access again, then save that access and get its link. A
 	 * step the share is past is skipped, and one that fails stops here and says

@@ -214,7 +214,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		>
 			<p className="lead guidance">{own ? text.ownEditLead : ended ? text.endedLead : text.editLead}</p>
 			{offers.failure != null && (
-				<div className="group session-edit-recovery">
+				<div className="group">
 					<Said kind="failure">{offers.failure}</Said>
 					{offers.tryNow && (
 						<div className="actions">

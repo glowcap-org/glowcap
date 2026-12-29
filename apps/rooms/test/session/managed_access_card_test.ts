@@ -6,7 +6,7 @@ import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { lostForGood, type Page, page } from "../support/held_access_page.ts";
 import { closedClean, refused, relink } from "../support/held_access_gestures.ts";
-import { made, prepareShare } from "../support/share_gestures.ts";
+import { made, makeUnsaved, prepareShare } from "../support/share_gestures.ts";
 import { createElement as h } from "react";
 import { drawnWith } from "../support/managed_markup.ts";
 
@@ -38,7 +38,7 @@ Deno.test("a card whose access the person removes draws nothing once it is remov
 Deno.test("a card on a share's unsaved new access draws nothing once the share lets go of it", async () => {
 	const f = await page();
 	await prepareShare(f);
-	await f.management.submitIssue();
+	await makeUnsaved(f);
 	const id = made(f).id;
 	// The next link cannot reach the source again, so nothing can ask for the
 	// new access again, and the share ends and lets go of it.
@@ -51,7 +51,7 @@ Deno.test("a card on a share's unsaved new access draws nothing once the share l
 Deno.test("a card on a share's new access draws nothing once holding it again fails for good", async () => {
 	const f = await page();
 	await prepareShare(f);
-	await f.management.submitIssue();
+	await makeUnsaved(f);
 	const id = made(f).id;
 	await cardCloses(f, id, async () => {
 		// The new access loses its connection, which is its source's, so the

@@ -5,12 +5,12 @@ import { assert } from "../assert.ts";
 import { shareStep } from "../../web/ui/session/managed/share_state.ts";
 import { settle } from "./wait.ts";
 import type { ShareGesture } from "./share_offers.ts";
-import { loseSource, made, prepareShare } from "./share_gestures.ts";
+import { loseSource, made, makeUnsaved, prepareShare } from "./share_gestures.ts";
 import { refused, relink } from "./held_access_gestures.ts";
 import { lostForGood, type Page, page } from "./held_access_page.ts";
 
 async function saved(f: Page): Promise<void> {
-	await f.management.submitIssue();
+	await makeUnsaved(f);
 	await f.management.save(made(f));
 }
 /** Where `f`'s share stands, in the tables' words: its phase and step, or
@@ -38,30 +38,28 @@ export const starts: Record<string, (f: Page) => Promise<void>> = {
 	prepared: async (_f: Page) => {},
 	uncertain: async (f: Page) => {
 		f.plan.answer = "uncertain";
-		await f.management.submitIssue();
+		await f.management.goOnIssue();
 	},
 	conflict: async (f: Page) => {
 		f.plan.answer = "conflict";
-		await f.management.submitIssue();
+		await f.management.goOnIssue();
 	},
-	made: async (f: Page) => {
-		await f.management.submitIssue();
-	},
+	made: (f: Page) => makeUnsaved(f),
 	unreached: async (f: Page) => {
 		f.plan.read = "transient";
-		await refused(() => f.management.submitIssue());
+		await refused(() => f.management.goOnIssue());
 	},
 	saved: (f: Page) => saved(f),
 	linked: async (f: Page) => {
 		await saved(f);
-		await f.management.publishIssue();
+		await f.management.goOnIssue();
 	},
 	removed: async (f: Page) => {
 		await saved(f);
 		await f.management.forget(made(f));
 	},
 	lost: async (f: Page) => {
-		await f.management.submitIssue();
+		await makeUnsaved(f);
 		f.plan.sources.push(lostForGood);
 		await relink(f);
 	},
@@ -70,12 +68,12 @@ export const starts: Record<string, (f: Page) => Promise<void>> = {
 	},
 	"uncertain, source lost": async (f: Page) => {
 		f.plan.answer = "uncertain";
-		await f.management.submitIssue();
+		await f.management.goOnIssue();
 		await loseSource(f);
 	},
 	"unreached, source lost": async (f: Page) => {
 		f.plan.read = "transient";
-		await refused(() => f.management.submitIssue());
+		await refused(() => f.management.goOnIssue());
 		await loseSource(f);
 	},
 };

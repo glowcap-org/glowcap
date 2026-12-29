@@ -18,4 +18,3 @@ export function isUriLocator(locator: string): boolean {
  * transport reaches a directory through the Rooms server the page uses. The
  * browser's dial reads the same pair from `glowcap::browser::relay::TRANSPORTS`. */
 export const BROWSER_OWN_DOORS: ReadonlySet<string> = new Set([TRANSPORT_NOISE_RELAY, TRANSPORT_KEYED_RELAY]);
-export const HINT_RENDEZVOUS_RELAY = "rendezvous-relay";

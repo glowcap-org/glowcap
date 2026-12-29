@@ -270,7 +270,7 @@ export function RoomRow(
 					)
 					: conv.membership !== "joined" && (conv.membership !== "joining" || joining)
 					? (
-						<span className="rcount room-state" data-arrival="fade">
+						<span className="rcount" data-arrival="fade">
 							{joiningNow ? rowJoiningStatus : rowRetryStatus}
 						</span>
 					)

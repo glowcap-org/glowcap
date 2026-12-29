@@ -350,7 +350,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 					{state.stewardships.map((row) => {
 						const name = operatorRoomNamed(row.label, row.name);
 						return (
-							<li className="entry" key={row.name} data-room={row.name}>
+							<li className="entry" key={row.name}>
 								<OperatorRowHead
 									tick={choice.tick("stewardships", row, name)}
 									name={name}

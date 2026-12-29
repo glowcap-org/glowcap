@@ -165,8 +165,8 @@ Deno.test("a second press waits its turn, and close drains returned custody exac
 	const access = bareAccess();
 	const source = await heldBy(access, { prepareIssue: () => Promise.resolve(request) }, { revision: "1" });
 	await access.prepareIssue(source, [], "original", false, 0, { editCeiling: null, issueCeiling: null });
-	const first = access.submitIssue();
-	const second = access.submitIssue();
+	const first = access.goOnIssue();
+	const second = access.goOnIssue();
 	await settle();
 	assertEquals(submissions, 1, "the second press waits for the first to end");
 	access.stop();
@@ -282,7 +282,7 @@ Deno.test("a committed issuance rereads its source, so the next one starts from 
 		},
 		free() {},
 	};
-	const access = bareAccess();
+	const access = bareAccess({ prepareSaveControl: () => Promise.resolve(undefined) });
 	const source = await heldBy(
 		access,
 		{
@@ -296,11 +296,7 @@ Deno.test("a committed issuance rereads its source, so the next one starts from 
 		"current",
 	);
 	await access.prepareIssue(source, ["observeWorkspace"], "first", false, 0, noCeilings);
-	assertEquals((await access.submitIssue()).phase, "committed");
-	const made = access.issued;
-	assert(made != null, "the issue made a control");
-	made.storage = { kind: "saved" };
-	await access.publishIssue();
+	assertEquals((await access.goOnIssue()).phase, "committed");
 	await access.discardIssue();
 	await access.prepareIssue(source, ["observeWorkspace"], "second", false, 0, noCeilings);
 	assertEquals(bases, ["1", "2"]);

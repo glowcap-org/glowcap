@@ -52,7 +52,7 @@ export function EditAnswer({ control, offers, running, on, act }: RowProps & {
 	const conflict = offers.edit?.phase === "conflict" && control.state.grant != null;
 	const busy = running != null;
 	return (
-		<div className="group session-edit-recovery">
+		<div className="group">
 			<Said kind="warning">{answer.said}</Said>
 			{conflict && on === "label" && <p className="hint">{currentLabel(knownLabel(control))}</p>}
 			{conflict && on === "policy" && (

@@ -162,13 +162,11 @@ Deno.test("the membership-ended tail is the shape the room inbox holds it to", (
 			throw new Error("unexpected capability");
 		},
 	}, {
-		typing() {},
 		listed() {},
 		line() {},
 		arrived() {},
 		ended: (reason) => ended.push(reason),
 		authorityChanged() {},
-		authorityStatus() {},
 	});
 	const tail = gen.ROOM_TAILS.find((candidate) => candidate.tag === gen.MEMBERSHIP_ENDED);
 	assertEquals(tail?.trailing.length, 0, "no trailing arguments");

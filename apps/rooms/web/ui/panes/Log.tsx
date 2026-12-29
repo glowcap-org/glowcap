@@ -55,7 +55,7 @@ function drawBlock(
 	switch (block.kind) {
 		case "day":
 			return (
-				<div key={block.key} className="divider day">
+				<div key={block.key} className="divider">
 					<span>{block.label}</span>
 				</div>
 			);

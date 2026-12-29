@@ -219,7 +219,6 @@ export interface RoomsOperationsController {
 	disconnectSession(id: string): Promise<string>;
 	releaseOperatorReference(id: string): Promise<string>;
 	clearOperatorTrouble(): Promise<string>;
-	resumeSessionEffect(id: string): Promise<string>;
 	resetOperatorScope(scope: OperatorResetScope): Promise<string>;
 	deploymentSnapshot(): Promise<unknown>;
 	/** Null once the directory has the request. */

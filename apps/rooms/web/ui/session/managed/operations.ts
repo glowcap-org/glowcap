@@ -568,7 +568,6 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 					},
 				);
 			}),
-		resumeSessionEffect: (id) => outcome(() => session.completeOperation(id)),
 		publishPeeredRoom: (key, name) =>
 			outcome(async () => {
 				const room = store.getConv(projection, key);

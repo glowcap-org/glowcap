@@ -29,7 +29,6 @@ export function TracePane({ state }: { state: TracePublishState | null }) {
 					<dd
 						id="tracePublishing"
 						data-connected={String(state.connected)}
-						data-refusal={state.refusal ?? undefined}
 					>
 						<span
 							className="tag"
