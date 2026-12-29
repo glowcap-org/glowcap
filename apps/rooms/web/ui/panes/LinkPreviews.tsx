@@ -17,8 +17,6 @@ import {
 	type DraftPreview,
 	fetchPreview,
 	type OpenGraphMetadata,
-	type PreviewFailure,
-	previewFailure,
 	previewHost,
 	previewImageUrl,
 	previewSelection,
@@ -145,45 +143,29 @@ function PreviewCard(
 	);
 }
 
-type ReadState =
-	| { state: "loading"; attempt: number }
-	| { state: "ready"; attempt: number; metadata: OpenGraphMetadata }
-	| { state: "failed"; attempt: number; failure: PreviewFailure };
-
 function MessagePreview({ service, url }: { service: string; url: string }) {
-	const [read, setRead] = useState<ReadState>({ state: "loading", attempt: 0 });
+	const [metadata, setMetadata] = useState<OpenGraphMetadata | null>(null);
+	const here = metadata != null;
 	useEffect(() => {
-		if (read.state !== "loading") return;
-		const attempt = read.attempt;
+		if (here) return;
 		const abort = new AbortController();
-		void fetchPreview(service, url, abort.signal).then(
-			(metadata) =>
-				setRead((current) =>
-					current.state === "loading" && current.attempt === attempt
-						? { state: "ready", attempt, metadata }
-						: current
-				),
-			(error) => {
-				if (abort.signal.aborted) return;
-				setRead((current) =>
-					current.state === "loading" && current.attempt === attempt
-						? { state: "failed", attempt, failure: previewFailure(error) }
-						: current
-				);
+		fetchPreview(service, url, abort.signal).then(
+			(read) => {
+				if (!abort.signal.aborted) setMetadata(read);
 			},
+			// tolerant: the authored link stands on its own, so a refused preview takes no place.
+			() => {},
 		);
 		return () => abort.abort();
-	}, [read, service, url]);
-	const arriving = useFilledIn<HTMLElement>(read.state, .65);
-	// The authored link stands on its own, so the message says nothing of a
-	// preview on its way or refused. Only one that is here takes a place.
+	}, [here, service, url]);
+	const arriving = useFilledIn<HTMLElement>(here, .65);
 	// It makes the message taller, and the lines around it travel to make room.
 	return (
 		<>
-			<RowChange of={read.state === "ready"} />
-			{read.state === "ready" && (
+			<RowChange of={here} />
+			{here && (
 				<article className="link-preview-card ready" ref={arriving} data-arrival="fade">
-					<PreviewLink service={service} url={url} metadata={read.metadata} />
+					<PreviewLink service={service} url={url} metadata={metadata} />
 				</article>
 			)}
 		</>

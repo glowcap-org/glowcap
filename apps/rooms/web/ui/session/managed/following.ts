@@ -27,7 +27,7 @@ import type { RoomsManagedFollow } from "../../../../../../zig-out/wasm/rooms/ro
 import { type LinkPort, type Stamp, stampOf } from "./link_port.ts";
 
 /** How much of what its share shows a follower asks for. */
-export type Depth = (typeof FOLLOW_DEPTHS)[number];
+type Depth = (typeof FOLLOW_DEPTHS)[number];
 /** Why a follow stopped, as the session says it. */
 export type StopWord = (typeof FOLLOW_STOPS)[number];
 
@@ -73,7 +73,7 @@ export type Followed =
 	| { readonly phase: "refused"; readonly reason: string };
 
 /** Runs `run` at the next animation frame. */
-export type FrameScheduler = (run: () => void) => void;
+type FrameScheduler = (run: () => void) => void;
 /** Runs `run` after `ms` milliseconds, and returns the function that cancels it. */
 export type LaterScheduler = (run: () => void, ms: number) => () => void;
 

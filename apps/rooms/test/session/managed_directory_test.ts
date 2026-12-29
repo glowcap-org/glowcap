@@ -37,9 +37,8 @@ Deno.test("an offered name the directory already granted leaves the nickname cho
 		f.close();
 	}
 });
-// Retry connection asks for the nickname choice the directory holds, so a
-// registration whose outcome is unknown is retried as it stands. A different
-// name or mode typed meanwhile is chosen first.
+// Reaching a directory under the nickname choice it already holds chooses
+// nothing. A different name or mode is chosen first.
 Deno.test("managed directory reach keeps an unknown registration under the name asked for", async () => {
 	const f = fixture();
 	f.current.intent.directories[0].nickAllocation = "automatic";

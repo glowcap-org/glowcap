@@ -57,7 +57,6 @@ export function DirectoryPicks(
 	const served = homeDirectory != null && context.served != null && !dirs.has(context.served.id)
 		? context.served
 		: null;
-	const lead = blank != null || served != null;
 	return (
 		<MenuList className={className}>
 			{blank != null && (
@@ -68,7 +67,6 @@ export function DirectoryPicks(
 			{served != null && (
 				<MenuRow
 					className="line-menu-row"
-					first={blank == null}
 					marked={typedAs === served.id}
 					onPick={() => onPick(served.address)}
 				>
@@ -79,14 +77,14 @@ export function DirectoryPicks(
 				<MenuRow
 					key={dir.id}
 					className="line-menu-row"
-					first={!lead && index === 0}
+					first={blank == null && index === 0}
 					marked={typedAs === dir.id}
 					onPick={() => onPick(session.dirAddress(dir.id))}
 				>
 					{directoryName(dir.id, homeDirectory)}
 				</MenuRow>
 			))}
-			<MenuRow className="line-menu-row" first={!lead && others.length === 0} onPick={onElsewhere}>
+			<MenuRow className="line-menu-row" first={blank == null && others.length === 0} onPick={onElsewhere}>
 				{anotherAddress}
 			</MenuRow>
 		</MenuList>

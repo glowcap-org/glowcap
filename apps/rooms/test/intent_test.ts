@@ -37,10 +37,7 @@ const { implied, named, settle } = intent;
 
 const HOME = dirId("ocapn://home.iroh");
 const AWAY = "ocapn://elsewhere.iroh";
-const HOME_CONTEXT: import("../web/ui/joining.ts").DirectoryDestinationContext = {
-	home: HOME,
-	defaultDirectory: { id: HOME, address: HOME },
-};
+const HOME_CONTEXT = joining.directoryDestinationContext({ id: HOME, address: HOME }, null, () => null);
 const NOTHING: import("../web/ui/intent.ts").Remembered = { room: "", address: "", nick: "" };
 
 /** The card, answered. `edits` defaults to the act's own, which is the state
@@ -108,7 +105,7 @@ Deno.test("a remembered address that reaches home another way reads as home", ()
 		{ source: "restore", seq: 1 },
 		{ seq: 1 },
 		{ ...NOTHING, address: remembered },
-		{ home, defaultDirectory: { id: home, address } },
+		joining.directoryDestinationContext({ id: home, address }, null, () => null),
 	);
 	assert(answers.address.value === "", "the card offered home back as another directory");
 });
@@ -163,7 +160,7 @@ Deno.test("paired room fields follow the draft destination across multiple direc
 		joining.joinRoomOffers("ocapn://unknown.iroh", "", dirs, HOME_CONTEXT, resolve).length === 0,
 		"an unknown explicit destination claimed home offers",
 	);
-	const attached = { home: null, defaultDirectory: { id: away, address: AWAY } };
+	const attached = joining.directoryDestinationContext(null, AWAY, resolve);
 	assert(
 		joining.joinRoomOffers("", "", dirs, attached, resolve)[0] === "elsewhere",
 		"an attached workspace ignored its default directory",
@@ -186,7 +183,7 @@ Deno.test("an empty nickname means the granted name on the aimed connected direc
 		joining.suggestedJoinNick("", dirs, HOME_CONTEXT, resolve) === "home-name",
 		"an empty home join did not reuse the name home actually granted",
 	);
-	const attached = { home: null, defaultDirectory: { id: away, address: AWAY } };
+	const attached = joining.directoryDestinationContext(null, AWAY, resolve);
 	assert(
 		joining.suggestedJoinNick("", dirs, attached, resolve) === "away-name",
 		"an attached session's empty address ignored its connected default directory",
@@ -509,31 +506,33 @@ Deno.test("where an address field is aimed has one name, whoever is saying it", 
 	assertEquals(aimed("not an address"), "that directory");
 });
 
-Deno.test("a card connects first, in orange, unless its directory is connected or a reached server's own", () => {
-	const connect = { act: "connect", mark: "unknown" };
-	const home = { act: "join", mark: "home" };
-	// This server's own directory opens a room straight away, held or not.
-	assertEquals(drawn("", [], { home: null }), home);
-	assertEquals(drawn("", [[SERVED, "disconnected"]], { home: SERVED }), home);
-	assertEquals(drawn(SERVED, [[HOME, "disconnected"]]), home);
-	assertEquals(drawn(SERVED, [[HOME, "disconnected"], [SERVED, "disconnected"]]), { act: "join", mark: "1" });
-	// It does not while the server is away, unless it is still connected.
-	assertEquals(drawn("", [], { home: null, away: true }), connect);
-	assertEquals(drawn(SERVED, [[HOME, "connected"]], { away: true }), connect);
-	assertEquals(drawn("", [[SERVED, "connecting"]], { home: SERVED, away: true }), connect);
-	assertEquals(drawn("", [[SERVED, "connected"]], { home: SERVED, away: true }), home);
-	// Home elsewhere does while it is connected or on its way, and not once it
-	// has failed, whether it is left blank or typed.
-	for (const address of ["", HOME]) {
-		assertEquals(drawn(address, [[HOME, "connected"]]), home);
-		assertEquals(drawn(address, [[HOME, "connecting"]]), home);
-		assertEquals(drawn(address, [[HOME, "disconnected"]]), connect);
+// The card's half of `test/rooms/join_card_laws`: every phase of every directory
+// a card can be aimed at.
+Deno.test("a card connects first, in orange, unless its directory is connected or opens on the way", () => {
+	const phases = [null, "connecting", "connected", "reconnecting", "disconnected"] as const;
+	const only = ["connected"];
+	const cases = [
+		{ why: "this server's own", address: SERVED, joins: phases },
+		{ why: "home here", address: "", home: SERVED, joins: phases },
+		{ why: "this server's own, away", address: SERVED, away: true, joins: only },
+		{ why: "home here, away", address: "", home: SERVED, away: true, joins: only },
+		{ why: "home elsewhere", address: "", joins: phases.slice(0, 4) },
+		{ why: "home elsewhere, typed", address: HOME, away: true, joins: phases.slice(0, 4) },
+		{ why: "another", address: AWAY, joins: only },
+		{ why: "no directory", address: "not an address", joins: [] },
+	];
+	for (const { why, address, joins, home = HOME, away } of cases) {
+		const aimed = at(address === "" ? home : address);
+		for (const phase of phases) {
+			const { act, mark } = drawn(address, aimed == null || phase == null ? [] : [[aimed, phase]], {
+				home,
+				away,
+			});
+			const joined = (joins as readonly unknown[]).includes(phase);
+			assertEquals(act, joined ? "join" : "connect", `${why}, ${phase}`);
+			assertEquals(mark === "unknown", !joined, `${why}, ${phase}`);
+		}
 	}
-	// Any other directory does only once it is connected.
-	assertEquals(drawn(AWAY, [[HOME, "connected"]]), connect);
-	assertEquals(drawn(AWAY, [[HOME, "connected"], [AWAY, "reconnecting"]]), connect);
-	assertEquals(drawn(AWAY, [[HOME, "connected"], [AWAY, "connected"]]), { act: "join", mark: "1" });
-	assertEquals(drawn("not an address", []), connect);
 	// A blank address that means nothing has no color.
 	assertEquals(drawn("", [], { home: null, served: null }), { act: "join", mark: undefined });
 });

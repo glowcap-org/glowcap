@@ -23,7 +23,7 @@ export function useCopy(wanted: Wanted | null): string | null {
 }
 
 /** A session as a turn names it: the turn's link and the number it links the session by. */
-export interface NamedSession {
+interface NamedSession {
 	readonly link: string;
 	readonly reference: number;
 	readonly parentDisplay?: DisplayStamp;

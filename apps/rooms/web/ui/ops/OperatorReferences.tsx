@@ -1,9 +1,9 @@
 // The capability occurrences this server holds, grouped by what
 // each one is.
 //
-// Flat, the list would be a column of nine repeating words with the interesting
+// Flat, the list would be a column of repeating words with the interesting
 // part (who owns it, which room, which member) pushed to the side. An
-// operator arrives asking about a kind ("what is holding lines open?"), so the
+// operator arrives asking about a kind ("who is still in a room?"), so the
 // kind is the heading and the row is free to lead with its owner. A kind with
 // nothing in it is not drawn, so this page stays short on a
 // quiet directory and long only where there is something to answer for.

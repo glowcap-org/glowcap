@@ -11,7 +11,7 @@ import { CrashCard } from "../ErrorBoundary.tsx";
 import { LoadingSurface } from "../Loading.tsx";
 
 /** The card's body component, as its chunk exports it. */
-export type Body = Awaited<ReturnType<typeof loadConvBody>>["default"];
+export type Body = Awaited<ReturnType<typeof loadConvBody>>["ConvBody"];
 
 /** The card's body graph: not asked for, on its way, arrived, or failed with
  * the cause. Only an open card holds a failure: the reader who opens the
@@ -56,7 +56,7 @@ export function useConvBody(open: boolean): { load: BodyLoad; again: () => void 
 			setLoad((current) => settleBody(current, attempt, latest.current, outcome));
 		setLoad({ state: "loading" });
 		loadConvBody().then(
-			(module) => settle({ state: "ready", Part: module.default }),
+			(module) => settle({ state: "ready", Part: module.ConvBody }),
 			(cause) => settle(bodyFailed(cause, now.current.open)),
 		);
 	}, []);

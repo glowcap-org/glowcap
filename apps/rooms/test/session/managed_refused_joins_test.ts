@@ -18,7 +18,9 @@ const store = await import("../../web/ui/store.ts");
 const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
 	"../../web/ui/admission_feedback.ts"
 );
-const { joinRefusalTarget, roomLinkDestination, submittedRoomDestination } = await import("../../web/ui/joining.ts");
+const { directoryDestinationContext, joinRefusalTarget, roomLinkDestination, submittedRoomDestination } = await import(
+	"../../web/ui/joining.ts"
+);
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
 const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/route_address.ts");
 const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
@@ -233,7 +235,7 @@ for (const scope of ["join", "room-join"] as const) {
 			asked.push(args.slice(0, 3));
 			return asked.length === 1 ? Promise.reject(limited(1, scope)) : Promise.resolve("room");
 		};
-		const context = { home: null, defaultDirectory: null };
+		const context = directoryDestinationContext(null, null, () => null);
 		// The room field still shows a name remembered from the join before.
 		const destination = submittedRoomDestination(LINK, "lobby", "recent", false, "open");
 		const target = joinRefusalTarget(destination, context, () => null);

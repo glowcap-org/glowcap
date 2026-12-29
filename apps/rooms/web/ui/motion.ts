@@ -5,7 +5,7 @@
 let asked: MediaQueryList | undefined;
 
 /** Whether this reader asked for less motion. */
-export function lessMotion(): boolean {
+function lessMotion(): boolean {
 	asked ??= globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 	return asked?.matches === true;
 }

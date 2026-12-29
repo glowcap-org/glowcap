@@ -14,6 +14,7 @@ import {
 	operatorSearchHasWords,
 } from "../operator_vocabulary.ts";
 import { managerLinkPower, moderatorLinkPower } from "./room_authority.ts";
+
 /** One reset scope: what it is about, the act, its full name, and its effect. */
 export interface OperatorReset {
 	readonly subject: string;

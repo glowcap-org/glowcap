@@ -141,7 +141,12 @@ export function forgetAddress(projection: PageProjection, left: (address: string
 export function answers(
 	projection: PageProjection,
 	snapshot: Readonly<Pick<State, "homeDirectory" | "reaching" | "edits" | "remembered">> = projection.get(),
-	context: DirectoryDestinationContext = { home: snapshot.homeDirectory, defaultDirectory: null },
+	context: DirectoryDestinationContext = {
+		home: snapshot.homeDirectory,
+		defaultDirectory: null,
+		served: null,
+		serverAway: false,
+	},
 ): JoinAnswers {
 	return joinAnswers(snapshot.reaching, snapshot.edits, snapshot.remembered, context);
 }

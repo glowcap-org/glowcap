@@ -128,7 +128,7 @@ export interface EndScrollActs {
 }
 
 /** One region that scrolls to its end. */
-export interface EndScroll {
+interface EndScroll {
 	/** Whether content stands above what the region shows. */
 	under: boolean;
 	/** Whether newer content waits below a reader away from the end. */

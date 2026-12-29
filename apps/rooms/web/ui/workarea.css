@@ -109,7 +109,6 @@
 /* The log keeps the composer's clear under its last line, so a resting line
    stops at the band's top edge. */
 #log {
-	flex: 1 0 auto;
 	padding: 16px 0 var(--composer-clear);
 	display: flex;
 	flex-direction: column;

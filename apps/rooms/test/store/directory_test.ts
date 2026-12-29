@@ -12,7 +12,7 @@ const { dirId } = types;
 
 Deno.test("empty and this directory's locator are one destination", () => {
 	const home = dirId("ocapn://abc.iroh");
-	const context = { home, defaultDirectory: { id: home, address: home } };
+	const context = joining.directoryDestinationContext({ id: home, address: home }, null, () => null);
 	assert(joining.thisDirectoryAddress("", context) === "", "an empty address was not this directory");
 	assert(
 		joining.thisDirectoryAddress("ocapn://abc.iroh", context, home) === "",

@@ -12,7 +12,7 @@ import {
 
 /** Registration must finish for the directory and nickname the user chose.
  * `failure` answers why it is not going to, once it has failed. */
-export function directoryRegistration(original: DirectoryIntent, failure: () => unknown = () => null) {
+export function directoryRegistration(original: DirectoryIntent, failure: () => unknown) {
 	return (snapshot: WorkspaceSnapshot | null) => {
 		const row = snapshot?.intent.directories.find((row) => row.id === original.id);
 		if (

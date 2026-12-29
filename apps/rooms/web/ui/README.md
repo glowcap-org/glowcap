@@ -276,7 +276,8 @@ The operator page is built for a directory with more rows than fit on one page.
 - A row's box ticks it, and one act retires every ticked row. A tick names the row as it was shown, so a row that has
   changed since stays. A new search or filter clears the ticks of the lists it changes.
 - A list's heading opens the questions that narrow it. The directory answers them with the search, so they cover rows
-  the page has not loaded. When it has more matches than the page holds, the list also offers to retire them all.
+  the page has not loaded. When it has more matches than the page holds, every list but **Rooms and their links** also
+  offers to retire them all.
 - That bulk retire handles a bounded number of rows per call and can stop partway without losing progress.
 
 ## How a form decides its answers

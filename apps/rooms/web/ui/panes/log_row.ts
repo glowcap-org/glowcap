@@ -9,7 +9,7 @@ import { Component, type ContextType, createContext, type RefObject, useCallback
 import type { EndScrollActs } from "../end_scroll.ts";
 
 /** What the view that scrolls the log does about a change its rows draw. */
-export interface LogRow {
+interface LogRow {
 	/** The change is about to be drawn. */
 	changing(): void;
 	/** The change is laid out. */

@@ -60,7 +60,7 @@ export function useTurnRequest(parent: Wanted | null, turn: Opened): Waits | nul
 
 /** Whether the reader at `place` answers a question, which they do when they
  * asked the turn. */
-export function answersQuestion(waits: Waits, place: LivePlace | null): boolean {
+function answersQuestion(waits: Waits, place: LivePlace | null): boolean {
 	return waits.question && askedBy(waits.roomAskers, place);
 }
 

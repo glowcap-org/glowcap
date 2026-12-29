@@ -69,6 +69,7 @@ export const accessToPrivate = "Make private";
 export const accessOpening = "Opening to everyone…";
 export const accessModerating = "Making moderated…";
 export const accessClosing = "Making private…";
+export const accessOpen = "Open";
 export const accessModerated = "Moderated";
 export const accessPrivate = "Private";
 

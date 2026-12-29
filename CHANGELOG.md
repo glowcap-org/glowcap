@@ -229,7 +229,7 @@ Releases before 0.1.10 are in the
 - Refreshing the Rooms Operator page keeps every row you loaded with **Load more**.
 - The Rooms Deployment page opens, and the Operator page offers the way to it, while the Operator page's lists are still loading or were refused.
 - After you answer a question in Rooms, keyboard focus returns to the button that asked, and to the row beside it when its row is gone.
-- A bulk act on the Rooms Operator page says how many rows it applies to, names a reference kind by its label, and keeps keyboard focus on **Stop** while it runs.
+- A bulk act on the Rooms Operator page says how many rows it applies to, and keeps keyboard focus on **Stop** while it runs.
 - Loading more rows on the Rooms Operator page during a reread keeps that page.
 - A refusal that arrives after a search took its row off the Rooms Operator page is shown as a notice.
 - Revoking a manager or moderator link on the Rooms Operator page acts on the link the page shows. One issued since then stays, and the page shows it.

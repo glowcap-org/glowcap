@@ -274,11 +274,9 @@ export function standingWhyLabel(about: string): string {
 	return `Why you stepped away${about === "you" ? "" : `, in ${about}`}`;
 }
 
-/** What a room's mark says, and the three answers the access control
- * offers. */
+/** What a room's mark says. */
 export const markPrivateRoom = "A private room: it isn’t listed, and only people it was handed to are here";
 export const markModeratedRoom = "A moderated room: it is listed, and its name lets people watch but not post";
-export const accessOpen = "Open";
 
 /** Delivery state shown on the message it qualifies. */
 export const messageEdited = "edited";

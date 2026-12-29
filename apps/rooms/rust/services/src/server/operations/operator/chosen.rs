@@ -12,6 +12,7 @@ use rooms_application::{
 use std::{
 	cell::Cell,
 	collections::{HashMap, HashSet},
+	ops::ControlFlow,
 	rc::Rc,
 };
 
@@ -38,34 +39,62 @@ pub(super) fn retire(shared: &Shared, caller: u64, values: &[Value<'_>]) -> Resu
 				}
 				_ => HashMap::new(),
 			};
-			let (mut retired, mut left) = (0, chosen.len() as i64);
-			let mut refused = String::new();
+			let mut receipt = Receipt::of(chosen.len());
 			for row in chosen {
-				match act(&shared, &store, caller, row, &mut references).await {
-					Ok(()) => retired += 1,
-					Err(RetireError::Refused(reason)) if gone(&reason) => retired += 1,
-					Err(RetireError::Refused(reason)) if refused.is_empty() => refused = reason,
-					Err(RetireError::Refused(_)) => {}
-					Err(RetireError::Failed(reason)) => {
-						refused = reason;
-						break;
-					}
-					Err(RetireError::Unfinished(reason)) => {
-						retired += 1;
-						left -= 1;
-						refused = reason;
-						break;
-					}
+				let answer = act(&shared, &store, caller, row, &mut references).await;
+				if receipt.count(answer).is_break() {
+					break;
 				}
-				left -= 1;
 			}
 			Ok(Argument::List(vec![
-				Argument::Integer(retired),
-				Argument::Integer(left),
-				refused.into(),
+				Argument::Integer(receipt.retired),
+				Argument::Integer(receipt.left),
+				receipt.refused.into(),
 			]))
 		})
 	})
+}
+
+/// What a batch came to: how many rows went, how many it did not get through,
+/// and why the first one stayed, or why the batch stopped.
+struct Receipt {
+	retired: i64,
+	left: i64,
+	refused: String,
+}
+
+impl Receipt {
+	fn of(rows: usize) -> Self {
+		Self {
+			retired: 0,
+			left: rows as i64,
+			refused: String::new(),
+		}
+	}
+
+	/// Count one row's answer, and say whether the rows after it still go.
+	fn count(&mut self, answer: Result<(), RetireError>) -> ControlFlow<()> {
+		match answer {
+			Err(RetireError::Refused(reason)) if !gone(&reason) => {
+				if self.refused.is_empty() {
+					self.refused = reason;
+				}
+			}
+			Err(RetireError::Failed(reason)) => {
+				self.refused = reason;
+				return ControlFlow::Break(());
+			}
+			Err(RetireError::Unfinished(reason)) => {
+				self.retired += 1;
+				self.left -= 1;
+				self.refused = reason;
+				return ControlFlow::Break(());
+			}
+			Ok(()) | Err(RetireError::Refused(_)) => self.retired += 1,
+		}
+		self.left -= 1;
+		ControlFlow::Continue(())
+	}
 }
 
 fn gone(reason: &str) -> bool {
@@ -148,4 +177,31 @@ async fn forget(shared: &Shared, ask: ForgetAsk) -> Result<(), RetireError> {
 		Stage::Saving => RetireError::Failed(reason),
 		Stage::Committed => RetireError::Unfinished(reason),
 	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// The directory's half of `test/rooms/chosen_rows_laws`.
+	#[test]
+	fn a_receipt_counts_each_row_once_and_stops_where_the_directory_could_not_go_on() {
+		let kept = |why: &str| Err(RetireError::Refused(why.into()));
+		let already = FailureCode::AlreadyGone.line("it went");
+		for (last, expected) in [
+			(Ok(()), (3, 0, "first")),
+			(Err(RetireError::Failed("full".into())), (2, 2, "full")),
+			(Err(RetireError::Unfinished("restart".into())), (3, 1, "restart")),
+		] {
+			let stops = last.is_err();
+			let mut rows = vec![Ok(()), kept("first"), kept("second"), kept(&already), last];
+			if stops {
+				rows.push(Ok(()));
+			}
+			let mut receipt = Receipt::of(rows.len());
+			let stopped = rows.into_iter().any(|row| receipt.count(row).is_break());
+			assert_eq!(stopped, stops);
+			assert_eq!((receipt.retired, receipt.left, receipt.refused.as_str()), expected);
+		}
+	}
 }

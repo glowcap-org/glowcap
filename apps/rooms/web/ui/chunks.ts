@@ -130,8 +130,8 @@ export const loadSettingsConnection = kept(() => import("./settings/Connection.t
 export const loadSettingsSession = kept(() => import("./settings/Session.tsx"));
 
 /** The conversation card's body, which loads inside its open dialog. */
-export function loadConvBody() {
-	return import("./cards/ConvBody.tsx").then((m) => ({ default: m.ConvBody }));
+export function loadConvBody(): Promise<typeof import("./cards/ConvBody.tsx")> {
+	return import("./cards/ConvBody.tsx");
 }
 
 /** What reads the operator's lists, which waits for a session that holds an
@@ -169,9 +169,7 @@ export const loadDirectSessions = kept(() => import("./live/DirectConversationSe
 export const loadDirectReconnect = kept(() => import("./panes/DirectReconnect.tsx"));
 
 /** The opened view of a live object, with the kinds it draws. */
-export function loadLiveOpened() {
-	return import("./live/LiveOpened.tsx");
-}
+export const loadLiveOpened = kept(() => import("./live/LiveOpened.tsx"));
 
 export const loadTracePane = kept(() => import("./ops/Trace.tsx"));
 

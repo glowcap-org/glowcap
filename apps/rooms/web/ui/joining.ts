@@ -59,9 +59,9 @@ export interface DirectoryDestinationContext {
 	 * the server that served this page. */
 	readonly defaultDirectory: DirectoryDestination | null;
 	/** The directory of the server that served this page. */
-	readonly served?: DirectoryDestination | null;
+	readonly served: DirectoryDestination | null;
 	/** Whether this page has lost that server, or never reached it. */
-	readonly serverAway?: boolean;
+	readonly serverAway: boolean;
 }
 
 export function directoryDestinationContext(
@@ -407,10 +407,7 @@ function addressAnswer(
 	);
 }
 
-/** What pressing the card's one button does. Reaching a directory that is
- * already on its way is the same offer as reaching one that is not: the open
- * runs once per directory and a second ask waits on the first, so the card
- * does not need a state for a wait nobody has to sit out. */
+/** What pressing the card's one button does. */
 type JoinAct = "connect" | "create" | "join";
 
 /** What the world says about what the reader asked for.

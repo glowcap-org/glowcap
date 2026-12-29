@@ -20,17 +20,12 @@
 
    What it adds is the funnel after them and the room to be aimed at. That room
    is taken as padding against a matching negative margin, so the line it sits
-   on is no taller and no wider for being pressable: the "+" beside it does not
-   move, the two rails' headings stay level, and the ground the press takes
-   reaches the same left edge a room's pill below it reaches.
+   on is no taller and no wider for being pressable: the "+" beside it in the
+   sidebar does not move, and the ground the press takes reaches the same left
+   edge a row below it reaches.
 
-   The funnel follows the words rather than leading them, so this heading and
-   the direct-message heading start at one left edge. Leading
-   it built the heading like one of the rows under it, sigil then name, but that
-   only worked for this list: a direct line leads with a face rather than a
-   sigil, so following the rule in both places would have set the two headings
-   at two different indents. They are a pair in one column and a reader compares
-   them to each other before comparing either to the rows beneath it. */
+   The funnel follows the words, so a list that can be narrowed and one beside
+   it that cannot start at one left edge. */
 .list-filter-head {
 	all: unset;
 	box-sizing: border-box;
@@ -84,8 +79,7 @@
 /* A finger cannot approach, so where there is no pointer this grows a hit area
    to be tapped by, taken as padding against a negative margin the way the
    button family's own small variants take theirs. The line it sits on is no
-   taller for it, so the "+" beside it does not move and the two rails' headings
-   stay level. */
+   taller for it, so nothing beside it moves. */
 @media (hover: none) {
 	.list-filter-head {
 		padding-block: 8px;
@@ -93,11 +87,8 @@
 	}
 }
 /* It rises over the rows it covers, so it floats the way the page's other
-   menus float, and it is as wide as the section it hangs from rather than as
-   the words that opened it. The edges below are measured against the section
-   head, which `ListFilter.tsx` hands the menu layer as its anchor: measured
-   against the heading, as every other menu is measured against its control,
-   the panel came out the width of "Your rooms" and cut every answer short.
+   menus float. In the sidebar it is as wide as the section it hangs from,
+   whose head `ListFilter.tsx` hands the menu layer as its anchor.
 
    It also says its own type. The heading it hangs from is a label, set at
    eleven pixels in uppercase with letterspacing, and every word in the panel
@@ -166,8 +157,8 @@
 }
 /* What a question is called. Quieter and smaller than the answers under it, at
    the type ramp's smallest rung rather than at a size of its own, and not set as
-   a heading: the rail has two headings and they name its two lists, so a third
-   voice at that weight would read as a third list. The weight is what leads,
+   a heading: headings name lists, so another voice at that weight would read as
+   one more list. The weight is what leads,
    since the size alone is one rung and a name has to win it. */
 .filter-label {
 	font-size: var(--type-tiny);
@@ -260,7 +251,7 @@
 	color: var(--ink);
 }
 /* A directory is named after the address it was reached by, so a long one ends
-   in an ellipsis here rather than running under the edge of the rail. The line
+   in an ellipsis here rather than running under the edge of the panel. The line
    box is taller than the type's own, because an element that clips sideways for
    an ellipsis clips top and bottom too. */
 .filter-choice-said {

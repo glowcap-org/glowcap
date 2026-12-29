@@ -228,6 +228,7 @@ Deno.test("a non-reference sweep refreshes the entire operator filter", async ()
 	);
 });
 
+// The page's half of `test/rooms/chosen_rows_laws`.
 Deno.test("ticked rows go in batches, and one that stays does not stop the rest", async () => {
 	const sent: unknown[] = [];
 	const answers: (() => Promise<unknown>)[] = [];
@@ -275,14 +276,6 @@ Deno.test("ticked rows go in batches, and one that stays does not stop the rest"
 		["retireChosen", "links", JSON.stringify(ticked.slice(0, 2))],
 		["retireChosen", "links", JSON.stringify(ticked.slice(2))],
 	]);
-	// A room that is forgotten does not come back, so Stop has a place to end
-	// the run after each one.
-	const rooms = ticks("stewardships");
-	for (const room of ticked) {
-		answers.push(() => Promise.resolve({ retired: 1, remaining: 0, refused: "" }));
-		await rooms.retireBatch(256);
-		assertEquals(sent.at(-1), ["retireChosen", "stewardships", JSON.stringify([room])]);
-	}
 	// A directory that stopped partway would refuse the next batch the same way.
 	answers.push(() => Promise.resolve({ retired: 0, remaining: 2, refused: "Storage is full." }));
 	assertEquals(await ticks().retireBatch(2), {
@@ -306,10 +299,17 @@ Deno.test("ticked rows go in batches, and one that stays does not stop the rest"
 		next: "continue",
 	});
 	assertEquals(await partial.retireBatch(256), { retired: 1, remaining: 2, refused: cleanup, next: "blocked" });
-	// The session cannot confirm two removals for one room.
-	answers.push(() => Promise.resolve({ retired: 2, remaining: 0, refused: "" }));
+	assertEquals(
+		sent.slice(-2),
+		ticked.slice(0, 2).map((room) => ["retireChosen", "stewardships", JSON.stringify([room])]),
+		"each room travels alone",
+	);
+	// One room cannot go twice, or stay without a reason.
 	const invalid = refusalText(new LocalRefusal("change-unconfirmed"));
-	assertEquals(await ticks("stewardships").retireBatch(256), operatorSweepUnsure(invalid));
+	for (const retired of [2, 0]) {
+		answers.push(() => Promise.resolve({ retired, remaining: 0, refused: "" }));
+		assertEquals(await ticks("stewardships").retireBatch(256), operatorSweepUnsure(invalid));
+	}
 	// An answer that was lost does not say that nothing went.
 	answers.push(() => Promise.reject(new LocalRefusal("receipt-lost")));
 	const lost = refusalText(new LocalRefusal("receipt-lost"));

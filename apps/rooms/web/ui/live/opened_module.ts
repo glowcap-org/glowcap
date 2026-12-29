@@ -1,5 +1,5 @@
 // The code that draws an opened view's record, which loads apart from the card
-// it fills. Loaded once, it is here for every card after.
+// it fills.
 import { useEffect, useState } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { loadLiveOpened } from "../chunks.ts";
@@ -13,16 +13,10 @@ export type BeneathView =
 
 type OpenedModule = Awaited<ReturnType<typeof loadLiveOpened>>;
 
-let loaded: OpenedModule | null = null;
-
-async function loadOpened(): Promise<OpenedModule> {
-	return loaded ??= await loadLiveOpened();
-}
-
 /** The code once it is here, null while it is on its way, and "lost" when the
  * download failed. Its card offers the reload, which asks again in every browser. */
 export function useOpenedModule(): OpenedModule | "lost" | null {
-	const [module, setModule] = useState<OpenedModule | "lost" | null>(loaded);
+	const [module, setModule] = useState<OpenedModule | "lost" | null>(() => loadLiveOpened.landed() ?? null);
 	useEffect(() => {
 		if (module != null) return;
 		let wanted = true;
@@ -30,7 +24,10 @@ export function useOpenedModule(): OpenedModule | "lost" | null {
 			if (wanted) setModule(next);
 		};
 		// tolerant: the card says the record did not load and offers the reload that can.
-		loadOpened().then(settle, () => settle("lost"));
+		loadLiveOpened().then(settle, () => {
+			loadLiveOpened.forget();
+			settle("lost");
+		});
 		return () => {
 			wanted = false;
 		};

@@ -8,7 +8,7 @@ import type { RoomsOperatorState } from "../../ops/capabilities.ts";
 export type OperatorAsk = Pick<RoomsOperatorState, "search" | "filter"> & { selection: string | null };
 
 /** How the read that answered some lists ended: its refusal, or null. */
-export type OperatorAnswer = Promise<{ error: unknown } | null>;
+type OperatorAnswer = Promise<{ error: unknown } | null>;
 
 interface Read extends OperatorAsk {
 	answer: OperatorAnswer;

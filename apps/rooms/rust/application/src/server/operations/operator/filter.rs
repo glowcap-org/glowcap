@@ -177,43 +177,23 @@ mod tests {
 		assert!(!Filter::parse("links:-private").unwrap().shows(Category::Links, &link));
 	}
 
+	/// The filter's half of `test/rooms/operator_filter_laws`.
 	#[test]
-	fn a_row_answers_every_question_it_is_asked() {
-		let filter = Filter::parse("rooms:private rooms:irc rooms:empty").unwrap();
-		let shows = |kind, members| filter.shows(Category::Rooms, &room(kind, members));
-		assert!(shows(RoomKind::Private, 0) && shows(RoomKind::Irc, 0));
-		assert!(
-			!shows(RoomKind::Private, 1),
-			"a private room somebody is in is not empty"
-		);
-		assert!(!shows(RoomKind::Local, 0));
-	}
-
-	#[test]
-	fn a_filter_says_when_it_keeps_only_empty_rooms() {
-		for (text, only_empty) in [
-			("rooms:-occupied", true),
-			("rooms:empty", true),
-			("rooms:irc rooms:empty", true),
-			("rooms:empty rooms:occupied", false),
-			("rooms:irc", false),
-			("stewardships:-occupied", false),
-			("", false),
+	fn a_filter_shows_the_rows_that_pass_every_question_and_says_when_it_spares_the_occupied() {
+		let rooms = [(RoomKind::Private, 0), (RoomKind::Irc, 1), (RoomKind::Peered, 0)];
+		for (text, shown, only_empty) in [
+			("", [true, true, true], false),
+			("rooms:irc", [false, true, false], false),
+			("rooms:empty rooms:occupied", [true, true, false], false),
+			("rooms:-occupied", [true, false, true], true),
+			("rooms:private rooms:irc rooms:empty", [true, false, false], true),
+			("rooms:-empty rooms:-occupied rooms:-uncounted", [false; 3], true),
+			("stewardships:-occupied", [true, true, true], false),
 		] {
 			let filter = Filter::parse(text).unwrap();
+			let shows = |(kind, members)| filter.shows(Category::Rooms, &room(kind, members));
+			assert_eq!(rooms.map(shows), shown, "{text}");
 			assert_eq!(filter.only_empty(Category::Rooms), only_empty, "{text}");
-		}
-	}
-
-	#[test]
-	fn leaving_out_every_answer_leaves_no_row() {
-		let filter = Filter::parse("rooms:-empty rooms:-occupied rooms:-uncounted").unwrap();
-		for row in [
-			room(RoomKind::Local, 0),
-			room(RoomKind::Irc, 2),
-			room(RoomKind::Peered, 0),
-		] {
-			assert!(!filter.shows(Category::Rooms, &row));
 		}
 	}
 

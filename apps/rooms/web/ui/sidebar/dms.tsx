@@ -87,9 +87,7 @@ function DmRow(
 	const progress = useProgress(phase === "connecting" || phase === "reconnecting", PRESENTATION.connection, phase);
 	const standing = phase === "disconnected" || progress ? dirStanding(phase) : "";
 	// Every trailing mark hangs off one group, because the close button takes the
-	// whole group's slot rather than a slot of its own. Naming the marks one by
-	// one in the stylesheet is what let a closed row keep its "closed" label under
-	// the button and draw the two on top of each other.
+	// whole group's slot rather than a slot of its own.
 	//
 	// A row whose connection ended wears a room's state badge: the arrow while
 	// this reader can reconnect to the same person, and the word once they have left

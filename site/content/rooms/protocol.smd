@@ -41,7 +41,7 @@ you to use or pass on, and the inbox is the one you make yourself.
 <article class="object" data-tone="cool">
 <p class="object-name">operator</p>
 <p class="object-from">The server's <code>operator</code> secret, pasted into the <b>Holdings</b> tab. It fills the admin pages under <code>/ops</code>.</p>
-<p class="object-calls"><code>operatorSnapshot</code> <code>deploymentSnapshot</code> <code>requestDeployment</code> <code>operatorRetireMatching</code> <code>operatorRetireChosen</code> <code>operatorChangedSince</code> <code>giveSteward</code> <code>giveManager</code> <code>revokeSteward</code> <code>revokeRoomLink</code> <code>unregisterRoom</code> <code>setRoomPolicy</code> <code>revokeRoomAuthority</code> <code>revokeNick</code> <code>disconnectSession</code> <code>removeOperatorRoom</code> <code>releaseOperatorReference</code></p>
+<p class="object-calls"><code>operatorSnapshot</code> <code>deploymentSnapshot</code> <code>requestDeployment</code> <code>operatorRetireMatching</code> <code>operatorRetireChosen</code> <code>operatorChangedSince</code> <code>giveSteward</code> <code>giveManager</code> <code>issueManager</code> <code>revokeSteward</code> <code>revokeManager</code> <code>revokeRoomLink</code> <code>forgetRoom</code> <code>revokeRoomAuthority</code> <code>revokeNick</code> <code>disconnectSession</code> <code>removeOperatorRoom</code> <code>releaseOperatorReference</code></p>
 <p class="object-back">Answers for the server's rooms, names, live connections, and the references each holds. It reports on the deployment, takes approvals for repairs, and hands back a room's <b>steward</b>.</p>
 </article>
 </div>

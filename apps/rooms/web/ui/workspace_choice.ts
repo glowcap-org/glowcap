@@ -71,7 +71,7 @@ export function tabIdentity(storage: PageStorage = sessionArea): string {
 	return id;
 }
 
-export interface WorkspaceOpening {
+interface WorkspaceOpening {
 	readonly id: string;
 	readonly mode: "existing" | "new" | "retry";
 	readonly profile: string | null;

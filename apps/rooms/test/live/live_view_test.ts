@@ -499,6 +499,7 @@ Deno.test("a view follows only while its element is near the screen", () => {
 	assertEquals(without, [true]);
 });
 
+// The rule itself is proved in `test/rooms/scroll_end_laws`.
 Deno.test("a reader leaves the end by scrolling up from it and is back by scrolling down near it", () => {
 	assertEquals(readsEnd(true, -2, 2), false, "the first pixels of a slow scroll up");
 	assertEquals(readsEnd(true, -40, 0), true, "content that shrank took the reader up with its end");

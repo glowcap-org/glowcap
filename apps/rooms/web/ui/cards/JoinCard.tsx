@@ -346,11 +346,8 @@ export const JoinCard = memo(function JoinCard(
 		sayLate(answer.text, joinTarget, movedOn(answer, asked, now));
 		return { ...answer, asked };
 	}, null);
-	// The card asks one question at a time. A directory the reader named and this
-	// tab has not reached has no listing, so there is nothing here that could
-	// tell one room from another, name a standing, or say whether a name makes a
-	// room or enters one. So the card asks for the directory first and the room
-	// after, and its one act reaches rather than joins until it has.
+	// The card asks one question at a time. While `resolveJoin` says to connect,
+	// it asks for the directory first and the room after.
 	//
 	// One control either way. A second button beside the submit would be two
 	// controls for one question, and a reader would have to work out which of

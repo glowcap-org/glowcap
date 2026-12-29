@@ -28,7 +28,8 @@ by kind, with one search across all of them.
 - The headings of the room, link, membership and retained reference lists open
   filters. The search and every filter apply together.
 - Ticked rows are retired together, or every match when a search or a filter
-  leaves more than the page has loaded. Either asks first, then works in
+  leaves more than the page has loaded. **Rooms and their links** retires
+  ticked rows only. Either asks first, then works in
   batches, and the operator can stop between batches.
 
 ## Forgetting several rooms

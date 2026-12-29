@@ -10,6 +10,7 @@ import {
 	accessModerated,
 	accessModeratedSaid,
 	accessModerating,
+	accessOpen,
 	accessOpening,
 	accessOpenSaid,
 	accessPrivate,
@@ -19,7 +20,6 @@ import {
 	accessToOpen,
 	accessToPrivate,
 } from "../../../lib/text/conversation_card.ts";
-import { accessOpen } from "../../../lib/text/conversation.ts";
 
 interface PresetFace {
 	label: string;

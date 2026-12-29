@@ -27,9 +27,7 @@
    direct row carries several (the lock or a state badge, unread)
    and dropping the leave mark on top of them drew the two over each other. They
    hang off one group element and step aside together, which is the same gesture
-   the room row makes and leaves one mark where there were several. The group is
-   what makes that true of a mark added later, too: a stylesheet that named the
-   marks one at a time is how the closed label came to sit under the button. */
+   the room row makes and leaves one mark where there were several. */
 #dmList .dm-marks {
 	display: flex;
 	align-items: center;

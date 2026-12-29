@@ -168,15 +168,9 @@ export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
 export function MenuLayer(
 	{ holder, anchor, layer: box, owner, className, watchRow = false, children }: {
 		holder: { current: HTMLElement | null };
-		/** The box the layer stands over, when that is not the holder. A menu
-		 * usually hangs off the control that opened it, so the holder is both
-		 * the "inside" for a press and the rectangle to measure from. The rail's
-		 * filter is the exception: its control is a heading a few words wide,
-		 * and its panel spans the section that heading labels, so the section's
-		 * head is what the panel is measured against while the heading stays
-		 * what a press has to land inside. Without this the panel's own
-		 * `left: 0; right: 0` resolved against the words, and every question
-		 * in it was cut to the width of "Your rooms". */
+		/** The box the layer is measured against when that is not the holder,
+		 * such as the section head over the sidebar's list. A press still has to
+		 * land inside the holder. */
 		anchor?: { current: HTMLElement | null };
 		/** Peer controls can move the trigger without resizing it. */
 		watchRow?: boolean;

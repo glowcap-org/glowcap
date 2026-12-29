@@ -17,7 +17,7 @@ import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 
 /** What a press on a row sends. */
-export interface OperatorAct {
+interface OperatorAct {
 	/** The act in full, on the button that commits it. One that only reads has
 	 * none, and its refusal goes with the row. */
 	label?: string;
@@ -29,7 +29,7 @@ export interface OperatorAct {
 }
 
 /** A row's question and the act it commits. */
-export interface OperatorQuestion extends OperatorAct {
+interface OperatorQuestion extends OperatorAct {
 	/** What the act costs. */
 	say: string;
 	label: string;
