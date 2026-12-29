@@ -411,6 +411,10 @@ test "loam managed hosting replaces and removes strong reference fields transact
 
     var removed: h.Answer = .{};
     try host.mutate(host.use, 2, "remove-reference", &.{}, &removed);
+    // A call that only drops a reference is a removal, with its receipt.
+    const removal = try host.untilWrite(&backend);
+    try std.testing.expect(removal.removal);
+    try host.attached.completeWrite(removal.ticket, backend.commit(removal));
     try host.drain(&backend);
     try std.testing.expectEqual(@as(?bool, true), removed.changed);
     lease = try h.c.load(&store, &backend, data.content);

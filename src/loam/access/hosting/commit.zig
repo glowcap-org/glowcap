@@ -109,6 +109,12 @@ fn stage(context: *anyopaque, store: *loam.Store) !void {
     } else if (value.changed and !value.resource_prepared) _ = try value.config.capabilities.stage(value.operation.?, .reachable);
     if (value.content != null) try stageHistory(value);
     if (value.mutation) |mutation| try mutation.stage(store);
+    // A call that only takes content away removes data, though its receipt
+    // and its history are records the batch adds. A full store still
+    // accepts it, in the room kept for removals.
+    if (value.creation == null and value.graph_delta == null and !(if (value.participants) |*participants| participants.changed() else false)) {
+        if (value.content_delta) |delta| if (delta.frees) try store.declareRemoval();
+    }
 }
 
 /// Journal the call's content and structure through its one staging operation.

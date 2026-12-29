@@ -10,10 +10,10 @@
 //! declared, such as a revoke, writes more than it frees and may go halfway
 //! into the room kept for removals. A batch that leaves the store no more
 //! record bytes than it held may use all of that room, because an engine can
-//! need pages to delete. A collection uses whatever of that room is left and
-//! then room above it which nothing else uses. So a store that adds have filled still revokes, one that revokes
-//! have filled still deletes, and one that deletes have filled still
-//! collects.
+//! need pages to delete. A collection uses the room free below the soft
+//! limit and then room at the top which nothing else uses. So a store that
+//! adds have filled still revokes, one that revokes have filled still
+//! deletes, and one that deletes have filled still collects.
 const pressure = @import("foundation").pressure;
 
 /// A store's size limit, in bytes of its engine's measure.
@@ -64,7 +64,7 @@ pub const Kind = enum {
     removes,
     /// The batch leaves the store no more records and no more record bytes
     /// than it held, and takes no new name: it deletes records or replaces
-    /// them with smaller ones.
+    /// them with ones no larger.
     shrinks,
     /// The batch is a step of a collection.
     collects,
@@ -161,15 +161,18 @@ pub const Account = struct {
         if (kind == .collects) self.giveBack(freed) else self.giveBackKept(freed);
     }
 
-    /// A collection step takes the room a removal may use first, and its
-    /// own room for the rest. So a store with room collects however many
-    /// records it marks, and a full one still has the collection's room.
+    /// A collection step takes the room free below the soft limit first,
+    /// and its own room for the rest. So a store with room collects however
+    /// many records it marks, and a full one still has the collection's
+    /// room. The step stops one byte short of the soft limit, so a
+    /// collection alone never makes the store refuse an add, and it leaves
+    /// the room above for the adds, revokes and deletes that room is for.
     fn admitCollection(self: *Account, growth: u64) pressure.Answer {
         const limiter = &self.limiter;
-        const shared = @min(growth, limiter.marks.remove_limit -| (limiter.kept + limiter.spare));
+        const shared = @min(growth, (limiter.marks.soft - 1) -| (limiter.kept + limiter.spare));
         const answer = limiter.admitCollecting(growth - shared);
         if (answer != .yes) return answer;
-        // What is left under the removal limit holds the shared bytes.
+        // The room below the soft limit holds the shared bytes.
         if (limiter.admit(.remove, shared) != .yes) unreachable;
         return .yes;
     }

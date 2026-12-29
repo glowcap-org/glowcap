@@ -9,8 +9,11 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 		schema: session::records::WORKSPACE.id,
 		version: u32::from(session::VERSION),
 		methods: [
-			("initialize", Retry::Receipt),
-			("retire-host-registrations", Retry::Receipt),
+			// Startup repeats both and neither does anything twice, so they
+			// keep no receipt. A session whose store refuses new records
+			// can then still open, and its owner can delete.
+			("initialize", Retry::Idempotent),
+			("retire-host-registrations", Retry::Idempotent),
 			("snapshot", Retry::ReadOnly),
 			("addressed-snapshot", Retry::ReadOnly),
 			("continue-workspace", Retry::Idempotent),

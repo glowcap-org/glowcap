@@ -251,6 +251,34 @@ test "loam batch that leaves more records adds to the store however small they a
     try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(7, false, 2));
 }
 
+test "loam batch that writes a record again shrinks, though its revision is longer" {
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfRewriting("the same payload"));
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfRewriting("the same payload!"));
+}
+
+/// The kind of a batch that replaces a record written at revision 9 with
+/// `payload` at revision 10, whose encoding is one byte longer.
+fn kindOfRewriting(payload: []const u8) !core.size.Kind {
+    var kv: Kv = .{};
+    defer kv.deinit();
+    const previous: core.Record = .{ .id = object(1), .revision = 9, .schema = 7, .payload = "the same payload" };
+    const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(old_bytes);
+    try kv.put(&previous.id.key(), old_bytes);
+    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 9, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
+    try kv.put("m", &old.encode());
+    const record: core.Record = .{ .id = object(1), .revision = 10, .schema = 7, .payload = payload };
+    const bytes = try record.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(bytes);
+    try std.testing.expect(bytes.len > old_bytes.len);
+    const changes = [_]core.Mutation{.{ .id = object(1), .expected = 9, .staged = try staged(bytes) }};
+    var submitted = batch(&changes);
+    submitted.ticket.revision = 9;
+    var cursor = core.Batch.Evaluation.init(&submitted);
+    _ = try advance(&cursor, &kv);
+    return cursor.kind();
+}
+
 /// The kind of a batch that deletes one record and creates `count` smaller
 /// ones of `schema`, whose records are named when it is 8. Together they
 /// hold fewer record bytes than the one deleted.

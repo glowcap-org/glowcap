@@ -139,7 +139,7 @@ pub(super) async fn run() {
 						assert!(opened.session().restore_custody(&[requests::coordinate(custody::Role::DirectInbox, 2)]).await.is_err());
 						assert!(opened.session().restore_custody(&[requests::coordinate(custody::Role::Line, 3)]).await.is_err());
 						assert_eq!(opened.session().restore_custody(&[requests::coordinate(custody::Role::SessionAccess, 1)]).await.unwrap()[0], *opened.access().unwrap());
-						assert!(mutate(&host, opened.access().unwrap(), "retire-host-registrations", &[]).await.is_err(), "a public source cannot retire another owner's registrations or live routes");
+						assert!(host.send(opened.access().unwrap(), "retire-host-registrations", &[]).await.is_err(), "a public source cannot retire another owner's registrations or live routes");
 					}
 					opened.close().await.unwrap();
 					drop(opened);

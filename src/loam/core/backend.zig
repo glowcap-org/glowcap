@@ -174,22 +174,20 @@ pub fn commit(engine: anytype, batch: transaction.Batch) transaction.Outcome {
     return commitWithin(engine.sizeAccount(), &txn, batch) catch |err| .{ .unchanged = failure(err) };
 }
 
-/// Every refusal has ended `txn` and left `account` at the store's measure.
+/// Every refusal has ended `txn`. The account is written only while the
+/// transaction is open, because the engine admits another thread's work as
+/// soon as it ends. So a commit the engine refuses, like an uncertain one,
+/// leaves the count the batch would bring, and the next transaction's
+/// measure corrects it.
 fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) !transaction.Outcome {
     errdefer txn.abort();
     const held = try txn.usedBytes();
     account.observe(held);
     const applied = try batch.applySized(txn);
-    const counted = account.*;
     try account.admit(applied.kind, try txn.usedBytes());
-    // An uncertain commit leaves the count the batch would bring, and the
-    // next transaction's measure corrects it.
-    errdefer account.* = counted;
+    if (applied.kind == .collects and applied.next.collection.phase == .idle) account.endCollection();
     return switch (try txn.commit()) {
-        .committed => {
-            if (applied.kind == .collects and applied.next.collection.phase == .idle) account.endCollection();
-            return .{ .committed = applied.next };
-        },
+        .committed => .{ .committed = applied.next },
         .unknown => .unknown,
     };
 }

@@ -204,7 +204,7 @@ async fn a_stopped_session_with_unreadable_origins_is_not_clear() {
 
 const CAPACITY: usize = 12 * 1024 * 1024;
 
-/// Leave no room for the first mark batch under the foreground ceiling.
+/// Fill the session's store until it refuses a record a page would hold.
 /// Keep the session's own records and publication intact for the next open.
 fn fill_session_store(prepared: &Prepared) -> u64 {
 	let mut store = prepared.store(limits(), CAPACITY).unwrap();
@@ -224,8 +224,6 @@ fn fill_session_store(prepared: &Prepared) -> u64 {
 			}
 			let full = store.record_bytes().unwrap();
 			assert!(full >= COLLECTION_GROWTH_BYTES);
-			let error = store.collect(prepared.collection_steps).unwrap_err();
-			assert!(error.message().unwrap().contains("StorageCapacity"), "{error}");
 			store.close().unwrap();
 			return full;
 		}

@@ -96,8 +96,10 @@ never `WOULD_BLOCK`.
      in `Limits`.
    - The `Lmdb` value takes `map_bytes` instead, the largest size its file may
      reach.
-   - A write that would pass the capacity is refused and changes nothing. Close
-     and reopen with a larger size to make room.
+   - A write that adds is refused from three quarters of the capacity and
+     changes nothing, because the rest is kept for the work that frees room
+     ([When a store fills](store.md#when-a-store-fills)). Close and reopen with
+     a larger size to make room.
    - Creating refuses an existing store, and opening refuses a missing or
      mismatched one. One process holds the store at a time.
 2. Define a policy and create the resource.

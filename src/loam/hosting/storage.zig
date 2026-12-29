@@ -306,9 +306,11 @@ pub fn collectDue(owner: *h.Attachment) !bool {
     }
     policy.turn = .idle;
     const swept = policy.swept;
-    // A trace starts here when no cycle is running or a paused one starts
-    // over. A cycle that goes on has its trace already.
-    if (store.metadata.collection.phase == .idle or store.restart_collection) policy.swept = store.could_orphan;
+    // A trace starts after this batch when no cycle is running, or when
+    // the batch erases the marks of one that starts over. A cycle that goes
+    // on has its trace already.
+    const phase = store.metadata.collection.phase;
+    if (phase == .idle or phase == .clearing or store.restart_collection) policy.swept = store.could_orphan;
     const ticket = store.prepareCollection(policy.work) catch |err| {
         policy.swept = swept;
         policy.turn = .blocked;

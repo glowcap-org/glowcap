@@ -26,6 +26,9 @@ pub const Evaluation = struct {
     held_objects: u64 = undefined,
     /// The batch took a name the store did not have.
     named: bool = false,
+    /// The bytes the batch's replacements hold only because a record
+    /// carries the revision it was written at, and a later one is longer.
+    stamp_bytes: u64 = 0,
     index: usize = 0,
     view: ?records.View = null,
     edge_cursor: usize = 0,
@@ -44,11 +47,13 @@ pub const Evaluation = struct {
     /// leaves the store no more records and no more record bytes than it
     /// held shrinks it, whatever it wrote, unless it took a new name. Each
     /// record has a key the record bytes leave out, and the store keeps a
-    /// name's row for good, so a batch with more of either adds.
+    /// name's row for good, so a batch with more of either adds. A longer
+    /// revision in a replacement is the store's own and counts for nothing,
+    /// so writing a record again as it was shrinks at any revision.
     pub fn kind(self: *const Evaluation) size.Kind {
         std.debug.assert(self.phase == .done);
         if (self.batch.collection != null) return .collects;
-        const larger = self.next.record_bytes > self.held_record_bytes or self.next.objects > self.held_objects;
+        const larger = self.next.record_bytes > self.held_record_bytes + self.stamp_bytes or self.next.objects > self.held_objects;
         if (!larger and !self.named) return .shrinks;
         return if (self.batch.removal) .removes else .adds;
     }
@@ -114,7 +119,10 @@ pub const Evaluation = struct {
                         if (!std.meta.eql(try names.of(old, batch.schemas), try names.of(replacement, batch.schemas))) return error.NameChanged;
                     }
                     if (change.staged == null and old.rooted) return error.Rooted;
-                    if (self.view) |replacement| self.introduced = introducedEdges(old, replacement);
+                    if (self.view) |replacement| {
+                        self.introduced = introducedEdges(old, replacement);
+                        self.stamp_bytes += std.fmt.count("{d}", .{replacement.revision}) - std.fmt.count("{d}", .{old.revision});
+                    }
                     self.next.record_bytes = std.math.sub(u64, self.next.record_bytes, bytes.len) catch return error.Corrupt;
                     self.next.objects = std.math.sub(u64, self.next.objects, 1) catch return error.Corrupt;
                     self.next.roots = std.math.sub(u64, self.next.roots, @intFromBool(old.rooted)) catch return error.Corrupt;

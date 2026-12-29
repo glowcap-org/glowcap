@@ -75,7 +75,7 @@ This plan gives glowcap two guarantees.
   operation takes from its caller's allocator, and adopted peers.
 - Every store has the same limit for its size, whichever engine holds it.
   A commit is one of four kinds: it adds record bytes, it is a removal its
-  writer declared (a revoke, or managed access's delete or maintenance step), it leaves the store no more record bytes than
+  writer declared (a revoke, or managed access's delete, maintenance step or call that only takes content away), it leaves the store no more record bytes than
   it held, or it is a collection step. Each kind has room the kind before
   it cannot use, so a store that adds have filled still revokes, deletes
   and collects.
@@ -88,9 +88,14 @@ This plan gives glowcap two guarantees.
     be refused for room that any smaller commit makes usable.
   - A large value needs adjacent free pages in LMDB, and SQLite's
     write-ahead log grows outside the count.
-  - A collection writes a mark for each record it keeps. It uses any room
-    left under the removal limit and then its own sixteenth, so only a full
-    store of very many small records can lack the room to collect.
+  - A collection writes a mark for each record it keeps. It uses the room
+    free below the soft limit and then its own sixteenth, so only a store
+    past its soft limit that holds very many small records can lack the
+    room to collect. Its marks alone never make the store refuse an add.
+  - A declared removal covers everything its batch writes, so a managed
+    call that deletes a resource can carry its other writes into the room
+    kept for removals, as far as the halfway point every declared removal
+    stops at.
   - A hosted store starts a collection cycle when a write is refused for
     room. A store its embedder drives directly collects when the embedder
     asks.

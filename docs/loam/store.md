@@ -207,16 +207,19 @@ and each kind has room the kind before it cannot use.
 | Adds records or record bytes, or takes a new name | while the store holds three quarters of its size, and when it would pass seven eighths |
 | A declared removal that adds, such as a revoke | when it would pass halfway between seven eighths and fifteen sixteenths |
 | Leaves the store no more records and no more record bytes than it held, and takes no new name: a delete or a smaller replacement | when it would pass fifteen sixteenths |
-| A collection step | when it would pass the store's size. It uses the room the kinds above left, and the last sixteenth is its own |
+| A collection step | when its marks fit neither in the room free below three quarters nor in the last sixteenth, which is its own |
 
 A refused commit fails with `error.StorageCapacity` and changes nothing. So a
 store that adds have filled still revokes, deletes and collects, and it
 takes adds again once it holds less than three quarters.
 
 Loam decides the kind from the record bytes before and after the commit, so
-a caller declares nothing for a delete or a smaller replacement.
+a caller declares nothing for a delete or a smaller replacement. A record
+written again with the same content is no larger, though the revision it
+carries is.
 `Store.declareRemoval` marks the batch being staged as a removal, and managed
-access calls it for a revoke, a resource delete and each maintenance step. Each engine measures its own use: the in-memory
+access calls it for a revoke, a resource delete, each maintenance step, and a
+call that only takes content away and keeps a receipt. Each engine measures its own use: the in-memory
 engine counts key and value bytes, SQLite counts the pages in use, and LMDB
 counts its tree pages and the pages a transaction frees. The file engines
 also keep a few pages outside every limit, because a delete needs pages to

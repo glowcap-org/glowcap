@@ -32,6 +32,9 @@ pub const Engine = struct {
 /// The consumed-with-failure half of every engine's release contract.
 const release_consumed_doc = " Once the Store is released the handle is consumed. A failing engine close still frees it and preserves the engine's failure code in the release result. Never retry a consumed result.";
 
+/// The size rule every engine's open states after it names its size.
+pub const size_rule = " A write that adds record bytes is refused once three quarters of it is in use and may take use to seven eighths. The rest is kept for revokes, deletes and collection, so a store that writes have filled can still free room.";
+
 /// The header generator for `engine`, reflecting `c_module`.
 pub fn Header(comptime engine: Engine, comptime c_module: type) type {
     return struct {

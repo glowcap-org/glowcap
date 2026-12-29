@@ -115,7 +115,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		self.session
 			.state
 			.writer
-			.mutate("retire-host-registrations", &[])
+			.idempotent("retire-host-registrations", &[])
 			.await?;
 		self.anchor.marker = Some(incarnation.marker());
 		self.session.activity().bind_incarnation(incarnation)?;
