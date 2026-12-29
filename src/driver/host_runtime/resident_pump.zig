@@ -304,7 +304,14 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
                     if (chunk.len == 0) return error.ConnectionLost;
                     const was_open = wire.session.served.port.peer.sessionIsOpen();
                     if (try feedChunk(self, wire, chunk) == .held) {
-                        held = true;
+                        // A resident lends from a pool its other wires read
+                        // through, so a chunk that waits for memory moves to
+                        // the wire's own buffer and the lent one goes back.
+                        // With no memory for that, the wire keeps the loan.
+                        // tolerant: the loan holds the same bytes.
+                        if (wire.attended) rl.park(self.allocator, wire.session.wire_framing, chunk) catch {
+                            held = true;
+                        } else held = true;
                         rl.read_deferred = true;
                         return total;
                     }

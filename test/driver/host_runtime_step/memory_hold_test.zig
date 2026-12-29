@@ -158,6 +158,38 @@ test "a runtime under a memory limit holds calls on their wire at the soft limit
     }
 }
 
+test "input a wire holds for memory leaves the buffer its transport lent" {
+    const allocator = std.testing.allocator;
+    const Host = driver.core.Host;
+    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+    const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
+    var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
+    defer std.testing.expectEqual(@as(u64, 0), memory.allocated()) catch @panic("the runtime kept counted bytes");
+    const rig = try Rig.build(allocator, .{ .fetches = 3, .lending = true, .memory = &memory, .clock_step_ns = std.time.ns_per_us });
+    defer rig.destroy();
+    const wire = rig.wire();
+
+    const band = roomy.hard - roomy.soft;
+    const held = memory.allocated();
+    try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
+    rig.resident.offer(rig.packets.items);
+    const lent = rig.resident.inbound.len;
+    try std.testing.expect(lent != 0);
+    for (0..3) |_| _ = try rig.step();
+    // The first chunk waits in the wire, and the transport has its buffer
+    // back for the wires that can still read.
+    try std.testing.expect(wire.memory_retry_due_ms != null);
+    try std.testing.expect(wire.link.parked.items.len != 0);
+    try std.testing.expectEqual(lent - 1, rig.resident.inbound.len);
+
+    try rig.runtime.core.setMemoryLimits(roomy);
+    for (0..8) |_| {
+        rig.clock.advanceMs(driver.memory_retry_ms);
+        _ = try rig.step();
+    }
+    try rig.expectAnswersInOrder();
+}
+
 test "a wire held at the memory limit closes at the end of stream deadline once its partner has gone" {
     const allocator = std.testing.allocator;
     const Host = driver.core.Host;
