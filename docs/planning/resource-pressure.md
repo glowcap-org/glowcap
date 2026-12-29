@@ -25,6 +25,11 @@ This plan gives glowcap two guarantees.
   fixed size and drops its oldest records, which are read again on demand.
 - A session has many separate limits and no total. Four of them are 16 MiB
   each, so the default 1,024 sessions may hold 64 GiB between them.
+- A byte-fed Host written in Zig can be given one memory limit. It counts
+  every byte the Host allocates, refuses input from the soft limit, and
+  fails the work that would pass the hard limit. With every byte held at
+  rest at the soft limit, it reads nothing until the application closes a
+  session or releases what it holds.
 - A store accepts writes until it reaches the size it was opened with, and
   then refuses them. Collection needs free space to run, so a full store
   cannot free itself.
@@ -99,25 +104,16 @@ enough to reach.
 
 ### Memory
 
-2. **A Host memory total.** One Host setting sets one limiter, used in two
-   places. The test fails allocations at every point and shows no path
-   crashes or leaks.
-   - Before the Host reads from a session it asks the limiter, which is where
-     a session is paused.
-   - Every allocation glowcap makes for the Host goes through an allocator
-     built on the limiter, so the count is what is really allocated and a
-     session growing past the hard limit is the one that fails.
-   - What was counted before the read is a reservation the allocator draws
-     down, so no byte is counted twice. It asks the limiter only for growth
-     past the reservation and gives back what was not used.
-   - The Host tells the limiter that something can be freed when it starts
-     work or gives back bytes it held at rest, and that nothing is left
-     when the work it has started keeps too little to bring use down to the
-     resume point.
-   - Started work counts as coming back only if the Host expects it to
-     finish within a time it sets. Past that its bytes count as held at
-     rest, so a peer that answers slowly or not at all holds new work back
-     no longer than that.
+2. **A Host memory total.** One Host setting sets one limiter. The byte-fed
+   Host has it as a Zig option. What is left is the setting everywhere
+   else a Host is made.
+   - The Zig runtime that owns sockets takes the limit and passes it to its
+     Host. It already holds a session's input and retries when the Host
+     answers that memory is short.
+   - The C interface and each binding set the limit, and the C driver loop
+     holds input the same way.
+   - A test runs calls, promises and handoffs under every limit from too
+     small to roomy, as the session-opening test does now.
 3. **Give room back at the soft limit.** The record cache drops records, and
    calls that have not started are dropped with an error their caller can
    retry.
@@ -194,6 +190,8 @@ and the known limitations.
 
 - The limiter: `src/foundation/pressure.zig`, with its laws in
   `test/foundation/pressure_laws/`.
+- The memory limit and its allocator: `src/foundation/memory_limit.zig`.
+- Where the Host asks before reading: `src/driver/core/host/session/ingress.zig`.
 - Host settings and the session count: `src/driver/core/host/configuration.zig`.
 - Session limits: `src/ocapn/session/limits.zig`.
 - The record cache: `src/loam/core/residency.zig`.

@@ -119,6 +119,7 @@ comptime {
         _ = @import("foundation/frame_test.zig");
         _ = @import("foundation/id_test.zig");
         _ = @import("foundation/id_issuer_test.zig");
+        _ = @import("foundation/memory_limit_test.zig");
         _ = @import("foundation/pressure_cases_test.zig");
         _ = @import("foundation/pressure_range_test.zig");
         _ = @import("foundation/pressure_test.zig");

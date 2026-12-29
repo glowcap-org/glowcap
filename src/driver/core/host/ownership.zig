@@ -53,6 +53,9 @@ pub fn init(
     opts: Host.Options,
 ) Host.InitError!Host {
     try opts.validate();
+    if (opts.memory) |memory| {
+        if (!memory.counts(allocator)) return error.InvalidMemoryLimit;
+    }
     const node = engine.Node.init(allocator, seed);
     return .{
         .allocator = allocator,

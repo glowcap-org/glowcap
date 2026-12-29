@@ -111,6 +111,7 @@ pub const HostFailure = struct {
                 error.InvalidHostWorkQuantum,
                 error.InvalidSessionLimit,
                 error.InvalidOutboundHighWater,
+                error.InvalidMemoryLimit,
                 error.ReservedDurableNamespace,
                 error.NotDurableName,
                 error.DurableNameCollision,
