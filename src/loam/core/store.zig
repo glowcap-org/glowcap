@@ -43,6 +43,10 @@ pub const Store = struct {
     /// refused for room. Whoever schedules collection for this store reads
     /// it, whichever attachment made the write.
     refused_for_room: u64 = 0,
+    /// An attachment schedules collection for this store. One does at a
+    /// time, because the schedule counts growth and refusals from its own
+    /// last cycle.
+    collection_scheduled: bool = false,
     /// The newest read or lease, and the newest retention, when the last
     /// collection cycle ended. A holder that began later kept nothing from
     /// that cycle.

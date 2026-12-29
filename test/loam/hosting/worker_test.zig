@@ -414,7 +414,12 @@ test "a collection step that fails for another cause is tried again after any wr
     try std.testing.expect(batch.collection != null);
     try std.testing.expectError(error.OutOfMemory, owner.completeWrite(batch.ticket, .{ .unchanged = error.OutOfMemory }));
     try std.testing.expect(!owner.hasPendingWork());
-    try refuseWrite(owner, store);
+    // The write can be another attachment's, and only one attachment
+    // schedules collection for a store.
+    const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    defer sibling.destroy() catch unreachable;
+    try std.testing.expectError(error.Busy, sibling.collectAfter(0, 1, 2));
+    try refuseWrite(sibling, store);
     try std.testing.expect(owner.hasPendingWork());
 
     // A step that fails after the cycle began leaves the cycle to go on,
@@ -435,6 +440,22 @@ test "a collection step that fails for another cause is tried again after any wr
     try std.testing.expect(store.metadata.collection.phase == .idle);
     try refuseWrite(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
+}
+
+test "another attachment schedules collection once the first stops or closes" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    try owner.collectAfter(0, 1 << 40, 2);
+    const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    try std.testing.expectError(error.Busy, sibling.collectAfter(0, 1 << 40, 2));
+    try owner.collectStop();
+    try sibling.collectAfter(0, 1 << 40, 2);
+    try std.testing.expectError(error.Busy, owner.collectAfter(0, 1 << 40, 2));
+    try sibling.destroy();
+    try owner.collectAfter(0, 1 << 40, 2);
 }
 
 test "loam attached collection answers a finished write before it takes its turn" {

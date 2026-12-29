@@ -189,7 +189,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
             // A smaller step is tried at once. The smallest waits for a commit.
             if (policy.turn != .stopped) policy.turn = if (!refused) .blocked else if (policy.step > 1) .after_write else .no_room;
             if (refused) policy.step = @max(1, policy.step / 2);
-            policy.refused_at = owner.store.metadata.revision;
+            policy.failedAt(owner.store);
             try owner.store.pauseCollection();
             return err;
         }
@@ -203,7 +203,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
     if (owner.collection) |*policy| if (policy.turn != .stopped) {
         // A cycle refused for room waits for a commit. A refused write gave
         // it no room.
-        if (policy.turn != .no_room or policy.refused_at != owner.store.metadata.revision) policy.turn = .after_write;
+        if (policy.turn != .no_room or policy.failed_at != owner.store.metadata.revision) policy.turn = .after_write;
     };
     if (owner.options.live_scope) |scope| scope.writeFinished(owner.writing.?.batch.ticket, failure);
     if (owner.writing.?.operation) |index| {
@@ -251,14 +251,24 @@ pub const Collection = struct {
     refusals: u64,
     /// `Store.could_orphan` when the last cycle began its trace.
     swept: ?u64 = null,
-    /// The store's revision when a step last failed. The smallest step
-    /// refused for room is tried again once any attachment's commit has
-    /// moved it.
-    refused_at: u64 = 0,
+    /// The store's revision when a step last failed. A failed step is tried
+    /// again once any attachment's commit has moved it.
+    failed_at: u64 = 0,
+    /// `Store.refused_for_room` when a step last failed. A step that failed
+    /// for a cause other than room is also tried again once any attachment's
+    /// write is refused for room.
+    failed_refusals: u64 = 0,
+
+    fn failedAt(self: *Collection, store: *const core.Store) void {
+        self.failed_at = store.metadata.revision;
+        self.failed_refusals = store.refused_for_room;
+    }
 
     pub fn due(self: Collection, store: *const core.Store) bool {
-        if (self.turn == .no_room and self.refused_at == store.metadata.revision) return false;
-        return self.turn != .blocked and self.turn != .stopped and (store.metadata.collection.phase != .idle or
+        const waits = self.failed_at == store.metadata.revision;
+        if (self.turn == .no_room and waits) return false;
+        if (self.turn == .blocked and waits and self.failed_refusals == store.refused_for_room) return false;
+        return self.turn != .stopped and (store.metadata.collection.phase != .idle or
             (store.refused_for_room != self.refusals and self.swept != store.could_orphan) or
             store.metadata.record_bytes -| self.baseline >= self.growth);
     }
@@ -267,7 +277,8 @@ pub const Collection = struct {
 pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) !void {
     try owner.topLevel();
     if (baseline_bytes > owner.store.metadata.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
-    if (owner.collection != null) return error.Busy;
+    if (owner.collection != null or owner.store.collection_scheduled) return error.Busy;
+    owner.store.collection_scheduled = true;
     owner.collection = .{ .growth = growth_bytes, .work = work_limit, .step = work_limit, .baseline = baseline_bytes, .refusals = owner.store.refused_for_room };
 }
 
@@ -287,6 +298,7 @@ fn retireStopped(owner: *h.Attachment) void {
     if (owner.store.phase != .idle) return;
     // Idle is the only refusal a pause has.
     owner.store.pauseCollection() catch unreachable;
+    owner.store.collection_scheduled = false;
     owner.collection = null;
 }
 
@@ -321,6 +333,7 @@ pub fn collectDue(owner: *h.Attachment) !bool {
     const ticket = store.prepareCollection(policy.step) catch |err| {
         policy.swept = swept;
         policy.turn = .blocked;
+        policy.failedAt(store);
         return err;
     };
     owner.writing = .{ .batch = try store.beginWrite(ticket), .operation = null };

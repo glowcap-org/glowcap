@@ -310,6 +310,7 @@ impl Attachment {
 	/// each completed cycle, and when a write is refused for room. Pass zero
 	/// to count records from previous openings.
 	/// The ordinary storage worker runs at most one bounded batch per advance.
+	/// One attachment of a store schedules collection at a time.
 	pub fn collect_after(&self, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) -> Result<()> {
 		let owner = self.inner()?;
 		owner.host.guard_handle()?;

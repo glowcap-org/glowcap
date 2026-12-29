@@ -73,8 +73,8 @@ rules keep that safe:
 - The sweep finishes queued tracing work before it deletes another record.
 
 When an attachment detaches or a batch is confirmed to have failed, the
-attachment stops collecting. New readers are no longer recorded for a cycle
-nobody is running. The next cycle clears any unfinished trace and starts
+cycle pauses. New readers are no longer recorded for a cycle nobody is
+running. A [scheduled collection](c-and-rust.md) sends a later batch. The next cycle clears any unfinished trace and starts
 from the current roots. Reopening the store also starts a fresh trace.
 
 A caller that steps a cycle by hand and attaches the Store before the cycle

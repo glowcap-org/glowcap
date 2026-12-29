@@ -179,7 +179,10 @@ pub const Attachment = struct {
         if (self.discovery) |discovery| try discovery.destroy();
         // No scheduler remains responsible for draining this journal.
         // A sibling can restart from the current holders on its next turn.
-        if (self.collection != null) self.store.pauseCollection() catch unreachable;
+        if (self.collection != null) {
+            self.store.pauseCollection() catch unreachable;
+            self.store.collection_scheduled = false;
+        }
         self.host.vat.releaseActor(self.runner.local);
         for (self.entries) |*entry| if (entry.retention) |token| {
             // Every held token came from this Store's current opening.
