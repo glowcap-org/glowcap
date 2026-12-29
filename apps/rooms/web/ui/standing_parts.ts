@@ -11,7 +11,8 @@
 // A surface asks for this. A message log, an agent's record and the join steps
 // move by rules of their own, and so do the rows of an operator's list
 // (`OperatorRow.tsx`). There this moves only the answers of a question, and
-// only along their line.
+// only along their line. The head of that list keeps its place while the rows
+// scroll, so a place it had before a scroll is not one it moves from.
 
 import { arrive, hardlyShown, OPEN, still } from "./motion.ts";
 
@@ -124,7 +125,7 @@ export function watchParts(root: HTMLElement): () => void {
 			while (carrier != null && !moved.has(carrier)) carrier = carrier.parentElement;
 			const carried = moved.get(carrier);
 			const x = by.x - (carried?.x ?? 0);
-			const y = part.closest(".ops-rows") ? 0 : by.y - (carried?.y ?? 0);
+			const y = part.closest(".ops-choice, .ops-rows") ? 0 : by.y - (carried?.y ?? 0);
 			if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
 			part.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], {
 				...OPEN,

@@ -167,7 +167,7 @@ export async function operatorChoosing(
 	await tick("fir").uncheck();
 	await go.waitFor({ state: "detached" }).catch(() => fail("a question outlived the rooms it was asked about"));
 
-	// Forgetting every room takes the list, and the answer keeps its place.
+	// Forgetting every room takes the list, and the answer takes the focus.
 	await all.click();
 	await late.getByText(operatorChosen(4), { exact: true }).waitFor();
 	await ask.click();
@@ -187,5 +187,27 @@ export async function operatorChoosing(
 	if (sent !== asked) fail(`forgetting the rooms sent ${sent}, not what was asked about: ${asked}`);
 	await late.locator("li").first().waitFor({ state: "detached" });
 	if (await focused() !== answer) fail(`forgetting every room left the focus on "${await focused()}"`);
+
+	// The head of a long list stays in reach with nothing ticked, over its rows.
+	const sheet = await page.addStyleTag({ url: "/operations.css" });
+	await hold(Array.from({ length: 80 }, (_, at) => `room-${at}`));
+	await tick("room-79").scrollIntoViewIfNeeded();
+	await page.waitForFunction(() => document.querySelector("#late .ops-choice")?.hasAttribute("data-stuck"))
+		.catch(() => fail("a list's head did not mark that rows pass under it"));
+	const reached = await all.evaluate((box) => {
+		const { x, y, width, height } = box.getBoundingClientRect();
+		return document.elementFromPoint(x + width / 2, y + height / 2) === box;
+	});
+	if (!reached) fail("the head of a list left with its first rows");
+	const slid = await tick("room-79").evaluate(async (box) => {
+		(box as HTMLInputElement).click();
+		await new Promise(requestAnimationFrame);
+		const head = document.querySelector("#late .ops-choice");
+		return head?.getAnimations().some(({ effect }) =>
+			(effect as KeyframeEffect).getKeyframes().some((frame) => frame.transform != null)
+		);
+	});
+	if (slid !== false) fail("ticking a row far down a list slid its head");
+	await sheet.evaluate((link) => (link as Element).remove());
 	await show({ late: null });
 }

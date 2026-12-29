@@ -9,6 +9,7 @@ import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { useOperatorChoice } from "../../web/ui/ops/OperatorChoice.tsx";
 import { OperatorInventory } from "../../web/ui/ops/OperatorInventory.tsx";
 import { OperatorRowHead } from "../../web/ui/ops/OperatorRow.tsx";
+import { standingParts } from "../../web/ui/standing_parts.ts";
 import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 
@@ -37,23 +38,25 @@ function Rooms({ state }: { state: RoomsOperatorState }) {
 	const choice = useOperatorChoice(state);
 	const acts = useOperatorActs(state.selection);
 	return (
-		<OperatorInventory
-			id="choosing"
-			category="stewardships"
-			words={{ title: "Rooms", lead: "Rooms to tick.", empty: "No rooms." }}
-			state={state}
-			acts={acts}
-			scopeReady
-			choose={{ category: "stewardships", words: operatorForgetRetiring, choice }}
-		>
-			<ul>
-				{state.stewardships.map((row) => (
-					<li key={row.name}>
-						<OperatorRowHead tick={choice.tick("stewardships", row, row.name)} name={row.name} />
-					</li>
-				))}
-			</ul>
-		</OperatorInventory>
+		<div ref={standingParts}>
+			<OperatorInventory
+				id="choosing"
+				category="stewardships"
+				words={{ title: "Rooms", lead: "Rooms to tick.", empty: "No rooms." }}
+				state={state}
+				acts={acts}
+				scopeReady
+				choose={{ category: "stewardships", words: operatorForgetRetiring, choice }}
+			>
+				<ul>
+					{state.stewardships.map((row) => (
+						<li key={row.name}>
+							<OperatorRowHead tick={choice.tick("stewardships", row, row.name)} name={row.name} />
+						</li>
+					))}
+				</ul>
+			</OperatorInventory>
+		</div>
 	);
 }
 

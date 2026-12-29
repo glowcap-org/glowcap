@@ -26,8 +26,8 @@ export function useListBar(): RefObject<HTMLDivElement | null> {
 		// A jump can take it from below the fold to stuck, so any part of it counts.
 		const cut = new IntersectionObserver(
 			(seen) => {
-				const { boundingClientRect, rootBounds } = seen[seen.length - 1];
-				bar.toggleAttribute("data-stuck", rootBounds != null && boundingClientRect.top < rootBounds.top);
+				const { boundingClientRect, intersectionRect } = seen[seen.length - 1];
+				bar.toggleAttribute("data-stuck", boundingClientRect.top < intersectionRect.top);
 			},
 			{ root: bar.closest(".ops-main"), threshold: [0, 1] },
 		);
