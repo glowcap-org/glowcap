@@ -461,18 +461,18 @@ fn configure(db: *c.Db, capacity_bytes: usize, creating: bool) !void {
     };
 }
 
-/// Hold the file to `capacity_bytes`, rounded down to whole pages. SQLite
-/// never sets the limit below the file's current page count, so a smaller
-/// capacity than the file already holds refuses every growing write.
 /// Pages of the file no size limit counts, so a delete at the limit has the
 /// pages its free list needs.
 const reserve_pages = 8;
 
 /// The size limits for a file of `capacity_bytes`.
 fn sizeLimits(capacity_bytes: usize) core.size.Limits {
-    return .under(capacity_bytes - @min(reserve_pages * page_bytes, capacity_bytes / 4));
+    return .underReserving(capacity_bytes, reserve_pages * page_bytes);
 }
 
+/// Hold the file to `capacity_bytes`, rounded down to whole pages. SQLite
+/// never sets the limit below the file's current page count, so a smaller
+/// capacity than the file already holds refuses every growing write.
 fn setCapacity(db: *c.Db, capacity_bytes: usize) !void {
     var text: [48]u8 = undefined;
     const pragma = std.mem.printSentinel(&text, "PRAGMA max_page_count={d}", .{capacity_bytes / page_bytes}, 0) catch unreachable;

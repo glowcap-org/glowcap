@@ -31,7 +31,9 @@ This plan gives glowcap two guarantees.
   buffers are outside the count, and so is a frame once C has handed it out.
 - From the soft limit the Host sorts each frame by what it does before it
   copies anything. A frame that starts work is held and costs one decode on
-  the stack each time it is fed. An answer to a call the Host made is
+  the stack each time it is fed. A whole frame the Host keeps is not read
+  again until there is room, and bytes fed behind it are refused before they
+  are copied. An answer to a call the Host made is
   started work, so it is read up to the hard limit. Work that would pass
   the hard limit fails.
 - A frame that arrives in pieces is gathered up to the hard limit and sorted

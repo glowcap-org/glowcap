@@ -36,6 +36,7 @@ const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
 const host_admission = @import("host/admission.zig");
 const host_configuration = @import("host/configuration.zig");
+const host_memory = @import("host/memory.zig");
 const host_delivery = @import("host/delivery.zig");
 const host_errors = @import("host/errors.zig");
 const host_hosting = @import("host/hosting.zig");
@@ -252,7 +253,7 @@ pub const Host = struct {
     memory_retry_due_ms: ?i64 = null,
     /// A session's held input waits for the memory limit to stop refusing
     /// (`HostSession.resumeAtDrain`), and the next action drain that finds
-    /// room wakes it (`wakeMemoryHeld`).
+    /// room wakes it (`host/memory.zig`).
     memory_held: bool = false,
     /// Held while a top-level verb fires callbacks or pumps.
     callback_latch: host_admission.CallbackLatch = .{},
@@ -296,11 +297,10 @@ pub const Host = struct {
     pub const lifecyclePhase = host_close.lifecyclePhase;
 
     pub const setSessionLimits = host_configuration.setSessionLimits;
-    pub const setMemoryLimits = host_configuration.setMemoryLimits;
-    pub const memoryBandFor = host_configuration.memoryBandFor;
-    pub const memoryLimitsUnder = host_configuration.memoryLimitsUnder;
-    pub const memoryLimitsFor = host_configuration.memoryLimitsFor;
-    pub const memoryRoomFits = host_configuration.memoryRoomFits;
+    pub const setMemoryLimit = host_memory.setMemoryLimit;
+    pub const setMemoryLimits = host_memory.setMemoryLimits;
+    pub const memoryBandFor = host_memory.memoryBandFor;
+    pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;
     pub const default_max_sessions = host_configuration.default_max_sessions;
     pub const setIngressLimits = host_configuration.setIngressLimits;
     pub const releaseOnDrop = host_configuration.releaseOnDrop;

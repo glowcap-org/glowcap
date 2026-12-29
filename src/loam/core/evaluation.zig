@@ -19,6 +19,8 @@ pub const Evaluation = struct {
     batch: *const tx.Batch,
     phase: enum { metadata, change, previous, edges, account, writes, index, name, source, barrier, collect, finish, done, failed } = .metadata,
     next: tx.Metadata = undefined,
+    /// The record bytes the store held before the batch.
+    held_record_bytes: u64 = undefined,
     index: usize = 0,
     view: ?records.View = null,
     edge_cursor: usize = 0,
@@ -60,6 +62,7 @@ pub const Evaluation = struct {
                     .gt => return error.InvalidBatch,
                 };
                 self.next = old;
+                self.held_record_bytes = old.record_bytes;
                 if (batch.restart_collection) self.next.collection = .{ .phase = .clearing };
                 self.next.revision = try std.math.add(u64, old.revision, 1);
                 self.phase = .change;

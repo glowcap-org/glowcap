@@ -5,6 +5,7 @@
 //! `test/support`.
 
 const std = @import("std");
+const pressure = @import("pressure.zig");
 
 /// How a frame's bytes are laid out. We keep this explicit so the core never
 /// quietly treats one layout as the other.
@@ -235,24 +236,16 @@ pub const Frame = struct {
         };
     }
 
-    /// The allocator that frees this frame and the bytes of the block it
-    /// frees. Null for storage something else owns.
-    pub fn allocation(self: *const Frame) ?struct { allocator: std.mem.Allocator, bytes: usize } {
-        return switch (self.owner) {
-            .allocator => |owner| .{
-                .allocator = owner.allocator,
-                .bytes = @as(usize, owner.head_len) + self.storage.len + owner.spare_len,
-            },
-            .external => null,
-        };
-    }
-
-    /// Free this frame through `allocator` from here on. It must free what
-    /// the frame's own allocator allocated, as the allocator a counting
-    /// wrapper forwards to does. A frame something else owns is unchanged.
-    pub fn rehome(self: *Frame, allocator: std.mem.Allocator) void {
+    /// Leave `memory`'s count before this frame goes where the count cannot
+    /// follow: another thread, or a life longer than the limit's. A frame
+    /// `memory` allocated is freed from here on by the allocator `memory`
+    /// counts for. Any other frame is unchanged.
+    pub fn disownFrom(self: *Frame, memory: *pressure.Allocator) void {
         switch (self.owner) {
-            .allocator => |*owner| owner.allocator = allocator,
+            .allocator => |*owner| {
+                const block = @as(usize, owner.head_len) + self.storage.len + owner.spare_len;
+                owner.allocator = memory.disown(owner.allocator, block) orelse return;
+            },
             .external => {},
         }
     }

@@ -37,6 +37,13 @@ pub const Marks = struct {
         return if (marks.ordered()) marks else error.MarksOutOfOrder;
     }
 
+    /// Marks for an owner whose kept bytes take no work to free, so new work
+    /// resumes as soon as they are under `soft`.
+    pub fn resumingBelowSoft(soft: u64, hard: u64, remove_limit: u64, capacity: u64) error{MarksOutOfOrder}!Marks {
+        if (soft == 0) return error.MarksOutOfOrder;
+        return .init(soft - 1, soft, hard, remove_limit, capacity);
+    }
+
     fn ordered(self: Marks) bool {
         return self.resume_at < self.soft and self.soft < self.hard and
             self.hard <= self.remove_limit and self.remove_limit <= self.capacity;
@@ -152,6 +159,35 @@ pub const Limiter = struct {
         self.kept += bytes;
         self.settle();
         return .yes;
+    }
+
+    /// `admit` for work its owner allows less room than its purpose has:
+    /// kept and spare bytes stay at or under `ceiling`. More bytes than
+    /// `ceiling` are `never`, and bytes that do not fit under it now are
+    /// `wait`.
+    pub fn admitUnder(self: *Limiter, purpose: Purpose, bytes: u64, ceiling: u64) Answer {
+        // A request for nothing fits under any ceiling, as in `admit`.
+        if (bytes != 0) {
+            if (bytes > ceiling) return .never;
+            const over = (self.kept + self.spare) -| (ceiling - bytes);
+            if (over != 0) return .{ .wait = over };
+        }
+        return self.admit(purpose, bytes);
+    }
+
+    /// Take `marks` and count `kept` bytes as the owner measured them, when
+    /// that is not what was counted, as a store finds when it opens. Bytes
+    /// past the hard limit are accepted as `initHolding` accepts them. What a
+    /// collection borrowed and what the owner reported stay as they were.
+    /// The errors of `initHolding` and `setMarks` refuse with nothing
+    /// changed.
+    pub fn recount(self: *Limiter, marks: Marks, kept: u64) error{ KeptAboveRemoveLimit, MarksBelowUse }!void {
+        std.debug.assert(marks.ordered());
+        if (kept + self.spare > marks.remove_limit) return error.KeptAboveRemoveLimit;
+        if (self.collecting > marks.collectionRoom()) return error.MarksBelowUse;
+        self.marks = marks;
+        self.kept = kept;
+        self.settle();
     }
 
     /// Give back `bytes` of kept.

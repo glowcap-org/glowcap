@@ -46,14 +46,13 @@ test "new work is refused from the soft limit and started work grows to the hard
 
 test "work that gives memory back allocates above the hard limit and other work does not" {
     var limit = try Allocator.init(std.testing.allocator, limits);
-    try expectEqual(20, limit.freeingRoom());
     const allocator = limit.allocator();
     const full = try allocator.alloc(u8, 80);
     try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
-    limit.beginFreeing();
+    const freeing = limit.beginFreeing();
     const scratch = try allocator.alloc(u8, 20);
     try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
-    limit.endFreeing();
+    freeing.end();
     try expectEqual(100, limit.allocated());
     // What the freeing work still holds counts against everyone after it.
     try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
@@ -67,18 +66,27 @@ test "limits are in order and never set below what is allocated" {
     try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 80, .hard = 80, .limit = 90 }));
     try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 60, .hard = 80, .limit = 79 }));
     var limit = try Allocator.init(std.testing.allocator, limits);
-    try expectEqual(20, limit.band());
+    try expectEqual(limits, limit.limitsNow().?);
     const allocator = limit.allocator();
     const held = try allocator.alloc(u8, 50);
     defer allocator.free(held);
     try expectError(error.MarksBelowUse, limit.setLimits(.{ .soft = 10, .hard = 40, .limit = 49 }));
     try expectError(error.MarksOutOfOrder, limit.setLimits(.{ .soft = 70, .hard = 60, .limit = 90 }));
-    try expectEqual(20, limit.band());
+    try expectEqual(limits, limit.limitsNow().?);
     try std.testing.expect(!limit.refusesNew());
     // Lowering the soft limit to what is held starts refusing at once.
     try limit.setLimits(.{ .soft = 50, .hard = 90, .limit = 90 });
     try std.testing.expect(limit.refusesNew());
-    try expectEqual(40, limit.band());
+    try expectEqual(90, limit.limitsNow().?.hard);
+    // Null limits only count, and refuse nothing whatever is held.
+    try limit.setLimits(null);
+    try expectEqual(null, limit.limitsNow());
+    try std.testing.expect(!limit.refusesNew());
+    var counting = Allocator.counting(std.testing.allocator);
+    try expectEqual(null, counting.limitsNow());
+    const counted = try counting.allocator().alloc(u8, 4096);
+    try expectEqual(4096, counting.allocated());
+    counting.allocator().free(counted);
 }
 
 test "a child allocator that fails leaves the count unchanged" {

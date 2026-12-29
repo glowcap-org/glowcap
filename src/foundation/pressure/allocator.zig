@@ -7,7 +7,7 @@
 //! limiter refuses new work, and the owner asks `refusesNew` before it
 //! starts any. Work that gives memory back may allocate above the hard
 //! limit, up to the limit nothing passes, and the owner marks that work with
-//! `beginFreeing` and `endFreeing`.
+//! `beginFreeing`.
 //!
 //! The count is the bytes asked for. A child allocator that rounds a request
 //! up to a size class uses more than the count, and memory the owner takes
@@ -38,24 +38,18 @@ pub const Allocator = struct {
         hard: u64,
         limit: u64,
 
-        /// Limits no use reaches, for an allocator that only counts.
-        pub const none: Limits = .{
+        /// What an allocator with no limits holds: marks no use reaches.
+        const unreached: Limits = .{
             .soft = std.math.maxInt(u64) / 3,
             .hard = std.math.maxInt(u64) / 3 * 2,
             .limit = std.math.maxInt(u64),
         };
 
-        /// Whether these are `none`.
-        pub fn isNone(self: Limits) bool {
-            return std.meta.eql(self, none);
-        }
-
         /// The marks these limits mean. Memory has no collection, so nothing
         /// sits above `limit`. Nothing an allocator holds takes work to
         /// free, so new work resumes as soon as use is under the soft limit.
         fn marks(self: Limits) error{MarksOutOfOrder}!limiter.Marks {
-            if (self.soft == 0) return error.MarksOutOfOrder;
-            return .init(self.soft - 1, self.soft, self.hard, self.limit, self.limit);
+            return .resumingBelowSoft(self.soft, self.hard, self.limit, self.limit);
         }
     };
 
@@ -72,22 +66,25 @@ pub const Allocator = struct {
         return .{ .limiter = .init(try limits.marks()), .child = child };
     }
 
+    /// An allocator that counts and refuses nothing, until `setLimits` gives
+    /// it limits.
+    pub fn counting(child: std.mem.Allocator) Allocator {
+        return .{ .limiter = .init(comptime Limits.unreached.marks() catch unreachable), .child = child };
+    }
+
     /// The allocator this limit counts. It stays valid while the limit stays
     /// at this address.
     pub fn allocator(self: *Allocator) std.mem.Allocator {
         return .{ .ptr = self, .vtable = &vtable };
     }
 
-    /// Whether `other` is this limit's allocator.
-    pub fn owns(self: *const Allocator, other: std.mem.Allocator) bool {
-        return other.vtable == &vtable and @intFromPtr(other.ptr) == @intFromPtr(self);
-    }
-
-    /// Stop counting a block of `bytes` this limit allocated, and return the
-    /// allocator that frees it from here on. The block is never freed
-    /// through this limit again, so its holder may free it on any thread and
-    /// after the limit is gone.
-    pub fn disown(self: *Allocator, bytes: usize) std.mem.Allocator {
+    /// Stop counting a block of `bytes` that `held` frees, when `held` is
+    /// this limit's allocator, and return the allocator that frees it from
+    /// here on. The block is never freed through this limit again, so its
+    /// holder may free it on any thread and after the limit is gone. Null,
+    /// with nothing changed, for a block some other allocator holds.
+    pub fn disown(self: *Allocator, held: std.mem.Allocator, bytes: usize) ?std.mem.Allocator {
+        if (held.vtable != &vtable or @intFromPtr(held.ptr) != @intFromPtr(self)) return null;
         self.limiter.release(bytes);
         return self.child;
     }
@@ -102,45 +99,40 @@ pub const Allocator = struct {
         return self.limiter.refusing;
     }
 
-    /// Whether this allocator holds `Limits.none`, so it counts and never
-    /// refuses.
-    pub fn countsOnly(self: *const Allocator) bool {
-        return self.limitsNow().isNone();
-    }
-
-    /// The limits in force.
-    pub fn limitsNow(self: *const Allocator) Limits {
+    /// The limits in force, or null for an allocator that only counts.
+    pub fn limitsNow(self: *const Allocator) ?Limits {
         const marks = self.limiter.marks;
-        return .{ .soft = marks.soft, .hard = marks.hard, .limit = marks.remove_limit };
+        const now: Limits = .{ .soft = marks.soft, .hard = marks.hard, .limit = marks.remove_limit };
+        return if (std.meta.eql(now, Limits.unreached)) null else now;
     }
 
-    /// The room between the soft and hard limits.
-    pub fn band(self: *const Allocator) u64 {
-        return self.limiter.marks.band();
-    }
+    /// A stretch of work that gives memory back (`beginFreeing`).
+    pub const Freeing = struct {
+        memory: ?*Allocator,
 
-    /// The room above the hard limit that only freeing work may use.
-    pub fn freeingRoom(self: *const Allocator) u64 {
-        return self.limiter.marks.remove_limit - self.limiter.marks.hard;
-    }
+        /// A stretch that marks nothing, for an owner under no pressure.
+        pub const none: Freeing = .{ .memory = null };
 
-    /// Count what is allocated from here to `endFreeing` as work that gives
+        pub fn end(self: Freeing) void {
+            const memory = self.memory orelse return;
+            std.debug.assert(memory.freeing);
+            memory.freeing = false;
+        }
+    };
+
+    /// Count what is allocated from here to `Freeing.end` as work that gives
     /// memory back, which may use the room above the hard limit. The owner
     /// marks only work whose purpose is to free, such as serving a release.
-    pub fn beginFreeing(self: *Allocator) void {
+    pub fn beginFreeing(self: *Allocator) Freeing {
         std.debug.assert(!self.freeing);
         self.freeing = true;
+        return .{ .memory = self };
     }
 
-    pub fn endFreeing(self: *Allocator) void {
-        std.debug.assert(self.freeing);
-        self.freeing = false;
-    }
-
-    /// Change the limits. A `limit` below what is allocated is refused and
-    /// changes nothing.
-    pub fn setLimits(self: *Allocator, limits: Limits) error{ MarksOutOfOrder, MarksBelowUse }!void {
-        try self.limiter.setMarks(try limits.marks());
+    /// Change the limits, or remove them with null. A `limit` below what is
+    /// allocated is refused and changes nothing.
+    pub fn setLimits(self: *Allocator, limits: ?Limits) error{ MarksOutOfOrder, MarksBelowUse }!void {
+        try self.limiter.setMarks(try (limits orelse Limits.unreached).marks());
     }
 
     fn take(self: *Allocator, bytes: usize) bool {

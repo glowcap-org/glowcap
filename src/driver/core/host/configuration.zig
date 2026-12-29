@@ -14,6 +14,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const capability = @import("../capability.zig");
 const admission = @import("admission.zig");
+const host_memory = @import("memory.zig");
 const served = @import("../served.zig");
 
 const Host = host_mod.Host;
@@ -25,37 +26,6 @@ pub const InitError = OptionsError || error{InvalidMemoryLimit};
 
 /// What `Options.validate` refuses.
 pub const OptionsError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater };
-
-/// The least room a memory limit keeps between its soft and hard limits, and
-/// again above its hard limit, for a Host whose frames are at most
-/// `max_frame_bytes`. A frame that starts just under the soft limit is
-/// gathered in the session's tail and then copied behind its head and
-/// argument views, and both must fit below the hard limit. A release read
-/// at the hard limit is copied the same way above it. What serving a frame
-/// allocates comes on top, so an embedder sizes the room for its own
-/// handlers.
-pub fn memoryBandFor(max_frame_bytes: usize) u64 {
-    const head = engine.events.inbound_head_budget_bytes + engine.events.head_views_cap * model.view.argument_view_budget_bytes;
-    return 2 *| @as(u64, max_frame_bytes) +| head;
-}
-
-/// The limits for a Host that may never allocate more than `limit` bytes,
-/// with the least room `memoryBandFor` allows above the hard limit and
-/// between the soft and hard limits. A `limit` too small to leave any soft
-/// limit refuses `error.InvalidMemoryLimit`.
-pub fn memoryLimitsUnder(limit: u64, max_frame_bytes: usize) error{InvalidMemoryLimit}!foundation.pressure.Allocator.Limits {
-    const room = memoryBandFor(max_frame_bytes);
-    if (limit <= 2 *| room) return error.InvalidMemoryLimit;
-    return .{ .soft = limit - 2 * room, .hard = limit - room, .limit = limit };
-}
-
-/// Whether `memory` keeps the room this frame cap needs in both places.
-/// A limit that only counts has room for any frame cap.
-pub fn memoryRoomFits(memory: *const foundation.pressure.Allocator, max_frame_bytes: usize) bool {
-    if (memory.countsOnly()) return true;
-    const room = memoryBandFor(max_frame_bytes);
-    return memory.band() >= room and memory.freeingRoom() >= room;
-}
 
 /// Live sessions a Host holds by default. A shell lives from mint to close,
 /// so this bounds the memory partners can hold open together.
@@ -213,47 +183,10 @@ pub fn setSessionLimits(
         error.InvalidSessionLimit, error.InvalidOutboundHighWater => |refusal| return refusal,
     };
     if (self.memory) |memory| {
-        if (!memoryRoomFits(memory, largestFrameCap(self, next.limits.max_frame_bytes))) return error.InvalidSessionLimit;
+        const cap = host_memory.largestFrameCap(self, next.limits.max_frame_bytes);
+        if (!host_memory.roomFits(memory.limitsNow(), cap)) return error.InvalidSessionLimit;
     }
     self.opts = next;
-}
-
-/// The largest frame any open session may send, or `configured` when that is
-/// larger.
-fn largestFrameCap(self: *const Host, configured: usize) usize {
-    var largest = configured;
-    var sessions = self.sessions.valueIterator();
-    while (sessions.next()) |session| largest = @max(largest, session.*.served.port.peer.limits().max_frame_bytes);
-    return largest;
-}
-
-/// `memoryLimitsUnder` for this Host: room for the largest frame any of its
-/// open sessions may send.
-pub fn memoryLimitsFor(self: *const Host, limit: u64) error{InvalidMemoryLimit}!foundation.pressure.Allocator.Limits {
-    return memoryLimitsUnder(limit, largestFrameCap(self, self.opts.limits.max_frame_bytes));
-}
-
-/// Change the limits of the memory limit this Host was constructed with.
-/// Limits out of order, or closer than the frame cap needs (`memoryBandFor`),
-/// refuse `error.InvalidMemoryLimit`, and so does a Host with no limit.
-/// `pressure.Allocator.Limits.none` is always in order. A
-/// `limit` below what the Host has allocated refuses
-/// `error.MemoryLimitBelowUse`. A refused call changes nothing. The embedder
-/// changes a live Host's limits only here, so the room a frame needs holds.
-/// The frame cap is the largest any open session was made with, because a
-/// session keeps its cap when the Host's changes.
-pub fn setMemoryLimits(
-    self: *Host,
-    limits: foundation.pressure.Allocator.Limits,
-) error{ ReenteredHost, WrongThread, HostClosing, InvalidMemoryLimit, MemoryLimitBelowUse }!void {
-    try admission.admitConfigurationMutation(self);
-    const memory = self.memory orelse return error.InvalidMemoryLimit;
-    const room = memoryBandFor(largestFrameCap(self, self.opts.limits.max_frame_bytes));
-    if (!limits.isNone() and (limits.hard -| limits.soft < room or limits.limit -| limits.hard < room)) return error.InvalidMemoryLimit;
-    memory.setLimits(limits) catch |err| return switch (err) {
-        error.MarksOutOfOrder => error.InvalidMemoryLimit,
-        error.MarksBelowUse => error.MemoryLimitBelowUse,
-    };
 }
 
 /// Configure the Vat's independent per-ingress queue budget at bootstrap,

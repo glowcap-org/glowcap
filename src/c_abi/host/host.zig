@@ -14,7 +14,6 @@ const shared = @import("c_abi_shared");
 const c = @import("mod.zig");
 const host_error = @import("error.zig");
 const instance = @import("instance.zig");
-const memory_limit = @import("memory_limit.zig");
 const capability_ids = @import("capability_ids.zig");
 const host_actions = @import("actions.zig");
 const host_lifecycle = @import("lifecycle.zig");
@@ -116,19 +115,20 @@ pub fn hostNewIn(
     var session_root = seed_nn[crypto.seed_bytes..session_root_len].*;
     defer std.crypto.secureZero(u8, &session_root);
     opts.capability_id_issuer = capability_ids.issuer(identity_seed);
-    const core = memory_limit.initCore(inst, alloc, identity_seed, session_root, opts) catch |err| {
-        alloc.destroy(inst);
-        return errToCode(err);
-    };
-    const memory = inst.memory;
+    // The core keeps the address of the memory limit, so the limit is in
+    // place before the core is built over it.
     inst.* = .{
-        .core = core,
-        .memory = memory,
+        .core = undefined,
+        .memory = .counting(alloc),
         .allocator = alloc,
         .diagnostics = diagnostics,
         .arg_scratch = std.heap.ArenaAllocator.init(alloc),
         .turn_scratch = std.heap.ArenaAllocator.init(alloc),
         .completion_scratch = std.heap.ArenaAllocator.init(alloc),
+    };
+    inst.core = Host.initLimited(&inst.memory, identity_seed, session_root, opts) catch |err| {
+        alloc.destroy(inst);
+        return errToCode(err);
     };
     if (diagnostics != null) inst.core.vat.told_failure_observer = &inst.told_failures;
     slot.* = @ptrCast(inst);

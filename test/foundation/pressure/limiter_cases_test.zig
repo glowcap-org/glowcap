@@ -238,3 +238,36 @@ test "pinning a cached copy needs no room and keeps the limit and the latch" {
     try expectEqual(@as(u64, 30), limiter.spare);
     try expectEqual(@as(u64, 20), limiter.owed());
 }
+
+test "work admitted under a lower ceiling stops there and a refusal counts nothing" {
+    var limiter = try sample();
+    try expectEqual(Answer.yes, limiter.admitUnder(.remove, 70, 85));
+    try expectEqual(Answer{ .wait = 5 }, limiter.admitUnder(.remove, 20, 85));
+    try expectEqual(Answer.never, limiter.admitUnder(.remove, 86, 85));
+    try expectEqual(70, limiter.kept);
+    try expectEqual(Answer.yes, limiter.admitUnder(.remove, 15, 85));
+    // The purpose's own ceiling still holds under a higher one.
+    try expectEqual(Answer{ .wait = 5 }, limiter.admitUnder(.remove, 10, 200));
+    // Nothing fits anywhere, as it does for `admit`.
+    try expectEqual(Answer.yes, limiter.admit(.remove, 5));
+    try expectEqual(Answer.yes, limiter.admitUnder(.remove, 0, 85));
+    try expectEqual(90, limiter.kept);
+}
+
+test "a recount takes the marks and the measure and keeps what a collection borrowed" {
+    var limiter = try sample();
+    try expectEqual(Answer.yes, limiter.admit(.new, 30));
+    try expectEqual(Answer.yes, limiter.admitCollecting(6));
+    limiter.reportDrained();
+    try limiter.recount(try .init(40, 60, 80, 95, 105), 95);
+    try expectEqual(95, limiter.kept);
+    try expectEqual(6, limiter.collecting);
+    try expect(limiter.refusing and limiter.drained);
+    // A refusal changes nothing.
+    try std.testing.expectError(error.KeptAboveRemoveLimit, limiter.recount(try .init(40, 60, 80, 90, 100), 91));
+    try std.testing.expectError(error.MarksBelowUse, limiter.recount(try .init(40, 60, 80, 95, 100), 10));
+    try expectEqual(95, limiter.kept);
+    try expectEqual(105, limiter.marks.capacity);
+    try limiter.recount(try .init(40, 60, 80, 90, 100), 59);
+    try expect(!limiter.refusing);
+}

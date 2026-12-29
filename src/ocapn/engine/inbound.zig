@@ -54,7 +54,7 @@ pub const Class = enum {
     /// It gives room back and starts no work: a release of exports or of
     /// answers, or the session's abort. A frame the session refuses is here
     /// too, because the refusal ends the session.
-    release,
+    gives_room_back,
     /// It settles work this side started: the resolution of its own call.
     answer,
     /// Anything else. It starts work for the partner.
@@ -66,12 +66,12 @@ pub const Class = enum {
 /// a memory limit learns what a frame costs before it pays for it, and a
 /// frame it holds back costs one decode each time it is offered.
 pub fn classify(self: *const Peer, frame: foundation.FrameView) Class {
-    if (self.sessionIsClosed()) return .release;
+    if (self.sessionIsClosed()) return .gives_room_back;
     // tolerant: a frame the ordinary path refuses ends the session there, with the cause.
-    checkFrameSize(self, frame.bytes.len) catch return .release;
+    checkFrameSize(self, frame.bytes.len) catch return .gives_room_back;
     // tolerant: a frame that does not decode is refused by the ordinary path, which ends the session with the cause.
-    const body = codec.dispatch.decodeBodyForProfile(self.inboundCodec(), self.inboundProfile(), frame) catch return .release;
-    if (model.view.Body.givesRoomBack(body)) return .release;
+    const body = codec.dispatch.decodeBodyForProfile(self.inboundCodec(), self.inboundProfile(), frame) catch return .gives_room_back;
+    if (model.view.Body.givesRoomBack(body)) return .gives_room_back;
     return switch (body) {
         .resolve => .answer,
         .deliver => |*call| if (deliver_route.resolverCallback(self, call) != null) .answer else .request,

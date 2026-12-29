@@ -6,6 +6,7 @@ const foundation = @import("foundation");
 
 const host_mod = @import("../../host.zig");
 const host_pump = @import("../pump.zig");
+const host_memory = @import("../memory.zig");
 const stream_feed = @import("stream_feed.zig");
 
 const HostSession = host_mod.HostSession;
@@ -27,12 +28,12 @@ pub fn resumeAtDrain(self: *HostSession) void {
         if (!self.canServeInput()) return;
         // tolerant: the refusal latched the relief that wakes this again.
         if (err == error.OutboundBackpressure) return;
-        if (err == error.OutOfMemory and stream_feed.memoryRefuses(self.host)) {
+        if (err == error.OutOfMemory and host_memory.refusing(self.host) != null) {
             // The failed dispatch queued this session's flush again.
             // With the flag down that flush moves nothing, so the drain
-            // ends, and `wakeMemoryHeld` finds the input by `holdsInput`
-            // once there is room.
+            // ends, and the wake hands the flush out once there is room.
             self.flow.feed_resume_pending = false;
+            self.room.awaits_room = true;
             self.host.memory_held = true;
             return;
         }
@@ -51,7 +52,7 @@ pub fn holdsInput(self: *const HostSession) bool {
 /// cue (`wakePressured`), and a charge lowered with no frame to take brings
 /// a drain through the relief latch, as it does for refused input. A
 /// session that stays at its waterline asks for no further drain.
-pub fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
+fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
     self.flow.feed_resume_pending = hasCompleteStreamInput(self);
     if (!self.flow.feed_resume_pending) return;
     self.served.port.peer.latchOutboundRelief() catch return error.OutOfMemory;
@@ -80,7 +81,7 @@ pub fn resumeFeed(self: *HostSession) !void {
 /// channel's staged records. It stops at the opening hello and at the
 /// waterline, and a session already there moves nothing. `resumeFeed` and
 /// `resumeAtDrain` both resume through it.
-pub fn resumeHeldInput(self: *HostSession) !void {
+fn resumeHeldInput(self: *HostSession) !void {
     if (self.outboundPressured()) return awaitRelief(self);
     const was_open = self.served.port.peer.sessionIsOpen();
     if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {

@@ -204,12 +204,6 @@ pub fn recvBorrowed(self: *Peer, frame: foundation.FrameView) !void {
     try inbound.dispatchOwnedFrame(self, owned);
 }
 
-/// What applying `frame` would do to the room this Peer holds
-/// (`inbound.Class`), read without copying the frame or recording anything.
-pub fn classifyInbound(self: *const Peer, frame: foundation.FrameView) inbound.Class {
-    return inbound.classify(self, frame);
-}
-
 /// Dispatch one complete transport packet. A message-framed transport
 /// carries exactly one bare codec frame per packet, so the packet is the
 /// frame: it is retained once and parsed once, the same door every whole

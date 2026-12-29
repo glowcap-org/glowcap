@@ -42,9 +42,15 @@ pub const Limits = struct {
         };
     }
 
+    /// `under`, for an engine that holds `reserve_bytes` of `max_bytes` back
+    /// from every limit, as pages a delete needs to run. A small store holds
+    /// back a quarter.
+    pub fn underReserving(max_bytes: u64, reserve_bytes: u64) Limits {
+        return .under(max_bytes - @min(reserve_bytes, max_bytes / 4));
+    }
+
     fn marks(self: Limits) error{StorageCapacity}!pressure.Marks {
-        if (self.soft == 0) return error.StorageCapacity;
-        return pressure.Marks.init(self.soft - 1, self.soft, self.hard, self.removal, self.limit) catch error.StorageCapacity;
+        return pressure.Marks.resumingBelowSoft(self.soft, self.hard, self.removal, self.limit) catch error.StorageCapacity;
     }
 };
 
@@ -73,7 +79,7 @@ pub const Account = struct {
 
     /// The bytes last measured.
     pub fn used(self: *const Account) u64 {
-        return self.limiter.kept + self.limiter.collecting;
+        return self.limiter.total();
     }
 
     /// Change the limits. Limits out of order, or a `removal` below what the
@@ -100,9 +106,8 @@ pub const Account = struct {
             marks.remove_limit = kept + (marks.remove_limit - marks.hard);
             marks.capacity = marks.remove_limit + collection_room;
         }
-        var limiter = pressure.Limiter.initHolding(marks, kept) catch unreachable;
-        limiter.collecting = self.limiter.collecting;
-        self.limiter = limiter;
+        // The marks hold `kept` and leave the collection's room as it was.
+        self.limiter.recount(marks, kept) catch unreachable;
     }
 
     /// The batch of `kind` would leave the store holding `measured` bytes.
@@ -119,7 +124,7 @@ pub const Account = struct {
             // even when the engine has room for it in pages it already
             // holds, so a full store answers the same on every engine.
             .adds => self.limiter.admit(.new, growth),
-            .removes => if (growth > declared_ceiling -| self.limiter.kept) .never else self.limiter.admit(.remove, growth),
+            .removes => self.limiter.admitUnder(.remove, growth, declared_ceiling),
             .shrinks => self.limiter.admit(.remove, growth),
             .collects => self.limiter.admitCollecting(growth),
         };

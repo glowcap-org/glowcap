@@ -243,11 +243,12 @@ test "limits with too little room for a frame are refused" {
     const held = try limit.allocator().alloc(u8, 2 * band);
     defer limit.allocator().free(held);
     try expectError(error.MemoryLimitBelowUse, host.setMemoryLimits(.{ .soft = 1, .hard = band + 1, .limit = 2 * band - 1 }));
-    try expectEqual(band, limit.band());
+    try expectEqual(refusingFrom(m), limit.limitsNow().?);
 
     var plain = unlimited(0x87);
     defer plain.deinit();
     try expectError(error.InvalidMemoryLimit, plain.setMemoryLimits(roomy));
+    try expectError(error.InvalidMemoryLimit, plain.setMemoryLimit(1 << 30));
 }
 
 test "a memory limit keeps room for the largest frame an open session may send" {
@@ -263,8 +264,14 @@ test "a memory limit keeps room for the largest frame an open session may send" 
         try expectError(error.InvalidMemoryLimit, host.setMemoryLimits(.{ .soft = m, .hard = m + lowered, .limit = m + 2 * lowered }));
         try host.setMemoryLimits(refusingFrom(m));
         // Limits made from one number keep that same room.
-        try expectEqual(band, (try host.memoryLimitsFor(m + 2 * band)).limit - (try host.memoryLimitsFor(m + 2 * band)).hard);
-        try host.setMemoryLimits(try host.memoryLimitsFor(m + 2 * band));
+        try host.setMemoryLimit(m + 2 * band);
+        try expectEqual(refusingFrom(m), limit.limitsNow().?);
+        try expectError(error.InvalidMemoryLimit, host.setMemoryLimit(2 * band));
+        try expectEqual(refusingFrom(m), limit.limitsNow().?);
+        // No number removes the limit, and the Host still counts.
+        try host.setMemoryLimit(null);
+        try expectEqual(null, limit.limitsNow());
+        try std.testing.expect(limit.allocated() != 0);
     }
     try expectEqual(0, limit.allocated());
 }
@@ -338,8 +345,8 @@ test "a partner's release is served at the hard limit while its call is held" {
         try expectEqual(held, limit.allocated());
         try std.testing.expect(opened.pair.b.sessionOpen());
 
-        // A call arriving in pieces is not gathered: its front says it is
-        // no release, and nothing is kept.
+        // At the hard limit a call arriving in pieces is not gathered: only
+        // a front that says release is kept above it.
         const cut = call.bytes().len - 1;
         both.clearRetainingCapacity();
         try both.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, call.bytes().len));
@@ -408,6 +415,13 @@ test "a partner's release is served at the hard limit while its call is held" {
         try std.testing.expect(opened.pair.b.sessionOpen());
         try std.testing.expect(opened.pair.b.feed_tail.isActive());
         try expectEqual(@as(usize, 0), opened.pair.b.served.queuedOutboundBytes());
+
+        // Bytes that arrive behind the held call are refused before any of
+        // them is copied, though started work has room for them.
+        const kept = limit.allocated();
+        try server.setMemoryLimits(.{ .soft = 1, .hard = kept + band, .limit = kept + 2 * band });
+        try expectError(error.OutOfMemory, server.feedBytes(opened.pair.b, both.items));
+        try expectEqual(kept, limit.allocated());
 
         // The first drain after the server has room resumes the call.
         try server.setMemoryLimits(roomy);

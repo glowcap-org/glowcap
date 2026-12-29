@@ -413,10 +413,9 @@ pub const Lmdb = struct {
 /// them.
 const reserve_pages = 32;
 
-/// The size limits for a map of `map_bytes` in pages of `page_bytes`. A map
-/// of few pages holds back a quarter of them.
+/// The size limits for a map of `map_bytes` in pages of `page_bytes`.
 fn sizeLimits(map_bytes: usize, page_bytes: usize) core.size.Limits {
-    return .under(map_bytes - @min(reserve_pages * page_bytes, map_bytes / 4));
+    return .underReserving(map_bytes, reserve_pages * page_bytes);
 }
 
 /// LMDB's commit point is the metadata page write in `mdb_env_write_meta`,

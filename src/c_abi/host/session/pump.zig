@@ -7,7 +7,6 @@ const shared = @import("c_abi_shared");
 const c = @import("../mod.zig");
 const host_error = @import("../error.zig");
 const instance = @import("../instance.zig");
-const memory_limit = @import("../memory_limit.zig");
 const driver_core = @import("driver_core");
 
 const sessionFrom = instance.sessionFrom;
@@ -176,7 +175,7 @@ fn takeOutbound(
     @memcpy(prefix[0..outbound.prefix_len], outbound.prefixBytes());
     prefix_len.* = outbound.prefix_len;
     var payload = outbound.payload;
-    memory_limit.disownFrame(instOf(session.host), &payload);
+    payload.disownFrom(&instOf(session.host).memory);
     slot.* = shared.managedFrame(payload);
     return GLOWCAP_OK;
 }

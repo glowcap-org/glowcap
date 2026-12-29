@@ -120,17 +120,21 @@ pub const Batch = struct {
     /// The synchronous adapters drive the same evaluator used by asynchronous
     /// KV embeddings. Index and tracing refusals require atomic backend abort.
     pub fn apply(self: Batch, kv: anytype) !Metadata {
-        var evaluation = Evaluation.init(&self);
-        return evaluation.advance(kv);
+        return (try self.applySized(kv)).next;
     }
 
-    /// What applying the batch did to the size of the store, from the
-    /// metadata `before` it and `after` it. A batch that leaves the store
-    /// no more record bytes than it held shrinks it, whatever it wrote.
-    pub fn kind(self: *const Batch, before: Metadata, after: Metadata) size.Kind {
-        if (self.collection != null) return .collects;
-        if (after.record_bytes <= before.record_bytes) return .shrinks;
-        return if (self.removal) .removes else .adds;
+    /// `apply`, with what the batch did to the size of the store. A batch
+    /// that leaves the store no more record bytes than it held shrinks it,
+    /// whatever it wrote.
+    pub fn applySized(self: Batch, kv: anytype) !struct { next: Metadata, kind: size.Kind } {
+        var evaluation = Evaluation.init(&self);
+        const next = try evaluation.advance(kv);
+        const kind: size.Kind = if (self.collection != null)
+            .collects
+        else if (next.record_bytes <= evaluation.held_record_bytes)
+            .shrinks
+        else if (self.removal) .removes else .adds;
+        return .{ .next = next, .kind = kind };
     }
 
     /// This batch's change to `id`, or null when the batch leaves it alone.

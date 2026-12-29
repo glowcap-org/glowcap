@@ -14,6 +14,7 @@ const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const stream_feed = @import("stream_feed.zig");
 const host_pump = @import("../pump.zig");
+const host_memory = @import("../memory.zig");
 const HostFailure = @import("../failure.zig").HostFailure;
 
 const Host = host_mod.Host;
@@ -163,9 +164,8 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
         /// owned: replaying ciphertext would advance the receive nonce twice.
         fn parkSuffix(s: @This(), consumed: usize) !void {
             const parked = parked: {
-                const freeing = stream_feed.refusingMemory(s.host);
-                if (freeing) |memory| memory.beginFreeing();
-                defer if (freeing) |memory| memory.endFreeing();
+                const freeing = host_memory.freeingWhileRefusing(s.host);
+                defer freeing.end();
                 break :parked s.channel.park(s.host.allocator, s.bytes[consumed..]);
             };
             parked catch |err| {
@@ -225,10 +225,9 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                 // memory limit refuses new work the channel stages and opens
                 // in the room above the hard limit. A release could not be
                 // read there otherwise.
-                const freeing = stream_feed.refusingMemory(s.host);
-                if (freeing) |memory| memory.beginFreeing();
+                const freeing = host_memory.freeingWhileRefusing(s.host);
                 const ingested = s.channel.ingest(gpa, s.bytes[consumed..]);
-                if (freeing) |memory| memory.endFreeing();
+                freeing.end();
                 const step = ingested catch |err| {
                     // The channel retired itself for anything but
                     // allocation pressure, which consumes none of this

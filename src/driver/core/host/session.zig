@@ -95,10 +95,21 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
-    /// The Host began keeping the frame at the front of the tail while its
-    /// memory limit refused nothing, so the frame is started work when it is
-    /// whole (`stream_feed.zig`).
-    front_started: bool = false,
+    /// What the Host's memory limit has decided about this session's input.
+    room: packed struct(u8) {
+        /// The Host began keeping the frame at the front of the tail while
+        /// the limit refused nothing, so the frame is started work when it
+        /// is whole (`stream_feed.zig`).
+        front_started: bool = false,
+        /// The last frame offered was read as new work and held. While it
+        /// is the whole frame at the front of the tail, it is not read again
+        /// until the limit stops refusing.
+        front_held: bool = false,
+        /// Retained input waits for the limit to stop refusing, and the
+        /// wake hands out this session's flush (`host/memory.zig`).
+        awaits_room: bool = false,
+        _: u5 = 0,
+    } = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
         feed_resume_pending: bool = false,

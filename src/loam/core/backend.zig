@@ -167,8 +167,8 @@ pub fn read(engine: anytype, request: residency.Read) residency.ReadResult {
 /// refused commit changed nothing. Only an uncertain commit is `.unknown`.
 ///
 /// The engine's size account decides whether the batch may grow the store
-/// (`size.Account`). It costs two reads of the engine's measure and one of
-/// the metadata row for each commit.
+/// (`size.Account`). It costs two reads of the engine's measure for each
+/// commit.
 pub fn commit(engine: anytype, batch: transaction.Batch) transaction.Outcome {
     var txn = engine.beginWrite() catch |err| return .{ .unchanged = failure(err) };
     return commitWithin(engine.sizeAccount(), &txn, batch) catch |err| .{ .unchanged = failure(err) };
@@ -179,14 +179,13 @@ fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) 
     errdefer txn.abort();
     const held = try txn.usedBytes();
     account.observe(held);
-    const before = try metadata(txn);
-    const next = try batch.apply(txn);
-    try account.admit(batch.kind(before, next), try txn.usedBytes());
+    const applied = try batch.applySized(txn);
+    try account.admit(applied.kind, try txn.usedBytes());
     // An uncertain commit leaves the count the batch would bring. The next
     // transaction's measure corrects it either way.
     errdefer account.observe(held);
     return switch (try txn.commit()) {
-        .committed => .{ .committed = next },
+        .committed => .{ .committed = applied.next },
         .unknown => .unknown,
     };
 }
