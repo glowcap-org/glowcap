@@ -38,7 +38,11 @@ This plan gives glowcap two guarantees.
   once it is whole, because only a whole frame says whether it is an answer.
   A frame a session is gathering alone is started work when whole if the
   Host refused nothing at a time the session fed or resumed it, even when
-  the bytes fed are what made it refuse.
+  the bytes fed are what made it refuse. The Host frees the gathered bytes
+  before it serves the frame, and reads it only when its copy and a reply
+  as large as a frame fit under the hard limit. Until then the frame waits
+  with nothing recorded, so a call gathered this way is served or held at
+  any allowed size and does not end its session by starting.
 - A partner's releases and its abort are served in room above the hard
   limit, because they are how the protocol gives memory back. A release
   that arrives in pieces is gathered in that room, told from other frames by its first bytes. A session's frames keep their
@@ -164,10 +168,9 @@ applies to memory and to storage.
 
 1. **Below the soft limit** nothing is refused.
 2. **At the soft limit** glowcap gives room back, cheapest loss first:
-   garbage, then cached copies, then data older than its declared window,
-   then work that has not started. Work that has started is given up only
-   when it cannot grow or new work cannot start, and nothing else can free
-   room.
+   garbage, then cached copies, then data older than its declared window.
+   Work that has not started waits. Work that has started is given up only when it cannot grow or new
+   work cannot start, and nothing else can free room.
 3. **Between the soft and hard limits**, when giving room back is not enough,
    new work is refused or paused. Refusing stops once use falls to a resume
    point below the soft limit, so the system does not switch on and off at
@@ -220,9 +223,12 @@ enough to reach.
      the take can be tried again. The other settings wait for this.
    - A test runs calls, promises and handoffs under every limit from too
      small to roomy, as the session-opening test does now.
-3. **Give room back at the soft limit.** The record cache drops records, and
-   calls that have not started are dropped with an error their caller can
-   retry.
+3. **Give room back at the soft limit.** The record cache drops records. A
+   call that has not started waits and is never dropped with an error,
+   because OCapN has no error that says a call did not start, a call with
+   no answer has nowhere to carry one, and dropping one call breaks the
+   order of the calls behind it. An embedder that prefers a refusal to a
+   wait shortens how long the Host waits before it ends a session.
 4. **Pause the largest sessions.** Between the soft and hard limits the Host
    stops reading from the sessions using the most, above each one's floor.
    Reading one more frame is always possible, so a Host waiting on an answer
@@ -230,9 +236,10 @@ enough to reach.
 5. **End the worst session.** When new work stays refused for as long as
    the Host waits on an ended stream, the Host ends the session that holds
    the most. A test floods one session beside a quiet one and shows the
-   flooded one ends and the quiet one is served. What is left is ending a
-   session whose started work cannot grow under the hard limit. Today that
-   work's own session ends, whichever session holds the most.
+   flooded one ends and the quiet one is served. Work a handler allocates
+   past the room a frame and its reply get still fails at the hard limit
+   and ends its own session, so an embedder sizes the room for its
+   handlers.
 
 ### Storage
 

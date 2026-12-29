@@ -41,7 +41,7 @@ pub fn retryablePressure(session: *const HostSession, err: anyerror) bool {
 /// of making an applied frame look unconsumed. A drive that the end of the
 /// session interrupts is no failure of its Peer.
 pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView) !void {
-    if (try recvUnderLimit(session, frame, false) == .held) return error.OutOfMemory;
+    if (try recvUnderLimit(session, frame, false, null) == .held) return error.OutOfMemory;
     return driveCommitted(session);
 }
 
@@ -50,7 +50,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
     const peer = session.served.port.peer;
     // A codec without a frame shape is the Peer's refusal to project.
     const shape = engine.frameShape(peer.inboundCodec()) orelse return peer.recvPacket(packet);
-    if (try recvUnderLimit(session, .{ .bytes = packet, .shape = shape }, false) == .held) return error.OutOfMemory;
+    if (try recvUnderLimit(session, .{ .bytes = packet, .shape = shape }, false, null) == .held) return error.OutOfMemory;
 }
 
 /// Apply one borrowed frame under the Host's memory limit. While the limit
@@ -66,14 +66,26 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 /// `started` says the Host began keeping this frame's bytes while it refused
 /// nothing (`HostSession.room`). Such a frame is started work, read up to
 /// the hard limit. Without that a frame gathered from pieces could be what
-/// holds the Host at its soft limit and so hold itself.
+/// holds the Host at its soft limit and so hold itself. A caller that
+/// gives the frame's gathered bytes back before it drives passes how many
+/// as `frees`. The frame is then read only when its copy and a reply as
+/// large as a frame fit under the hard limit with those bytes gone
+/// (`host_memory.servingFits`). Otherwise it refuses `error.OutOfMemory`
+/// with nothing recorded, as a failed copy does, so the call waits and
+/// does not end its session by starting. A frame served from bytes the
+/// Host keeps behind a pause has no such check, because those bytes stay.
 ///
 /// A session's frames keep their order, so a release behind a held frame
 /// waits with it.
-fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool) !enum { applied, held } {
+fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool, frees: ?usize) !enum { applied, held } {
     const peer = session.served.port.peer;
     const freeing: foundation.pressure.Allocator.Freeing = if (host_memory.refusing(session.host)) |memory| switch (peer.classifyInbound(frame)) {
-        .request => if (started) .none else return .held,
+        .request => if (!started)
+            return .held
+        else if (frees != null and !host_memory.servingFits(memory, peer.limits().max_frame_bytes, frame.bytes.len, frees.?))
+            return error.OutOfMemory
+        else
+            .none,
         .answer => .none,
         .gives_room_back => memory.beginFreeing(),
     } else .none;
@@ -180,12 +192,17 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
         },
         .frame => |frame| {
             // The frame's own allocation is the one refusal here that leaves
-            // the session open, and it commits nothing.
-            dispatchBody(session, frame.body, session.room.front_started or room) catch |err| {
+            // the session open, and it commits nothing. The copy keeps no
+            // borrow, so the gathered bytes go before the frame is served
+            // and serving never holds them beside its reply. A Host that
+            // refuses new work keeps none of the tail's capacity either.
+            const retain = if (host_memory.refusing(session.host) == null) steady_feed_tail_bytes else 0;
+            recvBody(session, frame.body, session.room.front_started or room, tail.buf.len -| retain) catch |err| {
                 tail.truncate(mark);
                 return err;
             };
-            tail.consume(gpa, tail.len, steady_feed_tail_bytes);
+            tail.consume(gpa, tail.len, retain);
+            try driveCommitted(session);
             return feedBorrowed(gpa, session, bytes[frame.used..], was_open, true);
         },
         .parse => |used| {
@@ -262,14 +279,20 @@ fn refuse(peer: *engine.Peer, err: Refusal) Refusal {
 /// Apply one frame body of the stream, then drive what it committed. A frame
 /// held as new work is remembered (`frontStaysHeld`).
 fn dispatchBody(session: *HostSession, body: []const u8, started: bool) !void {
+    try recvBody(session, body, started, null);
+    return driveCommitted(session);
+}
+
+/// Apply one frame body and drive nothing. `frees` is what the caller gives
+/// back before it drives, when it gives anything back.
+fn recvBody(session: *HostSession, body: []const u8, started: bool, frees: ?usize) !void {
     const peer = session.served.port.peer;
     const shape = engine.frameShape(peer.inboundCodec()) orelse return refuse(peer, error.MalformedFrame);
     session.room.front_held = false;
-    if (try recvUnderLimit(session, .{ .bytes = body, .shape = shape }, started) == .held) {
+    if (try recvUnderLimit(session, .{ .bytes = body, .shape = shape }, started, frees) == .held) {
         session.room.front_held = true;
         return error.OutOfMemory;
     }
-    return driveCommitted(session);
 }
 
 /// Dispatch whole outer frames from the front of `bytes`. `committed` says a

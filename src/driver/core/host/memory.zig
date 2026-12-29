@@ -24,13 +24,23 @@ const Allocator = foundation.pressure.Allocator;
 /// again above its hard limit, for a Host whose frames are at most
 /// `max_frame_bytes`. A frame that starts just under the soft limit is
 /// gathered in the session's tail and then copied behind its head and
-/// argument views, and both must fit below the hard limit. A release read
-/// at the hard limit is copied the same way above it. What serving a frame
-/// allocates comes on top, so an embedder sizes the room for its own
-/// handlers.
+/// argument views, and both must fit below the hard limit. The tail's
+/// bytes go before the frame is served, so a reply as large as a frame then
+/// fits where they were (`servingFits`). A release read at the hard limit
+/// is copied the same way above it. What a handler allocates beyond its
+/// reply comes on top, so an embedder sizes the room for its own handlers.
 pub fn memoryBandFor(max_frame_bytes: usize) u64 {
     const head = engine.events.inbound_head_budget_bytes + engine.events.head_views_cap * model.view.argument_view_budget_bytes;
     return 2 *| @as(u64, max_frame_bytes) +| head;
+}
+
+/// Whether a Host that holds what `memory` counts can copy a frame of
+/// `frame_bytes` and then, with `frees` bytes given back, hold that copy
+/// beside a reply as large as a frame without passing its hard limit.
+pub fn servingFits(memory: *const Allocator, max_frame_bytes: usize, frame_bytes: usize, frees: usize) bool {
+    const limits = memory.limitsNow() orelse return true;
+    const serving = memoryBandFor(max_frame_bytes) - max_frame_bytes +| frame_bytes;
+    return (memory.allocated() -| frees) +| serving <= limits.hard;
 }
 
 /// The limits for a Host that may never allocate more than `limit` bytes,

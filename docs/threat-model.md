@@ -201,7 +201,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Read by: a Host whose embedder set a memory limit (`Host.initLimited`, `glowcap_host_set_memory_limit`)
 - Bounded by: the limit. Near it the Host holds the calls each partner sends and still reads releases and answers. When a session's input stays refused through the wait a closing transport gets, the Host ends the session that holds the most memory. That session may not be the one that caused the shortage, and many small sessions that fill the limit together are ended one at a time
 - Searched by: none (the input is not bytes)
-- Refusal proved by: `driver/core_host/memory_limit_test.zig` (a call is held at the soft limit and a release is served at the hard limit), `driver/core_host/memory_held_test.zig` (a flooded session is ended and a quiet one is served, and no second session is ended before the first is released)
+- Refusal proved by: `driver/core_host/memory_limit_test.zig` (a call is held at the soft limit and a release is served at the hard limit), `driver/core_host/memory_held_test.zig` (a flooded session is ended and a quiet one is served, and no second session is ended before the first is released), `driver/core_host/memory_serving_test.zig` (a call as large as a frame that starts just under the soft limit is served with its session open, and one whose reply could not fit waits with nothing recorded)
 
 **Half-open handshakes in bulk**
 
