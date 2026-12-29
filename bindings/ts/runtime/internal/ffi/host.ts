@@ -72,6 +72,8 @@ export const hostS = lazySymbols(() => libPath("glowcap_host"), {
 	glowcap_host_observer_state: { parameters: [B, U64, U64], result: "u32", outBuffers: [] },
 	glowcap_host_set_ingress_limits: { parameters: [P, "u32", "u32", "u32"], result: I },
 	glowcap_host_set_memory_limit: { parameters: [P, U64], result: I },
+	glowcap_host_set_memory_patience: { parameters: [P, "u32"], result: I },
+	glowcap_host_memory_progress: { parameters: [P, "i64", B], result: I, outBuffers: [2] },
 	glowcap_host_memory: { parameters: [P, B, B], result: I, outBuffers: [1, 2] },
 	glowcap_host_session_open_dialed_locator: { parameters: [P, P, B], result: I, outBuffers: [2] },
 	glowcap_host_session_open_pending_dial: { parameters: [P, U64, U, B], result: I, outBuffers: [3] },

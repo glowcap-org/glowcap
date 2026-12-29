@@ -11,7 +11,8 @@
          "state.rkt")
 
 (provide host-set-session-limits! host-set-ingress-limits!
-         host-set-memory-limit! host-memory-allocated host-memory-limit)
+         host-set-memory-limit! host-set-memory-patience!
+         host-memory-allocated host-memory-limit)
 
 ;; Selective limits copied into peers minted after this call. Zero leaves a
 ;; field unchanged; durable sent answers stay separate from transient flow,
@@ -69,6 +70,18 @@
       (check/host (glowcap_host_set_memory_limit (host-ptr m) (or limit 0)))))
   ;; Room is progress for input the Host held, and no caller waits on it.
   (host-bump-progress! m))
+
+;; Set how long a partner's input may stay refused for memory before the Host
+;; ends the session that holds the most, in milliseconds. The default is five
+;; seconds. A long wait keeps every session and serves calls late. A short one
+;; ends a session sooner, so the others are served sooner.
+(define (host-set-memory-patience! m patience-ms)
+  (unless (and (exact-nonnegative-integer? patience-ms) (<= patience-ms #xffffffff))
+    (raise-glowcap 'host-set-memory-patience! ERR-INVALID-ARGUMENT
+                   "a memory patience is a uint32 count of milliseconds"))
+  (call-with-host m
+    (lambda ()
+      (check/host (glowcap_host_set_memory_patience (host-ptr m) patience-ms)))))
 
 (define (host-memory m)
   (call-with-host m

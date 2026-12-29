@@ -258,6 +258,16 @@ Deno.test("a Host keeps the memory limit it is given", async () => {
 	assert(host.memoryLimit() === roomy, "the Host did not keep its memory limit");
 	host.setMemoryLimit(null);
 	assert(host.memoryLimit() === null, "the memory limit was not removed");
+	host.setMemoryPatience(250);
+	for (const refused of [-1, 1.5, 2 ** 32]) {
+		let code: number | null = null;
+		try {
+			host.setMemoryPatience(refused);
+		} catch (error) {
+			if (GlowcapError.is(error)) code = error.code;
+		}
+		assert(code === INVALID_ARGUMENT, `a memory patience of ${refused} was accepted`);
+	}
 	await host.close();
 });
 

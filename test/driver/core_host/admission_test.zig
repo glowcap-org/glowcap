@@ -54,7 +54,7 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     try std.testing.expect(Host.InitError == error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryLimit });
     try std.testing.expect(Host.RuntimeAdoptionError == error{ WrongThread, ReenteredHost, HostClosing, HostNotQuiescent });
     try std.testing.expectEqual(@as(usize, 4), @typeInfo(Host.LifecyclePhase).@"enum".field_names.len);
-    try std.testing.expectEqual(@as(usize, 12), @typeInfo(Host.Options).@"struct".field_names.len);
+    try std.testing.expectEqual(@as(usize, 13), @typeInfo(Host.Options).@"struct".field_names.len);
 
     const set_session_limits: *const fn (*Host, ?usize, ?usize, ?usize, ?u32, ?usize) error{ ReenteredHost, WrongThread, HostClosing, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryLimit }!void = &Host.setSessionLimits;
     const flush_session: *const fn (*Host, *HostSession) anyerror!void = &Host.flushSession;
@@ -96,7 +96,7 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // the actions that left the Node's queue. Eight more point at the memory
     // limit the embedder owns, and eight at the session ended to give memory
     // back until its release. None of these grows a session.
-    try std.testing.expectEqual(@as(usize, 3008), @sizeOf(Host));
+    try std.testing.expectEqual(@as(usize, 3032), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

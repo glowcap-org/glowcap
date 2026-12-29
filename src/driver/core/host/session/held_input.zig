@@ -18,9 +18,10 @@ const HostSession = host_mod.HostSession;
 /// behaviors. A session still at its waterline waits for the next relief.
 /// Input the Host's memory limit refuses waits too, whatever kind of
 /// frame it is, and the first action drain after the Host has room hands
-/// out this session's flush again. No caller owns this input and the
-/// Host has no clock to retry on, so any other cause, an allocator that
-/// fails under no limit included, ends the session with that cause
+/// out this session's flush again. The Host measures this wait as it
+/// does a refused feed's (`Host.progressMemory`). No caller owns this input and
+/// the Host has no clock to retry on, so any other cause, an allocator
+/// that fails under no limit included, ends the session with that cause
 /// recorded, and its close follows. Other sessions are untouched.
 pub fn resumeAtDrain(self: *HostSession) void {
     if (!self.flow.feed_resume_pending or !self.canServeInput()) return;
@@ -35,6 +36,7 @@ pub fn resumeAtDrain(self: *HostSession) void {
             self.flow.feed_resume_pending = false;
             self.room.awaits_room = true;
             self.host.memory_held = true;
+            host_memory.refused(self);
             return;
         }
         host_pump.endSession(self.host, self, err);
@@ -62,7 +64,7 @@ fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
 /// session to the waterline succeeds and keeps the rest of its input held
 /// for that call.
 pub fn resumeFeed(self: *HostSession) !void {
-    return host_memory.counted(self, resumeOffered(self));
+    return host_memory.noting(self, resumeOffered(self));
 }
 
 fn resumeOffered(self: *HostSession) !void {

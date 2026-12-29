@@ -161,7 +161,8 @@
            establish-accepted-session accept-next-session HANDSHAKE-TIMEOUT-MS
            host-set-advertised-locator!
            host-set-session-limits! host-set-ingress-limits! format-peer-uri
-           host-set-memory-limit! host-memory-allocated host-memory-limit
+           host-set-memory-limit! host-set-memory-patience!
+           host-memory-allocated host-memory-limit
            check check-with read-last-error raise-glowcap
            retain-cleanup-failure raise-retained-failures bytes<-c codec-id
            pin-immobile

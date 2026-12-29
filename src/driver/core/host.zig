@@ -255,9 +255,15 @@ pub const Host = struct {
     /// (`HostSession.resumeAtDrain`), and the next action drain that finds
     /// room wakes it (`host/memory.zig`).
     memory_held: bool = false,
-    /// A session's input stayed refused for memory as long as the Host
-    /// waits, so the next action drain ends the session that holds the most
-    /// (`host/memory.zig`, `endLargestIfDue`).
+    /// A session's input is refused for memory, so `progressMemory` has a
+    /// wait to measure (`host/memory.zig`).
+    memory_waits: bool = false,
+    /// The time, on the embedder's clock, at which the wait `progressMemory`
+    /// is measuring runs out. Null until that clock is read after a refusal.
+    memory_patience_due_ms: ?i64 = null,
+    /// A session's input stayed refused for memory for as long as the Host
+    /// waits (`Options.memory_patience_ms`), so the next action drain ends
+    /// the session that holds the most (`host/memory.zig`, `endLargestIfDue`).
     memory_end_due: bool = false,
     /// The session ended to give memory back, until its release returns
     /// what it held (`sessions.freeSessionShell`).
@@ -306,6 +312,7 @@ pub const Host = struct {
     pub const setSessionLimits = host_configuration.setSessionLimits;
     pub const setMemoryLimit = host_memory.setMemoryLimit;
     pub const setMemoryLimits = host_memory.setMemoryLimits;
+    pub const progressMemory = host_memory.progressMemory;
     pub const memoryBandFor = host_memory.memoryBandFor;
     pub const sessionHeldBytes = host_memory.sessionHeldBytes;
     pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;

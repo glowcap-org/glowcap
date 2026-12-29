@@ -146,8 +146,9 @@ listening, and events through one transport-independent ABI.
   ([ADR-0017](decisions/adr/ADR-0017-outbound-pressure-and-fairness.md)). Every binding sets these limits through
   one versioned options value.
 - **A memory limit.** A Host takes one limit for the memory it allocates, in Zig, C, and each binding. Near the limit
-  it holds each call a partner sends and still reads releases and answers. When a partner's input stays refused, it
-  ends the session that holds the most memory. The runtime's sockets and buffers are outside the count.
+  it holds each call a partner sends and still reads releases and answers. When a partner's input stays refused for as
+  long as the Host is set to wait, it ends the session that holds the most memory. A long wait keeps every session and
+  serves calls late, and a short one ends a session sooner. The runtime's sockets and buffers are outside the count.
 - **Memory shortage in a drain.** When a stepped or blocking `HostRuntime` runs out of memory while draining work the
   core queued (a completion, a held release, a closing session), it keeps that work and retries after a short interval
   instead of failing the loop. The Host reports no runnable work until that retry runs, so a progress loop parks. A

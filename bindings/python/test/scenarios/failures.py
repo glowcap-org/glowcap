@@ -151,6 +151,9 @@ async def _integers_too_wide_for_their_c_field_are_refused() -> None:
         assert host.memory_limit() == 64 * 1024 * 1024
         host.set_memory_limit(None)
         assert host.memory_limit() is None
+        host.set_memory_patience(250)
+        for unkept in (-1, 1 << 32):
+            refused(lambda: host.set_memory_patience(unkept))
 
 
 def _stale_archive_is_refused_before_use() -> None:

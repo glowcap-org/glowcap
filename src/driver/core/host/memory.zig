@@ -15,7 +15,6 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const admission = @import("admission.zig");
 const host_pump = @import("pump.zig");
-const vocab = @import("../vocab.zig");
 
 const Host = host_mod.Host;
 const Allocator = foundation.pressure.Allocator;
@@ -117,41 +116,69 @@ pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
     return port.heldBytes() + port.peer.heldBytes() + session.feed_tail.buf.len + sealed_bytes + session.transport_held_bytes;
 }
 
-/// How many times the limit refuses one session's next frame, with none of
-/// its frames read between, before the Host ends the session that holds the
-/// most. A feed refused for memory is offered again every
-/// `vocab.memory_retry_ms`, so this many refusals last as long as the Host
-/// waits on a stream its partner has ended.
-pub const refusals_before_end: u5 = @divExact(vocab.transport_close_ms, vocab.memory_retry_ms);
-
 /// Pass on the result of a feed or resume its embedder made for `session`,
-/// counting one that was refused for memory. Input the Host resumes itself
-/// is no try of an embedder's and is not counted, because nothing paces it.
-pub fn counted(session: *host_mod.HostSession, result: anytype) @TypeOf(result) {
+/// noting one that was refused for memory.
+pub fn noting(session: *host_mod.HostSession, result: anytype) @TypeOf(result) {
     return result catch |err| {
-        if (err == error.OutOfMemory) refusedAgain(session);
+        if (err == error.OutOfMemory) refused(session);
         return err;
     };
 }
 
 /// `session`'s input was refused for memory, by the limit's hold or by an
-/// allocation that failed, and its embedder offers it again. Memory that
-/// has not come back in `refusals_before_end` tries is held by
-/// state no started work will free: tables a partner keeps full, output a
-/// partner does not read, or the input of a partner that has gone. Waiting
-/// longer would leave every session's new work refused for as long as that
-/// partner likes, so the next action drain ends the one that holds the most.
-fn refusedAgain(session: *host_mod.HostSession) void {
-    // A session that ended in this try gives its memory back.
-    if (!session.canServeInput()) return;
-    session.room.refusals += 1;
-    if (session.room.refusals < refusals_before_end) return;
-    session.room.refusals = 0;
-    session.host.memory_end_due = true;
+/// allocation that failed. Its wait starts here if it has none, and ends
+/// when one of its frames is read.
+pub fn refused(session: *host_mod.HostSession) void {
+    // A session that ended in this try gives its memory back, and with
+    // no limit refusing there is no session to end.
+    if (!session.canServeInput() or refusing(session.host) == null) return;
+    if (session.room.waited == .no) session.room.waited = .since;
+    session.host.memory_waits = true;
+}
+
+/// Measure how long each session's input has been refused for memory, on
+/// the embedder's monotonic clock, and return how many milliseconds may
+/// pass before the next call: `-1` when nothing waits, and zero when an
+/// action drain is due now. An embedder calls this after each action
+/// drain, after a feed or resume refused for memory, and again within the
+/// wait it returns. Memory that has not come
+/// back in `Options.memory_patience_ms` is held by state no started work
+/// will free: tables a partner keeps full, output a partner does not read,
+/// or the input of a partner that has gone. Waiting longer would leave
+/// every session's new work refused for as long as that partner likes, so
+/// the next action drain ends the session that holds the most. A wait is
+/// measured from the first call after it began. Input refused while
+/// another wait is measured joins the next one, so a session is ended
+/// after at least that long refused and before twice that long. With
+/// nothing refused this reads one flag. When a wait begins and each time
+/// one runs out it visits every session once.
+pub fn progressMemory(host: *Host, now_ms: i64) i64 {
+    if (!host.memory_waits) return -1;
+    if (host.memory_end_due) return 0;
+    if (host.memory_patience_due_ms) |due_ms| if (now_ms < due_ms) return due_ms - now_ms;
+    const still = refusing(host) != null;
+    var waits = false;
+    var sessions = host.sessions.valueIterator();
+    while (sessions.next()) |session| {
+        const room = &session.*.room;
+        if (!still) room.waited = .no;
+        switch (room.waited) {
+            .no => {},
+            .since => {
+                room.waited = .through;
+                waits = true;
+            },
+            .through => host.memory_end_due = true,
+        }
+    }
+    host.memory_waits = waits or host.memory_end_due;
+    host.memory_patience_due_ms = if (waits and !host.memory_end_due) now_ms +| host.opts.memory_patience_ms else null;
+    if (host.memory_end_due) return 0;
+    return if (waits) host.opts.memory_patience_ms else -1;
 }
 
 /// End the session that holds the most memory, when a session's input stayed
-/// refused (`refusedAgain`) and the limit still refuses. The measure is taken
+/// refused (`progressMemory`) and the limit still refuses. The measure is taken
 /// here and nowhere else, one pass over each session's tables, so no
 /// allocation pays for it. The session ends as one that ran out of memory:
 /// its partner hears a resource-exhausted abort, sent from the room kept for
@@ -159,17 +186,19 @@ fn refusedAgain(session: *host_mod.HostSession) void {
 /// here, outside that room and ahead of the sessions the pump would serve
 /// first, so its CLOSE never waits behind work that is short of memory.
 /// What it held comes back as its embedder releases it, so no other session
-/// is ended before that release, and every session starts its count over.
+/// is ended before that release, and every session's wait starts over.
 /// Top-level, at an action drain.
 pub fn endLargestIfDue(host: *Host) void {
     if (!host.memory_end_due) return;
     host.memory_end_due = false;
+    host.memory_waits = false;
+    host.memory_patience_due_ms = null;
     const memory = refusing(host) orelse return;
     var largest: ?*host_mod.HostSession = null;
     var most: usize = 0;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        session.*.room.refusals = 0;
+        session.*.room.waited = .no;
         if (host.memory_ended != null) continue;
         const held = sessionHeldBytes(session.*);
         if (largest == null or held > most) {

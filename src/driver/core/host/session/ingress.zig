@@ -29,7 +29,7 @@ const HostSession = session_wire.HostSession;
 /// typed `op:abort` onto the outbound queue. The flush action is still queued
 /// so the embedder writes it before closing the transport.
 pub fn feed(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
-    return host_memory.counted(session, feedFrame(self, session, frame));
+    return host_memory.noting(session, feedFrame(self, session, frame));
 }
 
 fn feedFrame(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
@@ -104,7 +104,7 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
 /// success. Whole-frame callers continue to use `feed`.
 /// Intrinsically message-framed transports do not add this envelope.
 pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
-    return host_memory.counted(session, feedStream(self, session, bytes));
+    return host_memory.noting(session, feedStream(self, session, bytes));
 }
 
 /// `feedBytes` for the Host's own resume of a sealed session's staged
@@ -133,7 +133,7 @@ pub fn feedStream(self: *Host, session: *HostSession, bytes: []const u8) !void {
 /// Message-framed packets are exactly one bare codec frame. The transport
 /// profile, not the binding or adapter language, owns that distinction.
 pub fn feedTransportPacket(self: *Host, session: *HostSession, packet: []const u8) !void {
-    return host_memory.counted(session, switch (session.wire_framing) {
+    return host_memory.noting(session, switch (session.wire_framing) {
         .byte_stream => feedStream(self, session, packet),
         .message => feedMessagePacket(self, session, packet),
     });

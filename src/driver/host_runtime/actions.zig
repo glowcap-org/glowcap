@@ -206,6 +206,8 @@ pub fn attemptWith(
     // Declared after `leaveDriver`, so it runs first on every exit.
     defer if (effect_mode == .operational) reconcileResidentDebt(self);
     const gated = effect_mode == .operational and self.terminal_failure == null;
+    // The Host measures how long input has stayed refused on this clock.
+    if (gated and self.core.memory_waits) _ = self.core.progressMemory(self.nowMs());
     // Resident debt has its own deadline and runs before the core gate, so a
     // not-due or failed core drain cannot starve it. A callback skips it
     // without renewing, and the next top-level attempt runs it.

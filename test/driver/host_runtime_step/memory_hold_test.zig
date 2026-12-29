@@ -27,7 +27,6 @@ const shapes: [8]Shape = shapes: {
 test "a chunk memory refused is fed again once, in order, after the retry interval" {
     const allocator = std.testing.allocator;
     var holds: [shapes.len]usize = @splat(0);
-    var counted: [shapes.len]usize = @splat(0);
     for (shapes, 0..) |shape, index| for (0..64) |k| {
         errdefer std.debug.print("shape={} k={}\n", .{ shape, k });
         var failing = FailingOnce.init(allocator, disabled);
@@ -53,16 +52,12 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
             // The wait ends at the retry, and a sweep before it moves nothing.
             const wait = rig.runtime.stepWaitMs();
             try std.testing.expect(wait > 0 and wait <= driver.memory_retry_ms);
-            const tries = wire.session.room.refusals;
             _ = try rig.stepQuiet();
             try std.testing.expectEqual(due, wire.memory_retry_due_ms);
-            try std.testing.expectEqual(tries, wire.session.room.refusals);
             // A shortage that lasts asks once per interval and keeps the wire.
             rig.clock.advanceMs(driver.memory_retry_ms);
             _ = try rig.stepQuiet();
             try std.testing.expect(!wire.closed);
-            try std.testing.expect(wire.session.room.refusals <= tries + 1);
-            counted[index] += @intFromBool(wire.session.room.refusals == tries + 1);
         }
         failing.fail_index = disabled;
         for (0..8) |_| {
@@ -78,9 +73,6 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
         if (!reached) break;
     };
     for (holds) |count| try std.testing.expect(count != 0);
-    // On an attended wire the timed retry asks the Host, which counts the
-    // try toward ending a session.
-    for (shapes, counted) |shape, count| if (shape.attended) try std.testing.expect(count != 0);
 }
 
 test "part of a handshake frame memory refused opens the session once memory is back" {
@@ -179,10 +171,13 @@ test "a wire held at the memory limit closes at the end of stream deadline once 
         defer rig.destroy();
         const band = roomy.hard - roomy.soft;
         const held = memory.allocated();
+        // The Host waits on refused input longer than on an ended stream.
+        rig.runtime.core.opts.memory_patience_ms = 4 * driver.transport_close_ms;
         try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
         rig.resident.offer(rig.packets.items);
         for (0..3) |_| _ = try rig.step();
         try std.testing.expect(rig.wire().memory_retry_due_ms != null);
+        try std.testing.expectEqual(.through, rig.wire().session.room.waited);
         // The partner leaves, and the limit stays.
         rig.endStream();
         for (0..4) |_| {

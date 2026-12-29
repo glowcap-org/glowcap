@@ -229,6 +229,20 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		this.scheduleKick();
 	}
 
+	/** Set how long a partner's input may stay refused for memory before the
+	 * Host ends the session that holds the most, in milliseconds. The default
+	 * is five seconds. A long wait keeps every session and serves calls late.
+	 * A short one ends a session sooner, so the others are served sooner. */
+	setMemoryPatience(patienceMs: number): void {
+		if (!Number.isInteger(patienceMs) || patienceMs < 0 || patienceMs > 0xffff_ffff) {
+			throw new GlowcapError(
+				INVALID_ARGUMENT,
+				"a memory patience is a whole number of milliseconds that fits 32 bits",
+			);
+		}
+		checkHost(hostS.glowcap_host_set_memory_patience(this._raw, patienceMs));
+	}
+
 	/** The bytes this Host and its sessions hold now. */
 	memoryAllocated(): number {
 		return Number(this._memory().getBigUint64(0, true));

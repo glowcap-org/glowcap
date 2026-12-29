@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import functools
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
@@ -11,6 +12,7 @@ from .. import _constants as _abi
 from .._action import _Handlers, _park_actions, _run_action
 from .._errors import GlowcapError, _check_host
 from .._ffi_host import _host
+from .._lifecycle import _monotonic_ms
 from .._trampoline import _inside_callback, _inside_turn
 from .finalizer import _drain_deferred_finalizer_states, _parked_releases
 from .state import HostMixinBase
@@ -287,6 +289,26 @@ class _ProgressMixin(HostMixinBase):
             for session in tuple(self._sessions.values()):
                 session.bound_failed_drain()
 
+    def _measure_memory_wait(self) -> None:
+        """Give the Host the time, as ``glowcap_host_memory_progress`` asks,
+        so it can end a session when input has stayed refused for memory as
+        long as it waits. A drain and the retry timer both come here. While
+        the Host measures a wait the timer runs, and a drain the Host says is
+        due is scheduled at once. A driver loop gives the time to a Host it
+        has taken."""
+        if not self._raw or self._driver_loop is not None:
+            return
+        wait_ms = ctypes.c_int64(-1)
+        try:
+            _check_host(_host.glowcap_host_memory_progress(self._raw, _monotonic_ms(), ctypes.byref(wait_ms)))
+        except GlowcapError as error:
+            self._record_callerless_failure("host.memory", error)
+            return
+        if wait_ms.value == 0:
+            self.schedule_kick()
+        elif wait_ms.value > 0:
+            self._arm_retry_timer()
+
     def _arm_retry_timer(self) -> bool:
         """Start the one timer for whatever waits on memory or room, unless it
         runs. False without a running loop, where the next verb or loop step
@@ -309,6 +331,9 @@ class _ProgressMixin(HostMixinBase):
         self.drain_gc()
         if self._drain_failing:
             self.schedule_kick()
+        # A feed the Host refused for memory arms this timer and runs no drain,
+        # so the timer gives the Host the time.
+        self._measure_memory_wait()
 
     async def wait_for_retry(self, over: Callable[[], bool]) -> None:
         """Wait for the one timer's next tick, or until ``over``, which a release
@@ -389,6 +414,8 @@ class _ProgressMixin(HostMixinBase):
                 parked, yielded, drain_failure = _park_actions(self)
                 self._drain_ended(drain_failure)
                 if not parked and not yielded:
+                    if drain_failure is None:
+                        self._measure_memory_wait()
                     return
                 for action in parked:
                     # One failing action must not strand the rest of the drain:

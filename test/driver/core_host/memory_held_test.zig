@@ -16,7 +16,8 @@ const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
 const model = glowcap.ocapn.model;
 const openWidgetPair = @import("vow/widget_pair.zig").open;
-const refusals_before_end = driver.core.transport_close_ms / driver.core.memory_retry_ms;
+/// How long these Hosts wait on refused input before ending a session, the default.
+const patience_ms: i64 = driver.core.transport_close_ms;
 
 fn options() Host.Options {
     var set = Host.Options.init(.unchecked, harness.frame_cap);
@@ -104,19 +105,25 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         try server.setMemoryLimits(fixture.refusingFrom(held));
 
         // The quiet partner's hello is refused, and offered again as a pump
-        // would. One refusal short of the wait, a drain ends nothing.
-        for (1..refusals_before_end) |_| {
+        // would. However often it is offered, a drain ends nothing until
+        // that whole wait has passed on the clock the Host is given.
+        var now_ms: i64 = 1_000;
+        for (0..40) |_| {
             try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
             try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+            _ = server.progressMemory(now_ms);
         }
+        _ = server.progressMemory(now_ms + patience_ms - 1);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!server.hasRunnableWork());
         try std.testing.expect(opened.pair.b.sessionOpen());
         try std.testing.expectEqual(held, limit.allocated());
 
-        // The last refusal makes the next drain end the session that holds
-        // the most, and what it held comes back.
-        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        // When the wait runs out, with nothing offered again, the next
+        // drain ends the session that holds the most, and what it held
+        // comes back.
+        now_ms += patience_ms;
+        _ = server.progressMemory(now_ms);
         try std.testing.expect(server.hasRunnableWork());
         // Its embedder is told to write what is left and to close.
         var flushes: usize = 0;
@@ -144,15 +151,21 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         // While the Host still refuses and the ended session is not yet
         // released, a second wait that runs out ends no one.
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
-        for (0..refusals_before_end) |_| try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        _ = server.progressMemory(now_ms);
+        now_ms += patience_ms;
+        _ = server.progressMemory(now_ms);
         try std.testing.expect(server.hasRunnableWork());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!quiet.sessionClosed() and !late.sessionClosed());
         // Once it is released, the third partner's next refusal starts a
-        // new wait, though it had been refused all but once before.
+        // new wait, though it had waited that long before.
         try server.releaseSession(opened.pair.b);
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
         try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        _ = server.progressMemory(now_ms);
+        _ = server.progressMemory(now_ms + patience_ms - 1);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!quiet.sessionClosed() and !late.sessionClosed());
         try server.setMemoryLimits(fixture.refusingFrom(held));
@@ -164,7 +177,10 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         // With the ended session released, a later wait that runs out ends
         // one of the two that are left.
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
-        for (0..refusals_before_end) |_| try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        now_ms += 10 * patience_ms;
+        _ = server.progressMemory(now_ms);
+        _ = server.progressMemory(now_ms + patience_ms);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(quiet.sessionClosed() != late.sessionClosed());
         try server.setMemoryLimits(fixture.roomy);
@@ -207,7 +223,9 @@ test "a Host waits on a session that ended holding the most before it ends anoth
         // The quiet partner's wait runs out while the Host still refuses.
         // What the Host waits for is that release, so it ends no one.
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
-        for (0..refusals_before_end) |_| try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        _ = server.progressMemory(0);
+        _ = server.progressMemory(patience_ms);
         try std.testing.expect(server.hasRunnableWork());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!quiet.sessionClosed());

@@ -91,7 +91,7 @@ fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: b
     } else .none;
     defer freeing.end();
     try peer.recvBorrowed(frame);
-    session.room.refusals = 0;
+    session.room.waited = .no;
     return .applied;
 }
 

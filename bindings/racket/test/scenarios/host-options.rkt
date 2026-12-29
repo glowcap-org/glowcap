@@ -41,6 +41,15 @@
         "a Host keeps the memory limit it is given")
 (host-set-memory-limit! limited-host #f)
 (expect (not (host-memory-limit limited-host)) "#f removes the memory limit")
+(host-set-memory-patience! limited-host 250)
+(for ([unkept (list -1 1.5 (expt 2 32))])
+  (define refused
+    (with-handlers ([exn:fail:glowcap? values])
+      (host-set-memory-patience! limited-host unkept)
+      #f))
+  (expect (and (exn:fail:glowcap? refused)
+               (= ERR-INVALID-ARGUMENT (exn:fail:glowcap-code refused)))
+          "a wait the Host cannot keep is refused"))
 (host-close! limited-host)
 
 (define caller-seed (make-bytes 32 7))

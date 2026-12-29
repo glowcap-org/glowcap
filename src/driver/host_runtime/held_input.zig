@@ -105,7 +105,7 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
 /// the resident, or in the core's own tail. Each wire keeps its own deadline,
 /// so other work that waits for memory never postpones its input. A shortage
 /// that lasts holds the input until the Host ends a session to give memory
-/// back (`refusals_before_end`) or this session closes. After the resident's
+/// back (`Host.progressMemory`) or this session closes. After the resident's
 /// closed edge the hold ends with the wait every ended stream has
 /// (`carrier.armEndOfStreamDeadline`), so a partner that has gone does not
 /// keep its session's memory while the shortage lasts.

@@ -52,6 +52,7 @@ from scenarios import (
     iroh_failures,
     lifecycle,
     loop_fairness,
+    memory_wait,
     one_failure,
     reference_ownership,
     refused_answers,
@@ -131,6 +132,7 @@ def main() -> int:
     asyncio.run(vow_lifetime.promise_adoption_releases_every_post_mint_failure())
     print("python test OK: a dropped promise abandons its local completion row")
     asyncio.run(transport_ends.run())
+    asyncio.run(memory_wait.run())
     asyncio.run(refused_releases.run())
     asyncio.run(failures._host_owns_async_behavior_settlement_failure())
     print("python test OK: Host shutdown owns async behavior settlement failure")

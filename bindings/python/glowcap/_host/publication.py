@@ -194,6 +194,17 @@ class _PublicationMixin(HostMixinBase):
         # Room is progress for input the Host held, and no caller waits on it.
         self.schedule_kick()
 
+    def set_memory_patience(self, patience_ms: int) -> None:
+        """Set how long a partner's input may stay refused for memory before
+        the Host ends the session that holds the most, in milliseconds.
+
+        The default is five seconds. A long wait keeps every session and
+        serves calls late. A short one ends a session sooner, so the others
+        are served sooner.
+        """
+        patience = _c_uint("patience_ms", patience_ms, ctypes.c_uint32)
+        _check_host(_host.glowcap_host_set_memory_patience(self.raw, patience))
+
     def memory_allocated(self) -> int:
         """The bytes this Host and its sessions hold now."""
         return self._memory()[0]

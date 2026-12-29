@@ -55,17 +55,20 @@ This plan gives glowcap two guarantees.
     opened record is held for each session, and no later read is taken.
     Enough held sessions leave no room there to serve a release.
   - A release is still refused while its session's outbound queue is full.
-  - A session whose next frame stays refused for as long as the Host waits
-    on an ended stream makes the Host end the session that holds the most.
-    The wait is counted in refused tries, which a caller paces, so a caller
-    that offers a refused frame again without waiting shortens it. No other
-    session is ended until the ended one is released, nor while a session
-    that ended another way holds the most and is not yet released.
-  - Only a feed or resume an embedder makes counts as a try. A frame the
-    Host kept behind one it served is tried again when there is room and
-    counts nothing, so when its partner sends no more and no other
-    session is refused, it waits until memory comes back another way.
-    The Zig runtime resumes it on its retry interval, which counts.
+  - A session whose next frame stays refused for as long as the Host is
+    set to wait makes the Host end the session that holds the most. The
+    wait is a setting in milliseconds, five seconds unless changed, and it
+    is measured on the embedder's clock, so offering a refused frame again
+    sooner changes nothing. A session is ended after at least the wait and
+    before twice it. No other session is ended until the ended one is
+    released, nor while a session that ended another way holds the most
+    and is not yet released.
+  - The wait is the trade an embedder chooses. A long one keeps every
+    session and serves calls late. A short one ends a session sooner, so
+    the others are served sooner.
+  - A byte-fed embedder gives the Host the time after each drain. The
+    bindings do this on the timer they already run for retries, so a wait
+    shorter than that timer's interval is rounded up to it.
   - The session that holds the most is found by summing each session's
     tables and queues. Rows the Host keeps for several sessions, such as a
     promise two sessions follow, count for none of them, and neither does
@@ -234,8 +237,8 @@ enough to reach.
    Reading one more frame is always possible, so a Host waiting on an answer
    from a paused peer still gets it.
 5. **End the worst session.** When new work stays refused for as long as
-   the Host waits on an ended stream, the Host ends the session that holds
-   the most. A test floods one session beside a quiet one and shows the
+   the Host is set to wait, the Host ends the session that holds the
+   most. A test floods one session beside a quiet one and shows the
    flooded one ends and the quiet one is served. Work a handler allocates
    past the room a frame and its reply get still fails at the hard limit
    and ends its own session, so an embedder sizes the room for its

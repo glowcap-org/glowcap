@@ -1,5 +1,5 @@
 //! A C Host under a memory limit: the setting, what it reads back, a call
-//! held at the limit, and a frame that leaves the count when it is handed out.
+//! held at the limit, the session ended when the wait runs out, and a frame that leaves the count when it is handed out.
 
 const std = @import("std");
 const c = @import("c_abi");
@@ -106,6 +106,15 @@ test "a Host with no memory limit takes any frame limit, and a limited one refus
 }
 
 test "a C Host at its memory limit holds a call on its feed and runs it once there is room" {
+    try heldCall(.room_returns);
+}
+
+test "a C Host ends a session whose input stays refused for as long as it was told to wait" {
+    try heldCall(.wait_runs_out);
+}
+
+/// Hold one call at a server's memory limit, then follow one way it ends.
+fn heldCall(ending: enum { room_returns, wait_runs_out }) !void {
     const client = try harness.newHost(0xb2);
     defer _ = cd.glowcap_host_release(client);
     const server = try harness.newHost(0xb3);
@@ -141,6 +150,30 @@ test "a C Host at its memory limit holds a call on its feed and runs it once the
         try std.testing.expectEqual(held, (try memoryOf(server)).allocated);
     }
     try std.testing.expectEqual(@as(usize, 0), counter.ran);
+
+    if (ending == .wait_runs_out) {
+        // The server measures the wait on the clock it is given, from the
+        // first reading after the refusal, and says when to call again.
+        try harness.expectOk(cd.glowcap_host_set_memory_patience(server, 100));
+        var wait_ms: i64 = undefined;
+        try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_000, &wait_ms));
+        try std.testing.expectEqual(@as(i64, 100), wait_ms);
+        try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_060, &wait_ms));
+        try std.testing.expectEqual(@as(i64, 40), wait_ms);
+        try harness.pump(&hosts, &.{pair}, &dials, &watches);
+        var open_abort: c.GlowcapLastAbort = undefined;
+        try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_session_last_abort(pair.b, &open_abort));
+        // When it runs out a drain is due, and the drain ends the session.
+        try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_100, &wait_ms));
+        try std.testing.expectEqual(@as(i64, 0), wait_ms);
+        try harness.pump(&hosts, &.{pair}, &dials, &watches);
+        var abort: c.GlowcapLastAbort = undefined;
+        try harness.expectOk(cd.glowcap_host_session_last_abort(pair.b, &abort));
+        try std.testing.expectEqual(@as(usize, 0), counter.ran);
+        try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_200, &wait_ms));
+        try std.testing.expectEqual(@as(i64, -1), wait_ms);
+        return;
+    }
 
     // With the limit gone the same bytes are read and the call runs.
     try harness.expectOk(cd.glowcap_host_set_memory_limit(server, 0));
