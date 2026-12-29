@@ -106,63 +106,46 @@ Rooms server yet, because Rooms sets no memory limit.
 In this order. Each step is one pull request with its own test, which sets
 the limit small enough to reach.
 
-1. **Find what a session holds.** A quiet session holds about 8 KB. After
-   240 answered calls, with everything drained, the same session holds
-   about 110 KB. The step is to split that into state only the partner
-   can release and empty capacity the Host could hand back. The split
-   decides step 2.
-2. **Give room back at the soft limit.** If step 1 finds mostly empty
-   capacity, each session shrinks its tables and buffers at the soft
-   limit, before any call is held. If it finds mostly state the partner
-   owns, the built parts already do this work (releases are read above
-   the hard limit, and the largest session is ended), and this step is
-   deleted.
-3. **Rooms sets a memory limit.** The operator gives one number, as bytes
-   or as a share of the machine's memory. The program that starts the
-   Host turns a share into bytes once. Rooms reports use as a share of
-   the limit, and gives sessions a floor. The limits inside a Host stay
-   byte counts, because the room between them is what one call needs and
-   does not grow with the machine.
-4. **The whole protocol under every limit.** A test runs calls, promises
+1. **The whole protocol under every limit.** A test runs calls, promises
    and handoffs under every limit from too small to roomy, as the
-   session-opening test does now. It asserts that no session ends except
-   by memory patience and that the limit is never passed.
-5. **Sealed output survives the limit.** Taking a sealed session's output
+   session-opening test does now. It asserts that the limit is never
+   passed and that no session ends except by memory patience. It comes
+   first because it checks what is built before more is built on it.
+2. **Sealed output survives the limit.** Taking a sealed session's output
    allocates after the frame has left its queue, so a refusal there ends
-   the session. The take allocates first, so it can be tried again.
-6. **Collection runs on its own.** Collection starts today only when a
-   write is refused or the embedder asks.
-   - It runs whenever use is above the resume point, so room comes back
-     before writes are refused.
-   - While writes are not refused it is paced by how much has been
-     written and deleted since the last run, so a store whose data is all
-     live does not trace on every write.
-   - The store tells the limiter that nothing is left to free when a run
-     reaches its end, and that something may be after every write and
-     when a retention, lease or pending read ends.
-   - Each record is charged, when written, for the mark a collection
-     keeps for it. The collection's own room then holds one batch.
-7. **Windows.** Each kind of record that grows without end declares how
-   much it keeps when it is created. Past the soft limit, the oldest
-   beyond the window is removed first. Rooms history, inboxes and
-   direct-message lines have this rule already. The step starts by
-   listing the kinds that do not.
-8. **A refusal says how to free room.** A write refused for room returns
-   one error today, the same for every cause. The step makes it name what
-   to delete or collect, and carries that to the person using Rooms.
-9. **A constrained machine.** A container with 64 MB of memory and a
-   512 MB disk runs only the built product. One peer floods it while a
-   quiet peer makes a small call each second, and a second run fills the
-   disk. The results are recorded beside the tests.
+   the session. Rooms sessions are sealed, so this is its ordinary path.
+   The take allocates first, so it can be tried again.
+3. **Measure on a constrained machine.** A container with 64 MB of memory
+   and a 512 MB disk runs only the built product. One peer floods it
+   while a quiet peer makes a small call each second, and a second run
+   fills the disk. The run answers three things the later steps need.
+   - How much of the process's memory the Host's count covers. A store's
+     record cache, the runtime's buffers and the application are outside
+     it.
+   - How many sessions fit under a limit, and how late a held call is
+     served at each memory patience.
+   - Which records fill the disk.
+4. **Rooms sets a memory limit.** The operator gives one number, as bytes
+   or as a share of the machine's memory. The program that starts the
+   Host takes away what step 3 found outside the Host's count and turns
+   the rest into bytes once. Rooms gives sessions a floor and reports use
+   as a share of the limit.
+5. **Collection starts at the soft limit.** It starts today when a write
+   is refused, so a person is told the store is full while it holds
+   records nothing reaches. Starting at the soft limit gives that room
+   back before any write is refused.
+6. **Windows for what step 3 finds.** Rooms history, session inboxes and
+   direct-message lines already keep a fixed number of entries. A kind of
+   record that step 3 shows growing without end declares how much it
+   keeps, and the oldest beyond that is removed first past the soft
+   limit.
 
-Steps 1 to 5 are memory and steps 6 to 8 are storage. The two groups touch
-different code and can run side by side. Step 9 follows both.
-
-## Questions for you
-
-1. **Grant limits.** A Loam grant carries numeric limits. If two grants made
-   from one limited grant can each spend the whole limit, should a derived
-   grant spend its parent's balance instead? This plan does not change that.
+A session holds nothing the Host could give back on its own. A quiet
+session holds about 8 KB. After 240 calls that want no answer it holds the
+same 8 KB. After 240 answered calls it holds about 110 KB, all of it
+answers its partner has not released. So for memory, giving room back at
+the soft limit is reading releases and ending the largest session, and
+both are built.
 
 ## How the built parts work
 
