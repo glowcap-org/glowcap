@@ -3,6 +3,7 @@
 import type { ConversationOpening } from "./openings.ts";
 import { mayHaveCommitted, ResultExpired } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+import type { ConversationIntent } from "./model.ts";
 import type { DirId } from "../../directory.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
 import {
@@ -106,13 +107,18 @@ export async function listedRoom(
 
 /** Enter the room `name` its directory lists, making it when nobody has. Settles only
  * once a room is selected: one given up on the way throws what aborted it, so a
- * caller never takes it for a join that landed. */
+ * caller never takes it for a join that landed.
+ *
+ * A directory can list a room another one holds. `peered` says whether a held
+ * conversation came in that way, and `already` hears of the conversation that
+ * is in the listed room under another name, which opens in place of a second. */
 export async function enterNamedRoom(
 	session: ManagedRoomsSession,
 	id: DirId,
 	name: string,
 	policy: RoomPolicy,
 	opening: ConversationOpening,
+	{ peered, already }: { peered: (row: ConversationIntent) => boolean; already: (id: string) => void },
 ): Promise<void> {
 	const signal = opening.signal;
 	const selected = (id: string) => opening.select(id);
@@ -155,5 +161,12 @@ export async function enterNamedRoom(
 	);
 	if (held != null) return await selected(held.id);
 	if (listed.offers == null) throw new LocalRefusal("needs-invitation");
+	if (listed.kind === "foreign" || snapshot.intent.conversations.some(peered)) {
+		const standing = await session.request((workspace) => workspace.standingInListed(id, listed.id));
+		if (standing != null) {
+			await selected(standing);
+			return already(standing);
+		}
+	}
 	await selected(await session.actions.publicRoom(id, listed.name, listed.id, opening));
 }

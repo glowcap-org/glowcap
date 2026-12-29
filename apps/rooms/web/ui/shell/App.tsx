@@ -281,8 +281,8 @@ export function App() {
 
 	// Everything a directory says belongs to one directory, so the page reads it
 	// from the one the open conversation is on. The join card, with nothing open,
-	// reads the first this tab holds.
-	const acting = store.directoryHere(conv, state.dirs);
+	// reads the home directory.
+	const acting = store.directoryHere(conv, state);
 	const roomStanding = conv?.type === "room"
 		? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
 		: "";

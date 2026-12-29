@@ -27,7 +27,7 @@ import { DIRECT_SESSION_PLACE } from "../room/thread_line.ts";
 import { type LineFiling, parseFilingText } from "./record_filing.ts";
 import { type ArchivedAttachment, parseArchivedAttachments } from "./record_attachments.ts";
 
-export type ArchiveLineState = "present" | "edited" | "withdrawn";
+type ArchiveLineState = "present" | "edited" | "withdrawn";
 
 export interface ArchiveCoordinates {
 	/** Opaque stable identity created by this recorder. It is not a person ID. */
@@ -40,7 +40,7 @@ export interface ArchiveCoordinates {
 
 /** Where the recorder stood: enough to offer a returning reader the same
  * place again, without claiming that its names still have the same holders. */
-export interface ArchiveStanding extends ArchiveCoordinates {
+interface ArchiveStanding extends ArchiveCoordinates {
 	readonly kind: "standing";
 	readonly directory: string;
 	readonly room: string;

@@ -191,7 +191,8 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
-- Several people can join a Rooms room listed from another directory at once, including the person who listed it. Each joins the room’s own directory over their own connection. Before, a second person joining took the first one’s place. The Peering page reports a listing only once it works, and says so when this directory can’t reach the room’s. Update the servers and everyone’s Rooms sessions together, because an earlier session can’t join a listed room on an updated server.
+- Several people can join a Rooms room listed from another directory at once, including the person who listed it. Each joins the room’s own directory over their own connection. If you are already in that room, joining the listing opens the conversation you have. Before, a second person joining took the first one’s place. The Peering page reports a listing only once it works, and says so when this directory can’t reach the room’s. Update the servers and everyone’s Rooms sessions together, because an earlier session can’t join a listed room on an updated server.
+- In Rooms, **+** in the sidebar opens a room in your home directory when no conversation is open, such as on an Operations page. Before, it could name another directory you had joined and make a new room there.
 - Rooms spends less time on each message as a session's history of sent lines grows. A read now parses only the saved records it uses.
 - A Rooms deployment can grant a member an operations link when its directory keeps only some of them.
 - Rooms tells you when you can only read a room and hides the controls that need posting access. A session saved by this version doesn’t open in an earlier one. Back up the Rooms session state before upgrading, and restore that backup if you need to run an older build.

@@ -7,6 +7,7 @@
 
 import type { Page } from "playwright";
 import { removeCapability, savedCapabilityNames, takeCapability } from "./capability_set.ts";
+import { alreadyInRoom } from "../../lib/text/attached.ts";
 import { fail } from "../support/fail.ts";
 import { reachDirectoryOnCard } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
@@ -67,19 +68,38 @@ async function leaveRoom(tab: Page, name: string): Promise<void> {
 		.catch(() => fail(`the peering scene could not leave ${name}`));
 }
 
-/** Enter the listing by its name here, in the session that published it. */
-async function joinListing(tab: Page): Promise<void> {
+async function openListing(tab: Page): Promise<void> {
 	await tab.click("#newRoomBtn");
 	await tab.fill("#newRoomInput", "annex-here");
 	await tab.press("#newRoomInput", "Enter");
-	await namedRoomRow(tab, "annex-here", true).waitFor({ timeout: 15_000 })
-		.catch(() => fail("the publisher could not open the room it listed"));
+}
+
+async function sayIn(tab: Page, name: string, text: string): Promise<void> {
+	await namedRoomRow(tab, name, true).waitFor({ timeout: 15_000 })
+		.catch(() => fail(`${name} did not open`));
 	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
-		.catch(() => fail("the publisher could not join the room it listed"));
-	await tab.fill("#line", "through the listing");
+		.catch(() => fail(`${name} opened without a seat`));
+	await tab.fill("#line", text);
 	await tab.press("#line", "Enter");
-	await tab.locator("#log").getByText("through the listing", { exact: true }).waitFor({ timeout: 15_000 })
-		.catch(() => fail("a line said through the listing did not land"));
+	await tab.locator("#log").getByText(text, { exact: true }).waitFor({ timeout: 15_000 })
+		.catch(() => fail(`a line said in ${name} did not land`));
+}
+
+/** The session that published the room is in it, so entering the listing by
+ * its name here opens the conversation that session has. */
+async function openHeldRoom(tab: Page): Promise<void> {
+	await openListing(tab);
+	await tab.locator("#log").getByText(alreadyInRoom, { exact: true }).waitFor({ timeout: 15_000 })
+		.catch(() => fail("the listing of a room already open did not say so"));
+	await sayIn(tab, "annex", "still in the room");
+	if (await namedRoomRow(tab, "annex-here").count() !== 0) fail("one room took two conversations");
+}
+
+/** Once the session has left the room, the listing is a way in of its own. */
+async function joinListing(tab: Page): Promise<void> {
+	await leaveRoom(tab, "annex");
+	await openListing(tab);
+	await sayIn(tab, "annex-here", "through the listing");
 	await leaveRoom(tab, "annex-here");
 }
 
@@ -131,7 +151,7 @@ export async function runPeeringScene(
 		fail(`the publication row does not carry its name and source: ${JSON.stringify(published)}`);
 	}
 
-	await joinListing(tab);
+	await openHeldRoom(tab);
 
 	// Dropping the capability releases its local lease. The focused server test
 	// proves that release is not revoke; this browser scene owns the visible drop
@@ -150,6 +170,10 @@ export async function runPeeringScene(
 	await tab.waitForSelector('#peeringList li[data-phase="live"]', { timeout: 30_000 })
 		.catch(() => fail("publisher disconnect did not free the foreign listing's exact name"));
 
+	await joinListing(tab);
+	await tab.click("#settingsBtn");
+	await tab.click("#opsBtn");
+
 	// The row's own explicit act removes discovery immediately.
 	await tab.click("#peeringList li button");
 	await tab.click('#peeringList li [id^="peeringRevoke-"]');
@@ -158,5 +182,4 @@ export async function runPeeringScene(
 	await dropCapability(tab);
 	const remembered = await savedCapabilityNames(tab);
 	if (remembered.length !== 0) fail(`the peering scene left a secret behind: ${JSON.stringify(remembered)}`);
-	await leaveRoom(tab, "annex");
 }

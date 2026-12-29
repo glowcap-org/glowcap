@@ -106,21 +106,18 @@ fn publish(shared: &Shared, session: &Session, name: &str, room: Ref) -> Result<
 					.line("the handed room did not resolve before the publication deadline")),
 			};
 		let mut state = shared.borrow_mut();
-		let outcome = match outcome {
-			Ok(live) => match state.foreign.commit(&waiting, live) {
-				Some(event) => {
-					let mut effects = Effects::default();
-					effects.events.push(event);
-					state.apply(effects);
-					Ok(())
-				}
-				// Revoked or gone while resolving: nothing to list.
-				None => Err("room publication was revoked before it became ready".to_string()),
-			},
-			// The reservation stands until its lease or session ends, so the
-			// lease can say why it failed.
-			Err(reason) => Err(reason),
-		};
+		// A refused reservation stands until its lease or session ends, so the
+		// lease can say why it failed.
+		let outcome = outcome.and_then(|live| match state.foreign.commit(&waiting, live) {
+			Some(event) => {
+				let mut effects = Effects::default();
+				effects.events.push(event);
+				state.apply(effects);
+				Ok(())
+			}
+			// Revoked or gone while resolving: nothing to list.
+			None => Err("room publication was revoked before it became ready".to_string()),
+		});
 		drop(room);
 		if let Some(ready) = state.peering_ready.get(&waiting) {
 			// Stored whether or not a lease is waiting yet: a `ready` asked

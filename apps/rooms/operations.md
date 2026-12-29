@@ -56,6 +56,8 @@ described in its provider's own words.
 one, provided this tab has joined that room. This directory, and
 everyone who joins, must be able to reach the room’s directory at the address
 it announces. If this directory can’t, the page says so and lists nothing.
+Someone already in the room who joins the listing gets the conversation they
+have, because a room gives each session one place.
 Each listing returns a lease
 capability that can revoke it. Dropping the capability without revoking leaves
 the listing in place until the directory connection ends.

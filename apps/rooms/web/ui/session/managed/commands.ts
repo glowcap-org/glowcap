@@ -10,6 +10,7 @@ import { type AskedJoin, joinLanded } from "../../admission_feedback.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
+import { sayAlreadyIn } from "./entering.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { type ConversationOpening, gaveUp } from "./openings.ts";
 import type { CommandPowers } from "../../commands.ts";
@@ -18,7 +19,6 @@ import { convCalled, directoryName, roomCalled } from "../../text.ts";
 import { roomBearer } from "../bearer.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
 import { askedRoom, JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
-import { alreadyInRoom } from "../../../../lib/text/attached.ts";
 import {
 	inviteWithoutTheRoom,
 	kickWithoutModerator,
@@ -142,8 +142,7 @@ export function managedCommandPowers(
 				if (held != null) {
 					joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
 					if (keepsPage?.() !== true) await select(held);
-					const key = store.convByPersistId(projection, held)?.key;
-					if (key != null) store.deliver(projection, key, store.sysItem(projection, alreadyInRoom));
+					sayAlreadyIn(projection, held);
 					return null;
 				}
 				const rows = session.current?.intent.directories ?? [];

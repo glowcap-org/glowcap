@@ -99,18 +99,16 @@ export function activeConv(projection: PageProjection): Conv | null {
 }
 
 /** The directory a reader means by "here": the one the open conversation is on,
- * or the first this tab holds while the join card is up. */
-export function directoryHere(conv: Conv | null, dirs: ReadonlyMap<DirId, DirView>): DirView | null {
-	if (conv != null) {
-		const directory = dirs.get(conv.dir);
-		if (directory != null) return directory;
-	}
-	for (const directory of dirs.values()) return directory;
-	return null;
+ * or their home directory when none is open. A tab without a home directory
+ * takes the first it holds. */
+export function directoryHere(conv: Conv | null, s: Readonly<Pick<State, "dirs" | "homeDirectory">>): DirView | null {
+	const open = conv == null ? null : s.dirs.get(conv.dir);
+	const home = s.homeDirectory == null ? null : s.dirs.get(s.homeDirectory);
+	return open ?? home ?? s.dirs.values().next().value ?? null;
 }
 
-export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs">>): DirView | null {
-	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s.dirs);
+export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs" | "homeDirectory">>): DirView | null {
+	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s);
 }
 
 /** Put a conversation into the map, replacing whatever was there.

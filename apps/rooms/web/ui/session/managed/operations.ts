@@ -394,7 +394,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			if (session.linkTells(error)) return;
 			// tolerant: a row that could not be taken back stays with its own
 			// Revoke, and the reason it was not listed is the one to say.
-			await revokePublication(row).catch(() => refreshAfter("peering"));
+			await Promise.allSettled([revokePublication(row).catch(() => refreshAfter("peering"))]);
 			if (roomsErrorIn(error)?.code !== "peer-unreachable") throw error;
 			throw new LocalRefusal("publication-unreached", { cause: error });
 		}
