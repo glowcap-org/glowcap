@@ -149,7 +149,10 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			// The question leaves while the box is on its way to holding it.
 			for (const motion of well.getAnimations()) motion.currentTime = 60;
 			await press(false);
-			await Promise.allSettled(well.getAnimations().map((motion) => motion.finished));
+			// A change that lands on the way starts another move from where this one is.
+			while (well.getAnimations().length > 0) {
+				await Promise.allSettled(well.getAnimations().map((motion) => motion.finished));
+			}
 			const settles = goals.at(-1) === `${well.offsetHeight}px`;
 			const kept = toggle()!.getAttribute("aria-checked") === "true";
 			await press(true);
