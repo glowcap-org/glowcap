@@ -44,6 +44,9 @@ pub const Store = struct {
     /// refused for room. Whoever schedules collection for this store reads
     /// it, whichever attachment made the write.
     refused_for_room: u64 = 0,
+    /// The engine's last answer to a write said the store is near its soft
+    /// limit: a commit reported it, or the write was refused for room.
+    near_full: bool = false,
     /// The collection one attachment scheduled for this store. One does at
     /// a time, because a schedule counts growth and refusals from its own
     /// last cycle.
@@ -403,10 +406,16 @@ pub const Store = struct {
                 self.state_generation +%= 1;
             },
             .unchanged => |err| {
-                if (err == error.StorageCapacity and self.collection_work == null) self.refused_for_room +%= 1;
+                if (err == error.StorageCapacity) {
+                    self.near_full = true;
+                    if (self.collection_work == null) self.refused_for_room +%= 1;
+                }
                 self.discard();
             },
-            .committed => |meta| try self.install(meta),
+            .committed => |committed| {
+                try self.install(committed.metadata);
+                self.near_full = committed.near_full;
+            },
         }
     }
 
@@ -481,6 +490,7 @@ pub const Store = struct {
             .revision = self.metadata.revision,
             .record_bytes = self.metadata.record_bytes,
             .refused_for_room = self.refused_for_room,
+            .near_full = self.near_full,
             .could_orphan = self.could_orphan,
             .running = phase != .idle,
             .traces = phase == .idle or phase == .clearing or self.restart_collection,

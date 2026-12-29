@@ -90,6 +90,13 @@ pub const Account = struct {
         return self.limiter.total();
     }
 
+    /// The store holds enough that one more batch of the size the limits
+    /// keep room for could reach the soft limit. A collection that starts
+    /// here gives room back before an add is refused.
+    pub fn nearFull(self: *const Account) bool {
+        return self.used() >= self.limits.soft -| (self.limits.hard - self.limits.soft);
+    }
+
     /// Change the limits. Limits out of order, or a `removal` below what the
     /// store holds, refuse `error.InvalidLimits` and change nothing.
     pub fn setLimits(self: *Account, limits: Limits) error{InvalidLimits}!void {

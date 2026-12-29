@@ -120,7 +120,7 @@ fn runBatch(store: *core.Store, backend: *loam.Volatile, work: usize, one_row: b
             break :outcome .{ .unchanged = err };
         };
         break :outcome switch (write.commit() catch |err| break :outcome .{ .unchanged = err }) {
-            .committed => .{ .committed = next },
+            .committed => .{ .committed = .{ .metadata = next } },
             .unknown => .unknown,
         };
     };

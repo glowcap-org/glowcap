@@ -61,7 +61,7 @@ pub fn claim(identity: []const u8, mode: core.OpenMode, previous: ?[]const u8) !
 }
 pub fn plan(request: work.Request, evaluation: ?*core.Batch.Evaluation, kv: *Kv) !work.Result {
     return switch (request) {
-        .write => .{ .write = .{ .committed = try evaluation.?.advance(kv) } },
+        .write => .{ .write = .{ .committed = .{ .metadata = try evaluation.?.advance(kv) } } },
         .recover => |batch| .{ .recover = try batch.resolve(try core.backend.metadata(kv)) },
         .lookup => |lookup| .{ .lookup = try lookup.read(kv) },
         .read => |read| .{ .read = try core.backend.readRecord(kv, read) },
@@ -137,7 +137,7 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
             // A recovery plan's result can sit here when the caller names the
             // wrong unit. It is not this write's, and it stays for its own finish.
             0 => switch (owner.store_result orelse return error.WorkerNotRetired) {
-                .committed => |metadata| .{ .committed = metadata },
+                .committed => |metadata| .{ .committed = .{ .metadata = metadata } },
                 .unchanged => return error.StaleCompletion,
             },
             1 => .{ .unchanged = error.WriteNotCommitted },

@@ -132,6 +132,45 @@ test "a write refused for room starts one collection cycle, and no other until a
     try std.testing.expect(owner.hasPendingWork());
 }
 
+test "a store near full collects with no schedule from its embedder, and takes one later" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    const records = @import("../core/fixture.zig");
+    try store.begin();
+    try store.putCopying(records.record(try store.allocateId(), "garbage"), null);
+    _ = try owner.submit();
+    const first = (try owner.nextWrite()).?;
+    var committed = fixture.data.backend.commit(first);
+    try std.testing.expect(!committed.committed.near_full);
+    // The engine says the store is near its soft limit.
+    committed.committed.near_full = true;
+    const objects = committed.committed.metadata.objects;
+    try owner.completeWrite(first.ticket, committed);
+    try std.testing.expect(owner.hasPendingWork());
+    var steps: usize = 0;
+    for (0..64) |_| {
+        try owner.advance();
+        const batch = (try owner.nextWrite()) orelse break;
+        try std.testing.expectEqual(f.hosting.Attachment.own_collection_work, batch.collection.?.work_limit);
+        try owner.completeWrite(batch.ticket, fixture.data.backend.commit(batch));
+        steps += 1;
+    }
+    try std.testing.expect(steps != 0);
+    try std.testing.expect(store.metadata.collection.phase == .idle);
+    try std.testing.expect(store.metadata.objects < objects);
+    try std.testing.expect(!owner.hasPendingWork());
+    // The embedder's schedule replaces the store's own, once.
+    try owner.collectAfter(store.metadata.record_bytes, 1 << 40, 2);
+    try std.testing.expectError(error.Busy, owner.collectAfter(store.metadata.record_bytes, 1 << 40, 2));
+    // A refused write on a store with no schedule starts one too.
+    try owner.collectStop();
+    try refuseWrite(owner, store);
+    try std.testing.expect(owner.hasPendingWork());
+}
+
 test "a write another attachment had refused for room starts the scheduled collection" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});

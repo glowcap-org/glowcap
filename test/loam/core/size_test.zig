@@ -13,6 +13,13 @@ fn holding(bytes: u64) !size.Account {
     return account;
 }
 
+test "a store is near full from one batch's room below its soft limit" {
+    for (0..limits.limit) |kept| {
+        const account = try holding(kept);
+        try std.testing.expectEqual(kept >= limits.soft - (limits.hard - limits.soft), account.nearFull());
+    }
+}
+
 test "every kind of batch is admitted up to its own ceiling and a refusal counts nothing" {
     for (0..limits.removal + 1) |kept| {
         for (0..48) |growth| {

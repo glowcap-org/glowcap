@@ -271,6 +271,7 @@ pub const Attachment = struct {
     pub const resolve = storage.resolve;
     pub const collectAfter = storage.collectAfter;
     pub const collectStop = storage.collectStop;
+    pub const own_collection_work = storage.own_collection_work;
     pub const submit = storage.submit;
 
     /// Work still owned by this attachment, including cold discovery after

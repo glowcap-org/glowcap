@@ -285,7 +285,7 @@ test "loam engine commit handles preserve their terminal outcome" {
 fn completion(pending: *fixture.Engine.WriteTransaction, next: core.Metadata) core.Outcome {
     const state = pending.commit() catch |err| return .{ .unchanged = err };
     return switch (state) {
-        .committed => .{ .committed = next },
+        .committed => .{ .committed = .{ .metadata = next } },
         .unknown => .unknown,
     };
 }

@@ -3,8 +3,11 @@
 //! A cycle is due when the records have grown by `growth` since the last one
 //! finished, and also when a write to the store was refused for room: a full
 //! store cannot grow, and a cycle is how its unreachable records give their
-//! room back. Refusals start at most one cycle, and none while nothing since
-//! the last trace began could have left a record unreachable.
+//! room back. A cycle is due too while the engine says the store is near its
+//! soft limit, so room comes back before a write is refused. Refusals and a
+//! near full store start no cycle while nothing since the last trace began
+//! could have left a record unreachable, so a store full of records in use
+//! traces once and then waits for one to be let go.
 //!
 //! A step refused for room is tried again at once at half the size. The
 //! smallest step waits for a commit, and a step that failed for another cause
@@ -30,6 +33,21 @@ pub const Schedule = struct {
     waits: enum { nothing, commit, write } = .nothing,
     /// The facts the last failed step left.
     failed: struct { revision: u64 = 0, record_bytes: u64 = 0, refused_for_room: u64 = 0 } = .{},
+    /// The store started this schedule for a store near full, and no
+    /// embedder chose its growth or step.
+    own: bool = false,
+
+    /// The schedule a store starts for itself: it counts no growth, so only
+    /// a near full store or a refused write makes a cycle due.
+    pub fn forRoom(work_limit: usize, now: Facts) Schedule {
+        return .{
+            .growth = ~@as(u64, 0),
+            .work = work_limit,
+            .step = work_limit,
+            .finished = .{ .record_bytes = now.record_bytes, .refused_for_room = now.refused_for_room },
+            .own = true,
+        };
+    }
 
     /// What a schedule reads from its store.
     pub const Facts = struct {
@@ -37,6 +55,8 @@ pub const Schedule = struct {
         record_bytes: u64,
         /// Writes other than collection steps that the engine refused for room.
         refused_for_room: u64,
+        /// The engine's last answer said the store is near its soft limit.
+        near_full: bool = false,
         /// Events that could have left a record unreachable.
         could_orphan: u64,
         /// A cycle is under way.
@@ -66,7 +86,7 @@ pub const Schedule = struct {
             .write => if (!committed and now.refused_for_room == self.failed.refused_for_room) return false,
         }
         return now.running or
-            (now.refused_for_room != self.finished.refused_for_room and self.traced != now.could_orphan) or
+            ((now.near_full or now.refused_for_room != self.finished.refused_for_room) and self.traced != now.could_orphan) or
             now.record_bytes -| self.finished.record_bytes >= self.growth;
     }
 

@@ -26,7 +26,7 @@ pub const Worker = struct {
     /// runs in, so each failure is carried by name.
     pub const Carried = union(enum) {
         read: union(enum) { found: @FieldType(core.ReadResult, "found"), missing, failed: CarriedError },
-        write: union(enum) { committed: core.Metadata, unchanged: CarriedError, unknown },
+        write: union(enum) { committed: core.Committed, unchanged: CarriedError, unknown },
         lookup: union(enum) { found: core.ObjectId, missing, failed: CarriedError },
         recover: core.Resolution,
         failed: CarriedError,

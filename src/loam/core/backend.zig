@@ -186,8 +186,9 @@ fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) 
     const applied = try batch.applySized(txn);
     try account.admit(applied.kind, try txn.usedBytes());
     if (applied.kind == .collects and applied.next.collection.phase == .idle) account.endCollection();
+    const near_full = account.nearFull();
     return switch (try txn.commit()) {
-        .committed => .{ .committed = applied.next },
+        .committed => .{ .committed = .{ .metadata = applied.next, .near_full = near_full } },
         .unknown => .unknown,
     };
 }

@@ -147,9 +147,13 @@ pub fn completeWrite(owner: *h.Attachment, ticket: core.Ticket, outcome: core.Ou
         },
         .committed => {
             publication.releaseRetirements(owner, .release_fenced);
+            collectForRoom(owner);
             try finish(owner, null);
         },
-        .unchanged => |err| try finish(owner, err),
+        .unchanged => |err| {
+            collectForRoom(owner);
+            try finish(owner, err);
+        },
     }
 }
 
@@ -231,8 +235,28 @@ pub const Turn = enum { idle, after_write, stopped };
 pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) !void {
     try owner.topLevel();
     const schedule: core.Schedule = try .init(baseline_bytes, growth_bytes, work_limit, owner.store.facts());
-    if (owner.collection != null or owner.store.schedule != null) return error.Busy;
+    if (owner.store.schedule) |held| {
+        if (!held.own) return error.Busy;
+        // The store's own schedule takes the embedder's growth and step,
+        // and the attachment that ran it keeps the turn.
+        owner.store.schedule = schedule;
+        return;
+    }
+    if (owner.collection != null) return error.Busy;
     owner.store.schedule = schedule;
+    owner.collection = .idle;
+}
+
+/// The step of the collection a store starts for itself.
+pub const own_collection_work: usize = 64;
+
+/// A store near full with no collection scheduled starts its own, so its
+/// room comes back with no call from the embedder. The attachment whose
+/// write heard the engine say so takes the turn.
+fn collectForRoom(owner: *h.Attachment) void {
+    const store = owner.store;
+    if (!store.near_full or store.schedule != null or owner.collection != null) return;
+    store.schedule = .forRoom(own_collection_work, store.facts());
     owner.collection = .idle;
 }
 
