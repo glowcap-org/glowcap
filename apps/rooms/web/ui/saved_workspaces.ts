@@ -11,8 +11,9 @@ import * as application from "./application.ts";
 import { useRoomsProjection } from "./hooks.ts";
 import { noteTrouble } from "./store/trouble.ts";
 import { failureView, refusalText, renderFailure, reworded } from "../../lib/text/failure.ts";
-import { deletingWorkspace, savedWorkspaceTitle, type WorkspaceDataGap } from "../../lib/text/session.ts";
-import { forgetWorkspaceMarks, markWorkspaceDeletion, workspaceMarks } from "./workspace_choice.ts";
+import { deletingWorkspace, type WorkspaceDataGap } from "../../lib/text/saved_workspaces.ts";
+import { savedWorkspaceTitle } from "../../lib/text/session.ts";
+import { forgetWorkspaceMarks, markWorkspaceDeletion, workspaceMarks } from "./workspace_marks.ts";
 
 export interface WorkspaceInventory {
 	readonly ready: boolean;

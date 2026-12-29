@@ -136,7 +136,10 @@ Deno.test("an empty address means home, and a different served directory is offe
 	assert(held.served?.id === served, "the served directory was not offered beside home");
 	assert(joining.thisDirectoryAddress(served, held, served) === served, "the served address collapsed into home's");
 	const same = joining.directoryDestinationContext({ id: home, address: home }, home, resolve);
-	assert(same.served == null, "home was offered twice");
+	assert(
+		same.defaultDirectory?.id === home && same.served?.id === home,
+		"a home this server hosts was not known as its own",
+	);
 	const fresh = joining.directoryDestinationContext(null, served, resolve);
 	assert(fresh.defaultDirectory?.id === served, "a session with no home did not default to the served directory");
 });
@@ -157,8 +160,8 @@ Deno.test("a missing person has left only once their directory's whole list says
 	assert(reads() === "unknown", "a list not read yet said somebody had left");
 	list([{ name: "alice", registrationId: alice }, { name: "me", registrationId: me }]);
 	assert(reads() === "here", "somebody listed was not here");
-	dirs.patchDir(projection, home, { session: "disconnected" });
-	assert(reads() === "unknown", "a cached registration offered a reconnect while the directory was offline");
+	dirs.patchDir(projection, home, { session: "reconnecting" });
+	assert(reads() === "here", "a directory that dropped took everybody it listed with it");
 	dirs.patchDir(projection, home, { session: "connected" });
 	list([{ name: "me", registrationId: me }], 1);
 	assert(reads() === "unknown", "a list that left rows out said somebody had left");

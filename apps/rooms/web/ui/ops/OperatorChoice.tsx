@@ -10,6 +10,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import {
 	operatorChoiceAll,
 	operatorChoiceClear,
+	operatorChoiceDropped,
 	operatorChoiceLoading,
 	operatorChoiceMembers,
 	operatorChoiceRest,
@@ -34,7 +35,6 @@ import type { RoomsOperatorState } from "./capabilities.ts";
 import { useHeldBar } from "./held_bar.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {
-	choiceAct,
 	type ChoiceCategory,
 	filterAnswers,
 	filterBy,
@@ -137,9 +137,6 @@ export function useOperatorChoice(state: RoomsOperatorState) {
 	const filter = narrowing.asked?.filter ?? state.filter;
 	useEffect(() => rest.stop, [state.search, filter]);
 
-	const refusal = (category: ChoiceCategory) =>
-		unread?.category === category && unread.state === state ? unread : null;
-
 	/** Whether `category` ticks its rows at all. One row has its own act, unless
 	 * it is what is left of rows that were ticked together. */
 	const offered = (category: ChoiceCategory) =>
@@ -167,13 +164,8 @@ export function useOperatorChoice(state: RoomsOperatorState) {
 		/** Whether rows are ticked or about to be, which holds every row in its place. */
 		holding: rest.asked != null || Object.values(chosen).some((rows) => rows.length > 0),
 		reading: rest.asked,
-		/** Why `category` could not be read as asked. */
-		unread: (category: ChoiceCategory) => refusal(category)?.why ?? "",
-		/** Why `category` could not be narrowed as asked. */
-		unnarrowed(category: ChoiceCategory) {
-			const last = refusal(category);
-			return last?.narrowed ? last.why : "";
-		},
+		/** Why `category` could not be read or narrowed as asked. */
+		unread: (category: ChoiceCategory) => unread?.category === category && unread.state === state ? unread : null,
 		/** Tick every row `category` holds, the ones not read yet included. */
 		all(category: ChoiceCategory) {
 			setUnread(null);
@@ -235,7 +227,8 @@ export function OperatorChoiceBar(
 	const count = chosen.length;
 	const every = choice.every(category);
 	// A press ticks the rest. When the rest was refused, the next one clears.
-	const clears = every || count > 0 && choice.unread(category) !== "" && choice.unnarrowed(category) === "";
+	const last = choice.unread(category);
+	const clears = every || count > 0 && last?.narrowed === false;
 	const { selection, search, filter } = state;
 	const loading = choice.reading === category;
 
@@ -256,8 +249,8 @@ export function OperatorChoiceBar(
 	// read again do not take it away.
 	useEffect(() => setQuestion(null), [asked, scopeReady]);
 	useEffect(put, [search, filter]);
-	const again = useReading<true>((_, why) => {
-		setUnread(why);
+	const again = useReading<number>((before, why) => {
+		setUnread(why || (count < before ? operatorChoiceDropped : ""));
 		if (why === "" && scopeReady && count > 0) setQuestion({ asked, rows: chosen });
 	});
 	const rereading = again.asked != null;
@@ -273,7 +266,7 @@ export function OperatorChoiceBar(
 
 	const narrowing = choice.narrowing(category);
 	const locked = activity.sweeping || !scopeReady || narrowing;
-	const refused = choice.unread(category) || unread;
+	const refused = last?.why || unread;
 	// The answer to a run stands where the run did, so its reader is not moved
 	// back to the head of the list to hear it.
 	const [left, setLeft] = useState(false);
@@ -349,7 +342,7 @@ export function OperatorChoiceBar(
 										onClick={() => {
 											put();
 											void again.read(
-												true,
+												count,
 												() => session.searchOperator(selection),
 											);
 										}}
@@ -377,8 +370,13 @@ export function OperatorChoiceBar(
 					waiting={activity.reading}
 					onKeep={() => setQuestion(null)}
 					onCommit={() => {
-						setQuestion(null);
-						const plan = planChoice(session.operatorReach, category, state, question.rows.map(choiceAct));
+						put();
+						const plan = planChoice(
+							session.operatorReach,
+							category,
+							state,
+							question.rows.map(({ args }) => args),
+						);
 						if (typeof plan === "string") run.refuse(plan);
 						else run.start(plan, count);
 					}}

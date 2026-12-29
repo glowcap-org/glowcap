@@ -21,8 +21,8 @@ import { Said } from "../Said.tsx";
 import { ErrorDetail } from "./ErrorDetail.tsx";
 import { actionRefusal } from "../async_action.ts";
 import { linkNeedsServer } from "../application.ts";
+import { separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
 import {
-	separateWorkspace,
 	sessionAdvanced,
 	sessionChangeLabel,
 	sessionConfirmKeep,

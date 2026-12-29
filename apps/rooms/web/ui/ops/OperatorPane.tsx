@@ -21,7 +21,7 @@ import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
 import { arriving, loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { OpsLoading } from "../Loading.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 import { Section } from "./Section.tsx";
 import { TroubleList } from "./TroubleList.tsx";
 import { DeploymentDoor } from "./DeploymentDoor.tsx";
@@ -77,7 +77,7 @@ export function OperatorPane(
 			// The card names the page that broke, so one over Deployment does not
 			// stay when the reader goes back to the lists.
 			<ErrorBoundary part={opsPanePart(DEPLOYMENT_PAGE.label)}>
-				<Suspense fallback={<OpsLoading what={wait} />}>
+				<Suspense fallback={<LoadingSurface what={wait} layout="pane" />}>
 					<Deployment key={reads} link={reads} selection={operatorHeld ? selection : null} />
 				</Suspense>
 			</ErrorBoundary>
@@ -94,8 +94,8 @@ export function OperatorPane(
 				</DirectoryHead>
 				<DeploymentDoor key={reads} cap={cap} link={reads} />
 				<ErrorBoundary part={operatorHeld ? opsOperatorPane : opsInspectPane}>
-					<Suspense fallback={<OpsLoading what={wait} />}>
-						{!answered && !refused && <OpsLoading what={wait} />}
+					<Suspense fallback={<LoadingSurface what={wait} layout="pane" />}>
+						{!answered && !refused && <LoadingSurface what={wait} layout="pane" />}
 						{operatorHeld && operator !== null && (
 							<OperatorBody
 								key={operator.selection}

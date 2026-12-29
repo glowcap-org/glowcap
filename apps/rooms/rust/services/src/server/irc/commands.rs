@@ -340,7 +340,9 @@ pub(super) async fn part(
 		.map_err(RetireError::Failed)?;
 	// The lease is gone even if releasing its durable links failed.
 	network.feed.changed();
-	cleanup.map_err(RetireError::Unfinished)?;
+	cleanup.map_err(|reason| {
+		RetireError::Unfinished(format!("the links of the IRC room could not be released: {reason}"))
+	})?;
 	Ok(name)
 }
 fn retire(shared: &Shared, key: &str) -> Result<(), String> {

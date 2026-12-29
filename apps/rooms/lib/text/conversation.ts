@@ -52,10 +52,7 @@ export function conversationClosedDirect(nick: string): string {
 	return `The connection to ${nick} ended. Saved messages and your draft remain here. Reconnect checks that the name still belongs to the same person.`;
 }
 
-export const directReconnect = "Reconnect";
 export const directReconnectPart = "reconnect";
-export const directReconnecting = "Reconnecting…";
-export const directPeerUnavailable = "The same person isn’t connected here. You can still read saved messages.";
 export const directNoRegistration = "This conversation has no directory entry to reconnect to.";
 export const directDirectoryUnavailable = "The directory for this conversation is no longer held.";
 

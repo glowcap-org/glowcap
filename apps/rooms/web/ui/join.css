@@ -105,6 +105,11 @@
 :is(.join, .modal-card)[data-dir] {
 	--card-stripe-to: var(--dir-mark, var(--teal));
 }
+/* A join card aimed at no directory has no color to show. */
+.join:not([data-dir])::before {
+	--stripe-start: var(--rule);
+	--stripe-end: var(--rule);
+}
 .join-body {
 	flex: none;
 	display: flex;

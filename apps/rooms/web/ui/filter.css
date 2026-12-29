@@ -139,6 +139,17 @@
 	border-radius: var(--radius-well);
 	padding: 8px;
 	box-shadow: var(--shadow);
+	max-height: calc(var(--anchor-space) - 14px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.filter-panel > * {
+	flex: none;
+}
+/* A heading low in the window has its room above it. */
+.menu-layer[data-room-above] .filter-panel {
+	top: auto;
+	bottom: calc(100% + 2px);
 }
 /* A finger takes a taller row than a pointer. */
 @media (hover: none) {

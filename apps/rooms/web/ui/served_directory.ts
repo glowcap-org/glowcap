@@ -25,13 +25,14 @@ export async function showServedDirectory(page: RoomsPage): Promise<string | nul
 	return page.projection.get().server?.directory ?? null;
 }
 
-/** Name the served directory, unless the page has it. It is read as the page
- * opens, once a server that was not answering then is reached, and when a
- * reader asks again, so a blank address finds it without a reload. */
+/** Name the served directory. It is read as the page opens, once a server that
+ * was not answering is reached, and when a reader asks again, so a blank
+ * address finds it without a reload. A server reset while the page was open
+ * comes back with another. */
 export async function readServedDirectory(projection: PageProjection): Promise<void> {
 	const held = projection.get().server;
-	if (held == null || held.directory != null) return;
-	let directory: string | null = null;
+	if (held == null) return;
+	let directory = held.directory;
 	let directoryRead: "answered" | "failed" = "failed";
 	try {
 		const reply = await locateRoomsServer(held.base);
@@ -39,8 +40,9 @@ export async function readServedDirectory(projection: PageProjection): Promise<v
 		if (reply.kind === "answers" || reply.kind === "elsewhere") directoryRead = "answered";
 	} finally {
 		const now = projection.get().server;
-		// Another read may have answered while this one waited.
-		if (now?.base === held.base && now.directory == null) {
+		if (now?.base === held.base) {
+			// Another read may have answered while this one failed.
+			if (directoryRead === "failed") directory = now.directory;
 			projection.set({ server: { ...now, directory, directoryRead } });
 		}
 	}
@@ -58,7 +60,9 @@ export async function startLocalRooms(
 	const server = page.projection.get().server;
 	let locator: string | null = null;
 	try {
-		locator = await managed.application.startRooms(membershipStatus(page.projection, report));
+		locator = await managed.application.startRooms(
+			membershipStatus(page.projection, report, (id, error) => managed.actions.registrationReported(id, error)),
+		);
 	} catch (error) {
 		// Relay-only messages keep this browser's address off WebRTC, so a page
 		// with no Rooms server has no address to give. That is the page's state,
@@ -77,10 +81,10 @@ export async function startLocalRooms(
 		if (reason != null) report(managedText.roomsServer, reason);
 		page.projection.set({ relay: reason == null ? "reached" : { away: reason } });
 		if (reason == null) {
-			// Let front discovery finish before retrying a missing locator.
-			void discovery.then(() => readServedDirectory(page.projection)).catch((error) =>
-				report(managedText.roomsServer, error)
-			);
+			// Let front discovery finish before asking again.
+			void discovery.then(async (directory) => {
+				if (directory == null || relayAway(was)) await readServedDirectory(page.projection);
+			}).catch((error) => report(managedText.roomsServer, error));
 		}
 	});
 	return locator;

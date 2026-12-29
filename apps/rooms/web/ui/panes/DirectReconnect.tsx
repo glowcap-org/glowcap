@@ -8,22 +8,31 @@ import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { TextLine } from "../TextLine.tsx";
-import { directPeerUnavailable, directReconnect, directReconnecting } from "../../../lib/text/conversation.ts";
+import {
+	directDirectoryAway,
+	directPeerUnavailable,
+	directReconnect,
+	directReconnecting,
+} from "../../../lib/text/direct_reconnect.ts";
 import type { DirectAttempt } from "./DirectReconnectPlaces.tsx";
 import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
 import { failureSaid, failureSummary } from "../../../lib/text/failure.ts";
 
-/** Whether `conv`'s line can be reconnected, and whether the reader may
- * press: a closed line whose same registration is reachable, or an opening
- * whose outcome is unknown, which the session retries as it stands. */
-function useOffer(conv: DmConv): { available: boolean; offered: boolean; permitted: boolean } {
+/** Whether the press is offered, whether the reader may press at all, and why
+ * `conv`'s line cannot be reconnected now. It can when it is closed and its
+ * directory is connected and lists the same registration, or when its opening
+ * has an unknown outcome, which the session retries as it stands. A press under
+ * way stays, since it waits for the directory. */
+function useOffer(conv: DmConv, busy: boolean): { offered: boolean; permitted: boolean; unavailable: string } {
 	const permitted = useSessionPermission("interactWorkspace");
 	const here = useRoomsState((state) =>
 		directPeer(state.dirs.get(conv.dir), conv.id, conv.peerRegistrationId) === "here"
 	);
-	const available = conv.openingUncertain === true || here;
-	const shown = conv.line === "closed" || conv.openingUncertain === true;
-	return { available, offered: shown && available && permitted, permitted };
+	const away = useRoomsState((state) => state.dirs.get(conv.dir)?.session !== "connected");
+	const uncertain = conv.openingUncertain === true;
+	const unavailable = uncertain || busy ? "" : away ? directDirectoryAway : here ? "" : directPeerUnavailable;
+	const shown = conv.line === "closed" || uncertain;
+	return { offered: shown && unavailable === "" && permitted, permitted, unavailable };
 }
 
 /** The press itself, drawn the same in both places. */
@@ -49,7 +58,7 @@ function Press({ id, attempt }: { id: string; attempt: DirectAttempt }) {
 export function DirectReconnectView(
 	{ conv, attempt, send }: { conv: DmConv; attempt: DirectAttempt; send?: ReactNode },
 ) {
-	const { available, offered, permitted } = useOffer(conv);
+	const { offered, permitted, unavailable } = useOffer(conv, attempt.busy);
 	if (send !== undefined) return offered ? <Press id="dmReconnectSend" attempt={attempt} /> : send;
 	if (conv.line !== "closed" && conv.openingUncertain !== true) return null;
 	return (
@@ -62,7 +71,7 @@ export function DirectReconnectView(
 			)}
 			{offered
 				? <Press id="dmReconnect" attempt={attempt} />
-				: !available && <TextLine reveal>{directPeerUnavailable}</TextLine>}
+				: unavailable !== "" && <TextLine reveal>{unavailable}</TextLine>}
 			{attempt.why !== "" && <Said kind="failure">{attempt.why}</Said>}
 		</div>
 	);

@@ -6,8 +6,7 @@ export const TERMINAL_RUNNING_BRIEF =
 export const TERMINAL_RUNNING_WHOLE =
 	'{"title":"tests","command":"cargo test --workspace","size":{"columns":80,"rows":24},"status":"running","control":{"word":"operate","reference":1},"output":{"kept":{"gone":0,"bytes":"ICAgQ29tcGlsaW5nIHJvb21zIHYwLjEuMTANCiAgICBGaW5pc2hlZCBgdGVzdGAgcHJvZmlsZSBpbiA0LjJzDQogICAgIFJ1bm5pbmcgdW5pdHRlc3RzIHNyYy9saWIucnMNCg0KcnVubmluZyAzIHRlc3RzDQp0ZXN0IGFfbGluZV9yZWFkc19iYWNrIC4uLiAbWzMybW9rG1swbQ0KdGVzdCBhX2NvbW1hbmRfa2VlcHNfaXRzX3BsYWNlIC4uLiAbWzMybW9rG1swbQ0KdGVzdCBhX2NvbW1hbmRfb3V0bGl2ZXNfaXRzX3R1cm4gLi4uIBtbMTszMW1GQUlMRUQbWzBtDQoNCnRlc3QgcmVzdWx0OiAbWzMxbUZBSUxFRBtbMG0uIDIgcGFzc2VkOyAxIGZhaWxlZDsgZmluaXNoZWQgaW4gG1sybTAuNDFzG1swbQ0K"}}}';
 /** The same command at whole depth under an outline share, which shows none of its output. */
-export const TERMINAL_OUTLINE_WHOLE =
-	'{"title":"tests","command":"cargo test --workspace","size":{"columns":80,"rows":24},"status":"running","control":{"word":"operate","reference":1},"output":"withheld"}';
+export const TERMINAL_OUTLINE_WHOLE = TERMINAL_RUNNING_BRIEF;
 /** A command that exited with 0. */
 export const TERMINAL_EXITED_BRIEF =
 	'{"title":"tests","command":"cargo test --workspace","size":{"columns":80,"rows":24},"status":{"exited":0},"control":null,"output":"withheld"}';

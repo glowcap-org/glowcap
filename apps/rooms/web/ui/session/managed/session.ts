@@ -343,10 +343,12 @@ export class ManagedRoomsSession {
 	async candidateNow(): Promise<WorkspaceSnapshot> {
 		return structuredClone(await this.readNow());
 	}
-	/** Acquisition establishes custody. Registration establishes the chosen name.
-	 * Wait on the existing observation owner, retaining the exact original choice. */
-	directoryRegistered(original: DirectoryIntent, signal?: AbortSignal): Promise<void> {
-		return this.whenReady(directoryRegistration(original), "registration-unfinished", signal);
+	/** Wait until `original` registers the exact nickname chosen, or fails to.
+	 * One that already failed is asked for again now. */
+	async directoryRegistered(original: DirectoryIntent, signal?: AbortSignal): Promise<void> {
+		const failure = () => this.actions.registrationFailure(original.id);
+		if (failure() != null && !signal?.aborted) await this.actions.retryMembership(original.id);
+		await this.whenReady(directoryRegistration(original, failure), "registration-unfinished", signal);
 	}
 	/** Observe the existing subscription until the original selection is usable. */
 	async whenReady(

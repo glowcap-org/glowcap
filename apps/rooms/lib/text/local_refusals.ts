@@ -204,7 +204,7 @@ export const LOCAL_REFUSALS = {
 		retry: "never",
 	},
 	"registration-unfinished": {
-		summary: `Registering in this directory didn’t finish. Pick it up from ${sessionChangesName}.`,
+		summary: "This directory didn’t answer in time. Rooms keeps trying, so try again once it is connected.",
 		retry: "after-state-change",
 	},
 	"several-saved": {

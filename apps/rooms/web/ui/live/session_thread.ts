@@ -5,9 +5,9 @@ import { useMemo, useRef, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript, type Transcript } from "../../../lib/live/transcript.ts";
-import { useFollowedBy } from "../hooks.ts";
-import { copyOf, type DisplayStamp, type Followed, type Wanted } from "../session/managed/following.ts";
-import { useManagedSessionOrNull } from "../session/managed/context.tsx";
+import type { DisplayStamp, Followed, Wanted } from "../session/managed/following.ts";
+import { useFollowed } from "../session/managed/context.tsx";
+import { copyOf } from "./followed.ts";
 import { sameName } from "../../../lib/limits.ts";
 import type { PageProjection } from "../store/projection.ts";
 
@@ -18,14 +18,8 @@ export function stateOf(followed: Followed | null): string | null {
 	return copyOf(followed)?.state ?? null;
 }
 
-/** `wanted`, followed through the managed workspace when the page has one. */
-export function useFollowing(wanted: Wanted | null): Followed | null {
-	const managed = useManagedSessionOrNull();
-	return useFollowedBy(managed == null ? null : managed.following, wanted);
-}
-
 export function useCopy(wanted: Wanted | null): string | null {
-	return stateOf(useFollowing(wanted));
+	return stateOf(useFollowed(wanted));
 }
 
 /** A session as a turn names it: the turn's link and the number it links the session by. */
@@ -84,7 +78,7 @@ export function useThread(
 	const wanted = useMemo(() => link == null ? null : sessionWanted(link, null).turn, [link]);
 	// The turn's own copy, never one kept from an earlier turn, since the
 	// number a copy links its session by is only a way through that copy.
-	const followed = useFollowing(wanted);
+	const followed = useFollowed(wanted);
 	const turnPending = wanted != null &&
 		(followed == null || followed.phase === "asking" ||
 			(followed.phase === "stopped" && followed.stopped === "opening"));
@@ -113,7 +107,7 @@ export function useThread(
 		at?.link,
 		at?.reference,
 	]);
-	const threadFollow = useFollowing(session);
+	const threadFollow = useFollowed(session);
 	const threadState = stateOf(threadFollow);
 	const turnCalls = followed?.phase === "following" && followed.calls;
 	return {

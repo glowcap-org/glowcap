@@ -8,6 +8,7 @@ import { ROOM_SENDER } from "../../../../lib/protocol_data.ts";
 import { placed } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
+import { directoryId } from "../../application.ts";
 import { type DirId, dirId, type DirView } from "../../directory.ts";
 import { isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../application_data.ts";
@@ -232,6 +233,7 @@ export class ManagedProjection {
 			if (directories.has(id)) continue;
 			store.forgetDir(projection, id);
 			dropRefusedJoins(projection, id);
+			store.forgetAddress(projection, (address) => directoryId(address) === id);
 		}
 		const homeDirectory = intent.directories.find((row) => row.home)?.id ?? null;
 		if (projection.get().homeDirectory !== homeDirectory) {

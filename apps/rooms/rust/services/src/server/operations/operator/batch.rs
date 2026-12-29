@@ -5,6 +5,8 @@ use glowcap::Argument;
 use rooms_application::server::operations::operator::{inventory::Act, page, read_retire, verbs};
 use std::{future::Future, pin::Pin};
 
+type Retiring = Pin<Box<dyn Future<Output = Result<(), RetireError>>>>;
+
 pub(super) struct Notices(Shared);
 impl Notices {
 	pub(super) fn hold(shared: &Shared) -> Self {
@@ -35,15 +37,15 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 			)
 			.0;
 			let only_empty = ask.filter.only_empty(ask.category);
-			let pending: Vec<acts::Pending> = selected
+			let pending: Vec<Retiring> = selected
 				.into_iter()
 				.map(|act| match act {
 					// A bridge is parted in its turn, and somebody can join it first.
-					Act::RemoveIrc(id) => {
-						let removal = removing(&shared, &store, caller, id, only_empty);
-						Box::pin(async move { Ok(removal.await?) })
+					Act::RemoveIrc(id) => removing(&shared, &store, caller, id, only_empty),
+					act => {
+						let work = acts::prepare(&shared, &store, caller, act);
+						Box::pin(async move { work.await.map_err(RetireError::Refused) })
 					}
-					act => acts::prepare(&shared, &store, caller, act),
 				})
 				.collect();
 			let mut retired = 0;
@@ -51,7 +53,11 @@ pub(super) fn retire_matching(shared: &Shared, caller: u64, values: &[Value<'_>]
 			for work in pending {
 				match work.await {
 					Ok(()) => retired += 1,
-					Err(reason) if refused.is_empty() => refused = reason,
+					Err(RetireError::Unfinished(reason)) => {
+						retired += 1;
+						refused = reason;
+					}
+					Err(reason) if refused.is_empty() => refused = reason.into(),
 					Err(_) => {}
 				}
 			}
@@ -96,13 +102,7 @@ pub(super) fn remove_room(shared: &Shared, caller: u64, id: String) -> Result<Ar
 
 /// Remove the room `id` names. With `only_empty`, one somebody is in by then
 /// is refused and stays.
-pub(super) fn removing(
-	shared: &Shared,
-	store: &Store,
-	caller: u64,
-	id: String,
-	only_empty: bool,
-) -> Pin<Box<dyn Future<Output = Result<(), RetireError>>>> {
+pub(super) fn removing(shared: &Shared, store: &Store, caller: u64, id: String, only_empty: bool) -> Retiring {
 	let state = shared.borrow();
 	if irc::operator::contains(&state, &id) {
 		let (shared, store) = (shared.clone(), store.clone());

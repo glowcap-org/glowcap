@@ -347,10 +347,20 @@ async fn operator() {
 			.await
 			.contains("new link")
 	);
-	session
-		.send(&op, "revokeRoomLink", &by_version(text(link, 3)))
-		.await
-		.unwrap();
+	// Two operators revoke it at once. The one that waited finds it gone, which
+	// is what it asked for, and does not stop there as if the save had failed.
+	let revoke = by_version(text(link, 3));
+	let ticked = [
+		"links".into(),
+		format!(r#"[["{}","{}"]]"#, text(link, 0), text(link, 3)).into(),
+	];
+	let (first, second_ask) = tokio::join!(
+		session.send(&op, "revokeRoomLink", &revoke),
+		session.send(&op, "operatorRetireChosen", &ticked)
+	);
+	first.unwrap();
+	let answer = cells(&second_ask.unwrap());
+	assert_eq!((int(&answer, 0), int(&answer, 1), text(&answer, 2)), (1, 0, ""));
 	let (_, pages) = whole(&session.send(&op, "operatorSnapshot", &[]).await.unwrap());
 	assert_eq!(pages["links"].2, 0);
 	let standing = pages["stewardships"]

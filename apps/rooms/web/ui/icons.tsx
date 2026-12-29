@@ -12,7 +12,7 @@
 import { Mark } from "./Mark.tsx";
 import { brandName, brandRooms } from "../../lib/text/page.ts";
 
-const paths = {
+export const paths = {
 	moon: <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z" />,
 	sun: (
 		<>
@@ -273,13 +273,6 @@ const paths = {
  * screen a person lands on; `mark-line` is the still line drawing, for a
  * control, where the mark is one glyph among others and should read as one. */
 export type IconName = keyof typeof paths | "mark" | "mark-line";
-
-/** Every glyph, in definition order, including both readings of the mark. */
-export const iconNames: readonly IconName[] = [
-	...(Object.keys(paths) as (keyof typeof paths)[]),
-	"mark",
-	"mark-line",
-];
 
 /** The logotype lockup, "glowcap" beside its small-caps rooms, as one
  * component so every home shares one structure. Every metric lives on the

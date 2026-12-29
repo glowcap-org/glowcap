@@ -70,8 +70,16 @@ export function joinAddressHintFor(home: string | null, served: boolean):
 		end: `${home == null ? "" : `, ${home}`}. To reach another server’s rooms, paste its address or a room link.`,
 	};
 }
-/** Offered while connecting a directory to a session with no home directory. */
+/** Offered while connecting a directory to a session whose home directory is
+ * missing or disconnected. */
 export const joinMakeHome = "Make this my home directory";
+/** Leads a blank address's hint while the home directory is disconnected. The
+ * link after it aims the card at the directory this server hosts, or opens the
+ * setting that chooses home when this server has no other to offer or is away
+ * itself. */
+export const joinHomeAway = "Your home directory isn’t connected.";
+export const joinUseServer = "Use this server’s directory";
+export const joinChangeHome = "Change it in Settings";
 /** When a link is already in the field there is nothing to choose, so the
  * label says what is there. */
 export const joinLinkLabel = "Room link";

@@ -68,13 +68,6 @@ export function serverOffer(
 	return { base: read.base !== chosen ? read.base : null, unreadable: null, rest };
 }
 
-/** A server named the way a person typed it: its host, and its path when it
- * lives below the root. */
-export function serverName(base: string): string {
-	const url = new URL(base);
-	return url.pathname === "/" ? url.host : url.host + url.pathname.replace(/\/$/, "");
-}
-
 /** A Rooms server as a page base, and whether this device chose it. */
 export interface ServerInUse {
 	base: string;

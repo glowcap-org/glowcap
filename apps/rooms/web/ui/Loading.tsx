@@ -92,12 +92,6 @@ export function LoadingSurface({ what, layout, now = false }: {
 	);
 }
 
-/** An operations pane whose first answer has not arrived, or whose chunk is
- * still on the way. Same shape either way. */
-export function OpsLoading({ what }: { what: string }) {
-	return <LoadingSurface what={what} layout="pane" />;
-}
-
 /** The placeholder and the result occupy the same slot. Each paints its own
  * arrival, including the result when a lazy chunk is already warm. */
 export function DeferredSurface({ what, layout, now, waiting = false, children }: {

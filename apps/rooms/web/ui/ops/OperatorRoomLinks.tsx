@@ -7,7 +7,7 @@
 // manager link and only the bridge removes it, so its manager well says why
 // and it has no Forget well.
 
-import { Fragment, useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import type { StewardshipView } from "./capabilities.ts";
 import {
 	operatorBridgedManagerHint,
@@ -44,7 +44,18 @@ import { Submodal } from "../Submodal.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { choiceAct, listRow } from "./operator_choice.ts";
+import { listRow } from "./operator_choice.ts";
+
+/** One part of the card, titled over its own well. */
+function Part({ kind, title, children }: { kind: string; title: string; children: ReactNode }) {
+	const id = `operatorRoomLinks-${kind}`;
+	return (
+		<>
+			<SectionTitle id={id}>{title}</SectionTitle>
+			<div className="group well" role="group" aria-labelledby={id} data-part={kind}>{children}</div>
+		</>
+	);
+}
 
 export function OperatorRoomLinksCard(
 	{ row, open, onClose, acts }: {
@@ -56,12 +67,8 @@ export function OperatorRoomLinksCard(
 ) {
 	const session = useRoomsSession();
 	const title = operatorRoomNamed(row.label, row.name);
-	// Keep bearer material out of the DOM keys. The version dismisses a
-	// stale question, and the publication token binds the send to its link.
-	const keyFor = (part: string) => [part, row.version, row.name].join(":");
-	const removal = choiceAct(listRow("stewardships", row));
-	const forgetKey = "forget:" + JSON.stringify(removal);
-	const keys = [keyFor("manager"), keyFor("moderator"), forgetKey];
+	const keyOf = (kind: string) => `${kind}:${row.name}`;
+	const forgetKey = keyOf("forget");
 	const parts = [
 		{
 			kind: "manager",
@@ -92,7 +99,7 @@ export function OperatorRoomLinksCard(
 	// the card ends it, whether its reader closed it or its room left the
 	// list. An act still running then answers as a notice.
 	useEffect(() => {
-		if (!open) acts.dismiss(keys);
+		if (!open) acts.dismiss(["manager", "moderator", "forget"].map(keyOf));
 	}, [open]);
 	// An issued link takes the place of the button that asked for it.
 	const kept = useFocusHeir((kind: string) =>
@@ -109,70 +116,63 @@ export function OperatorRoomLinksCard(
 			<p className="lead guidance">{operatorRoomLinksLead}</p>
 			{parts.map((part) => {
 				const { kind, link } = part;
-				const key = keyFor(kind);
-				const titleId = `operatorRoomLinks-${kind}`;
+				const key = keyOf(kind);
 				return (
-					<Fragment key={kind}>
-						<SectionTitle id={titleId}>{part.title}</SectionTitle>
-						<div className="group well" role="group" aria-labelledby={titleId} data-part={kind}>
-							{kind === "manager" && row.bridged
-								? <p className="hint guidance">{operatorBridgedManagerHint}</p>
-								: link !== null
-								? (
-									<>
-										<CopyField text={link} label={part.copy} />
-										<p className="hint guidance">{part.held}</p>
-										<div className="actions">{acts.asker(key, operatorRevokeAsk)}</div>
-										{acts.confirm(key, {
-											say: part.effect,
-											label: part.revoke,
-											request: () =>
-												session.revokeRoomAuthority(
-													kind === "manager" ? "manager" : "steward",
-													roomAuthorityToken(link),
-												),
-											about: title,
-										})}
-									</>
-								)
-								: (
-									<>
-										<p className="hint guidance">{part.none}</p>
-										<div className="actions" {...kept.from(kind)}>
-											<Button
-												busy={acts.busy(key)}
-												disabled={acts.locked}
-												onClick={() => acts.run(key, part.give, part.issue, title)}
-											>
-												{acts.busy(key) ? operatorIssuing : part.issue}
-											</Button>
-										</div>
-										{acts.refusal(key)}
-									</>
-								)}
-						</div>
-					</Fragment>
+					<Part key={kind} kind={kind} title={part.title}>
+						{kind === "manager" && row.bridged
+							? <p className="hint guidance">{operatorBridgedManagerHint}</p>
+							: link !== null
+							? (
+								<>
+									<CopyField text={link} label={part.copy} />
+									<p className="hint guidance">{part.held}</p>
+									<div className="actions">{acts.asker(key, operatorRevokeAsk)}</div>
+									{acts.confirm(key, {
+										say: part.effect,
+										label: part.revoke,
+										request: () =>
+											session.revokeRoomAuthority(
+												kind === "manager" ? "manager" : "steward",
+												roomAuthorityToken(link),
+											),
+										about: title,
+									})}
+								</>
+							)
+							: (
+								<>
+									<p className="hint guidance">{part.none}</p>
+									<div className="actions" {...kept.from(kind)}>
+										<Button
+											busy={acts.busy(key)}
+											disabled={acts.locked}
+											onClick={() =>
+												acts.run(key, {
+													request: part.give,
+													label: part.issue,
+													about: title,
+												})}
+										>
+											{acts.busy(key) ? operatorIssuing : part.issue}
+										</Button>
+									</div>
+									{acts.refusal(key)}
+								</>
+							)}
+					</Part>
 				);
 			})}
 			{!row.bridged && (
-				<>
-					<SectionTitle id="operatorRoomLinks-forget">{operatorForgetRoomTitle}</SectionTitle>
-					<div
-						className="group well"
-						role="group"
-						aria-labelledby="operatorRoomLinks-forget"
-						data-part="forget"
-					>
-						<p className="hint guidance">{operatorForgetRoomHint}</p>
-						<div className="actions">{acts.asker(forgetKey, operatorForgetRoomAsk)}</div>
-						{acts.confirm(forgetKey, {
-							say: operatorForgetRoomEffect,
-							label: operatorForgetRoom,
-							request: () => session.retireOperatorRoom("stewardships", removal),
-							about: title,
-						})}
-					</div>
-				</>
+				<Part kind="forget" title={operatorForgetRoomTitle}>
+					<p className="hint guidance">{operatorForgetRoomHint}</p>
+					<div className="actions">{acts.asker(forgetKey, operatorForgetRoomAsk)}</div>
+					{acts.confirm(forgetKey, {
+						say: operatorForgetRoomEffect,
+						label: operatorForgetRoom,
+						request: () => session.retireOperatorRoom("stewardships", listRow("stewardships", row).args),
+						about: title,
+					})}
+				</Part>
 			)}
 		</Submodal>
 	);

@@ -38,6 +38,7 @@ import {
 } from "../../../../lib/text/failure.ts";
 import { localNetworkBlock } from "../../local_network.ts";
 import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
+import { SESSION_RESTORATION_FAILED } from "../../../../lib/failure_data.ts";
 import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
 	type AskedRoom,
@@ -92,7 +93,7 @@ const serverNeedOf = (view: FailureView): string => view.detail === serverNeedHo
 async function registeredAfter(
 	after: Pick<ManagedRoomsSession, "current" | "directoryRegistered">,
 	id: DirId,
-	signal?: AbortSignal,
+	signal: AbortSignal | undefined,
 ): Promise<void> {
 	const selected = after.current?.intent.directories.find((row) => row.id === id);
 	if (signal?.aborted) return;
@@ -132,19 +133,19 @@ export function createManagedController(
 		const id = dirId(home.id);
 		return { id, route: projection.get().dirs.get(id)?.address || home.id };
 	};
-	// A newly held directory becomes home only in a session with none, so neither
-	// the served directory nor an offer takes the mark from a chosen one. The
-	// served directory is home by default. On a page with no server, the first
-	// directory reached is, since a blank address and a route that waits on a
-	// directory would otherwise have nowhere to go. Anything else is by request.
+	// A newly held directory becomes home by request, or by default in a session
+	// with none. The default is the served directory, or on a page with no server
+	// the first directory reached, since a blank address and a route that waits
+	// on a directory would otherwise have nowhere to go.
 	const takesHome = (route: string, requested: boolean): boolean =>
-		(requested || route === (served()?.directory ?? route)) &&
-		!(session.current?.intent.directories.some((row) => row.home) ?? false);
+		requested || (route === (served()?.directory ?? route) && homeRow() == null);
 	// A reach refused for want of a Rooms server is not said at all: the page
 	// asks for one, and `resume` names the address the act picks up at after
 	// the reload a chosen server takes, read only then. Any other failure Rooms
 	// cannot name is said by its likeliest cause: the relay while it is not
 	// answering, otherwise whatever the act was reaching for.
+	const reachRefused = (host: string, detail: string): string =>
+		(relayAway(projection.get().relay) ? relayUnreachable : directoryUnreachable)(host, detail);
 	const explainedAs =
 		(otherwise: (view: FailureView) => string) => (error: unknown, resume: Resume): string | null => {
 			const view = failureView(error);
@@ -152,8 +153,11 @@ export function createManagedController(
 				store.askServer(projection, resume?.() ?? null, serverAskFor(serverNeedOf(view)));
 				return null;
 			}
-			if (view.code !== "unexpected") return renderFailure(view);
 			const host = servedHost();
+			// A held directory's saved access fails to restore only when the
+			// directory cannot be reached.
+			if (host != null && view.code === SESSION_RESTORATION_FAILED) return reachRefused(host, view.detail);
+			if (view.code !== "unexpected") return renderFailure(view);
 			return relayAway(projection.get().relay) && host != null
 				? relayUnreachable(host, view.detail)
 				: otherwise(view);
@@ -169,14 +173,12 @@ export function createManagedController(
 	const unreached = async (error: unknown, resume: Resume, address: string): Promise<string | null> => {
 		const view = failureView(error);
 		const host = servedHost();
+		const broke = transportBreak(error) ?? (view.code === SESSION_RESTORATION_FAILED ? view.detail : null);
 		if (host != null) {
 			// A route that broke on the way is said with the server it broke at.
-			if (view.code !== "unexpected" && transportBreak(error) == null) return renderFailure(view);
-			return relayAway(projection.get().relay)
-				? relayUnreachable(host, view.detail)
-				: directoryUnreachable(host, view.detail);
+			if (view.code !== "unexpected" && broke == null) return renderFailure(view);
+			return reachRefused(host, view.detail);
 		}
-		const broke = transportBreak(error);
 		if (view.code !== NO_SERVER && broke == null) return renderFailure(view);
 		// A blank address on a page with no server is refused before any dial
 		// and names no door, so a server is the only way.
@@ -355,25 +357,18 @@ export function createManagedController(
 			const reroute = address !== "" &&
 				!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
 			if (signal?.aborted) return id;
-			const view = projection.get().dirs.get(id);
 			if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
 			else if (row.nick !== name || row.nickAllocation !== allocation) {
 				await run("chooseDirectoryNickname", id, name, allocation);
-				// A registration whose outcome is unknown is retried under the
-				// choice just made, so the typed name is the one asked for.
-				if (view != null && store.directoryRegistrationUncertain(view) && !signal?.aborted) {
-					await session.actions.retryMembership(id);
-				}
-			} else if (view?.session === "disconnected") {
-				// The held route and name again for a directory the page shows
-				// disconnected: the session retries its failed registration, such as
-				// one whose outcome is unknown.
-				await session.actions.retryMembership(id);
 			}
 		}
 		if (signal?.aborted) return id;
 		store.openDir(projection, id, route);
 		if (name !== "" && !signal?.aborted) await registeredAfter(session, id, signal);
+		// A directory already held takes home once it answers. One acquired just
+		// now took it then.
+		const held = session.current?.intent.directories.find((row) => row.id === id);
+		if (home && held?.home === false && !signal?.aborted) await run("chooseHomeDirectory", id);
 		return id;
 	}
 	const controller: RoomsSessionController = {
@@ -426,10 +421,20 @@ export function createManagedController(
 			return answered(run("leaveConversation", row.persistId));
 		},
 		releaseNick: (id) => actionRefusal(() => run("chooseDirectoryNickname", id, "", "exact").then(() => "")),
-		chooseHomeDirectory: (id) => actionRefusal(() => run("chooseHomeDirectory", id ?? "").then(() => "")),
+		chooseHomeDirectory: (id) =>
+			actionRefusal(async () => {
+				const route = served()?.directory;
+				const held = session.current?.intent.directories.some((row) => row.id === id);
+				// The served directory can be chosen before this session holds it, and
+				// opens as it does in a new session, claiming no nickname.
+				if (id != null && !held && route != null && directoryId(route) === id) {
+					await session.actions.directory(id, route, { kind: "exact", name: "" }, true);
+				} else await run("chooseHomeDirectory", id ?? "");
+				return "";
+			}),
 		dirAddress: dirAddressOf,
 		directoryId,
-		join: (destination: RoomDestination, nick, signal) => {
+		join: (destination: RoomDestination, nick, { home = false, signal } = {}) => {
 			// Where the act picks up after a reload, read from what was typed
 			// rather than the plan, which refuses a link that is not a room's.
 			const asked = { destination, nick };
@@ -453,7 +458,7 @@ export function createManagedController(
 						store.openDir(projection, id, plan.address);
 						return { ok: true };
 					}
-					const id = await reach(plan.address, nick, false, signal);
+					const id = await reach(plan.address, nick, home, signal);
 					signal.throwIfAborted();
 					await namedRoom(id, plan.room, plan.policy, opening, asked);
 					if (!signal.aborted) {

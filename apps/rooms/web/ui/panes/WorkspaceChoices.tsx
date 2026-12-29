@@ -10,7 +10,8 @@ import { Choice, Choices } from "../Choices.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { Said } from "../Said.tsx";
-import { type savedWorkspaceOptions, sessionConfirmKeep } from "../../../lib/text/session.ts";
+import { type savedWorkspaceOptions } from "../../../lib/text/saved_workspaces.ts";
+import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
 	workspaceDeleteAsk,
 	workspaceDeleteBlocked,

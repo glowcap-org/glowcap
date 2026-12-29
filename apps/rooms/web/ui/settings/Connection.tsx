@@ -85,12 +85,12 @@ export function ConnectionSettings({ dir, home, dm }: ConnectionSettingsProps) {
 	const hasServer = useRoomsState((state) => state.server != null);
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
 	const homeAway = homeDirectory !== null && dirs.get(homeDirectory)?.session === "disconnected";
-	// The directory this page's server hosts, offered as home when the session
-	// holds it and home is somewhere else: after a server restart, the one
-	// press that moves home to the directory that answers.
+	// The directory this page's server hosts, offered as home when home is
+	// somewhere else: after a server is reset, the one press that moves home to
+	// the directory that answers.
 	const roomLoc = useRoomsState((state) => state.server?.directory ?? null);
 	const served = roomLoc == null ? null : session.directoryId(roomLoc);
-	const servedHome = served !== null && served !== homeDirectory && dirs.has(served) ? served : null;
+	const servedHome = served !== homeDirectory ? served : null;
 	return (
 		<>
 			<ServerCard relay={relay} />
@@ -105,33 +105,31 @@ export function ConnectionSettings({ dir, home, dm }: ConnectionSettingsProps) {
 							said={home.why}
 						>
 							{(wiring) => (
-								<span className="select-wrap">
-									<Select
-										id={wiring.id}
-										aria-describedby={wiring.describedBy}
-										aria-invalid={wiring.invalid}
-										value={homeDirectory ?? ""}
-										// A home being chosen keeps the keyboard and
-										// refuses another choice until it lands.
-										aria-disabled={home.busy === "select" || undefined}
-										disabled={home.busy === "served" ||
-											(home.busy == null && dirs.size === 0)}
-										onChange={(event) => {
-											const chosen = event.target.value;
-											home.choose(chosen === "" ? null : dirId(chosen), "select");
-										}}
-									>
-										<option value="">{settingsHomeNone}</option>
-										{[...dirs.values()].map((held) => (
-											<option key={held.id} value={held.id}>
-												{settingsHomeOption(
-													directoryName(held.id, null),
-													held.session === "disconnected",
-												)}
-											</option>
-										))}
-									</Select>
-								</span>
+								<Select
+									id={wiring.id}
+									aria-describedby={wiring.describedBy}
+									aria-invalid={wiring.invalid}
+									value={homeDirectory ?? ""}
+									// A home being chosen keeps the keyboard and
+									// refuses another choice until it lands.
+									aria-disabled={home.busy === "select" || undefined}
+									disabled={home.busy === "served" ||
+										(home.busy == null && dirs.size === 0)}
+									onChange={(event) => {
+										const chosen = event.target.value;
+										home.choose(chosen === "" ? null : dirId(chosen), "select");
+									}}
+								>
+									<option value="">{settingsHomeNone}</option>
+									{[...dirs.values()].map((held) => (
+										<option key={held.id} value={held.id}>
+											{settingsHomeOption(
+												directoryName(held.id, null),
+												held.session === "disconnected",
+											)}
+										</option>
+									))}
+								</Select>
 							)}
 						</Field>
 						{homeAway && <Said id="homeAway" kind="warning">{settingsHomeAway}</Said>}

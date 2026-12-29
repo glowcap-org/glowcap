@@ -8,7 +8,6 @@ import type { RoomsOperatorState, StewardshipView } from "../../web/ui/ops/capab
 import { askedNothing, offKey } from "../../web/ui/list_filter.ts";
 import {
 	CHOICE_CATEGORIES,
-	choiceAct,
 	type ChoiceCategory,
 	filterAnswers,
 	filterBy,
@@ -31,14 +30,14 @@ const room = (name: string, more: Partial<StewardshipView>): StewardshipView => 
 	...more,
 });
 
-Deno.test("a tick follows membership changes but never a replacement room or link", () => {
+Deno.test("a tick never passes to a replacement room or link, and an empty room is asked for as one", () => {
 	const first = room("garden", {});
 	const replacement = { ...first, version: "2" };
 	const before = listRow("stewardships", first);
 	const joined = listRow("stewardships", { ...first, members: 1 });
 	assertEquals(before.key, joined.key);
-	assertEquals(choiceAct(before), ["garden", "1", "empty"]);
-	assertEquals(choiceAct(joined), ["garden", "1"]);
+	assertEquals(before.args, ["garden", "1", "empty"]);
+	assertEquals(joined.args, ["garden", "1"]);
 	assertNotEquals(before.key, listRow("stewardships", replacement).key);
 	assertNotEquals(listRow("links", first).key, listRow("links", replacement).key);
 });
@@ -78,7 +77,7 @@ Deno.test("a room another directory runs is not said to be empty", () => {
 	const state = fakeHandle<RoomsOperatorState>({
 		rooms: [live("quiet", "local"), live("theirs", "peered"), live("coming", "pending-peered")],
 	});
-	assertEquals(listRows(state, "rooms").map(choiceAct), [["quiet", "empty"], ["theirs"], ["coming"]]);
+	assertEquals(listRows(state, "rooms").map(({ args }) => args), [["quiet", "empty"], ["theirs"], ["coming"]]);
 });
 
 Deno.test("the reader's own connection and name take no tick, and a name is told by its session too", () => {

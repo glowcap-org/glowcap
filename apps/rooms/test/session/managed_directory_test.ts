@@ -37,43 +37,11 @@ Deno.test("an offered name the directory already granted leaves the nickname cho
 		f.close();
 	}
 });
-// Retry connection on a directory the page shows disconnected, such as one
-// whose registration has an unknown outcome, asks the session to retry that
-// directory's registration. A connected directory is left alone.
-Deno.test("managed directory reach retries the registration of a disconnected directory", async () => {
-	const f = fixture();
-	const session = f.page.managedSession;
-	assert(session != null, "the page shows its session");
-	const retried: string[] = [];
-	session.actions.retryMembership = (id) => {
-		retried.push(id);
-		return Promise.resolve();
-	};
-	try {
-		const nick = { kind: "exact", name: "ada" } as const;
-		assertEquals(await f.controller.reachDirectory(f.route, nick), "");
-		assertEquals(retried, []);
-		store.patchDir(f.page.projection, f.id, { session: "disconnected" });
-		assertEquals(await f.controller.reachDirectory(f.route, nick), "");
-		assertEquals(retried, [f.id]);
-		assertEquals(f.calls, []);
-	} finally {
-		f.close();
-	}
-});
 // Retry connection asks for the nickname choice the directory holds, so a
 // registration whose outcome is unknown is retried as it stands. A different
-// name or mode typed meanwhile is chosen first, then the registration is
-// retried under it.
-Deno.test("managed directory reach retries an unknown registration under the name asked for", async () => {
+// name or mode typed meanwhile is chosen first.
+Deno.test("managed directory reach keeps an unknown registration under the name asked for", async () => {
 	const f = fixture();
-	const session = f.page.managedSession;
-	assert(session != null, "the page shows its session");
-	const retried: string[] = [];
-	session.actions.retryMembership = (id) => {
-		retried.push(id);
-		return Promise.resolve();
-	};
 	f.current.intent.directories[0].nickAllocation = "automatic";
 	try {
 		store.openDir(f.page.projection, f.id, f.route);
@@ -88,30 +56,42 @@ Deno.test("managed directory reach retries an unknown registration under the nam
 		const held = heldNickname(view);
 		assertEquals(held, { kind: "automatic", base: "ada" }, "the press asks for the held choice");
 		assertEquals(await f.controller.reachDirectory(f.route, held), "");
-		assertEquals(retried, [f.id]);
 		assertEquals(f.calls, [], "the nickname choice stays as it was");
 		const typed = { kind: "exact", name: "grace" } as const;
 		assertEquals(await f.controller.reachDirectory(f.route, typed), "");
 		assertEquals(f.calls, [["chooseDirectoryNickname", [f.id, "grace", "exact"]]], "the typed name is chosen");
-		assertEquals(retried, [f.id, f.id], "and the registration is retried under it");
+	} finally {
+		f.close();
+	}
+});
+// The join card offers a directory already held as home while home is away.
+Deno.test("managed directory reach makes a held directory home when asked", async () => {
+	const f = fixture();
+	try {
+		const nick = { kind: "exact", name: "ada" } as const;
+		assertEquals(await f.controller.reachDirectory(f.route, nick, { home: true }), "");
+		assertEquals(f.calls, [], "home stays home");
+		f.current.intent.directories[0].home = false;
+		assertEquals(await f.controller.reachDirectory(f.route, nick), "");
+		assertEquals(f.calls, [], "nobody asked for another home");
+		assertEquals(await f.controller.reachDirectory(f.route, nick, { home: true }), "");
+		assertEquals(f.calls, [["chooseHomeDirectory", [f.id]]]);
 	} finally {
 		f.close();
 	}
 });
 // A typed address the held directory is not reached through re-acquires it
 // through that address instead of changing the nickname on the held route.
-// The home offer follows the rule a new directory's does: the workspace keeps
-// the held mark, and the offer takes it only where no directory is home.
+// The home offer follows the rule a new directory's does.
 Deno.test("managed directory reach re-routes a held directory through an address it is not held by", async () => {
 	const f = fixture();
 	f.workspace.directoryRouteHeld = () => Promise.resolve(false);
 	try {
 		const nick = { kind: "exact", name: "ada" } as const;
 		assertEquals(await f.controller.reachDirectory(f.route, nick, { home: true }), "");
-		assertEquals(f.calls, [["directory", f.id, f.route, nick, false]]);
-		f.current.intent.directories[0].home = false;
-		assertEquals(await f.controller.reachDirectory(f.route, nick, { home: true }), "");
-		assertEquals(f.calls[1], ["directory", f.id, f.route, nick, true]);
+		assertEquals(f.calls, [["directory", f.id, f.route, nick, true]]);
+		assertEquals(await f.controller.reachDirectory(f.route, nick), "");
+		assertEquals(f.calls[1], ["directory", f.id, f.route, nick, false]);
 	} finally {
 		f.close();
 	}
@@ -157,7 +137,7 @@ for (const holding of ["home", "other", "none"] as const) {
 
 for (const holding of ["home", "none"] as const) {
 	for (const offered of [true, false]) {
-		Deno.test(`reaching a directory takes the home offer only without a home, holding=${holding} offered=${offered}`, async () => {
+		Deno.test(`reaching a directory makes it home when asked to, holding=${holding} offered=${offered}`, async () => {
 			const f = fixture();
 			if (holding === "none") f.current.intent.directories[0].home = false;
 			try {
@@ -166,13 +146,28 @@ for (const holding of ["home", "none"] as const) {
 				// The fake holds no row afterward, so only the reach itself is read.
 				await f.controller.reachDirectory(other, nick, { home: offered });
 				const reached = f.calls.find((call) => call[0] === "directory");
-				assertEquals(reached?.[4], offered && holding === "none");
+				assertEquals(reached?.[4], offered);
 			} finally {
 				f.close();
 			}
 		});
 	}
 }
+
+// A server reset is another directory, which no session holds yet.
+Deno.test("the served directory can be made home before this session holds it", async () => {
+	const f = fixture();
+	try {
+		const route = "127.0.0.1:5678";
+		const id = f.controller.directoryId(route);
+		assert(id != null, "the route names a directory");
+		f.page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: route } });
+		assertEquals(await f.controller.chooseHomeDirectory(id), "");
+		assertEquals(f.calls, [["directory", id, route, { kind: "exact", name: "" }, true]]);
+	} finally {
+		f.close();
+	}
+});
 
 Deno.test("choosing a home directory names the row, or none", async () => {
 	const f = fixture();

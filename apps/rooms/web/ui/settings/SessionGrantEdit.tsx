@@ -5,13 +5,8 @@
 import { managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useEffect, useState } from "react";
 import type { EditIntent, EditState } from "../session/managed/edit_state.ts";
-import {
-	controlName,
-	type DescribedControl,
-	knownLabel,
-	knownPermissions,
-	OWN_CONTROL,
-} from "../session/managed/held_control.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { controlName, knownPermissions } from "./control_facts.ts";
 import {
 	askListing,
 	cardGestures,

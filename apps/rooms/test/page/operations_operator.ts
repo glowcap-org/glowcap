@@ -71,6 +71,9 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await tab.locator("#operatorReferences .ops-kind-head button").first().click();
 	await tab.waitForFunction(() => document.querySelectorAll("#operatorReferences .ops-kind-group").length === 1)
 		.catch(() => fail("pressing a kind of reference kept the other kinds"));
+	// At the foot of the window the filter opens upward, where its answers can
+	// be pressed.
+	await tab.locator("#operatorReferencesFilter").evaluate((head) => head.scrollIntoView({ block: "end" }));
 	await tab.click("#operatorReferencesFilter");
 	await tab.click("#operatorReferencesFilterClear");
 	await tab.waitForFunction(() => document.querySelectorAll("#operatorReferences .ops-kind-group").length > 1)
@@ -134,8 +137,14 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	const operated = card.locator('[data-part="moderator"]');
 	await operated.waitFor({ timeout: 10_000 });
 	await shot("authority-card-maker-holds-manager", card);
+	// Issuing one link leaves the question about the other where it was.
+	const managed = card.locator('[data-part="manager"]');
+	await managed.getByRole("button", { name: operatorRevokeAsk }).click();
 	await operated.getByRole("button", { name: operatorIssueModerator }).click();
 	await operated.locator(".copy-field").waitFor({ timeout: 10_000 });
+	const standing = managed.getByRole("button", { name: sessionConfirmKeep });
+	if (await standing.count() !== 1) fail("issuing the moderator link closed the question about the manager link");
+	await standing.click();
 	const moderatorLink = await operated.locator(".copy-field-text").textContent();
 	if (moderatorLink === null || !moderatorLink.startsWith("ocapn://")) {
 		fail(`the operator did not expose a copyable moderator sturdyref: "${moderatorLink}"`);

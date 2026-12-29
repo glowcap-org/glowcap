@@ -7,6 +7,9 @@ export type JoinError = {
 	forTarget?: string | null;
 	implicitFor?: string;
 	suggestion?: string;
+	/** Whether it answers a press to connect. It stands only while the card
+	 * still has a directory to connect. */
+	connecting?: boolean;
 	/** What the card held when it was refused. An edit to what a refusal is
 	 * about answers it, so it is drawn only while that still stands. */
 	asked?: Asked;
@@ -24,9 +27,11 @@ interface Asked {
 	readonly nick: string;
 }
 
-/** Whether a refusal is still about what the card holds. */
-export function stillAsked(error: NonNullable<JoinError>, now: Asked): boolean {
+/** Whether a refusal is still about what the card holds, and, for one that
+ * answers a press to connect, whether the card still `connects`. */
+export function stillAsked(error: NonNullable<JoinError>, now: Asked, connects = true): boolean {
 	const { asked, field } = error;
+	if (error.connecting && !connects) return false;
 	if (asked === undefined || field === "nick") return true;
 	if (field === "address") return asked.address === now.address;
 	if (field === "room") return asked.room === now.room;

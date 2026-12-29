@@ -5,11 +5,13 @@ import { useMemo } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript } from "../../../lib/live/transcript.ts";
-import { useFollowed, useRoomsProjection } from "../hooks.ts";
-import { copyOf, type DisplayStamp, type Wanted } from "../session/managed/following.ts";
+import { useRoomsProjection } from "../hooks.ts";
+import type { DisplayStamp, Wanted } from "../session/managed/following.ts";
+import { useFollowed } from "../session/managed/context.tsx";
+import { copyOf } from "./followed.ts";
 import { staleStop } from "./frame.ts";
 import type { LiveLineKind, LiveLineReading } from "./kind.ts";
-import { stateOf, useFollowing, useThread } from "./session_thread.ts";
+import { stateOf, useThread } from "./session_thread.ts";
 import { type Waits, waitsOf } from "./transcript/waiting.ts";
 
 /** The session a bot's newest turn ran in, how its newest turn stands, and,
@@ -41,7 +43,7 @@ export function useSessionReading(
 		() => word === undefined ? null : { kind: THREAD_KIND, link, depth: "whole", under: [] },
 		[link, word],
 	);
-	const follow = useFollowing(standing);
+	const follow = useFollowed(standing);
 	const copy = copyOf(follow);
 	const session = standing ?? viaTurn.session;
 	const opened = copy == null ? null : parseThread(copy.state);
@@ -59,7 +61,7 @@ export function useSessionReading(
 				: { ...session, depth: "brief", under: [...session.under, { number: lastNumber, kind: lastKind }] },
 		[session, lastNumber, lastKind],
 	);
-	const newestFollow = useFollowing(newest);
+	const newestFollow = useFollowed(newest);
 	const newestState = stateOf(newestFollow);
 	const reading = newestState == null || transcriptLine == null ? null : transcriptLine.read(newestState, null, null);
 	const waiting = reading?.progress === "waiting";

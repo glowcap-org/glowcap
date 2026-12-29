@@ -139,6 +139,9 @@ fn disconnect(shared: &Shared, caller: u64, id: &str) -> Pending {
 		// Retirement has one idempotent owner, shared with the accept task.
 		if !session.is_open() {
 			shared.borrow_mut().closed(connection);
+			// tolerant: the session is gone, as asked. What is lost is how it
+			// failed on its way out.
+			return Ok(());
 		}
 		match outcome {
 			Ok(()) => Ok(()),

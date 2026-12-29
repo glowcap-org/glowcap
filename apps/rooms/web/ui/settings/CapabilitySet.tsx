@@ -17,8 +17,9 @@ import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../IconButton.tsx";
+import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
 import { OPS_CATALOG } from "../ops/catalog.ts";
-import { formatOpsBundle, OPS_BUNDLE_CAPABILITIES, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
+import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
 import { Switch } from "../Switch.tsx";
 import { Said } from "../Said.tsx";
 import { Textarea } from "../Textarea.tsx";
@@ -125,7 +126,7 @@ export function CapabilitySetForm() {
 					)
 					: (
 						<div className="capability-set-controls" role="group" aria-labelledby="opsCapabilitySetLabel">
-							{OPS_BUNDLE_CAPABILITIES.map(({ capability }) => {
+							{OPERATIONS_CAPABILITIES.map((capability) => {
 								const enabled = model.draft.has(capability);
 								const face = OPS_CATALOG[capability];
 								return (

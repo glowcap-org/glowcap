@@ -54,7 +54,9 @@ export function DirectoryPicks(
 	const blank = homeDirectory != null ? homeDirectoryName : context.defaultDirectory != null ? joinAddressHere : null;
 	// The served directory, when an empty address means home and this tab does
 	// not hold it. A server that restarts as a new directory is reached here.
-	const served = context.served != null && !dirs.has(context.served.id) ? context.served : null;
+	const served = homeDirectory != null && context.served != null && !dirs.has(context.served.id)
+		? context.served
+		: null;
 	const lead = blank != null || served != null;
 	return (
 		<MenuList className={className}>

@@ -30,7 +30,7 @@ export interface DeploymentFailure {
 
 /** How a directory is reached. */
 interface ReachOptions {
-	/** Make it the home directory, which counts only for a session with none. */
+	/** Make it the home directory. */
 	home?: boolean;
 	signal?: AbortSignal;
 }
@@ -71,7 +71,8 @@ interface RoomsDirectoryController {
 	/** Leave the open conversation. Answers the refusal, or the empty string. */
 	endConv(): Promise<string>;
 	releaseNick(dir: DirId): Promise<string>;
-	/** Mark one held directory as this session's home directory, or none.
+	/** Mark one directory this session holds, or the one its server hosts, as
+	 * its home directory, or none.
 	 * Answers the refusal, or the empty string. */
 	chooseHomeDirectory(dir: DirId | null): Promise<string>;
 	dirAddress(dir: DirId): string;
@@ -82,7 +83,7 @@ interface RoomsDirectoryController {
 	 * reaches through a Rooms server first asks the page for one when it has
 	 * none, and then answers as nothing happened: the ask is the answer, and
 	 * the act picks up after the reload a chosen server takes. */
-	join(destination: RoomDestination, nick: JoinNicknameIntent, signal?: AbortSignal): Promise<JoinOutcome>;
+	join(destination: RoomDestination, nick: JoinNicknameIntent, options?: ReachOptions): Promise<JoinOutcome>;
 	/** Ask again for a refused join, exactly as it was asked. Settles to whether
 	 * it landed, having said why when it was refused. */
 	retryJoin(join: RefusedJoin): Promise<boolean>;

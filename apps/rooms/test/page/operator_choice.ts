@@ -3,6 +3,7 @@
 // and the question is about the rooms as the directory has them when it is asked.
 import type { Page } from "playwright";
 import {
+	operatorChoiceDropped,
 	operatorChoiceMembers,
 	operatorChoiceTick,
 	operatorChosen,
@@ -45,6 +46,16 @@ export async function operatorChoosing(
 	await hold(["elm", "fir"], [], "2");
 	await hold(["ash", "elm"], [], "2");
 	if (await tick("ash").isChecked()) fail("a room that came back by an old name came back ticked");
+
+	// A press on rooms that changed says why nothing is asked.
+	await tick("ash").check();
+	await ask.click();
+	await hold(["ash", "elm"], [], "3");
+	await land();
+	await late.getByText(operatorChoiceDropped, { exact: true }).waitFor()
+		.catch(() => fail("a ticked room changed as it was asked about, and nothing said so"));
+	if (await go.count() !== 0) fail("a question was asked about a room that is no longer ticked");
+	await hold(["ash", "elm"]);
 
 	// Select all reads the rooms past the page before it ticks any.
 	await hold(["ash", "elm", "fir", "oak"], ["elm"]);

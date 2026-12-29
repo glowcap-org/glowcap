@@ -5,16 +5,8 @@ import { accessHoldRefused } from "../../../lib/text/session_settings.ts";
 import { managedAccessText as text, permissionLine } from "../../../lib/text/managed_access.ts";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
-import {
-	controlName,
-	described,
-	type HeldControl,
-	knownPermissions,
-	knownStatus,
-	OWN_CONTROL,
-	publishesHere,
-	saved,
-} from "../session/managed/held_control.ts";
+import { described, type HeldControl, knownStatus, OWN_CONTROL, saved } from "../session/managed/held_control.ts";
+import { controlName, knownPermissions, publishesHere } from "./control_facts.ts";
 import { rowOffers } from "../session/managed/access_row.ts";
 import { cardSubject, holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/managed/access_card.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";

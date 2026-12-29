@@ -100,9 +100,9 @@ function DmRow(
 	// room you are in can be left while you are reading a direct message, and the
 	// reverse has to be true too.
 	const closed = conv.line === "closed";
-	const online = peer === "here";
+	const online = peer === "here" && phase === "connected";
 	const again = canInteract &&
-		(conv.openingUncertain === true || closed && online && phase === "connected");
+		(conv.openingUncertain === true || closed && online);
 	const ended = closed && conv.openingUncertain !== true && peer === "left";
 	// Choosing a new conversation gives up the one on its way, so that row holds
 	// still. A reconnect carries on, and its row leads back to it.

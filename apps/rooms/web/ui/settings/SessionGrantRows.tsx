@@ -12,7 +12,8 @@ import {
 import type { CardOffers } from "../session/managed/access_card.ts";
 import { grantIdentity, type GrantView, usableGrants } from "../session/managed/access_powers.ts";
 import type { EditIntent } from "../session/managed/edit_state.ts";
-import { type DescribedControl, knownLabel, knownPermissions, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { knownPermissions } from "./control_facts.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { accessLabelFits } from "../../../lib/limits.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";

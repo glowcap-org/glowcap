@@ -56,7 +56,8 @@ export function perList<T>(of: (category: ChoiceCategory) => T): Record<ChoiceCa
 export interface ListRow {
 	/** What names this row and no other in its list. */
 	key: string;
-	/** What the act on it is asked with. */
+	/** What the act on it is asked with. A room that is empty here says so, and
+	 * the directory keeps it if somebody has joined since. */
 	args: readonly string[];
 	/** The directory refuses the act on this row, so it takes no tick. */
 	fixed: boolean;
@@ -67,7 +68,7 @@ export interface ListRow {
 
 const named = (args: string[], more: Partial<Pick<ListRow, "fixed" | "members">> = {}): ListRow => ({
 	key: JSON.stringify(args),
-	args,
+	args: more.members === 0 ? [...args, OPERATOR_ONLY_EMPTY] : args,
 	fixed: false,
 	...more,
 });
@@ -75,7 +76,7 @@ const named = (args: string[], more: Partial<Pick<ListRow, "fixed" | "members">>
 type Lists = { readonly [C in ChoiceCategory]: readonly RoomsOperatorState[C][number][] };
 
 const LIST_ROWS: { readonly [C in ChoiceCategory]: (row: Lists[C][number]) => ListRow } = {
-	// A name can be reused. Membership can change without replacing the room.
+	// A name can be reused, so a tick is for the version it was put on.
 	links: ({ name, version }) => named([name, version]),
 	registrations: ({ nick, sessionId, you }) => named([nick, sessionId], { fixed: you }),
 	sessions: ({ id, you }) => named([id], { fixed: you }),
@@ -97,10 +98,6 @@ export function listRows<C extends ChoiceCategory>(state: Lists, category: C): L
 	const rows: Lists[C] = state[category];
 	return rows.map((row) => listRow(category, row));
 }
-
-/** What one row is asked with. A room chosen while it is
- * empty says so, and the directory keeps it if somebody has joined since. */
-export const choiceAct = ({ args, members }: ListRow) => members === 0 ? [...args, OPERATOR_ONLY_EMPTY] : args;
 
 type Choices = Extract<Question, { kind: "choices" }>;
 

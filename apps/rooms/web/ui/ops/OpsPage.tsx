@@ -35,15 +35,16 @@ import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
-import { peeringSourcesOf } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import {
 	arriving,
+	type Kept,
+	loadDiagnosticsPane,
 	loadIrcPane,
 	loadListenersPane,
+	loadOperatorBody,
 	loadPeeringPane,
 	loadTracePane,
-	OPS_PANE_LOADS,
 	prefetch,
 } from "../chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
@@ -52,6 +53,16 @@ import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, pane
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { DeferredSurface } from "../Loading.tsx";
+
+/** The chunk that draws one capability's pane. */
+const PANE_LOADS: Record<OperationsCapability, Kept<unknown>> = {
+	listeners: loadListenersPane,
+	irc: loadIrcPane,
+	peering: loadPeeringPane,
+	trace: loadTracePane,
+	operator: loadOperatorBody,
+	diagnostics: loadDiagnosticsPane,
+};
 
 const ListenersPane = arriving(loadListenersPane, (module) => module.ListenersPane);
 const GatewayPane = arriving(loadIrcPane, (module) => module.GatewayPane);
@@ -72,7 +83,7 @@ function HeldPane(
 ) {
 	const unread = useRoomsState((state) => state.opsRefused[id] != null);
 	useEffect(() => {
-		prefetch(OPS_PANE_LOADS[id]);
+		prefetch(PANE_LOADS[id]);
 	}, [id]);
 	return (
 		<div id={panelId} className="card-plane">
@@ -151,10 +162,6 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 		peering: state.peering,
 		trace: state.trace,
 		trouble: state.trouble,
-		convs: state.convs,
-		homeDirectory: state.homeDirectory,
-		opsDirs: state.opsDirs,
-		dirs: state.dirs,
 	})));
 	const navigate = useNavigate();
 	const held = s.opsHeld;
@@ -245,10 +252,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 						panelId="peeringOpsPanel"
 						ready={s.peering !== null}
 					>
-						<PeeringPane
-							state={s.peering}
-							sources={peeringSourcesOf(s.convs, s.opsDirs.peering ?? null, s.homeDirectory, s.dirs)}
-						/>
+						<PeeringPane state={s.peering} />
 					</HeldPane>
 				)}
 				{open && pane?.id === "trace" && (

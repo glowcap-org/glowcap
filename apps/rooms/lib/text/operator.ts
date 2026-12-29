@@ -97,6 +97,8 @@ export function operatorChoiceClear(count: number): string {
 export function operatorChosen(count: number): string {
 	return `${count} selected`;
 }
+/** After the list is read again and a row that was ticked is not there as it was. */
+export const operatorChoiceDropped = "The list has changed, so some of your selection was cleared.";
 export function operatorChoiceTick(name: string): string {
 	return `Select ${name}`;
 }

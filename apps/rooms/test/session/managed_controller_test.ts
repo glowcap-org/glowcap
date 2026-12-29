@@ -481,6 +481,17 @@ Deno.test("managed name join refuses directory authority replaced during its rea
 		f.close();
 	}
 });
+Deno.test("a join that offers its directory as home makes it home", async () => {
+	const f = fixture();
+	f.workspace.directoryRouteHeld = () => Promise.resolve(false);
+	const nick = { kind: "exact", name: "ada" } as const;
+	try {
+		await f.controller.join({ address: f.route, room: "lobby" }, nick, { home: true });
+		assertEquals(f.calls[0], ["directory", f.id, f.route, nick, true]);
+	} finally {
+		f.close();
+	}
+});
 Deno.test("managed name join canceled during its read releases the reader without creating a room", async () => {
 	const cancellation = new AbortController();
 	const f = fixture([], () => cancellation.abort());
@@ -488,7 +499,7 @@ Deno.test("managed name join canceled during its read releases the reader withou
 		const result = await f.controller.join(
 			{ address: "", room: "lobby" },
 			{ kind: "exact", name: "ada" },
-			cancellation.signal,
+			{ signal: cancellation.signal },
 		);
 		assertEquals(result, { ok: false, code: null, text: "" }, "nothing was joined");
 		assertEquals(f.calls, [["directoryReader", f.id], ["freeReader"]]);

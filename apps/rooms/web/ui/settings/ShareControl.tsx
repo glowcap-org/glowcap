@@ -6,7 +6,8 @@ import { managedAccessText as text, narrowerPending } from "../../../lib/text/ma
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
 import type { ManagementPowers } from "../session/managed/access_powers.ts";
-import { type DescribedControl, publishesHere } from "../session/managed/held_control.ts";
+import type { DescribedControl } from "../session/managed/held_control.ts";
+import { publishesHere } from "./control_facts.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useAccessPress } from "./access_press.ts";
 import { useServerGate } from "../hooks.ts";

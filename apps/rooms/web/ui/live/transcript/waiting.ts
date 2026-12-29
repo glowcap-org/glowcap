@@ -14,10 +14,11 @@ import { useContext, useMemo } from "react";
 import { sameName } from "../../../../lib/limits.ts";
 import { openRequest, parseTranscript, QUESTION, type Transcript } from "../../../../lib/live/transcript.ts";
 import type { Opened, Wanted } from "../../session/managed/following.ts";
-import { useConversationPosting } from "../../hooks.ts";
+import { useConversationPosting } from "../posting.ts";
 import { ActAvailable, askedBy, askersOf } from "../act.ts";
 import { type LivePlace, useLivePlace } from "../place.ts";
-import { useFollowing, useThread } from "../session_thread.ts";
+import { useFollowed } from "../../session/managed/context.tsx";
+import { useThread } from "../session_thread.ts";
 
 /** What a waiting turn waits on: whether its open request is a question,
  * whether the reader's copy holds that request's control, and the members
@@ -51,7 +52,7 @@ export function useTurnRequest(parent: Wanted | null, turn: Opened): Waits | nul
 		() => parent == null ? null : { ...parent, depth: "whole", under: [...parent.under, { number, kind }] },
 		[parent, number, kind],
 	);
-	const followed = useFollowing(wanted);
+	const followed = useFollowed(wanted);
 	if (followed?.phase !== "following") return null;
 	const transcript = parseTranscript(followed.copy.state);
 	return transcript == null ? null : waitsOf(transcript, followed.calls);

@@ -41,6 +41,7 @@ function destination(projection: PageProjection, target: Failure["target"]): Act
 export function membershipStatus(
 	projection: PageProjection,
 	report: (source: string, error: unknown) => void,
+	registration: (directory: string, error?: unknown) => void = () => {},
 ): (state: MembershipStatus) => void {
 	let previous = new Map<string, string>();
 	let feedback = new Map<string, ActionRefusal>();
@@ -101,7 +102,7 @@ export function membershipStatus(
 					store.setRoomMembership(projection, room.key, "unavailable", said);
 				}
 			}
-			if (failure.target.kind === "direct" && roomsErrorIn(error)?.code === DIRECT_UNCERTAIN) {
+			if (failure.target.kind === "direct" && code === DIRECT_UNCERTAIN) {
 				// An opening whose outcome is unknown waits for the reader, so the
 				// line offers its Reconnect.
 				const line = store.convByPersistId(projection, failure.target.id);
@@ -110,19 +111,26 @@ export function membershipStatus(
 					if (line.openingUncertain !== true) store.put(projection, { ...line, openingUncertain: true });
 				}
 			}
-			if (failure.target.kind === "directory") {
-				const id = dirId(failure.target.id);
-				if (projection.get().dirs.has(id)) {
-					store.patchDir(projection, id, {
-						session: "disconnected",
-						statusText: refusal != null
-							? refusalText(refusal)
-							: roomsErrorIn(error)?.code === REGISTRATION_UNCERTAIN
-							? failureSaid(REGISTRATION_UNCERTAIN)
-							: text.directoryUnavailable,
-					});
-				}
+			const id = dirId(failure.target.id);
+			const registering = failure.target.kind === "directory";
+			if (registering && !previous.has(key)) registration(id, error);
+			// A directory asked for no nickname has only its listing to say
+			// whether it answers.
+			const listing = failure.target.kind === "discovery" &&
+				projection.get().dirs.get(id)?.requestedNick === "";
+			if (listing || (registering && projection.get().dirs.has(id))) {
+				store.patchDir(projection, id, {
+					session: "disconnected",
+					statusText: refusal != null
+						? refusalText(refusal)
+						: code === REGISTRATION_UNCERTAIN
+						? failureSaid(code)
+						: text.directoryUnavailable,
+				});
 			}
+		}
+		for (const key of previous.keys()) {
+			if (key.startsWith("directory:") && !current.has(key)) registration(key.slice("directory:".length));
 		}
 		previous = current;
 		for (const [key, said] of waiting) {

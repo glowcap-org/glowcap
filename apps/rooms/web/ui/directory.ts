@@ -83,9 +83,9 @@ export interface DirView {
  * lists this tab too, so no rows at all means the list has not been read, and
  * one that leaves rows out may have left out this person. */
 export function directPeer(dir: DirView | undefined, name: string, registration: string): "here" | "left" | "unknown" {
-	if (dir?.session !== "connected") return "unknown";
+	if (dir == null) return "unknown";
 	if (dir.dmablePeers.get(name.toLowerCase())?.registrationId === registration) return "here";
-	return dir.listsAll && dir.dmablePeers.size > 0 ? "left" : "unknown";
+	return dir.session === "connected" && dir.listsAll && dir.dmablePeers.size > 0 ? "left" : "unknown";
 }
 
 export type SessionPhase = "connecting" | "connected" | "disconnected" | "reconnecting";

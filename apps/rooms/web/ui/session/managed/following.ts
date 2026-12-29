@@ -144,19 +144,6 @@ export function keyOf(wanted: Wanted): string {
 	return JSON.stringify([wanted.kind, wanted.link, wanted.depth, under]);
 }
 
-/** Keep the parent display bound to a nested object chosen by the reader. */
-export function selectedFrom(wanted: Wanted, selected: DisplayStamp | undefined): Wanted {
-	const last = wanted.under.at(-1);
-	return selected == null || last == null ? wanted : {
-		...wanted,
-		under: [...wanted.under.slice(0, -1), { ...last, selected }],
-	};
-}
-
-export function copyOf(followed: Followed | null): Copy | null {
-	return followed?.phase === "following" || followed?.phase === "stopped" ? followed.copy : null;
-}
-
 /** The key of the copy an object under another is asked through: the whole
  * copy of the object one step up. Null for an object a line links. */
 export function parentKey(wanted: Wanted): string | null {

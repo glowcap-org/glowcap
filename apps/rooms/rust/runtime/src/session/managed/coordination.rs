@@ -294,17 +294,18 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 	/// and a failed worker retries in place. Every other membership keeps
 	/// waiting for its own retry. Returns whether the membership is under way
 	/// now. One the worker already asks again by itself counts, so the person
-	/// who pressed meanwhile hears that it runs, and then how it ends.
+	/// who pressed meanwhile hears that it runs, and then how it ends. So does
+	/// one with no worker, as when its directory could not be reached to start
+	/// one: the next reconciliation starts it.
 	pub(super) fn retry(&mut self, id: &str) -> bool {
-		let mut retried = false;
-		for target in [
+		let target = [
 			MembershipTarget::Directory(id.into()),
 			MembershipTarget::Room(id.into()),
 			MembershipTarget::Direct(id.into()),
-		] {
-			retried |= self.retry_target(&target);
-		}
-		retried
+		]
+		.into_iter()
+		.find(|target| self.entries.contains_key(target));
+		target.is_none_or(|target| self.retry_target(&target))
 	}
 	fn retry_target(&mut self, target: &MembershipTarget) -> bool {
 		let Some(entry) = self.entries.get(target) else {

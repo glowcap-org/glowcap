@@ -92,6 +92,7 @@ export function OperatorInventory(
 	// they widen it again.
 	const asking = choose?.choice.narrowed(choose.category) ?? false;
 	const narrowing = choose?.choice.narrowing(choose.category);
+	const unread = choose?.choice.unread(choose.category);
 	const full = state[category].length >= MAX_OPERATOR_ROWS;
 	return (
 		<Section
@@ -109,7 +110,7 @@ export function OperatorInventory(
 					count={cut ? String(total) : undefined}
 					disabled={activity.sweeping}
 					reading={narrowing}
-					refused={choose.choice.unnarrowed(choose.category)}
+					refused={unread?.narrowed ? unread.why : ""}
 					onAnswers={(answers) => choose.choice.narrow(choose.category, answers)}
 				/>
 			)}
@@ -151,7 +152,7 @@ export function OperatorInventory(
 									OPERATOR_CATEGORIES.some((other) =>
 										other !== category && acts.busy(`more:${other}`)
 									)}
-								onClick={() => acts.run(more, () => session.loadMoreOperator(category))}
+								onClick={() => acts.run(more, { request: () => session.loadMoreOperator(category) })}
 							>
 								{operatorLoadMore}
 							</Button>

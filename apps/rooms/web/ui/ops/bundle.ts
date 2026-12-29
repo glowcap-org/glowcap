@@ -3,14 +3,8 @@ import { invariant } from "../../../lib/invariant.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import * as z from "zod/mini";
 import { applicationModule } from "../application.ts";
-import { ALL_BOOT_CAPS } from "../application_data.ts";
-import type { OperationsCapability } from "../application_data.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../application_data.ts";
 
-export const OPS_BUNDLE_CAPABILITIES = ALL_BOOT_CAPS.map((definition) => ({
-	capability: definition.id as OperationsCapability,
-	token: definition.token,
-}));
-const BUNDLE_CAPABILITY_IDS: ReadonlySet<string> = new Set(ALL_BOOT_CAPS.map((definition) => definition.id));
 export type OpsBundleDraft = ReadonlyMap<OperationsCapability, string>;
 type Projection = { entries: [OperationsCapability, string][]; ready: boolean; formatted: string };
 
@@ -18,7 +12,7 @@ type Projection = { entries: [OperationsCapability, string][]; ready: boolean; f
  * shared build, never a draft. */
 const ProjectionSchema: z.ZodMiniType<Projection> = z.object({
 	entries: z.array(z.tuple([
-		z.custom<OperationsCapability>((value) => typeof value === "string" && BUNDLE_CAPABILITY_IDS.has(value)),
+		z.custom<OperationsCapability>((value) => (OPERATIONS_CAPABILITIES as readonly unknown[]).includes(value)),
 		z.string(),
 	])),
 	ready: z.boolean(),

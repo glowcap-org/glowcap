@@ -466,7 +466,7 @@ try {
 			profileRefused("lobby", ""),
 		],
 		bridge: [[`text="Link to IRC"`], pressRefused("Link to IRC", "")],
-		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("plans", "")],
+		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("library", "")],
 		accessRow: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		accessCard: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		share: [

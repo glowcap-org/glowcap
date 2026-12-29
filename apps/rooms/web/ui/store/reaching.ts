@@ -126,6 +126,17 @@ export function remember(projection: PageProjection, patch: { room?: string; add
 	projection.set({ remembered: next });
 }
 
+/** The join card stops offering an address `left` says its reader has left,
+ * whether typed, named by the act, or remembered. */
+export function forgetAddress(projection: PageProjection, left: (address: string) => boolean): void {
+	const { reaching, edits, remembered } = projection.get();
+	projection.set({
+		...(left(reaching.address?.value ?? "") && { reaching: { ...reaching, address: undefined } }),
+		...(left(edits.address ?? "") && { edits: { ...edits, address: undefined } }),
+		...(left(remembered.address) && { remembered: { ...remembered, address: "" } }),
+	});
+}
+
 /** What the join card shows, and the evidence behind each field. */
 export function answers(
 	projection: PageProjection,

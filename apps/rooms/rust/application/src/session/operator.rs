@@ -2,7 +2,7 @@
 use super::effect::{Argument, Mutation, Reply};
 use crate::{
 	room::{authority, stewardship::Kind},
-	server::operations::operator::{read_chosen, read_forget, read_revoke_link, verbs},
+	server::operations::operator::{read_chosen, read_revoke_link, verbs},
 };
 use alloc::{string::String, vec, vec::Vec};
 
@@ -49,7 +49,6 @@ pub fn mutation(action: &str, args: &[String]) -> Result<Mutation, InvalidAction
 		}
 		(verbs::REVOKE_NICK, [nick, session]) => (action.into(), vec![text(nick), text(session)]),
 		(verbs::DISCONNECT_SESSION, [session]) => (action.into(), vec![text(session)]),
-		("removeRoom", [room]) => (verbs::REMOVE_ROOM.into(), vec![text(room)]),
 		("releaseReference", [reference]) => (verbs::RELEASE_REFERENCE.into(), vec![text(reference)]),
 		("clearTrouble", []) => (verbs::CLEAR_TROUBLE.into(), Vec::new()),
 		("reset", [scope])
@@ -61,16 +60,11 @@ pub fn mutation(action: &str, args: &[String]) -> Result<Mutation, InvalidAction
 			(verbs::RESET_SCOPE.into(), vec![text(scope)])
 		}
 		("giveModerator", [name]) => (authority::GIVE_STEWARD.into(), vec![text(name)]),
-		("revokeModerator", [name]) => (authority::REVOKE_STEWARD.into(), vec![text(name)]),
 		(authority::ISSUE_MANAGER, [name]) => (action.into(), vec![text(name)]),
-		(authority::REVOKE_MANAGER, [name]) => (action.into(), vec![text(name)]),
-		(authority::FORGET_ROOM, _) if read_forget(&wire(args)).is_ok() => (action.into(), args.to_vec()),
 		_ => return Err(invalid()),
 	};
 	let reply = match verb.as_str() {
-		authority::GIVE_STEWARD | authority::REVOKE_STEWARD | authority::ISSUE_MANAGER | authority::REVOKE_MANAGER => {
-			Reply::Stewardship
-		}
+		authority::GIVE_STEWARD | authority::ISSUE_MANAGER => Reply::Stewardship,
 		_ => Reply::Acknowledgment,
 	};
 	Ok(Mutation {
@@ -92,36 +86,27 @@ mod tests {
 		assert!(mutation("giveManager", &[String::from("identity")]).is_err());
 	}
 	#[test]
-	fn the_links_card_verbs_take_one_room_name_and_answer_the_row() {
-		for verb in [
-			authority::ISSUE_MANAGER,
+	fn an_issued_link_answers_its_row_and_a_removal_names_the_row_chosen() {
+		let garden = [String::from("Garden")];
+		let sent = mutation(authority::ISSUE_MANAGER, &garden).unwrap();
+		assert_eq!(
+			(sent.verb.as_str(), sent.args),
+			(authority::ISSUE_MANAGER, wire(&garden))
+		);
+		assert!(matches!(sent.reply, Reply::Stewardship));
+		assert!(mutation(authority::ISSUE_MANAGER, &[]).is_err());
+		// By name alone, these would act on whatever stands there now.
+		for action in [
+			"revokeModerator",
 			authority::REVOKE_MANAGER,
 			authority::FORGET_ROOM,
+			"removeRoom",
 		] {
-			let sent = mutation(verb, &[String::from("Garden")]).unwrap();
-			assert_eq!((sent.verb.as_str(), sent.args.len()), (verb, 1), "{verb}");
-			assert!(mutation(verb, &[]).is_err(), "{verb} needs a name");
-			assert_eq!(
-				mutation(verb, &[String::from("a"), String::from("b")]).is_ok(),
-				verb == authority::FORGET_ROOM,
-				"only a forget also takes the version of its row"
-			);
+			assert!(mutation(action, &garden).is_err(), "{action}");
 		}
 		let chosen = ["stewardships", r#"[["Garden","a.1","empty"]]"#].map(String::from);
 		let sent = mutation("retireChosen", &chosen).unwrap();
 		assert_eq!((sent.args, sent.reply), (wire(&chosen), Reply::RetireBatch));
 		assert!(mutation("retireChosen", &["trouble", r#"[["1"]]"#].map(String::from)).is_err());
-		assert!(matches!(
-			mutation(authority::FORGET_ROOM, &[String::from("Garden")])
-				.unwrap()
-				.reply,
-			Reply::Acknowledgment
-		));
-		assert!(matches!(
-			mutation(authority::ISSUE_MANAGER, &[String::from("Garden")])
-				.unwrap()
-				.reply,
-			Reply::Stewardship
-		));
 	}
 }

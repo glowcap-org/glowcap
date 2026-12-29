@@ -8,7 +8,7 @@ import "../support/match_media.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
-import { operatorInventorySelectionChanged } from "../../lib/text/operation_answers.ts";
+import { operatorInventorySelectionChanged, operatorRoomUnfinished } from "../../lib/text/operation_answers.ts";
 import {
 	operatorSweepFilterRequired,
 	operatorSweepSelectionChanged,
@@ -245,7 +245,8 @@ Deno.test("ticked rows go in batches, and one that stays does not stop the rest"
 	current.intent.operators = ["held"];
 	const selection = operationSelection(current.intent, "operator");
 	assert(selection != null, "the test operator is held");
-	const operations = managedOperations(new RoomsPage(), session);
+	const page = new RoomsPage();
+	const operations = managedOperations(page, session);
 	const scope = { selection, search: "", filter: "" };
 	const ticked = [["Garden", "1", "empty"], ["Shed", "4"], ["Pond", "2"]];
 	const ticks = (category: "links" | "stewardships" = "links") => {
@@ -257,6 +258,12 @@ Deno.test("ticked rows go in batches, and one that stays does not stop the rest"
 	answers.push(() => Promise.resolve({ retired: 0, remaining: 0, refused: "Someone joined." }));
 	assertEquals(await operations.retireOperatorRoom("stewardships", ticked[0]), "Someone joined.");
 	assertEquals(sent.pop(), ["retireChosen", "stewardships", JSON.stringify([ticked[0]])]);
+	// A room that went is no refusal on its row, and what it left is still said.
+	const kept = "Room history cleanup requires restart.";
+	answers.push(() => Promise.resolve({ retired: 1, remaining: 0, refused: kept }));
+	assertEquals(await operations.retireOperatorRoom("stewardships", ticked[0]), "");
+	assertEquals(page.projection.get().toasts.map(({ text }) => text), [operatorRoomUnfinished(kept)]);
+	sent.pop();
 	const plan = ticks();
 	answers.push(
 		() => Promise.resolve({ retired: 1, remaining: 0, refused: "Shed stays." }),

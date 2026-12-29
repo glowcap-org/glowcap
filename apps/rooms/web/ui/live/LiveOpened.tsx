@@ -11,7 +11,7 @@ import { HeldView } from "./HeldView.tsx";
 import { UNDRAWN } from "./kind.ts";
 import type { BeneathView } from "./opened_module.ts";
 import { openedKind } from "./opened_kinds.ts";
-import { LivePlaceProvider, useLivePlace, useTurnPlace } from "./place.ts";
+import { LivePlaceProvider, useLivePlace, usePublicTurnPlace } from "./place.ts";
 import { type PublishedSelection, publishedSelectionAt, usePublishedRoute } from "./transcript/PublishedWithin.tsx";
 
 export { LiveOpenedView } from "./LiveOpenedView.tsx";
@@ -123,5 +123,7 @@ function UnderTurn({ turn, watchedLink, children }: {
 	watchedLink?: string;
 	children: ReactNode;
 }) {
-	return <LivePlaceProvider value={useTurnPlace(turn, watchedLink)}>{children}</LivePlaceProvider>;
+	return (
+		<LivePlaceProvider value={usePublicTurnPlace(useLivePlace(), turn, watchedLink)}>{children}</LivePlaceProvider>
+	);
 }

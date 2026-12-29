@@ -271,6 +271,49 @@ for (const outcome of ["registered", "replaced", "cancelled"] as const) {
 	});
 }
 
+Deno.test("a retried registration that fails ends the wait with its reason", async () => {
+	let retries = 0;
+	const current = snapshot();
+	const original = {
+		id: "directory",
+		access: "access",
+		source: "source",
+		home: true,
+		nick: "ada",
+		nickAllocation: "exact" as const,
+		standing: null,
+	};
+	current.intent.directories.push(original);
+	const link = linkedWorkspace("directory", [], {
+		snapshot: () => Promise.resolve(structuredClone(current)),
+		retryMembership: () => {
+			retries++;
+			return Promise.resolve();
+		},
+	});
+	const session = viewer(link.workspace);
+	await session.start();
+	session.actions.registrationReported("directory", new Error("before the press"));
+	let settled = false;
+	const ready = session.directoryRegistered(original).finally(() => settled = true);
+	const result = Promise.allSettled([ready]);
+	await session.readNow();
+	assertEquals(retries, 1, "a directory that failed is asked for again");
+	assertEquals(settled, false, "a failure from before the press says nothing about it");
+	const reason = new Error("the directory did not answer");
+	session.actions.registrationReported("directory", reason);
+	const [ended] = await within(result, "the failed retry to end the wait");
+	assert(ended.status === "rejected" && ended.reason === reason, "the wait ends with the retry's own reason");
+	session.actions.registrationReported("directory");
+	const connecting = Promise.allSettled([session.directoryRegistered(original)]);
+	await session.readNow();
+	assertEquals(retries, 1, "a directory still trying is not asked again");
+	session.actions.registrationReported("directory", reason);
+	const [first] = await within(connecting, "a first failure to end the wait");
+	assert(first.status === "rejected" && first.reason === reason, "a wait that began before any failure ends too");
+	await session.close();
+});
+
 Deno.test("a renewal denial wins over a command read on the same link", async () => {
 	const clock = new FakeClock();
 	const latest = snapshot();

@@ -7,6 +7,7 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 // different answer from `state.mobile`.
 
 import * as store from "../store.ts";
+import { relayAway } from "../store/projection.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import {
 	cannotSendBridgeReadOnly,
@@ -125,6 +126,7 @@ export function App() {
 	const ops = opsAddressOf(path);
 	const mobile = state.mobile;
 	const controller = useRoomsController();
+	const serverAway = useRoomsState(({ relay }) => relayAway(relay));
 	const directoryContext = useMemo(
 		() =>
 			directoryDestinationContext(
@@ -132,7 +134,8 @@ export function App() {
 					? null
 					: { id: state.homeDirectory, address: session.dirAddress(state.homeDirectory) },
 				state.server?.directory ?? null,
-				(address) => session.directoryId(address),
+				session.directoryId,
+				serverAway,
 			),
 		// The home address this asks the session for lives on the live checkpoint, not
 		// in the store, so React cannot see it move and no dependency can name
@@ -141,7 +144,7 @@ export function App() {
 		// listed because they are the invalidation key, not because the body
 		// reads them.
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what moves the session's own directory list
-		[state.homeDirectory, state.server, state.dirs, controller.kind],
+		[state.homeDirectory, state.server, serverAway, state.dirs, controller.kind],
 	);
 	const returns = state.returns;
 	// What is half-written here, which belongs to this conversation and not to the
@@ -324,8 +327,8 @@ export function App() {
 		[projection, homeDirectory, reaching, edits, remembered, directoryContext],
 	);
 	const joinResolution = useMemo(
-		() => resolveJoin(joining, state.dirs, state.homeDirectory, (address) => session.directoryId(address)),
-		[joining, state.dirs, state.homeDirectory, session],
+		() => resolveJoin(joining, state.dirs, directoryContext, session.directoryId),
+		[joining, state.dirs, directoryContext, session],
 	);
 
 	// Leave persists `none` and reloads. That write can notify this tree before

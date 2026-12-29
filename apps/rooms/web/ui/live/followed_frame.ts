@@ -4,9 +4,9 @@
 // follows the object. A view that opens what was opened beneath its object
 // gives its drawings the way to reach that too (`HeldView.tsx`).
 import { useCallback, useMemo } from "react";
-import { useFollowed } from "../hooks.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
-import { copyOf, type Followed, type Wanted } from "../session/managed/following.ts";
+import { useFollowed, useManagedSession } from "../session/managed/context.tsx";
+import type { Followed, Wanted } from "../session/managed/following.ts";
+import { copyOf } from "./followed.ts";
 import { type Frame, frameOf } from "./frame.ts";
 import { useKept } from "./kept.ts";
 import type { LiveCall, LiveKind, LiveLineReading, LiveUnder } from "./kind.ts";

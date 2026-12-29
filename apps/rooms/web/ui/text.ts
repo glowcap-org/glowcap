@@ -6,7 +6,6 @@ import { invariant } from "../../lib/invariant.ts";
 import { dayKey } from "../../lib/text/log.ts";
 import type { Conv } from "./conversation.ts";
 import { type DirId, dirMarkIn, dirsAreNamed, type DirView, type SessionPhase } from "./directory.ts";
-import type { PeeringSource } from "./ops/capabilities.ts";
 import { lineCost, MAX_LINE, MAX_NICK } from "./limits.ts";
 import {
 	factDmDirect,
@@ -322,26 +321,6 @@ export function conversationReach(
 	if (conv.held && conv.link !== undefined) return reachRoomLink;
 	if (conv.held) return reachRoomHeld;
 	return reachPublicRoom(roomCalled(conv.id, false));
-}
-
-/** The rooms this tab could publish into the peering capability's directory:
- * rooms with held durable entrances on another connected directory, in
- * conversation order.
- * The peering pane's choices, derived here so they carry the same directory
- * words the rail uses. */
-export function peeringSourcesOf(
-	convs: ReadonlyMap<string, Conv>,
-	target: DirId | null,
-	home: DirId | null,
-	dirs: ReadonlyMap<DirId, DirView>,
-): PeeringSource[] {
-	const sources: PeeringSource[] = [];
-	for (const conv of convs.values()) {
-		if (conv.type !== "room" || conv.dir === target || conv.linkToken == null) continue;
-		if (dirs.get(conv.dir)?.session !== "connected") continue;
-		sources.push({ key: conv.key, room: conv.id, directory: directoryName(conv.dir, home) });
-	}
-	return sources;
 }
 
 export function fmtTime(d: Date): string {

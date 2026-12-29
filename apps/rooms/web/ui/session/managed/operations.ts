@@ -9,7 +9,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { ManagedActions } from "./actions.ts";
 import type { OperatorReach, RoomsOperationsController } from "../../controller/session.ts";
 import type { OperationsCapability } from "../../application_data.ts";
-import { operatorInventorySelectionChanged } from "../../../../lib/text/operation_answers.ts";
+import { operatorInventorySelectionChanged, operatorRoomUnfinished } from "../../../../lib/text/operation_answers.ts";
 import type { OperatorCategory, OperatorFilter } from "../../../../lib/operator_vocabulary.ts";
 import { loadOperatorReader } from "../../chunks.ts";
 import type { OperatorInventoryScope, RoomsOperatorState } from "../../ops/capabilities.ts";
@@ -414,6 +414,13 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		return result;
 	}
 	const operator = (action: string, args: string[] = []) => outcome(() => operation("operator", action, args));
+	/** Revoke one exact link. A refused one may not be the link that stands, so
+	 * the lists are read again to show the one that does. */
+	async function revokeShown(action: string, args: string[]): Promise<string> {
+		const why = await operator(action, args);
+		if (why !== "") refreshInBackground("operator");
+		return why;
+	}
 	async function connection(id: string, action: string, args: string[] = []): Promise<void> {
 		// A gateway connection ID is comparison data, never a custody key.
 		// Acquire this exact connection for the gesture and retire its selection
@@ -471,10 +478,12 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 				{ category, rows: [row] },
 				(name, args) => operation("operator", name, args),
 			);
-			return answer.refused;
+			if (answer.retired === 0 || answer.refused === "") return answer.refused;
+			store.toast(projection, "failure", operatorRoomUnfinished(answer.refused));
+			return "";
 		},
-		revokeRoomLink: (name, version) => operator("revokeRoomLink", [name, version]),
-		revokeRoomAuthority: (kind, token) => operator("revokeRoomAuthority", [kind, token]),
+		revokeRoomLink: (name, version) => revokeShown("revokeRoomLink", [name, version]),
+		revokeRoomAuthority: (kind, token) => revokeShown("revokeRoomAuthority", [kind, token]),
 		revokeNick: (nick, id) => operator("revokeNick", [nick, id]),
 		disconnectSession: (id) => operator("disconnectSession", [id]),
 		releaseOperatorReference: (id) => operator("releaseReference", [id]),

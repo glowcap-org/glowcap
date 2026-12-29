@@ -400,25 +400,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
  * the form that opens it, so it stacks over Settings the way the other
  * settings cards do instead of standing in its place. */
 export function CapabilityValueEditor() {
-	const model = useCapabilitySetModel();
-	return (
-		<CapabilityValueModal
-			capability={model.editing}
-			draft={model.draft}
-			onClose={model.stopEditing}
-			onSave={model.saveValue}
-		/>
-	);
-}
-
-function CapabilityValueModal(
-	{ capability, draft, onClose, onSave }: {
-		capability: OperationsCapability | null;
-		draft: OpsBundleDraft;
-		onClose(): void;
-		onSave(capability: OperationsCapability, uri: string): void;
-	},
-) {
+	const { editing: capability, draft, stopEditing, saveValue } = useCapabilitySetModel();
 	const commitments = useCommitments();
 	const open = capability != null;
 	const [showing, setShowing] = useState<OperationsCapability>(capability ?? "listeners");
@@ -444,7 +426,7 @@ function CapabilityValueModal(
 			setWhy("");
 		},
 	});
-	const requestClose = () => commitments.request(onClose, { only: ["settings-capability-value"] });
+	const requestClose = () => commitments.request(stopEditing, { only: ["settings-capability-value"] });
 	useModalDialog(dialog, requestClose, field, open, onExited);
 	if (!held) return null;
 	const face = OPS_CATALOG[showing];
@@ -453,7 +435,7 @@ function CapabilityValueModal(
 			setWhy(capabilitySetUriRefused);
 			return;
 		}
-		onSave(showing, uri);
+		saveValue(showing, uri);
 	};
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="capabilityValueTitle">

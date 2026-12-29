@@ -21,7 +21,7 @@ import {
 } from "../../../../lib/text/live.ts";
 import { liveAnswerOpen, liveContextTokens } from "../../../../lib/text/live_opened.ts";
 import { Button } from "../../Button.tsx";
-import { useConversationPosting } from "../../hooks.ts";
+import { useConversationPosting } from "../posting.ts";
 import { Icon } from "../../icons.tsx";
 import type { Opened } from "../../session/managed/following.ts";
 import type { LiveDrawn, LiveUnder } from "../kind.ts";

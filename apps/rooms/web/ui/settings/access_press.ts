@@ -6,7 +6,8 @@ import { accessChangeRefused } from "../../../lib/text/controls.ts";
 import { managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useSayLate } from "../late_refusal.ts";
 import { pressRefused } from "../session/managed/access_card.ts";
-import { controlName, type HeldControl } from "../session/managed/held_control.ts";
+import type { HeldControl } from "../session/managed/held_control.ts";
+import { controlName } from "./control_facts.ts";
 import type { PressRefusal } from "../session/managed/press_answer.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 

@@ -1,6 +1,6 @@
 //! Retiring the rows an operator chose, a batch at a time.
 use super::{
-	super::document::Store, Category, ForgetAsk, RetireError, Shared, Value, acts, batch, forgettable, history,
+	super::document::Store, Category, ForgetAsk, RetireError, Shared, Value, acts, batch, faces, forgettable, history,
 	link_as_shown, prepare_forget, reference_acts, retire_forgotten, verbs,
 };
 use crate::server::authority;
@@ -88,12 +88,14 @@ async fn act(
 		Chosen::Forget(ask) => return forget(shared, ask).await,
 		Chosen::Link { name, version } => {
 			link_as_shown(&shared.borrow(), &name, &version).map_err(RetireError::Refused)?;
-			let revoked = acts::prepare(shared, store, caller, Act::RevokeRoomLink(name)).await;
-			return revoked.map_err(|reason| {
-				if gone(&reason) {
-					RetireError::Refused(reason)
+			let revoked = acts::prepare(shared, store, caller, Act::RevokeRoomLink(name.clone())).await;
+			// Somebody else can revoke this link while its turn comes up.
+			return revoked.or_else(|reason| {
+				let authority = &shared.borrow().authority;
+				if authority.room_link_active(&name) && faces::link_version(authority, &name) == version {
+					Err(RetireError::Failed(reason))
 				} else {
-					RetireError::Failed(reason)
+					Ok(())
 				}
 			});
 		}

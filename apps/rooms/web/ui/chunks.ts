@@ -5,7 +5,6 @@
 // to a part, or focus moving across it, opens nothing and fetches nothing.
 
 import { createElement, type FunctionComponent, use, useEffect, useSyncExternalStore } from "react";
-import type { OperationsCapability } from "./application_data.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 
 const failed = new Set<() => void>();
@@ -184,13 +183,3 @@ export const loadDeployment = kept(() => import("./ops/Deployment.tsx"));
 export const loadDeploymentStanding = kept(() => import("./ops/deployment/Standing.tsx"));
 
 export const loadDiagnosticsPane = kept(() => import("./ops/Diagnostics.tsx"));
-
-/** The chunk that draws one capability's pane. */
-export const OPS_PANE_LOADS: Record<OperationsCapability, Kept<unknown>> = {
-	listeners: loadListenersPane,
-	irc: loadIrcPane,
-	peering: loadPeeringPane,
-	trace: loadTracePane,
-	operator: loadOperatorBody,
-	diagnostics: loadDiagnosticsPane,
-};

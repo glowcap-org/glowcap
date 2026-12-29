@@ -1,10 +1,6 @@
 import type { Browser, Page } from "playwright";
-import {
-	savedWorkspaceTitle,
-	sessionDeleteAsk,
-	sessionDeleteCommit,
-	workspaceStorageMissing,
-} from "../../lib/text/session.ts";
+import { workspaceStorageMissing } from "../../lib/text/saved_workspaces.ts";
+import { savedWorkspaceTitle, sessionDeleteAsk, sessionDeleteCommit } from "../../lib/text/session.ts";
 import { fail } from "../support/fail.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 

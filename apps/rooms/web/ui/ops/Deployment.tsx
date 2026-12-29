@@ -14,7 +14,7 @@ import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
 import { dayLabel, fmtTime } from "../text.ts";
 import { dayToday } from "../../../lib/text/directory.ts";
-import { OpsLoading } from "../Loading.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Change } from "./deployment/Change.tsx";
@@ -245,7 +245,7 @@ export function Deployment({ link, selection }: {
 				{answer("")}
 			</OpsSubpageHead>
 			<div className="deployment-body">
-				{report === undefined && !lost && <OpsLoading what={copy.report} />}
+				{report === undefined && !lost && <LoadingSurface what={copy.report} layout="pane" />}
 				{report === null && (
 					<div className="group well">
 						<p className="empty">{copy.empty}</p>

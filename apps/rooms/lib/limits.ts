@@ -110,13 +110,6 @@ export function sameName(left: string, right: string): boolean {
 	return left.toLowerCase() === right.toLowerCase();
 }
 
-/** The names without a repeat, each in the spelling it was first heard in. */
-export function distinctNames(names: Iterable<string>): string[] {
-	const heard: string[] = [];
-	for (const name of names) if (!heard.some((held) => sameName(held, name))) heard.push(name);
-	return heard;
-}
-
 /** Why this app will not answer to `nick`, or null when it will.
  *
  * A room grants a name, the directory registers one, and a member offers an

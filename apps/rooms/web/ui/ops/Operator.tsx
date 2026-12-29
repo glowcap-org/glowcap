@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { choiceAct, listRow } from "./operator_choice.ts";
+import { listRow } from "./operator_choice.ts";
 import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
 import type { OperatorResetScope } from "../../../lib/operator.ts";
@@ -173,7 +173,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 			>
 				<ul className="entries">
 					{state.links.map((row) => {
-						const key = `link:${row.version}:${row.name}`;
+						const key = `link:${row.name}`;
 						const name = operatorRoomNamed(row.label, row.name);
 						return (
 							<li className="entry" key={row.name}>
@@ -296,8 +296,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 			>
 				<ul className="entries">
 					{state.rooms.map((row) => {
-						const removal = choiceAct(listRow("rooms", row));
-						const key = "room:" + JSON.stringify(removal);
+						const key = `room:${row.id}`;
 						const proof = ROOM_PROOF_FACE[row.proof];
 						const { action, effect } = operatorRoomRemoveAct(row.kind);
 						const name = operatorRoomNamed(row.name, row.id);
@@ -323,7 +322,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 								{acts.confirm(key, {
 									say: effect,
 									label: action,
-									request: () => session.retireOperatorRoom("rooms", removal),
+									request: () => session.retireOperatorRoom("rooms", listRow("rooms", row).args),
 									about: name,
 								})}
 							</li>

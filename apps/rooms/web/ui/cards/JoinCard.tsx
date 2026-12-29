@@ -13,14 +13,13 @@ import { SurfaceShown } from "../async_action.ts";
 import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
-import { directoryName, tooLong } from "../text.ts";
+import { tooLong } from "../text.ts";
 import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
 import { identifierField } from "../field.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { type JoinNicknameIntent, useRoomsSession } from "../controller/session.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useCardHeight } from "../card_height.ts";
-import { useOpenModal } from "../modal.ts";
 import { useSuggest } from "../Suggest.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Button } from "../Button.tsx";
@@ -29,11 +28,12 @@ import { useTextArrival } from "../text_arrival.ts";
 import { useAtRest, useWhileRunning } from "../presentation.ts";
 import { nextRoomPreset } from "../room_policy.ts";
 import {
-	destination,
+	destinationName,
 	type DirectoryDestinationContext,
 	JOIN_DEFAULT_ROOM,
 	type JoinAnswers,
 	joinLead,
+	joinMark,
 	joinName,
 	joinNickTarget,
 	joinRefusalTarget,
@@ -49,7 +49,7 @@ import {
 import { answerJoinNick, joinNickAvailability, ownJoinNick } from "../join_nick.ts";
 import { NICK_TAKEN, NO_SERVER } from "../../../lib/error_codes.ts";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
-import { JoinAddress } from "./JoinAddress.tsx";
+import { JoinAddress, JoinAddressHint } from "./JoinAddress.tsx";
 import { JoinFeedback } from "./JoinFeedback.tsx";
 import { Field } from "../Field.tsx";
 import { MenuLayer } from "../Menu.tsx";
@@ -57,7 +57,6 @@ import { roomMarkGlyph } from "../room_mark.tsx";
 import {
 	joinAccessFixedLabel,
 	joinAccessLabel,
-	joinAddressHintFor,
 	joinAddressLabel,
 	joinBrowseLiveRooms,
 	joinCallIt,
@@ -122,7 +121,6 @@ export const JoinCard = memo(function JoinCard(
 	},
 ) {
 	const browser = useRoomsBrowser();
-	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
 	const server = useRoomsState((state) => state.server);
 	const homeDirectory = directoryContext.home;
@@ -140,26 +138,8 @@ export const JoinCard = memo(function JoinCard(
 	// A blank address means the home directory, or the page's own when there is
 	// no home. With neither, the address is the one answer that names anything.
 	const addressRequired = defaultDirectoryAddress == null;
-	const homeName = homeDirectory == null ? null : directoryName(homeDirectory, null);
-	const addressHint = joinAddressHintFor(homeName, defaultDirectoryAddress != null);
-	const addressCaption = typeof addressHint === "string" ? addressHint : (
-		<>
-			{addressHint.start}
-			<Button
-				variant="link"
-				className="inline-link"
-				aria-haspopup="dialog"
-				onClick={(event) =>
-					openModalFrom(event.currentTarget, () => {
-						browser.setSettingsTab("connection");
-						browser.openSettings();
-					})}
-			>
-				{addressHint.setting}
-			</Button>
-			{addressHint.end}
-		</>
-	);
+	const homeAway = homeDirectory != null && dirs.get(homeDirectory)?.session === "disconnected";
+	const served = directoryContext.served;
 	const asLink = typedRoomLink(address, room) !== null;
 	// What the world says about what has been asked for. Resolved on every
 	// render and never written back: the reader's own standing outlives a
@@ -173,7 +153,7 @@ export const JoinCard = memo(function JoinCard(
 	// is found again.
 	const refusalTarget = (address: string, room: string, { fixed }: JoinResolution) => {
 		const asked = submittedRoomDestination(address, room, answers.room.from, fixed, roomPreset);
-		const target = joinRefusalTarget(asked, directoryContext, (at) => session.directoryId(at));
+		const target = joinRefusalTarget(asked, directoryContext, session.directoryId);
 		return { ...target, name: joinName(asked) };
 	};
 	const joinTarget = refusalTarget(address, room, resolved);
@@ -184,7 +164,7 @@ export const JoinCard = memo(function JoinCard(
 		target: ReturnType<typeof joinNickTarget>,
 		refusal: JoinError = null,
 	) => {
-		const offered = suggestedJoinNick(at, dirs, directoryContext, (address) => session.directoryId(address));
+		const offered = suggestedJoinNick(at, dirs, directoryContext, session.directoryId);
 		const refusedSuggestion = refusal?.field === "nick" && refusal.suggestion !== undefined &&
 				refusal.implicitFor === offered && refusal.forTarget === nickTargetKey(target)
 			? refusal.suggestion
@@ -211,9 +191,13 @@ export const JoinCard = memo(function JoinCard(
 		halt.current = run;
 		let failureField: "address" | "form" = "form";
 		try {
-			const typedText = String(form.get("joinAddressField") ?? "");
-			const typedNick = String(form.get("nick") ?? "");
-			const typedRoom = String(form.get("room") ?? "");
+			const typed = (field: string) => String(form.get(field) ?? "");
+			const typedText = typed("joinAddressField");
+			const typedNick = typed("nick");
+			const typedRoom = typed("room");
+			const reach = { home: form.get(MAKE_HOME_FIELD) === "on", signal: run.signal };
+			const goesBy = (base: string): JoinNicknameIntent =>
+				typedNick === "" ? { kind: "automatic", base } : { kind: "exact", name: typedNick };
 			if (addressRequired && typedText.trim() === "") {
 				// A blank address names the home directory, and this page has none to
 				// mean: with no Rooms server there is none to come, and with one the
@@ -252,8 +236,8 @@ export const JoinCard = memo(function JoinCard(
 					nick: { ...answers.nick, value: typedNick },
 				},
 				dirs,
-				homeDirectory,
-				(at) => session.directoryId(at),
+				directoryContext,
+				session.directoryId,
 			);
 			failureField = submitted.act === "connect" ? "address" : "form";
 			if (submitted.act === "connect") {
@@ -262,15 +246,15 @@ export const JoinCard = memo(function JoinCard(
 				const waited = activeRefusal(projection.get().actionRefusals, waits);
 				const why = await session.reachDirectory(
 					typedText,
-					typedNick === "" ? { kind: "automatic", base: nick } : { kind: "exact", name: typedNick },
-					{ home: form.get(MAKE_HOME_FIELD) === "on", signal: run.signal },
+					goesBy(nick),
+					reach,
 				);
 				if (run.signal.aborted) return null;
 				// A wait is said over the button with its countdown, once. A refusal
 				// that names no time is said on the address.
 				const waiting = activeRefusal(projection.get().actionRefusals, waits);
 				if (waiting !== waited && remaining(waiting) > 0) return { keeps: null };
-				if (why !== "") return { field: "address", text: why };
+				if (why !== "") return { field: "address", text: why, connecting: true };
 				// Acquisition saves the choice before registration settles. Keep
 				// explicit intent through the room question and clear it after join.
 				return null;
@@ -289,11 +273,11 @@ export const JoinCard = memo(function JoinCard(
 				roomDestination.address,
 				roomDestination.room,
 				directoryContext,
-				(at) => session.directoryId(at),
+				session.directoryId,
 			);
 			const targetKey = nickTargetKey(target);
 			const implicitFor = typedNick === ""
-				? suggestedJoinNick(typedText, dirs, directoryContext, (at) => session.directoryId(at))
+				? suggestedJoinNick(typedText, dirs, directoryContext, session.directoryId)
 				: undefined;
 			const nickAnswer = answerNick(typedNick, typedText, target, was);
 			nick = nickAnswer.request;
@@ -311,8 +295,8 @@ export const JoinCard = memo(function JoinCard(
 			const standing = joinAnswersStanding(projection);
 			const outcome = await session.join(
 				roomDestination,
-				typedNick === "" ? { kind: "automatic", base: nick } : { kind: "exact", name: typedNick },
-				run.signal,
+				goesBy(nick),
+				reach,
 			);
 			// The room it opens takes this card away, which gives the run up after
 			// it landed. Its answers are spent all the same, unless the reader is
@@ -380,20 +364,18 @@ export const JoinCard = memo(function JoinCard(
 	const rested = useAtRest(making, room);
 	const title = (joining ? making : rested) ? joinTitleCreate : joinTitleJoin;
 	const titleRef = useTextArrival<HTMLHeadingElement>(title);
-	const standingError = error !== null && stillAsked(error, { address, room, nick }) ? error : null;
-	// The card's top stripe stays accent into teal for home, matching Settings,
-	// and swaps only the teal stop for a foreign directory's mark. The rail's
-	// room panel is aimed by the same field, and asks the same question of the
-	// same answer.
+	const standingError = error !== null && stillAsked(error, { address, room, nick }, reaching) ? error : null;
 	const field = useRef<HTMLInputElement>(null);
-	const aimed = destination(
-		address,
-		session.directoryId(address.trim()),
-		dirs,
-		directoryContext,
-		joinOwnDirectory,
+	const pressed = useRef<HTMLButtonElement>(null);
+	const aimedAt = session.directoryId(address.trim());
+	const nickTarget = joinNickTarget(address, room, directoryContext, session.directoryId);
+	// Offered while the join or connect about to run is what brings in the
+	// directory, and kept until that settles.
+	const offersHome = useWhileRunning(
+		!asLink && address.trim() !== "" && aimedAt !== homeDirectory && (homeDirectory == null || homeAway) &&
+			(aimedAt == null || dirs.get(aimedAt)?.session !== "connected"),
+		joining,
 	);
-	const nickTarget = joinNickTarget(address, room, directoryContext, (at) => session.directoryId(at));
 	const nickAnswer = answerNick(nick, address, nickTarget, error);
 	const who = nickAnswer.request;
 	const nickAvailability = nickAnswer.availability;
@@ -440,7 +422,7 @@ export const JoinCard = memo(function JoinCard(
 				id="joinForm"
 				className="join"
 				ref={form}
-				data-dir={aimed.mark}
+				data-dir={joinMark(act, nickTarget?.directory ?? null, dirs, directoryContext)}
 				action={join}
 				// Enter here or in the sidebar while a join runs is the same
 				// press. Queued behind it, it could make a second room. A wait
@@ -452,14 +434,26 @@ export const JoinCard = memo(function JoinCard(
 				<div className="join-body">
 					<h2 ref={titleRef}>{title}</h2>
 					<TextLine className="lead" guidance={canInteract}>
-						{canInteract ? joinLead(answers, aimed.name) : joinLeadReadOnly}
+						{canInteract
+							? joinLead(answers, destinationName(address, aimedAt, directoryContext, joinOwnDirectory))
+							: joinLeadReadOnly}
 					</TextLine>
 					<div className="join-fields" inert={joining || !canInteract || undefined}>
 						<Field
 							id="joinAddressField"
 							label={asLink ? joinLinkLabel : joinAddressLabel}
 							optional={!asLink && !addressRequired ? fieldOptional : undefined}
-							hint={asLink ? undefined : addressCaption}
+							hint={asLink ? undefined : (
+								<JoinAddressHint
+									context={directoryContext}
+									homeAway={homeAway && address.trim() === ""}
+									onServed={(address) => {
+										browser.editJoin({ address });
+										// The link goes with the blank address it answered.
+										pressed.current?.focus();
+									}}
+								/>
+							)}
 							said={standingError?.field === "address" ? standingError.text : undefined}
 						>
 							{(wiring) => (
@@ -470,12 +464,16 @@ export const JoinCard = memo(function JoinCard(
 									directoryContext={directoryContext}
 									invalid={wiring.invalid}
 									describedBy={wiring.describedBy}
-									onPick={(next) => browser.editJoin({ address: next })}
-									onType={(next) => browser.editJoin({ address: next })}
+									onAddress={(next) => browser.editJoin({ address: next })}
 								/>
 							)}
 						</Field>
-						{reaching && homeDirectory == null && <MakeHomeChoice />}
+						{offersHome && (
+							<MakeHomeChoice
+								key={aimedAt}
+								byDefault={homeDirectory == null || aimedAt === served?.id}
+							/>
+						)}
 						<div className="join-room-step" hidden={reaching}>
 							<Field
 								id="room"
@@ -607,6 +605,7 @@ export const JoinCard = memo(function JoinCard(
 					<WorkingAction
 						type="submit"
 						id="joinBtn"
+						ref={pressed}
 						size="large"
 						block
 						busy={joining}

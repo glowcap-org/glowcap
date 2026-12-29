@@ -4,22 +4,32 @@
 import { addressField } from "../field.ts";
 import { Icon } from "../icons.tsx";
 import { type DirectoryDestinationContext, joinAddressPlaceholder } from "../joining.ts";
-import { joinChooseDirectory, joinHideDirectories } from "../../../lib/text/join.ts";
+import {
+	joinAddressHintFor,
+	joinChangeHome,
+	joinChooseDirectory,
+	joinHideDirectories,
+	joinHomeAway,
+	joinUseServer,
+} from "../../../lib/text/join.ts";
+import { Button } from "../Button.tsx";
+import { directoryName } from "../text.ts";
+import { useOpenModal } from "../modal.ts";
+import { useRoomsBrowser } from "../controller/browser.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../DirectoryPicks.tsx";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
 import { MenuLayer, useMenu } from "../Menu.tsx";
 import type { DirId, DirView } from "../directory.ts";
 
 export function JoinAddress(
-	{ address, dirs, defaultAddress, directoryContext, invalid, describedBy, onPick, onType }: {
+	{ address, dirs, defaultAddress, directoryContext, invalid, describedBy, onAddress }: {
 		address: string;
 		dirs: ReadonlyMap<DirId, DirView>;
 		defaultAddress: string | null;
 		directoryContext: DirectoryDestinationContext;
 		invalid?: boolean;
 		describedBy?: string;
-		onPick: (address: string) => void;
-		onType: (address: string) => void;
+		onAddress: (address: string) => void;
 	},
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
@@ -45,7 +55,7 @@ export function JoinAddress(
 					value={address}
 					aria-describedby={describedBy}
 					aria-invalid={invalid === true}
-					onChange={(e) => onType(e.target.value)}
+					onChange={(e) => onAddress(e.target.value)}
 					{...addressField}
 				/>
 			</JoinField>
@@ -68,7 +78,7 @@ export function JoinAddress(
 						context={directoryContext}
 						onPick={(picked) => {
 							setOpen(false);
-							onPick(picked);
+							onAddress(picked);
 						}}
 						onElsewhere={() => typeAnotherAddress(() => setOpen(false))}
 					/>
@@ -76,4 +86,52 @@ export function JoinAddress(
 			)}
 		</div>
 	);
+}
+
+/** What a blank address means, with the link that changes it. While home is
+ * disconnected the link offers the directory this server hosts instead, unless
+ * the server is away too. */
+export function JoinAddressHint(
+	{ context, homeAway, onServed }: {
+		context: DirectoryDestinationContext;
+		homeAway: boolean;
+		onServed: (address: string) => void;
+	},
+) {
+	const browser = useRoomsBrowser();
+	const openModalFrom = useOpenModal();
+	const { home, served, serverAway } = context;
+	const settings = (label: string) => (
+		<Button
+			variant="link"
+			className="inline-link"
+			aria-haspopup="dialog"
+			onClick={(event) =>
+				openModalFrom(event.currentTarget, () => {
+					browser.setSettingsTab("connection");
+					browser.openSettings();
+				})}
+		>
+			{label}
+		</Button>
+	);
+	if (homeAway) {
+		return (
+			<>
+				{joinHomeAway} {served == null || served.id === home || serverAway ? settings(joinChangeHome) : (
+					<Button
+						id="joinUseServer"
+						variant="link"
+						className="inline-link"
+						onClick={() => onServed(served.address)}
+					>
+						{joinUseServer}
+					</Button>
+				)}
+			</>
+		);
+	}
+	const hint = joinAddressHintFor(home == null ? null : directoryName(home, null), context.defaultDirectory != null);
+	if (typeof hint === "string") return hint;
+	return <>{hint.start}{settings(hint.setting)}{hint.end}</>;
 }

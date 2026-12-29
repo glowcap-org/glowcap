@@ -30,9 +30,11 @@ import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { implied, named } from "../intent.ts";
 import {
-	destination,
+	destinationName,
 	type DirectoryDestinationContext,
 	type JoinAnswers,
+	joinMark,
+	joinNickTarget,
 	joinRefusalTarget,
 	type JoinResolution,
 	joinRoomOffers,
@@ -183,18 +185,19 @@ function SidebarPane(
 	// is a second view of it. Not re-derived from the selection: with /ops
 	// standing in the cell nothing is selected and the card is still not up.
 	const linked = cardUp;
-	const aimed = linked
-		? destination(
-			join.address.value,
-			rooms.directoryId(join.address.value.trim()),
-			dirs,
+	const typed = linked ? join.address.value : here;
+	const landing = linked
+		? joinNickTarget(typed, join.room.value, directoryContext, rooms.directoryId)?.directory
+		: here || null;
+	const aimed = {
+		name: destinationName(
+			typed,
+			linked ? rooms.directoryId(typed.trim()) : here,
 			directoryContext,
 			homeDirectoryName,
-		)
-		// The same classification, asked of a directory already in hand rather
-		// than of a field: naming the answer twice is how the panel and the card
-		// came to disagree, and this branch is the copy that was left behind.
-		: destination(here, here, dirs, directoryContext, homeDirectoryName);
+		),
+		mark: joinMark(linked ? joinResolution.act : "join", landing ?? null, dirs, directoryContext),
+	};
 	/** Leave a conversation from its row. One that would drop something typed
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {

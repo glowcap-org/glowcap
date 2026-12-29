@@ -3,7 +3,8 @@ import { useLayoutEffect, useState } from "react";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { Said } from "../Said.tsx";
 import { failureSaid, refusalText } from "../../../lib/text/failure.ts";
-import { savedWorkspaceOptions, savedWorkspaceTitle, separateWorkspace } from "../../../lib/text/session.ts";
+import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
+import { savedWorkspaceTitle } from "../../../lib/text/session.ts";
 import {
 	resumeWorkspace,
 	savedWorkspaceHint,

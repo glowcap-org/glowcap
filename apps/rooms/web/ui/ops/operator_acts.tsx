@@ -5,7 +5,7 @@
 // or it says why it could not. That shape is here once, so a section file is
 // the list it draws and nothing else.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
@@ -16,17 +16,23 @@ import { useLateRefusal, useSayLate } from "../late_refusal.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 
-/** A row's question and the act it commits. */
-export interface OperatorQuestion {
-	/** What the act costs. */
-	say: string;
-	/** The act in full, on the button that commits it. */
-	label: string;
+/** What a press on a row sends. */
+export interface OperatorAct {
+	/** The act in full, on the button that commits it. One that only reads has
+	 * none, and its refusal goes with the row. */
+	label?: string;
 	request: () => Promise<string>;
 	/** Which row, for a refusal that lands after the row has gone. */
 	about?: string;
 	/** The answer where the row stays and nothing on it changes. */
 	done?: string;
+}
+
+/** A row's question and the act it commits. */
+export interface OperatorQuestion extends OperatorAct {
+	/** What the act costs. */
+	say: string;
+	label: string;
 }
 
 export interface OperatorActs {
@@ -46,9 +52,8 @@ export interface OperatorActs {
 	 * that raised them leave the page. */
 	dismiss(keys: readonly string[]): void;
 	/** Run a row's act, keeping its refusal on the row that asked. Once that row
-	 * has gone, a notice says it by the `label` pressed and what it was `about`.
-	 * One that only reads passes no label, and its refusal goes with the row. */
-	run(key: string, request: () => Promise<string>, label?: string, about?: string): void;
+	 * has gone, a notice says it by the `label` pressed and what it was `about`. */
+	run(key: string, act: OperatorAct): void;
 	/** The row's question, drawn only while that row is the one asking, and the
 	 * answer its act met. The question stands beside a refusal until it is
 	 * answered or put away. */
@@ -57,6 +62,26 @@ export interface OperatorActs {
 
 /** Whether the button that asks `key`'s question is on the page. */
 const asked = (key: string) => document.querySelector(`[data-asks="${CSS.escape(key)}"]`) !== null;
+
+/** One open question. It asks about the row as it was when it opened, so a row
+ * that changes while it stands is refused by the directory with the reason. */
+function Asked({ about, onCommit, ...controls }: {
+	about: OperatorQuestion;
+	onCommit(question: OperatorQuestion): void;
+} & Pick<ComponentProps<typeof Confirm>, "busy" | "commitDisabled" | "onKeep">) {
+	const [question] = useState(about);
+	const { label, say } = question;
+	return (
+		<Confirm
+			{...controls}
+			label={label}
+			say={say}
+			keep={sessionConfirmKeep}
+			commit={label}
+			onCommit={() => onCommit(question)}
+		/>
+	);
+}
 
 export function useOperatorActs(selection: string | undefined): OperatorActs {
 	const session = useRoomsSession();
@@ -85,7 +110,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 		dropWhy([key]);
 		setConfirming(asked ? key : null);
 	};
-	const run = (key: string, request: () => Promise<string>, label?: string, about?: string, answer?: string) => {
+	const run = (key: string, { request, label, about, done: answer }: OperatorAct) => {
 		if (selection == null || running.current.has(key) || sweeping) return;
 		// Whether this act is the commitment of a question already open on its
 		// row. An act pressed without one (a grant, a reset) must not put away
@@ -113,13 +138,11 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				if (answer != null && !gone) setDone((prior) => ({ ...prior, [key]: answer }));
 				return;
 			}
-			const said = (why: string) => pressRefused(label ?? "", why, about);
-			if (gone) {
-				if (label != null) notice(said(refused));
-				return;
-			}
-			setWhy((prior) => ({ ...prior, [key]: refused }));
-			if (label != null) sayLate(refused, said);
+			if (!gone) setWhy((prior) => ({ ...prior, [key]: refused }));
+			if (label == null) return;
+			const said = (why: string) => pressRefused(label, why, about);
+			if (gone) notice(said(refused));
+			else sayLate(refused, said);
 		})();
 	};
 	// A row a search took off the page takes its open question with it, so
@@ -153,18 +176,15 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				{label}
 			</Button>
 		),
-		confirm: (key, { say, label, request, about, done: answer }) => (
+		confirm: (key, question) => (
 			<>
 				{confirming === key && (
-					<Confirm
-						label={label}
-						say={say}
-						keep={sessionConfirmKeep}
-						commit={label}
+					<Asked
+						about={question}
 						busy={busy.has(key)}
 						commitDisabled={sweeping}
 						onKeep={() => ask(key, false)}
-						onCommit={() => run(key, request, label, about, answer)}
+						onCommit={(act) => run(key, act)}
 					/>
 				)}
 				{done[key] != null && <Said kind="success">{done[key]}</Said>}
