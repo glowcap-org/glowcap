@@ -1,4 +1,4 @@
-/* Interface icons (see icons.ts). Stroked paths that take the colour of the
+/* Interface icons (see icons.tsx). Stroked paths that take the colour of the
    control around them, so a button tints on hover without a second asset and
    the toolbar holds still on a system with no emoji font installed. */
 .icon-svg {
@@ -291,7 +291,6 @@
 	gap: var(--gap-tight);
 	color: var(--teal-ink);
 }
-/* Two lines where the reply appeared, and the rest where it stands. */
 .said:empty {
 	position: absolute;
 	inline-size: 1px;
@@ -300,6 +299,7 @@
 	padding: 0;
 	clip-path: inset(50%);
 }
+/* Two lines where the reply appeared, and the rest where it stands. */
 .said-clamp {
 	--clamp-lines: 2;
 }
@@ -424,7 +424,7 @@ html:has(.app) {
 /* Many controls reset with all:unset, which drops the focus ring. Restore a
    clear keyboard-only ring so tabbing through rooms, DMs, and toolbar buttons
    is visible; :focus-visible keeps it off mouse clicks. Inputs keep their own
-   softer :focus ring below.
+   softer :focus ring (forms.css, join.css).
 
    Every focusable shape the app builds is named here, because one it cannot
    reach has to draw its own ring, and a surface that draws its own ring is a

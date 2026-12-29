@@ -21,7 +21,7 @@
 /* ── Fields ─────────────────────────────────────────────────────────────── */
 /* A single-line field is exactly `--field-h` tall, so the button beside it
    and the field agree without either knowing the other's padding. A textarea
-   grows. A file input keeps the platform's own control inside the same box. */
+   grows. */
 .card-plane .field {
 	box-sizing: border-box;
 	width: 100%;
@@ -44,10 +44,6 @@
 	padding: 10px 13px;
 	line-height: 1.45;
 	resize: vertical;
-}
-.card-plane input[type="file"].field {
-	padding-block: 8px;
-	line-height: calc(var(--field-h) - 18px);
 }
 .card-plane .field:focus {
 	outline: none;
@@ -133,8 +129,7 @@
 	min-width: 0;
 }
 .field-stack[data-layout="inline"] {
-	--field-name-w: 88px;
-	grid-template-columns: var(--field-name-w) minmax(0, 1fr);
+	grid-template-columns: 88px minmax(0, 1fr);
 	align-items: center;
 	column-gap: var(--gap-row);
 }
@@ -242,7 +237,6 @@
 	}
 }
 
-/* ── Acts ───────────────────────────────────────────────────────────────── */
 /* A fixed mark the field always carries, drawn inside the box so the pair
    reads as one control: a bridge's channel `#` before the part a reader types.
    The wrapper wears the border and the focus ring. The input inside gives them
@@ -351,6 +345,7 @@
 	flex: 0 0 auto;
 }
 
+/* ── Acts ───────────────────────────────────────────────────────────────── */
 /* The acts a surface offers, at the end of the line they belong to, the
    commitment last. Trailing rather than leading because every other control
    on the plane already ends its line (the switch, the entry's buttons, the

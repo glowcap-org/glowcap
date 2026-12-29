@@ -74,7 +74,6 @@
 .live-diff [data-sign="note"] {
 	color: var(--ink-soft);
 	font-family: var(--font-sans);
-	white-space: pre-wrap;
 }
 .live-diff [data-sign="add"] {
 	background: color-mix(in srgb, var(--ok) 16%, transparent);

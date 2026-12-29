@@ -22,8 +22,7 @@
 .boot {
 	position: fixed;
 	inset: 0;
-	/* Over everything. The phone's roster sheet asks for the most of anything
-	   else here, at 40. */
+	/* Over everything but the notices. */
 	z-index: 100;
 	display: grid;
 	place-items: center;
@@ -147,9 +146,10 @@
 	color: var(--ink-soft);
 }
 .boot-aside:not(:empty) {
-	animation: boot-aside-in var(--motion-arrive) ease-out;
+	animation: line-in var(--motion-arrive) ease-out;
 }
-@keyframes boot-aside-in {
+/* A line that arrives in a place already kept for it. The join card uses it too. */
+@keyframes line-in {
 	from {
 		opacity: .55;
 		translate: 0 var(--motion-rise);
@@ -197,12 +197,12 @@
 	margin: 0 0 10px;
 	color: var(--ink-soft);
 }
-/* The reason the screen is still up, when it has been up long enough to owe
-   one: a single quiet line under the note, carrying whatever the newest
-   attempt said. It appears only when the entry module puts it there. */
 .boot-wait:has(.boot-reload) .boot-aside {
 	display: none;
 }
+/* The reason the screen is still up, when it has been up long enough to owe
+   one: a single quiet line under the note, carrying whatever the newest
+   attempt said. It appears only when the entry module puts it there. */
 .boot-why {
 	margin: 0;
 	font-size: var(--type-caption);

@@ -48,9 +48,6 @@
 .tabs[data-count="4"] {
 	grid-template-columns: 1fr 1fr 1fr 1fr;
 }
-.tabs[data-count="5"] {
-	grid-template-columns: 1fr 1fr 1fr 1fr 1fr;
-}
 /* Four full words fit comfortably on a conversation card at ordinary widths.
    On a phone they become two deliberate rows rather than four squeezed hit
    targets. With no sliding axis across rows, the selected cell itself wears
@@ -100,14 +97,6 @@
 .tabs[data-count="4"] .tabs-thumb {
 	width: calc((100% - (2 * var(--tabs-pad)) - (3 * var(--tabs-gap))) / 4);
 }
-.tabs[data-count="5"] .tabs-thumb {
-	width: calc((100% - (2 * var(--tabs-pad)) - (4 * var(--tabs-gap))) / 5);
-}
-/* No tab chosen, the operations page standing on a gate, hides the thumb
-   where a parked one would claim a cell nobody picked. */
-.tabs[data-thumb="-1"] .tabs-thumb {
-	opacity: 0;
-}
 .tabs[data-thumb="1"] .tabs-thumb {
 	transform: translateX(calc(100% + var(--tabs-gap)));
 }
@@ -116,9 +105,6 @@
 }
 .tabs[data-thumb="3"] .tabs-thumb {
 	transform: translateX(calc(3 * (100% + var(--tabs-gap))));
-}
-.tabs[data-thumb="4"] .tabs-thumb {
-	transform: translateX(calc(4 * (100% + var(--tabs-gap))));
 }
 .tab {
 	all: unset;

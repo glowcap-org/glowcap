@@ -1,5 +1,5 @@
-/* Help: the card, its three tabs, and what each tab lays out. Split from
-   settings.css by subject. The modal machinery the card stands on stays there.
+/* Help: the card, its three tabs, and what each tab lays out. The
+   modal machinery the card stands on is in settings.css.
 
    A step wider than Settings, because the Writing tab is a table read across
    one row, source beside result, and at the panel step each half is too
@@ -144,8 +144,6 @@
    development surface earns an easter egg's affordance, not a button's. */
 .secret-door {
 	all: unset;
-	font: inherit;
-	color: inherit;
 	cursor: pointer;
 }
 /* The ring is the base rule's. This only rounds the corners it follows. */

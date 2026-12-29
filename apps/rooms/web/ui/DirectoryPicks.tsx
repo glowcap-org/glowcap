@@ -23,6 +23,7 @@
 
 import { flushSync } from "react-dom";
 import { useRoomsSession } from "./controller/session.ts";
+import { classNames } from "./classes.ts";
 import { MenuList, MenuRow } from "./Menu.tsx";
 import { directoryName } from "./text.ts";
 import { type DirectoryDestinationContext, thisDirectoryAddress } from "./joining.ts";
@@ -33,6 +34,7 @@ import { anotherAddress } from "../../lib/text/page.ts";
 
 export function DirectoryPicks(
 	{ className, address, dirs, context, onPick, onElsewhere }: {
+		/** The surface's own class, which says where the menu hangs. */
 		className: string;
 		/** The address field these rows are choosing for, which decides which row
 		 * is marked. */
@@ -58,7 +60,7 @@ export function DirectoryPicks(
 		? context.served
 		: null;
 	return (
-		<MenuList className={className}>
+		<MenuList className={classNames("line-menu", className)}>
 			{blank != null && (
 				<MenuRow className="line-menu-row" first marked={here} onPick={() => onPick("")}>
 					{blank}

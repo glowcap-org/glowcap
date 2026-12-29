@@ -303,9 +303,8 @@
 	}
 	/* Keep the provenance chip, but make it phone-safe. A hard max-width cap (not a
 	   flex-shrink, which a nowrap chip defeats) means it can never push the toolbar
-	   icons off the edge, and it truncates within that cap. The text is also
-	   shortened on mobile in showDmProvenance ("Encrypted" / "Direct" / "Offline"),
-	   so it rarely needs to truncate at all. */
+	   icons off the edge, and it truncates within that cap. Its words
+	   come from `provenanceOf` in Topbar.tsx. */
 	.topbar .provenance {
 		max-width: 46vw;
 		min-width: 0;

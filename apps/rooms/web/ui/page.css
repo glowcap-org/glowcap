@@ -529,8 +529,6 @@ pre > code {
 			color-mix(in srgb, var(--accent) 22%, var(--paper-raised)),
 			color-mix(in srgb, var(--accent) 32%, var(--paper-raised))
 		);
-	}
-	:root {
 		--dir-mark-1: light-dark(#145200, #6ab759);
 		--dir-mark-2: light-dark(#0269bd, #99c9ff);
 		--dir-mark-3: light-dark(#870b60, #ed81bf);

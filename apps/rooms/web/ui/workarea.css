@@ -57,9 +57,7 @@
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
-}
-/* The subject bar's height, one line. */
-.stream {
+	/* The subject bar's height, one line. */
 	--subject-h: 30px;
 	/* The column the scrollbar is drawn in. The fade under the composer stops
 	   at its edge, so the thumb has clear air from the top of the conversation
@@ -86,7 +84,6 @@
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	-webkit-overflow-scrolling: touch;
 	display: flex;
 	flex-direction: column;
 }
@@ -110,9 +107,6 @@
 	flex-direction: column;
 	gap: var(--gap-hair);
 }
-/* Pin messages to the bottom (just above the composer) when a conversation is
-   short, on both desktop and mobile. When it overflows there is no free space so
-   it scrolls normally. */
 /* The log takes focus from the way back to the latest, which hides under
    the keyboard that pressed it, and from a click in it. Only a keyboard sees
    a ring there. */
@@ -123,6 +117,9 @@
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-inset);
 }
+/* Pin messages to the bottom (just above the composer) when a conversation is
+   short, on both desktop and mobile. When it overflows there is no free space so
+   it scrolls normally. */
 #log > :first-child {
 	margin-top: auto;
 }
@@ -225,15 +222,6 @@
 	width: 48%;
 }
 
-/* Each scroll panel keeps its touch scrolling to itself (the body is locked), so
-   flinging the rail or the roster does not rubber-band or chain to anything else.
-   Both rails scroll as one region: the left under its title, the roster in
-   `.members-body`. */
-.sidebar-body,
-.members-body {
-	overscroll-behavior: contain;
-	-webkit-overflow-scrolling: touch;
-}
 .row {
 	--who-line: calc(var(--type-caption) * 1.5);
 	display: flex;

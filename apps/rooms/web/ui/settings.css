@@ -1,7 +1,5 @@
 /* ── Settings ─────────────────────────────────────────────────────────── */
-/* The settings dialog and the modal machinery it stands on. Split from
-   join.css along its own section line. The page.css sheet imports this one
-   immediately after, so every rule keeps its place in the cascade. */
+/* The settings dialog and the modal machinery it stands on. */
 /* Settings: the same card the join form uses, inside a native dialog. Saving
    reloads so the peer opens with the new locator. */
 .modal {

@@ -18,7 +18,7 @@
 //
 // `inline` lays the name to the left of the control for a short list of knobs
 // that would read as a form three times taller stacked. The name column is one
-// width for the whole list, so the fields line up down it (`--field-name-w`).
+// width for the whole list, so the fields line up down it.
 
 import type { ReactNode } from "react";
 import { Said } from "./Said.tsx";

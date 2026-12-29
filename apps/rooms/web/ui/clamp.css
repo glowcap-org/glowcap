@@ -2,7 +2,6 @@
    ends in the ellipsis, held text ends in the page's word at the cut, a
    folded row ends in the chevron, and text shown whole past its place's
    bound scrolls inside it with a fading edge. */
-/* Text held to its lines: one, unless the place it stands in sets more. */
 .clamp {
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
@@ -106,11 +105,7 @@
 	max-width: 100%;
 	cursor: pointer;
 	text-align: start;
-	font: inherit;
-	color: inherit;
-}
-/* After the reset, so the target margin (controls.css) has a box to stand on. */
-.clamp-more {
+	/* The box the target margin (controls.css) stands on. */
 	position: relative;
 }
 /* The word that shows the rest stands in the text, at the end of its last

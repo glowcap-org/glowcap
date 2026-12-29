@@ -12,15 +12,11 @@
 	margin-inline-end: auto;
 }
 
-/* A pane is a column on the card's own gap: the lead and its refresh first,
-   then one well per question. The knob rows in a pane are inline fields
-   (forms.css). This is the one width their name column takes here. */
 /* A pane is its sections, and a section is a title with the well it names.
    The two gaps are not the same number on purpose. A title standing as far
    from the well it belongs to as from the one that ended above it belongs to
    neither. One box around the whole pane would hide that ambiguity. */
 .ops-pane {
-	--field-name-w: 88px;
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-section);
@@ -218,7 +214,6 @@
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	-webkit-overflow-scrolling: touch;
 	display: flex;
 	flex-direction: column;
 	/* The panes respond to the content cell, not the browser: the members rail

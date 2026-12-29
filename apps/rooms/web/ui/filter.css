@@ -106,7 +106,6 @@
 	   job. It stays a rung above the labels, so a question is still larger than
 	   its answers and the two are not separated by weight alone. */
 	--filter-answer: var(--type-caption);
-	animation: rise-in var(--motion-arrive) ease-out;
 	font-size: var(--filter-answer);
 	font-weight: 400;
 	letter-spacing: normal;
@@ -193,6 +192,7 @@
    gap showing the ground, because this list is a column and a border cannot
    land anywhere a column does not want one. */
 .filter-choices {
+	--checkbox-size: 17px;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
@@ -228,9 +228,6 @@
 	   `.filter-choice` weigh the same. */
 	font-size: var(--filter-answer);
 	color: var(--ink-soft);
-}
-.filter-choices {
-	--checkbox-size: 17px;
 }
 .filter-choices .filter-choice:has(.checkbox:checked) {
 	color: var(--ink);

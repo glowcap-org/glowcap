@@ -101,9 +101,7 @@
    ring is the app's own mark for the thing being worked on, so this borrows it
    rather than inventing a second one, and it is a ring rather than a fill,
    because the mention treatment already owns the fill and the two must not be
-   read for each other. `Message.tsx` has applied this class all along, saying
-   in its own comment that the line "can say it is the one". Nothing here drew
-   it, so it could not. */
+   read for each other. */
 .bubble.changing {
 	/* The ordinary band, in the accent. It is tempting to reach for the ink
 	   this bubble's own fill is read against, since a line can only be
@@ -117,14 +115,10 @@
 /* A line taken back. It keeps its place, a line that vanished would leave every
    reply to it reading as a non-sequitur, and shows none of what it said, since
    striking the words through would leave them readable while claiming they had
-   been withdrawn. */
+   been withdrawn. Named twice, because a line can only be withdrawn by the
+   person who wrote it, and their own bubble carries a more specific rule. */
 .bubble.withdrawn,
-/* Said twice, because a line can only be withdrawn by the person who wrote it
-   and their own bubble carries a more specific rule than this one. Left to the
-   first selector alone the fill, the ink and the border colour all stayed the
-   accent's, the dashed edge drawn in `transparent`, and the only part of
-   this that ever reached the screen was the italics. A treatment that cannot
-   apply to the one case it exists for is not a treatment. */ .row.mine .bubble.withdrawn {
+.row.mine .bubble.withdrawn {
 	background: none;
 	border: 1px dashed var(--rule);
 	color: var(--ink-soft);
@@ -393,7 +387,6 @@
    over the log rather than in its flow: it is a menu, not part of the
    conversation. */
 .line-menu {
-	animation: rise-in var(--motion-arrive) ease-out;
 	position: absolute;
 	top: calc(100% + 6px);
 	right: 0;
@@ -467,7 +460,6 @@
 .line-menu-row.danger:focus-visible {
 	background: color-mix(in srgb, var(--danger) 12%, var(--paper));
 }
-/* ── Emoji picker popup ───────────────────────────────────────────────── */
 /* Inline completion: the list a sigil raises over the composer. One column,
    keyboard-first: the picked row is state, not :hover, so the arrows and the
    pointer highlight the same way. Anchored like the emoji tray, sized to its
@@ -565,6 +557,7 @@
 	color: inherit;
 }
 
+/* ── Emoji picker popup ───────────────────────────────────────────────── */
 .emoji-pop {
 	position: absolute;
 	bottom: 64px;

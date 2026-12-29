@@ -165,6 +165,8 @@
 	background: var(--opened-chrome);
 }
 .live-opened .modal-head {
+	/* Where the rest of a twice-cut title is stands on the title's column. */
+	--modal-head-rest-start: calc(var(--opened-act) + var(--mark-gap));
 	align-items: flex-start;
 	padding: var(--opened-side);
 	padding-top: calc(var(--card-cap) + var(--opened-side));
@@ -177,10 +179,6 @@
 	font-weight: 600;
 	line-height: var(--opened-title);
 	letter-spacing: 0;
-}
-/* Where the rest of a twice-cut title is stands on the title's column. */
-.live-opened .modal-head {
-	--modal-head-rest-start: calc(var(--opened-act) + var(--mark-gap));
 }
 .live-opened .modal-head > .clamp-rest {
 	margin-top: calc(-1 * var(--gap-line));

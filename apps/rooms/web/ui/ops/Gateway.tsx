@@ -137,7 +137,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 						</div>
 					)
 					: (
-						<ul className="irc-connections">
+						<ul className="entries">
 							{state.connections.map((connection) => (
 								<Connection key={connection.id} gateway={state} connection={connection} />
 							))}

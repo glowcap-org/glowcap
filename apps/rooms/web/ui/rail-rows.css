@@ -273,28 +273,6 @@
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
 	color: color-mix(in srgb, var(--accent-ink) 30%, var(--ink));
 }
-/* At full strength on a selected row, in both lists. These two grounds are the
-   only ones in the rail with no headroom to turn anything down: turned to the
-   usual four fifths on either of them, the caption falls under the 4.5 small
-   text needs. So it keeps the row's own ink and lets its size be the whole of
-   the difference, which is where the two grounds agree even though their inks do
-   not.
-
-   The contrast check in the browser proof measures the amber one directly, in
-   both appearances, and the teal one follows from what else it measures rather
-   than from a scenario nobody can build. No proof can put a caption on a teal
-   row (that wants a tab holding two directories with a direct line open and
-   being read, and none does) but a caption needs no measurement of its own
-   there. At full strength it wears the row's ink on the row's ground, which is
-   what the name beside it is, and that name is measured. Turned down on an
-   ordinary row it wears the page's ink on the rail's fill, because neither list
-   paints a row at rest. The rooms list's caption is such a row, and that is
-   measured too. Same ink, same ground, and contrast does not know what size
-   the text is. */
-#roomList li.here .rwhere-said,
-#dmList li.here .rwhere-said {
-	opacity: 1;
-}
 #roomList li.here:hover {
 	background: color-mix(in srgb, var(--accent) 21%, transparent);
 }
@@ -494,8 +472,7 @@
 }
 /* The panel's line says where the room lands and how to send it elsewhere, so
    the word that acts keeps its room and a long directory name ellipsises into
-   whatever is left. It runs at full strength against the dimmed name beside
-   it, which is the difference between a fact and the one thing here to press.
+   whatever is left.
    The separator is drawn rather than written: it is punctuation between the
    two, belonging to neither, and a screen reader is given the whole sentence
    through the control's own name instead. */
@@ -512,21 +489,10 @@
    directory mark opens, because it is the same choice being made from the
    other side of the page. Held inside the panel's inset so it reads as
    belonging to the line it came from rather than to the rail. */
-.where-picks {
-	animation: rise-in var(--motion-arrive) ease-out;
-	position: absolute;
+.line-menu.where-picks {
 	top: calc(100% - 4px);
 	left: var(--mark-inset);
 	right: var(--mark-inset);
-	z-index: 7;
-	display: flex;
-	flex-direction: column;
-	gap: var(--gap-hair);
-	background: var(--paper-raised);
-	border: 1px solid var(--rule);
-	border-radius: var(--radius-well);
-	padding: 4px;
-	box-shadow: var(--shadow);
 }
 /* The way to an address this tab does not hold is an action among choices, so
    it keeps the column the ticks stand in rather than starting where they do.

@@ -535,8 +535,6 @@
 	font-size: var(--type-caption);
 	cursor: pointer;
 }
-/* In the rail's foot the whole identity lockup is the trigger. Its shape and
-   seat live with the rail in rails.css. */
 /* In the directory card, a labelled row like the card's other facts. */
 .dircard-standing {
 	display: flex;
