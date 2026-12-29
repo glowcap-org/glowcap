@@ -27,6 +27,7 @@ const shapes: [8]Shape = shapes: {
 test "a chunk memory refused is fed again once, in order, after the retry interval" {
     const allocator = std.testing.allocator;
     var holds: [shapes.len]usize = @splat(0);
+    var counted: [shapes.len]usize = @splat(0);
     for (shapes, 0..) |shape, index| for (0..64) |k| {
         errdefer std.debug.print("shape={} k={}\n", .{ shape, k });
         var failing = FailingOnce.init(allocator, disabled);
@@ -61,6 +62,7 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
             _ = try rig.stepQuiet();
             try std.testing.expect(!wire.closed);
             try std.testing.expect(wire.session.room.refusals <= tries + 1);
+            counted[index] += @intFromBool(wire.session.room.refusals == tries + 1);
         }
         failing.fail_index = disabled;
         for (0..8) |_| {
@@ -76,6 +78,9 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
         if (!reached) break;
     };
     for (holds) |count| try std.testing.expect(count != 0);
+    // On an attended wire the timed retry asks the Host, which counts the
+    // try toward ending a session.
+    for (shapes, counted) |shape, count| if (shape.attended) try std.testing.expect(count != 0);
 }
 
 test "part of a handshake frame memory refused opens the session once memory is back" {

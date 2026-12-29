@@ -88,7 +88,8 @@ This plan gives glowcap two guarantees.
     served release cannot be kept unless they begin a release, and the
     session ends with that cause.
 - The count leaves out what an allocator rounds a request up by, memory an
-  operation takes from its caller's allocator, and adopted peers.
+  operation takes from its caller's allocator, and adopted peers. The
+  measure that picks a session to end does include an adopted peer.
 - Every store has the same limit for its size, whichever engine holds it.
   A commit is one of four kinds: it adds record bytes, it is a removal its
   writer declared (a revoke, or managed access's delete, maintenance step or receiptless call that drops a reference, and a managed call that cuts content and leaves no more record bytes), it leaves the store no more record bytes than

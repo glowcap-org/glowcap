@@ -145,6 +145,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         // released, a second wait that runs out ends no one.
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
         for (0..refusals_before_end) |_| try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expect(server.hasRunnableWork());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!quiet.sessionClosed() and !late.sessionClosed());
         // Once it is released, the third partner's next refusal starts a
@@ -159,7 +160,14 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         // The quiet partner was never ended, and its hello is read now.
         try server.feed(quiet, hello.view());
         try std.testing.expect(quiet.sessionOpen());
-        try server.feed(late, late_hello.view());
+
+        // With the ended session released, a later wait that runs out ends
+        // one of the two that are left.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        for (0..refusals_before_end) |_| try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(quiet.sessionClosed() != late.sessionClosed());
+        try server.setMemoryLimits(fixture.roomy);
         try server.releaseSession(late);
         try server.releaseSession(quiet);
     }
@@ -200,6 +208,7 @@ test "a Host waits on a session that ended holding the most before it ends anoth
         // What the Host waits for is that release, so it ends no one.
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
         for (0..refusals_before_end) |_| try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expect(server.hasRunnableWork());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!quiet.sessionClosed());
         try server.setMemoryLimits(fixture.roomy);

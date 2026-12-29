@@ -108,8 +108,8 @@ pub const HostSession = struct {
         /// Retained input waits for the limit to stop refusing, and the
         /// wake hands out this session's flush (`host/memory.zig`).
         awaits_room: bool = false,
-        /// How many times in a row the limit has refused this session's
-        /// next frame (`host/memory.zig`, `refusedAgain`).
+        /// How many times the limit has refused this session's next frame
+        /// since a frame of its was read (`host/memory.zig`, `refusedAgain`).
         refusals: u5 = 0,
     } = .{},
     flow: packed struct(u8) {

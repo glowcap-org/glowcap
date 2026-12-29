@@ -4,8 +4,9 @@
 //! A Host built with `Host.initLimited` allocates through one
 //! `pressure.Allocator`. This owner sizes its limits against the largest
 //! frame a session may send, says when the limit refuses new work, and wakes
-//! the sessions whose held input waited for it. `session/stream_feed.zig`
-//! sorts each frame under the limit.
+//! the sessions whose held input waited for it. When input stays refused it
+//! ends the session that holds the most. `session/stream_feed.zig` sorts
+//! each frame under the limit.
 
 const foundation = @import("foundation");
 const model = @import("model");
@@ -104,8 +105,8 @@ pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
     return session.served.port.peer.heldBytes() + session.feed_tail.buf.len + sealed_bytes;
 }
 
-/// How many times in a row the limit refuses one session's next frame before
-/// the Host ends the session that holds the most. A feed refused for memory
+/// How many times the limit refuses one session's next frame, with none of
+/// its frames read between, before the Host ends the session that holds the most. A feed refused for memory
 /// is offered again every `vocab.memory_retry_ms`, so this many refusals
 /// last as long as the Host waits on a stream its partner has ended.
 pub const refusals_before_end: u5 = @divExact(vocab.transport_close_ms, vocab.memory_retry_ms);
@@ -164,10 +165,10 @@ pub fn endLargestIfDue(host: *Host) void {
         }
     }
     const session = largest orelse return;
-    host.memory_ended = session;
     // One that has ended another way gives back what it holds at its
-    // release, as one ended here does.
+    // release, so the Host ends no one while it holds the most.
     if (!session.canServeInput()) return;
+    host.memory_ended = session;
     {
         const freeing = memory.beginFreeing();
         defer freeing.end();
