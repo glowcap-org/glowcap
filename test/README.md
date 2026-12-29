@@ -239,6 +239,26 @@ of reuses. Bend checks advancement and retirement. The Zig test exercises
 ordinary reuse and the final two generations.
 [Generation law](foundation/handle_generation_laws/LAWS.bend)
 
+### Pressure limiter
+
+Bend proves the single rules the limiter is built from. A latch is on at its
+upper mark, off at its lower mark, and unchanged between them, so refusing
+lasts while kept bytes stay above the resume point, unless the owner
+reports that it is drained or moves the marks. A request of at least one byte
+fits exactly when it stays within its room, and one no larger than its room
+stops waiting at the room less its bytes. New work no larger than the band
+fits from anywhere below the soft limit.
+
+The Zig test owns how those rules join. It walks every state small marks
+can reach, from every count a limiter can open on, and holds each answer,
+each count, the room asked of spare bytes, and each kind's own room to
+rules written apart from the limiter. From every state it also tells the
+limiter its owner is drained, which ends refusing below the soft limit,
+tells it something can be freed again, and changes to every other set of
+small marks. A sweep holds the limiter to a model that counts in a wider
+integer, with every mark, count and request at either end of the range.
+[Pressure laws](foundation/pressure_laws/LAWS.bend)
+
 ### CapTP session abort
 
 A partner abort breaks a pending promise with its cause and preserves an

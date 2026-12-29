@@ -40,15 +40,24 @@ applies to memory and to storage.
 1. **Below the soft limit** nothing is refused.
 2. **At the soft limit** glowcap gives room back, cheapest loss first:
    garbage, then cached copies, then data older than its declared window,
-   then work that has not started. Work that has started is never given up.
+   then work that has not started. Work that has started is given up only
+   when it cannot grow or new work cannot start, and nothing else can free
+   room.
 3. **Between the soft and hard limits**, when giving room back is not enough,
-   new work is refused or paused. Refusing stops only once use falls to a
-   resume point below the soft limit, so the system does not switch on and
-   off at the line.
-4. **The hard limit is never passed.** The gap below it covers work already
-   in flight when refusing starts.
-5. **Room above the hard limit is kept for the work that frees room**:
-   collection, deletes and revokes.
+   new work is refused or paused. Refusing stops once use falls to a resume
+   point below the soft limit, so the system does not switch on and off at
+   the line. It also stops below the soft limit when what is left to give
+   back would not reach the resume point, because waiting for that point
+   would never end.
+4. **The hard limit is never passed.** The gap below it covers the request
+   that crossed the soft limit and work already in flight when refusing
+   starts. That gap is the largest single request new work can make, so
+   below the soft limit new work always fits.
+5. **Room above the hard limit is kept for the work that frees room**, in two
+   parts. Deletes and revokes may leave a record behind, so they have the
+   first part. Collection has the last part to itself and is counted
+   nowhere else, so no number of deletes can leave it without room and it
+   never slows a writer.
 
 For memory, the work that is paused is reading from the sessions that use the
 most. A session is an ordered stream, so a peer that is not read from is
@@ -66,7 +75,7 @@ Other ways this could go, and why not:
 - **A ledger that lends spare room between parties by promised shares.** It
   lets an idle party's room be used by a busy one. It is a large mechanism,
   and fixed floors give the same protection to a quiet peer. It can be added
-  over the gauge if fixed floors prove wasteful.
+  over the limiter if fixed floors prove wasteful.
 - **Flow-control messages between peers.** OCapN has none, and adding one
   would break interoperation. Not reading from a session slows the sender
   without it.
@@ -76,19 +85,39 @@ Other ways this could go, and why not:
 Each step is one pull request with its own test, which sets the limit small
 enough to reach.
 
-### The gauge
+### The limiter
 
-1. **A pressure gauge.** One small type with no dependencies holds the bytes
-   in use, the soft limit, the hard limit and the resume point, and says
-   whether a request is admitted. Memory and storage both use it. The test
-   covers each mark, the resume point, and the room kept for work that frees
-   room.
+1. **A pressure limiter.** One small type with no dependencies counts bytes
+   in three kinds: bytes that must be kept, bytes that can be dropped at
+   once such as a cached copy, and bytes a collection borrows. Each kind has
+   its own room, so a full cache or a running collection never causes a
+   refusal. It holds the resume point, the soft and hard limits and the two
+   parts above them, and answers each request by what it is for: counted,
+   drop this much cache first, wait until this much is given back, or never.
+   Memory and storage both use it. Proved laws and a test that walks every
+   small state cover each rule.
 
 ### Memory
 
-2. **A Host memory total.** Every allocation glowcap makes for a Host is
-   counted into one gauge, set by one Host setting. The test fails
-   allocations at every point and shows no path crashes or leaks.
+2. **A Host memory total.** One Host setting sets one limiter, used in two
+   places. The test fails allocations at every point and shows no path
+   crashes or leaks.
+   - Before the Host reads from a session it asks the limiter, which is where
+     a session is paused.
+   - Every allocation glowcap makes for the Host goes through an allocator
+     built on the limiter, so the count is what is really allocated and a
+     session growing past the hard limit is the one that fails.
+   - What was counted before the read is a reservation the allocator draws
+     down, so no byte is counted twice. It asks the limiter only for growth
+     past the reservation and gives back what was not used.
+   - The Host tells the limiter that something can be freed when it starts
+     work or gives back bytes it held at rest, and that nothing is left
+     when the work it has started keeps too little to bring use down to the
+     resume point.
+   - Started work counts as coming back only if the Host expects it to
+     finish within a time it sets. Past that its bytes count as held at
+     rest, so a peer that answers slowly or not at all holds new work back
+     no longer than that.
 3. **Give room back at the soft limit.** The record cache drops records, and
    calls that have not started are dropped with an error their caller can
    retry.
@@ -96,22 +125,39 @@ enough to reach.
    stops reading from the sessions using the most, above each one's floor.
    Reading one more frame is always possible, so a Host waiting on an answer
    from a paused peer still gets it.
-5. **End the worst session at the hard limit.** The test floods one session
+5. **End the worst session at the hard limit.** A session is ended when
+   started work cannot grow under the hard limit, or when new work stays
+   refused at or above the soft limit and finishing the started work that
+   is expected back in time would not bring use below it. The test floods one session
    beside a quiet one and shows the quiet one is never refused.
 
 ### Storage
 
-6. **A store gauge.** The store's bytes in use are held against soft and hard
+6. **A store limiter.** The store's bytes in use are held against soft and hard
    limits taken from its size.
-7. **Collection runs on its own.** It runs continuously and is made urgent at
-   the soft limit.
+7. **Collection runs on its own.**
+   - It runs whenever use is above the resume point, so room comes back
+     before writes are refused, and it is urgent for as long as new
+     writes are refused, which can last below the soft limit.
+   - While writes are not refused it is paced by how much has been written and
+     deleted since the last run, so a store whose data is all live does not
+     trace on every write.
+   - The store tells the limiter that nothing is left to free when a run
+     reaches its end. It tells the limiter that something may be after every
+     write, and when a retention, lease or pending read ends, including
+     during that run.
+   - The marks and work list a collection keeps for its whole run grow with
+     the number of records, so each record is charged for them when it is
+     written. The collection's own room then only has to hold one batch.
 8. **Windows.** Each kind of record that grows without end declares how much
    it keeps when it is created. Past the soft limit, the oldest beyond the
    window is removed first.
 9. **Refuse and reserve.** Between the soft and hard limits ordinary writes
    are refused with an error that names how to free room. Room above the hard
-   limit is used only by collection, deletes and revokes. The test fills a
-   store and shows it still reads, deletes, revokes and collects.
+   limit is used only by collection, deletes and revokes. A write is charged
+   for the record its later delete or revoke must keep, so removing data
+   never needs room that is not there. The test fills a store, revokes many
+   times, and shows it still reads, deletes, revokes and collects.
 
 ### The whole process
 
@@ -122,7 +168,7 @@ enough to reach.
 
 ## Parallel work
 
-Step 1 is one lane, because every later step uses the gauge. After it lands
+Step 1 is one lane, because every later step uses the limiter. After it lands
 the plan splits into two lanes.
 
 - **Memory lane.** Steps 2 to 5. It owns the Host, the session layer and the
@@ -146,7 +192,8 @@ and the known limitations.
 
 ## Where the code is
 
-- The gauge: a new file in `src/foundation/`.
+- The limiter: `src/foundation/pressure.zig`, with its laws in
+  `test/foundation/pressure_laws/`.
 - Host settings and the session count: `src/driver/core/host/configuration.zig`.
 - Session limits: `src/ocapn/session/limits.zig`.
 - The record cache: `src/loam/core/residency.zig`.
