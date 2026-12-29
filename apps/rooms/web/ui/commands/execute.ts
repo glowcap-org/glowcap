@@ -25,9 +25,9 @@ import {
 	mentionsNeedRoom,
 	nobodyCalled,
 	noDirectoryCalled,
-	noDirectoryHeld,
 	noLongerIgnoring,
 	noSubject,
+	notOnADirectory,
 	subjectIs,
 	thisDirectory,
 	wereNotIgnoring,
@@ -170,7 +170,7 @@ export function applyCommandPlan(
 		}
 		case "directories": {
 			const directories = powers.directories();
-			if (directories.length === 0) return { kind: "refused", why: noDirectoryHeld };
+			if (directories.length === 0) return { kind: "refused", why: notOnADirectory };
 			say(
 				directories.map((dir) =>
 					directoryReportLine(
@@ -264,7 +264,7 @@ function pickDirectory(powers: CommandPowers, asked: string): HeldDirectory | st
 	if (hit.length === 1) return hit[0];
 	if (hit.length === 0) {
 		return held.length === 0
-			? noDirectoryHeld
+			? notOnADirectory
 			: noDirectoryCalled(asked, held.map((directory) => directory.name).join(", "));
 	}
 	return directoryNamesMoreThanOne(asked, hit.map((directory) => directory.name).join(", "));

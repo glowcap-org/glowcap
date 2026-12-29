@@ -117,6 +117,8 @@ export interface NoticesPage {
 	left: number;
 	/** How many times the card was put away for another page. */
 	closed: number;
+	/** The tab Settings opens on. */
+	settingsTab(): string;
 	/** What the message's own controls asked for. */
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
@@ -431,6 +433,7 @@ const page: NoticesPage = {
 	retried: (opened) => retry.resolve(opened),
 	left: 0,
 	closed: 0,
+	settingsTab: () => projection.get().settingsTab,
 	pressed: [],
 	shows: 0,
 	openDirect: (peer, on = directory) =>

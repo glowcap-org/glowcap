@@ -22,6 +22,7 @@ import {
 } from "../../../lib/text/settings_panels.ts";
 import {
 	sessionAttachAnotherTitle,
+	sessionAttachAsk,
 	sessionAttachCommit,
 	sessionAttachHostingHint,
 	sessionAttachHostingLead,
@@ -146,7 +147,7 @@ export function SessionMoves(
 								<EntryAct
 									name={sessionMoveAnother}
 									id="sessionAttachOpen"
-									act="Attach…"
+									act={sessionAttachAsk}
 									variant="primary"
 									onClick={(event) =>
 										openModalFrom(event.currentTarget, () => setOpen(true))}

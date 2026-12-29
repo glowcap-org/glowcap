@@ -41,11 +41,11 @@ export const opsNotFoundTitle = "Nothing answers this address";
 export function opsNotFoundSaid(segment: string): string {
 	return `/ops/${segment} isn’t one of the operations pages.`;
 }
-export const opsPagesSaid = "Each of these pages opens when this tab holds a link that fills it.";
+export const opsPagesSaid = "Each of these pages opens when this session holds a link that fills it.";
 export const opsPagesLabel = "Operations pages";
 export const opsIndex = "The operations index";
 export const opsNothingHeld =
-	"Nothing is held yet. Each page below opens when this tab takes its link from the server that issued it.";
+	"Nothing is held yet. Each page below opens when this session takes its link from the server that issued it.";
 export const opsBrowserTroubleTitle = "Browser trouble";
 /** Which server flag grants an operations capability. */
 export function opsMintedWithFlag(flag: string): string {

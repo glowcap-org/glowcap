@@ -7,7 +7,7 @@
 
 /** The directory view, which takes commands instead of chat. */
 export const conversationDirectory =
-	"Rooms you join show up in the list. Commands you type here run on this server and their results stay in this view.";
+	"Rooms you join show up in the list. Commands you type here act on this directory, and their results stay in this view.";
 
 /** How far back the messages go, where "unasked" means no earlier history was asked for yet. */
 type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
@@ -15,13 +15,11 @@ type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
 export function conversationBeginning(earlier: EarlierHistory): string {
 	switch (earlier) {
 		case "loading":
-			return "You’re seeing messages from when you joined. Checking for earlier ones. ";
+			return "You’re seeing messages from when you joined. Checking for saved ones. ";
 		case "shown":
-			return "This conversation includes messages saved before you joined. ";
-		case "empty":
-			return "Nothing was saved before you joined. ";
+			return "This conversation includes your saved messages. ";
 		case "unavailable":
-			return "The room didn’t send earlier messages. ";
+			return "Rooms couldn’t read your saved messages. ";
 		default:
 			return "You’re seeing messages from when you joined. ";
 	}
@@ -109,7 +107,7 @@ export function titleAboutDirectory(name: string): string {
 	return `About ${name}`;
 }
 export function titleLeavePrivateRoom(room: string): string {
-	return `Leave the private room ${room}. You can only return if somebody hands it to you again`;
+	return `Leave the private room ${room}. You’ll need its link or a new invitation to return`;
 }
 export function titleLeaveRoom(room: string): string {
 	return `Leave #${room}`;
@@ -162,7 +160,7 @@ export function rowOpen(named: string): string {
 	return `Open ${named}`;
 }
 export function rowLeave(named: string, inDir: string, held: boolean): string {
-	return `Leave ${named}${inDir}${held ? ". You can only return if somebody hands it to you again" : ""}`;
+	return `Leave ${named}${inDir}${held ? ". You’ll need its link or a new invitation to return" : ""}`;
 }
 export function rowTakingInvitation(from: string, label: string, onDir: string): string {
 	return `Taking up ${from}’s invitation to ${label}${onDir}`;

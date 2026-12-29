@@ -18,6 +18,7 @@ import {
 	historyOffSession,
 	historyOnSession,
 	historyOnSessionOff,
+	historyPeerConnecting,
 	historyPeerDurable,
 	historyPeerLead,
 	historyPeerSaved,
@@ -59,7 +60,7 @@ import { Input } from "../Input.tsx";
 
 /** The peer that keeps the messages can't be reached, which is news and not guidance. */
 function archiveLost({ kind, status }: ArchiveTargetView): boolean {
-	return kind === "peer" && status !== "connected" && status !== "denied";
+	return kind === "peer" && status === "unavailable";
 }
 
 /** Where history is written now, said once. What the switch would change is
@@ -80,7 +81,7 @@ function historySaid(
 		const kept = historyKeptBy(archiveTarget.label);
 		return canConfigure ? `${kept} ${historyKeptByOff}` : kept;
 	}
-	return historyPeerUnavailableSaid(archiveTarget.label);
+	return historyPeerUnavailableSaid;
 }
 
 /** A retry's reply stands only while the archive status it was asked under
@@ -181,6 +182,8 @@ export function ArchiveHolding({ archiveTarget }: { archiveTarget: ArchiveTarget
 							? historyPeerUnavailable
 							: archiveTarget.status === "denied"
 							? archiveTarget.error
+							: archiveTarget.status === "connecting"
+							? historyPeerConnecting
 							: historyPeerDurable
 						: historyOwnedSession}
 				</TextLine>

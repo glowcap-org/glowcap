@@ -1,8 +1,6 @@
 // What a conversation's card says: its facts, who can enter, leaving it, and
 // getting back into a room. It loads with the card.
 
-import { sessionSettingsLocation } from "./session_places.ts";
-
 /** The facts on a conversation card. */
 export const factPrivateRoom = "Private room";
 export const factPublicRoom = "Public room";
@@ -49,10 +47,10 @@ export const leaveRoomAsk = "Leave this room";
 export const leaveDmCommit = "Close";
 export const leaveRoomCommit = "Leave";
 export function leaveDmSay(nick: string): string {
-	return `Close the direct message with ${nick}? Its messages go with it. You can start a new one from the room.`;
+	return `Close the direct message with ${nick}? You can start a new one from the room.`;
 }
 export function leavePrivateRoomSay(room: string): string {
-	return `Leave ${room}? You can only return if somebody hands it to you again.`;
+	return `Leave ${room}? You’ll need its link or a new invitation to return.`;
 }
 export function leaveRoomSay(named: string): string {
 	return `Leave ${named}? You can come back by its name.`;
@@ -85,15 +83,11 @@ export const recoveryPublicRetry = "Retry joining this public room by name.";
 export const recoverySpentListed =
 	"This invitation was already used or has ended. A room with this name is listed, and rejoining by name joins that room. It may not be the one you were invited to.";
 export const recoveryLinkLabel = "Current room link";
-/** Why a keepable link is not on offer, and where to go about it.
- *
- * Three parts because the middle one is a control. The conversation card draws
- * this sentence and the choice it names is in Settings, so the control takes
- * the reader there. */
-export const archiveNeedsPeerLead =
-	"Needs an archive peer to hold it. The archive built into this browser can’t create one. Choose one in";
-export const archiveNeedsPeerLink = sessionSettingsLocation;
-export const archiveNeedsPeerAfter = ".";
+/** Why a keepable link is not on offer: no archive peer is chosen, or the
+ * chosen one is not connected. */
+export const archiveNeedsPeer = "The built-in session archive can’t make a lasting link. An archive peer can.";
+export const archiveChoosePeer = "Choose an archive peer";
+export const archivePeerAway = "Your archive peer makes this link, and it isn’t connected.";
 /** Restoring a room a saved session remembers. */
 export const roomRecoveryTitle = "Restore room access";
 export const recoveryRestoring = "Restoring room…";

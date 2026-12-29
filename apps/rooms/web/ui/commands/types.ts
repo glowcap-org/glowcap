@@ -69,7 +69,7 @@ export interface CommandPowers {
 	setTheme(theme: Theme): void;
 	/** Empty this conversation's history in this window only. */
 	clearHere(): void;
-	/** Stop showing lines from somebody, in this window only. */
+	/** Stop showing lines from somebody, in every browser on this session. */
 	ignore(name: string): CommandResult<void>;
 	/** Show them again. False when they were not being ignored. */
 	unignore(name: string): CommandResult<boolean>;

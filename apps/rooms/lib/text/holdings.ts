@@ -9,7 +9,7 @@ export const historyOffSession =
 	"New messages aren’t saved. They show up in whatever windows are open, and are gone after that.";
 export const historyOnSession = "Messages are saved in this session.";
 /** Said beside the switch, to a reader who can use it. */
-export const historyOnSessionOff = "Turn this off and new ones stop being saved.";
+export const historyOnSessionOff = "Turning this off erases them and stops saving new ones.";
 export const historyKeepLabel = "Keep message history";
 export const historyArchivePeerLabel = "Archive peer link";
 export const historyArchivePeerTitle = "Archive peer";
@@ -17,6 +17,7 @@ export const historyBuiltInSession = "Built-in session archive";
 export const historyPeerUnavailable =
 	`That archive can’t be reached. When it returns, choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}.`;
 export const historyPeerDurable = "Connected. Its saved link lets this session reconnect on its own.";
+export const historyPeerConnecting = "Connecting to this archive.";
 export const historyPeerSaved = "Saved";
 export const historyPeerLead =
 	"A link that can read and write the archive. A new one starts keeping messages from now on, and doesn’t copy what’s already there.";

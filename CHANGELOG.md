@@ -188,6 +188,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- In Rooms, **Keep message history** says that turning it off erases what the session has saved. Emptying a session says that saved messages stay. The way to an archive peer opens **Holdings**, where you choose one, and a room’s welcome no longer says the room failed to send messages it was never asked for.
 - Rooms conversations and agent sessions open at their newest line and stay there while pictures, previews and agent output arrive. If you scroll up, the page holds your place.
 - Rooms cards open and close with the same movement whatever their size.
 - A direct message in the Rooms sidebar whose connection ended shows a refresh arrow while you can reconnect to the same person. It says **closed** only once that person has left for good. The dot beside their picture shows only while the conversation is connected.

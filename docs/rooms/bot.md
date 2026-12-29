@@ -445,7 +445,7 @@ A question appears in the turn's card, where whoever asked the work answers with
 
 A shared agent writes `operator.link` after it learns its registered name. Other agents write it on their first turn. Anyone with that link can inspect work across all its conversations, answer questions and approvals, type into running commands and stop turns. Keep it private.
 
-In Settings, open **Holdings**, paste the contents of `operator.link` under **Your bots** and press **Add bot**. If you have a session link, use **Attach a session** instead. The page needs **Share keys and links** to open a saved bot.
+In Settings, open **Holdings**, paste the contents of `operator.link` under **Your bots** and press **Add bot**. For a session link, choose **Attach…** in **Settings**, under **Session**. The page needs **Share keys and links** to open a saved bot.
 
 Rooms checks that the link opens a bot before saving it. Look for the nickname the bot registered in its home directory, or the agent’s name if the bot has no registered nickname yet. Open the bot to see its active turns and select one to see the full record.
 

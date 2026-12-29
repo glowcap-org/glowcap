@@ -8,6 +8,8 @@
 
 import { couldnt } from "./controls.ts";
 import { accessAnswers } from "./access_answers.ts";
+import { historyKeepLabel } from "./holdings.ts";
+import { sessionSettingsLocation } from "./session_places.ts";
 
 /** Rooms and settings: what this browser works from. */
 export const currentSessionTitle = "Rooms and settings";
@@ -43,6 +45,7 @@ export const sessionStopHostingAsk = "Stop hosting…";
 export const sessionDetachAsk = "Detach…";
 export const sessionShareAsk = "Share…";
 export const sessionMoveAnother = "Another session";
+export const sessionAttachAsk = "Attach…";
 export const sessionMoveThis = "This session";
 export const sessionMoveThisBrowser = "This browser";
 export const sessionContinueLocallyAsk = "Continue locally…";
@@ -89,11 +92,12 @@ export const sessionDataClearLocalTitle = "Empty this session";
 export const sessionDataClearSharedHint =
 	"Everyone attached starts again from no rooms and no settings. The session itself stays, and message archives aren’t erased.";
 export const sessionDataClearLocalHint =
-	"This session forgets its rooms, settings, and saved links. This browser stays on the empty session. Rooms on servers and archives elsewhere aren’t erased.";
+	"This session forgets its rooms, settings, and saved links. This browser stays on the empty session. Rooms on servers aren’t erased.";
 export const sessionDataClearSharedLabel = "Empty this session for everyone";
 export const sessionDataClearLocalLabel = "Empty this session";
 export const sessionDataClearSharedSay = "Every attached browser sees an empty session the moment this goes through.";
-export const sessionDataClearLocalSay = "This browser’s message archive goes with it.";
+export const sessionDataClearLocalSay =
+	`Messages already saved stay in this browser. Turning off ${historyKeepLabel} erases them.`;
 export const sessionDataClearSharedCommit = "Empty for everyone";
 export const sessionDataClearLocalCommit = "Empty this session";
 export const sessionDataClearSharedAsk = "Empty for everyone…";
@@ -106,10 +110,10 @@ export function historyKeptBy(label: string): string {
 	return `New room and direct messages are kept by ${label}.`;
 }
 /** Said beside the switch, to a reader who can use it. */
-export const historyKeptByOff = "Turning this off stops new messages from being saved. It can’t erase the session.";
-export function historyPeerUnavailableSaid(label: string): string {
-	return `The selected ${label} is unavailable. New messages aren’t silently copied into this browser.`;
-}
+export const historyKeptByOff =
+	"Turning this off stops saving and erases this session’s own copy. The archive peer keeps its copy.";
+export const historyPeerUnavailableSaid =
+	"The archive peer you chose is unavailable. This session doesn’t save new messages in its place.";
 export const historyArchiveTitle = "Archive link";
 export const historyOwnedSession = "Keeps this session’s message history.";
 export const historyUseSessionArchive = "Use session archive";
@@ -136,11 +140,13 @@ export const holdingsManager = "Manager";
 export const holdingsOpenRoomControls = "Open room controls";
 export const holdingsBotTitle = "Your bots";
 export const holdingsBotLink = "Operator link";
+/** Where a session link goes instead. */
+const sessionLinkElsewhere = `For a session link, choose ${sessionAttachAsk} in ${sessionSettingsLocation}.`;
 export const holdingsBotLinkHint =
-	`Paste the contents of operator.link from the bot’s directory. Anyone with this link can read, approve or stop work across all its conversations. To connect to a session, use ${sessionAttachTitle}.`;
+	`Paste the contents of operator.link from the bot’s directory. Anyone with this link can read, approve or stop work across all its conversations. ${sessionLinkElsewhere}`;
 export const holdingsBotStopped = (reason: string) =>
 	reason === "refused" || reason === "gone" || reason === "retired"
-		? "This link didn’t open a bot. Use operator.link from the bot’s directory. For a session link, choose Attach a session."
+		? `This link didn’t open a bot. Use operator.link from the bot’s directory. ${sessionLinkElsewhere}`
 		: "Rooms couldn’t reach a live bot at this link. Check that the bot is running and try again.";
 export const holdingsBotAdd = "Add bot";
 export const holdingsBotEmpty = "No bot yet.";

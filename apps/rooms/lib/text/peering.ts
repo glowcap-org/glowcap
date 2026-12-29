@@ -12,7 +12,7 @@ export const peeringPublishingAction = "Publishing…";
 export function peeringListedAs(name: string): string {
 	return `Listed here as ${name}.`;
 }
-export const peeringLead = "List a durable room from another directory here, and revoke what this tab published.";
+export const peeringLead = "List a durable room from another directory here, and revoke what this session published.";
 export const peeringPublishTitle = "Publish a room";
 export const peeringPickRoom = "Choose a room";
 export function peeringSourceOption(room: string, directory: string): string {
@@ -28,8 +28,8 @@ export const peeringRevokeLabel = (name: string) => `Revoke ${name}`;
 export const peeringRevokeSay =
 	"This directory stops listing the room. People who already reached it through here keep their access.";
 export const peeringRevokeKeep = "Keep listed";
-export const peeringPublishedTitle = "Published by this tab";
-export const peeringPublishedEmpty = "No rooms are published from this tab.";
+export const peeringPublishedTitle = "Published by this session";
+export const peeringPublishedEmpty = "No rooms are published from this session.";
 export function peeringFrom(source: string): string {
 	return `from ${source}`;
 }

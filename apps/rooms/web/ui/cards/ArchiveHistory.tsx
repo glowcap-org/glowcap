@@ -10,11 +10,7 @@ import {
 	historyReadRefused,
 	historyShareRefused,
 } from "../../../lib/text/controls.ts";
-import {
-	archiveNeedsPeerAfter,
-	archiveNeedsPeerLead,
-	archiveNeedsPeerLink,
-} from "../../../lib/text/conversation_card.ts";
+import { archiveChoosePeer, archiveNeedsPeer, archivePeerAway } from "../../../lib/text/conversation_card.ts";
 import {
 	archiveDiscardAsk,
 	archiveDiscardCommit,
@@ -147,13 +143,16 @@ function HowLong({ name, once, keeping, canKeep, busy, onChange }: {
 	);
 }
 
-/** What keeping an account lasting takes, with the way to set it up. */
+/** What keeping an account lasting takes, with the way to set it up. A peer
+ * already chosen has nothing left to choose, so it says why it can't. */
 function ArchiveNeedsPeer() {
+	const archive = useRoomsState((state) => state.archiveTarget);
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();
+	if (archive.kind === "peer") return archive.status === "denied" ? archive.error : archivePeerAway;
 	return (
 		<>
-			{archiveNeedsPeerLead} {
+			{archiveNeedsPeer} {
 				/* Settings will not open over this card (`settingsBlocked` in App says
 			    why), so the card goes first, once it has asked about a draft. */
 			}
@@ -162,13 +161,12 @@ function ArchiveNeedsPeer() {
 				onClick={() =>
 					commitments.request(() => {
 						browser.closeAboutConversation();
-						browser.setSettingsTab("session");
+						browser.setSettingsTab("holdings");
 						browser.openSettings();
 					})}
 			>
-				{archiveNeedsPeerLink}
+				{archiveChoosePeer}
 			</Button>
-			{archiveNeedsPeerAfter}
 		</>
 	);
 }
@@ -332,8 +330,8 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	const dmable = useRoomsState((state) => state.dirs.get(conv.dir)?.dmablePeers);
 	const members = [...roster.keys()].filter((name) => name !== you && dmable?.has(name.toLowerCase()) === true);
 	// A link somebody keeps is a publication the archive peer mints and can
-	// take back on its own. The archive built into this browser has nobody to
-	// mint one, so that answer is closed rather than offered and refused.
+	// take back on its own. The built-in session archive mints none, so that
+	// answer is closed rather than offered and refused.
 	const canKeep = archive.kind === "peer" && archive.status === "connected";
 	const keeping = canKeep && lasting === "kept";
 	const { save: hand, settling } = useFormSave(

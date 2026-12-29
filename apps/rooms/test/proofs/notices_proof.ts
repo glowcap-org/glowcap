@@ -31,7 +31,7 @@ import {
 	standingRefused,
 } from "../../lib/text/controls.ts";
 import { historyKeepLabel } from "../../lib/text/holdings.ts";
-import { archiveNeedsPeerLink } from "../../lib/text/conversation_card.ts";
+import { archiveChoosePeer } from "../../lib/text/conversation_card.ts";
 import { historyUseSessionArchive, sessionDataClearLocalCommit } from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
@@ -311,10 +311,12 @@ try {
 	await page.click("#convcardCreateRoomLink");
 	await page.click("#convcardAboutTab");
 	await page.locator("#card").getByRole("button", { name: archiveDoorOpen }).click();
-	await page.getByRole("button", { name: archiveNeedsPeerLink }).click();
+	await page.getByRole("button", { name: archiveChoosePeer }).click();
 	if (await page.evaluate(() => notices.closed) !== 0) fail("the way to Settings closed a card still at work");
 	await refuseActs();
 	await page.waitForFunction(() => notices.closed === 1);
+	const tab = await page.evaluate(() => notices.settingsTab());
+	if (tab !== "holdings") fail(`the way to an archive peer opened Settings on ${tab}`);
 	// The card goes with a dialog still open on it, and its notice stays.
 	await show({ card: false });
 	const stayed = await texts();

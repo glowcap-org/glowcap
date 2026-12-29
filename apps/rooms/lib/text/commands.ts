@@ -3,7 +3,7 @@
 
 /** Why a command could not enter a room on this tab, when the missing handle
  * is a directory. */
-export const notOnADirectory = "This browser isn’t on a directory.";
+export const notOnADirectory = "You aren’t on a directory.";
 /** Why `/quit` could not give a directory back. */
 export const noDirectoryToGiveBack = "There is no directory to give back.";
 /** Why a leave that had to wait left nothing: the reader moved on, and `what`
@@ -78,7 +78,7 @@ export function ignoringThese(names: string): string {
 	return `You’re ignoring ${names}.`;
 }
 export function ignoringNow(name: string): string {
-	return `Ignoring ${name} in this window. Their messages still reach the room.`;
+	return `Ignoring ${name}. Their messages still reach the room.`;
 }
 export const ignoringYourOwnName = " That is also your own name here, so your own messages stay shown.";
 export function noLongerIgnoring(name: string): string {
@@ -90,12 +90,11 @@ export function wereNotIgnoring(name: string): string {
 
 /** /list and /directories. */
 export const thisDirectory = "This directory";
-export const noDirectoryHeld = "This tab holds no directory.";
 export function advertisingNoRooms(whose: string): string {
 	return `${whose} is advertising no rooms.`;
 }
 export function noDirectoryCalled(asked: string, held: string): string {
-	return `No directory here is called "${asked}". This tab holds ${held}.`;
+	return `No directory here is called "${asked}". You’re on ${held}.`;
 }
 export function directoryNamesMoreThanOne(asked: string, names: string): string {
 	return `"${asked}" names more than one: ${names}.`;

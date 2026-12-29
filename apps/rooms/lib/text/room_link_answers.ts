@@ -12,4 +12,4 @@ export const linksNotShownHere =
 export const recoverManagerJoinFirst = "Join the room before recovering its manager link";
 export const roomLinkNoneHint = "You don’t hold this room’s link. A room manager can create one and hand it to you.";
 export const roomLinkHandedHint =
-	"Someone handed you this room without its link, so you have it only while this page stays open. A room manager can create a link you can keep.";
+	"Someone handed you this room without its link, so you have it only until this session closes. A room manager can create a link you can keep.";
