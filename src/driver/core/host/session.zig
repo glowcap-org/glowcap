@@ -331,7 +331,6 @@ pub const HostSession = struct {
     }
 
     pub const resumeAtDrain = held_input.resumeAtDrain;
-    pub const holdsInput = held_input.holdsInput;
     pub const resumeFeed = held_input.resumeFeed;
     const holdsAcceptedEvents = held_input.holdsAcceptedEvents;
     const hasCompleteStreamInput = held_input.hasCompleteStreamInput;

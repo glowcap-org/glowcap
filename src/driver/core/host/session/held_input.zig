@@ -41,13 +41,6 @@ pub fn resumeAtDrain(self: *HostSession) void {
     };
 }
 
-/// Whether this session keeps input it has not dispatched: its plaintext
-/// tail, or a sealed channel's staged records.
-pub fn holdsInput(self: *const HostSession) bool {
-    if (self.feed_tail.isActive()) return true;
-    return if (self.sealed) |channel| channel.hasStagedInbound() else false;
-}
-
 /// Leave held input for the edge that makes room. A taken frame finds the
 /// cue (`wakePressured`), and a charge lowered with no frame to take brings
 /// a drain through the relief latch, as it does for refused input. A

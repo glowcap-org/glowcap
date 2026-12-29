@@ -529,11 +529,12 @@ In C, use `glowcap_loam_collect_after`. Pass zero as the baseline to count
 records from earlier runs, or the current record size if you just collected.
 The baseline cannot exceed the current size.
 
-Once growth reaches the threshold,
+Once growth reaches the threshold, or a write is refused for room,
 the attachment sends one batch at a time to its usual storage worker.
 It takes one turn between writes and uses idle turns to finish.
-A refused batch reports its cause and waits for a foreground write before
-trying again.
+A refused batch reports its cause. One refused for room is tried again at
+half the size, and the smallest waits for a commit. Any other waits for a
+foreground write.
 
 `Attachment::stop_collecting()` and `glowcap_loam_collect_stop` send no
 further batch. `Attachment::close` stops collection itself, so closing never

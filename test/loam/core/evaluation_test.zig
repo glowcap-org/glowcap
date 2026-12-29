@@ -259,28 +259,29 @@ test "loam batch that leaves more records adds to the store however small they a
 }
 
 test "loam batch that writes a record again shrinks, though its revision is longer" {
-    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfRewriting("the same payload"));
-    try std.testing.expectEqual(core.size.Kind.adds, try kindOfRewriting("the same payload!"));
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfRewriting("the same payload", 9, 10));
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfRewriting("the same payload!", 9, 10));
+    // A staged revision shorter than the stored one is refused.
+    try std.testing.expectError(error.Corrupt, kindOfRewriting("the same payload", 10, 9));
 }
 
-/// The kind of a batch that replaces a record written at revision 9 with
-/// `payload` at revision 10, whose encoding is one byte longer.
-fn kindOfRewriting(payload: []const u8) !core.size.Kind {
+/// The kind of a batch that replaces a record written at revision `from`
+/// with `payload` at revision `to`.
+fn kindOfRewriting(payload: []const u8, from: u64, to: u64) !core.size.Kind {
     var kv: Kv = .{};
     defer kv.deinit();
-    const previous: core.Record = .{ .id = object(1), .revision = 9, .schema = 7, .payload = "the same payload" };
+    const previous: core.Record = .{ .id = object(1), .revision = from, .schema = 7, .payload = "the same payload" };
     const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &schemas);
     defer gpa.free(old_bytes);
     try kv.put(&previous.id.key(), old_bytes);
-    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 9, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
+    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = from, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
     try kv.put("m", &old.encode());
-    const record: core.Record = .{ .id = object(1), .revision = 10, .schema = 7, .payload = payload };
+    const record: core.Record = .{ .id = object(1), .revision = to, .schema = 7, .payload = payload };
     const bytes = try record.encodeAlloc(gpa, f.limits.records, &schemas);
     defer gpa.free(bytes);
-    try std.testing.expect(bytes.len > old_bytes.len);
-    const changes = [_]core.Mutation{.{ .id = object(1), .expected = 9, .staged = try staged(bytes) }};
+    const changes = [_]core.Mutation{.{ .id = object(1), .expected = from, .staged = try staged(bytes) }};
     var submitted = batch(&changes);
-    submitted.ticket.revision = 9;
+    submitted.ticket.revision = from;
     var cursor = core.Batch.Evaluation.init(&submitted);
     _ = try advance(&cursor, &kv);
     return cursor.kind();

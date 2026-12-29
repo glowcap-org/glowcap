@@ -125,7 +125,7 @@ pub const Evaluation = struct {
                     if (change.staged == null and old.rooted) return error.Rooted;
                     if (self.view) |replacement| {
                         self.introduced = introducedEdges(old, replacement);
-                        self.stamp_bytes += std.fmt.count("{d}", .{replacement.revision}) - std.fmt.count("{d}", .{old.revision});
+                        self.stamp_bytes += std.math.sub(u64, std.fmt.count("{d}", .{replacement.revision}), std.fmt.count("{d}", .{old.revision})) catch return error.Corrupt;
                     }
                     self.next.record_bytes = std.math.sub(u64, self.next.record_bytes, bytes.len) catch return error.Corrupt;
                     self.next.objects = std.math.sub(u64, self.next.objects, 1) catch return error.Corrupt;

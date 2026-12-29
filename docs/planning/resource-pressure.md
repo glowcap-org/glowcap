@@ -99,8 +99,8 @@ This plan gives glowcap two guarantees.
     call that deletes a resource can carry its other writes into the room
     kept for removals, as far as the halfway point every declared removal
     stops at.
-  - A hosted store starts a collection cycle when a write is refused for
-    room. A store its embedder drives directly collects when the embedder
+  - A hosted store that was told to collect starts a cycle when a write is
+    refused for room. A store its embedder drives directly collects when the embedder
     asks.
   - A refused add starts no cycle when nothing since the last one began
     could have left a record unreachable: no commit, and no reader or
