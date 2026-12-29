@@ -231,8 +231,8 @@ enough to reach.
    the Host waits on an ended stream, the Host ends the session that holds
    the most. A test floods one session beside a quiet one and shows the
    flooded one ends and the quiet one is served. What is left is ending a
-   session whose started work cannot grow under the hard limit, which today
-   fails that work alone.
+   session whose started work cannot grow under the hard limit. Today that
+   work's own session ends, whichever session holds the most.
 
 ### Storage
 

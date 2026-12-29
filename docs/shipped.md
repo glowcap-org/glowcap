@@ -234,7 +234,7 @@ transactions over SQLite, LMDB, or an in-memory engine.
   ([publications](loam/publications.md)).
 - **Collection** removes unreachable records in bounded batches while the program runs
   ([collection](loam/collection.md)). Applications can schedule it by [record growth](loam/c-and-rust.md#driving-storage-from-c).
-- **A full store** still reads, deletes, revokes, and collects, because every engine refuses a write that adds from
+- **A store that adds have filled** still reads, deletes, revokes, and collects, because every engine refuses a write that adds from
   about three quarters of the store's size ([when a store fills](loam/store.md#when-a-store-fills)).
 - **SQLite** is the default disk engine. It runs the same storage tests and crash tests from Zig, grows its capacity,
   and compacts in place ([SQLite operations](loam/sqlite.md)). It opens from C and Rust through `libglowcap_loam_sqlite`.

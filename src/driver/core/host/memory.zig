@@ -97,13 +97,14 @@ fn apply(memory: *Allocator, limits: ?Allocator.Limits) error{ InvalidMemoryLimi
     };
 }
 
-/// The heap bytes `session` holds, summed now: its Peer's tables and queues,
+/// The heap bytes `session` holds, summed now: its Port's and Peer's tables and queues,
 /// the input it holds, a sealed channel's records, and a frame its transport has
 /// not finished writing. Rows the Host's own
 /// tables keep for several sessions belong to none of them and are left out.
 pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
     const sealed_bytes = if (session.sealed) |channel| channel.heldBytes() else 0;
-    return session.served.port.peer.heldBytes() + session.feed_tail.buf.len + sealed_bytes + session.transport_held_bytes;
+    const port = &session.served.port;
+    return port.heldBytes() + port.peer.heldBytes() + session.feed_tail.buf.len + sealed_bytes + session.transport_held_bytes;
 }
 
 /// How many times the limit refuses one session's next frame, with none of
