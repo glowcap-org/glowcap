@@ -15,6 +15,7 @@ const pressure = glowcap.foundation.pressure;
 const stream_framing = glowcap.foundation.stream_framing;
 const model = glowcap.ocapn.model;
 const openWidgetPair = @import("vow/widget_pair.zig").open;
+const sealed_pair = @import("../../support/sealed_pair.zig");
 
 const floor_bytes = 16 * 1024;
 
@@ -137,6 +138,202 @@ test "a call from a session under its floor waits while it cannot fit under the 
 
         try rig.server.setMemoryLimits(fixture.roomy);
         try rig.server.releaseSession(rig.quiet);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a floor set while the Host holds a call offers that call again" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xd9);
+    const seed_b: [32]u8 = @splat(0xda);
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xdb, Host.Options.init(.unchecked, harness.frame_cap));
+        defer a.deinit();
+        var b = try Host.initLimited(&limit, seed_b, @splat(0xdc), Host.Options.init(.unchecked, harness.frame_cap));
+        defer b.deinit();
+        const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+        var read: std.ArrayList(u8) = .empty;
+        defer read.deinit(allocator);
+        _ = try a.fetch(pair.a, "nothing");
+        while (try pair.a.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            try read.appendSlice(allocator, frame.bytes());
+        }
+
+        // With no floor the Host keeps the call, which it did not begin
+        // with room, until it is under its soft limit.
+        try b.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try b.feedBytes(pair.b, read.items);
+        try fixture.drainResuming(&b, pair.b);
+        try std.testing.expect(pair.b.room.awaits_room and !pair.b.room.front_started);
+        try std.testing.expect(!b.hasRunnableWork());
+
+        // A floor the session is under has the Host offer the call again.
+        b.setMemorySessionFloor(1 << 30);
+        try std.testing.expect(limit.refusesNew());
+        try std.testing.expect(b.hasRunnableWork());
+        try fixture.drainResuming(&b, pair.b);
+        try std.testing.expect(!pair.b.room.awaits_room);
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0 or (try pair.b.takeOutbound()) != null);
+        try b.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+/// The frames `host` has queued for `session`, as its transport would
+/// write them.
+fn takeStream(allocator: std.mem.Allocator, session: *driver.core.HostSession, into: *std.ArrayList(u8)) !void {
+    while (try session.takeOutbound()) |taken| {
+        var frame = taken;
+        defer frame.deinit();
+        try into.appendSlice(allocator, frame.bytes());
+    }
+}
+
+test "a call from a session under its floor waits whole when the bytes behind it would not fit" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0xe1)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0xe2), @splat(0xe3), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+        server.setMemorySessionFloor(1 << 30);
+
+        // Two calls arrive in one chunk.
+        var chunk: std.ArrayList(u8) = .empty;
+        defer chunk.deinit(allocator);
+        var first: usize = 0;
+        var first_body: usize = 0;
+        for (0..2) |_| {
+            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+            while (try client.nextAction()) |_| {}
+            while (try opened.pair.a.takeOutbound()) |taken| {
+                var frame = taken;
+                defer frame.deinit();
+                var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+                try chunk.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, frame.bytes().len));
+                try chunk.appendSlice(allocator, frame.bytes());
+                if (first == 0) {
+                    first = chunk.items.len;
+                    first_body = frame.bytes().len;
+                }
+            }
+        }
+        try std.testing.expect(first != 0 and first < chunk.items.len);
+
+        // The Host has room for the first call and its reply, and none for
+        // the bytes behind it. It reads nothing, so its caller keeps them.
+        const held = limit.allocated();
+        const hard = held + fixture.band - harness.frame_cap + first_body;
+        try limit.setLimits(.{ .soft = held, .hard = hard, .limit = hard + fixture.band });
+        try std.testing.expectError(error.OutOfMemory, server.feedBytes(opened.pair.b, chunk.items));
+        try std.testing.expectEqual(held, limit.allocated());
+        try std.testing.expect(opened.pair.b.sessionOpen());
+
+        // Fed alone, the first call is read.
+        try server.feedBytes(opened.pair.b, chunk.items[0..first]);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expect(opened.pair.b.served.queuedOutboundBytes() != 0 or (try opened.pair.b.takeOutbound()) != null);
+        try server.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a call the Host holds is offered again when a taken frame brings its session to its floor" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xe5);
+    const seed_b: [32]u8 = @splat(0xe6);
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xe7, Host.Options.init(.unchecked, harness.frame_cap));
+        defer a.deinit();
+        var b = try Host.initLimited(&limit, seed_b, @splat(0xe8), Host.Options.init(.unchecked, harness.frame_cap));
+        defer b.deinit();
+        const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+        var read: std.ArrayList(u8) = .empty;
+        defer read.deinit(allocator);
+
+        // An answer the partner has not taken, and a second call the Host
+        // keeps because it refuses new work.
+        _ = try a.fetch(pair.a, "nothing");
+        try takeStream(allocator, pair.a, &read);
+        try b.feedBytes(pair.b, read.items);
+        while (try b.nextAction()) |_| {}
+        read.clearRetainingCapacity();
+        _ = try a.fetch(pair.a, "nothing");
+        try takeStream(allocator, pair.a, &read);
+        try b.setMemoryLimits(fixture.refusingFrom(limit.allocated() - 1024));
+        try b.feedBytes(pair.b, read.items);
+        try fixture.drainResuming(&b, pair.b);
+        try std.testing.expect(pair.b.room.awaits_room);
+
+        // The session holds one byte more than its floor, so the call
+        // stays held when it is offered again.
+        b.setMemorySessionFloor(@intCast(Host.sessionHeldBytes(pair.b) - 1));
+        try fixture.drainResuming(&b, pair.b);
+        try std.testing.expect(pair.b.room.awaits_room and !b.hasRunnableWork());
+
+        // The partner takes the answer, and the session is under its floor.
+        var answer = (try pair.b.takeOutbound()) orelse return error.MissingAnswer;
+        answer.deinit();
+        try std.testing.expect(limit.refusesNew());
+        try std.testing.expect(b.hasRunnableWork());
+        try fixture.drainResuming(&b, pair.b);
+        try std.testing.expect(!pair.b.room.awaits_room);
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0 or (try pair.b.takeOutbound()) != null);
+        try b.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a call the Host began with room, and could not gather at the hard limit, is offered again once a frame fits" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xe9);
+    const seed_b: [32]u8 = @splat(0xea);
+    var failing = std.testing.FailingAllocator.init(allocator, .{});
+    var limit = try pressure.Allocator.init(failing.allocator(), fixture.roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xeb, Host.Options.init(.unchecked, harness.frame_cap));
+        defer a.deinit();
+        var b = try Host.initLimited(&limit, seed_b, @splat(0xec), Host.Options.init(.unchecked, harness.frame_cap));
+        defer b.deinit();
+        const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+        var read: std.ArrayList(u8) = .empty;
+        defer read.deinit(allocator);
+        _ = try a.fetch(pair.a, "nothing");
+        try takeStream(allocator, pair.a, &read);
+        const first = 2 + std.mem.readInt(u16, read.items[0..2], .big);
+
+        // The Host begins the call with room. Its allocator then gives
+        // nothing, as at the hard limit, though the call itself would fit.
+        try b.feedBytes(pair.b, read.items[0..first]);
+        try std.testing.expect(pair.b.room.front_started);
+        const held = limit.allocated();
+        const hard = held + fixture.band - harness.frame_cap / 2;
+        try limit.setLimits(.{ .soft = held, .hard = hard, .limit = hard + fixture.band });
+        failing.fail_index = failing.alloc_index;
+        b.feedBytes(pair.b, read.items[first..]) catch |err| try std.testing.expectEqual(error.OutOfMemory, err);
+        try fixture.drainResuming(&b, pair.b);
+        failing.fail_index = std.math.maxInt(usize);
+        try std.testing.expect(pair.b.sessionOpen() and pair.b.room.awaits_room);
+        // It waits for the room a frame of the cap needs, not for the soft
+        // limit, which its own gathered bytes keep the Host at.
+        try std.testing.expect(!b.hasRunnableWork());
+        const fits = limit.allocated() + b.memory_held_needs;
+        try limit.setLimits(.{ .soft = held, .hard = fits, .limit = fits + fixture.band });
+        try std.testing.expect(limit.refusesNew());
+        try std.testing.expect(b.hasRunnableWork());
+        try fixture.drainResuming(&b, pair.b);
+        try std.testing.expect(!pair.b.room.awaits_room);
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0 or (try pair.b.takeOutbound()) != null);
+        try b.setMemoryLimits(fixture.roomy);
     }
     try std.testing.expectEqual(0, limit.allocated());
 }

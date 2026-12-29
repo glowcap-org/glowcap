@@ -251,9 +251,9 @@ pub const Host = struct {
     parked_node_actions: std.AutoHashMapUnmanaged(engine.PeerHandle, @import("host/pump/parked.zig").Row) = .empty,
     /// Runtime-owned retry deadline for work a memory refusal left queued.
     memory_retry_due_ms: ?i64 = null,
-    /// A session's held input waits for the memory limit to stop refusing
+    /// A session's held input was refused for memory
     /// (`HostSession.resumeAtDrain`), and the next action drain that finds
-    /// room wakes it (`host/memory.zig`).
+    /// it can be read wakes it (`host/memory.zig`, `heldCanResume`).
     memory_held: bool = false,
     /// The least a refused frame needed under the hard limit, among frames
     /// read up to that limit (`host/memory.zig`, `servesNow`). The largest
@@ -316,6 +316,7 @@ pub const Host = struct {
     pub const setSessionLimits = host_configuration.setSessionLimits;
     pub const setMemoryLimit = host_memory.setMemoryLimit;
     pub const setMemoryLimits = host_memory.setMemoryLimits;
+    pub const setMemorySessionFloor = host_memory.setSessionFloor;
     pub const progressMemory = host_memory.progressMemory;
     pub const memoryPatienceDueMs = host_memory.patienceDueMs;
     pub const memoryBandFor = host_memory.memoryBandFor;

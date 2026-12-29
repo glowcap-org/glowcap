@@ -40,6 +40,16 @@ pub fn glowcap_host_set_memory_patience(host: ?*c.GlowcapHost, patience_ms: u32)
     return shared.GLOWCAP_OK;
 }
 
+/// Set how many bytes a session may hold and still have its new calls read
+/// while the Host refuses new work. Zero gives no session that room.
+pub fn glowcap_host_set_memory_session_floor(host: ?*c.GlowcapHost, floor_bytes: u32) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
+    inst.core.setMemorySessionFloor(floor_bytes);
+    return shared.GLOWCAP_OK;
+}
+
 /// Give the Host its embedder's monotonic time, and read into
 /// `*out_wait_ms` how long may pass before the next call. The header
 /// states when an embedder calls it.

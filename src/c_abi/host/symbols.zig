@@ -67,6 +67,7 @@ pub const symbols = [_]Symbol{
     .{ .name = "glowcap_host_set_ingress_limits" },
     .{ .name = "glowcap_host_set_memory_limit" },
     .{ .name = "glowcap_host_set_memory_patience" },
+    .{ .name = "glowcap_host_set_memory_session_floor" },
     .{ .name = "glowcap_host_memory_progress", .out_params = &.{2} },
     .{ .name = "glowcap_host_memory", .out_params = &.{ 1, 2 } },
     .{

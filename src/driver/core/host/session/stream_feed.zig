@@ -41,7 +41,7 @@ pub fn retryablePressure(session: *const HostSession, err: anyerror) bool {
 /// of making an applied frame look unconsumed. A drive that the end of the
 /// session interrupts is no failure of its Peer.
 pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView) !void {
-    if (try recvUnderLimit(session, frame, false, null) == .held) return error.OutOfMemory;
+    if (try recvUnderLimit(session, frame, false, null, 0) == .held) return error.OutOfMemory;
     return driveCommitted(session);
 }
 
@@ -50,7 +50,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
     const peer = session.served.port.peer;
     // A codec without a frame shape is the Peer's refusal to project.
     const shape = engine.frameShape(peer.inboundCodec()) orelse return peer.recvPacket(packet);
-    if (try recvUnderLimit(session, .{ .bytes = packet, .shape = shape }, false, null) == .held) return error.OutOfMemory;
+    if (try recvUnderLimit(session, .{ .bytes = packet, .shape = shape }, false, null, 0) == .held) return error.OutOfMemory;
 }
 
 /// Apply one borrowed frame under the Host's memory limit. While the limit
@@ -63,7 +63,8 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 /// - A call from a session that holds no more than its floor
 ///   (`host_memory.underFloor`) is read when its copy and a reply as large
 ///   as a frame fit under the hard limit, so a quiet session is served
-///   while another fills the Host.
+///   while another fills the Host. The bytes its caller lends `behind` it
+///   count too, because the Host must keep them once the call is read.
 /// - Any other frame is `.held` with nothing recorded, and its caller
 ///   refuses `error.OutOfMemory`, the refusal a feed already retries.
 ///
@@ -81,7 +82,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 ///
 /// A session's frames keep their order, so a release behind a held frame
 /// waits with it.
-fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool, frees: ?usize) !enum { applied, held } {
+fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool, frees: ?usize, behind: usize) !enum { applied, held } {
     const peer = session.served.port.peer;
     const freeing: foundation.pressure.Allocator.Freeing = if (host_memory.refusing(session.host)) |memory| switch (peer.classifyInbound(frame)) {
         .request => request: {
@@ -89,7 +90,7 @@ fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: b
                 const gives = frees orelse break :request .none;
                 if (!host_memory.servesNow(session.host, memory, peer.limits().max_frame_bytes, frame.bytes.len, gives)) return error.OutOfMemory;
             } else if (!host_memory.underFloor(session) or
-                !host_memory.servesNow(session.host, memory, peer.limits().max_frame_bytes, frame.bytes.len, frees orelse 0))
+                !host_memory.servesNow(session.host, memory, peer.limits().max_frame_bytes, frame.bytes.len +| behind, frees orelse 0))
             {
                 return .held;
             }
@@ -100,7 +101,10 @@ fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: b
     } else .none;
     defer freeing.end();
     try peer.recvBorrowed(frame);
+    // A frame was read, so no input of this session waits for memory. A
+    // frame refused behind it is marked by its own refusal.
     session.room.waited = .no;
+    session.room.awaits_room = false;
     return .applied;
 }
 
@@ -208,7 +212,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             // and serving never holds them beside its reply. A Host that
             // refuses new work keeps none of the tail's capacity either.
             const retain = if (host_memory.refusing(session.host) == null) steady_feed_tail_bytes else 0;
-            recvBody(session, frame.body, session.room.front_started or room, tail.buf.len -| retain) catch |err| {
+            recvBody(session, frame.body, session.room.front_started or room, tail.buf.len -| retain, bytes.len - frame.used) catch |err| {
                 tail.truncate(mark);
                 return err;
             };
@@ -224,7 +228,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             try tail.absorbBytes(gpa, bytes[used..]);
             // The frame the tail already held is sorted by the room there
             // was before these bytes were kept behind it.
-            const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false, room);
+            const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false, room, false);
             tail.consume(gpa, parsed.consumed, steady_feed_tail_bytes);
             session.room.front_started = room and (parsed.cut or isCutFrame(session, tail.bytes()));
             if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
@@ -238,7 +242,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
 /// and `StreamTailOutOfMemory` once a frame did, because the stream position
 /// is lost with the suffix.
 fn feedBorrowed(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool, committed: bool) !void {
-    const parsed = try parseOuterStreamPrefix(session, bytes, was_open, committed, false);
+    const parsed = try parseOuterStreamPrefix(session, bytes, was_open, committed, false, true);
     if (parsed.consumed < bytes.len) {
         const suffix = bytes[parsed.consumed..];
         // A suffix held behind a pause may begin with whole frames, and
@@ -289,18 +293,19 @@ fn refuse(peer: *engine.Peer, err: Refusal) Refusal {
 
 /// Apply one frame body of the stream, then drive what it committed. A frame
 /// held as new work is remembered (`frontStaysHeld`).
-fn dispatchBody(session: *HostSession, body: []const u8, started: bool) !void {
-    try recvBody(session, body, started, null);
+fn dispatchBody(session: *HostSession, body: []const u8, started: bool, behind: usize) !void {
+    try recvBody(session, body, started, null, behind);
     return driveCommitted(session);
 }
 
 /// Apply one frame body and drive nothing. `frees` is what the caller gives
-/// back before it drives, when it gives anything back.
-fn recvBody(session: *HostSession, body: []const u8, started: bool, frees: ?usize) !void {
+/// back before it drives, when it gives anything back. `behind` is how many
+/// bytes the caller lends after this frame.
+fn recvBody(session: *HostSession, body: []const u8, started: bool, frees: ?usize, behind: usize) !void {
     const peer = session.served.port.peer;
     const shape = engine.frameShape(peer.inboundCodec()) orelse return refuse(peer, error.MalformedFrame);
     session.room.front_held = false;
-    if (try recvUnderLimit(session, .{ .bytes = body, .shape = shape }, started, frees) == .held) {
+    if (try recvUnderLimit(session, .{ .bytes = body, .shape = shape }, started, frees, behind) == .held) {
         session.room.front_held = true;
         return error.OutOfMemory;
     }
@@ -311,8 +316,9 @@ fn recvBody(session: *HostSession, body: []const u8, started: bool, frees: ?usiz
 /// here keeps the unread suffix instead of returning a retryable error. The
 /// bytes behind a frame that ended the session are consumed unread, because
 /// nothing can resume them. `first_started` reads the first frame as started
-/// work.
-fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bool, committed: bool, first_started: bool) !StreamParse {
+/// work. `lent` says the caller lends `bytes`, so the Host must keep what is
+/// behind a frame it reads.
+fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bool, committed: bool, first_started: bool, lent: bool) !StreamParse {
     var consumed: usize = 0;
     while (consumed < bytes.len) {
         const dispatched = committed or consumed != 0;
@@ -326,7 +332,8 @@ fn parseOuterStreamPrefix(session: *HostSession, bytes: []const u8, was_open: bo
         if (dispatched and session.outboundAtWaterline())
             return .{ .consumed = consumed, .needs_resume = true };
         const outer = (try nextFrame(session, bytes[consumed..])) orelse return .{ .consumed = consumed, .cut = true };
-        dispatchBody(session, outer.body, first_started and consumed == 0) catch |err| {
+        const behind = if (lent) bytes.len - consumed - outer.consumed else 0;
+        dispatchBody(session, outer.body, first_started and consumed == 0, behind) catch |err| {
             // A prior frame makes the call committed. If the Peer is still
             // live, the failed allocation left this frame unapplied, so the
             // core keeps the suffix for its next wake.

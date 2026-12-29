@@ -98,6 +98,7 @@
 (define-host glowcap_host_set_ingress_limits (_fun _pointer _uint32 _uint32 _uint32 -> _int32))
 (define-host glowcap_host_set_memory_limit (_fun _pointer _uint64 -> _int32))
 (define-host glowcap_host_set_memory_patience (_fun _pointer _uint32 -> _int32))
+(define-host glowcap_host_set_memory_session_floor (_fun _pointer _uint32 -> _int32))
 (define-host glowcap_host_memory_progress*
   (_fun _pointer _int64 _pointer -> _int32)
   #:c-id glowcap_host_memory_progress)

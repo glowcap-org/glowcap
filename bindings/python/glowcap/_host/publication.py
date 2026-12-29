@@ -200,11 +200,24 @@ class _PublicationMixin(HostMixinBase):
 
         The default is five seconds. A long wait keeps every session and
         serves calls late. A short one ends a session sooner, so the others
-        are served sooner. Zero is refused. A shorter wait applies to input
-        that already waits.
+        are served sooner. Zero is refused. A change applies to input that
+        already waits.
         """
         patience = _c_uint("patience_ms", patience_ms, ctypes.c_uint32)
         _check_host(_host.glowcap_host_set_memory_patience(self.raw, patience))
+
+    def set_memory_session_floor(self, floor_bytes: int) -> None:
+        """Set how many bytes a session may hold and still have its new calls
+        read while the Host refuses new work for memory.
+
+        Such a call is read when it and a reply as large as a frame fit under
+        the hard limit, so one session that fills the Host does not make a
+        quiet one wait. The default of zero gives no session that room.
+        """
+        floor = _c_uint("floor_bytes", floor_bytes, ctypes.c_uint32)
+        _check_host(_host.glowcap_host_set_memory_session_floor(self.raw, floor))
+        # A higher floor is progress for input the Host held, and no caller waits on it.
+        self.schedule_kick()
 
     def memory_allocated(self) -> int:
         """The bytes this Host and its sessions hold now."""

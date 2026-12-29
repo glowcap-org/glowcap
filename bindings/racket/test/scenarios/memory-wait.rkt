@@ -38,7 +38,8 @@
 (expect (sync/timeout 5 serving) "a session whose call stays refused is ended")
 (define waited (- (current-inexact-monotonic-milliseconds) began))
 (define ended (unbox served))
-(expect (>= waited patience-ms)
+;; The Host is given whole milliseconds, rounded down.
+(expect (>= waited (sub1 patience-ms))
         (format "the session ended ~a ms into a ~a ms wait" waited patience-ms))
 (expect (and (exn:fail:glowcap? ended)
              (exn:fail:glowcap-abort ended)

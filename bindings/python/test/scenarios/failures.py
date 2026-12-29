@@ -154,6 +154,9 @@ async def _integers_too_wide_for_their_c_field_are_refused() -> None:
         host.set_memory_patience(250)
         for unkept in (-1, 0, 1 << 32):
             refused(lambda: host.set_memory_patience(unkept))
+        host.set_memory_session_floor(16 * 1024)
+        for unkept in (-1, 1 << 32):
+            refused(lambda: host.set_memory_session_floor(unkept))
 
 
 def _stale_archive_is_refused_before_use() -> None:

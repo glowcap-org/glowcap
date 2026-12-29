@@ -259,6 +259,16 @@ Deno.test("a Host keeps the memory limit it is given", async () => {
 	host.setMemoryLimit(null);
 	assert(host.memoryLimit() === null, "the memory limit was not removed");
 	host.setMemoryPatience(250);
+	host.setMemorySessionFloor(16 * 1024);
+	for (const refused of [-1, 1.5, 2 ** 32]) {
+		let code: number | null = null;
+		try {
+			host.setMemorySessionFloor(refused);
+		} catch (error) {
+			if (GlowcapError.is(error)) code = error.code;
+		}
+		assert(code === INVALID_ARGUMENT, `a session floor of ${refused} was accepted`);
+	}
 	for (const refused of [-1, 0, 1.5, 2 ** 32]) {
 		let code: number | null = null;
 		try {

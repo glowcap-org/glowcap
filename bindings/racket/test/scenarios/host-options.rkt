@@ -42,6 +42,15 @@
 (host-set-memory-limit! limited-host #f)
 (expect (not (host-memory-limit limited-host)) "#f removes the memory limit")
 (host-set-memory-patience! limited-host 250)
+(host-set-memory-session-floor! limited-host (* 16 1024))
+(for ([unkept (list -1 1.5 (expt 2 32))])
+  (define refused
+    (with-handlers ([exn:fail:glowcap? values])
+      (host-set-memory-session-floor! limited-host unkept)
+      #f))
+  (expect (and (exn:fail:glowcap? refused)
+               (= ERR-INVALID-ARGUMENT (exn:fail:glowcap-code refused)))
+          "a session floor the Host cannot keep is refused"))
 (for ([unkept (list -1 0 1.5 (expt 2 32))])
   (define refused
     (with-handlers ([exn:fail:glowcap? values])

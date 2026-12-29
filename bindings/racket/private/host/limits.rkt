@@ -11,7 +11,7 @@
          "state.rkt")
 
 (provide host-set-session-limits! host-set-ingress-limits!
-         host-set-memory-limit! host-set-memory-patience!
+         host-set-memory-limit! host-set-memory-patience! host-set-memory-session-floor!
          host-memory-allocated host-memory-limit)
 
 ;; Selective limits copied into peers minted after this call. Zero leaves a
@@ -74,7 +74,7 @@
 ;; Set how long a partner's input may stay refused for memory before the Host
 ;; ends the session that holds the most, in milliseconds. The default is five
 ;; seconds. A long wait keeps every session and serves calls late. A short one
-;; ends a session sooner, so the others are served sooner. Zero is refused. A shorter wait
+;; ends a session sooner, so the others are served sooner. Zero is refused. A change
 ;; applies to input that already waits.
 (define (host-set-memory-patience! m patience-ms)
   (unless (and (exact-nonnegative-integer? patience-ms) (<= patience-ms #xffffffff))
@@ -83,6 +83,20 @@
   (call-with-host m
     (lambda ()
       (check/host (glowcap_host_set_memory_patience (host-ptr m) patience-ms)))))
+
+;; Set how many bytes a session may hold and still have its new calls read while the Host
+;; refuses new work for memory. Such a call is read when it and a reply as large as a
+;; frame fit under the hard limit, so one session that fills the Host does not make a
+;; quiet one wait. The default of zero gives no session that room.
+(define (host-set-memory-session-floor! m floor-bytes)
+  (unless (and (exact-nonnegative-integer? floor-bytes) (<= floor-bytes #xffffffff))
+    (raise-glowcap 'host-set-memory-session-floor! ERR-INVALID-ARGUMENT
+                   "a session floor is a uint32 count of bytes"))
+  (call-with-host m
+    (lambda ()
+      (check/host (glowcap_host_set_memory_session_floor (host-ptr m) floor-bytes))))
+  ;; A higher floor is progress for input the Host held, and no caller waits on it.
+  (host-bump-progress! m))
 
 (define (host-memory m)
   (call-with-host m

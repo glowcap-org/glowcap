@@ -12,3 +12,13 @@ pub const roomy = Host.memoryLimitsUnder(1 << 30, harness.frame_cap) catch unrea
 pub fn refusingFrom(soft: u64) glowcap.foundation.pressure.Allocator.Limits {
     return .{ .soft = soft, .hard = soft + band, .limit = soft + 2 * band };
 }
+
+/// Drain `host`, resuming `session`'s held input at each flush as an
+/// embedder that owns the drive does.
+pub fn drainResuming(host: *Host, session: anytype) !void {
+    var drains: usize = 0;
+    while (try host.nextAction()) |action| : (drains += 1) {
+        if (drains == 64) return error.DrainDidNotEnd;
+        if (action == .flush and action.flush == session.peer_handle) session.resumeAtDrain();
+    }
+}

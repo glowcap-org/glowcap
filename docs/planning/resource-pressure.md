@@ -87,8 +87,7 @@ This plan gives glowcap two guarantees.
     refusing: the one it was gathering when the Host last had room.
   - Sessions that wait for room are all woken when the limit stops
     refusing, each one visited, in the same order each time. Under lasting pressure the
-    sessions first in that order take the room. Step 4 ranks sessions by
-    what they hold, and the order of waking lands with it.
+    sessions first in that order take the room.
   - Above the hard limit, bytes that arrive in the same read behind a
     served release cannot be kept unless they begin a release, and the
     session ends with that cause.
@@ -228,10 +227,10 @@ enough to reach.
      small to roomy, as the session-opening test does now.
    - A Host with no memory setting has no limit. The limits inside a Host
      are byte counts, because the room between them is what one call
-     needs and does not grow with the machine. The one number an operator
-     sets may be a share of the machine's memory. The program that starts
-     the Host reads the machine and turns the share into bytes once, and
-     a report shows use as a share of the limit.
+     needs and does not grow with the machine. Not built: the one number
+     an operator sets given as a share of the machine's memory, which the
+     program that starts the Host turns into bytes once, and a report of
+     use as a share of the limit.
 3. **Give room back at the soft limit.** The record cache drops records. A
    call that has not started waits and is never dropped with an error,
    because OCapN has no error that says a call did not start, a call with
@@ -241,10 +240,10 @@ enough to reach.
 4. **Pause the largest sessions.** Between the soft and hard limits the Host
    stops reading new calls from every session that holds more than its
    floor. A session at or under its floor is still read, up to the hard
-   limit, so a quiet peer is served while another fills the Host. Answers
-   and releases are always read, so a Host waiting on an answer from a
-   paused peer still gets it. The floor is a Zig Host setting, zero by
-   default. What is left is the same setting in C and in each binding.
+   limit, so a quiet peer is served while another fills the Host. An
+   answer or a release is read unless it is behind a held call of the
+   same session, where it waits with that call. The floor is a Host setting in Zig, in C and
+   in each binding, zero by default.
 5. **End the worst session.** When new work stays refused for as long as
    the Host is set to wait, the Host ends the session that holds the
    most. A test floods one session beside a quiet one and shows the

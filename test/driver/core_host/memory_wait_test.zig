@@ -109,16 +109,6 @@ test "a session that ended while its input waited ends no other" {
     try std.testing.expectEqual(0, limit.allocated());
 }
 
-/// Drain `host`, resuming `session`'s held input at each flush as an
-/// embedder that owns the drive does.
-fn drainResuming(host: *Host, session: anytype) !void {
-    var drains: usize = 0;
-    while (try host.nextAction()) |action| : (drains += 1) {
-        if (drains == 64) return error.DrainDidNotEnd;
-        if (action == .flush and action.flush == session.peer_handle) session.resumeAtDrain();
-    }
-}
-
 test "a call the Host began with room is served once it fits, though the Host still refuses new work" {
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0xc1);
@@ -151,7 +141,7 @@ test "a call the Host began with room is served once it fits, though the Host st
         const held = limit.allocated();
         try limit.setLimits(.{ .soft = held, .hard = held + 2048, .limit = held + 2048 + fixture.band });
         try b.feedBytes(pair.b, read.items[first..]);
-        try drainResuming(&b, pair.b);
+        try fixture.drainResuming(&b, pair.b);
         try std.testing.expect(pair.b.room.front_started and pair.b.room.awaits_room);
         try std.testing.expectEqual(0, pair.b.served.queuedOutboundBytes());
         try std.testing.expect(!b.hasRunnableWork());
@@ -169,7 +159,7 @@ test "a call the Host began with room is served once it fits, though the Host st
         try limit.setLimits(.{ .soft = held, .hard = short + 1, .limit = short + 1 + fixture.band });
         try std.testing.expect(limit.refusesNew());
         try std.testing.expect(b.hasRunnableWork());
-        try drainResuming(&b, pair.b);
+        try fixture.drainResuming(&b, pair.b);
         try std.testing.expect(!pair.b.room.awaits_room);
         try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0 or (try pair.b.takeOutbound()) != null);
         try b.setMemoryLimits(fixture.roomy);
@@ -203,7 +193,7 @@ test "held input its embedder resumed leaves no wait behind" {
         const held = limit.allocated();
         try limit.setLimits(.{ .soft = held, .hard = held + 2048, .limit = held + 2048 + fixture.band });
         try b.feedBytes(pair.b, read.items[first..]);
-        try drainResuming(&b, pair.b);
+        try fixture.drainResuming(&b, pair.b);
         try std.testing.expect(pair.b.room.awaits_room);
         try std.testing.expectEqual(patience_ms, b.progressMemory(1_000));
 
@@ -267,13 +257,13 @@ test "input the Host holds itself keeps its wait when another session is ended" 
         const full = limit.allocated() + fixture.band;
         try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full + fixture.band });
         try server.feedBytes(kept.b, read.items);
-        try drainResuming(&server, kept.b);
+        try fixture.drainResuming(&server, kept.b);
         try std.testing.expect(kept.b.room.awaits_room);
 
         // The wait runs out and the session that holds the most is ended.
         try std.testing.expectEqual(patience_ms, server.progressMemory(1_000));
         try std.testing.expectEqual(0, server.progressMemory(1_000 + patience_ms));
-        try drainResuming(&server, kept.b);
+        try fixture.drainResuming(&server, kept.b);
         try std.testing.expect(opened.pair.b.sessionClosed());
         try std.testing.expect(kept.b.sessionOpen() and kept.b.room.awaits_room);
 
@@ -281,7 +271,7 @@ test "input the Host holds itself keeps its wait when another session is ended" 
         // over and the Host goes on measuring it.
         try std.testing.expectEqual(patience_ms, server.progressMemory(1_000 + patience_ms));
         try server.setMemoryLimits(fixture.roomy);
-        try drainResuming(&server, kept.b);
+        try fixture.drainResuming(&server, kept.b);
     }
     try std.testing.expectEqual(0, limit.allocated());
 }

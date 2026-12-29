@@ -518,6 +518,7 @@ pub const glowcap_host_set_session_limits = session_limits.glowcap_host_set_sess
 pub const glowcap_host_set_ingress_limits = session_limits.glowcap_host_set_ingress_limits;
 pub const glowcap_host_set_memory_limit = memory_limit.glowcap_host_set_memory_limit;
 pub const glowcap_host_set_memory_patience = memory_limit.glowcap_host_set_memory_patience;
+pub const glowcap_host_set_memory_session_floor = memory_limit.glowcap_host_set_memory_session_floor;
 pub const glowcap_host_memory_progress = memory_limit.glowcap_host_memory_progress;
 pub const glowcap_host_memory = memory_limit.glowcap_host_memory;
 pub const glowcap_host_plan_dial = host.glowcap_host_plan_dial;

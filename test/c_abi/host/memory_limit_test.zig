@@ -155,6 +155,7 @@ fn heldCall(ending: enum { room_returns, wait_runs_out }) !void {
         // The server measures the wait on the clock it is given, from the
         // first reading after the refusal, and says when to call again.
         try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_set_memory_patience(server, 0));
+        try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_set_memory_session_floor(null, 1));
         try harness.expectOk(cd.glowcap_host_set_memory_patience(server, 100));
         var wait_ms: i64 = undefined;
         try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_000, &wait_ms));

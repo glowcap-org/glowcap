@@ -219,7 +219,7 @@ impl Host {
 	/// seconds. A long wait keeps every session and serves calls late. A
 	/// short one ends a session sooner, so the others are served sooner. A
 	/// wait of zero, or one that is not a whole number of milliseconds, is
-	/// refused. A shorter wait applies to input that already waits.
+	/// refused. A change applies to input that already waits.
 	pub fn set_memory_patience(&self, patience: core::time::Duration) -> Result<()> {
 		self.shared.guard_handle()?;
 		let whole = patience.subsec_nanos().is_multiple_of(1_000_000);
@@ -235,6 +235,21 @@ impl Host {
 		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null; the wait is an
 		// integer passed by value.
 		check_host(unsafe { ffi::glowcap_host_set_memory_patience(self.shared.raw(), patience_ms) })
+	}
+
+	/// Set how many bytes a session may hold and still have its new calls
+	/// read while the Host refuses new work for memory. Such a call is read
+	/// when it and a reply as large as a frame fit under the hard limit, so
+	/// one session that fills the Host does not make a quiet one wait. The
+	/// default of zero gives no session that room.
+	pub fn set_memory_session_floor(&self, floor_bytes: u32) -> Result<()> {
+		self.shared.guard_handle()?;
+		// SAFETY: the guard above proved the Host handle is live; the other argument is an
+		// integer passed by value.
+		check_host(unsafe { ffi::glowcap_host_set_memory_session_floor(self.shared.raw(), floor_bytes) })?;
+		// A higher floor is progress for input the Host held, and no caller waits on it.
+		self.shared.kick_committed();
+		Ok(())
 	}
 
 	/// The bytes this Host and its sessions hold now.
