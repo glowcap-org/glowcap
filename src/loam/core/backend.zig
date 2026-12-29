@@ -180,11 +180,11 @@ fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) 
     const held = try txn.usedBytes();
     account.observe(held);
     const applied = try batch.applySized(txn);
-    const counted = account.limiter;
+    const counted = account.*;
     try account.admit(applied.kind, try txn.usedBytes());
     // An uncertain commit leaves the count the batch would bring, and the
     // next transaction's measure corrects it.
-    errdefer account.limiter = counted;
+    errdefer account.* = counted;
     return switch (try txn.commit()) {
         .committed => .{ .committed = applied.next },
         .unknown => .unknown,

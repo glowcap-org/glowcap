@@ -14,7 +14,6 @@
 //! uses. So a store that adds have filled still revokes, one that revokes
 //! have filled still deletes, and one that deletes have filled still
 //! collects.
-const std = @import("std");
 const pressure = @import("foundation").pressure;
 
 /// A store's size limit, in bytes of its engine's measure.
@@ -57,7 +56,8 @@ pub const Limits = struct {
 /// What a batch does to the size of the store. `Batch.Evaluation.kind`
 /// decides it.
 pub const Kind = enum {
-    /// The batch leaves the store more record bytes than it held.
+    /// The batch leaves the store more records or more record bytes than
+    /// it held, or takes a new name.
     adds,
     /// The same, and its writer declared it a removal, as a revoke is.
     removes,
@@ -74,6 +74,10 @@ pub const Kind = enum {
 pub const Account = struct {
     limits: Limits,
     limiter: pressure.Limiter,
+    /// The last batch admitted was a collection step. An engine can count
+    /// pages a batch freed until its transaction ends, and bytes found freed
+    /// at the next measure are that batch's.
+    collected: bool = false,
 
     pub fn init(limits: Limits) error{StorageCapacity}!Account {
         return .{ .limits = limits, .limiter = .init(try limits.marks()) };
@@ -93,18 +97,19 @@ pub const Account = struct {
 
     /// The store holds `measured` bytes as a write transaction begins. A
     /// store that holds more than was counted, as one does when it opens,
-    /// is counted as it stands. One that holds more than its removal limit
-    /// keeps the same room for removals and collection above what it holds
-    /// until enough is freed, so opening over the limit never stops the
-    /// work that frees.
+    /// is counted as it stands. One that holds more than its hard limit
+    /// keeps the same room for deletes and collection above what it held
+    /// then, until it is back under that limit. So a store opened over its
+    /// limits can do the work that frees, all the way down.
     pub fn observe(self: *Account, measured: u64) void {
         const counted = self.used();
-        if (measured <= counted) return self.giveBack(counted - measured);
-        self.hold(measured - self.limiter.collecting);
+        if (measured > counted) return self.hold(measured - self.limiter.collecting);
+        const freed = counted - measured;
+        if (self.collected) self.giveBack(freed) else self.giveBackKept(freed);
     }
 
     /// Take larger `limits`, as an engine does when its store grows. A store
-    /// that holds more than the new removal limit keeps room above what it
+    /// that holds more than the new hard limit keeps room above what it
     /// holds, as `observe` gives it, and comes under the new limits as it
     /// frees. Limits out of order refuse `error.StorageCapacity` and change
     /// nothing.
@@ -114,16 +119,14 @@ pub const Account = struct {
         self.hold(self.limiter.kept);
     }
 
-    /// Count `kept` bytes under the limits. More than the removal limit
-    /// moves that limit and the collection's room above what is kept.
+    /// Count `kept` bytes under the limits. Bytes past the hard limit move
+    /// the removal limit and the collection's room up by as much.
     fn hold(self: *Account, kept: u64) void {
         // The limits were checked when they were set.
         var marks = self.limits.marks() catch unreachable;
-        if (kept > marks.remove_limit) {
-            const collection_room = marks.capacity - marks.remove_limit;
-            marks.remove_limit = kept + (marks.remove_limit - marks.hard);
-            marks.capacity = marks.remove_limit + collection_room;
-        }
+        const over = kept -| marks.hard;
+        marks.remove_limit += over;
+        marks.capacity += over;
         // The marks hold `kept` and leave the collection's room as it was.
         self.limiter.recount(marks, kept) catch unreachable;
     }
@@ -135,8 +138,8 @@ pub const Account = struct {
         const counted = self.used();
         const growth = measured -| counted;
         // The ceiling is the store's own, not one `hold` moved: a store
-        // that holds more than its removal limit has room only for work
-        // that leaves it no larger.
+        // that holds more than it has room only for work that leaves it no
+        // larger.
         const declared_ceiling = self.limits.removal - (self.limits.removal - self.limits.hard + 1) / 2;
         const answer: pressure.Answer = switch (kind) {
             // An add is new work: it waits on the latch, which holds from
@@ -149,6 +152,7 @@ pub const Account = struct {
             .collects => self.limiter.admitCollecting(growth),
         };
         if (answer != .yes) return error.StorageCapacity;
+        self.collected = kind == .collects;
         if (measured >= counted) return;
         const freed = counted - measured;
         // A writer's batch frees bytes the store kept, and only what is
@@ -168,9 +172,10 @@ pub const Account = struct {
         const kept = @min(bytes, self.limiter.kept);
         self.limiter.release(kept);
         self.limiter.releaseCollecting(bytes - kept);
-        const marks = self.limits.marks() catch unreachable;
-        if (std.meta.eql(marks, self.limiter.marks)) return;
-        // tolerant: the store still holds more than its limits allow, so the wider marks stay until more is freed.
-        self.limiter.setMarks(marks) catch {};
+        // Marks that `hold` moved stay until the store is under its hard
+        // limit. Its own limits hold what it keeps then, and the
+        // collection's room is the same size.
+        if (self.limiter.kept > self.limits.hard) return;
+        self.limiter.setMarks(self.limits.marks() catch unreachable) catch unreachable;
     }
 };

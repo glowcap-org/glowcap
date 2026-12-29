@@ -195,7 +195,9 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         return;
     }
     if (owner.collection) |*policy| if (policy.turn != .stopped) {
-        policy.turn = .after_write;
+        // A cycle that failed waits for a write that commits. A refused
+        // write changed nothing the cycle could do differently.
+        if (failure == null or policy.turn != .blocked) policy.turn = .after_write;
         if (failure) |err| if (err == error.StorageCapacity and policy.swept != owner.store.could_orphan) {
             policy.full = true;
         };

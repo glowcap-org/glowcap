@@ -289,6 +289,10 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try std.testing.expectError(error.StorageCapacity, owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity }));
     try std.testing.expect(!owner.hasPendingWork());
     try std.testing.expect(!try owner.advanceProgress());
+    // A refused write changed nothing, so the cycle that failed is not
+    // tried again for it.
+    try refuseWrite(owner, store);
+    try std.testing.expect(!owner.hasPendingWork());
 
     var result: f.Capture = .{};
     try fixture.send("add", &.{.{ .integer = 4 }}, &result);
@@ -299,6 +303,16 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try std.testing.expect(!try owner.advanceProgress());
     const lease = try records.load(store, &fixture.data.backend, kept);
     try store.release(lease);
+}
+
+/// Stage one record and complete its write as refused for room.
+fn refuseWrite(attached: anytype, store: anytype) !void {
+    const records = @import("../core/fixture.zig");
+    try store.begin();
+    try store.putCopying(records.record(try store.allocateId(), "refused"), null);
+    _ = try attached.submit();
+    const batch = (try attached.nextWrite()).?;
+    try attached.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
 }
 
 test "a write refused for room starts one collection cycle, and no other until a record could be unreachable" {
@@ -322,16 +336,7 @@ test "a write refused for room starts one collection cycle, and no other until a
     try owner.collectAfter(store.metadata.record_bytes, 1 << 40, 64);
     try std.testing.expect(!owner.hasPendingWork());
 
-    const Refused = struct {
-        fn write(attached: anytype, staged: *@TypeOf(store.*)) !void {
-            try staged.begin();
-            try staged.putCopying(records.record(try staged.allocateId(), "refused"), null);
-            _ = try attached.submit();
-            const batch = (try attached.nextWrite()).?;
-            try attached.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
-        }
-    };
-    try Refused.write(owner, store);
+    try refuseWrite(owner, store);
     try std.testing.expect(owner.hasPendingWork());
     for (0..64) |_| {
         try owner.advance();
@@ -343,12 +348,12 @@ test "a write refused for room starts one collection cycle, and no other until a
     try std.testing.expect(store.metadata.objects < objects);
     try std.testing.expect(!owner.hasPendingWork());
     // Nothing was committed since that cycle, so it has nothing new to find.
-    try Refused.write(owner, store);
+    try refuseWrite(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
     // A retention that ends commits nothing, and leaves its record for the
     // next cycle to find.
     try store.releaseRetention(retention);
-    try Refused.write(owner, store);
+    try refuseWrite(owner, store);
     try std.testing.expect(owner.hasPendingWork());
 }
 

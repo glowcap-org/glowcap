@@ -22,7 +22,9 @@ test "every kind of batch is admitted up to its own ceiling and a refusal counts
                 const allowed = switch (kind) {
                     .adds => kept < limits.soft and after <= limits.hard,
                     .removes => growth == 0 or after <= declared,
-                    .shrinks => after <= limits.removal,
+                    // A store that opens over its hard limit has its room
+                    // to delete above what it holds.
+                    .shrinks => after <= limits.removal + (kept -| limits.hard),
                     .collects => growth <= collection_room,
                 };
                 if (account.admit(kind, after)) |_| {
@@ -65,9 +67,30 @@ test "a delete during a collection frees what the store kept and leaves what the
     try account.admit(.shrinks, limits.soft - 2 + collection_room);
     try std.testing.expectEqual(collection_room, account.limiter.collecting);
     try std.testing.expectEqual(limits.soft - 2, account.limiter.kept);
+    // Pages a delete freed can stay in the engine's measure until its
+    // transaction ends. Found freed at the next measure, they are still
+    // the writer's.
+    try account.admit(.shrinks, limits.soft + collection_room);
+    account.observe(limits.soft - 3 + collection_room);
+    try std.testing.expectEqual(collection_room, account.limiter.collecting);
+    try std.testing.expectEqual(limits.soft - 3, account.limiter.kept);
     // A collection step gives back what it borrowed first.
-    try account.admit(.collects, limits.soft - 3 + collection_room);
+    try account.admit(.collects, limits.soft - 4 + collection_room);
     try std.testing.expectEqual(collection_room - 1, account.limiter.collecting);
+}
+
+test "a store opened anywhere over its hard limit deletes all the way down" {
+    for (limits.hard + 1..2 * limits.limit) |opened| {
+        var account = try holding(opened);
+        var kept = opened;
+        // Each delete takes a few bytes until its transaction ends, then
+        // leaves the store one byte smaller.
+        while (kept > limits.hard) : (kept -= 1) {
+            try account.admit(.shrinks, kept + 3);
+            account.observe(kept - 1);
+        }
+        try std.testing.expectEqual(limits.limit, account.limiter.marks.capacity);
+    }
 }
 
 test "a store opened over its limits keeps room to free and takes its limits back as it empties" {
@@ -79,9 +102,9 @@ test "a store opened over its limits keeps room to free and takes its limits bac
     try account.admit(.shrinks, 200 + limits.removal - limits.hard);
     try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, 201 + limits.removal - limits.hard));
     try account.admit(.collects, 200 + limits.removal - limits.hard + collection_room);
-    account.observe(limits.removal + 1);
+    account.observe(limits.hard + 1);
     try std.testing.expect(account.limiter.marks.capacity > limits.limit);
-    account.observe(limits.removal);
+    account.observe(limits.hard);
     try std.testing.expectEqual(limits.limit, account.limiter.marks.capacity);
     try std.testing.expectEqual(limits.removal, account.limiter.marks.remove_limit);
     try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, limits.removal + 1));

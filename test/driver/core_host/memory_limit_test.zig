@@ -201,6 +201,36 @@ test "the bytes that bring a Host to its soft limit begin started work" {
     try expectEqual(0, limit.allocated());
 }
 
+test "a frame begun while a Host refused is started work once a piece is kept with room" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, roomy);
+    {
+        var host = limited(&limit, 0x91);
+        defer host.deinit();
+        var peer = unlimited(0x92);
+        defer peer.deinit();
+        const accepted = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7331", &.{});
+        try peer.ensureAdvertisedLocator("tcp");
+        const dialed = try peer.openDialedLocator(tcpLocator("127.0.0.1:7331"));
+        defer peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+        var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+        const prefix = stream_framing.renderPrefix(&prefix_buffer, hello.bytes().len);
+
+        try host.setMemoryLimits(refusingFrom(limit.allocated()));
+        try host.feedBytes(accepted, prefix);
+        try host.feedBytes(accepted, hello.bytes()[0..1]);
+        // The Host has room again, and keeping the rest of the frame is
+        // what takes it to the soft limit.
+        try host.setMemoryLimits(refusingFrom(limit.allocated() + 1));
+        try std.testing.expect(!limit.refusesNew());
+        try host.feedBytes(accepted, hello.bytes()[1..]);
+        try std.testing.expect(limit.refusesNew());
+        try std.testing.expect(accepted.sessionOpen());
+    }
+    try expectEqual(0, limit.allocated());
+}
+
 test "the least room between the limits holds a frame of the cap gathered from pieces" {
     var peak: Peak = .{ .child = std.testing.allocator };
     var limit = try pressure.Allocator.init(peak.allocator(), roomy);

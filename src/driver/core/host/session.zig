@@ -97,9 +97,9 @@ pub const HostSession = struct {
     feed_tail: foundation.Spill = .{},
     /// What the Host's memory limit has decided about this session's input.
     room: packed struct(u8) {
-        /// The tail holds only the front of one frame, and a feed added to
-        /// it at a time the limit refused nothing, so the frame is started
-        /// work when it is whole (`stream_feed.zig`).
+        /// The tail holds only the front of one frame, and the limit
+        /// refused nothing at a time the session fed or resumed it, so the
+        /// frame is started work when it is whole (`stream_feed.zig`).
         front_started: bool = false,
         /// The next frame of the stream was read as new work and held, and
         /// the Host keeps bytes of it. It is not read again until the limit

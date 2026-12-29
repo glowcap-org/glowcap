@@ -103,9 +103,9 @@ fn isCutFrame(session: *const HostSession, bytes: []const u8) bool {
     return bytes.len != 0 and foundation.stream_framing.parsePrefix(bytes, session.served.port.peer.limits().max_frame_bytes) == .incomplete;
 }
 
-/// Whether the limit refuses nothing, read before a feed keeps bytes. Bytes
-/// kept then make their frame started work even when they are what brings
-/// the Host to its soft limit.
+/// Whether the limit refuses nothing, read before a feed keeps bytes. A
+/// frame the session is gathering alone then is started work, even when the
+/// bytes kept are what bring the Host to its soft limit.
 fn hasRoom(session: *const HostSession) bool {
     return host_memory.refusing(session.host) == null;
 }
@@ -172,13 +172,15 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
         break :completed try foundation.stream_framing.completeFirstFrame(tail, gpa, bytes, peer.limits().max_frame_bytes);
     };
     switch (completed) {
-        .waiting => if (room) {
-            session.room.front_started = true;
+        .waiting => {
+            // No whole frame is kept, so none is held.
+            session.room.front_held = false;
+            if (room) session.room.front_started = true;
         },
         .frame => |frame| {
             // The frame's own allocation is the one refusal here that leaves
             // the session open, and it commits nothing.
-            dispatchBody(session, frame.body, session.room.front_started) catch |err| {
+            dispatchBody(session, frame.body, session.room.front_started or room) catch |err| {
                 tail.truncate(mark);
                 return err;
             };

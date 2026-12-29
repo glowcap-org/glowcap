@@ -38,8 +38,9 @@ This plan gives glowcap two guarantees.
   the hard limit fails.
 - A frame that arrives in pieces is gathered up to the hard limit and sorted
   once it is whole, because only a whole frame says whether it is an answer.
-  A frame is started work when whole if a feed added to it at a time the
-  Host refused nothing, even when those bytes are what made it refuse.
+  A frame a session is gathering alone is started work when whole if the
+  Host refused nothing at a time the session fed or resumed it, even when
+  the bytes fed are what made it refuse.
 - A partner's releases and its abort are served in room above the hard
   limit, because they are how the protocol gives memory back. A release
   that arrives in pieces is gathered in that room, told from other frames by its first bytes. A session's frames keep their
@@ -64,7 +65,7 @@ This plan gives glowcap two guarantees.
   - A session can have one frame read as started work after the Host began
     refusing: the one it was gathering when the Host last had room.
   - Sessions that wait for room are all woken when the limit stops
-    refusing, in the same order each time. Under lasting pressure the
+    refusing, each one visited, in the same order each time. Under lasting pressure the
     sessions first in that order take the room. Step 4 ranks sessions by
     what they hold, and the order of waking lands with it.
   - Above the hard limit, bytes that arrive in the same read behind a
@@ -99,6 +100,10 @@ This plan gives glowcap two guarantees.
     that is read or rewritten can start a whole cycle with each refused add.
   - A store that holds more than its removal limit, as one can when it
     reopens during a collection, refuses revokes until it is back under.
+    One opened over its hard limit keeps room to delete above what it held
+    then, which can reach past its size, where the engine refuses.
+  - A collection step refused for room is tried again only after a write
+    commits.
   - A refused add is evaluated and written to its transaction before the
     size rule refuses it, on each retry.
   - Name rows are never reclaimed, and they are not record bytes. A commit

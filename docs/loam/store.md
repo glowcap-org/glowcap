@@ -204,8 +204,8 @@ and each kind has room the kind before it cannot use.
 
 | Kind of commit | It is refused |
 | --- | --- |
-| Adds record bytes | while the store holds three quarters of its size, and when it would pass seven eighths |
-| A declared removal that adds record bytes, such as a revoke | when it would pass halfway between seven eighths and fifteen sixteenths |
+| Adds records or record bytes, or takes a new name | while the store holds three quarters of its size, and when it would pass seven eighths |
+| A declared removal that adds, such as a revoke | when it would pass halfway between seven eighths and fifteen sixteenths |
 | Leaves the store no more records and no more record bytes than it held, and takes no new name: a delete or a smaller replacement | when it would pass fifteen sixteenths |
 | A collection step | when it would pass the full size |
 
