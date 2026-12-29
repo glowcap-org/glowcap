@@ -100,8 +100,12 @@ current tree pages, and the key count. Tree pages exclude the free-page
 database and metadata pages. High water includes pages LMDB can reuse, so the
 limit minus high water does not tell you how much the next write can consume.
 
-Reaching the limit refuses the whole transaction and leaves the store
-unchanged. A full disk is different: it leaves the outcome unknown, as
+A commit that adds data is refused before the limit is reached, so the store
+keeps room to delete and collect, as
+[When a store fills](store.md#when-a-store-fills) describes. A reader that
+holds an old snapshot keeps LMDB from reusing the pages freed since, so a
+long read can make a full store refuse deletes until it ends. A refusal
+covers the whole transaction and leaves the store unchanged. A full disk is different: it leaves the outcome unknown, as
 [Commits](#commits) describes.
 
 ## Growing the limit

@@ -187,11 +187,18 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
             try owner.store.pauseCollection();
             return err;
         }
-        if (owner.store.metadata.collection.phase == .idle) policy.baseline = owner.store.metadata.record_bytes;
+        if (owner.store.metadata.collection.phase == .idle) {
+            policy.baseline = owner.store.metadata.record_bytes;
+            policy.full = false;
+            policy.swept = owner.store.metadata.revision;
+        }
         return;
     }
     if (owner.collection) |*policy| if (policy.turn != .stopped) {
         policy.turn = .after_write;
+        if (failure) |err| if (err == error.StorageCapacity and policy.swept != owner.store.metadata.revision) {
+            policy.full = true;
+        };
     };
     if (owner.options.live_scope) |scope| scope.writeFinished(owner.writing.?.batch.ticket, failure);
     if (owner.writing.?.operation) |index| {
@@ -220,15 +227,25 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
 
 /// One bounded step between foreground writes, then spend idle turns
 /// finishing the cycle. A refused batch cannot cause an idle retry loop.
+///
+/// A cycle is due when the records have grown by `growth`, and also when a
+/// write was refused for room: a full store cannot grow, and a cycle is how
+/// its unreachable records give their room back. One refusal starts at most
+/// one cycle for each revision of the store, so refused writes that follow a
+/// cycle with nothing committed between them start no other.
 pub const Collection = struct {
     growth: u64,
     work: usize,
     baseline: u64,
     turn: enum { idle, after_write, blocked, stopped } = .idle,
+    /// A write was refused for room since the last finished cycle.
+    full: bool = false,
+    /// The store's revision when the last cycle finished.
+    swept: ?u64 = null,
 
     pub fn due(self: Collection, store: *const core.Store) bool {
         return self.turn != .blocked and self.turn != .stopped and (store.metadata.collection.phase != .idle or
-            store.metadata.record_bytes -| self.baseline >= self.growth);
+            self.full or store.metadata.record_bytes -| self.baseline >= self.growth);
     }
 };
 

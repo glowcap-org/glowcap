@@ -37,6 +37,7 @@ pub const Sqlite = struct {
     /// closed handles, so failed recovery can retry without a path allocation.
     directory: [std.Io.Dir.max_path_bytes:0]u8,
     capacity_limit_bytes: usize,
+    size: core.size.Account,
     reader_limit: u32,
     writer: Writer,
     readers: [max_readers_limit]Reader,
@@ -83,7 +84,7 @@ pub const Sqlite = struct {
         const creating = options.opening.mode != .open;
         if (!creating and std.c.access(file_path, std.c.F_OK) != 0) return error.MissingStore;
         try connection.check(c.sqlite3_initialize());
-        var result: Sqlite = .{ .directory = absolute, .capacity_limit_bytes = options.capacity_bytes, .reader_limit = options.max_readers, .writer = undefined, .readers = undefined, .reader_count = 0, .idle_readers = .init(0), .connections_open = false, .lock = lock, .metadata = undefined };
+        var result: Sqlite = .{ .directory = absolute, .capacity_limit_bytes = options.capacity_bytes, .size = core.size.Account.init(sizeLimits(options.capacity_bytes)) catch return error.InvalidLimits, .reader_limit = options.max_readers, .writer = undefined, .readers = undefined, .reader_count = 0, .idle_readers = .init(0), .connections_open = false, .lock = lock, .metadata = undefined };
         try result.openConnections(creating);
         errdefer result.closeConnections() catch {}; // best-effort: opening failure is the report
         try result.writer.beginTransaction();
@@ -117,6 +118,10 @@ pub const Sqlite = struct {
 
     pub fn commit(self: *Sqlite, batch: core.Batch) core.Outcome {
         return core.backend.commit(self, batch);
+    }
+
+    pub fn sizeAccount(self: *Sqlite) *core.size.Account {
+        return &self.size;
     }
 
     pub fn lookup(self: *Sqlite, request: core.NameLookup) core.NameResult {
@@ -214,6 +219,8 @@ pub const Sqlite = struct {
         if (capacity_bytes <= current.capacity_bytes or capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
         try setCapacity(self.writer.db, capacity_bytes);
         self.capacity_limit_bytes = capacity_bytes;
+        // tolerant: limits the store already exceeds stay as they were, and its larger file still takes what they allow.
+        self.size.setLimits(sizeLimits(capacity_bytes)) catch {};
     }
 
     /// Rewrite the file without its free pages, in place, while no engine
@@ -357,9 +364,13 @@ pub const Sqlite = struct {
             return .unknown;
         }
 
-        /// This engine keeps no room apart for a batch that frees: its
-        /// capacity is the one limit every transaction meets.
-        pub fn freeing(_: *WriteTransaction) void {}
+        /// The bytes of the pages in use if this transaction committed
+        /// now. A page the transaction freed is reusable at once, so it
+        /// does not count.
+        pub fn usedBytes(self: *WriteTransaction) !u64 {
+            if (self.state != .active) return error.Closed;
+            return try self.abortOnError(self.owner.writer.usedPages()) * page_bytes;
+        }
 
         /// Abandon an active transaction. A finished state stays final.
         pub fn abort(self: *WriteTransaction) void {
@@ -453,6 +464,15 @@ fn configure(db: *c.Db, capacity_bytes: usize, creating: bool) !void {
 /// Hold the file to `capacity_bytes`, rounded down to whole pages. SQLite
 /// never sets the limit below the file's current page count, so a smaller
 /// capacity than the file already holds refuses every growing write.
+/// Pages of the file no size limit counts, so a delete at the limit has the
+/// pages its free list needs.
+const reserve_pages = 8;
+
+/// The size limits for a file of `capacity_bytes`.
+fn sizeLimits(capacity_bytes: usize) core.size.Limits {
+    return .under(capacity_bytes - @min(reserve_pages * page_bytes, capacity_bytes / 4));
+}
+
 fn setCapacity(db: *c.Db, capacity_bytes: usize) !void {
     var text: [48]u8 = undefined;
     const pragma = std.mem.printSentinel(&text, "PRAGMA max_page_count={d}", .{capacity_bytes / page_bytes}, 0) catch unreachable;

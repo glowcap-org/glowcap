@@ -159,7 +159,7 @@ test "loam collection capacity failure aborts the whole tracing batch" {
     // Root tracing needs marker/queue storage beyond the existing rows, and
     // these limits leave it none.
     const held = fixture.backend.storedBytes();
-    try fixture.backend.setLimits(.{ .soft = held - 1, .hard = held, .limit = held });
+    try fixture.backend.setLimits(.{ .soft = held - 1, .hard = held, .removal = held, .limit = held });
     try std.testing.expectError(error.StorageCapacity, step(store, &fixture.backend, 3));
     try std.testing.expectEqualDeep(before, store.metadata);
     try std.testing.expectEqual(@as(usize, 2), fixture.backend.rows.count());
@@ -180,7 +180,7 @@ test "a store that writes have filled still deletes and collects" {
     try store.putCopying(r, null);
     try f.commit(store, backend);
     const empty = backend.storedBytes();
-    const limits: @TypeOf(backend.*).Limits = .{ .soft = empty + 16 * 1024, .hard = empty + 24 * 1024, .limit = empty + 64 * 1024 };
+    const limits: @TypeOf(backend.*).Limits = .{ .soft = empty + 16 * 1024, .hard = empty + 24 * 1024, .removal = empty + 24 * 1024, .limit = empty + 64 * 1024 };
     try backend.setLimits(limits);
 
     // Unreachable records are written until the store refuses one.
@@ -206,13 +206,13 @@ test "a store that writes have filled still deletes and collects" {
     // The store is left no room at all under its hard limit. A delete
     // shrinks it, and tracing the root adds marks above the hard limit.
     const full = backend.storedBytes();
-    try backend.setLimits(.{ .soft = full - 1, .hard = full, .limit = limits.limit });
+    try backend.setLimits(.{ .soft = full - 1, .hard = full, .removal = full, .limit = limits.limit });
     try store.begin();
     try store.remove(last, last_revision);
     try f.commit(store, backend);
     try std.testing.expect(backend.storedBytes() < full);
     const after_delete = backend.storedBytes();
-    try backend.setLimits(.{ .soft = after_delete - 1, .hard = after_delete, .limit = limits.limit });
+    try backend.setLimits(.{ .soft = after_delete - 1, .hard = after_delete, .removal = after_delete, .limit = limits.limit });
     // A first small step only traces, so it only adds bytes.
     try step(store, backend, 3);
     try std.testing.expect(backend.storedBytes() > after_delete);

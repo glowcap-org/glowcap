@@ -17,6 +17,8 @@ pub const Store = struct {
     collection_work: ?collection.Request = null,
     collector: ?custody.Custody = null,
     restart_collection: bool = false,
+    /// The staged batch is a removal its writer declared.
+    removal: bool = false,
     /// Each staged row keeps the view decoded when it was staged, so composing
     /// onto it and evaluating the batch never re-validate the envelope and its
     /// checksum.
@@ -322,6 +324,15 @@ pub const Store = struct {
         self.state_generation +%= 1;
     }
 
+    /// Declare that the batch being staged removes data, though the records
+    /// it writes may hold more bytes than before. A revoke is one: it
+    /// rewrites a capability and adds to its history. A store that adds have
+    /// filled still accepts such a batch, in room kept for removals.
+    pub fn declareRemoval(self: *Store) !void {
+        if (self.phase != .staging) return error.WrongPhase;
+        self.removal = true;
+    }
+
     pub fn prepare(self: *Store) !transaction.Ticket {
         if (self.phase != .staging or self.count == 0) return error.WrongPhase;
         self.sortChanges();
@@ -402,6 +413,7 @@ pub const Store = struct {
             .schemas = self.cache.schemas,
             .collection = self.collection_work,
             .restart_collection = self.restart_collection,
+            .removal = self.removal,
         };
     }
 
@@ -448,6 +460,7 @@ pub const Store = struct {
         self.state_generation +%= 1;
         self.ticket = null;
         self.retain_committed = false;
+        self.removal = false;
         self.phase = .idle;
     }
 

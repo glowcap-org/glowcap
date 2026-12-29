@@ -609,6 +609,7 @@ fn stageRevocation(value: *State) !bool {
     var edges: [records.CapabilityRecord.max_edges]loam.Edge = undefined;
     try record.putEncoded(store, old.view.id, records.profile.capability, descriptor, descriptor.edges(&edges), old.expected, record.Rooting.ofStored(old.view.rooted));
     try staging.controlChanged(&value.read, value.binding.object, .revoked);
+    try store.declareRemoval();
     return true;
 }
 

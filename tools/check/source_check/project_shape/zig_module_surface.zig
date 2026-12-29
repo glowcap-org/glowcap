@@ -31,7 +31,7 @@ const surfaces = [_]Surface{
     } },
     .{ .path = "src/loam/mod.zig", .modules = &.{ "access", "collections", "core", "hosting", "records" } },
     .{ .path = "src/loam/hosting/mod.zig", .modules = &.{ "publication", "references" } },
-    .{ .path = "src/loam/core/mod.zig", .modules = &.{"backend"} },
+    .{ .path = "src/loam/core/mod.zig", .modules = &.{ "backend", "size" } },
     .{ .path = "src/loam/records/mod.zig", .modules = &.{} },
     .{ .path = "src/loam/collections/mod.zig", .modules = &.{} },
     .{ .path = "src/loam/access/mod.zig", .modules = &.{ "core", "storage", "hosting" } },

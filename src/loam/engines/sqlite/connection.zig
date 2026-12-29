@@ -23,6 +23,8 @@ pub fn Connection(comptime role: Role) type {
         commit: Writes(*c.Stmt),
         upsert: Writes(*c.Stmt),
         delete: Writes(*c.Stmt),
+        page_count: Writes(*c.Stmt),
+        free_count: Writes(*c.Stmt),
         /// The statement whose row the last returned value borrows. Resetting
         /// it ends that value, so every operation resets it first.
         active: ?*c.Stmt = null,
@@ -49,9 +51,11 @@ pub fn Connection(comptime role: Role) type {
             "COMMIT",
             "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
             "DELETE FROM kv WHERE k = ?1",
+            "PRAGMA page_count",
+            "PRAGMA freelist_count",
         };
         const texts = if (role == .writer) read_texts ++ write_texts else read_texts;
-        const fields = [_][]const u8{ "begin", "rollback", "get_row", "first_from", "first_after", "commit", "upsert", "delete" };
+        const fields = [_][]const u8{ "begin", "rollback", "get_row", "first_from", "first_after", "commit", "upsert", "delete", "page_count", "free_count" };
 
         /// Prepare every statement on `db`, whose schema already exists. A
         /// refused preparation closes `db`.
@@ -91,6 +95,16 @@ pub fn Connection(comptime role: Role) type {
                 _ = c.sqlite3_clear_bindings(stmt); // idempotent: clearing bindings cannot fail
                 self.active = null;
             }
+        }
+
+        /// The pages in use inside the open transaction: the file's pages
+        /// less those on its free list.
+        pub fn usedPages(self: *Self) Error!u64 {
+            try self.inTransaction();
+            self.settle();
+            const pages = try single(self.page_count);
+            const free = try single(self.free_count);
+            return @intCast(pages - free);
         }
 
         pub fn get(self: *Self, key: []const u8) Error!?[]const u8 {
@@ -223,6 +237,14 @@ pub fn enableWal(db: *c.Db) Error!void {
 /// Run SQL that returns no rows the caller needs.
 pub fn exec(db: *c.Db, sql: [*:0]const u8) Error!void {
     try check(c.sqlite3_exec(db, sql, null, null, null));
+}
+
+/// Step a prepared statement that returns one integer, and reset it.
+fn single(stmt: *c.Stmt) Error!i64 {
+    if (!try step(stmt)) return error.StorageFailure;
+    const value = c.sqlite3_column_int64(stmt, 0);
+    _ = c.sqlite3_reset(stmt); // idempotent: reset repeats the step code, which step reported
+    return value;
 }
 
 /// Read the one integer a pragma or query returns.

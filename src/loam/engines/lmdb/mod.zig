@@ -25,6 +25,7 @@ pub const Lmdb = struct {
     /// closed handles, so failed recovery can retry without a path allocation.
     directory: [std.Io.Dir.max_path_bytes:0]u8,
     capacity_limit_bytes: usize,
+    size: core.size.Account,
     dbi: c_uint,
     lock: custody.owner_lock.Held,
     /// LMDB's reader table, which holds at least `Options.max_readers` and
@@ -74,7 +75,9 @@ pub const Lmdb = struct {
         // Commit consumes its transaction even on failure. An uncertain open
         // returns no store; retry must verify the metadata instead of resetting.
         if (c.mdb_txn_commit(active) != 0) return error.OpenOutcomeUnknown;
-        return .{ .env = env, .directory = absolute, .capacity_limit_bytes = options.map_bytes, .dbi = dbi, .lock = lock, .reader_capacity = readers, .metadata = claimed };
+        var stat: c.Stat = undefined;
+        try check(c.mdb_env_stat(env, &stat));
+        return .{ .env = env, .directory = absolute, .capacity_limit_bytes = options.map_bytes, .size = core.size.Account.init(sizeLimits(options.map_bytes, stat.page_size)) catch return error.InvalidLimits, .dbi = dbi, .lock = lock, .reader_capacity = readers, .metadata = claimed };
     }
 
     /// Stops new work and refuses to free the environment while a worker or
@@ -204,6 +207,8 @@ pub const Lmdb = struct {
         if (map_bytes <= stat.map_bytes or map_bytes > std.math.maxInt(std.c.off_t) or map_bytes % stat.page_bytes != 0) return error.InvalidLimits;
         try check(c.mdb_env_set_mapsize(self.env, map_bytes));
         self.capacity_limit_bytes = map_bytes;
+        // tolerant: limits the store already exceeds stay as they were, and its larger map still takes what they allow.
+        self.size.setLimits(sizeLimits(map_bytes, stat.page_bytes)) catch {};
     }
 
     fn statistics(self: *Lmdb) !Statistics {
@@ -226,6 +231,10 @@ pub const Lmdb = struct {
 
     pub fn commit(self: *Lmdb, batch: core.Batch) core.Outcome {
         return core.backend.commit(self, batch);
+    }
+
+    pub fn sizeAccount(self: *Lmdb) *core.size.Account {
+        return &self.size;
     }
 
     pub fn lookup(self: *Lmdb, request: core.NameLookup) core.NameResult {
@@ -364,9 +373,16 @@ pub const Lmdb = struct {
             return state;
         }
 
-        /// This engine keeps no room apart for a batch that frees: its
-        /// capacity is the one limit every transaction meets.
-        pub fn freeing(_: *WriteTransaction) void {}
+        /// The bytes of every page the next transaction could not reuse
+        /// if this one committed now: both trees, the two metadata pages,
+        /// and the pages this transaction freed, which LMDB keeps out of
+        /// use for one more commit. What the map holds past this measure
+        /// is what the next transaction can allocate once no reader is
+        /// older than this commit.
+        pub fn usedBytes(self: *WriteTransaction) !u64 {
+            if (self.state != .active) return error.Closed;
+            return c.loam_lmdb_held_bytes(self.kv.txn);
+        }
 
         /// Abandon an active transaction. A finished state stays final.
         pub fn abort(self: *WriteTransaction) void {
@@ -390,6 +406,18 @@ pub const Lmdb = struct {
         core.backend.checkEngine(@This());
     }
 };
+
+/// Pages of the map no size limit counts. A transaction copies each page it
+/// changes and saves its free list in pages of its own, so a delete needs
+/// free pages to run. With these held back, a store at its limit always has
+/// them.
+const reserve_pages = 32;
+
+/// The size limits for a map of `map_bytes` in pages of `page_bytes`. A map
+/// of few pages holds back a quarter of them.
+fn sizeLimits(map_bytes: usize, page_bytes: usize) core.size.Limits {
+    return .under(map_bytes - @min(reserve_pages * page_bytes, map_bytes / 4));
+}
 
 /// LMDB's commit point is the metadata page write in `mdb_env_write_meta`,
 /// which `_mdb_txn_commit` reaches only after the freelist is saved, the dirty

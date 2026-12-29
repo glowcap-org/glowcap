@@ -38,14 +38,30 @@ This plan gives glowcap two guarantees.
   pieces at the hard limit cannot be gathered.
 - The count leaves out what an allocator rounds a request up by, memory an
   operation takes from its caller's allocator, and adopted peers.
-- The in-memory store has the same limit for its size. It refuses a
-  transaction that adds bytes from the soft limit, never refuses one that
-  shrinks the store, and lets a collection add bytes above the hard limit.
-  A store that writes have filled still deletes and collects. A revoke
-  writes a record and is refused like any other write.
-- The LMDB and SQLite stores accept writes until they reach the size they
-  were opened with, and then refuse them. Collection needs free space to
-  run, so a full store of either kind cannot free itself.
+- Every store has the same limit for its size, whichever engine holds it.
+  A commit is one of four kinds: it adds record bytes, it is a removal its
+  writer declared (a revoke), it leaves the store no more record bytes than
+  it held, or it is a collection step. Each kind has room the kind before
+  it cannot use, so a store that adds have filled still revokes, deletes
+  and collects.
+- Each engine measures its own use, and LMDB and SQLite keep a few pages
+  outside every limit so a delete at the limit can run.
+- The size rule has present boundaries:
+  - An LMDB reader that holds an old snapshot keeps freed pages from reuse,
+    so a full store can refuse deletes until that reader ends.
+  - Right after a commit that frees much of an LMDB store, one large add can
+    be refused for room that any smaller commit makes usable.
+  - A large value needs adjacent free pages in LMDB, and SQLite's
+    write-ahead log grows outside the count.
+  - Collection is charged for its marks when it runs, not when each record
+    is written, so its room can be too small for a store of very many small
+    records.
+  - A hosted store starts a collection cycle when a write is refused for
+    room. A store its embedder drives directly collects when the embedder
+    asks.
+  - Name rows are never reclaimed, and they are not record bytes.
+  - A store driven through the C work interface over an embedder's own
+    key-value storage has no engine and no size limit.
 - The limiter's rule for new work, which asks for everything at the start,
   has no caller. The Host and the store both ask whether new work is refused
   and then count growth as it happens.

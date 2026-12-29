@@ -301,6 +301,49 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try store.release(lease);
 }
 
+test "a write refused for room starts one collection cycle, and no other until the store changes" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    const records = @import("../core/fixture.zig");
+    try store.begin();
+    try store.putCopying(records.record(try store.allocateId(), "garbage"), null);
+    _ = try owner.submit();
+    const first = (try owner.nextWrite()).?;
+    try owner.completeWrite(first.ticket, fixture.data.backend.commit(first));
+    const objects = store.metadata.objects;
+    // The records would have to grow far past any store before a cycle is
+    // due on growth alone.
+    try owner.collectAfter(store.metadata.record_bytes, 1 << 40, 64);
+    try std.testing.expect(!owner.hasPendingWork());
+
+    const Refused = struct {
+        fn write(attached: anytype, staged: *@TypeOf(store.*)) !void {
+            try staged.begin();
+            try staged.putCopying(records.record(try staged.allocateId(), "refused"), null);
+            _ = try attached.submit();
+            const batch = (try attached.nextWrite()).?;
+            try attached.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
+        }
+    };
+    try Refused.write(owner, store);
+    try std.testing.expect(owner.hasPendingWork());
+    for (0..64) |_| {
+        try owner.advance();
+        const batch = (try owner.nextWrite()) orelse break;
+        try std.testing.expect(batch.collection != null);
+        try owner.completeWrite(batch.ticket, fixture.data.backend.commit(batch));
+    }
+    try std.testing.expect(store.metadata.collection.phase == .idle);
+    try std.testing.expect(store.metadata.objects < objects);
+    try std.testing.expect(!owner.hasPendingWork());
+    // Nothing was committed since that cycle, so it has nothing new to find.
+    try Refused.write(owner, store);
+    try std.testing.expect(!owner.hasPendingWork());
+}
+
 test "loam attached collection answers a finished write before it takes its turn" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});

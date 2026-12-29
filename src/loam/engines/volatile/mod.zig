@@ -1,21 +1,19 @@
 //! Volatile realization of Loam batches. Storage bytes live in RAM and have a
 //! separate capacity from the core's resident cache. No durability is implied.
 //!
-//! The rows are held to a size limit (`Volatile.Limits`). A transaction that
-//! adds bytes is refused once the store holds its soft limit, and none takes
-//! the store past its hard limit. A transaction that shrinks the store is
-//! never refused, and a collection may add bytes above the hard limit, so a
-//! store that writes have filled still deletes and collects.
+//! The rows are held to a size limit (`Volatile.Limits`), under the rule the
+//! Loam core applies to every engine (`core.size`). The measure is the key
+//! and value bytes of every row.
 const std = @import("std");
 const core = @import("loam_core");
-const pressure = @import("foundation").pressure;
 
 pub const Volatile = struct {
     allocator: std.mem.Allocator,
     rows: std.AutoHashMapUnmanaged(Key, []u8) = .empty,
     metadata: core.Metadata,
-    /// Counts every row's key and value bytes against the size limit.
-    limiter: pressure.Limiter,
+    /// The key and value bytes of every row.
+    stored: u64 = 0,
+    size: core.size.Account,
     opened: bool = false,
     /// Set by `close`, so no new transaction begins while a refused close awaits
     /// its retry. `open` clears it.
@@ -23,34 +21,12 @@ pub const Volatile = struct {
     /// Readers share rows. A writer holds them exclusively until it finishes.
     admission: union(enum) { readers: usize, writer } = .{ .readers = 0 },
 
-    /// A store's size limit. A transaction that adds bytes is refused while
-    /// the rows hold `soft` bytes or more, and none takes them past `hard`,
-    /// so the room between the two is the largest growth one transaction can
-    /// bring. A collection may take the rows up to `limit`, which nothing
-    /// passes.
-    pub const Limits = struct {
-        soft: usize,
-        hard: usize,
-        limit: usize,
-
-        /// The limits for a store of `max_bytes`: an eighth is kept for
-        /// collections and an eighth for one transaction's growth.
-        pub fn under(max_bytes: usize) Limits {
-            const room = max_bytes / 8;
-            return .{ .soft = max_bytes -| 2 * room, .hard = max_bytes - room, .limit = max_bytes };
-        }
-
-        fn marks(self: Limits) error{StorageCapacity}!pressure.Marks {
-            if (self.soft == 0) return error.StorageCapacity;
-            return pressure.Marks.init(self.soft - 1, self.soft, self.hard, self.limit, self.limit) catch error.StorageCapacity;
-        }
-    };
+    pub const Limits = core.size.Limits;
 
     /// A store that holds at most `max_bytes`, under `Limits.under`. A size
     /// too small to divide refuses `error.StorageCapacity`.
     pub fn init(allocator: std.mem.Allocator, id: core.StoreId, max_bytes: usize) !Volatile {
-        const limits: Limits = .under(max_bytes);
-        var result: Volatile = .{ .allocator = allocator, .metadata = .{ .store = id }, .limiter = .init(try limits.marks()) };
+        var result: Volatile = .{ .allocator = allocator, .metadata = .{ .store = id }, .size = try .init(.under(max_bytes)) };
         errdefer result.deinit();
         try result.putInitial(core.metadata_key, &result.metadata.encode());
         return result;
@@ -67,13 +43,18 @@ pub const Volatile = struct {
 
     /// The key and value bytes of every row.
     pub fn storedBytes(self: *const Volatile) usize {
-        return @intCast(self.limiter.kept);
+        return @intCast(self.stored);
     }
 
-    /// Change the size limit. Limits out of order, or a `limit` below what
+    pub fn sizeAccount(self: *Volatile) *core.size.Account {
+        return &self.size;
+    }
+
+    /// Change the size limit. Limits out of order, or a `removal` below what
     /// the rows hold, refuse `error.StorageCapacity` and change nothing.
     pub fn setLimits(self: *Volatile, limits: Limits) error{StorageCapacity}!void {
-        self.limiter.setMarks(try limits.marks()) catch return error.StorageCapacity;
+        self.size.observe(self.stored);
+        try self.size.setLimits(limits);
     }
 
     pub fn open(self: *Volatile) !core.Metadata {
@@ -156,12 +137,17 @@ pub const Volatile = struct {
         store: *Volatile,
         entries: std.ArrayList(Entry) = .empty,
         state: State = .active,
-        /// The batch frees room, so its growth may pass the hard limit.
-        frees: bool = false,
         const State = enum { active, committed, aborted };
 
-        pub fn freeing(self: *WriteTransaction) void {
-            self.frees = true;
+        /// The bytes the rows would hold if this transaction committed now.
+        pub fn usedBytes(self: *WriteTransaction) !u64 {
+            if (self.state != .active) return error.Closed;
+            var used = self.store.stored;
+            for (self.entries.items) |entry| {
+                if (self.store.rows.get(entry.key)) |old| used -= entry.key.length + old.len;
+                if (entry.value) |bytes| used = try std.math.add(u64, used, entry.key.length + bytes.len);
+            }
+            return used;
         }
 
         pub fn get(self: *WriteTransaction, key: []const u8) !?[]const u8 {
@@ -212,22 +198,13 @@ pub const Volatile = struct {
             errdefer self.finish(.aborted);
             const store = self.store;
             const meta = try core.Metadata.decode((try self.get(core.metadata_key)) orelse return error.Corrupt);
-            const before = store.storedBytes();
-            var after = before;
-            for (self.entries.items) |entry| {
-                if (store.rows.get(entry.key)) |old| after -= entry.key.length + old.len;
-                if (entry.value) |bytes| after = try std.math.add(usize, after, entry.key.length + bytes.len);
-            }
+            const after = try self.usedBytes();
+            // The rows have no size of their own to run out of, so growth
+            // past the limit nothing passes is refused here for every
+            // caller.
+            if (after > store.size.limits.limit and after > store.stored) return error.StorageCapacity;
             try store.rows.ensureUnusedCapacity(store.allocator, @intCast(self.entries.items.len));
-            // Counting is the last step that can refuse, so a refusal has
-            // counted nothing and changed no row.
-            if (after <= before) {
-                store.limiter.release(before - after);
-            } else {
-                if (!self.frees and store.limiter.refusing) return error.StorageCapacity;
-                const purpose: pressure.Purpose = if (self.frees) .remove else .grow;
-                if (store.limiter.admit(purpose, after - before) != .yes) return error.StorageCapacity;
-            }
+            store.stored = after;
             for (self.entries.items) |*entry| {
                 if (entry.value) |value| {
                     const result = store.rows.getOrPutAssumeCapacity(entry.key);
@@ -268,8 +245,10 @@ pub const Volatile = struct {
         const v = try self.allocator.dupe(u8, value);
         errdefer self.allocator.free(v);
         try self.rows.ensureUnusedCapacity(self.allocator, 1);
-        if (self.limiter.admit(.grow, key.len + value.len) != .yes) return error.StorageCapacity;
+        const stored = self.stored + key.len + value.len;
+        try self.size.admit(.adds, stored);
         self.rows.putAssumeCapacity(k, v);
+        self.stored = stored;
     }
 
     comptime {

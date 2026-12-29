@@ -1,0 +1,142 @@
+//! The size limit an engine holds its store to, and the rule every commit
+//! passes. An engine measures the bytes it holds and keeps one `Account`.
+//! The backend reads the measure when a write transaction begins and again
+//! after the batch is applied, and the account says whether that growth is
+//! allowed for the kind of batch it is.
+//!
+//! There are four kinds of batch, and each has room the kind before it
+//! cannot use. A batch that adds data is refused once the store holds its
+//! soft limit and never takes it past the hard limit. A removal its writer
+//! declared, such as a revoke, writes more than it frees and may go halfway
+//! into the room kept for removals. A batch that leaves the store no more
+//! record bytes than it held may use all of that room, because an engine can
+//! need pages to delete. A collection has room above that which nothing else
+//! uses. So a store that adds have filled still revokes, one that revokes
+//! have filled still deletes, and one that deletes have filled still
+//! collects.
+const std = @import("std");
+const pressure = @import("foundation").pressure;
+
+/// A store's size limit, in bytes of its engine's measure.
+pub const Limits = struct {
+    /// A batch that adds data is refused while the store holds this much.
+    soft: u64,
+    /// No batch that adds data takes the store past this.
+    hard: u64,
+    /// No batch but a collection takes the store past this. A declared
+    /// removal stops halfway between `hard` and this.
+    removal: u64,
+    /// Nothing passes this. The room below it is a collection's own.
+    limit: u64,
+
+    /// The limits for a store of `max_bytes`. An eighth is kept for one
+    /// batch's growth, a sixteenth for removals and a sixteenth for
+    /// collection.
+    pub fn under(max_bytes: u64) Limits {
+        const eighth = max_bytes / 8;
+        return .{
+            .soft = max_bytes -| 2 * eighth,
+            .hard = max_bytes - eighth,
+            .removal = max_bytes - eighth / 2,
+            .limit = max_bytes,
+        };
+    }
+
+    fn marks(self: Limits) error{StorageCapacity}!pressure.Marks {
+        if (self.soft == 0) return error.StorageCapacity;
+        return pressure.Marks.init(self.soft - 1, self.soft, self.hard, self.removal, self.limit) catch error.StorageCapacity;
+    }
+};
+
+/// What a batch does to the size of the store. `Batch.kind` decides it.
+pub const Kind = enum {
+    /// The batch leaves the store more record bytes than it held.
+    adds,
+    /// The same, and its writer declared it a removal, as a revoke is.
+    removes,
+    /// The batch leaves the store no more record bytes than it held: it
+    /// deletes records or replaces them with smaller ones.
+    shrinks,
+    /// The batch is a step of a collection.
+    collects,
+};
+
+/// One engine's count of its store against its limits. The engine's measure
+/// is the authority for the bytes held, and the account follows it.
+pub const Account = struct {
+    limits: Limits,
+    limiter: pressure.Limiter,
+
+    pub fn init(limits: Limits) error{StorageCapacity}!Account {
+        return .{ .limits = limits, .limiter = .init(try limits.marks()) };
+    }
+
+    /// The bytes last measured.
+    pub fn used(self: *const Account) u64 {
+        return self.limiter.kept + self.limiter.collecting;
+    }
+
+    /// Change the limits. Limits out of order, or a `removal` below what the
+    /// store holds, refuse `error.StorageCapacity` and change nothing.
+    pub fn setLimits(self: *Account, limits: Limits) error{StorageCapacity}!void {
+        self.limiter.setMarks(try limits.marks()) catch return error.StorageCapacity;
+        self.limits = limits;
+    }
+
+    /// The store holds `measured` bytes as a write transaction begins. A
+    /// store that holds more than was counted, as one does when it opens,
+    /// is counted as it stands. One that holds more than its removal limit
+    /// keeps the same room for removals and collection above what it holds
+    /// until enough is freed, so opening over the limit never stops the
+    /// work that frees.
+    pub fn observe(self: *Account, measured: u64) void {
+        const counted = self.used();
+        if (measured <= counted) return self.giveBack(counted - measured);
+        // The limits were checked when they were set.
+        var marks = self.limits.marks() catch unreachable;
+        const kept = measured - self.limiter.collecting;
+        if (kept > marks.remove_limit) {
+            const collection_room = marks.capacity - marks.remove_limit;
+            marks.remove_limit = kept + (marks.remove_limit - marks.hard);
+            marks.capacity = marks.remove_limit + collection_room;
+        }
+        var limiter = pressure.Limiter.initHolding(marks, kept) catch unreachable;
+        limiter.collecting = self.limiter.collecting;
+        self.limiter = limiter;
+    }
+
+    /// The batch of `kind` would leave the store holding `measured` bytes.
+    /// Growth the kind is not allowed refuses `error.StorageCapacity` and
+    /// counts nothing.
+    pub fn admit(self: *Account, kind: Kind, measured: u64) error{StorageCapacity}!void {
+        // An add waits on the latch, which holds from the soft limit until
+        // the store is back under it. It waits even when the engine has
+        // room for it in pages it already holds, so a full store answers
+        // the same on every engine.
+        if (kind == .adds and self.limiter.refusing) return error.StorageCapacity;
+        const counted = self.used();
+        if (measured <= counted) return self.giveBack(counted - measured);
+        const growth = measured - counted;
+        const marks = self.limiter.marks;
+        const declared_ceiling = marks.remove_limit - (self.limits.removal - self.limits.hard + 1) / 2;
+        const answer: pressure.Answer = switch (kind) {
+            .adds => self.limiter.admit(.grow, growth),
+            .removes => if (growth > declared_ceiling -| self.limiter.kept) .never else self.limiter.admit(.remove, growth),
+            .shrinks => self.limiter.admit(.remove, growth),
+            .collects => self.limiter.admitCollecting(growth),
+        };
+        if (answer != .yes) return error.StorageCapacity;
+    }
+
+    /// Bytes a collection borrowed are the first given back, because the
+    /// marks it wrote are the first rows a finished collection deletes.
+    fn giveBack(self: *Account, bytes: u64) void {
+        const borrowed = @min(bytes, self.limiter.collecting);
+        self.limiter.releaseCollecting(borrowed);
+        self.limiter.release(bytes - borrowed);
+        const marks = self.limits.marks() catch unreachable;
+        if (std.meta.eql(marks, self.limiter.marks)) return;
+        // tolerant: the store still holds more than its limits allow, so the wider marks stay until more is freed.
+        self.limiter.setMarks(marks) catch {};
+    }
+};

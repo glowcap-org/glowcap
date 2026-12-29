@@ -119,8 +119,9 @@ transaction grows the log past that size until a later commit, after a
 checkpoint, truncates it.
 
 `Sqlite.inspect()` reports the capacity, the file size, and the bytes on
-SQLite's free list, which later writes reuse first. A store can still take
-about the capacity minus the file size, plus the free bytes.
+SQLite's free list, which later writes reuse first. A commit that adds data
+is refused from three quarters of the capacity, which keeps room to delete
+and collect, as [When a store fills](store.md#when-a-store-fills) describes.
 
 ## Growing the capacity
 

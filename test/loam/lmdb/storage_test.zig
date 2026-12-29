@@ -61,6 +61,171 @@ test "loam LMDB map exhaustion aborts the entire write and remains readable" {
     try std.testing.expect((try db.inspect()).high_water_bytes > before.map_bytes);
 }
 
+const Filled = struct {
+    ids: [1024]core.ObjectId = undefined,
+    revisions: [1024]u64 = undefined,
+    count: usize = 0,
+    next: usize = 0,
+
+    const schemas = [_]core.Schema{.{ .id = 7, .version = 1, .max_payload = 20 * 1024, .max_edges = 0 }};
+    const bytes: [20 * 1024]u8 = @splat(0x5a);
+    const payload = bytes[0..1800];
+    /// A record of five pages where a page is four kibibytes.
+    const large = bytes[0 .. 18 * 1024];
+
+    fn limits() core.Store.Limits {
+        var result = f.limits;
+        result.records.max_record_bytes = 24 * 1024;
+        result.resident_bytes = 48 * 1024;
+        result.staging_bytes = 256 * 1024;
+        return result;
+    }
+
+    /// Commit batches of four records until one is refused for room.
+    /// `removal` declares each batch a removal, which takes the store past
+    /// the limit that stops adds.
+    fn fill(self: *Filled, store: *core.Store, db: *Lmdb, removal: bool) !void {
+        return self.fillWith(store, db, removal, payload, 4);
+    }
+
+    fn fillWith(self: *Filled, store: *core.Store, db: *Lmdb, removal: bool, record: []const u8, comptime each: usize) !void {
+        while (true) {
+            try store.begin();
+            var batch: [each]core.ObjectId = undefined;
+            for (&batch) |*id| {
+                id.* = try store.allocateId();
+                try store.putCopying(f.record(id.*, record), null);
+            }
+            if (removal) try store.declareRemoval();
+            f.commit(store, db) catch |err| {
+                try std.testing.expectEqual(error.StorageCapacity, err);
+                return;
+            };
+            for (batch) |id| {
+                self.ids[self.count] = id;
+                self.revisions[self.count] = store.metadata.revision;
+                self.count += 1;
+            }
+        }
+    }
+
+    /// Delete up to `most` of the records, one for each commit.
+    fn delete(self: *Filled, store: *core.Store, db: *Lmdb, most: usize) !void {
+        const end = @min(self.count, self.next + most);
+        while (self.next < end) : (self.next += 1) {
+            try store.begin();
+            try store.remove(self.ids[self.next], self.revisions[self.next]);
+            try f.commit(store, db);
+        }
+    }
+};
+
+test "a full LMDB map still deletes every record, across a reopen, and then takes adds" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });
+    var filled: Filled = .{};
+    {
+        var store = try core.Store.init(std.testing.allocator, db.metadata, &Filled.schemas, Filled.limits());
+        defer store.deinit() catch unreachable;
+        try filled.fill(&store, &db, false);
+        const adds = filled.count;
+        try std.testing.expect(adds > 64);
+        // Declared removals take the store on to the limit kept for them.
+        try filled.fill(&store, &db, true);
+        try std.testing.expect(filled.count > adds);
+        try std.testing.expect(db.sizeAccount().used() > db.sizeAccount().limits.hard);
+        try filled.delete(&store, &db, filled.count / 2);
+    }
+    try db.close();
+    db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .open }, .map_bytes = 1024 * 1024 });
+    defer db.close() catch unreachable;
+    var store = try core.Store.init(std.testing.allocator, db.metadata, &Filled.schemas, Filled.limits());
+    defer store.deinit() catch unreachable;
+    try filled.delete(&store, &db, filled.count);
+    try std.testing.expectEqual(@as(u64, 0), store.metadata.objects);
+    var again: Filled = .{};
+    try again.fill(&store, &db, false);
+    try std.testing.expect(again.count > 64);
+}
+
+test "a commit that rewrites many pages of a full LMDB map leaves room for the next delete" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });
+    defer db.close() catch unreachable;
+    var store = try core.Store.init(std.testing.allocator, db.metadata, &Filled.schemas, Filled.limits());
+    defer store.deinit() catch unreachable;
+    var filled: Filled = .{};
+    // Large records first, then small ones one at a time, so the store ends
+    // within a record of each limit.
+    try filled.fillWith(&store, &db, false, Filled.large, 1);
+    const large = filled.count;
+    try std.testing.expect(large >= 8);
+    try filled.fillWith(&store, &db, false, Filled.payload, 1);
+    try filled.fillWith(&store, &db, true, Filled.payload, 1);
+    // Replacing eight large records holds the record bytes level, so the
+    // batch shrinks by kind, yet it writes forty pages and frees as many.
+    // Those freed pages cannot serve the next transaction. The batch is
+    // refused or committed, and either way one delete still runs.
+    try store.begin();
+    for (filled.ids[0..8], filled.revisions[0..8]) |id, revision| try store.putCopying(f.record(id, Filled.large), revision);
+    const rewritten = if (f.commit(&store, &db)) |_| true else |err| blk: {
+        try std.testing.expectEqual(error.StorageCapacity, err);
+        break :blk false;
+    };
+    if (rewritten) @memset(filled.revisions[0..8], store.metadata.revision);
+    try filled.delete(&store, &db, filled.count);
+    try std.testing.expectEqual(@as(u64, 0), store.metadata.objects);
+}
+
+test "the LMDB measure holds the pages a transaction frees until the commit after it" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });
+    defer db.close() catch unreachable;
+    {
+        var write = try db.beginWrite();
+        defer write.abort();
+        try write.put("z-large", Filled.large);
+        try std.testing.expectEqual(core.backend.Commit.committed, try write.commit());
+    }
+    var held: u64 = 0;
+    {
+        var write = try db.beginWrite();
+        defer write.abort();
+        held = try write.usedBytes();
+        try write.remove("z-large");
+        // The value's pages are free, and the next transaction cannot use
+        // them, so the store holds no less.
+        try std.testing.expect(try write.usedBytes() >= held);
+        try std.testing.expectEqual(core.backend.Commit.committed, try write.commit());
+    }
+    var write = try db.beginWrite();
+    defer write.abort();
+    try std.testing.expect(try write.usedBytes() + Filled.large.len <= held);
+}
+
+test "a full LMDB map that a reader pins deletes again once the reader ends" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });
+    defer db.close() catch unreachable;
+    var store = try core.Store.init(std.testing.allocator, db.metadata, &Filled.schemas, Filled.limits());
+    defer store.deinit() catch unreachable;
+    var filled: Filled = .{};
+    try filled.fill(&store, &db, false);
+    try filled.fill(&store, &db, true);
+    // While the reader holds its snapshot, no page a delete frees can be
+    // used again, so the deletes run out of room.
+    var reader = try db.beginRead();
+    filled.delete(&store, &db, filled.count) catch |err| try std.testing.expectEqual(error.StorageCapacity, err);
+    try std.testing.expect(filled.next < filled.count);
+    reader.end();
+    try filled.delete(&store, &db, filled.count);
+    try std.testing.expectEqual(@as(u64, 0), store.metadata.objects);
+}
+
 test "loam LMDB close retains an active transaction and stops new work" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();

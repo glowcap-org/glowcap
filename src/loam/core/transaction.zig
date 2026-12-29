@@ -4,6 +4,7 @@
 const std = @import("std");
 const records = @import("loam_records");
 const collection = @import("collection.zig");
+const size = @import("size.zig");
 pub const ObjectId = records.ObjectId;
 pub const StoreId = records.StoreId;
 pub const metadata_key = "m";
@@ -110,6 +111,9 @@ pub const Batch = struct {
     /// Local roots were released after a paused trace. Clear its marks before
     /// any sweep can run, even when the next transaction is a content write.
     restart_collection: bool = false,
+    /// The writer declared that this batch removes data though it adds
+    /// record bytes, as a revoke does.
+    removal: bool = false,
 
     pub const Evaluation = @import("evaluation.zig").Evaluation;
 
@@ -120,12 +124,13 @@ pub const Batch = struct {
         return evaluation.advance(kv);
     }
 
-    /// Whether the batch exists to free room, which a collection step
-    /// does. An engine may let such a batch grow the store past the point
-    /// where it refuses other writes, because the marks a collection keeps
-    /// are what lets the room come back.
-    pub fn frees(self: *const Batch) bool {
-        return self.collection != null;
+    /// What applying the batch did to the size of the store, from the
+    /// metadata `before` it and `after` it. A batch that leaves the store
+    /// no more record bytes than it held shrinks it, whatever it wrote.
+    pub fn kind(self: *const Batch, before: Metadata, after: Metadata) size.Kind {
+        if (self.collection != null) return .collects;
+        if (after.record_bytes <= before.record_bytes) return .shrinks;
+        return if (self.removal) .removes else .adds;
     }
 
     /// This batch's change to `id`, or null when the batch leaves it alone.

@@ -7,7 +7,9 @@
 //!
 //! A backend is what the worker drives: `read`, `commit`, `lookup`, and
 //! `recover`. All four derive from any engine once, so an engine implements no
-//! record logic of its own. Opening an engine takes arguments the engine owns
+//! record logic of its own. A write transaction also reports `usedBytes`, the
+//! bytes the store would hold if it committed now, and the engine keeps the
+//! `size.Account` that `sizeAccount` returns. Opening an engine takes arguments the engine owns
 //! and is outside the contract. Returned rows borrow the transaction until its
 //! next operation or end. The next operation may consume those slices as inputs
 //! before retiring them.
@@ -15,6 +17,7 @@ const std = @import("std");
 const transaction = @import("transaction.zig");
 const residency = @import("residency.zig");
 const names = @import("names.zig");
+const size = @import("size.zig");
 
 /// The result of a write transaction's commit. A refused commit is an error
 /// instead, and the transaction then changed nothing. Every result finishes
@@ -90,7 +93,7 @@ pub fn failure(err: anytype) Failure {
 pub const min_capacity_bytes: usize = 1024 * 1024;
 
 const read_operations = [_][]const u8{ "get", "next", "end" };
-const write_operations = [_][]const u8{ "get", "next", "put", "remove", "freeing", "commit", "abort" };
+const write_operations = [_][]const u8{ "get", "next", "put", "remove", "usedBytes", "commit", "abort" };
 const backend_operations = [_][]const u8{ "read", "commit", "lookup", "recover" };
 
 /// The first operation `Engine` lacks, phrased for a compile error, or null.
@@ -98,6 +101,7 @@ pub fn missingOperation(comptime Engine: type) ?[]const u8 {
     if (!@hasDecl(Engine, "beginRead")) return "engine lacks beginRead";
     if (!@hasDecl(Engine, "beginWrite")) return "engine lacks beginWrite";
     if (!@hasDecl(Engine, "readerCapacity")) return "engine lacks readerCapacity";
+    if (!@hasDecl(Engine, "sizeAccount")) return "engine lacks sizeAccount";
     if (!@hasDecl(Engine, "ReadTransaction")) return "engine lacks ReadTransaction";
     if (!@hasDecl(Engine, "WriteTransaction")) return "engine lacks WriteTransaction";
     inline for (read_operations) |name| {
@@ -161,16 +165,27 @@ pub fn read(engine: anytype, request: residency.Read) residency.ReadResult {
 
 /// Apply the batch in one write transaction. A failed apply aborts, and a
 /// refused commit changed nothing. Only an uncertain commit is `.unknown`.
+///
+/// The engine's size account decides whether the batch may grow the store
+/// (`size.Account`). It costs two reads of the engine's measure and one of
+/// the metadata row for each commit.
 pub fn commit(engine: anytype, batch: transaction.Batch) transaction.Outcome {
     var txn = engine.beginWrite() catch |err| return .{ .unchanged = failure(err) };
-    // An engine that keeps room for work that frees lets this batch use it.
-    if (batch.frees()) txn.freeing();
-    const next = batch.apply(&txn) catch |err| {
-        txn.abort();
-        return .{ .unchanged = failure(err) };
-    };
-    const state = txn.commit() catch |err| return .{ .unchanged = failure(err) };
-    return switch (state) {
+    return commitWithin(engine.sizeAccount(), &txn, batch) catch |err| .{ .unchanged = failure(err) };
+}
+
+/// Every refusal has ended `txn` and left `account` at the store's measure.
+fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) !transaction.Outcome {
+    errdefer txn.abort();
+    const held = try txn.usedBytes();
+    account.observe(held);
+    const before = try metadata(txn);
+    const next = try batch.apply(txn);
+    try account.admit(batch.kind(before, next), try txn.usedBytes());
+    // An uncertain commit leaves the count the batch would bring. The next
+    // transaction's measure corrects it either way.
+    errdefer account.observe(held);
+    return switch (try txn.commit()) {
         .committed => .{ .committed = next },
         .unknown => .unknown,
     };

@@ -1,0 +1,86 @@
+//! A store's size account gives each kind of batch its own ceiling, counts nothing for a refusal, and follows the engine's measure.
+const std = @import("std");
+const size = @import("fixture.zig").core.size;
+
+const limits: size.Limits = .{ .soft = 100, .hard = 120, .removal = 140, .limit = 160 };
+/// A declared removal stops halfway between `hard` and `removal`.
+const declared = 130;
+const collection_room = limits.limit - limits.removal;
+
+fn holding(bytes: u64) !size.Account {
+    var account = try size.Account.init(limits);
+    account.observe(bytes);
+    return account;
+}
+
+test "every kind of batch is admitted up to its own ceiling and a refusal counts nothing" {
+    for (0..limits.removal + 1) |kept| {
+        for (0..48) |growth| {
+            for (std.enums.values(size.Kind)) |kind| {
+                var account = try holding(kept);
+                const after = kept + growth;
+                const allowed = switch (kind) {
+                    .adds => kept < limits.soft and after <= limits.hard,
+                    .removes => growth == 0 or after <= declared,
+                    .shrinks => after <= limits.removal,
+                    .collects => growth <= collection_room,
+                };
+                if (account.admit(kind, after)) |_| {
+                    try std.testing.expect(allowed);
+                    try std.testing.expectEqual(after, account.used());
+                } else |err| {
+                    try std.testing.expectEqual(error.StorageCapacity, err);
+                    try std.testing.expect(!allowed);
+                    try std.testing.expectEqual(kept, account.used());
+                }
+            }
+        }
+    }
+}
+
+test "each kind still has room after the kind before it has taken all it can" {
+    var account = try holding(0);
+    try account.admit(.adds, limits.hard);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.adds, limits.hard));
+    try account.admit(.removes, declared);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.removes, declared + 1));
+    try account.admit(.shrinks, limits.removal);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, limits.removal + 1));
+    try account.admit(.collects, limits.limit);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.collects, limits.limit + 1));
+    // The bytes the collection borrowed are the first given back, and adds
+    // return once the store is under its soft limit.
+    account.observe(limits.removal);
+    try account.admit(.collects, limits.limit);
+    account.observe(limits.soft);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.adds, limits.soft));
+    account.observe(limits.soft - 1);
+    try account.admit(.adds, limits.soft);
+}
+
+test "a store opened over its limits keeps room to free and takes its limits back as it empties" {
+    var account = try holding(200);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.adds, 200));
+    try account.admit(.removes, 200 + (limits.removal - limits.hard) / 2);
+    try account.admit(.shrinks, 200 + limits.removal - limits.hard);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, 201 + limits.removal - limits.hard));
+    try account.admit(.collects, 200 + limits.removal - limits.hard + collection_room);
+    account.observe(limits.removal + 1);
+    try std.testing.expect(account.limiter.marks.capacity > limits.limit);
+    account.observe(limits.removal);
+    try std.testing.expectEqual(limits.limit, account.limiter.marks.capacity);
+    try std.testing.expectEqual(limits.removal, account.limiter.marks.remove_limit);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, limits.removal + 1));
+}
+
+test "limits out of order or below what the store holds are refused and change nothing" {
+    try std.testing.expectError(error.StorageCapacity, size.Account.init(.{ .soft = 0, .hard = 1, .removal = 2, .limit = 3 }));
+    try std.testing.expectError(error.StorageCapacity, size.Account.init(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }));
+    var account = try holding(130);
+    try std.testing.expectError(error.StorageCapacity, account.setLimits(.{ .soft = 50, .hard = 60, .removal = 129, .limit = 150 }));
+    try std.testing.expectEqual(limits, account.limits);
+    try account.setLimits(.{ .soft = 50, .hard = 60, .removal = 130, .limit = 150 });
+    const under = size.Limits.under(1024 * 1024);
+    try std.testing.expect(under.soft < under.hard and under.hard < under.removal and under.removal < under.limit);
+    try std.testing.expectEqual(@as(u64, 1024 * 1024), under.limit);
+}

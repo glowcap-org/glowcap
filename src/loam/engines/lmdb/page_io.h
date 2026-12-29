@@ -17,6 +17,19 @@
  * the exception, and a read-write lock keeps a transaction from copying them
  * mid-update. The reader table, LMDB's shared lock file, is still mapped. */
 
+/* Bytes of the pages the next transaction could not reuse if write transaction `txn`
+ * committed now: every page of the free-list tree and the main tree, the
+ * metadata pages, and the pages this transaction has freed. */
+size_t loam_lmdb_held_bytes(MDB_txn *txn) {
+    size_t held = NUM_METAS;
+    for (int i = 0; i < CORE_DBS; i++) {
+        MDB_db *db = &txn->mt_dbs[i];
+        held += db->md_branch_pages + db->md_leaf_pages + db->md_overflow_pages;
+    }
+    if (txn->mt_free_pgs) held += txn->mt_free_pgs[0];
+    return (held + txn->mt_loose_count) * txn->mt_env->me_psize;
+}
+
 static void *loam_lmdb_load(MDB_env *env, size_t length, off_t offset) {
     void *pages = mmap(NULL, length, PROT_READ | PROT_WRITE,
                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

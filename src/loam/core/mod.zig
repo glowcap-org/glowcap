@@ -30,5 +30,6 @@ pub const CollectionRow = @import("collection.zig").Row;
 pub const max_key_bytes = @import("collection.zig").max_key_bytes;
 pub const Retention = @import("retention.zig").Retention;
 pub const backend = @import("backend.zig");
+pub const size = @import("size.zig");
 pub const NameLookup = @import("names.zig").Lookup;
 pub const NameResult = @import("names.zig").Result;

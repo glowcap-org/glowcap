@@ -196,6 +196,35 @@ bytes. Those totals exclude indexes, database pages, cache metadata and
 in-flight writes, so they measure neither the reachable graph nor process
 memory.
 
+## When a store fills
+
+Every engine holds its store to the size you opened it with, and keeps part
+of that size for the work that frees room. Each commit is one of four kinds,
+and each kind has room the kind before it cannot use.
+
+| Kind of commit | It is refused |
+| --- | --- |
+| Adds record bytes | while the store holds three quarters of its size, and when it would pass seven eighths |
+| A declared removal that adds record bytes, such as a revoke | when it would pass halfway between seven eighths and fifteen sixteenths |
+| Leaves the store no more record bytes than it held: a delete or a smaller replacement | when it would pass fifteen sixteenths |
+| A collection step | when it would pass the full size |
+
+A refused commit fails with `error.StorageCapacity` and changes nothing. So a
+store that adds have filled still revokes, deletes and collects, and it
+takes adds again once it holds less than three quarters.
+
+Loam decides the kind from the record bytes before and after the commit, so
+a caller declares nothing for a delete or a smaller replacement.
+`Store.declareRemoval` marks the batch being staged as a removal, and managed
+access calls it for a revoke. Each engine measures its own use: the in-memory
+engine counts key and value bytes, SQLite counts the pages in use, and LMDB
+counts its tree pages and the pages a transaction frees. The file engines
+also keep a few pages outside every limit, because a delete needs pages to
+run.
+
+A store whose records are driven through the C work interface over your own
+key-value storage has no engine, so its size is yours to bound.
+
 ## What a commit costs
 
 Batch validation reads each changed record, its committed revision, and the
