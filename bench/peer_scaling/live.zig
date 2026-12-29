@@ -17,6 +17,7 @@ pub const WorkerOptions = struct {
     client_total: ?usize = null,
     shards: ?usize = null,
     ports: ?[]const u8 = null,
+    counted: bool = false,
 
     pub fn active(self: WorkerOptions) bool {
         return self.server_total != null or self.client_total != null;
@@ -36,6 +37,10 @@ pub fn parseWorkerArg(options: *WorkerOptions, arg: []const u8) !bool {
         options.shards = try std.fmt.parseInt(usize, arg["--live-shards=".len..], 10);
         return true;
     }
+    if (std.mem.eql(u8, arg, "--live-counted")) {
+        options.counted = true;
+        return true;
+    }
     if (std.mem.startsWith(u8, arg, "--live-ports=")) {
         options.ports = arg["--live-ports=".len..];
         return true;
@@ -51,10 +56,10 @@ pub fn runWorker(
     if (options.server_total != null and options.client_total != null) return error.AmbiguousLiveWorker;
     if (options.server_total) |total| {
         if (options.ports != null) return error.AmbiguousLiveWorker;
-        return worker.runServer(io, allocator, total, options.shards orelse return error.MissingLiveShards);
+        return worker.runServer(io, allocator, total, options.shards orelse return error.MissingLiveShards, options.counted);
     }
     if (options.client_total) |total| {
-        if (options.shards != null) return error.AmbiguousLiveWorker;
+        if (options.shards != null or options.counted) return error.AmbiguousLiveWorker;
         const text = options.ports orelse return error.MissingLivePorts;
         var ports_buf: [64]u16 = undefined;
         var count: usize = 0;
@@ -110,6 +115,7 @@ fn runStep(
     executable: []const u8,
     total: usize,
     requested_shards: usize,
+    counted: bool,
 ) !void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
@@ -118,7 +124,10 @@ fn runStep(
 
     const server_total = try arena.print("--live-server={d}", .{total});
     const server_shards = try arena.print("--live-shards={d}", .{shards});
-    var server = try spawnChild(io, &.{ executable, server_total, server_shards });
+    var server = try spawnChild(io, if (counted)
+        &.{ executable, server_total, server_shards, "--live-counted" }
+    else
+        &.{ executable, server_total, server_shards });
     defer server.process.kill(io);
     const server_pid = server.process.id orelse return error.MissingChildPid;
 
@@ -143,6 +152,12 @@ fn runStep(
 
     try client.signal(io);
     try server.signal(io);
+    var counted_bytes: ?u64 = null;
+    if (counted) {
+        const line = try readLine(io, &server, arena);
+        if (!std.mem.startsWith(u8, line, "COUNTED ")) return error.InvalidServerCount;
+        counted_bytes = try std.fmt.parseInt(u64, line["COUNTED ".len..], 10);
+    }
     try client.waitOk(io);
     try server.waitOk(io);
 
@@ -162,6 +177,12 @@ fn runStep(
             @as(f64, @floatFromInt(elapsed_ns)) / @as(f64, @floatFromInt(total)) / 1_000.0,
         },
     );
+    // What a Host memory limit counts for these sessions, beside the
+    // process growth above that also holds sockets and runtime rows.
+    if (counted_bytes) |bytes| std.debug.print(
+        "peer_scaling phase2 n={d} counted_bytes={d} counted_bytes_per_session={d:.0}\n",
+        .{ total, bytes, @as(f64, @floatFromInt(bytes)) / @as(f64, @floatFromInt(total)) },
+    );
 }
 
 pub fn run(
@@ -170,13 +191,14 @@ pub fn run(
     executable: []const u8,
     smoke: bool,
     live_max: usize,
+    counted: bool,
 ) !void {
     const schedule = [_]usize{ 1_000, 10_000, 50_000, 100_000, 500_000 };
     var ran = false;
     for (schedule) |total| {
         if (total > live_max) break;
         ran = true;
-        try runStep(io, allocator, executable, total, if (smoke) 4 else 32);
+        try runStep(io, allocator, executable, total, if (smoke) 4 else 32, counted);
     }
     if (!ran) {
         if (live_max == 0) {
@@ -184,6 +206,6 @@ pub fn run(
             return;
         }
         const tiny_max: usize = if (smoke) 8 else 64;
-        try runStep(io, allocator, executable, @min(live_max, tiny_max), 4);
+        try runStep(io, allocator, executable, @min(live_max, tiny_max), 4, counted);
     }
 }
