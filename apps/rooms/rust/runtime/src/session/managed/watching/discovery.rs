@@ -282,7 +282,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::session::managed::coordination::tests::{Platform, directory_reached_through};
+	use crate::session::managed::{
+		InboxOrigin,
+		coordination::tests::{Platform, directory_reached_through},
+		supervision,
+	};
 
 	#[test]
 	fn a_replaced_address_takes_its_refused_watch_with_it() {
@@ -304,5 +308,42 @@ mod tests {
 		assert!(told(&after).failures.is_empty(), "the new address hears nothing of it");
 		assert!(!discoveries.outrun(&before, &before, &failed));
 		assert!(discoveries.outrun(&before, &after, &failed));
+	}
+
+	/// Reconciliation reports a watch it could not close on every pass, so the
+	/// earlier report has to agree.
+	#[tokio::test]
+	async fn a_watch_that_failed_to_close_is_still_reported_once_its_address_is_replaced() {
+		rooms_testing::local_set::run(async {
+			let (before, after) = (directory_reached_through(1), directory_reached_through(2));
+			let selected = desired(&before).remove("d").unwrap().1;
+			let host = glowcap::Host::from_seed([225; 32]).unwrap();
+			let source = host.spawn(|_, _| Ok(glowcap::Argument::Void)).unwrap();
+			let budget = Rc::new(supervision::Budget::default());
+			let lifetime = supervision::spawn(&Platform, &budget, "d".into(), None, |mut signals| async move {
+				signals
+					.finished
+					.send_replace(Some(Err(Error::uncertain("cleanup pending"))));
+				let _ = signals.stopping.changed().await;
+				Ok(())
+			});
+			tokio::task::yield_now().await;
+			let discoveries = Discoveries(BTreeMap::from([(
+				"d".into(),
+				Entry::Watching(Watching {
+					watch: DirectoryWatch::over(lifetime, InboxOrigin::closed(source, selected.clone())),
+					selected,
+					receive: Rc::new(RefCell::new(Box::new(|_| Ok(glowcap::Argument::Void)))),
+					snapshot_delivered: true,
+					failure: None,
+					snapshot: None,
+				}),
+			)]));
+			let mut report = MembershipReport::default();
+			discoveries.append_status(&after, &mut report);
+			assert_eq!(report.failures.len(), 1);
+			assert_eq!(report.failures[0].0, MembershipTarget::Discovery("d".into()));
+		})
+		.await;
 	}
 }

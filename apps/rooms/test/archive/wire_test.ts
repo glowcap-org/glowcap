@@ -1,7 +1,8 @@
 // The archive record as one wire row. The Rust archive reads and writes the
 // same rows, and the shared fixture holds both sides to them.
 
-import { type ArchiveLine, archiveRecordRow, parseArchiveRecord } from "../../lib/archive/record.ts";
+import { type ArchiveLine, parseArchiveRecord } from "../../lib/archive/record.ts";
+import { archiveRecordRow } from "../support/archive/row.ts";
 import { assertEquals } from "../assert.ts";
 
 const linked: ArchiveLine = {
@@ -85,6 +86,9 @@ Deno.test("the two archive bindings accept the same legacy, linked, and filed wi
 		}
 		return value;
 	};
+	for (const { input, valid } of fixture.records) {
+		assertEquals(refused(convert(input)) === "", valid, JSON.stringify(input));
+	}
 	for (const [id, fields] of [["line", 14], ["line-links", 16], ["line-number", 17], ["line-thread", 17]] as const) {
 		const record = fixture.records.find(({ input, valid }) => valid && input[3] === id && input.length === fields);
 		if (record === undefined) throw new Error(`the shared archive fixture lacks ${id}`);

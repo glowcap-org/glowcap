@@ -1,5 +1,5 @@
 // One archive record: what a recorder writes down, and the validator every
-// form of it answers to. The wire row the archive verbs carry (`archiveRecordRow`)
+// form of it answers to. The wire row the archive verbs carry
 // and the document the Rust runtime writes (`record_document.ts`) are two
 // forms of the record defined here, and both read through
 // `parseArchiveRecord`, so a field is bounded in one place.
@@ -8,7 +8,6 @@
 // runtime through this module, and a runtime import would drag the binding in
 // with it.
 
-import type { Argument } from "@glowcap/runtime";
 import {
 	MAX_ARCHIVE_CONTEXT_BYTES,
 	MAX_ARCHIVE_CONVERSATION_BYTES,
@@ -25,15 +24,8 @@ import { MAX_LINE, nickRefusal, utf8Fits } from "../limits.ts";
 import type { ArchiveConversationKind } from "./scope.ts";
 import { subjectLinkShaped } from "../room/subject.ts";
 import { DIRECT_SESSION_PLACE } from "../room/thread_line.ts";
-import { filingText, type LineFiling, parseFilingText } from "./record_filing.ts";
-import { type ArchivedAttachment, archivedAttachmentRows, parseArchivedAttachments } from "./record_attachments.ts";
-
-/** Opaque recorder coordinates are small labels that carry no authority, so
- * `MAX_ARCHIVE_ID_BYTES` is small. Directory locators and contextual
- * conversation labels are data from another peer, bounded by
- * `MAX_ARCHIVE_CONTEXT_BYTES` independently of the much smaller room
- * vocabulary. */
-export { MAX_ARCHIVE_CONTEXT_BYTES, MAX_ARCHIVE_CONVERSATION_BYTES, MAX_ARCHIVE_ID_BYTES };
+import { type LineFiling, parseFilingText } from "./record_filing.ts";
+import { type ArchivedAttachment, parseArchivedAttachments } from "./record_attachments.ts";
 
 export type ArchiveLineState = "present" | "edited" | "withdrawn";
 
@@ -242,42 +234,4 @@ export function parseArchiveRecord(raw: unknown): ArchiveRecord {
 		};
 	}
 	throw new Error("archive record kind is unknown");
-}
-
-/** Encode one record without its storage-owned revision. */
-export function archiveRecordRow(record: ArchiveRecord): Argument[] {
-	if (record.kind === "standing") {
-		return [
-			"standing",
-			record.source,
-			record.generation,
-			record.id,
-			record.directory,
-			record.room,
-			record.nick,
-			BigInt(record.at),
-		];
-	}
-	const row: Argument[] = [
-		"line",
-		record.source,
-		record.generation,
-		record.id,
-		record.conversationKind,
-		record.directory,
-		record.conversation,
-		record.from,
-		record.text,
-		record.mine,
-		BigInt(record.at),
-		BigInt(record.order),
-		record.state,
-		archivedAttachmentRows(record.attachments),
-		[...record.previewUrls],
-	];
-	const filing = filingText(record);
-	if (record.links.length > 0) row.push(JSON.stringify(record.links));
-	else if (filing != null) row.push(null);
-	if (filing != null) row.push(filing);
-	return row;
 }

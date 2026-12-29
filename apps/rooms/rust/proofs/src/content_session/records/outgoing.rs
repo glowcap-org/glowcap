@@ -207,6 +207,13 @@ pub(super) fn run() {
 		graph.outgoing.as_slice()
 	);
 	assert_eq!(graph.outgoing.as_slice(), &[update().origin]);
+	// Only the whole decode answers for the provenance, so a reader of a store
+	// that no open has checked needs it.
+	let mut damaged = pages;
+	let last = damaged.last_mut().unwrap();
+	last.payload = &last.payload[..last.payload.len() - 1];
+	assert!(records::decode_reading(&damaged, restore).is_ok());
+	assert!(records::decode_graph(custody::ResourceBinding { resource: 41 }, &damaged, restore).is_err());
 	let decoded = records::decode(
 		custody::ResourceBinding { resource: 41 },
 		&encoded.workspace.iter().map(Vec::as_slice).collect::<Vec<_>>(),

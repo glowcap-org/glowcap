@@ -65,6 +65,16 @@ pub fn run() {
 	let mut index = Index::new(2).unwrap();
 	index.apply(1, record.clone()).unwrap();
 	index.apply(2, line("second", "file", &b)).unwrap();
+	let holding = Filter {
+		digest: Some(b.clone()),
+		..Default::default()
+	};
+	let found = index.read(&holding, 0, 128).unwrap();
+	assert_eq!(
+		found.records.iter().map(|entry| entry.revision).collect::<Vec<_>>(),
+		[2],
+		"a digest selects only the lines that hold those bytes"
+	);
 	assert_eq!(reader.resolve(&index).unwrap().blob(), Some(a.as_str()));
 	assert_eq!(reader.read_length(&index, 5, CHUNK_BYTES).unwrap(), 2);
 	assert_eq!(reader.read_length(&index, 10, 1).unwrap(), 0);

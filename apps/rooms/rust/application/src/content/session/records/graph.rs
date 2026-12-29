@@ -32,7 +32,8 @@ struct Parts<'a, R: References> {
 /// Read everything but the provenance, whose page order and field counts are
 /// checked and whose payloads stay unparsed. `decode_graph` also checks the
 /// provenance against custody and the space every sent line reserves. The open
-/// and each write make those checks before the pages are committed.
+/// and each write make those checks, so this serves only a session that is
+/// open. A stopped store needs `decode_graph`.
 pub fn decode_reading<R: References>(
 	input: &[GraphPage<'_>],
 	restore: impl FnMut(usize, Coordinate, usize) -> Result<RetainedField<R>, Error>,

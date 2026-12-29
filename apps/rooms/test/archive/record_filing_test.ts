@@ -4,7 +4,8 @@
 // reader and writes it back unchanged.
 
 import { archiveRecordDocument, parseArchiveRecordDocument } from "../../lib/archive/record_document.ts";
-import { archiveRecordRow, parseArchiveRecord } from "../../lib/archive/record.ts";
+import { parseArchiveRecord } from "../../lib/archive/record.ts";
+import { archiveRecordRow } from "../support/archive/row.ts";
 import { assertEquals } from "../assert.ts";
 
 const fixture = JSON.parse(

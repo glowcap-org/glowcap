@@ -165,7 +165,7 @@ pub(in crate::session::managed) fn inspection() -> Registration {
 			Requirement::new(&[Permission::ManageCustody.key()], &[])
 		}
 		fn invoke(&self, _: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
-			let record = records::metadata(input)?;
+			let record = records::stopped(input)?;
 			for receipt in record.effects.as_slice() {
 				if effects::keeps_place(receipt) {
 					return Ok("pending".into());

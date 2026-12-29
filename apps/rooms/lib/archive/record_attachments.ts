@@ -1,6 +1,5 @@
 // Archive attachment metadata is a durable record projection. Blob bytes and
 // their capability authority remain owned by the archive blob protocol.
-import type { Argument } from "@glowcap/runtime";
 import { attachmentRefusal, MAX_IMAGE_DIM, MAX_MESSAGE_FILES, MAX_ROOM_ATTACHMENT_BYTES } from "../limits.ts";
 
 /** The durable fact that a file occupied one place on a line. */
@@ -51,15 +50,4 @@ export function parseArchivedAttachments(raw: unknown): ArchivedAttachment[] {
 		throw new Error(`archive line attachments may total at most ${MAX_ROOM_ATTACHMENT_BYTES} bytes`);
 	}
 	return attachments;
-}
-
-export function archivedAttachmentRows(attachments: readonly ArchivedAttachment[]): Argument[] {
-	return attachments.map((attachment) => [
-		attachment.name,
-		attachment.mime,
-		BigInt(attachment.size),
-		BigInt(attachment.width),
-		BigInt(attachment.height),
-		attachment.blob,
-	]);
 }

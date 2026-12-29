@@ -1,4 +1,4 @@
-//! Captured TypeScript identities plus commitment and revocation invariants.
+//! Captured share identities plus commitment and revocation invariants.
 use rooms_application::{
 	archive::{Filter, shares::*},
 	documents::WriteFailure,

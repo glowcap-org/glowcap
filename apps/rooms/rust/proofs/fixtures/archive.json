@@ -1139,6 +1139,558 @@
         "directory",
         "garden",
         "alice",
+        "",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "withdrawn",
+        [
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "input": [
+        "line",
+        "source",
+        "generation",
+        "line",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ]
+        ]
+      ],
+      "valid": true,
+      "output": [
+        "line",
+        "source",
+        "generation",
+        "line",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "8388608"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ]
+        ],
+        []
+      ]
+    },
+    {
+      "input": [
+        "line",
+        "source",
+        "generation",
+        "line",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "1"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "input": [
+        "line",
+        "source",
+        "generation",
+        "line",
+        "room",
+        "directory",
+        "garden",
+        "alice",
+        "hello",
+        false,
+        {
+          "integer": "100"
+        },
+        {
+          "integer": "1"
+        },
+        "present",
+        [
+          [
+            "a",
+            "",
+            {
+              "integer": "16777216"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "16777216"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "16777216"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "16777216"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ],
+          [
+            "a",
+            "",
+            {
+              "integer": "16777216"
+            },
+            {
+              "integer": "0"
+            },
+            {
+              "integer": "0"
+            },
+            null
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "input": [
+        "line",
+        "source",
+        "generation",
+        "line",
+        "room",
+        "directory",
+        "garden",
+        "alice",
         "hello",
         true,
         {

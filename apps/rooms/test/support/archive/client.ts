@@ -7,18 +7,20 @@
 import type { Argument, Ref, Session } from "@glowcap/runtime";
 import { ask, askRef } from "../../../lib/ask.ts";
 import { type Attachment, type AttachmentSource, sendWithAttachments } from "../../../lib/attachment.ts";
-import { MAX_ARCHIVE_READ } from "../../../lib/application_data.ts";
+import {
+	MAX_ARCHIVE_CONTEXT_BYTES,
+	MAX_ARCHIVE_CONVERSATION_BYTES,
+	MAX_ARCHIVE_READ,
+} from "../../../lib/application_data.ts";
 import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
 import {
 	type ArchiveLine,
 	type ArchiveRecord,
-	archiveRecordRow,
 	boundedString,
-	MAX_ARCHIVE_CONTEXT_BYTES,
-	MAX_ARCHIVE_CONVERSATION_BYTES,
 	opaqueId,
 	parseArchiveRecord,
 } from "../../../lib/archive/record.ts";
+import { archiveRecordRow } from "./row.ts";
 import type { ArchiveFilter } from "../../../lib/archive/scope.ts";
 import { parseRoomsSturdyref } from "../../../lib/locator.ts";
 

@@ -23,6 +23,7 @@ pub fn run() {
 		}
 	));
 	assert!(root.admit("read", &[&all, &Arg::Float(42.0), &limit]).is_err());
+	assert!(root.admit("read", &[&all, &Arg::Integer(-1), &limit]).is_err());
 	assert!(root.admit("read", &[&all, &after, &Arg::Integer(0)]).is_err());
 	for verb in ["read", "put", "narrow", "unknown"] {
 		assert!(root.admit::<&Arg>(verb, &[]).is_err());

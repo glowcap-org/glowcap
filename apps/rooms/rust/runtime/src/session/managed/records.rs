@@ -110,6 +110,13 @@ pub fn decode(input: Invocation<'_>) -> Result<Record> {
 pub fn metadata(input: Invocation<'_>) -> Result<Reading> {
 	records::decode_reading(&graph(input)?, locate).map_err(unreadable)
 }
+/// The whole graph without its capability fields, with every check the open
+/// makes. A stopped store has had no open in this build, so its removal check
+/// reads this and refuses a store this build cannot read in full.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn stopped(input: Invocation<'_>) -> Result<workspace::Record<Metadata, BoundResource>> {
+	decode_with(input, unreadable, locate)
+}
 /// The provenance alone: where sent lines and bridges came from and the direct
 /// continuations that stand. A read that needs it asks for it beside
 /// `metadata`, so every other read leaves those pages unparsed.

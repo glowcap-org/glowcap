@@ -1,7 +1,10 @@
 //! Import only the deployment's boot authorities. The timeline listener
 //! binds the directory's loopback device, outside the session's network.
 use super::*;
-use rooms_application::server::operations::{Kind, bundle::Draft};
+use rooms_application::server::operations::{
+	Kind,
+	bundle::{Draft, Invalid},
+};
 use rooms_glowcap::client::workspace::OperationsSelection;
 use sha2::{Digest, Sha256};
 
@@ -12,6 +15,14 @@ pub(super) async fn import(rt: &Runtime, coordinate: Coordinate, link: &str) -> 
 		reference,
 		uri: Some(link.to_owned()),
 	})
+}
+/// The links in the directory's printed list. A directory that holds none is
+/// an empty set here, so the plan names the link it needed.
+fn links(printed: &str) -> Result<Draft> {
+	match Draft::parse(printed, true) {
+		Err(Invalid::NothingPasted) => Ok(Draft::default()),
+		parsed => parsed.map_err(|error| Fault::Said(format!("Cannot read the directory's links. {error}"))),
+	}
 }
 // One directory read per survey or apply. Nothing here is serialized into
 // a public plan. Approval binds the exact link through its digest.
@@ -31,7 +42,7 @@ impl Inventory {
 			.0
 			.get_or_try_init(|| async {
 				let text = provider.capabilities(&shared.directory).await?;
-				Draft::parse(&text, true).map_err(|_| Fault::from("invalid directory capabilities"))
+				links(&text)
 			})
 			.await?;
 		let (cap, link) = bundle.entries().find(|(cap, _)| cap.id == id).ok_or_else(|| {
@@ -119,4 +130,20 @@ pub(super) async fn bot(
 		.submit()
 		.await?;
 	Ok(Some(change))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_directory_without_links_reads_as_none_and_an_unreadable_list_says_why() {
+		let none = links("ROOMS-OPERATOR (not created)\nROOMS-TRACE (not running)\n").unwrap();
+		assert_eq!(none.entries().len(), 0);
+		let refused = links("ROOMS-UNKNOWN ocapn://directory.id/s/one").unwrap_err();
+		assert_eq!(
+			refused.to_string(),
+			"Cannot read the directory's links. The capability set contains an unknown label: ROOMS-UNKNOWN."
+		);
+	}
 }
