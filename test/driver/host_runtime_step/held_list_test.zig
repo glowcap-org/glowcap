@@ -80,6 +80,7 @@ test "the write that drains the waterline lists the held read, and the next step
     rig.resident.write_open = true;
     _ = try rig.step();
     try std.testing.expect(wire.link.pending == null and !rig.session.outboundPressured());
+    try std.testing.expectEqual(@as(u32, 0), rig.session.transport_held_bytes);
     try std.testing.expect(wire.link.read_deferred and rig.resident.inbound.len != 0);
     try std.testing.expect(held.contains(wire));
     // The listed wire is the session a wait would step, so only that wait
@@ -226,6 +227,8 @@ test "a charge released without a write lists the held read, and the next step r
     // step's sweep reads the held fetch.
     _ = try rig.step();
     try std.testing.expect(held.wire.link.pending != null and !rig.resident.write_open);
+    // The frame the shut window keeps is counted for its session.
+    try std.testing.expectEqual(held.wire.link.pending.?.frame.bytes().len, rig.session.transport_held_bytes);
     try std.testing.expect(rig.runtime.held_wires.contains(held.wire));
     try std.testing.expectEqual(@as(i32, 0), testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
     _ = try rig.step();

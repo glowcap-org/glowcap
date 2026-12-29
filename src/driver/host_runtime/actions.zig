@@ -41,6 +41,7 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
     defer resident.flushWrites(rl.conn);
     if (rl.pending != null) {
         if (!try pushPendingResident(resident, rl)) return;
+        wire.session.transport_held_bytes = 0;
     }
     while (try wire.session.takeTransportOutbound()) |outbound| {
         // The whole fixed prefix buffer moves as one array, a few word
@@ -51,7 +52,9 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
             .prefix_len = outbound.prefix_len,
             .offset = 0,
         };
+        wire.session.transport_held_bytes = std.math.lossyCast(u32, outbound.payload.bytes().len);
         if (!try pushPendingResident(resident, rl)) return;
+        wire.session.transport_held_bytes = 0;
     }
 }
 

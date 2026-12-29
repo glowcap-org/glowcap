@@ -90,8 +90,8 @@ This plan gives glowcap two guarantees.
   measure that picks a session to end does include an adopted peer.
 - Every store has the same limit for its size, whichever engine holds it.
   A commit is one of four kinds: it adds record bytes, it is a removal its
-  writer declared (a revoke, or managed access's delete, maintenance step or receiptless call that drops a reference, and a managed call that cuts content and leaves no more record bytes), it leaves the store no more record bytes than
-  it held, or it is a collection step. Each kind has room the kind before
+  writer declared (a revoke, or managed access's delete, maintenance step or receiptless call that only drops references, and a managed call that only cuts content and leaves no more record bytes), it leaves the store no more records and no more record bytes than
+  it held and takes no new name, or it is a collection step. Each kind has room the kind before
   it cannot use, so a store that adds have filled still revokes, deletes
   and collects.
 - Each engine measures its own use, and LMDB and SQLite keep a few pages

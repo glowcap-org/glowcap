@@ -309,6 +309,8 @@ pub const Session = struct {
     pub const initWith = lifecycle.initWith;
     pub const keyWireTables = lifecycle.keyWireTables;
     pub const heldBytes = @import("held_bytes.zig").heldBytes;
+    pub const heldListBytes = @import("held_bytes.zig").listBytes;
+    pub const heldMapBytes = @import("held_bytes.zig").mapBytes;
     pub const deinit = lifecycle.deinit;
 
     /// The version-neutral resolver-export link (`resolver_export.zig`).

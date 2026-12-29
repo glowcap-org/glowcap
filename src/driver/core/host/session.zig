@@ -50,6 +50,10 @@ pub const HostSession = struct {
     /// The adapter reports a u32 count of unwritten frames. They are the
     /// newest takes, so only a longer suffix than this includes owed output.
     unowed_taken: u32 = 0,
+    /// The bytes of a frame the adapter took and still holds under the
+    /// Host's allocator while its transport cannot take them. The adapter
+    /// keeps this, and `host/memory.zig` counts it for the session.
+    transport_held_bytes: u32 = 0,
     /// Head of the unsettled promises this session must break on release.
     /// Promise ids start at one and remain stable across table growth.
     promise_head: u64 = 0,

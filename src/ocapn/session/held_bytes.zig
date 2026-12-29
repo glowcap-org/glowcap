@@ -13,12 +13,13 @@
 const answers = @import("answers/store.zig");
 const Session = @import("mod.zig").Session;
 
-fn listBytes(list: anytype) usize {
+/// A list keeps one element for each slot of its capacity.
+pub fn listBytes(list: anytype) usize {
     return list.capacity * @sizeOf(@typeInfo(@TypeOf(list.items)).pointer.child);
 }
 
 /// A hash map keeps a key, a value and one metadata byte for each slot.
-fn mapBytes(map: anytype) usize {
+pub fn mapBytes(map: anytype) usize {
     const Inner = if (@hasField(@TypeOf(map), "inner")) @TypeOf(map.inner) else @TypeOf(map);
     return map.capacity() * (@sizeOf(Inner.KV) + 1);
 }

@@ -69,7 +69,11 @@ const Filled = struct {
 
     const schemas = [_]core.Schema{.{ .id = 7, .version = 1, .max_payload = 20 * 1024, .max_edges = 0 }};
     const bytes: [20 * 1024]u8 = @splat(0x5a);
-    const payload = bytes[0..1800];
+    /// Under half a page, so the map's 256 pages hold far fewer records
+    /// than `ids` has room for at any page size.
+    fn payload() []const u8 {
+        return bytes[0..@min(bytes.len, std.heap.pageSize() / 4096 * 1800)];
+    }
     /// A record of five pages where a page is four kibibytes.
     const large = bytes[0 .. 18 * 1024];
 
@@ -85,7 +89,7 @@ const Filled = struct {
     /// `removal` declares each batch a removal, which takes the store past
     /// the limit that stops adds.
     fn fill(self: *Filled, store: *core.Store, db: *Lmdb, removal: bool) !void {
-        return self.fillWith(store, db, removal, payload, 4);
+        return self.fillWith(store, db, removal, payload(), 4);
     }
 
     fn fillWith(self: *Filled, store: *core.Store, db: *Lmdb, removal: bool, record: []const u8, comptime each: usize) !void {
@@ -166,8 +170,8 @@ test "a rewrite of many pages that a full LMDB store refuses leaves room for the
     try filled.fillWith(&store, &db, false, Filled.large, 1);
     const large = filled.count;
     try std.testing.expect(large >= 8);
-    try filled.fillWith(&store, &db, false, Filled.payload, 1);
-    try filled.fillWith(&store, &db, true, Filled.payload, 1);
+    try filled.fillWith(&store, &db, false, Filled.payload(), 1);
+    try filled.fillWith(&store, &db, true, Filled.payload(), 1);
     // A store filled to its removal limit is still under it at the next
     // measure, so its limits stay where they were set.
     {

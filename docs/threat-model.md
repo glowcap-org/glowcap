@@ -196,6 +196,13 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Searched by: none (the input is not bytes)
 - Refusal proved by: `driver/core_host_budget_test.zig` (a flood fed on one connection and landing on a sibling condemns the sibling with a close action and `LocalTurnLimitExceeded`, while the feeding connection survives), `net/completion_loop_deadlines_test.zig` (a connection whose queue crosses the outbound mark gets a `park_kill` deadline, and draining the queue clears it), `driver/host_runtime_step/outbound_pressure_test.zig` (a stepped Host stops reading a partner whose replies reach the outbound mark, and the unread input stays with the transport), `driver/host_runtime_multiplexed/provider_test.zig` (an always-ready resident cannot starve a sibling), `net/completion_loop_backpressure_test.zig`, `net/completion_resident_test.zig` (a close the partner never reads holds no read buffer, and the abort ends it)
 
+**A partner filling a Host's memory limit**
+
+- Read by: a Host whose embedder set a memory limit (`Host.initLimited`, `glowcap_host_set_memory_limit`)
+- Bounded by: the limit. Near it the Host holds the calls each partner sends and still reads releases and answers. When a session's input stays refused through the wait a closing transport gets, the Host ends the session that holds the most memory. That session may not be the one that caused the shortage, and many small sessions that fill the limit together are ended one at a time
+- Searched by: none (the input is not bytes)
+- Refusal proved by: `driver/core_host/memory_limit_test.zig` (a call is held at the soft limit and a release is served at the hard limit), `driver/core_host/memory_held_test.zig` (a flooded session is ended and a quiet one is served, and no second session is ended before the first is released)
+
 **Half-open handshakes in bulk**
 
 - Read by: `HostRuntime` accepting connections, behind the completion resident's listener
@@ -420,6 +427,7 @@ law states them.
   one whose TCP keepalive probes go unanswered, and how soon the relay drops
   a silent pair is the relay's to bound.
 - **How much a peer with a grant may store.** Loam derives from a grant until
-  the store reaches the capacity its controller opened it with, and it keeps
-  no quota per peer. The controller sizes the store (`Lmdb.grow`,
+  the store holds about three quarters of the size its controller opened it
+  with, where every write that adds is refused, and it keeps no quota per
+  peer. The controller sizes the store (`Lmdb.grow`,
   `Sqlite.grow`) and chooses the grant depth it hands out.

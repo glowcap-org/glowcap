@@ -184,9 +184,12 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         const schedule = &owner.store.schedule.?;
         if (failure) |err| {
             schedule.failedStep(owner.store.facts(), if (err == error.StorageCapacity) .room else .other);
-            // A smaller step is tried at once.
-            if (owner.collection.? != .stopped and schedule.waits == .nothing) owner.collection = .after_write;
+            // A smaller step is tried at once, so this one's refusal is no
+            // failure for the embedding to act on.
+            const tried_smaller = owner.collection.? != .stopped and schedule.waits == .nothing;
+            if (tried_smaller) owner.collection = .after_write;
             try owner.store.pauseCollection();
+            if (tried_smaller) return;
             return err;
         }
         schedule.finishedStep(owner.store.facts());

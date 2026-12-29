@@ -532,8 +532,8 @@ The baseline cannot exceed the current size.
 Once growth reaches the threshold, or a write is refused for room,
 the attachment sends one batch at a time to its usual storage worker.
 It takes one turn between writes and uses idle turns to finish.
-A refused batch reports its cause. One refused for room is tried again at
-half the size, and the smallest waits for a commit. Any other waits for a
+A batch refused for room is tried again at half the size and reports nothing,
+and the smallest reports its cause and waits for a commit. Any other reports its cause and waits for a
 commit or a write refused for room. One attachment of a store schedules collection
 at a time, and a second is refused as busy.
 

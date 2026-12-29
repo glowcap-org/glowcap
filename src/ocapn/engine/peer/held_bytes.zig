@@ -7,16 +7,15 @@
 const engine = @import("../mod.zig");
 const Peer = engine.Peer;
 
-fn listBytes(list: anytype) usize {
-    return list.capacity * @sizeOf(@typeInfo(@TypeOf(list.items)).pointer.child);
-}
+const Session = @import("session").Session;
+const listBytes = Session.heldListBytes;
 
 pub fn heldBytes(self: *const Peer) usize {
     var total = self.session_state.heldBytes() + self.queuedOutboundBytes();
     total += listBytes(self.pending_send.items) + listBytes(self.outbound.items) + listBytes(self.events.items);
     for (self.events.items.items[self.events.head..]) |*event| total += event.bytes().len;
     total += self.gift_registry.retainedBytes() + self.pending_withdraw_bytes;
-    total += self.pending_withdraws.capacity() * (@sizeOf(@TypeOf(self.pending_withdraws).KV) + 1);
+    total += Session.heldMapBytes(self.pending_withdraws);
     var groups = self.pending_withdraws.valueIterator();
     while (groups.next()) |group| total += listBytes(group.rows);
     return total;

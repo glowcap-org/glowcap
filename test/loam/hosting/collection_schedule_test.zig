@@ -26,8 +26,9 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try owner.advance();
     const batch = (try owner.nextWrite()).?;
     try std.testing.expectEqual(@as(usize, 2), batch.collection.?.work_limit);
-    try std.testing.expectError(error.StorageCapacity, owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity }));
-    // A step refused for room is tried again at half the size.
+    // A step refused for room is tried again at half the size, and only
+    // the smallest step's refusal is reported.
+    try owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
     try owner.advance();
     const smaller = (try owner.nextWrite()).?;
     try std.testing.expectEqual(@as(usize, 1), smaller.collection.?.work_limit);
@@ -62,7 +63,7 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try owner.advance();
     const whole = (try owner.nextWrite()).?;
     try std.testing.expectEqual(@as(usize, 2), whole.collection.?.work_limit);
-    try std.testing.expectError(error.StorageCapacity, owner.completeWrite(whole.ticket, .{ .unchanged = error.StorageCapacity }));
+    try owner.completeWrite(whole.ticket, .{ .unchanged = error.StorageCapacity });
 
     var result: f.Capture = .{};
     try fixture.send("add", &.{.{ .integer = 4 }}, &result);
