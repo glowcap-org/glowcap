@@ -57,26 +57,6 @@ fn admitFeed(self: *Host, session: *HostSession) !void {
     // is refused rather than admitted unsealed.
     if (session.sealed != null) return error.SealedSessionBytesOnly;
     try self.checkOutboundAdmission(session);
-    try admitNewInput(self);
-}
-
-/// Ask the Host's memory limit before input that starts a frame is read,
-/// which is where a session is held back. The refusal takes nothing, so the
-/// same input feeds again. What a frame allocates once it is read is started
-/// work, which the limit's allocator admits up to the hard limit.
-fn admitNewInput(self: *Host) error{OutOfMemory}!void {
-    const memory = self.memory orelse return;
-    if (memory.refusesNew()) return error.OutOfMemory;
-}
-
-/// Whether the session holds input it has not finished reading: the front of
-/// a frame, bytes behind a pause, or sealed bytes not yet opened. More bytes
-/// for it continue started work, and only they can let it give that memory
-/// back.
-fn holdsUnreadInput(session: *const HostSession) bool {
-    if (session.feed_tail.isActive()) return true;
-    const channel = session.sealed orelse return false;
-    return channel.hasStagedInbound();
 }
 
 /// Dispatch one admitted frame under the latch and settle what dispatch can
@@ -121,7 +101,6 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
 pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
     try checkServesInput(self, session);
     try self.checkOutboundAdmission(session);
-    if (bytes.len != 0 and !holdsUnreadInput(session)) try admitNewInput(self);
     if (session.sealed) |channel| return feedSealedBytes(self, session, channel, bytes);
     if (bytes.len == 0 and !session.feed_tail.isActive()) return;
     const was_open = session.served.port.peer.sessionIsOpen();
@@ -154,7 +133,7 @@ fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !vo
         c: *HostSession,
         packet: []const u8,
         pub fn call(s: @This()) !void {
-            try s.c.served.port.peer.recvPacket(s.packet);
+            try stream_feed.recvPacketUnderLimit(s.c, s.packet);
         }
     }{ .c = session, .packet = packet });
 }

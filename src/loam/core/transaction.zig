@@ -120,6 +120,14 @@ pub const Batch = struct {
         return evaluation.advance(kv);
     }
 
+    /// Whether the batch exists to free room, which a collection step
+    /// does. An engine may let such a batch grow the store past the point
+    /// where it refuses other writes, because the marks a collection keeps
+    /// are what lets the room come back.
+    pub fn frees(self: *const Batch) bool {
+        return self.collection != null;
+    }
+
     /// This batch's change to `id`, or null when the batch leaves it alone.
     /// Meaningful once evaluation has checked the order of `changes`.
     pub fn change(self: *const Batch, id: records.ObjectId) ?*const Mutation {

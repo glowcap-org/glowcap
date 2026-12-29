@@ -364,6 +364,10 @@ pub const Lmdb = struct {
             return state;
         }
 
+        /// This engine keeps no room apart for a batch that frees: its
+        /// capacity is the one limit every transaction meets.
+        pub fn freeing(_: *WriteTransaction) void {}
+
         /// Abandon an active transaction. A finished state stays final.
         pub fn abort(self: *WriteTransaction) void {
             if (self.state != .active) return;

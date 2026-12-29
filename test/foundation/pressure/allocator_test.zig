@@ -1,6 +1,7 @@
 //! The pressure allocator: an allocator that counts every byte through a pressure
 //! limiter. The count equals what is allocated after every call, a refused or
-//! failed allocation counts nothing, no allocation passes the hard limit, and
+//! failed allocation counts nothing, no allocation passes the hard limit
+//! unless its work gives memory back, none passes the limit above that, and
 //! new work is refused exactly while the soft limit or more is allocated.
 
 const std = @import("std");
@@ -9,7 +10,7 @@ const Allocator = foundation.pressure.Allocator;
 const expectEqual = std.testing.expectEqual;
 const expectError = std.testing.expectError;
 
-const limits: Allocator.Limits = .{ .soft = 60, .hard = 80 };
+const limits: Allocator.Limits = .{ .soft = 60, .hard = 80, .limit = 100 };
 
 test "an allocation is counted and a free gives it back" {
     var limit = try Allocator.init(std.testing.allocator, limits);
@@ -43,20 +44,39 @@ test "new work is refused from the soft limit and started work grows to the hard
     allocator.free(most);
 }
 
-test "limits are two numbers in order and never set below what is allocated" {
-    try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 0, .hard = 80 }));
-    try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 80, .hard = 80 }));
+test "work that gives memory back allocates above the hard limit and other work does not" {
+    var limit = try Allocator.init(std.testing.allocator, limits);
+    try expectEqual(20, limit.freeingRoom());
+    const allocator = limit.allocator();
+    const full = try allocator.alloc(u8, 80);
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
+    limit.beginFreeing();
+    const scratch = try allocator.alloc(u8, 20);
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
+    limit.endFreeing();
+    try expectEqual(100, limit.allocated());
+    // What the freeing work still holds counts against everyone after it.
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
+    allocator.free(scratch);
+    allocator.free(full);
+    try expectEqual(0, limit.allocated());
+}
+
+test "limits are in order and never set below what is allocated" {
+    try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 0, .hard = 80, .limit = 80 }));
+    try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 80, .hard = 80, .limit = 90 }));
+    try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 60, .hard = 80, .limit = 79 }));
     var limit = try Allocator.init(std.testing.allocator, limits);
     try expectEqual(20, limit.band());
     const allocator = limit.allocator();
     const held = try allocator.alloc(u8, 50);
     defer allocator.free(held);
-    try expectError(error.MarksBelowUse, limit.setLimits(.{ .soft = 10, .hard = 49 }));
-    try expectError(error.MarksOutOfOrder, limit.setLimits(.{ .soft = 70, .hard = 60 }));
+    try expectError(error.MarksBelowUse, limit.setLimits(.{ .soft = 10, .hard = 40, .limit = 49 }));
+    try expectError(error.MarksOutOfOrder, limit.setLimits(.{ .soft = 70, .hard = 60, .limit = 90 }));
     try expectEqual(20, limit.band());
     try std.testing.expect(!limit.refusesNew());
     // Lowering the soft limit to what is held starts refusing at once.
-    try limit.setLimits(.{ .soft = 50, .hard = 90 });
+    try limit.setLimits(.{ .soft = 50, .hard = 90, .limit = 90 });
     try std.testing.expect(limit.refusesNew());
     try expectEqual(40, limit.band());
 }
@@ -96,7 +116,7 @@ test "growing and shrinking in place are counted by their difference" {
 
 test "the count equals what is allocated through a random run" {
     const hard = 4096;
-    var limit = try Allocator.init(std.testing.allocator, .{ .soft = 2048, .hard = hard });
+    var limit = try Allocator.init(std.testing.allocator, .{ .soft = 2048, .hard = hard, .limit = hard });
     const allocator = limit.allocator();
     var prng = std.Random.DefaultPrng.init(0x6c696d6974);
     const random = prng.random();

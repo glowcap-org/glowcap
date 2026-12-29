@@ -184,6 +184,14 @@ pub fn ownedFrameFromView(
 /// still holds the bytes retries them. A carrier that consumed them fails
 /// the session itself.
 pub fn recvBorrowed(self: *Peer, frame: foundation.FrameView) !void {
+    return recvBorrowedAdmitting(self, frame, .every);
+}
+
+/// `recvBorrowed` for a caller that may admit releases alone
+/// (`inbound.Admission`). A held frame returns `error.InboundHeld` like a
+/// copy that could not be allocated: the session is open, nothing is
+/// recorded, and the caller's bytes feed again.
+pub fn recvBorrowedAdmitting(self: *Peer, frame: foundation.FrameView, comptime admission: inbound.Admission) !void {
     if (self.sessionIsClosed()) {
         inbound.emitAbortForError(self, error.SessionClosed);
         return error.SessionClosed;
@@ -201,7 +209,7 @@ pub fn recvBorrowed(self: *Peer, frame: foundation.FrameView) !void {
             return err;
         },
     };
-    try inbound.dispatchOwnedFrame(self, owned);
+    try inbound.dispatchOwnedFrameAdmitting(self, owned, admission);
 }
 
 /// Dispatch one complete transport packet. A message-framed transport
@@ -211,11 +219,16 @@ pub fn recvBorrowed(self: *Peer, frame: foundation.FrameView) !void {
 /// malformed frame, and an oversized frame all fail there before authority
 /// moves.
 pub fn recvPacket(self: *Peer, packet: []const u8) !void {
+    return recvPacketAdmitting(self, packet, .every);
+}
+
+/// `recvPacket` for a caller that may admit releases alone.
+pub fn recvPacketAdmitting(self: *Peer, packet: []const u8, comptime admission: inbound.Admission) !void {
     const shape = codec.dispatch.frameShape(self.inboundCodec()) orelse {
         inbound.emitAbortForError(self, error.MalformedFrame);
         return error.MalformedFrame;
     };
-    try recvBorrowed(self, .{ .bytes = packet, .shape = shape });
+    try recvBorrowedAdmitting(self, .{ .bytes = packet, .shape = shape }, admission);
 }
 
 /// Transfer the next surfaced event to the caller, or null when drained.
