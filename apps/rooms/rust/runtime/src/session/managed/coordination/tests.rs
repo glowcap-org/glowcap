@@ -4,7 +4,7 @@ use crate::session::managed::supervision;
 use std::{future::Future, num::NonZeroU64, rc::Rc};
 
 #[derive(Clone)]
-struct Platform;
+pub struct Platform;
 impl Tasks for Platform {
 	type Task = tokio::task::JoinHandle<()>;
 	fn spawn(&self, work: impl Future<Output = ()> + 'static) -> Self::Task {
@@ -98,7 +98,7 @@ async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 	.await;
 }
 
-fn directory_reached_through(access: u64) -> workspace::Intent {
+pub fn directory_reached_through(access: u64) -> workspace::Intent {
 	let key = |slot: u64| format!("{slot:016x}{:016x}", 1);
 	workspace::Intent::decode(
 		&serde_json::json!({"version":1,"directories":[{"id":"d","access":key(access),"name":null,"source":key(3),
@@ -134,4 +134,37 @@ fn a_replaced_address_takes_its_failure_with_it() {
 	assert!(told(&after).failures.is_empty(), "the new address hears nothing of it");
 	assert!(!memberships.outrun(&before, &before, &failed));
 	assert!(memberships.outrun(&before, &after, &failed));
+}
+
+/// Reconciliation reports a worker it could not close on every pass. The
+/// earlier report has to agree, or the page hears the same failure as new
+/// each time.
+#[tokio::test]
+async fn a_worker_that_failed_to_close_is_still_reported_once_its_address_is_replaced() {
+	rooms_testing::local_set::run(async {
+		let (before, after) = (directory_reached_through(1), directory_reached_through(2));
+		let budget = Rc::new(supervision::Budget::default());
+		let membership = supervision::spawn(&Platform, &budget, "d".into(), None, |mut signals| async move {
+			signals
+				.finished
+				.send_replace(Some(Err(Error::uncertain("cleanup pending"))));
+			let _ = signals.stopping.changed().await;
+			Ok(())
+		});
+		tokio::task::yield_now().await;
+		let target = MembershipTarget::Directory("d".into());
+		let mut memberships = Memberships::<Platform>::default();
+		memberships.entries.insert(
+			target.clone(),
+			Entry {
+				origin: Origin::directory(&before.directories.as_slice()[0]).unwrap(),
+				worker: Worker::Running(membership),
+			},
+		);
+		let mut report = MembershipReport::default();
+		memberships.append_status(&after, &mut report);
+		assert_eq!(report.failures.len(), 1);
+		assert_eq!(report.failures[0].0, target);
+	})
+	.await;
 }

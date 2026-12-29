@@ -149,3 +149,81 @@ impl Request<'_> {
 		}) && *candidate == record.intent)
 	}
 }
+
+#[cfg(test)]
+mod tests {
+	use super::super::rooms::tests::{at, coordinate, key, receipt, record};
+	use super::*;
+	use custody::{Held, RetainedField, Role};
+	use rooms_application::{
+		fields::{List, Text},
+		room::policy::MembershipKind,
+	};
+
+	/// A participant submits the workspace row itself, so the row's claim about
+	/// its seat has to be the room's own answer.
+	#[test]
+	fn a_joined_row_repeats_the_kind_of_seat_the_room_gave() {
+		let mut record = record();
+		let workspace::Conversation::Room(room) = &mut record.intent.conversations.as_mut_slice()[0] else {
+			panic!("the fixture holds a room");
+		};
+		room.seat = None;
+		room.inbox = Some(key(1));
+		let canonical = r#"["join",1,"joinRoom"]"#;
+		let mut receipt = receipt(
+			canonical,
+			vec![
+				RetainedField::RoomAccess(Held {
+					key: key(1),
+					reference: at(1, 3),
+				}),
+				RetainedField::RoomInbox(Held {
+					key: key(1),
+					reference: at(1, 5),
+				}),
+			],
+		);
+		let answer = serde_json::json!({
+			"kind": "observer", "seat": coordinate(Role::RoomSeat, 1).key, "subject": null, "files": null
+		});
+		receipt.outcome = Outcome::Committed {
+			result: Text::new(answer.to_string().into()).unwrap(),
+			retained: List::new(vec![RetainedField::RoomSeat(Held {
+				key: key(1),
+				reference: at(2, 0),
+			})])
+			.unwrap(),
+		};
+		let admitted = |kind: Option<MembershipKind>| {
+			let mut candidate = record.intent.clone();
+			let workspace::Conversation::Room(room) = &mut candidate.conversations.as_mut_slice()[0] else {
+				panic!("the fixture holds a room");
+			};
+			room.seat = Some(key(9));
+			room.seat_kind = kind;
+			let request = Request {
+				operation: rooms_application::session::state::OperationId::new("join".into()).unwrap(),
+				intent: &canonical.into(),
+				selections: vec![Selection {
+					result: coordinate(Role::RoomSeat, 1),
+					destination: coordinate(Role::RoomSeat, 9),
+				}],
+				replacement: None,
+				created: false,
+			};
+			let replacement = Replacement {
+				expected: 1,
+				releases: Vec::new(),
+				intent: "",
+				source: None,
+			};
+			request
+				.membership_delta(&record, &receipt, &replacement, "room", &mut candidate)
+				.unwrap()
+		};
+		assert!(admitted(Some(MembershipKind::Observer)));
+		assert!(!admitted(Some(MembershipKind::Participant)));
+		assert!(!admitted(None));
+	}
+}

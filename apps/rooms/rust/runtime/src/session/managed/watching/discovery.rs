@@ -59,9 +59,18 @@ impl<P: Tasks> Default for Discoveries<P> {
 	}
 }
 impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
+	/// A watch whose directory `intent` has since changed speaks for nothing
+	/// there, but its own failed cleanup still counts, as it does in
+	/// reconciliation.
 	pub(super) fn append_status(&self, intent: &Intent, report: &mut MembershipReport) {
 		let desired = desired(intent);
 		for (id, entry) in &self.0 {
+			if let Entry::Watching(watching) = entry
+				&& let Some(Err(error)) = watching.watch.retirement_status()
+			{
+				report.failures.push((MembershipTarget::Discovery(id.clone()), error));
+				continue;
+			}
 			if desired
 				.get(id.as_str())
 				.is_none_or(|(_, wanted)| wanted != entry.selected())
@@ -267,5 +276,33 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 		self.0
 			.retain(|_, entry| matches!(entry, Entry::Watching(watching) if watching.watch.is_active()));
 		result
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::session::managed::coordination::tests::{Platform, directory_reached_through};
+
+	#[test]
+	fn a_replaced_address_takes_its_refused_watch_with_it() {
+		let (before, after) = (directory_reached_through(1), directory_reached_through(2));
+		let selected = desired(&before).remove("d").unwrap().1;
+		let failure = Error::closed("the old address is gone");
+		let discoveries = Discoveries::<Platform>(BTreeMap::from([("d".into(), Entry::Failed { selected, failure })]));
+		let told = |intent: &Intent| {
+			let mut report = MembershipReport::default();
+			discoveries.append_status(intent, &mut report);
+			report
+		};
+		let failed = told(&before);
+		assert_eq!(
+			failed.failures.len(),
+			1,
+			"the address it was tried at hears its failure"
+		);
+		assert!(told(&after).failures.is_empty(), "the new address hears nothing of it");
+		assert!(!discoveries.outrun(&before, &before, &failed));
+		assert!(discoveries.outrun(&before, &after, &failed));
 	}
 }

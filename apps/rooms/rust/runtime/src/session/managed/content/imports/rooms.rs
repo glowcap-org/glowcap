@@ -156,7 +156,7 @@ impl Request<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
 	//! `room_origin` decides which route may land a manager result. A receipt
 	//! an older Rooms wrote for the retired `operator`/`giveManager` request is
 	//! built here from its own canonical intent. The fixture is descriptive
@@ -169,13 +169,13 @@ mod tests {
 	const GENERATION: u64 = 3;
 	const IDENTITY: &str = "manager-identity";
 
-	fn key<K>(slot: u64) -> FieldKey<K> {
+	pub fn key<K>(slot: u64) -> FieldKey<K> {
 		FieldKey::new(NonZeroU64::new(slot).unwrap(), NonZeroU64::new(GENERATION).unwrap())
 	}
-	fn coordinate(role: Role, slot: u64) -> Coordinate {
+	pub fn coordinate(role: Role, slot: u64) -> Coordinate {
 		Coordinate::new(role, key::<()>(slot))
 	}
-	fn at(page: usize, field: usize) -> records::Location {
+	pub fn at(page: usize, field: usize) -> records::Location {
 		records::Location { page, field }
 	}
 	fn intent(control: Option<Coordinate>) -> workspace::Intent {
@@ -199,7 +199,7 @@ mod tests {
 		workspace::Intent::decode(&json.to_string()).unwrap()
 	}
 	/// The record the receipt's operator, seat and entrance live in.
-	fn record() -> MetadataRecord {
+	pub fn record() -> MetadataRecord {
 		let mut held = custody::Custody::<records::Metadata>::default();
 		let located = |role, slot, field| (coordinate(role, slot), at(1, field));
 		for (coordinate, location) in [
@@ -250,7 +250,7 @@ mod tests {
 			effects: List::default(),
 		}
 	}
-	fn receipt(
+	pub fn receipt(
 		canonical: &str,
 		targets: Vec<RetainedField<records::Metadata>>,
 	) -> custody::EffectReceipt<records::Metadata> {

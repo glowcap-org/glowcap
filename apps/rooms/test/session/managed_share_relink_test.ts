@@ -239,7 +239,7 @@ Deno.test("a save pressed while the link moves waits for the move, and saves the
 	assertEquals(await saving, null, "the save goes through");
 	assert(f.management.issued === made && handleOf(made) != null, "the share holds the same access again");
 	assertEquals(made.storage.kind, "saved", "and saves it");
-	assert(f.ledger.freed("save 1"), "the save's request is freed");
+	assert(f.ledger.freed("save 2"), "the save's request is freed");
 	await f.management.goOnIssue();
 	await f.management.discardIssue();
 	await closedClean(f);
@@ -255,7 +255,7 @@ Deno.test("a save whose answer was lost after its row was written is saved when 
 	f.plan.save = null;
 	await relink(f);
 	await settle();
-	assert(f.ledger.freed("save 1"), "the new link prepares the save again");
+	assert(f.ledger.freed("save 2"), "the new link prepares the save again");
 	await f.management.save(made);
 	assertEquals(made.storage.kind, "saved", "the access is saved");
 	await f.management.goOnIssue();

@@ -9,7 +9,7 @@ use rooms_application::content::session::{custody, workspace};
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::collections::BTreeMap;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MembershipTarget {
@@ -331,10 +331,19 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 	/// Sample failures before reconciliation waits on another target's startup.
 	/// Connection loss is already known by the session-owned worker. Restoring
 	/// a sibling must not hide that fact from the embedding. A worker whose row
-	/// `intent` has since changed speaks for no row there.
+	/// `intent` has since changed speaks for no row there, but its own failed
+	/// cleanup still counts, as it does in reconciliation.
 	pub(super) fn append_status(&self, intent: &workspace::Intent, report: &mut MembershipReport) {
 		let desired = self.desired(intent);
 		for (target, entry) in &self.entries {
+			if let Worker::Running(membership) = &entry.worker
+				&& let Some(result) = membership.retirement_status()
+			{
+				if let Err(error) = result {
+					report.failures.push((target.clone(), error));
+				}
+				continue;
+			}
 			if desired.get(&target.key()).is_none_or(|row| !row.matches(&entry.origin)) {
 				continue;
 			}
@@ -345,12 +354,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 				}
 				Worker::Running(membership) => membership,
 			};
-			if let Some(result) = membership.retirement_status() {
-				if let Err(error) = result {
-					report.failures.push((target.clone(), error));
-				}
-				continue;
-			}
 			match membership.status() {
 				Some(Err(error)) => report.failures.push((target.clone(), error)),
 				Some(Ok(())) => report.ready += 1,

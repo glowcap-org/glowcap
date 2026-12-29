@@ -32,6 +32,9 @@ impl<P: Tasks> DirectoryWatch<P> {
 	pub fn status(&self) -> Option<Result<()>> {
 		self.lifetime.status()
 	}
+	pub(super) fn retirement_status(&self) -> Option<Result<()>> {
+		self.lifetime.retirement_status()
+	}
 	pub fn origin(&self) -> &super::InboxOrigin {
 		&self.origin
 	}

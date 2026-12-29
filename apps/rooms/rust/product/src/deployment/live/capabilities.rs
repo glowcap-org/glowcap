@@ -34,10 +34,11 @@ impl Inventory {
 				Draft::parse(&text, true).map_err(|_| Fault::from("invalid directory capabilities"))
 			})
 			.await?;
-		let (cap, link) = bundle
-			.entries()
-			.find(|(cap, _)| cap.id == id)
-			.ok_or_else(|| Fault::Said(format!("The directory does not publish {id}")))?;
+		let (cap, link) = bundle.entries().find(|(cap, _)| cap.id == id).ok_or_else(|| {
+			Fault::Said(format!(
+				"The directory has no {id} link to grant. Run rooms capabilities on the directory to see why."
+			))
+		})?;
 		if cap.kind == Kind::Trace && link.starts_with("ocapn://127.0.0.1%3A") {
 			return Err(Fault::Said("The trace listener is local to the directory".into()));
 		}

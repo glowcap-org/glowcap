@@ -9,6 +9,8 @@
 // left to test here. Reachability is checked the way the page reaches the
 // room: a keyed OCapN session established over `/relay`.
 
+import "../support/browser_application.ts";
+import { parseOpsBundleDraft } from "../../web/ui/ops/bundle.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { spawnOwned, stopOwned } from "../support/children.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
@@ -48,6 +50,7 @@ Deno.test("the web supervisor prints one pasteable capability bundle", async () 
 	}
 	const operators = [...output.matchAll(/^ROOMS-OPERATOR (ocapn:\/\/\S+)$/gm)];
 	assertEquals(operators.length, 1);
+	assertEquals([...parseOpsBundleDraft(operators[0][0])], [["operator", operators[0][1]]]);
 	assert(!output.includes("operator capabilities, paste"), "the supervisor printed a second capability projection");
 });
 
