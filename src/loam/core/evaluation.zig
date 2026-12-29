@@ -22,6 +22,8 @@ pub const Evaluation = struct {
     next: tx.Metadata = undefined,
     /// The record bytes the store held before the batch.
     held_record_bytes: u64 = undefined,
+    /// The records the store held before the batch.
+    held_objects: u64 = undefined,
     /// The batch took a name the store did not have.
     named: bool = false,
     index: usize = 0,
@@ -39,13 +41,15 @@ pub const Evaluation = struct {
     }
 
     /// What the finished batch did to the size of the store. A batch that
-    /// leaves the store no more record bytes than it held shrinks it,
-    /// whatever it wrote, unless it took a new name. The store keeps a
-    /// name's row for good, so such a batch adds.
+    /// leaves the store no more records and no more record bytes than it
+    /// held shrinks it, whatever it wrote, unless it took a new name. Each
+    /// record has a key the record bytes leave out, and the store keeps a
+    /// name's row for good, so a batch with more of either adds.
     pub fn kind(self: *const Evaluation) size.Kind {
         std.debug.assert(self.phase == .done);
         if (self.batch.collection != null) return .collects;
-        if (self.next.record_bytes <= self.held_record_bytes and !self.named) return .shrinks;
+        const larger = self.next.record_bytes > self.held_record_bytes or self.next.objects > self.held_objects;
+        if (!larger and !self.named) return .shrinks;
         return if (self.batch.removal) .removes else .adds;
     }
 
@@ -77,6 +81,7 @@ pub const Evaluation = struct {
                 };
                 self.next = old;
                 self.held_record_bytes = old.record_bytes;
+                self.held_objects = old.objects;
                 if (batch.restart_collection) self.next.collection = .{ .phase = .clearing };
                 self.next.revision = try std.math.add(u64, old.revision, 1);
                 self.phase = .change;

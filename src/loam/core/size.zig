@@ -61,9 +61,9 @@ pub const Kind = enum {
     adds,
     /// The same, and its writer declared it a removal, as a revoke is.
     removes,
-    /// The batch leaves the store no more record bytes than it held and
-    /// takes no new name: it deletes records or replaces them with smaller
-    /// ones.
+    /// The batch leaves the store no more records and no more record bytes
+    /// than it held, and takes no new name: it deletes records or replaces
+    /// them with smaller ones.
     shrinks,
     /// The batch is a step of a collection.
     collects,
@@ -134,8 +134,10 @@ pub const Account = struct {
     pub fn admit(self: *Account, kind: Kind, measured: u64) error{StorageCapacity}!void {
         const counted = self.used();
         const growth = measured -| counted;
-        const marks = self.limiter.marks;
-        const declared_ceiling = marks.remove_limit - (self.limits.removal - self.limits.hard + 1) / 2;
+        // The ceiling is the store's own, not one `hold` moved: a store
+        // that holds more than its removal limit has room only for work
+        // that leaves it no larger.
+        const declared_ceiling = self.limits.removal - (self.limits.removal - self.limits.hard + 1) / 2;
         const answer: pressure.Answer = switch (kind) {
             // An add is new work: it waits on the latch, which holds from
             // the soft limit until the store is back under it. It waits
@@ -147,7 +149,11 @@ pub const Account = struct {
             .collects => self.limiter.admitCollecting(growth),
         };
         if (answer != .yes) return error.StorageCapacity;
-        if (measured < counted) self.giveBack(counted - measured);
+        if (measured >= counted) return;
+        const freed = counted - measured;
+        // A writer's batch frees bytes the store kept, and only what is
+        // left over was a collection's.
+        if (kind == .collects) self.giveBack(freed) else self.giveBackKept(freed);
     }
 
     /// Bytes a collection borrowed are the first given back, because the
@@ -155,7 +161,13 @@ pub const Account = struct {
     fn giveBack(self: *Account, bytes: u64) void {
         const borrowed = @min(bytes, self.limiter.collecting);
         self.limiter.releaseCollecting(borrowed);
-        self.limiter.release(bytes - borrowed);
+        self.giveBackKept(bytes - borrowed);
+    }
+
+    fn giveBackKept(self: *Account, bytes: u64) void {
+        const kept = @min(bytes, self.limiter.kept);
+        self.limiter.release(kept);
+        self.limiter.releaseCollecting(bytes - kept);
         const marks = self.limits.marks() catch unreachable;
         if (std.meta.eql(marks, self.limiter.marks)) return;
         // tolerant: the store still holds more than its limits allow, so the wider marks stay until more is freed.

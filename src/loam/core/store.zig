@@ -34,6 +34,11 @@ pub const Store = struct {
     /// the store can tell that nothing it checked has moved, without reading
     /// any of it back. Every assignment to those fields advances it.
     state_generation: u64 = 0,
+    /// Counts each event that could have left a record unreachable: a
+    /// committed batch that is no collection step, and the end of a lease, a
+    /// pending read or a retention. A collection that began at the current
+    /// count has nothing new to find.
+    could_orphan: u64 = 0,
     limits: Limits,
     sequence: u64 = 0,
     object_sequence: u64 = 0,
@@ -130,12 +135,14 @@ pub const Store = struct {
     }
 
     pub fn completeRead(self: *Store, ticket: transaction.Ticket, result: residency.ReadResult) !void {
+        self.could_orphan +%= 1;
         if (self.phase == .uncertain) try self.cache.cancel(ticket);
         return self.cache.complete(self.metadata, ticket, result);
     }
 
     pub fn cancelRead(self: *Store, ticket: transaction.Ticket) !void {
         try self.cache.cancel(ticket);
+        self.could_orphan +%= 1;
     }
 
     /// The returned view borrows until release. It is a data snapshot, never
@@ -147,6 +154,7 @@ pub const Store = struct {
 
     pub fn release(self: *Store, lease: residency.Lease) !void {
         try self.cache.release(self.metadata, lease);
+        self.could_orphan +%= 1;
     }
 
     /// Require a lease acquired at the current installed snapshot. Historical
@@ -425,7 +433,7 @@ pub const Store = struct {
         self.cache.install(self.metadata, meta, self.batch(), self.collection_work != null);
         self.metadata = meta;
         self.restart_collection = false;
-        if (self.collection_work) |work| self.collector.?.acknowledge(work.roots.len);
+        if (self.collection_work) |work| self.collector.?.acknowledge(work.roots.len) else self.could_orphan +%= 1;
         if (self.retain_committed) for (self.changes[0..self.count]) |*change| {
             if (change.staged) |staged| {
                 if (self.cache.adoptCommitted(meta, change.id, staged.bytes)) change.staged = null;
@@ -479,6 +487,7 @@ pub const Store = struct {
 
     pub fn releaseRetention(self: *Store, token: retention.Retention) !void {
         try self.retentions.release(self.metadata, token);
+        self.could_orphan +%= 1;
     }
 
     /// Prepare a bounded tracing batch. Execute and settle it through the

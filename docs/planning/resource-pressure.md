@@ -38,8 +38,8 @@ This plan gives glowcap two guarantees.
   the hard limit fails.
 - A frame that arrives in pieces is gathered up to the hard limit and sorted
   once it is whole, because only a whole frame says whether it is an answer.
-  A frame the Host began to keep while it refused nothing is started work
-  when whole.
+  A frame is started work when whole if a feed added to it at a time the
+  Host refused nothing, even when those bytes are what made it refuse.
 - A partner's releases and its abort are served in room above the hard
   limit, because they are how the protocol gives memory back. A release
   that arrives in pieces is gathered in that room, told from other frames by its first bytes. A session's frames keep their
@@ -62,7 +62,11 @@ This plan gives glowcap two guarantees.
     send a large frame at once can fill the room to the hard limit with
     none of them able to finish, until a session ends.
   - A session can have one frame read as started work after the Host began
-    refusing: the one it began to keep before.
+    refusing: the one it was gathering when the Host last had room.
+  - Sessions that wait for room are all woken when the limit stops
+    refusing, in the same order each time. Under lasting pressure the
+    sessions first in that order take the room. Step 4 ranks sessions by
+    what they hold, and the order of waking lands with it.
   - Above the hard limit, bytes that arrive in the same read behind a
     served release cannot be kept unless they begin a release, and the
     session ends with that cause.
@@ -89,9 +93,14 @@ This plan gives glowcap two guarantees.
   - A hosted store starts a collection cycle when a write is refused for
     room. A store its embedder drives directly collects when the embedder
     asks.
-  - A commit does not say whether it could have left a record unreachable.
-    So a writer that rewrites records in a full store with nothing to
-    collect can start a whole cycle with each refused add.
+  - A refused add starts no cycle when nothing since the last one began
+    could have left a record unreachable: no commit, and no reader or
+    retention let go. The store cannot tell more than that, so a full store
+    that is read or rewritten can start a whole cycle with each refused add.
+  - A store that holds more than its removal limit, as one can when it
+    reopens during a collection, refuses revokes until it is back under.
+  - A refused add is evaluated and written to its transaction before the
+    size rule refuses it, on each retry.
   - Name rows are never reclaimed, and they are not record bytes. A commit
     that takes a new name is an add, however small its records.
   - A store driven through the C work interface over an embedder's own

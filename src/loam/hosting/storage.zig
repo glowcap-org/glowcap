@@ -183,6 +183,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         owner.writing = null;
         const policy = &owner.collection.?;
         if (failure) |err| {
+            policy.swept = null;
             if (policy.turn != .stopped) policy.turn = .blocked;
             try owner.store.pauseCollection();
             return err;
@@ -190,13 +191,12 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         if (owner.store.metadata.collection.phase == .idle) {
             policy.baseline = owner.store.metadata.record_bytes;
             policy.full = false;
-            policy.swept = owner.store.metadata.revision;
         }
         return;
     }
     if (owner.collection) |*policy| if (policy.turn != .stopped) {
         policy.turn = .after_write;
-        if (failure) |err| if (err == error.StorageCapacity and policy.swept != owner.store.metadata.revision) {
+        if (failure) |err| if (err == error.StorageCapacity and policy.swept != owner.store.could_orphan) {
             policy.full = true;
         };
     };
@@ -231,8 +231,8 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
 /// A cycle is due when the records have grown by `growth`, and also when a
 /// write was refused for room: a full store cannot grow, and a cycle is how
 /// its unreachable records give their room back. One refusal starts at most
-/// one cycle for each revision of the store, so refused writes that follow a
-/// cycle with nothing committed between them start no other.
+/// one cycle, and none when nothing since the last cycle began could have
+/// left a record unreachable (`Store.could_orphan`).
 pub const Collection = struct {
     growth: u64,
     work: usize,
@@ -240,7 +240,7 @@ pub const Collection = struct {
     turn: enum { idle, after_write, blocked, stopped } = .idle,
     /// A write was refused for room since the last finished cycle.
     full: bool = false,
-    /// The store's revision when the last cycle finished.
+    /// `Store.could_orphan` when the last cycle began.
     swept: ?u64 = null,
 
     pub fn due(self: Collection, store: *const core.Store) bool {
@@ -297,7 +297,9 @@ pub fn collectDue(owner: *h.Attachment) !bool {
         };
     }
     policy.turn = .idle;
+    if (store.metadata.collection.phase == .idle) policy.swept = store.could_orphan;
     const ticket = store.prepareCollection(policy.work) catch |err| {
+        policy.swept = null;
         policy.turn = .blocked;
         return err;
     };

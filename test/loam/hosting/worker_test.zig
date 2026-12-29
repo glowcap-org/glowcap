@@ -301,7 +301,7 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try store.release(lease);
 }
 
-test "a write refused for room starts one collection cycle, and no other until the store changes" {
+test "a write refused for room starts one collection cycle, and no other until a record could be unreachable" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});
     defer fixture.deinit();
@@ -310,9 +310,12 @@ test "a write refused for room starts one collection cycle, and no other until t
     const records = @import("../core/fixture.zig");
     try store.begin();
     try store.putCopying(records.record(try store.allocateId(), "garbage"), null);
+    const held = try store.allocateId();
+    try store.putCopying(records.record(held, "garbage a retention holds"), null);
     _ = try owner.submit();
     const first = (try owner.nextWrite()).?;
     try owner.completeWrite(first.ticket, fixture.data.backend.commit(first));
+    const retention = try store.retain(held);
     const objects = store.metadata.objects;
     // The records would have to grow far past any store before a cycle is
     // due on growth alone.
@@ -342,6 +345,11 @@ test "a write refused for room starts one collection cycle, and no other until t
     // Nothing was committed since that cycle, so it has nothing new to find.
     try Refused.write(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
+    // A retention that ends commits nothing, and leaves its record for the
+    // next cycle to find.
+    try store.releaseRetention(retention);
+    try Refused.write(owner, store);
+    try std.testing.expect(owner.hasPendingWork());
 }
 
 test "loam attached collection answers a finished write before it takes its turn" {

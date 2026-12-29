@@ -171,6 +171,36 @@ test "a frame gathered from pieces is held at the soft limit unless the Host beg
     try expectEqual(0, limit.allocated());
 }
 
+test "the bytes that bring a Host to its soft limit begin started work" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, roomy);
+    {
+        var host = limited(&limit, 0x91);
+        defer host.deinit();
+        var peer = unlimited(0x92);
+        defer peer.deinit();
+        const accepted = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7331", &.{});
+        try peer.ensureAdvertisedLocator("tcp");
+        const dialed = try peer.openDialedLocator(tcpLocator("127.0.0.1:7331"));
+        defer peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+        var front_buffer: [stream_framing.prefix_buffer_bytes + frame_cap]u8 = undefined;
+        const prefix = stream_framing.renderPrefix(front_buffer[0..stream_framing.prefix_buffer_bytes], hello.bytes().len);
+        const half = hello.bytes().len / 2;
+        @memcpy(front_buffer[prefix.len..][0..half], hello.bytes()[0..half]);
+
+        // The front of the frame was kept with room, though keeping it is
+        // what made the Host refuse. Were it new work when whole, the frame
+        // would hold itself.
+        try host.setMemoryLimits(refusingFrom(limit.allocated() + 1));
+        try host.feedBytes(accepted, front_buffer[0 .. prefix.len + half]);
+        try std.testing.expect(limit.refusesNew());
+        try host.feedBytes(accepted, hello.bytes()[half..]);
+        try std.testing.expect(accepted.sessionOpen());
+    }
+    try expectEqual(0, limit.allocated());
+}
+
 test "the least room between the limits holds a frame of the cap gathered from pieces" {
     var peak: Peak = .{ .child = std.testing.allocator };
     var limit = try pressure.Allocator.init(peak.allocator(), roomy);

@@ -58,10 +58,24 @@ test "each kind still has room after the kind before it has taken all it can" {
     try account.admit(.adds, limits.soft);
 }
 
+test "a delete during a collection frees what the store kept and leaves what the collection borrowed" {
+    var account = try holding(0);
+    try account.admit(.adds, limits.soft - 1);
+    try account.admit(.collects, limits.soft - 1 + collection_room);
+    try account.admit(.shrinks, limits.soft - 2 + collection_room);
+    try std.testing.expectEqual(collection_room, account.limiter.collecting);
+    try std.testing.expectEqual(limits.soft - 2, account.limiter.kept);
+    // A collection step gives back what it borrowed first.
+    try account.admit(.collects, limits.soft - 3 + collection_room);
+    try std.testing.expectEqual(collection_room - 1, account.limiter.collecting);
+}
+
 test "a store opened over its limits keeps room to free and takes its limits back as it empties" {
     var account = try holding(200);
     try std.testing.expectError(error.StorageCapacity, account.admit(.adds, 200));
-    try account.admit(.removes, 200 + (limits.removal - limits.hard) / 2);
+    // A declared removal adds bytes, and the store already holds more than
+    // its removal limit.
+    try std.testing.expectError(error.StorageCapacity, account.admit(.removes, 201));
     try account.admit(.shrinks, 200 + limits.removal - limits.hard);
     try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, 201 + limits.removal - limits.hard));
     try account.admit(.collects, 200 + limits.removal - limits.hard + collection_room);
