@@ -97,6 +97,15 @@ test "a collection uses the room free below the soft limit before its own, and l
     try account.admit(.collects, top - 3 + collection_room);
 }
 
+test "a finished collection leaves the limits of a store under its removal limit where they are" {
+    var account = try holding(limits.hard - 10);
+    try account.admit(.shrinks, limits.removal - 5);
+    try account.admit(.collects, limits.removal - 4);
+    account.endCollection();
+    try std.testing.expectEqual(limits.removal - 4, account.limiter.kept);
+    try std.testing.expectEqual(limits.removal, account.limiter.marks.remove_limit);
+}
+
 test "a store opened anywhere over its hard limit deletes all the way down" {
     for (limits.hard + 1..2 * limits.limit) |opened| {
         var account = try holding(opened);

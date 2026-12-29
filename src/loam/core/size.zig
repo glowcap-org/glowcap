@@ -178,11 +178,14 @@ pub const Account = struct {
     }
 
     /// A collection cycle ended. What it borrowed and did not give back the
-    /// store keeps, so the next cycle has all of the collection's room.
+    /// store keeps, so the next cycle has all of the collection's room. The
+    /// limits stay where they are when they hold it, so a cycle moves them
+    /// only for a store its leftovers put past its removal limit.
     pub fn endCollection(self: *Account) void {
         const left = self.limiter.collecting;
         self.limiter.releaseCollecting(left);
-        self.hold(self.limiter.kept + left);
+        const kept = self.limiter.kept + left;
+        self.limiter.recount(self.limiter.marks, kept) catch self.hold(kept);
     }
 
     /// Bytes a collection borrowed are the first given back, because the

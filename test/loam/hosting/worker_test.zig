@@ -378,6 +378,24 @@ test "a write refused for room starts one collection cycle, and no other until a
     try std.testing.expect(owner.hasPendingWork());
 }
 
+test "a write another attachment had refused for room starts the scheduled collection" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    defer sibling.destroy() catch unreachable;
+    try owner.collectAfter(store.metadata.record_bytes, 1 << 40, 64);
+    try std.testing.expect(!owner.hasPendingWork());
+    try refuseWrite(sibling, store);
+    try std.testing.expect(owner.hasPendingWork());
+    try owner.advance();
+    const batch = (try owner.nextWrite()).?;
+    try std.testing.expect(batch.collection != null);
+    try owner.completeWrite(batch.ticket, fixture.data.backend.commit(batch));
+}
+
 test "a collection step that fails for another cause is tried again after any write" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});

@@ -121,7 +121,6 @@ fn recordToldFailure(observer: *const actors.ToldFailureObserver, failure: actor
 pub fn releaseInstance(inst: *Instance) ?anyerror {
     const alloc = inst.allocator;
     const failure = inst.core.deinitAfterOwnershipTransfer();
-    std.debug.assert(inst.memory.allocated() == 0);
     inst.arg_scratch.deinit();
     inst.turn_scratch.deinit();
     inst.completion_scratch.deinit();

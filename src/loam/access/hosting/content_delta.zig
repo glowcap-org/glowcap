@@ -7,8 +7,8 @@ const Edit = @import("service.zig").ReferenceEdit;
 pub const ContentDelta = struct {
     payload: []const u8,
     edges: []const hosting.references.Replacement,
-    /// The content row comes out with fewer references, and no more payload
-    /// bytes.
+    /// The edit only drops references: it replaces or appends none, and
+    /// leaves no more payload bytes.
     unlinks: bool,
     /// The content row comes out smaller: fewer payload bytes or fewer
     /// references, and no more of either.
@@ -63,6 +63,6 @@ pub const ContentDelta = struct {
         }
         @memcpy(edges[output..], appended);
         const no_more = payload.len <= view.payload.len and appended.len == 0;
-        return .{ .payload = payload, .edges = edges, .unlinks = no_more and removed != 0, .smaller = no_more and (payload.len < view.payload.len or removed != 0) };
+        return .{ .payload = payload, .edges = edges, .unlinks = no_more and removed != 0 and removed == edits.len, .smaller = no_more and (payload.len < view.payload.len or removed != 0) };
     }
 };

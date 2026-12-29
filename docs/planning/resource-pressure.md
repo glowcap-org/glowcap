@@ -95,12 +95,17 @@ This plan gives glowcap two guarantees.
     free below the soft limit and then its own sixteenth, so only a store
     past its soft limit that holds very many small records can lack the
     room to collect. Its marks alone never make the store refuse an add.
+    Such a store starts a cycle over after each commit and stops at the same
+    place, one record to a commit, until a delete makes the room.
+  - A batch that leaves no more records and no more record bytes can still
+    take engine pages, up to the removal limit. A store whose rewrites fill
+    that room refuses revokes until a delete frees pages.
   - A declared removal covers everything its batch writes, so a managed
     call that deletes a resource can carry its other writes into the room
     kept for removals, as far as the halfway point every declared removal
     stops at.
-  - A hosted store that was told to collect starts a cycle when a write is
-    refused for room. A store its embedder drives directly collects when the embedder
+  - A hosted store that was told to collect starts a cycle when a write to
+    it is refused for room, whichever attachment made the write. A store its embedder drives directly collects when the embedder
     asks.
   - A refused add starts no cycle when nothing since the last one began
     could have left a record unreachable: no commit, and no reader or

@@ -45,7 +45,7 @@ fn requirement(_: ?*anyopaque, _: std.mem.Allocator, input: access.ContentInvoca
     const args = input.args;
     if ((std.mem.eql(u8, verb, "get") or std.mem.startsWith(u8, verb, "share") or std.mem.startsWith(u8, verb, "smuggle")) and args.len == 0) return .{ .permissions = &.{f.vocabulary.read} };
     if ((std.mem.startsWith(u8, verb, "replace-reference") or std.mem.startsWith(u8, verb, "remove-reference")) and args.len == 0) return .{ .permissions = &.{f.vocabulary.post} };
-    if ((std.mem.eql(u8, verb, "delete-resource") or std.mem.eql(u8, verb, "drop-reference")) and args.len == 0) return .{ .permissions = &.{f.vocabulary.post} };
+    if ((std.mem.eql(u8, verb, "delete-resource") or std.mem.eql(u8, verb, "drop-reference") or std.mem.eql(u8, verb, "grow-reference") or std.mem.eql(u8, verb, "swap-reference")) and args.len == 0) return .{ .permissions = &.{f.vocabulary.post} };
     if (std.mem.eql(u8, verb, "move-resource") and args.len == 1 and args[0] == .integer) return .{ .permissions = &.{f.vocabulary.post} };
     if ((std.mem.eql(u8, verb, "add") or std.mem.eql(u8, verb, "fail")) and args.len == 1 and args[0] == .integer) return .{ .permissions = &.{f.vocabulary.post} };
     return error.NoSuchMethod;
@@ -120,6 +120,15 @@ fn counter(context: ?*anyopaque, call: *access.ContentCall, input: access.Conten
     }
     if (std.mem.eql(u8, verb, "remove-reference") or std.mem.eql(u8, verb, "drop-reference")) {
         try call.removeReference(0);
+        return .{ .boolean = true };
+    }
+    if (std.mem.eql(u8, verb, "grow-reference")) {
+        try call.appendReference((try application(context)).replacement orelse return error.Refused);
+        return .{ .boolean = true };
+    }
+    if (std.mem.eql(u8, verb, "swap-reference")) {
+        try call.replaceReference(0, (try application(context)).replacement orelse return error.Refused);
+        try call.removeReference(2);
         return .{ .boolean = true };
     }
     if (std.mem.eql(u8, verb, "remove-reference-weak")) {
@@ -356,7 +365,7 @@ pub const Answer = struct {
 };
 
 fn retry(_: ?*anyopaque, verb: []const u8, _: []const driver.Value) !access.RetryMode {
-    if (std.mem.eql(u8, verb, "drop-reference")) return .idempotent;
+    if (std.mem.eql(u8, verb, "drop-reference") or std.mem.eql(u8, verb, "grow-reference") or std.mem.eql(u8, verb, "swap-reference")) return .idempotent;
     return if (std.mem.eql(u8, verb, "get") or std.mem.startsWith(u8, verb, "share") or std.mem.startsWith(u8, verb, "smuggle")) .read_only else .receipt;
 }
 

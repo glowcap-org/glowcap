@@ -39,6 +39,10 @@ pub const Store = struct {
     /// pending read or a retention that a collection cycle kept as a root. A
     /// collection that began at the current count has nothing new to find.
     could_orphan: u64 = 0,
+    /// Counts each write, other than a collection step, that the engine
+    /// refused for room. Whoever schedules collection for this store reads
+    /// it, whichever attachment made the write.
+    refused_for_room: u64 = 0,
     /// The newest read or lease, and the newest retention, when the last
     /// collection cycle ended. A holder that began later kept nothing from
     /// that cycle.
@@ -393,7 +397,10 @@ pub const Store = struct {
                 self.phase = .uncertain;
                 self.state_generation +%= 1;
             },
-            .unchanged => self.discard(),
+            .unchanged => |err| {
+                if (err == error.StorageCapacity and self.collection_work == null) self.refused_for_room +%= 1;
+                self.discard();
+            },
             .committed => |meta| try self.install(meta),
         }
     }

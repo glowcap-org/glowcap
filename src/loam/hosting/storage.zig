@@ -195,7 +195,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         }
         if (owner.store.metadata.collection.phase == .idle) {
             policy.baseline = owner.store.metadata.record_bytes;
-            policy.full = false;
+            policy.refusals = owner.store.refused_for_room;
             policy.step = policy.work;
         }
         return;
@@ -204,9 +204,6 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         // A cycle refused for room waits for a commit. A refused write gave
         // it no room.
         if (policy.turn != .no_room or policy.refused_at != owner.store.metadata.revision) policy.turn = .after_write;
-        if (failure) |err| if (err == error.StorageCapacity and policy.swept != owner.store.could_orphan) {
-            policy.full = true;
-        };
     };
     if (owner.options.live_scope) |scope| scope.writeFinished(owner.writing.?.batch.ticket, failure);
     if (owner.writing.?.operation) |index| {
@@ -237,10 +234,11 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
 /// finishing the cycle. A refused batch cannot cause an idle retry loop.
 ///
 /// A cycle is due when the records have grown by `growth`, and also when a
-/// write was refused for room: a full store cannot grow, and a cycle is how
-/// its unreachable records give their room back. One refusal starts at most
-/// one cycle, and none when nothing since the last cycle began could have
-/// left a record unreachable (`Store.could_orphan`).
+/// write to the store was refused for room, by this attachment or another:
+/// a full store cannot grow, and a cycle is how its unreachable records give
+/// their room back. Refusals start at most one cycle, and none while nothing
+/// since the last cycle began could have left a record unreachable
+/// (`Store.could_orphan`).
 pub const Collection = struct {
     growth: u64,
     work: usize,
@@ -249,8 +247,8 @@ pub const Collection = struct {
     step: usize,
     baseline: u64,
     turn: enum { idle, after_write, blocked, no_room, stopped } = .idle,
-    /// A write was refused for room since the last finished cycle.
-    full: bool = false,
+    /// `Store.refused_for_room` when the last cycle finished.
+    refusals: u64,
     /// `Store.could_orphan` when the last cycle began its trace.
     swept: ?u64 = null,
     /// The store's revision when a step last failed. The smallest step
@@ -261,7 +259,8 @@ pub const Collection = struct {
     pub fn due(self: Collection, store: *const core.Store) bool {
         if (self.turn == .no_room and self.refused_at == store.metadata.revision) return false;
         return self.turn != .blocked and self.turn != .stopped and (store.metadata.collection.phase != .idle or
-            self.full or store.metadata.record_bytes -| self.baseline >= self.growth);
+            (store.refused_for_room != self.refusals and self.swept != store.could_orphan) or
+            store.metadata.record_bytes -| self.baseline >= self.growth);
     }
 };
 
@@ -269,7 +268,7 @@ pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64
     try owner.topLevel();
     if (baseline_bytes > owner.store.metadata.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
     if (owner.collection != null) return error.Busy;
-    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .step = work_limit, .baseline = baseline_bytes };
+    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .step = work_limit, .baseline = baseline_bytes, .refusals = owner.store.refused_for_room };
 }
 
 /// Send no further collection batch. One already with the worker finishes,

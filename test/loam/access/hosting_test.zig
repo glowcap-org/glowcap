@@ -412,6 +412,21 @@ test "loam managed hosting replaces and removes strong reference fields transact
     try host.host.releaseCapability(transient_ref, 1);
     host.application.replacement = host.use;
 
+    // A call that drops one reference and replaces another is a removal
+    // only if its batch leaves no more record bytes.
+    var grown: h.Answer = .{};
+    try host.send(host.use, "grow-reference", &.{}, &grown);
+    const growth = try host.untilWrite(&backend);
+    try std.testing.expect(growth.removal == .none);
+    try host.attached.completeWrite(growth.ticket, backend.commit(growth));
+    try host.drain(&backend);
+    var swapped: h.Answer = .{};
+    try host.send(host.use, "swap-reference", &.{}, &swapped);
+    const swap = try host.untilWrite(&backend);
+    try std.testing.expect(swap.removal == .net);
+    try host.attached.completeWrite(swap.ticket, backend.commit(swap));
+    try host.drain(&backend);
+
     var removed: h.Answer = .{};
     try host.send(host.use, "drop-reference", &.{}, &removed);
     // A call that only drops a reference and keeps no receipt is a removal.

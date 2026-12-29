@@ -118,7 +118,7 @@ fn stage(context: *anyopaque, store: *loam.Store) !void {
     // room kept for removals.
     if (value.creation == null and value.graph_delta == null and !(if (value.participants) |*participants| participants.changed() else false)) {
         if (value.content_delta) |delta| {
-            if (delta.unlinks and value.mutation == null) try store.declareRemoval() else if (delta.smaller) try store.declareNetRemoval();
+            if (delta.unlinks and value.mutation == null and value.resource_effect == null) try store.declareRemoval() else if (delta.smaller) try store.declareNetRemoval();
         }
     }
 }
