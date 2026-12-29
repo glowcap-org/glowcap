@@ -6,7 +6,6 @@
 // directions sit together because they are one wire form. Holding them apart
 // would let one side carry a field the other never sends.
 
-import type { Argument } from "@glowcap/runtime";
 import * as z from "zod/mini";
 import {
 	MAX_OPERATOR_CURSOR,
@@ -276,49 +275,6 @@ export function parseOperatorPageAnswer<C extends OperatorCategory>(category: C,
 		total: Number(raw[3]),
 		rows: ROW_PARSERS[category](raw[2]),
 	};
-}
-
-/** Encode a validated operator page back into its passable tuple. Durable
- * session facets use this instead of defining a second inventory schema. */
-export function operatorPageAnswer(page: OperatorPage): Argument {
-	return [page.revision, page.next, rowsAnswer(page), BigInt(page.total)];
-}
-
-function rowsAnswer(page: OperatorPage): Argument[] {
-	switch (page.category) {
-		case "stewardships":
-			return page.rows.map((row) => [
-				row.name,
-				row.label,
-				row.visibility,
-				row.version,
-				row.steward,
-				row.manager,
-				row.bridged,
-				BigInt(row.members),
-			]);
-		case "links":
-			return page.rows.map((row) => [row.name, row.label, row.visibility, row.version]);
-		case "registrations":
-			return page.rows.map((row) => [row.nick, row.sessionId, row.you]);
-		case "sessions":
-			return page.rows.map((row) => [row.id, row.transport, row.nick, row.you]);
-		case "rooms":
-			return page.rows.map((row) => [
-				row.id,
-				row.kind,
-				row.name,
-				row.origin,
-				row.proof,
-				row.retainedCapabilities == null ? null : BigInt(row.retainedCapabilities),
-				row.members.map((member) => [member.nick, member.sessionId, member.state]),
-				row.membersMore,
-			]);
-		case "references":
-			return page.rows.map((row) => [row.id, row.kind, row.owner, row.room, row.member, row.detail, row.you]);
-		case "trouble":
-			return page.rows.map((row) => [row.source, row.reason, BigInt(row.count)]);
-	}
 }
 
 function parseOperatorRoom(raw: unknown): OperatorRoomRow | null {

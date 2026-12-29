@@ -200,8 +200,8 @@ async fn dormant() {
 	)
 	.await;
 	assert_eq!(room.kind().unwrap(), MembershipKind::Observer);
-	room.stewardship().take_manager(&manager).await.unwrap();
-	room.stewardship().set_policy(RoomPolicy::Open, "Quiet").await.unwrap();
+	let manager = Manager::take(&client, room.reference(), &manager).await.unwrap();
+	manager.set_policy(RoomPolicy::Open, "Quiet").await.unwrap();
 	assert!(directory.enter_publication(&publication).await.is_err());
 	let successor = named(&directory, "Quiet").await.remove(0);
 	assert_ne!(successor.id, entry.id);
@@ -209,10 +209,7 @@ async fn dormant() {
 		successor.offers,
 		rooms_application::fields::Nullable::Value(MembershipKind::Participant)
 	);
-	room.stewardship()
-		.set_policy(RoomPolicy::Private, "Quiet")
-		.await
-		.unwrap();
+	manager.set_policy(RoomPolicy::Private, "Quiet").await.unwrap();
 	assert!(named(&directory, "Quiet").await.is_empty());
 	assert!(
 		directory

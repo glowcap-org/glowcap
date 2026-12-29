@@ -13,6 +13,7 @@ import { sendsAgain } from "../session/managed/send_again.ts";
 import {
 	messageCopyText,
 	messageDiscard,
+	messageEdit,
 	messageEdited,
 	messageMayRepeat,
 	messageMention,
@@ -22,6 +23,7 @@ import {
 	messageNotSent,
 	messageSending,
 	messageSendingLong,
+	messageWithdraw,
 	messageWithdrawn,
 } from "../../../lib/text/conversation.ts";
 import { type BridgeFacts, type ChatItem, discardable, holdsUnsent, isUnsent } from "../conversation.ts";
@@ -145,7 +147,7 @@ function LineMenu(
 									onEdit(item);
 								}}
 							>
-								Edit
+								{messageEdit}
 							</MenuRow>
 						)}
 						{held && (
@@ -157,14 +159,7 @@ function LineMenu(
 									onWithdraw(item.id);
 								}}
 							>
-								{
-									/* What it does, which is not deleting. The line keeps its
-								    place and says what became of it, the comment on that
-								    place says why, so a control promising removal promised
-								    something the room does not do, and the reader met the
-								    other word a moment later in "Message withdrawn". */
-								}
-								Withdraw
+								{messageWithdraw}
 							</MenuRow>
 						)}
 						{unsent && (

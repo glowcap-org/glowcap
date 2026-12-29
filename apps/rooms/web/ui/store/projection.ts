@@ -24,14 +24,8 @@ import type { ArchiveShareView, ArchiveTargetView } from "../archive_model.ts";
 import type { AttachmentView, Conv, Invitation, Item, Standing, Unread } from "../conversation.ts";
 import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
 import type { DirId, DirView } from "../directory.ts";
-import type {
-	IrcGatewayState,
-	OpsHeld,
-	PeeringState,
-	RoomsOperatorState,
-	TracePublishState,
-	TroubleRow,
-} from "../ops/capabilities.ts";
+import type { OpsHeld, PeeringState, RoomsOperatorState, TracePublishState, TroubleRow } from "../ops/capabilities.ts";
+import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { ToastNotice } from "../toast.ts";
@@ -268,7 +262,7 @@ export interface State {
 	/** The bridged channels the IRC gateway last listed, or null while this
 	 * tab holds no gateway capability. Same split as its siblings: Rust
 	 * holds the reference, this is only what to draw. */
-	irc: IrcGatewayState | null;
+	irc: BridgeGateway | null;
 	/** Room stewardships reported by the held Rooms operator capability. */
 	operator: RoomsOperatorState | null;
 	/** The deployment review or request in hand, and the Operator link it was

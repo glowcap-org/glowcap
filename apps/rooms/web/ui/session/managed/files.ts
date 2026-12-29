@@ -3,8 +3,6 @@
 import type { RoomsManagedFile } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { AttachedSessionFiles, type FileDescription, type FileSources } from "../attached_files.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import type { ArchiveSource } from "./history.ts";
-import type { ArchiveLine } from "../../../../lib/archive/record.ts";
 
 export interface PresentedFile extends FileDescription {
 	open(progress: (got: number) => void, signal: AbortSignal): ReturnType<RoomsManagedFile["open"]>;
@@ -28,11 +26,10 @@ export function presentFile(file: RoomsManagedFile): PresentedFile {
 		throw error;
 	}
 }
-export function presentationFiles(projection: PageProjection, archive: () => ArchiveSource | null) {
+export function presentationFiles(projection: PageProjection) {
 	const source: FileSources<PresentedFile> = {
 		fetchAttachment: (file, progress, signal) => file.open(progress, signal),
 		releaseAttachment: (file) => file.release(),
-		archiveSource: (record: ArchiveLine, index) => archive()?.file(record, index) ?? null,
 	};
 	return new AttachedSessionFiles(source, projection);
 }

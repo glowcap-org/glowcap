@@ -34,7 +34,6 @@ export { type OperatorCategory, type OperatorReferenceKind, type OperatorResetSc
 export {
 	type OperatorLinkRow,
 	type OperatorPage,
-	operatorPageAnswer,
 	type OperatorReferenceRow,
 	type OperatorRegistrationRow,
 	type OperatorRoomKind,

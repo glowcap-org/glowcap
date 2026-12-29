@@ -1,9 +1,9 @@
-use super::{issuer::Issuer, share::Work, *};
+use super::{share::Work, *};
 use crate::archive::{
 	BlobAccess,
 	ingestion::{self, Queue, Reads},
 };
-use glowcap::{Argument, Host, Locator};
+use glowcap::Argument;
 use rooms_application::archive::{
 	MAX_READ, MAX_RECORDS,
 	index::Scan,
@@ -53,7 +53,6 @@ pub struct Worker<B, P: Platform> {
 	targets: Targets<P>,
 	erase_source_required: Option<rooms_application::text::DocumentText>,
 	standings: rooms_application::archive::recording::Standings,
-	issuer: Option<Issuer>,
 	captures: JoinSet<Result<Vec<capture::Captured>, Error>>,
 	capturing: HashMap<Id, Capturing<P>>,
 }
@@ -90,22 +89,13 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			targets: Targets::new(state.platform.clone(), runtime),
 			erase_source_required: None,
 			standings: Default::default(),
-			issuer: None,
 			captures: JoinSet::new(),
 			capturing: HashMap::new(),
 		}
 	}
-	pub fn with_issuer(mut self, host: Host, locator: Locator, entropy: [u8; Host::DURABLE_ENTROPY_BYTES]) -> Self {
-		self.issuer = Some(Issuer::new(host, locator, entropy));
-		self
-	}
 	pub async fn run(mut self) -> Report {
 		let mut stop = self.state.stop.subscribe();
 		let mut report = Report::default();
-		if let Err(error) = self.restore_issued().await {
-			report.refused += 1;
-			report.restore_failure = Some(error.to_string());
-		}
 		loop {
 			if *stop.borrow() {
 				self.requests.close();
@@ -135,11 +125,8 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 					let result = self.shared_reader(&request).await.map(Argument::Reference);
 					resolve(&mut request.reply, result, &mut report);
 				}
-				Command::SharedRead(work, reader, offset, maximum, mut reply) => {
-					let result = self
-						.shared_read(&work, &reader, offset, maximum)
-						.await
-						.map(Argument::Bytes);
+				Command::SharedRead(reader, offset, maximum, mut reply) => {
+					let result = self.shared_read(&reader, offset, maximum).await.map(Argument::Bytes);
 					resolve(&mut reply, result, &mut report);
 				}
 				Command::BlobReader(digest, answer) => {
@@ -299,15 +286,11 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			self.captured(landed, &mut report).await;
 		}
 		report.cleanup_failures += self.targets.collect(true).await;
-		if let Some(issuer) = &mut self.issuer {
-			report.cleanup_failures += issuer.close();
-		}
 		self.finished.send_replace(Some(report.clone()));
 		report
 	}
 
 	async fn shared_page(&mut self, work: &Work<P>, filter: &Filter, after: u64, limit: usize) -> Result<Page, Error> {
-		work.check()?;
 		let page = match &work.source {
 			Keeper::Local(_) => {
 				self.local_ready().await?;
@@ -315,7 +298,6 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			}
 			Keeper::Peer(peer) => peer.page(filter, after, limit).await?,
 		};
-		work.check()?;
 		page.validate(filter, after, limit).map_err(invalid_page)?;
 		Ok(page)
 	}

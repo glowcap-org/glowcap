@@ -7,8 +7,8 @@ lands and the [roadmap row](../roadmap.md#what-starts-next) closes.
 ## What this is for
 
 Rooms today is a directory of flat rooms. A room link is broad, reusable
-authority. An invitation admits a fixed observer or participant. The member
-session has its own grant ledger, and archive shares have another. Nothing
+authority. An invitation admits a fixed observer or participant.
+Archive shares have their own grant ledger. Nothing
 can be narrowed after it is given, and a limited recipient reconnects through
 a link wider than what they were offered.
 
@@ -48,7 +48,7 @@ stronger path than the one you hold.
   of these is.
 - **Still running.** The mechanisms this plan replaces are live and tested:
   private room recovery keys, role generations, live invitations, nickname
-  vouchers, the archive share ledger, and the session's own grant policy.
+  vouchers, and the archive share ledger.
   Each is deleted in the step that replaces it. The list is under [where the
   code is](#where-the-code-is).
 - **Not needed from Loam.** Loam commits several managed changes to one
@@ -281,7 +281,7 @@ cannot select a stronger method.
 | Private room recovery keys in `application/src/directory/creation.rs`, `services/src/server/rooms.rs`, `services/src/server/authority/queue/` | Bounded creation receipts with exact ownership results. Delete recovery-by-name and broad link minting. |
 | Role generations in `services/src/server/authority.rs`, `services/src/server/document.rs`, `application/src/server/document.rs` | Shared endpoints and controls. Remove publication reconstruction and duplicate revocation ledgers. |
 | Live invitation in `application/src/server/invitation.rs`, `services/src/server/invitations.rs`, `glowcap/src/client/invitation.rs` | Four-mode offers and atomic claims. Delete fixed observer or participant and connection-only admission state. |
-| Rejoin in `runtime/src/session/managed/results/invitation.rs`, `application/src/session/checkpoint/` | Retain the exact accepted endpoint. No implicit room-link mint. |
+| Rejoin in `runtime/src/session/managed/results/invitation.rs` | Retain the exact accepted endpoint. No implicit room-link mint. |
 | Nickname voucher in `services/src/server/registration.rs`, `application/src/server/directory/registry.rs`, `glowcap/src/client/directory/registration/` | Keep one-use continuity and authenticated comparison (ADR-0045). Add grant and generation checks. Never persist a voucher in a checkpoint. |
 | Archive shares in `application/src/archive/shares/`, `runtime/src/archive/publications.rs` | Managed exact-scope publications. Archive records stay content. |
 | Operator state in `services/src/server/capabilities.rs`, `services/src/server/operations/` | Keep the separate operator front. Mediate attachment access with UseOperations. Never expose on a public root. |

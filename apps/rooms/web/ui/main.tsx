@@ -387,7 +387,7 @@ async function showEstablishedPage(
 		// A link that returns may return to a server with a new build.
 		if (reload != null) managed.onRelink(() => reload.check());
 	}
-	const files = presentationFiles(page.projection, () => history.source);
+	const files = presentationFiles(page.projection);
 	history.bindFiles(files);
 	const projection = new ManagedProjection(
 		page,

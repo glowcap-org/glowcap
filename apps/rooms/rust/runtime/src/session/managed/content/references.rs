@@ -112,7 +112,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"check-inbox" => inbox::references(input, &metadata)?,
 			"check-outgoing-line" => outgoing_line::references(input, &metadata)?,
 			"accept-direct-introduction" | "adopt-direct-route" => introduction::references(input, &metadata)?,
-			"import" | "import-bundle" | "acquire-workspace" => acquisition::references(input, &metadata)?,
+			"import" | "acquire-workspace" => acquisition::references(input, &metadata)?,
 			"effect-status"
 			| super::receipts::SETTLEMENT_STATUS
 			| "effect-result"

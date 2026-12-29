@@ -48,7 +48,8 @@ import { ConvCard } from "../cards/ConvCard.tsx";
 import { ErrorDetail } from "../panes/ErrorDetail.tsx";
 import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../Toast.tsx";
-import type { AdministeredBridge, IrcGatewayState } from "../ops/capabilities.ts";
+import type { AdministeredBridge } from "../ops/capabilities.ts";
+import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import { dirMarkIn, type LiveRooms } from "../directory.ts";
 import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
@@ -83,7 +84,7 @@ const OpsMain = arriving(loadOpsPage, (module) => module.OpsMain);
 /** The bridge lease this room is, when the reader holds the gateway that owns
  * it: what the room's moderation surface needs to retire it. */
 function administeredBridgeFor(
-	gateway: IrcGatewayState | null,
+	gateway: BridgeGateway | null,
 	publicationId: string | undefined,
 ): AdministeredBridge | null {
 	// An empty publication id is "no room yet" on a lease, not an identity, so it

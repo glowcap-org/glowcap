@@ -38,7 +38,6 @@ export function lossyOperations(
 		reads: new ManagedReads(),
 		current,
 		candidateBeforeSending: () => Promise.reject(new LocalRefusal("not-sent")),
-		completeOperation: unread("completeOperation"),
 		readBeforeSending: () => Promise.reject(new LocalRefusal("not-sent")),
 		request: () => Promise.reject(new LocalRefusal("not-sent")),
 		requestNow,

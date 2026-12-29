@@ -21,9 +21,7 @@ pub mod manager;
 pub mod posted_line;
 mod retained;
 pub mod room;
-pub mod session;
 pub mod sources;
-pub mod stewardship;
 pub mod workspace;
 
 /// Ending a deadline drops the pending observation. The binding retains and

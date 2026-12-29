@@ -2,8 +2,8 @@
 //! Configuration replacements retain a whole-intent fence. These are scalar views.
 //! Actual admission and retained authority remain in the managed owner.
 use crate::session::{
-	checkpoint::commands::Command,
 	command::{Effect, Route},
+	commands::Command,
 };
 use alloc::string::String;
 use serde::Deserialize;
@@ -187,7 +187,7 @@ pub fn unchanged(name: &str, args: &[String], before: &Value, after: &Value) -> 
 				.into_iter()
 				.all(|intent| intent["operators"].as_array().is_some_and(|rows| rows.contains(&key)))
 		}
-		Route::Checkpoint(StartDirect) => {
+		Route::Workspace(StartDirect) => {
 			let Some(id) = args.first() else { return false };
 			let (Some(original), Some(current)) = (row(before, "directories", id), row(after, "directories", id))
 			else {
@@ -195,25 +195,25 @@ pub fn unchanged(name: &str, args: &[String], before: &Value, after: &Value) -> 
 			};
 			same_directory_contact(original, current)
 		}
-		Route::Checkpoint(Select) => same_conversation_identity(before, after, args.first()),
-		Route::Checkpoint(SetDraft) => same_draft(before, after, args.first(), args.get(2)),
+		Route::Workspace(Select) => same_conversation_identity(before, after, args.first()),
+		Route::Workspace(SetDraft) => same_draft(before, after, args.first(), args.get(2)),
 		// These gestures write a workspace setting, without selecting a room or
 		// directory capability. Supervision cannot change that choice. Retention
 		// also fences the erasure that must finish before another choice is made.
-		Route::Checkpoint(ChooseHistoryRetention) => {
+		Route::Workspace(ChooseHistoryRetention) => {
 			before["keepHistory"].is_boolean()
 				&& before["keepHistory"] == after["keepHistory"]
 				&& before["historyErasure"] == after["historyErasure"]
 		}
-		Route::Checkpoint(SetStanding) => before["standing"].is_string() && before["standing"] == after["standing"],
-		Route::Checkpoint(ChooseConnection) => {
+		Route::Workspace(SetStanding) => before["standing"].is_string() && before["standing"] == after["standing"],
+		Route::Workspace(ChooseConnection) => {
 			before["connection"].is_string() && before["connection"] == after["connection"]
 		}
-		Route::Checkpoint(ChooseHomeDirectory) => homes(before).is_some() && homes(before) == homes(after),
-		Route::Checkpoint(SetIgnoredNames | SetIgnoredName) => {
+		Route::Workspace(ChooseHomeDirectory) => homes(before).is_some() && homes(before) == homes(after),
+		Route::Workspace(SetIgnoredNames | SetIgnoredName) => {
 			before["ignored"].is_array() && before["ignored"] == after["ignored"]
 		}
-		Route::Checkpoint(
+		Route::Workspace(
 			CloseDirect | LeaveConversation | SetRoomProfile | DeclareBot | SetRoomAudience | SetRoomStanding
 			| DropRoomModerator | DropRoomManager | SubmitRoomBridgeForm,
 		)
@@ -230,23 +230,23 @@ pub fn unchanged(name: &str, args: &[String], before: &Value, after: &Value) -> 
 			| Effect::WithdrawLine
 			| Effect::RevokeManagedRoomAuthority,
 		)
-		| Route::Result(crate::session::checkpoint::commands::results::Command::EnsureRoomLink) => {
+		| Route::Result(crate::session::commands::results::Command::EnsureRoomLink) => {
 			same_conversation(before, after, args.first())
 		}
 		Route::Effect(Effect::IssueRoomModerator | Effect::UnregisterManagedRoom | Effect::SetManagedRoomPolicy) => {
 			same_room_manager(before, after, args.first())
 		}
-		Route::Checkpoint(JoinRoom) => same_row(before, after, "conversations", args.first()),
-		Route::Checkpoint(JoinDirectory | SetDirectoryNick | ChooseDirectoryNickname | SetDirectoryStanding)
+		Route::Workspace(JoinRoom) => same_row(before, after, "conversations", args.first()),
+		Route::Workspace(JoinDirectory | SetDirectoryNick | ChooseDirectoryNickname | SetDirectoryStanding)
 		| Route::Effect(Effect::EnterRoom)
-		| Route::Result(crate::session::checkpoint::commands::results::Command::OpenManagedRoom) => {
+		| Route::Result(crate::session::commands::results::Command::OpenManagedRoom) => {
 			same_row_except(before, after, "directories", args.first(), &DIRECTORY_SUPERVISED)
 		}
-		Route::Checkpoint(AcceptInvitation | DismissInvitation) => same_row(before, after, "invitations", args.first()),
+		Route::Workspace(AcceptInvitation | DismissInvitation) => same_row(before, after, "invitations", args.first()),
 		Route::Effect(Effect::OfferRoom) => {
 			same_room_entrance(before, after, args.first()) && same_conversation(before, after, args.get(1))
 		}
-		Route::Checkpoint(SetEffectiveStanding) => {
+		Route::Workspace(SetEffectiveStanding) => {
 			let Some(id) = args.first() else { return false };
 			let Some(original) = row(before, "conversations", id) else {
 				return false;

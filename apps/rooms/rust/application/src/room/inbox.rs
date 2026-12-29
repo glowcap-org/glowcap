@@ -4,10 +4,10 @@ use super::{
 	ArgumentView,
 	attachment::{self, Attachment, AttachmentArgument},
 	author::Author,
+	authority::Kind,
 	line::MAX_LINE_BYTES,
 	message::LineMarker,
 	policy::RoomPolicy,
-	stewardship::Kind,
 };
 use alloc::string::String;
 pub mod metadata;

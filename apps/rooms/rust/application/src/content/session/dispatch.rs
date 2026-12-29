@@ -4,8 +4,8 @@ use super::{custody, workspace};
 use crate::{
 	room::{ArgumentView, TextEncoder, authority, carries::Carried, policy::RoomPolicy, post, tail},
 	session::{
-		checkpoint::commands::{Command, results},
 		command::{Effect, Request, Route},
+		commands::{Command, results},
 		effect::{Argument, Encoder, Mutation, Reply},
 		operator,
 	},
@@ -96,7 +96,7 @@ impl Dispatch {
 				)
 			}
 			(
-				Route::Checkpoint(Command::JoinDirectory | Command::SetDirectoryNick),
+				Route::Workspace(Command::JoinDirectory | Command::SetDirectoryNick),
 				[directory, nick, locator, allocation, callback],
 			) if crate::room::inbox::valid_nick(nick)
 				&& !locator.is_empty()
@@ -114,7 +114,7 @@ impl Dispatch {
 					},
 				)
 			}
-			(Route::Checkpoint(Command::StartDirect), [directory, peer, registration, opening])
+			(Route::Workspace(Command::StartDirect), [directory, peer, registration, opening])
 				if crate::room::inbox::valid_nick(peer)
 					&& crate::directory::registration::Id::parse(registration).is_ok()
 					&& crate::directory::introduction::valid_opening(opening) =>
@@ -128,7 +128,7 @@ impl Dispatch {
 					},
 				)
 			}
-			(Route::Checkpoint(Command::AcceptInvitation), [id, receipt])
+			(Route::Workspace(Command::AcceptInvitation), [id, receipt])
 				if receipt.len() == 32
 					&& receipt
 						.bytes()
@@ -168,7 +168,7 @@ impl Dispatch {
 					acknowledgment(crate::directory::registration::OFFER_INBOX, Vec::new()),
 				)
 			}
-			(Route::Checkpoint(Command::PublishPeeredRoom), [_directory, name, room, publisher])
+			(Route::Workspace(Command::PublishPeeredRoom), [_directory, name, room, publisher])
 				if crate::fields::Text::<32, true>::accepts_utf16(name.encode_utf16()) =>
 			{
 				argument = Some(ArgumentTarget::Room(serde_json::from_str(room).map_err(|_| Refusal)?));
@@ -184,7 +184,7 @@ impl Dispatch {
 					},
 				)
 			}
-			(Route::Checkpoint(Command::RevokePeeredRoom), [publication, expected]) => (
+			(Route::Workspace(Command::RevokePeeredRoom), [publication, expected]) => (
 				Selection::Publication(
 					publication.clone(),
 					serde_json::from_str(expected).map_err(|_| Refusal)?,
@@ -210,7 +210,7 @@ impl Dispatch {
 					},
 				)
 			}
-			(Route::Checkpoint(Command::JoinRoom), [room, nick, callback]) if crate::room::inbox::valid_nick(nick) => {
+			(Route::Workspace(Command::JoinRoom), [room, nick, callback]) if crate::room::inbox::valid_nick(nick) => {
 				argument = Some(ArgumentTarget::Inbox(
 					serde_json::from_str(callback).map_err(|_| Refusal)?,
 				));

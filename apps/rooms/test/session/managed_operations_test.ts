@@ -132,7 +132,7 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		navigation: fakeHandle<ManagedNavigation>({}),
 		drafts: fakeHandle<ManagedDrafts>({ retireAbsent: () => false }),
 	});
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
 	const apply = () => {
 		current.revision = String(Number(current.revision) + 1);
@@ -177,7 +177,6 @@ function readingOperations(
 		current,
 		candidateBeforeSending: unread("candidateBeforeSending"),
 		...ownerEntry({ current }),
-		completeOperation: unread("completeOperation"),
 		readBeforeSending: unread("readBeforeSending"),
 		subscribe: unread("subscribe"),
 		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
@@ -481,7 +480,7 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 			oneLink({}),
 		),
 	});
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	try {
 		new ManagedProjection(page, session, files, () => {}, () => {}).apply();
 		const operations = managedOperations(page, session);

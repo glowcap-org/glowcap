@@ -137,9 +137,6 @@ export class ManagedHistory {
 		this.#session = session;
 		this.#report = report;
 	}
-	get source(): ArchiveSource | null {
-		return this.#source;
-	}
 	unavailable(key: string): void {
 		const current = this.#session.current;
 		if (this.#closed || current?.intent.archive !== key || !this.#session.permits("readArchive")) return;
@@ -339,7 +336,7 @@ export class ManagedHistory {
 						identity === conversationIdentity(selected) &&
 						convByPersistId(this.#page.projection, row.id)?.key === original.key;
 				};
-				projectAttachedHistoryRead(this.#page, original.key, { phase: "loading" }, this.#files);
+				projectAttachedHistoryRead(this.#page, original.key, { phase: "loading" });
 				try {
 					const filter = JSON.stringify({
 						source: null,
@@ -378,9 +375,11 @@ export class ManagedHistory {
 							records,
 							local: !peer || device != null,
 							peer,
+							held: this.#files == null ? null : {
+								files: this.#files,
+								source: (record, index) => (keepers.get(record) ?? source).file(record, index),
+							},
 						},
-						this.#files,
-						(record, index) => (keepers.get(record) ?? source).file(record, index),
 					);
 					this.#hydrated.set(row.id, identity);
 					verified = true;
@@ -393,7 +392,7 @@ export class ManagedHistory {
 					projectAttachedHistoryRead(this.#page, original.key, {
 						phase: "unavailable",
 						error: refusalText(error),
-					}, this.#files);
+					});
 					this.#target(snapshot, "unavailable", refusalText(error));
 					failures.push(error);
 				}

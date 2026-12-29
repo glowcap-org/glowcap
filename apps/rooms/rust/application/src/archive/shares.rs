@@ -5,7 +5,6 @@ pub mod protocol;
 use crate::{
 	documents::WriteFailure,
 	fields::{List, SafeInteger},
-	grants,
 	text::DocumentText,
 };
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
@@ -16,6 +15,33 @@ pub const FILE: &str = "shares.json";
 pub const MAX_DOCUMENT_BYTES: usize = 128 * 1024;
 pub const MAX_ACTIVE: usize = 32;
 pub const MAX_LIFETIME: usize = 256;
+pub const MAX_LABEL_UNITS: usize = 80;
+
+/// A share is named by one lowercase version-four UUID.
+pub(crate) fn validate_id(id: &str) -> Result<(), Error> {
+	let bytes = id.as_bytes();
+	let valid = bytes.len() == 36
+		&& bytes.iter().enumerate().all(|(i, b)| match i {
+			8 | 13 | 18 | 23 => *b == b'-',
+			14 => *b == b'4',
+			19 => matches!(b, b'8' | b'9' | b'a' | b'b'),
+			_ => b.is_ascii_digit() || matches!(b, b'a'..=b'f'),
+		});
+	if valid { Ok(()) } else { Err(Error::Invalid) }
+}
+pub(crate) fn validate_label(units: impl Iterator<Item = u16>) -> Result<(), Error> {
+	let mut count = 0;
+	let mut whitespace = true;
+	for unit in units {
+		count += 1;
+		if count > MAX_LABEL_UNITS {
+			return Err(Error::Invalid);
+		}
+		whitespace &= char::from_u32(u32::from(unit)).is_some_and(crate::text::js_whitespace);
+	}
+	if whitespace { Err(Error::Invalid) } else { Ok(()) }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Share {
@@ -36,8 +62,8 @@ impl Share {
 		Ok(share)
 	}
 	pub fn validate(&self) -> Result<(), Error> {
-		grants::validate_id(&self.id).map_err(|_| Error::Invalid)?;
-		grants::validate_label(self.label.utf16()).map_err(|_| Error::Invalid)?;
+		validate_id(&self.id)?;
+		validate_label(self.label.utf16())?;
 		self.filter.validate().map_err(|_| Error::Invalid)
 	}
 	pub fn id(&self) -> &str {

@@ -84,10 +84,8 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 	);
 	const controller = useRoomsController();
 	const shared = controller.kind === "attached" ? controller : null;
-	// Opening a saved room may have to reach it first, and until it does this
-	// button was the one control here that said nothing at all: the press
-	// landed, the wait was silent, and a reader with a slow directory had no
-	// reason not to press it again. The refusal already had somewhere to go.
+	// Opening a saved room may have to reach it first, so its button says it is
+	// waiting.
 	const openingRef = useRef<string | null>(null);
 	const mounted = useRef(true);
 	useEffect(() => {
@@ -151,12 +149,6 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 							<li className="entry" key={room.key}>
 								<div className="entry-head" data-one-line>
 									<span className="entry-name">{room.id}</span>
-									{
-										/* Which authority this row is about. The name alone said a
-										    room was in here without saying what was held in it, and
-										    these three are not the same thing to hold: one gets
-										    somebody in, one moderates, one is the room itself. */
-									}
 									{room.linkToken != null && (
 										<span className="tag" data-tone="quiet">{holdingsEntryLink}</span>
 									)}

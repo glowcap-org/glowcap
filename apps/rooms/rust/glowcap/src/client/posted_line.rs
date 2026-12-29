@@ -131,28 +131,3 @@ impl<D> PostedLine<D> {
 		Ok(Self::from_reply(client, reply))
 	}
 }
-
-impl<D: Deadline + super::Tasks + Clone + 'static> PostedLine<D> {
-	/// Direct lines accept new files inline, under fresh one-pass grants.
-	pub async fn refile_files(
-		&self,
-		caption: &str,
-		keep: &[u32],
-		owner: &super::sources::Sources<D>,
-		files: Vec<super::sources::Source>,
-	) -> Result<(), Error> {
-		let mut leading = Vec::with_capacity(1 + keep.len());
-		leading.push(Argument::String(caption.into()));
-		leading.extend(keep.iter().map(|&index| Argument::Integer(index.into())));
-		owner
-			.send(
-				&self.client,
-				&self.reference,
-				rooms_application::protocol_data::REFILE,
-				leading,
-				files,
-			)
-			.await?;
-		Ok(())
-	}
-}

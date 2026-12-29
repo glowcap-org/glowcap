@@ -95,7 +95,7 @@ export function managedArchiveReading(
 		if (shares == null) return;
 		const selected = shares.find((row) => row.id === id);
 		if (selected == null) return;
-		if (identity != null && offerIdentity(selected) !== identity) {
+		if (offerIdentity(selected) !== identity) {
 			throw new LocalRefusal("history-offer-changed");
 		}
 		snapshot.intent.archiveShares = shares.filter((row) => row.id !== id);
@@ -147,8 +147,7 @@ export function managedArchiveReading(
 				receiving.key,
 				records,
 				selected.from,
-				files,
-				(record, index) => selectedSource.file(record, index),
+				{ files, source: (record, index) => selectedSource.file(record, index) },
 			);
 			await drop(id, identity);
 			return "";

@@ -16,6 +16,9 @@ use alloc::{
 };
 use serde::{Deserialize, Serialize};
 
+/// The most text one submission carries across the presentation boundary.
+pub const MAX_SUBMISSION_UNITS: usize = 512 * 1024;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Submission {

@@ -1,6 +1,6 @@
 //! Cryptographic entropy and bounded workspace identifiers.
 use crate::Error;
-use rooms_application::session::checkpoint::reconciliation::Id;
+use rooms_application::session::state::RowId;
 
 #[derive(Clone, Copy, Debug)]
 pub struct EntropyUnavailable;
@@ -20,8 +20,8 @@ pub trait Entropy {
 /// Draw a fresh identifier without copying or cloning the entropy source. A
 /// platform with no entropy is a closed owner: nothing here can be retried
 /// until the platform changes.
-pub fn random_id(source: &mut dyn Entropy, prefix: &str) -> Result<Id, Error> {
-	if !Id::accepts_utf16(prefix.encode_utf16().chain(std::iter::repeat_n(u16::from(b'0'), 32))) {
+pub fn random_id(source: &mut dyn Entropy, prefix: &str) -> Result<RowId, Error> {
+	if !RowId::accepts_utf16(prefix.encode_utf16().chain(std::iter::repeat_n(u16::from(b'0'), 32))) {
 		return Err(Error::invalid("session identifier exceeds its field bound"));
 	}
 	let mut entropy = [0; 16];
@@ -34,5 +34,5 @@ pub fn random_id(source: &mut dyn Entropy, prefix: &str) -> Result<Id, Error> {
 	for byte in entropy {
 		let _ = write!(&mut id, "{byte:02x}");
 	}
-	Id::new(id.into()).ok_or_else(|| Error::invalid("session identifier exceeds its field bound"))
+	RowId::new(id.into()).ok_or_else(|| Error::invalid("session identifier exceeds its field bound"))
 }

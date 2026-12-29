@@ -80,9 +80,6 @@ impl Answers {
 			},
 		)
 	}
-	pub(crate) fn heap_bytes(&self) -> usize {
-		self.retained_bytes()
-	}
 	pub fn is_empty(&self) -> bool {
 		self.0.is_empty()
 	}

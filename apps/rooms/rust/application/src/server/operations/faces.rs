@@ -6,7 +6,7 @@
 //! durable key.
 use crate::{
 	directory::creation::RecoveryKey,
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::{
 		links::Authority,
 		rooms::{RoomFace, RoomKey, Rooms},

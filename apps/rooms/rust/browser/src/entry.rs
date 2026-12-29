@@ -25,7 +25,7 @@ pub fn direct_reach(
 	let invalid = || JsValue::from(js_sys::Error::new("Invalid direct reach"));
 	let rows = scalar(&rows, custody::MAX_AUTHORITY_BYTES).map_err(|_| invalid())?;
 	let rows: Vec<Option<Row>> = serde_json::from_str(&rows).map_err(|_| invalid())?;
-	if rows.len() > rooms_application::session::checkpoint::MAX_CONVERSATIONS {
+	if rows.len() > rooms_application::content::session::workspace::MAX_CONVERSATIONS {
 		return Err(invalid());
 	}
 	let (Some(directory), Some(registration)) = (address_text(directory), address_text(registration)) else {
@@ -132,5 +132,5 @@ fn inspect(
 
 #[wasm_bindgen(js_name = workspaceConversationLimit)]
 pub fn workspace_conversation_limit() -> usize {
-	rooms_application::session::checkpoint::MAX_CONVERSATIONS
+	rooms_application::content::session::workspace::MAX_CONVERSATIONS
 }

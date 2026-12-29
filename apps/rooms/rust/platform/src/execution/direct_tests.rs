@@ -159,16 +159,32 @@ async fn scenario() {
 		})
 		.unwrap();
 	direct.typing(true).unwrap();
-	direct.hand_room("Room one", &authority).await.unwrap();
-	direct.offer_room("Room two", "room-link").await.unwrap();
-	direct
-		.hand_archive("Directory one", ShareKind::Standing, None, &authority)
-		.await
-		.unwrap();
-	direct
-		.offer_archive("Directory two", ShareKind::Direct, Some("peer"), "archive-link")
-		.await
-		.unwrap();
+	let offers: [(&str, Vec<Argument>); 4] = [
+		("handRoom", vec!["Room one".into(), authority.clone().into()]),
+		("offerRoom", vec!["Room two".into(), "room-link".into()]),
+		(
+			"handArchive",
+			vec![
+				"Directory one".into(),
+				ShareKind::Standing.wire().into(),
+				Argument::Void,
+				authority.clone().into(),
+			],
+		),
+		(
+			"offerArchive",
+			vec![
+				"Directory two".into(),
+				ShareKind::Direct.wire().into(),
+				"peer".into(),
+				"archive-link".into(),
+			],
+		),
+	];
+	for (verb, args) in &offers {
+		client.session().send(&target, *verb, args).await.unwrap();
+	}
+	drop(offers);
 	handed.recv().await.unwrap();
 	handed.recv().await.unwrap();
 	// The receiver's returned placeholder cannot acknowledge a deferred effect.

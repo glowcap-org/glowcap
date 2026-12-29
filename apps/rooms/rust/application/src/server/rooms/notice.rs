@@ -3,10 +3,10 @@
 use crate::{
 	directory::Event,
 	room::{
+		authority::Kind,
 		carries::Carries,
 		message::{ChangeKind, LineId},
 		policy::RoomPolicy,
-		stewardship::Kind,
 	},
 	server::{
 		Release,

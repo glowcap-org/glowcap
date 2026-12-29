@@ -381,7 +381,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
  * `introduce(nick, registrationId, opening)` returns the inbox that registration offered for
  * this caller and opening (see
  * `offerInbox`) as a `desc:handoff-give`: the caller redeems by dialing the
- * member *directly*. The answer waits for that inbox, up to `INTRODUCTION_WAIT_MS`. A
+ * member *directly*. The answer waits for that inbox for a bounded time. A
  * caller that has not registered cannot be introduced at all: the directory reads
  * the asker's name off its registration, never from the message.
  *
@@ -626,7 +626,7 @@ export { MEMBER_REGISTRATION } from "./protocol_data.ts";
  * reciprocal route before any user message is sent.
  * Offering an inbox resolves the original introduction answer without another
  * call or a readiness notice. If the inbox does not arrive within
- * `INTRODUCTION_WAIT_MS`, the directory refuses with `introduction-timed-out`.
+ * the directory's wait, the directory refuses with `introduction-timed-out`.
  *
  * Fresh openings use distinct identities. Introduction transfers the offer out
  * of directory storage. A retired callback cannot be inherited by a later

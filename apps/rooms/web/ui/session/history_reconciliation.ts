@@ -17,34 +17,40 @@ import {
 import { fetchesOnArrival } from "../media.ts";
 import { type Item, silencedFrom } from "../conversation.ts";
 import type { RoomsPageContext } from "../page.ts";
-import type { AttachedSessionFiles, FileDescription, HeldFile } from "./attached_files.ts";
+import type { ArchivedFiles } from "./attached_files.ts";
+import {
+	keeperDevice,
+	keeperPeer,
+	keeperPeerAndDevice,
+	keeperPeerAndSession,
+	keeperSession,
+} from "../../../lib/text/attached.ts";
 
 /** Apply the archive's current rows and report whether any remain visible. */
 export function reconcileAttachedHistory(
 	page: RoomsPageContext,
 	key: string,
 	records: readonly ArchiveRecord[],
-	files: Pick<AttachedSessionFiles<FileDescription>, "holdArchived" | "adoptArchived" | "release" | "open"> | null,
+	held: ArchivedFiles | null,
 	custody?: { readonly local: boolean; readonly peer: boolean },
-	source?: (record: ArchiveLine, index: number) => HeldFile | null,
 ): boolean {
 	const history = store.historyOf(page.projection, key);
 	const materialize = (record: ArchiveLine) => ({
 		...archivedLine(record),
 		mine: record.mine,
-		attachments: files == null
+		attachments: held == null
 			? archivedAttachmentViews(record.attachments).map((attachment) =>
 				store.attachmentView(page.projection, attachment)
 			)
-			: record.attachments.map((_attachment, index) => files.holdArchived(record, index, source)),
+			: record.attachments.map((_attachment, index) => held.files.holdArchived(record, index, held.source)),
 	});
 	const openLine = (line: ReturnType<typeof materialize>) => {
-		if (files == null) return;
+		if (held == null) return;
 		for (const attachment of line.attachments) {
 			if (
 				attachment.lost !== true &&
 				fetchesOnArrival(attachment, silencedFrom(line.from, line.mine, page.projection.get().ignored))
-			) files.open(key, attachment.id);
+			) held.files.open(key, attachment.id);
 		}
 	};
 	const lines: ReturnType<typeof materialize>[] = [];
@@ -55,7 +61,7 @@ export function reconcileAttachedHistory(
 		const current = store.lineByCoordinate(history, record);
 		if (record.state === "withdrawn") {
 			if (current != null && current.withdrawn !== true) {
-				files?.release(current.attachments ?? []);
+				held?.files.release(current.attachments ?? []);
 				revisions.set(current.id, archivedWithdrawal(record));
 			} else if (current != null && current.at !== record.at) {
 				revisions.set(current.id, { at: record.at });
@@ -71,7 +77,9 @@ export function reconcileAttachedHistory(
 		const adoptedDigests = exactAttachments ? null : adoptableArchiveDigests(current, record);
 		if (adoptedDigests != null) {
 			for (const [index, attachment] of (current.attachments ?? []).entries()) {
-				if (adoptedDigests.has(attachment.id)) files?.adoptArchived(key, attachment.id, record, index, source);
+				if (adoptedDigests.has(attachment.id)) {
+					held?.files.adoptArchived(key, attachment.id, record, index, held.source);
+				}
 			}
 			store.updateAttachments(page.projection, key, adoptedDigests);
 		}
@@ -80,7 +88,7 @@ export function reconcileAttachedHistory(
 			!attachmentsChanged && current.mine === record.mine && archivedWordsMatch(current, record)
 		) continue;
 		const line = attachmentsChanged ? materialize(record) : null;
-		if (attachmentsChanged) files?.release(current.attachments ?? []);
+		if (attachmentsChanged) held?.files.release(current.attachments ?? []);
 		revisions.set(current.id, {
 			...archivedWords(record),
 			mine: record.mine,
@@ -106,23 +114,14 @@ export function reconcileAttachedHistory(
 
 type HistoryRead =
 	| { phase: "loading" }
-	| { phase: "ready"; records: ArchiveRecord[]; local: boolean; peer: boolean }
+	| { phase: "ready"; records: ArchiveRecord[]; local: boolean; peer: boolean; held: ArchivedFiles | null }
 	| { phase: "unavailable"; error: string };
-import {
-	keeperDevice,
-	keeperPeer,
-	keeperPeerAndDevice,
-	keeperPeerAndSession,
-	keeperSession,
-} from "../../../lib/text/attached.ts";
 
 /** Render Rust-owned history read progress. Scheduling and freshness stay there. */
 export function projectAttachedHistoryRead(
 	page: RoomsPageContext,
 	key: string,
 	result: HistoryRead,
-	files: Pick<AttachedSessionFiles<FileDescription>, "holdArchived" | "adoptArchived" | "release" | "open"> | null,
-	source?: (record: ArchiveLine, index: number) => HeldFile | null,
 ): void {
 	const room = store.getConv(page.projection, key);
 	if (result.phase === "loading") {
@@ -130,10 +129,10 @@ export function projectAttachedHistoryRead(
 			store.setEarlierHistory(page.projection, key, "loading");
 		}
 	} else if (result.phase === "ready") {
-		const retained = reconcileAttachedHistory(page, key, result.records, files, {
+		const retained = reconcileAttachedHistory(page, key, result.records, result.held, {
 			local: result.local,
 			peer: result.peer,
-		}, source);
+		});
 		if (room?.type === "room") {
 			store.setEarlierHistory(page.projection, key, retained ? "shown" : "empty");
 		}

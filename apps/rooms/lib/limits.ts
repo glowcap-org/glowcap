@@ -9,7 +9,7 @@
 // an inbox by a member, and a line is measured by the composer that warns and
 // the room that refuses. Written in each place, they would be one rule with
 // several authorities. A cap whose subject has an owning module keeps its rule
-// there. An attachment's is in `attachment.ts` beside the record it describes.
+// there.
 
 import { WEBRTC_MAX_SIGNAL_BYTES } from "@glowcap/abi";
 import { utf8ByteLengthUpTo } from "@glowcap/runtime/text";
@@ -24,9 +24,6 @@ export const MAX_ROOM = APPLICATION_DATA.MAX_ROOM;
  * human name and admission policy. Sixteen is the size of a swissnum. This is
  * opaque application identity, never a directory lookup key. */
 export const ROOM_ID_BYTES = APPLICATION_DATA.ROOM_ID_BYTES;
-/** The longest durable room identifier a server keeps: an unmanaged room's
- * public name, or a managed room's opaque id, whichever is longer. */
-export const MAX_DURABLE_ROOM = APPLICATION_DATA.MAX_DURABLE_ROOM;
 
 /** Whether a durable room identifier is in the opaque managed-room namespace.
  * Length decides it: public names are at least one character shorter, so a
@@ -244,30 +241,14 @@ export const MAX_SEAT_SAID = APPLICATION_DATA.MAX_SEAT_SAID;
 export const MAX_ROOM_FEATURES = APPLICATION_DATA.MAX_ROOM_FEATURES;
 export const MAX_ROOM_FEATURE = APPLICATION_DATA.MAX_ROOM_FEATURE;
 
-/** How many name vouchers one registration may have outstanding, and how many
- * bytes each carries.
- *
- * A voucher is the single-use proof that a subscribe arriving on another
- * connection is the name's holder, created by the name capability `register`
- * answers with. It is sized like a gift id: unguessable bytes standing in for a
- * reference that cannot be recognized across sessions. The count is bounded per
- * registration so a holder cannot grow another process's memory by asking
- * forever. */
-export const MAX_NAME_VOUCHERS = APPLICATION_DATA.MAX_NAME_VOUCHERS;
-export const NAME_VOUCHER_BYTES = APPLICATION_DATA.NAME_VOUCHER_BYTES;
 /** Maximum online and disconnected names in one room's display roster.
  *
  * Explicit leaves remove names. Connection loss retains bounded offline rows
  * while the room remains occupied. At the display ceiling, offline rows give
  * way to live membership. Online rows are never evicted. */
 export const MAX_ROSTER_SEEN = APPLICATION_DATA.MAX_ROSTER_SEEN;
-/** Live memberships one room admits. The server enforces this before seating
- * a new member, and separately checks the actual UTF-8 roster line so long
- * Unicode names cannot turn a valid count into an oversized notification. */
-export const MAX_ROOM_MEMBERS = APPLICATION_DATA.MAX_ROOM_MEMBERS;
 /** Disconnected display names one occupied room keeps, oldest first. */
 export const MAX_ROOM_OFFLINE = APPLICATION_DATA.MAX_ROOM_OFFLINE;
-export const MAX_SESSION_DIRECTORY_ROWS = APPLICATION_DATA.MAX_SESSION_DIRECTORY_ROWS;
 export const MAX_DIRECTORY_DISCOVERY_ROWS = APPLICATION_DATA.MAX_DIRECTORY_DISCOVERY_ROWS;
 /** The most UTF-16 units a `listPublications` page cursor holds. */
 export const MAX_DIRECTORY_CURSOR = APPLICATION_DATA.MAX_DIRECTORY_CURSOR;
@@ -277,11 +258,6 @@ export const MAX_DIRECTORY_CURSOR = APPLICATION_DATA.MAX_DIRECTORY_CURSOR;
  * the two mean the same thing. */
 export const PLAIN_AWAY = "away";
 
-/** How many room names one server will make durable by creating links for
- * them. Live rooms remain ephemeral and unbounded in count, but a link is
- * different because its name survives every disconnect and restart. The server
- * refuses the durable allocation once this ceiling is full. */
-export const MAX_ROOM_LINKS = APPLICATION_DATA.MAX_ROOM_LINKS;
 export const MAX_TROUBLE_SOURCE_BYTES = APPLICATION_DATA.MAX_TROUBLE_SOURCE_BYTES;
 export const MAX_TROUBLE_REASON_BYTES = APPLICATION_DATA.MAX_TROUBLE_REASON_BYTES;
 export const MAX_OPERATOR_PAGE = APPLICATION_DATA.MAX_OPERATOR_PAGE;
@@ -296,27 +272,6 @@ export const MAX_OPERATOR_QUERY = APPLICATION_DATA.MAX_OPERATOR_QUERY;
 export const MAX_OPERATOR_RETIRE_BATCH = APPLICATION_DATA.MAX_OPERATOR_RETIRE_BATCH;
 /** Largest low-frequency operations list accepted from one capability. */
 export const MAX_OPERATIONS_ROWS = APPLICATION_DATA.MAX_OPERATIONS_ROWS;
-export const MAX_OPERATOR_MEMBERS_PER_ROOM = APPLICATION_DATA.MAX_OPERATOR_MEMBERS_PER_ROOM;
-/** How many rooms one connection may have open at once.
- *
- * A private `open` never collides, a public open with a generated name need
- * not, and each durable room link can reconstruct an empty room. A connection
- * could drive any of those in a loop, each call leaving a room record
- * reclaimed only when its membership ends or the connection leaves. Every
- * room-creation path spends this registry-owned budget. It is generous because
- * a legitimate host (a bot serving many rooms) is a real shape. Past it,
- * creation refuses by name. */
-export const MAX_ROOMS_PER_CREATOR = APPLICATION_DATA.MAX_ROOMS_PER_CREATOR;
-export const MAX_ROOM_INVITATIONS = APPLICATION_DATA.MAX_ROOM_INVITATIONS;
-
-/** Foreign rooms one directory retains in total and from one source session.
- * Both counts include the held room capability and its directory metadata. */
-export const MAX_PEERED_ROOMS = APPLICATION_DATA.MAX_PEERED_ROOMS;
-export const MAX_PEERED_ROOMS_PER_SOURCE = APPLICATION_DATA.MAX_PEERED_ROOMS_PER_SOURCE;
-/** How long a foreign-room namespace and quota reservation may wait for the
- * handed capability to resolve. A source that never settles it must not hold
- * destination capacity for the life of its connection. */
-export const PEERED_ROOM_READY_TIMEOUT_MS = APPLICATION_DATA.PEERED_ROOM_READY_TIMEOUT_MS;
 
 /** Attachment caps.
  *
@@ -352,8 +307,6 @@ export const MAX_IMAGE_DIM = APPLICATION_DATA.MAX_IMAGE_DIM;
  * because a stale reference that answered zero bytes would look like an empty
  * file. */
 export const MAX_ROOM_ATTACHMENT_BYTES = APPLICATION_DATA.MAX_ROOM_ATTACHMENT_BYTES;
-export const MAX_ROOM_ATTACHMENTS = APPLICATION_DATA.MAX_ROOM_ATTACHMENTS;
-export const MAX_ARCHIVE_PENDING_ATTACHMENT_BYTES = APPLICATION_DATA.MAX_ARCHIVE_PENDING_ATTACHMENT_BYTES;
 
 /** What one TypeScript process will retain for direct-message recipients that
  * have not fetched their files yet. Direct files have no room server to own
@@ -371,42 +324,13 @@ export const MAX_MESSAGE_FILES = APPLICATION_DATA.MAX_MESSAGE_FILES;
 /** How many arguments one file record spans in a message. */
 export const ATTACHMENT_RECORD_SPAN = APPLICATION_DATA.ATTACHMENT_RECORD_SPAN;
 
-/** What the whole server will hold, across every room.
- *
- * The per-room ceilings above are a fairness rule, not a resource bound. Rooms
- * and connections are both unbounded, so a per-room budget times unbounded
- * rooms is unbounded memory. These ceilings hold, and the per-room ones sit
- * under them so no single room can take the lot.
- *
- * Held media is evicted oldest-first across every room when it fills.
- * In-flight uploads are not evictable, since nobody has seen those bytes and
- * there is no owner to tell. An upload that would not fit is refused at
- * `attach`, before a byte moves, against the size it declares there. */
-export const MAX_SERVER_ATTACHMENT_BYTES = APPLICATION_DATA.MAX_SERVER_ATTACHMENT_BYTES;
-export const MAX_SERVER_PENDING_BYTES = APPLICATION_DATA.MAX_SERVER_PENDING_BYTES;
-
-/** How long an upload has to bring the bytes it has sent to the next
- * multiple of `BLOB_CHUNK`, or to finish. The window starts at `attach` and
- * starts again at each multiple the bytes reach.
- *
- * A reservation is taken against the size an upload declares. Without this
- * limit a member could declare the largest file the room takes, write nothing,
- * and hold that share of the server's in-flight budget until it disconnected.
- * An upload that misses the window is dropped, its reservation released and
- * its capability handed back. The member sees its next `write` refused and can
- * start again. The window is generous next to the round trips of a real
- * upload, because `fillUpload` writes a whole `BLOB_CHUNK` at a time. A write
- * that reaches no multiple starts no new window, so a member cannot hold a
- * reservation with one byte in each. A file smaller than `BLOB_CHUNK`, and the
- * last part of any file, must arrive within one window. */
-export const UPLOAD_IDLE_MS = APPLICATION_DATA.UPLOAD_IDLE_MS;
-
 /** How long one chunk of a transfer may take before the side waiting on it
  * gives up.
  *
  * A read for bytes the room does not have yet waits instead of answering
  * short, so a parked read is ordinary and this deadline has to sit above the
- * longest legitimate one. `UPLOAD_IDLE_MS` makes that finite: a conforming room
+ * longest legitimate one. The room's upload window (`UPLOAD_IDLE_MS` in
+ * `rust/application/src/files.rs`) makes that finite: a conforming room
  * settles every parked read within it, by finishing the upload or by dropping
  * one that has gone quiet. This sits well above that, so it never fires
  * against a well-behaved room.
@@ -441,19 +365,6 @@ export const CALL_BOUND_MS = APPLICATION_DATA.CALL_BOUND_MS;
  * can run longer. */
 export const RUNNING_BOUND_MS = APPLICATION_DATA.RUNNING_BOUND_MS;
 
-/** How many reads one file will hold parked at once.
- *
- * A read that asks for bytes the room does not have yet waits instead of
- * answering short, because a reader could not tell a short answer from the end
- * of a file. That wait is a live object per read, and a member chooses how many
- * reads to make. Without a ceiling, the one structure in this server that
- * nothing else bounds grows with what a peer sends. A member fetching a file
- * keeps one read outstanding on it, so this is far above a whole room opening
- * the same picture the moment it lands. Past it the room refuses, and a
- * refused read is one the reader can ask for again.
- */
-export const MAX_BLOB_READERS = APPLICATION_DATA.MAX_BLOB_READERS;
-
 /** How many direct-message inboxes one member will hold live. Each inbox costs
  * a Host publication and an export on every session that projects it. Leaving
  * retires the alias, and already-issued capabilities keep their old actor
@@ -461,39 +372,6 @@ export const MAX_BLOB_READERS = APPLICATION_DATA.MAX_BLOB_READERS;
  * needs a ceiling that peer cannot argue with. The shared application owns
  * this bound, and the Goblins fixture checks the same contract. */
 export const MAX_DM_INBOXES = APPLICATION_DATA.MAX_DM_INBOXES;
-/** Repeated requests for the same reciprocal direct route inside this window
- * produce one notification. Expired rows are removed lazily, so the bound is
- * on active request pressure, not on every peer seen by a registration. */
-export const DIRECT_REQUEST_COALESCE_MS = APPLICATION_DATA.DIRECT_REQUEST_COALESCE_MS;
-/** A successful reciprocal request must produce a route inside the same
- * bounded interaction window as other Rooms requests. */
-export const DIRECT_CONVERSATION_ROUTE_TIMEOUT_MS = APPLICATION_DATA.DIRECT_CONVERSATION_ROUTE_TIMEOUT_MS;
-
-/** How many WebRTC signaling exchanges the directory holds at once. An
- * exchange is transient scratch for one channel bring-up. When the cap is hit
- * the directory evicts the oldest exchange among the members that hold the
- * most, so a flood of offers cannot pin unbounded routing rows and one
- * member's flood takes its own exchanges first. A member dialing several peers
- * while the table is full gives up its own oldest dial for the same reason. A
- * candidate for an evicted exchange is dropped, which a caller experiences as
- * a failed dial, not a wedged directory. */
-export const MAX_SIGNAL_EXCHANGES = APPLICATION_DATA.MAX_SIGNAL_EXCHANGES;
-
-/** Durable attenuated grants issued by one Rooms session. Active grants cost a
- * Host publication. Lifetime rows include revocation tombstones so no old
- * sturdyref can return through identifier reuse. */
-export const MAX_ACTIVE_SESSION_GRANTS = APPLICATION_DATA.MAX_ACTIVE_SESSION_GRANTS;
-export const MAX_LIFETIME_SESSION_GRANTS = APPLICATION_DATA.MAX_LIFETIME_SESSION_GRANTS;
-export const MAX_SESSION_GRANT_LABEL = APPLICATION_DATA.MAX_SESSION_GRANT_LABEL;
-/** Room for a sentence saying why a link has gone quiet, and no more. It is
- * read by whoever holds that link, in place of the session. */
-export const MAX_SESSION_GRANT_NOTE = APPLICATION_DATA.MAX_SESSION_GRANT_NOTE;
-
-/** Durable attenuated archive-peer shares. Active shares cost a Host
- * publication. Lifetime rows include revocation tombstones so no old sturdyref
- * can return through identifier reuse. */
-export const MAX_ACTIVE_ARCHIVE_SHARES = APPLICATION_DATA.MAX_ACTIVE_ARCHIVE_SHARES;
-export const MAX_LIFETIME_ARCHIVE_SHARES = APPLICATION_DATA.MAX_LIFETIME_ARCHIVE_SHARES;
 
 /** How much WebRTC bring-up text the directory will carry between two members.
  * A description follows the signal bound of the WebRTC package, and one ICE
@@ -522,8 +400,6 @@ export function accessLabelFits(label: string): boolean {
 	return label.isWellFormed() && utf8Fits(label, MAX_ACCESS_LABEL_BYTES);
 }
 
-/** How long the directory holds an introduction for the member's inbox. */
-export const INTRODUCTION_WAIT_MS = APPLICATION_DATA.INTRODUCTION_WAIT_MS;
 /** What a client allows one introduction: the directory's wait, then
  * redeeming the handoff it answers with. */
 export const INTRODUCTION_TIMEOUT_MS = APPLICATION_DATA.INTRODUCTION_TIMEOUT_MS;

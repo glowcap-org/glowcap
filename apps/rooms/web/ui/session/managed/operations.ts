@@ -49,7 +49,6 @@ export type OperationsSession =
 		| "candidateBeforeSending"
 		| "committed"
 		| "press"
-		| "completeOperation"
 		| "linkEnded"
 		| "linkTells"
 		| "onRelink"

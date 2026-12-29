@@ -1,7 +1,7 @@
 //! Bounded operator action grammar, shared by session dispatchers.
 use super::effect::{Argument, Mutation, Reply};
 use crate::{
-	room::{authority, stewardship::Kind},
+	room::authority::{self, Kind},
 	server::operations::operator::{read_chosen, read_revoke_link, verbs},
 };
 use alloc::{string::String, vec, vec::Vec};

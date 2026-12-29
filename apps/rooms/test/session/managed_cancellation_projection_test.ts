@@ -84,7 +84,7 @@ for (const owner of ["acquisition", "creation"] as const) {
 				}
 			};
 			const page = new RoomsPage();
-			const files = presentationFiles(page.projection, () => null);
+			const files = presentationFiles(page.projection);
 			const projection = new ManagedProjection(page, session, files, () => {}, () => {});
 			const seen: string[][] = [];
 			const stop = session.subscribe(() => {

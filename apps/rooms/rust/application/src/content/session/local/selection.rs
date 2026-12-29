@@ -8,8 +8,8 @@ use crate::{
 	},
 	fields::List,
 	session::{
-		checkpoint::commands::{Command, results},
 		command::Route,
+		commands::{Command, results},
 	},
 };
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,7 @@ pub(super) fn apply<R: References>(
 	custody: &mut Custody<R>,
 ) -> Result<(), Refusal> {
 	match (route, args) {
-		(Route::Checkpoint(Command::ReplaceOperationsBundle), [raw]) => {
+		(Route::Workspace(Command::ReplaceOperationsBundle), [raw]) => {
 			let next: List<crate::content::session::workspace::Operations, 64> =
 				serde_json::from_str(raw).map_err(|_| Refusal::Arguments)?;
 			for (at, row) in next.as_slice().iter().enumerate() {
@@ -98,7 +98,7 @@ pub(super) fn apply<R: References>(
 				}
 			}
 		}
-		(Route::Checkpoint(Command::SelectArchive), rest) if rest.len() <= 1 => {
+		(Route::Workspace(Command::SelectArchive), rest) if rest.len() <= 1 => {
 			let selection: Option<ArchiveSelection> = rest
 				.first()
 				.map(|raw| crate::fields::json_object(raw))
@@ -122,7 +122,7 @@ pub(super) fn apply<R: References>(
 			intent.archive_control = selection.and_then(|selection| selection.control);
 			departure::release(intent, custody, old.into_iter().flatten());
 		}
-		(Route::Checkpoint(Command::ReplaceOperationsCapabilities), [raw]) => {
+		(Route::Workspace(Command::ReplaceOperationsCapabilities), [raw]) => {
 			let next: List<FieldKey<custody::Operator>, 64> =
 				serde_json::from_str(raw).map_err(|_| Refusal::Arguments)?;
 			for (at, &key) in next.as_slice().iter().enumerate() {

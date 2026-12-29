@@ -162,27 +162,6 @@ impl Error {
 			error => Self::Peer(Rc::new(error)),
 		}
 	}
-	/// The durable grant ledger's own refusal, classed by what it says about
-	/// the ledger rather than by its sentence. A document that will not parse
-	/// needs a different document, a ceiling reached needs room, an id that
-	/// names nothing needs the caller to read the ledger again, and a storage
-	/// outcome nobody observed stays uncertain until recovery reads it back.
-	pub fn ledger(error: rooms_application::grants::Error) -> Self {
-		use rooms_application::grants::Error as Ledger;
-		let text = error.to_string();
-		match error {
-			Ledger::MalformedDocument
-			| Ledger::UnsupportedVersion
-			| Ledger::InvalidGrant
-			| Ledger::DuplicateId
-			| Ledger::Conflict => Self::Invalid(text.into()),
-			Ledger::DocumentTooLarge | Ledger::ActiveLimit | Ledger::LifetimeLimit => Self::Exhausted(text.into()),
-			Ledger::Busy => Self::Busy(text.into()),
-			Ledger::Revoked => Self::Refused(text.into()),
-			Ledger::Missing | Ledger::WrongOwner => Self::Stale(text.into()),
-			Ledger::RecoveryRequired => Self::Uncertain(text.into()),
-		}
-	}
 	/// An archive's own refusal, classed by what the caller can do about it.
 	/// A full archive can take the same record once it has room. A widening
 	/// that policy will not grant never can. Everything else names a request
@@ -200,35 +179,6 @@ impl Error {
 			| Archive::Method
 			| Archive::Document
 			| Archive::Blob => Self::Invalid(text.into()),
-		}
-	}
-	/// A session snapshot the runtime could not project. One that outgrew its
-	/// budget can be answered once the session holds less. The rest say the
-	/// gathered state itself is wrong.
-	pub fn snapshot(error: rooms_application::session::snapshot::Refusal) -> Self {
-		use rooms_application::session::snapshot::Refusal;
-		let text = error.to_string();
-		match error {
-			Refusal::Budget => Self::Exhausted(text.into()),
-			Refusal::Shape | Refusal::Text | Refusal::Json | Refusal::Relation | Refusal::Checkpoint => {
-				Self::Invalid(text.into())
-			}
-		}
-	}
-	/// The command envelope separates held-facet policy from request shape.
-	/// Preserve that distinction instead of turning every parser verdict into
-	/// a policy refusal at the service edge.
-	pub fn command(error: rooms_application::session::command::Refusal) -> Self {
-		use rooms_application::session::command::Refusal;
-		let text = error.to_string();
-		match error {
-			Refusal::Access | Refusal::Administration => Self::Refused(text.into()),
-			Refusal::Arguments
-			| Refusal::OperationId
-			| Refusal::Count
-			| Refusal::MaterialSize
-			| Refusal::ArgumentSize
-			| Refusal::Unknown => Self::Invalid(text.into()),
 		}
 	}
 	/// Operator responses bound both shape and retained inventory size.
@@ -347,23 +297,6 @@ mod tests {
 		assert!(matches!(Error::uncertain("answer lost"), Error::Uncertain(_)));
 		let storage = Error::storage_message("disk stopped");
 		assert!(matches!(storage, Error::Storage(_)));
-	}
-
-	#[test]
-	fn command_policy_and_request_shape_keep_different_classes() {
-		use rooms_application::session::command::Refusal;
-		assert!(matches!(Error::command(Refusal::Access), Error::Refused(_)));
-		assert!(matches!(Error::command(Refusal::Administration), Error::Refused(_)));
-		assert!(matches!(Error::command(Refusal::Arguments), Error::Invalid(_)));
-		assert!(matches!(Error::command(Refusal::Unknown), Error::Invalid(_)));
-	}
-
-	#[test]
-	fn grant_mutation_busy_is_not_a_durable_ledger_ceiling() {
-		use rooms_application::grants::Error as Grant;
-		assert!(matches!(Error::ledger(Grant::Busy), Error::Busy(_)));
-		assert!(matches!(Error::ledger(Grant::ActiveLimit), Error::Exhausted(_)));
-		assert!(matches!(Error::ledger(Grant::LifetimeLimit), Error::Exhausted(_)));
 	}
 
 	#[test]

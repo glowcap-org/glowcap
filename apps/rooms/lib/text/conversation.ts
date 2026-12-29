@@ -298,6 +298,8 @@ export function commandRefused(command: string, why: string): string {
 	return `“${command}”: ${why}`;
 }
 export const messageWithdrawn = "Message withdrawn";
+export const messageEdit = "Edit";
+export const messageWithdraw = "Withdraw";
 export const messageNotSent = "Not sent";
 /** A message refused while the reader is in another conversation. */
 export function messageRefusedIn(where: string, why: string): string {

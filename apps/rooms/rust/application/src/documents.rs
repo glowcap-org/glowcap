@@ -1,34 +1,18 @@
-//! The independently owned durable documents of a Rooms session.
+//! The bridge credential document a Rooms session keeps, and how a durable
+//! document read or write can fail.
 use core::{fmt, str};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SessionDocument {
-	Grants,
-	BridgeSecrets,
-}
+pub const BRIDGE_SECRETS_FILE: &str = "bridge-secrets.json";
+pub const MAX_BRIDGE_SECRETS_BYTES: usize = 768 * 1024;
 
-impl SessionDocument {
-	pub const fn key(self) -> &'static str {
-		match self {
-			Self::Grants => "grants",
-			Self::BridgeSecrets => "bridge-secrets",
-		}
+/// Like the browser's TextDecoder, accept a leading UTF-8 BOM. Absence is
+/// represented by the storage adapter, never by accepting a corrupt document.
+pub fn bridge_secrets(bytes: &[u8]) -> Result<&str, DocumentError> {
+	if bytes.len() > MAX_BRIDGE_SECRETS_BYTES {
+		return Err(DocumentError::TooLarge);
 	}
-	pub const fn max_bytes(self) -> usize {
-		match self {
-			Self::BridgeSecrets => 768 * 1024,
-			Self::Grants => 128 * 1024,
-		}
-	}
-	/// Like the existing TextDecoder, accept a leading UTF-8 BOM. Absence is
-	/// represented by the storage adapter, never by accepting a corrupt document.
-	pub fn decode(self, bytes: &[u8]) -> Result<&str, DocumentError> {
-		if bytes.len() > self.max_bytes() {
-			return Err(DocumentError::TooLarge);
-		}
-		let text = str::from_utf8(bytes).map_err(|_| DocumentError::Utf8)?;
-		Ok(without_bom(text))
-	}
+	let text = str::from_utf8(bytes).map_err(|_| DocumentError::Utf8)?;
+	Ok(without_bom(text))
 }
 
 /// Drops one leading UTF-8 byte-order mark, as the TextDecoder does.

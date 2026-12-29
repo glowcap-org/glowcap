@@ -14,7 +14,7 @@ use super::super::{
 use glowcap::{Argument, Session, current_session};
 use rooms_application::{
 	failure::FailureCode,
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::{
 		document::MAX_DURABLE_ROOM,
 		history::admits_room,

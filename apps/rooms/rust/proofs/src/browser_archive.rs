@@ -109,8 +109,8 @@ pub async fn exercise(client: &Client<Platform>, accepted: &Session, locator: &L
 	}
 
 	let runtime = Rc::new(Runtime::open(RuntimeConfig::connectors([])).await.unwrap());
-	let (owner, worker) = SessionArchive::new(platform.clone(), runtime.clone(), Memory::new());
-	let task = tokio::task::spawn_local(worker.with_issuer(accepted.host(), locator.clone(), [61; 16]).run());
+	let (owner, worker) = SessionArchive::new(platform, runtime.clone(), Memory::new());
+	let task = tokio::task::spawn_local(worker.run());
 	owner.put(record(), vec![]).unwrap().wait().await.unwrap();
 	let reference = owner
 		.share(
@@ -122,24 +122,8 @@ pub async fn exercise(client: &Client<Platform>, accepted: &Session, locator: &L
 		.await
 		.unwrap();
 	let live = offered(accepted, client, "wasm-session-archive", reference).await;
-	let spec = shares::Share::new(
-		"12345678-1234-4234-8234-123456789abc".into(),
-		"kept".into(),
-		Filter::default(),
-	)
-	.unwrap();
-	let link = owner.issue_share(spec.clone()).unwrap().wait().await.unwrap();
-	let durable_ref = client.session().enliven(&link).await.unwrap();
-	let durable = ClientArchive::new(client.clone(), durable_ref.clone());
-	let child = durable.narrow(&Filter::default(), Access::Read).await.unwrap();
+	let child = live.narrow(&Filter::default(), Access::Read).await.unwrap();
 	assert_eq!(child.read_all(&Filter::default()).await.unwrap().len(), 1);
-	assert!(
-		client
-			.session()
-			.send(&durable_ref, "read", &[const { Argument::Void }; 4])
-			.await
-			.is_err()
-	);
 	// Failed selection cannot reinterpret a previously granted local archive.
 	assert!(
 		owner
@@ -153,41 +137,19 @@ pub async fn exercise(client: &Client<Platform>, accepted: &Session, locator: &L
 	assert_eq!(live.read_all(&Filter::default()).await.unwrap().len(), 1);
 	assert_eq!(child.read_all(&Filter::default()).await.unwrap().len(), 1);
 	owner.select(None).unwrap().wait().await.unwrap();
-	assert!(owner.revoke_share(spec.id().into()).unwrap().wait().await.unwrap());
-	assert!(durable.read_all(&Filter::default()).await.is_err());
-	assert!(child.read_all(&Filter::default()).await.is_err());
 	// Narrowing and releasing still spends this caller's lifetime mint budget.
 	for _ in 1..rooms_application::archive::request::MAX_FACETS_PER_SESSION {
 		drop(live.narrow(&Filter::default(), Access::Read).await.unwrap());
 	}
 	assert!(live.narrow(&Filter::default(), Access::Read).await.is_err());
 
-	let unrevoked = shares::Share::new(
-		"87654321-1234-4234-8234-123456789abc".into(),
-		"retire with owner".into(),
-		Filter::default(),
-	)
-	.unwrap();
-	let retired_link = owner.issue_share(unrevoked.clone()).unwrap().wait().await.unwrap();
 	let report = owner.close().await.unwrap();
 	assert_eq!(report.lost_replies, 0);
 	assert_eq!(report.cleanup_failures, 0);
 	assert_eq!(task.await.unwrap(), report);
 	assert!(live.read_all(&Filter::default()).await.is_err());
-	drop((live, durable, durable_ref, child, owner));
-
-	// Closing releases owned lookup names while keeping the shared Host alive.
-	let (replacement, worker) = SessionArchive::new(platform, runtime.clone(), Memory::new());
-	let task = tokio::task::spawn_local(worker.with_issuer(accepted.host(), locator.clone(), [61; 16]).run());
-	assert_eq!(
-		replacement.issue_share(unrevoked).unwrap().wait().await.unwrap(),
-		retired_link
-	);
-	let renewed = ClientArchive::new(client.clone(), client.session().enliven(&retired_link).await.unwrap());
-	assert!(renewed.read_all(&Filter::default()).await.unwrap().is_empty());
-	replacement.close().await.unwrap();
-	task.await.unwrap();
-	drop((renewed, replacement));
+	assert!(child.read_all(&Filter::default()).await.is_err());
+	drop((live, child, owner));
 	runtime.close(PendingWork::Cancel).await.unwrap();
 }
 

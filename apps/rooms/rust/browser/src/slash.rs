@@ -63,7 +63,7 @@ pub fn room_audience_name(name: js_sys::JsString) -> bool {
 
 #[wasm_bindgen(js_name = prepareComposer)]
 pub fn prepare_composer(raw: js_sys::JsString) -> Result<String, JsValue> {
-	let raw = crate::js_text::scalar(&raw, rooms_application::session::checkpoint::MAX_CHECKPOINT_UNITS)
+	let raw = crate::js_text::scalar(&raw, rooms_application::slash::composer::MAX_SUBMISSION_UNITS)
 		.map_err(|error| js_sys::Error::new(&error.to_string()))?;
 	let submission: rooms_application::slash::composer::Submission =
 		serde_json::from_str(&raw).map_err(|error| js_sys::Error::new(&error.to_string()))?;

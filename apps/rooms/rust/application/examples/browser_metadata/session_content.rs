@@ -6,9 +6,8 @@ use rooms_application::{
 		session::{self, custody, effects, local, records, requirements, workspace},
 	},
 	session::{
-		checkpoint::commands,
 		command::{Effect, Route},
-		verbs::Method,
+		commands,
 	},
 };
 use serde_json::json;
@@ -75,11 +74,11 @@ pub fn generate() -> Result<String, String> {
 			commands::Command::ALL
 				.iter()
 				.copied()
-				.map(Route::Checkpoint)
+				.map(Route::Workspace)
 				.chain(commands::results::Command::ALL.iter().copied().map(Route::Result))
 				.filter(|&route| local::recognizes(route))
 				.map(|route| match route {
-					Route::Checkpoint(command) => json!(command),
+					Route::Workspace(command) => json!(command),
 					Route::Result(command) => json!(command),
 					Route::Effect(_) => unreachable!("local command catalog"),
 				})
@@ -148,24 +147,16 @@ pub fn generate() -> Result<String, String> {
 		output.push_str("\t\t},\n");
 	}
 	output.push_str("\t},\n} as const;\n");
-	output.push_str("export const SESSION_METHOD_REQUIREMENTS = {\n");
-	for &method in Method::ALL {
-		write_property(
-			&mut output,
-			&json!(method.name()).to_string(),
-			json!(requirements::method(method)),
-		);
-	}
-	output.push_str("} as const;\nexport const SESSION_COMMAND_REQUIREMENTS = {\n");
+	output.push_str("export const SESSION_COMMAND_REQUIREMENTS = {\n");
 	for route in commands::Command::ALL
 		.iter()
 		.copied()
-		.map(Route::Checkpoint)
+		.map(Route::Workspace)
 		.chain(commands::results::Command::ALL.iter().copied().map(Route::Result))
 		.chain(Effect::ALL.iter().copied().map(Route::Effect))
 	{
 		let name = match route {
-			Route::Checkpoint(c) => json!(c),
+			Route::Workspace(c) => json!(c),
 			Route::Result(c) => json!(c),
 			Route::Effect(c) => json!(c),
 		};

@@ -1,8 +1,8 @@
 //! One-call introductions, cancellation, and direct exporter routes over real CapTP.
 use super::HostPlatform;
 use glowcap::{Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig, Session, tcp};
+use rooms_application::direct::Notice;
 use rooms_application::directory::{introduction as policy, registration::Id};
-use rooms_application::{archive::ShareKind, direct::Notice};
 use rooms_glowcap::client::{
 	Client, Error, Tasks,
 	direct::{self, Direct},
@@ -265,9 +265,6 @@ async fn handoff() {
 			let messages = received_messages.clone();
 			Box::new(direct::receiver(move |notice, session| {
 				match notice {
-					Notice::Ready(reply) => {
-						*received.borrow_mut() = Some((reply, session));
-					}
 					Notice::Message {
 						text,
 						reply,
@@ -343,17 +340,13 @@ async fn handoff() {
 	let mut first = directory.direct("bob", Some(&id)).await.unwrap();
 	assert_eq!(first.registration(), &id);
 	assert!(first.say("first").await.unwrap().is_none());
-	assert!(matches!(
-		first.establish_reply_route().await,
-		Err(Error::Direct(rooms_application::direct::Error::NoReply))
-	));
 	let replies = Rc::new(RefCell::new(Vec::new()));
 	let received_replies = replies.clone();
 	let mut second = directory
 		.direct("bob", Some(&id))
 		.await
 		.unwrap()
-		.with_receiver(move |notice, session| {
+		.with_behavior(Box::new(direct::receiver(move |notice, session| {
 			let Notice::Message { text, .. } = notice else {
 				return Err("messages only".into());
 			};
@@ -368,28 +361,13 @@ async fn handoff() {
 				})
 				.map_err(|e| e.to_string())?;
 			Ok(line.into())
-		})
+		})))
 		.unwrap();
 	first.close();
 	assert!(first.say("closed").await.is_err());
 	// Closing either a sibling line or the directory cannot close the exporter.
 	client.session().close(PendingWork::Cancel).await.unwrap();
-	second.establish_reply_route().await.unwrap();
 	assert!(second.say("second").await.unwrap().is_none());
-	assert!(
-		second
-			.offer_room("label", "link")
-			.await
-			.unwrap_err()
-			.to_string()
-			.contains("unsupported sibling verb")
-	);
-	assert!(
-		second
-			.offer_archive("directory", ShareKind::Room, Some("room"), "link")
-			.await
-			.is_err()
-	);
 	assert_eq!(&*messages.borrow(), &["first", "second"]);
 	assert_eq!(exported.borrow().len(), 2);
 	let (reply_to, exporter_peer) = reciprocal.borrow_mut().take().unwrap();

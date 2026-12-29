@@ -25,8 +25,8 @@ impl Request {
 			(ISSUE, [id, label, filter]) => {
 				let id = id.text().ok_or(Error::Invalid)?;
 				let label = label.text().ok_or(Error::Invalid)?;
-				crate::grants::validate_id(id).map_err(|_| Error::Invalid)?;
-				crate::grants::validate_label(label.encode_utf16()).map_err(|_| Error::Invalid)?;
+				super::validate_id(id)?;
+				super::validate_label(label.encode_utf16())?;
 				Share::new(
 					id.into(),
 					label.into(),

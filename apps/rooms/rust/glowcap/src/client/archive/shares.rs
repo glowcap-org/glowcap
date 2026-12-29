@@ -53,7 +53,7 @@ impl<D: Deadline> Archive<D> {
 		read_share_views(reply)
 	}
 }
-pub(crate) fn read_share_views(reply: Argument) -> Result<Vec<ShareView>, Error> {
+fn read_share_views(reply: Argument) -> Result<Vec<ShareView>, Error> {
 	let Argument::List(rows) = reply else {
 		return Err(shares::Error::Invalid.into());
 	};

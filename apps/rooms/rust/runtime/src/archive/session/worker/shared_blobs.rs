@@ -5,7 +5,6 @@ use glowcap::Ref;
 use rooms_application::archive::{Access, Facet};
 impl<B: Backend, P: Platform> Worker<B, P> {
 	pub(super) async fn shared_reader(&mut self, request: &Request<P>) -> Result<Ref, Error> {
-		request.work.check()?;
 		let reader = match &request.work.source {
 			Keeper::Local(_) => {
 				self.local_ready().await?;
@@ -23,19 +22,16 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			}
 			Keeper::Peer(peer) => Reader::Peer(peer.scoped_blob(&request.selection).await?),
 		};
-		request.work.check()?;
 		request
 			.work
 			.spawn_reader(&request.host, request.session.as_ref(), reader)
 	}
 	pub(super) async fn shared_read(
 		&mut self,
-		work: &Work<P>,
 		reader: &Reader<P>,
 		offset: u64,
 		maximum: usize,
 	) -> Result<Vec<u8>, Error> {
-		work.check()?;
 		let bytes = match reader {
 			Reader::Local(reader) => {
 				self.local_ready().await?;
@@ -43,7 +39,6 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			}
 			Reader::Peer(reader) => reader.read(offset, maximum).await?,
 		};
-		work.check()?;
 		crate::archive::checked_bytes(bytes, maximum)
 	}
 }

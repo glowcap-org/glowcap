@@ -40,12 +40,8 @@ impl rooms_glowcap::client::Deadline for HostPlatform {
 #[cfg(test)]
 mod membership_tests;
 #[cfg(test)]
-mod stewardship_tests;
-#[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-mod bridge_tests;
 #[cfg(test)]
 mod conversation_tests;
 #[cfg(test)]

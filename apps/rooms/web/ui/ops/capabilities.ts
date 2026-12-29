@@ -13,7 +13,6 @@ import type {
 	StewardshipRow,
 } from "../../../lib/room/client.ts";
 import type { OperatorFilter } from "../../../lib/operator_vocabulary.ts";
-import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../application_data.ts";
 
 /** One durable room this tab published into this directory while it holds the
@@ -72,9 +71,6 @@ export interface TroubleRow {
 	readonly reason: string;
 	readonly count: number;
 }
-
-/** The gateway's last description. Custody intent separately owns possession. */
-export type IrcGatewayState = BridgeGateway;
 
 /** One bridged room a room operator administers: the connection and lease it
  * belongs to, so the room's moderation surface can retire it. */

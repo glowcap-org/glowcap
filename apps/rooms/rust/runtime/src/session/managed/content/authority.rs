@@ -1,7 +1,7 @@
 //! The admitted callback retires exact canonical custody after upstream revocation.
 //! Recipe inspection never restores the publication that has just been withdrawn.
 use super::*;
-use rooms_application::room::stewardship::Kind;
+use rooms_application::room::authority::Kind;
 
 fn callback(input: Invocation<'_>) -> Result<Invocation<'_>> {
 	if input.args.len() != 5 {

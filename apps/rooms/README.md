@@ -144,9 +144,9 @@ core in one module, so both behave the same way.
 | [`rust/`](rust/) | The application crates, the services, and the browser Wasm adapter |
 | [`web/ui/`](web/ui/) | The browser page |
 | [`web/deploy/`](web/deploy/) | The Compose template and Linux image recipe used by the CLI deployment |
-| [`lib/`](lib/) | The Rooms protocol as TypeScript, read by the Deno client, the demos, and the tests |
+| [`lib/`](lib/) | The Rooms protocol as TypeScript, read by the browser page, the Deno client, the demos, and the tests |
 | [`clients/`](clients/) | One terminal client per language, each beside its generated protocol table |
-| [`irc/`](irc/) | The IRC bridge and IRC server |
+| [`irc/`](irc/) | The IRC guide, and the line grammar the TypeScript tests read |
 | [`demos/`](demos/), [`test/`](test/) | The scripted scenarios and the checks |
 
 The Rooms protocol is a set of

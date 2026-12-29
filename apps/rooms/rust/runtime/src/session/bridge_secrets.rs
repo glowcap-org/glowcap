@@ -1,13 +1,13 @@
 //! Credential custody for session-owned bridge intent.
 //!
-//! Checkpoints and operation material carry only public answers. Secret fields
+//! Saved workspaces and operation material carry only public answers. Secret fields
 //! live in this independently bounded document. A candidate and its previous
-//! value remain together until the checkpoint outcome is known or recovered.
+//! value remain together until the workspace save's outcome is known or recovered.
 use crate::Error;
 use crate::documents::{Completion, Document};
 use rooms_application::{
 	bridge::Answers,
-	documents::{SessionDocument, WriteFailure},
+	documents::{MAX_BRIDGE_SECRETS_BYTES, WriteFailure, bridge_secrets},
 	text::DocumentText,
 };
 use std::{future::Future, pin::Pin, rc::Rc};
@@ -142,9 +142,6 @@ impl BridgeSecrets {
 	/// Absence is an empty ledger. Corrupt custody refuses session startup rather
 	/// than silently asking the user for credentials again.
 	pub async fn open<D: Document + 'static>(document: D) -> Result<Self, Error> {
-		if document.document() != SessionDocument::BridgeSecrets {
-			return Err(Error::invalid("bridge secret custody received the wrong document role"));
-		}
 		let mut document: Box<dyn Store> = Box::new(document);
 		if let Some(result) = document.finish_pending().await {
 			result?;
@@ -165,7 +162,7 @@ impl BridgeSecrets {
 		}))))
 	}
 
-	/// Durably replace one scope before committing the checkpoint that says a
+	/// Durably replace one scope before saving the workspace that says a
 	/// secret was supplied. Empty answers explicitly remove prior custody.
 	pub async fn stage(
 		&self,
@@ -183,7 +180,7 @@ impl BridgeSecrets {
 		let key = Key::new(&directory, &scope);
 		if owner.staged.iter().any(|entry| entry.key == key) {
 			return Err(Error::stale(
-				"bridge secret custody still has an unresolved checkpoint outcome",
+				"bridge secret custody still awaits the outcome of a workspace save",
 			));
 		}
 		let previous = remove(&mut owner.rows, &key);
@@ -284,7 +281,7 @@ impl BridgeSecrets {
 			.map(|row| (row.answers.clone(), row.revision.clone())))
 	}
 
-	/// Resolve a staged row after startup against the checkpoint that storage
+	/// Resolve a staged row after startup against the workspace that storage
 	/// recovered. The previous and candidate answers remain together in
 	/// this document until that decision is durable.
 	pub async fn recover(&self, witnesses: &[(DocumentText, DocumentText, Option<DocumentText>)]) -> Result<(), Error> {
@@ -387,8 +384,7 @@ fn validate_key(directory: &DocumentText, scope: &DocumentText) -> Result<(), Er
 	Ok(())
 }
 fn decode(bytes: &[u8]) -> Result<(Vec<Row>, Vec<Staged>), Error> {
-	let text = SessionDocument::BridgeSecrets
-		.decode(bytes)
+	let text = bridge_secrets(bytes)
 		.map_err(|error| malformed(format!("Rooms session bridge secrets are invalid: {error}")))?;
 	let mut disk: serde_json::Value = serde_json::from_str(text)
 		.map_err(|error| malformed(format!("Rooms session bridge secrets are invalid: {error}")))?;
@@ -548,7 +544,7 @@ async fn write(owner: &mut Owner) -> Result<(), Error> {
 	let mut bytes = serde_json::to_vec(&serde_json::json!({ "version": VERSION, "secrets": rows, "pending": pending }))
 		.map_err(malformed_by)?;
 	bytes.push(b'\n');
-	if bytes.len() > SessionDocument::BridgeSecrets.max_bytes() {
+	if bytes.len() > MAX_BRIDGE_SECRETS_BYTES {
 		return Err(Error::exhausted(
 			"Rooms session bridge secrets exceed their byte ceiling",
 		));

@@ -105,8 +105,6 @@ function readAttachmentRecord(args: Argument[], at: number): Attachment | null {
 	};
 }
 
-export { attachmentRefusal };
-
 /** Validate a source before creating an actor for it. A direct-message sender
  * is its file host, so this is the same admission boundary the room server owns
  * for room-hosted files. */

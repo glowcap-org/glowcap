@@ -75,7 +75,6 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			("signaling-route", Retry::ReadOnly),
 			("signaling-selected", Retry::ReadOnly),
 			("import", Retry::Idempotent),
-			("import-bundle", Retry::Idempotent),
 			("room-membership-reader", Retry::ReadOnly),
 			("room-membership-ready", Retry::ReadOnly),
 			("join-listed-room", Retry::Idempotent),

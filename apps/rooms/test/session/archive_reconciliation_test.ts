@@ -80,19 +80,19 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
 	const fetched: string[] = [];
-	const files = new AttachedSessionFiles({
-		archiveSource(record: ArchiveLine, index: number) {
-			return {
-				mime: record.attachments[index].mime,
-				durable: true,
-				release() {},
-				fetch() {
-					fetched.push(record.attachments[index].blob!);
-					return Promise.resolve(new Uint8Array([1]));
-				},
-			};
-		},
-	} as unknown as FileSources, page.projection);
+	const files = new AttachedSessionFiles({} as unknown as FileSources, page.projection);
+	const held = {
+		files,
+		source: (record: ArchiveLine, index: number) => ({
+			mime: record.attachments[index].mime,
+			durable: true,
+			release() {},
+			fetch() {
+				fetched.push(record.attachments[index].blob!);
+				return Promise.resolve(new Uint8Array([1]));
+			},
+		}),
+	};
 	const record: ArchiveLine = {
 		kind: "line",
 		source: "source",
@@ -117,14 +117,14 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 		return item;
 	};
 	try {
-		reconcileAttachedHistory(page, conv.key, [record], files);
+		reconcileAttachedHistory(page, conv.key, [record], held);
 		const firstId = drawn().attachments![0].id;
 		files.open(conv.key, firstId);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		const loaded = drawn();
 		const oldUrl = loaded.attachments![0].url!;
 		assertEquals(typeof oldUrl, "string");
-		reconcileAttachedHistory(page, conv.key, [record], files);
+		reconcileAttachedHistory(page, conv.key, [record], held);
 		assertEquals(drawn() === loaded, true, "an unchanged read must not redraw or replace file custody");
 		const replacement: ArchiveLine = {
 			...record,
@@ -133,7 +133,7 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 			order: 2,
 			attachments: [{ ...record.attachments[0], blob: "b".repeat(64) }],
 		};
-		reconcileAttachedHistory(page, conv.key, [replacement], files);
+		reconcileAttachedHistory(page, conv.key, [replacement], held);
 		const changed = drawn();
 		assertEquals(changed.id, loaded.id, "the message keeps its identity");
 		assertEquals([changed.from, changed.mine, changed.order], ["bob", true, 2]);
@@ -142,7 +142,7 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 		files.open(conv.key, changed.attachments![0].id);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		assertEquals(fetched, ["a".repeat(64), "b".repeat(64)]);
-		reconcileAttachedHistory(page, conv.key, [{ ...replacement, state: "withdrawn", attachments: [] }], files);
+		reconcileAttachedHistory(page, conv.key, [{ ...replacement, state: "withdrawn", attachments: [] }], held);
 		assertEquals(drawn().withdrawn, true);
 		assertEquals(drawn().attachments, undefined);
 	} finally {
@@ -159,21 +159,22 @@ Deno.test("archive hydration adopts content identity without replacing live file
 	let archivedFetches = 0;
 	const files = new AttachedSessionFiles({
 		fetchAttachment: () => Promise.resolve(new Uint8Array([1])),
-		archiveSource: () => {
-			return {
-				mime: "text/plain",
-				durable: true,
-				release() {},
-				fetch() {
-					archivedFetches += 1;
-					return Promise.resolve(new Uint8Array([2]));
-				},
-			};
-		},
 		releaseAttachment: () => {
 			released += 1;
 		},
 	} as unknown as FileSources, page.projection);
+	const held = {
+		files,
+		source: () => ({
+			mime: "text/plain",
+			durable: true,
+			release() {},
+			fetch() {
+				archivedFetches += 1;
+				return Promise.resolve(new Uint8Array([2]));
+			},
+		}),
+	};
 	const attachment = {
 		name: "live.png",
 		mime: "image/png",
@@ -211,7 +212,7 @@ Deno.test("archive hydration adopts content identity without replacing live file
 		links: [],
 		attachments: [{ name: "live.png", mime: "image/png", size: 1, width: 1, height: 1, blob: "a".repeat(64) }],
 	};
-	reconcileAttachedHistory(page, conv.key, [record], files);
+	reconcileAttachedHistory(page, conv.key, [record], held);
 	const adopted = store.historyOf(page.projection, conv.key)[0];
 	assertEquals(adopted?.kind === "chat" ? adopted.attachments?.[0] : null, {
 		...loaded.attachments?.[0],
@@ -244,7 +245,7 @@ Deno.test("archive hydration adopts content identity without replacing live file
 			blob: "b".repeat(64),
 		}],
 	};
-	reconcileAttachedHistory(page, conv.key, [record, waitingRecord], files);
+	reconcileAttachedHistory(page, conv.key, [record, waitingRecord], held);
 	files.markLost("the live connection ended");
 	const durable = store.historyOf(page.projection, conv.key)[1];
 	assertEquals(durable?.kind === "chat" ? durable.attachments?.[0]?.lost : true, undefined);

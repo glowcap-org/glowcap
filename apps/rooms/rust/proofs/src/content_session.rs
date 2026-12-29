@@ -9,9 +9,8 @@ use rooms_application::{
 		session::{self, custody, requirements, workspace},
 	},
 	session::{
-		checkpoint::commands,
 		command::{Effect, Route},
-		verbs::Method,
+		commands,
 	},
 };
 use serde_json::{Value, json};
@@ -166,52 +165,16 @@ fn alloc_fields() -> Vec<u64> {
 
 fn mappings() {
 	use requirements::{Conditional, Target};
-	assert_eq!(
-		requirements::method(Method::RoomBridgeForm).unwrap().workspace,
-		&[ObserveWorkspace]
-	);
-	assert_eq!(
-		requirements::method(Method::Command).unwrap().targets,
-		&[Target::NestedCommand]
-	);
-	assert_eq!(
-		requirements::method(Method::ResumeEffect).unwrap().targets,
-		&[Target::PendingEffect]
-	);
-	assert_eq!(
-		requirements::method(Method::ReadHistory).unwrap().targets,
-		&[Target::ArchiveRead]
-	);
-	assert_eq!(
-		requirements::method(Method::ArchivedAttachment).unwrap().workspace,
-		&[History, ReadFile]
-	);
-	assert_eq!(
-		requirements::method(Method::AdoptWorkspace).unwrap().conditional,
-		&[Conditional::ImportsAuthority]
-	);
 	assert_eq!(Conditional::ImportsAuthority.workspace(), &[ManageCustody]);
-	for method in [Method::Facet, Method::Revoke] {
-		assert_eq!(requirements::method(method), None);
-	}
-	for &method in Method::ALL {
-		assert_eq!(Method::parse(method.name()), Some(method));
-		if let Some(requirement) = requirements::method(method) {
-			assert!(requirement.workspace.iter().all(|p| session::SUPPORTED.contains(p)));
-		}
-	}
-	for name in ["issueGrant", "setGrantPolicy", "revokeGrant", "unknown"] {
-		assert_eq!(Method::parse(name), None);
-	}
 	for route in commands::Command::ALL
 		.iter()
 		.copied()
-		.map(Route::Checkpoint)
+		.map(Route::Workspace)
 		.chain(commands::results::Command::ALL.iter().copied().map(Route::Result))
 		.chain(Effect::ALL.iter().copied().map(Route::Effect))
 	{
 		let name = match route {
-			Route::Checkpoint(c) => serde_json::to_value(c).unwrap(),
+			Route::Workspace(c) => serde_json::to_value(c).unwrap(),
 			Route::Result(c) => serde_json::to_value(c).unwrap(),
 			Route::Effect(c) => serde_json::to_value(c).unwrap(),
 		};
@@ -223,10 +186,10 @@ fn mappings() {
 		assert_eq!(Route::parse(name.as_str().unwrap()), Some(route));
 		let requirement = requirements::command(route).unwrap();
 		match route {
-			Route::Checkpoint(commands::Command::ClearWorkspace) => {
+			Route::Workspace(commands::Command::ClearWorkspace) => {
 				assert_eq!(requirement.workspace, &[ReplaceWorkspace, ManageCustody]);
 			}
-			Route::Checkpoint(commands::Command::SetRoomProfile) => {
+			Route::Workspace(commands::Command::SetRoomProfile) => {
 				assert_eq!(requirement.workspace, &[ReplaceWorkspace]);
 			}
 			_ => assert!(requirement.workspace.contains(&InteractWorkspace)),
@@ -254,7 +217,7 @@ fn mappings() {
 		commands::Command::DropRoomManager,
 	] {
 		assert_eq!(
-			requirements::command(Route::Checkpoint(command)).unwrap().workspace,
+			requirements::command(Route::Workspace(command)).unwrap().workspace,
 			&[InteractWorkspace, ManageCustody]
 		);
 	}
@@ -264,7 +227,7 @@ fn mappings() {
 		commands::Command::CloseDirect,
 	] {
 		assert!(
-			requirements::command(Route::Checkpoint(command))
+			requirements::command(Route::Workspace(command))
 				.unwrap()
 				.targets
 				.is_empty(),

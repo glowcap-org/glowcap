@@ -37,7 +37,6 @@ pub enum Error {
 	Fields,
 	Line,
 	Ended,
-	NoReply,
 	/// A line states a number its author already gave an earlier line.
 	Repeated,
 }
@@ -48,7 +47,6 @@ impl core::fmt::Display for Error {
 			Self::Fields => "invalid direct inbox arguments",
 			Self::Line => "a direct message needs text of at most 8192 bytes",
 			Self::Ended => "the direct line is closed",
-			Self::NoReply => "the direct line has no reciprocal inbox",
 			Self::Repeated => "the direct line repeats the number of an earlier line",
 		})
 	}

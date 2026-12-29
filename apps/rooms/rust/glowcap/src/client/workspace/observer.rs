@@ -106,8 +106,8 @@ mod tests {
 	use rooms_application::{
 		content::session::local as gestures,
 		session::{
-			checkpoint::commands::{Command, results},
 			command::{Effect, Request, Route},
+			commands::{Command, results},
 		},
 	};
 
@@ -116,7 +116,7 @@ mod tests {
 		let name = |value: serde_json::Value| value.as_str().map(str::to_owned).unwrap();
 		Command::ALL
 			.iter()
-			.map(move |&command| (name(serde_json::to_value(command).unwrap()), Route::Checkpoint(command)))
+			.map(move |&command| (name(serde_json::to_value(command).unwrap()), Route::Workspace(command)))
 			.chain(
 				results::Command::ALL
 					.iter()

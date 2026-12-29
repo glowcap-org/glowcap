@@ -98,13 +98,10 @@ const OPERATOR_RESETS: readonly ({ scope: OperatorResetScope } & OperatorReset)[
  *
  * These are two facts, and one of them is about trust: an authenticated origin
  * proved the publisher's durable identity, while a session origin proved only
- * which connection carried it. They were drawn as `kind · proof`, two bare
- * words either side of a middot, which for a local room read "local · local"
- * and said nothing twice.
+ * which connection carried it.
  *
  * A local room's origin is forced to `local` by the server, so it restates the
- * kind and is left out rather than drawn as a second chip saying the same
- * word. */
+ * kind and is left out. */
 const ROOM_PROOF_FACE: Readonly<Record<string, { label: string; tone?: "quiet" | "warn" }>> = {
 	authenticated: { label: operatorProofAuthenticated },
 	session: { label: operatorProofSession, tone: "warn" },

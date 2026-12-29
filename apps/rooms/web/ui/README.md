@@ -118,7 +118,7 @@ The component folders follow visual ownership:
 - `cards/` holds focused subject cards.
 - `panes/` holds the conversation and modal work surfaces.
 - `settings/` holds the settings surface and its sections.
-- `ops/`, `sidebar/`, `composer/`, and `message/` each own a narrower domain.
+- `ops/`, `sidebar/`, `composer/`, `message/`, and `live/` each own a narrower domain.
 - The shared [UI renderers](../../../../ui/) draw the mushroom and the threads beneath the page.
 - Reusable controls and composition helpers stay at this directory's root.
 

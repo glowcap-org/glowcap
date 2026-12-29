@@ -134,7 +134,7 @@ for (const typed of [false, true]) {
 		const shown = new ManagedProjection(
 			page,
 			session,
-			presentationFiles(projection, () => null),
+			presentationFiles(projection),
 			() => {},
 			() => {},
 		);

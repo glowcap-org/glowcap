@@ -33,7 +33,12 @@ export interface FileDescription {
 export interface FileSources<F extends FileDescription> {
 	fetchAttachment(file: F, progress: (got: number) => void, signal: AbortSignal): Promise<FileData>;
 	releaseAttachment(file: F): void;
-	archiveSource(record: ArchiveLine, index: number): HeldFile | null;
+}
+/** What a history read shows its files with: the page's file owner, and where
+ * one archived record's bytes come from. */
+export interface ArchivedFiles {
+	readonly files: Pick<AttachedSessionFiles<FileDescription>, "holdArchived" | "adoptArchived" | "release" | "open">;
+	readonly source: (record: ArchiveLine, index: number) => HeldFile | null;
 }
 export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	readonly #controller: FileSources<F>;
@@ -88,7 +93,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	holdArchived(
 		record: ArchiveLine,
 		index: number,
-		source?: (record: ArchiveLine, index: number) => HeldFile | null,
+		source: ArchivedFiles["source"],
 	): AttachmentView {
 		const attachment = record.attachments[index];
 		const view = store.attachmentView(this.#projection, {
@@ -100,7 +105,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			...(attachment.blob == null ? { lost: true, error: archivedBytesUnavailable } : {}),
 			...(attachment.blob == null ? {} : { archiveDigest: attachment.blob }),
 		});
-		const file = source == null ? this.#archivedFile(record, index) : source(record, index);
+		const file = source(record, index);
 		if (file != null) this.#files.set(view.id, file);
 		return view;
 	}
@@ -114,10 +119,10 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		id: number,
 		record: ArchiveLine,
 		index: number,
-		source?: (record: ArchiveLine, index: number) => HeldFile | null,
+		source: ArchivedFiles["source"],
 	): void {
 		if (this.#urls.has(id) || this.#files.get(id)?.durable === true) return;
-		const durable = source == null ? this.#archivedFile(record, index) : source(record, index);
+		const durable = source(record, index);
 		if (durable == null) return;
 		const prior = this.#files.get(id);
 		const transferring = this.#transfers.has(id);
@@ -300,12 +305,6 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			}
 			this.#progress.clear();
 		});
-	}
-
-	#archivedFile(record: ArchiveLine, index: number): HeldFile | null {
-		const attachment = record.attachments[index];
-		if (attachment.blob == null) return null;
-		return this.#controller.archiveSource(record, index);
 	}
 
 	#release(id: number): void {

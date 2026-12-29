@@ -1,4 +1,4 @@
-//! Read-only shares retain their source and revocation through every descendant.
+//! Read-only shares retain their source through every descendant.
 use super::*;
 use crate::archive::hosting::{Kind, Permit as FacetPermit};
 use glowcap::{Argument, Host, Ref, Session};
@@ -10,7 +10,6 @@ use std::rc::Weak;
 pub(super) struct Work<P: Platform> {
 	owner: Weak<State<P>>,
 	pub source: Keeper<P>,
-	active: Rc<Cell<bool>>,
 }
 impl<P: Platform> Work<P> {
 	fn spawn_local(&self, host: &Host, facet: Facet) -> Result<Ref, Error> {
@@ -26,30 +25,21 @@ impl<P: Platform> Work<P> {
 				.map_err(Error::into_refusal)
 		})?)
 	}
-	pub fn local(state: &Rc<State<P>>, active: Rc<Cell<bool>>) -> Self {
+	pub fn local(state: &Rc<State<P>>) -> Self {
 		Self {
 			owner: Rc::downgrade(state),
 			source: Keeper::Local(Local {
 				owner: Rc::downgrade(state),
 			}),
-			active,
 		}
 	}
 	pub fn selected(state: &Rc<State<P>>, source: Keeper<P>) -> Self {
 		Self {
 			owner: Rc::downgrade(state),
 			source,
-			active: Rc::new(Cell::new(true)),
 		}
-	}
-	pub fn check(&self) -> Result<(), Error> {
-		if !self.active.get() {
-			return Err(Error::refused("this archive share was revoked"));
-		}
-		Ok(())
 	}
 	pub(super) fn owner(&self) -> Result<Rc<State<P>>, Error> {
-		self.check()?;
 		let owner = self
 			.owner
 			.upgrade()
@@ -122,7 +112,7 @@ impl<P: Platform> SessionArchive<P> {
 	/// One held local history capability. Shared managed content mediates it
 	/// through the viewer's History permission. It is never published raw.
 	pub fn local_reader(&self, host: &Host, scope: Filter) -> Result<Ref, Error> {
-		let work = Work::local(&self.0, Rc::new(Cell::new(true)));
+		let work = Work::local(&self.0);
 		let facet = Facet::new(scope, rooms_application::archive::Access::Read).map_err(Error::invalid_by)?;
 		self.0.hosting.mint_local(Kind::Facet, || work.spawn_local(host, facet))
 	}

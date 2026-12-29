@@ -354,7 +354,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 						"the moderator did not identify its room",
 					)
 					.await?;
-				authority::verify_steward_identity(&crate::Value(&governed), &identity)?;
+				authority::verify_steward(&crate::Value(&governed), &identity)?;
 			}
 		}
 		Ok(())

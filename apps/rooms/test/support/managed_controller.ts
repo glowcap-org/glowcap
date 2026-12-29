@@ -106,7 +106,7 @@ export function fixture(
 		return Promise.resolve();
 	};
 	page.managedSession = session;
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: route } });
 	const controller = createManagedController(
 		page,

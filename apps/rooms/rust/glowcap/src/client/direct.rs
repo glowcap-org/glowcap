@@ -5,7 +5,7 @@ pub mod received_line;
 use super::posted_line::PostedLine;
 use super::*;
 use crate::Value;
-use rooms_application::{archive::ShareKind, direct as policy, room::carries::Carried};
+use rooms_application::{direct as policy, room::carries::Carried};
 
 /// The receiver chooses which sibling verbs it supports and returns their real
 /// outcome. Deferred durable work must use the Host resolver, not an early ack.
@@ -85,18 +85,6 @@ impl<D: Deadline> Direct<D> {
 				.as_ref()
 				.is_some_and(|held| held == target && !held.released())
 	}
-	pub fn same_route(&self, other: &Self) -> bool {
-		other
-			.target
-			.as_ref()
-			.is_some_and(|target| self.uses_route(other.session(), target))
-	}
-	pub fn with_receiver<F>(self, receive: F) -> Result<Self, Error>
-	where
-		F: for<'a> FnMut(policy::Notice<'a, Ref>, Session) -> Result<Argument, String> + 'static,
-	{
-		self.with_behavior(Box::new(receiver(receive)))
-	}
 	/// Host a complete reply protocol on this route's actual connection.
 	pub fn with_behavior(mut self, behavior: glowcap::Behavior) -> Result<Self, Error> {
 		self.target()?;
@@ -138,87 +126,8 @@ impl<D: Deadline> Direct<D> {
 		};
 		Ok(PostedLine::from_reply(self.client.clone(), pending.await?))
 	}
-	pub async fn establish_reply_route(&self) -> Result<(), Error> {
-		let reply = self.reply.as_ref().ok_or(policy::Error::NoReply)?;
-		self.client
-			.call(
-				self.target()?,
-				policy::READY,
-				&[reply.clone().into()],
-				"the peer did not accept the reciprocal route",
-			)
-			.await?;
-		Ok(())
-	}
 	pub fn typing(&self, on: bool) -> Result<(), Error> {
 		self.client.session.tell(self.target()?, policy::TYPING, &[on.into()])?;
-		Ok(())
-	}
-	pub async fn hand_room(&self, label: &str, room: &Ref) -> Result<(), Error> {
-		self.client
-			.call(
-				self.target()?,
-				policy::HAND_ROOM,
-				&[label.into(), room.clone().into()],
-				"the peer did not accept the handed room",
-			)
-			.await?;
-		Ok(())
-	}
-	pub async fn offer_room(&self, label: &str, link: &str) -> Result<(), Error> {
-		self.client
-			.ask(
-				self.target()?,
-				policy::OFFER_ROOM,
-				&[label, link],
-				"the peer did not accept the room link",
-			)
-			.await?;
-		Ok(())
-	}
-	pub async fn hand_archive(
-		&self,
-		directory: &str,
-		kind: ShareKind,
-		conversation: Option<&str>,
-		archive: &Ref,
-	) -> Result<(), Error> {
-		self.archive(
-			policy::HAND_ARCHIVE,
-			directory,
-			kind,
-			conversation,
-			archive.clone().into(),
-		)
-		.await
-	}
-	pub async fn offer_archive(
-		&self,
-		directory: &str,
-		kind: ShareKind,
-		conversation: Option<&str>,
-		link: &str,
-	) -> Result<(), Error> {
-		self.archive(policy::OFFER_ARCHIVE, directory, kind, conversation, link.into())
-			.await
-	}
-	async fn archive(
-		&self,
-		verb: &'static str,
-		directory: &str,
-		kind: ShareKind,
-		conversation: Option<&str>,
-		authority: Argument,
-	) -> Result<(), Error> {
-		let args = [
-			directory.into(),
-			kind.wire().into(),
-			conversation.map(Argument::from).unwrap_or(Argument::Void),
-			authority,
-		];
-		self.client
-			.call(self.target()?, verb, &args, "the peer did not accept the archive offer")
-			.await?;
 		Ok(())
 	}
 	/// Release this line's occurrences. The Runtime owns the shared exporter

@@ -14,7 +14,7 @@
 // what a lease is called, are the bridge's words, carried and not derived.
 
 import * as z from "zod/mini";
-import { type BridgeAnswers, type BridgeForm, BridgeFormSchema } from "./form.ts";
+import { BridgeFormSchema } from "./form.ts";
 import {
 	MAX_FORM_LABEL,
 	MAX_FORM_SAID,
@@ -42,14 +42,6 @@ const GatewayFactSchema = z.strictObject({
 	label: nonemptyText(MAX_FORM_LABEL),
 	value: nonemptyText(MAX_FORM_VALUE),
 });
-
-/** How long a connection or a lease may be named. Ids and the titles that
- * usually restate them share this bound, and a bridge holds a user-authored
- * name to it at admission, so a retained connection can never describe itself
- * as something a snapshot then refuses to parse. An IRC channel name is legal
- * well past a Rooms room name's length, which is why this is wider than
- * `MAX_ROOM`. */
-export { MAX_GATEWAY_NAME };
 
 /** One bridged resource under a connection: an IRC channel, or whatever the
  * bridge leases. `roomName` is the Rooms room it became, when it has one. */
@@ -127,8 +119,6 @@ export function parseBridgeGateway(raw: unknown): BridgeGateway {
 	if (!parsed.success) throw new Error("the bridge gateway answered an invalid description");
 	return parsed.data;
 }
-
-export type { BridgeAnswers, BridgeForm };
 
 // The gateway wire verbs, generic to any bridge. A gateway answers `snapshot`
 // with its description and `openConnection` with a fresh connection. A

@@ -81,8 +81,7 @@ struct Document {
 	#[serde(default)]
 	notices: u64,
 	/// Turn numbers whose lines all moved into a working turn, so no turn of
-	/// that number ran. Written only once there is one, so a ledger that
-	/// moved none reads and writes as before.
+	/// that number ran. Written only once there is one.
 	#[serde(default, skip_serializing_if = "is_zero")]
 	moved_out: u64,
 	turns: Vec<Row>,

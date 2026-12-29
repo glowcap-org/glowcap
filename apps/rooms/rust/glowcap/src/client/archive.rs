@@ -13,7 +13,6 @@ mod shares;
 pub use blobs::Blob;
 pub use combined::KeptRecord;
 pub use shares::ShareView;
-pub(crate) use shares::read_share_views;
 pub struct Archive<D> {
 	caller: Caller<D>,
 	reference: Ref,

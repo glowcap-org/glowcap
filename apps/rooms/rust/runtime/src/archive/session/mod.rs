@@ -16,7 +16,6 @@ mod destination;
 pub use destination::{Destination, Restore};
 mod capture;
 pub use capture::MAX_STREAMS;
-mod issuer;
 mod share;
 mod shared_blobs;
 mod sources;
@@ -44,9 +43,6 @@ pub struct Report {
 	pub cleanup_failures: u64,
 	pub partial_recordings: u64,
 	pub metadata_only_recordings: u64,
-	/// Why durable share publications were not restored at startup, when they
-	/// were not. The worker keeps serving. The owner decides who hears it.
-	pub restore_failure: Option<String>,
 }
 pub use crate::archive::recording::{FileRecording, MetadataReason, Recorded, Recording, Reply};
 /// Retained archive admission, including captures whose replies were abandoned.
@@ -110,7 +106,7 @@ enum Command<P: Platform> {
 	),
 	SharedPage(Work<P>, Filter, u64, usize, glowcap::Resolver),
 	SharedReader(shared_blobs::Request<P>),
-	SharedRead(Work<P>, Rc<shared_blobs::Reader<P>>, u64, usize, glowcap::Resolver),
+	SharedRead(Rc<shared_blobs::Reader<P>>, u64, usize, glowcap::Resolver),
 	BlobReader(String, Answer<rooms_application::archive::blobs::Reader>),
 	ReadBlob(rooms_application::archive::blobs::Reader, u64, usize, Answer<Vec<u8>>),
 	Share(rooms_application::archive::shares::Share, Answer<String>),

@@ -1,12 +1,7 @@
-// Operator tuple adapters enforce bounded schemas and preserve complete pages through their wire round trip.
+// Operator tuple adapters enforce bounded schemas and read complete rows.
 import { parseDiagnosticRows } from "../../lib/diagnostics.ts";
 import { parseListenerRows } from "../../lib/listeners.ts";
-import {
-	type OperatorPage,
-	operatorPageAnswer,
-	parseChangedSinceAnswer,
-	parseOperatorPageAnswer,
-} from "../../lib/operator.ts";
+import { type OperatorPage, parseChangedSinceAnswer, parseOperatorPageAnswer } from "../../lib/operator.ts";
 import { MAX_OPERATOR_CURSOR } from "../../lib/limits.ts";
 import { parseOperatorSnapshotJson } from "../../lib/operator_snapshot.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
@@ -102,79 +97,44 @@ Deno.test("a cursor that is not text a directory writes is refused by every read
 	}
 });
 
-Deno.test("an operator page survives the answer-and-parse round trip", () => {
-	// The encoder and the parser are the two directions of one wire form, and
-	// a durable session facet re-encodes what it parsed, so a field one side
-	// carries and the other drops breaks every attached view. The caller mark
-	// is the field that once went missing on the answering side.
-	const pages: OperatorPage[] = [
-		{
-			category: "registrations",
-			revision: 7n,
-			next: "2:20alice",
-			total: 40,
-			rows: [
-				{ nick: "alice", sessionId: "one", you: false },
-				{ nick: "jim", sessionId: "two", you: true },
-			],
-		},
-		{
-			category: "sessions",
-			revision: 7n,
-			next: null,
-			total: 2,
-			rows: [
-				{ id: "one", transport: "iroh", nick: "alice", you: false },
-				{ id: "two", transport: "iroh", nick: "jim", you: true },
-			],
-		},
-		{
-			category: "references",
-			revision: 7n,
-			next: null,
-			total: 1,
-			rows: [{
-				id: "one",
-				kind: "registration",
-				owner: "jim",
-				room: "",
-				member: "",
-				detail: "nickname registration",
-				you: true,
-			}],
-		},
-		{
-			category: "links",
-			revision: 7n,
-			next: null,
-			total: 1,
-			rows: [{ name: "garden", label: "Garden", visibility: "private", version: "4" }],
-		},
-		{
-			category: "stewardships",
-			revision: 7n,
-			next: null,
-			total: 1,
-			rows: [{
-				name: "garden",
-				label: "Garden",
-				visibility: "private",
-				version: "a.1.0.0.0",
-				steward: null,
-				manager: null,
-				bridged: false,
-				members: 2,
-			}],
-		},
+Deno.test("every operator page reads the rows a server writes", () => {
+	const pages: readonly (readonly [OperatorPage["category"], unknown[], OperatorPage["rows"]])[] = [
+		["registrations", ["jim", "two", true], [{ nick: "jim", sessionId: "two", you: true }]],
+		["sessions", ["two", "iroh", "jim", true], [{ id: "two", transport: "iroh", nick: "jim", you: true }]],
+		["references", ["one", "registration", "jim", "", "", "nickname registration", true], [{
+			id: "one",
+			kind: "registration",
+			owner: "jim",
+			room: "",
+			member: "",
+			detail: "nickname registration",
+			you: true,
+		}]],
+		["links", ["garden", "Garden", "private", "4"], [{
+			name: "garden",
+			label: "Garden",
+			visibility: "private",
+			version: "4",
+		}]],
+		["stewardships", ["garden", "Garden", "private", "a.1.0.0.0", null, null, false, 2n], [{
+			name: "garden",
+			label: "Garden",
+			visibility: "private",
+			version: "a.1.0.0.0",
+			steward: null,
+			manager: null,
+			bridged: false,
+			members: 2,
+		}]],
 	];
-	for (const page of pages) {
-		const back = parseOperatorPageAnswer(page.category, operatorPageAnswer(page));
+	for (const [category, row, rows] of pages) {
+		const page = parseOperatorPageAnswer(category, [7n, "2:20alice", [row], 40n]);
 		// Piecewise, because the shared assert stringifies and a revision is a
 		// bigint JSON will not carry.
-		assertEquals(back.revision === page.revision, true);
-		assertEquals(back.next, page.next);
-		assertEquals(back.total, page.total);
-		assertEquals(back.rows, page.rows);
+		assert(page.revision === 7n, `${category} lost its revision`);
+		assertEquals(page.next, "2:20alice");
+		assertEquals(page.total, 40);
+		assertEquals(page.rows, rows);
 	}
 });
 

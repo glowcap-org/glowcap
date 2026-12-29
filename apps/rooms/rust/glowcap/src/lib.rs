@@ -7,7 +7,6 @@ pub mod client;
 pub mod live;
 pub mod policy;
 pub mod routes;
-pub mod snapshot;
 
 pub use arguments::Arguments;
 use glowcap::{Argument, Ref};

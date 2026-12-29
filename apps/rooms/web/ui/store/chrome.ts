@@ -10,7 +10,8 @@ import type { Theme } from "../../../lib/view_state.ts";
 import { type AttachmentView, type ViewerDirection } from "../conversation.ts";
 import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
 import type { DirId } from "../directory.ts";
-import type { IrcGatewayState, PeeringState, RoomsOperatorState, TracePublishState } from "../ops/capabilities.ts";
+import type { PeeringState, RoomsOperatorState, TracePublishState } from "../ops/capabilities.ts";
+import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { ToastKind, ToastNotice } from "../toast.ts";
 import type { MemberRef } from "../member_ref.ts";
@@ -271,7 +272,7 @@ export function setListeners(projection: PageProjection, listeners: readonly Lis
 }
 
 /** The gateway's loaded connection and lease inventory. */
-export function setIrcGateway(projection: PageProjection, irc: IrcGatewayState | null): void {
+export function setIrcGateway(projection: PageProjection, irc: BridgeGateway | null): void {
 	projection.set({ irc });
 }
 

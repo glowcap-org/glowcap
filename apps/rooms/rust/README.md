@@ -40,7 +40,7 @@ records the boundary.
   and a preview selection is a validated subset carried without trusting a
   web site's metadata.
 - `room` is the room protocol: the three access policies, line edit, refile,
-  and withdraw, membership and stewardship, invitations, the inbox reader,
+  and withdraw, membership, moderation, invitations, the inbox reader,
   and the client's view of history.
 - `files` is the upload and media budget: one server-wide and one per room,
   fixed-size chunks (`CHUNK_BYTES`), and the receiving budget a view or an
@@ -88,9 +88,9 @@ carries, so a verb can refuse ones it does not accept. Each client under
 - a file transfer advances only when acknowledged
 - an invitation keeps one receipt across retries
 
-`client::session` is the attached-session client: snapshots, watch delivery,
-commands, checkpoint replacement, files, grants, and archive shares. The
-clients take their deadlines and task spawning from the caller, so they run
+`client::workspace` is the session client: snapshots, watch delivery,
+commands, files, and access. The clients take their deadlines and task
+spawning from the caller, so they run
 under Tokio and in the browser alike.
 
 ### rooms-runtime

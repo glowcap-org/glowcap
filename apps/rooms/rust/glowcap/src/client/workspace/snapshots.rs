@@ -1,10 +1,10 @@
 //! One read and its exact receiver. Only the issuer can confirm continuity.
 //! The actor observer owns publication order and age. The session owns retries.
-use super::{AddressedSnapshot, Deadline, Error, Snapshot, Workspace, loam, requirements};
+use super::{AddressedSnapshot, Deadline, Error, Snapshot, Workspace, loam};
 use crate::client::access::{Observation, ObservationRequest, ObservationState, PendingReceive};
 use glowcap::{ObservationEvidence, ObservationState as State, Observer};
 use loam::{ObservationCursor, ObservedDescription, UseDescription};
-use rooms_application::session::verbs::Method;
+use rooms_application::content::permissions::Permission;
 use std::{cell::RefCell, rc::Rc};
 
 pub struct WorkspaceSnapshots<D> {
@@ -44,15 +44,13 @@ enum Start<T> {
 	Renew(ObservationCursor, Option<T>),
 }
 
-fn access(source: ObservedDescription<'_>, method: Method) -> Result<(), Error> {
+fn access(source: ObservedDescription<'_>) -> Result<(), Error> {
 	match source {
 		ObservedDescription::Use(UseDescription::Active(grant))
-			if requirements::method(method).is_some_and(|required| {
-				required
-					.workspace
-					.iter()
-					.all(|permission| grant.effective.permissions().any(|key| key == permission.key()))
-			}) =>
+			if grant
+				.effective
+				.permissions()
+				.any(|key| key == Permission::ObserveWorkspace.key()) =>
 		{
 			Ok(())
 		}
@@ -90,7 +88,6 @@ impl<D: Deadline> WorkspaceSnapshots<D> {
 	) -> Result<Sample<AddressedSnapshot, ObservationState>, Error> {
 		let start = cursor.map_or(Start::Open, Start::Received);
 		self.sample(
-			Method::AddressedSnapshot,
 			start,
 			|reply, _| reply,
 			async || self.workspace.addressed_snapshot().await,
@@ -102,7 +99,6 @@ impl<D: Deadline> WorkspaceSnapshots<D> {
 	/// needs one poll. A changed value always needs a poll after the read.
 	async fn sample<T, P>(
 		&self,
-		method: Method,
 		start: Start<T>,
 		// The page projects the source. A follower needs only the cursor
 		// already borrowed during authorization.
@@ -135,7 +131,7 @@ impl<D: Deadline> WorkspaceSnapshots<D> {
 			let cursor = *view.cursor;
 			let changed = view.changed || cursor != before;
 			let resync = view.resync;
-			let authorized = match access(view.source, method) {
+			let authorized = match access(view.source) {
 				Ok(()) => Ok(value?),
 				Err(denied) => Err(denied),
 			};
@@ -149,7 +145,7 @@ impl<D: Deadline> WorkspaceSnapshots<D> {
 		};
 		let view = first.view();
 		let cursor = *view.cursor;
-		if let Err(error) = access(view.source, method) {
+		if let Err(error) = access(view.source) {
 			return settle(first, cursor, false, false, Err(error));
 		}
 		if let Some((previous, value)) = cached
@@ -174,7 +170,6 @@ impl<D: Deadline + 'static> WorkspaceFollower<D> {
 		let start = std::mem::replace(&mut self.next, Start::Open);
 		let result = source
 			.sample(
-				Method::Snapshot,
 				start,
 				|_, cursor| cursor,
 				async || source.workspace.snapshot().await.map(Rc::new),

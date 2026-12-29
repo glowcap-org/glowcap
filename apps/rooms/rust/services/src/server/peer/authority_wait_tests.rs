@@ -2,7 +2,7 @@
 use super::writer_running::{change, writer_running};
 use super::*;
 use glowcap::Argument;
-use rooms_application::room::stewardship::Kind;
+use rooms_application::room::authority::Kind;
 
 #[tokio::test]
 async fn waiting_revocation_cannot_retire_a_replacement_authority() {

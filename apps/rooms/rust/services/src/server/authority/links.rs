@@ -3,7 +3,7 @@
 //! SHA-256 digest, so lookup time does not depend on how many leading bytes of
 //! a guess match a real token. The text stays in the value for `published`.
 use super::super::error::Error;
-use rooms_application::room::stewardship::Kind;
+use rooms_application::room::authority::Kind;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt};
 

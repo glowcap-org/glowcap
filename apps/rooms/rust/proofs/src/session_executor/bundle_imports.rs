@@ -11,8 +11,19 @@ fn entry(coordinate: custody::Coordinate, target: &Ref) -> Argument {
 		Argument::Void,
 	])
 }
+/// Acquire fields under the intent the session already holds.
 async fn bundle(host: &Host, source: &Ref, entries: Vec<Argument>) -> Result<Argument> {
-	host.send(source, "import-bundle", &[Argument::List(entries)]).await
+	let snapshot = host.send(source, "snapshot", &[]).await?;
+	let [revision, intent] = snapshot.as_list().unwrap() else {
+		panic!("a snapshot is its revision and intent")
+	};
+	let request = [
+		revision.clone(),
+		Argument::List(entries),
+		Argument::List(Vec::new()),
+		intent.clone(),
+	];
+	host.send(source, "acquire-workspace", &request).await
 }
 async fn revision(host: &Host, source: &Ref) -> i64 {
 	host.send(source, "snapshot", &[]).await.unwrap().as_list().unwrap()[0]
@@ -218,7 +229,7 @@ pub(super) async fn run() {
 				);
 				let workspace =
 					rooms_glowcap::client::workspace::Workspace::local(host.clone(), Platform::default(), root.clone());
-				// The bundle import committed custody alone, so an acquisition
+				// The bundle kept the intent, so an acquisition
 				// prepared before it saw the intent it replaces.
 				let acquisition = workspace
 					.prepare_acquisition(after as u64 - 1, vec![import()], &[coordinate(1)], &intent)

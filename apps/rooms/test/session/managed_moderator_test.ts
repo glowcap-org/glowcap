@@ -136,7 +136,7 @@ for (const replaced of [false, true]) {
 			completed++;
 			return Promise.resolve();
 		};
-		const files = presentationFiles(f.page.projection, () => null);
+		const files = presentationFiles(f.page.projection);
 		f.page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: f.route } });
 		const controller = createManagedController(
 			f.page,

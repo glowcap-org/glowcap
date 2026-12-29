@@ -219,12 +219,9 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"release" => Requirement::new(&[ManageCustody.key(), ReplaceWorkspace.key()], &[]),
 			"acquire-workspace" if private => continuing::acquisition_requirement(),
 			"acquire-workspace" => Requirement::new(&[ManageCustody.key(), ReplaceWorkspace.key()], &[]),
-			"import"
-			| "import-bundle"
-			| "initialize"
-			| "retire-host-registrations"
-			| "settle-effect"
-			| receipts::SETTLEMENT_STATUS => Requirement::new(&[ManageCustody.key()], &[]),
+			"import" | "initialize" | "retire-host-registrations" | "settle-effect" | receipts::SETTLEMENT_STATUS => {
+				Requirement::new(&[ManageCustody.key()], &[])
+			}
 			_ => Err(refuse("unknown session method")),
 		}
 	}
@@ -509,7 +506,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		if input.verb == "join-listed-room" {
 			return listed_room::invoke(call, input);
 		}
-		if matches!(input.verb, "import" | "import-bundle" | "acquire-workspace") {
+		if matches!(input.verb, "import" | "acquire-workspace") {
 			return acquisition::invoke(call, input, private);
 		}
 		if matches!(

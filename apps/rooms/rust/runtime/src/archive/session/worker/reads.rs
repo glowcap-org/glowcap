@@ -15,19 +15,17 @@ pub(super) struct ReadReplies<'a, R> {
 impl<R: BlobAccess, P: Platform> Reads<Pending<P>> for ReadReplies<'_, R> {
 	async fn answer(&mut self, pending: Pending<P>, fenced: bool) {
 		let pending = match pending.command {
-			Command::SharedRead(work, reader, offset, maximum, mut reply) => {
+			Command::SharedRead(reader, offset, maximum, mut reply) => {
 				let result = if fenced {
 					Err(Error::stale("archive byte reads are fenced by a queued revocation"))
 				} else {
 					async {
-						work.check()?;
 						let bytes = match reader.as_ref() {
 							super::super::shared_blobs::Reader::Local(reader) => {
 								self.reads.read(reader.clone(), offset, maximum).await?
 							}
 							super::super::shared_blobs::Reader::Peer(reader) => reader.read(offset, maximum).await?,
 						};
-						work.check()?;
 						crate::archive::checked_bytes(bytes, maximum)
 					}
 					.await

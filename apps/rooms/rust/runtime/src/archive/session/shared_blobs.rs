@@ -106,13 +106,7 @@ impl<P: Platform> Work<P> {
 					let (offset, maximum) = admission::read(verb, &values).map_err(Error::invalid_by)?;
 					owner.enqueue(0, 0, false, None, |_| {
 						Ok((
-							Command::SharedRead(
-								work.clone(),
-								reader.clone(),
-								offset,
-								maximum,
-								actor_host.defer_turn()?,
-							),
+							Command::SharedRead(reader.clone(), offset, maximum, actor_host.defer_turn()?),
 							Argument::Void,
 						))
 					})

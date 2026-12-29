@@ -23,7 +23,6 @@ pub mod post;
 pub mod profile;
 pub mod queries;
 pub mod receipt;
-pub mod stewardship;
 pub mod subject;
 pub mod tail;
 #[cfg(test)]

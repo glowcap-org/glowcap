@@ -132,7 +132,7 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		previewUrls: [],
 		links: [],
 		attachments: [],
-	}], files);
+	}], { files, source: () => null });
 	assertEquals(
 		store.historyOf(page.projection, room.key).filter((item) =>
 			item.kind === "chat" && item.text === "pending words"

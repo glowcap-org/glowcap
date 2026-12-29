@@ -159,20 +159,9 @@ impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
 		)
 		.await
 	}
-	/// Sources expire when this call ends, including after a successful reply.
-	/// Use for an ingestion whose acknowledgement means it owns the bytes.
-	pub async fn send_scoped(
-		&self,
-		client: &Client<D>,
-		target: &Ref,
-		verb: &'static str,
-		leading: Vec<Argument>,
-		sources: Vec<Source>,
-	) -> Result<Argument, Error> {
-		self.send_scoped_through(Caller::Remote(client.clone()), target, verb, leading, sources)
-			.await
-	}
-	/// `send_scoped` over `caller`, the route of the capability `target` names.
+	/// Send over `caller`, the route of the capability `target` names. Sources
+	/// expire when this call ends, including after a successful reply. Use for an
+	/// ingestion whose acknowledgement means it owns the bytes.
 	pub(crate) async fn send_scoped_through(
 		&self,
 		caller: Caller<D>,

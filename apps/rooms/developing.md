@@ -639,10 +639,10 @@ The server therefore enforces limits:
 | `web/vite.config.ts` | Browser bundling and the development server |
 | `web/dev.ts`, `web/dev_bot.ts` | The internal process owner called by `zig build rooms-dev`, and the dev bots it runs |
 | `web/deploy/` | The Compose deployment |
-| `lib/` | The Rooms protocol as TypeScript, for the Deno client, the demos, and the tests |
+| `lib/` | The Rooms protocol as TypeScript, for the browser page, the Deno client, the demos, and the tests |
 | `lib/text/` | Every sentence the page shows a reader |
 | `clients/` | One terminal client per language beside its generated protocol table |
-| `irc/` | The IRC bridge and gateway, and the TypeScript test consumer's line grammar |
+| `irc/` | The IRC guide, and the line grammar the TypeScript tests read |
 | `demos/` | The scripted scenarios |
 | `test/` | The Deno unit tests, the page scenes, and the browser proofs |
 

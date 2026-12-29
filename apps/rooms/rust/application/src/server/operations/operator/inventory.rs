@@ -14,7 +14,7 @@ use super::{
 	rows::{RoomKind, Row},
 };
 use crate::{
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::{
 		directory::Directory,
 		links::Authority,

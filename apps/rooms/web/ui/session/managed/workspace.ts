@@ -116,14 +116,10 @@ export function managedWorkspaceActions(
 				const configuration = Object.fromEntries(Object.entries(data).filter(([key]) => key !== "view"));
 				const preferences = view == null ? null : parseRoomsViewState(view);
 				const encoded = JSON.stringify(configuration);
-				if (data.kind === "rooms-configuration") {
-					await session.actions.importState(encoded);
-				} else {
-					if (data.kind !== "rooms-presentation") {
-						throw new LocalRefusal("not-export");
-					}
-					await session.actions.importState(encoded, true);
+				if (data.kind !== "rooms-configuration" && data.kind !== "rooms-presentation") {
+					throw new LocalRefusal("not-export");
 				}
+				await session.actions.importState(encoded, data.kind === "rooms-presentation");
 				if (preferences != null) {
 					page.projection.set(preferences);
 				}

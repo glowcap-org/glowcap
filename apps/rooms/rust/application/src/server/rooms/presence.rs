@@ -5,7 +5,7 @@
 use super::{Effects, MembershipKey, RoomKey, Rooms, notice::Notice, seating::Departure, state::folded};
 use crate::{
 	directory::{Event, RoomChange},
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::links::Authority,
 };
 use alloc::{string::String, sync::Arc, vec::Vec};

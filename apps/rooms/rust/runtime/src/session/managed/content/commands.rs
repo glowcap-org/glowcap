@@ -18,8 +18,8 @@ use rooms_application::{
 	fields::{List, Text},
 	room::message::LineId,
 	session::{
-		checkpoint::commands::Command,
 		command::{Effect, Request, Route},
+		commands::Command,
 	},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
@@ -90,7 +90,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		.command(call, &request, owner.platform.monotonic_millis())
 		.map_err(super::super::admission::callback_error)?;
 	if local::recognizes(request.route()) {
-		let retention = request.route() == Route::Checkpoint(Command::ChooseHistoryRetention);
+		let retention = request.route() == Route::Workspace(Command::ChooseHistoryRetention);
 		if retention && record.intent.history_erasure.is_some() {
 			return Err(refuse(
 				"history erasure is still pending; recover its original operation",
@@ -104,7 +104,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 				_ => "invalid workspace gesture".to_owned(),
 			})
 		})?;
-		if request.route() == Route::Checkpoint(Command::CloseDirect)
+		if request.route() == Route::Workspace(Command::CloseDirect)
 			&& let Some(id) = request.args().next()
 		{
 			super::super::continuation::close_conversation(&mut record, id);

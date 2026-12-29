@@ -8,19 +8,19 @@ use rooms_application::{
 	directory::creation::RecoveryKey,
 	failure::FailureCode,
 	files::FileDescription,
-	protocol_data::SET_SUBJECT,
+	protocol_data::{KICK, SET_SUBJECT},
 	room::{
 		inbox::{Message, metadata::Presence},
 		message::ChangeKind,
 		policy::{MembershipKind, RoomPolicy},
 		subject::Subject,
 	},
-	session::checkpoint::commands::CommandRoutes,
 };
 use rooms_glowcap::client::{
 	Client, binding_failure,
 	directory::Directory,
 	invitation::Invitation,
+	manager::Manager,
 	room::{Event, Messages, Room, SubscribeOptions},
 };
 use rooms_platform::HostPlatform;
@@ -299,13 +299,16 @@ async fn rooms() {
 		.await
 		.unwrap();
 	let (alice_yard, mut alice_yard_lines, alice_yard_seen, _) = join(&alice, yard.room, "Alice").await;
-	alice_yard.stewardship().take_manager(&yard.manager_link).await.unwrap();
-	assert!(alice_yard.stewardship().claim().await.unwrap());
+	let manager = Manager::take(&alice, alice_yard.reference(), &yard.manager_link)
+		.await
+		.unwrap();
+	let grant = manager.give_steward().await.unwrap();
+	let steward = alice.enliven(&grant.steward_link).await.unwrap();
 	let (bob_yard, mut bob_yard_lines, bob_yard_seen, _) =
 		join(&bob, bob_dir.enter("yard").await.unwrap(), "Bob").await;
 	assert_eq!(bob_yard.kind().unwrap(), MembershipKind::Observer);
 	next_presence(&mut alice_yard_lines).await;
-	alice_yard.stewardship().kick("bob").await.unwrap();
+	alice.session().send(&steward, KICK, &["bob".into()]).await.unwrap();
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while !bob_yard_seen.borrow().iter().any(|seen| seen.starts_with("ended")) {
 			tokio::time::sleep(Duration::from_millis(20)).await;
@@ -319,11 +322,7 @@ async fn rooms() {
 	);
 	assert!(matches!(next_presence(&mut alice_yard_lines).await, Presence::Leave { name } if name == "Bob"));
 	let _ = &mut bob_yard_lines;
-	let update = alice_yard
-		.stewardship()
-		.set_policy(RoomPolicy::Open, "Lawn")
-		.await
-		.unwrap();
+	let update = manager.set_policy(RoomPolicy::Open, "Lawn").await.unwrap();
 	assert_eq!((update.name.as_str(), update.policy), ("Lawn", RoomPolicy::Open));
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while !alice_yard_seen.borrow().iter().any(|seen| seen.starts_with("policy")) {
@@ -337,8 +336,7 @@ async fn rooms() {
 	assert_eq!(bob.room_policy(&lawn).await.unwrap(), RoomPolicy::Open);
 
 	// The room link redeems from a fresh connection, the durable entrance.
-	let links = alice_yard.stewardship().links();
-	let room_link = links.room.clone().expect("a room link");
+	let room_link = grant.room_link;
 	let dave_runtime = runtime().await;
 	let dave = Client::new(
 		dave_runtime.connect(&dial, ConnectOptions::default()).await.unwrap(),
@@ -349,10 +347,10 @@ async fn rooms() {
 	let (dave_room, _dave_lines, _, _) = join(&dave, redeemed, "Dave").await;
 	assert_eq!(dave_room.kind().unwrap(), MembershipKind::Participant);
 	// Revoking the steward ends its capability and tells the members.
-	let steward_token = rooms_glowcap::routes::CheckpointRoutes
-		.authority_token(links.steward.as_deref().unwrap())
+	let steward_token = rooms_glowcap::routes::authority_token(&grant.steward_link)
+		.unwrap()
 		.unwrap();
-	alice_yard.stewardship().revoke_steward(&steward_token).await.unwrap();
+	manager.revoke_steward(&steward_token).await.unwrap();
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while !alice_yard_seen.borrow().iter().any(|seen| seen.contains("Steward")) {
 			tokio::time::sleep(Duration::from_millis(20)).await;
@@ -360,7 +358,7 @@ async fn rooms() {
 	})
 	.await
 	.expect("the member hears the steward end");
-	assert!(alice_yard.stewardship().kick("dave").await.is_err());
+	assert!(alice.session().send(&steward, KICK, &["dave".into()]).await.is_err());
 
 	// Leaving is announced; the last member out closes the room.
 	bob_room.leave().await.unwrap();

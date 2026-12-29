@@ -589,6 +589,6 @@ fn durable_entrances_rebuild_a_room_and_follow_its_authority() {
 	assert!(world.rooms.enter("Lawn", &world.authority).is_ok());
 	let effects = world
 		.rooms
-		.authority_changed(id, crate::room::stewardship::Kind::Steward, "tok");
+		.authority_changed(id, crate::room::authority::Kind::Steward, "tok");
 	assert!(matches!(&effects.tells[0].notice, Notice::AuthorityChanged { token, .. } if token == "tok"));
 }

@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub use crate::protocol_data::{PROFILE as TAG, SET_PROFILE};
 pub const MAX_ABOUT: usize = 120;
 /// One late join receives at most two introduction batches at the room limit.
-/// Even maximally quoted descriptions fit the attached event’s 64 Ki UTF-16 field.
+/// Even maximally quoted descriptions fit an event’s 64 Ki UTF-16 field.
 pub const MAX_BATCH: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,15 +161,11 @@ mod batches {
 		assert!(matches!(&batch, Presence::Profiles { entries } if entries.len() == MAX_BATCH));
 		let encoded = serde_json::to_string(&batch).unwrap();
 		assert!(encoded.encode_utf16().count() < 65_536);
-		let event: crate::session::event::Presence = serde_json::from_str(&encoded).unwrap();
-		assert!(matches!(event, crate::session::event::Presence::Profiles { .. }));
 		args.extend(["extra".into(), "bot".into(), "".into()]);
 		assert!(presence(&args).is_none());
 		args.truncate(args.len() - 3);
 		args[3] = "MEMBER1".into();
 		assert!(presence(&args).is_none(), "another spelling of the same room member");
-		let repeated = encoded.replace("\"name\":\"member0\"", "\"name\":\"MEMBER1\"");
-		assert!(serde_json::from_str::<crate::session::event::Presence>(&repeated).is_err());
 		args.pop();
 		assert!(presence(&args).is_none(), "incomplete triple");
 	}

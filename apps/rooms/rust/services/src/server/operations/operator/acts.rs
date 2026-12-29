@@ -11,7 +11,7 @@ use std::{future::Future, pin::Pin};
 pub(super) type Pending = Pin<Box<dyn Future<Output = Result<(), String>>>>;
 use rooms_application::{
 	failure::FailureCode,
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::operations::operator::{inventory::Act, verbs},
 };
 

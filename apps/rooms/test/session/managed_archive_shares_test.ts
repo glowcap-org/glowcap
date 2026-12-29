@@ -68,7 +68,7 @@ function fixture(read: () => Promise<ArchivePage>) {
 	let candidate: (() => void) | null = null;
 	const opened: string[] = [];
 	const shares: unknown[][] = [];
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	const session: ArchiveSession = {
 		current,
 		permits: () => true,
