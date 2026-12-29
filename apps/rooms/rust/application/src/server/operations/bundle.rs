@@ -85,7 +85,7 @@ impl Draft {
 				.ok_or_else(|| Invalid::UnknownLabel { label: label.into() })?;
 			let uri = parts.next();
 			// The server prints `TOKEN (reason)` for a link it does not hold.
-			if pasted && uri.is_some_and(|word| word.starts_with('(')) {
+			if uri.is_some_and(|word| word.starts_with('(')) {
 				continue;
 			}
 			if parts.next().is_some() || (pasted && uri.is_none()) {

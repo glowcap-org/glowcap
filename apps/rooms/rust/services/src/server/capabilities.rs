@@ -158,8 +158,12 @@ mod tests {
 			.unwrap()
 			.read()
 			.unwrap();
-		let links = Draft::parse(&printed, true).unwrap();
-		let ids: Vec<_> = links.entries().map(|(capability, _)| capability.id).collect();
-		assert_eq!(ids, ["operator"], "a line that explains a missing link is no link");
+		// The page's text form reads the list as an edited set, not a paste.
+		for pasted in [true, false] {
+			let links = Draft::parse(&printed, pasted).unwrap();
+			let ids: Vec<_> = links.entries().map(|(capability, _)| capability.id).collect();
+			assert_eq!(ids, ["operator"], "a line that explains a missing link is no link");
+			assert!(links.ready());
+		}
 	}
 }

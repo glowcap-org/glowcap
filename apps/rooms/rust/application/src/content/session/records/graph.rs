@@ -29,8 +29,8 @@ struct Parts<'a, R: References> {
 	provenance: Vec<&'a [u8]>,
 }
 
-/// Read everything but the provenance, whose page order and field counts are
-/// checked and whose payloads stay unparsed. `decode_graph` also checks the
+/// Read everything but the provenance, whose place in the graph and field
+/// counts are checked and whose payloads stay unparsed. `decode_graph` also checks the
 /// provenance against custody and the space every sent line reserves. The open
 /// and each write make those checks, so this serves only a session that is
 /// open. A stopped store needs `decode_graph`.

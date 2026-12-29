@@ -5,7 +5,7 @@ use crate::{
 };
 use rooms_application::{
 	archive::{
-		self, Access, Attachment, Body, ConversationKind, Coordinates, Facet, Filter, LineState, Record,
+		self, Access, Attachment, Body, ConversationKind, Coordinates, Facet, Filter, Kind, LineState, Record,
 		blobs::{self, Reader, admission},
 		index::Index,
 		output,
@@ -75,6 +75,22 @@ pub fn run() {
 		[2],
 		"a digest selects only the lines that hold those bytes"
 	);
+	let standing = Record::new(
+		record.coordinates().clone(),
+		"first".into(),
+		Body::Standing {
+			room: "garden".into(),
+			nick: "alice".into(),
+			at: 1,
+		},
+	)
+	.unwrap();
+	assert!(!holding.matches(&standing), "a standing holds no bytes");
+	let standings = Filter {
+		kind: Some(Kind::Standing),
+		..Default::default()
+	};
+	assert!(standings.intersect(&holding).is_none());
 	assert_eq!(reader.resolve(&index).unwrap().blob(), Some(a.as_str()));
 	assert_eq!(reader.read_length(&index, 5, CHUNK_BYTES).unwrap(), 2);
 	assert_eq!(reader.read_length(&index, 10, 1).unwrap(), 0);

@@ -3,8 +3,12 @@
 use super::*;
 use glowcap::{
 	ErrorKind, PendingWork,
-	loam::{OpenMode, Sqlite, ValueBounds},
+	loam::{
+		Call, Content, Graph, GraphPage, Invocation, Method, OpenMode, PageSchema, Registration, Requirement, Retry,
+		Sqlite, ValueBounds,
+	},
 };
+use rooms_application::content::{permissions::Permission, session::records};
 use rooms_runtime::session::managed::{self, StartupAnchor};
 
 fn limits() -> Limits {
@@ -91,6 +95,106 @@ async fn inspection_cannot_issue_the_first_public_branch() {
 			);
 			host.close(PendingWork::Cancel).await.unwrap();
 		}
+	})
+	.await;
+}
+
+/// Adds a provenance page whose body does not parse, as damage to a stopped
+/// store would leave it.
+struct Damage;
+impl Content for Damage {
+	fn requirement(&self, _: Invocation<'_>) -> Result<Requirement> {
+		Requirement::new(&[Permission::ManageCustody.key()], &[])
+	}
+	fn invoke(&self, call: &mut Call<'_>, input: Invocation<'_>) -> Result<glowcap::Argument> {
+		// The page header: its schema, version, position, and count.
+		let mut payload = records::PROVENANCE.id.to_be_bytes().to_vec();
+		for field in [rooms_application::content::session::VERSION, 0, 1] {
+			payload.extend(field.to_be_bytes());
+		}
+		payload.push(b'{');
+		let mut pages: Vec<_> = input.graph.unwrap().iter().map(GraphPage::Keep).collect();
+		pages.push(GraphPage::Write {
+			schema: PageSchema {
+				id: records::PROVENANCE.id,
+				version: records::PROVENANCE.version,
+			},
+			payload: &payload,
+			fields: &[],
+		});
+		call.replace_graph(input.payload, &pages)?;
+		Ok(glowcap::Argument::Void)
+	}
+}
+
+/// A bot's data is deleted once this check answers clear, and no open has read
+/// the store first.
+#[tokio::test]
+async fn a_stopped_session_with_unreadable_origins_is_not_clear() {
+	rooms_testing::local_set::run(async {
+		let path = path("damaged");
+		let prepared = Prepared::open(&path).unwrap();
+		let seed = prepared.seed();
+		let connect = || Host::from_seed_with_options(seed, rooms_glowcap::host_options()).unwrap();
+		let host = connect();
+		let mut session = prepared
+			.start(host.clone(), limits(), CAPACITY, 128, |_| (), std::future::pending())
+			.await
+			.unwrap()
+			.unwrap();
+		session.opened.close().await.unwrap();
+		drop(session);
+		host.close(PendingWork::Cancel).await.unwrap();
+
+		let prepared = Prepared::existing(&path).unwrap();
+		let host = connect();
+		let state = prepared.released(&host, limits(), CAPACITY).await.unwrap();
+		assert!(matches!(state, managed::ReleaseState::Clear));
+		host.close(PendingWork::Cancel).await.unwrap();
+
+		let host = connect();
+		let mut store = prepared.store(limits(), CAPACITY).unwrap();
+		let mut attachment = store
+			.attach(
+				&host,
+				vec![Registration {
+					schema: records::WORKSPACE.id,
+					version: records::WORKSPACE.version,
+					methods: vec![Method {
+						verb: "damage".into(),
+						retry: Retry::Idempotent,
+					}],
+					graph: Some(Graph {
+						schemas: records::SCHEMAS
+							.iter()
+							.map(|schema| PageSchema {
+								id: schema.id,
+								version: schema.version,
+							})
+							.collect(),
+						requirement_verbs: Vec::new(),
+						max_pages: 8,
+						max_payload_bytes: 64 * 1024,
+						max_edges: 32,
+					}),
+					content: Box::new(Damage),
+				}],
+			)
+			.unwrap();
+		let (root, _) = attachment
+			.restore(prepared.bootstrap.anchor.unwrap().resource)
+			.await
+			.unwrap();
+		host.send(&root, "damage", &[]).await.unwrap();
+		drop(root);
+		attachment.close().await.unwrap();
+		store.close().unwrap();
+		host.close(PendingWork::Cancel).await.unwrap();
+
+		let host = connect();
+		let refused = prepared.released(&host, limits(), CAPACITY).await;
+		assert!(refused.is_err(), "a store this build cannot read was called clear");
+		host.close(PendingWork::Cancel).await.unwrap();
 	})
 	.await;
 }
