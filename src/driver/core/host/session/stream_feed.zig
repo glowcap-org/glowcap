@@ -73,12 +73,16 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool) !enum { applied, held } {
     const peer = session.served.port.peer;
     const freeing: foundation.pressure.Allocator.Freeing = if (host_memory.refusing(session.host)) |memory| switch (peer.classifyInbound(frame)) {
-        .request => if (started) .none else return .held,
+        .request => if (started) .none else {
+            host_memory.refusedAgain(session);
+            return .held;
+        },
         .answer => .none,
         .gives_room_back => memory.beginFreeing(),
     } else .none;
     defer freeing.end();
     try peer.recvBorrowed(frame);
+    session.room.refusals = 0;
     return .applied;
 }
 
@@ -161,7 +165,10 @@ fn driveCommitted(session: *HostSession) !void {
 /// the caller's bytes, the sealed arm each opened record's plaintext.
 pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool) !void {
     const tail = &session.feed_tail;
-    if (frontStaysHeld(session)) return error.OutOfMemory;
+    if (frontStaysHeld(session)) {
+        host_memory.refusedAgain(session);
+        return error.OutOfMemory;
+    }
     if (!tail.isActive()) return feedBorrowed(gpa, session, bytes, was_open, false);
     const peer = session.served.port.peer;
     const mark = tail.len;

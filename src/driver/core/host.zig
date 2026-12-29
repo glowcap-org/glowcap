@@ -255,6 +255,10 @@ pub const Host = struct {
     /// (`HostSession.resumeAtDrain`), and the next action drain that finds
     /// room wakes it (`host/memory.zig`).
     memory_held: bool = false,
+    /// A session's input stayed refused for memory as long as the Host
+    /// waits, so the next action drain ends the session that holds the most
+    /// (`host/memory.zig`, `endLargestIfDue`).
+    memory_end_due: bool = false,
     /// Held while a top-level verb fires callbacks or pumps.
     callback_latch: host_admission.CallbackLatch = .{},
     /// Releases asked for inside a callback, run by that callback's verb tail.
@@ -300,6 +304,7 @@ pub const Host = struct {
     pub const setMemoryLimit = host_memory.setMemoryLimit;
     pub const setMemoryLimits = host_memory.setMemoryLimits;
     pub const memoryBandFor = host_memory.memoryBandFor;
+    pub const sessionHeldBytes = host_memory.sessionHeldBytes;
     pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;
     pub const default_max_sessions = host_configuration.default_max_sessions;
     pub const setIngressLimits = host_configuration.setIngressLimits;

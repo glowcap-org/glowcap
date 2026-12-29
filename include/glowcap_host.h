@@ -515,6 +515,10 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    Input the Host holds itself waits, and the first action drain after there is
    room hands out its FLUSH again.
 
+   A session whose feed is refused this way twenty times in a row makes the next
+   action drain end the session that holds the most memory, which may be another
+   session. It closes with an OutOfMemory last-abort, and the rest carry on.
+
    The count covers what the Host's protocol state and its sessions allocate.
    It leaves out the Host handle, the values and scratch a call converts for its
    caller, behavior and trace storage on the C side, a driver loop's buffers,

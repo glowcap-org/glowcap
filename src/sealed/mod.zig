@@ -277,6 +277,12 @@ pub const SealedChannel = struct {
         return self.phase == .open;
     }
 
+    /// The heap bytes this channel holds for staged and opened records. Its
+    /// handshake is small and brief, and is not counted.
+    pub fn heldBytes(self: *const SealedChannel) usize {
+        return self.staged.buf.len + self.plain.len;
+    }
+
     /// Whether inbound wire bytes or opened plaintext are parked and the
     /// byte-fed owner may still move them without reading from the transport.
     pub fn hasStagedInbound(self: *const SealedChannel) bool {

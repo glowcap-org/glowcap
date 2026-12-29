@@ -14,6 +14,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const admission = @import("admission.zig");
 const host_pump = @import("pump.zig");
+const vocab = @import("../vocab.zig");
 
 const Host = host_mod.Host;
 const Allocator = foundation.pressure.Allocator;
@@ -93,6 +94,57 @@ fn apply(memory: *Allocator, limits: ?Allocator.Limits) error{ InvalidMemoryLimi
         error.MarksOutOfOrder => error.InvalidMemoryLimit,
         error.MarksBelowUse => error.MemoryLimitBelowUse,
     };
+}
+
+/// The heap bytes `session` holds, summed now: its Peer's tables and queues,
+/// the input it holds, and a sealed channel's records. Rows the Host's own
+/// tables keep for several sessions belong to none of them and are left out.
+pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
+    const sealed_bytes = if (session.sealed) |channel| channel.heldBytes() else 0;
+    return session.served.port.peer.heldBytes() + session.feed_tail.buf.len + sealed_bytes;
+}
+
+/// How many times in a row the limit refuses one session's next frame before
+/// the Host ends the session that holds the most. A feed refused for memory
+/// is offered again every `vocab.memory_retry_ms`, so this many refusals
+/// last as long as the Host waits on a stream its partner has ended.
+pub const refusals_before_end: u5 = @divExact(vocab.transport_close_ms, vocab.memory_retry_ms);
+
+/// The limit refused `session`'s next frame, which its caller offers again.
+/// Memory that has not come back in `refusals_before_end` tries is held by
+/// state no started work will free: tables a partner keeps full, output a
+/// partner does not read, or the input of a partner that has gone. Waiting
+/// longer would leave every session's new work refused for as long as that
+/// partner likes, so the next action drain ends the one that holds the most.
+pub fn refusedAgain(session: *host_mod.HostSession) void {
+    session.room.refusals += 1;
+    if (session.room.refusals < refusals_before_end) return;
+    session.room.refusals = 0;
+    session.host.memory_end_due = true;
+}
+
+/// End the session that holds the most memory, when a session's input stayed
+/// refused (`refusedAgain`) and the limit still refuses. The measure is taken
+/// here and nowhere else, one pass over each session's tables, so no
+/// allocation pays for it. The session ends as one that ran out of memory:
+/// its partner hears the abort, its embedder reads the cause, and what it
+/// held is what the others wait for. Top-level, at an action drain.
+pub fn endLargestIfDue(host: *Host) void {
+    if (!host.memory_end_due) return;
+    host.memory_end_due = false;
+    if (refusing(host) == null) return;
+    var largest: ?*host_mod.HostSession = null;
+    var most: usize = 0;
+    var sessions = host.sessions.valueIterator();
+    while (sessions.next()) |session| {
+        if (!session.*.canServeInput()) continue;
+        const held = sessionHeldBytes(session.*);
+        if (largest == null or held > most) {
+            largest = session.*;
+            most = held;
+        }
+    }
+    if (largest) |session| host_pump.endSession(host, session, error.OutOfMemory);
 }
 
 /// The Host's memory limit while it refuses new work.

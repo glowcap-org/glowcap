@@ -53,13 +53,18 @@ This plan gives glowcap two guarantees.
     opened record is held for each session, and no later read is taken.
     Enough held sessions leave no room there to serve a release.
   - A release is still refused while its session's outbound queue is full.
-  - A session held at the soft limit is held without end. The Zig runtime
-    closes one whose partner has gone when the wait an ended stream has runs
-    out. A binding's reader
-    stops reading while it waits, so it does not see its partner go.
-    Nothing sheds the session that holds the most. Input the Host holds itself waits until
-    the Host is under its soft limit, and when that input is itself what
-    keeps the Host there, it waits until other work gives memory back.
+  - A session whose next frame stays refused for as long as the Host waits
+    on an ended stream makes the Host end the session that holds the most.
+    The wait is counted in refused tries, which a caller paces, so a caller
+    that offers a refused frame again without waiting shortens it. Input
+    the Host holds itself is tried only when the Host is under its soft
+    limit, so it counts no tries, and it waits on a session whose caller
+    does.
+  - The session that holds the most is found by summing each session's
+    tables and queues. Rows the Host keeps for several sessions, such as a
+    promise two sessions follow, count for none of them.
+  - The Zig runtime closes a held wire whose partner has ended its stream
+    when the wait an ended stream has runs out.
   - A partner that stops partway through a frame keeps the bytes it sent
     until its session ends. For a release they are in the room above the
     hard limit, which releases being gathered share. Partners that each
@@ -227,11 +232,12 @@ enough to reach.
    stops reading from the sessions using the most, above each one's floor.
    Reading one more frame is always possible, so a Host waiting on an answer
    from a paused peer still gets it.
-5. **End the worst session at the hard limit.** A session is ended when
-   started work cannot grow under the hard limit, or when new work stays
-   refused at or above the soft limit and finishing the started work that
-   is expected back in time would not bring use below it. The test floods one session
-   beside a quiet one and shows the quiet one is never refused.
+5. **End the worst session.** When new work stays refused for as long as
+   the Host waits on an ended stream, the Host ends the session that holds
+   the most. A test floods one session beside a quiet one and shows the
+   flooded one ends and the quiet one is served. What is left is ending a
+   session whose started work cannot grow under the hard limit, which today
+   fails that work alone.
 
 ### Storage
 
