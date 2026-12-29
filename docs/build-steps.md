@@ -92,7 +92,7 @@ zig build quick-start                       # Run the first Zig example: publish
 zig build tcp-loop                          # Live TCP scale: many concurrent connections served from one Server thread
 zig build consumer-check                    # Build a downstream package against the glowcap module (the README's fetch/import path); part of check-build
 zig build cross-check                       # Type-check non-host targets, macOS/kqueue (full) and wasm32 (sans-io core), compile-only, and analyze the Zig tree in ReleaseFast; part of check
-zig build perf-check                        # Gate ReleaseFast wall-clock cost: warm inbound dispatch and the outbound answered-send path against the ceilings in the bench files, plus the gc-storm linearity ratio; part of check
+zig build perf-check                        # Gate ReleaseFast wall-clock cost: warm inbound dispatch and the outbound answered-send path against the ceilings in the bench files, the gc-storm linearity ratio, and a call under a Host memory limit against one without; part of check
 zig build fuzz                              # Mutation-fuzz every untrusted-input target (-Dfuzz-runs to change how long each one searches)
 zig build fuzz-run                          # Fuzz worker: `zig build fuzz` drives this, or add --fuzz yourself for Zig's coverage UI
 zig build timeout-runner-test               # Black-box the CI deadline wrapper: exit codes, relayed signal, no survivors (needs python3)
