@@ -181,30 +181,19 @@ pub fn resolve(owner: *h.Attachment, ticket: core.Ticket, resolution: core.Resol
 fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
     if (owner.writing.?.batch.collection != null) {
         owner.writing = null;
-        const policy = &owner.collection.?;
+        const schedule = &owner.store.schedule.?;
         if (failure) |err| {
-            // A cycle that never began swept nothing.
-            if (owner.store.metadata.collection.phase == .idle) policy.swept = null;
-            const refused = err == error.StorageCapacity;
-            // A smaller step is tried at once. The smallest waits for a commit.
-            if (policy.turn != .stopped) policy.turn = if (!refused) .blocked else if (policy.step > 1) .after_write else .no_room;
-            if (refused) policy.step = @max(1, policy.step / 2);
-            policy.failedAt(owner.store);
+            schedule.failedStep(owner.store.facts(), if (err == error.StorageCapacity) .room else .other);
+            // A smaller step is tried at once.
+            if (owner.collection.? != .stopped and schedule.waits == .nothing) owner.collection = .after_write;
             try owner.store.pauseCollection();
             return err;
         }
-        policy.seen_bytes = owner.store.metadata.record_bytes;
-        if (owner.store.metadata.collection.phase == .idle) {
-            policy.baseline = owner.store.metadata.record_bytes;
-            policy.refusals = owner.store.refused_for_room;
-            policy.step = policy.work;
-        }
+        schedule.finishedStep(owner.store.facts());
         return;
     }
-    if (owner.collection) |*policy| if (policy.turn != .stopped) {
-        // A cycle refused for room waits for a commit. A refused write gave
-        // it no room.
-        if (policy.turn != .no_room or policy.failed_at != owner.store.metadata.revision) policy.turn = .after_write;
+    if (owner.collection) |*turn| if (turn.* != .stopped) {
+        turn.* = .after_write;
     };
     if (owner.options.live_scope) |scope| scope.writeFinished(owner.writing.?.batch.ticket, failure);
     if (owner.writing.?.operation) |index| {
@@ -231,62 +220,17 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
     return ticket;
 }
 
-/// One bounded step between foreground writes, then spend idle turns
-/// finishing the cycle. A refused batch cannot cause an idle retry loop.
-///
-/// A cycle is due when the records have grown by `growth`, and also when a
-/// write to the store was refused for room, by this attachment or another:
-/// a full store cannot grow, and a cycle is how its unreachable records give
-/// their room back. Refusals start at most one cycle, and none while nothing
-/// since the last cycle began could have left a record unreachable
-/// (`Store.could_orphan`).
-pub const Collection = struct {
-    growth: u64,
-    work: usize,
-    /// The work limit of the next batch. A step refused for room halves it,
-    /// so a store with less room than one whole step takes still collects.
-    step: usize,
-    baseline: u64,
-    turn: enum { idle, after_write, blocked, no_room, stopped } = .idle,
-    /// `Store.refused_for_room` when the last cycle finished.
-    refusals: u64,
-    /// `Store.could_orphan` when the last cycle began its trace.
-    swept: ?u64 = null,
-    /// The store's revision when a step last failed. A failed step is tried
-    /// again once any attachment's commit has moved it.
-    failed_at: u64 = 0,
-    /// `Store.refused_for_room` when a step last failed. A step that failed
-    /// for a cause other than room is also tried again once any attachment's
-    /// write is refused for room.
-    failed_refusals: u64 = 0,
-
-    /// The record bytes after this schedule's last step, finished or
-    /// failed. Fewer now means another write freed room, so a step that was
-    /// halved is tried whole again.
-    seen_bytes: u64 = 0,
-
-    fn failedAt(self: *Collection, store: *const core.Store) void {
-        self.failed_at = store.metadata.revision;
-        self.failed_refusals = store.refused_for_room;
-        self.seen_bytes = store.metadata.record_bytes;
-    }
-
-    pub fn due(self: Collection, store: *const core.Store) bool {
-        const waits = self.failed_at == store.metadata.revision;
-        if (self.turn == .no_room and waits) return false;
-        if (self.turn == .blocked and waits and self.failed_refusals == store.refused_for_room) return false;
-        return self.turn != .stopped and (store.metadata.collection.phase != .idle or
-            (store.refused_for_room != self.refusals and self.swept != store.could_orphan) or
-            store.metadata.record_bytes -| self.baseline >= self.growth);
-    }
-};
+/// Whose turn it is on the attachment that scheduled its store's collection
+/// (`core.Schedule` says when a step is due). One bounded step runs
+/// after a foreground write, and idle turns finish the cycle.
+pub const Turn = enum { idle, after_write, stopped };
 
 pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) !void {
     try owner.topLevel();
-    if (baseline_bytes > owner.store.metadata.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
-    if (owner.collection != null or owner.store.collection_scheduled) return error.Busy;
-    owner.store.collection_scheduled = true;
-    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .step = work_limit, .baseline = baseline_bytes, .refusals = owner.store.refused_for_room };
+    const schedule: core.Schedule = try .init(baseline_bytes, growth_bytes, work_limit, owner.store.facts());
+    if (owner.collection != null or owner.store.schedule != null) return error.Busy;
+    owner.store.schedule = schedule;
+    owner.collection = .idle;
 }
 
 /// Send no further collection batch. One already with the worker finishes,
@@ -294,32 +238,34 @@ pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64
 /// collector. A close calls this so it never runs a cycle to its end.
 pub fn collectStop(owner: *h.Attachment) !void {
     try owner.topLevel();
-    const policy = if (owner.collection) |*value| value else return;
-    policy.turn = .stopped;
+    if (owner.collection == null) return;
+    owner.collection = .stopped;
     retireStopped(owner);
 }
 
-/// A stopped policy leaves once the Store is idle. No scheduler remains to
+/// A stopped schedule leaves once the Store is idle. No scheduler remains to
 /// drain the holder journal, so readers stop being charged to it.
 fn retireStopped(owner: *h.Attachment) void {
     if (owner.store.phase != .idle) return;
     // Idle is the only refusal a pause has.
     owner.store.pauseCollection() catch unreachable;
-    owner.store.collection_scheduled = false;
+    owner.store.schedule = null;
     owner.collection = null;
 }
 
 pub fn collectDue(owner: *h.Attachment) !bool {
-    const policy = if (owner.collection) |*value| value else return false;
+    const turn = owner.collection orelse return false;
     const store = owner.store;
-    if (policy.turn == .stopped) {
+    if (turn == .stopped) {
         retireStopped(owner);
         return false;
     }
-    if (store.phase != .idle or !policy.due(store)) return false;
+    const schedule = &store.schedule.?;
+    const now = store.facts();
+    if (store.phase != .idle or !schedule.due(now)) return false;
     // A half spent holder journal outranks the wait for a quiet turn: only a
     // batch retires it, and a full one refuses every reader.
-    if (policy.turn != .after_write and !store.collectionPressed()) {
+    if (turn != .after_write and !store.collectionPressed()) {
         if (owner.hasStorageWork()) return false;
         // Neither a forwarded call nor a parked observation promises a
         // future storage wake. The observation already released its working
@@ -330,20 +276,13 @@ pub fn collectDue(owner: *h.Attachment) !bool {
             return false;
         };
     }
-    policy.turn = .idle;
-    if (store.metadata.record_bytes < policy.seen_bytes) policy.step = policy.work;
-    const swept = policy.swept;
-    // A trace starts after this batch when no cycle is running, or when
-    // the batch erases the marks of one that starts over. A cycle that goes
-    // on has its trace already.
-    const phase = store.metadata.collection.phase;
-    if (phase == .idle or phase == .clearing or store.restart_collection) policy.swept = store.could_orphan;
-    const ticket = store.prepareCollection(policy.step) catch |err| {
-        policy.swept = swept;
-        policy.turn = .blocked;
-        policy.failedAt(store);
+    owner.collection = .idle;
+    const step = schedule.nextStep(now);
+    const ticket = store.prepareCollection(step) catch |err| {
+        schedule.failedPrepare(now);
         return err;
     };
+    schedule.began(now, step);
     owner.writing = .{ .batch = try store.beginWrite(ticket), .operation = null };
     return true;
 }

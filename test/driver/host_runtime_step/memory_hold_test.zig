@@ -155,7 +155,7 @@ test "a runtime under a memory limit holds calls on their wire at the soft limit
     }
 }
 
-test "a wire held at the memory limit closes at its retry once its partner has gone" {
+test "a wire held at the memory limit closes at the end of stream deadline once its partner has gone" {
     const allocator = std.testing.allocator;
     const Host = driver.core.Host;
     const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
@@ -181,7 +181,11 @@ test "a wire held at the memory limit closes at its retry once its partner has g
             rig.clock.advanceMs(driver.memory_retry_ms);
             _ = try rig.step();
         }
+        // Its last input is still tried, as long as any ended stream waits.
+        try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+        rig.clock.advanceMs(driver.transport_close_ms);
+        for (0..4) |_| _ = try rig.step();
         try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
-        try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
+        try std.testing.expectEqual(@as(?anyerror, error.CloseTimedOut), rig.observed.close_failure);
     }
 }

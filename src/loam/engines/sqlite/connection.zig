@@ -104,7 +104,8 @@ pub fn Connection(comptime role: Role) type {
             self.settle();
             const pages = try single(self.page_count);
             const free = try single(self.free_count);
-            return @intCast(pages - free);
+            // A damaged header can claim more free pages than the file has.
+            return std.math.cast(u64, pages -| free) orelse error.Corrupt;
         }
 
         pub fn get(self: *Self, key: []const u8) Error!?[]const u8 {

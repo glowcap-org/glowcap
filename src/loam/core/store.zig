@@ -8,6 +8,7 @@ const residency = @import("residency.zig");
 const collection = @import("collection.zig");
 const retention = @import("retention.zig");
 const custody = @import("collection_custody.zig");
+const Schedule = @import("schedule.zig").Schedule;
 
 pub const Store = struct {
     allocator: std.mem.Allocator,
@@ -43,10 +44,10 @@ pub const Store = struct {
     /// refused for room. Whoever schedules collection for this store reads
     /// it, whichever attachment made the write.
     refused_for_room: u64 = 0,
-    /// An attachment schedules collection for this store. One does at a
-    /// time, because the schedule counts growth and refusals from its own
+    /// The collection one attachment scheduled for this store. One does at
+    /// a time, because a schedule counts growth and refusals from its own
     /// last cycle.
-    collection_scheduled: bool = false,
+    schedule: ?Schedule = null,
     /// The newest read or lease, and the newest retention, when the last
     /// collection cycle ended. A holder that began later kept nothing from
     /// that cycle.
@@ -471,6 +472,19 @@ pub const Store = struct {
             }
         };
         self.discard();
+    }
+
+    /// What a collection schedule reads.
+    pub fn facts(self: *const Store) Schedule.Facts {
+        const phase = self.metadata.collection.phase;
+        return .{
+            .revision = self.metadata.revision,
+            .record_bytes = self.metadata.record_bytes,
+            .refused_for_room = self.refused_for_room,
+            .could_orphan = self.could_orphan,
+            .running = phase != .idle,
+            .traces = phase == .idle or phase == .clearing or self.restart_collection,
+        };
     }
 
     /// A suspended scheduler cannot drain a journal. Stop charging readers

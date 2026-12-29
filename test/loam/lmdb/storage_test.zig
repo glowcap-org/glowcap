@@ -153,7 +153,7 @@ test "a full LMDB map still deletes every record, across a reopen, and then take
     try std.testing.expect(again.count > 64);
 }
 
-test "a commit that rewrites many pages of a full LMDB map leaves room for the next delete" {
+test "a rewrite of many pages that a full LMDB map refuses leaves room for the next delete" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
     var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });
@@ -180,15 +180,12 @@ test "a commit that rewrites many pages of a full LMDB map leaves room for the n
     }
     // Replacing eight large records holds the record bytes level, so the
     // batch shrinks by kind, yet it writes forty pages and frees as many.
-    // Those freed pages cannot serve the next transaction. The batch is
-    // refused or committed, and either way one delete still runs.
+    // Those freed pages cannot serve the next transaction, and the room
+    // above the hard limit is smaller than the batch, so it is refused and
+    // every delete still runs.
     try store.begin();
     for (filled.ids[0..8], filled.revisions[0..8]) |id, revision| try store.putCopying(f.record(id, Filled.large), revision);
-    const rewritten = if (f.commit(&store, &db)) |_| true else |err| blk: {
-        try std.testing.expectEqual(error.StorageCapacity, err);
-        break :blk false;
-    };
-    if (rewritten) @memset(filled.revisions[0..8], store.metadata.revision);
+    try std.testing.expectError(error.StorageCapacity, f.commit(&store, &db));
     try filled.delete(&store, &db, filled.count);
     try std.testing.expectEqual(@as(u64, 0), store.metadata.objects);
 }

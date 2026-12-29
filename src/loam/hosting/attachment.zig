@@ -93,7 +93,7 @@ pub const Attachment = struct {
     reads: []?Loading,
     retirements: []?Retirement,
     discovery: ?*Discovery = null,
-    collection: ?storage.Collection = null,
+    collection: ?storage.Turn = null,
     writing: ?Writing = null,
     runner: actors.Ref,
     sequence: u64 = 0,
@@ -181,7 +181,7 @@ pub const Attachment = struct {
         // A sibling can restart from the current holders on its next turn.
         if (self.collection != null) {
             self.store.pauseCollection() catch unreachable;
-            self.store.collection_scheduled = false;
+            self.store.schedule = null;
         }
         self.host.vat.releaseActor(self.runner.local);
         for (self.entries) |*entry| if (entry.retention) |token| {
@@ -277,7 +277,7 @@ pub const Attachment = struct {
     /// its last caller leaves. Shutdown must deliver every submitted completion.
     pub fn hasPendingWork(self: *const Attachment) bool {
         // A stop made while the Store was busy finishes on an advance.
-        if (self.collection) |policy| if (policy.due(self.store) or (policy.turn == .stopped and self.store.phase == .idle)) return true;
+        if (self.collection) |turn| if (if (turn == .stopped) self.store.phase == .idle else self.store.schedule.?.due(self.store.facts())) return true;
         return self.pending_bytes != 0 or self.hasStorageWork();
     }
 

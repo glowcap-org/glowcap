@@ -30,6 +30,7 @@ comptime {
         _ = @import("loam/core/store_test.zig");
         _ = @import("loam/core/backend_test.zig");
         _ = @import("loam/core/size_test.zig");
+        _ = @import("loam/core/schedule_test.zig");
         _ = @import("loam/core/engine_test.zig");
         _ = @import("loam/core/evaluation_test.zig");
         _ = @import("loam/core/names_test.zig");

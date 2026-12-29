@@ -105,10 +105,12 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
 /// the resident, or in the core's own tail. Each wire keeps its own deadline,
 /// so other work that waits for memory never postpones its input. A shortage
 /// that lasts holds the input until the session closes. After the resident's
-/// closed edge nothing is held, as for outbound pressure (`heldForPressure`):
-/// the partner has gone, and closing its wire is what gives the memory back.
+/// closed edge the hold ends with the wait every ended stream has
+/// (`carrier.armEndOfStreamDeadline`), so a partner that has gone does not
+/// keep its session's memory while the shortage lasts.
 pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
-    if (err != error.OutOfMemory or wire.closed or wire.link.resident_closed or !wire.session.canServeInput()) return false;
+    if (err != error.OutOfMemory or wire.closed or !wire.session.canServeInput()) return false;
+    if (wire.link.resident_closed) carrier.armEndOfStreamDeadline(self, wire);
     wire.memory_retry_due_ms = self.nowMs() +| host_runtime.memory_retry_ms;
     return true;
 }
