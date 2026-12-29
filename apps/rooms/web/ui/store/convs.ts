@@ -3,7 +3,7 @@
 // A room's identity is its directory and its name. A direct line's is the
 // introduction that opened it. The page reaches these through `store.ts`.
 
-import type { Conv, ConvBase, DirectoryConv, DmConv, RoomConv, SessionConv } from "../conversation.ts";
+import type { Conv, DirectoryConv, DmConv, RoomConv, SessionConv } from "../conversation.ts";
 import type { DirId, DirView } from "../directory.ts";
 import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../room_policy.ts";
 import type { PageProjection, State } from "./projection.ts";
@@ -109,20 +109,8 @@ export function directoryHere(conv: Conv | null, dirs: ReadonlyMap<DirId, DirVie
 	return null;
 }
 
-export function actingDir(
-	projection: PageProjection,
-	s: Readonly<Pick<State, "activeKey" | "convs" | "dirs">> = projection.get(),
-): DirView | null {
+export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs">>): DirView | null {
 	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s.dirs);
-}
-
-/** Replace the fields both kinds of conversation share, keeping the kind's own.
- *
- * The generic is what keeps a room's patch off a direct line, which is the whole
- * reason `Conv` is a union: spreading it directly loses the discriminant, and a
- * cast at each call site would give that enforcement away. */
-export function patch<C extends Conv>(conv: C, fields: Partial<ConvBase>): C {
-	return Object.assign({}, conv, fields);
 }
 
 /** Put a conversation into the map, replacing whatever was there.

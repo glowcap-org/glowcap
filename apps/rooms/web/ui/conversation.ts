@@ -176,7 +176,7 @@ export const NO_HISTORY: readonly Item[] = [];
 /** Shared caught-up mark, for the same reason. */
 export const CAUGHT_UP: Unread = { kind: "caught-up" };
 
-export interface ConvBase {
+interface ConvBase {
 	/** What the reader sees: a room's name, or a DM peer's nick. */
 	id: string;
 	/** This tab's map key. Distinct from `id` (display). A room or DM also has a

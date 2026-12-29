@@ -140,7 +140,7 @@ export function bindRoomsRouting(page: RoomsPageContext): void {
 }
 
 /** The address the active conversation should stand at. */
-export function addressOfActive(): string {
+function addressOfActive(): string {
 	const s = routing().projection.get();
 	const search = pageSearch();
 	const conv = s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null;
@@ -322,7 +322,7 @@ function DmRoute() {
 			arrival.mark();
 			return;
 		}
-		if (store.actingDir(routing().projection, state) === null) {
+		if (store.actingDir(state) === null) {
 			// A page with no directory has none to find the person in: it asks
 			// for a Rooms server and picks this address up after the reload.
 			if (store.serverOrAsk(routing().projection, serverAskFor(serverNeedHome), () => dmAddress(nick)) == null) {
@@ -547,7 +547,7 @@ router.subscribe(({ location: now }) => {
 
 /** Navigate imperatively from outside the tree: the peer table's verbs run
  * in module scope, where no hook is available. */
-export function navigateTo(path: string): void {
+function navigateTo(path: string): void {
 	void router.navigate(path);
 }
 

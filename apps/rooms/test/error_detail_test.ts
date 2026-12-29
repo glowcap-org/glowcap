@@ -76,8 +76,8 @@ Deno.test("Rooms errors read fields and canonical partner reasons, never display
 Deno.test("an unexpected failure keeps its diagnostic without inventing retry authority", () => {
 	const view = failureView(new Error("transport retired"));
 	assertEquals(
-		[view.code, view.subject, view.retry, view.detail],
-		["unexpected", "operation", "unknown", "transport retired"],
+		[view.code, view.retry, view.detail],
+		["unexpected", "unknown", "transport retired"],
 	);
 	assertEquals(
 		refusalText(new Error("transport retired")),

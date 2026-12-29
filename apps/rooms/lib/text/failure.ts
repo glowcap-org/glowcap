@@ -29,7 +29,6 @@ import { LOCAL_REFUSALS, type LocalRefusalCode, type LocalRefusalKey } from "./l
 type FailureRetry = RoomsFailureRetry | "unknown";
 export interface FailureView {
 	readonly code: string;
-	readonly subject: string;
 	readonly retry: FailureRetry;
 	readonly summary: string;
 	readonly action: string | null;
@@ -74,7 +73,6 @@ export function failureView(err: unknown): FailureView {
 		const cause = diagnosticText(err.cause);
 		return {
 			code: err.code,
-			subject: "request",
 			retry: err.retry,
 			summary: err.message,
 			action: null,
@@ -106,7 +104,6 @@ export function failureView(err: unknown): FailureView {
 	if (failure?.status === -2) {
 		return {
 			code: "unreadable-value",
-			subject: "address",
 			retry: "after-request-change",
 			summary: "Rooms couldn’t read that address or link.",
 			action: "Check it’s all there, from ocapn:// to the end.",
@@ -116,7 +113,6 @@ export function failureView(err: unknown): FailureView {
 	if (failure?.status === -12 && failure.reason === "StorageCapacity") {
 		return {
 			code: "storage-capacity",
-			subject: "storage",
 			retry: "after-state-change",
 			summary: "The service has reached its storage limit.",
 			action: "Check the available space where this session runs before trying again.",
@@ -128,7 +124,6 @@ export function failureView(err: unknown): FailureView {
 	if (failure?.status === -12 && failure.reason === "Denied") {
 		return {
 			code: "access-denied",
-			subject: "access",
 			retry: "after-state-change",
 			summary: "This access doesn’t allow that action.",
 			action: "Ask whoever shared it to review the permissions.",
@@ -137,7 +132,6 @@ export function failureView(err: unknown): FailureView {
 	}
 	return {
 		code: "unexpected",
-		subject: "operation",
 		retry: "unknown",
 		summary: "Rooms couldn’t complete that action.",
 		action: "Try again. If it keeps failing, report the text in parentheses.",

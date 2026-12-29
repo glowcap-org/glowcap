@@ -77,12 +77,10 @@ export interface TroubleRow {
 export type IrcGatewayState = BridgeGateway;
 
 /** One bridged room a room operator administers: the connection and lease it
- * belongs to, so the room's moderation surface can retire it, plus the room's
- * own publication so it can match itself against the gateway's leases. */
+ * belongs to, so the room's moderation surface can retire it. */
 export interface AdministeredBridge {
 	readonly connectionId: string;
 	readonly leaseId: string;
-	readonly publicationId: string;
 }
 
 /** One stewardship as the operator pane can act on. The server answers a

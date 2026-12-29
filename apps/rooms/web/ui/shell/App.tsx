@@ -92,7 +92,7 @@ function administeredBridgeFor(
 	for (const connection of gateway.connections) {
 		for (const lease of connection.leases) {
 			if (lease.publicationId === publicationId) {
-				return { connectionId: connection.id, leaseId: lease.id, publicationId };
+				return { connectionId: connection.id, leaseId: lease.id };
 			}
 		}
 	}

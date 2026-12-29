@@ -20,8 +20,8 @@ function viewOf(row: StewardshipRow) {
 export function operatorStateOf(
 	snapshot: Awaited<ReturnType<typeof snapshotOperator>>,
 	selection: string,
-	search = "",
-	filter: OperatorFilter = "",
+	search: string,
+	filter: OperatorFilter,
 ): RoomsOperatorState {
 	return {
 		selection,

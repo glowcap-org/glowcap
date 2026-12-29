@@ -47,8 +47,8 @@ function matchesRetainedCommand(
 export async function admitCommand(
 	session: ManagedRoomsSession,
 	name: string,
-	args: string[] = [],
-	operation: string = crypto.randomUUID(),
+	args: string[],
+	operation: string,
 	validate?: (snapshot: WorkspaceSnapshot) => void,
 	signal?: AbortSignal,
 ): Promise<ManagedOperation> {
