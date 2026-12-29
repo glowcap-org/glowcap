@@ -34,7 +34,7 @@ use alloc::{
 };
 pub use invalid::Invalid;
 pub use outcome::{Effects, Refusal};
-pub use posts::{Admitted, Asked, Post};
+pub use posts::{Asked, Post};
 
 /// The longest away reason, the Rooms room's bound.
 pub use crate::room::membership::MAX_AWAY;
@@ -82,7 +82,7 @@ pub struct Room<C, R> {
 	relay: Relay,
 	next_line: u64,
 	/// The latest posts that named their operation.
-	named: VecDeque<posts::Named>,
+	named: posts::Names,
 }
 
 fn valid_network(network: &str) -> bool {
@@ -137,7 +137,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			topic_heard: true,
 			relay: Relay::new(channel, feed_nick),
 			next_line: 1,
-			named: VecDeque::new(),
+			named: posts::Names::new(),
 		})
 	}
 	pub fn network(&self) -> &str {
@@ -338,7 +338,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// Say one room line to one member: seat news that concerns only them.
 	pub fn note_to(&self, connection: C, text: &str) -> Effects<C, R> {
 		let mut effects = Effects::said();
-		self.tell_one(&mut effects, connection, Notice::room(text));
+		self.tell_one(&mut effects, connection, Notice::room(crate::failure::said(text)));
 		effects
 	}
 	/// One member's projection changed: every member hears the row anew.

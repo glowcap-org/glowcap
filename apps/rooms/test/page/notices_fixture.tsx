@@ -130,6 +130,7 @@ export interface NoticesPage {
 }
 
 const projection = new PageProjection();
+let formReads = 0;
 const identity: BridgeForm = {
 	scope: "libera",
 	title: "Your identity",
@@ -165,7 +166,8 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	clearRoomsState: () => answered(ask()),
 	importRoomsState: () => answered(ask()),
 	leaveDirectory: ask,
-	bridgeForm: () => Promise.resolve(structuredClone(identity)),
+	// A bridge says where the seat stands, so each read declares a new form.
+	bridgeForm: () => Promise.resolve({ ...structuredClone(identity), said: `Read ${++formReads} times.` }),
 	submitBridgeForm: () => answered(ask()),
 	operatorActivity: createOperatorActivity(),
 	runOperatorInventoryAction: (_selection, request) => request(),

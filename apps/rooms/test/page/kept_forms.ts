@@ -1,6 +1,7 @@
 // What a half-written form does when its card closes or its connection breaks:
 // a card asks before it drops typed words and never over an untouched form, and
 // an answer to an agent is still in its field once the agent can be reached.
+import { roomBridgeSaved } from "../../lib/text/room_authority.ts";
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
@@ -103,10 +104,30 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await seated.getByRole("button", { name: "Link" }).click();
 	await page.evaluate(() => notices.refuseActs("the name is taken"));
 	await seated.getByText("the name is taken").waitFor().catch(waiting("a refused bridge form said nothing"));
+	// The bridge puts the earlier identity back after a refusal, and declares
+	// the form again for it.
+	const declared = await page.locator("#convcardBridgeState").textContent();
+	await page.click("#seatEnd");
+	await page.click("#seatNext");
+	await page.waitForFunction(
+		(before) => document.querySelector("#convcardBridgeState")?.textContent !== before,
+		declared,
+	).catch(waiting("a new seat did not declare its form again"));
+	if (await seated.getByText("the name is taken").count() === 0) {
+		fail("declaring the form again hid why the change was refused");
+	}
 	await nick.fill("another-nick");
 	if (await seated.getByText("the name is taken").count() > 0) {
 		fail("a bridge form kept a refusal over changed details");
 	}
+	await seated.getByRole("button", { name: "Link" }).click();
+	await page.evaluate(() => notices.landActs());
+	await seated.getByText(roomBridgeSaved).waitFor().catch(waiting("a taken bridge form said nothing"));
+	await close();
+	await closed.waitFor().catch(waiting("bridge details already taken asked before closing"));
+	await show({ seated: false });
+	await show({ seated: true });
+	await nick.fill("another-nick");
 	await seated.getByRole("button", { name: "Link" }).click();
 	await close();
 	await page.evaluate(() => notices.landActs());

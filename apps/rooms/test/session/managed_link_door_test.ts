@@ -7,12 +7,17 @@ import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle, until, within } from "../support/wait.ts";
 import { deferred, parkedReceive, snapshot, viewer } from "../support/managed_viewer.ts";
-import { closed, FakeClock, linkedWorkspace, relinking, update } from "../support/managed_link.ts";
+import { closed, FakeClock, fakeHandle, linkedWorkspace, relinking, update } from "../support/managed_link.ts";
+import type { FileSources } from "../../web/ui/session/attached_files.ts";
+import type { PresentedFile } from "../../web/ui/session/managed/files.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { connectionLost, LocalRefusal } from "../../lib/text/failure.ts";
 const { ManagedHistory } = await import("../../web/ui/session/managed/history.ts");
 const { managedOperations } = await import("../../web/ui/session/managed/operations.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
+const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
+const { dirId } = await import("../../web/ui/directory.ts");
+const store = await import("../../web/ui/store.ts");
 
 Deno.test("a read asked for while the link is being replaced waits for the new link and runs over it", async () => {
 	const first = linkedWorkspace("first", [], { custodyRecipe: () => Promise.resolve("over the first link") });
@@ -122,8 +127,10 @@ Deno.test("a connection lost under a typing level ends the link", async () => {
 async function historyOver(
 	first: ReturnType<typeof linkedWorkspace>,
 	second: ReturnType<typeof linkedWorkspace>,
+	prepare: (page: InstanceType<typeof RoomsPage>) => void = () => {},
 ) {
 	const page = new RoomsPage();
+	prepare(page);
 	const { session } = relinking(first.workspace, second.workspace);
 	const failures: unknown[] = [];
 	await session.start();
@@ -163,6 +170,87 @@ Deno.test("history held over a replaced link opens its reader again over the new
 	assertEquals(f.failures, []);
 	await f.history.close();
 	await f.session.close();
+});
+
+Deno.test("a file in saved history opens over the link that is live when it is pressed", async () => {
+	const room = {
+		kind: "room",
+		id: "room",
+		directory: "directory",
+		name: "garden",
+		access: null,
+		control: null,
+		reconnect: "manual",
+		standing: null,
+		draft: "",
+	} as const;
+	const line = {
+		kind: "line",
+		source: "source",
+		generation: "generation",
+		id: "line",
+		conversationKind: "room",
+		directory: "directory",
+		conversation: room.id,
+		from: "bo",
+		text: "notes",
+		mine: false,
+		at: 1,
+		order: 1,
+		state: "present",
+		previewUrls: [],
+		attachments: [
+			{ name: "notes.txt", mime: "text/plain", size: 1, width: 0, height: 0, blob: "a".repeat(64) },
+		],
+	};
+	const held = () => {
+		const current = snapshot();
+		current.intent.conversations = [room];
+		return Promise.resolve(current);
+	};
+	const read: string[] = [];
+	const reads: string[] = [];
+	const reader = (name: string) => () =>
+		Promise.resolve({
+			read: () => {
+				reads.push(name);
+				return Promise.resolve({ next: "1", more: false, records: [{ record: line }] });
+			},
+			openAttachment: () => {
+				read.push(name);
+				return new Promise<never>(() => {});
+			},
+			free() {},
+		});
+	const first = linkedWorkspace("first", [], { snapshot: held, deviceHistory: reader("first") });
+	const second = linkedWorkspace("second", [], { snapshot: held, deviceHistory: reader("second") });
+	const f = await historyOver(first, second, (page) => {
+		store.openDir(page.projection, dirId("directory"), "");
+		store.ensureRoom(page.projection, dirId("directory"), room.name, { persistId: room.id });
+	});
+	const files = new AttachedSessionFiles<PresentedFile>(
+		fakeHandle<FileSources<PresentedFile>>({ releaseAttachment() {} }),
+		f.page.projection,
+	);
+	f.history.bindFiles(files);
+	await f.history.refresh();
+	const conv = store.convByPersistId(f.page.projection, room.id);
+	assert(conv != null, "the room is on the page");
+	const view = () =>
+		store.historyOf(f.page.projection, conv.key)
+			.flatMap((item) => item.kind === "chat" ? item.attachments ?? [] : [])[0];
+	const drawn = view().id;
+	first.lose();
+	await until(() => reads.includes("second"), "the room's history over the new link");
+	await until(() => f.page.projection.get().archiveTarget.status === "connected", "the new reader");
+	assertEquals(view().id, drawn, "the file on the page is the same one");
+	files.open(conv.key, drawn);
+	await settle();
+	assertEquals(read, ["second"]);
+	files.close();
+	await f.history.close();
+	await f.session.close();
+	store.forgetConv(f.page.projection, conv.key);
 });
 
 Deno.test("a reader that arrives after its link was replaced is freed and opened again over the new link", async () => {

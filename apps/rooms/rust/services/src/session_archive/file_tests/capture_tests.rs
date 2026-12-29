@@ -190,8 +190,9 @@ async fn stalled_source_leaves_reads_flowing(runtime: Rc<Runtime>, client: &Clie
 	client.session().release(&root).unwrap();
 }
 
-/// A line its author withdrew, or edited to drop its file, while the file was
-/// still arriving stays as they left it, and does not wait for the bytes.
+/// A line its author withdrew, or refiled without its file, while the file was
+/// still arriving stays as they left it, and does not wait for the bytes. One
+/// whose words alone changed keeps its file, before the bytes land and after.
 async fn a_change_outlives_the_files_it_dropped(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Path) {
 	let answers = Rc::new(RefCell::new(Vec::<Resolver>::new()));
 	let pending = answers.clone();
@@ -216,7 +217,7 @@ async fn a_change_outlives_the_files_it_dropped(runtime: Rc<Runtime>, client: &C
 	let worker = tokio::task::spawn_local(worker.run());
 	for (id, change, state) in [
 		(811, ChangeKind::Withdrawn, LineState::Withdrawn),
-		(812, ChangeKind::Edited, LineState::Edited),
+		(812, ChangeKind::Refiled, LineState::Refiled),
 	] {
 		let held = answers.borrow().len();
 		let first = admit(&owner, id, vec![file(client, &root, CHUNK_BYTES)]);
@@ -240,6 +241,31 @@ async fn a_change_outlives_the_files_it_dropped(runtime: Rc<Runtime>, client: &C
 			})
 			.collect();
 		assert_eq!(states, [(state, 0)]);
+	}
+	let held = answers.borrow().len();
+	let first = admit(&owner, 813, vec![file(client, &root, 1)]);
+	while answers.borrow().len() == held {
+		tokio::task::yield_now().await;
+	}
+	let edit = || admit_as(&owner, Destination::Device, 813, ChangeKind::Edited, Vec::new());
+	edit().completion.wait().await.unwrap();
+	let mut bytes = answers.borrow_mut().pop().unwrap();
+	bytes.fulfill(&Argument::Bytes(vec![9])).unwrap();
+	first.completion.wait().await.unwrap();
+	for _ in 0..2 {
+		let kept = history.read_all(&Filter::default()).await.unwrap();
+		let saved: Vec<_> = kept
+			.iter()
+			.filter(|kept| kept.record.coordinates().id.as_str() == Some("813"))
+			.filter_map(|kept| match kept.record.body() {
+				Body::Line { state, attachments, .. } => {
+					Some((*state, attachments.iter().filter(|file| file.blob().is_some()).count()))
+				}
+				Body::Standing { .. } => None,
+			})
+			.collect();
+		assert_eq!(saved, [(LineState::Edited, 1)]);
+		edit().completion.wait().await.unwrap();
 	}
 	for mut answer in answers.borrow_mut().drain(..) {
 		answer.break_with("the line dropped this file").unwrap();

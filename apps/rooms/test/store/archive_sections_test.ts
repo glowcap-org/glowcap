@@ -232,45 +232,41 @@ Deno.test("a shared account fetches its pictures once they stand in the log, and
 	store.forgetConv(page.projection, conv.key);
 });
 
-Deno.test("a file in shared history is read over the link that is live when it is opened", () => {
+Deno.test("a file the archive holds no bytes for keeps the source it arrived with", () => {
 	const page = new RoomsPage();
 	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
-	const files = new AttachedSessionFiles(fakeHandle<FileSources<Attachment>>({}), page.projection);
 	const read: string[] = [];
-	const released: string[] = [];
-	const over = (link: string, ended: () => boolean) => () => ({
-		mime: "text/plain",
-		durable: true,
-		ended,
-		fetch: () => {
-			read.push(link);
-			return new Promise<never>(() => {});
+	const files = new AttachedSessionFiles(
+		fakeHandle<FileSources<Attachment>>({
+			fetchAttachment: ({ name }) => {
+				read.push(name);
+				return new Promise<never>(() => {});
+			},
+			releaseAttachment() {},
+		}),
+		page.projection,
+	);
+	const notes = { name: "notes.txt", mime: "text/plain", size: 1, width: 0, height: 0, blob: null };
+	const line = shared("files", 1, "", { attachments: [notes] });
+	const held = {
+		files: {
+			holdArchived: () => files.hold(fakeHandle<Attachment>({ name: notes.name, mime: notes.mime, size: 1 })),
+			adoptArchived: files.adoptArchived.bind(files),
+			release: files.release.bind(files),
+			open: files.open.bind(files),
 		},
-		release: () => void released.push(link),
-	});
-	const line = shared("files", 1, "", {
-		attachments: [{
-			name: "notes.txt",
-			mime: "text/plain",
-			size: 1,
-			width: 0,
-			height: 0,
-			blob: "a".repeat(64),
-		}],
-	});
-	let ended = false;
+		source: () => {
+			throw new Error("the archive was asked for bytes it does not hold");
+		},
+	};
 	try {
-		reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: over("first", () => ended) });
-		reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: over("spare", () => false) });
-		assertEquals(released, [], "a link that still answers keeps its file");
-		ended = true;
-		reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: over("second", () => false) });
-		assertEquals(released, ["first"]);
+		reconcileSharedArchive(page, conv.key, [line], "alice", held);
+		reconcileSharedArchive(page, conv.key, [line], "alice", held);
 		const [view] = store.historyOf(page.projection, conv.key)
 			.flatMap((item) => item.kind === "chat" ? item.attachments ?? [] : []);
 		files.open(conv.key, view.id);
-		assertEquals(read, ["second"]);
+		assertEquals(read, ["notes.txt"]);
 	} finally {
 		files.close();
 		store.forgetConv(page.projection, conv.key);

@@ -1,14 +1,12 @@
 //! Exercise the gateway through the same Config/run path as rooms-server.
 mod operator;
+mod peer;
+mod returning;
 use super::super::{runtime, start_with, start_with_admission, tcp};
 use crate::server::{Asked, Config};
 use glowcap::{Argument, ConnectOptions, PendingWork, Ref};
 use rooms_testing::scratch::Scratch;
 use std::{cell::RefCell, rc::Rc, time::Duration};
-use tokio::{
-	io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-	sync::mpsc,
-};
 
 fn cap(value: Argument) -> Ref {
 	match value {
@@ -41,57 +39,7 @@ async fn scenario() {
 	.unwrap()
 	.unwrap();
 	assert!(config.asked.holds(rooms_application::server::operations::Kind::Irc));
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let port = listener.local_addr().unwrap().port();
-	let (said, mut heard) = mpsc::channel(32);
-	let wire = Rc::new(RefCell::new(Vec::new()));
-	let observed = wire.clone();
-	let (registering, mut attempted) = mpsc::channel(2);
-	let reject = Rc::new(tokio::sync::Notify::new());
-	let rejection = reject.clone();
-	let (stop_irc, mut stopping) = tokio::sync::oneshot::channel::<()>();
-	let irc = tokio::task::spawn_local(async move {
-		let mut clients = tokio::task::JoinSet::new();
-		loop {
-			tokio::select! {
-				_ = &mut stopping => break,
-				accepted = listener.accept() => {
-					let (socket, _) = accepted.unwrap();
-					let said = said.clone();
-					let wire = observed.clone();
-					let (registering, reject) = (registering.clone(), rejection.clone());
-					clients.spawn_local(async move {
-						let mut socket = BufReader::new(socket);
-						let mut nick = String::new();
-						loop {
-							let mut line = String::new();
-							if socket.read_line(&mut line).await.unwrap_or(0) == 0 { break; }
-							let message = rooms_application::server::irc::protocol::parse_line(line.trim_end()).unwrap();
-							let answer = match message.command.as_str() {
-								"NICK" => { nick = message.params[0].clone(); String::new() },
-								"USER" if nick == "taken" => {
-									registering.send(()).await.unwrap();
-									reject.notified().await;
-									format!(":server 433 * {nick} :nickname in use\r\n")
-								},
-								"USER" => format!(":server 001 {nick} :welcome\r\n"),
-								"JOIN" => format!(":{nick}!u@host JOIN {}\r\n:server 366 {nick} {} :end\r\n", message.params[0], message.params[0]),
-								"PART" => format!(":{nick}!u@host PART {}\r\n", message.params[0]),
-								"PRIVMSG" => { said.send((nick.clone(), message.params.clone())).await.unwrap(); String::new() },
-								_ => String::new(),
-							};
-							wire.borrow_mut().push((nick.clone(), message.command.clone(), message.params.clone()));
-							if !answer.is_empty() && socket.get_mut().write_all(answer.as_bytes()).await.is_err() { break; }
-						}
-					});
-				}
-				Some(result) = clients.join_next(), if !clients.is_empty() => { result.unwrap(); }
-			}
-		}
-		while let Some(result) = clients.join_next().await {
-			result.unwrap();
-		}
-	});
+	let mut irc = peer::start().await;
 	let temp = Scratch::create("server");
 	let asked = Asked::parse("irc,operator,diagnostics,trace").unwrap();
 	let running = start_with_admission(temp.to_path_buf(), tcp(), asked, config.admission).await;
@@ -115,7 +63,7 @@ async fn scenario() {
 	let choice = serde_json::json!({
 		"name": "net",
 		"host": "127.0.0.1",
-		"port": port.to_string(),
+		"port": irc.port.to_string(),
 		"nick": "feed",
 		"realname": "Rooms bridge bot; admin: fixture-admin",
 		"tls": "off"
@@ -196,7 +144,7 @@ async fn scenario() {
 			.send(&held, "post", &[format!("hello {channel}").into()])
 			.await
 			.unwrap();
-		let (nick, line) = heard.recv().await.unwrap();
+		let (nick, line) = irc.heard.recv().await.unwrap();
 		assert_eq!(nick, "alice");
 		assert_eq!(line, [format!("#{channel}"), format!("hello {channel}")]);
 		memberships.push(held);
@@ -218,8 +166,11 @@ async fn scenario() {
 			.unwrap();
 		assert_eq!(answer, Argument::Void);
 	}
-	assert_eq!(heard.recv().await.unwrap().1[1], "named once");
-	assert!(heard.try_recv().is_err(), "a repeated name spoke to the channel again");
+	assert_eq!(irc.heard.recv().await.unwrap().1[1], "named once");
+	assert!(
+		irc.heard.try_recv().is_err(),
+		"a repeated name spoke to the channel again"
+	);
 	assert!(
 		notices
 			.borrow()
@@ -255,11 +206,11 @@ async fn scenario() {
 			.send(membership, "post", &["new identity".into()])
 			.await
 			.unwrap();
-		assert_eq!(heard.recv().await.unwrap().0, "bob");
+		assert_eq!(irc.heard.recv().await.unwrap().0, "bob");
 	}
 	// A failed change restores through the surviving sibling even when the
 	// channel whose form admitted the change has already left.
-	let before = wire.borrow().len();
+	let before = irc.wire.borrow().len();
 	let changing = {
 		let (session, member) = (session.borrowed(), memberships[0].clone());
 		tokio::task::spawn_local(async move {
@@ -272,9 +223,9 @@ async fn scenario() {
 				.await
 		})
 	};
-	attempted.recv().await.unwrap();
+	irc.attempted.recv().await.unwrap();
 	session.send(&memberships[0], "leave", &[]).await.unwrap();
-	reject.notify_one();
+	irc.reject.notify_one();
 	assert!(
 		changing
 			.await
@@ -284,7 +235,7 @@ async fn scenario() {
 			.contains("already in use")
 	);
 	assert!(
-		wire.borrow()[before..]
+		irc.wire.borrow()[before..]
 			.iter()
 			.any(|(nick, verb, _)| nick == "bob" && verb == "NICK"),
 		"prior identity was not restored before answering the failed change"
@@ -293,7 +244,7 @@ async fn scenario() {
 		.send(&memberships[1], "post", &["restored sibling".into()])
 		.await
 		.unwrap();
-	assert_eq!(heard.recv().await.unwrap().0, "bob");
+	assert_eq!(irc.heard.recv().await.unwrap().0, "bob");
 	let failures: Vec<_> = running.notices.borrow_mut().drain(..).collect();
 	assert!(!failures.is_empty());
 	assert!(
@@ -326,12 +277,12 @@ async fn scenario() {
 		.send(&memberships[1], "post", &["sibling survives".into()])
 		.await
 		.unwrap();
-	assert_eq!(heard.recv().await.unwrap().1[1], "sibling survives");
+	assert_eq!(irc.heard.recv().await.unwrap().1[1], "sibling survives");
 	// The sole remaining channel keeps the chosen identity and channel lease
 	// across capability replacement. No PART, JOIN or new registration belongs
 	// to replacing the Rooms inbox; the old capability must still retire.
 	for _ in 0..3 {
-		let before = wire.borrow().len();
+		let before = irc.wire.borrow().len();
 		let room = cap(session.send(&directory, "enter", &["net/#b".into()]).await.unwrap());
 		let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
 		let replacement = member(
@@ -354,11 +305,11 @@ async fn scenario() {
 			.await
 			.unwrap();
 		assert_eq!(
-			heard.recv().await.unwrap(),
+			irc.heard.recv().await.unwrap(),
 			("bob".into(), vec!["#b".into(), "same identity".into()])
 		);
 		assert!(
-			wire.borrow()[before..]
+			irc.wire.borrow()[before..]
 				.iter()
 				.all(|(nick, verb, params)| (nick != "bob" || verb == "PRIVMSG")
 					&& !(verb == "PART" && params.first().is_some_and(|c| c == "#b"))),
@@ -368,7 +319,7 @@ async fn scenario() {
 
 	// Ending the last participant ends this identity incarnation. A pending
 	// failed change must not restore its credentials into a newly joined one.
-	let before = wire.borrow().len();
+	let before = irc.wire.borrow().len();
 	let changing = {
 		let (session, member) = (session.borrowed(), memberships[1].clone());
 		tokio::task::spawn_local(async move {
@@ -381,7 +332,7 @@ async fn scenario() {
 				.await
 		})
 	};
-	attempted.recv().await.unwrap();
+	irc.attempted.recv().await.unwrap();
 	session.send(&memberships[1], "leave", &[]).await.unwrap();
 	let room = cap(session.send(&directory, "enter", &["net/#b".into()]).await.unwrap());
 	let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
@@ -391,15 +342,15 @@ async fn scenario() {
 			.await
 			.unwrap(),
 	);
-	reject.notify_one();
+	irc.reject.notify_one();
 	assert!(changing.await.unwrap().is_err());
 	session
 		.send(&memberships[1], "post", &["new incarnation".into()])
 		.await
 		.unwrap();
-	assert_eq!(heard.recv().await.unwrap().0, "alice");
+	assert_eq!(irc.heard.recv().await.unwrap().0, "alice");
 	assert!(
-		!wire.borrow()[before..]
+		!irc.wire.borrow()[before..]
 			.iter()
 			.any(|(nick, verb, _)| nick == "bob" && verb == "NICK")
 	);
@@ -626,8 +577,7 @@ async fn scenario() {
 	running.stop.send(()).unwrap();
 	running.task.await.unwrap().unwrap();
 	runtime.close(PendingWork::Cancel).await.unwrap();
-	stop_irc.send(()).unwrap();
-	irc.await.unwrap();
+	irc.stop().await;
 	assert!(running.notices.borrow().is_empty(), "{:?}", running.notices.borrow());
 }
 

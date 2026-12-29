@@ -9,8 +9,8 @@
 // and a button whose label changes comes to its new width.
 //
 // A surface asks for this. A message log, an agent's record and the join steps
-// move by rules of their own, and so do the rows of an operator's list
-// (`OperatorRow.tsx`). There this moves only the answers of a question, and
+// move by rules of their own, and so do the rows of a list that is
+// ticked (`MovingRows.tsx`). There this moves only the answers of a question, and
 // only along their line. The head of that list keeps its place while the rows
 // scroll, so a place it had before a scroll is not one it moves from.
 
@@ -20,7 +20,7 @@ import { arrive, hardlyShown, OPEN, still } from "./motion.ts";
  * section, a well's, the rows of a list and what stands in one, and the
  * controls of a row of them, which a progress mark in one pushes along. */
 const PARTS =
-	":is(:scope, [role=tabpanel], form, section, .group, .entries, .entry, .actions) > :not(.unseen, .ops-rows :not(.confirm > .actions > .button))";
+	":is(:scope, [role=tabpanel], form, section, .group, .entries, .entry, .actions) > :not(.unseen, .moving-rows :not(.confirm > .actions > .button))";
 
 interface Place {
 	/** A button's right edge, because its width is drawn from there, and the
@@ -125,7 +125,7 @@ export function watchParts(root: HTMLElement): () => void {
 			while (carrier != null && !moved.has(carrier)) carrier = carrier.parentElement;
 			const carried = moved.get(carrier);
 			const x = by.x - (carried?.x ?? 0);
-			const y = part.closest(".ops-choice, .ops-rows") ? 0 : by.y - (carried?.y ?? 0);
+			const y = part.closest(".tick-bar, .moving-rows") ? 0 : by.y - (carried?.y ?? 0);
 			if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
 			part.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], {
 				...OPEN,

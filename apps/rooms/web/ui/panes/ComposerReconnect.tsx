@@ -1,9 +1,9 @@
 // What stands in the composer's send slot while the conversation cannot take a
-// line because its room is not joined: the join or its retry. It is the same
-// press the conversation offers elsewhere, so the slot says what the page
-// already says, where a reader who meant to write is looking. A closed direct
-// line's press stands there too (`DirectReconnectPlaces.tsx`), and so does the
-// link for a reader who joined a bridged room without being on its network.
+// line. Either its room is not joined, and the slot holds the join or its
+// retry, or the reader joined a bridged room without being on its network, and
+// the slot holds the link. Each is the press the conversation offers elsewhere,
+// put where a reader who meant to write is looking. A closed direct line's
+// press stands there too (`DirectReconnectPlaces.tsx`).
 //
 // A join the reader did not start stands there only once its progress shows,
 // so a join that ends at once does not flash a press. One they pressed here

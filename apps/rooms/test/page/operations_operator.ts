@@ -9,7 +9,6 @@ import { namedRoomRow } from "../support/conversation_row.ts";
 import { titleAboutDirectory } from "../../lib/text/conversation.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
 import {
-	operatorChoiceTick,
 	operatorFilterOccupied,
 	operatorForgetRetiring,
 	operatorForgetRoom,
@@ -29,6 +28,7 @@ import {
 	operatorRoomRemoveAct,
 	operatorSearchAll,
 } from "../../lib/text/operator.ts";
+import { tickRow } from "../../lib/text/ticks.ts";
 import { opsRefresh } from "../../lib/text/ops.ts";
 import { sessionConfirmKeep } from "../../lib/text/session.ts";
 import { modalClose } from "../../lib/text/controls.ts";
@@ -251,7 +251,7 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 		{ timeout: 10_000 },
 	).catch(() => fail("a search matching nothing still counted rows"));
 	if (
-		await tab.locator("#operatorRooms :is(.ops-tick, [id^=operatorChoiceAll], [id^=operatorSweepAsk])").count() !==
+		await tab.locator("#operatorRooms :is(.tick, [id^=operatorChoiceAll], [id^=operatorSweepAsk])").count() !==
 			0
 	) {
 		fail("a search matching nothing still offered to retire rows");
@@ -303,12 +303,12 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	// A tick does not outlive the list it was made on. The one row a search
 	// leaves is closed by its own act.
 	const rooms = tab.locator("#operatorRooms");
-	await rooms.getByRole("checkbox", { name: operatorChoiceTick("operator-proof") }).check();
+	await rooms.getByRole("checkbox", { name: tickRow("operator-proof") }).check();
 	await tab.click("#operatorChoiceAsk-rooms");
 	await tab.locator("#operatorChoiceGo-rooms").waitFor({ timeout: 10_000 });
 	await draftMustCloseConfirmation(tab, "operatorChoiceGo-rooms", "operator-proof");
 	const found = rooms.locator(".entry", { hasText: "operator-proof" });
-	if (await found.locator(".ops-tick").count() !== 0) fail("a list of one row offered to tick it");
+	if (await found.locator(".tick").count() !== 0) fail("a list of one row offered to tick it");
 	const { action } = operatorRoomRemoveAct("local");
 	await found.getByRole("button", { name: `${action}…` }).click();
 	await found.getByRole("button", { name: action, exact: true }).click();
@@ -332,25 +332,25 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await room.waitFor({ state: "detached", timeout: 10_000 });
 	await card.waitFor({ state: "hidden", timeout: 10_000 });
 	await shot("authority-list-forgotten");
-	await moderationSection.getByRole("checkbox", { name: operatorChoiceTick("bulk-proof") }).check();
+	await moderationSection.getByRole("checkbox", { name: tickRow("bulk-proof") }).check();
 	await tab.click("#operatorChoiceAsk-stewardships");
 	await tab.locator("#operatorChoiceGo-stewardships").waitFor({ timeout: 10_000 });
 	await draftMustCloseConfirmation(tab, "operatorChoiceGo-stewardships");
 	// With no search, the list still narrows to rooms a search has no words for.
 	await tab.click("#operatorSearchClear");
 	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({ timeout: 10_000 });
-	if (await moderationSection.locator(".ops-tick input:checked").count() !== 0) {
+	if (await moderationSection.locator(".tick input:checked").count() !== 0) {
 		fail("a new search kept rows ticked under the last one");
 	}
 	await tab.click("#operatorChoiceAll-stewardships");
-	await moderationSection.locator(".ops-tick input:checked").first().waitFor({ timeout: 10_000 });
-	const ticks = await moderationSection.locator(".ops-tick").count();
-	if (await moderationSection.locator(".ops-tick input:checked").count() !== ticks) {
+	await moderationSection.locator(".tick input:checked").first().waitFor({ timeout: 10_000 });
+	const ticks = await moderationSection.locator(".tick").count();
+	if (await moderationSection.locator(".tick input:checked").count() !== ticks) {
 		fail("Select all left a room it could tick");
 	}
 	await tab.click("#operatorChoiceAll-stewardships");
 	// The room holds the member who made it, so a list of empty rooms has not.
-	const occupied = moderationSection.getByRole("checkbox", { name: operatorChoiceTick("bulk-proof") });
+	const occupied = moderationSection.getByRole("checkbox", { name: tickRow("bulk-proof") });
 	await tab.click("#operatorRoomModerationFilter");
 	await tab.locator("#operatorRoomModerationFilterPanel").getByText(operatorFilterOccupied, { exact: true }).click();
 	await occupied.waitFor({ state: "detached", timeout: 10_000 })

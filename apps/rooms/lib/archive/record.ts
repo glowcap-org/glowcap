@@ -27,7 +27,9 @@ import { DIRECT_SESSION_PLACE } from "../room/thread_line.ts";
 import { type LineFiling, parseFilingText } from "./record_filing.ts";
 import { type ArchivedAttachment, parseArchivedAttachments } from "./record_attachments.ts";
 
-type ArchiveLineState = "present" | "edited" | "withdrawn";
+/** What a line's last change was. An edit leaves its files be, and a refiled
+ * line lists the files it has now. */
+type ArchiveLineState = "present" | "edited" | "refiled" | "withdrawn";
 
 export interface ArchiveCoordinates {
 	/** Opaque stable identity created by this recorder. It is not a person ID. */
@@ -187,7 +189,7 @@ export function parseArchiveRecord(raw: unknown): ArchiveRecord {
 			throw new Error("an archive line needs a conversation kind");
 		}
 		const state = raw[12];
-		if (state !== "present" && state !== "edited" && state !== "withdrawn") {
+		if (state !== "present" && state !== "edited" && state !== "refiled" && state !== "withdrawn") {
 			throw new Error("an archive line needs a state");
 		}
 		const text = boundedString(raw[8], "archive line", MAX_LINE, true);

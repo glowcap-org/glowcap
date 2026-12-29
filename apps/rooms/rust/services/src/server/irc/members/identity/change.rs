@@ -11,6 +11,12 @@ fn current(state: &State, connection: u64, network: &str, incarnation: u64) -> b
 		.identity(connection, network)
 		.is_some_and(|identity| identity.incarnation == incarnation)
 }
+/// The change took effect, so it is what a returning member finds.
+fn keep(state: &State, connection: u64, network: &str) {
+	if let Some(member) = state.claimant(connection) {
+		state.irc.core.borrow_mut().keep_identity(connection, network, member);
+	}
+}
 fn open_current(state: &mut State, connection: u64, network: &str, incarnation: u64) -> Result<Rc<Identity>, String> {
 	if !current(state, connection, network, incarnation) {
 		return Err("this IRC identity ended".into());
@@ -72,6 +78,7 @@ pub(in crate::server::irc::members) async fn change(
 		}
 		if replacement.is_none() {
 			show_all(&state, seat.connection, &network, Phase::Rooms, Some(&prior.irc_nick));
+			keep(&state, seat.connection, &network);
 			return Ok(());
 		}
 		open_current(&mut state, seat.connection, &network, prior.incarnation)
@@ -81,9 +88,11 @@ pub(in crate::server::irc::members) async fn change(
 		Err(reason) => Err(reason),
 	};
 	let Err(reason) = result else {
-		if !current(&shared.borrow(), seat.connection, &network, prior.incarnation) {
+		let state = shared.borrow();
+		if !current(&state, seat.connection, &network, prior.incarnation) {
 			return Err("this IRC identity ended".into());
 		}
+		keep(&state, seat.connection, &network);
 		return Ok(());
 	};
 	let failed = {

@@ -4,7 +4,7 @@ use rooms_application::{
 	directory::{self, Shape, wire},
 	protocol_data,
 	room::ArgumentView,
-	server::irc::room::{Admitted, Asked},
+	server::irc::room::Asked,
 };
 use rooms_glowcap::{Arguments, Value};
 type Reply = Result<Argument, String>;
@@ -178,19 +178,18 @@ fn membership(shared: Shared, id: u64, generation: u64) -> impl FnMut(Option<&st
 			}
 			let values: Vec<_> = args.iter().map(Value).collect();
 			let asked = Asked::read(shape, &values).map_err(|e| e.reason())?;
-			let post = match state.room.prepare_post(id, asked).map_err(|e| e.reason())? {
-				Admitted::New(post) => post,
-				Admitted::Heard(effects) => {
-					state.apply(effects);
-					return Ok(Argument::Void);
-				}
-			};
+			if let Some(effects) = state.room.repeated(id, asked).map_err(|e| e.reason())? {
+				state.apply(effects);
+				return Ok(Argument::Void);
+			}
+			let post = state.room.prepare_post(id, asked).map_err(|e| e.reason())?;
+			let line = post.line;
 			let sent = state
 				.posts
-				.post(&session, post.clone(), state.room.channel(), state.room.line_bytes());
+				.post(&session, post, state.room.channel(), state.room.line_bytes());
 			match sent {
 				Ok(_) => state.demand(),
-				Err(_) => state.room.abandon_post(&post),
+				Err(_) => state.room.abandon_post(line),
 			}
 			return sent;
 		}

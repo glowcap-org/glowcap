@@ -7,12 +7,6 @@ fn line(text: &str) -> Message {
 fn said(text: &str) -> Asked<'_> {
 	Asked { text, operation: None }
 }
-fn admitted(asked: Result<Admitted<u32, &'static str>, Refusal>) -> Post<u32> {
-	match asked.unwrap() {
-		Admitted::New(post) => post,
-		Admitted::Heard(_) => panic!("a new line was answered as one already heard"),
-	}
-}
 fn room() -> Room<u32, &'static str> {
 	Room::new("fixture", "#news", "gwbot", "pub-1", "127.0.0.1:1").unwrap()
 }
@@ -176,7 +170,7 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 	assert!(effects.tells.is_empty());
 	let effects = room.observe(&line(":al!u@h QUIT :bye"), &no_seat, &no_view).unwrap();
 	assert!(matches!(&tells(&effects, 1)[0], Notice::Leave { nick, .. } if nick == "irc/al"));
-	let post = admitted(room.prepare_post(1, said("hello")));
+	let post = room.prepare_post(1, said("hello")).unwrap();
 	assert_eq!(post.from, "reader");
 	let effects = room.commit_post(&post);
 	assert!(
@@ -203,7 +197,7 @@ fn what_is_said_and_what_the_channel_does_leave_every_seat_as_it_was() {
 	assert!(!heard.inventory_changed);
 	assert!(!room.note_to(1, "seat news").inventory_changed);
 	assert!(!room.away(1, "lunch").unwrap().inventory_changed);
-	let post = admitted(room.prepare_post(1, said("hello back")));
+	let post = room.prepare_post(1, said("hello back")).unwrap();
 	assert!(!room.commit_post(&post).inventory_changed);
 	let seated = |nick: &str| nick == "reader";
 	for heard in [
@@ -370,10 +364,11 @@ fn a_named_post_speaks_to_the_channel_once_and_names_its_line_to_its_poster_alon
 		)
 		.unwrap();
 	}
-	let failed = admitted(room.prepare_post(1, named("hello")));
-	assert!(room.prepare_post(1, named("hello")).is_err(), "it may already be there");
-	room.abandon_post(&failed);
-	let post = admitted(room.prepare_post(1, named("hello")));
+	let failed = room.prepare_post(1, named("hello")).unwrap();
+	assert!(room.repeated(1, named("hello")).is_err(), "it may already be there");
+	room.abandon_post(failed.line);
+	assert!(room.repeated(1, named("hello")).unwrap().is_none());
+	let post = room.prepare_post(1, named("hello")).unwrap();
 	let effects = room.commit_post(&post);
 	let answers = |effects: &Effects<u32, &'static str>, connection| {
 		tells(effects, connection)
@@ -387,10 +382,22 @@ fn a_named_post_speaks_to_the_channel_once_and_names_its_line_to_its_poster_alon
 	let own = answers(&effects, 1);
 	assert_eq!(own[0].0.as_deref(), Some(operation));
 	assert_eq!(answers(&effects, 2), [(None, own[0].1)]);
-	let Admitted::Heard(again) = room.prepare_post(1, named("hello")).unwrap() else {
-		panic!("the channel would have heard one message twice");
-	};
+	// Other people's posts never push a name out, and nobody else holds it.
+	for at in 0..200 {
+		let operation = format!("{at:032x}");
+		let other = Asked {
+			text: "more",
+			operation: Some(&operation),
+		};
+		room.prepare_post(2, other).unwrap();
+	}
+	assert!(room.repeated(2, named("hello")).unwrap().is_none());
+	// It is found again from another connection under the same nick.
+	room.retire(1, None);
+	room.subscribe(1, "ada", "inbox", MembershipKind::Participant, "note", 400, &no_view)
+		.unwrap();
+	let again = room.repeated(1, named("hello")).unwrap().unwrap();
 	assert_eq!(answers(&again, 1), own);
 	assert!(answers(&again, 2).is_empty());
-	assert!(room.prepare_post(1, named("other words")).is_err());
+	assert!(room.repeated(1, named("other words")).is_err());
 }

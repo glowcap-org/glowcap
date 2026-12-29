@@ -28,7 +28,8 @@ pub struct Message<'a> {
 	pub at: u64,
 }
 /// Skip transient, system and unidentified messages before retaining input. A
-/// line with no text is kept when it carries a file or a link.
+/// line said with no text is kept when it carries a file or a link. One changed
+/// to have none is kept, because an earlier record holds the words it lost.
 /// Withdrawals preserve identity and chronology while carrying no text or files.
 pub fn message<'a>(
 	source: &DocumentText,
@@ -43,7 +44,7 @@ pub fn message<'a>(
 			&& files.len() == 0
 			&& input.links.is_empty()
 			&& input.filing.act.is_none()
-			&& input.change != ChangeKind::Withdrawn)
+			&& input.change == ChangeKind::Said)
 	{
 		return Ok(None);
 	}
@@ -99,7 +100,8 @@ pub fn message<'a>(
 			order: line.get(),
 			state: match input.change {
 				ChangeKind::Withdrawn => LineState::Withdrawn,
-				ChangeKind::Edited | ChangeKind::Refiled => LineState::Edited,
+				ChangeKind::Edited => LineState::Edited,
+				ChangeKind::Refiled => LineState::Refiled,
 				ChangeKind::Said => LineState::Present,
 			},
 			previews: if withdrawn {

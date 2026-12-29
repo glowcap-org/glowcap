@@ -74,6 +74,18 @@ post under the name is then a new line:
 
 A name belongs to the first line it named. A line has one name.
 
+### Bridged rooms
+
+A room bridged to IRC keeps no lines, so it keeps each poster's latest names
+apart from them, as many as one session waits on at once. IRC acknowledges no
+message, so three answers replace two:
+
+- IRC never got the post. The room lets go of the name, and the same post may
+  be sent again.
+- The channel heard the post. The room answers with the line.
+- The connection failed part way. The room keeps the name and refuses the
+  repeat, because the channel may already have the words.
+
 A message sent again after the room forgot its name is a second line if the
 first one landed. A server restart is the common cause of a lost answer, and
 it is also when the room forgets. The room keeps no lines across a restart,

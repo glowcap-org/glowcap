@@ -5,6 +5,7 @@
 //! back against the form this file declared, so the field ids are the one
 //! contract between the two halves.
 mod feed;
+mod kept;
 pub mod projection;
 
 use super::{
@@ -21,6 +22,7 @@ use alloc::{
 	string::{String, ToString},
 	vec::Vec,
 };
+use kept::{Choice, Kept};
 
 /// The generic gateway verbs, shared by every bridge.
 pub const OPEN_CONNECTION: &str = "openConnection";
@@ -87,6 +89,7 @@ pub struct Gateway<C, R> {
 	identities: BTreeMap<C, BTreeMap<String, Identity>>,
 	/// Seats by channel key, then connection.
 	seats: BTreeMap<String, BTreeMap<C, Seat>>,
+	kept: Kept,
 }
 
 impl<C, R> Default for Gateway<C, R> {
@@ -96,6 +99,7 @@ impl<C, R> Default for Gateway<C, R> {
 			bridges: BTreeMap::new(),
 			identities: BTreeMap::new(),
 			seats: BTreeMap::new(),
+			kept: Kept::default(),
 		}
 	}
 }
@@ -197,6 +201,7 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 		if self.networks.remove(&key).is_none() {
 			return Err(Refusal::plain(format!("IRC network {name} is not open")));
 		}
+		self.kept.close(name);
 		Ok(self
 			.bridges
 			.iter()
@@ -318,10 +323,20 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 	pub fn seat_nick(&self, key: &str, nick: &str) -> bool {
 		feed::seat_nick(self, key, nick)
 	}
-	/// Seat one reader who just subscribed: a new identity for the network
-	/// when they hold none, and a Rooms-only baseline the room states now.
-	/// Answers whether the identity is enabled, so the caller opens it.
-	pub fn seat_reader(&mut self, key: &str, connection: C, nick: &str, incarnation: u64) -> Option<bool> {
+	/// Seat one reader who just subscribed, and state the phase the room shows
+	/// now. When the connection holds no identity for the network, it takes the
+	/// one its proved `member` last chose, else one under the Rooms name.
+	/// Answers whether the identity is enabled, so the caller opens it. Such a
+	/// seat is linking from the start, because Rooms only is what a member who
+	/// disconnected is.
+	pub fn seat_reader(
+		&mut self,
+		key: &str,
+		connection: C,
+		nick: &str,
+		incarnation: u64,
+		member: Option<&str>,
+	) -> Option<bool> {
 		let bridge = self.bridges.get(key)?;
 		if bridge.room.membership_kind(connection).ok()? != crate::room::policy::MembershipKind::Participant {
 			return None;
@@ -330,19 +345,24 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 			return None;
 		}
 		let network = bridge.network.clone();
+		let kept = member.and_then(|member| self.kept.get(member, &network));
 		let identity = self
 			.identities
 			.entry(connection)
 			.or_default()
 			.entry(network)
 			.or_insert_with(|| {
-				let irc_nick = automatic_nick(nick);
-				Identity {
-					incarnation,
-					live_nick: irc_nick.clone(),
-					irc_nick,
+				let choice = kept.cloned().unwrap_or_else(|| Choice {
+					irc_nick: automatic_nick(nick),
 					enabled: true,
 					sasl: None,
+				});
+				Identity {
+					incarnation,
+					live_nick: choice.irc_nick.clone(),
+					irc_nick: choice.irc_nick,
+					enabled: choice.enabled,
+					sasl: choice.sasl,
 					seats: BTreeSet::new(),
 				}
 			});
@@ -352,11 +372,31 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 		self.seats.entry(key.into()).or_default().insert(
 			connection,
 			Seat {
-				phase: Phase::Rooms,
+				phase: if enabled { Phase::Connecting } else { Phase::Rooms },
 				live_nick,
 			},
 		);
 		Some(enabled)
+	}
+	/// Keep the identity this connection now holds for the proved `member`'s
+	/// next one. Called once a change they asked for has taken effect.
+	pub fn keep_identity(&mut self, connection: C, network: &str, member: &str) {
+		let Some(identity) = self.identity(connection, network) else {
+			return;
+		};
+		let choice = Choice {
+			irc_nick: identity.irc_nick.clone(),
+			enabled: identity.enabled,
+			sasl: identity.sasl.clone(),
+		};
+		self.kept.put(member, network, choice);
+	}
+	/// `member` left a room by choice. Leaving the last one on a network ends
+	/// the identity they chose there.
+	pub fn left(&mut self, connection: C, network: &str, member: &str) {
+		if self.identity(connection, network).is_none() {
+			self.kept.forget(member, network);
+		}
 	}
 	/// A seat's phase or nick changed. Answers whether anything did.
 	pub fn show_seat(&mut self, key: &str, connection: C, phase: Phase, nick: Option<&str>) -> bool {
@@ -432,118 +472,4 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 }
 
 #[cfg(test)]
-mod tests {
-	use super::*;
-
-	fn choice(name: &str) -> NetworkChoice {
-		NetworkChoice {
-			network: name.into(),
-			host: "127.0.0.1".into(),
-			port: 6667,
-			tls: false,
-			nick: "feed".into(),
-			realname: "bridge bot; admin: alice".into(),
-			sasl: None,
-		}
-	}
-
-	#[test]
-	fn networks_are_retained_once_and_bridges_stand_beneath_them() {
-		let mut gateway: Gateway<u32, u8> = Gateway::default();
-		assert!(gateway.open_network(choice("Libera")).unwrap());
-		assert!(!gateway.open_network(choice("libera")).unwrap());
-		assert_eq!(gateway.network("LIBERA").unwrap().choice.network, "Libera");
-		assert!(gateway.network("oftc").is_none());
-		let mut other = choice("libera");
-		other.port = 6697;
-		assert!(gateway.open_network(other).is_err());
-		assert!(gateway.join_bridge("nowhere", "#a", "p", &|_, _| false).is_err());
-		let name = gateway.join_bridge("libera", "#news", "p1", &|_, _| false).unwrap();
-		assert_eq!(name, "Libera/#news");
-		assert!(gateway.join_bridge("libera", "#NEWS", "p2", &|_, _| false).is_err());
-		assert!(gateway.join_bridge("libera", "#taken", "p3", &|_, _| true).is_err());
-		let key = channel_key("libera", "#news");
-		assert!(gateway.listed().next().is_none(), "a bridge lists once it stands");
-		gateway.started(&key);
-		assert!(
-			matches!(gateway.network("libera").unwrap().status, FeedStatus::Connecting),
-			"a committed first channel must expose pending connection work before the socket worker runs"
-		);
-		assert_eq!(gateway.listed().count(), 1);
-		assert!(gateway.holds_name("libera/#NEWS"));
-		assert_eq!(gateway.intent(&key).unwrap().publication_id, "p1");
-		let keys = gateway.close_network("libera").unwrap();
-		assert_eq!(keys.as_slice(), core::slice::from_ref(&key));
-		assert!(gateway.part_bridge(&key).is_some());
-		assert!(gateway.close_network("libera").is_err());
-	}
-
-	#[test]
-	fn room_labels_reserve_pending_names_without_irc_punctuation_aliases() {
-		let mut gateway: Gateway<u32, u8> = Gateway::default();
-		gateway.open_network(choice("Libera")).unwrap();
-		gateway.join_bridge("libera", "#[room]", "p1", &|_, _| false).unwrap();
-		assert!(gateway.holds_name("LIBERA/#[ROOM]"));
-		assert!(gateway.by_room_name("Libera/#[room]").is_none());
-		assert!(!gateway.holds_name("Libera/#{room}"));
-		assert!(gateway.join_bridge("libera", "#{room}", "p2", &|_, _| false).is_err());
-		let key = channel_key("libera", "#[room]");
-		gateway.started(&key);
-		assert!(gateway.by_room_name("LIBERA/#[ROOM]").is_some());
-		assert!(gateway.by_room_name("Libera/#{room}").is_none());
-		gateway.part_bridge(&key);
-		assert!(!gateway.holds_name("Libera/#[room]"));
-	}
-
-	#[test]
-	fn a_member_holds_one_identity_across_a_networks_channels() {
-		let mut gateway: Gateway<u32, u8> = Gateway::default();
-		gateway.open_network(choice("net")).unwrap();
-		gateway.join_bridge("net", "#one", "p1", &|_, _| false).unwrap();
-		gateway.join_bridge("net", "#two", "p2", &|_, _| false).unwrap();
-		let (one, two) = (channel_key("net", "#one"), channel_key("net", "#two"));
-		for key in [&one, &two] {
-			gateway
-				.subscribe_reader(key, 7, "web alice", 0, crate::room::policy::MembershipKind::Participant)
-				.unwrap();
-		}
-		gateway
-			.subscribe_reader(&one, 99, "observer", 0, crate::room::policy::MembershipKind::Observer)
-			.unwrap();
-		assert!(gateway.seat_reader(&one, 99, "observer", 99).is_none());
-		assert!(gateway.identity(99, "net").is_none());
-		assert_eq!(gateway.seat_reader(&one, 7, "web alice", 7), Some(true));
-		assert!(gateway.seat_reader(&one, 7, "web alice", 7).is_none());
-		assert_eq!(gateway.seat_reader(&two, 7, "web alice", 8), Some(true));
-		let identity = gateway.identity(7, "net").unwrap();
-		assert_eq!(identity.incarnation, 7);
-		assert!(identity.irc_nick.starts_with("rooms-"));
-		assert_eq!(identity.seats.len(), 2);
-		let changed = gateway.show_identity(7, "net", Phase::Linked, Some("alice"));
-		assert_eq!(changed.len(), 2);
-		assert_eq!(gateway.view(&one, 7).unwrap().nick, "alice");
-		assert!(gateway.seat_nick(&one, "ALICE"));
-		assert_eq!(gateway.retire_seat(&one, 7), Some(false));
-		assert_eq!(gateway.retire_seat(&two, 7), Some(true));
-		assert!(gateway.identity(7, "net").is_none());
-		assert_eq!(gateway.seat_reader(&two, 7, "web alice", 77), Some(true));
-		assert_eq!(gateway.identity(7, "net").unwrap().incarnation, 77);
-		gateway.retire_seat(&two, 7);
-		gateway.identity_mut(7, "net");
-		for at in 0..MAX_READERS_PER_CHANNEL as u32 {
-			let nick = alloc::format!("n{at}");
-			gateway
-				.subscribe_reader(
-					&one,
-					at + 10,
-					&nick,
-					0,
-					crate::room::policy::MembershipKind::Participant,
-				)
-				.unwrap();
-			gateway.seat_reader(&one, at + 10, &nick, u64::from(at + 10));
-			gateway.show_seat(&one, at + 10, Phase::Linked, None);
-		}
-		assert!(gateway.speaker_fits(&one, 99).is_err());
-	}
-}
+mod tests;

@@ -70,7 +70,7 @@ impl Pending {
 				state.apply(effects);
 			}
 			Err(error) if error.delivery == Delivery::NotWritten => {
-				state.borrow_mut().room.abandon_post(&self.post);
+				state.borrow_mut().room.abandon_post(self.post.line);
 			}
 			Err(_) => {}
 		}

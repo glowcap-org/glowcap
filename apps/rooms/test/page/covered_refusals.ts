@@ -11,7 +11,14 @@ import {
 	modalClose,
 } from "../../lib/text/controls.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import { recoveryPickUp } from "../../lib/text/recovery.ts";
+import {
+	recoveryKeep,
+	recoveryLetGoMany,
+	recoveryLetGoOf,
+	recoveryPickUp,
+	recoveryTitle,
+} from "../../lib/text/recovery.ts";
+import { ticksChosen } from "../../lib/text/ticks.ts";
 import { sessionConfirmKeep } from "../../lib/text/session.ts";
 import { fail } from "../support/fail.ts";
 
@@ -46,6 +53,42 @@ export async function coveredRefusals(
 			await gone();
 		}
 	}
+}
+
+/** Several unfinished changes go with one answer, and one that cannot go holds
+ * back no other and says why on its own row. */
+export async function severalChanges(
+	page: Page,
+	show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>,
+) {
+	await show({ late: "recoverySeveral" });
+	const card = page.getByRole("dialog");
+	const rows = card.locator("#sessionRecoveryList > li");
+	const all = card.locator("#recoveryChooseAll");
+	const ask = card.locator("#recoveryLetGoChosen");
+	const chosen = (count: number) => card.getByText(ticksChosen(count), { exact: true }).waitFor();
+	await all.click();
+	await chosen(3);
+	await ask.click();
+	await card.getByText(recoveryLetGoMany.unknown(3)).waitFor();
+	if (await ask.count() > 0) fail("the act stayed beside the question it asked");
+	await card.getByRole("button", { name: recoveryKeep, exact: true }).click();
+	await ask.waitFor();
+	await rows.nth(0).getByRole("checkbox").uncheck();
+	await chosen(2);
+	await all.click();
+	await chosen(3);
+	await ask.click();
+	await card.getByRole("button", { name: recoveryLetGoOf(3), exact: true }).click();
+	await card.getByRole("heading", { name: recoveryTitle(1) }).waitFor()
+		.catch(() => fail("a change that waits for its answer held back the others"));
+	if (await rows.getAttribute("data-operation") !== "stuck") fail("the wrong change stayed");
+	await page.evaluate((why) => notices.refuseActs(why), WHY);
+	await rows.getByText(WHY).waitFor();
+	await chosen(1);
+	await page.keyboard.press("Escape");
+	await page.locator("dialog[open]").waitFor({ state: "detached" });
+	await show({ late: null });
 }
 
 /** A refusal goes with the question or the card it was drawn on. */

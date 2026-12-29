@@ -1,0 +1,103 @@
+/* Lists whose rows can be ticked: `TickBar.tsx` draws the head and the boxes,
+   and `MovingRows.tsx` the list. */
+
+/* What listens for a list's rows leaving draws no box of its own. */
+.moving-rows {
+	display: contents;
+}
+
+/* The column of boxes beside a list's rows. */
+.tick-bar,
+[data-ticks] {
+	--tick-column: 28px;
+}
+/* The head of a list whose rows can be ticked: one box over the rows' own
+   boxes, ruled off from them at its foot. It is quiet until a row is ticked.
+   Its line holds one control's height, so the act arrives without moving a
+   row. It stays in reach however far down the list its reader is, stuck a pixel
+   past the edge, which is how `list_bar.ts` tells that it is. */
+.tick-bar {
+	position: sticky;
+	top: -1px;
+	z-index: 2;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--gap-row);
+}
+.tick-bar::after {
+	content: "";
+	position: absolute;
+	inset: auto var(--well-inset) 0;
+	border-bottom: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+	transition: opacity var(--motion-state) ease;
+}
+.tick-bar:empty {
+	display: none;
+}
+/* Out to the well's edges, so rows pass under all of it. */
+.card-plane .tick-bar {
+	margin: -6px calc(-1 * var(--well-inset)) 0;
+	padding: 6px var(--well-inset) 7px;
+	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
+}
+.tick-line {
+	display: flex;
+	align-items: center;
+	gap: var(--gap-row);
+	min-height: var(--control-h);
+}
+.tick-line > .check-row {
+	display: grid;
+	grid-template-columns: var(--tick-column) auto;
+	gap: 0;
+	white-space: nowrap;
+	color: var(--ink-soft);
+	transition: color var(--motion-state) ease;
+}
+.tick-line > .check-row:has(:checked) {
+	color: var(--ink);
+	font-weight: 700;
+}
+.tick-line > .actions {
+	margin-inline-start: auto;
+}
+.tick-bar > .confirm {
+	margin-bottom: var(--gap-row);
+}
+/* Rows pass under it, so it takes a solid ground and an edge of its own. In its
+   place it has neither, because the card behind it is no one color. */
+.tick-bar[data-stuck] {
+	background-color: color-mix(in srgb, var(--ink) 3%, var(--paper));
+	box-shadow: 0 1px 0 var(--rule);
+}
+.tick-bar[data-stuck]::after {
+	opacity: 0;
+}
+.tick-bar + .moving-rows :is(a, button, input) {
+	scroll-margin-top: var(--list-bar, 0);
+}
+/* Every row keeps the boxes' column, so a row with nothing to tick lines up
+   with the rest, and a row's later lines stay under its name. */
+[data-ticks] .entry {
+	padding-inline-start: var(--tick-column);
+}
+/* The first row stands as far under the line as each row under the rule above
+   it. */
+.tick-bar + .moving-rows .entry:first-child {
+	padding-top: 4px;
+}
+.tick {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: calc(-1 * var(--tick-column));
+	display: flex;
+	align-items: center;
+	width: max(var(--tick-column), var(--hit));
+	cursor: pointer;
+}
+[data-ticks] .entry-head {
+	position: relative;
+}
+[data-ticks] label.entry-name:not(:has(:disabled)) {
+	cursor: pointer;
+}

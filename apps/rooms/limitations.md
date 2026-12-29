@@ -80,6 +80,13 @@ views or exports, as
 records, and [Operating Rooms](operating.md#the-session-service) says where
 the password is stored.
 
+In a bridged room, the directory's server holds the IRC nickname and login each
+member chose in memory, so a reloaded page returns as the same person on IRC.
+It never writes them to disk. Disconnecting from IRC, leaving the last room on
+that network, or closing the network forgets them, and so does a server
+restart. The server keeps the 256 latest choices. A connection that proves no
+key, such as plain TCP, has nothing kept and starts again under its Rooms name.
+
 ## Attachments and shares
 
 - A live attachment stays available only while its room or direct
@@ -221,8 +228,8 @@ explains why Rooms keeps IRC at the application boundary.
   read-only unless the operator chooses two-way mode with TLS and SASL
   credentials. Two-way posts use the bridge's registered nick and a visible
   `<nick>` prefix. IRC sends no acknowledgement for a channel message, so a
-  TCP failure at the wrong moment may repeat or lose the last message, even
-  though the queue survives a write failure the bridge sees.
+  TCP failure at the wrong moment may lose the last message. A member's post
+  that may have reached IRC is not sent again under the same request.
 - The IRC server maps only existing room names IRC can address. It fixes a
   nickname for the connection, because Rooms grants names per capability and
   cannot rename across several memberships at once. Rooms names outside IRC's

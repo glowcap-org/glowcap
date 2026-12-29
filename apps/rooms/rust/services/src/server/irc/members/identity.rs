@@ -22,7 +22,7 @@ fn gate(state: &mut State, connection: u64, network: &str) -> Arc<Mutex<()>> {
 	state.irc.identity_gates.insert(key, Arc::downgrade(&gate));
 	gate
 }
-fn network(state: &State, publication: &Publication) -> Result<String, String> {
+pub(super) fn network(state: &State, publication: &Publication) -> Result<String, String> {
 	state
 		.irc
 		.core
@@ -205,7 +205,7 @@ fn observe_name(shared: &Shared, identity: &Rc<Identity>, nick: &str) -> Result<
 			return Ok(());
 		};
 		if let Some(reason) = rooms_application::server::irc::registration::rename_refusal(&claimed.irc_nick, nick) {
-			return Err(reason);
+			return Err(rooms_application::failure::FailureCode::IrcNickOwned.line(reason));
 		}
 		claimed.live_nick = nick.into();
 		let keys: Vec<_> = claimed.seats.iter().cloned().collect();

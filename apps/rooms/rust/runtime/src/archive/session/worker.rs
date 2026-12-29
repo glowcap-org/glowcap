@@ -71,11 +71,12 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			.values_mut()
 			.filter(|capture| capture.record.coordinates() == changed.coordinates())
 		{
+			let changed = changed.clone().prepare_put(Some(&capture.record));
 			if !changed.keeps_files_of(&capture.record) {
 				capture.files = FileRecording::NoFiles;
 				capture.abort.abort();
 			}
-			capture.record = changed.clone();
+			capture.record = changed;
 		}
 	}
 	pub async fn run(mut self) -> Report {

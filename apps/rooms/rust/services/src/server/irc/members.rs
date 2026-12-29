@@ -14,7 +14,7 @@ use rooms_application::{
 		post::Shape,
 	},
 	server::irc::{
-		room::{Admitted, Asked, Post},
+		room::{Asked, Post},
 		seat::{self, Phase},
 	},
 };
@@ -172,8 +172,22 @@ pub(super) fn start(state: &mut State, publication: Rc<Publication>, seat: Rc<Se
 	});
 }
 async fn membership(shared: &Shared, publication: &Rc<Publication>, seat: &Rc<Seat>) -> Result<Membership, String> {
-	let identity = identity::ensure(shared, publication, seat).await?;
-	join_on(shared, publication, seat, identity).await
+	match identity::ensure(shared, publication, seat).await {
+		Ok(identity) => join_on(shared, publication, seat, identity).await,
+		Err(reason) => {
+			let state = shared.borrow();
+			let linking = state
+				.irc
+				.core
+				.borrow()
+				.seat(&publication.key, seat.connection)
+				.is_some_and(|seat| seat.phase == Phase::Connecting);
+			if linking && valid(&state, publication, seat).is_ok() {
+				phase(&state, publication, seat.connection, Phase::Failed, None);
+			}
+			Err(reason)
+		}
+	}
 }
 async fn join_on(
 	shared: &Shared,
@@ -283,34 +297,43 @@ fn say(
 	shape: Shape,
 	args: &[Argument],
 ) -> Result<Argument, String> {
-	let values: Vec<_> = args.iter().map(rooms_glowcap::Value).collect();
-	let asked = Asked::read(shape, &values).map_err(|e| e.reason())?;
-	// Bound before copying into an asynchronous command; IRC cannot
-	// carry a payload larger than its entire line limit.
-	if asked.text.len() > 512 {
-		return Err("this IRC post exceeds the line limit".into());
-	}
 	let mut state = shared.borrow_mut();
 	let (caller, _) = super::super::rooms::caller(&mut state)?;
 	state.ingress(caller)?;
+	// Bound before the line is read; IRC cannot carry a payload larger than its
+	// entire line limit.
+	if args
+		.first()
+		.and_then(Argument::as_str)
+		.is_some_and(|text| text.len() > 512)
+	{
+		return Err("this IRC post exceeds the line limit".into());
+	}
+	let values: Vec<_> = args.iter().map(rooms_glowcap::Value).collect();
+	let asked = Asked::read(shape, &values).map_err(|e| e.reason())?;
+	let core = state.irc.core.clone();
+	let repeated = core
+		.borrow_mut()
+		.bridge_mut(&publication.key)
+		.ok_or_else(retired)?
+		.room
+		.repeated(seat.connection, asked)
+		.map_err(|e| e.reason())?;
+	if let Some(effects) = repeated {
+		apply(&state, &publication.key, effects)?;
+		return Ok(Argument::Void);
+	}
 	let work = state.reserve()?;
 	state.admit_message(caller, asked.text.len())?;
-	let admitted = state
-		.irc
-		.core
+	let post = core
 		.borrow_mut()
 		.bridge_mut(&publication.key)
 		.ok_or_else(retired)?
 		.room
 		.prepare_post(seat.connection, asked)
 		.map_err(|e| e.reason())?;
-	let post = match admitted {
-		Admitted::New(post) => post,
-		Admitted::Heard(effects) => {
-			apply(&state, &publication.key, effects)?;
-			return Ok(Argument::Void);
-		}
-	};
+	let line = post.line;
+	let key = publication.key.clone();
 	let (shared, publication, seat) = (shared.clone(), publication.clone(), seat.clone());
 	super::super::answer::later(&state, work, rooms_application::protocol_data::POST, async move {
 		let delivered = deliver(&shared, &publication, &seat, &post).await;
@@ -323,7 +346,7 @@ fn say(
 			let room = &mut core.bridge_mut(&publication.key).ok_or_else(retired)?.room;
 			if let Err(error) = delivered {
 				if error.delivery == Delivery::NotWritten {
-					room.abandon_post(&post);
+					room.abandon_post(line);
 				}
 				return Err(error.said());
 			}
@@ -331,6 +354,12 @@ fn say(
 		};
 		apply(&state, &publication.key, effects)?;
 		Ok(Argument::Void)
+	})
+	.inspect_err(|_| {
+		// Nothing runs that would send it.
+		if let Some(bridge) = core.borrow_mut().bridge_mut(&key) {
+			bridge.room.abandon_post(line);
+		}
 	})
 }
 async fn deliver(
@@ -390,7 +419,12 @@ pub(super) fn behavior(
 			rooms_application::room::invitation::MINT => invitation::mint(&shared, &publication, seat.kind, args),
 			KIND if args.is_empty() => Ok(seat.kind.as_str().into()),
 			LEAVE if args.is_empty() => {
-				retire(&mut shared.borrow_mut(), &publication, seat.connection, None);
+				let mut state = shared.borrow_mut();
+				let network = identity::network(&state, &publication)?;
+				retire(&mut state, &publication, seat.connection, None);
+				if let Some(member) = state.claimant(seat.connection) {
+					state.irc.core.borrow_mut().left(seat.connection, &network, member);
+				}
 				Ok(Argument::Void)
 			}
 			AWAY => {
@@ -451,7 +485,11 @@ pub(super) fn behavior(
 					return Ok(Argument::Void);
 				};
 				let network = core.network_of_bridge(&publication.key).ok_or_else(retired)?;
-				seat::identity_form(&view, &network.choice.endpoint(), network.choice.tls)
+				let account = core
+					.identity(seat.connection, &network.choice.network)
+					.and_then(|identity| identity.sasl.as_ref())
+					.map(|login| login.account.as_str());
+				seat::identity_form(&view, account, &network.choice.endpoint(), network.choice.tls)
 					.map_err(|e| e.to_string())?
 					.encode()
 					.map(Argument::from)

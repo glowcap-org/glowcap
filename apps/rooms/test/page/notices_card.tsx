@@ -93,7 +93,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 						>
 							End
 						</button>
-						<button type="button" id="seatNext" onClick={() => reseat("two")}>Next</button>
+						<button type="button" id="seatNext" onClick={() => reseat(crypto.randomUUID())}>Next</button>
 						<ConvBody
 							conv={conv!}
 							archiveShares={[]}

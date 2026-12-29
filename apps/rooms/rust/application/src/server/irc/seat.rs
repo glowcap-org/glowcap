@@ -117,12 +117,22 @@ fn commit(view: &View) -> &'static str {
 	}
 }
 
+/// What the server does with a password it is given.
+const PASSWORD_KEPT: &str = "This directory remembers it until it restarts. Disconnecting from IRC forgets it.";
+
 /// The form for this seat as it stands. `tls` decides whether the
 /// registered-account login is drawn: over an encrypted path the nick sits
 /// above a toggle that reveals an account and password. A cleartext
 /// connection cannot carry a password safely, so those fields are not
-/// drawn and `said` explains their absence.
-pub fn identity_form(view: &View, origin: &str, tls: bool) -> Result<Form, crate::bridge::Error> {
+/// drawn and `said` explains their absence. A member logged in to `account`
+/// finds the login filled in but for its password, because the form replaces
+/// the whole identity and one sent without it would log them out.
+pub fn identity_form(
+	view: &View,
+	account: Option<&str>,
+	origin: &str,
+	tls: bool,
+) -> Result<Form, crate::bridge::Error> {
 	let mut fields = alloc::vec![Field::Leaf(Leaf::Text(TextField::new(
 		NICK_FIELD,
 		"IRC nick",
@@ -137,10 +147,18 @@ pub fn identity_form(view: &View, origin: &str, tls: bool) -> Result<Form, crate
 			REGISTERED_FIELD,
 			"Log in to a registered IRC account",
 			None,
-			false,
+			account.is_some(),
 			alloc::vec![
-				Leaf::Text(TextField::new(ACCOUNT_FIELD, "Account", true, TextOptions::default())?),
-				Leaf::Secret(SecretField::new(PASSWORD_FIELD, "Password", true, None)?),
+				Leaf::Text(TextField::new(
+					ACCOUNT_FIELD,
+					"Account",
+					true,
+					TextOptions {
+						value: account,
+						..Default::default()
+					},
+				)?),
+				Leaf::Secret(SecretField::new(PASSWORD_FIELD, "Password", true, Some(PASSWORD_KEPT))?),
 			],
 		)?));
 	}
@@ -295,7 +313,7 @@ mod tests {
 	fn the_words_and_forms_follow_the_phase() {
 		assert_eq!(words(&view(Phase::Rooms)), ("ROOMS", "Rooms only".into()));
 		assert_eq!(words(&view(Phase::Linked)).1, "Rooms + libera as alice");
-		let sealed = identity_form(&view(Phase::Linked), "irc.example:6697", true).unwrap();
+		let sealed = identity_form(&view(Phase::Linked), None, "irc.example:6697", true).unwrap();
 		assert_eq!(sealed.fields.as_slice().len(), 2);
 		assert_eq!(sealed.actions().len(), 2);
 		assert!(sealed.actions()[1].confirm.is_some());
@@ -305,12 +323,17 @@ mod tests {
 				.unwrap()
 				.contains("The connection reaches irc.example:6697.")
 		);
-		let clear = identity_form(&view(Phase::Rooms), "", false).unwrap();
+		let clear = identity_form(&view(Phase::Rooms), None, "", false).unwrap();
 		assert_eq!(clear.fields.as_slice().len(), 1);
 		assert_eq!(clear.actions().len(), 1);
 		assert!(clear.encode().unwrap().contains("not offered here"));
-		let connecting = identity_form(&view(Phase::Connecting), "", true).unwrap();
+		let connecting = identity_form(&view(Phase::Connecting), None, "", true).unwrap();
 		assert!(connecting.actions()[1].confirm.is_none());
+		let login = identity_form(&view(Phase::Linked), Some("acct"), "", true).unwrap();
+		let Field::Toggle(login) = &login.fields.as_slice()[1] else {
+			panic!("the login is a toggle");
+		};
+		assert!(login.on, "a logged-in member's form opened as if they were not");
 	}
 
 	#[test]

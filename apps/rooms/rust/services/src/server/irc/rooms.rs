@@ -144,7 +144,7 @@ fn subscribe(
 	members::replace(&mut state, publication, &seat);
 	let enabled = {
 		let mut core = core.borrow_mut();
-		core.seat_reader(&publication.key, connection, nick, seat.id);
+		core.seat_reader(&publication.key, connection, nick, seat.id, state.claimant(connection));
 		kind == MembershipKind::Participant
 			&& core
 				.bridge(&publication.key)

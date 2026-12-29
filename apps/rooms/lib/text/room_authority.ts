@@ -134,6 +134,8 @@ export function moderationBridgeTitle(badge: string): string {
 	return `${badge} bridge`;
 }
 export const roomBridgeDefault = "Bridge";
+/** A bridge took the identity a member sent. */
+export const roomBridgeSaved = "Your identity is updated.";
 export const roomBridgeNoForm = "This bridge has nothing for you to set up right now.";
 export const roomBridgeAway = "You can set this up once you’re back in the room.";
 export const roomAboutTab = "About";

@@ -5,12 +5,11 @@ import type { Page } from "playwright";
 import {
 	operatorChoiceDropped,
 	operatorChoiceMembers,
-	operatorChoiceTick,
-	operatorChosen,
 	operatorFilterOccupied,
 	operatorForgetRetiring,
 	sweepStop,
 } from "../../lib/text/operator.ts";
+import { tickRow, ticksChosen } from "../../lib/text/ticks.ts";
 import { fail } from "../support/fail.ts";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import type { ChoosingPage } from "./operator_choice.tsx";
@@ -31,7 +30,7 @@ export async function operatorChoosing(
 			choosing.hold(names, joined, version);
 			await new Promise((next) => requestAnimationFrame(() => setTimeout(next)));
 		}, [names, joined, version] as const);
-	const tick = (name: string) => late.getByRole("checkbox", { name: operatorChoiceTick(name), exact: true });
+	const tick = (name: string) => late.getByRole("checkbox", { name: tickRow(name), exact: true });
 	const all = page.locator("#operatorChoiceAll-stewardships");
 	const ask = page.locator("#operatorChoiceAsk-stewardships");
 	const go = page.locator("#operatorChoiceGo-stewardships");
@@ -65,7 +64,7 @@ export async function operatorChoosing(
 	await stop.click();
 	if (await focused() !== "operatorChoiceAll-stewardships") fail(`Stop left the focus on "${await focused()}"`);
 	await land();
-	if (await late.locator(".ops-tick input:checked").count() !== 0) fail("Select all ticked its rows after Stop");
+	if (await late.locator(".tick input:checked").count() !== 0) fail("Select all ticked its rows after Stop");
 
 	// When the rest cannot be read, the next press clears what is ticked.
 	await tick("ash").check();
@@ -83,10 +82,10 @@ export async function operatorChoosing(
 	if (!await all.evaluate((box: HTMLInputElement) => box.indeterminate)) fail("one ticked room of four read as all");
 	await all.click();
 	await land();
-	await late.getByText(operatorChosen(4), { exact: true }).waitFor()
+	await late.getByText(ticksChosen(4), { exact: true }).waitFor()
 		.catch(() => fail("the box over some ticked rooms did not tick the rest"));
 	await all.click();
-	if (await late.locator(".ops-tick input:checked").count() !== 0) {
+	if (await late.locator(".tick input:checked").count() !== 0) {
 		fail("the box over every ticked room left one ticked");
 	}
 
@@ -130,15 +129,15 @@ export async function operatorChoosing(
 		.catch(() => fail("the heading did not count the rooms the filter leaves"));
 	await tick("fir").waitFor().catch(() => fail("a narrowed list kept its first page as it was"));
 	if (await tick("elm").count() !== 0) fail("the rooms with members stayed on the page");
-	if (await late.locator(".ops-tick input:checked").count() !== 0) fail("a hidden row kept its tick");
+	if (await late.locator(".tick input:checked").count() !== 0) fail("a hidden row kept its tick");
 	await all.click();
 	await land();
-	await late.getByText(operatorChosen(3), { exact: true }).waitFor()
+	await late.getByText(ticksChosen(3), { exact: true }).waitFor()
 		.catch(() => fail("Select all did not tick every room the filter leaves"));
 
 	// A room somebody joins is no longer one the reader asked for.
 	await hold(["ash", "elm", "fir", "oak"], ["elm", "oak"]);
-	await late.getByText(operatorChosen(2), { exact: true }).waitFor()
+	await late.getByText(ticksChosen(2), { exact: true }).waitFor()
 		.catch(() => fail("a room somebody joined stayed ticked among the empty ones"));
 	// The filter hides every room now, and showing them again keeps its panel.
 	const everyone = ["ash", "elm", "fir", "oak"];
@@ -153,7 +152,7 @@ export async function operatorChoosing(
 	await hold(["ash", "elm", "fir", "oak"], ["elm"]);
 	await all.click();
 	await land();
-	await late.getByText(operatorChosen(4), { exact: true }).waitFor()
+	await late.getByText(ticksChosen(4), { exact: true }).waitFor()
 		.catch(() => fail("Select all did not tick every room"));
 	await tick("elm").uncheck();
 
@@ -169,7 +168,7 @@ export async function operatorChoosing(
 
 	// Forgetting every room takes the list, and the answer takes the focus.
 	await all.click();
-	await late.getByText(operatorChosen(4), { exact: true }).waitFor();
+	await late.getByText(ticksChosen(4), { exact: true }).waitFor();
 	await ask.click();
 	await land();
 	await go.waitFor();
@@ -189,10 +188,10 @@ export async function operatorChoosing(
 	if (await focused() !== answer) fail(`forgetting every room left the focus on "${await focused()}"`);
 
 	// The head of a long list stays in reach with nothing ticked, over its rows.
-	const sheet = await page.addStyleTag({ url: "/operations.css" });
+	const sheet = await page.addStyleTag({ url: "/ticks.css" });
 	await hold(Array.from({ length: 80 }, (_, at) => `room-${at}`));
 	await tick("room-79").scrollIntoViewIfNeeded();
-	await page.waitForFunction(() => document.querySelector("#late .ops-choice")?.hasAttribute("data-stuck"))
+	await page.waitForFunction(() => document.querySelector("#late .tick-bar")?.hasAttribute("data-stuck"))
 		.catch(() => fail("a list's head did not mark that rows pass under it"));
 	const reached = await all.evaluate((box) => {
 		const { x, y, width, height } = box.getBoundingClientRect();
@@ -202,7 +201,7 @@ export async function operatorChoosing(
 	const slid = await tick("room-79").evaluate(async (box) => {
 		(box as HTMLInputElement).click();
 		await new Promise(requestAnimationFrame);
-		const head = document.querySelector("#late .ops-choice");
+		const head = document.querySelector("#late .tick-bar");
 		return head?.getAnimations().some(({ effect }) =>
 			(effect as KeyframeEffect).getKeyframes().some((frame) => frame.transform != null)
 		);

@@ -67,7 +67,10 @@ pub enum Kind {
 #[serde(rename_all = "lowercase")]
 pub enum LineState {
 	Present,
+	/// Its words changed. An edit lists no files, because it leaves them be.
 	Edited,
+	/// Its words or its files changed, and it lists the files it has now.
+	Refiled,
 	Withdrawn,
 }
 impl LineState {
@@ -75,6 +78,7 @@ impl LineState {
 		match value {
 			"present" => Some(Self::Present),
 			"edited" => Some(Self::Edited),
+			"refiled" => Some(Self::Refiled),
 			"withdrawn" => Some(Self::Withdrawn),
 			_ => None,
 		}
@@ -83,6 +87,7 @@ impl LineState {
 		match self {
 			Self::Present => "present",
 			Self::Edited => "edited",
+			Self::Refiled => "refiled",
 			Self::Withdrawn => "withdrawn",
 		}
 	}
@@ -220,15 +225,15 @@ impl Record {
 			_ => None,
 		}
 	}
-	/// Prepare a metadata replacement using only a committed record with the
-	/// same structural identity. Supplied digests confer no ownership of bytes.
+	/// Prepare a metadata replacement using only an earlier record with the same
+	/// structural identity. Supplied digests confer no ownership of bytes.
 	pub fn prepare_put(mut self, prior: Option<&Record>) -> Self {
 		use super::index::Identity;
 		let prior = prior.filter(|prior| prior.parts() == self.parts());
 		if let Some(prior) = prior {
 			self.preserve_chronology(prior);
 		}
-		self.preserve_blobs(prior);
+		self.preserve_files(prior);
 		self
 	}
 	pub(super) fn preserve_chronology(&mut self, prior: &Record) {
@@ -254,12 +259,18 @@ impl Record {
 			_ => false,
 		}
 	}
-	pub(super) fn preserve_blobs(&mut self, prior: Option<&Record>) {
-		if let Body::Line { attachments, .. } = &mut self.body {
+	/// An edit that lists no files keeps the ones its line had. Any other change
+	/// lists its own, and each unchanged one keeps its bytes.
+	fn preserve_files(&mut self, prior: Option<&Record>) {
+		if let Body::Line { state, attachments, .. } = &mut self.body {
 			let prior = prior.and_then(|record| match record.body() {
 				Body::Line { attachments, .. } => Some(attachments),
 				_ => None,
 			});
+			if *state == LineState::Edited && attachments.is_empty() {
+				*attachments = prior.cloned().unwrap_or_default();
+				return;
+			}
 			for (index, attachment) in attachments.iter_mut().enumerate() {
 				attachment.preserve_blob(prior.and_then(|prior| prior.get(index)));
 			}

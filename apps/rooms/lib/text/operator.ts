@@ -84,24 +84,9 @@ export const operatorProofSession = "session only";
 export const operatorProofBridge = "through the bridge";
 
 /** Ticking rows of a list. */
-export const operatorChoiceAll = "Select all";
 export const operatorChoiceLoading = "Loading the rest…";
-/** The box over a list with some rows ticked, which ticks the rest. */
-export function operatorChoiceRest(count: number): string {
-	return `${count} selected. Select all.`;
-}
-/** The box over a list with every row ticked, which takes every tick away. */
-export function operatorChoiceClear(count: number): string {
-	return `${count} selected. Clear the selection.`;
-}
-export function operatorChosen(count: number): string {
-	return `${count} selected`;
-}
 /** After the list is read again and a row that was ticked is not there as it was. */
 export const operatorChoiceDropped = "The list has changed, so some of your selection was cleared.";
-export function operatorChoiceTick(name: string): string {
-	return `Select ${name}`;
-}
 /** What a list of rooms can be narrowed to, in the words its rows wear. */
 export const operatorFilterKind = "Kind";
 export const operatorFilterListed = "Listed";

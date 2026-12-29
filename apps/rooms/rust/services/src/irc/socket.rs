@@ -150,22 +150,18 @@ impl Writer {
 		}
 	}
 	pub fn enqueue(&self, bytes: Vec<u8>, control: bool) -> Result<WriteReceipt, WriteError> {
-		let refuse = |reason| WriteError {
-			delivery: Delivery::NotWritten,
-			reason,
-		};
 		if let Some(reason) = self.failure() {
-			return Err(refuse(reason));
+			return Err(WriteError::unwritten(reason));
 		}
 		let payload = bytes
 			.strip_suffix(b"\r\n")
-			.ok_or_else(|| refuse("IRC output requires one complete CRLF line".into()))?;
-		let text = std::str::from_utf8(payload).map_err(|_| refuse("IRC output is not UTF-8".into()))?;
-		parse_line(text).map_err(|e| refuse(e.to_string()))?;
+			.ok_or_else(|| WriteError::unwritten("IRC output requires one complete CRLF line"))?;
+		let text = std::str::from_utf8(payload).map_err(|_| WriteError::unwritten("IRC output is not UTF-8"))?;
+		parse_line(text).map_err(|e| WriteError::unwritten(e.to_string()))?;
 		let (lines, held) = self.state.usage.get();
 		if lines >= LINES || bytes.len() > BYTES.saturating_sub(held) {
 			self.fail("IRC output queue is full");
-			return Err(refuse("IRC output queue is full".into()));
+			return Err(WriteError::unwritten("IRC output queue is full"));
 		}
 		debug_assert!(bytes.len() <= LINE_BYTES);
 		// The producer may have reserved much more than one protocol line.
@@ -182,7 +178,7 @@ impl Writer {
 		if let Err(rejected) = queue.try_send(pending) {
 			self.fail("IRC output owner cannot accept another line");
 			drop(rejected);
-			return Err(refuse("IRC output owner cannot accept another line".into()));
+			return Err(WriteError::unwritten("IRC output owner cannot accept another line"));
 		}
 		Ok(WriteReceipt(reply))
 	}

@@ -1,6 +1,7 @@
 //! Why a registration input or an observed server message is refused. The
 //! `Display` of each variant is the exact line the driver reports.
 use super::{NICK_MAX, REALNAME_BYTES, SASL_ACCOUNT_BYTES, SASL_PASSWORD_BYTES};
+use crate::failure::FailureCode;
 use alloc::string::{String, ToString};
 use core::fmt;
 
@@ -80,6 +81,18 @@ impl fmt::Display for Invalid {
 			Self::UnsupportedCasemapping { param } => write!(f, "IRC server uses unsupported {param}"),
 			Self::ServerClosed { reason } => write!(f, "IRC server closed: {reason}"),
 			Self::RegisteredBeforeSasl => f.write_str("IRC registered before SASL authentication completed"),
+		}
+	}
+}
+
+impl Invalid {
+	/// The line a member's own link fails with. What they can change carries
+	/// the code that says how.
+	pub(super) fn for_member(&self) -> String {
+		match self {
+			Self::NickInUse { .. } => FailureCode::IrcNickTaken.line(self),
+			Self::SaslFailed { .. } => FailureCode::IrcLoginRefused.line(self),
+			_ => self.to_string(),
 		}
 	}
 }

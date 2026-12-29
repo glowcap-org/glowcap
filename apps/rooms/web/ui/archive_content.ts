@@ -19,12 +19,15 @@ function archivedLinksMatch(current: readonly LineLink[] | undefined, next: read
 		next.every(([kind, link], index) => held[index][0] === kind && held[index][1] === link);
 }
 
+/** Whether a kept line reads as edited: its words or its files changed. */
+const readsEdited = (record: ArchiveLine): boolean => record.state === "edited" || record.state === "refiled";
+
 /** Whether a drawn line already says what its archive record says, its files
  * aside. */
 export function archivedWordsMatch(item: Extract<Item, { kind: "chat" }>, record: ArchiveLine): boolean {
 	return item.from === record.from && item.at === record.at && item.order === record.order &&
 		item.text === record.text && archivedPreviewsMatch(item.previewUrls, record.previewUrls) &&
-		archivedLinksMatch(item.links, record.links) && (item.edited === true) === (record.state === "edited") &&
+		archivedLinksMatch(item.links, record.links) && (item.edited === true) === readsEdited(record) &&
 		item.withdrawn !== true;
 }
 
@@ -37,7 +40,7 @@ export function archivedLine(record: ArchiveLine) {
 		at: record.at,
 		order: record.order,
 		history: { source: record.source, generation: record.generation, id: record.id },
-		edited: record.state === "edited",
+		edited: readsEdited(record),
 		previewUrls: record.previewUrls,
 		links: record.links,
 		...filingOf(record),
@@ -51,7 +54,7 @@ export function archivedWords(record: ArchiveLine): Partial<Item> {
 		at: record.at,
 		order: record.order,
 		text: record.text,
-		edited: record.state === "edited",
+		edited: readsEdited(record),
 		withdrawn: false,
 		previewUrls: record.previewUrls.length === 0 ? undefined : record.previewUrls,
 		links: keptLinks(record.links),

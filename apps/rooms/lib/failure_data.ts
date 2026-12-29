@@ -6,6 +6,9 @@ export const RECEIPTS_FULL = "receipts-full";
 export const NO_SERVER = "no-server";
 export const REQUEST_TOO_LARGE = "request-too-large";
 export const NICK_TAKEN = "nick-taken";
+export const IRC_NICK_TAKEN = "irc-nick-taken";
+export const IRC_NICK_OWNED = "irc-nick-owned";
+export const IRC_LOGIN_REFUSED = "irc-login-refused";
 export const NO_SUCH_ROOM = "no-such-room";
 export const INVITATION_ENDED = "invitation-ended";
 export const ROOM_EXISTS = "room-exists";
@@ -123,6 +126,27 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "That name is taken in this room.",
 		action: "Pick another.",
+	},
+	"irc-nick-taken": {
+		subject: "nickname",
+		retry: "after-request-change",
+		reach: false,
+		summary: "That nickname is in use on IRC right now.",
+		action: "Pick another. One IRC account can be online under several nicknames.",
+	},
+	"irc-nick-owned": {
+		subject: "nickname",
+		retry: "after-request-change",
+		reach: false,
+		summary: "That nickname belongs to a registered IRC account.",
+		action: "Log in to that account, or pick another nickname.",
+	},
+	"irc-login-refused": {
+		subject: "nickname",
+		retry: "after-request-change",
+		reach: false,
+		summary: "IRC didn't accept that account and password.",
+		action: "Check both, then try again.",
 	},
 	"no-such-room": {
 		subject: "room",

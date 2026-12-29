@@ -22,19 +22,16 @@ import type { ArchiveTargetView } from "../../archive_model.ts";
  * when its bytes are asked for, so nothing past this class holds one unparsed. */
 export class ArchiveSource {
 	readonly #reader: RoomsManagedArchive;
+	/** Whether the link this was opened over has been replaced. A file held
+	 * through it then takes its next reader from the next read of its line. */
+	readonly #ended: (() => boolean) | undefined;
 	#references = 1;
-	#ended = false;
-	constructor(reader: RoomsManagedArchive) {
+	constructor(reader: RoomsManagedArchive, ended?: () => boolean) {
 		this.#reader = reader;
+		this.#ended = ended;
 	}
 	release(): void {
 		if (--this.#references === 0) this.#reader.free();
-	}
-	/** Release a reader whose link was replaced. The files still held through it
-	 * say so, and the next read of their line gives them its own reader. */
-	end(): void {
-		this.#ended = true;
-		this.release();
 	}
 	/** Read every record `filter` selects, page by page, stopping early once
 	 * `fresh` says the reader has moved on. The caller asks `fresh` again where
@@ -98,7 +95,7 @@ export class ArchiveSource {
 		return {
 			mime: record.attachments[index].mime,
 			durable: true,
-			ended: () => this.#ended,
+			ended: this.#ended,
 			fetch: (progress) =>
 				this.#reader.openAttachment(
 					JSON.stringify(archiveRecordDocument(record)),
@@ -199,8 +196,8 @@ export class ManagedHistory {
 	 * it answer no more. They are chosen again over the new link. */
 	relink(): void {
 		this.#links++;
-		this.#source?.end();
-		this.#device?.end();
+		this.#source?.release();
+		this.#device?.release();
 		this.#source = null;
 		this.#device = null;
 		this.#selection = null;
@@ -318,8 +315,9 @@ export class ManagedHistory {
 				this.#source?.release();
 				this.#device?.release();
 				this.#device = null;
-				this.#source = new ArchiveSource(reader);
-				this.#device = device == null ? null : new ArchiveSource(device);
+				const ended = () => links !== this.#links;
+				this.#source = new ArchiveSource(reader, ended);
+				this.#device = device == null ? null : new ArchiveSource(device, ended);
 				this.#selection = selection;
 				this.#hydrated.clear();
 			}

@@ -70,6 +70,7 @@ export type LateControl =
 	| "operator"
 	| "deployment"
 	| "recovery"
+	| "recoverySeveral"
 	| "search"
 	| "bridgeRead"
 	| "sweep"
@@ -265,15 +266,27 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 /** The one answer that also ends the change, as a lost receipt does. */
 const CHANGE_ENDED = "nobody can say";
 
-/** The card of unresolved changes over one that waits to be finished. */
-function Recovery({ ask }: { ask: () => Promise<void> }) {
+/** The card of unresolved changes over ones that wait to be finished. Letting
+ * go of the one named "stuck" waits for its answer, and any other goes at once. */
+function Recovery({ ask, changes }: { ask: () => Promise<void>; changes: readonly string[] }) {
 	const [open, setOpen] = useState(true);
 	const [session] = useState(() => {
 		const listeners = new Set<EndingListener>();
+		const watching = new Set<() => void>();
+		const pending = [...changes];
 		return fakeHandle<ManagedRoomsSession>({
-			subscribe: () => () => {},
-			pending: ["change"],
-			recoverable: ["change"],
+			subscribe: (heard) => {
+				watching.add(heard);
+				return () => watching.delete(heard);
+			},
+			pending,
+			recoverable: pending,
+			releaseOperation: async (id) => {
+				if (id === "stuck") await ask();
+				pending.splice(pending.indexOf(id), 1);
+				for (const heard of watching) heard();
+				return "released";
+			},
 			pendingOperations: fakeHandle<ManagedRoomsSession["pendingOperations"]>([]),
 			updatesRetrying: false,
 			updatesFailure: null,
@@ -375,6 +388,7 @@ function BridgeRead({ ask }: { ask: () => Promise<void> }) {
 			<button type="button" id="seatMoves" onClick={() => setSeat((held) => held + 1)}>Move</button>
 			<BridgeIdentityForm
 				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined })}
+				identity={{ mark: "ROOMS", network: "rooms" }}
 				connected
 				stateKey={String(seat)}
 			/>
@@ -474,7 +488,8 @@ export function LateControls({ shown, projection, direct, ask }: {
 			</OperatorActivityProvider>
 		),
 		deployment: () => <DeploymentPane ask={ask} />,
-		recovery: () => <Recovery ask={ask} />,
+		recovery: () => <Recovery ask={ask} changes={["change"]} />,
+		recoverySeveral: () => <Recovery ask={ask} changes={["first", "stuck", "third"]} />,
 		search: () => <Search ask={ask} />,
 		bridgeRead: () => <BridgeRead ask={ask} />,
 		sweep: () => <Sweep ask={ask} />,

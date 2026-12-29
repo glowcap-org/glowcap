@@ -9,16 +9,28 @@
 // fetching the declaration and routing a submission to the session.
 
 import { LoadingSurface } from "../Loading.tsx";
-import { roomBridgeAway, roomBridgeDefault, roomBridgeNoForm } from "../../../lib/text/room_authority.ts";
+import {
+	roomBridgeAway,
+	roomBridgeDefault,
+	roomBridgeNoForm,
+	roomBridgeSaved,
+} from "../../../lib/text/room_authority.ts";
 import { useCallback } from "react";
 import { useAnswer } from "../answer.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { BridgeFormView } from "./BridgeFormView.tsx";
 import type { RoomConv } from "../conversation.ts";
+import type { MemberIdentity } from "../member_identity.ts";
 import { ReadRefused } from "../ReadRefused.tsx";
 
 export function BridgeIdentityForm(
-	{ conv, connected, stateKey }: { conv: RoomConv; connected: boolean; stateKey: string },
+	{ conv, identity, connected, stateKey }: {
+		conv: RoomConv;
+		/** The member's own link as the roster shows it. */
+		identity: Pick<MemberIdentity, "mark" | "network">;
+		connected: boolean;
+		stateKey: string;
+	},
 ) {
 	const session = useRoomsSession();
 	// A seat that moves asks again and keeps the form on screen until the
@@ -38,14 +50,24 @@ export function BridgeIdentityForm(
 	}
 	return (
 		<div className="group well" role="group" aria-label={form.title}>
-			<p className="group-label">{form.title}</p>
-			<p className="hint" id="convcardBridgeState">{form.said}</p>
+			<div className="launch-copy">
+				<p className="launch-title">
+					{form.title}
+					{identity.mark != null && (
+						<span className="chip bridge-chip" id="convcardBridgeMark" data-network={identity.network}>
+							{identity.mark}
+						</span>
+					)}
+				</p>
+				<p className="hint" id="convcardBridgeState">{form.said}</p>
+			</div>
 			<BridgeFormView
 				form={form}
 				seat={conv.seat?.key}
 				idPrefix="convcardBridge"
 				group="bridge-identity"
 				connected={connected}
+				done={roomBridgeSaved}
 				onAct={(action, answers, secrets) =>
 					session.submitBridgeForm(conv.key, form.scope, action, answers, secrets)}
 			/>

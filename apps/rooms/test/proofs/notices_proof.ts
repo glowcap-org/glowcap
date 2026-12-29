@@ -5,7 +5,7 @@ import { Buffer } from "node:buffer";
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { LateControl } from "../page/late_controls.tsx";
-import { coveredRefusals, putAwayRefusals } from "../page/covered_refusals.ts";
+import { coveredRefusals, putAwayRefusals, severalChanges } from "../page/covered_refusals.ts";
 import { keptForms } from "../page/kept_forms.ts";
 import { leftSaves } from "../page/left_saves.ts";
 import { noticeTiming, timePasses } from "../page/notice_timing.ts";
@@ -384,6 +384,7 @@ try {
 	await gone();
 	await coveredRefusals(page, show, gone);
 	await putAwayRefusals(page, show, gone);
+	await severalChanges(page, show);
 	// A member's own row says why they were not removed. Once the row goes, a
 	// notice does, and a member who comes back brings no old refusal.
 	for (const left of ["nothing", "row", "list"] as const) {
@@ -452,6 +453,7 @@ try {
 			| "accessName"
 			| "deployment"
 			| "recovery"
+			| "recoverySeveral"
 			| "search"
 			| "bridgeRead"
 			| "sweep"

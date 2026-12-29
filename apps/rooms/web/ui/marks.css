@@ -74,6 +74,10 @@
 	line-height: 1.2;
 	vertical-align: 0.12em;
 }
+/* A title row spaces its own parts. */
+.launch-title > .chip {
+	margin-left: 0;
+}
 .bridge-chip {
 	background: var(--irc);
 }

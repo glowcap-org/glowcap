@@ -118,13 +118,15 @@ function LeafField(
  * An action declaring `confirm` opens its second step before it runs, whatever
  * its tone: the declaration decides, not the button that carried it. */
 export function BridgeFormView(
-	{ form, seat, idPrefix, connected, resetOnDone = false, layout = "stack", group = null, onAct }: {
+	{ form, seat, idPrefix, connected, done = "", resetOnDone = false, layout = "stack", group = null, onAct }: {
 		form: BridgeForm;
 		/** The seat a member's own form speaks for. Secrets typed for one seat are
 		 * dropped when it changes or ends, and the other entries stay. */
 		seat?: string;
 		idPrefix: string;
 		connected: boolean;
+		/** Said beside the button once a send is taken, until the next change. */
+		done?: string;
 		/** Clear the fields after an action that succeeds, for a form that opens
 		 * something new rather than editing a standing identity. */
 		resetOnDone?: boolean;
@@ -157,6 +159,7 @@ export function BridgeFormView(
 	const commit = useCommitSettling();
 	useChangeGroup(group, { dirty: edited, discard: () => open(held), settling: commit.current });
 	const [why, setWhy] = useState("");
+	const [taken, setTaken] = useState(false);
 	/** The required field a send stopped at, until the reader answers it. The
 	 * button stays live, so a press says what is missing instead of doing
 	 * nothing. */
@@ -165,14 +168,16 @@ export function BridgeFormView(
 	 * they type again. */
 	const [unkept, setUnkept] = useState<readonly string[]>([]);
 	const setAnswer = (id: string, value: string) => {
-		// A refusal answered the entries as they were.
+		// The last answer was about the entries as they were.
 		setWhy("");
+		setTaken(false);
 		setUnkept((cleared) => cleared.filter((secret) => secret !== id));
 		setStoppedAt(null);
 		setValues((current) => ({ ...current, [id]: value }));
 	};
 	const setToggle = (id: string, on: boolean) => {
 		setWhy("");
+		setTaken(false);
 		setStoppedAt(null);
 		setToggles((current) => {
 			const next = new Set(current);
@@ -196,7 +201,8 @@ export function BridgeFormView(
 	// fresh object carrying the same declaration is the same form, and the
 	// comparison runs only when the object changes, never per keystroke. An act
 	// in flight still answers here, since its own effect is often what moved the
-	// form.
+	// form. What a refused send said stays too, with the secrets it emptied: the
+	// bridge restoring the earlier identity is what declares the form again.
 	const seeded = useRef(form);
 	useEffect(() => {
 		const previous = seeded.current;
@@ -204,7 +210,6 @@ export function BridgeFormView(
 		seeded.current = form;
 		setConfirming(null);
 		setStoppedAt(null);
-		if (working === null) setWhy("");
 		const declared = declaredBridgeEntries(form);
 		if (!edited) return open(declared);
 		setHeld(declared);
@@ -245,6 +250,7 @@ export function BridgeFormView(
 		const asked = seeded.current;
 		if (submits) commit.begin();
 		setWorking(action.id);
+		setTaken(false);
 		setWhy("");
 		void Promise.resolve().then(() => onAct(action.id, submission.answers, submission.secrets))
 			.catch(refusalText)
@@ -263,6 +269,7 @@ export function BridgeFormView(
 				);
 				commit.finish(refused !== "");
 				if (refused !== "" || !submits) return;
+				setTaken(true);
 				if (resetOnDone || seeded.current !== asked) open(declaredBridgeEntries(seeded.current));
 				else setHeld({ values: sent, toggles });
 			})
@@ -397,6 +404,7 @@ export function BridgeFormView(
 				)
 				: actions}
 			{why !== "" && <Said id={`${idPrefix}Why`} kind="failure">{why}</Said>}
+			{taken && done !== "" && <Said id={`${idPrefix}Done`} kind="success">{done}</Said>}
 		</form>
 	);
 }

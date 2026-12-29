@@ -151,6 +151,9 @@ export const loadLiveLine = kept(() => import("./live/LiveLine.tsx"));
 /** What Help's tabs say, which loads inside its open dialog. */
 export const loadHelpPanel = kept(() => import("./panes/HelpPanel.tsx"));
 
+/** The rows of the unfinished changes, which load inside their open card. */
+export const loadRecoveryList = kept(() => import("./panes/SessionRecoveryList.tsx"));
+
 export const loadKitchen = kept(() => import("./KitchenBundle.tsx"));
 
 export const loadListenersPane = kept(() => import("./ops/Listeners.tsx"));

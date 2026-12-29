@@ -7,6 +7,7 @@ import { SurfaceScope } from "../Menu.tsx";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, SessionConv } from "../conversation.ts";
+import { memberIdentity } from "../member_identity.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
 import { leavingDrops } from "../store.ts";
@@ -230,6 +231,11 @@ function RoomCardBody(
 					<BridgeIdentityForm
 						key={conv.key}
 						conv={conv}
+						identity={memberIdentity(
+							dir?.nick ?? "",
+							{ online: true, away: "", seat: ownSeat },
+							conv.bridge,
+						)}
 						connected={roomAvailable && seated !== undefined}
 						stateKey={lastSeat.current?.stateKey ?? ""}
 					/>

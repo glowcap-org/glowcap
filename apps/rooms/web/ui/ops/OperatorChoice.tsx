@@ -6,16 +6,11 @@
 // that leaves. The act then takes each row by its own name, never by a rule that
 // could match a row the reader did not see.
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
-	operatorChoiceAll,
-	operatorChoiceClear,
 	operatorChoiceDropped,
 	operatorChoiceLoading,
 	operatorChoiceMembers,
-	operatorChoiceRest,
-	operatorChoiceTick,
-	operatorChosen,
 	opsSweepKeep,
 	type RetiringWords,
 	sweepStop,
@@ -23,15 +18,13 @@ import {
 import { asking } from "../../../lib/text/ops.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import { Button } from "../Button.tsx";
-import { Checkbox } from "../Checkbox.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { focusUnplaced } from "../focus.ts";
 import type { FilterAnswers } from "../list_filter.ts";
 import { Said } from "../Said.tsx";
+import { Tick, TickAll, TickBar } from "../TickBar.tsx";
 import { filterTerms, type OperatorFilter, sameList } from "../../../lib/operator_vocabulary.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
-import { useListBar } from "./list_bar.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {
 	type ChoiceCategory,
@@ -159,19 +152,17 @@ export function useOperatorChoice(state: RoomsOperatorState) {
 			const { key, fixed } = listRow(category, row);
 			if (fixed || !offered(category)) return null;
 			return (
-				<span className="ops-tick">
-					<Checkbox
-						aria-label={operatorChoiceTick(name)}
-						checked={ticks[category]?.has(key) ?? false}
-						disabled={sweeping || rest.asked === category}
-						onChange={(event) => {
-							const next = new Set(ticks[category]);
-							if (event.currentTarget.checked) next.add(key);
-							else next.delete(key);
-							setTicks((prior) => ({ ...prior, [category]: next }));
-						}}
-					/>
-				</span>
+				<Tick
+					name={name}
+					checked={ticks[category]?.has(key) ?? false}
+					disabled={sweeping || rest.asked === category}
+					onTick={(ticked) => {
+						const next = new Set(ticks[category]);
+						if (ticked) next.add(key);
+						else next.delete(key);
+						setTicks((prior) => ({ ...prior, [category]: next }));
+					}}
+				/>
 			);
 		},
 	};
@@ -191,7 +182,6 @@ export function OperatorChoiceBar(
 	const session = useRoomsSession();
 	const activity = useOperatorActivity();
 	const askId = `operatorChoiceAsk-${category}`;
-	const allId = `operatorChoiceAll-${category}`;
 	const run = useOperatorRun(words, askId);
 	const open: readonly ListRow[] = choice.open[category];
 	const chosen = choice.chosen[category];
@@ -227,84 +217,50 @@ export function OperatorChoiceBar(
 	const rereading = again.asked != null;
 	const occupied = question?.rows.filter(({ members = 0 }) => members > 0).length ?? 0;
 
-	// Stop leaves with the read it stops, and the act leaves with the ticks, so
-	// the box takes the focus either one held.
-	const drawn = useRef(false);
-	useEffect(() => {
-		if (drawn.current && focusUnplaced()) document.getElementById(allId)?.focus({ preventScroll: true });
-		drawn.current = true;
-	}, [count > 0, loading]);
-
 	const narrowing = choice.narrowing(category);
 	const locked = activity.sweeping || !scopeReady || narrowing;
 	const refused = last?.why || unread;
-	const bar = useListBar();
 	return (
-		<div className="ops-choice" ref={bar}>
+		<TickBar>
 			{run.running
-				? <div className="ops-choice-line" data-arrival="fade" key="run">{run.progress}</div>
+				? <div className="tick-line" data-arrival="fade" key="run">{run.progress}</div>
 				: (loading || choice.offered(category) && open.length > 0) && (
-					<div className="ops-choice-line" data-arrival="fade" key="choose">
-						<label className="check-row">
-							<Checkbox
-								id={allId}
-								aria-label={clears
-									? operatorChoiceClear(count)
-									: count > 0
-									? operatorChoiceRest(count)
-									: operatorChoiceAll}
-								checked={count > 0}
-								ref={(box) => {
-									if (box != null) {
-										box.indeterminate = count > 0 && !every;
-									}
-								}}
-								disabled={locked || choice.reading != null && !loading}
-								busy={loading || rereading || narrowing}
-								onChange={() => {
-									put();
-									if (clears) {
-										choice.clear(category);
-									} else choice.all(category);
-								}}
-							/>
-							<span role="status">
-								{loading
-									? operatorChoiceLoading
-									: count > 0
-									? operatorChosen(count)
-									: operatorChoiceAll}
-							</span>
-						</label>
+					<TickAll
+						key="choose"
+						id={`operatorChoiceAll-${category}`}
+						count={count}
+						every={every}
+						clears={clears}
+						reading={loading ? operatorChoiceLoading : undefined}
+						disabled={locked || choice.reading != null && !loading}
+						busy={loading || rereading || narrowing}
+						onPress={() => {
+							put();
+							if (clears) choice.clear(category);
+							else choice.all(category);
+						}}
+					>
 						{loading
-							? (
-								<div className="actions" data-arrival="fade" key="stop">
-									<Button variant="quiet" onClick={choice.stop}>{sweepStop}</Button>
-								</div>
-							)
-							: count > 0 && (
-								<div className="actions" data-arrival="fade" key="act">
-									{!confirming && (
-										<Button
-											id={askId}
-											variant="quiet"
-											busy={rereading}
-											aria-label={asking(words.chosen(count))}
-											disabled={locked || activity.reading}
-											onClick={() => {
-												put();
-												void again.read(
-													count,
-													() => session.searchOperator(selection),
-												);
-											}}
-										>
-											{words.ask}
-										</Button>
-									)}
-								</div>
+							? <Button variant="quiet" onClick={choice.stop}>{sweepStop}</Button>
+							: count > 0 && !confirming && (
+								<Button
+									id={askId}
+									variant="quiet"
+									busy={rereading}
+									aria-label={asking(words.chosen(count))}
+									disabled={locked || activity.reading}
+									onClick={() => {
+										put();
+										void again.read(
+											count,
+											() => session.searchOperator(selection),
+										);
+									}}
+								>
+									{words.ask}
+								</Button>
 							)}
-					</div>
+					</TickAll>
 				)}
 			{confirming && (
 				<Confirm
@@ -337,6 +293,6 @@ export function OperatorChoiceBar(
 			)}
 			{refused && <Said kind="failure">{refused}</Said>}
 			{run.answer}
-		</div>
+		</TickBar>
 	);
 }

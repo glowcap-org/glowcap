@@ -191,7 +191,7 @@ export function cannotSendBridgeReadOnly(badge: string): string {
 }
 /** A member of a bridged room who is not on the network behind it. */
 export function cannotSendOffBridge(badge: string): string {
-	return `You can read this room but not post while you’re not linked to ${badge}.`;
+	return `You aren’t linked to ${badge}, so you can read this room but not post.`;
 }
 export const cannotSendNotInPrivateRoom = "You aren’t in this private room. Restore access with a current link.";
 export const cannotSendNotInRoom = "You aren’t in this room.";

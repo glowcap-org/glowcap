@@ -140,7 +140,8 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	}
 
 	/** Move an existing view from its live occurrence, or from an archive reader
-	 * whose link ended, to the archive's durable byte source. Presentation
+	 * whose link ended, to the archive's durable byte source. One the archive
+	 * holds no bytes for keeps the source it has. Presentation
 	 * identity and any settled object URL stay put. An in-flight automatic fetch
 	 * resumes against the durable source instead of leaving its original intent
 	 * stranded on an aborted occurrence. */
@@ -151,6 +152,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		index: number,
 		source: ArchivedFiles["source"],
 	): void {
+		if (record.attachments[index].blob == null) return;
 		const prior = this.#files.get(id);
 		if (this.#urls.has(id) || (prior?.durable && !prior.ended?.())) return;
 		const durable = source(record, index);
