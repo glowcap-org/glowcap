@@ -21,7 +21,21 @@ const Host = host_mod.Host;
 /// Construction refusals happen before a Host is published. Embedders decide
 /// whether they are process-fatal. The core never makes that policy choice with
 /// a panic.
-pub const InitError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryLimit };
+pub const InitError = OptionsError || error{InvalidMemoryLimit};
+
+/// What `Options.validate` refuses.
+pub const OptionsError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater };
+
+/// The least room a memory limit keeps between its soft and hard limits for
+/// a Host whose frames are at most `max_frame_bytes`. A frame that starts
+/// just under the soft limit is gathered in the session's tail and then
+/// copied behind its head and argument views, and both must fit below the
+/// hard limit. What serving the frame allocates comes on top, so an embedder
+/// sizes the room for its own handlers.
+pub fn memoryBandFor(max_frame_bytes: usize) u64 {
+    const head = engine.events.inbound_head_budget_bytes + engine.events.head_views_cap * model.view.argument_view_budget_bytes;
+    return 2 * @as(u64, max_frame_bytes) + head;
+}
 
 /// Live sessions a Host holds by default. A shell lives from mint to close,
 /// so this bounds the memory partners can hold open together.
@@ -102,19 +116,6 @@ pub const Options = struct {
     /// until frames drain. Null derives from `max_frame_bytes`. Zero is
     /// refused at construction.
     outbound_high_water_bytes: ?usize = null,
-    /// One limit on the memory this Host allocates. The embedder owns the
-    /// limit, keeps it at one address for the Host's life, and constructs
-    /// the Host with the limit's own allocator, so every byte the Host
-    /// allocates is counted. A different allocator is refused
-    /// `error.InvalidMemoryLimit`, and so is a limit whose soft and hard
-    /// marks are closer than `limits.max_frame_bytes`, because no frame of
-    /// that size could then be read.
-    ///
-    /// Input is refused `error.OutOfMemory` with nothing taken while the
-    /// Host holds its soft limit or more, and an allocation that would pass
-    /// the hard limit fails the work that asked. Null counts nothing.
-    /// An adopted peer keeps its embedder's allocator and is not counted.
-    memory: ?*foundation.pressure.Allocator = null,
     /// Every embedder chooses its thread-ownership policy. The core reads no
     /// threads. Checked owners supply a reader. HostRuntime and the OS C Host
     /// use the shared OS reader. Unchecked owners enforce confinement themselves.
@@ -130,15 +131,12 @@ pub const Options = struct {
     /// Refuse zero for the bounds that would then admit no session, frame, or
     /// work at all. Construction and the limit setter both ask here, so a
     /// Host never holds one of them at zero.
-    pub fn validate(self: Options) InitError!void {
+    pub fn validate(self: Options) OptionsError!void {
         if (self.host_work_quantum == 0) return error.InvalidHostWorkQuantum;
         if (self.max_sessions == 0 or self.limits.max_frame_bytes == 0 or self.limits.queue_cap == 0 or
             self.limits.max_retained_sent_answer_bytes == 0)
             return error.InvalidSessionLimit;
         if (self.outbound_high_water_bytes == 0) return error.InvalidOutboundHighWater;
-        if (self.memory) |memory| {
-            if (memory.limiter.marks.band() < self.limits.max_frame_bytes) return error.InvalidMemoryLimit;
-        }
     }
 
     /// Admission cap shortcut (`limits.max_frame_bytes`).
@@ -171,9 +169,9 @@ pub fn setReleaseOnDrop(self: *Host, enabled: bool) error{ ReenteredHost, WrongT
 /// were minted with. `max_sessions` is the Host-wide cap and takes effect at
 /// the next mint. A zero outbound high water refuses
 /// `error.InvalidOutboundHighWater`. Any other zero refuses
-/// `error.InvalidSessionLimit`, and so does a frame cap wider than the room
-/// between the memory limit's soft and hard marks. A refused call changes
-/// nothing.
+/// `error.InvalidSessionLimit`, and so does a frame cap that needs more room
+/// than the Host's memory limit keeps (`memoryBandFor`). A refused call
+/// changes nothing.
 pub fn setSessionLimits(
     self: *Host,
     max_frame_bytes: ?usize,
@@ -193,11 +191,30 @@ pub fn setSessionLimits(
         // The quantum is not among the fields above, and `init` validated it.
         error.InvalidHostWorkQuantum => unreachable,
         error.InvalidSessionLimit, error.InvalidOutboundHighWater => |refusal| return refusal,
-        // The memory limit is fixed at construction, so the frame cap is the
-        // value this call made too wide for it.
-        error.InvalidMemoryLimit => return error.InvalidSessionLimit,
     };
+    if (self.memory) |memory| {
+        if (memory.band() < memoryBandFor(next.limits.max_frame_bytes)) return error.InvalidSessionLimit;
+    }
     self.opts = next;
+}
+
+/// Change the limits of the memory limit this Host was constructed with.
+/// Limits out of order, or closer than the frame cap needs (`memoryBandFor`),
+/// refuse `error.InvalidMemoryLimit`, and so does a Host with no limit. A
+/// hard limit below what the Host has allocated refuses
+/// `error.MemoryLimitBelowUse`. A refused call changes nothing. The embedder
+/// changes a live Host's limits only here, so the room a frame needs holds.
+pub fn setMemoryLimits(
+    self: *Host,
+    limits: foundation.pressure.Allocator.Limits,
+) error{ ReenteredHost, WrongThread, HostClosing, InvalidMemoryLimit, MemoryLimitBelowUse }!void {
+    try admission.admitConfigurationMutation(self);
+    const memory = self.memory orelse return error.InvalidMemoryLimit;
+    if (limits.hard -| limits.soft < memoryBandFor(self.opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    memory.setLimits(limits) catch |err| return switch (err) {
+        error.MarksOutOfOrder => error.InvalidMemoryLimit,
+        error.MarksBelowUse => error.MemoryLimitBelowUse,
+    };
 }
 
 /// Configure the Vat's independent per-ingress queue budget at bootstrap,

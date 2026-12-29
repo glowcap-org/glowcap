@@ -257,12 +257,13 @@ limiter its owner is drained, which ends refusing below the soft limit,
 tells it something can be freed again, and changes to every other set of
 small marks. A sweep holds the limiter to a model that counts in a wider
 integer, with every mark, count and request at either end of the range.
-[Pressure laws](foundation/pressure_laws/LAWS.bend)
+[Pressure laws](foundation/pressure/limiter_laws/LAWS.bend)
 
 The pressure allocator joins a limiter to an allocator. Its test holds the count
 to what is allocated through a random run of allocations, resizes and frees,
 and the Host test opens a session under every hard limit from too small to
-roomy and finds no limit passed and no byte leaked.
+roomy and finds no limit passed and no byte leaked. It also holds the least
+room a Host accepts between its limits to a frame of the cap read in pieces.
 
 ### CapTP session abort
 

@@ -6,7 +6,7 @@
 //! on every count, brought to every split of kept, spare and collecting
 //! bytes those values make, and given every call with every request, including a change to
 //! every other set of marks. After each call the answer and the whole limiter
-//! must equal the model's. The walk in `pressure_test.zig` checks what the
+//! must equal the model's. The walk in `limiter_test.zig` checks what the
 //! answers mean. This sweep checks that the limiter's arithmetic gives the
 //! same answers when a mark, a count or a request sits at either end of the
 //! range, where a sum that traps, wraps or stops at the top would differ.

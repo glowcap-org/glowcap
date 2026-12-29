@@ -1,21 +1,18 @@
 //! The pressure allocator: an allocator that counts every byte through a pressure
 //! limiter. The count equals what is allocated after every call, a refused or
-//! failed allocation counts nothing, and no allocation passes the hard limit.
+//! failed allocation counts nothing, no allocation passes the hard limit, and
+//! new work is refused exactly while the soft limit or more is allocated.
 
 const std = @import("std");
 const foundation = @import("glowcap").foundation;
 const Allocator = foundation.pressure.Allocator;
-const Marks = foundation.pressure.Marks;
-const Answer = foundation.pressure.Answer;
 const expectEqual = std.testing.expectEqual;
 const expectError = std.testing.expectError;
 
-fn marks(resume_at: u64, soft: u64, hard: u64) !Marks {
-    return .init(resume_at, soft, hard, hard, hard);
-}
+const limits: Allocator.Limits = .{ .soft = 60, .hard = 80 };
 
 test "an allocation is counted and a free gives it back" {
-    var limit = Allocator.init(std.testing.allocator, try marks(40, 60, 80));
+    var limit = try Allocator.init(std.testing.allocator, limits);
     const allocator = limit.allocator();
     const first = try allocator.alloc(u8, 50);
     try expectEqual(50, limit.allocated());
@@ -27,64 +24,56 @@ test "an allocation is counted and a free gives it back" {
     allocator.free(second);
     allocator.free(first);
     try expectEqual(0, limit.allocated());
-    try expectEqual(0, limit.limiter.kept);
-}
-
-test "a reservation is drawn down before growth is asked for" {
-    var limit = Allocator.init(std.testing.allocator, try marks(40, 60, 80));
-    const allocator = limit.allocator();
-    try expectEqual(Answer.yes, limit.reserve(20));
-    try expectEqual(20, limit.limiter.kept);
-    try expectEqual(0, limit.allocated());
-
-    // Twelve of the twenty are drawn, so nothing more is counted.
-    const first = try allocator.alloc(u8, 12);
-    try expectEqual(20, limit.limiter.kept);
-    try expectEqual(12, limit.allocated());
-    // The next allocation takes the last eight and grows by seven.
-    const second = try allocator.alloc(u8, 15);
-    try expectEqual(27, limit.limiter.kept);
-    try expectEqual(27, limit.allocated());
-    allocator.free(first);
-
-    // Settling gives back only what no allocation drew.
-    try expectEqual(Answer.yes, limit.reserve(20));
-    limit.settle();
-    try expectEqual(15, limit.limiter.kept);
-    allocator.free(second);
-    try expectEqual(0, limit.limiter.kept);
 }
 
 test "new work is refused from the soft limit and started work grows to the hard limit" {
-    var limit = Allocator.init(std.testing.allocator, try marks(40, 60, 80));
+    var limit = try Allocator.init(std.testing.allocator, limits);
     const allocator = limit.allocator();
-    const held = try allocator.alloc(u8, 60);
-    defer allocator.free(held);
-    try expectEqual(Answer{ .wait = 20 }, limit.reserve(10));
-    try expectEqual(60, limit.limiter.kept);
+    const most = try allocator.alloc(u8, 59);
+    try std.testing.expect(!limit.refusesNew());
+    const one = try allocator.alloc(u8, 1);
+    try std.testing.expect(limit.refusesNew());
     const grown = try allocator.alloc(u8, 20);
-    defer allocator.free(grown);
     try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
+    allocator.free(grown);
+    try std.testing.expect(limit.refusesNew());
+    // One byte under the soft limit is enough to start new work again.
+    allocator.free(one);
+    try std.testing.expect(!limit.refusesNew());
+    allocator.free(most);
+}
+
+test "limits are two numbers in order and never set below what is allocated" {
+    try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 0, .hard = 80 }));
+    try expectError(error.MarksOutOfOrder, Allocator.init(std.testing.allocator, .{ .soft = 80, .hard = 80 }));
+    var limit = try Allocator.init(std.testing.allocator, limits);
+    try expectEqual(20, limit.band());
+    const allocator = limit.allocator();
+    const held = try allocator.alloc(u8, 50);
+    defer allocator.free(held);
+    try expectError(error.MarksBelowUse, limit.setLimits(.{ .soft = 10, .hard = 49 }));
+    try expectError(error.MarksOutOfOrder, limit.setLimits(.{ .soft = 70, .hard = 60 }));
+    try expectEqual(20, limit.band());
+    try std.testing.expect(!limit.refusesNew());
+    // Lowering the soft limit to what is held starts refusing at once.
+    try limit.setLimits(.{ .soft = 50, .hard = 90 });
+    try std.testing.expect(limit.refusesNew());
+    try expectEqual(40, limit.band());
 }
 
 test "a child allocator that fails leaves the count unchanged" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-    var limit = Allocator.init(failing.allocator(), try marks(40, 60, 80));
+    var limit = try Allocator.init(failing.allocator(), limits);
     const allocator = limit.allocator();
-    try expectEqual(Answer.yes, limit.reserve(10));
     failing.fail_index = failing.alloc_index;
     try expectError(error.OutOfMemory, allocator.alloc(u8, 30));
-    // The reservation the failed allocation drew is given back with it.
-    try expectEqual(0, limit.limiter.kept);
     try expectEqual(0, limit.allocated());
-    limit.settle();
-    try expectEqual(0, limit.limiter.kept);
 }
 
 test "growing and shrinking in place are counted by their difference" {
     var buffer: [256]u8 = undefined;
     var fixed = std.heap.FixedBufferAllocator.init(&buffer);
-    var limit = Allocator.init(fixed.allocator(), try marks(40, 60, 80));
+    var limit = try Allocator.init(fixed.allocator(), limits);
     const allocator = limit.allocator();
     var memory = try allocator.alloc(u8, 10);
     try std.testing.expect(allocator.resize(memory, 70));
@@ -102,12 +91,12 @@ test "growing and shrinking in place are counted by their difference" {
     memory.len = 5;
     try expectEqual(5, limit.allocated());
     allocator.free(memory);
-    try expectEqual(0, limit.limiter.kept);
+    try expectEqual(0, limit.allocated());
 }
 
 test "the count equals what is allocated through a random run" {
     const hard = 4096;
-    var limit = Allocator.init(std.testing.allocator, try marks(1024, 2048, hard));
+    var limit = try Allocator.init(std.testing.allocator, .{ .soft = 2048, .hard = hard });
     const allocator = limit.allocator();
     var prng = std.Random.DefaultPrng.init(0x6c696d6974);
     const random = prng.random();
@@ -115,12 +104,9 @@ test "the count equals what is allocated through a random run" {
     var count: usize = 0;
     var expected: u64 = 0;
     var refused: usize = 0;
-    var reserved_rounds: usize = 0;
     defer for (live[0..count]) |memory| allocator.free(memory);
 
     for (0..20_000) |_| {
-        const reserving = random.uintLessThan(u8, 8) == 0;
-        if (reserving and limit.reserve(random.uintLessThan(u64, 512)) == .yes) reserved_rounds += 1;
         switch (random.uintLessThan(u8, 3)) {
             0 => if (count < live.len) {
                 const len = random.uintLessThan(usize, 700);
@@ -146,10 +132,9 @@ test "the count equals what is allocated through a random run" {
                 live[at] = live[count];
             },
         }
-        limit.settle();
         try expectEqual(expected, limit.allocated());
-        try expectEqual(expected, limit.limiter.kept);
+        try expectEqual(expected >= 2048, limit.refusesNew());
         try std.testing.expect(expected <= hard);
     }
-    try std.testing.expect(refused > 100 and reserved_rounds > 100);
+    try std.testing.expect(refused > 100);
 }

@@ -1,30 +1,45 @@
 //! One memory limit for an owner that allocates on one thread.
 //!
-//! `pressure.Allocator` joins a `pressure.Limiter` to the allocator it counts. Every
-//! byte that allocator hands out is a kept byte, so the count is what is
-//! really allocated. An allocation that would pass the hard limit fails with
-//! the allocator's ordinary out-of-memory answer, and the work that asked is
-//! the work that fails.
+//! `Allocator` joins a `Limiter` to the allocator it counts. Every byte that
+//! allocator is asked for is a kept byte. An allocation that would pass the
+//! hard limit fails with the allocator's ordinary out-of-memory answer, so
+//! the work that asked is the work that fails. From the soft limit the
+//! limiter refuses new work, and the owner asks `limiter.refusing` before it
+//! starts any.
 //!
-//! The owner asks before it takes new work with `reserve`. The bytes it is
-//! granted are counted at once and the allocations that follow draw them
-//! down, so no byte is counted twice. Work that needs more than it reserved
-//! grows as started work does, up to the hard limit. `settle` gives back what
-//! the work did not use.
+//! The count is the bytes asked for. A child allocator that rounds a request
+//! up to a size class uses more than the count, and memory the owner takes
+//! from any other allocator is not counted.
 //!
 //! The limit and its allocator belong to one thread. The child allocator is
 //! used for nothing the limit does not count.
 
 const std = @import("std");
-const pressure = @import("pressure.zig");
+const limiter = @import("limiter.zig");
 
 const Alignment = std.mem.Alignment;
 
 pub const Allocator = struct {
-    limiter: pressure.Limiter,
+    limiter: limiter.Limiter,
     child: std.mem.Allocator,
-    /// Bytes counted for new work that no allocation has drawn yet.
-    reserved: u64 = 0,
+
+    /// A memory limit in two numbers. New work is refused while `soft` bytes
+    /// or more are allocated, and no allocation passes `hard`. The room
+    /// between them is what work that started just under the soft limit may
+    /// still allocate.
+    pub const Limits = struct {
+        soft: u64,
+        hard: u64,
+
+        /// The marks these limits mean. Memory has no work that removes
+        /// data and no collection, so nothing sits above the hard limit.
+        /// Nothing an allocator holds takes work to free, so new work
+        /// resumes as soon as use is under the soft limit.
+        fn marks(self: Limits) error{MarksOutOfOrder}!limiter.Marks {
+            if (self.soft == 0) return error.MarksOutOfOrder;
+            return .init(self.soft - 1, self.soft, self.hard, self.hard, self.hard);
+        }
+    };
 
     const vtable: std.mem.Allocator.VTable = .{
         .alloc = alloc,
@@ -33,11 +48,10 @@ pub const Allocator = struct {
         .free = free,
     };
 
-    /// A limit with nothing allocated. `marks` come from
-    /// `pressure.Marks.init`. Memory has no work that removes data and no
-    /// collection, so its marks usually end with the hard limit three times.
-    pub fn init(child: std.mem.Allocator, marks: pressure.Marks) Allocator {
-        return .{ .limiter = .init(marks), .child = child };
+    /// A limit with nothing allocated. A soft limit of zero or one that is
+    /// not below the hard limit is refused.
+    pub fn init(child: std.mem.Allocator, limits: Limits) error{MarksOutOfOrder}!Allocator {
+        return .{ .limiter = .init(try limits.marks()), .child = child };
     }
 
     /// The allocator this limit counts. It stays valid while the limit stays
@@ -46,49 +60,38 @@ pub const Allocator = struct {
         return .{ .ptr = self, .vtable = &vtable };
     }
 
-    /// Whether `candidate` is this limit's allocator.
-    pub fn counts(self: *const Allocator, candidate: std.mem.Allocator) bool {
-        return candidate.ptr == @as(*const anyopaque, self) and candidate.vtable == &vtable;
-    }
-
     /// Bytes allocated now.
     pub fn allocated(self: *const Allocator) u64 {
-        return self.limiter.kept - self.reserved;
+        return self.limiter.kept;
     }
 
-    /// Count `bytes` for new work before it starts, or return the limiter's
-    /// refusal with nothing counted. The owner calls `settle` when that work
-    /// returns.
-    pub fn reserve(self: *Allocator, bytes: u64) pressure.Answer {
-        const answer = self.limiter.admit(.new, bytes);
-        if (answer == .yes) self.reserved += bytes;
-        return answer;
+    /// Whether new work is refused: `soft` bytes or more are allocated.
+    pub fn refusesNew(self: *const Allocator) bool {
+        return self.limiter.refusing;
     }
 
-    /// Give back the reserved bytes no allocation drew.
-    pub fn settle(self: *Allocator) void {
-        self.limiter.release(self.reserved);
-        self.reserved = 0;
+    /// The room between the soft and hard limits.
+    pub fn band(self: *const Allocator) u64 {
+        return self.limiter.marks.band();
     }
 
-    /// Count `bytes` of an allocation: from the reservation first, then as
-    /// growth of started work. False counts nothing.
+    /// Change the limits. A hard limit below what is allocated is refused
+    /// and changes nothing.
+    pub fn setLimits(self: *Allocator, limits: Limits) error{ MarksOutOfOrder, MarksBelowUse }!void {
+        try self.limiter.setMarks(try limits.marks());
+    }
+
     fn take(self: *Allocator, bytes: usize) bool {
-        const drawn = @min(self.reserved, bytes);
-        const growth = bytes - drawn;
-        if (growth != 0 and self.limiter.admit(.grow, growth) != .yes) return false;
-        self.reserved -= drawn;
-        return true;
+        return self.limiter.admit(.grow, bytes) == .yes;
     }
 
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: usize) ?[*]u8 {
         const self: *Allocator = @ptrCast(@alignCast(context));
         if (!self.take(len)) return null;
-        const memory = self.child.rawAlloc(len, alignment, return_address) orelse {
+        return self.child.rawAlloc(len, alignment, return_address) orelse {
             self.limiter.release(len);
             return null;
         };
-        return memory;
     }
 
     fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) bool {

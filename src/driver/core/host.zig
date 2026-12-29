@@ -93,6 +93,9 @@ pub const DialTarget = session_directory.DialTarget;
 /// still-parked vow before the shells go.
 pub const Host = struct {
     allocator: std.mem.Allocator,
+    /// The memory limit `allocator` counts through, when `initLimited`
+    /// constructed this Host.
+    memory: ?*foundation.pressure.Allocator = null,
     node: engine.Node,
     opts: Options,
     /// One actor graph and turn scheduler for every session Port in this Host.
@@ -289,12 +292,15 @@ pub const Host = struct {
     pub const lifecyclePhase = host_close.lifecyclePhase;
 
     pub const setSessionLimits = host_configuration.setSessionLimits;
+    pub const setMemoryLimits = host_configuration.setMemoryLimits;
+    pub const memoryBandFor = host_configuration.memoryBandFor;
     pub const default_max_sessions = host_configuration.default_max_sessions;
     pub const setIngressLimits = host_configuration.setIngressLimits;
     pub const releaseOnDrop = host_configuration.releaseOnDrop;
     pub const setReleaseOnDrop = host_configuration.setReleaseOnDrop;
 
     pub const init = host_ownership.init;
+    pub const initLimited = host_ownership.initLimited;
     pub const deinit = host_ownership.deinit;
     pub const deinitOutcome = host_ownership.deinitOutcome;
     pub const deinitAfterOwnershipTransfer = host_ownership.deinitAfterOwnershipTransfer;

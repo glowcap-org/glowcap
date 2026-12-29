@@ -6,6 +6,7 @@
 
 const std = @import("std");
 
+const foundation = @import("foundation");
 const engine = @import("engine");
 const actors = @import("actors");
 
@@ -53,12 +54,43 @@ pub fn init(
     opts: Host.Options,
 ) Host.InitError!Host {
     try opts.validate();
-    if (opts.memory) |memory| {
-        if (!memory.counts(allocator)) return error.InvalidMemoryLimit;
-    }
+    return construct(allocator, null, seed, session_seed_root, opts);
+}
+
+/// Construct a Host under one memory limit. The Host allocates only through
+/// the limit's allocator, so every byte it asks for is counted. The embedder
+/// owns the limit and keeps it at one address for the Host's life. A limit
+/// whose soft and hard limits are closer than the frame cap needs
+/// (`Host.memoryBandFor`) is refused `error.InvalidMemoryLimit`.
+///
+/// While the Host has allocated its soft limit or more, input that starts a
+/// frame is refused `error.OutOfMemory` with nothing taken, so the same
+/// input feeds again. Input that continues a frame the session already holds
+/// is read. An allocation that would pass the hard limit fails the work that
+/// asked. Memory an operation takes from its caller's allocator is not
+/// counted, and neither is an adopted peer, which keeps its embedder's.
+pub fn initLimited(
+    memory: *foundation.pressure.Allocator,
+    seed: [crypto.seed_bytes]u8,
+    session_seed_root: [crypto.seed_bytes]u8,
+    opts: Host.Options,
+) Host.InitError!Host {
+    try opts.validate();
+    if (memory.band() < Host.memoryBandFor(opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    return construct(memory.allocator(), memory, seed, session_seed_root, opts);
+}
+
+fn construct(
+    allocator: std.mem.Allocator,
+    memory: ?*foundation.pressure.Allocator,
+    seed: [crypto.seed_bytes]u8,
+    session_seed_root: [crypto.seed_bytes]u8,
+    opts: Host.Options,
+) Host {
     const node = engine.Node.init(allocator, seed);
     return .{
         .allocator = allocator,
+        .memory = memory,
         .node = node,
         .publications = .empty,
         .publication_secret = node.hostBearerSecret(),
