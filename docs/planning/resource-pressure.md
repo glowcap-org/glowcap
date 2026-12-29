@@ -190,7 +190,7 @@ and the known limitations.
 
 - The limiter: `src/foundation/pressure.zig`, with its laws in
   `test/foundation/pressure_laws/`.
-- The memory limit and its allocator: `src/foundation/memory_limit.zig`.
+- The memory limit and its allocator: `src/foundation/pressure_allocator.zig`.
 - Where the Host asks before reading: `src/driver/core/host/session/ingress.zig`.
 - Host settings and the session count: `src/driver/core/host/configuration.zig`.
 - Session limits: `src/ocapn/session/limits.zig`.

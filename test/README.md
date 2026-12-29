@@ -232,7 +232,7 @@ small marks. A sweep holds the limiter to a model that counts in a wider
 integer, with every mark, count and request at either end of the range.
 [Pressure laws](foundation/pressure_laws/LAWS.bend)
 
-The memory limit joins a limiter to an allocator. Its test holds the count
+The pressure allocator joins a limiter to an allocator. Its test holds the count
 to what is allocated through a random run of allocations, resizes and frees,
 and the Host test opens a session under every hard limit from too small to
 roomy and finds no limit passed and no byte leaked.
