@@ -257,7 +257,7 @@ test "held input a drain cannot resume for memory ends its own session and no ot
 test "a take with no memory for a sealed handshake message keeps it for the next take" {
     const sealed = try SealedPair.create();
     defer sealed.destroy();
-    try sealed.refuseTake();
+    try sealed.takeWithoutMemory();
     // No last-abort is what tells the caller to take again.
     var info: c.GlowcapLastAbort = undefined;
     try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_session_last_abort(sealed.pair.a, &info));

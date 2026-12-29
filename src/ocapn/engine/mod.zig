@@ -443,6 +443,7 @@ pub const Peer = struct {
     pub const commitAbortOutbound = peer_send.commitAbortOutbound;
     pub const takeOutbound = peer_send.takeOutbound;
     pub const takeEncoded = peer_send.takeEncoded;
+    pub const nextEncodedLen = peer_send.nextEncodedLen;
 
     pub const recvBorrowed = peer_drive.recvBorrowed;
     pub const classifyInbound = inbound.classify;

@@ -164,6 +164,15 @@ pub fn refused(session: *host_mod.HostSession) void {
     session.host.memory_waits = true;
 }
 
+/// `session`'s output was refused for memory with its frame still queued.
+/// The Host hands the session its flush again as it does for held input
+/// (`wakeHeld`), and the refusal starts a wait as a refused feed does.
+pub fn outputRefused(session: *host_mod.HostSession) void {
+    session.room.awaits_room = true;
+    session.host.memory_held = true;
+    refused(session);
+}
+
 /// Give the Host the time, on the embedder's monotonic clock, and return
 /// how many milliseconds may pass before the next call: `-1` when nothing
 /// waits, and zero when an action drain is due now. An embedder calls this
@@ -310,6 +319,15 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
     if (session.lifecyclePhase() == .cancel_pending) host_pump.finishCancellation(host, session);
 }
 
+/// Whether the limit refuses new work now, or would once `bytes` more
+/// were allocated.
+pub fn mayRefuseWithin(host: *const Host, bytes: usize) bool {
+    const memory = host.memory orelse return false;
+    if (memory.refusesNew()) return true;
+    const limits = memory.limitsNow() orelse return false;
+    return memory.allocated() +| bytes >= limits.soft;
+}
+
 /// The Host's memory limit while it refuses new work.
 pub fn refusing(host: *const Host) ?*Allocator {
     const memory = host.memory orelse return null;
@@ -339,20 +357,31 @@ fn offerHeld(host: *Host) bool {
     if (!heldCanResume(host)) return false;
     host.memory_held = false;
     host.memory_offer_ms = no_offer_ms;
-    var offered = false;
-    var sessions = host.sessions.valueIterator();
-    while (sessions.next()) |session| {
-        const room = &session.*.room;
-        if (!room.awaits_room) continue;
-        if (stream_feed.frontStaysHeld(session.*)) {
-            host.memory_held = true;
-            continue;
+    // Sessions are offered in turn, starting after the one offered first
+    // last time, so the room that comes back does not always go to the
+    // same session.
+    const start = host.memory_turn;
+    var first_offered: ?u32 = null;
+    for ([_]enum { from_start, before_start }{ .from_start, .before_start }) |pass| {
+        var index: u32 = 0;
+        var sessions = host.sessions.valueIterator();
+        while (sessions.next()) |session| : (index += 1) {
+            if ((index >= start) != (pass == .from_start)) continue;
+            const room = &session.*.room;
+            if (!room.awaits_room) continue;
+            // Queued output is taken whatever the input behind it waits for.
+            if (stream_feed.frontStaysHeld(session.*) and !session.*.served.hasOutbound()) {
+                host.memory_held = true;
+                continue;
+            }
+            room.awaits_room = false;
+            host_pump.scheduleFeedResume(host, session.*);
+            if (first_offered == null) first_offered = index;
         }
-        room.awaits_room = false;
-        host_pump.scheduleFeedResume(host, session.*);
-        offered = true;
     }
-    return offered;
+    if (first_offered) |index| host.memory_turn = index +% 1;
+    if (host.memory_turn >= host.sessions.count()) host.memory_turn = 0;
+    return first_offered != null;
 }
 
 /// Whether held input is offered again at the next action drain. The

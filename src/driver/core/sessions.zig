@@ -19,6 +19,7 @@ const actors = @import("actors");
 const host_mod = @import("host.zig");
 const host_close = @import("host/close.zig");
 const host_pump = @import("host/pump.zig");
+const host_memory = @import("host/memory.zig");
 const host_transports = @import("host/transports.zig");
 const dial_plan = @import("dial_plan.zig");
 const capability_promise = @import("capability_promise.zig");
@@ -445,6 +446,10 @@ const RoleSpec = union(enum) {
 /// under one host.
 fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) !*HostSession {
     if (self.opts.max_sessions) |cap| if (self.sessions.count() >= cap) return error.SessionLimitReached;
+    // A session is new work: its tables, its buffers and everything its
+    // partner sends. A Host that refuses new work refuses it before it
+    // costs anything, and the open may be tried again.
+    if (host_memory.refusing(self) != null) return error.OutOfMemory;
     try self.held_releases.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
     // The session being minted owes a flush and a close of its own.
     try self.reserveActions(2);

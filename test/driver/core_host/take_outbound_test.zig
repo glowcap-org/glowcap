@@ -16,8 +16,7 @@ test "a take that cannot seal its frame breaks the session's promises in the nex
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0x71);
     const seed_b: [32]u8 = @splat(0x72);
-    var failing = FailingOnce.init(allocator, std.math.maxInt(usize));
-    var a = sealed_pair.sealedHost(failing.allocator(), seed_a, 0x73, Host.Options.init(.unchecked, harness.frame_cap));
+    var a = sealed_pair.sealedHost(allocator, seed_a, 0x73, Host.Options.init(.unchecked, harness.frame_cap));
     defer a.deinit();
     var b = sealed_pair.sealedHost(allocator, seed_b, 0x74, Host.Options.init(.unchecked, harness.frame_cap));
     defer b.deinit();
@@ -25,12 +24,11 @@ test "a take that cannot seal its frame breaks the session's promises in the nex
 
     var broken = false;
     try a.vowOn(try a.fetch(pair.a, "widget"), .{ .ctx = &broken, .func = capture.captureBroken });
-    failing.fail_index = failing.alloc_index;
-    try std.testing.expectError(error.OutOfMemory, pair.a.takeStreamOutbound());
-    try std.testing.expect(failing.induced);
+    glowcap.driver.core.testing.exhaustSealNonces(pair.a);
+    try std.testing.expectError(error.SealedChannelFailed, pair.a.takeStreamOutbound());
     try std.testing.expect(!broken);
     try std.testing.expect(pair.a.lifecyclePhase().condemned());
-    try std.testing.expectEqualStrings("OutOfMemory", pair.a.served.port.peer.lastAbort().?.error_name);
+    try std.testing.expectEqualStrings("NonceExhausted", pair.a.served.port.peer.lastAbort().?.error_name);
     // The frame left the queue unsealed, so nothing may follow it.
     try std.testing.expect(try pair.a.takeStreamOutbound() == null);
 
@@ -38,6 +36,31 @@ test "a take that cannot seal its frame breaks the session's promises in the nex
     _ = try sealed_pair.drainSealedActions(&.{&a}, &closes);
     try std.testing.expect(broken);
     try std.testing.expectEqual(@as(usize, 1), closes);
+}
+
+test "a take with no memory to seal its frame keeps the frame and the session" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0x77);
+    const seed_b: [32]u8 = @splat(0x78);
+    var failing = FailingOnce.init(allocator, std.math.maxInt(usize));
+    var a = sealed_pair.sealedHost(failing.allocator(), seed_a, 0x79, Host.Options.init(.unchecked, harness.frame_cap));
+    defer a.deinit();
+    var b = sealed_pair.sealedHost(allocator, seed_b, 0x7a, Host.Options.init(.unchecked, harness.frame_cap));
+    defer b.deinit();
+    const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+
+    _ = try a.fetch(pair.a, "widget");
+    const queued = pair.a.served.queuedOutboundBytes();
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expectError(error.OutOfMemory, pair.a.takeStreamOutbound());
+    try std.testing.expect(failing.induced);
+    try std.testing.expect(pair.a.sessionOpen());
+    try std.testing.expectEqual(queued, pair.a.served.queuedOutboundBytes());
+    // The same frame is taken once there is memory, and its partner reads it.
+    var taken = (try pair.a.takeStreamOutbound()).?;
+    defer taken.payload.deinit();
+    try b.feedBytes(pair.b, taken.payload.bytes());
+    try std.testing.expect(pair.b.sessionOpen());
 }
 
 /// Append one outer-framed fetch by `client` to `stream`.

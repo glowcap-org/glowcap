@@ -53,6 +53,12 @@ pub fn publishHosted(raw: ?*c.GlowcapHostSession, name: []const u8, hosted: acto
     return .{ .id = reference.raw() };
 }
 
+/// Leave the session's sealed channel no nonce to seal its next frame with.
+pub fn exhaustSealNonces(raw: ?*c.GlowcapHostSession) !void {
+    const session_ptr = instance.sessionFrom(raw) orelse return error.NullPointer;
+    session_ptr.sealed.?.phase.open.send.n = std.math.maxInt(u64);
+}
+
 pub fn liveCapabilityCount(host_handle: ?*c.GlowcapHost) !usize {
     const inst = instance.instanceFrom(host_handle) orelse return error.NullPointer;
     return inst.core.capabilities.liveCount();

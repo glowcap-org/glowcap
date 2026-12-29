@@ -581,19 +581,26 @@ pub const SealedChannel = struct {
     }
 
     /// Seal one encoded outbound frame into an owned wire frame the embedder
-    /// writes verbatim: the outer Syrup prefix as its own small record, then
-    /// the frame bytes across as many records as they need, so the plaintext
-    /// stream inside the records is exactly the unsealed wire's.
+    /// writes verbatim: its outer prefix as one small record, then its bytes
+    /// across as many as they need, so the records hold the unsealed stream.
     pub fn sealFrame(self: *SealedChannel, gpa: std.mem.Allocator, frame_bytes: []const u8) SealError!frame.Frame {
-        var prefix_buf: [stream_framing.prefix_buffer_bytes]u8 = undefined;
-        const spans = [_][]const u8{ stream_framing.renderPrefix(&prefix_buf, frame_bytes.len), frame_bytes };
-        std.debug.assert(self.phase == .open);
-        const send = &self.phase.open.send;
-        const plan = try records.plan(send, &spans);
-        const storage = try gpa.alloc(u8, plan.bytes);
+        const storage = try gpa.alloc(u8, try self.sealedFrameBytes(frame_bytes.len));
         errdefer gpa.free(storage);
-        const written = try records.sealSpans(send, &spans, storage);
-        std.debug.assert(written == storage.len);
+        return self.sealFrameInto(gpa, storage, frame_bytes);
+    }
+
+    /// The wire bytes of a sealed frame, or the refusal sealing it would give.
+    pub fn sealedFrameBytes(self: *const SealedChannel, frame_len: usize) SealError!usize {
+        std.debug.assert(self.phase == .open);
+        return records.planFrame(&self.phase.open.send, frame_len);
+    }
+
+    /// `sealFrame` into `storage`, which `gpa` allocated at the size
+    /// `sealedFrameBytes` gave, for a caller that allocates before it takes
+    /// the frame from its queue. The returned frame owns `storage`.
+    pub fn sealFrameInto(self: *SealedChannel, gpa: std.mem.Allocator, storage: []u8, frame_bytes: []const u8) SealError!frame.Frame {
+        std.debug.assert(self.phase == .open);
+        try records.sealFrame(&self.phase.open.send, frame_bytes, storage);
         // A byte frame over byte-aligned storage cannot be shape-refused.
         return frame.Frame.initOwned(gpa, storage, .byte, .fromByteUnits(1)) catch unreachable;
     }
@@ -604,14 +611,12 @@ pub const SealedChannel = struct {
     /// alignment with frame boundaries and none is created. An allocation
     /// refusal appends nothing and advances no cipher state, so the caller
     /// may retry the same bytes. A named test seam: production seals whole
-    /// frames through `sealFrame`, and the channel and fuzz tests seal
-    /// unaligned stream chunks through this.
+    /// frames through `sealFrame`, and tests seal unaligned chunks here.
     pub fn sealBytes(self: *SealedChannel, gpa: std.mem.Allocator, out: *std.ArrayList(u8), bytes: []const u8) SealError!void {
         const spans = [_][]const u8{bytes};
         std.debug.assert(self.phase == .open);
         const send = &self.phase.open.send;
-        const plan = try records.plan(send, &spans);
-        try out.ensureUnusedCapacity(gpa, plan.bytes);
+        try out.ensureUnusedCapacity(gpa, (try records.plan(send, &spans)).bytes);
         out.items.len += try records.sealSpans(send, &spans, out.unusedCapacitySlice());
     }
 

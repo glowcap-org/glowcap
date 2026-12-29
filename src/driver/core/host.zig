@@ -260,6 +260,9 @@ pub const Host = struct {
     /// The largest value while no offer is timed, and the least when one
     /// is due at the next action drain.
     memory_offer_ms: i64 = std.math.maxInt(i64),
+    /// Where the next offer of held input starts among the sessions, so
+    /// they take turns (`host/memory.zig`, `wakeHeld`).
+    memory_turn: u32 = 0,
     /// A session's input is refused for memory, so `progressMemory` has a
     /// wait to measure (`host/memory.zig`).
     memory_waits: bool = false,

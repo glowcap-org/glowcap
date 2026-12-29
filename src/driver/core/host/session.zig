@@ -20,6 +20,7 @@ const served_mod = @import("../served.zig");
 const vocab = @import("../vocab.zig");
 const publish = @import("../publish.zig");
 const host_pump = @import("pump.zig");
+const host_memory = @import("memory.zig");
 const promise_projection = @import("../capability_promise/projection.zig");
 const held_input = @import("session/held_input.zig");
 
@@ -259,14 +260,37 @@ pub const HostSession = struct {
         };
         if (try channel.takeWire(self.host.allocator)) |wire| return wire;
         if (!channel.isOpen()) return null;
-        var frame = self.takeEncoded() orelse return null;
+        const gpa = self.host.allocator;
+        const frame_len = self.served.port.peer.nextEncodedLen() orelse return null;
+        // The sealed frame is allocated while the frame it seals is still
+        // queued, so a Host short of memory refuses the take and loses
+        // nothing. Taking output is work that gives memory back.
+        const storage: sealed.SealError![]u8 = storage: {
+            const wire_len = channel.sealedFrameBytes(frame_len) catch |err| break :storage err;
+            const freeing = host_memory.freeingWhileRefusing(self.host);
+            defer freeing.end();
+            break :storage gpa.alloc(u8, wire_len) catch {
+                host_memory.outputRefused(self);
+                return error.OutOfMemory;
+            };
+        };
+        var frame = self.takeEncoded().?;
         self.wakePressured();
         self.traceOutboundFrame(&frame);
         defer frame.deinit();
-        return channel.sealFrame(self.host.allocator, frame.bytes()) catch |err| {
+        // A frame the channel cannot seal has left the queue, so nothing
+        // may follow it.
+        const sealed_frame = if (storage) |bytes|
+            channel.sealFrameInto(gpa, bytes, frame.bytes()) catch |err| lost: {
+                gpa.free(bytes);
+                break :lost err;
+            }
+        else |err|
+            err;
+        return sealed_frame catch |err| {
             channel.fail();
             host_pump.condemnUnsealed(self.host, self, err);
-            return if (err == error.OutOfMemory) error.OutOfMemory else error.SealedChannelFailed;
+            return error.SealedChannelFailed;
         };
     }
 

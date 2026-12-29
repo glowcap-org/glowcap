@@ -47,6 +47,12 @@ pub const testing = if (builtin.is_test) struct {
         host_pump.condemnUnsealed(core_host, session, err);
     }
 
+    /// Leave `session`'s sealed channel no nonce to seal its next frame
+    /// with, which is how a take fails for a cause that is not memory.
+    pub fn exhaustSealNonces(session: *host.HostSession) void {
+        session.sealed.?.phase.open.send.n = ~@as(u64, 0);
+    }
+
     pub fn retireSealedSession(core_host: *host.Host, session: *host.HostSession, err: anyerror) void {
         host_pump.retireSealedSession(core_host, session, err);
     }

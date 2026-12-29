@@ -364,7 +364,8 @@ test "a call the Host began with room, and could not copy at the hard limit, is 
         const held = limit.allocated();
         const hard = held + fixture.band - harness.frame_cap / 2;
         try limit.setLimits(.{ .soft = held, .hard = hard, .limit = hard + fixture.band });
-        failing.fail_index = failing.alloc_index;
+        // The room to park in is taken first, and what follows it fails.
+        failing.fail_index = failing.alloc_index + 1;
         b.feedBytes(pair.b, read.items[first..]) catch |err| try std.testing.expectEqual(error.OutOfMemory, err);
         try fixture.drainResuming(&b, pair.b);
         failing.fail_index = std.math.maxInt(usize);
