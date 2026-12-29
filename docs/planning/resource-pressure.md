@@ -86,13 +86,17 @@ numbers are.
 | Store size | More is kept | Collection and refusals start sooner |
 
 An application that would rather be late than lose a session sets a long
-memory patience. One that would rather shed load sets a short one. A call
-that has not started is never answered with an error, because OCapN has no
-error that says a call did not start, and dropping one call breaks the
-order of the calls behind it.
+memory patience. One that would rather shed load sets a short one.
+
+A sender is paced today by its transport. A Host that stops reading a
+session fills that session's stream, the sender's own queue fills behind
+it, and the sender's application is told its queue is full. No message
+says so, and none says when to try again. Step 4 below adds the other
+choice, where the Host answers a call it will not start with an error
+instead of making it wait.
 
 The limit is worth having only if it costs little when there is room and
-holds against a peer that means harm. Steps 1, 10 and 12 measure that.
+holds against a peer that means harm. Steps 1, 11 and 13 measure that.
 
 ## What is built
 
@@ -154,52 +158,59 @@ Each step is one pull request.
    limit. So a rush of new sessions uses the room kept for work already
    started. The step refuses a new session from the soft limit, before
    any call of an open session is made to wait.
-4. **One limit covers all the memory glowcap takes.** The Host's count
+4. **A call can be refused instead of held.** A call that asks for an
+   answer can be answered with an error, and OCapN carries that today. A
+   Host set to shed answers such a call with an error that says it was
+   not started, in its place in the session's order, and reads on. A
+   glowcap sender knows that error and offers the call again later. OCapN
+   names no such error, so any other peer sees an ordinary failed call. A call
+   that asks for no answer has nowhere to carry one and still waits.
+5. **One limit covers all the memory glowcap takes.** The Host's count
    leaves out the runtime's buffers and each store's record cache, so an
    application has to add those up itself to stay within its machine.
    The step puts them under the same limit. A session's own limits can
    each be larger than the Host's whole limit today. Under a Host limit
    they are held to what the limit allows.
-5. **The limit can be a share of the machine.** glowcap reads how much
+6. **The limit can be a share of the machine.** glowcap reads how much
    memory the machine or its container allows and turns a share into
    bytes once, when the Host starts. The runtime and each binding offer
    it. The limits inside a Host stay byte counts, because the room
    between them is what one call needs and does not grow with the
    machine.
-6. **glowcap reports where it stands.** An application can read the bytes
+7. **glowcap reports where it stands.** An application can read the bytes
    counted and the limit today, and nothing else. The step adds whether
    the Host is refusing new work, how many sessions have calls held, and
    how many sessions it has refused or ended for memory. For a store it
    adds the bytes used, the limits, whether adds are refused and whether
    a collection is running. These are values to read, and glowcap logs
    nothing.
-7. **A refused write says why and what frees room.** The store returns
+8. **A refused write says why and what frees room.** The store returns
    one error for a write refused for room, for limits given out of order
    and for a removal that does not fit. The C interface reports it with
    the code it uses for failed storage, so a caller cannot tell a full
    store from a broken one. The step gives a refusal for room its own
    code in C and each binding, and makes it say whether to wait for a
    collection or to delete.
-8. **A store collects on its own.** A store collects today only when its
+9. **A store collects on its own.** A store collects today only when its
    embedder asks, or, once its embedder has told it to collect, after a
    write is refused. The step makes a store with a size collect from its
    soft limit, so room comes back before any write is refused and the
    application asks for nothing.
-9. **A record that keeps a window.** A log that grows without end is the
+10. **A record that keeps a window.** A log that grows without end is the
    ordinary way a store fills. The step adds a kind of record that is
    given how many entries it keeps and drops the oldest in the write that
    adds the newest. An application declares the number and writes no
    trimming of its own.
-10. **What the limit costs.** A bench runs the same calls on a Host with
+11. **What the limit costs.** A bench runs the same calls on a Host with
     no limit, with a roomy limit, and held at its soft limit, and the
     same writes on a store with room and at its soft limit. A roomy limit
     has to cost nothing a bench can see. The build's performance check
     holds the result.
-11. **An example that runs under limits.** A program in `examples/` sets
+12. **An example that runs under limits.** A program in `examples/` sets
     one memory number and one store size and does nothing else about
     pressure. A guide page explains the settings above and what each
     refusal means.
-12. **How many sessions, at what cost.** The session-scaling bench runs
+13. **How many sessions, at what cost.** The session-scaling bench runs
     under several limits, and a container with 64 MB of memory and a
     512 MB disk runs the example while one peer floods it and a quiet
     peer makes a small call each second. A second run fills the disk.
@@ -207,7 +218,7 @@ Each step is one pull request.
     held call is served at each memory patience, and how many sessions
     are refused or ended. The same table says how much memory 500,000
     sessions need. It is recorded beside the tests.
-13. **Rooms uses it.** Rooms sets the two numbers, moves its history,
+14. **Rooms uses it.** Rooms sets the two numbers, moves its history,
     inboxes and direct-message lines onto windowed records, and shows the
     reason a refusal carries. It adds no pressure handling of its own.
     Anything it still has to write is a gap in an earlier step.
