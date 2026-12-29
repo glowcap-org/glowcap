@@ -219,7 +219,7 @@ written again with the same content is no larger, though the revision it
 carries is.
 `Store.declareRemoval` marks the batch being staged as a removal, and managed
 access calls it for a revoke, a resource delete, each maintenance step, and a
-call that only takes content away and keeps a receipt. Each engine measures its own use: the in-memory
+call that takes away at least the content bytes its receipt keeps. Each engine measures its own use: the in-memory
 engine counts key and value bytes, SQLite counts the pages in use, and LMDB
 counts its tree pages and the pages a transaction frees. The file engines
 also keep a few pages outside every limit, because a delete needs pages to

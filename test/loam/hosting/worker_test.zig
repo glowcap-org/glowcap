@@ -287,9 +287,14 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     const batch = (try owner.nextWrite()).?;
     try std.testing.expectEqual(@as(usize, 2), batch.collection.?.work_limit);
     try std.testing.expectError(error.StorageCapacity, owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity }));
+    // A step refused for room is tried again at half the size.
+    try owner.advance();
+    const smaller = (try owner.nextWrite()).?;
+    try std.testing.expectEqual(@as(usize, 1), smaller.collection.?.work_limit);
+    try std.testing.expectError(error.StorageCapacity, owner.completeWrite(smaller.ticket, .{ .unchanged = error.StorageCapacity }));
     try std.testing.expect(!owner.hasPendingWork());
     try std.testing.expect(!try owner.advanceProgress());
-    // A refused write gave the cycle no room, so it is not tried again.
+    // A refused write gave the smallest step no room, so it is not tried again.
     try refuseWrite(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
     // Another attachment's commit can have made the room.

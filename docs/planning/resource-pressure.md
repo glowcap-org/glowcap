@@ -75,7 +75,7 @@ This plan gives glowcap two guarantees.
   operation takes from its caller's allocator, and adopted peers.
 - Every store has the same limit for its size, whichever engine holds it.
   A commit is one of four kinds: it adds record bytes, it is a removal its
-  writer declared (a revoke, or managed access's delete, maintenance step or call that only takes content away), it leaves the store no more record bytes than
+  writer declared (a revoke, or managed access's delete, maintenance step or call that takes away more content than its receipt keeps), it leaves the store no more record bytes than
   it held, or it is a collection step. Each kind has room the kind before
   it cannot use, so a store that adds have filled still revokes, deletes
   and collects.
@@ -107,10 +107,15 @@ This plan gives glowcap two guarantees.
     reopens during a collection, refuses revokes until it is back under.
     One opened over its hard limit keeps room to delete above what it held
     then, which can reach past its size, where the engine refuses.
-  - A collection step refused for room is tried again only after a
-    commit to the store, from any attachment. A store that only grew does
-    not try again until then, because the hosted policy does not see the
-    engine's limits.
+  - A collection step refused for room is tried again at half the size,
+    and each try starts the cycle over. The smallest step is tried again
+    only after a commit to the store, from any attachment. A store that
+    only grew does not try again until then, because the hosted policy does
+    not see the engine's limits.
+  - A Rooms member session that left a registration, an open direct
+    conversation or a room seat writes its saved pages again at its next
+    start. Those are new records, so the session does not open on a store
+    that refuses adds.
   - A lease, read or retention that ends while a collection cycle runs
     counts as a record that could be unreachable, so adds refused while
     cycles run can start one cycle after another.

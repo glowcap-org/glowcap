@@ -10,8 +10,8 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 		version: u32::from(session::VERSION),
 		methods: [
 			// Startup repeats both and neither does anything twice, so they
-			// keep no receipt. A session whose store refuses new records
-			// can then still open, and its owner can delete.
+			// keep no receipt. A session with nothing to retire then opens
+			// on a store that refuses new records, and its owner can delete.
 			("initialize", Retry::Idempotent),
 			("retire-host-registrations", Retry::Idempotent),
 			("snapshot", Retry::ReadOnly),

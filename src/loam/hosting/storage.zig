@@ -185,7 +185,10 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         if (failure) |err| {
             // A cycle that never began swept nothing.
             if (owner.store.metadata.collection.phase == .idle) policy.swept = null;
-            if (policy.turn != .stopped) policy.turn = if (err == error.StorageCapacity) .no_room else .blocked;
+            const refused = err == error.StorageCapacity;
+            // A smaller step is tried at once. The smallest waits for a commit.
+            if (policy.turn != .stopped) policy.turn = if (!refused) .blocked else if (policy.step > 1) .after_write else .no_room;
+            if (refused) policy.step = @max(1, policy.step / 2);
             policy.refused_at = owner.store.metadata.revision;
             try owner.store.pauseCollection();
             return err;
@@ -193,6 +196,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         if (owner.store.metadata.collection.phase == .idle) {
             policy.baseline = owner.store.metadata.record_bytes;
             policy.full = false;
+            policy.step = policy.work;
         }
         return;
     }
@@ -240,14 +244,18 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
 pub const Collection = struct {
     growth: u64,
     work: usize,
+    /// The work limit of the next batch. A step refused for room halves it,
+    /// so a store with less room than one whole step takes still collects.
+    step: usize,
     baseline: u64,
     turn: enum { idle, after_write, blocked, no_room, stopped } = .idle,
     /// A write was refused for room since the last finished cycle.
     full: bool = false,
     /// `Store.could_orphan` when the last cycle began its trace.
     swept: ?u64 = null,
-    /// The store's revision when a step last failed. A step refused for
-    /// room is tried again once any attachment's commit has moved it.
+    /// The store's revision when a step last failed. The smallest step
+    /// refused for room is tried again once any attachment's commit has
+    /// moved it.
     refused_at: u64 = 0,
 
     pub fn due(self: Collection, store: *const core.Store) bool {
@@ -261,7 +269,7 @@ pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64
     try owner.topLevel();
     if (baseline_bytes > owner.store.metadata.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
     if (owner.collection != null) return error.Busy;
-    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = baseline_bytes };
+    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .step = work_limit, .baseline = baseline_bytes };
 }
 
 /// Send no further collection batch. One already with the worker finishes,
@@ -311,7 +319,7 @@ pub fn collectDue(owner: *h.Attachment) !bool {
     // on has its trace already.
     const phase = store.metadata.collection.phase;
     if (phase == .idle or phase == .clearing or store.restart_collection) policy.swept = store.could_orphan;
-    const ticket = store.prepareCollection(policy.work) catch |err| {
+    const ticket = store.prepareCollection(policy.step) catch |err| {
         policy.swept = swept;
         policy.turn = .blocked;
         return err;

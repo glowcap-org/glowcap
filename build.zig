@@ -67,7 +67,7 @@ pub const layer_table = [_]arch_check.LayerSpec{
     .{ .name = "actors", .prefix = "actors/", .imports = &.{ "foundation", "model", "engine" }, .core = true },
     .{ .name = "loam_records", .prefix = "loam/records/", .imports = &.{"syrup"}, .core = true },
     .{ .name = "loam_core", .prefix = "loam/core/", .imports = &.{ "foundation", "loam_records" }, .core = true },
-    .{ .name = "loam_volatile", .prefix = "loam/engines/volatile/", .imports = &.{ "foundation", "loam_core" }, .core = true },
+    .{ .name = "loam_volatile", .prefix = "loam/engines/volatile/", .imports = &.{"loam_core"}, .core = true },
     .{ .name = "loam_custody", .prefix = "loam/engines/custody/", .imports = &.{}, .core = false, .graph = false },
     .{ .name = "loam_lmdb", .prefix = "loam/engines/lmdb/", .imports = &.{ "loam_core", "loam_custody" }, .core = false, .graph = false },
     .{ .name = "loam_sqlite", .prefix = "loam/engines/sqlite/", .imports = &.{ "loam_core", "loam_custody" }, .core = false, .graph = false },

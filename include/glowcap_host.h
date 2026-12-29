@@ -876,7 +876,8 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
    answers are never refused for memory. Each call names its other refusals.
 
    A session the Host ended is named by its own CLOSE. Held input that cannot
-   resume for lack of memory fails no call: it ends its session,
+   resume for lack of memory fails no call. On a Host at its memory limit it
+   waits for room. Otherwise it ends its session,
    glowcap_host_session_last_abort names OutOfMemory, EventServeOutOfMemory or
    StreamTailOutOfMemory, and that session's CLOSE follows. */
 int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_action);

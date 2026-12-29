@@ -7,9 +7,17 @@ const Edit = @import("service.zig").ReferenceEdit;
 pub const ContentDelta = struct {
     payload: []const u8,
     edges: []const hosting.references.Replacement,
-    /// The content row comes out smaller: fewer payload bytes or fewer
-    /// references, and no more of either.
-    frees: bool,
+    /// The payload bytes the content row gives up, when it comes out
+    /// smaller: fewer payload bytes or fewer references, and no more of
+    /// either. Null when it does not.
+    freed: ?usize,
+
+    /// The edit is a removal when it gives up at least the bytes its call
+    /// keeps as a receipt. A smaller one would let a writer fill the room
+    /// kept for removals with receipts.
+    pub fn removes(self: ContentDelta, receipt_bytes: usize) bool {
+        return if (self.freed) |freed| receipt_bytes <= freed else false;
+    }
 
     /// Encode validated recipes inside the same transaction as their fields.
     pub fn stageEdges(self: ContentDelta, store: *loam.Store, arena: std.mem.Allocator) ![]const loam.Edge {
@@ -60,6 +68,6 @@ pub const ContentDelta = struct {
         }
         @memcpy(edges[output..], appended);
         const smaller = payload.len < view.payload.len or removed != 0;
-        return .{ .payload = payload, .edges = edges, .frees = smaller and payload.len <= view.payload.len and appended.len == 0 };
+        return .{ .payload = payload, .edges = edges, .freed = if (smaller and payload.len <= view.payload.len and appended.len == 0) view.payload.len - payload.len else null };
     }
 };

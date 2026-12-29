@@ -152,6 +152,11 @@ pub const Mutation = struct {
         self.result = try records.ValueRecord.encode(self.call.arena(), value, self);
     }
 
+    /// The bytes the receipt keeps of the call: its arguments and its result.
+    pub fn receiptBytes(self: *const Mutation) usize {
+        return self.intent.len + self.result.len;
+    }
+
     pub fn stage(self: *Mutation, store: *loam.Store) !void {
         if (store != self.call.attachment.store) return error.ForeignStore;
         const receipt = try store.allocateId();
