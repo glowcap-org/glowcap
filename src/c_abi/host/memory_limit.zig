@@ -53,7 +53,6 @@ pub fn glowcap_host_set_memory_limit(host: ?*c.GlowcapHost, limit_bytes: u64) ca
     const limits = if (limit_bytes == 0) Limits.none else Host.memoryLimitsUnder(limit_bytes, frame_cap) catch |err|
         return host_error.errToCode(err);
     inst.core.setMemoryLimits(limits) catch |err| return host_error.errToCode(err);
-    inst.memory_limit_bytes = limit_bytes;
     return shared.GLOWCAP_OK;
 }
 
@@ -66,6 +65,6 @@ pub fn glowcap_host_memory(host: ?*c.GlowcapHost, out_allocated: ?*u64, out_limi
     const limit = out_limit orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (instance.readerRefusal(&inst.core)) |code| return code;
     allocated.* = inst.memory.allocated();
-    limit.* = inst.memory_limit_bytes;
+    limit.* = if (inst.memory.countsOnly()) 0 else inst.memory.limitsNow().limit;
     return shared.GLOWCAP_OK;
 }

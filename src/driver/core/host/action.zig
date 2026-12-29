@@ -176,14 +176,14 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
         return nextAction(self);
     }
-    try resumeWorkForActionDrain(self);
+    // The last payload goes first, so the work resumed below has its room.
     if (self.last_action) |last| {
         self.last_action = null;
         freePayload(self, last);
     }
+    try resumeWorkForActionDrain(self);
     const action = popAction(self) orelse woken: {
-        // Freeing the last payload or the resume above may have made the
-        // room held input waited for.
+        // The resume above may have made the room held input waited for.
         if (!stream_feed.wakeMemoryHeld(self)) return null;
         break :woken popAction(self) orelse return null;
     };

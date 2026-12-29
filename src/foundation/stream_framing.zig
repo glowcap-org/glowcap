@@ -143,6 +143,20 @@ pub fn firstBodyHead(parts: []const []const u8, max_body_bytes: usize, head: []u
     return head[0..len];
 }
 
+/// The bytes the first frame of `parts` takes whole, prefix and body. Null
+/// while its prefix is unfinished or refused.
+pub fn firstFrameBytes(parts: []const []const u8, max_body_bytes: usize) ?usize {
+    var prefix: PrefixReader = .{};
+    for (parts) |part| {
+        switch (prefix.scan(part, max_body_bytes)) {
+            .prefix => continue,
+            .malformed, .too_large => return null,
+            .colon => return prefix.used + prefix.length,
+        }
+    }
+    return null;
+}
+
 /// How far a chunk completes the frame a spill holds the front of.
 pub const Completed = union(enum) {
     /// Every byte of the chunk was absorbed and the frame is still incomplete.

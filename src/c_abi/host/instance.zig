@@ -42,8 +42,6 @@ pub const Instance = struct {
     /// Counts what `core` allocates (`memory_limit.zig`). `core` holds this
     /// field's address, so the instance never moves.
     memory: foundation.pressure.Allocator,
-    /// The limit the embedder set, zero for none.
-    memory_limit_bytes: u64 = 0,
     /// Allocates the C-side state around the core, outside the count.
     allocator: std.mem.Allocator,
     diagnostics: ?Diagnostics,

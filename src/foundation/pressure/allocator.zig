@@ -45,6 +45,11 @@ pub const Allocator = struct {
             .limit = std.math.maxInt(u64),
         };
 
+        /// Whether these are `none`.
+        pub fn isNone(self: Limits) bool {
+            return std.meta.eql(self, none);
+        }
+
         /// The marks these limits mean. Memory has no collection, so nothing
         /// sits above `limit`. Nothing an allocator holds takes work to
         /// free, so new work resumes as soon as use is under the soft limit.
@@ -100,8 +105,13 @@ pub const Allocator = struct {
     /// Whether this allocator holds `Limits.none`, so it counts and never
     /// refuses.
     pub fn countsOnly(self: *const Allocator) bool {
+        return self.limitsNow().isNone();
+    }
+
+    /// The limits in force.
+    pub fn limitsNow(self: *const Allocator) Limits {
         const marks = self.limiter.marks;
-        return marks.soft == Limits.none.soft and marks.hard == Limits.none.hard and marks.remove_limit == Limits.none.limit;
+        return .{ .soft = marks.soft, .hard = marks.hard, .limit = marks.remove_limit };
     }
 
     /// The room between the soft and hard limits.

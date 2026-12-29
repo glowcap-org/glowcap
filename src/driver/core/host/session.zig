@@ -95,6 +95,9 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
+    /// The frame whose front the tail holds was taken under the Host's
+    /// memory limit (`stream_feed.zig`), so it is started work when whole.
+    front_judged: bool = false,
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
         feed_resume_pending: bool = false,

@@ -213,9 +213,18 @@ pub fn setSessionLimits(
         error.InvalidSessionLimit, error.InvalidOutboundHighWater => |refusal| return refusal,
     };
     if (self.memory) |memory| {
-        if (!memoryRoomFits(memory, next.limits.max_frame_bytes)) return error.InvalidSessionLimit;
+        if (!memoryRoomFits(memory, largestFrameCap(self, next.limits.max_frame_bytes))) return error.InvalidSessionLimit;
     }
     self.opts = next;
+}
+
+/// The largest frame any open session may send, or `configured` when that is
+/// larger.
+fn largestFrameCap(self: *const Host, configured: usize) usize {
+    var largest = configured;
+    var sessions = self.sessions.valueIterator();
+    while (sessions.next()) |session| largest = @max(largest, session.*.served.port.peer.limits().max_frame_bytes);
+    return largest;
 }
 
 /// Change the limits of the memory limit this Host was constructed with.
@@ -225,15 +234,16 @@ pub fn setSessionLimits(
 /// `limit` below what the Host has allocated refuses
 /// `error.MemoryLimitBelowUse`. A refused call changes nothing. The embedder
 /// changes a live Host's limits only here, so the room a frame needs holds.
+/// The frame cap is the largest any open session was made with, because a
+/// session keeps its cap when the Host's changes.
 pub fn setMemoryLimits(
     self: *Host,
     limits: foundation.pressure.Allocator.Limits,
 ) error{ ReenteredHost, WrongThread, HostClosing, InvalidMemoryLimit, MemoryLimitBelowUse }!void {
     try admission.admitConfigurationMutation(self);
     const memory = self.memory orelse return error.InvalidMemoryLimit;
-    const room = memoryBandFor(self.opts.limits.max_frame_bytes);
-    const counts_only = std.meta.eql(limits, foundation.pressure.Allocator.Limits.none);
-    if (!counts_only and (limits.hard -| limits.soft < room or limits.limit -| limits.hard < room)) return error.InvalidMemoryLimit;
+    const room = memoryBandFor(largestFrameCap(self, self.opts.limits.max_frame_bytes));
+    if (!limits.isNone() and (limits.hard -| limits.soft < room or limits.limit -| limits.hard < room)) return error.InvalidMemoryLimit;
     memory.setLimits(limits) catch |err| return switch (err) {
         error.MarksOutOfOrder => error.InvalidMemoryLimit,
         error.MarksBelowUse => error.MemoryLimitBelowUse,
