@@ -12,7 +12,7 @@
 // already asked. `/invite` and `/join` stay commands: they are destinations and offers, not
 // facts about this conversation.
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
@@ -20,7 +20,7 @@ import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Surface } from "../async_action.ts";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
@@ -68,21 +68,7 @@ export const ConvCard = memo(function ConvCard(
 		onLayer: (held: boolean) => void;
 	},
 ) {
-	type View = {
-		conv: SessionConv;
-		archiveShares: readonly ArchiveShareView[];
-		dir: DirView | null;
-		homeDirectory: DirId | null;
-		mark: string | undefined;
-		standing: string;
-		follows: string;
-		online: boolean;
-		initialPane: "about" | "bridge" | "capabilities";
-		request: number;
-		administeredBridge: AdministeredBridge | null;
-		canInteract: boolean;
-	};
-	const last = useRef<View | null>(
+	const shown = useLast(
 		conv === null ? null : {
 			conv,
 			archiveShares,
@@ -98,32 +84,11 @@ export const ConvCard = memo(function ConvCard(
 			canInteract,
 		},
 	);
-	if (conv !== null) {
-		last.current = {
-			conv,
-			archiveShares,
-			dir,
-			homeDirectory,
-			mark,
-			standing,
-			follows,
-			online,
-			initialPane,
-			request,
-			administeredBridge,
-			canInteract,
-		};
-	}
-	const shown = last.current;
 	const away = useRoomsState((state) =>
 		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
 	);
 	const { load, again } = useConvBody(open);
-	const { held, onExited } = useHeldModal(open, retain);
-	useLayoutEffect(() => {
-		onLayer(held);
-		return () => onLayer(false);
-	}, [held, onLayer]);
+	const { held, onExited } = useHeldModal(open, retain, onLayer);
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={open}>

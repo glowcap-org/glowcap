@@ -304,22 +304,24 @@ export function OperatorChoiceBar(
 							)
 							: count > 0 && (
 								<div className="actions" data-arrival="fade" key="act">
-									<Button
-										id={askId}
-										variant="quiet"
-										busy={rereading}
-										aria-label={asking(words.chosen(count))}
-										disabled={locked || activity.reading || confirming}
-										onClick={() => {
-											put();
-											void again.read(
-												count,
-												() => session.searchOperator(selection),
-											);
-										}}
-									>
-										{words.ask}
-									</Button>
+									{!confirming && (
+										<Button
+											id={askId}
+											variant="quiet"
+											busy={rereading}
+											aria-label={asking(words.chosen(count))}
+											disabled={locked || activity.reading}
+											onClick={() => {
+												put();
+												void again.read(
+													count,
+													() => session.searchOperator(selection),
+												);
+											}}
+										>
+											{words.ask}
+										</Button>
+									)}
 								</div>
 							)}
 					</div>

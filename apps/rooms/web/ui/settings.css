@@ -417,9 +417,6 @@ html:has(.app.covered) {
 .capability-set-row + .capability-set-row {
 	border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
 }
-.capability-set-row .switch-row {
-	min-height: var(--icon-button-small);
-}
 .capability-set-row .field {
 	box-sizing: border-box;
 	width: 100%;

@@ -5,7 +5,7 @@ import type { Page } from "playwright";
 
 /** What makes a page under `root` slide sideways, or stands past its edge where
  * nothing can scroll to it. A region that scrolls only sideways, as a table or
- * a line of code does, is meant to. */
+ * a line of code does, is meant to, and so is a terminal, whose lines never wrap. */
 export function sidewaysReach(tab: Page, root: string): Promise<string[]> {
 	return tab.evaluate((root) => {
 		const scope = document.querySelector(root);
@@ -16,6 +16,7 @@ export function sidewaysReach(tab: Page, root: string): Promise<string[]> {
 		for (const page of [scope, ...scope.querySelectorAll("*")]) {
 			const { overflowX, overflowY } = getComputedStyle(page);
 			if (overflowY !== "auto" && overflowY !== "scroll" || page.clientWidth === 0) continue;
+			if (page.matches(":has(> .record-body > .live-terminal)")) continue;
 			if (overflowX !== "hidden" && page.scrollWidth > page.clientWidth) {
 				found.push(`${name(page)} slides ${page.scrollWidth - page.clientWidth}px sideways`);
 			}

@@ -229,17 +229,18 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 					? <span className="entry-meta">{peeringPublishing}</span>
 					: (
 						<div className="actions">
-							<Button
-								id={`peeringRevokeAsk-${row.id}`}
-								type="button"
-								variant="quiet"
-								busy={revoking}
-								disabled={asking}
-								aria-label={peeringRevokeLabel(row.name)}
-								onClick={() => ask(true)}
-							>
-								{peeringRevokeAsk}
-							</Button>
+							{!asking && (
+								<Button
+									id={`peeringRevokeAsk-${row.id}`}
+									type="button"
+									variant="quiet"
+									busy={revoking}
+									aria-label={peeringRevokeLabel(row.name)}
+									onClick={() => ask(true)}
+								>
+									{peeringRevokeAsk}
+								</Button>
+							)}
 						</div>
 					)}
 			</div>

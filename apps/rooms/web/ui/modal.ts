@@ -138,18 +138,31 @@ export function usePageEnd(): HTMLElement | null {
 	return useSyncExternalStore(unchanging, () => document.body, () => null);
 }
 
+/** What a card last held, which it goes on showing while it closes. */
+export function useLast<T>(value: T | null): T | null {
+	const last = useRef(value);
+	if (value != null) last.current = value;
+	return last.current;
+}
+
 /** Keep a modal's tree mounted through its close transition. `retain` keeps it
- * mounted while another dialog has the top layer (Help over Settings). */
-export function useHeldModal(open: boolean, retain = false): {
+ * mounted while another dialog has the top layer (Help over Settings), and
+ * `onLayer` hears whether it is mounted. */
+export function useHeldModal(open: boolean, retain = false, onLayer?: (held: boolean) => void): {
 	held: boolean;
 	onExited: () => void;
 } {
-	const [held, setHeld] = useState(open);
+	const [holding, setHolding] = useState(open);
 	useLayoutEffect(() => {
-		if (open || retain) setHeld(true);
+		if (open || retain) setHolding(true);
 	}, [open, retain]);
-	const onExited = useCallback(() => setHeld(false), []);
-	return { held: open || retain || held, onExited };
+	const onExited = useCallback(() => setHolding(false), []);
+	const held = open || retain || holding;
+	useLayoutEffect(() => {
+		onLayer?.(held);
+		return () => onLayer?.(false);
+	}, [held, onLayer]);
+	return { held, onExited };
 }
 
 export function useModalDialog(

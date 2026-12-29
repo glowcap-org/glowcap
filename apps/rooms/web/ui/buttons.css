@@ -20,10 +20,6 @@
    --button-inset, the least either end keeps clear of the label. Both ends
    take it so the label stays centred.
 
-   The wait's ring takes its room out of that padding, half from each end, so a
-   button keeps its width while it works and the row it stands in keeps its
-   lines. A `small` one has too little to give and grows.
-
    The ground, the edge, and a brightness lift fade while the ink lands at
    once, for the reason the icon family gives (controls.css): a control can
    sit on paper, on amber, or over a picture, and ink and ground moving
@@ -51,8 +47,7 @@
 .button[data-variant="danger"],
 .button[data-variant="quiet"] {
 	min-height: var(--control-h);
-	--button-pad: max(14px, var(--button-inset, 0px));
-	padding: 0 var(--button-pad);
+	padding: 0 max(14px, var(--button-inset, 0px));
 	border: 1px solid transparent;
 	border-radius: var(--radius-control);
 	font-size: var(--type-ui);
@@ -72,8 +67,7 @@
 .button[data-size="large"][data-variant="danger"],
 .button[data-size="large"][data-variant="quiet"] {
 	min-height: var(--field-h);
-	--button-pad: max(18px, var(--button-inset, 0px));
-	padding: 0 var(--button-pad);
+	padding: 0 max(18px, var(--button-inset, 0px));
 	border-radius: var(--radius-well);
 	font-size: inherit;
 	font-weight: 800;
@@ -297,11 +291,6 @@
 .button[data-busy] {
 	opacity: .7;
 	cursor: progress;
-}
-.button[data-busy]:is([data-variant="primary"], [data-variant="danger"], [data-variant="quiet"]):not([data-size="small"]) {
-	--progress-gap: 4px;
-	gap: var(--progress-gap);
-	padding-inline: calc(var(--button-pad) - (var(--progress-ring) + var(--progress-gap)) / 2);
 }
 /* In flight, and stoppable. The busy button is the wait. The × is how the
    wait ends, the same mark a send and a file chip already use. The × stands

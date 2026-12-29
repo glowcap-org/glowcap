@@ -92,6 +92,7 @@ export function HistorySettings(
 	};
 	const failure = keep.why || own.why || standingReply(again.why, under, archiveTarget.status) || archiveTarget.error;
 	const onPeer = archiveTarget.kind === "peer";
+	const erasing = asking && keepHistory;
 
 	return (
 		<>
@@ -101,26 +102,29 @@ export function HistorySettings(
 				{canConfigure && (
 					<div className="switch-row">
 						<span className="entry-name" id="keepHistoryLegend">{historyKeepLabel}</span>
-						<Switch
-							id="keepHistoryToggle"
-							checked={keepHistory}
-							label={historyKeepLabel}
-							busy={busy}
-							aria-labelledby="keepHistoryLegend"
-							// Turning it off erases what is saved, so it asks first.
-							onClick={() => keepHistory ? setAsking(!asking) : press(keep)}
-						/>
+						{!erasing && (
+							<Switch
+								id="keepHistoryToggle"
+								checked={keepHistory}
+								label={historyKeepLabel}
+								busy={busy}
+								aria-labelledby="keepHistoryLegend"
+								// Turning it off erases what is saved, so it asks first.
+								onClick={() => keepHistory ? setAsking(true) : press(keep)}
+							/>
+						)}
 					</div>
 				)}
 				<TextLine id="historyWhere" guidance={!(keepHistory && archiveLost(archiveTarget))}>
 					{historySaid(keepHistory, archiveTarget)}
 				</TextLine>
-				{asking && keepHistory && canConfigure && (
+				{erasing && canConfigure && (
 					<Confirm
 						label={historyKeepLabel}
 						say={onPeer ? historyKeptByPeerOff : historyOnSessionOff}
 						keep={historyKeep}
 						commit={historyErase}
+						keepId="historyKeep"
 						commitId="historyErase"
 						busy={keep.busy}
 						onKeep={() => setAsking(false)}

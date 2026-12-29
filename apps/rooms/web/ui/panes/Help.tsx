@@ -8,7 +8,7 @@
 // Help control stays on screen and can sit pressed while this layer is the
 // one answering.
 
-import { memo, Suspense, useLayoutEffect, useRef, useState } from "react";
+import { memo, Suspense, useRef, useState } from "react";
 import type { Theme } from "../../../lib/view_state.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useHeldModal, useModalDialog } from "../modal.ts";
@@ -48,11 +48,7 @@ export const Help = memo(function Help(
 		onLayer: (held: boolean) => void;
 	},
 ) {
-	const { held, onExited } = useHeldModal(open, retain);
-	useLayoutEffect(() => {
-		onLayer(held);
-		return () => onLayer(false);
-	}, [held, onLayer]);
+	const { held, onExited } = useHeldModal(open, retain, onLayer);
 	if (!held) return null;
 	return <HelpDialog open={open} retain={retain} theme={theme} notifyOn={notifyOn} onExited={onExited} />;
 });

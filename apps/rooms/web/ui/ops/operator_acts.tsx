@@ -44,7 +44,7 @@ export interface OperatorActs {
 	readonly asking: boolean;
 	/** The refusal a row's act met, drawn where the act was pressed. */
 	refusal(key: string): ReactNode;
-	/** The quiet button that opens a row's question, held while it is open and
+	/** The quiet button that opens a row's question, gone while it is open and
 	 * busy while its act runs. `name` says which row it acts on for a screen
 	 * reader, which hears a list of these buttons apart from their rows. */
 	asker(key: string, label: string, name?: string): ReactNode;
@@ -60,15 +60,19 @@ export interface OperatorActs {
 	confirm(key: string, question: OperatorQuestion): ReactNode;
 }
 
-/** Whether the button that asks `key`'s question is on the page. */
-const asked = (key: string) => document.querySelector(`[data-asks="${CSS.escape(key)}"]`) !== null;
+/** What `key`'s button and its question are both found by. One takes the
+ * other's place, so they are never on the page together. */
+const askId = (key: string) => `operatorAsk-${key}`;
+
+/** Whether the row that asks `key`'s question is on the page. */
+const drawn = (key: string) => document.getElementById(askId(key)) !== null;
 
 /** One open question. It asks about the row as it was when it opened, so a row
  * that changes while it stands is refused by the directory with the reason. */
 function Asked({ about, onCommit, ...controls }: {
 	about: OperatorQuestion;
 	onCommit(question: OperatorQuestion): void;
-} & Pick<ComponentProps<typeof Confirm>, "busy" | "commitDisabled" | "onKeep">) {
+} & Pick<ComponentProps<typeof Confirm>, "id" | "busy" | "commitDisabled" | "onKeep">) {
 	const [question] = useState(about);
 	const { label, say } = question;
 	return (
@@ -128,9 +132,8 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 				next.delete(key);
 				return next;
 			});
-			// A question is always asked from its row's button, so a row a search
-			// took off the page while its act ran has no button left.
-			const left = commitsQuestion && !asked(key);
+			// A row a search took off the page while its act ran left no question.
+			const left = commitsQuestion && !drawn(key);
 			const gone = putAway.current.delete(key) || left;
 			if (refused === "") {
 				if (!commitsQuestion) return;
@@ -148,7 +151,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 	// A row a search took off the page takes its open question with it, so
 	// the question is not standing there, and taking focus, when the row returns.
 	useEffect(() => {
-		if (confirming !== null && !running.current.has(confirming) && !asked(confirming)) setConfirming(null);
+		if (confirming !== null && !running.current.has(confirming) && !drawn(confirming)) setConfirming(null);
 	});
 	const refusal = (key: string) => why[key] != null && <Said kind="failure">{why[key]}</Said>;
 	const acts: OperatorActs = {
@@ -163,23 +166,28 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 		},
 		run,
 		asker: (key, label, name) => (
-			<Button
-				variant="quiet"
-				busy={busy.has(key) && confirming !== key}
-				disabled={confirming === key || sweeping}
-				aria-label={name}
-				data-asks={key}
-				onClick={() => {
-					if (!sweeping) ask(key, true);
-				}}
-			>
-				{label}
-			</Button>
+			<>
+				{confirming !== key && (
+					<Button
+						id={askId(key)}
+						variant="quiet"
+						busy={busy.has(key)}
+						disabled={sweeping}
+						aria-label={name}
+						onClick={() => {
+							if (!sweeping) ask(key, true);
+						}}
+					>
+						{label}
+					</Button>
+				)}
+			</>
 		),
 		confirm: (key, question) => (
 			<>
 				{confirming === key && (
 					<Asked
+						id={askId(key)}
 						about={question}
 						busy={busy.has(key)}
 						commitDisabled={sweeping}

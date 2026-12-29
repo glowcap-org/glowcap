@@ -366,6 +366,11 @@
 	gap: var(--gap-row);
 	min-width: 0;
 }
+/* An act its question stands in for leaves its row empty. In the head of an
+   entry the row still holds its line (`entries.css`), so the name stays put. */
+.actions:empty {
+	display: none;
+}
 .actions[data-fill] > .button {
 	flex: 1 1 0;
 	min-width: 0;

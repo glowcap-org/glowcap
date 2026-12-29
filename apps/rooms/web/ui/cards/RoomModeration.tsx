@@ -112,7 +112,11 @@ function Member({ conv, name, kicking, onKicking }: {
 			<div className="entry-head">
 				<span className="entry-name">{name}</span>
 				<div className="actions">
-					<Button variant="quiet" disabled={asking} onClick={() => ask(true)}>{moderationKickAsk}</Button>
+					{!asking && (
+						<Button id={`convcardKickAsk-${name}`} variant="quiet" onClick={() => ask(true)}>
+							{moderationKickAsk}
+						</Button>
+					)}
 				</div>
 			</div>
 			{asking && (

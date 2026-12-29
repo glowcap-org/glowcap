@@ -16,7 +16,7 @@
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
 import { useCommitments, useLeavePage } from "../commitment.tsx";
 import { INTRODUCTION_GROUP, MemberProfileEditor } from "./MemberProfileEditor.tsx";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { DirId, DirView } from "../directory.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { Standing } from "../conversation.ts";
@@ -25,7 +25,7 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { directoryName } from "../text.ts";
 import { Surface } from "../async_action.ts";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
 import { type MemberIdentity, memberIdentity } from "../member_identity.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { Button } from "../Button.tsx";
@@ -144,14 +144,8 @@ export const MemberCard = memo(function MemberCard(
 			pageStanding,
 		};
 	}, [about, convs, dirs, homeDirectory, members, pageStanding]);
-	const last = useRef<MemberView | null>(view);
-	if (view !== null) last.current = view;
-	const shown = last.current;
-	const { held, onExited } = useHeldModal(about !== null);
-	useLayoutEffect(() => {
-		onLayer(held);
-		return () => onLayer(false);
-	}, [held, onLayer]);
+	const shown = useLast(view);
+	const { held, onExited } = useHeldModal(about !== null, false, onLayer);
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={about !== null}>

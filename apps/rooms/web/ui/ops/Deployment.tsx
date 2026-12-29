@@ -128,7 +128,8 @@ export function Deployment({ link, selection }: {
 		setInteraction((current) => advance(current, report, stale));
 	}, [report, stale]);
 
-	/** The button that opens the review of one offer, and the review itself. */
+	/** The button that opens the review of one offer, gone while it is open, and
+	 * the review itself. */
 	function repair(node: string, title: string, rows: readonly Row[]) {
 		if (selection === null || !report?.offers[node]) return null;
 		const action = rows.length > 1 ? copy.reviewAll(rows.length) : copy.review;
@@ -140,15 +141,20 @@ export function Deployment({ link, selection }: {
 		const settings = (row: Row) => <Settings row={{ cells: row.cells, facts: row.facts }} />;
 		return {
 			asker: (
-				<Button
-					variant="quiet"
-					disabled={!enabled || asking}
-					busy={!stale && pending?.node === node && !pending.notice}
-					aria-label={label}
-					onClick={() => setInteraction({ review: { request: report.revision, node } })}
-				>
-					{action}
-				</Button>
+				<>
+					{!asking && (
+						<Button
+							id={`deploymentReview-${node}`}
+							variant="quiet"
+							disabled={!enabled}
+							busy={!stale && pending?.node === node && !pending.notice}
+							aria-label={label}
+							onClick={() => setInteraction({ review: { request: report.revision, node } })}
+						>
+							{action}
+						</Button>
+					)}
+				</>
 			),
 			question: asking && (
 				<Confirm

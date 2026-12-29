@@ -415,7 +415,10 @@ try {
 			name: moderationKick,
 			exact: true,
 		});
-	for (const each of await page.getByRole("button", { name: moderationKickAsk }).all()) await each.click();
+	for (const name of ["bo", "cy"]) {
+		await page.locator("#moderation .entry", { hasText: name }).getByRole("button", { name: moderationKickAsk })
+			.click();
+	}
 	await kick("bo").click();
 	if (!await kick("cy").isDisabled()) fail("a second member could be asked to leave while the first was");
 	await refuseActs();

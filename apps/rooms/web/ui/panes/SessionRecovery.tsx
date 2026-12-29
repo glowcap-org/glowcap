@@ -208,6 +208,7 @@ export function SessionRecoveryModal(
 							{items.map((item) => {
 								const move = item.act;
 								const typed = words(item.id);
+								const asked = asking?.id === item.id;
 								return (
 									<li
 										className="entry"
@@ -228,9 +229,9 @@ export function SessionRecoveryModal(
 											>
 												{recoveryStatus[item.state]}
 											</span>
-											{(move != null || item.letGo) && asking?.id !== item.id && (
+											{(move != null || item.letGo) && (
 												<div className="actions">
-													{item.letGo && (
+													{!asked && item.letGo && (
 														<Button
 															variant="quiet"
 															disabled={busy != null}
@@ -244,7 +245,7 @@ export function SessionRecoveryModal(
 															{recoveryLetGoAsk}
 														</Button>
 													)}
-													{move != null && (
+													{!asked && move != null && (
 														<Button
 															variant="quiet"
 															busy={busy === item.id}
@@ -261,7 +262,7 @@ export function SessionRecoveryModal(
 										</div>
 										{typed != null && <p className="hint">{typed}</p>}
 										<p className="hint guidance">{recoveryRowHint[item.state]}</p>
-										{asking?.id === item.id && (
+										{asked && (
 											<Confirm
 												label={recoveryLetGoLabel}
 												say={recoveryLetGoSay[asking.state] +

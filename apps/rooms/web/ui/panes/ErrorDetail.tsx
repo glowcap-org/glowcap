@@ -11,7 +11,7 @@
 
 import { memo, useRef } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { CopyButton } from "../Copy.tsx";
 import { copyNamed } from "../../../lib/text/controls.ts";
@@ -20,12 +20,7 @@ import { ModalCard } from "../ModalCard.tsx";
 export const ErrorDetail = memo(function ErrorDetail(
 	{ title, text }: { title: string | null; text: string | null },
 ) {
-	type View = { title: string; text: string };
-	const last = useRef<View | null>(
-		title === null || text === null ? null : { title, text },
-	);
-	if (title !== null && text !== null) last.current = { title, text };
-	const shown = last.current;
+	const shown = useLast(title === null || text === null ? null : { title, text });
 	const { held, onExited } = useHeldModal(title !== null);
 	if (!held || shown === null) return null;
 	return <ErrorDialog open={title !== null} onExited={onExited} {...shown} />;
