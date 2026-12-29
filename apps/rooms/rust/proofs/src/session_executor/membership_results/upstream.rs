@@ -1,11 +1,15 @@
 //! Hosted subscription fixture and its observable invocation facts.
 use super::*;
+use rooms_application::directory::creation::SUBSCRIBE_PUBLICATION;
 pub(in crate::session_executor) const MEMBER: Schema = Schema {
 	id: 0x534d454d42303031,
 	version: 1,
 	max_payload: 64,
 	max_edges: 5,
 };
+/// The room is listed by a directory that is not its own, which answers a join
+/// with the room's entrance.
+pub(super) const LISTED: u8 = 32;
 struct Upstream {
 	joins: Rc<Cell<usize>>,
 	acts: Rc<Cell<usize>>,
@@ -39,6 +43,8 @@ impl Content for Upstream {
 					Ref::try_from(&input.args[if input.verb == "register" { 2 } else { 1 }]).unwrap(),
 				)))
 				.collect()
+		} else if input.verb == SUBSCRIBE_PUBLICATION {
+			vec![loam::ReferenceRequest::Restore(0)]
 		} else if input.verb == "inbox" {
 			vec![loam::ReferenceRequest::Restore(3)]
 		} else {
@@ -126,6 +132,11 @@ impl Content for Upstream {
 					call.append_reference(&Ref::try_from(field).unwrap())?;
 				}
 				Ok(Argument::Void)
+			}
+			SUBSCRIBE_PUBLICATION => {
+				assert_eq!(input.payload, b"listing");
+				assert_eq!(input.args[0].as_str(), Some("exact-publication"));
+				call.disclose(0, false)
 			}
 			"subscribe" => {
 				assert_eq!(
@@ -269,6 +280,10 @@ pub(in crate::session_executor) fn registration_with_retirement(
 		.chain(core::iter::once(Method {
 			verb: "subscribe".into(),
 			retry: Retry::Idempotent,
+		}))
+		.chain(core::iter::once(Method {
+			verb: SUBSCRIBE_PUBLICATION.into(),
+			retry: Retry::ReadOnly,
 		}))
 		.chain(core::iter::once(Method {
 			verb: "register".into(),

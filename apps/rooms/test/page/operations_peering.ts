@@ -57,14 +57,30 @@ async function dropCapability(tab: Page): Promise<void> {
 	await tab.waitForSelector("#settingsTitle", { state: "hidden" });
 }
 
-async function leaveForeignRoom(tab: Page): Promise<void> {
-	const annex = namedRoomRow(tab, "annex");
-	await annex.locator(".room-open").click();
+async function leaveRoom(tab: Page, name: string): Promise<void> {
+	const room = namedRoomRow(tab, name);
+	await room.locator(".room-open").click();
 	await tab.waitForSelector("#opsPage", { state: "detached" });
-	await annex.hover();
-	await annex.locator(".room-leave").click();
-	await annex.waitFor({ state: "detached", timeout: 15_000 })
-		.catch(() => fail("the peering scene could not leave its room"));
+	await room.hover();
+	await room.locator(".room-leave").click();
+	await room.waitFor({ state: "detached", timeout: 15_000 })
+		.catch(() => fail(`the peering scene could not leave ${name}`));
+}
+
+/** Enter the listing by its name here, in the session that published it. */
+async function joinListing(tab: Page): Promise<void> {
+	await tab.click("#newRoomBtn");
+	await tab.fill("#newRoomInput", "annex-here");
+	await tab.press("#newRoomInput", "Enter");
+	await namedRoomRow(tab, "annex-here", true).waitFor({ timeout: 15_000 })
+		.catch(() => fail("the publisher could not open the room it listed"));
+	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+		.catch(() => fail("the publisher could not join the room it listed"));
+	await tab.fill("#line", "through the listing");
+	await tab.press("#line", "Enter");
+	await tab.locator("#log").getByText("through the listing", { exact: true }).waitFor({ timeout: 15_000 })
+		.catch(() => fail("a line said through the listing did not land"));
+	await leaveRoom(tab, "annex-here");
 }
 
 export async function runPeeringScene(
@@ -115,6 +131,8 @@ export async function runPeeringScene(
 		fail(`the publication row does not carry its name and source: ${JSON.stringify(published)}`);
 	}
 
+	await joinListing(tab);
+
 	// Dropping the capability releases its local lease. The focused server test
 	// proves that release is not revoke; this browser scene owns the visible drop
 	// and the publisher-session cleanup on reload below.
@@ -140,5 +158,5 @@ export async function runPeeringScene(
 	await dropCapability(tab);
 	const remembered = await savedCapabilityNames(tab);
 	if (remembered.length !== 0) fail(`the peering scene left a secret behind: ${JSON.stringify(remembered)}`);
-	await leaveForeignRoom(tab);
+	await leaveRoom(tab, "annex");
 }

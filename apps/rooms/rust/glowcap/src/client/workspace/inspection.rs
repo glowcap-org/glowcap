@@ -4,7 +4,11 @@ use super::super::direct::continuation::{ContinuationReply, REDEEMER, Redemption
 use super::*;
 use rooms_application::{
 	content::session::records::continuation::Route,
-	server::operations::operator::{Category, Filter, view},
+	room::authority::REQUEST_TIMEOUT_MS,
+	server::{
+		operations::operator::{Category, Filter, view},
+		peering::READY_TIMEOUT_MS,
+	},
 	session::operations::{self, mutation::Kind},
 };
 
@@ -262,6 +266,24 @@ impl<D: Deadline> OperationsReader<D> {
 				"the original operations reader did not answer",
 			)
 			.await
+	}
+	/// Wait until the publication is live, or until its directory says why it
+	/// never will be. The wait outlasts the directory's own.
+	pub async fn publication_ready(&self) -> Result<(), Error> {
+		if self.kind != Some(Kind::Peering) {
+			return Err(loam::refusal("not a publication lease reader").into());
+		}
+		let ready = self.caller.wait(
+			&self.reference,
+			rooms_application::protocol_data::PUBLICATION_READY,
+			&[],
+		);
+		self.caller
+			.platform()
+			.within(READY_TIMEOUT_MS + REQUEST_TIMEOUT_MS, ready)
+			.await
+			.unwrap_or(Err(Error::Timeout("the directory did not finish listing the room")))
+			.map(drop)
 	}
 	/// The deployment report, which a diagnostics or operator link reads.
 	pub async fn deployment_snapshot(&self) -> Result<String, Error> {

@@ -5,7 +5,7 @@ use super::{
 };
 use glowcap::{
 	Argument, Host, Ref, Result,
-	loam::{self, Continuation, ControlPowers, EffectExecution, EffectResult, PendingContinuation, PolicyValue, Scope},
+	loam::{self, Continuation, ControlPowers, EffectResult, PendingContinuation, PolicyValue, Scope},
 };
 use rooms_application::{content::session::effects::OBSERVATION_MS, session::effect::Reply};
 use rooms_glowcap::client::{Deadline, Tasks};
@@ -19,11 +19,13 @@ use tokio::sync::Mutex;
 type ExecutionReporter = dyn Fn(&str, &crate::Error);
 
 mod ending;
+mod execution;
 mod retire;
 mod seat;
 mod unrecorded;
 mod writer;
 pub(super) use ending::Ending;
+use execution::Execution;
 pub(super) use retire::{retire, retire_ended, retire_paused};
 pub(super) use seat::Seat;
 pub(super) use unrecorded::release_unrecorded;
@@ -85,7 +87,7 @@ enum Phase {
 		action: Option<Action>,
 	},
 	Executing {
-		execution: EffectExecution,
+		execution: Execution,
 		/// Private context the observed result is read with. Only manager
 		/// recovery carries one, from its own confirmed identity read.
 		identity: Option<String>,
@@ -232,8 +234,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 								super::bridge::pipeline::Pipeline::new(continuation, *intent, reply_bytes),
 							)),
 							Action::Call { verb, args } => match continuation.execute(0, &verb, &args, reply_bytes) {
-								Ok(execution) => Phase::Executing {
-									execution,
+								Ok(call) => Phase::Executing {
+									execution: Execution::new(call, &verb, &args),
 									identity: None,
 								},
 								Err(error) => {
@@ -341,14 +343,11 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							super::manager_recovery::Step::Identified(continuation, identity) => {
 								// One operator dispatch, with the observed identity as its
 								// only argument. Refusal at admission is a known-unsent act.
-								match continuation.execute(
-									0,
-									rooms_application::server::operations::operator::verbs::GIVE_MANAGER,
-									&[Argument::String(identity.clone())],
-									reply_bytes,
-								) {
-									Ok(execution) => Phase::Executing {
-										execution,
+								let verb = rooms_application::server::operations::operator::verbs::GIVE_MANAGER;
+								let args = [Argument::String(identity.clone())];
+								match continuation.execute(0, verb, &args, reply_bytes) {
+									Ok(call) => Phase::Executing {
+										execution: Execution::new(call, verb, &args),
 										identity: Some(identity),
 									},
 									Err(error) => Phase::Settling {
@@ -368,7 +367,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 						let waited = if crate::session::fault::expires_observation(observed(work.reply, edits)) {
 							None
 						} else {
-							platform.within(OBSERVATION_MS, execution.completed()).await
+							platform.within(OBSERVATION_MS, execution.completed(&writer.host)).await
 						};
 						let observed = waited.ok_or_else(|| paused("effect observation deadline expired"))??;
 						match observed {

@@ -10,6 +10,7 @@ use super::super::{
 use glowcap::{Argument, Ref, Session, current_session};
 use rooms_application::{
 	directory::{OriginProof, registration::Id},
+	failure::FailureCode,
 	server::{
 		directory::Effects,
 		peering::{READY_TIMEOUT_MS, Source},
@@ -96,12 +97,14 @@ fn publish(shared: &Shared, session: &Session, name: &str, room: Ref) -> Result<
 	let waiting = entry_id.clone();
 	seat.send(Work::Task(Box::pin(async move {
 		let resolved = tokio::time::timeout(Duration::from_millis(READY_TIMEOUT_MS), resolving).await;
-		let outcome = match resolved {
-			Ok(Ok(Argument::Reference(live))) => Ok(live),
-			Ok(Ok(_)) => Err("the handed room did not resolve to a capability".to_string()),
-			Ok(Err(cause)) => Err(cause.to_string()),
-			Err(_) => Err("the handed room did not resolve before the publication deadline".to_string()),
-		};
+		let outcome =
+			match resolved {
+				Ok(Ok(Argument::Reference(live))) => Ok(live),
+				Ok(Ok(_)) => Err("the handed room did not resolve to a capability".to_string()),
+				Ok(Err(cause)) => Err(answer::relayed_refusal(cause)),
+				Err(_) => Err(FailureCode::PeerUnreachable
+					.line("the handed room did not resolve before the publication deadline")),
+			};
 		let mut state = shared.borrow_mut();
 		let outcome = match outcome {
 			Ok(live) => match state.foreign.commit(&waiting, live) {
@@ -114,10 +117,9 @@ fn publish(shared: &Shared, session: &Session, name: &str, room: Ref) -> Result<
 				// Revoked or gone while resolving: nothing to list.
 				None => Err("room publication was revoked before it became ready".to_string()),
 			},
-			Err(reason) => {
-				forget(&mut state, &waiting);
-				Err(reason)
-			}
+			// The reservation stands until its lease or session ends, so the
+			// lease can say why it failed.
+			Err(reason) => Err(reason),
 		};
 		drop(room);
 		if let Some(ready) = state.peering_ready.get(&waiting) {

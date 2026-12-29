@@ -205,7 +205,8 @@ room that opens behind the cursor shows up on the next walk or in a watch.
 
 ## Peering
 
-Peering lists one room in another directory. The source restores the
+Peering lists one room in another directory. Whoever joins connects to the
+room’s own directory, so both must be able to reach it. The source restores the
 room’s sturdy reference once. The listing lasts until the publisher
 revokes the lease or its directory connection ends. The two directories
 keep separate memberships and grant no general access to each other.

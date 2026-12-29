@@ -24,6 +24,21 @@ impl RoomsManagedWorkspace {
 			)
 		})
 	}
+	/// Settles once the publication `selected` leases is live, and rejects with
+	/// the reason its directory could not list the room.
+	#[wasm_bindgen(js_name = publicationReady)]
+	pub fn publication_ready(&self, selected: js_sys::JsString) -> js_sys::Promise {
+		optional_text(
+			&self.driver,
+			&self.workspace,
+			selected,
+			"Invalid publication lease",
+			|workspace, selected| async move {
+				let lease = workspace.operations_reader(selected, Some(Kind::Peering)).await?;
+				lease.publication_ready().await.map(|()| None)
+			},
+		)
+	}
 	#[wasm_bindgen(js_name = traceSnapshot)]
 	pub fn trace_snapshot(&self, selected: js_sys::JsString) -> js_sys::Promise {
 		let selected = match scalar(selected, 256).and_then(|raw| {

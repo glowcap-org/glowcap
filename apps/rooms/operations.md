@@ -53,7 +53,10 @@ described in its provider's own words.
 - The listener serving this page is marked and cannot be switched off.
 
 **The Peering page** lets you list a room from another directory in this
-one, provided this tab has joined that room. Each listing returns a lease
+one, provided this tab has joined that room. This directory, and
+everyone who joins, must be able to reach the room’s directory at the address
+it announces. If this directory can’t, the page says so and lists nothing.
+Each listing returns a lease
 capability that can revoke it. Dropping the capability without revoking leaves
 the listing in place until the directory connection ends.
 

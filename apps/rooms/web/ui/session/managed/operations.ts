@@ -17,6 +17,7 @@ import type { Coordinate, WorkspaceSnapshot } from "./model.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedOperationsReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
+import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { operationCommand, operationHolding, operationSelection, retireConnection } from "./operations_selection.ts";
 import { mayHaveCommitted } from "./operation.ts";
 import { outcome } from "./outcome.ts";
@@ -61,6 +62,8 @@ export type OperationsSession =
 		readonly reads: Pick<ManagedReads, "run">;
 		readonly actions: Pick<ManagedActions, "operations" | "replace" | "run">;
 	};
+
+type PeeringPublication = WorkspaceSnapshot["intent"]["peering"][number];
 
 /** How a pane read reaches the workspace: `request` waits for the link as a
  * first send does, and `requestNow` never waits, for a press that has sent. */
@@ -376,6 +379,27 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			if (!session.linkTells(error)) throw error;
 		}
 	}
+	async function revokePublication(row: PeeringPublication): Promise<void> {
+		await session.actions.run("revokePeeredRoom", [row.id, JSON.stringify(row.lease)]);
+		await refreshAfter("peering");
+	}
+	/** Wait until the directory lists `row`. One it could not list is taken
+	 * back, which frees its name, and the press ends with the reason. A link
+	 * lost here has its own notice, and the next one reads the pane again. */
+	async function listed(row: PeeringPublication): Promise<void> {
+		const lease = JSON.stringify({ role: "publicationLease", key: row.lease });
+		try {
+			await session.requestNow((workspace) => workspace.publicationReady(lease));
+		} catch (error) {
+			if (session.linkTells(error)) return;
+			// tolerant: a row that could not be taken back stays with its own
+			// Revoke, and the reason it was not listed is the one to say.
+			await revokePublication(row).catch(() => refreshAfter("peering"));
+			if (roomsErrorIn(error)?.code !== "peer-unreachable") throw error;
+			throw new LocalRefusal("publication-unreached", { cause: error });
+		}
+		await refreshAfter("peering");
+	}
 	const operatorReach: OperatorReach = {
 		hold: () => {
 			const operator = selected("operator");
@@ -576,13 +600,16 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 					JSON.stringify(publisher.coordinate),
 				]);
 				await refreshAfter("peering");
+				const row = session.current?.intent.peering.findLast((row) =>
+					row.directory === room.dir && row.name === name
+				);
+				if (row != null) await listed(row);
 			}),
 		revokePeeredPublication: (id) =>
 			outcome(async () => {
 				const row = session.current?.intent.peering.find((row) => row.id === id);
 				if (row == null) throw new LocalRefusal("publication-gone");
-				await session.actions.run("revokePeeredRoom", [row.id, JSON.stringify(row.lease)]);
-				await refreshAfter("peering");
+				await revokePublication(row);
 			}),
 	};
 }

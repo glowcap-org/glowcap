@@ -94,8 +94,9 @@ export { ENTER } from "./protocol_data.ts";
 export { ENTER_PUBLICATION } from "./protocol_data.ts";
 /** Subscribe to one exact public publication through the held directory.
  * `subscribePublication(id, nick, inbox)` answers the ordinary membership tuple.
- * Retaining the directory and publication is sufficient for cold recovery.
- * A display name never resolves a replacement room. */
+ * A room of another directory answers its own entrance, where the caller subscribes.
+ * Holding the directory and publication is enough for cold recovery. No display
+ * name resolves a replacement room. */
 export { SUBSCRIBE_PUBLICATION } from "./protocol_data.ts";
 export {
 	LIST,

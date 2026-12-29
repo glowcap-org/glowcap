@@ -186,8 +186,8 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 								{publish.busy ? peeringPublishingAction : peeringPublish}
 							</Button>
 						</div>
-						{/* It stands while the list below holds the room under that name. */}
-						{state.publications.some((row) => row.name === published) && (
+						{/* It stands while the list below shows the room live under that name. */}
+						{state.publications.some((row) => row.name === published && row.phase === "live") && (
 							<Said kind="success">{peeringListedAs(published)}</Said>
 						)}
 					</form>

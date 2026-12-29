@@ -198,28 +198,44 @@ async fn peering() {
 	.await
 	.expect("the line came back through the source's room");
 	assert_eq!(said.from, "visitor");
-	// A refusal the source answers through this directory keeps its code:
-	// the name the visitor already holds there is taken.
-	let inbox = client.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
-	let refused = within(
-		"the source refusing a second seat under the same name",
-		client.session().send(
-			directory.reference(),
+	// Subscribing through this directory answers the source's own entrance,
+	// where each person takes a seat over their own connection.
+	let second = super::runtime().await;
+	let joining = second
+		.connect(&destination_dial, ConnectOptions::default())
+		.await
+		.unwrap();
+	let there = joining.fetch("directory").await.unwrap();
+	let inbox = joining.spawn(|_, _| Ok(Argument::Void)).unwrap();
+	let publication = listed[0].id.text().as_str().unwrap();
+	let subscribing = [publication.into(), "second".into(), inbox.clone().into()];
+	let entrance = within(
+		"a second person subscribing at the destination",
+		joining.send(
+			&there,
 			rooms_application::directory::creation::SUBSCRIBE_PUBLICATION,
-			&[
-				listed[0].id.text().as_str().unwrap().to_owned().into(),
-				"visitor".into(),
-				inbox.into(),
-			],
+			&subscribing,
 		),
 	)
 	.await
-	.unwrap_err();
-	assert_eq!(
-		rooms_glowcap::client::binding_failure(&refused).map(|failure| failure.code),
-		Some(rooms_application::failure::FailureCode::NickTaken),
-		"{refused}"
-	);
+	.unwrap();
+	let Argument::Reference(entrance) = entrance else {
+		panic!("a foreign room answers its own entrance, not {entrance:?}")
+	};
+	let seated = within(
+		"the source seating the second person",
+		joining.send(&entrance, "subscribe", &["second".into(), inbox.into()]),
+	)
+	.await
+	.unwrap();
+	assert!(seated.as_list().is_some(), "{seated:?}");
+	room.say("both of us are here").await.unwrap();
+	within("the second person leaving", joining.close(PendingWork::Cancel))
+		.await
+		.unwrap();
+	within("the second runtime closing", second.close(PendingWork::Cancel))
+		.await
+		.unwrap();
 
 	// Revoking the lease removes the listing; the room already handed out
 	// keeps working.

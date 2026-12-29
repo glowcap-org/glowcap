@@ -3,7 +3,6 @@ use super::{
 	selection::{self, Selected},
 	*,
 };
-use rooms_application::directory::creation;
 
 pub(in crate::server) fn subscribe_publication(
 	shared: &Shared,
@@ -39,19 +38,11 @@ pub(in crate::server) fn subscribe_publication(
 			)
 		}
 		Selected::Foreign(entrance) => {
-			// The source retains its actual entrance and settles the original
-			// answer through the bounded server work queue. No second directory
-			// selection is made after a wait, and the source still authorizes
-			// subscription itself.
-			let seat = state.reserve()?;
+			// A room seats one membership per connection, so a subscription sent
+			// from here would give every reader the same seat. The reader
+			// subscribes at the room's own entrance instead.
 			state.admit_join(connection, publication)?;
-			let host = state.host.clone();
-			let subscription = args[1..].to_vec();
-			super::super::answer::later(&state, seat, creation::SUBSCRIBE_PUBLICATION, async move {
-				host.send(&entrance, SUBSCRIBE, &subscription)
-					.await
-					.map_err(super::super::answer::relayed_refusal)
-			})
+			Ok(Argument::Reference(entrance))
 		}
 		Selected::Local(entrance) => {
 			let session = selection::session(&state, connection)?;
