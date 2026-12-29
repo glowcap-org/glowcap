@@ -49,8 +49,7 @@ pub fn disownFrame(inst: *instance.Instance, frame: *foundation.Frame) void {
 pub fn glowcap_host_set_memory_limit(host: ?*c.GlowcapHost, limit_bytes: u64) callconv(.c) i32 {
     shared.lastErrorClear();
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    const frame_cap = inst.core.opts.limits.max_frame_bytes;
-    const limits = if (limit_bytes == 0) Limits.none else Host.memoryLimitsUnder(limit_bytes, frame_cap) catch |err|
+    const limits = if (limit_bytes == 0) Limits.none else inst.core.memoryLimitsFor(limit_bytes) catch |err|
         return host_error.errToCode(err);
     inst.core.setMemoryLimits(limits) catch |err| return host_error.errToCode(err);
     return shared.GLOWCAP_OK;

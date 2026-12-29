@@ -122,7 +122,7 @@ test "a Host holds a frame that starts work at its soft limit and reads it once 
     try expectEqual(0, limit.allocated());
 }
 
-test "a frame that starts work is taken in pieces only under the soft limit, and is then read whole" {
+test "a frame gathered from pieces is held at the soft limit unless the Host began it with room" {
     var limit = try pressure.Allocator.init(std.testing.allocator, roomy);
     {
         var host = limited(&limit, 0x91);
@@ -141,32 +141,31 @@ test "a frame that starts work is taken in pieces only under the soft limit, and
         const prefix = stream_framing.renderPrefix(&prefix_buffer, hello.bytes().len);
         const half = hello.bytes().len / 2;
 
-        // At the soft limit, bytes too few to say what a frame is are kept.
-        // Its front says it starts work, so none of that is kept, however
-        // often it is fed.
+        // Bytes are gathered at the limit, because what a frame is shows
+        // only once it is whole. This one starts a session, so its last
+        // piece is refused. The first refusal leaves the tail room for the
+        // frame, and feeding it again keeps nothing more.
         const held = limit.allocated();
         try host.setMemoryLimits(refusingFrom(held));
-        try host.feedBytes(accepted, prefix);
+        try host.feedBytes(other, prefix);
+        try host.feedBytes(other, hello.bytes()[0..half]);
+        try expectError(error.OutOfMemory, host.feedBytes(other, hello.bytes()[half..]));
         const kept = limit.allocated();
         for (0..3) |_| {
-            try expectError(error.OutOfMemory, host.feedBytes(accepted, hello.bytes()[0..half]));
+            try expectError(error.OutOfMemory, host.feedBytes(other, hello.bytes()[half..]));
             try expectEqual(kept, limit.allocated());
         }
+        try std.testing.expect(!other.sessionOpen());
 
-        // Under the soft limit the front is taken, with room for the whole
-        // frame reserved before its bytes arrive.
+        // A frame the Host began with room is started work. Its own front
+        // is what now keeps the Host at the soft limit, and it is still read.
         try host.setMemoryLimits(roomy);
+        try host.feedBytes(accepted, prefix);
         try host.feedBytes(accepted, hello.bytes()[0..half]);
-        try std.testing.expect(limit.allocated() >= held + hello.bytes().len);
-
-        // That front is what now holds the Host at its soft limit. Another
-        // session's frame is refused there, and the taken one is read as
-        // started work without asking for more.
-        try host.setMemoryLimits(refusingFrom(held + 1));
-        try host.feedBytes(other, prefix);
-        try expectError(error.OutOfMemory, host.feedBytes(other, hello.bytes()[0..half]));
+        try host.setMemoryLimits(refusingFrom(limit.allocated()));
         try host.feedBytes(accepted, hello.bytes()[half..]);
         try std.testing.expect(accepted.sessionOpen());
+        try std.testing.expect(!other.sessionOpen());
     }
     try expectEqual(0, limit.allocated());
 }
@@ -263,6 +262,9 @@ test "a memory limit keeps room for the largest frame an open session may send" 
         const lowered = Host.memoryBandFor(frame_cap - 1);
         try expectError(error.InvalidMemoryLimit, host.setMemoryLimits(.{ .soft = m, .hard = m + lowered, .limit = m + 2 * lowered }));
         try host.setMemoryLimits(refusingFrom(m));
+        // Limits made from one number keep that same room.
+        try expectEqual(band, (try host.memoryLimitsFor(m + 2 * band)).limit - (try host.memoryLimitsFor(m + 2 * band)).hard);
+        try host.setMemoryLimits(try host.memoryLimitsFor(m + 2 * band));
     }
     try expectEqual(0, limit.allocated());
 }
@@ -467,7 +469,12 @@ test "the answer to a Host's own call is read at its soft limit, and a held fram
         try expectEqual(allocations, peak.allocations);
         try std.testing.expect(!waiting.sessionOpen());
 
-        try client.feed(opened.pair.a, answer.view());
+        // The answer arrives in pieces, all of them at the soft limit, and
+        // is told from a frame that starts work once it is whole.
+        var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+        try client.feedBytes(opened.pair.a, stream_framing.renderPrefix(&prefix_buffer, answer.bytes().len));
+        try client.feedBytes(opened.pair.a, answer.bytes()[0 .. answer.bytes().len / 2]);
+        try client.feedBytes(opened.pair.a, answer.bytes()[answer.bytes().len / 2 ..]);
         while (try client.nextAction()) |_| {}
         try std.testing.expect(captured.len != 0);
         try std.testing.expect(peak.most <= held + band);

@@ -227,6 +227,12 @@ fn largestFrameCap(self: *const Host, configured: usize) usize {
     return largest;
 }
 
+/// `memoryLimitsUnder` for this Host: room for the largest frame any of its
+/// open sessions may send.
+pub fn memoryLimitsFor(self: *const Host, limit: u64) error{InvalidMemoryLimit}!foundation.pressure.Allocator.Limits {
+    return memoryLimitsUnder(limit, largestFrameCap(self, self.opts.limits.max_frame_bytes));
+}
+
 /// Change the limits of the memory limit this Host was constructed with.
 /// Limits out of order, or closer than the frame cap needs (`memoryBandFor`),
 /// refuse `error.InvalidMemoryLimit`, and so does a Host with no limit.

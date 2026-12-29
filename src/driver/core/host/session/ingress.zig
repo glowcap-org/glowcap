@@ -162,10 +162,13 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
         /// Own the unread suffix, or retire the session when it cannot be
         /// owned: replaying ciphertext would advance the receive nonce twice.
         fn parkSuffix(s: @This(), consumed: usize) !void {
-            const freeing = stream_feed.refusingMemory(s.host);
-            if (freeing) |memory| memory.beginFreeing();
-            defer if (freeing) |memory| memory.endFreeing();
-            s.channel.park(s.host.allocator, s.bytes[consumed..]) catch |err| {
+            const parked = parked: {
+                const freeing = stream_feed.refusingMemory(s.host);
+                if (freeing) |memory| memory.beginFreeing();
+                defer if (freeing) |memory| memory.endFreeing();
+                break :parked s.channel.park(s.host.allocator, s.bytes[consumed..]);
+            };
+            parked catch |err| {
                 host_pump.retireSealedSession(s.host, s.c, err);
                 return err;
             };

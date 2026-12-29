@@ -299,6 +299,7 @@ pub const Host = struct {
     pub const setMemoryLimits = host_configuration.setMemoryLimits;
     pub const memoryBandFor = host_configuration.memoryBandFor;
     pub const memoryLimitsUnder = host_configuration.memoryLimitsUnder;
+    pub const memoryLimitsFor = host_configuration.memoryLimitsFor;
     pub const memoryRoomFits = host_configuration.memoryRoomFits;
     pub const default_max_sessions = host_configuration.default_max_sessions;
     pub const setIngressLimits = host_configuration.setIngressLimits;

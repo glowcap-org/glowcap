@@ -34,17 +34,13 @@ This plan gives glowcap two guarantees.
   the stack each time it is fed. An answer to a call the Host made is
   started work, so it is read up to the hard limit. Work that would pass
   the hard limit fails.
-- A frame that arrives in pieces is judged once, when the Host first keeps
-  bytes of it. Under the soft limit it is taken, room for the whole frame is
-  reserved then, and it is started work when it is whole. From the soft
-  limit none of it is kept. So frames being gathered are never more than
-  one frame past the soft limit together, and partners that send large
-  frames at once cannot leave the Host at its hard limit with none of them
-  able to finish.
-- A partner's releases and its abort are served at any level, in room above
-  the hard limit that only they use, because they are how the protocol gives
-  memory back. A release that arrives in pieces is gathered in that room,
-  told from other frames by its first bytes. A session's frames keep their
+- A frame that arrives in pieces is gathered up to the hard limit and sorted
+  once it is whole, because only a whole frame says whether it is an answer.
+  A frame the Host began to keep while it refused nothing is started work
+  when whole.
+- A partner's releases and its abort are served in room above the hard
+  limit, because they are how the protocol gives memory back. A release
+  that arrives in pieces is gathered in that room, told from other frames by its first bytes. A session's frames keep their
   order, so a release behind a held call waits with it.
 - The limit has present boundaries:
   - An encrypted session's record cannot be told from its bytes until it is
@@ -52,17 +48,22 @@ This plan gives glowcap two guarantees.
     in the room above the hard limit, so each such session can keep one
     record of that room and the rest of the read that carried it. One
     opened record is held for each session, and no later read is taken.
+    Enough held sessions leave no room there to serve a release.
   - A release is still refused while its session's outbound queue is full.
   - A session held at the soft limit is held without end. Nothing sheds the
     session that holds the most. Input the Host holds itself waits until
     the Host is under its soft limit, and when that input is itself what
     keeps the Host there, it waits until other work gives memory back.
-  - A partner that stops partway through a frame keeps the room reserved
-    for it until its session ends. For a release that room is above the
-    hard limit.
-  - A frame that starts in the same read behind one the Host applied is
-    kept with it, and is started work when it is whole. Above the hard
-    limit those bytes cannot be kept, and the session ends with that cause.
+  - A partner that stops partway through a frame keeps the bytes it sent
+    until its session ends. For a release they are in the room above the
+    hard limit, which releases being gathered share. Partners that each
+    send a large frame at once can fill the room to the hard limit with
+    none of them able to finish, until a session ends.
+  - A session can have one frame read as started work after the Host began
+    refusing: the one it began to keep before.
+  - Above the hard limit, bytes that arrive in the same read behind a
+    served release cannot be kept unless they begin a release, and the
+    session ends with that cause.
 - The count leaves out what an allocator rounds a request up by, memory an
   operation takes from its caller's allocator, and adopted peers.
 - Every store has the same limit for its size, whichever engine holds it.
