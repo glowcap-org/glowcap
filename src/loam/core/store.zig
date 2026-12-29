@@ -17,8 +17,8 @@ pub const Store = struct {
     collection_work: ?collection.Request = null,
     collector: ?custody.Custody = null,
     restart_collection: bool = false,
-    /// The staged batch is a removal its writer declared.
-    removal: bool = false,
+    /// What the writer declared the staged batch removes.
+    removal: transaction.Batch.Removal = .none,
     /// Each staged row keeps the view decoded when it was staged, so composing
     /// onto it and evaluating the batch never re-validate the envelope and its
     /// checksum.
@@ -349,7 +349,16 @@ pub const Store = struct {
     /// filled still accepts such a batch, in room kept for removals.
     pub fn declareRemoval(self: *Store) !void {
         if (self.phase != .staging) return error.WrongPhase;
-        self.removal = true;
+        self.removal = .declared;
+    }
+
+    /// Declare that the batch being staged removes data if it leaves the
+    /// store no more record bytes than it held, though it adds a record. A
+    /// call that cuts content and journals the cut is one. The store counts
+    /// the bytes, so a cut smaller than what its batch writes is an add.
+    pub fn declareNetRemoval(self: *Store) !void {
+        if (self.phase != .staging) return error.WrongPhase;
+        if (self.removal == .none) self.removal = .net;
     }
 
     pub fn prepare(self: *Store) !transaction.Ticket {
@@ -480,7 +489,7 @@ pub const Store = struct {
         self.state_generation +%= 1;
         self.ticket = null;
         self.retain_committed = false;
-        self.removal = false;
+        self.removal = .none;
         self.phase = .idle;
     }
 

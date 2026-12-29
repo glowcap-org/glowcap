@@ -11,7 +11,7 @@ pub fn change(store: *f.loam.core.Store, backend: anytype, owner: f.loam.core.Ob
     try store.begin();
     errdefer if (store.phase == .staging or store.phase == .prepared) store.abort() catch unreachable;
     if (try operation.stage(null)) {
-        try @import("std").testing.expect(store.removal);
+        try @import("std").testing.expect(store.removal == .declared);
         try f.commit(store, backend);
     } else try store.abort();
     return result;

@@ -380,8 +380,9 @@ test "loam managed hosting replaces and removes strong reference fields transact
     var aborted: h.Answer = .{};
     try host.mutate(host.use, 2, "remove-reference", &.{}, &aborted);
     const aborted_batch = try host.untilWrite(&backend);
-    // Dropping a reference frees fewer bytes than the call's receipt keeps.
-    try std.testing.expect(!aborted_batch.removal);
+    // A drop that keeps a receipt is a removal only if its batch leaves no
+    // more record bytes.
+    try std.testing.expect(aborted_batch.removal == .net);
     try host.attached.completeWrite(aborted_batch.ticket, .{ .unchanged = error.InjectedWriteFailure });
     try host.drain(&backend);
     try std.testing.expect(aborted.broken);
@@ -415,7 +416,7 @@ test "loam managed hosting replaces and removes strong reference fields transact
     try host.send(host.use, "drop-reference", &.{}, &removed);
     // A call that only drops a reference and keeps no receipt is a removal.
     const removal = try host.untilWrite(&backend);
-    try std.testing.expect(removal.removal);
+    try std.testing.expect(removal.removal == .declared);
     try host.attached.completeWrite(removal.ticket, backend.commit(removal));
     try host.drain(&backend);
     try std.testing.expectEqual(@as(?bool, true), removed.changed);

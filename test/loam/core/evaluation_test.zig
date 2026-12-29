@@ -242,13 +242,20 @@ test "loam batch fetches only the strong targets a rewrite introduces" {
 }
 
 test "loam batch that takes a new name adds to the store however small its records" {
-    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfReplacing(7, false, 1));
-    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(8, false, 1));
-    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(8, true, 1));
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfReplacing(7, .none, 1, false));
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(8, .none, 1, false));
+    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(8, .declared, 1, false));
+    // A named batch is no net removal, and one with more records and fewer
+    // bytes is.
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(8, .net, 1, false));
+    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(7, .net, 2, false));
+    // More record bytes are an add unless the writer declared the removal.
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(7, .net, 2, true));
+    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(7, .declared, 2, true));
 }
 
 test "loam batch that leaves more records adds to the store however small they are" {
-    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(7, false, 2));
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(7, .none, 2, false));
 }
 
 test "loam batch that writes a record again shrinks, though its revision is longer" {
@@ -279,10 +286,12 @@ fn kindOfRewriting(payload: []const u8) !core.size.Kind {
     return cursor.kind();
 }
 
+const grown_payload = @as([256]u8, @splat('x'));
+
 /// The kind of a batch that deletes one record and creates `count` smaller
 /// ones of `schema`, whose records are named when it is 8. Together they
-/// hold fewer record bytes than the one deleted.
-fn kindOfReplacing(schema: u64, removal: bool, count: usize) !core.size.Kind {
+/// hold fewer record bytes than the one deleted, or more when `grown`.
+fn kindOfReplacing(schema: u64, removal: core.Batch.Removal, count: usize, grown: bool) !core.size.Kind {
     var kv: Kv = .{};
     defer kv.deinit();
     const previous: core.Record = .{ .id = object(1), .revision = 5, .schema = 7, .payload = "a payload longer than both of the records that replace it, with their headers and all that they carry besides" };
@@ -291,13 +300,13 @@ fn kindOfReplacing(schema: u64, removal: bool, count: usize) !core.size.Kind {
     try kv.put(&previous.id.key(), old_bytes);
     const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
     try kv.put("m", &old.encode());
-    const record: core.Record = .{ .id = object(2), .revision = 6, .schema = schema, .payload = "sixteen byte name"[0..16] };
+    const record: core.Record = .{ .id = object(2), .revision = 6, .schema = schema, .payload = if (grown) &grown_payload else "sixteen byte name"[0..16] };
     const bytes = try record.encodeAlloc(gpa, f.limits.records, &schemas);
     defer gpa.free(bytes);
     const second: core.Record = .{ .id = object(3), .revision = 6, .schema = schema, .payload = "" };
     const second_bytes = try second.encodeAlloc(gpa, f.limits.records, &schemas);
     defer gpa.free(second_bytes);
-    try std.testing.expect(bytes.len + second_bytes.len < old_bytes.len);
+    try std.testing.expectEqual(!grown, bytes.len + second_bytes.len < old_bytes.len);
     const changes = [_]core.Mutation{ .{ .id = object(1), .expected = 5, .staged = null }, .{ .id = object(2), .expected = null, .staged = try staged(bytes) }, .{ .id = object(3), .expected = null, .staged = try staged(second_bytes) } };
     var submitted = batch(changes[0 .. 1 + count]);
     submitted.removal = removal;

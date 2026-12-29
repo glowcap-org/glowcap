@@ -75,7 +75,7 @@ This plan gives glowcap two guarantees.
   operation takes from its caller's allocator, and adopted peers.
 - Every store has the same limit for its size, whichever engine holds it.
   A commit is one of four kinds: it adds record bytes, it is a removal its
-  writer declared (a revoke, or managed access's delete, maintenance step or call that takes away more content than its receipt keeps), it leaves the store no more record bytes than
+  writer declared (a revoke, or managed access's delete, maintenance step or receiptless call that drops a reference, and a managed call that cuts content and leaves no more record bytes), it leaves the store no more record bytes than
   it held, or it is a collection step. Each kind has room the kind before
   it cannot use, so a store that adds have filled still revokes, deletes
   and collects.

@@ -111,9 +111,18 @@ pub const Batch = struct {
     /// Local roots were released after a paused trace. Clear its marks before
     /// any sweep can run, even when the next transaction is a content write.
     restart_collection: bool = false,
-    /// The writer declared that this batch removes data though it adds
-    /// record bytes, as a revoke does.
-    removal: bool = false,
+    removal: Removal = .none,
+
+    /// What the writer declared about a batch that leaves the store more
+    /// records than it held.
+    pub const Removal = enum {
+        none,
+        /// It removes data when it leaves the store no more record bytes,
+        /// as a call that cuts content and journals the cut does.
+        net,
+        /// It removes data though it adds record bytes, as a revoke does.
+        declared,
+    };
 
     pub const Evaluation = @import("evaluation.zig").Evaluation;
 

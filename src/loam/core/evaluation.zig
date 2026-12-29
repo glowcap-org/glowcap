@@ -53,9 +53,13 @@ pub const Evaluation = struct {
     pub fn kind(self: *const Evaluation) size.Kind {
         std.debug.assert(self.phase == .done);
         if (self.batch.collection != null) return .collects;
-        const larger = self.next.record_bytes > self.held_record_bytes + self.stamp_bytes or self.next.objects > self.held_objects;
-        if (!larger and !self.named) return .shrinks;
-        return if (self.batch.removal) .removes else .adds;
+        const more_bytes = self.next.record_bytes > self.held_record_bytes + self.stamp_bytes;
+        if (!more_bytes and self.next.objects <= self.held_objects and !self.named) return .shrinks;
+        return switch (self.batch.removal) {
+            .none => .adds,
+            .net => if (more_bytes or self.named) .adds else .removes,
+            .declared => .removes,
+        };
     }
 
     pub fn advance(self: *Evaluation, kv: anytype) !tx.Metadata {
