@@ -350,7 +350,6 @@ export class ManagedActions {
 		snapshot: WorkspaceSnapshot,
 		releases: Coordinate[] = [],
 		imports: { coordinate: Coordinate; uri: string }[] = [],
-		source?: string,
 	): Promise<void> {
 		await this.#held.acquire(
 			managedText.changingSession,
@@ -361,9 +360,8 @@ export class ManagedActions {
 					JSON.stringify(imports),
 					JSON.stringify(releases),
 					JSON.stringify(snapshot.intent),
-					source == null ? undefined : JSON.stringify({ role: "sessionAccess", key: source }),
 				),
-			{ intent: JSON.stringify([snapshot.intent, releases, imports, source]) },
+			{ intent: JSON.stringify([snapshot.intent, releases, imports]) },
 		);
 	}
 	async operations(

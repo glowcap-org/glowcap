@@ -107,9 +107,8 @@ export function existingRoom(
 export function convByPersistId(
 	projection: PageProjection,
 	persistId: string,
-	s: Readonly<Pick<State, "convs">> = projection.get(),
 ): SessionConv | null {
-	for (const conversation of s.convs.values()) {
+	for (const conversation of projection.get().convs.values()) {
 		if (conversation.type !== "directory" && conversation.persistId === persistId) return conversation;
 	}
 	return null;

@@ -151,7 +151,7 @@ export type PowersIn = (conv: Conv, keepsPage?: () => boolean) => CommandPowers;
  * post something the ordinary path would have refused. */
 export type CommandOutcome =
 	/** Handled here. Nothing goes to the room. */
-	| { kind: "done"; retires?: "conversation" | "directory"; completion?: Promise<void> }
+	| { kind: "done"; completion?: Promise<void> }
 	/** Send this instead of what was typed. */
 	| { kind: "say"; text: string }
 	/** Send this as an action, the `/me` shape. */

@@ -536,9 +536,8 @@ export class ManagedRoomsSession {
 		operation: string,
 		prepare: () => Promise<ManagedOperation>,
 		then: (command: ManagedOperation, after: Committed) => Promise<T>,
-		signal?: AbortSignal,
 	): Promise<T> {
-		return this.effects.execute<T>(operation, prepare, then, signal);
+		return this.effects.execute<T>(operation, prepare, then);
 	}
 	/** Send one change and finish what follows its commit, over the next link
 	 * when a loss ends it. `prepare` makes the first send, and `then` runs once

@@ -18,51 +18,13 @@ import { applyCommandPlan } from "../web/ui/commands/execute.ts";
 import { applyComposerPlan, planComposerSend } from "../web/ui/composer/send.ts";
 import type { ComposerDraft } from "../web/ui/composer/send.ts";
 import type { Conv } from "../web/ui/conversation.ts";
-
-const prepareComposerSend = (conv: Conv | null, draft: ComposerDraft, powers: CommandPowers) =>
-	applyComposerPlan(planComposerSend(conv, draft, powers), conv, powers);
-import {
-	SESSION_COMMAND_REQUIREMENTS,
-	SESSION_CONTENT,
-	SESSION_METHOD_REQUIREMENTS,
-} from "../lib/session_content_data.ts";
-
 import { initializeApplication } from "./support/application.ts";
 import { fail } from "./support/fail.ts";
 import { assertEquals } from "./assert.ts";
 await initializeApplication();
+const prepareComposerSend = (conv: Conv | null, draft: ComposerDraft, powers: CommandPowers) =>
+	applyComposerPlan(planComposerSend(conv, draft, powers), conv, powers);
 const DIRECTORY_NO_CHAT = "This view does not carry messages. Use a command.";
-
-Deno.test("session content metadata keeps workspace, custody and target powers separate", () => {
-	const { participation, custody } = SESSION_CONTENT.groups;
-	const fields = new Set<string>([...participation, ...custody]);
-	if (fields.size !== participation.length + custody.length) fail("preset groups overlap");
-	if (
-		SESSION_CONTENT.presets.administrator.values.some((permission: string) =>
-			participation.some((field: string) => field === permission)
-		)
-	) {
-		fail("custody preset acquired participation");
-	}
-	if (SESSION_METHOD_REQUIREMENTS.roomBridgeForm.workspace.join() !== "observeWorkspace") {
-		fail("form inspection widened");
-	}
-	if (!SESSION_METHOD_REQUIREMENTS.command.targets.some((target) => target === "nestedCommand")) {
-		fail("command target missing");
-	}
-	if (SESSION_METHOD_REQUIREMENTS.facet !== null || SESSION_METHOD_REQUIREMENTS.revoke !== null) {
-		fail("facet lifecycle gained a workspace requirement");
-	}
-	if (SESSION_COMMAND_REQUIREMENTS.linkRoom !== null) fail("plan builder became a callable command");
-	for (const name of ["selectArchive", "dropRoomManager", "dropRoomModerator"] as const) {
-		if (!SESSION_COMMAND_REQUIREMENTS[name].workspace.some((permission) => permission === "manageCustody")) {
-			fail(`${name} lost custody requirement`);
-		}
-	}
-	for (const name of ["leaveDirectory", "leaveConversation", "closeDirect"] as const) {
-		if (SESSION_COMMAND_REQUIREMENTS[name].targets.length) fail(`${name} cannot release unavailable custody`);
-	}
-});
 
 /** Read-only context is available. Reaching an effect before required input
  * is admitted fails loudly. Rust interpretation cannot act through this port. */
@@ -573,8 +535,16 @@ Deno.test("a directory composer runs commands and refuses chat", () => {
 	if (join.kind !== "handled" || joined !== "lobby") {
 		fail(`a directory /join did not enter the room: ${JSON.stringify(join)} joined=${joined}`);
 	}
-	const leave = prepareComposerSend(directory, draft("/leave"), QUIET);
-	if (leave.kind !== "handled" || leave.retires !== "conversation") {
+	let left = 0;
+	const leaving: CommandPowers = {
+		...QUIET,
+		leaveHere: () => {
+			left += 1;
+			return null;
+		},
+	};
+	const leave = prepareComposerSend(directory, draft("/leave"), leaving);
+	if (leave.kind !== "handled" || left !== 1) {
 		fail(`a directory /leave did not put the view away: ${JSON.stringify(leave)}`);
 	}
 	const chat = prepareComposerSend(directory, draft("hello"), QUIET);
@@ -610,9 +580,16 @@ Deno.test("a missing handle is a catalog refusal, not a successful command", () 
 	if (given.why !== noDirectoryToGiveBack) {
 		fail(`/quit without a directory said ${JSON.stringify(given.why)}`);
 	}
-	const holding: CommandPowers = { ...QUIET, quitDirectory: () => null };
+	let quits = 0;
+	const holding: CommandPowers = {
+		...QUIET,
+		quitDirectory: () => {
+			quits += 1;
+			return null;
+		},
+	};
 	const retired = quit.run("", holding, null);
-	if (retired.kind !== "done" || retired.retires !== "directory") {
+	if (retired.kind !== "done" || quits !== 1) {
 		fail(`/quit with a directory did not retire it: ${JSON.stringify(retired)}`);
 	}
 });

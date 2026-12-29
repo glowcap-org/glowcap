@@ -109,9 +109,10 @@ function SettingsDialog(
 			panelId: "connectionPanel",
 		},
 	];
-	const [chosen, setPane] = useState(tab);
-	// Holdings leaves the bar with the permission it needs, even while it shows.
-	const pane = tabs.some((candidate) => candidate.id === chosen) ? chosen : "session";
+	const [pane, setPane] = useState(tab);
+	// Holdings leaves the bar with the permission it needs. The dialog then stays
+	// on Session, so the permission coming back moves nobody.
+	if (!tabs.some((candidate) => candidate.id === pane)) setPane("session");
 	const [dm, setDm] = useState<DmMode>(savedDm);
 	const serverGate = useServerGate();
 	// One choice runs at a time whichever control asks: a second press, even in

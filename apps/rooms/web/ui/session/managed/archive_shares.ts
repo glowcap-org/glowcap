@@ -56,13 +56,13 @@ export function managedArchiveReading(
 	files: AttachedSessionFiles<PresentedFile>,
 ): Reading {
 	const running = new Map<string, Promise<string>>();
-	async function share(
+	const share = (
 		key: string,
 		peer: string | undefined,
 		records: "line" | "standing",
 		durable: boolean,
-	): Promise<string> {
-		try {
+	): Promise<string> =>
+		outcome(async () => {
 			const conversation = store.getConv(page.projection, key);
 			if (conversation == null || conversation.type === "directory") {
 				throw new LocalRefusal("pick-conversation");
@@ -88,11 +88,7 @@ export function managedArchiveReading(
 				crypto.randomUUID(),
 				sharedHistoryLabel(conversation.id),
 			]);
-			return "";
-		} catch (error) {
-			return refusalText(error);
-		}
-	}
+		});
 	async function drop(id: string, identity?: string): Promise<void> {
 		const snapshot = await session.candidateBeforeSending();
 		const shares = snapshot.intent.archiveShares;

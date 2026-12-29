@@ -19,7 +19,7 @@ export interface ComposerDraft {
 
 type PreparedComposerSend =
 	| { kind: "nothing" }
-	| { kind: "handled"; original: string; retires?: "conversation" | "directory"; completion?: Promise<void> }
+	| { kind: "handled"; original: string; completion?: Promise<void> }
 	| { kind: "refused"; why: string }
 	| { kind: "send"; original: string; text: string; files: readonly File[]; previewUrls: readonly string[] };
 
@@ -114,5 +114,5 @@ export function applyComposerPlan(plan: ComposerPlan, conv: Conv | null, powers:
 	const outcome = applyCommandPlan(plan.plan, powers, conv);
 	if (outcome.kind === "refused") return outcome;
 	invariant(outcome.kind === "done", "a command effect unexpectedly produced a message");
-	return { kind: "handled", original: plan.original, retires: outcome.retires, completion: outcome.completion };
+	return { kind: "handled", original: plan.original, completion: outcome.completion };
 }
