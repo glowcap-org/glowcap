@@ -209,19 +209,24 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         // A session that has ended waits for nothing.
         const live = session.*.canServeInput();
         if (!still or !live) room.waited = .no;
-        // Input the Host holds itself is offered again only once there is
-        // room, so no later refusal marks it. Its being held is its wait.
+        // Input the Host holds itself may not be offered again before its
+        // wait is measured. Its being held is its wait.
         if (live and room.awaits_room) {
             held = true;
             if (still and room.waited == .no) room.waited = .since;
         }
         switch (room.waited) {
             .no => {},
-            .since => {
-                room.waited = .through;
-                waits = true;
-            },
+            .since => waits = true,
             .through => host.memory_end = .due,
+        }
+    }
+    // Input refused during the wait that ran out joins the next one, which
+    // is measured from here when no session is to be ended for this one.
+    if (waits and host.memory_end == .no) {
+        sessions = host.sessions.valueIterator();
+        while (sessions.next()) |session| {
+            if (session.*.room.waited == .since) session.*.room.waited = .through;
         }
     }
     host.memory_waits = waits or held or host.memory_end != .no;
@@ -274,10 +279,13 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
     var holds_input = false;
     // The wait that ran out ended if the last offer read its input.
     var still_waits = false;
+    // Input refused during that wait keeps its place in the next one.
+    var later_waits = false;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
         still_waits = still_waits or (session.*.room.waited == .through and session.*.canServeInput());
-        session.*.room.waited = .no;
+        later_waits = later_waits or (session.*.room.waited == .since and session.*.canServeInput());
+        session.*.room.waited = if (session.*.room.waited == .since) .since else .no;
         holds_input = holds_input or (session.*.room.awaits_room and session.*.canServeInput());
         if (refuses == null or host.memory_ended != null) continue;
         const held = sessionHeldBytes(session.*);
@@ -286,7 +294,7 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
             most = held;
         }
     }
-    host.memory_waits = holds_input;
+    host.memory_waits = holds_input or later_waits;
     if (!still_waits) return;
     const memory = refuses orelse return;
     const session = largest orelse return;

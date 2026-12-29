@@ -79,7 +79,7 @@
 (define (host-set-memory-patience! m patience-ms)
   (unless (and (exact-positive-integer? patience-ms) (<= patience-ms #xffffffff))
     (raise-glowcap 'host-set-memory-patience! ERR-INVALID-ARGUMENT
-                   "the wait for memory is a positive uint32 count of milliseconds"))
+                   "memory patience is a positive uint32 count of milliseconds"))
   (call-with-host m
     (lambda ()
       (check/host (glowcap_host_set_memory_patience (host-ptr m) patience-ms)))))
@@ -87,8 +87,8 @@
 ;; Set how many bytes a session may hold and still have its new calls read while the Host
 ;; refuses new work for memory. Such a call is read when it and a reply as large as a
 ;; frame fit below the room the Host keeps for work that frees memory, so one session
-;; that fills the Host does not make a quiet one wait. The default of zero gives no
-;; session that room.
+;; that fills the Host does not make a quiet one wait. Input a session has waiting does
+;; not count. The default of zero gives no session that room.
 (define (host-set-memory-session-floor! m floor-bytes)
   (unless (and (exact-nonnegative-integer? floor-bytes) (<= floor-bytes #xffffffff))
     (raise-glowcap 'host-set-memory-session-floor! ERR-INVALID-ARGUMENT

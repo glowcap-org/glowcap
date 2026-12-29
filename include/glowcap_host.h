@@ -276,7 +276,7 @@ typedef void (*GlowcapTraceCallback)(void *ctx, const GlowcapTraceEvent *event);
 #define GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS 24
 /* Milliseconds a session has to close once its partner ends its stream or the session itself ends. The work the Host still owes the partner and the partner's reading of the final frames share it, and then whoever drives the Host ends the transport. */
 #define GLOWCAP_HOST_TRANSPORT_CLOSE_MS 5000
-/* Milliseconds between two tries of a drain that ran out of memory. The interval is fixed. glowcap_host_next_action states the whole retry rule, which the driver loop and a caller of the byte-fed Host both follow. */
+/* Milliseconds between two tries of a drain that ran out of memory, before feeding bytes refused for memory again, and between offers of input a limited Host holds. The interval is fixed. glowcap_host_next_action states the whole retry rule, which the driver loop and a caller of the byte-fed Host both follow. */
 #define GLOWCAP_HOST_MEMORY_RETRY_MS 250
 /* GlowcapPartnerIdentity.provenance: a lower layer proved the partner holds the durable key it claims, and that key names the far end of the byte channel this session runs over, so the partner and the endpoint this session is encrypted to are one node. */
 #define GLOWCAP_DURABLE_PROVENANCE_AUTHENTICATED_TRANSPORT 0
@@ -507,10 +507,12 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    GLOWCAP_ERR_INVALID_ARGUMENT, and so does one below what the Host holds now.
    A refused call changes nothing.
 
-   A Host near its limit holds each frame that starts work for a partner. The
+   A Host near its limit holds each frame that starts work for a partner, unless
+   its session is under its floor (glowcap_host_set_memory_session_floor). The
    feed returns GLOWCAP_ERR_INTERNAL with no last-abort and takes nothing: wait
    GLOWCAP_HOST_MEMORY_RETRY_MS and feed the same bytes again. A partner's
-   releases, its abort, and answers to calls this Host made are still read. A
+   releases and abort are still read, and so are answers to calls this Host
+   made while they fit below the room kept for work that frees memory. A
    session's frames keep their order, so one behind a held call waits with it.
    Work that would pass the limit fails as it does when the allocator has no
    memory.
@@ -519,13 +521,13 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    once there is room, and each GLOWCAP_HOST_MEMORY_RETRY_MS on the clock
    glowcap_host_memory_progress is given while there is not.
 
-   When a session's input stays refused this way for as long as the Host waits
-   (glowcap_host_set_memory_patience), with none of its frames read, the next
+   When a session's input stays refused this way for as long as the Host's memory
+   patience (glowcap_host_set_memory_patience), with none of its frames read, an
    action drain ends the session that holds the most memory, which may be
-   another session. It closes with an OutOfMemory last-abort, and the rest carry
+   another session. A byte-fed embedder that never calls
+   glowcap_host_memory_progress has no session ended this way. It closes with an OutOfMemory last-abort, and the rest carry
    on. No other session is ended this way until the ended one is released, so
-   release it on its CLOSE. The Host measures that wait on the clock
-   glowcap_host_memory_progress is given.
+   release it on its CLOSE. 
 
    The count covers what the Host's protocol state and its sessions allocate.
    It leaves out the Host handle, the values and scratch a call converts for its
@@ -548,8 +550,9 @@ int32_t glowcap_host_set_memory_patience(GlowcapHost *host, uint32_t patience_ms
    as large as a frame fit below the room the Host keeps for work that frees
    memory, so one session that fills the Host does not make a quiet one wait.
    Input a session has waiting does not count as held. The default of zero gives
-   no session that room. Input the Host holds is offered again at the next action
-   drain. It
+   no session that room.
+
+   Input the Host holds is offered again at the next action drain. The floor
    applies only under a memory limit. A Host a driver loop has taken sets it the
    same way. */
 int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_bytes);
@@ -561,13 +564,13 @@ int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_
    to feed.
 
    The Host ends a session once some session's input has stayed refused at least
-   as long as it is set to wait. Input refused while a wait is measured joins the
+   as long as its memory patience. Input refused while a wait is measured joins the
    next one, so it may wait up to twice as long. A wait ends when a frame of its
    session is read, when the session ends, or when a wait runs out and the Host
    has room. Every wait starts over when the Host ends a session.
 
-   Before it ends a session the Host offers the input it holds once more, and
-   ends none if that input is read. With nothing refused the call reads two
+   Before it ends a session the Host offers the input it holds once more. It ends
+   none if no input that waited that long is still refused. With nothing refused the call reads two
    flags. A driver loop makes this call for a Host it
    has taken, where it returns GLOWCAP_ERR_INVALID_ARGUMENT. */
 int32_t glowcap_host_memory_progress(GlowcapHost *host, int64_t now_ms, int64_t *out_wait_ms);

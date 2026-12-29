@@ -213,8 +213,9 @@ class _PublicationMixin(HostMixinBase):
 
         Such a call is read when it and a reply as large as a frame fit below
         the room the Host keeps for work that frees memory, so one session
-        that fills the Host does not make a quiet one wait. The default of
-        zero gives no session that room.
+        that fills the Host does not make a quiet one wait. Input a session
+        has waiting does not count. The default of zero gives no session
+        that room.
         """
         floor = _c_uint("floor_bytes", floor_bytes, ctypes.c_uint32)
         _check_host(_host.glowcap_host_set_memory_session_floor(self.raw, floor))

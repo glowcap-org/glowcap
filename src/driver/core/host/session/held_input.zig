@@ -17,8 +17,8 @@ const HostSession = host_mod.HostSession;
 /// knows which opens have committed. Top-level, like every feed: it runs
 /// behaviors. A session still at its waterline waits for the next relief.
 /// Input the Host's memory limit refuses waits too, whatever kind of
-/// frame it is, and the first action drain after the Host has room hands
-/// out this session's flush again. The Host measures this wait as it
+/// frame it is, and an action drain hands out this session's flush again
+/// when it is offered (`host/memory.zig`, `heldCanResume`). The Host measures this wait as it
 /// does a refused feed's (`Host.progressMemory`). No caller owns this input and
 /// the Host has no clock to retry on, so any other cause, an allocator
 /// that fails under no limit included, ends the session with that cause

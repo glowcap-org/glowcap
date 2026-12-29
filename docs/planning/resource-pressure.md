@@ -30,8 +30,9 @@ This plan gives glowcap two guarantees.
 - From the soft limit the Host sorts each frame by what it does before it
   copies anything. A frame that starts work is held and costs one decode on
   the stack each time it is fed. A held frame the Host keeps bytes of, in
-  its tail or as an opened record, is not read again until there is room,
-  and bytes fed behind it are refused before they are copied. An answer to a call the Host made is
+  its tail or as an opened record, is not read again while the Host
+  refuses new work, unless its session is under its floor. Until then,
+  bytes fed behind it are refused before they are copied. An answer to a call the Host made is
   started work, so it is read up to the hard limit. Work that would pass
   the hard limit fails.
 - A session can be given a floor, zero unless set. A session that keeps no
@@ -41,7 +42,7 @@ This plan gives glowcap two guarantees.
 - Input the Host holds itself is offered again when the limit stops
   refusing, and every quarter second while it refuses. A held call that
   may be read under the hard limit is read at the first offer it fits, so
-  under pressure it is served later and is not lost.
+  under pressure it is served later, unless its session is ended first.
 - Bytes behind a frame have their room kept before the frame is read. A
   Host that cannot keep them reads nothing, and its caller feeds the chunk
   again.
@@ -66,14 +67,15 @@ This plan gives glowcap two guarantees.
     opened record is held for each session, and no later read is taken.
     Enough held sessions leave no room there to serve a release.
   - A release is still refused while its session's outbound queue is full.
-  - A session whose next frame stays refused for as long as the Host is
-    set to wait makes the Host end the session that holds the most. The
-    wait is a setting in milliseconds, five seconds unless changed, and it
+  - A session whose next frame stays refused for as long as the Host's
+    memory patience makes the Host end the session that holds the most.
+    Memory patience is a setting in milliseconds, five seconds unless
+    changed, and it
     is measured on the embedder's clock, so offering a refused frame again
     sooner changes nothing. Input refused while a wait is measured joins
     the next one, so it may wait up to twice as long. The Host offers the
-    input it holds once more before it ends a session, and ends none if
-    that input is read. No other session is ended until the ended one is
+    input it holds once more before it ends a session, and ends none if no
+    input that waited that long is still refused. No other session is ended until the ended one is
     released, nor while a session that ended another way holds the most
     and is not yet released.
   - The wait is the trade an embedder chooses. A long one keeps every
@@ -104,9 +106,6 @@ This plan gives glowcap two guarantees.
   - Sessions that wait for room are all woken when the limit stops
     refusing, each one visited, in the same order each time. Under lasting pressure the
     sessions first in that order take the room.
-  - Above the hard limit, bytes that arrive in the same read behind a
-    served release cannot be kept unless they begin a release, and the
-    session ends with that cause.
 - The count leaves out what an allocator rounds a request up by, memory an
   operation takes from its caller's allocator, and adopted peers. The
   measure that picks a session to end does include an adopted peer.
@@ -205,11 +204,11 @@ applies to memory and to storage.
    nowhere else, so no number of deletes can leave it without room and it
    never slows a writer.
 
-For memory, the work that is paused is reading from the sessions that use the
-most. A session is an ordered stream, so a peer that is not read from is
+For memory, the work that is paused is reading new calls, from every session
+that keeps more than its floor. A session is an ordered stream, so a peer that is not read from is
 slowed by its own transport with no change to the protocol. A session can
 be given a floor, so a quiet peer still has room. When new work stays
-refused for as long as the Host is set to wait, the session that holds the
+refused for as long as the Host's memory patience, the session that holds the
 most is ended, and only that session.
 
 Every limit is a setting, so a test can make it small and reach it in
@@ -254,7 +253,7 @@ enough to reach.
    because OCapN has no error that says a call did not start, a call with
    no answer has nowhere to carry one, and dropping one call breaks the
    order of the calls behind it. An embedder that prefers a refusal to a
-   wait shortens how long the Host waits before it ends a session.
+   wait shortens the Host's memory patience.
 
 ### Storage
 
@@ -314,7 +313,8 @@ and the known limitations.
 - The limiter and its allocator: `src/foundation/pressure.zig` indexes
   `src/foundation/pressure/`. Their tests and laws are in
   `test/foundation/pressure/`.
-- Where the Host asks before reading: `src/driver/core/host/session/ingress.zig`.
+- Where the Host sorts a frame before reading it: `src/driver/core/host/session/stream_feed.zig`.
+- The limits, the floor and the wait: `src/driver/core/host/memory.zig`.
 - Host settings and the session count: `src/driver/core/host/configuration.zig`.
 - Session limits: `src/ocapn/session/limits.zig`.
 - The record cache: `src/loam/core/residency.zig`.

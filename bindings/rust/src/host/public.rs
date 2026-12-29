@@ -229,7 +229,7 @@ impl Host {
 			.ok_or_else(|| {
 				Error::with_detail(
 					sys::ERR_INVALID_ARGUMENT,
-					"the wait for memory is a whole number of milliseconds that fits u32".to_string(),
+					"memory patience is a positive whole number of milliseconds that fits u32".to_string(),
 				)
 			})?;
 		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null; the wait is an
@@ -241,8 +241,8 @@ impl Host {
 	/// read while the Host refuses new work for memory. Such a call is read
 	/// when it and a reply as large as a frame fit below the room the Host
 	/// keeps for work that frees memory, so one session that fills the Host
-	/// does not make a quiet one wait. The default of zero gives no session
-	/// that room.
+	/// does not make a quiet one wait. Input a session has waiting does not
+	/// count. The default of zero gives no session that room.
 	pub fn set_memory_session_floor(&self, floor_bytes: u32) -> Result<()> {
 		self.shared.guard_handle()?;
 		// SAFETY: the guard above proved the Host handle is live; the other argument is an

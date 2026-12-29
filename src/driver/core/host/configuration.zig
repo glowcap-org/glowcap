@@ -94,8 +94,8 @@ pub const Options = struct {
     /// How many bytes a session may hold and still have its new calls read
     /// while the Host refuses new work. Such a call is read when it and a
     /// reply as large as a frame fit under the hard limit, so one session
-    /// that fills the Host does not make a quiet one wait. Zero gives no
-    /// session that room. It applies only under a memory limit.
+    /// that fills the Host does not make a quiet one wait. Input it has
+    /// waiting does not count. Zero gives no session that room. It applies only under a memory limit.
     memory_session_floor_bytes: u32 = 0,
     /// Host-wide release-on-drop setting (ADR-0025): whether a far capability
     /// a binding projects to its application releases its Host retain when

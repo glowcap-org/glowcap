@@ -83,7 +83,7 @@ async fn a_wait_that_runs_out_under_failing_drains_ends_the_session_at_the_first
 }
 
 /// A floor lets a session's call be read while the Host still refuses new
-/// work, and setting one offers a call that already waits.
+/// work, and a call that already waits is read when it is next offered.
 #[tokio::test(start_paused = true)]
 async fn a_floor_set_while_a_call_waits_lets_the_host_read_it() {
 	LocalSet::new()

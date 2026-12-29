@@ -33,7 +33,7 @@ pub fn glowcap_host_set_memory_patience(host: ?*c.GlowcapHost, patience_ms: u32)
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (instance.readerRefusal(&inst.core)) |code| return code;
     if (patience_ms == 0) {
-        shared.setLastError("host: a wait for memory of zero milliseconds is refused", .{});
+        shared.setLastError("host: memory patience of zero milliseconds is refused", .{});
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     }
     inst.core.opts.memory_patience_ms = patience_ms;

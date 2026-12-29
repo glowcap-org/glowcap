@@ -174,6 +174,18 @@ pub const Spill = struct {
         self.buf = if (retain == 0) &.{} else allocator.alloc(u8, retain) catch &.{};
     }
 
+    /// Give back the capacity behind the waiting bytes. A drained spill
+    /// keeps none. One that still holds bytes keeps its buffer when the
+    /// allocator cannot shrink it in place.
+    pub fn releaseUnused(self: *Spill, allocator: std.mem.Allocator) void {
+        if (self.len == 0) return self.consume(allocator, 0, 0);
+        if (self.head != 0) {
+            @memmove(self.buf[0..self.len], self.bytes());
+            self.head = 0;
+        }
+        if (self.buf.len > self.len and allocator.resize(self.buf, self.len)) self.buf = self.buf[0..self.len];
+    }
+
     pub fn deinit(self: *Spill, allocator: std.mem.Allocator) void {
         allocator.free(self.buf);
         self.* = .{};

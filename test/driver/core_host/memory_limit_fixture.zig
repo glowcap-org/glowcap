@@ -14,8 +14,6 @@ pub fn refusingFrom(soft: u64) glowcap.foundation.pressure.Allocator.Limits {
     return .{ .soft = soft, .hard = soft + band, .limit = soft + 2 * band };
 }
 
-/// Drain `host`, resuming `session`'s held input at each flush as an
-/// embedder that owns the drive does.
 /// Pass the time between two offers of input `host` holds, as an embedder's
 /// clock does, starting at `now_ms`. The offer is then due.
 pub fn offerDue(host: *Host, now_ms: i64) !void {
@@ -27,6 +25,8 @@ pub fn offerDue(host: *Host, now_ms: i64) !void {
     try std.testing.expect(host.hasRunnableWork());
 }
 
+/// Drain `host`, resuming `session`'s held input at each flush as an
+/// embedder that owns the drive does.
 pub fn drainResuming(host: *Host, session: anytype) !void {
     var drains: usize = 0;
     while (try host.nextAction()) |action| : (drains += 1) {

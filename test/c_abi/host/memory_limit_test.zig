@@ -179,6 +179,7 @@ fn heldCall(ending: enum { room_returns, floor_given, wait_runs_out }) !void {
         try harness.pump(&hosts, &.{pair}, &dials, &watches);
         var abort: c.GlowcapLastAbort = undefined;
         try harness.expectOk(cd.glowcap_host_session_last_abort(pair.b, &abort));
+        try std.testing.expectEqualStrings("OutOfMemory", abort.error_name.?[0..abort.error_name_len]);
         try std.testing.expectEqual(@as(usize, 0), counter.ran);
         try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_200, &wait_ms));
         try std.testing.expectEqual(@as(i64, -1), wait_ms);

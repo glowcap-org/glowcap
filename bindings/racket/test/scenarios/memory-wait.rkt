@@ -1,6 +1,6 @@
 #lang racket/base
 ;; A session the Host ends because a call stayed refused for memory for as long as the
-;; Host is set to wait. The Host is given the time on the timer that retries a refused
+;; Host's memory patience. The Host is given the time on the timer that retries a refused
 ;; chunk.
 
 (require "../../glowcap.rkt"
@@ -35,7 +35,7 @@
 (define began (current-inexact-monotonic-milliseconds))
 (define asking
   (thread (lambda () (with-handlers ([exn? void]) (session-fetch (rig-dialed r) "echo")))))
-(expect (sync/timeout 5 serving) "a session whose call stays refused is ended")
+(expect (sync/timeout 2 serving) "a session whose call stays refused is ended")
 (define waited (- (current-inexact-monotonic-milliseconds) began))
 (define ended (unbox served))
 ;; The Host is given whole milliseconds, rounded down.

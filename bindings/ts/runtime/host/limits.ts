@@ -97,7 +97,7 @@ export abstract class HostLimits extends HostLifecycle {
 		if (!Number.isInteger(patienceMs) || patienceMs <= 0 || patienceMs > 0xffff_ffff) {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
-				"the wait for memory is a positive whole number of milliseconds that fits 32 bits",
+				"memory patience is a positive whole number of milliseconds that fits 32 bits",
 			);
 		}
 		checkHost(hostS.glowcap_host_set_memory_patience(this._raw, patienceMs));
@@ -107,7 +107,8 @@ export abstract class HostLimits extends HostLifecycle {
 	 * while the Host refuses new work for memory. Such a call is read when it
 	 * and a reply as large as a frame fit below the room the Host keeps for
 	 * work that frees memory, so one session that fills the Host does not make
-	 * a quiet one wait. The default of zero gives no session that room. */
+	 * a quiet one wait. Input a session has waiting does not count. The
+	 * default of zero gives no session that room. */
 	setMemorySessionFloor(floorBytes: number): void {
 		if (!Number.isInteger(floorBytes) || floorBytes < 0 || floorBytes > 0xffff_ffff) {
 			throw new GlowcapError(

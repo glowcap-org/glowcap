@@ -246,6 +246,50 @@ test "a call from a session under its floor waits whole when the bytes behind it
     try std.testing.expectEqual(0, limit.allocated());
 }
 
+test "calls in one chunk are not refused just under the soft limit" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0xd1)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0xd2), @splat(0xd3), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+
+        // Many calls arrive in one chunk, more bytes than a drained tail
+        // keeps room for.
+        var chunk: std.ArrayList(u8) = .empty;
+        defer chunk.deinit(allocator);
+        var first: usize = 0;
+        for (0..120) |_| {
+            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+            while (try client.nextAction()) |_| {}
+            while (try opened.pair.a.takeOutbound()) |taken| {
+                var frame = taken;
+                defer frame.deinit();
+                var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+                try chunk.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, frame.bytes().len));
+                try chunk.appendSlice(allocator, frame.bytes());
+                if (first == 0) first = chunk.items.len;
+            }
+        }
+        try std.testing.expect(first != 0 and chunk.items.len - first > 4096);
+
+        // Keeping room for the second call takes the Host to its soft
+        // limit. The first call was offered with room, so it is read.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated() + 1));
+        try std.testing.expect(!limit.refusesNew());
+        try server.feedBytes(opened.pair.b, chunk.items);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expect(opened.pair.b.served.queuedOutboundBytes() != 0 or (try opened.pair.b.takeOutbound()) != null);
+        try server.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
 test "a call the Host holds for a session under its floor is read at the next offer once it fits" {
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0xe5);
