@@ -52,6 +52,16 @@ test "Host initialization returns invalid option failures before publication" {
     );
 }
 
+test "a wait for memory of no time is refused at construction" {
+    try std.testing.expectError(
+        error.InvalidMemoryPatience,
+        Host.init(std.testing.allocator, @as([32]u8, @splat(0x38)), @as([32]u8, @splat(0x39)), .{
+            .thread_policy = .unchecked,
+            .memory_patience_ms = 0,
+        }),
+    );
+}
+
 test "a zero outbound waterline is refused at construction and by the limit setter" {
     try std.testing.expectError(
         error.InvalidOutboundHighWater,

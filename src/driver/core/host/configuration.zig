@@ -26,7 +26,7 @@ const Host = host_mod.Host;
 pub const InitError = OptionsError || error{InvalidMemoryLimit};
 
 /// What `Options.validate` refuses.
-pub const OptionsError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater };
+pub const OptionsError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryPatience };
 
 /// Live sessions a Host holds by default. A shell lives from mint to close,
 /// so this bounds the memory partners can hold open together.
@@ -87,9 +87,16 @@ pub const Options = struct {
     /// its frames read, before the Host ends the session that holds the
     /// most, in milliseconds on the clock `Host.progressMemory` is given.
     /// A long wait keeps every session and serves calls late. A short one
-    /// ends a session sooner, so the others are served sooner. It applies
-    /// only under a memory limit.
+    /// ends a session sooner, so the others are served sooner. Zero is
+    /// refused, because a wait of no time ends a session for input the
+    /// Host was about to read. It applies only under a memory limit.
     memory_patience_ms: u32 = vocab.transport_close_ms,
+    /// How many bytes a session may hold and still have its new calls read
+    /// while the Host refuses new work. Such a call is read when it and a
+    /// reply as large as a frame fit under the hard limit, so one session
+    /// that fills the Host does not make a quiet one wait. Zero gives no
+    /// session that room. It applies only under a memory limit.
+    memory_session_floor_bytes: u32 = 0,
     /// Host-wide release-on-drop setting (ADR-0025): whether a far capability
     /// a binding projects to its application releases its Host retain when
     /// the language's scope end for that value is observed. The core stores
@@ -135,6 +142,7 @@ pub const Options = struct {
             self.limits.max_retained_sent_answer_bytes == 0)
             return error.InvalidSessionLimit;
         if (self.outbound_high_water_bytes == 0) return error.InvalidOutboundHighWater;
+        if (self.memory_patience_ms == 0) return error.InvalidMemoryPatience;
     }
 
     /// Admission cap shortcut (`limits.max_frame_bytes`).
@@ -187,8 +195,9 @@ pub fn setSessionLimits(
     if (outbound_high_water_bytes) |value| next.outbound_high_water_bytes = value;
     if (max_retained_sent_answer_bytes) |value| next.limits.max_retained_sent_answer_bytes = value;
     next.validate() catch |err| switch (err) {
-        // The quantum is not among the fields above, and `init` validated it.
-        error.InvalidHostWorkQuantum => unreachable,
+        // Neither is among the fields above. `init` validated both, and the
+        // one setter of the wait refuses zero.
+        error.InvalidHostWorkQuantum, error.InvalidMemoryPatience => unreachable,
         error.InvalidSessionLimit, error.InvalidOutboundHighWater => |refusal| return refusal,
     };
     if (self.memory) |memory| {

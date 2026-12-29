@@ -58,6 +58,9 @@ test "a wait that ran out as room came back ends no one when the Host refuses ag
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
         try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
         try std.testing.expectEqual(patience_ms, server.progressMemory(20_000));
+        // A shorter setting applies to the wait already being measured.
+        server.opts.memory_patience_ms = 10;
+        try std.testing.expectEqual(4, server.progressMemory(20_006));
         while (try server.nextAction()) |_| {}
         try std.testing.expect(opened.pair.b.sessionOpen() and !quiet.sessionClosed());
 
@@ -153,15 +156,68 @@ test "a call the Host began with room is served once it fits, though the Host st
         try std.testing.expectEqual(0, pair.b.served.queuedOutboundBytes());
         try std.testing.expect(!b.hasRunnableWork());
 
-        // Room comes back under the hard limit. The Host is still at its
+        // The call needs room for itself and a reply as large as a frame,
+        // which is less than a frame of the cap would need. One byte short
+        // of that it stays held.
+        const needs = b.memory_held_needs;
+        try std.testing.expect(needs + harness.frame_cap / 2 < fixture.band);
+        const short = limit.allocated() + needs - 1;
+        try limit.setLimits(.{ .soft = held, .hard = short, .limit = short + fixture.band });
+        try std.testing.expect(!b.hasRunnableWork());
+        // With exactly that room it is served. The Host is still at its
         // soft limit, which the gathered call alone keeps it at.
-        const roomier = limit.allocated() + fixture.band;
-        try limit.setLimits(.{ .soft = held, .hard = roomier, .limit = roomier + fixture.band });
+        try limit.setLimits(.{ .soft = held, .hard = short + 1, .limit = short + 1 + fixture.band });
         try std.testing.expect(limit.refusesNew());
         try std.testing.expect(b.hasRunnableWork());
         try drainResuming(&b, pair.b);
         try std.testing.expect(!pair.b.room.awaits_room);
         try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0 or (try pair.b.takeOutbound()) != null);
+        try b.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "held input its embedder resumed leaves no wait behind" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xd5);
+    const seed_b: [32]u8 = @splat(0xd6);
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xd7, Host.Options.init(.unchecked, harness.frame_cap));
+        defer a.deinit();
+        var b = try Host.initLimited(&limit, seed_b, @splat(0xd8), Host.Options.init(.unchecked, harness.frame_cap));
+        defer b.deinit();
+        const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+        var read: std.ArrayList(u8) = .empty;
+        defer read.deinit(allocator);
+        _ = try a.fetch(pair.a, "nothing");
+        while (try pair.a.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            try read.appendSlice(allocator, frame.bytes());
+        }
+        const first = 2 + std.mem.readInt(u16, read.items[0..2], .big);
+
+        // The Host keeps a call it began with room, and measures its wait.
+        try b.feedBytes(pair.b, read.items[0..first]);
+        const held = limit.allocated();
+        try limit.setLimits(.{ .soft = held, .hard = held + 2048, .limit = held + 2048 + fixture.band });
+        try b.feedBytes(pair.b, read.items[first..]);
+        try drainResuming(&b, pair.b);
+        try std.testing.expect(pair.b.room.awaits_room);
+        try std.testing.expectEqual(patience_ms, b.progressMemory(1_000));
+
+        // Its embedder resumes it once it fits, ahead of any drain. The
+        // Host still refuses new work, and nothing waits any longer.
+        const fits = limit.allocated() + b.memory_held_needs;
+        try limit.setLimits(.{ .soft = held, .hard = fits, .limit = fits + fixture.band });
+        try pair.b.resumeFeed();
+        try std.testing.expect(limit.refusesNew());
+        try std.testing.expectEqual(-1, b.progressMemory(1_000 + patience_ms));
+        try std.testing.expectEqual(-1, b.progressMemory(1_000 + 3 * patience_ms));
+        try std.testing.expect(pair.b.sessionOpen());
+        while (try b.nextAction()) |_| {}
+        try std.testing.expect(pair.b.sessionOpen());
         try b.setMemoryLimits(fixture.roomy);
     }
     try std.testing.expectEqual(0, limit.allocated());

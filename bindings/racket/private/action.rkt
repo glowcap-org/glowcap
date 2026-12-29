@@ -420,9 +420,8 @@
               (cond
                 [(unbox (host-released? m)) no-drain-effects]
                 [else
-                 ;; A feed the Host refused for memory arms this timer and runs no
-                 ;; drain, and a failing drain measures nothing, so every round
-                 ;; gives the Host the time before the retry that acts on it.
+                 ;; A failing drain measures nothing, so every round gives the
+                 ;; Host the time before the retry that acts on it.
                  (define failing? (unbox (host-drain-failing? m)))
                  (define due? (memory-wait-ran-out? m))
                  (define drained

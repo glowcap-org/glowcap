@@ -232,7 +232,8 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 	/** Set how long a partner's input may stay refused for memory before the
 	 * Host ends the session that holds the most, in milliseconds. The default
 	 * is five seconds. A long wait keeps every session and serves calls late.
-	 * A short one ends a session sooner, so the others are served sooner. */
+	 * A short one ends a session sooner, so the others are served sooner.
+	 * Zero is refused. A shorter wait applies to input that already waits. */
 	setMemoryPatience(patienceMs: number): void {
 		if (!Number.isInteger(patienceMs) || patienceMs < 0 || patienceMs > 0xffff_ffff) {
 			throw new GlowcapError(

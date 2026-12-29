@@ -42,6 +42,16 @@ pub fn servingFits(memory: *const Allocator, max_frame_bytes: usize, frame_bytes
     return (memory.allocated() -| frees) +| serving <= limits.hard;
 }
 
+/// `servingFits` for a frame of `host`, keeping what a refusal needs. A
+/// frame refused here is held until the Host holds that much less
+/// (`heldCanResume`), so the refusal and the wake ask one question.
+pub fn servesNow(host: *Host, memory: *const Allocator, max_frame_bytes: usize, frame_bytes: usize, frees: usize) bool {
+    if (servingFits(memory, max_frame_bytes, frame_bytes, frees)) return true;
+    const needs = (memoryBandFor(max_frame_bytes) - max_frame_bytes +| frame_bytes) -| frees;
+    host.memory_held_needs = @min(host.memory_held_needs, needs);
+    return false;
+}
+
 /// The limits for a Host that may never allocate more than `limit` bytes,
 /// with the least room `memoryBandFor` allows above the hard limit and
 /// between the soft and hard limits. A `limit` too small to leave any soft
@@ -116,6 +126,15 @@ pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
     return port.heldBytes() + port.peer.heldBytes() + session.feed_tail.buf.len + sealed_bytes + session.transport_held_bytes;
 }
 
+/// Whether `session` holds no more than its floor, so its new calls are
+/// still read while the Host refuses new work
+/// (`Host.Options.memory_session_floor_bytes`). It sums the session's
+/// tables, and is asked only while the limit refuses.
+pub fn underFloor(session: *const host_mod.HostSession) bool {
+    const floor = session.host.opts.memory_session_floor_bytes;
+    return floor != 0 and sessionHeldBytes(session) <= floor;
+}
+
 /// Pass on the result of a feed or resume its embedder made for `session`,
 /// noting one that was refused for memory.
 pub fn noting(session: *host_mod.HostSession, result: anytype) @TypeOf(result) {
@@ -136,6 +155,16 @@ pub fn refused(session: *host_mod.HostSession) void {
     session.host.memory_waits = true;
 }
 
+/// Whether the Host still holds input of `session` that it refused for
+/// memory. A feed or resume that read the held frame another way leaves
+/// the mark behind with nothing held, and it is dropped here.
+fn holdsRefusedInput(session: *host_mod.HostSession) bool {
+    if (!session.room.awaits_room) return false;
+    if (@import("session/held_input.zig").hasCompleteStreamInput(session)) return true;
+    session.room.awaits_room = false;
+    return false;
+}
+
 /// Measure how long each session's input has been refused for memory, on
 /// the embedder's monotonic clock, and return how many milliseconds may
 /// pass before the next call: `-1` when nothing waits, and zero when an
@@ -149,13 +178,16 @@ pub fn refused(session: *host_mod.HostSession) void {
 /// the next action drain ends the session that holds the most. A wait is
 /// measured from the first call after it began. Input refused while
 /// another wait is measured joins the next one, so a session is ended
-/// after at least that long refused and before twice that long. With
+/// after input has stayed refused at least that long, and before twice
+/// that long when the calls come on time and no ended session awaits its
+/// release. A wait ends when a frame of its session is read, when the
+/// session ends, or when a wait runs out and the Host has room. With
 /// nothing refused this reads one flag. When a wait begins and each time
 /// one runs out it visits every session once.
 pub fn progressMemory(host: *Host, now_ms: i64) i64 {
     if (!host.memory_waits) return -1;
     if (host.memory_end_due) return 0;
-    if (host.memory_patience_due_ms) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
+    if (patienceDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
     const still = refusing(host) != null;
     var waits = false;
     var held = false;
@@ -167,7 +199,7 @@ pub fn progressMemory(host: *Host, now_ms: i64) i64 {
         if (!still or !live) room.waited = .no;
         // Input the Host holds itself is offered again only once there is
         // room, so no later refusal marks it. Its being held is its wait.
-        if (live and room.awaits_room) {
+        if (live and holdsRefusedInput(session.*)) {
             held = true;
             if (still and room.waited == .no) room.waited = .since;
         }
@@ -181,9 +213,17 @@ pub fn progressMemory(host: *Host, now_ms: i64) i64 {
         }
     }
     host.memory_waits = waits or held or host.memory_end_due;
-    host.memory_patience_due_ms = if (waits and !host.memory_end_due) now_ms +| host.opts.memory_patience_ms else null;
+    host.memory_wait_since_ms = if (waits and !host.memory_end_due) now_ms else null;
     if (host.memory_end_due) return 0;
     return if (waits) host.opts.memory_patience_ms else -1;
+}
+
+/// The time at which the wait being measured runs out, on the embedder's
+/// clock. It follows `Options.memory_patience_ms` as it is set now, so a
+/// shorter wait applies to input that is already waiting.
+pub fn patienceDueMs(host: *const Host) ?i64 {
+    const since_ms = host.memory_wait_since_ms orelse return null;
+    return since_ms +| host.opts.memory_patience_ms;
 }
 
 /// End the session that holds the most memory, when a session's input stayed
@@ -200,7 +240,7 @@ pub fn progressMemory(host: *Host, now_ms: i64) i64 {
 pub fn endLargestIfDue(host: *Host) void {
     if (!host.memory_end_due) return;
     host.memory_end_due = false;
-    host.memory_patience_due_ms = null;
+    host.memory_wait_since_ms = null;
     const refuses = refusing(host);
     var largest: ?*host_mod.HostSession = null;
     var most: usize = 0;
@@ -210,7 +250,7 @@ pub fn endLargestIfDue(host: *Host) void {
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
         session.*.room.waited = .no;
-        holds_input = holds_input or (session.*.room.awaits_room and session.*.canServeInput());
+        holds_input = holds_input or (session.*.canServeInput() and holdsRefusedInput(session.*));
         if (refuses == null or host.memory_ended != null) continue;
         const held = sessionHeldBytes(session.*);
         if (largest == null or held > most) {
@@ -249,7 +289,8 @@ pub fn freeingWhileRefusing(host: *const Host) Allocator.Freeing {
 /// memory limit (`HostSession.resumeAtDrain`), once it can be resumed
 /// (`heldCanResume`). Each session's flush seat was reserved when it
 /// registered, so this allocates nothing. It visits every session once for
-/// each time held input can be resumed.
+/// each time held input can be resumed. A frame that is offered again and
+/// still does not fit is held again by its own refusal.
 pub fn wakeHeld(host: *Host) void {
     if (!heldCanResume(host)) return;
     const memory = refusing(host);
@@ -257,37 +298,28 @@ pub fn wakeHeld(host: *Host) void {
     host.memory_held_needs = ~@as(u64, 0);
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        if (!session.*.room.awaits_room) continue;
-        if (memory) |refuses| if (!noteHeldNeeds(session.*, refuses)) continue;
-        session.*.room.awaits_room = false;
+        const room = &session.*.room;
+        if (!room.awaits_room) continue;
+        // While the limit refuses, only a frame read up to the hard limit
+        // is offered again. Its refusal keeps what it needs.
+        if (memory != null and !(room.front_started or underFloor(session.*))) {
+            host.memory_held = true;
+            continue;
+        }
+        room.awaits_room = false;
         host_pump.scheduleFeedResume(host, session.*);
     }
 }
 
 /// Whether held input can be resumed at the next action drain. Either the
-/// limit has stopped refusing, or a frame the Host began with room now fits
-/// under the hard limit with a reply as large as a frame. Such a frame is
-/// started work, so it does not wait for the soft limit, which its own
+/// limit has stopped refusing, or the Host holds little enough for the
+/// frame whose refusal needed the least (`servesNow`). Such a frame is one
+/// the Host began with room, which is started work, or one from a session
+/// under its floor. Neither waits for the soft limit, which a frame's own
 /// gathered bytes may be what keeps the Host at.
 pub fn heldCanResume(host: *const Host) bool {
     if (!host.memory_held) return false;
     const memory = refusing(host) orelse return true;
     const limits = memory.limitsNow() orelse return true;
     return memory.allocated() +| host.memory_held_needs <= limits.hard;
-}
-
-/// Keep `session`'s held input waiting while `memory` refuses, and say
-/// whether it can be resumed instead. A frame the Host began with room is
-/// resumed when the Host holds little enough to serve a frame of the cap
-/// once the bytes gathered for it are given back (`servingFits`). The
-/// Host keeps the least such room any session needs, so each drain asks
-/// with one comparison and visits the sessions only when one can resume.
-pub fn noteHeldNeeds(session: *host_mod.HostSession, memory: *const Allocator) bool {
-    const host = session.host;
-    const limits = memory.limitsNow() orelse return true;
-    const needs = memoryBandFor(session.served.port.peer.limits().max_frame_bytes) -| session.feed_tail.buf.len;
-    if (session.room.front_started and memory.allocated() +| needs <= limits.hard) return true;
-    host.memory_held = true;
-    if (session.room.front_started) host.memory_held_needs = @min(host.memory_held_needs, needs);
-    return false;
 }

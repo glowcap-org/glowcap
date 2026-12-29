@@ -60,6 +60,10 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 ///   above the hard limit.
 /// - The answer to one of this Host's own calls is applied as started work,
 ///   up to the hard limit.
+/// - A call from a session that holds no more than its floor
+///   (`host_memory.underFloor`) is read when its copy and a reply as large
+///   as a frame fit under the hard limit, so a quiet session is served
+///   while another fills the Host.
 /// - Any other frame is `.held` with nothing recorded, and its caller
 ///   refuses `error.OutOfMemory`, the refusal a feed already retries.
 ///
@@ -80,12 +84,17 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool, frees: ?usize) !enum { applied, held } {
     const peer = session.served.port.peer;
     const freeing: foundation.pressure.Allocator.Freeing = if (host_memory.refusing(session.host)) |memory| switch (peer.classifyInbound(frame)) {
-        .request => if (!started)
-            return .held
-        else if (frees != null and !host_memory.servingFits(memory, peer.limits().max_frame_bytes, frame.bytes.len, frees.?))
-            return error.OutOfMemory
-        else
-            .none,
+        .request => request: {
+            if (started) {
+                const gives = frees orelse break :request .none;
+                if (!host_memory.servesNow(session.host, memory, peer.limits().max_frame_bytes, frame.bytes.len, gives)) return error.OutOfMemory;
+            } else if (!host_memory.underFloor(session) or
+                !host_memory.servesNow(session.host, memory, peer.limits().max_frame_bytes, frame.bytes.len, frees orelse 0))
+            {
+                return .held;
+            }
+            break :request .none;
+        },
         .answer => .none,
         .gives_room_back => memory.beginFreeing(),
     } else .none;
@@ -98,10 +107,12 @@ fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: b
 /// Whether the next frame of the stream was held as new work and the limit
 /// still refuses, so offering it again changes nothing. A feed is then
 /// refused before the frame is read again and before any byte is copied.
+/// A session under its floor is asked again, because its frame is read as
+/// soon as it fits under the hard limit.
 /// A closed session's frames are refused by the ordinary path.
 fn frontStaysHeld(session: *const HostSession) bool {
     return session.room.front_held and host_memory.refusing(session.host) != null and
-        !session.served.port.peer.sessionIsClosed();
+        !session.served.port.peer.sessionIsClosed() and !host_memory.underFloor(session);
 }
 
 /// Forget the verdict on a held frame of an unsealed stream when the tail

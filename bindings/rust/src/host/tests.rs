@@ -518,6 +518,7 @@ fn a_host_keeps_the_memory_limit_it_is_given() {
 	for unkept in [
 		core::time::Duration::from_secs(u64::from(u32::MAX)),
 		core::time::Duration::from_micros(500),
+		core::time::Duration::ZERO,
 	] {
 		assert!(
 			host.set_memory_patience(unkept).is_err(),

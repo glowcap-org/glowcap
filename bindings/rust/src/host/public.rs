@@ -218,7 +218,8 @@ impl Host {
 	/// Host ends the session that holds the most. The default is five
 	/// seconds. A long wait keeps every session and serves calls late. A
 	/// short one ends a session sooner, so the others are served sooner. A
-	/// wait that is not a whole number of milliseconds is refused.
+	/// wait of zero, or one that is not a whole number of milliseconds, is
+	/// refused. A shorter wait applies to input that already waits.
 	pub fn set_memory_patience(&self, patience: core::time::Duration) -> Result<()> {
 		self.shared.guard_handle()?;
 		let whole = patience.subsec_nanos().is_multiple_of(1_000_000);

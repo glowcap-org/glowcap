@@ -255,17 +255,16 @@ pub const Host = struct {
     /// (`HostSession.resumeAtDrain`), and the next action drain that finds
     /// room wakes it (`host/memory.zig`).
     memory_held: bool = false,
-    /// The least room under the hard limit that lets some session's held
-    /// frame be served, when the Host began that frame with room
-    /// (`host/memory.zig`, `heldCanResume`). The largest value when no
-    /// such frame is held.
+    /// The least a refused frame needed under the hard limit, among frames
+    /// read up to that limit (`host/memory.zig`, `servesNow`). The largest
+    /// value when none was refused since held input last woke.
     memory_held_needs: u64 = std.math.maxInt(u64),
     /// A session's input is refused for memory, so `progressMemory` has a
     /// wait to measure (`host/memory.zig`).
     memory_waits: bool = false,
     /// The time, on the embedder's clock, at which the wait `progressMemory`
-    /// is measuring runs out. Null until that clock is read after a refusal.
-    memory_patience_due_ms: ?i64 = null,
+    /// is measuring began. Null until that clock is read after a refusal.
+    memory_wait_since_ms: ?i64 = null,
     /// A session's input stayed refused for memory for as long as the Host
     /// waits (`Options.memory_patience_ms`), so the next action drain ends
     /// the session that holds the most (`host/memory.zig`, `endLargestIfDue`).
@@ -318,6 +317,7 @@ pub const Host = struct {
     pub const setMemoryLimit = host_memory.setMemoryLimit;
     pub const setMemoryLimits = host_memory.setMemoryLimits;
     pub const progressMemory = host_memory.progressMemory;
+    pub const memoryPatienceDueMs = host_memory.patienceDueMs;
     pub const memoryBandFor = host_memory.memoryBandFor;
     pub const sessionHeldBytes = host_memory.sessionHeldBytes;
     pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;

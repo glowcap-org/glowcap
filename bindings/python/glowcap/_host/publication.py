@@ -200,7 +200,8 @@ class _PublicationMixin(HostMixinBase):
 
         The default is five seconds. A long wait keeps every session and
         serves calls late. A short one ends a session sooner, so the others
-        are served sooner.
+        are served sooner. Zero is refused. A shorter wait applies to input
+        that already waits.
         """
         patience = _c_uint("patience_ms", patience_ms, ctypes.c_uint32)
         _check_host(_host.glowcap_host_set_memory_patience(self.raw, patience))

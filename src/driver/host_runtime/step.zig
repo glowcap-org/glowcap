@@ -592,7 +592,7 @@ fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
         }
         if (Internal.pendingOpenRunnable(self)) nearest = @min(nearest orelse now_ms, now_ms);
     }
-    const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, self.core.memory_patience_due_ms, self.resident_retry_due_ms, held_input.nearestMemoryRetry(self) };
+    const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, self.core.memoryPatienceDueMs(), self.resident_retry_due_ms, held_input.nearestMemoryRetry(self) };
     for (clocks) |clock| if (clock) |deadline| {
         nearest = @min(nearest orelse deadline, deadline);
     };

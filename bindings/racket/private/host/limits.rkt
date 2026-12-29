@@ -74,7 +74,8 @@
 ;; Set how long a partner's input may stay refused for memory before the Host
 ;; ends the session that holds the most, in milliseconds. The default is five
 ;; seconds. A long wait keeps every session and serves calls late. A short one
-;; ends a session sooner, so the others are served sooner.
+;; ends a session sooner, so the others are served sooner. Zero is refused. A shorter wait
+;; applies to input that already waits.
 (define (host-set-memory-patience! m patience-ms)
   (unless (and (exact-nonnegative-integer? patience-ms) (<= patience-ms #xffffffff))
     (raise-glowcap 'host-set-memory-patience! ERR-INVALID-ARGUMENT

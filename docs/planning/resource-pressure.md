@@ -226,6 +226,12 @@ enough to reach.
      the take can be tried again. The other settings wait for this.
    - A test runs calls, promises and handoffs under every limit from too
      small to roomy, as the session-opening test does now.
+   - A Host with no memory setting has no limit. The limits inside a Host
+     are byte counts, because the room between them is what one call
+     needs and does not grow with the machine. The one number an operator
+     sets may be a share of the machine's memory. The program that starts
+     the Host reads the machine and turns the share into bytes once, and
+     a report shows use as a share of the limit.
 3. **Give room back at the soft limit.** The record cache drops records. A
    call that has not started waits and is never dropped with an error,
    because OCapN has no error that says a call did not start, a call with
@@ -233,9 +239,12 @@ enough to reach.
    order of the calls behind it. An embedder that prefers a refusal to a
    wait shortens how long the Host waits before it ends a session.
 4. **Pause the largest sessions.** Between the soft and hard limits the Host
-   stops reading from the sessions using the most, above each one's floor.
-   Reading one more frame is always possible, so a Host waiting on an answer
-   from a paused peer still gets it.
+   stops reading new calls from every session that holds more than its
+   floor. A session at or under its floor is still read, up to the hard
+   limit, so a quiet peer is served while another fills the Host. Answers
+   and releases are always read, so a Host waiting on an answer from a
+   paused peer still gets it. The floor is a Zig Host setting, zero by
+   default. What is left is the same setting in C and in each binding.
 5. **End the worst session.** When new work stays refused for as long as
    the Host is set to wait, the Host ends the session that holds the
    most. A test floods one session beside a quiet one and shows the
@@ -296,8 +305,6 @@ and the known limitations.
 1. **Grant limits.** A Loam grant carries numeric limits. If two grants made
    from one limited grant can each spend the whole limit, should a derived
    grant spend its parent's balance instead? This plan does not change that.
-2. **Default sizes.** Should a Host with no memory setting pick a default
-   from the machine, or refuse to start until one is given?
 
 ## Where the code is
 

@@ -259,7 +259,7 @@ Deno.test("a Host keeps the memory limit it is given", async () => {
 	host.setMemoryLimit(null);
 	assert(host.memoryLimit() === null, "the memory limit was not removed");
 	host.setMemoryPatience(250);
-	for (const refused of [-1, 1.5, 2 ** 32]) {
+	for (const refused of [-1, 0, 1.5, 2 ** 32]) {
 		let code: number | null = null;
 		try {
 			host.setMemoryPatience(refused);

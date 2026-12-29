@@ -1,0 +1,51 @@
+#lang racket/base
+;; A session the Host ends because a call stayed refused for memory for as long as the
+;; Host is set to wait. The Host is given the time on the timer that retries a refused
+;; chunk.
+
+(require "../../glowcap.rkt"
+         "../../private/host.rkt"
+         "../../private/errors.rkt"
+         "support.rkt")
+
+(define current-memory-retry-ms (test-hook "action.rkt" 'current-memory-retry-ms))
+(define retry-ms 5)
+(define patience-ms 60)
+
+(define r (open-rig (lambda (exporter) (host-publish exporter "echo" (lambda (_method n) n)))))
+(define server (rig-exporter r))
+(define-values (serving served)
+  (parameterize ([current-memory-retry-ms retry-ms]) (serve-accepted r)))
+(sync-idle!)
+
+;; The least limit the Host accepts leaves no room for a new call.
+(let search ([low (host-memory-allocated server)]
+             [high (+ (host-memory-allocated server) (expt 2 30))])
+  (cond
+    [(< low high)
+     (define middle (quotient (+ low high) 2))
+     (if (with-handlers ([exn:fail:glowcap? (lambda (_) #f)])
+           (host-set-memory-limit! server middle)
+           #t)
+         (search low middle)
+         (search (add1 middle) high))]
+    [else (host-set-memory-limit! server low)]))
+(host-set-memory-patience! server patience-ms)
+
+(define began (current-inexact-monotonic-milliseconds))
+(define asking
+  (thread (lambda () (with-handlers ([exn? void]) (session-fetch (rig-dialed r) "echo")))))
+(expect (sync/timeout 5 serving) "a session whose call stays refused is ended")
+(define waited (- (current-inexact-monotonic-milliseconds) began))
+(define ended (unbox served))
+(expect (>= waited patience-ms)
+        (format "the session ended ~a ms into a ~a ms wait" waited patience-ms))
+(expect (and (exn:fail:glowcap? ended)
+             (exn:fail:glowcap-abort ended)
+             (regexp-match? #rx"OutOfMemory"
+                            (abort-info-error-name (exn:fail:glowcap-abort ended))))
+        (format "the session ends for memory: ~s" ended))
+(expect (sync/timeout 5 asking) "the call of an ended session settles")
+(host-set-memory-limit! server #f)
+(close-rig! r)
+(printf "racket test OK: a session whose call stays refused for memory is ended\n")

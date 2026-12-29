@@ -26,11 +26,16 @@ pub fn glowcap_host_set_memory_limit(host: ?*c.GlowcapHost, limit_bytes: u64) ca
 }
 
 /// Set how long a session's input may stay refused for memory before the
-/// Host ends the session that holds the most, in milliseconds.
+/// Host ends the session that holds the most, in milliseconds. Zero is
+/// refused.
 pub fn glowcap_host_set_memory_patience(host: ?*c.GlowcapHost, patience_ms: u32) callconv(.c) i32 {
     shared.lastErrorClear();
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (instance.readerRefusal(&inst.core)) |code| return code;
+    if (patience_ms == 0) {
+        shared.setLastError("host: memory patience of zero milliseconds refused", .{});
+        return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    }
     inst.core.opts.memory_patience_ms = patience_ms;
     return shared.GLOWCAP_OK;
 }

@@ -533,17 +533,21 @@ int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
    ends the session that holds the most, in milliseconds. The default is
    GLOWCAP_HOST_TRANSPORT_CLOSE_MS. A long wait keeps every session and serves
    calls late. A short one ends a session sooner, so the others are served
-   sooner. It applies from the next wait the Host measures, and only under a
-   memory limit. A Host a driver loop has taken sets it the same way. */
+   sooner. Zero is refused with GLOWCAP_ERR_INVALID_ARGUMENT. A shorter wait
+   applies to input that already waits. It applies only under a memory limit. A
+   Host a driver loop has taken sets it the same way. */
 int32_t glowcap_host_set_memory_patience(GlowcapHost *host, uint32_t patience_ms);
 /* Give the Host the embedder's monotonic time, so it can measure how long input
    has stayed refused for memory. *out_wait_ms receives how long may pass before
    the next call: -1 when nothing waits, and zero when an action drain is due
    now. Call it after each action drain, after a feed or resume the Host refuses for
    memory, and again within the wait it returns, whether or not there is input
-   to feed. A session is ended after its input has
-   waited at least the Host's patience and before twice that. With nothing
-   refused the call reads one flag. A driver loop makes this call for a Host it
+   to feed. The Host ends a session once some session's
+   input has stayed refused at least as long as it is set to wait, and before
+   twice that long when the calls come on time and no ended session awaits its
+   release. A wait ends when a frame of its session is read, when the session
+   ends, or when a wait runs out and the Host has room. With nothing refused the
+   call reads one flag. A driver loop makes this call for a Host it
    has taken, where it returns GLOWCAP_ERR_INVALID_ARGUMENT. */
 int32_t glowcap_host_memory_progress(GlowcapHost *host, int64_t now_ms, int64_t *out_wait_ms);
 /* Read the bytes this Host counts now into *out_allocated and its memory limit
