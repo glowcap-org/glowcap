@@ -199,7 +199,7 @@ impl Host {
 
 	/// Limit the memory this Host allocates, or remove the limit with `None`.
 	/// Near its limit the Host holds each call a partner sends until there is
-	/// room, and still reads releases and answers. A limit too small for the
+	/// room, and still reads the releases and answers ahead of one. A limit too small for the
 	/// room the Host keeps to free memory is refused, and so is one below
 	/// what the Host holds now. When a partner's input stays refused, the
 	/// Host ends the session that holds the most memory.
@@ -229,7 +229,7 @@ impl Host {
 			.ok_or_else(|| {
 				Error::with_detail(
 					sys::ERR_INVALID_ARGUMENT,
-					"memory patience is a whole number of milliseconds that fits u32".to_string(),
+					"the wait for memory is a whole number of milliseconds that fits u32".to_string(),
 				)
 			})?;
 		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null; the wait is an
@@ -239,9 +239,10 @@ impl Host {
 
 	/// Set how many bytes a session may hold and still have its new calls
 	/// read while the Host refuses new work for memory. Such a call is read
-	/// when it and a reply as large as a frame fit under the hard limit, so
-	/// one session that fills the Host does not make a quiet one wait. The
-	/// default of zero gives no session that room.
+	/// when it and a reply as large as a frame fit below the room the Host
+	/// keeps for work that frees memory, so one session that fills the Host
+	/// does not make a quiet one wait. The default of zero gives no session
+	/// that room.
 	pub fn set_memory_session_floor(&self, floor_bytes: u32) -> Result<()> {
 		self.shared.guard_handle()?;
 		// SAFETY: the guard above proved the Host handle is live; the other argument is an

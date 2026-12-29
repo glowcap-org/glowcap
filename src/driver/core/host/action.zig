@@ -194,7 +194,7 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
 /// is due. Querying never drives a turn.
 pub fn hasRunnableWork(self: *const Host) bool {
     if (self.memory_retry_due_ms != null) return false;
-    return self.retry_last_action or self.actions.peek() != null or self.memory_end_due or host_memory.heldCanResume(self) or
+    return self.retry_last_action or self.actions.peek() != null or self.memory_end != .no or host_memory.heldCanResume(self) or
         (!self.resume_pump_refused and host_pump.hasInternalWork(self));
 }
 
@@ -322,7 +322,7 @@ pub fn popAction(self: *Host) ?HostAction {
 pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
     // Held input wakes when the caller's own frees made its room, and again
     // when the pump below did, so the drain that follows finds its flush.
-    host_memory.endLargestIfDue(self);
+    host_memory.endLargestIfDue(self, liveHead(self) == null);
     host_memory.wakeHeld(self);
     defer host_memory.wakeHeld(self);
     // External actions already wake the embedder and must leave before more

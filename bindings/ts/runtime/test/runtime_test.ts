@@ -276,7 +276,7 @@ Deno.test("a Host keeps the memory limit it is given", async () => {
 		} catch (error) {
 			if (GlowcapError.is(error)) code = error.code;
 		}
-		assert(code === INVALID_ARGUMENT, `a memory patience of ${refused} was accepted`);
+		assert(code === INVALID_ARGUMENT, `a wait for memory of ${refused} was accepted`);
 	}
 	await host.close();
 });

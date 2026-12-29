@@ -184,7 +184,8 @@ class _PublicationMixin(HostMixinBase):
         """Limit the memory this Host allocates, or remove the limit with ``None``.
 
         Near its limit the Host holds each call a partner sends until there
-        is room, and still reads releases and answers. A limit too small for
+        is room, and still reads the releases and answers ahead of one. A
+        limit too small for
         the room the Host keeps to free memory is refused, and so is one
         below what the Host holds now. When a partner's input stays refused,
         the Host ends the session that holds the most memory.
@@ -203,16 +204,17 @@ class _PublicationMixin(HostMixinBase):
         are served sooner. Zero is refused. A change applies to input that
         already waits.
         """
-        patience = _c_uint("patience_ms", patience_ms, ctypes.c_uint32)
+        patience = _c_uint("patience_ms", patience_ms, ctypes.c_uint32, minimum=1)
         _check_host(_host.glowcap_host_set_memory_patience(self.raw, patience))
 
     def set_memory_session_floor(self, floor_bytes: int) -> None:
         """Set how many bytes a session may hold and still have its new calls
         read while the Host refuses new work for memory.
 
-        Such a call is read when it and a reply as large as a frame fit under
-        the hard limit, so one session that fills the Host does not make a
-        quiet one wait. The default of zero gives no session that room.
+        Such a call is read when it and a reply as large as a frame fit below
+        the room the Host keeps for work that frees memory, so one session
+        that fills the Host does not make a quiet one wait. The default of
+        zero gives no session that room.
         """
         floor = _c_uint("floor_bytes", floor_bytes, ctypes.c_uint32)
         _check_host(_host.glowcap_host_set_memory_session_floor(self.raw, floor))

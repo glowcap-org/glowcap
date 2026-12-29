@@ -133,6 +133,7 @@ def main() -> int:
     print("python test OK: a dropped promise abandons its local completion row")
     asyncio.run(transport_ends.run())
     asyncio.run(memory_wait.run())
+    asyncio.run(memory_wait.run_floor())
     asyncio.run(refused_releases.run())
     asyncio.run(failures._host_owns_async_behavior_settlement_failure())
     print("python test OK: Host shutdown owns async behavior settlement failure")

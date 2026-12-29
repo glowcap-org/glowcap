@@ -37,6 +37,7 @@
          "scenarios/failed-reads.rkt"
          "scenarios/memory-shortage.rkt"
          "scenarios/memory-wait.rkt"
+         "scenarios/memory-floor.rkt"
          "scenarios/reported-ends.rkt"
          "scenarios/session-ends.rkt"
          "scenarios/failure-owners.rkt"

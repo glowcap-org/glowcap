@@ -91,7 +91,7 @@ A review or an external requirement can still block a small change.
 10. **Stay within memory and storage.** A Host takes one memory limit, and
     a store keeps part of its size so it can still delete, revoke and
     collect when it is full. What is left is giving room back at the soft
-    limit, pausing the largest sessions, collection that runs without being
+    limit, collection that runs without being
     asked, windows for records that grow without end, and a run on a small
     machine. See the [pressure plan](planning/resource-pressure.md).
 

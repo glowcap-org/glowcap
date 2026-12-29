@@ -12,6 +12,47 @@ from held_channel import accept, dial, held_pair, retire, turns
 from .transport_ends import raised
 
 
+def _least_limit(server: Host) -> int:
+    """Give the server the least memory limit it accepts, and return it."""
+    low = server.memory_allocated()
+    high = low + (1 << 30)
+    while low < high:
+        middle = (low + high) // 2
+        try:
+            server.set_memory_limit(middle)
+            high = middle
+        except GlowcapError:
+            low = middle + 1
+    server.set_memory_limit(low)
+    return low
+
+
+async def run_floor() -> None:
+    """A floor set while a call waits lets the Host read that call, with the
+    limit still refusing new work."""
+    server, client = Host(), Host()
+    server.publish("echo", lambda _verb, args: args[0])
+    ends = held_pair()
+    accepted, dialed = await asyncio.gather(accept(server, ends[0]), dial(client, ends[1]))
+    pending: list[asyncio.Future] = [accepted.serve(), dialed.serve()]
+    try:
+        await turns()
+        # The least limit is all room for work that frees memory. A limit
+        # larger by what the server holds refuses new work from exactly that
+        # much, and has room under it for one call.
+        held = server.memory_allocated()
+        server.set_memory_limit(_least_limit(server) + held - 1)
+        with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5):
+            asking = asyncio.ensure_future(dialed.fetch("echo"))
+            done, _ = await asyncio.wait({asking}, timeout=0.1)
+            assert not done, "a Host that refuses new work served a call"
+            server.set_memory_session_floor(0xFFFF_FFFF)
+            await asyncio.wait_for(asking, 2)
+    finally:
+        await retire((server, client), ends, pending)
+    print("python test OK: a floor set while a call waits lets the Host read it")
+
+
 async def run() -> None:
     """Under a limit with no room left a call is held, and the Host ends its
     session when the wait it was given runs out."""
@@ -22,16 +63,7 @@ async def run() -> None:
     pending: list[asyncio.Future] = [accepted.serve(), dialed.serve()]
     try:
         await turns()
-        low = server.memory_allocated()
-        high = low + (1 << 30)
-        while low < high:
-            middle = (low + high) // 2
-            try:
-                server.set_memory_limit(middle)
-                high = middle
-            except GlowcapError:
-                low = middle + 1
-        server.set_memory_limit(low)
+        _least_limit(server)
         server.set_memory_patience(20)
         began = asyncio.get_running_loop().time()
         with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5):

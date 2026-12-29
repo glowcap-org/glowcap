@@ -34,6 +34,17 @@ This plan gives glowcap two guarantees.
   and bytes fed behind it are refused before they are copied. An answer to a call the Host made is
   started work, so it is read up to the hard limit. Work that would pass
   the hard limit fails.
+- A session can be given a floor, zero unless set. A session that keeps no
+  more than its floor for its partner still has its new calls read while
+  the Host refuses new work, when the call and a reply as large as a frame
+  fit under the hard limit. Input it has waiting does not count.
+- Input the Host holds itself is offered again when the limit stops
+  refusing, and every quarter second while it refuses. A held call that
+  may be read under the hard limit is read at the first offer it fits, so
+  under pressure it is served later and is not lost.
+- Bytes behind a frame have their room kept before the frame is read. A
+  Host that cannot keep them reads nothing, and its caller feeds the chunk
+  again.
 - A frame that arrives in pieces is gathered up to the hard limit and sorted
   once it is whole, because only a whole frame says whether it is an answer.
   A frame a session is gathering alone is started work when whole if the
@@ -59,8 +70,10 @@ This plan gives glowcap two guarantees.
     set to wait makes the Host end the session that holds the most. The
     wait is a setting in milliseconds, five seconds unless changed, and it
     is measured on the embedder's clock, so offering a refused frame again
-    sooner changes nothing. A session is ended after at least the wait and
-    before twice it. No other session is ended until the ended one is
+    sooner changes nothing. Input refused while a wait is measured joins
+    the next one, so it may wait up to twice as long. The Host offers the
+    input it holds once more before it ends a session, and ends none if
+    that input is read. No other session is ended until the ended one is
     released, nor while a session that ended another way holds the most
     and is not yet released.
   - The wait is the trade an embedder chooses. A long one keeps every
@@ -73,6 +86,9 @@ This plan gives glowcap two guarantees.
     tables and queues. Rows the Host keeps for several sessions, such as a
     promise two sessions follow, count for none of them, and neither does
     a reply to the Host's own call that the application still holds.
+  - Work a handler allocates past the room a frame and its reply get fails
+    at the hard limit and ends its own session, so an embedder sizes the
+    room for its handlers.
   - Nothing checks that the session ended holds enough to matter. When the
     Host's own tables, the application or many small sessions hold the
     memory, the largest session is still the one ended.
@@ -191,9 +207,10 @@ applies to memory and to storage.
 
 For memory, the work that is paused is reading from the sessions that use the
 most. A session is an ordered stream, so a peer that is not read from is
-slowed by its own transport with no change to the protocol. Each session
-keeps a small floor, so a quiet peer always has room. A session that stays
-over at the hard limit is ended, and only that session.
+slowed by its own transport with no change to the protocol. A session can
+be given a floor, so a quiet peer still has room. When new work stays
+refused for as long as the Host is set to wait, the session that holds the
+most is ended, and only that session.
 
 Every limit is a setting, so a test can make it small and reach it in
 seconds.
@@ -221,8 +238,8 @@ enough to reach.
    C and in each binding. What is left is one path that must not lose a
    session to the limit, and a test of the whole protocol under it.
    - Taking a sealed session's output allocates after the frame has left
-     its queue, so a refusal there ends the session. It allocates first, so
-     the take can be tried again. The other settings wait for this.
+     its queue, so a refusal there ends the session. Not built: allocating
+     first, so the take can be tried again.
    - A test runs calls, promises and handoffs under every limit from too
      small to roomy, as the session-opening test does now.
    - A Host with no memory setting has no limit. The limits inside a Host
@@ -231,26 +248,13 @@ enough to reach.
      an operator sets given as a share of the machine's memory, which the
      program that starts the Host turns into bytes once, and a report of
      use as a share of the limit.
-3. **Give room back at the soft limit.** The record cache drops records. A
+3. **Give room back at the soft limit.** Not built: the record cache
+   dropping records. A
    call that has not started waits and is never dropped with an error,
    because OCapN has no error that says a call did not start, a call with
    no answer has nowhere to carry one, and dropping one call breaks the
    order of the calls behind it. An embedder that prefers a refusal to a
    wait shortens how long the Host waits before it ends a session.
-4. **Pause the largest sessions.** Between the soft and hard limits the Host
-   stops reading new calls from every session that holds more than its
-   floor. A session at or under its floor is still read, up to the hard
-   limit, so a quiet peer is served while another fills the Host. An
-   answer or a release is read unless it is behind a held call of the
-   same session, where it waits with that call. The floor is a Host setting in Zig, in C and
-   in each binding, zero by default.
-5. **End the worst session.** When new work stays refused for as long as
-   the Host is set to wait, the Host ends the session that holds the
-   most. A test floods one session beside a quiet one and shows the
-   flooded one ends and the quiet one is served. Work a handler allocates
-   past the room a frame and its reply get still fails at the hard limit
-   and ends its own session, so an embedder sizes the room for its
-   handlers.
 
 ### Storage
 
@@ -289,12 +293,12 @@ enough to reach.
 
 The plan runs in two lanes.
 
-- **Memory lane.** Steps 2 to 5. It owns the Host, the session layer and the
+- **Memory lane.** Steps 2 and 3. It owns the Host, the session layer and the
   call budget.
 - **Storage lane.** Steps 7 to 9. It owns the store, collection and the
   Rooms records that declare windows.
 
-Step 10 follows steps 5 and 9 and belongs to
+Step 10 follows steps 3 and 9 and belongs to
 whichever lane finishes last. Each lane edits this plan only to delete its
 finished steps, and the lane that lands step 10 updates the shipped inventory
 and the known limitations.

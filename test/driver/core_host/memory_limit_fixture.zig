@@ -1,4 +1,5 @@
 //! The limits the Host memory limit tests share, sized for the harness frame cap.
+const std = @import("std");
 const glowcap = @import("glowcap");
 const harness = @import("harness.zig");
 const Host = glowcap.driver.core.Host;
@@ -15,6 +16,17 @@ pub fn refusingFrom(soft: u64) glowcap.foundation.pressure.Allocator.Limits {
 
 /// Drain `host`, resuming `session`'s held input at each flush as an
 /// embedder that owns the drive does.
+/// Pass the time between two offers of input `host` holds, as an embedder's
+/// clock does, starting at `now_ms`. The offer is then due.
+pub fn offerDue(host: *Host, now_ms: i64) !void {
+    const retry_ms: i64 = glowcap.driver.core.memory_retry_ms;
+    try std.testing.expect(!host.hasRunnableWork());
+    try std.testing.expectEqual(retry_ms, host.progressMemory(now_ms));
+    try std.testing.expect(!host.hasRunnableWork());
+    try std.testing.expectEqual(0, host.progressMemory(now_ms + retry_ms));
+    try std.testing.expect(host.hasRunnableWork());
+}
+
 pub fn drainResuming(host: *Host, session: anytype) !void {
     var drains: usize = 0;
     while (try host.nextAction()) |action| : (drains += 1) {

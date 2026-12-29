@@ -74,7 +74,8 @@ export abstract class HostLimits extends HostLifecycle {
 
 	/** Limit the memory this Host allocates to `limitBytes`, or remove the
 	 * limit with `null`. Near its limit the Host holds each call a partner
-	 * sends until there is room, and still reads releases and answers. A limit
+	 * sends until there is room, and still reads the releases and answers ahead
+	 * of one. A limit
 	 * too small for the room the Host keeps to free memory is refused, and so
 	 * is one below what the Host holds now. When a partner's input stays
 	 * refused, the Host ends the session that holds the most memory. */
@@ -93,10 +94,10 @@ export abstract class HostLimits extends HostLifecycle {
 	 * A short one ends a session sooner, so the others are served sooner.
 	 * Zero is refused. A change applies to input that already waits. */
 	setMemoryPatience(patienceMs: number): void {
-		if (!Number.isInteger(patienceMs) || patienceMs < 0 || patienceMs > 0xffff_ffff) {
+		if (!Number.isInteger(patienceMs) || patienceMs <= 0 || patienceMs > 0xffff_ffff) {
 			throw new GlowcapError(
 				INVALID_ARGUMENT,
-				"a memory patience is a whole number of milliseconds that fits 32 bits",
+				"the wait for memory is a positive whole number of milliseconds that fits 32 bits",
 			);
 		}
 		checkHost(hostS.glowcap_host_set_memory_patience(this._raw, patienceMs));
@@ -104,9 +105,9 @@ export abstract class HostLimits extends HostLifecycle {
 
 	/** Set how many bytes a session may hold and still have its new calls read
 	 * while the Host refuses new work for memory. Such a call is read when it
-	 * and a reply as large as a frame fit under the hard limit, so one session
-	 * that fills the Host does not make a quiet one wait. The default of zero
-	 * gives no session that room. */
+	 * and a reply as large as a frame fit below the room the Host keeps for
+	 * work that frees memory, so one session that fills the Host does not make
+	 * a quiet one wait. The default of zero gives no session that room. */
 	setMemorySessionFloor(floorBytes: number): void {
 		if (!Number.isInteger(floorBytes) || floorBytes < 0 || floorBytes > 0xffff_ffff) {
 			throw new GlowcapError(

@@ -15,7 +15,7 @@
          host-memory-allocated host-memory-limit)
 
 ;; Selective limits copied into peers minted after this call. Zero leaves a
-;; field unchanged; durable sent answers stay separate from transient flow,
+;; field unchanged. Durable sent answers stay separate from transient flow,
 ;; and max-sessions is the Host-wide cap on live sessions.
 (define (host-set-session-limits! m
                                   #:max-frame-bytes [max-frame-bytes 0]
@@ -57,7 +57,7 @@
 
 ;; Limit the memory the Host allocates to `limit` bytes, or remove the limit
 ;; with #f. Near its limit the Host holds each call a partner sends until
-;; there is room, and still reads releases and answers. A limit too small for
+;; there is room, and still reads the releases and answers ahead of one. A limit too small for
 ;; the room the Host keeps to free memory is refused, and so is one below
 ;; what the Host holds now. When a partner's input stays refused, the Host
 ;; ends the session that holds the most memory.
@@ -77,17 +77,18 @@
 ;; ends a session sooner, so the others are served sooner. Zero is refused. A change
 ;; applies to input that already waits.
 (define (host-set-memory-patience! m patience-ms)
-  (unless (and (exact-nonnegative-integer? patience-ms) (<= patience-ms #xffffffff))
+  (unless (and (exact-positive-integer? patience-ms) (<= patience-ms #xffffffff))
     (raise-glowcap 'host-set-memory-patience! ERR-INVALID-ARGUMENT
-                   "a memory patience is a uint32 count of milliseconds"))
+                   "the wait for memory is a positive uint32 count of milliseconds"))
   (call-with-host m
     (lambda ()
       (check/host (glowcap_host_set_memory_patience (host-ptr m) patience-ms)))))
 
 ;; Set how many bytes a session may hold and still have its new calls read while the Host
 ;; refuses new work for memory. Such a call is read when it and a reply as large as a
-;; frame fit under the hard limit, so one session that fills the Host does not make a
-;; quiet one wait. The default of zero gives no session that room.
+;; frame fit below the room the Host keeps for work that frees memory, so one session
+;; that fills the Host does not make a quiet one wait. The default of zero gives no
+;; session that room.
 (define (host-set-memory-session-floor! m floor-bytes)
   (unless (and (exact-nonnegative-integer? floor-bytes) (<= floor-bytes #xffffffff))
     (raise-glowcap 'host-set-memory-session-floor! ERR-INVALID-ARGUMENT

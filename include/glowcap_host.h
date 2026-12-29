@@ -510,10 +510,14 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    A Host near its limit holds each frame that starts work for a partner. The
    feed returns GLOWCAP_ERR_INTERNAL with no last-abort and takes nothing: wait
    GLOWCAP_HOST_MEMORY_RETRY_MS and feed the same bytes again. A partner's
-   releases, its abort, and answers to calls this Host made are still read. Work
-   that would pass the limit fails as it does when the allocator has no memory.
-   Input the Host holds itself waits, and the first action drain after there is
-   room hands out its FLUSH again.
+   releases, its abort, and answers to calls this Host made are still read. A
+   session's frames keep their order, so one behind a held call waits with it.
+   Work that would pass the limit fails as it does when the allocator has no
+   memory.
+
+   Input the Host holds itself waits. An action drain hands out its FLUSH again
+   once there is room, and each GLOWCAP_HOST_MEMORY_RETRY_MS on the clock
+   glowcap_host_memory_progress is given while there is not.
 
    When a session's input stays refused this way for as long as the Host waits
    (glowcap_host_set_memory_patience), with none of its frames read, the next
@@ -535,20 +539,22 @@ int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
    calls late. A short one ends a session sooner, so the others are served
    sooner. Zero is refused with GLOWCAP_ERR_INVALID_ARGUMENT.
 
-   A change applies to input that already waits, so call
+   A change applies to input that already waits, so a byte-fed embedder calls
    glowcap_host_memory_progress after making one. It applies only under a memory
    limit. A Host a driver loop has taken sets it the same way. */
 int32_t glowcap_host_set_memory_patience(GlowcapHost *host, uint32_t patience_ms);
 /* Set how many bytes a session may hold and still have its new calls read while
    the Host refuses new work for memory. Such a call is read when it and a reply
-   as large as a frame fit under the hard limit, so one session that fills the
-   Host does not make a quiet one wait. The default of zero gives no session that
-   room. Input the Host holds is offered again at the next action drain. It
+   as large as a frame fit below the room the Host keeps for work that frees
+   memory, so one session that fills the Host does not make a quiet one wait.
+   Input a session has waiting does not count as held. The default of zero gives
+   no session that room. Input the Host holds is offered again at the next action
+   drain. It
    applies only under a memory limit. A Host a driver loop has taken sets it the
    same way. */
 int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_bytes);
 /* Give the Host the embedder's monotonic time, so it can measure how long input
-   has stayed refused for memory. *out_wait_ms receives how long may pass before
+   has stayed refused for memory and when to offer again the input it holds. *out_wait_ms receives how long may pass before
    the next call: -1 when nothing waits, and zero when an action drain is due
    now. Call it after each action drain, after a feed or resume the Host refuses for
    memory, and again within the wait it returns, whether or not there is input
@@ -560,7 +566,9 @@ int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_
    session is read, when the session ends, or when a wait runs out and the Host
    has room. Every wait starts over when the Host ends a session.
 
-   With nothing refused the call reads one flag. A driver loop makes this call for a Host it
+   Before it ends a session the Host offers the input it holds once more, and
+   ends none if that input is read. With nothing refused the call reads two
+   flags. A driver loop makes this call for a Host it
    has taken, where it returns GLOWCAP_ERR_INVALID_ARGUMENT. */
 int32_t glowcap_host_memory_progress(GlowcapHost *host, int64_t now_ms, int64_t *out_wait_ms);
 /* Read the bytes this Host counts now into *out_allocated and its memory limit

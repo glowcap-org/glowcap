@@ -253,12 +253,13 @@ pub const Host = struct {
     memory_retry_due_ms: ?i64 = null,
     /// A session's held input was refused for memory
     /// (`HostSession.resumeAtDrain`), and the next action drain that finds
-    /// it can be read wakes it (`host/memory.zig`, `heldCanResume`).
+    /// it due wakes it (`host/memory.zig`, `heldCanResume`).
     memory_held: bool = false,
-    /// The least a refused frame needed under the hard limit, among frames
-    /// read up to that limit (`host/memory.zig`, `servesNow`). The largest
-    /// value when none was refused since held input last woke.
-    memory_held_needs: u64 = std.math.maxInt(u64),
+    /// The time, on the embedder's clock, at which held input is next
+    /// offered while the limit refuses (`host/memory.zig`, `heldCanResume`).
+    /// The largest value while no offer is timed, and the least when one
+    /// is due at the next action drain.
+    memory_offer_ms: i64 = std.math.maxInt(i64),
     /// A session's input is refused for memory, so `progressMemory` has a
     /// wait to measure (`host/memory.zig`).
     memory_waits: bool = false,
@@ -268,7 +269,9 @@ pub const Host = struct {
     /// A session's input stayed refused for memory for as long as the Host
     /// waits (`Options.memory_patience_ms`), so the next action drain ends
     /// the session that holds the most (`host/memory.zig`, `endLargestIfDue`).
-    memory_end_due: bool = false,
+    /// That drain offers input the Host holds once more first, and the
+    /// drain after it ends the session.
+    memory_end: enum(u8) { no, due, offered } = .no,
     /// The session ended to give memory back, until its release returns
     /// what it held (`sessions.freeSessionShell`).
     memory_ended: ?*const HostSession = null,
@@ -318,7 +321,7 @@ pub const Host = struct {
     pub const setMemoryLimits = host_memory.setMemoryLimits;
     pub const setMemorySessionFloor = host_memory.setSessionFloor;
     pub const progressMemory = host_memory.progressMemory;
-    pub const memoryPatienceDueMs = host_memory.patienceDueMs;
+    pub const memoryDueMs = host_memory.dueMs;
     pub const memoryBandFor = host_memory.memoryBandFor;
     pub const sessionHeldBytes = host_memory.sessionHeldBytes;
     pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;

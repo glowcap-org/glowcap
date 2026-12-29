@@ -109,12 +109,16 @@ test "a C Host at its memory limit holds a call on its feed and runs it once the
     try heldCall(.room_returns);
 }
 
+test "a C Host at its memory limit reads a call from a session under the floor it was given" {
+    try heldCall(.floor_given);
+}
+
 test "a C Host ends a session whose input stays refused for as long as it was told to wait" {
     try heldCall(.wait_runs_out);
 }
 
 /// Hold one call at a server's memory limit, then follow one way it ends.
-fn heldCall(ending: enum { room_returns, wait_runs_out }) !void {
+fn heldCall(ending: enum { room_returns, floor_given, wait_runs_out }) !void {
     const client = try harness.newHost(0xb2);
     defer _ = cd.glowcap_host_release(client);
     const server = try harness.newHost(0xb3);
@@ -141,8 +145,12 @@ fn heldCall(ending: enum { room_returns, wait_runs_out }) !void {
     const borrowed: c.GlowcapFrame = .{ .bytes = call.bytes, .len = call.len, .shape = call.shape };
 
     // At its limit the server takes nothing of the call, as often as it is fed.
-    _ = try tightestLimit(server);
+    const tightest = try tightestLimit(server);
     const held = (try memoryOf(server)).allocated;
+    // The least limit is all room for work that frees memory. A limit larger
+    // by what the server holds refuses new work from exactly that much, and
+    // has room under it for one call.
+    if (ending == .floor_given) try harness.expectOk(cd.glowcap_host_set_memory_limit(server, tightest + held - 1));
     for (0..3) |_| {
         try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, cd.glowcap_host_session_feed(pair.b, &borrowed));
         var abort: c.GlowcapLastAbort = undefined;
@@ -150,12 +158,12 @@ fn heldCall(ending: enum { room_returns, wait_runs_out }) !void {
         try std.testing.expectEqual(held, (try memoryOf(server)).allocated);
     }
     try std.testing.expectEqual(@as(usize, 0), counter.ran);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_set_memory_session_floor(null, 1));
 
     if (ending == .wait_runs_out) {
         // The server measures the wait on the clock it is given, from the
         // first reading after the refusal, and says when to call again.
         try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_set_memory_patience(server, 0));
-        try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_set_memory_session_floor(null, 1));
         try harness.expectOk(cd.glowcap_host_set_memory_patience(server, 100));
         var wait_ms: i64 = undefined;
         try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_000, &wait_ms));
@@ -174,6 +182,19 @@ fn heldCall(ending: enum { room_returns, wait_runs_out }) !void {
         try std.testing.expectEqual(@as(usize, 0), counter.ran);
         try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_200, &wait_ms));
         try std.testing.expectEqual(@as(i64, -1), wait_ms);
+        return;
+    }
+
+    if (ending == .floor_given) {
+        // Its session holds less than the floor, so the same bytes are read
+        // with the limit still in place.
+        try harness.expectOk(cd.glowcap_host_set_memory_session_floor(server, std.math.maxInt(u32)));
+        try harness.expectOk(cd.glowcap_host_session_feed(pair.b, &borrowed));
+        try harness.pump(&hosts, &.{pair}, &dials, &watches);
+        try std.testing.expectEqual(@as(usize, 1), counter.ran);
+        // With the floor taken away a second call is held again.
+        try harness.expectOk(cd.glowcap_host_set_memory_session_floor(server, 0));
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, cd.glowcap_host_session_feed(pair.b, &borrowed));
         return;
     }
 

@@ -1,9 +1,9 @@
 //! The memory limit a C Host allocates under.
 //!
 //! Every C Host counts what its core allocates, so one call sets a limit on a
-//! live Host and one call reads what it holds. Two more set how long
-//! refused input waits before a session is ended and pass the Host the
-//! clock it measures that wait on. A Host with no limit set
+//! live Host and one call reads what it holds. Three more set how long
+//! refused input waits before a session is ended, set the floor each session
+//! keeps, and pass the Host the clock it measures that wait on. A Host with no limit set
 //! only counts (`pressure.Allocator.counting`). The Host's C-side arenas and what a
 //! call takes from its caller are outside the count.
 //!
@@ -33,7 +33,7 @@ pub fn glowcap_host_set_memory_patience(host: ?*c.GlowcapHost, patience_ms: u32)
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (instance.readerRefusal(&inst.core)) |code| return code;
     if (patience_ms == 0) {
-        shared.setLastError("host: memory patience of zero milliseconds refused", .{});
+        shared.setLastError("host: a wait for memory of zero milliseconds is refused", .{});
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     }
     inst.core.opts.memory_patience_ms = patience_ms;

@@ -20,7 +20,6 @@ const served_mod = @import("../served.zig");
 const vocab = @import("../vocab.zig");
 const publish = @import("../publish.zig");
 const host_pump = @import("pump.zig");
-const host_memory = @import("memory.zig");
 const promise_projection = @import("../capability_promise/projection.zig");
 const held_input = @import("session/held_input.zig");
 
@@ -122,7 +121,7 @@ pub const HostSession = struct {
         /// stops refusing or the session is under its floor.
         front_held: bool = false,
         /// Input the Host holds was refused for memory, and the wake hands
-        /// out this session's flush once it can be read
+        /// out this session's flush when it is offered again
         /// (`host/memory.zig`, `heldCanResume`).
         awaits_room: bool = false,
         /// Whether memory has refused this session's input since one of
@@ -258,12 +257,7 @@ pub const HostSession = struct {
             self.traceOutboundFrame(&frame);
             return frame;
         };
-        if (try channel.takeWire(self.host.allocator)) |wire| {
-            // A record leaves no CapTP frame's room, and still lowers what
-            // the session holds.
-            host_memory.noteTaken(self);
-            return wire;
-        }
+        if (try channel.takeWire(self.host.allocator)) |wire| return wire;
         if (!channel.isOpen()) return null;
         var frame = self.takeEncoded() orelse return null;
         self.wakePressured();
@@ -291,7 +285,6 @@ pub const HostSession = struct {
     /// `.flush` again. A drain reports no relief of its own
     /// (`Peer.latchOutboundRelief`), so this is its wake.
     fn wakePressured(self: *HostSession) void {
-        host_memory.noteTaken(self);
         const peer = self.served.port.peer;
         if (peer.outboundSaturated()) return;
         if (self.pressureCleared() or peer.hasEvent())

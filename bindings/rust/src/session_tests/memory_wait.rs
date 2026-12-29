@@ -81,3 +81,35 @@ async fn a_wait_that_runs_out_under_failing_drains_ends_the_session_at_the_first
 		})
 		.await;
 }
+
+/// A floor lets a session's call be read while the Host still refuses new
+/// work, and setting one offers a call that already waits.
+#[tokio::test(start_paused = true)]
+async fn a_floor_set_while_a_call_waits_lets_the_host_read_it() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected_without_room().await;
+			// The least limit is all room for work that frees memory. A limit
+			// larger by what the server holds refuses new work from exactly
+			// that much, and has room under it for one call.
+			let held = server.memory_allocated().unwrap();
+			let tightest = server.memory_limit().unwrap().unwrap().get();
+			server
+				.set_memory_limit(core::num::NonZeroU64::new(tightest + held - 1))
+				.unwrap();
+			let mut asking = Box::pin(ending.dialed.fetch(LAST));
+			tokio::time::timeout(RETRY * 4, &mut asking)
+				.await
+				.expect_err("a Host that refuses new work served a call");
+			server.set_memory_session_floor(u32::MAX).unwrap();
+			let asked = tokio::time::timeout(RETRY * 4, &mut asking)
+				.await
+				.expect("a call from a session under its floor still waits");
+			assert!(asked.is_ok(), "the call of a session under its floor failed");
+			assert!(ending.accepted.is_open(), "a session under its floor ended");
+			drop(asking);
+			server.close(PendingWork::Cancel).await.unwrap();
+			client.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
