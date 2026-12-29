@@ -1,0 +1,82 @@
+---
+type: static
+description: The two numbers that keep a glowcap program inside its memory and its disk, and what each refusal means.
+audience: human
+sources:
+  - resource: /src/driver/core/host/memory.zig
+  - resource: /src/net/machine_memory.zig
+  - resource: /src/loam/core/size.zig
+  - resource: /src/loam/core/schedule.zig
+  - resource: /examples/zig/08_two_limits.zig
+---
+
+# Running inside a memory and a disk limit
+
+A program gives glowcap two numbers: how much memory its Host may hold, and
+how large each store may grow. With both set, a Host never allocates past its
+number and a full store still reads, deletes, revokes and collects.
+[Chapter 08](../examples/zig/08_two_limits.zig) sets the two numbers and
+writes nothing else about pressure.
+
+## The memory number
+
+Set it once, when the Host starts. It is a byte count, and
+`machineMemoryShare` turns a share of the machine into bytes. On Linux the
+share is of the container's limit when that is smaller than the machine.
+
+| Language | Set the limit | A share of the machine |
+| --- | --- | --- |
+| Zig | `Host.setMemoryLimit` | `driver.machineMemoryShare` |
+| C | `glowcap_host_set_memory_limit` | `glowcap_host_machine_memory_share` |
+| Rust | `Host::set_memory_limit` | `machine_memory_share` |
+| Python | `Host.set_memory_limit` | `machine_memory_share` |
+| TypeScript | `Host.setMemoryLimit` | `machineMemoryShare` |
+| Racket | `host-set-memory-limit!` | `machine-memory-share` |
+
+The number covers what the Host and its sessions allocate. A store's record
+cache has its own fixed size, and your own allocations are yours, so choose a
+share that leaves room for both.
+
+Near its limit a Host stops reading calls that start new work. The sender's
+bytes wait in the transport, so a busy partner slows down and nothing it sent
+is lost or reordered. Releases, answers and aborts are still read, because
+they give memory back.
+
+| What happens | What the program sees | What to do |
+| --- | --- | --- |
+| A call waits for memory | Nothing. The call is served late. | Nothing. |
+| A new session is refused | The open fails for memory and may be tried again. | Try again later. |
+| A session is ended | It closes with an `OutOfMemory` abort, and the others carry on. | Reconnect. |
+
+A session is ended only when input has waited as long as the Host's memory
+patience, and the one ended is the one holding the most memory. Two settings
+change the tradeoff:
+
+- **Memory patience** is how long input may wait before a session is ended.
+  A long patience keeps every session and serves calls late. A short one
+  ends a session sooner, so the rest are served sooner.
+- **The session floor** is how many bytes a session may hold and still have
+  its new calls read while the Host refuses new work. It keeps a quiet
+  session served while a busy one fills the Host.
+
+`Host.memoryStanding` and its form in each binding report whether the Host
+refuses new work, how many sessions wait, and how many sessions it has
+refused and ended. glowcap logs none of this.
+
+## The store number
+
+Give the engine its size when you open the store, as `capacity_bytes` in Zig.
+The engine holds room back inside that size, so the store refuses a write
+that adds data before it is full, and the room left is what deletes, revokes
+and collection run in.
+
+| What happens | What the program sees | What to do |
+| --- | --- | --- |
+| A write that adds data is refused | `error.StorageCapacity` in Zig, `GLOWCAP_LOAM_ERR_FULL` in C. The store is unchanged. | Delete records, or wait for collection and write again. |
+| A delete or a revoke on a full store | It commits. | Nothing. |
+
+A store collects on its own when its engine reports it near full, and again
+when a write is refused. The storage worker the program already drives runs
+the steps. `Store.size` in Zig, `glowcap_loam_store_size` in C and
+`Store::size` in Rust report the bytes used, the size from which adds are
+refused, and the number of writes refused.

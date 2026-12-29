@@ -43,6 +43,7 @@ encrypted peer-to-peer QUIC.
 | [05: call a remote method](zig/05_call_a_remote_method.zig) | Drive the raw engine one step at a time: exports, imports, delivery, and how promises resolve. |
 | [06: pipeline and attenuate](zig/06_pipeline_and_attenuate.zig) | Send dependent calls before the first answer arrives, then restrict the returned capability to selected methods. |
 | [07: durable card](zig/07_durable_card.zig) | Keep an actor that sleeps between messages in a [Loam](../docs/loam.md) SQLite store, restart everything, and find its state still there. |
+| [08: two limits](zig/08_two_limits.zig) | Give a Host one memory number and a store one size, fill the store, and watch it refuse a write, collect on its own and take the write. The [limits guide](../docs/limits.md) explains each setting. |
 
 The source of each chapter begins with a longer explanation of the scenario.
 Copy chapter 01 to start an application. Read chapter 05 if your program runs
