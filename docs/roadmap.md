@@ -90,11 +90,10 @@ A review or an external requirement can still block a small change.
     ([plan to plan](planning/plan-to-plan.md)).
 10. **Stay within memory and storage.** A Host takes one memory limit, and
     a store keeps part of its size so it can still delete, revoke and
-    collect when it is full. For memory, what is left is a test of the whole
-    protocol under every limit, taking a sealed session's output without
-    losing it to the limit, and Rooms setting a limit. For storage it is
-    collection that starts before a write is refused. A run on a small
-    machine measures what each of those needs. See the [pressure plan](planning/resource-pressure.md).
+    collect when it is full. What is left is for an application to get both
+    by giving two numbers: one limit over all the memory glowcap takes, a
+    store that collects on its own and says why it refused a write,
+    records that keep a window, and a report of where each limit stands. See the [pressure plan](planning/resource-pressure.md).
 
 ### Product and interface changes
 
