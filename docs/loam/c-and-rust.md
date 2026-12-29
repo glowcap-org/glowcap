@@ -96,8 +96,9 @@ never `WOULD_BLOCK`.
      in `Limits`.
    - The `Lmdb` value takes `map_bytes` instead, the largest size its file may
      reach.
-   - A write that adds is refused from about three quarters of the capacity and
-     changes nothing, because the rest is kept for the work that frees room
+   - A write that adds is refused with `GLOWCAP_LOAM_ERR_FULL` from about
+     three quarters of the capacity and changes nothing, because the rest is
+     kept for the work that frees room
      ([When a store fills](store.md#when-a-store-fills)). Close and reopen with
      a larger size to make room.
    - Creating refuses an existing store, and opening refuses a missing or

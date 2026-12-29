@@ -367,9 +367,14 @@ pub const GLOWCAP_LOAM_ERR_APPLICATION: i32 = -44;
 /// Stored bytes failed their checks: the store's metadata or a record read
 /// back damaged. Retrying cannot repair it.
 pub const GLOWCAP_LOAM_ERR_CORRUPT: i32 = -45;
+/// The store has no room for this write, and nothing was written. The store
+/// still reads, deletes, revokes and collects, so delete records or let a
+/// collection finish and write again. A store that grows takes the write
+/// once it is larger.
+pub const GLOWCAP_LOAM_ERR_FULL: i32 = -46;
 /// Every Loam-specific return code, which the header and binding generators
 /// both emit.
-pub const error_code_names = [_][]const u8{ "GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED", "GLOWCAP_LOAM_ERR_STALE_COMPLETION", "GLOWCAP_LOAM_ERR_DENIED", "GLOWCAP_LOAM_ERR_UNCHANGED", "GLOWCAP_LOAM_ERR_APPLICATION", "GLOWCAP_LOAM_ERR_CORRUPT" };
+pub const error_code_names = [_][]const u8{ "GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED", "GLOWCAP_LOAM_ERR_STALE_COMPLETION", "GLOWCAP_LOAM_ERR_DENIED", "GLOWCAP_LOAM_ERR_UNCHANGED", "GLOWCAP_LOAM_ERR_APPLICATION", "GLOWCAP_LOAM_ERR_CORRUPT", "GLOWCAP_LOAM_ERR_FULL" };
 /// Report an indeterminate write only after the original worker has terminated.
 /// No other effect can be relabeled as an unknown commit.
 pub fn glowcap_loam_work_report_unknown(raw: ?*GlowcapLoamWork) callconv(.c) i32 {

@@ -51,8 +51,8 @@ pub const Volatile = struct {
     }
 
     /// Change the size limit. Limits out of order, or a `removal` below what
-    /// the rows hold, refuse `error.StorageCapacity` and change nothing.
-    pub fn setLimits(self: *Volatile, limits: Limits) error{StorageCapacity}!void {
+    /// the rows hold, refuse `error.InvalidLimits` and change nothing.
+    pub fn setLimits(self: *Volatile, limits: Limits) error{InvalidLimits}!void {
         self.size.observe(self.stored);
         try self.size.setLimits(limits);
     }

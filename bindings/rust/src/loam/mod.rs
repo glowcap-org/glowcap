@@ -88,6 +88,8 @@ pub const UNCHANGED: i32 = ffi::GLOWCAP_LOAM_ERR_UNCHANGED;
 pub const WOULD_BLOCK: i32 = crate::sys::WOULD_BLOCK;
 pub const APPLICATION_REFUSED: i32 = ffi::GLOWCAP_LOAM_ERR_APPLICATION;
 pub const CORRUPT: i32 = ffi::GLOWCAP_LOAM_ERR_CORRUPT;
+/// The store has no room for a write. It still reads, deletes and collects.
+pub const FULL: i32 = ffi::GLOWCAP_LOAM_ERR_FULL;
 
 /// Construct a content callback refusal. The callback boundary
 /// reports APPLICATION_REFUSED to Zig. Local detail is not forwarded or queued.

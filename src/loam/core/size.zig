@@ -50,8 +50,8 @@ pub const Limits = struct {
         return .under(max_bytes - @min(reserve_bytes, max_bytes / 4));
     }
 
-    fn marks(self: Limits) error{StorageCapacity}!pressure.Marks {
-        return pressure.Marks.resumingBelowSoft(self.soft, self.hard, self.removal, self.limit) catch error.StorageCapacity;
+    fn marks(self: Limits) error{InvalidLimits}!pressure.Marks {
+        return pressure.Marks.resumingBelowSoft(self.soft, self.hard, self.removal, self.limit) catch error.InvalidLimits;
     }
 };
 
@@ -81,7 +81,7 @@ pub const Account = struct {
     /// at the next measure are that batch's.
     collected: bool = false,
 
-    pub fn init(limits: Limits) error{StorageCapacity}!Account {
+    pub fn init(limits: Limits) error{InvalidLimits}!Account {
         return .{ .limits = limits, .limiter = .init(try limits.marks()) };
     }
 
@@ -91,9 +91,9 @@ pub const Account = struct {
     }
 
     /// Change the limits. Limits out of order, or a `removal` below what the
-    /// store holds, refuse `error.StorageCapacity` and change nothing.
-    pub fn setLimits(self: *Account, limits: Limits) error{StorageCapacity}!void {
-        self.limiter.setMarks(try limits.marks()) catch return error.StorageCapacity;
+    /// store holds, refuse `error.InvalidLimits` and change nothing.
+    pub fn setLimits(self: *Account, limits: Limits) error{InvalidLimits}!void {
+        self.limiter.setMarks(try limits.marks()) catch return error.InvalidLimits;
         self.limits = limits;
     }
 
@@ -113,9 +113,9 @@ pub const Account = struct {
     /// Take larger `limits`, as an engine does when its store grows. A store
     /// that holds more than the new hard limit keeps room above what it
     /// holds, as `observe` gives it, and comes under the new limits as it
-    /// frees. Limits out of order refuse `error.StorageCapacity` and change
+    /// frees. Limits out of order refuse `error.InvalidLimits` and change
     /// nothing.
-    pub fn raise(self: *Account, limits: Limits) error{StorageCapacity}!void {
+    pub fn raise(self: *Account, limits: Limits) error{InvalidLimits}!void {
         _ = try limits.marks();
         self.limits = limits;
         self.hold(self.limiter.kept);

@@ -63,7 +63,8 @@ pub const Options = struct {
     /// The memory limit the runtime's Host is made under
     /// (`driver_core.Host.initLimited`). The caller owns it and keeps it
     /// until the runtime is gone. The Host's sessions, queues and tables
-    /// count against it, and the runtime's own buffers do not. Input the
+    /// count against it, and so does what the runtime allocates: its
+    /// wires, the input they park, and the transports it builds. Input the
     /// Host holds at its soft limit stays on its wire and is fed again each
     /// `memory_retry_ms`. When it stays refused through the Host's
     /// `memory_patience_ms`, the Host ends the session that holds the most

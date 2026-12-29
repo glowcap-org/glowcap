@@ -124,6 +124,9 @@ test "a runtime under a memory limit holds calls on their wire at the soft limit
             .fetches = 3,
             .message = message,
             .memory = &memory,
+            // The runtime takes its own wires and buffers from the limit
+            // too, so the allocator it is handed gives nothing.
+            .runtime_allocator = std.testing.failing_allocator,
             .clock_step_ns = std.time.ns_per_us,
         });
         defer rig.destroy();

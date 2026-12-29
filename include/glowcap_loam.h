@@ -291,7 +291,7 @@ typedef int32_t (*GlowcapLoamKvFn)(void *, uint32_t, const uint8_t *, size_t, co
 #define GLOWCAP_LOAM_METADATA_SIZE 142
 #define GLOWCAP_LOAM_MAX_KEY_BYTES 35
 #define GLOWCAP_LOAM_MAX_URI_BYTES 4096
-#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 174651407521051354
+#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 13377235964509163773
 /* Construct a portable Store from exclusively claimed encoded metadata. Schema descriptors are copied. Inputs borrow for this call; out_store owns one release. No backend is opened. */
 int32_t glowcap_loam_store_new(const uint8_t *metadata, size_t metadata_len, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamStore **out_store);
 /* Construct a portable Store using the Context allocator for every Store and attachment allocation. The Context and its allocator callbacks outlive the Store and all its borrows. Metadata and schema rules match store_new. */
@@ -393,6 +393,7 @@ int32_t glowcap_loam_work_report_unknown(GlowcapLoamWork *raw);
 #define GLOWCAP_LOAM_ERR_UNCHANGED (-43)
 #define GLOWCAP_LOAM_ERR_APPLICATION (-44)
 #define GLOWCAP_LOAM_ERR_CORRUPT (-45)
+#define GLOWCAP_LOAM_ERR_FULL (-46)
 /* Observe pending shared work on the Host thread. A parked effect is pending without necessarily being runnable; advance reports actual transitions. */
 int32_t glowcap_loam_has_pending_work(GlowcapLoamAttachment *raw, uint32_t *out_pending);
 /* Validate a bounded descriptor and construct policy terms from declared keys and bounds. Inputs borrow for this call; the shared Zig policy algebra produces the allocation-free output. */
