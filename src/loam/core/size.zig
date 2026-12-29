@@ -55,6 +55,24 @@ pub const Limits = struct {
     }
 };
 
+/// The bytes a store held against its limits when its engine last measured.
+pub const Standing = struct {
+    used: u64,
+    limits: Limits,
+
+    /// The store holds enough that one more batch of the size the limits
+    /// keep room for could reach the soft limit. A collection that starts
+    /// here gives room back before an add is refused.
+    pub fn nearFull(self: Standing) bool {
+        return self.used >= self.limits.soft -| (self.limits.hard - self.limits.soft);
+    }
+
+    /// A batch that adds data is refused.
+    pub fn addsRefused(self: Standing) bool {
+        return self.used >= self.limits.soft;
+    }
+};
+
 /// What a batch does to the size of the store. `Batch.Evaluation.kind`
 /// decides it.
 pub const Kind = enum {
@@ -90,11 +108,10 @@ pub const Account = struct {
         return self.limiter.total();
     }
 
-    /// The store holds enough that one more batch of the size the limits
-    /// keep room for could reach the soft limit. A collection that starts
-    /// here gives room back before an add is refused.
-    pub fn nearFull(self: *const Account) bool {
-        return self.used() >= self.limits.soft -| (self.limits.hard - self.limits.soft);
+    /// Where the store stands now, for whoever reads it off the engine's
+    /// thread.
+    pub fn standing(self: *const Account) Standing {
+        return .{ .used = self.used(), .limits = self.limits };
     }
 
     /// Change the limits. Limits out of order, or a `removal` below what the

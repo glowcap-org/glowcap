@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .. import _constants as _abi
 from .._abi_value import _c_uint, _ref_to_c
@@ -24,6 +24,19 @@ _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
 if TYPE_CHECKING:
     from .._session import Session
     from .._transport import Connector
+
+
+class MemoryStanding(NamedTuple):
+    """Where a Host stands against its memory limit (``Host.memory_standing``)."""
+
+    refusing: bool
+    """The Host holds calls that start new work and refuses new sessions."""
+    sessions_held: int
+    """Sessions whose input waits for memory now."""
+    sessions_refused: int
+    """Sessions refused as they opened, since the Host began."""
+    sessions_ended: int
+    """Sessions ended to give memory back, since the Host began."""
 
 
 class _PublicationMixin(HostMixinBase):
@@ -229,6 +242,18 @@ class _PublicationMixin(HostMixinBase):
     def memory_limit(self) -> int | None:
         """This Host's memory limit in bytes, or ``None`` when it has none."""
         return self._memory()[1] or None
+
+    def memory_standing(self) -> MemoryStanding:
+        """Where this Host stands against its memory limit. glowcap logs none
+        of it, so an application reads it to show or record."""
+        refusing, held = ctypes.c_uint32(), ctypes.c_uint32()
+        refused, ended = ctypes.c_uint64(), ctypes.c_uint64()
+        _check_host(
+            _host.glowcap_host_memory_standing(
+                self.raw, ctypes.byref(refusing), ctypes.byref(held), ctypes.byref(refused), ctypes.byref(ended)
+            )
+        )
+        return MemoryStanding(bool(refusing.value), held.value, refused.value, ended.value)
 
     def _memory(self) -> tuple[int, int]:
         allocated, limit = ctypes.c_uint64(), ctypes.c_uint64()

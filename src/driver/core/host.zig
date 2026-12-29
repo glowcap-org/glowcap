@@ -278,6 +278,8 @@ pub const Host = struct {
     /// The session ended to give memory back, until its release returns
     /// what it held (`sessions.freeSessionShell`).
     memory_ended: ?*const HostSession = null,
+    /// What the limit has cost since the Host began (`memoryStanding`).
+    memory_counts: host_memory.Counts = .{},
     /// Held while a top-level verb fires callbacks or pumps.
     callback_latch: host_admission.CallbackLatch = .{},
     /// Releases asked for inside a callback, run by that callback's verb tail.
@@ -324,6 +326,7 @@ pub const Host = struct {
     pub const setMemoryLimits = host_memory.setMemoryLimits;
     pub const setMemorySessionFloor = host_memory.setSessionFloor;
     pub const progressMemory = host_memory.progressMemory;
+    pub const memoryStanding = host_memory.standing;
     pub const memoryDueMs = host_memory.dueMs;
     pub const memoryBandFor = host_memory.memoryBandFor;
     pub const sessionHeldBytes = host_memory.sessionHeldBytes;

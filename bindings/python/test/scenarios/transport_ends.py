@@ -498,9 +498,10 @@ async def _a_session_its_host_ends_raises_the_hosts_failure() -> None:
         await with_pair(body, context=context, high_water=1024)
 
 
-async def _a_take_without_memory_is_made_again_or_ends_the_session() -> None:
-    """A handshake message waits for memory. A later frame that cannot be
-    sealed is lost, and the Host ends the session for it."""
+async def _a_take_without_memory_is_made_again() -> None:
+    """A handshake message waits for memory, and so does a later frame the
+    Host had no memory to seal. The Host keeps each one and the session, and
+    the take is made again."""
     memory = _Memory()
     take = _pump._host.glowcap_host_session_take_outbound
     report = _pump._host.glowcap_host_session_transport_closed
@@ -557,15 +558,13 @@ async def _a_take_without_memory_is_made_again_or_ends_the_session() -> None:
                 await turns()
                 refusals = 1
                 await dialed.tell(notes, "last", [])
-                if pending_work is None:
-                    failure = await raised(dialed.serve())
-                else:
-                    failure = await raised(dialed.close(pending=pending_work, grace_ms=5_000))
-                assert ends == [_abi.TRANSPORT_ABANDONED], ends
-                assert isinstance(failure, GlowcapError) and failure.abort is not None, failure
-                assert "OutOfMemory" in (failure.abort.error_name, failure.abort.secondary_error_name), failure.abort
-                assert getattr(failure, "secondary", ()) == (), failure.secondary
-                assert dialed.terminal_failures == (failure,), dialed.terminal_failures
+                # The session lives, and a call behind the kept frame is served.
+                await asyncio.wait_for(dialed.fetch("notes"), 3)
+                assert refusals == 0, refusals
+                assert ends == [], ends
+                if pending_work is not None:
+                    await asyncio.wait_for(dialed.close(pending=pending_work, grace_ms=5_000), 3)
+                assert dialed.terminal_failures == (), dialed.terminal_failures
             finally:
                 await retire((server, client), (server_end, client_end), pending)
 
@@ -624,6 +623,6 @@ async def run() -> None:
     await _an_answer_no_one_can_read_is_a_failure()
     await _this_sides_own_close_cuts_no_frame()
     await _a_session_its_host_ends_raises_the_hosts_failure()
-    await _a_take_without_memory_is_made_again_or_ends_the_session()
+    await _a_take_without_memory_is_made_again()
     await _a_close_ends_the_wait_for_take_memory()
     print("python test OK: a session ends with the failure its Host names")

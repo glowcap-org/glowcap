@@ -38,6 +38,7 @@ pub const symbols = [_]shared.symbols.Symbol{
     .{ .name = "glowcap_loam_collect_after" },
     .{ .name = "glowcap_loam_collect_stop" },
     .{ .name = "glowcap_loam_store_collecting", .out_params = &.{1} },
+    .{ .name = "glowcap_loam_store_size", .out_params = &.{ 1, 2, 3, 4 } },
     .{ .name = "glowcap_loam_work_kind", .out_params = &.{1} },
     .{ .name = "glowcap_loam_work_plan" },
     .{ .name = "glowcap_loam_work_finish" },

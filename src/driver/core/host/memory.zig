@@ -311,12 +311,52 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
     // release, so the Host ends no one while it holds the most.
     if (!session.canServeInput()) return;
     host.memory_ended = session;
+    host.memory_counts.sessions_ended +%= 1;
     {
         const freeing = memory.beginFreeing();
         defer freeing.end();
         host_pump.condemnDeferred(host, session, .resource_exhausted, "session ended to give memory back", error.OutOfMemory);
     }
     if (session.lifecyclePhase() == .cancel_pending) host_pump.finishCancellation(host, session);
+}
+
+/// What a Host's memory limit has cost since the Host began.
+pub const Counts = struct {
+    /// Sessions refused as they opened, because the Host refused new work.
+    sessions_refused: u64 = 0,
+    /// Sessions ended to give memory back (`endLargestIfDue`).
+    sessions_ended: u64 = 0,
+};
+
+/// Where a Host stands against its memory limit. An application reads it
+/// to show, record or act on. The Host logs nothing.
+pub const Standing = struct {
+    /// The bytes the Host counts now.
+    allocated: u64,
+    /// The limits, or null for a Host with none.
+    limits: ?Allocator.Limits,
+    /// The Host holds calls that start new work and refuses new sessions.
+    refusing: bool,
+    /// Sessions whose input waits for memory now.
+    sessions_held: u32,
+    counts: Counts,
+};
+
+/// Read where this Host stands. It visits every session once.
+pub fn standing(host: *const Host) Standing {
+    var held: u32 = 0;
+    var sessions = host.sessions.valueIterator();
+    while (sessions.next()) |session| {
+        if (session.*.room.awaits_room and session.*.canServeInput()) held += 1;
+    }
+    const memory = host.memory;
+    return .{
+        .allocated = if (memory) |counted| counted.allocated() else 0,
+        .limits = if (memory) |counted| counted.limitsNow() else null,
+        .refusing = refusing(host) != null,
+        .sessions_held = held,
+        .counts = host.memory_counts,
+    };
 }
 
 /// Whether the limit refuses new work now, or would once `bytes` more

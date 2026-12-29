@@ -449,7 +449,10 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
     // A session is new work: its tables, its buffers and everything its
     // partner sends. A Host that refuses new work refuses it before it
     // costs anything, and the open may be tried again.
-    if (host_memory.refusing(self) != null) return error.OutOfMemory;
+    if (host_memory.refusing(self) != null) {
+        self.memory_counts.sessions_refused +%= 1;
+        return error.OutOfMemory;
+    }
     try self.held_releases.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
     // The session being minted owes a flush and a close of its own.
     try self.reserveActions(2);

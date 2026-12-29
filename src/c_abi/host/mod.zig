@@ -521,6 +521,7 @@ pub const glowcap_host_set_memory_patience = memory_limit.glowcap_host_set_memor
 pub const glowcap_host_set_memory_session_floor = memory_limit.glowcap_host_set_memory_session_floor;
 pub const glowcap_host_memory_progress = memory_limit.glowcap_host_memory_progress;
 pub const glowcap_host_memory = memory_limit.glowcap_host_memory;
+pub const glowcap_host_memory_standing = memory_limit.glowcap_host_memory_standing;
 pub const glowcap_host_plan_dial = host.glowcap_host_plan_dial;
 pub const glowcap_host_pending_dial = host.glowcap_host_pending_dial;
 pub const glowcap_host_pending_dial_introducer = host.glowcap_host_pending_dial_introducer;

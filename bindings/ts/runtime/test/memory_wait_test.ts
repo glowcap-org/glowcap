@@ -72,6 +72,8 @@ Deno.test("a session whose call stays refused for memory is ended when memory pa
 				ended.reason.message.includes("OutOfMemory"),
 			"the session did not end with the memory cause",
 		);
+		const standing = server.memoryStanding();
+		assert(standing.refusing && standing.sessionsEnded === 1n, JSON.stringify(standing, (_k, v) => `${v}`));
 		await asking;
 		await dialedServing;
 	});

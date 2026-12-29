@@ -16,7 +16,7 @@ fn holding(bytes: u64) !size.Account {
 test "a store is near full from one batch's room below its soft limit" {
     for (0..limits.limit) |kept| {
         const account = try holding(kept);
-        try std.testing.expectEqual(kept >= limits.soft - (limits.hard - limits.soft), account.nearFull());
+        try std.testing.expectEqual(kept >= limits.soft - (limits.hard - limits.soft), account.standing().nearFull());
     }
 }
 

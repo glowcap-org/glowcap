@@ -373,7 +373,7 @@ async def flush_outbound(session) -> None:
         if rc != _OK:
             refused = await _refused(session, rc)
             if refused is None:
-                continue  # A handshake message is still queued.
+                continue  # The Host had no memory for the take and kept the frame.
             refusal, unread = refused
             # The Host could not seal the frame and ended the session, so no
             # write failed. The release records the failure the Host names.

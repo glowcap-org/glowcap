@@ -16,6 +16,19 @@ pub struct Host {
 	pub(super) shared: Rc<HostShared>,
 }
 
+/// Where a [`Host`] stands against its memory limit ([`Host::memory_standing`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryStanding {
+	/// The Host holds calls that start new work and refuses new sessions.
+	pub refusing: bool,
+	/// Sessions whose input waits for memory now.
+	pub sessions_held: u32,
+	/// Sessions refused as they opened, since the Host began.
+	pub sessions_refused: u64,
+	/// Sessions ended to give memory back, since the Host began.
+	pub sessions_ended: u64,
+}
+
 /// Identity authority for a listening Host.
 ///
 /// A seed restores the Host's durable identity without retaining an existing
@@ -261,6 +274,30 @@ impl Host {
 	/// This Host's memory limit, or `None` when it has none.
 	pub fn memory_limit(&self) -> Result<Option<core::num::NonZeroU64>> {
 		Ok(core::num::NonZeroU64::new(self.memory()?.1))
+	}
+
+	/// Where this Host stands against its memory limit. glowcap logs none of
+	/// it, so an application reads it to show or record.
+	pub fn memory_standing(&self) -> Result<MemoryStanding> {
+		self.shared.guard_handle()?;
+		let (mut refusing, mut sessions_held, mut sessions_refused, mut sessions_ended) = (0, 0, 0, 0);
+		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null, and each
+		// out-parameter is a local the callee writes.
+		check_host(unsafe {
+			ffi::glowcap_host_memory_standing(
+				self.shared.raw(),
+				&mut refusing,
+				&mut sessions_held,
+				&mut sessions_refused,
+				&mut sessions_ended,
+			)
+		})?;
+		Ok(MemoryStanding {
+			refusing: refusing != 0,
+			sessions_held,
+			sessions_refused,
+			sessions_ended,
+		})
 	}
 
 	fn memory(&self) -> Result<(u64, u64)> {

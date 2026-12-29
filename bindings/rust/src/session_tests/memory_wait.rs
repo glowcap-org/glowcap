@@ -49,6 +49,8 @@ async fn a_session_whose_call_stays_refused_is_ended_after_the_wait() {
 			assert!(asked.is_err(), "a Host without room served a call");
 			assert!(began.elapsed() >= PATIENCE, "{:?}", began.elapsed());
 			assert!(began.elapsed() <= PATIENCE * 2 + RETRY * 2, "{:?}", began.elapsed());
+			let standing = server.memory_standing().unwrap();
+			assert!(standing.refusing && standing.sessions_ended == 1, "{standing:?}");
 			drop(asking);
 			server.close(PendingWork::Cancel).await.unwrap();
 			client.close(PendingWork::Cancel).await.unwrap();

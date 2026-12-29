@@ -19,6 +19,18 @@ export interface SessionLimitOptions {
 	readonly maxSessions?: bigint | number;
 }
 
+/** Where a Host stands against its memory limit (`Host.memoryStanding`). */
+export interface MemoryStanding {
+	/** The Host holds calls that start new work and refuses new sessions. */
+	refusing: boolean;
+	/** Sessions whose input waits for memory now. */
+	sessionsHeld: number;
+	/** Sessions refused as they opened, since the Host began. */
+	sessionsRefused: bigint;
+	/** Sessions ended to give memory back, since the Host began. */
+	sessionsEnded: bigint;
+}
+
 export abstract class HostLimits extends HostLifecycle {
 	/** Apply selective limits to peers minted after this call. The durable
 	 * sent-answer budget is separate from transient outbound flow pressure. */
@@ -130,6 +142,30 @@ export abstract class HostLimits extends HostLifecycle {
 	memoryLimit(): number | null {
 		const limit = this._memory().getBigUint64(8, true);
 		return limit === 0n ? null : Number(limit);
+	}
+
+	/**
+	 * Where this Host stands against its memory limit. glowcap logs none of
+	 * it, so an application reads it to show or record.
+	 */
+	memoryStanding(): MemoryStanding {
+		const out = new Uint8Array(24);
+		checkHost(
+			hostS.glowcap_host_memory_standing(
+				this._raw,
+				out.subarray(0, 4),
+				out.subarray(4, 8),
+				out.subarray(8, 16),
+				out.subarray(16),
+			),
+		);
+		const view = new DataView(out.buffer);
+		return {
+			refusing: view.getUint32(0, true) !== 0,
+			sessionsHeld: view.getUint32(4, true),
+			sessionsRefused: view.getBigUint64(8, true),
+			sessionsEnded: view.getBigUint64(16, true),
+		};
 	}
 
 	private _memory(): DataView {

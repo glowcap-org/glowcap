@@ -144,12 +144,14 @@ test "a store near full collects with no schedule from its embedder, and takes o
     _ = try owner.submit();
     const first = (try owner.nextWrite()).?;
     var committed = fixture.data.backend.commit(first);
-    try std.testing.expect(!committed.committed.near_full);
+    try std.testing.expect(!committed.committed.size.?.nearFull());
     // The engine says the store is near its soft limit.
-    committed.committed.near_full = true;
+    committed.committed.size = .{ .used = 90, .limits = .{ .soft = 100, .hard = 120, .removal = 140, .limit = 160 } };
     const objects = committed.committed.metadata.objects;
     try owner.completeWrite(first.ticket, committed);
     try std.testing.expect(owner.hasPendingWork());
+    try std.testing.expectEqual(@as(u64, 90), store.size.?.used);
+    try std.testing.expect(!store.size.?.addsRefused());
     var steps: usize = 0;
     for (0..64) |_| {
         try owner.advance();

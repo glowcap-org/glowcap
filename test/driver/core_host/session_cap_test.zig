@@ -45,10 +45,18 @@ test "a Host that refuses new work for memory refuses a new session, and opens i
         try std.testing.expectError(error.OutOfMemory, host.openDialedLocator(harness.tcpLocator("127.0.0.1:7222")));
         try std.testing.expectEqual(@as(usize, 1), host.sessions.count());
         try std.testing.expectEqual(held, limit.allocated());
+        // The Host says where it stands, and counts what it refused.
+        const refusing = host.memoryStanding();
+        try std.testing.expect(refusing.refusing);
+        try std.testing.expectEqual(held, refusing.allocated);
+        try std.testing.expectEqual(@as(u64, 2), refusing.counts.sessions_refused);
+        try std.testing.expectEqual(@as(u64, 0), refusing.counts.sessions_ended);
 
         try host.setMemoryLimits(fixture.roomy);
         _ = try host.openAcceptedAdvertised("tcp");
         try std.testing.expectEqual(@as(usize, 2), host.sessions.count());
+        try std.testing.expect(!host.memoryStanding().refusing);
+        try std.testing.expectEqual(@as(u64, 2), host.memoryStanding().counts.sessions_refused);
     }
     try std.testing.expectEqual(0, limit.allocated());
 }

@@ -227,21 +227,19 @@ Deno.test("a take with no memory for a sealed hello is made again", async () => 
 	});
 });
 
-Deno.test("a frame the Host could not seal ends the session with the Host's failure", async () => {
-	await withSealedPair(false, async ({ dialed, accepted, refused, starve }) => {
-		const serving = [outcome(dialed.serve()), outcome(accepted.serve())];
-		await new Promise((resolve) => setTimeout(resolve, 1));
-		starve();
-		const fetched = outcome(dialed.fetch("name").then(() => {}));
-		const served = await within(serving[0], 2_000, "serve");
-		assertDeepEquals(refused, [INTERNAL]);
-		assert(served.status === "rejected" && served.reason instanceof GlowcapError, "the lost frame went unreported");
-		assertEquals(served.reason.code, SESSION);
-		assertEquals(served.reason.abort?.errorName, "OutOfMemory");
-		assertEquals(secondaryFailures(served.reason).length, 0);
-		const closed = await within(outcome(dialed.close()), 2_000, "close");
-		assert(closed.status === "rejected" && closed.reason === served.reason, "close hid the lost frame");
-		await within(fetched, 2_000, "the call the lost frame carried");
+Deno.test("a take with no memory for a sealed frame is made again, and the session stays", async () => {
+	await withVirtualClock(async () => {
+		await withSealedPair(false, async ({ dialed, accepted, refused, starve }) => {
+			accepted.host.publish("name", () => null);
+			const served = [outcome(dialed.serve()), outcome(accepted.serve())];
+			await within(dialed.fetch("name"), 2_000, "a call before the take is starved");
+			starve();
+			await within(dialed.fetch("name"), 2_000, "the call the kept frame carried");
+			assertDeepEquals(refused, [INTERNAL]);
+			assertEquals(dialed.host.takeFailures().length, 0);
+			await dialed.close();
+			await within(Promise.all(served), 2_000, "serve");
+		});
 	});
 });
 

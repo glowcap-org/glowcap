@@ -63,6 +63,25 @@ pub fn glowcap_host_memory_progress(host: ?*c.GlowcapHost, now_ms: i64, out_wait
     return shared.GLOWCAP_OK;
 }
 
+/// Read where this Host stands against its memory limit: whether it refuses
+/// new work, how many sessions have input waiting for memory, and how many
+/// sessions it has refused and ended for memory since it began.
+pub fn glowcap_host_memory_standing(host: ?*c.GlowcapHost, out_refusing: ?*u32, out_sessions_held: ?*u32, out_sessions_refused: ?*u64, out_sessions_ended: ?*u64) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const refusing = out_refusing orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const held = out_sessions_held orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const refused = out_sessions_refused orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const ended = out_sessions_ended orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
+    const standing = inst.core.memoryStanding();
+    refusing.* = @intFromBool(standing.refusing);
+    held.* = standing.sessions_held;
+    refused.* = standing.counts.sessions_refused;
+    ended.* = standing.counts.sessions_ended;
+    return shared.GLOWCAP_OK;
+}
+
 /// Read the bytes this Host's core holds now into `*out_allocated`, and its
 /// limit into `*out_limit`, zero when it has none.
 pub fn glowcap_host_memory(host: ?*c.GlowcapHost, out_allocated: ?*u64, out_limit: ?*u64) callconv(.c) i32 {

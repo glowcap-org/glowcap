@@ -98,7 +98,7 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // back until its release. Eight hold the least room a held frame the
     // Host began needs, so each drain asks whether one can resume with one
     // comparison and no pass over the sessions. None of these grows a session.
-    try std.testing.expectEqual(@as(usize, 3048), @sizeOf(Host));
+    try std.testing.expectEqual(@as(usize, 3064), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

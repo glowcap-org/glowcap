@@ -118,6 +118,7 @@ def driver_sigs(
         "glowcap_host_set_memory_session_floor": ([P, u32], i32),
         "glowcap_host_memory_progress": ([P, i64, i64_p], i32),
         "glowcap_host_memory": ([P, u64_p, u64_p], i32),
+        "glowcap_host_memory_standing": ([P, u32_p, u32_p, u64_p, u64_p], i32),
         "glowcap_host_session_open_dialed_locator": ([P, ctypes.POINTER(_LocatorView), ctypes.POINTER(P)], i32),
         "glowcap_host_session_open_pending_dial": ([P, u64, size, ctypes.POINTER(P)], i32),
         "glowcap_host_session_open_accepted": ([P, P, size, u32, P, size, P, size, ctypes.POINTER(P)], i32),

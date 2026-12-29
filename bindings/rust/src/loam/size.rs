@@ -1,0 +1,44 @@
+//! Where a Store stands against its size limit.
+use super::{Store, check, ffi};
+use crate::Result;
+
+/// The bytes a store held against its size limit at its last commit
+/// ([`Store::size`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreSize {
+	/// The bytes the engine measured.
+	pub used: u64,
+	/// The size from which a write that adds data is refused with [`super::FULL`].
+	pub soft: u64,
+	/// The size nothing passes.
+	pub limit: u64,
+	/// Writes refused for room since the store opened.
+	pub writes_refused: u64,
+}
+
+impl StoreSize {
+	/// A write that adds data is refused. The store still reads, deletes,
+	/// revokes and collects, and a collection or a delete gives it room.
+	pub fn adds_refused(&self) -> bool {
+		self.used >= self.soft
+	}
+}
+
+impl Store {
+	/// Where the last commit left the store against its size limit, or `None`
+	/// until a commit of this opening has measured it. It does no I/O.
+	pub fn size(&self) -> Result<Option<StoreSize>> {
+		self.inner.live()?;
+		let (mut used, mut soft, mut limit, mut writes_refused) = (0, 0, 0, 0);
+		// SAFETY: The live Store owns the handle and each local output lasts through the call.
+		check(unsafe {
+			ffi::glowcap_loam_store_size(self.inner.store, &mut used, &mut soft, &mut limit, &mut writes_refused)
+		})?;
+		Ok((limit != 0).then_some(StoreSize {
+			used,
+			soft,
+			limit,
+			writes_refused,
+		}))
+	}
+}

@@ -73,6 +73,8 @@ async def run() -> None:
         assert waited >= 0.020, f"the session ended {waited:.3f}s into a 20 ms wait"
         assert isinstance(ended, GlowcapError) and ended.abort is not None, repr(ended)
         assert "OutOfMemory" in ended.abort.error_name, ended.abort
+        standing = server.memory_standing()
+        assert standing.refusing and standing.sessions_ended == 1, standing
         await asyncio.gather(asking, return_exceptions=True)
     finally:
         await retire((server, client), ends, pending)

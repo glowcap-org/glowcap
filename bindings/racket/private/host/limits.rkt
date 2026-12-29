@@ -12,7 +12,7 @@
 
 (provide host-set-session-limits! host-set-ingress-limits!
          host-set-memory-limit! host-set-memory-patience! host-set-memory-session-floor!
-         host-memory-allocated host-memory-limit)
+         host-memory-allocated host-memory-limit host-memory-standing)
 
 ;; Selective limits copied into peers minted after this call. Zero leaves a
 ;; field unchanged. Durable sent answers stay separate from transient flow,
@@ -105,6 +105,16 @@
       (define-values (rc allocated limit) (glowcap_host_memory (host-ptr m)))
       (check/host rc)
       (values allocated limit))))
+
+;; Where the Host stands against its memory limit, as four values: whether
+;; it refuses new work, the sessions whose input waits for memory now, and
+;; the sessions it has refused as they opened and ended to give memory back.
+(define (host-memory-standing m)
+  (call-with-host m
+    (lambda ()
+      (define-values (rc refusing held refused ended) (glowcap_host_memory_standing (host-ptr m)))
+      (check/host rc)
+      (values (not (zero? refusing)) held refused ended))))
 
 ;; The bytes the Host and its sessions hold now.
 (define (host-memory-allocated m)

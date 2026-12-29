@@ -103,7 +103,7 @@ mod lifecycle;
 #[cfg(feature = "async")]
 mod trace;
 #[cfg(feature = "async")]
-pub use host::{Host, HostOptions, HostPromise, ListenerIdentity, Resolver, SessionLimitOptions};
+pub use host::{Host, HostOptions, HostPromise, ListenerIdentity, MemoryStanding, Resolver, SessionLimitOptions};
 #[cfg(feature = "async")]
 pub use lifecycle::PendingWork;
 #[cfg(feature = "async")]

@@ -163,8 +163,7 @@ pub const Outcome = union(enum) { committed: Committed, unchanged: anyerror, unk
 /// A commit the engine made.
 pub const Committed = struct {
     metadata: Metadata,
-    /// The store is within one batch's room of refusing a batch that adds
-    /// data (`size.Account.nearFull`). An engine with no size limit never
-    /// says so.
-    near_full: bool = false,
+    /// Where the commit left the store against its size limits. Null from
+    /// an executor that keeps no size account.
+    size: ?@import("size.zig").Standing = null,
 };

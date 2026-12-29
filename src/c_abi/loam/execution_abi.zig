@@ -101,6 +101,22 @@ pub fn glowcap_loam_store_collecting(raw: ?*c.GlowcapLoamStore, out_collecting: 
     out.* = @intFromBool(owner.value.metadata.collection.phase != .idle);
     return shared.GLOWCAP_OK;
 }
+/// Read where the last commit left the store against its size limits.
+pub fn glowcap_loam_store_size(raw: ?*c.GlowcapLoamStore, out_used: ?*u64, out_soft: ?*u64, out_limit: ?*u64, out_refused: ?*u64) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const used = out_used orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const soft = out_soft orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const limit = out_limit orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const refused = out_refused orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    inline for (.{ used, soft, limit, refused }) |out| out.* = 0;
+    const owner = owners.store(raw) catch |err| return refusal.code(err);
+    refused.* = owner.value.refused_for_room;
+    const size = owner.value.size orelse return shared.GLOWCAP_OK;
+    used.* = size.used;
+    soft.* = size.limits.soft;
+    limit.* = size.limits.limit;
+    return shared.GLOWCAP_OK;
+}
 pub fn glowcap_loam_store_finish(raw: ?*c.GlowcapLoamStore, recovery: u32, outcome: u32) callconv(.c) i32 {
     shared.lastErrorClear();
     if (recovery > 1) return refusal.code(error.InvalidArgument);

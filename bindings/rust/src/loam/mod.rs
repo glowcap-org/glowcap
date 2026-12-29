@@ -38,6 +38,8 @@ pub use browser::{BrowserStorageFence, BrowserStoreLock, StorageStatistics};
 pub use effect_execution::{EffectExecution, EffectExecutionBounds, EffectResult};
 mod limits;
 pub use limits::Limits;
+mod size;
+pub use size::StoreSize;
 mod control_outcome;
 mod descriptions;
 pub use control_outcome::ControlConflict;

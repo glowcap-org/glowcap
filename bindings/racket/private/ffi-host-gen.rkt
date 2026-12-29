@@ -22,6 +22,7 @@
                      glowcap_host_close_wait_ms*
                      glowcap_host_memory_progress*
                      glowcap_host_memory*
+                     glowcap_host_memory_standing*
                      glowcap_host_session_open_dialed_locator*
                      glowcap_host_session_open_pending_dial*
                      glowcap_host_session_open_accepted*
@@ -110,6 +111,13 @@
   (call/outs (list (cons _uint64 0) (cons _uint64 0))
              (lambda (out0 out1)
                (glowcap_host_memory* host out0 out1))))
+(define-host glowcap_host_memory_standing*
+  (_fun _pointer _pointer _pointer _pointer _pointer -> _int32)
+  #:c-id glowcap_host_memory_standing)
+(define (glowcap_host_memory_standing host)
+  (call/outs (list (cons _uint32 0) (cons _uint32 0) (cons _uint64 0) (cons _uint64 0))
+             (lambda (out0 out1 out2 out3)
+               (glowcap_host_memory_standing* host out0 out1 out2 out3))))
 (define-host glowcap_host_session_open_dialed_locator*
   (_fun _pointer (_or-null _GlowcapLocatorView-pointer) _pointer -> _int32)
   #:c-id glowcap_host_session_open_dialed_locator)

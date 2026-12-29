@@ -47,6 +47,10 @@ pub const Store = struct {
     /// The engine's last answer to a write said the store is near its soft
     /// limit: a commit reported it, or the write was refused for room.
     near_full: bool = false,
+    /// Where the last commit left the store against its size limits. Null
+    /// until a commit of this opening says, and under an executor that
+    /// keeps no size account.
+    size: ?@import("size.zig").Standing = null,
     /// The collection one attachment scheduled for this store. One does at
     /// a time, because a schedule counts growth and refusals from its own
     /// last cycle.
@@ -414,7 +418,8 @@ pub const Store = struct {
             },
             .committed => |committed| {
                 try self.install(committed.metadata);
-                self.near_full = committed.near_full;
+                self.size = committed.size orelse self.size;
+                self.near_full = if (committed.size) |size| size.nearFull() else false;
             },
         }
     }

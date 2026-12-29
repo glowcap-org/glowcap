@@ -574,6 +574,13 @@ int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_
    flags. A driver loop makes this call for a Host it
    has taken, where it returns GLOWCAP_ERR_INVALID_ARGUMENT. */
 int32_t glowcap_host_memory_progress(GlowcapHost *host, int64_t now_ms, int64_t *out_wait_ms);
+/* Read where this Host stands against its memory limit. *out_refusing is 1
+   while the Host holds calls that start new work and refuses new sessions.
+   *out_sessions_held counts the sessions whose input waits for memory now.
+   *out_sessions_refused and *out_sessions_ended count the sessions refused as
+   they opened and the sessions ended to give memory back, since the Host began.
+   A Host with no limit reads zero for each. glowcap logs none of this. */
+int32_t glowcap_host_memory_standing(GlowcapHost *host, uint32_t *out_refusing, uint32_t *out_sessions_held, uint64_t *out_sessions_refused, uint64_t *out_sessions_ended);
 /* Read the bytes this Host counts now into *out_allocated and its memory limit
    into *out_limit, zero when it has none (glowcap_host_set_memory_limit). */
 int32_t glowcap_host_memory(GlowcapHost *host, uint64_t *out_allocated, uint64_t *out_limit);

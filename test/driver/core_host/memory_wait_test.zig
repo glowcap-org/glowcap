@@ -267,6 +267,11 @@ test "input the Host holds itself keeps its wait when another session is ended" 
         try fixture.drainResuming(&server, kept.b);
         try std.testing.expect(opened.pair.b.sessionClosed());
         try std.testing.expect(kept.b.sessionOpen() and kept.b.room.awaits_room);
+        // The Host reports the session it ended and the one still held.
+        const standing = server.memoryStanding();
+        try std.testing.expect(standing.refusing);
+        try std.testing.expectEqual(@as(u32, 1), standing.sessions_held);
+        try std.testing.expectEqual(@as(u64, 1), standing.counts.sessions_ended);
 
         // The kept call still waits, with nothing fed, so its wait starts
         // over and the Host goes on measuring it.
