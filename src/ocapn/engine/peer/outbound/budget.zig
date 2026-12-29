@@ -265,6 +265,25 @@ pub fn saturated(self: *const Peer) bool {
     return queuedBytes(self) >= self.outbound_budget;
 }
 
+/// Reserve the queue seat of a release its caller may ask for much later,
+/// with no charge. The seat leaves only when the answer it names arrives, so
+/// a charge held meanwhile would count every call in flight against the
+/// waterline and refuse the input that answers them. `chargeDeferred` charges
+/// the carrier when it is queued.
+pub fn reserveSeatUncharged(self: *Peer) !PendingReservation {
+    try self.pending_send.reserve(self.allocator);
+    return .{ .charge = 0 };
+}
+
+/// Charge a carrier whose seat `reserveSeatUncharged` held, as it is queued.
+/// A release is the end of accepted work and is never refused (`Admission`).
+pub fn chargeDeferred(self: *Peer, item: semantic.Outbound) PendingReservation {
+    // `pendingCharge` fails only when measuring an owned message overflows.
+    const charge = pendingCharge(item) catch unreachable;
+    self.pending_send_bytes +|= charge;
+    return .{ .charge = charge };
+}
+
 /// Constant-time aggregate of pending carriers and encoded frames. Durable
 /// sent resolutions answer to the session's table bounds, not this flow
 /// waterline. Host and adapters use this without re-walking payloads.

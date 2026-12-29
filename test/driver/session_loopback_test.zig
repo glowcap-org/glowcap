@@ -594,12 +594,19 @@ fn settleUnobservedCapabilityOnce(io: std.Io, address: ip.IpAddress, allocator: 
         // Refuse the answer release after the copy has acquired its retain.
         const home = try session.runtime.core.vowSession(echoed.id);
         const peer = home.served.port.peer;
-        const before = peer.pending_send_bytes;
         const registry = &session.runtime.core.capabilities;
         const held = registry.retainCount(greeter);
-        peer.pending_send_bytes = std.math.maxInt(usize);
-        defer peer.pending_send_bytes = before;
-        try std.testing.expectError(error.OutboundBackpressure, echoed.settle(empty.allocator()));
+        // The release's queue seat is its only cost, so take every spare
+        // seat and refuse the allocation that would add one.
+        const queue = &peer.pending_send;
+        var taken: usize = 0;
+        defer for (0..taken) |_| queue.cancelReservation();
+        while (queue.items.items.len + queue.reservations < queue.items.capacity) : (taken += 1) try queue.reserve(peer.allocator);
+        const peer_allocator = peer.allocator;
+        var failing = std.testing.FailingAllocator.init(peer_allocator, .{ .fail_index = 0, .resize_fail_index = 0 });
+        peer.allocator = failing.allocator();
+        defer peer.allocator = peer_allocator;
+        try std.testing.expectError(error.OutOfMemory, echoed.settle(empty.allocator()));
         try std.testing.expectEqual(held, registry.retainCount(greeter));
     }
     const greeter_again = switch (try echoed.settle(empty.allocator())) {

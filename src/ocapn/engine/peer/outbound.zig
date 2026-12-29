@@ -76,9 +76,10 @@ pub const OutboundAdmission = budget.Admission;
 
 /// Reserve the POD carrier that will relinquish one application answer after
 /// its caller releases it or an in-process observer fires. Commit supplies the
-/// answer. This preparation owns its fixed charge and queue seat.
+/// answer. This preparation owns its queue seat, and the carrier is charged
+/// when it is queued (`budget.reserveSeatUncharged`).
 pub fn reserveAnswerRelease(self: *Peer) !PendingReservation {
-    return reservePending(self, .{ .answer_release = .{ .position = .from(0), .row_id = 0 } });
+    return budget.reserveSeatUncharged(self);
 }
 
 /// Transfer release responsibility to the pending queue. A staged send carries
@@ -104,7 +105,9 @@ pub fn publishAnswerRelease(
             else => {},
         } else unreachable;
     }
-    pushPendingAssume(self, reservation, .{ .answer_release = answer });
+    std.debug.assert(reservation.charge == 0);
+    const item: semantic.Outbound = .{ .answer_release = answer };
+    pushPendingAssume(self, budget.chargeDeferred(self, item), item);
 }
 
 fn claimQueuedRelease(self: *Peer, answer: session.OutboundAnswerTarget) void {

@@ -262,6 +262,7 @@ Releases before 0.1.10 are in the
 - Settings and Help tabs in Rooms switch as soon as you press them and show that they are loading. **Unfinished changes** and **Restore room access** appear only when Rooms needs something from you, or is taking a while.
 - The arrow of the **Member type** box in Rooms has the same space around it as in every other box.
 - Links and settings in Rooms cards keep their place while they load. A link or a server directory that could not be read says so and offers **Try again**.
+- A session with many calls in flight keeps reading. Each call an application observed held a share of its session's outbound waterline for the release it would send later, so enough of them made a Host refuse the input that answered them with `OutboundBackpressure`, for good. The release is now counted when it is queued.
 - A full Rooms session inbox records the count of the events it dropped in the same write that removes them. Before, a write that failed between the two lost the events without a `dropped` row.
 - A Rooms session keeps sending direct messages. It refused every send once it held about 250 lines it had sent, until it closed those conversations. It now forgets the oldest line it sent, which it can no longer edit or withdraw.
 - A Rooms session keeps receiving direct messages for as long as it runs. It refused them after about 320, because every received line held a place until its sender withdrew it. The newest 256 received lines stay open to their senders' edits and withdrawals, and an older line no longer is.
