@@ -276,7 +276,8 @@ pub const Attachment = struct {
     /// Work still owned by this attachment, including cold discovery after
     /// its last caller leaves. Shutdown must deliver every submitted completion.
     pub fn hasPendingWork(self: *const Attachment) bool {
-        if (self.collection) |policy| if (policy.due(self.store)) return true;
+        // A stop made while the Store was busy finishes on an advance.
+        if (self.collection) |policy| if (policy.due(self.store) or (policy.turn == .stopped and self.store.phase == .idle)) return true;
         return self.pending_bytes != 0 or self.hasStorageWork();
     }
 

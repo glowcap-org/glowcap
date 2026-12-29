@@ -154,3 +154,34 @@ test "a runtime under a memory limit holds calls on their wire at the soft limit
         try rig.expectAnswersInOrder();
     }
 }
+
+test "a wire held at the memory limit closes at its retry once its partner has gone" {
+    const allocator = std.testing.allocator;
+    const Host = driver.core.Host;
+    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+    for ([_]bool{ false, true }) |message| {
+        const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
+        var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
+        const rig = try Rig.build(allocator, .{
+            .fetches = 3,
+            .message = message,
+            .memory = &memory,
+            .clock_step_ns = std.time.ns_per_us,
+        });
+        defer rig.destroy();
+        const band = roomy.hard - roomy.soft;
+        const held = memory.allocated();
+        try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
+        rig.resident.offer(rig.packets.items);
+        for (0..3) |_| _ = try rig.step();
+        try std.testing.expect(rig.wire().memory_retry_due_ms != null);
+        // The partner leaves, and the limit stays.
+        rig.endStream();
+        for (0..4) |_| {
+            rig.clock.advanceMs(driver.memory_retry_ms);
+            _ = try rig.step();
+        }
+        try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+        try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
+    }
+}

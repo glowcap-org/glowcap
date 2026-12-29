@@ -54,6 +54,7 @@ comptime {
         _ = @import("loam/hosting/continuation_test.zig");
         _ = @import("loam/hosting/read_scope_test.zig");
         _ = @import("loam/hosting/discovery_test.zig");
+        _ = @import("loam/hosting/collection_schedule_test.zig");
         _ = @import("loam/hosting/worker_test.zig");
         _ = @import("loam/hosting/read_failure_test.zig");
         _ = @import("loam/access/hosting_test.zig");

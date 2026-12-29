@@ -53,8 +53,10 @@ This plan gives glowcap two guarantees.
     opened record is held for each session, and no later read is taken.
     Enough held sessions leave no room there to serve a release.
   - A release is still refused while its session's outbound queue is full.
-  - A session held at the soft limit is held without end. Nothing sheds the
-    session that holds the most. Input the Host holds itself waits until
+  - A session held at the soft limit is held without end. The Zig runtime
+    closes one whose partner has gone at its next retry. A binding's reader
+    stops reading while it waits, so it does not see its partner go.
+    Nothing sheds the session that holds the most. Input the Host holds itself waits until
     the Host is under its soft limit, and when that input is itself what
     keeps the Host there, it waits until other work gives memory back.
   - A partner that stops partway through a frame keeps the bytes it sent
@@ -96,7 +98,9 @@ This plan gives glowcap two guarantees.
     past its soft limit that holds very many small records can lack the
     room to collect. Its marks alone never make the store refuse an add.
     Such a store starts a cycle over after each commit and stops at the same
-    place, one record to a commit, until a delete makes the room.
+    place, one record to a commit, until a delete makes the room. A halved
+    step is tried whole again once another write has left fewer record
+    bytes, and otherwise stays halved until its cycle ends.
   - A batch that leaves no more records and no more record bytes can still
     take engine pages, up to the removal limit. A store whose rewrites fill
     that room refuses revokes until a delete frees pages.

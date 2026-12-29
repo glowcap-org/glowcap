@@ -104,9 +104,11 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
 /// nothing. The caller leaves that input where the sweep finds it: parked, in
 /// the resident, or in the core's own tail. Each wire keeps its own deadline,
 /// so other work that waits for memory never postpones its input. A shortage
-/// that lasts holds the input until the session closes.
+/// that lasts holds the input until the session closes. After the resident's
+/// closed edge nothing is held, as for outbound pressure (`heldForPressure`):
+/// the partner has gone, and closing its wire is what gives the memory back.
 pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
-    if (err != error.OutOfMemory or wire.closed or !wire.session.canServeInput()) return false;
+    if (err != error.OutOfMemory or wire.closed or wire.link.resident_closed or !wire.session.canServeInput()) return false;
     wire.memory_retry_due_ms = self.nowMs() +| host_runtime.memory_retry_ms;
     return true;
 }

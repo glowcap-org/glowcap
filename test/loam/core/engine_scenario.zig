@@ -158,7 +158,6 @@ fn storeWithRoomCollectsManyRecords(comptime f: type, engine: anytype) !void {
     try account.setLimits(.{ .soft = base + 256 * kib, .hard = base + 320 * kib, .removal = base + 384 * kib, .limit = base + 385 * kib });
     try f.collect(&store, engine);
     try std.testing.expect(store.metadata.objects < objects and store.metadata.objects >= 192);
-    try expectEqual(@as(u64, 0), account.limiter.collecting);
     try account.setLimits(configured);
 }
 

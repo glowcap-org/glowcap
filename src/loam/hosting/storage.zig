@@ -193,6 +193,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
             try owner.store.pauseCollection();
             return err;
         }
+        policy.seen_bytes = owner.store.metadata.record_bytes;
         if (owner.store.metadata.collection.phase == .idle) {
             policy.baseline = owner.store.metadata.record_bytes;
             policy.refusals = owner.store.refused_for_room;
@@ -259,9 +260,15 @@ pub const Collection = struct {
     /// write is refused for room.
     failed_refusals: u64 = 0,
 
+    /// The record bytes after this schedule's last step, finished or
+    /// failed. Fewer now means another write freed room, so a step that was
+    /// halved is tried whole again.
+    seen_bytes: u64 = 0,
+
     fn failedAt(self: *Collection, store: *const core.Store) void {
         self.failed_at = store.metadata.revision;
         self.failed_refusals = store.refused_for_room;
+        self.seen_bytes = store.metadata.record_bytes;
     }
 
     pub fn due(self: Collection, store: *const core.Store) bool {
@@ -324,6 +331,7 @@ pub fn collectDue(owner: *h.Attachment) !bool {
         };
     }
     policy.turn = .idle;
+    if (store.metadata.record_bytes < policy.seen_bytes) policy.step = policy.work;
     const swept = policy.swept;
     // A trace starts after this batch when no cycle is running, or when
     // the batch erases the marks of one that starts over. A cycle that goes
