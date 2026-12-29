@@ -56,6 +56,11 @@ seconds.
 
 Other ways this could go, and why not:
 
+- **A fixed share for each session.** Every session is given its worst
+  case and the limit is their sum, so nothing is decided while running.
+  A session's limits allow tens of megabytes and a quiet one holds a few
+  kilobytes, so a fixed share fits a few sessions where a shared limit
+  fits thousands.
 - **A single hard limit.** This is what each part does today. The next
   request is refused whoever made it, and nothing is given back first.
 - **A ledger that lends spare room between parties by promised shares.** It
@@ -160,8 +165,8 @@ would otherwise write itself to stay within those numbers is a step here.
 Each step is proved by a Zig test, through C and each binding, and by a
 program in `examples/`. An application's own behavior is never the proof.
 
-The steps are in priority order, in four groups. Each step is one pull
-request.
+The steps are in priority order, in four groups. Step 1 lands with what
+is built, and each later step is its own pull request.
 
 ### First: trust what is built
 
