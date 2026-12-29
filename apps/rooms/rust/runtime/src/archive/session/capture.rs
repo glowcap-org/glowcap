@@ -12,28 +12,8 @@ pub(super) struct Capture {
 	count: usize,
 }
 pub(super) struct Captured {
-	bytes: Storage,
+	bytes: Bytes,
 	_permit: Rc<Permit>,
-}
-enum Storage {
-	Live(Bytes),
-	Views(crate::files::media_files::Materialized),
-}
-impl Storage {
-	fn description(&self) -> &FileDescription {
-		match self {
-			Self::Live(v) => v.description(),
-			Self::Views(v) => v.description(),
-		}
-	}
-	/// A span outside the captured bytes is the caller's mistake. The bytes
-	/// themselves are all here.
-	fn span(&self, offset: u64, length: usize) -> Result<Chunk, Error> {
-		match self {
-			Self::Live(v) => v.span(offset, length).map_err(Error::invalid),
-			Self::Views(v) => v.span(offset, length),
-		}
-	}
 }
 struct Stream(Rc<Cell<usize>>);
 impl Drop for Stream {
@@ -41,10 +21,10 @@ impl Drop for Stream {
 		self.0.set(self.0.get() - 1);
 	}
 }
-pub(super) fn overhead<P: Platform>(sources: &Sources<P>) -> usize {
-	sources
-		.descriptions()
-		.fold(core::mem::size_of::<Capture>(), |bytes, description| {
+pub(super) fn overhead<P: Platform>(sources: &[File<P>]) -> usize {
+	sources.iter().map(|file| &file.attachment().description).fold(
+		core::mem::size_of::<Capture>(),
+		|bytes, description| {
 			bytes
 				.saturating_add(description.retained_bytes())
 				.saturating_add(core::mem::size_of::<Captured>())
@@ -54,39 +34,18 @@ pub(super) fn overhead<P: Platform>(sources: &Sources<P>) -> usize {
 							+ core::mem::size_of::<Box<[u8]>>()
 							+ 2 * core::mem::size_of::<usize>()),
 				)
-		})
+		},
+	)
 }
 impl Capture {
-	pub fn start<P: Platform>(sources: Sources<P>, permit: Rc<Permit>, active: Rc<Cell<usize>>) -> Self {
+	pub fn start<P: Platform>(sources: Vec<File<P>>, permit: Rc<Permit>, active: Rc<Cell<usize>>) -> Self {
 		let count = sources.len();
 		let mut capture = Self {
 			tasks: JoinSet::new(),
 			count,
 		};
-		match sources {
-			Sources::Live(files) => {
-				for (index, file) in files.into_iter().enumerate() {
-					capture.push(index, Captured::read_source(file, permit.clone()), active.clone());
-				}
-			}
-			Sources::Views(files) => {
-				for (index, file) in files.into_iter().enumerate() {
-					// Pin now, before task polling or a later withdrawal can expire
-					// the view. No second source read or file-buffer copy is needed.
-					let materialized = file.materialize();
-					let permit = permit.clone();
-					capture.push(
-						index,
-						async move {
-							Ok(Captured {
-								bytes: Storage::Views(materialized.await?),
-								_permit: permit,
-							})
-						},
-						active.clone(),
-					);
-				}
-			}
+		for (index, file) in sources.into_iter().enumerate() {
+			capture.push(index, Captured::read_source(file, permit.clone()), active.clone());
 		}
 		capture
 	}
@@ -137,12 +96,14 @@ impl Capture {
 impl Captured {
 	async fn read_source<P: Platform>(source: File<P>, permit: Rc<Permit>) -> Result<Self, Error> {
 		Ok(Self {
-			bytes: Storage::Live(Bytes::read(&source).await.map_err(Error::closed)?),
+			bytes: Bytes::read(&source).await.map_err(Error::closed)?,
 			_permit: permit,
 		})
 	}
+	/// A span outside the captured bytes is the caller's mistake. The bytes
+	/// themselves are all here.
 	fn span(&self, offset: u64, maximum: usize) -> Result<Chunk, Error> {
-		self.bytes.span(offset, maximum)
+		self.bytes.span(offset, maximum).map_err(Error::invalid)
 	}
 	pub fn into_source(self) -> rooms_glowcap::client::sources::Source {
 		rooms_glowcap::client::sources::Source::reader(self.bytes.description().clone(), Reader(Rc::new(self)))

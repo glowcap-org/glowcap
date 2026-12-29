@@ -12,6 +12,5 @@ pub mod wall_clock;
 pub use error::Error;
 
 pub mod archive;
-pub mod files;
 pub mod session;
 pub mod trace;

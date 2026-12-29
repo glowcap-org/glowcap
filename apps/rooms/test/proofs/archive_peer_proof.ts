@@ -4,7 +4,9 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // sturdyref and recovers the line, proving the peer is a member feature rather
 // than only a callable service. The first profile also hands the other member a
 // read-only facet for exactly their direct conversation; the receiver chooses
-// to read it and sees its separate attribution.
+// to read it and sees its separate attribution. It does so twice: first from
+// its own session's history, with a file and no archive peer chosen, and then
+// from the peer.
 //
 // The first profile writes one line before selecting the peer, so the same
 // conversation generation is split across this browser's store and the peer.
@@ -15,6 +17,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // this same-host proof; deployments use discovery-backed iroh so its node-ID
 // locator survives endpoint address changes.
 
+import { Buffer } from "node:buffer";
 import { type Browser, type BrowserContext, chromium, errors, type Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
@@ -31,6 +34,8 @@ import { waitForHttp } from "../support/rooms_server.ts";
 const ROOM = "archive-room";
 const KEPT = "this line outlives the browser that wrote it";
 const KEPT_DEVICE = "this line was this browser's account of it";
+const KEPT_IMAGE = "kept-in-session.png";
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const AFTER_PEER = "this still reaches its recipient while the archive is away";
 
 async function announcedArchive(proc: Deno.ChildProcess): Promise<string> {
@@ -128,6 +133,38 @@ async function see(tab: Page, text: string, who: string): Promise<void> {
 	);
 }
 
+// Handing history over is a form, so it is a card of its own behind the door
+// on the conversation card.
+async function openArchive(page: Page): Promise<void> {
+	await page.click("#roomAbout");
+	await page.click("#convcardArchiveOpen");
+	await page.waitForSelector(".archive-history-modal", { timeout: 30_000 });
+}
+
+async function closeArchive(page: Page): Promise<void> {
+	await page.locator(".archive-history-modal").getByRole("button", { name: "Close" }).click();
+	await page.waitForSelector(".archive-history-modal", { state: "detached", timeout: 30_000 });
+	await page.click("#convcardClose");
+}
+
+/** Alice hands Bob her account of their conversation, and Bob reads it.
+ * `text` is a line he already has live, so it then stands twice. */
+async function shareAndRead(from: Page, to: Page, text: string): Promise<void> {
+	await openArchive(from);
+	await from.click("#convcardShareArchive");
+	await from.waitForSelector('#convcardArchiveSaid:has-text("Shared with archive-bob")', { timeout: 30_000 });
+	await closeArchive(from);
+	await openArchive(to);
+	await to.waitForSelector('.archive-share-offer:has-text("archive-alice")', { timeout: 30_000 });
+	await to.click(".archive-share-read");
+	await to.waitForSelector('.sys-line:has-text("Earlier messages archive-alice shared from their archive")', {
+		timeout: 30_000,
+	});
+	await to.locator(`.bubble:has-text("${text}")`).nth(1).waitFor({ timeout: 30_000 });
+	await to.waitForSelector(".archive-share-offer", { state: "detached", timeout: 30_000 });
+	await closeArchive(to);
+}
+
 const deadline = setTimeout(() => fail("archive browser proof timed out after 120s"), 120_000);
 const state = await Deno.makeTempDir();
 const archive = startArchivePeer(state, ["--reachability=direct"], "inherit");
@@ -156,50 +193,41 @@ try {
 	await directOpened(alice.tab, "archive-bob", 15_000);
 	await send(alice.tab, KEPT_DEVICE);
 	await see(alice.tab, KEPT_DEVICE, "Alice before archive selection");
+	await alice.tab.setInputFiles("#filePick", {
+		name: KEPT_IMAGE,
+		mimeType: "image/png",
+		buffer: Buffer.from(Uint8Array.fromBase64(PNG)),
+	});
+	await alice.tab.click("#sendBtn");
+	await openDm(bob.tab, "archive-alice");
+	const images = bob.tab.locator(`.bubble .attach-image img[alt="${KEPT_IMAGE}"]`);
+	await images.first().waitFor({ timeout: 30_000 });
+	// With no archive peer chosen, Alice's own session answers for her history.
+	// Bob draws the file a second time, from the account she shared.
+	await shareAndRead(alice.tab, bob.tab, KEPT_DEVICE);
+	await images.nth(1).scrollIntoViewIfNeeded();
+	await bob.tab.waitForFunction(
+		(alt) =>
+			[...document.querySelectorAll<HTMLImageElement>(".bubble .attach-image img")]
+				.filter((image) => image.alt === alt && image.naturalWidth > 0).length === 2,
+		KEPT_IMAGE,
+		{ timeout: 30_000 },
+	).catch(() => fail("a session's own history did not share its file"));
 	await chooseArchive(alice.tab, sturdyref);
 	await alice.tab.waitForSelector("#line:not([disabled])", { timeout: 15_000 });
 	await send(alice.tab, KEPT);
-	await openDm(bob.tab, "archive-alice");
 	await see(bob.tab, KEPT, "Bob");
 
 	// The selected peer, not the browser's fallback store, mints a read-only
 	// occurrence scoped to this line. Bob holds it only as a visible offer until
 	// choosing to read, then the page returns it and attributes Alice's account
 	// separately from live traffic.
-	// Handing one over is a form, so it is a card of its own behind the
-	// door on the conversation card.
-	const openArchive = async (page: import("playwright").Page) => {
-		await page.click("#convcardArchiveOpen");
-		await page.waitForSelector(".archive-history-modal", { timeout: 30_000 });
-	};
-	const closeArchive = async (page: import("playwright").Page) => {
-		await page.locator(".archive-history-modal").getByRole("button", { name: "Close" }).click();
-		await page.waitForSelector(".archive-history-modal", { state: "detached", timeout: 30_000 });
-	};
-	await alice.tab.click("#roomAbout");
-	await openArchive(alice.tab);
-	await alice.tab.click("#convcardShareArchive");
-	await alice.tab.waitForSelector('#convcardArchiveSaid:has-text("Shared with archive-bob")', { timeout: 30_000 });
-	await closeArchive(alice.tab);
-	await alice.tab.click("#convcardClose");
-	await bob.tab.waitForSelector('.sys-line:has-text("shared read-only history")', { timeout: 30_000 });
-	await bob.tab.click("#roomAbout");
-	await openArchive(bob.tab);
-	await bob.tab.waitForSelector('.archive-share-offer:has-text("archive-alice")', { timeout: 30_000 });
-	await bob.tab.click(".archive-share-read");
-	await bob.tab.waitForSelector('.sys-line:has-text("Earlier messages archive-alice shared from their archive")', {
-		timeout: 30_000,
-	});
-	await bob.tab.waitForSelector(".archive-share-offer", { state: "detached", timeout: 30_000 });
-	await closeArchive(bob.tab);
-	await bob.tab.click("#convcardClose");
+	await shareAndRead(alice.tab, bob.tab, KEPT);
 
-	// A second offer exercises the other custody exit: the recipient can return
+	// Another offer exercises the other custody exit: the recipient can return
 	// the imported occurrence without disclosing its records.
-	await alice.tab.click("#roomAbout");
 	await openArchive(alice.tab);
 	await alice.tab.click("#convcardShareArchive");
-	await bob.tab.click("#roomAbout");
 	await openArchive(bob.tab);
 	await bob.tab.waitForSelector('.archive-share-offer:has-text("archive-alice")', { timeout: 30_000 });
 	await bob.tab.click(".archive-share-drop");
@@ -208,9 +236,7 @@ try {
 	await bob.tab.locator(".archive-share-offer").getByRole("button", { name: "Discard", exact: true }).click();
 	await bob.tab.waitForSelector(".archive-share-offer", { state: "detached", timeout: 30_000 });
 	await closeArchive(bob.tab);
-	await bob.tab.click("#convcardClose");
 	await closeArchive(alice.tab);
-	await alice.tab.click("#convcardClose");
 
 	// Reopening forces Alice to read the record back through the peer before her
 	// first profile disappears, so the proof never races a fire-and-forget put.
@@ -301,7 +327,7 @@ try {
 	await see(bob.tab, AFTER_PEER, "Bob after the archive stopped");
 
 	console.log(
-		"PASS: a browser selected a durable iroh archive peer, handed one direct-line facet over explicitly, read one split generation back as a single account under both keepers, recovered history in a fresh profile, and declined archive writes visibly without interrupting delivery when the peer stopped",
+		"PASS: a browser shared text and a picture from its own session's history, selected a durable iroh archive peer, handed one direct-line facet over explicitly, read one split generation back as a single account under both keepers, recovered history in a fresh profile, and declined archive writes visibly without interrupting delivery when the peer stopped",
 	);
 } finally {
 	clearTimeout(deadline);

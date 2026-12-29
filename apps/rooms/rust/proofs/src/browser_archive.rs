@@ -1,14 +1,15 @@
-//! Shared archive admission and share authority execute inside the linked Wasm.
-use glowcap::{Argument, Locator, PendingWork, Runtime, RuntimeConfig, Session};
+//! Archive admission and history reads execute inside the linked Wasm.
+use glowcap::{Argument, PendingWork, Runtime, RuntimeConfig, Session};
 use rooms_application::archive::{
 	Access, Body, ConversationKind, Coordinates, Facet, Filter, LineState, Record,
 	index::{Index, Page},
+	recording::Message,
 	shares,
 };
 use rooms_browser::platform::Platform;
 use rooms_glowcap::client::{Client, archive::Archive as ClientArchive};
 use rooms_runtime::{
-	archive::session::SessionArchive,
+	archive::session::{Destination, SessionArchive},
 	archive::{Archive, Backend},
 };
 use std::rc::Rc;
@@ -99,7 +100,7 @@ async fn offered(
 	session.release(&publication).unwrap();
 	ClientArchive::new(client.clone(), reference)
 }
-pub async fn exercise(client: &Client<Platform>, accepted: &Session, locator: &Locator) {
+pub async fn exercise(client: &Client<Platform>, accepted: &Session) {
 	let platform = client.platform().clone();
 	exercise_backend(client, accepted, Memory::new()).await;
 	if js_sys::Reflect::has(&js_sys::global(), &"indexedDB".into()).unwrap() {
@@ -109,43 +110,54 @@ pub async fn exercise(client: &Client<Platform>, accepted: &Session, locator: &L
 	}
 
 	let runtime = Rc::new(Runtime::open(RuntimeConfig::connectors([])).await.unwrap());
-	let (owner, worker) = SessionArchive::new(platform, runtime.clone(), Memory::new());
+	let (owner, worker) = SessionArchive::new(platform.clone(), runtime.clone(), Memory::new());
 	let task = tokio::task::spawn_local(worker.run());
-	owner.put(record(), vec![]).unwrap().wait().await.unwrap();
-	let reference = owner
-		.share(
-			accepted.borrowed(),
-			Facet::new(Filter::default(), Access::Read).unwrap(),
+	owner
+		.record_message(
+			Destination::Device,
+			&"wasm".into(),
+			&Message {
+				keep: true,
+				generation: Some(&"one".into()),
+				kind: ConversationKind::Direct,
+				directory: &"directory".into(),
+				conversation: &"garden".into(),
+				nick: "alice",
+				from: "browser",
+				text: "kept by the shared worker",
+				previews: &Default::default(),
+				links: &Default::default(),
+				system: false,
+				line: rooms_application::room::message::LineId::new(1),
+				change: rooms_application::room::message::ChangeKind::Said,
+				at: 1,
+				filing: &Default::default(),
+			},
+			vec![],
 		)
 		.unwrap()
+		.unwrap()
+		.completion
 		.wait()
 		.await
 		.unwrap();
-	let live = offered(accepted, client, "wasm-session-archive", reference).await;
+	let live = ClientArchive::local(
+		runtime.host().clone(),
+		platform,
+		owner.local_reader(runtime.host(), Filter::default()).unwrap(),
+	);
 	let child = live.narrow(&Filter::default(), Access::Read).await.unwrap();
 	assert_eq!(child.read_all(&Filter::default()).await.unwrap().len(), 1);
-	// Failed selection cannot reinterpret a previously granted local archive.
-	assert!(
-		owner
-			.select(Some("ocapn://missing.invalid?transport=tcp".into()))
-			.unwrap()
-			.wait()
-			.await
-			.is_err()
-	);
-	assert!(owner.read(Filter::default()).unwrap().wait().await.is_err());
 	assert_eq!(live.read_all(&Filter::default()).await.unwrap().len(), 1);
-	assert_eq!(child.read_all(&Filter::default()).await.unwrap().len(), 1);
-	owner.select(None).unwrap().wait().await.unwrap();
-	// Narrowing and releasing still spends this caller's lifetime mint budget.
-	for _ in 1..rooms_application::archive::request::MAX_FACETS_PER_SESSION {
+	// Narrowing and releasing still spends the archive's lifetime mint budget,
+	// which the reader itself and the child above have already drawn on.
+	for _ in 2..rooms_application::archive::request::MAX_FACETS_PER_SESSION {
 		drop(live.narrow(&Filter::default(), Access::Read).await.unwrap());
 	}
 	assert!(live.narrow(&Filter::default(), Access::Read).await.is_err());
 
 	let report = owner.close().await.unwrap();
 	assert_eq!(report.lost_replies, 0);
-	assert_eq!(report.cleanup_failures, 0);
 	assert_eq!(task.await.unwrap(), report);
 	assert!(live.read_all(&Filter::default()).await.is_err());
 	assert!(child.read_all(&Filter::default()).await.is_err());

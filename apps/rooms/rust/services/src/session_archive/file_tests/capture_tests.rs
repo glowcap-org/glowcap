@@ -1,14 +1,13 @@
 use super::*;
 use crate::archive::BlobAccess;
-use glowcap::{Argument, Ref, Resolver};
+use glowcap::{Argument, Resolver};
 use rooms_application::{
 	archive::{index::Page, recording::Message},
 	files::CHUNK_BYTES,
 	room::message::{ChangeKind, LineId},
 };
-use std::{cell::RefCell, path::Path};
+use std::path::Path;
 use tokio::sync::Notify;
-mod selection;
 
 struct Delayed {
 	inner: FileArchive,
@@ -61,8 +60,12 @@ impl Backend for Delayed {
 	}
 }
 fn admit(owner: &SessionArchive, id: u64, files: Vec<File<HostPlatform>>) -> Recording {
+	admit_to(owner, Destination::Device, id, files)
+}
+fn admit_to(owner: &SessionArchive, destination: Destination, id: u64, files: Vec<File<HostPlatform>>) -> Recording {
 	owner
 		.record_message(
+			destination,
 			&"capture-source".into(),
 			&Message {
 				keep: true,
@@ -102,10 +105,9 @@ fn file(client: &Client<HostPlatform>, root: &Ref, size: usize) -> File<HostPlat
 		},
 	)
 }
-pub(super) async fn run(runtime: Rc<Runtime>, client: &Client<HostPlatform>, link: &str, path: &Path) {
-	selection::run(runtime.clone(), client, link, path).await;
-	for remote in [false, true] {
-		survives(runtime.clone(), client, remote.then_some(link), path).await;
+pub(super) async fn run(runtime: Rc<Runtime>, client: &Client<HostPlatform>, held: &Ref, path: &Path) {
+	for target in [None, Some(held)] {
+		survives(runtime.clone(), client, target, path).await;
 	}
 	pressure(runtime.clone(), client, path, false).await;
 	pressure(runtime.clone(), client, path, true).await;
@@ -133,44 +135,24 @@ async fn stalled_source_leaves_reads_flowing(runtime: Rc<Runtime>, client: &Clie
 		.unwrap();
 	let (owner, worker) = SessionArchive::new(
 		rooms_platform::HostPlatform,
-		runtime,
+		runtime.clone(),
 		FileArchive::open(path.join("capture-stall"), Options::default())
 			.await
 			.unwrap(),
 	);
-	let mut changes = owner.changes();
+	let history = history(&owner, &runtime);
 	let worker = tokio::task::spawn_local(worker.run());
 	let stalled = admit(&owner, 801, vec![file(client, &root, CHUNK_BYTES)]);
 	while answer.borrow().is_none() {
 		tokio::task::yield_now().await;
 	}
-	let read = tokio::time::timeout(
-		core::time::Duration::from_secs(2),
-		owner.read(Filter::default()).unwrap().wait(),
-	)
-	.await
-	.expect("a read is answered while a capture waits on its source")
-	.unwrap();
+	let read = tokio::time::timeout(core::time::Duration::from_secs(2), history.read_all(&Filter::default()))
+		.await
+		.expect("a read is answered while a capture waits on its source")
+		.unwrap();
 	assert!(read.is_empty(), "the stalled line is not yet archived");
-	assert!(
-		matches!(
-			changes.try_recv(),
-			Err(tokio::sync::broadcast::error::TryRecvError::Empty)
-		),
-		"admission is not a history commitment"
-	);
 	let later = admit(&owner, 802, Vec::new()).completion.wait().await.unwrap();
 	assert_eq!(later.revision, 1, "a later line lands ahead of the stalled one");
-	let scope = rooms_application::archive::change::Change::Conversation {
-		kind: rooms_application::archive::ConversationKind::Room,
-		directory: "capture-directory".into(),
-		conversation: "capture".into(),
-	};
-	assert_eq!(changes.try_recv().unwrap(), scope);
-	assert!(
-		changes.try_recv().is_err(),
-		"standing writes do not invalidate conversation history"
-	);
 	answer
 		.borrow_mut()
 		.take()
@@ -186,12 +168,7 @@ async fn stalled_source_leaves_reads_flowing(runtime: Rc<Runtime>, client: &Clie
 		panic!("a source that failed leaves its line archived without bytes");
 	};
 	assert!(reason.contains("the view holding this file is gone"), "{reason}");
-	assert_eq!(
-		changes.try_recv().unwrap(),
-		scope,
-		"late metadata commitment invalidates the earlier read"
-	);
-	let kept = owner.read(Filter::default()).unwrap().wait().await.unwrap();
+	let kept = history.read_all(&Filter::default()).await.unwrap();
 	let lines = kept
 		.iter()
 		.filter(|kept| matches!(kept.record.body(), rooms_application::archive::Body::Line { .. }))
@@ -329,7 +306,7 @@ async fn scoped_sources(client: &Client<HostPlatform>) {
 	drop((archive, held, scoped, delivered));
 	client.session().release(&receiver).unwrap();
 }
-async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: Option<&str>, path: &Path) {
+async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: Option<&Ref>, path: &Path) {
 	let live = Rc::new(Cell::new(true));
 	let active = live.clone();
 	let reads = Rc::new(Cell::new(0));
@@ -357,7 +334,7 @@ async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: O
 	let release = Rc::new(Notify::new());
 	let (owner, worker) = SessionArchive::new(
 		rooms_platform::HostPlatform,
-		runtime,
+		runtime.clone(),
 		Delayed {
 			inner: FileArchive::open(
 				path.join(if target.is_some() {
@@ -374,19 +351,15 @@ async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: O
 			first: true,
 		},
 	);
-	let mut changes = owner.changes();
+	let own = history(&owner, &runtime);
 	let worker = tokio::task::spawn_local(worker.run());
-	let blocked = owner
-		.put(
-			record("block", &file(client, &root, 1).attachment().description),
-			vec![],
-		)
-		.unwrap();
+	let blocked = admit(&owner, 500, Vec::new());
 	started.notified().await;
-	let selection = target.map(|link| owner.select(Some(link.into())).unwrap());
 	let id = if target.is_some() { 502 } else { 501 };
-	let recording = admit(
+	let destination = target.map_or(Destination::Device, |held| Destination::Held(held.clone()));
+	let recording = admit_to(
 		&owner,
+		destination,
 		id,
 		vec![file(client, &root, bytes.len()), file(client, &root, 1)],
 	);
@@ -406,33 +379,38 @@ async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: O
 	live.set(false);
 	drop(recording);
 	release.notify_one();
-	blocked.wait().await.unwrap();
-	if let Some(selection) = selection {
-		selection.wait().await.unwrap();
+	blocked.completion.wait().await.unwrap();
+	// The dropped receipt gives no completion to wait on. The recording's bytes
+	// stay charged until it is stored.
+	while owner.usage().files != 0 {
+		tokio::task::yield_now().await;
 	}
-	let rows = owner
-		.read(Filter {
-			directory: Some("capture-directory".into()),
-			..Default::default()
-		})
-		.unwrap()
-		.wait()
-		.await
-		.unwrap();
-	let mut notified = false;
-	while let Ok(change) = changes.try_recv() {
-		notified |= matches!(change, rooms_application::archive::change::Change::Conversation { directory, conversation, .. }
-			if directory.as_str() == Some("capture-directory") && conversation.as_str() == Some("capture"));
-	}
-	assert!(notified, "abandoning a receipt does not abandon history invalidation");
-	let kept = rows
-		.iter()
-		.find(|row| row.record.coordinates().id.as_str() == Some(id.to_string().as_str()))
-		.unwrap();
+	let filter = Filter {
+		directory: Some("capture-directory".into()),
+		..Default::default()
+	};
+	let expected = id.to_string();
+	let archived = |rows: &[std::sync::Arc<rooms_application::archive::index::Entry>]| {
+		rows.iter()
+			.find(|row| row.record.coordinates().id.as_str() == Some(expected.as_str()))
+			.map(|row| row.record.clone())
+	};
+	let local = own.read_all(&filter).await.unwrap();
+	let destination = match target {
+		None => own,
+		Some(held) => {
+			assert!(
+				archived(&local).is_none(),
+				"a held destination never lands on this device"
+			);
+			Archive::new(client.clone(), held.clone())
+		}
+	};
+	let record = archived(&destination.read_all(&filter).await.unwrap()).unwrap();
 	assert_eq!(
-		kept.blob(0)
+		destination
+			.attachment(&record, 0)
 			.await
-			.unwrap()
 			.unwrap()
 			.read((CHUNK_BYTES - 2) as u64, 5)
 			.await
@@ -440,7 +418,13 @@ async fn survives(runtime: Rc<Runtime>, client: &Client<HostPlatform>, target: O
 		bytes[CHUNK_BYTES - 2..]
 	);
 	assert_eq!(
-		kept.blob(1).await.unwrap().unwrap().read(0, 1).await.unwrap(),
+		destination
+			.attachment(&record, 1)
+			.await
+			.unwrap()
+			.read(0, 1)
+			.await
+			.unwrap(),
 		bytes[..1]
 	);
 	assert_eq!(reads.get(), 3, "storage must not return to retired sources");

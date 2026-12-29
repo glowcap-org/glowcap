@@ -9,12 +9,21 @@ use std::{
 };
 
 pub(super) fn admit(owner: &SessionArchive, conversation: &str, kind: ConversationKind, id: u64) -> Recording {
+	try_admit(owner, conversation, kind, id).unwrap()
+}
+pub(super) fn try_admit(
+	owner: &SessionArchive,
+	conversation: &str,
+	kind: ConversationKind,
+	id: u64,
+) -> Result<Recording, Error> {
 	let source = "source".into();
 	let generation = "generation".into();
 	let directory = "directory".into();
 	let conversation = conversation.into();
 	owner
 		.record_message(
+			Destination::Device,
 			&source,
 			&Message {
 				keep: true,
@@ -35,8 +44,7 @@ pub(super) fn admit(owner: &SessionArchive, conversation: &str, kind: Conversati
 			},
 			Vec::new(),
 		)
-		.unwrap()
-		.unwrap()
+		.map(|recording| recording.unwrap())
 }
 
 #[tokio::test]
@@ -155,7 +163,6 @@ async fn admission_charges_unused_source_capacity_but_withdrawal_releases_it() {
 		let runtime = runtime().await;
 		let (owner, worker) = SessionArchive::new(rooms_platform::HostPlatform, runtime.clone(), Memory::new());
 		let excess = MAX_BYTES / core::mem::size_of::<File<HostPlatform>>() + 1;
-		assert!(owner.put(line(LineState::Present), Vec::with_capacity(excess)).is_err());
 		let previews = Default::default();
 		let mut input = Message {
 			keep: true,
@@ -165,17 +172,34 @@ async fn admission_charges_unused_source_capacity_but_withdrawal_releases_it() {
 			conversation: &"garden".into(),
 			nick: "alice",
 			from: "bob",
-			text: "",
+			text: "kept",
 			previews: &previews,
 			links: &Default::default(),
 			system: false,
 			line: LineId::new(1),
-			change: ChangeKind::Withdrawn,
+			change: ChangeKind::Said,
 			at: 123,
 			filing: &Default::default(),
 		};
+		assert!(
+			owner
+				.record_message(
+					Destination::Device,
+					&"source".into(),
+					&input,
+					Vec::with_capacity(excess)
+				)
+				.is_err()
+		);
+		input.text = "";
+		input.change = ChangeKind::Withdrawn;
 		let recording = owner
-			.record_message(&"source".into(), &input, Vec::with_capacity(excess))
+			.record_message(
+				Destination::Device,
+				&"source".into(),
+				&input,
+				Vec::with_capacity(excess),
+			)
 			.unwrap()
 			.unwrap();
 		let held = owner.usage();
@@ -185,7 +209,7 @@ async fn admission_charges_unused_source_capacity_but_withdrawal_releases_it() {
 		input.keep = false;
 		assert!(
 			owner
-				.record_message(&"source".into(), &input, vec![])
+				.record_message(Destination::Device, &"source".into(), &input, vec![])
 				.unwrap()
 				.is_none()
 		);

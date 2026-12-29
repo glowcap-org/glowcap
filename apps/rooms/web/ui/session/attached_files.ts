@@ -3,10 +3,12 @@ type FileData = Uint8Array | import("../../../../../zig-out/wasm/rooms/rooms_bro
 // Live attachment capabilities projected from a durable Rooms session.
 
 import * as store from "../store.ts";
+import { archivedAttachmentViews } from "../archive_content.ts";
 import { blobOf } from "../blob.ts";
-import { isSvg } from "../media.ts";
+import { fetchesOnArrival, isSvg } from "../media.ts";
 import { type HeldSvgPicture, SvgPictures } from "../svg_picture.ts";
-import type { AttachmentView, Item, ViewerDirection } from "../conversation.ts";
+import { type AttachmentView, type Item, silencedFrom, type ViewerDirection } from "../conversation.ts";
+import type { RoomsPageContext } from "../page.ts";
 
 import { settleViewCleanup } from "./cleanup.ts";
 import type { PageProjection } from "../store/projection.ts";
@@ -39,6 +41,31 @@ export interface FileSources<F extends FileDescription> {
 export interface ArchivedFiles {
 	readonly files: Pick<AttachedSessionFiles<FileDescription>, "holdArchived" | "adoptArchived" | "release" | "open">;
 	readonly source: (record: ArchiveLine, index: number) => HeldFile | null;
+}
+/** The files of one archived line, ready to draw. Without a source for their
+ * bytes each says it can't be opened. */
+export function archivedFiles(
+	page: Pick<RoomsPageContext, "projection">,
+	record: ArchiveLine,
+	held: ArchivedFiles | null,
+): AttachmentView[] {
+	return held == null
+		? archivedAttachmentViews(record.attachments).map((view) => store.attachmentView(page.projection, view))
+		: record.attachments.map((_attachment, index) => held.files.holdArchived(record, index, held.source));
+}
+/** Fetch the pictures of a line history just showed, the ones a live line
+ * would fetch on arrival. The line has to be in the log already. */
+export function openArchivedPictures(
+	page: Pick<RoomsPageContext, "projection">,
+	key: string,
+	line: { readonly from: string; readonly mine: boolean; readonly attachments: readonly AttachmentView[] },
+	held: ArchivedFiles | null,
+): void {
+	if (held == null) return;
+	const silenced = silencedFrom(line.from, line.mine, page.projection.get().ignored);
+	for (const attachment of line.attachments) {
+		if (attachment.lost !== true && fetchesOnArrival(attachment, silenced)) held.files.open(key, attachment.id);
+	}
 }
 export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	readonly #controller: FileSources<F>;

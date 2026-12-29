@@ -5,14 +5,13 @@ import type { Item } from "../conversation.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts";
 import {
 	archivedAttachmentsMatch,
-	archivedAttachmentViews,
 	archivedLine,
 	archivedWithdrawal,
 	archivedWords,
 	archivedWordsMatch,
 } from "../archive_content.ts";
 import { sharedArchiveDivider, sharedArchiveStanding } from "../../../lib/text/attached.ts";
-import type { ArchivedFiles } from "./attached_files.ts";
+import { type ArchivedFiles, archivedFiles, openArchivedPictures } from "./attached_files.ts";
 
 function shortId(value: string): string {
 	return value.slice(0, 8);
@@ -53,6 +52,7 @@ export function reconcileSharedArchive(
 		const divider = sharedArchiveDivider(from, shortId(group.source), shortId(group.generation), standing);
 		const fresh: ArchiveLine[] = [];
 		const revisions = new Map<number, Partial<Item>>();
+		const shown: Parameters<typeof openArchivedPictures>[2][] = [];
 		for (const record of group.lines) {
 			const current = store.lineByCoordinate(history, record);
 			if (record.state === "withdrawn") {
@@ -71,13 +71,8 @@ export function reconcileSharedArchive(
 			const attachmentsChanged = !archivedAttachmentsMatch(current, record);
 			if (attachmentsChanged || !archivedWordsMatch(current, record)) {
 				if (attachmentsChanged) held?.files.release(current.attachments ?? []);
-				const attachments = attachmentsChanged
-					? record.attachments.map((attachment, index) =>
-						held == null
-							? store.attachmentView(page.projection, archivedAttachmentViews([attachment])[0])
-							: held.files.holdArchived(record, index, held.source)
-					)
-					: null;
+				const attachments = attachmentsChanged ? archivedFiles(page, record, held) : null;
+				if (attachments != null) shown.push({ from: record.from, mine: current.mine === true, attachments });
 				revisions.set(current.id, {
 					...archivedWords(record),
 					...(attachments == null ? {} : { attachments: attachments.length === 0 ? undefined : attachments }),
@@ -94,21 +89,14 @@ export function reconcileSharedArchive(
 			fresh.length > 0 || standing !== "" ||
 			group.lines.some((record) => store.lineByCoordinate(history, record) != null)
 		) {
-			store.insertArchiveLines(
-				page.projection,
-				key,
-				fresh.map((record) => ({
-					...archivedLine(record),
-					mine: false,
-					attachments: held == null
-						? archivedAttachmentViews(record.attachments)
-						: record.attachments.map((_attachment, index) =>
-							held.files.holdArchived(record, index, held.source)
-						),
-				})),
-				divider,
-				group,
-			);
+			const lines = fresh.map((record) => ({
+				...archivedLine(record),
+				mine: false,
+				attachments: archivedFiles(page, record, held),
+			}));
+			store.insertArchiveLines(page.projection, key, lines, divider, group);
+			shown.push(...lines);
 		}
+		for (const line of shown) openArchivedPictures(page, key, line, held);
 	}
 }

@@ -1,7 +1,7 @@
 //! Received archives keep original arrival admission across an independent reader.
 use super::*;
 use rooms_application::{
-	archive::ShareKind,
+	archive::{ShareKind, blobs::admission},
 	content::{permissions::Permission, session::workspace::ReceivedArchive},
 	fields::Text,
 };
@@ -17,14 +17,22 @@ pub(super) async fn run(
 	cursor: &str,
 ) {
 	let calls = Rc::new(Cell::new(0));
+	let file = exporter
+		.spawn(|verb, _| {
+			assert_eq!(verb, Some("read"));
+			Ok(Argument::Bytes(b"file".to_vec()))
+		})
+		.unwrap();
 	let archive = exporter
 		.spawn({
 			let calls = calls.clone();
-			move |verb, _| {
-				let verb = verb.ok_or("fixture requires a method")?;
-				assert_eq!(verb, "read");
-				calls.set(calls.get() + 1);
-				Ok(Argument::Void)
+			move |verb, _| match verb {
+				Some("read") => {
+					calls.set(calls.get() + 1);
+					Ok(Argument::Void)
+				}
+				Some(admission::ATTACHMENT | admission::BLOB) => Ok(file.clone().into()),
+				_ => Err("the fixture only reads history and its files".into()),
 			}
 		})
 		.unwrap();
@@ -81,7 +89,19 @@ pub(super) async fn run(
 	assert_eq!(calls.get(), before);
 	publication_results::lifecycle(host, control, "resume").await;
 	host.send(&retained, "read", &[]).await.unwrap();
-	drop((retained, independent, viewer, acquisition, reader));
+	assert!(
+		host.send(&retained, admission::ATTACHMENT, &[]).await.is_err(),
+		"reading a received history grants none of its files"
+	);
+	let files = original.archive_reader(access, true).await.unwrap();
+	for verb in [admission::ATTACHMENT, admission::BLOB] {
+		let file = Ref::try_from(&host.send(&files, verb, &[]).await.unwrap()).unwrap();
+		assert!(
+			matches!(host.send(&file, "read", &[0.into(), 4.into()]).await.unwrap(), Argument::Bytes(bytes) if bytes == b"file"),
+			"{verb} opens a file of the received history"
+		);
+	}
+	drop((files, retained, independent, viewer, acquisition, reader));
 	owner.replace_workspace(&snapshot.intent).await.unwrap();
 	sharing(host, exporter, owner, source, control).await;
 	super::activity_offers::run(host, exporter, owner, source, inbox).await;

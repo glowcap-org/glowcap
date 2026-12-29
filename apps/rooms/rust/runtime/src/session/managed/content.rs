@@ -290,6 +290,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				Requirement::new(&[requirements::room_profile(kind).key()], &[])
 			}
 			protocol::READ => Requirement::new(&[Permission::ReadFile.key()], &[]),
+			// A received history opens its files through the same reader.
+			rooms_application::archive::blobs::admission::ATTACHMENT
+			| rooms_application::archive::blobs::admission::BLOB => {
+				Requirement::new(&[Permission::ReadArchive.key(), Permission::ReadFile.key()], &[])
+			}
+			rooms_application::archive::protocol::NARROW => Requirement::new(&[Permission::ReadArchive.key()], &[]),
 			protocol::PUBLICATION_DESCRIBE => Requirement::new(&[Permission::UseOperations.key()], &[]),
 			protocol::HISTORY => Requirement::new(&[Permission::History.key()], &[]),
 			// A seat's identity answers travel through the room identity reader,

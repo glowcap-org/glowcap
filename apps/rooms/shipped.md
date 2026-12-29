@@ -60,8 +60,7 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   setter hosts. A linked subject survives a server restart, and a later member can redeem the link and call the
   object ([proof](rust/services/src/server/tests/rooms/subject_link.rs)). The browser shows the link to copy.
 - *Sending.* A Rust room sender rebuilds its ordered receipt from retained text, and releases rejected requests even
-  after the caller cancels. It reuses acknowledged, immutable upload bytes for local display and recording, while
-  other members still receive the complete message.
+  after the caller cancels.
 - *Pending work.* A user action stays owned until it settles and its result arrives.
   - Shared controls delay progress decoration and announce a delayed wait.
   - Draft sync keeps local text across a room rejoin. A conflicting edit stays visible so the reader can copy it before

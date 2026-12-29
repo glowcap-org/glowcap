@@ -1,9 +1,6 @@
 use super::arguments::{Arg, text};
 use rooms_application::{
-	direct::{
-		event::{Content, Line as EventLine},
-		line::dispatch,
-	},
+	direct::line::dispatch,
 	room::{
 		attachment::read_exact,
 		line::Line,
@@ -37,17 +34,6 @@ pub fn run() {
 	assert_eq!(change.kind, ChangeKind::Refiled);
 	assert_eq!(change.files.len(), 2);
 	assert!(change.retired.is_empty());
-	let pending = [
-		Content::Typing { on: true },
-		Content::Line(EventLine {
-			line: change.id,
-			text: change.text.into(),
-			kind: change.kind,
-			files: change.files.to_vec(),
-			previews: Default::default(),
-		}),
-		Content::Typing { on: false },
-	];
 	let args = [text("second only"), Arg::Integer(1)];
 	let change = dispatch(&mut line, "refile", &args).unwrap().unwrap();
 	assert!(Rc::ptr_eq(&change.files[0].blob, &b));
@@ -61,19 +47,6 @@ pub fn run() {
 	drop(change);
 	assert!(dispatch::<Arg>(&mut line, "withdraw", &[]).unwrap().is_none());
 	assert!(dispatch(&mut line, "edit", &[text("late")]).is_err());
-	// Queued line snapshots retain their files across subsequent withdrawal;
-	// typing in that same ordered stream cannot contribute an archive record.
-	let archived: Vec<_> = pending.iter().filter_map(Content::line).collect();
-	assert_eq!(archived.len(), 1);
-	assert_eq!(archived[0].line.get(), 1);
-	assert_eq!(archived[0].text, "both");
-	assert_eq!(archived[0].files.len(), 2);
-	assert!(Rc::ptr_eq(&archived[0].files[0].blob, &a));
-	let (held_a, held_b) = (Rc::strong_count(&a), Rc::strong_count(&b));
-	drop(archived);
-	drop(pending);
-	assert_eq!(Rc::strong_count(&a), held_a - 1);
-	assert_eq!(Rc::strong_count(&b), held_b - 1);
 }
 fn record(name: &str, capability: Rc<Cell<usize>>) -> Vec<Arg> {
 	vec![

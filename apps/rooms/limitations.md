@@ -154,10 +154,7 @@ recovery key until they resolve.
 A room's senders share each reader's unread allowance
 ([Unread messages](#unread-messages)) and
 <!-- value rust/application/src/room/inbox/queue.rs MAX_MESSAGE_BYTES bytes -->2 MiB<!-- /value --> across pending text and unread messages. Receipts keep order and
-match each answer to its send, but a retry is still unsafe. An upload is
-reused without a second read only when its source cannot change, it was
-acknowledged, and the media cache took it. A streaming source or a full cache
-means an ordinary read.
+match each answer to its send, but a retry is still unsafe.
 [ADR-0044](../../docs/decisions/adr/ADR-0044-member-owned-archives.md)
 records the contract and its measured costs.
 

@@ -96,19 +96,8 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	/// conversation that reaches the registration the directory names now, or
 	/// the introduction that would open one. A peer with no live registration,
 	/// or this session's own nickname, is refused. Nothing is sent.
-	pub async fn reach_direct(&self, directory: &str, peer: &str) -> Result<Reach, Error> {
-		let before = self.snapshot().await?;
-		self.reach_direct_from(&before, directory, peer).await
-	}
-
-	/// Resolve the registration against the exact workspace used to select
-	/// and retain the destination of the following post.
-	pub async fn reach_direct_from(
-		&self,
-		before: &super::Snapshot,
-		directory: &str,
-		peer: &str,
-	) -> Result<Reach, Error> {
+	/// `before` is the workspace the caller also names its next post against.
+	pub async fn reach_direct(&self, before: &super::Snapshot, directory: &str, peer: &str) -> Result<Reach, Error> {
 		let own = before
 			.intent
 			.directories

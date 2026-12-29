@@ -139,28 +139,29 @@ reopen.
 
 ## Recording in a session
 
-`runtime::archive::session` owns what a durable session records: the
-selected archive (the browser store, the session's own archive, or a chosen
-peer), ordered local recording, shares, and erasure. Its queue admits
+`runtime::archive::session` owns what a durable session records, in order, and
+its erasure. Each recording names where it goes: this device's own store, or an
+archive the member holds elsewhere. Its queue admits
 <!-- value runtime/src/archive/session/mod.rs MAX_PENDING -->64<!-- /value --> requests holding at most
 <!-- value runtime/src/archive/session/mod.rs MAX_BYTES bytes -->2 MiB<!-- /value --> of input and
 <!-- value runtime/src/archive/session/mod.rs MAX_FILE_BYTES bytes -->64 MiB<!-- /value --> of named file bytes.
-Selection takes effect between operations. A failed selected peer stays
-unavailable rather than redirecting writes to the browser, so a member
-never has a second history they did not choose. Reads merge every archive
-the member holds and clone only the winning record handles
+A recording sent to an unavailable archive fails instead of landing on this
+device, so a member never has a second history they did not choose. A store
+still waiting on its archive does not hold up reads. When a member reads this
+device's history beside an archive peer's, the client combines both accounts
+and clones only the winning record handles
 ([`merge.rs`](application/src/archive/merge.rs) orders the candidates).
 
 Recording policy chooses durable messages, keeps line coordinates, maps
 edits and refiles onto the edited row, and removes text and files on
 withdrawal. System messages, typing, and messages without a line identity
 produce no record. A line and its room standing are admitted as one
-operation, so selection or erasure cannot separate them.
+operation, so erasure cannot separate them.
 
 Files are captured at admission, alongside the queue, within a
 <!-- value runtime/src/archive/mod.rs CAPTURE_BYTES bytes -->64 MiB<!-- /value --> pending budget and
-<!-- value runtime/src/archive/mod.rs CAPTURE_LIMIT -->32<!-- /value --> active captures. When either limit is full, or the selected
-backend keeps no bytes, the record keeps the file's metadata and notes that
+<!-- value runtime/src/archive/mod.rs CAPTURE_LIMIT -->32<!-- /value --> active captures. When either limit is full, or this
+device's store keeps no bytes, the record keeps the file's metadata and notes that
 its bytes were not kept, and the completion says which case applied.
 
 Turning history off commits two things together: recording stops and an
@@ -177,5 +178,4 @@ store, the wire path, and a process restart against the Rooms clients.
 `zig build rooms-peers-test` proves the archive service's identity, restart,
 and signal shutdown. The contract proofs under `proofs/` replay the record and
 filter parsers, the log loader, the share ledger, the merge, and the
-recorder from fixtures, both in a process and in Wasm. `test/store/` under
-`apps/rooms` holds the browser store to the same contract.
+recorder from fixtures, both in a process and in Wasm.

@@ -8,16 +8,14 @@ import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts"
 import {
 	adoptableArchiveDigests,
 	archivedAttachmentsMatch,
-	archivedAttachmentViews,
 	archivedLine,
 	archivedWithdrawal,
 	archivedWords,
 	archivedWordsMatch,
 } from "../archive_content.ts";
-import { fetchesOnArrival } from "../media.ts";
-import { type Item, silencedFrom } from "../conversation.ts";
+import type { Item } from "../conversation.ts";
 import type { RoomsPageContext } from "../page.ts";
-import type { ArchivedFiles } from "./attached_files.ts";
+import { type ArchivedFiles, archivedFiles, openArchivedPictures } from "./attached_files.ts";
 import {
 	keeperDevice,
 	keeperPeer,
@@ -38,21 +36,8 @@ export function reconcileAttachedHistory(
 	const materialize = (record: ArchiveLine) => ({
 		...archivedLine(record),
 		mine: record.mine,
-		attachments: held == null
-			? archivedAttachmentViews(record.attachments).map((attachment) =>
-				store.attachmentView(page.projection, attachment)
-			)
-			: record.attachments.map((_attachment, index) => held.files.holdArchived(record, index, held.source)),
+		attachments: archivedFiles(page, record, held),
 	});
-	const openLine = (line: ReturnType<typeof materialize>) => {
-		if (held == null) return;
-		for (const attachment of line.attachments) {
-			if (
-				attachment.lost !== true &&
-				fetchesOnArrival(attachment, silencedFrom(line.from, line.mine, page.projection.get().ignored))
-			) held.files.open(key, attachment.id);
-		}
-	};
 	const lines: ReturnType<typeof materialize>[] = [];
 	const revisions = new Map<number, Partial<Item>>();
 	let retained = false;
@@ -94,7 +79,7 @@ export function reconcileAttachedHistory(
 			mine: record.mine,
 			...(line == null ? {} : { attachments: line.attachments.length === 0 ? undefined : line.attachments }),
 		});
-		if (line !== null) openLine(line);
+		if (line !== null) openArchivedPictures(page, key, line, held);
 	}
 	store.reviseItems(page.projection, key, revisions);
 	const device = page.controllerSelection.getSnapshot().kind !== "attached";
@@ -108,7 +93,7 @@ export function reconcileAttachedHistory(
 		? keeperDevice
 		: keeperSession;
 	store.reconcileHistory(page.projection, key, lines, keeper);
-	for (const line of lines) openLine(line);
+	for (const line of lines) openArchivedPictures(page, key, line, held);
 	return retained;
 }
 

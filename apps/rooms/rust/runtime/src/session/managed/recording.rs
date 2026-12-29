@@ -220,7 +220,7 @@ impl<P: Platform> Sink for Recording<P> {
 				})
 				.collect();
 			self.archive
-				.record_message_to(
+				.record_message(
 					destination,
 					&self.source,
 					&Message {
@@ -318,7 +318,7 @@ impl<P: Platform> Sink for Recording<P> {
 				})
 				.collect();
 			self.archive
-				.record_message_to(
+				.record_message(
 					destination,
 					&self.source,
 					&Message {

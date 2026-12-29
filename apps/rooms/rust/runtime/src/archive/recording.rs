@@ -1,4 +1,4 @@
-//! Archive recording admission and completion shared by message producers.
+//! Archive recording completion shared by message producers.
 //! Admitted storage and capture work stays with the archive after reply loss.
 use crate::Error;
 use std::{
@@ -68,18 +68,6 @@ pub struct Recording {
 	pub completion: Reply<Recorded>,
 }
 
-/// Input authority for recording. Reuse admitted media whenever available.
-/// If media admission refused, the archive may independently admit the original
-/// received capabilities under its own capture budget. No empty-file success
-/// substitutes for that refusal.
-pub enum Files {
-	Retained(Vec<crate::files::media_files::FileView>),
-	Received {
-		session: glowcap::Session,
-		attachments: Vec<rooms_application::room::attachment::Attachment<glowcap::Ref>>,
-	},
-}
-
 /// Turn a completed archive write into the one issue its producer owns, as
 /// the sentence a person reads in the session's issue list. The line write,
 /// attachment capture, and standing write are separate outcomes. None may
@@ -104,17 +92,6 @@ pub fn completion_issue(result: Result<Recorded, Error>) -> Option<String> {
 		Ok(_) => None,
 		Err(reason) => Some(reason.to_string()),
 	}
-}
-
-/// Synchronous recording admission. The implementation owns capture, ordered
-/// persistence, archive selection and erasure. Observers only receive a receipt.
-pub trait Recorder {
-	fn record(
-		&self,
-		source: &rooms_application::text::DocumentText,
-		message: &rooms_application::archive::recording::Message<'_>,
-		files: Files,
-	) -> Result<Option<Recording>, Error>;
 }
 
 #[cfg(test)]

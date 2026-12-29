@@ -49,7 +49,6 @@ Modules below live under `session::managed` unless another owner is named.
 | `activity`, `changes` | Bounded observations and wake delivery, including terminal executor progress. |
 | `profile` | Composed graph, continuation, reader and production storage budgets. |
 | `crate::archive` | Bounded records, capture queues, scoped readers and backend execution. |
-| `crate::files` | Selected source ownership, leases and immutable delivery plans. |
 | `crate::trace` | The application trace consumer and transport. |
 
 A caller that stops waiting stops watching, but work already admitted keeps

@@ -246,7 +246,11 @@ fn giving_back_a_kept_routes_receipt_answers_kept_and_the_route_stays() {
 		let runtime = host().await;
 		let view = attach(&runtime, &fixture.peers[0].link).await;
 		let directory = super::attached::first_directory(&view).await;
-		let Reach::Introduce(introduction) = view.reach_direct(&directory, "receipts-two").await.unwrap() else {
+		let Reach::Introduce(introduction) = view
+			.reach_direct(&view.snapshot().await.unwrap(), &directory, "receipts-two")
+			.await
+			.unwrap()
+		else {
 			panic!("the peer was already reached")
 		};
 		let operation = "kept-route";
@@ -263,7 +267,9 @@ fn giving_back_a_kept_routes_receipt_answers_kept_and_the_route_stays() {
 		}
 		assert!(!view.held().await.unwrap().contains(&operation.to_owned()));
 		assert_eq!(
-			view.reach_direct(&directory, "receipts-two").await.unwrap(),
+			view.reach_direct(&view.snapshot().await.unwrap(), &directory, "receipts-two")
+				.await
+				.unwrap(),
 			Reach::Open(conversation)
 		);
 		drop(view);
@@ -283,7 +289,11 @@ fn a_line_whose_conversation_is_gone_is_unkept_with_its_receipt_given_back() {
 		let runtime = host().await;
 		let view = attach(&runtime, &fixture.peers[0].link).await;
 		let directory = super::attached::first_directory(&view).await;
-		let Reach::Introduce(introduction) = view.reach_direct(&directory, "receipts-two").await.unwrap() else {
+		let Reach::Introduce(introduction) = view
+			.reach_direct(&view.snapshot().await.unwrap(), &directory, "receipts-two")
+			.await
+			.unwrap()
+		else {
 			panic!("the peer was already reached")
 		};
 		let base = view.revision().await.unwrap();

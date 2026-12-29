@@ -195,3 +195,35 @@ Deno.test("shared sections keep exact identity and chronology as rows and standi
 		store.forgetConv(page.projection, conv.key);
 	}
 });
+
+Deno.test("a shared account fetches its pictures once they stand in the log, and leaves other files to a press", () => {
+	const page = new RoomsPage();
+	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	if (conv == null) throw new Error("the conversation was not restored");
+	const file = (name: string, mime: string) => ({
+		name,
+		mime,
+		size: 1,
+		width: 1,
+		height: 1,
+		blob: "a".repeat(64),
+	});
+	const opened: (string | undefined)[] = [];
+	const files = {
+		holdArchived: (record: ArchiveLine, index: number) =>
+			store.attachmentView(page.projection, record.attachments[index]),
+		adoptArchived() {},
+		release() {},
+		open(key: string, id: number) {
+			const views = store.historyOf(page.projection, key)
+				.flatMap((item) => item.kind === "chat" ? item.attachments ?? [] : []);
+			opened.push(views.find((view) => view.id === id)?.name);
+		},
+	};
+	const line = shared("files", 1, "", {
+		attachments: [file("cat.png", "image/png"), file("notes.txt", "text/plain")],
+	});
+	reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: () => null });
+	assertEquals(opened, ["cat.png"]);
+	store.forgetConv(page.projection, conv.key);
+});

@@ -1,24 +1,14 @@
-//! Shared readers pin the original keeper, attachment position and revocation.
+//! Shared readers pin their attachment position and stop when the session closes.
 //! Their deferred replies use the archive queue, including ingestion callbacks.
 use super::*;
 use crate::archive::hosting::{Kind, Permit};
 use glowcap::{Argument, Host, Ref, Resolver, Session};
-use rooms_application::archive::{
-	Facet,
-	blobs::{self, admission},
-};
+use rooms_application::archive::{Facet, blobs::admission};
 use rooms_glowcap::Value;
 
 pub(super) enum Selection {
-	Attachment {
-		reader: blobs::Reader,
-		record: Record,
-		index: usize,
-	},
-	Digest {
-		scope: Filter,
-		digest: String,
-	},
+	Attachment(Reader),
+	Digest { scope: Filter, digest: String },
 }
 pub(super) struct Request<P: Platform> {
 	pub work: Work<P>,
@@ -26,10 +16,6 @@ pub(super) struct Request<P: Platform> {
 	pub host: Host,
 	pub session: Option<Session>,
 	pub reply: Resolver,
-}
-pub(super) enum Reader<P: Platform> {
-	Local(blobs::Reader),
-	Peer(Blob<P>),
 }
 pub(super) fn admit<P: Platform>(
 	work: &Work<P>,
@@ -50,16 +36,12 @@ pub(super) fn admit<P: Platform>(
 		.admit_blob(verb, &values[..args.len()])
 		.map_err(Error::invalid_by)?
 	{
-		admission::Request::Attachment { reader, record } => Selection::Attachment {
-			index: reader.address().index(),
-			reader,
-			record,
-		},
+		admission::Request::Attachment { reader, .. } => Selection::Attachment(reader),
 		admission::Request::Digest { scope, digest } => Selection::Digest { scope, digest },
 		admission::Request::Put { .. } => return Err(Error::refused("archive share is read-only")),
 	};
 	let bytes = match &selection {
-		Selection::Attachment { reader, record, .. } => reader.retained_bytes() + record.retained_bytes(),
+		Selection::Attachment(reader) => reader.retained_bytes(),
 		Selection::Digest { scope, digest } => scope.retained_bytes() + digest.capacity(),
 	};
 	let owner = work.owner()?;
@@ -78,17 +60,13 @@ pub(super) fn admit<P: Platform>(
 	})
 }
 impl<P: Platform> Work<P> {
-	pub(super) fn spawn_reader(&self, host: &Host, session: Option<&Session>, reader: Reader<P>) -> Result<Ref, Error> {
+	pub(super) fn spawn_reader(&self, host: &Host, session: Option<&Session>, reader: Reader) -> Result<Ref, Error> {
 		let owner = self.owner()?;
-		// One Rc body and actor closure; local reader metadata includes its Arc
-		// backing. Peer metadata remains owned and charged by the pinned keeper.
-		let bytes = core::mem::size_of::<Reader<P>>()
+		// One Rc body and actor closure. Reader metadata includes its Arc backing.
+		let bytes = core::mem::size_of::<Reader>()
 			+ 2 * core::mem::size_of::<usize>()
-			+ core::mem::size_of::<(Work<P>, Host, Rc<Reader<P>>, Permit)>()
-			+ match &reader {
-				Reader::Local(r) => r.retained_bytes(),
-				Reader::Peer(_) => 0,
-			};
+			+ core::mem::size_of::<(Work<P>, Host, Rc<Reader>, Permit)>()
+			+ reader.retained_bytes();
 		let create = || {
 			let permit = owner.hosting.retain(bytes)?;
 			let reader = Rc::new(reader);
