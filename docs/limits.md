@@ -8,6 +8,7 @@ sources:
   - resource: /src/loam/core/size.zig
   - resource: /src/loam/core/schedule.zig
   - resource: /examples/zig/08_two_limits.zig
+  - resource: /bench/memory_limit_bench.zig
 ---
 
 # Running inside a memory and a disk limit
@@ -58,6 +59,25 @@ change the tradeoff:
 - **The session floor** is how many bytes a session may hold and still have
   its new calls read while the Host refuses new work. It keeps a quiet
   session served while a busy one fills the Host.
+
+### How many sessions fit
+
+`zig build bench-memory-limit -Doptimize=ReleaseFast` opens idle sessions
+under 16, 64 and 256 MiB until the Host refuses one. It prints how many fit,
+the bytes each holds, and the limit that 500,000 of them need. One run on a
+64-bit ARM Linux machine printed these rows.
+
+| Limit | Sessions that fit | Bytes each |
+| --- | --- | --- |
+| 16 MiB | 3,507 | 3,581 |
+| 64 MiB | 17,630 | 3,567 |
+| 256 MiB | 71,892 | 3,675 |
+
+At that size 500,000 idle sessions need a limit near 1.7 GiB. A session that
+holds answers its partner has not released holds more, so size the limit
+for the work and not for the idle count. The same bench measures the cost
+of the limit itself: a call under a limit took the same time as a call
+without one, and a call the Host holds costs one refused feed.
 
 `Host.memoryStanding` and its form in each binding report whether the Host
 refuses new work, how many sessions wait, and how many sessions it has
