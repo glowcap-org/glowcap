@@ -141,8 +141,9 @@ fn refusedAgain(session: *host_mod.HostSession) void {
 /// here and nowhere else, one pass over each session's tables, so no
 /// allocation pays for it. The session ends as one that ran out of memory:
 /// its partner hears a resource-exhausted abort, sent from the room kept for
-/// work that frees memory, and its embedder reads the cause. Its vows break
-/// when the pump retires it, outside that room. What it held
+/// work that frees memory, and its embedder reads the cause. It retires
+/// here, outside that room and ahead of the sessions the pump would serve
+/// first, so its CLOSE never waits behind work that is short of memory. What it held
 /// comes back as its embedder releases it, so no other session is ended
 /// before that release, and every session starts its count over.
 /// Top-level, at an action drain.
@@ -155,7 +156,7 @@ pub fn endLargestIfDue(host: *Host) void {
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
         session.*.room.refusals = 0;
-        if (host.memory_ended != null or !session.*.canServeInput()) continue;
+        if (host.memory_ended != null) continue;
         const held = sessionHeldBytes(session.*);
         if (largest == null or held > most) {
             largest = session.*;
@@ -164,9 +165,15 @@ pub fn endLargestIfDue(host: *Host) void {
     }
     const session = largest orelse return;
     host.memory_ended = session;
-    const freeing = memory.beginFreeing();
-    defer freeing.end();
-    host_pump.condemnDeferred(host, session, .resource_exhausted, "session ended to give memory back", error.OutOfMemory);
+    // One that has ended another way gives back what it holds at its
+    // release, as one ended here does.
+    if (!session.canServeInput()) return;
+    {
+        const freeing = memory.beginFreeing();
+        defer freeing.end();
+        host_pump.condemnDeferred(host, session, .resource_exhausted, "session ended to give memory back", error.OutOfMemory);
+    }
+    if (session.lifecyclePhase() == .cancel_pending) host_pump.finishCancellation(host, session);
 }
 
 /// The Host's memory limit while it refuses new work.

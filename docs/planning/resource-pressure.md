@@ -57,7 +57,8 @@ This plan gives glowcap two guarantees.
     on an ended stream makes the Host end the session that holds the most.
     The wait is counted in refused tries, which a caller paces, so a caller
     that offers a refused frame again without waiting shortens it. No other
-    session is ended until the ended one is released.
+    session is ended until the ended one is released, nor while a session
+    that ended another way holds the most and is not yet released.
   - Only a feed or resume an embedder makes counts as a try. A frame the
     Host kept behind one it served is tried again when there is room and
     counts nothing, so when its partner sends no more and no other

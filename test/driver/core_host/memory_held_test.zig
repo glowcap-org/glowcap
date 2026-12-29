@@ -118,7 +118,16 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         // the most, and what it held comes back.
         try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
         try std.testing.expect(server.hasRunnableWork());
-        while (try server.nextAction()) |_| {}
+        // Its embedder is told to write what is left and to close.
+        var flushes: usize = 0;
+        var closes: usize = 0;
+        while (try server.nextAction()) |action| switch (action) {
+            .flush => |handle| flushes += @intFromBool(handle == opened.pair.b.peer_handle),
+            .close => |handle| closes += @intFromBool(handle == opened.pair.b.peer_handle),
+            else => {},
+        };
+        try std.testing.expect(flushes >= 1);
+        try std.testing.expectEqual(1, closes);
         try std.testing.expect(opened.pair.b.sessionClosed());
         try std.testing.expectEqualStrings("OutOfMemory", opened.pair.b.lastAbort().?.error_name);
         // Its partner is told why, in the last frame it is sent.
@@ -152,6 +161,48 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         try std.testing.expect(quiet.sessionOpen());
         try server.feed(late, late_hello.view());
         try server.releaseSession(late);
+        try server.releaseSession(quiet);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a Host waits on a session that ended holding the most before it ends another" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x98), @splat(0x99), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+        var quiet_peer = test_host.init(allocator, @as([32]u8, @splat(0x9a)), options());
+        defer quiet_peer.deinit();
+        const quiet = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7311", &.{});
+        try quiet_peer.ensureAdvertisedLocator("tcp");
+        const dialed = try quiet_peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7311"));
+        defer quiet_peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+
+        // The flooded session ends by its partner's own fault, a second
+        // hello, and its embedder has not released it yet.
+        try flood(&client, &server, opened, 60);
+        while (try server.nextAction()) |_| {}
+        // tolerant: the fault ends the session however the feed reports it, and the close is asserted below.
+        server.feed(opened.pair.b, hello.view()) catch {};
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionClosed());
+        try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(quiet));
+
+        // The quiet partner's wait runs out while the Host still refuses.
+        // What the Host waits for is that release, so it ends no one.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        for (0..refusals_before_end) |_| try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(!quiet.sessionClosed());
+        try server.setMemoryLimits(fixture.roomy);
         try server.releaseSession(quiet);
     }
     try std.testing.expectEqual(0, limit.allocated());

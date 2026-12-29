@@ -259,8 +259,9 @@ pub const Host = struct {
     /// waits, so the next action drain ends the session that holds the most
     /// (`host/memory.zig`, `endLargestIfDue`).
     memory_end_due: bool = false,
-    /// The session ended to give memory back, until its release returns
-    /// what it held (`sessions.freeSessionShell`).
+    /// The ended session whose release the Host waits on for memory: one
+    /// it ended to give memory back, or one that held the most when it had
+    /// already ended (`sessions.freeSessionShell`).
     memory_ended: ?*const HostSession = null,
     /// Held while a top-level verb fires callbacks or pumps.
     callback_latch: host_admission.CallbackLatch = .{},

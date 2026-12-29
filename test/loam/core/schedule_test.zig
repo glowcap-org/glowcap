@@ -42,8 +42,11 @@ const Model = struct {
             },
             .prepare_fails => {
                 if (!self.plan.due(self.now)) return false;
+                const step = self.plan.nextStep(self.now);
                 self.plan.failedPrepare(self.now);
                 try std.testing.expect(!self.plan.due(self.now));
+                // The step that could not be prepared is the one tried next.
+                try std.testing.expectEqual(step, self.plan.nextStep(self.now));
             },
             .step_continues, .step_finishes, .step_refused, .step_fails => {
                 if (!self.plan.due(self.now)) return false;

@@ -52,12 +52,15 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
             // The wait ends at the retry, and a sweep before it moves nothing.
             const wait = rig.runtime.stepWaitMs();
             try std.testing.expect(wait > 0 and wait <= driver.memory_retry_ms);
+            const tries = wire.session.room.refusals;
             _ = try rig.stepQuiet();
             try std.testing.expectEqual(due, wire.memory_retry_due_ms);
+            try std.testing.expectEqual(tries, wire.session.room.refusals);
             // A shortage that lasts asks once per interval and keeps the wire.
             rig.clock.advanceMs(driver.memory_retry_ms);
             _ = try rig.stepQuiet();
             try std.testing.expect(!wire.closed);
+            try std.testing.expect(wire.session.room.refusals <= tries + 1);
         }
         failing.fail_index = disabled;
         for (0..8) |_| {

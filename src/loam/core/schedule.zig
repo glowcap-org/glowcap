@@ -104,6 +104,8 @@ pub const Schedule = struct {
 
     /// No step could be prepared from `now`.
     pub fn failedPrepare(self: *Schedule, now: Facts) void {
+        // The step it was to take stays the next one.
+        self.step = self.nextStep(now);
         self.waitFor(.write, now);
     }
 
