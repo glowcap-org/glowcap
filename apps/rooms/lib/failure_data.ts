@@ -50,6 +50,7 @@ export const SESSION_UNREACHABLE = "session-unreachable";
 export const SESSION_REQUEST_TIMED_OUT = "session-request-timed-out";
 export const SESSION_NOT_REACHED_YET = "session-not-reached-yet";
 export const SESSION_CAPABILITY_GONE = "session-capability-gone";
+export const SESSION_IS_OWN = "session-is-own";
 export const SESSION_RESTORATION_FAILED = "session-restoration-failed";
 export const SAVED_TRANSPORT_UNAVAILABLE = "saved-transport-unavailable";
 export const SESSION_PEER_UNVERIFIED = "session-peer-unverified";
@@ -430,6 +431,13 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "This session link no longer works.",
 		action: "Ask for a current one.",
+	},
+	"session-is-own": {
+		subject: "session-capability",
+		retry: "after-request-change",
+		reach: false,
+		summary: "This link opens the session this browser keeps.",
+		action: "Use it on another device.",
 	},
 	"session-restoration-failed": {
 		subject: "session-capability",

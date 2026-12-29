@@ -48,16 +48,11 @@ export const settingsDmRelayNeedsServer = `${serverNeedDm} This page has none.`;
 export const settingsDmUseFastest = "Switch to Fastest";
 export const settingsDmReload = "Saving reloads this window.";
 
-export const sessionShareLabel = "Share this session";
-export const sessionShareLinkCopy = "Copy the link to this session";
 export const sessionLocalCopyLabel = "Continue with a local session copy";
 export const sessionLeaveLabel = "Leave current Rooms session";
 export const sessionCapabilityLabel = "Session link";
-export const sessionShareSay =
-	"You get a link to this session that opens it anywhere, including from a different Rooms page. Close or reload this page and sharing ends for everyone holding it.";
 export const sessionGoLocalSay =
 	"You work from a copy of the rooms and settings, and the shared session keeps running with your name. Rooms here are read-only until you join under a name of your own. Coming back needs the link again.";
-export const sessionKeepLocal = "Keep it local";
 export const sessionStayAttached = "Stay attached";
 export const sessionContinueLocally = "Continue locally";
 export const sessionStateFile = "State file";

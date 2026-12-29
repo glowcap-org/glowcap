@@ -89,22 +89,24 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 			anchor,
 			activity: None,
 		};
-		if let Err(error) = owner.start(options.live_capacity, options.count_stored, persist).await {
+		if let Err(error) = owner.start(options, persist).await {
 			return Err(crate::cleanup::failed(crate::Error::from(error), owner.close().await));
 		}
 		Ok(owner)
 	}
 	async fn start<F: Future<Output = Result<()>>>(
 		&mut self,
-		live_capacity: u32,
-		count_stored: bool,
+		options: &super::BootstrapOptions,
 		persist: impl FnOnce(StartupAnchor) -> F,
 	) -> Result<()> {
 		let (root, private_control) = self.attachment.restore(self.anchor.resource).await?;
 		self.session.bind(root.clone(), private_control)?;
 		// A confirmed lifetime comes first: ordinary private calls share the
 		// storage lane with startup and do not carry it to completion.
-		let incarnation = self.attachment.start_live(self.anchor.marker, live_capacity).await?;
+		let incarnation = self
+			.attachment
+			.start_live(self.anchor.marker, options.live_capacity)
+			.await?;
 		self.session.initialize().await?;
 		// start_live establishes a fresh Host lifetime. Directory registrations
 		// and direct routes still select callbacks owned by its predecessor.
@@ -119,9 +121,19 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 		self.session.activity().bind_incarnation(incarnation)?;
 		persist(self.anchor).await?;
 		self.access = Some(public_branch(&self.host, &root).await?);
+		if !options.publish_original {
+			// Accesses issued from the branch keep names of their own.
+			self.host
+				.send(&root, "retire-names", &[i64::from(PUBLIC_BRANCH).into()])
+				.await?;
+		}
 		// Records no earlier collection has seen count as growth, so their
 		// collection starts with the session and runs in its small batches.
-		let baseline = if count_stored { 0 } else { self.store.record_bytes()? };
+		let baseline = if options.count_stored {
+			0
+		} else {
+			self.store.record_bytes()?
+		};
 		self.attachment.collect_after(
 			baseline,
 			super::COLLECTION_GROWTH_BYTES,
@@ -237,6 +249,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Opened<P> {
 	}
 }
 
+/// The private root derives exactly one public branch, under this sequence.
+const PUBLIC_BRANCH: u32 = 1;
+
 async fn public_branch(host: &Host, root: &Ref) -> Result<(Ref, Ref)> {
 	let policy = rooms_glowcap::policy::descriptor()?;
 	let wide = policy.value_for_kind(
@@ -256,14 +271,14 @@ async fn public_branch(host: &Host, root: &Ref) -> Result<(Ref, Ref)> {
 		revoke: true,
 		policy_ceiling: Some(wide),
 	};
-	// The private root derives exactly one public branch. Sequence one and
-	// immutable terms recover the same receipt on every physical reopen;
+	// The fixed sequence and immutable terms recover the same receipt on every
+	// physical reopen;
 	// clients issue descendants through the returned control, never this root.
 	let reply = host
 		.send(
 			root,
 			"derive-managed",
-			&wide.managed_derive_arguments(1, Scope::Object, 3, powers),
+			&wide.managed_derive_arguments(PUBLIC_BRANCH, Scope::Object, 3, powers),
 		)
 		.await?;
 	let Some([Argument::Reference(access), Argument::Reference(control)]) = reply.as_list() else {

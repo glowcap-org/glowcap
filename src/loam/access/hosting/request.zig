@@ -5,13 +5,14 @@ const sharing = @import("sharing.zig");
 const Mutation = @import("mutation.zig").Mutation;
 const ObservationRegistration = @import("observation_registration.zig").Registration;
 const Inventory = @import("inventory.zig").Page;
+const NameRetirement = @import("name_retirement.zig").NameRetirement;
 const Inspection = @import("inspection.zig").Inspection;
 const control_request = @import("control_request.zig");
 const observation_registration = @import("observation_registration.zig");
 const inspection = @import("inspection.zig");
 
 /// The verbs hosting answers itself, which a mutate wrapper cannot carry.
-const unwrapped = std.StaticStringMap(void).initComptime(.{ .{"mutate"}, .{"derive"}, .{"derive-managed"}, .{"describe-control"}, .{"mutation-sequence"}, .{"derivation-sequence"}, .{"describe-access"}, .{"durable-name"} });
+const unwrapped = std.StaticStringMap(void).initComptime(.{ .{"mutate"}, .{"derive"}, .{"derive-managed"}, .{"describe-control"}, .{"mutation-sequence"}, .{"derivation-sequence"}, .{"retire-names"}, .{"describe-access"}, .{"durable-name"} });
 
 const observations = std.StaticStringMap(ObservationRegistration.Duration).initComptime(.{
     .{ "observe", .durable },
@@ -24,6 +25,7 @@ pub const Request = union(enum) {
     forward,
     control: control_request.Request,
     derive: *sharing.Sharing,
+    retire_names: *NameRetirement,
     observe: *observation_registration.Registration,
     sequence,
     mutation_sequence,
@@ -111,6 +113,10 @@ pub const Request = union(enum) {
             if (std.mem.eql(u8, verb, "describe-access")) {
                 if (args.len != 0) return error.InvalidArguments;
                 value.request = .{ .describe = try call.arena().create(storage.Operation.Description) };
+            } else if (std.mem.eql(u8, verb, "retire-names")) {
+                const retirement = try call.arena().create(NameRetirement);
+                retirement.* = try NameRetirement.init(call, config, &value.endpoint, args);
+                value.request = .{ .retire_names = retirement };
             } else if (std.mem.eql(u8, verb, "derivation-sequence") or std.mem.eql(u8, verb, "durable-name")) {
                 if (args.len != 0) return error.InvalidArguments;
                 value.request = if (std.mem.eql(u8, verb, "durable-name")) .durable_name else .sequence;

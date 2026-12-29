@@ -35,6 +35,7 @@ pub fn invoke(call: *hosting.Call, _: loam.RecordView, _: []const u8, _: []const
             return .{ .void = {} };
         },
         .derive => |share| return share.invoke(),
+        .retire_names => |retirement| return retirement.invoke(),
         .observe => |registration| return registration.invoke(),
         .mutation_sequence => return .{ .integer = @intCast(value.endpoint.mutations.next) },
         .sequence => return .{ .integer = std.math.cast(i64, value.endpoint.derivations.next) orelse return error.SequenceExhausted },

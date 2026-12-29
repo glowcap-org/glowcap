@@ -49,31 +49,23 @@ export const currentSessionPaused = "This link is paused.";
 export const currentSessionAdmin = "This link can administer it.";
 export const currentSessionInteract = "This link can interact with it.";
 export const currentSessionObserve = "This link is read only.";
-export const currentSessionHosted = "Hosted session";
 export const currentSessionAttached = "Attached session";
 export const currentSessionLocal = "Local session";
-export const currentSessionHostedTag = "This browser is hosting";
 export const currentSessionAttachedTag = "Session link";
 export const currentSessionLocalTag = "This browser";
-export const currentSessionHostedHint =
-	"Open it anywhere else with the link below. Closing or reloading this page ends sharing.";
 export function currentSessionAttachedHint(accessSaid: string): string {
 	return `A session peer keeps this session, so you see the same rooms and settings wherever you open it. ${accessSaid}`;
 }
-export const currentSessionLocalHint = "Its rooms and settings stay on this device.";
+export const currentSessionLocalHint = "This browser keeps its rooms and settings.";
 export const currentSessionExportOrReset = "Export or reset…";
 export const currentSessionExport = "Export a copy…";
 
 /** Where this browser works: the moves between sessions. */
 export const sessionMovesTitle = "Where this browser works";
-export const sessionLeaveHostingSay =
-	"This browser stops hosting. Everyone attached to it loses the session. Rooms and settings stay saved here.";
 export const sessionLeaveSharedSay =
 	"The shared session keeps running for everyone else, with its names. Rooms here are read-only until you join under a name of your own. Coming back needs the link again.";
 export const sessionLeaveKeep = "Stay";
-export const sessionStopHosting = "Stop hosting";
 export const sessionDetachBrowser = "Detach browser";
-export const sessionStopHostingAsk = "Stop hosting…";
 export const sessionDetachAsk = "Detach…";
 export const sessionShareAsk = "Share…";
 export const sessionMoveAnother = "Another session";
@@ -83,13 +75,10 @@ export const sessionMoveThisBrowser = "This browser";
 export const sessionContinueLocallyAsk = "Continue locally…";
 export const sessionAttachAnotherTitle = "Attach to another session";
 export const sessionAttachTitle = "Attach a session";
-export const sessionAttachHostingLead = "This browser shows the session the link names.";
 export const sessionAttachSharedLead =
 	"This browser moves to the session the link names, and shows what that session keeps.";
 export const sessionAttachLocalLead =
 	"A session peer keeps your rooms and settings, so every browser you attach sees the same rooms and settings.";
-export const sessionAttachHostingHint =
-	"A link for another session ends hosting for everyone attached here. A link for this same session leaves hosting as it is.";
 export const sessionAttachSharedHint =
 	"Your current session keeps running for everyone else. A second link to the same session swaps which one this browser uses.";
 export const sessionAttachLocalHint =
@@ -139,7 +128,6 @@ export const sessionDataClearLocalDone = "Emptied. This browser is on an empty s
 
 /** Holdings: the capabilities this session has. The lead is in `ops.ts` and
  * the access title is in `settings.ts`. */
-export const holdingsCopyHosted = "Copy the hosted session link";
 export const holdingsCopyAttached = "Copy the attached session link";
 export const holdingsLinkPending = "This session’s link shows here once Rooms reaches the session.";
 export const holdingsLinkUnread = (why: string): string => `Rooms couldn’t read this session’s link: ${why}`;

@@ -143,6 +143,82 @@ fn publishedName(server: *h.Hosted, client: *m.s.Client, backend: anytype, ref: 
     return name;
 }
 
+test "loam management issuer retires both names of a derivation and no capability" {
+    var backend = try h.loam.Volatile.init(h.a, f.store_id, 16 * 1024 * 1024);
+    defer backend.deinit();
+    var store = try h.loam.core.Store.init(h.a, try backend.open(), &h.schemas, h.limits);
+    defer store.deinit() catch unreachable;
+    const data = try h.seedDepth(&store, &backend, 1);
+    var server: h.Hosted = undefined;
+    try server.init(&store, &backend, data);
+    defer server.deinit();
+    var client: m.s.Client = undefined;
+    try client.init(&server);
+    defer client.deinit();
+    m.configure(&server);
+    const args: []const m.s.model.Argument = &.{ .{ .integer = 1 }, .{ .integer = 0 }, .{ .integer = 0 }, .{ .integer = 15 } };
+    var issued: m.Pair = .{};
+    try client.send(client.parent, "derive-managed", args, &issued);
+    try server.drain(&backend);
+    try client.pump();
+    const use = try issued.use.require();
+    const control = try issued.control.require();
+    var child: m.s.captures.CapturedRef = .{};
+    try client.send(control, "mutate", &.{ .{ .integer = 1 }, .{ .string = "attenuate-control" }, .{ .integer = 1 } }, &child);
+    try server.drain(&backend);
+    try client.pump();
+    const names = [_]m.s.captures.CapturedString{
+        try publishedName(&server, &client, &backend, use),
+        try publishedName(&server, &client, &backend, control),
+    };
+
+    const retire: []const m.s.model.Argument = &.{.{ .integer = 1 }};
+    try std.testing.expectEqual(null, try retireNames(&server, &client, &backend, client.parent, &.{.{ .integer = 2 }}));
+    try std.testing.expectEqual(null, try retireNames(&server, &client, &backend, use, retire));
+    _ = try publishedName(&server, &client, &backend, use);
+
+    store.evict();
+    try std.testing.expectEqual(true, try retireNames(&server, &client, &backend, client.parent, retire));
+    const revision = store.metadata.revision;
+    try std.testing.expectEqual(false, try retireNames(&server, &client, &backend, client.parent, retire));
+    store.evict();
+    var replay: m.Pair = .{};
+    try client.send(client.parent, "derive-managed", args, &replay);
+    try server.drain(&backend);
+    try client.pump();
+    try std.testing.expect(std.meta.eql(use, try replay.use.require()));
+    try std.testing.expect(std.meta.eql(control, try replay.control.require()));
+    try std.testing.expectEqual(revision, store.metadata.revision);
+
+    for (names, [_]m.s.model.Reference{ use, control }) |name, ref| {
+        var fetched: m.s.captures.CapturedRef = .{};
+        try client.host.vowOn(try client.host.fetch(client.pair.a, name.text()), .{ .ctx = &fetched, .func = m.s.captures.CapturedRef.record });
+        try server.drain(&backend);
+        try client.pump();
+        try std.testing.expect(fetched.broken);
+        var asked: m.s.captures.CapturedString = .{};
+        try client.send(ref, "durable-name", &.{}, &asked);
+        try server.drain(&backend);
+        try client.pump();
+        try std.testing.expect(asked.broken);
+    }
+    var used: h.Answer = .{};
+    try client.send(use, "get", &.{}, &used);
+    try server.drain(&backend);
+    try client.pump();
+    try std.testing.expectEqual(@as(?i64, 0), used.number);
+    _ = try publishedName(&server, &client, &backend, try child.require());
+}
+
+/// Whether a name was withdrawn, or null for a refusal.
+fn retireNames(server: *h.Hosted, client: *m.s.Client, backend: anytype, issuer: m.s.model.Reference, args: []const m.s.model.Argument) !?bool {
+    var answer: h.Answer = .{};
+    try client.send(issuer, "retire-names", args, &answer);
+    try server.drain(backend);
+    try client.pump();
+    return if (answer.broken) null else answer.changed.?;
+}
+
 test "loam management publication abort and second endpoint pressure expose neither result" {
     for ([_]bool{ false, true }) |pressure| {
         var backend = try h.loam.Volatile.init(h.a, f.store_id, 16 * 1024 * 1024);

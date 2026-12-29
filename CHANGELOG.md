@@ -13,6 +13,7 @@ Releases before 0.1.10 are in the
 
 ### Added
 
+- A Loam endpoint that shares access can [withdraw the durable names it issued](docs/loam/access.md#deriving-and-recovering-a-shared-facet) with `retire-names`. The access and its control stay with whoever holds them.
 - A Rooms deployment can [choose room members](apps/rooms/web/deploy/configure.md) by session key, project or harness. The command line and Deployment page show who would join. Update the controller, directory and web app together for the `rooms.review.v2` report.
 - Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot). Omit a managed bot to plan removal or use `configure --unmanage KEY` to keep it. Existing projects stay unmanaged until you adopt them with `configure --adopt KEY`.
 
@@ -49,6 +50,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- **Breaking:** sharing a Rooms session from a browser now creates an access you can pause or revoke, with the permissions you choose. In **Settings**, under **Session**, press **Share…**. The link keeps working after you reload the page. Links made with **Share this session** gave full access and could not be revoked, so they stop working when the updated page opens the workspace. Attach those devices again with a new link. Accesses you created under **Session access** keep their links.
 - **Breaking:** ticking rows on the Rooms Operator page replaces **Forget matching rooms**, and `operatorPreviewForgetRooms` and `operatorForgetMatchingRooms` are gone. `operatorRetireChosen` takes the chosen rows. `operatorSnapshot` and `operatorRetireMatching` take a filter such as `references:membership` where they took a reference kind. Update the Rooms server, the session service and the page together.
 - **Breaking:** in the Rooms operator’s rows, a room has a text `version` where it had a `generation` number, and a member count. A room link has a `version`, and a reference says whether it is your own. `giveSteward`, `issueManager` and `forgetRoom` take a row’s `name`, which for a private room is not the name shown. `revokeRoomLink` and `forgetRoom` take an optional `version` after the name and refuse a link or a room made since. Update the Rooms server, the session service and the page together.
 - A Rooms bot's `--deadline` now counts from the agent's last sign of work, which is a step it shows or output from a command it runs, so an agent that keeps working is no longer stopped at 600 seconds and only a silent one is. The line it posts reads `the agent showed no work for <n> seconds`. A turn that shows no transcript has no **Stop**, so it still ends one deadline after it starts.

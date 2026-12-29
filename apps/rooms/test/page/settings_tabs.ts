@@ -26,10 +26,9 @@ export async function provePhoneSettingsTabs(page: Page): Promise<void> {
 	) fail(`the Settings tabs do not fit one usable phone row: ${JSON.stringify(shape)}`);
 }
 
-/** The Session card's acts lie as entries: each act on its own line, on the
+/** The Session card's acts lie as entries: a row's acts share one line, the
  * line its subject is named on at desktop width (under it on a phone), and
- * every act on the column's right edge. A row of buttons wrapped raggedly
- * here once, two acts and then an orphan. Its rows are spaced exactly like
+ * end on the column's right edge, so no act wraps off on its own. Its rows are spaced exactly like
  * "Where this browser works": no rule between them, the same gap. */
 export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 	const shown = await page.evaluate(() => document.querySelector('.tabs .tab[aria-selected="true"]')?.id ?? null);
@@ -59,7 +58,8 @@ export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 				);
 				return {
 					acts: acts.length,
-					atEdge: acts.every((act) => Math.abs(act.right - right) <= 1),
+					atEdge: acts.length > 0 && Math.abs(acts.at(-1)!.right - right) <= 1,
+					oneLine: acts.every((act) => Math.abs(act.top - acts[0].top) <= 1),
 					onNameLine: acts.every((act) => act.top < name.bottom && name.top < act.bottom),
 					underName: acts.every((act) => act.top >= name.bottom - 1),
 				};
@@ -73,7 +73,7 @@ export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 	}
 	const { rows, spacedLikeMoves } = shape;
 	if (!spacedLikeMoves) fail("the Session card's acts are not spaced like the session moves under it");
-	if (rows.some((row) => row.acts !== 1 || !row.atEdge || !(narrow ? row.underName : row.onNameLine))) {
+	if (rows.some((row) => !row.atEdge || !row.oneLine || !(narrow ? row.underName : row.onNameLine))) {
 		fail(`a Session act left its entry line or the column edge: ${JSON.stringify(rows)}`);
 	}
 }

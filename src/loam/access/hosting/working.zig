@@ -83,7 +83,7 @@ const BoundContent = struct {
 /// finish the activation early.
 const Phase = union(enum) { proceed, restart, step: hosting.Preparation.Step, ready };
 
-const PendingOwner = enum { store, invoking, target, mutation, sharing, observation, references, graph, inventory };
+const PendingOwner = enum { store, invoking, target, mutation, sharing, name_retirement, observation, references, graph, inventory };
 
 pub const State = struct {
     config: *service.Service,
@@ -496,6 +496,7 @@ pub const State = struct {
         const operation = self.operation.?;
         return switch (self.request) {
             .derive => |derive| self.machinePhase(try derive.advance(operation), .sharing),
+            .retire_names => |retirement| self.machinePhase(try retirement.advance(), .name_retirement),
             .observe => |observe| self.machinePhase(try observe.advance(operation), .observation),
             .inventory => |inventory| self.machinePhase(try inventory.advance(operation), .inventory),
             else => .proceed,
@@ -607,6 +608,7 @@ fn complete(context: *anyopaque, ticket: loam.Ticket, result: loam.ReadResult) !
         .target => value.dependent_operation.?.completeRead(ticket, result),
         .mutation => value.mutation.?.completeRead(ticket, result),
         .sharing => value.request.derive.completeRead(ticket, result),
+        .name_retirement => value.request.retire_names.completeRead(ticket, result),
         .observation => value.request.observe.completeRead(ticket, result),
         .references => value.call.references.?.completeRead(ticket, result),
         .graph => value.content_graph.?.completeRead(ticket, result),
@@ -617,6 +619,7 @@ fn deinit(context: *anyopaque) void {
     const value = state(context);
     std.debug.assert(value.pending == null);
     if (value.request == .derive) value.request.derive.deinit();
+    if (value.request == .retire_names) value.request.retire_names.deinit();
     if (value.request == .observe) value.request.observe.deinit();
     if (value.request == .inventory) value.request.inventory.deinit();
     if (value.request == .control) value.request.control.deinit();

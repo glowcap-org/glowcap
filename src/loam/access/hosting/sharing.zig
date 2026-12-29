@@ -34,9 +34,10 @@ pub const Sharing = struct {
     source: ?*storage.Operation = null,
     planned: bool = false,
     admitted: bool = false,
-    entropy: driver.Host.DurableSwiss.Entropy = undefined,
+    /// The secrets the reply publishes, null for a name its issuer retired.
+    name: ?driver.Host.DurableSwiss.Entropy = null,
     // Independent secrets: knowing a use publication cannot reveal control.
-    control_entropy: driver.Host.DurableSwiss.Entropy = undefined,
+    control_name: ?driver.Host.DurableSwiss.Entropy = null,
     leases: [Slot.count]?loam.Lease = @splat(null),
     pending: ?struct { ticket: loam.Ticket, owner: PendingOwner } = null,
     child: ?*storage.Operation = null,
@@ -106,8 +107,8 @@ pub const Sharing = struct {
             if (self.sequence == self.parent.derivations.next) {
                 if (self.parent.derivations.next == std.math.maxInt(i64)) return error.SequenceExhausted;
                 const entropy = self.entropy_source orelse return error.EntropyRequired;
-                self.entropy = try entropy.draw();
-                if (self.powers != null) self.control_entropy = try entropy.draw();
+                self.name = try entropy.draw();
+                if (self.powers != null) self.control_name = try entropy.draw();
             }
             self.admitted = true;
         }
@@ -136,9 +137,7 @@ pub const Sharing = struct {
         if (!content.resource.eql(self.bound.resource) or !content.object.eql(self.bound.object)) return self.rejectIntent();
         if (child_record.publication == null or !child_record.publication.?.eql(receipt.publication)) return error.InvalidRecord;
         if (try self.acquire(&self.leases[Slot.publication], receipt.publication)) |step| return step;
-        const publication = try self.store().currentView(self.leases[Slot.publication].?);
-        try validatePublication(publication, receipt.endpoint);
-        self.entropy = hosting.publication.entropyOf(publication);
+        self.name = try nameOf(try self.store().currentView(self.leases[Slot.publication].?), receipt.endpoint);
         if (try self.openManaged(.child, child_record.descriptor)) |step| return step;
         const admission = if (self.expected != null) self.child.?.requireRecovery(content.resource) else self.child.?.require(content.resource, .{ .permissions = &.{} });
         try loam.reload(admission) orelse return .more;
@@ -161,12 +160,10 @@ pub const Sharing = struct {
                 .parked => |step| return step,
             };
             defer self.store().release(lease) catch unreachable;
-            const control_publication = try self.store().currentView(lease);
-            try validatePublication(control_publication, id);
             // The endpoint lease preserves its immutable recipe edge. Only
             // this fixed secret survives discovery; release the row before
             // opening the control's managed window, preserving residency.
-            self.control_entropy = hosting.publication.entropyOf(control_publication);
+            self.control_name = try nameOf(try self.store().currentView(lease), id);
             self.control_publication_prepared = true;
         }
         if (try self.openManaged(.control, control_endpoint.descriptor)) |step| return step;
@@ -268,7 +265,7 @@ pub const Sharing = struct {
 };
 
 /// Decode an endpoint row, refusing a retired one as a retired capability.
-fn liveEndpoint(view: loam.RecordView) !records.EndpointRecord {
+pub fn liveEndpoint(view: loam.RecordView) !records.EndpointRecord {
     if (view.schema == records.profile.terminal) {
         if ((try records.TerminalRecord.decode(view)).kind != .endpoint) return error.InvalidRecord;
         return error.CapabilityRetired;
@@ -286,11 +283,11 @@ fn stage(context: *anyopaque, store: *loam.Store) !void {
     const grant = try self.config.capabilities.stage(self.source.?, .reachable);
     const endpoint = try store.allocateId();
     self.proposed_endpoint = endpoint;
-    const publication = try hosting.publication.stageTarget(store, self.entropy, endpoint);
+    const publication = try hosting.publication.stageTarget(store, self.name.?, endpoint);
     try storage.stage.endpointAtOperation(self.source.?, self.call.arena(), endpoint, .{ .descriptor = grant.derived_use.?, .content = self.bound, .publication = publication }, .reachable);
     if (grant.derived_control) |descriptor| {
         const control = try store.allocateId();
-        const control_publication = try hosting.publication.stageTarget(store, self.control_entropy, control);
+        const control_publication = try hosting.publication.stageTarget(store, self.control_name.?, control);
         try storage.stage.endpointAtOperation(self.source.?, self.call.arena(), control, .{ .descriptor = descriptor, .administration = self.bound, .publication = control_publication }, .reachable);
         self.proposed_control = control;
     }
@@ -311,11 +308,13 @@ fn reply(call: *hosting.Call) !driver.Value {
     const self = state(call.confirmation.?.context);
     if (self.result_ref == null) {
         self.result_ref = if (self.proposed_endpoint) |id| try call.propose(id) else try call.restore(self.leases[Sharing.Slot.endpoint].?);
-        self.reservation = try call.attachment.host.reserveDurableCapability(self.entropy, self.result_ref.?);
+        if (self.name) |name| self.reservation = try call.attachment.host.reserveDurableCapability(name, self.result_ref.?);
     }
     if (self.powers != null) {
         if (self.result_control == null) self.result_control = if (self.proposed_control) |id| try call.propose(id) else try call.restore(self.control_lease.?);
-        if (self.control_reservation == null) self.control_reservation = try call.attachment.host.reserveDurableCapability(self.control_entropy, self.result_control.?);
+        if (self.control_reservation == null) if (self.control_name) |name| {
+            self.control_reservation = try call.attachment.host.reserveDurableCapability(name, self.result_control.?);
+        };
         const pair = try call.arena().alloc(driver.Value, 2);
         pair[0] = .{ .capability = self.result_ref.? };
         pair[1] = .{ .capability = self.result_control.? };
@@ -326,8 +325,15 @@ fn reply(call: *hosting.Call) !driver.Value {
 
 fn confirm(context: *anyopaque) void {
     const self = state(context);
-    self.reservation.?.commit();
+    if (self.reservation) |*reservation| reservation.commit();
     if (self.control_reservation) |*reservation| reservation.commit();
+}
+
+/// The secret a replayed derivation publishes again, null once its issuer
+/// retired the name.
+fn nameOf(view: loam.RecordView, endpoint: loam.ObjectId) !?driver.Host.DurableSwiss.Entropy {
+    validatePublication(view, endpoint) catch |err| return if (err == error.RetiredPublication) null else err;
+    return hosting.publication.entropyOf(view);
 }
 
 pub fn validatePublication(view: loam.RecordView, endpoint: loam.ObjectId) !void {

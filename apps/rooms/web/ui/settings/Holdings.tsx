@@ -19,10 +19,8 @@ import { onOperations } from "../ops/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";
 import { BotOperator } from "./BotOperator.tsx";
-import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import {
 	holdingsCopyAttached,
-	holdingsCopyHosted,
 	holdingsEntryLink,
 	holdingsLinkPending,
 	holdingsLinkUnread,
@@ -36,15 +34,15 @@ import { holdingsOpsTitle } from "../../../lib/text/session_places.ts";
 import { holdingsLocalLead, holdingsSharedLead, sessionAccessTitle } from "../../../lib/text/holdings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
-import type { SharedRoomsControllerSelection } from "../../../lib/rooms_state.ts";
+import type { AttachedRoomsControllerSelection } from "../../../lib/rooms_state.ts";
 
 /** The link to the shared session this page shows: the link once it is read,
  * why its read failed with the way to read it again, or that it shows once
  * Rooms reaches the session. Reading again settles into the selection, which
  * shows the link or the new failure, so the press holds no answer of its own. */
-export function SessionLinkHolding({ shared }: { shared: SharedRoomsControllerSelection }) {
+export function SessionLinkHolding({ shared }: { shared: AttachedRoomsControllerSelection }) {
 	const reread = useAsyncAction((_signal, readAgain: () => Promise<void>) => readAgain());
-	const unread = shared.kind === "attached" ? shared.unread : undefined;
+	const { unread } = shared;
 	const slow = useProgress(shared.sturdyref == null && unread == null, PRESENTATION.connection);
 	if (shared.sturdyref != null || unread == null) {
 		return (
@@ -52,7 +50,7 @@ export function SessionLinkHolding({ shared }: { shared: SharedRoomsControllerSe
 				<CopyField
 					id={shared.sturdyref == null ? undefined : "currentSessionCapability"}
 					text={shared.sturdyref ?? null}
-					label={shared.kind === "hosted" ? holdingsCopyHosted : holdingsCopyAttached}
+					label={holdingsCopyAttached}
 				/>
 				{slow && <p className="hint">{holdingsLinkPending}</p>}
 			</>
@@ -85,7 +83,7 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 		room.linkToken != null || room.managerToken != null || room.stewardToken != null
 	);
 	const controller = useRoomsController();
-	const shared = sharedRoomsSession(controller);
+	const shared = controller.kind === "attached" ? controller : null;
 	// Opening a saved room may have to reach it first, and until it does this
 	// button was the one control here that said nothing at all: the press
 	// landed, the wait was silent, and a reader with a slow directory had no

@@ -28,7 +28,6 @@ export function createRoomsBrowserController(
 		if (pagePath().startsWith("/ops")) queueMicrotask(() => navigate(addressOfActive()));
 	};
 	const projection = page.projection;
-	let sharing: Promise<string> | null = null;
 	let conversationGesture = 0;
 	const previews = net.draftPreviewRequests(projection);
 	const managed = async () => {
@@ -141,22 +140,9 @@ export function createRoomsBrowserController(
 		editJoin: (patch) => store.editJoin(projection, patch),
 		attachRoomsSession: async (uri) => {
 			const current = page.controllerSelection.getSnapshot();
-			if ((current.kind === "attached" || current.kind === "hosted") && current.sturdyref === uri) return "";
+			if (current.kind === "attached" && current.sturdyref === uri) return "";
 			return await moveTo(uri, true, false);
 		},
-		shareRoomsSession: () =>
-			sharing ??= (async () => {
-				try {
-					const uri = await (await managed()).request((workspace) => workspace.publish());
-					const local = page.controllerSelection.getSnapshot().kind !== "attached";
-					page.controllerSelection.set({ kind: local ? "hosted" : "attached", sturdyref: uri });
-					return "";
-				} catch (error) {
-					return attachedSessionFailureText(error, serverInUse());
-				}
-			})().finally(() => {
-				sharing = null;
-			}),
 		useLocalRoomsSession: () => selectLocal(true),
 		server: serverInUse,
 		serverHeld: () => page.managedSession != null,

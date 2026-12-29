@@ -45,6 +45,7 @@ import { startIrcServer } from "../../apps/rooms/test/irc/server_process.ts";
 import { reapOwned } from "../../apps/rooms/test/support/children.ts";
 import { nonEphemeralPort } from "../../bindings/ts/test/ports.ts";
 import { directOpened } from "../../apps/rooms/test/page/harness.ts";
+import { shareThroughSettings } from "../../apps/rooms/test/page/session_attach.ts";
 import { roomPortOf } from "../../apps/rooms/test/support/rooms_server.ts";
 import { spawnWeb } from "../../apps/rooms/test/support/web_front.ts";
 import { awaitLocator, outDirArg, pinToLatest, plainRun, shot as capture, still } from "./capture.ts";
@@ -376,19 +377,9 @@ try {
 		await roomRow.waitFor({ timeout: 60_000 });
 	}
 
-	// Share the session: this tab hosts it, and a fresh browser attaches with
-	// the capability it prints, seeing the same rooms and the same direct line.
-	await mira.click("#settingsBtn");
-	await mira.waitForSelector("#settingsTitle");
-	await mira.click("#sessionTab");
-	await mira.click("#sessionShareAsk");
-	await mira.getByRole("button", { name: "Share this session", exact: true }).click();
-	await mira.waitForSelector("#sessionShareAsk", { state: "detached", timeout: 60_000 });
-	await mira.getByText("This browser is hosting", { exact: true }).waitFor({ timeout: 10_000 });
-	await mira.click("#holdingsTab");
-	await mira.waitForSelector("#currentSessionCapability", { timeout: 60_000 });
-	const sessionCapability = (await mira.textContent("#currentSessionCapability"))?.trim() ?? "";
-	if (!sessionCapability.startsWith("ocapn://")) throw new Error(`no session capability: ${sessionCapability}`);
+	// Share the session: this tab serves it, and a fresh browser attaches with
+	// the link the card shows, seeing the same rooms and the same direct line.
+	const sessionCapability = await shareThroughSettings(mira, ["Collaborator", "Read message history"]);
 	await mira.click("#settingsClose");
 
 	// A phone-sized window, so the picture says "wherever you go" rather

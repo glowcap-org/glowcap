@@ -10,7 +10,7 @@ import { made, prepareShare } from "../support/share_gestures.ts";
 import { createElement as h } from "react";
 import { drawnWith } from "../support/managed_markup.ts";
 
-const { HeldCard } = await import("../../web/ui/settings/SessionAccess.tsx");
+const { HeldCard } = await import("../../web/ui/settings/access_door.tsx");
 
 /** The markup of the Manage card a door opened on the access held as `id`. */
 const manageCard = (f: Page, id: string) =>

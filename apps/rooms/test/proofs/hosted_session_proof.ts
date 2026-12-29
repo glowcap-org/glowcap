@@ -10,10 +10,15 @@ import { type Browser, type BrowserContext, chromium, type Page } from "playwrig
 import { reapOwned } from "../support/children.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
+import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
 import { reachDirectoryOnCard } from "../page/harness.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
-import { sessionLeaveHostingSay, sessionLeaveKeep, sessionStopHosting } from "../../lib/text/session_settings.ts";
-import { attachThroughSettings, reattachThroughSettings, shareThroughSettings } from "../page/session_attach.ts";
+import {
+	attachRefused,
+	attachThroughSettings,
+	reattachThroughSettings,
+	shareThroughSettings,
+} from "../page/session_attach.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 
@@ -49,28 +54,23 @@ async function joinHome(page: Page): Promise<void> {
 	await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
 }
 
-/** Another workspace ends hosting for everyone attached, so a host is asked
- * first and staying keeps the link. Stopping leaves the host in its own rooms. */
-async function proveHostingEndsOnlyWhenAsked(page: Page): Promise<void> {
-	await page.click("#settingsBtn");
-	await page.click("#sessionTab");
-	await page.click("#sessionBrowseWorkspaces");
-	await page.click("#workspaceChoiceSeparate");
-	const asked = page.locator(".workspace-choice-modal .confirm");
-	await asked.getByText(sessionLeaveHostingSay, { exact: true }).waitFor();
-	await asked.getByRole("button", { name: sessionLeaveKeep, exact: true }).click();
-	await asked.waitFor({ state: "detached" });
-	await page.locator("#workspaceChoiceSeparate:focus").waitFor();
-	await page.keyboard.press("Escape");
-	await page.waitForSelector("#workspaceChoiceTitle", { state: "detached" });
-	await page.locator("#hostedSessionLink").waitFor();
-	await page.click("#sessionLeaveAsk");
-	await Promise.all([
-		page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-		page.getByRole("button", { name: sessionStopHosting, exact: true }).click(),
-	]);
-	await page.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
-	await page.locator("#roomList").getByText("hosted-room", { exact: true }).waitFor({ timeout: 60_000 });
+/** A fresh browser on the other Rooms page opens the shared session. */
+async function opensShared(browser: Browser, port: number, link: string, when: string): Promise<void> {
+	const view = await pageAt(browser, port, when);
+	await attachThroughSettings(view.page, link, `a fresh view ${when}`);
+	await view.page.locator("#roomList").getByText("hosted-room", { exact: true }).waitFor({ timeout: 60_000 })
+		.catch(() => fail(`a fresh view ${when} did not show the shared room`));
+	await view.context.close();
+}
+
+/** The browser that keeps the session has nothing to attach to, so its own link
+ * is refused where it was pasted and the page stays as it was. */
+async function refusesOwnLink(page: Page, link: string): Promise<void> {
+	const said = await attachRefused(page, link);
+	if (!said.includes(ROOMS_FAILURES["session-is-own"].summary)) {
+		fail(`the browser's own link was answered with: ${said}`);
+	}
+	if (await page.inputValue("#sharedSessionCapability") !== link) fail("a refused link left its field");
 }
 
 const deadline = setTimeout(() => fail("cross-directory hosted session scenario timed out after 180s"), 180_000);
@@ -83,28 +83,26 @@ try {
 	await Promise.all([waitForHttp(hostHttp), waitForHttp(attachingHttp)]);
 	browser = await chromium.launch({ args: ["--no-sandbox"] });
 	const host = await pageAt(browser, hostHttp, "host");
-	const sturdyref = await shareThroughSettings(host.page);
+	const link = await shareThroughSettings(host.page, ["Administrator"]);
 	await host.page.click("#settingsClose");
-	await reattachThroughSettings(host.page, sturdyref, "the hosting browser");
 
 	const attaching = await pageAt(browser, attachingHttp, "attaching");
-	await attachThroughSettings(attaching.page, sturdyref, "a different Rooms page");
+	await attachThroughSettings(attaching.page, link, "a different Rooms page");
+	await reattachThroughSettings(attaching.page, link, "the attached browser");
 	// The first view attaches while the host has no chosen nickname or room.
 	// Replacing its signaling name must preserve this view and serve fresh dials.
 	await joinHome(host.page);
 	await attaching.page.locator("#roomList").getByText("hosted-room", { exact: true }).waitFor({ timeout: 60_000 })
 		.catch(() => fail("the attached page did not project the hosted room"));
 
-	const afterJoin = await pageAt(browser, attachingHttp, "after-join");
-	await attachThroughSettings(afterJoin.page, sturdyref, "a fresh view after the hosting nickname changed");
-	await afterJoin.page.locator("#roomList").getByText("hosted-room", { exact: true }).waitFor({ timeout: 60_000 });
-	await afterJoin.context.close();
+	await opensShared(browser, attachingHttp, link, "after the hosting nickname changed");
+	await host.page.reload({ waitUntil: "domcontentloaded" });
+	await host.page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await opensShared(browser, attachingHttp, link, "after the hosting page reloaded");
 
-	console.log(
-		"PASS: pre-join Share served foreign-page views before and after choosing a nickname and room",
-	);
+	console.log("PASS: a shared session opened from another Rooms page before a room, after one, and after a reload");
 	await attaching.context.close();
-	await proveHostingEndsOnlyWhenAsked(host.page);
+	await refusesOwnLink(host.page, link);
 	await host.context.close();
 } finally {
 	clearTimeout(deadline);

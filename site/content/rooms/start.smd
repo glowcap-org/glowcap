@@ -146,9 +146,13 @@ Rooms. Plain HTTP at a LAN address will not work because browsers withhold
 APIs Rooms needs there.
 
 In the original browser, open **Settings** and select **Session**.
-Choose **Share this session**. Treat the link as a key. Anyone with it
-can use the permissions you share. Keep the control link private so
-you can change or revoke that access.
+Choose **Share…**, pick what the other device can do, and press **Create
+access**. **Observer** only reads. Pick **Collaborator** to send messages from
+the other device, and tick **Read message history** to see earlier ones there.
+
+The link is shown once, so copy it then. Treat it as a key,
+because anyone with it gets the access you chose. To change or end that access
+later, choose **Manage…** beside **Access**.
 
 On the other device, open the page and choose **Shared session**.
 Paste the sharing link and press **Attach**.
@@ -159,8 +163,9 @@ Paste the sharing link and press **Attach**.
 
 The phone shows the same rooms, direct conversations, and history settings.
 A message sent from either device appears on both.
-Closing or reloading the page that hosts the session disconnects attached
-devices. The saved sharing links remain.
+The link works while the original browser has this workspace open. Closing it
+disconnects the other device until you open the workspace again. Reloading
+keeps the link.
 For a session that is always on, run the session service from
 [Operate Rooms]($link.page('rooms/operations')) and open it the same way.
 

@@ -217,7 +217,7 @@ export function LeftSaves({ shown, room, ask }: {
 			/>
 		),
 		hold: () => <SessionAccessModal open onClose={() => {}} />,
-		attach: () => <SessionMoves sessionKind="attached" />,
+		attach: () => <SessionMoves attached />,
 		access: () => <Access />,
 	};
 	return (

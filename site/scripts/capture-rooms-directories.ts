@@ -38,6 +38,7 @@ import { roomPortOf } from "../../apps/rooms/test/support/rooms_server.ts";
 import { reapOwned } from "../../apps/rooms/test/support/children.ts";
 import { establishLocalSession } from "../../apps/rooms/test/support/session_setup.ts";
 import { directOpened, openDmTo, reachDirectoryOnCard } from "../../apps/rooms/test/page/harness.ts";
+import { shareThroughSettings } from "../../apps/rooms/test/page/session_attach.ts";
 import { outDirArg, pinToLatest, plainRun, shot, still } from "./capture.ts";
 import {
 	filmArgs,
@@ -307,16 +308,7 @@ try {
 	// first directory and dials none of the others: it is a view of mira's
 	// session, so every room and every direct line on every directory comes
 	// with it, and a reply from the phone reaches oskar on his own directory.
-	await mira.click("#settingsBtn");
-	await mira.waitForSelector("#settingsTitle");
-	await mira.click("#sessionTab");
-	await mira.click("#sessionShareAsk");
-	await mira.getByRole("button", { name: "Share this session", exact: true }).click();
-	await mira.waitForSelector("#sessionShareAsk", { state: "detached", timeout: 60_000 });
-	await mira.click("#holdingsTab");
-	await mira.waitForSelector("#currentSessionCapability", { timeout: 60_000 });
-	const sessionCapability = (await mira.textContent("#currentSessionCapability"))?.trim() ?? "";
-	if (!sessionCapability.startsWith("ocapn://")) throw new Error(`no session capability: ${sessionCapability}`);
+	const sessionCapability = await shareThroughSettings(mira, ["Collaborator", "Read message history"]);
 	await mira.click("#settingsClose");
 
 	const second = await themedContext(browser, theme, {

@@ -69,7 +69,6 @@ export interface RoomsBrowserController {
 		roomPreset?: RoomPreset;
 	}): void;
 	attachRoomsSession(sturdyref: string): Promise<string>;
-	shareRoomsSession(): Promise<string>;
 	useLocalRoomsSession(): Promise<string>;
 	/** The Rooms server a session opened on this page would use: the one this
 	 * device chose, else the one that served the page, else none. */

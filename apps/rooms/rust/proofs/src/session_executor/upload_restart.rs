@@ -59,6 +59,7 @@ pub(super) async fn run() {
 								live_capacity: 64,
 								initial_connection: Connection::Relay,
 								count_stored: cfg!(target_arch = "wasm32"),
+								publish_original: true,
 							},
 							{
 								let persisted = persisted.clone();

@@ -62,6 +62,7 @@ async fn inspection_cannot_issue_the_first_public_branch() {
 					live_capacity: 128,
 					initial_connection: rooms_application::content::session::workspace::Connection::Relay,
 					count_stored: false,
+					publish_original: true,
 				},
 				|bootstrap| {
 					persist(&prepared.directory, bootstrap).unwrap();

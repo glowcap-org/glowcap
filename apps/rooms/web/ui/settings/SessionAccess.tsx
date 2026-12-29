@@ -2,12 +2,12 @@
 // the doors it opens. Issuing access, holding a pasted control, and managing
 // one control each take a card of their own.
 import { managedAccessText as text, permissionLine } from "../../../lib/text/managed_access.ts";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { described, type HeldControl, knownStatus, OWN_CONTROL, saved } from "../session/managed/held_control.ts";
-import { controlName, knownPermissions, publishesHere } from "./control_facts.ts";
+import { controlName, knownPermissions } from "./control_facts.ts";
 import { rowOffers } from "../session/managed/access_row.ts";
-import { cardSubject, holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/managed/access_card.ts";
+import { holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/managed/access_card.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import { accessHoldRefused } from "../../../lib/text/session_settings.ts";
 import { permissionSummary } from "./PermissionFields.tsx";
@@ -17,14 +17,12 @@ import { LinkForm } from "./LinkForm.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { useAccessLate } from "./access_press.ts";
-import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
-import { SessionIssueModal } from "./SessionIssue.tsx";
+import { HeldCard, type Opening, useAccessDoor } from "./access_door.tsx";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { useFormSave } from "../form_save.ts";
-import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
-import { serverNeedAddress, serverNeedLink } from "../../../lib/text/session.ts";
+import { serverNeedAddress } from "../../../lib/text/session.ts";
 import { useAsyncAction } from "../async_action.ts";
 
 /** The row's one-line account of what its access allows, when this viewer knows. */
@@ -37,12 +35,6 @@ const rowSaid = (control: HeldControl): string | null =>
 		? permissionLine(permissionSummary(knownPermissions(control)))
 		: null;
 
-/** A card opened on a held access names the access by its row's id, so each
- * draw shows the access the owner holds there now. */
-type HeldDoor = { readonly kind: "manage" | "issue"; readonly id: string };
-type Door = HeldDoor | { readonly kind: "hold" };
-/** What a press opens: a card on the access `control` holds, or the Hold card. */
-type Opening = { readonly kind: "manage" | "issue"; readonly control: HeldControl } | { readonly kind: "hold" };
 /** What a row does itself, without a card. A revoked access has nothing left to
  * manage, so its row forgets it, and losing nothing, it asks nothing. */
 type RowGesture = "reachAgain" | "save" | "forget";
@@ -50,8 +42,6 @@ type RowGesture = "reachAgain" | "save" | "forget";
 export function SessionAccessModal({ open, onClose }: { open: boolean; onClose(): void }) {
 	const { management } = useManagedSession();
 	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
-	const openModalFrom = useOpenModal();
-	const serverGate = useServerGate();
 	/** The last gesture pressed, and the row it was pressed on. */
 	const [acting, setActing] = useState<{ id: string; gesture: RowGesture } | null>(null);
 	// Each row's last refused press, which its row shows by the rule
@@ -67,26 +57,7 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 		if (!signal.aborted) setRefusals((prior) => rowPressed(prior, management, control, refusal));
 		sayLate(control, refusal?.said ?? "");
 	});
-	// Which card is up, kept apart from whether it is open so a closing card
-	// keeps its subject while it leaves. Each opening is a fresh card.
-	const [door, setDoor] = useState<Door | null>(null);
-	const [opening, setOpening] = useState(0);
-	/** The last opening that closed. */
-	const [closed, setClosed] = useState(0);
-	const go = (event: { currentTarget: HTMLElement }, next: Opening) => {
-		// A new access that leads here works through this browser's Rooms
-		// server, so the server comes first. A pasted management link is
-		// judged by its own doors once it is pasted.
-		if (next.kind === "issue" && publishesHere(next.control) && serverGate(serverNeedLink) == null) return;
-		openModalFrom(event.currentTarget, () => {
-			setDoor(next.kind === "hold" ? next : { kind: next.kind, id: next.control.id });
-			setOpening((value) => value + 1);
-		});
-	};
-	// A press can end after its card has closed, and must not take the next one.
-	const close = () => setClosed((last) => Math.max(last, opening));
-	// A new card may open before the previous one finishes leaving.
-	const release = () => setDoor((current) => current === door ? null : current);
+	const { door, opening, open: up, go, close, release } = useAccessDoor();
 	return (
 		<Submodal
 			title={text.title}
@@ -131,38 +102,14 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 				<HeldCard
 					key={opening}
 					door={door}
-					open={closed < opening}
+					open={up}
 					onClose={close}
 					onGone={release}
 				/>
 			)}
-			{door?.kind === "hold" && (
-				<HoldControlModal key={opening} open={closed < opening} onClose={close} onExited={release} />
-			)}
+			{door?.kind === "hold" && <HoldControlModal key={opening} open={up} onClose={close} onExited={release} />}
 		</Submodal>
 	);
-}
-
-/** The card `door` opened, over the access `cardSubject` finds held under its
- * id at this draw. One the owner let go of, or that no longer describes its
- * access, draws nothing and closes its door. */
-export function HeldCard({ door, open, onClose, onGone }: {
-	door: HeldDoor;
-	open: boolean;
-	onClose(): void;
-	/** Closes the door once its access is gone. */
-	onGone(): void;
-}) {
-	const { management } = useManagedSession();
-	const control = cardSubject(management, door.id);
-	const gone = control == null;
-	useEffect(() => {
-		if (gone) onGone();
-	}, [gone]);
-	if (control == null) return null;
-	return door.kind === "manage"
-		? <SessionGrantEditModal control={control} open={open} onClose={onClose} onExited={onGone} />
-		: <SessionIssueModal control={control} open={open} onClose={onClose} onExited={onGone} />;
 }
 
 /** One held control and the buttons that can work on it now. */

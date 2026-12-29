@@ -41,11 +41,7 @@ export type RoomsControllerSelection =
 		readonly kind: "attached";
 		readonly sturdyref: string | null;
 		readonly unread?: { readonly failure: unknown; readonly readAgain: () => Promise<void> };
-	}
-	| { readonly kind: "hosted"; readonly sturdyref: string };
+	};
 
-/** A capability-named shared session this browser is attached to or hosting. */
-export type SharedRoomsControllerSelection = Extract<
-	RoomsControllerSelection,
-	{ kind: "attached" } | { kind: "hosted" }
->;
+/** The session elsewhere that this browser is attached to. */
+export type AttachedRoomsControllerSelection = Extract<RoomsControllerSelection, { kind: "attached" }>;

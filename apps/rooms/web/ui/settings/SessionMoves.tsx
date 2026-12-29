@@ -7,9 +7,8 @@
 //
 // A saved workspace and an attached session open cards of their own, a list
 // and a form. A new workspace is set up from the card that lists the saved
-// ones, and asks nothing because this one stays saved. Leaving a shared
-// session asks, because this browser needs its link to come back or everyone
-// attached to it loses it.
+// ones, and asks nothing because this one stays saved. Leaving a session kept
+// elsewhere asks, because this browser needs its link to come back.
 
 import { useState } from "react";
 import {
@@ -24,8 +23,6 @@ import {
 	sessionAttachAnotherTitle,
 	sessionAttachAsk,
 	sessionAttachCommit,
-	sessionAttachHostingHint,
-	sessionAttachHostingLead,
 	sessionAttachLocalHint,
 	sessionAttachLocalLead,
 	sessionAttachSharedHint,
@@ -34,7 +31,6 @@ import {
 	sessionContinueLocallyAsk,
 	sessionDetachAsk,
 	sessionDetachBrowser,
-	sessionLeaveHostingSay,
 	sessionLeaveKeep,
 	sessionLeaveSharedSay,
 	sessionMoveAnother,
@@ -42,8 +38,6 @@ import {
 	sessionMovesTitle,
 	sessionMoveThis,
 	sessionMoveThisBrowser,
-	sessionStopHosting,
-	sessionStopHostingAsk,
 } from "../../../lib/text/session_settings.ts";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -58,7 +52,6 @@ import { Said } from "../Said.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { LinkForm } from "./LinkForm.tsx";
 import { Submodal } from "../Submodal.tsx";
-import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { useFormSave } from "../form_save.ts";
@@ -66,9 +59,7 @@ import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
 
-export function SessionMoves(
-	{ sessionKind }: { sessionKind: "local" | "attached" | "hosted" },
-) {
+export function SessionMoves({ attached }: { attached: boolean }) {
 	const openModalFrom = useOpenModal();
 	const browser = useRoomsBrowser();
 	const requestReload = useRequestReload();
@@ -89,8 +80,6 @@ export function SessionMoves(
 		confirmed.withdraw();
 		setAsking(next);
 	};
-	const sharedSession = sessionKind !== "local";
-	const hosting = sessionKind === "hosted";
 	return (
 		<>
 			<h3 className="well-title overline" id="switchSessionLegend">{sessionMovesTitle}</h3>
@@ -116,18 +105,16 @@ export function SessionMoves(
 					? (
 						<Confirm
 							label={sessionLeaveLabel}
-							say={hosting ? sessionLeaveHostingSay : sessionLeaveSharedSay}
+							say={sessionLeaveSharedSay}
 							keep={sessionLeaveKeep}
-							commit={hosting ? sessionStopHosting : sessionDetachBrowser}
+							commit={sessionDetachBrowser}
 							busy={move.busy}
 							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
 							onCommit={() =>
-								// A host keeps working from the session it stops sharing.
-								requestReload(() =>
-									move.run(() =>
-										hosting ? browser.useLocalRoomsSession() : browser.leaveRoomsSession()
-									), { act: confirmed.act })}
+								requestReload(() => move.run(() => browser.leaveRoomsSession()), {
+									act: confirmed.act,
+								})}
 						/>
 					)
 					: (
@@ -136,53 +123,45 @@ export function SessionMoves(
 								name={savedWorkspaceTitle}
 								id="sessionBrowseWorkspaces"
 								act={browseWorkspaces}
-								onClick={(event) =>
-									openModalFrom(event.currentTarget, () => setWorkspacesOpen(true))}
+								onClick={(event) => openModalFrom(event.currentTarget, () => setWorkspacesOpen(true))}
 							/>
 							<EntryAct
 								name={sessionMoveAnother}
 								id="sessionAttachOpen"
 								act={sessionAttachAsk}
 								variant="primary"
-								onClick={(event) =>
-									openModalFrom(event.currentTarget, () => setOpen(true))}
+								onClick={(event) => openModalFrom(event.currentTarget, () => setOpen(true))}
 							/>
-							{sessionKind === "attached" && (
-								<EntryAct
-									name={sessionMoveThisBrowser}
-									id="sessionLocalCopyAsk"
-									act={sessionContinueLocallyAsk}
-									onClick={() => ask("local-copy")}
-								/>
-							)}
-							{sharedSession && (
-								<EntryAct
-									name={sessionMoveThis}
-									id="sessionLeaveAsk"
-									act={hosting ? sessionStopHostingAsk : sessionDetachAsk}
-									onClick={() => ask("leave")}
-								/>
+							{attached && (
+								<>
+									<EntryAct
+										name={sessionMoveThisBrowser}
+										id="sessionLocalCopyAsk"
+										act={sessionContinueLocallyAsk}
+										onClick={() => ask("local-copy")}
+									/>
+									<EntryAct
+										name={sessionMoveThis}
+										id="sessionLeaveAsk"
+										act={sessionDetachAsk}
+										onClick={() => ask("leave")}
+									/>
+								</>
 							)}
 						</EntryActs>
 					)}
 				{move.why !== "" && <Said kind="failure">{move.why}</Said>}
 			</div>
-			<WorkspaceChoiceModal hosting={hosting} open={workspacesOpen} onClose={() => setWorkspacesOpen(false)} />
-			<AttachModal
-				open={open}
-				sharedSession={sharedSession}
-				hosting={hosting}
-				onClose={() => setOpen(false)}
-			/>
+			<WorkspaceChoiceModal open={workspacesOpen} onClose={() => setWorkspacesOpen(false)} />
+			<AttachModal open={open} attached={attached} onClose={() => setOpen(false)} />
 		</>
 	);
 }
 
 function AttachModal(
-	{ open, sharedSession, hosting, onClose }: {
+	{ open, attached, onClose }: {
 		open: boolean;
-		sharedSession: boolean;
-		hosting: boolean;
+		attached: boolean;
 		onClose(): void;
 	},
 ) {
@@ -211,11 +190,12 @@ function AttachModal(
 	const submit = () => {
 		if (save.busy) return;
 		const candidate = link.trim();
+		const current = browser.controllerSelection.getSnapshot();
 		// A link no session has is refused where it was pasted, and the session's
 		// own leaves the page and its drafts in place. Neither reloads.
 		if (
 			sessionCapabilityRefusal(candidate) !== "" ||
-			sharedRoomsSession(browser.controllerSelection.getSnapshot())?.sturdyref === candidate
+			(current.kind === "attached" && current.sturdyref === candidate)
 		) {
 			void save.run(candidate);
 			return;
@@ -234,24 +214,20 @@ function AttachModal(
 	};
 	return (
 		<Submodal
-			title={sharedSession ? sessionAttachAnotherTitle : sessionAttachTitle}
+			title={attached ? sessionAttachAnotherTitle : sessionAttachTitle}
 			titleId="sessionAttachTitle"
 			className="session-attach-modal"
 			open={open}
 			onClose={() => commitments.request(onClose, { only: ["settings-session-attach"] })}
 		>
 			<p className="lead guidance">
-				{hosting ? sessionAttachHostingLead : sharedSession ? sessionAttachSharedLead : sessionAttachLocalLead}
+				{attached ? sessionAttachSharedLead : sessionAttachLocalLead}
 			</p>
 			<LinkForm
 				id="sharedSessionCapability"
 				commitId="sessionAttachGo"
 				label={sessionCapabilityLabel}
-				hint={hosting
-					? sessionAttachHostingHint
-					: sharedSession
-					? sessionAttachSharedHint
-					: sessionAttachLocalHint}
+				hint={attached ? sessionAttachSharedHint : sessionAttachLocalHint}
 				commit={sessionAttachCommit}
 				link={link}
 				onLink={(next) => {

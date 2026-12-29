@@ -28,6 +28,9 @@ pub struct BootstrapOptions {
 	/// Count the records already stored toward the first collection. False
 	/// when the embedding collected them before opening.
 	pub count_stored: bool,
+	/// Whether the original access answers to a link of its own. Without one,
+	/// every link this session hands out is an access issued from it.
+	pub publish_original: bool,
 }
 impl Bootstrap {
 	pub const BYTES: usize = 8 + 32 + 16 + 16 + 1 + StartupAnchor::BYTES;

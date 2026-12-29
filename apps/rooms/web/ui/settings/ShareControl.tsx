@@ -6,7 +6,7 @@ import { managedAccessText as text, narrowerPending } from "../../../lib/text/ma
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
 import type { ManagementPowers } from "../session/managed/access_powers.ts";
-import type { DescribedControl } from "../session/managed/held_control.ts";
+import { type DescribedControl, OWN_CONTROL } from "../session/managed/held_control.ts";
 import { publishesHere } from "./control_facts.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useAccessPress } from "./access_press.ts";
@@ -37,6 +37,9 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
 	const serverGate = useServerGate();
 	const own = control.state.powers;
+	// Everything shared comes from the session's own access, so no link may
+	// pause or revoke it.
+	const flags = control.id === OWN_CONTROL ? FLAGS.filter((flag) => flag === "inspect") : FLAGS;
 	const [chosen, setPicks] = useState({
 		inspect: own.inspect === true,
 		pause: false,
@@ -90,7 +93,7 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 			<div className="question">
 				<p className="group-label">{text.powersShare}</p>
 				<div className="permission-picks">
-					{FLAGS.map((flag) => check(flag, own[flag] === true, <span>{NAMES[flag]}</span>))}
+					{flags.map((flag) => check(flag, own[flag] === true, <span>{NAMES[flag]}</span>))}
 				</div>
 			</div>
 			{check(

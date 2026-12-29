@@ -60,6 +60,13 @@ impl Environment {
 			.await
 			.map_err(|error| self.unrouted(uri, error))
 	}
+	/// Whether `link` leads to this browser's own session, which has nothing to
+	/// attach to. A sealed door's name opens with the key a plain one is named by.
+	fn serves(&self, link: &str) -> Result<bool> {
+		let own = self.runtime.host().designator()?;
+		let doors = rooms_glowcap::routes::capability_doors(link)?;
+		Ok(doors.is_some_and(|doors| doors.iter().any(|door| door.designator.starts_with(&own))))
+	}
 	/// Enliven `uri`, a held capability's link, as a dial of the session that
 	/// serves it (`rooms_glowcap::client::dial_session`). `timed_out` names
 	/// the dial whose time ran out.

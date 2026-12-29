@@ -102,6 +102,7 @@ codes! {
 	SessionRequestTimedOut => ("session-request-timed-out", "session-peer", Soon, "The session didn't answer that request in time.", Some("Try again in a moment.")),
 	SessionNotReachedYet => ("session-not-reached-yet", "session-peer", Soon, "Rooms ran out of time before it could reach the session.", Some("Try again in a moment.")),
 	SessionCapabilityGone => ("session-capability-gone", "session-capability", AfterRequestChange, "This session link no longer works.", Some("Ask for a current one.")),
+	SessionIsOwn => ("session-is-own", "session-capability", AfterRequestChange, "This link opens the session this browser keeps.", Some("Use it on another device.")),
 	SessionRestorationFailed => ("session-restoration-failed", "session-capability", AfterStateChange, "Rooms couldn't restore the saved session link.", Some("Check that the session is running. If it was reset, attach its new session link.")),
 	SavedTransportUnavailable => ("saved-transport-unavailable", "saved-address", AfterStateChange, "The saved address uses a transport this session can't reach.", Some("Enter its current address again, or start the session with a transport that reaches it.")),
 	SessionPeerUnverified => ("session-peer-unverified", "session-peer", AfterRequestChange, "The session answered, but this browser couldn't confirm it is the one the link names.", Some("Try again with a link the session shows now.")),

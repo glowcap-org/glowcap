@@ -94,8 +94,9 @@ export const managedAccessText = {
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
 	"issuePausedSaid": "Created paused. Turn it on from its card when you’re ready.",
 	"depth": "Onward sharing",
-	"depthRefused": "Onward sharing needs a whole number. Enter 0 to keep the access with its holder.",
-	"depthSaid": "How many times its holder can pass it on. 0 keeps it with them.",
+	"depthRefused": "Onward sharing needs a whole number, 0 or more.",
+	"depthSaid":
+		"How many levels of further access can be created from it. At 0 its holder can’t create any, but anyone given the link can use it.",
 	"powers": "Advanced",
 	"powersShare": "They can",
 	"pausePower": "Pause",
@@ -121,6 +122,8 @@ export const managedAccessText = {
 	"manageIssued": "To manage this access, choose Manage beside its name in Session access.",
 	"copyAccessOnce": "Copy the link now. It’s shown only once. To use it, paste it in the Session link field.",
 	"copyAccess": "Copy access link",
+	"issuedHere":
+		"The link opens this browser’s copy, so it works while this workspace is open here. Reloading keeps it working.",
 	"issueLinkPending": "Its link isn’t made yet, so nobody can use it. Finish setting it up to get the link.",
 	"issueAnswerPending": "Waiting for the session to answer. You can close this, and the share goes on.",
 	"issueSourceUnreached":

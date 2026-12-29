@@ -301,6 +301,7 @@ impl Prepared {
 					live_capacity,
 					initial_connection: rooms_application::content::session::workspace::Connection::Relay,
 					count_stored,
+					publish_original: true,
 				},
 				|bootstrap| std::future::ready(persist(&directory, bootstrap)),
 			)
