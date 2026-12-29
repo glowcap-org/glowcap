@@ -8,7 +8,10 @@ use glowcap::{
 		Sqlite, ValueBounds,
 	},
 };
-use rooms_application::content::{permissions::Permission, session::records};
+use rooms_application::content::{
+	permissions::Permission,
+	session::{custody::MAX_EFFECTS, records},
+};
 use rooms_runtime::session::managed::{self, StartupAnchor};
 
 fn limits() -> Limits {
@@ -331,10 +334,10 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 				let snapshot = workspace.snapshot().await.unwrap();
 				assert_eq!(snapshot.intent.standing.text().as_str(), Some("still here"));
 			} else {
-				for (i, standing) in ["morning", "away", "lunch", "back", "still here"]
-					.into_iter()
-					.enumerate()
-				{
+				// Each change past the receipts a session keeps drops the oldest
+				// one, which leaves a record for the startup collection.
+				for i in 0..2 * MAX_EFFECTS {
+					let standing = if i % 2 == 0 { "away" } else { "still here" };
 					let snapshot = workspace.snapshot().await.unwrap();
 					workspace
 						.prepare_command(
@@ -357,8 +360,8 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		}
 		let prepared = Prepared::open(&path).unwrap();
 		let mut collected = prepared.store(limits(), CAPACITY).unwrap();
-		// The filler resources have rooted endpoints. Only the replaced
-		// workspace graph should disappear during the startup sweep.
+		// The filler resources have rooted endpoints. Only the dropped receipts
+		// should disappear during the startup sweep.
 		let remaining = collected.record_bytes().unwrap();
 		assert!(
 			(COLLECTION_GROWTH_BYTES..full).contains(&remaining),
