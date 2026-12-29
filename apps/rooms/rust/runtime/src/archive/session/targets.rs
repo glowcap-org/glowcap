@@ -293,7 +293,7 @@ impl<P: Platform> Targets<P> {
 		let unchanged = matches!((&self.selected, &link), (Selection::Local, None))
 			|| matches!((&self.selected, &link), (Selection::Peer(peer), Some(link)) if &peer.link == link);
 		if unchanged {
-			// A preparation belongs to the candidate checkpoint, not merely to its
+			// A preparation belongs to the selection being saved, not merely to its
 			// worker command. Reobserving the current selection after a failed write
 			// retires that uncommitted target without disturbing the live one.
 			if let Some(old) = self.prepared.take() {

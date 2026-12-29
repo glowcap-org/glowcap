@@ -430,7 +430,11 @@ pub fn read_chosen<A: ArgumentView>(args: &[A]) -> Result<(Category, Vec<Chosen>
 	Ok((category, chosen.ok_or_else(shape)?))
 }
 
-/// The verbs, as the wire names them.
+/// The verbs, as the wire names them. Targets are ids and tokens the server
+/// issued or durable room names, never display text. `giveSteward` answers a
+/// room's current durable moderator authority and creates it when none has been
+/// issued. `revokeSteward` rotates it, so copied links and live references from
+/// the old generation both stop governing.
 pub mod verbs {
 	pub use crate::room::authority::{
 		FORGET_ROOM, GIVE_STEWARD, ISSUE_MANAGER, REVOKE_MANAGER, REVOKE_ROOM_LINK, REVOKE_STEWARD, UNREGISTER_ROOM,
@@ -440,7 +444,11 @@ pub mod verbs {
 	pub const REQUEST_DEPLOYMENT: &str = "requestDeployment";
 	pub const RETIRE_MATCHING: &str = "operatorRetireMatching";
 	pub const RETIRE_CHOSEN: &str = "operatorRetireChosen";
+	/// Answers the inventory revision once it has moved past the one the
+	/// caller holds, or nothing after the wait the operator keeps an ask.
 	pub const CHANGED_SINCE: &str = "operatorChangedSince";
+	/// Retires the exact link or moderator generation its publication token
+	/// names. A delayed act cannot revoke a replacement, as a room name could.
 	pub const REVOKE_ROOM_AUTHORITY: &str = "revokeRoomAuthority";
 	pub const REVOKE_NICK: &str = "revokeNick";
 	pub const DISCONNECT_SESSION: &str = "disconnectSession";

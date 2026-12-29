@@ -138,10 +138,10 @@ export function App() {
 				session.directoryId,
 				serverAway,
 			),
-		// The home address this asks the session for lives on the live checkpoint, not
+		// The home address this asks the session for lives on the live session, not
 		// in the store, so React cannot see it move and no dependency can name
-		// it. `state.dirs` and `controller.kind` are what move when that
-		// checkpoint's directory list does, which makes them the signal; they are
+		// it. `state.dirs` and `controller.kind` are what move when the
+		// session's directory list does, which makes them the signal; they are
 		// listed because they are the invalidation key, not because the body
 		// reads them.
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what moves the session's own directory list

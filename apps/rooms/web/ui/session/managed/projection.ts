@@ -1,5 +1,5 @@
 // Intent names durable field coordinates. Activity describes live facts.
-// Neither projection constructs capabilities or a bearer checkpoint.
+// Neither projection constructs capabilities or holds a bearer string.
 import { invariant } from "../../../../lib/invariant.ts";
 import { RoomsError } from "../../../../lib/error_codes.ts";
 import { conversationById } from "./conversation_lookup.ts";

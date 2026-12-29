@@ -169,7 +169,7 @@ export function ensureRoom(projection: PageProjection, dir: DirId, name: string,
 
 /** The conversation for a held directory, made if this tab has none.
  *
- * It is this tab's view of the directory, not a room and not a checkpoint row.
+ * It is this tab's view of the directory, not a room and not a workspace row.
  * Showing it again reuses the same key. Leaving the directory forgets it. */
 export function ensureDirectory(projection: PageProjection, dir: DirId): DirectoryConv {
 	const key = directoryKey(dir);

@@ -3,9 +3,10 @@
 // directory, a room, and an inbox answer to, and, when the process is started
 // that way, one extra Host publication whose swiss is the inspect capability.
 // There is no schema negotiation and no RPC framework, only object-capability
-// messages over OCapN. Three families with their own speakers live beside this
-// file: handover in `protocol_handover.ts`, IRC bridging in
-// `protocol_irc.ts`, and the operator surface in `protocol_operator.ts`.
+// messages over OCapN. Two families with their own speakers live beside this
+// file: handover in `protocol_handover.ts` and IRC bridging in
+// `protocol_irc.ts`. The operator's verbs are named where the server answers
+// them, in `rust/application/src/server/operations/operator.rs`.
 //
 // The directory is the server's ordinary published capability. A client fetches
 // it by name and eventual-sends it `open` or `enter`, each of which returns a
@@ -235,8 +236,7 @@ export {
  * asked before subscribe. */
 export { LISTED, UNLISTED } from "./protocol_data.ts";
 /** The steward's verb: ask a member, by nick, to leave. A steward is
- * handed out by the room manager's `giveSteward` (`protocol_operator.ts`) or
- * by the operator capability, never asked of the room by a nickname. */
+ * handed out by the room manager's `giveSteward` or by the operator capability, never asked of the room by a nickname. */
 export { KICK } from "./protocol_data.ts";
 /** Ask a steward which room publication it governs. The answer is the room's
  * public identity digest, never its bearer swiss number, so a client can prove

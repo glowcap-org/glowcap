@@ -251,8 +251,10 @@ for the directory, rooms, seats, lines, files, and introductions. Other files
 cover
 [handover](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/lib/protocol_handover.ts),
 [IRC](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/lib/protocol_irc.ts),
-and the
-[admin objects](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/lib/protocol_operator.ts).
+the
+[operator](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/rust/application/src/server/operations/operator.rs),
+and
+[listeners](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/rust/application/src/server/operations/listeners.rs).
 `zig build gen-rooms-protocol` generates the core verbs into each client.
 [How Rooms works]($link.page('rooms/architecture')) shows how the code that
 speaks it is divided.

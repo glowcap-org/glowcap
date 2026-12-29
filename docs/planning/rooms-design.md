@@ -357,7 +357,7 @@ restored after restart.
 
 **Methods to replace.** The current grammar in
 [the generator](../../tools/gen/rooms_protocol.zig),
-[`protocol_operator.ts`](../../apps/rooms/lib/protocol_operator.ts), and
+[the operator](../../apps/rooms/rust/application/src/server/operations/operator.rs), and
 [`protocol_handover.ts`](../../apps/rooms/lib/protocol_handover.ts) maps onto
 the keys above as follows. Names may change. Effects and authority may not.
 

@@ -1,5 +1,5 @@
 /** The operator's lists and what narrows them, shared by its clients and the
- * page. Operation verb strings live in protocol_operator.ts, and the words a
+ * page. The words a
  * filter is written in are the directory's (`application_data.ts`). */
 
 import { OPERATOR_REFERENCE_KINDS } from "./application_data.ts";

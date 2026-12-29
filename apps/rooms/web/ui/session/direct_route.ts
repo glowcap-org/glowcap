@@ -1,6 +1,6 @@
 // The path an open direct line takes is a fact of the live session its route
 // is exported on, so the page asks Rust for it at use time rather than
-// carrying it in the checkpoint, where it would outlive the connection.
+// saving it in the workspace, where it would outlive the connection.
 import { conversationById } from "./managed/conversation_lookup.ts";
 import type { DmConv } from "../conversation.ts";
 import type { ManagedRoomsSession } from "./managed/session.ts";

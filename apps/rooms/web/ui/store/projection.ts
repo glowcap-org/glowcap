@@ -223,7 +223,7 @@ export interface State {
 	edits: Edits;
 	/** What this browser did last, offered only where no act has an answer.
 	 * Written when a join succeeds, never while one is being typed. The stored
-	 * nickname remains checkpoint/reconnect history. The join form gets its
+	 * nickname is history for reconnecting. The join form gets its
 	 * current automatic offer from the connected directory instead. */
 	remembered: Remembered;
 	theme: Theme;

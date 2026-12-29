@@ -146,7 +146,7 @@ export interface RoomsRoomController {
 	bridgeForm(key: string): Promise<BridgeForm | null>;
 	/** Submit one bridge form act for a room. The scope is the bridge's own
 	 * word for how far the answers reach, the bridge judges the answers when
-	 * they are replayed to it, and secrets never enter a checkpoint or the
+	 * they are replayed to it, and secrets never enter the workspace or the
 	 * browser store. Resolves with "" once applied, or the refusal a reader
 	 * can act on. */
 	submitBridgeForm(

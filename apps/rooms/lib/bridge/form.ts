@@ -114,7 +114,7 @@ const BridgeActionSchema = z.strictObject({
 	 * IRC's link and its disconnect are both remembered: "I am on libera as ada"
 	 * and "I am staying Rooms-only" are each a state a reader chose and expects
 	 * to find again. An action that does something once is not, and a bridge
-	 * saying so keeps a one-shot act out of a checkpoint. */
+	 * saying so keeps a one-shot act out of the saved standing. */
 	remembered: z.boolean(),
 	/** When present, pressing this opens a second step before it runs, for an
 	 * act that takes something away: IRC's disconnect ends a link. The words are

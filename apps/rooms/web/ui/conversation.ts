@@ -254,14 +254,14 @@ export function awayOf(
 	return words.get(dir)?.get(name.toLowerCase()) ?? null;
 }
 
-/** One conversation this tab can show. Session checkpoints say `kind: "direct"`
+/** One conversation this tab can show. The saved workspace says `kind: "direct"`
  * for the same row this union calls `type: "dm"`. A directory conversation is
- * this tab's view of a held directory, not a checkpoint row, and has no
+ * this tab's view of a held directory, not a workspace row, and has no
  * `persistId`: session commands cannot name it. */
 export type Conv =
 	| (ConvBase & {
 		type: "room";
-		/** Durable session / checkpoint id. Session commands name this. */
+		/** The workspace row's id. Session commands name this. */
 		persistId: string;
 		audience?: readonly string[];
 		membership: "joining" | "joined" | "unavailable";
@@ -297,7 +297,7 @@ export type Conv =
 		 * room manager, and room moderator under, never the sturdyref itself.
 		 *
 		 * A key says that an authority is held and tells one from another. It
-		 * opens nothing. The bearer string stays in the Rust checkpoint, and a
+		 * opens nothing. The bearer string stays in the Rust session, and a
 		 * control that copies it asks there at press time (`session/bearer.ts`),
 		 * so a rail row subscribed to this map is never handed a secret it does
 		 * not draw. */
@@ -310,7 +310,7 @@ export type Conv =
 	})
 	| (ConvBase & {
 		type: "dm";
-		/** Durable session / checkpoint id. Session commands name this. */
+		/** The workspace row's id. Session commands name this. */
 		persistId: string;
 		peerRegistrationId: string;
 		line: DmLine;
@@ -326,7 +326,7 @@ type DmLine = "introducing" | "live" | "closed";
 export type RoomConv = Extract<Conv, { type: "room" }>;
 export type DmConv = Extract<Conv, { type: "dm" }>;
 export type DirectoryConv = Extract<Conv, { type: "directory" }>;
-/** A room or a direct line: the conversations a session checkpoint can name. */
+/** A room or a direct line: the conversations a workspace can name. */
 export type SessionConv = RoomConv | DmConv;
 
 export function isSessionConv(conv: Conv): conv is SessionConv {

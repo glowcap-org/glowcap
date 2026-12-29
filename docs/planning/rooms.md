@@ -261,7 +261,8 @@ seam names the exact files its sweep touches before the sweep starts.
   each kind module copies. `apps/rooms/test/commands_test.ts` reads the
   session group keys by name.
 - Protocol grammar: `tools/gen/rooms_protocol.zig`,
-  `apps/rooms/lib/protocol_operator.ts`, `apps/rooms/lib/protocol_handover.ts`.
+  `apps/rooms/lib/protocol_handover.ts`, and the operator verbs in
+  `apps/rooms/rust/application/src/server/operations/operator.rs`.
 - Shared Loam record schemas: `src/loam/access/records/`.
 - Web UI and page proofs: `apps/rooms/web/ui/`.
 - Checks: `zig build rooms-rust-test`, `rooms-rust-browser-test`,
