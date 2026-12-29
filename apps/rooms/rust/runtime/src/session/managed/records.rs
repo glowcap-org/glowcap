@@ -234,6 +234,81 @@ fn unreadable(error: records::Error) -> glowcap::Error {
 /// The detail of a saved record in a stored form this codec does not read.
 pub const OTHER_FORM: &str = "a saved record is in another stored form";
 
+/// Where a page is already saved exactly, counting the root as 0. A page with
+/// references is looked up where they are saved, so it stays when pages ahead
+/// of it come or go. One without is the `nth` of its schema. Pages with
+/// references hold unique keys, and the others each have their own `nth`, so
+/// no two find the same row.
+fn unchanged(
+	saved: &[records::GraphPage<'_>],
+	schema: records::Schema,
+	nth: usize,
+	payload: &[u8],
+	fields: &[&Field],
+) -> Option<usize> {
+	let at = match fields.first() {
+		Some(Field::Retained(from)) => from.page,
+		Some(Field::Held(_)) => return None,
+		None => saved.iter().position(|page| page.schema == schema.id)? + nth,
+	};
+	let page = saved.get(at)?;
+	let same = (page.schema, page.version, page.field_count) == (schema.id, schema.version, fields.len())
+		&& page.payload == payload
+		&& fields
+			.iter()
+			.enumerate()
+			.all(|(field, held)| matches!(held, Field::Retained(from) if *from == Location { page: at, field }));
+	same.then_some(at)
+}
+
+/// One page of a replacement, which keeps its saved row when it is unchanged.
+struct Candidate<'a> {
+	kept: Option<loam::Page<'a>>,
+	schema: records::Schema,
+	payload: &'a [u8],
+	fields: Vec<GraphField<'a>>,
+}
+impl<'a> Candidate<'a> {
+	fn new(
+		input: Invocation<'a>,
+		saved: &[records::GraphPage<'_>],
+		schema: records::Schema,
+		nth: usize,
+		payload: &'a [u8],
+		fields: &[&Field],
+	) -> Result<Self> {
+		Ok(Self {
+			kept: unchanged(saved, schema, nth, payload, fields).and_then(|at| input.graph?.get(at.checked_sub(1)?)),
+			schema,
+			payload,
+			fields: fields.iter().map(|field| field.graph(input)).collect::<Result<_>>()?,
+		})
+	}
+	fn referenced(
+		input: Invocation<'a>,
+		saved: &[records::GraphPage<'_>],
+		schema: records::Schema,
+		nth: usize,
+		page: &'a records::Page<'_, References>,
+	) -> Result<Self> {
+		let fields: Vec<_> = page.fields.iter().map(reference).collect();
+		Self::new(input, saved, schema, nth, &page.payload, &fields)
+	}
+	fn page(&self) -> GraphPage<'_> {
+		match self.kept {
+			Some(page) => GraphPage::Keep(page),
+			None => GraphPage::Write {
+				schema: PageSchema {
+					id: self.schema.id,
+					version: self.schema.version,
+				},
+				payload: self.payload,
+				fields: &self.fields,
+			},
+		}
+	}
+}
+
 /// The codec owns page ordering and the intent fence, which advances only when
 /// this write changes the intent. These temporary spines borrow its payloads
 /// through one shared staging call. Only Loam's candidate survives the callback.
@@ -243,49 +318,16 @@ pub fn replace(call: &mut Call<'_>, input: Invocation<'_>, record: &mut Record) 
 	let stored = workspace_payloads(input)?;
 	let encoded = records::encode_replacement(record, &stored, input.content_revision)
 		.map_err(|_| loam::refusal("session record exceeds its profile"))?;
-	let pages: Vec<_> = encoded
-		.workspace
-		.iter()
-		.skip(1)
-		.map(|payload| Ok((records::WORKSPACE, payload.as_slice(), Vec::new())))
-		.chain(encoded.custody.iter().map(|page| {
-			Ok((
-				records::CUSTODY,
-				page.payload.as_slice(),
-				page.fields
-					.iter()
-					.map(|field| reference(field).graph(input))
-					.collect::<Result<_>>()?,
-			))
-		}))
-		.chain(
-			encoded
-				.provenance
-				.iter()
-				.map(|payload| Ok((records::PROVENANCE, payload.as_slice(), Vec::new()))),
-		)
-		.chain(encoded.effects.iter().flatten().map(|page| {
-			Ok((
-				records::EFFECT,
-				page.payload.as_slice(),
-				page.fields
-					.iter()
-					.map(|field| reference(field).graph(input))
-					.collect::<Result<_>>()?,
-			))
-		}))
+	let saved = graph(input)?;
+	let plain = |schema, nth, payload| Candidate::new(input, &saved, schema, nth, payload, &[]);
+	let referenced = |schema, nth, page| Candidate::referenced(input, &saved, schema, nth, page);
+	let pages: Vec<_> = (encoded.workspace.iter().enumerate().skip(1))
+		.map(|(nth, payload)| plain(records::WORKSPACE, nth, payload))
+		.chain((encoded.custody.iter().enumerate()).map(|(nth, page)| referenced(records::CUSTODY, nth, page)))
+		.chain((encoded.provenance.iter().enumerate()).map(|(nth, payload)| plain(records::PROVENANCE, nth, payload)))
+		.chain((encoded.effects.iter().flatten().enumerate()).map(|(nth, page)| referenced(records::EFFECT, nth, page)))
 		.collect::<Result<_>>()?;
-	let candidate: Vec<_> = pages
-		.iter()
-		.map(|(schema, payload, fields)| GraphPage::Write {
-			schema: PageSchema {
-				id: schema.id,
-				version: schema.version,
-			},
-			payload,
-			fields,
-		})
-		.collect();
+	let candidate: Vec<_> = pages.iter().map(Candidate::page).collect();
 	call.replace_graph(&encoded.workspace[0], &candidate)
 }
 
@@ -336,15 +378,9 @@ pub fn replace_effects(call: &mut Call<'_>, input: Invocation<'_>, record: &Reco
 	records::check_budget(payloads()).map_err(|_| loam::refusal("session record exceeds its profile"))?;
 	records::check_reservations(record, payloads())
 		.map_err(|_| loam::refusal("outgoing settlement exceeds available session capacity"))?;
-	let fields: Vec<Vec<GraphField<'_>>> = effects
-		.iter()
-		.flatten()
-		.map(|page| {
-			page.fields
-				.iter()
-				.map(|field| reference(field).graph(input))
-				.collect::<Result<_>>()
-		})
+	let saved = graph(input)?;
+	let written: Vec<_> = (effects.iter().flatten().enumerate())
+		.map(|(nth, page)| Candidate::referenced(input, &saved, records::EFFECT, nth, page))
 		.collect::<Result<_>>()?;
 	let candidate: Vec<_> = kept
 		.iter()
@@ -358,20 +394,7 @@ pub fn replace_effects(call: &mut Call<'_>, input: Invocation<'_>, record: &Reco
 			},
 			_ => GraphPage::Keep(page),
 		})
-		.chain(
-			effects
-				.iter()
-				.flatten()
-				.zip(&fields)
-				.map(|(page, fields)| GraphPage::Write {
-					schema: PageSchema {
-						id: records::EFFECT.id,
-						version: records::EFFECT.version,
-					},
-					payload: &page.payload,
-					fields,
-				}),
-		)
+		.chain(written.iter().map(Candidate::page))
 		.collect();
 	call.replace_graph(input.payload, &candidate)
 }
@@ -434,7 +457,7 @@ pub fn settle_effect(
 
 #[cfg(test)]
 mod tests {
-	use super::{OTHER_FORM, records, unreadable, unreadable_at_open};
+	use super::{Field, Location, OTHER_FORM, records, unchanged, unreadable, unreadable_at_open};
 	use rooms_application::failure::{Failure, FailureCode};
 
 	/// Only a body in another form, read as the session opens, names the
@@ -459,5 +482,39 @@ mod tests {
 				assert_eq!(Failure::parse(refused.message().unwrap()), None, "{refused}");
 			}
 		}
+	}
+
+	/// A receipt keeps its row when an older one ahead of it goes. A page is
+	/// written again when its bytes, its references or their order change.
+	#[test]
+	fn a_page_keeps_its_row_only_when_nothing_on_it_changed() {
+		let saved = [
+			(records::WORKSPACE, &b"root"[..], 0),
+			(records::CUSTODY, b"sequence", 0),
+			(records::EFFECT, b"first", 1),
+			(records::EFFECT, b"second", 2),
+		]
+		.map(|(schema, payload, field_count)| records::GraphPage {
+			schema: schema.id,
+			version: schema.version,
+			payload,
+			field_count,
+		});
+		let at = |page, field| Field::Retained(Location { page, field });
+		let (source, target, other) = (at(3, 0), at(3, 1), at(2, 0));
+		let receipt = |nth, payload, fields: &[&Field]| unchanged(&saved, records::EFFECT, nth, payload, fields);
+
+		assert_eq!(receipt(1, b"second", &[&source, &target]), Some(3));
+		assert_eq!(receipt(0, b"second", &[&source, &target]), Some(3));
+		assert_eq!(receipt(1, b"edited", &[&source, &target]), None);
+		assert_eq!(receipt(1, b"second", &[&target, &source]), None);
+		assert_eq!(receipt(1, b"second", &[&source, &other]), None);
+		assert_eq!(receipt(1, b"second", &[&source]), None);
+		assert_eq!(receipt(1, b"second", &[]), None);
+
+		let custody = |nth, payload| unchanged(&saved, records::CUSTODY, nth, payload, &[]);
+		assert_eq!(custody(0, b"sequence"), Some(1));
+		assert_eq!(custody(0, b"advanced"), None);
+		assert_eq!(custody(1, b"sequence"), None);
 	}
 }
