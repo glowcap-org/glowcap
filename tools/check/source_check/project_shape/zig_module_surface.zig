@@ -52,6 +52,7 @@ const surfaces = [_]Surface{
         "identity_hash",
         "inline_rows",
         "pressure",
+        "memory_limit",
         "spill",
         "stream_framing",
         "thread_affinity",

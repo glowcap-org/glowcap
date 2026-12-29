@@ -8,7 +8,8 @@
 //! separately compiled archives, `ErrorName` keeps only its name, and
 //! `id_issuer` spends an in-memory id only when the operation it names
 //! commits. `pressure` is the limiter that holds one limit's bytes under its soft
-//! and hard marks. Nothing down here knows a thing about the
+//! and hard marks, and `memory_limit` is the allocator that counts through
+//! one. Nothing down here knows a thing about the
 //! message model above it.
 
 pub const id = @import("id.zig");
@@ -27,6 +28,7 @@ pub const thread_affinity = @import("thread_affinity.zig");
 pub const identity_hash = @import("identity_hash.zig");
 pub const inline_rows = @import("inline_rows.zig");
 pub const pressure = @import("pressure.zig");
+pub const memory_limit = @import("memory_limit.zig");
 
 pub const Frame = frame.Frame;
 pub const FrameShape = frame.FrameShape;

@@ -13,6 +13,7 @@ Releases before 0.1.10 are in the
 
 ### Added
 
+- A byte-fed Zig `Host` takes one memory limit in `Host.Options.memory`. It refuses input with `error.OutOfMemory` from the soft limit and fails the work that would pass the hard limit. The limit's allocator is the one the Host is constructed with.
 - A Rooms deployment can [choose room members](apps/rooms/web/deploy/configure.md) by session key, project or harness. The command line and Deployment page show who would join. Update the controller, directory and web app together for the `rooms.review.v2` report.
 - Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot). Omit a managed bot to plan removal or use `configure --unmanage KEY` to keep it. Existing projects stay unmanaged until you adopt them with `configure --adopt KEY`.
 

@@ -28,7 +28,8 @@ const HostSession = session_wire.HostSession;
 /// typed `op:abort` onto the outbound queue. The flush action is still queued
 /// so the embedder writes it before closing the transport.
 pub fn feed(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
-    try admitFeed(self, session);
+    try admitFeed(self, session, frame.bytes.len);
+    defer settleInput(self);
     try dispatchFed(self, session, struct {
         c: *HostSession,
         f: foundation.FrameView,
@@ -50,13 +51,36 @@ pub fn checkServesInput(self: *Host, session: *HostSession) !void {
 }
 
 /// The preflight every fed frame passes, and the only retryable refusal.
-fn admitFeed(self: *Host, session: *HostSession) !void {
+fn admitFeed(self: *Host, session: *HostSession, bytes: usize) !void {
     try checkServesInput(self, session);
     // A sealed session's wire is the sealed byte stream; a whole plaintext
     // frame fed around the channel would bypass what the channel proves, so it
     // is refused rather than admitted unsealed.
     if (session.sealed != null) return error.SealedSessionBytesOnly;
     try self.checkOutboundAdmission(session);
+    try reserveInput(self, bytes);
+}
+
+/// Ask the Host's memory limit before input is read, which is where a
+/// session is held back. The request is the input's size up to one frame,
+/// and what the input goes on to allocate draws it down. A byte-fed Host
+/// finishes the work it starts inside the call that fed it, so between calls
+/// every byte it holds is held at rest. It therefore reports itself drained
+/// before it refuses, and input is refused only while the Host holds its soft
+/// limit or more. The refusal takes nothing, so the same input feeds again.
+fn reserveInput(self: *Host, bytes: usize) error{OutOfMemory}!void {
+    const memory = self.opts.memory orelse return;
+    const request = @min(bytes, self.opts.limits.max_frame_bytes);
+    if (memory.reserve(request) != .yes) {
+        memory.limiter.reportDrained();
+        if (memory.reserve(request) != .yes) return error.OutOfMemory;
+    }
+    memory.limiter.reportFreeable();
+}
+
+/// Give back what the input reserved and did not allocate.
+fn settleInput(self: *Host) void {
+    if (self.opts.memory) |memory| memory.settle();
 }
 
 /// Dispatch one admitted frame under the latch and settle what dispatch can
@@ -101,6 +125,8 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
 pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
     try checkServesInput(self, session);
     try self.checkOutboundAdmission(session);
+    try reserveInput(self, bytes.len);
+    defer settleInput(self);
     if (session.sealed) |channel| return feedSealedBytes(self, session, channel, bytes);
     if (bytes.len == 0 and !session.feed_tail.isActive()) return;
     const was_open = session.served.port.peer.sessionIsOpen();
@@ -128,7 +154,8 @@ pub fn feedTransportPacket(self: *Host, session: *HostSession, packet: []const u
 }
 
 fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !void {
-    try admitFeed(self, session);
+    try admitFeed(self, session, packet.len);
+    defer settleInput(self);
     try dispatchFed(self, session, struct {
         c: *HostSession,
         packet: []const u8,

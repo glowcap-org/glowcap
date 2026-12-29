@@ -60,7 +60,7 @@ pub const Marks = struct {
             self.hard <= self.remove_limit and self.remove_limit <= self.capacity;
     }
 
-    fn band(self: Marks) u64 {
+    pub fn band(self: Marks) u64 {
         return self.hard - self.soft;
     }
 

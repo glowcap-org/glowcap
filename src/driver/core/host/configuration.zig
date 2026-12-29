@@ -21,7 +21,7 @@ const Host = host_mod.Host;
 /// Construction refusals happen before a Host is published. Embedders decide
 /// whether they are process-fatal. The core never makes that policy choice with
 /// a panic.
-pub const InitError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater };
+pub const InitError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryLimit };
 
 /// Live sessions a Host holds by default. A shell lives from mint to close,
 /// so this bounds the memory partners can hold open together.
@@ -102,6 +102,19 @@ pub const Options = struct {
     /// until frames drain. Null derives from `max_frame_bytes`. Zero is
     /// refused at construction.
     outbound_high_water_bytes: ?usize = null,
+    /// One limit on the memory this Host allocates. The embedder owns the
+    /// limit, keeps it at one address for the Host's life, and constructs
+    /// the Host with the limit's own allocator, so every byte the Host
+    /// allocates is counted. A different allocator is refused
+    /// `error.InvalidMemoryLimit`, and so is a limit whose soft and hard
+    /// marks are closer than `limits.max_frame_bytes`, because no frame of
+    /// that size could then be read.
+    ///
+    /// Input is refused `error.OutOfMemory` with nothing taken while the
+    /// Host holds its soft limit or more, and an allocation that would pass
+    /// the hard limit fails the work that asked. Null counts nothing.
+    /// An adopted peer keeps its embedder's allocator and is not counted.
+    memory: ?*foundation.memory_limit.MemoryLimit = null,
     /// Every embedder chooses its thread-ownership policy. The core reads no
     /// threads. Checked owners supply a reader. HostRuntime and the OS C Host
     /// use the shared OS reader. Unchecked owners enforce confinement themselves.
@@ -123,6 +136,9 @@ pub const Options = struct {
             self.limits.max_retained_sent_answer_bytes == 0)
             return error.InvalidSessionLimit;
         if (self.outbound_high_water_bytes == 0) return error.InvalidOutboundHighWater;
+        if (self.memory) |memory| {
+            if (memory.limiter.marks.band() < self.limits.max_frame_bytes) return error.InvalidMemoryLimit;
+        }
     }
 
     /// Admission cap shortcut (`limits.max_frame_bytes`).
@@ -154,8 +170,10 @@ pub fn setReleaseOnDrop(self: *Host, enabled: bool) error{ ReenteredHost, WrongT
 /// leaves that field unchanged. Already-open sessions keep the limits they
 /// were minted with. `max_sessions` is the Host-wide cap and takes effect at
 /// the next mint. A zero outbound high water refuses
-/// `error.InvalidOutboundHighWater`, any other zero refuses
-/// `error.InvalidSessionLimit`, and a refused call changes nothing.
+/// `error.InvalidOutboundHighWater`. Any other zero refuses
+/// `error.InvalidSessionLimit`, and so does a frame cap wider than the room
+/// between the memory limit's soft and hard marks. A refused call changes
+/// nothing.
 pub fn setSessionLimits(
     self: *Host,
     max_frame_bytes: ?usize,
@@ -175,6 +193,9 @@ pub fn setSessionLimits(
         // The quantum is not among the fields above, and `init` validated it.
         error.InvalidHostWorkQuantum => unreachable,
         error.InvalidSessionLimit, error.InvalidOutboundHighWater => |refusal| return refusal,
+        // The memory limit is fixed at construction, so the frame cap is the
+        // value this call made too wide for it.
+        error.InvalidMemoryLimit => return error.InvalidSessionLimit,
     };
     self.opts = next;
 }
