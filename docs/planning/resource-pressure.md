@@ -25,11 +25,15 @@ This plan gives glowcap two guarantees.
   fixed size and drops its oldest records, which are read again on demand.
 - A session has many separate limits and no total. Four of them are 16 MiB
   each, so the default 1,024 sessions may hold 64 GiB between them.
-- A byte-fed Host written in Zig can be given one memory limit. It counts
-  every byte the Host allocates, refuses input from the soft limit, and
-  fails the work that would pass the hard limit. With every byte held at
-  rest at the soft limit, it reads nothing until the application closes a
-  session or releases what it holds.
+- A byte-fed Host written in Zig can be made under one memory limit. It
+  counts every byte the Host asks its allocator for, refuses input that
+  starts a frame from the soft limit, and fails the work that would pass the
+  hard limit. A frame already partly read is finished. At the soft limit it
+  starts nothing new until the application closes a session or releases
+  what it holds, so two limited Hosts that each wait for the other's
+  releases stay stuck until one application acts.
+- The count leaves out what an allocator rounds a request up by, memory an
+  operation takes from its caller's allocator, and adopted peers.
 - A store accepts writes until it reaches the size it was opened with, and
   then refuses them. Collection needs free space to run, so a full store
   cannot free itself.
@@ -105,8 +109,11 @@ enough to reach.
 ### Memory
 
 2. **A Host memory total.** One Host setting sets one limiter. The byte-fed
-   Host has it as a Zig option. What is left is the setting everywhere
-   else a Host is made.
+   Host has it in Zig. What is left is the setting everywhere else a Host
+   is made, and one path that must not lose a session to the limit.
+   - Taking a sealed session's output allocates after the frame has left
+     its queue, so a refusal there ends the session. It allocates first, so
+     the take can be tried again. The other settings wait for this.
    - The Zig runtime that owns sockets takes the limit and passes it to its
      Host. It already holds a session's input and retries when the Host
      answers that memory is short.
@@ -188,9 +195,9 @@ and the known limitations.
 
 ## Where the code is
 
-- The limiter: `src/foundation/pressure.zig`, with its laws in
-  `test/foundation/pressure_laws/`.
-- The memory limit and its allocator: `src/foundation/pressure_allocator.zig`.
+- The limiter and its allocator: `src/foundation/pressure.zig` indexes
+  `src/foundation/pressure/`. Their tests and laws are in
+  `test/foundation/pressure/`.
 - Where the Host asks before reading: `src/driver/core/host/session/ingress.zig`.
 - Host settings and the session count: `src/driver/core/host/configuration.zig`.
 - Session limits: `src/ocapn/session/limits.zig`.

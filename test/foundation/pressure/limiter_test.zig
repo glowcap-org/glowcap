@@ -8,7 +8,7 @@
 //! open on.
 //!
 //! The walk does not reach marks above six bytes. The sweep in
-//! `pressure_range_test.zig` covers both ends of a `u64`.
+//! `limiter_range_test.zig` covers both ends of a `u64`.
 //!
 //! The suite was held against planted defects and refused every one. They
 //! were a latch that sets or clears one byte off, new work admitted while

@@ -1,6 +1,6 @@
 //! Worked cases of the pressure limiter at marks a reader can follow. The
-//! walk in `pressure_test.zig` covers every small state, and the sweep in
-//! `pressure_range_test.zig` covers both ends of a `u64`.
+//! walk in `limiter_test.zig` covers every small state, and the sweep in
+//! `limiter_range_test.zig` covers both ends of a `u64`.
 
 const std = @import("std");
 const pressure = @import("glowcap").foundation.pressure;
