@@ -97,13 +97,10 @@
 	font-weight: 400;
 	line-height: 1.4;
 }
-/* Held text that is cut is a button in the type of the place it stands in.
-   The chevron of a folded row follows the text on its last line. */
+/* Held text that is cut is a button in the type of the place it stands in. */
 .clamp-more {
 	all: unset;
 	display: flex;
-	align-items: last baseline;
-	gap: var(--gap-row);
 	box-sizing: border-box;
 	min-width: 0;
 	max-width: 100%;
@@ -116,27 +113,21 @@
 .clamp-more {
 	position: relative;
 }
-.clamp-more > .clamp {
-	flex: 0 1 auto;
-}
 /* The word that shows the rest stands in the text, at the end of its last
    line where the cut is. The text is a block of whole lines, and a float as
    tall as all but the last one pushes the word down to that line's end, so
    the words before it wrap around it. */
-.clamp-more[data-cue="word"] {
-	align-items: stretch;
-}
-.clamp-more[data-cue="word"] > .clamp {
+.clamp-more > .clamp {
 	display: block;
 	flex: 1 1 auto;
 	-webkit-line-clamp: none;
 	line-clamp: none;
 	max-height: calc(var(--clamp-lines, 1) * 1lh);
 }
-.clamp-more[data-cue="word"] > .clamp[data-whole] {
+.clamp-more > .clamp[data-whole] {
 	max-height: calc(10 * 1lh);
 }
-.clamp-more[data-cue="word"] > .clamp::before {
+.clamp-more > .clamp::before {
 	content: "";
 	float: right;
 	height: calc(100% - 1lh);
@@ -163,10 +154,6 @@
 	font-size: var(--type-caption);
 	font-weight: 700;
 	letter-spacing: .01em;
-	color: var(--teal-ink);
-}
-.clamp-more:hover > .clamp-chevron,
-.clamp-more:focus-visible > .clamp-chevron {
 	color: var(--teal-ink);
 }
 /* The words are drawn, not held, so the text of a cut is only its own. */

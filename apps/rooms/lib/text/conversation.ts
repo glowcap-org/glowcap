@@ -58,8 +58,6 @@ export const directDirectoryUnavailable = "The directory for this conversation i
  * conversation. */
 export const reachDirect = "Set up through the server above. The conversation has no address of its own.";
 
-export const reachRoomLink = "The room’s own link. Anyone with it can get in. Not the server address above.";
-
 export const reachRoomHeld =
 	"You’re in for as long as this session lasts. The address above isn’t the room’s. Whoever manages the room can make a permanent link from Links.";
 

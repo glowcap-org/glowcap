@@ -154,7 +154,7 @@ const root = createRoot(mount, {
  * A session controller is not one of these: it exists only after a choice. */
 function PageSurface({ children, established = false }: { children: ReactNode; established?: boolean }) {
 	useLayoutEffect(() => {
-		if (established) handOffWhenReady(page.projection, "controller-snapshot");
+		if (established) handOffWhenReady(page.projection);
 		else handOffNow();
 	}, [established]);
 	return (

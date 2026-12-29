@@ -7,14 +7,7 @@ import { dayKey } from "../../lib/text/log.ts";
 import type { Conv } from "./conversation.ts";
 import { type DirId, dirMarkIn, dirsAreNamed, type DirView, type SessionPhase } from "./directory.ts";
 import { lineCost, MAX_LINE, MAX_NICK } from "./limits.ts";
-import {
-	factDmDirect,
-	factDmRelay,
-	reachDirect,
-	reachPublicRoom,
-	reachRoomHeld,
-	reachRoomLink,
-} from "../../lib/text/conversation.ts";
+import { factDmDirect, factDmRelay, reachDirect, reachPublicRoom, reachRoomHeld } from "../../lib/text/conversation.ts";
 import { messageTimeAm, messageTimePm } from "../../lib/text/conversation.ts";
 import {
 	bytesLeft,
@@ -310,10 +303,9 @@ export function convCalled(conv: Conv): string {
  * Nothing to copy until `/link` mints a sturdyref. A direct line was
  * introduced on the directory and has no room address at all. */
 export function conversationReach(
-	conv: { type: "room"; held: boolean; id: string; link?: string } | { type: "dm" },
+	conv: { type: "room"; held: boolean; id: string } | { type: "dm" },
 ): string {
 	if (conv.type === "dm") return reachDirect;
-	if (conv.held && conv.link !== undefined) return reachRoomLink;
 	if (conv.held) return reachRoomHeld;
 	return reachPublicRoom(roomCalled(conv.id, false));
 }

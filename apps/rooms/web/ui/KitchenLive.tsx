@@ -77,10 +77,9 @@ const settles: LiveCall = () => new Promise((settle) => setTimeout(() => settle(
 const refuses: LiveCall = () => Promise.reject(new RoomsError(LIVE_CONTROL_REFUSED, kitchenLiveStopCause));
 
 function Line(
-	{ followed, hasText = true, call = settles, of = kind }: {
+	{ followed, hasText = true, of = kind }: {
 		followed: Followed | null;
 		hasText?: boolean;
-		call?: LiveCall;
 		of?: LiveKind;
 	},
 ) {
@@ -88,7 +87,7 @@ function Line(
 	return (
 		<div className="live-line">
 			<LiveLineView
-				frame={frameOf(of, followed, call)}
+				frame={frameOf(of, followed, settles)}
 				words={words}
 				hasText={hasText}
 				onOpen={noop}

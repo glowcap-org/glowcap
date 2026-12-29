@@ -84,21 +84,15 @@ export function getConv(
 
 /** The listed room this tab already holds for `dir` and `name`.
  *
- * A caller with a conversation key names that row. Without one, a name-key and a
- * publication-key are two spellings of the same listed room. Preferring the
- * publication identity keeps a bridge from becoming a second join. Private rooms
+ * A name-key and a publication-key are two spellings of the same listed room.
+ * Preferring the publication identity keeps a bridge from becoming a second join. Private rooms
  * are not found by label: two of them may share one, and only the key tells
  * them apart. */
 export function existingRoom(
 	projection: PageProjection,
 	dir: DirId,
 	name: string,
-	at?: string,
 ): RoomConv | null {
-	if (at != null) {
-		const conv = getConv(projection, at);
-		if (conv?.type === "room") return conv;
-	}
 	const want = name.toLowerCase();
 	let found: RoomConv | null = null;
 	for (const conv of projection.get().convs.values()) {
@@ -141,18 +135,6 @@ export function actingDir(
 	s: Readonly<Pick<State, "activeKey" | "convs" | "dirs">> = projection.get(),
 ): DirView | null {
 	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s.dirs);
-}
-
-/** Whether any directory has answered at all. The opening screen covers this
- * wait, not one directory's health. */
-export function anyDirSettled(
-	projection: PageProjection,
-	s: Readonly<Pick<State, "dirs">> = projection.get(),
-): boolean {
-	for (const held of s.dirs.values()) {
-		if (held.session !== "connecting") return true;
-	}
-	return false;
 }
 
 /** Replace the fields both kinds of conversation share, keeping the kind's own.

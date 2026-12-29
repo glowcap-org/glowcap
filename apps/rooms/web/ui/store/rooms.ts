@@ -53,10 +53,10 @@ export function roomJoiningOn(conv: RoomConv, phase: SessionPhase | undefined): 
 	return conv.membership === "joining" && phase !== "disconnected";
 }
 
-export function setRoomPolicy(projection: PageProjection, key: string, policy: RoomPolicy, name?: string): void {
+export function setRoomPolicy(projection: PageProjection, key: string, policy: RoomPolicy): void {
 	const conv = getConv(projection, key);
 	if (conv?.type !== "room") return;
-	put(projection, { ...conv, policy, policyHeard: true, ...(name == null ? {} : { id: name }) });
+	put(projection, { ...conv, policy, policyHeard: true });
 }
 
 /** Whether a private-room address should still wait for the room named

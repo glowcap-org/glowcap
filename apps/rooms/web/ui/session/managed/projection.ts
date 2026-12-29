@@ -370,7 +370,6 @@ export class ManagedProjection {
 			kind: row.kind,
 			scopeConversation: row.conversation,
 			custody: row.durable ? "durable" as const : "live" as const,
-			copyable: row.durable,
 			status: sharesById.get(row.id)?.status ?? "offered",
 			error: sharesById.get(row.id)?.error ?? "",
 		}));

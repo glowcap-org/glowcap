@@ -102,12 +102,8 @@ function changed(item: Item, fields: Partial<Item>): Item {
 	return next.kind === "chat" && typeof fields.text === "string" ? stamped(next) : next;
 }
 
-export function historyOf(
-	projection: PageProjection,
-	key: string | null,
-	s: Readonly<Pick<State, "histories">> = projection.get(),
-): readonly Item[] {
-	return key == null ? NO_HISTORY : s.histories.get(key) ?? NO_HISTORY;
+export function historyOf(projection: PageProjection, key: string | null): readonly Item[] {
+	return key == null ? NO_HISTORY : projection.get().histories.get(key) ?? NO_HISTORY;
 }
 
 export function unreadOf(
@@ -263,7 +259,7 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	// which the reader made here and has nothing to catch up on.
 	const counts = item.kind === "chat" && !silencedByIgnore(item, state.ignored) && item.state == null &&
 		!outOfMain(item.place);
-	const history = [...historyOf(projection, key, state), item];
+	const history = [...historyOf(projection, key), item];
 	// How much a room says is the room's own choice, and this window's log grew
 	// with it for as long as the tab was open.
 	const gone = trimHistory(history);

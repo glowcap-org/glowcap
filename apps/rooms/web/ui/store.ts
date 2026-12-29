@@ -112,9 +112,9 @@ export function lastSentFor(projection: PageProjection, key: string | null): str
 
 /** Where this reader stands in one room: the room's own word, or the
  * directory's, or theirs. */
-type StandingState = Readonly<Pick<State, "standing" | "convs" | "dirs">>;
 
-export function standingFor(projection: PageProjection, key: string, s: StandingState = projection.get()): string {
+export function standingFor(projection: PageProjection, key: string): string {
+	const s = projection.get();
 	const conv = getConv(projection, key, s);
 	if (conv?.type !== "room") return s.standing;
 	return conv.standing ?? s.dirs.get(conv.dir)?.standing ?? s.standing;
@@ -122,7 +122,8 @@ export function standingFor(projection: PageProjection, key: string, s: Standing
 
 /** Where this reader stands on one directory, for a room it has not spoken for
  * itself: the directory's own word, or theirs. */
-export function standingOn(projection: PageProjection, dir: DirId, s: StandingState = projection.get()): string {
+export function standingOn(projection: PageProjection, dir: DirId): string {
+	const s = projection.get();
 	return s.dirs.get(dir)?.standing ?? s.standing;
 }
 

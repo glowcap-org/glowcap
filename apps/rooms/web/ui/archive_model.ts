@@ -30,6 +30,4 @@ export interface ArchiveShareView {
 	readonly kind: "direct" | "room" | "standing";
 	readonly scopeConversation: string | null;
 	readonly custody: "live" | "durable";
-	/** Whether a lasting offer carries a link this tab could copy. */
-	readonly copyable: boolean;
 }

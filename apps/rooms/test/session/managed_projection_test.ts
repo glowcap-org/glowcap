@@ -523,11 +523,7 @@ Deno.test("managed invitation and archive offers retire when removed from intent
 		}];
 		f.apply();
 		assertEquals(f.page.projection.get().invites.map((row) => [row.id, row.label]), [["invite", "plans"]]);
-		assertEquals(f.page.projection.get().archiveShares.map((row) => [row.id, row.custody, row.copyable]), [[
-			"history",
-			"live",
-			false,
-		]]);
+		assertEquals(f.page.projection.get().archiveShares.map((row) => [row.id, row.custody]), [["history", "live"]]);
 		f.current.intent.invitations = [];
 		f.current.intent.archiveShares = [];
 		f.apply();

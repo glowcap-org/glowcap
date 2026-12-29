@@ -13,12 +13,10 @@ function presenceState(online: boolean, away: string | null): PresenceState {
 	return online ? (away != null ? "away" : "online") : "offline";
 }
 
-export function Avatar(
-	{ name, className }: { name: string; className?: string },
-) {
+export function Avatar({ name }: { name: string }) {
 	return (
 		<span
-			className={className == null ? "avatar-chip" : "avatar-chip " + className}
+			className="avatar-chip"
 			aria-hidden="true"
 			style={{ background: hueOf(name) }}
 		>
@@ -35,17 +33,16 @@ export function Avatar(
  * behind the chip (a colour, never a gradient, because the ring is a
  * box-shadow) so the pip reads as punched out of it. */
 export function PresenceAvatar(
-	{ name, state, reason, className }: {
+	{ name, state, reason }: {
 		name: string;
 		state: PresenceState;
 		/** The away reason, where one was given, said on the pip's title the
 		 * way the roster says it. */
 		reason?: string;
-		className?: string;
 	},
 ) {
 	return (
-		<span className={"avatar-presence " + state + (className == null ? "" : " " + className)}>
+		<span className={"avatar-presence " + state}>
 			<Avatar name={name} />
 			<span
 				className="presence-pip"

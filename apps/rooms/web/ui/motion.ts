@@ -66,8 +66,8 @@ export const ARRIVAL = { duration: 160, easing: "ease-out" } as const;
 export const OPEN = { duration: 240, easing: TRAVEL.easing } as const;
 
 /** One new thing coming to its place among others that stand. */
-export function arrive(what: Element, opacity = 0): Animation | undefined {
-	return still() ? undefined : what.animate([{ opacity, translate: "0 var(--motion-rise)", offset: 0 }], ARRIVAL);
+export function arrive(what: Element): Animation | undefined {
+	return still() ? undefined : what.animate([{ opacity: 0, translate: "0 var(--motion-rise)", offset: 0 }], ARRIVAL);
 }
 
 /** A whole part of the page being filled in. Nothing stands around it to

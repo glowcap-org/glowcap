@@ -14,7 +14,7 @@ import {
 } from "../web/ui/text.ts";
 import { peeringSourcesOf } from "../web/ui/ops/peering_sources.ts";
 import { composerLineRefusal } from "../web/ui/composer/send.ts";
-import { reachDirect, reachPublicRoom, reachRoomHeld, reachRoomLink } from "../lib/text/conversation.ts";
+import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";
 import { lineCost, MAX_LINE } from "../lib/limits.ts";
 import type { Conv } from "../web/ui/conversation.ts";
 import { type DirId, dirId, type DirView } from "../web/ui/directory.ts";
@@ -111,10 +111,6 @@ Deno.test("a conversation card says which address the reader is looking at", () 
 	// caught nothing.
 	assertEquals(conversationReach({ type: "room", held: false, id: "lobby" }), reachPublicRoom("#lobby"));
 	assertEquals(conversationReach({ type: "room", held: true, id: "secret" }), reachRoomHeld);
-	assertEquals(
-		conversationReach({ type: "room", held: true, id: "secret", link: "ocapn://peer.tcp/s/swiss" }),
-		reachRoomLink,
-	);
 	assertEquals(conversationReach({ type: "dm" }), reachDirect);
 });
 

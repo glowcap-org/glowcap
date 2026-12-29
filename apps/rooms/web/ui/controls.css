@@ -564,21 +564,14 @@ summary:focus-visible,
 		transform var(--motion-travel) var(--ease-travel),
 		translate var(--motion-travel) var(--ease-travel);
 }
-.disclosure[open] > summary::after,
-.clamp-more[aria-expanded="true"] > .clamp-chevron {
+.disclosure[open] > summary::after {
 	translate: 0 3px;
 	transform: rotate(225deg);
 }
-/* The clamp's cue is the fold's chevron and turns the same way: down while
-   the rest is held, up once it shows. Opened text can wrap, so the chevron
-   then stays on its first line. */
+/* A row or chip that opens more of itself ends in the fold's chevron. */
 .clamp-chevron {
 	margin-inline: auto 2px;
 	color: var(--ink-soft);
-}
-.clamp-more[aria-expanded="true"] > .clamp-chevron {
-	align-self: start;
-	margin-top: calc(.5lh - 5px);
 }
 .disclosure-said {
 	font-weight: 400;

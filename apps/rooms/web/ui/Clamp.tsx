@@ -14,7 +14,7 @@
 //   more beyond it fades.
 // - Folded in a list: a row whose name is cut ends in the fold's chevron, so a
 //   long list is not a column of words, and opening the row shows its name
-//   whole (`Clamp` with the chevron cue, a step's row).
+//   whole (a step's row).
 // - Opened elsewhere: a card or chip that opens its object's own view ends in
 //   the opener's chevron, and its ellipsis needs no word of its own, because
 //   the whole control opens the view where the text stands whole (a live
@@ -82,14 +82,8 @@ export function useClamped(
 	return { ref, clamped, element };
 }
 
-/** How a cut is shown: the page's word, or, in a dense list where a word on
- * every long row would be a column of them, the fold's chevron. */
-type ClampCue = "word" | "chevron";
-
 /** Text held to its lines, with the rest a press away where it stands. */
-export function Clamp(
-	{ className, cue = "word", children }: { className?: string; cue?: ClampCue; children: ReactNode },
-) {
+export function Clamp({ className, children }: { className?: string; children: ReactNode }) {
 	const [whole, setWhole] = useState(false);
 	const { ref, clamped } = useClamped(children, whole);
 	if (!clamped) return <span ref={ref} className={classNames("clamp", className)}>{children}</span>;
@@ -97,7 +91,6 @@ export function Clamp(
 		<button
 			type="button"
 			className={classNames("clamp-more", className)}
-			data-cue={cue}
 			aria-expanded={whole}
 			onClick={() => setWhole(!whole)}
 		>
@@ -107,15 +100,12 @@ export function Clamp(
 			    out of the text a reader copies or a proof reads. */
 			}
 			<span ref={ref} className="clamp" data-whole={whole ? "" : undefined}>
-				{cue === "word" && (
-					<span className="clamp-tail" aria-hidden="true">
-						{!whole && <span className="clamp-dots" data-word={clampEllipsis} />}
-						<span className="clamp-show" data-word={whole ? clampLess : clampMore} />
-					</span>
-				)}
+				<span className="clamp-tail" aria-hidden="true">
+					{!whole && <span className="clamp-dots" data-word={clampEllipsis} />}
+					<span className="clamp-show" data-word={whole ? clampLess : clampMore} />
+				</span>
 				{children}
 			</span>
-			{cue === "chevron" && <span className="clamp-chevron" aria-hidden="true" />}
 		</button>
 	);
 }

@@ -3,12 +3,11 @@
 // that draws the arrow, and forwards every attribute and its options.
 
 import type { ComponentPropsWithRef } from "react";
-import { classNames } from "./classes.ts";
 
-export function Select({ className, ...select }: ComponentPropsWithRef<"select">) {
+export function Select(select: Omit<ComponentPropsWithRef<"select">, "className">) {
 	return (
 		<span className="select-wrap">
-			<select {...select} className={classNames("field", className)} />
+			<select {...select} className="field" />
 		</span>
 	);
 }

@@ -242,7 +242,6 @@ export function completeCandidates(
 		 * a slash that opens the line lists these in place of the room's. */
 		agentCommands?: readonly ListedCommand[] | null;
 	},
-	limit: number = LIMITS[trigger.kind],
 ): Candidate[] {
 	const query = trigger.query.toLowerCase();
 	const scored: { score: number; candidate: Candidate }[] = [];
@@ -343,7 +342,7 @@ export function completeCandidates(
 		}
 	}
 	scored.sort((a, b) => a.score - b.score || a.candidate.label.localeCompare(b.candidate.label));
-	return scored.slice(0, limit).map(({ candidate }) => {
+	return scored.slice(0, LIMITS[trigger.kind]).map(({ candidate }) => {
 		const profile = candidate.kind === "nick" && !candidate.hint
 			? sources.roomMembers?.get(candidate.label)?.profile
 			: undefined;

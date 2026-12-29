@@ -335,10 +335,8 @@ export function isSessionConv(conv: Conv): conv is SessionConv {
 
 export interface Invitation {
 	id: string;
-	/** Handed offers use the arrival session. Durable links use their target authority. */
+	/** The directory the invitation came through. */
 	dir: DirId;
-	locator?: string;
-	nick?: string;
 	label: string;
 	from: string;
 }

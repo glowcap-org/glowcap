@@ -1,4 +1,3 @@
-import { classNames } from "./classes.ts";
 import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 // A labeled on/off control for a settings row.
 //
@@ -8,21 +7,23 @@ import { busyPress, ControlProgress, useProgress } from "./presentation.ts";
 
 import type { ComponentPropsWithRef } from "react";
 
-type SwitchProps = Omit<ComponentPropsWithRef<"button">, "aria-checked" | "role" | "children"> & {
-	checked: boolean;
-	/** Accessible name. The visible row label is separate so the switch can sit
-	 * at the end of a line without repeating it to the eye. */
-	label: string;
-	/** The press's verb is in flight: the switch keeps the keyboard and
-	 * refuses the press until the answer lands (`busyPress`), and the thumb
-	 * pulses once progress shows. Separate from `disabled`, which says the
-	 * press is not on offer at all and applies only while the switch is not
-	 * busy. */
-	busy?: boolean;
-};
+type SwitchProps =
+	& Omit<ComponentPropsWithRef<"button">, "aria-checked" | "role" | "type" | "className" | "children">
+	& {
+		checked: boolean;
+		/** Accessible name. The visible row label is separate so the switch can sit
+		 * at the end of a line without repeating it to the eye. */
+		label: string;
+		/** The press's verb is in flight: the switch keeps the keyboard and
+		 * refuses the press until the answer lands (`busyPress`), and the thumb
+		 * pulses once progress shows. Separate from `disabled`, which says the
+		 * press is not on offer at all and applies only while the switch is not
+		 * busy. */
+		busy?: boolean;
+	};
 
 export function Switch(
-	{ checked, label, busy = false, disabled, onClick, className, type = "button", ...button }: SwitchProps,
+	{ checked, label, busy = false, disabled, onClick, ...button }: SwitchProps,
 ) {
 	const progress = useProgress(busy);
 	return (
@@ -30,9 +31,9 @@ export function Switch(
 			<button
 				{...button}
 				{...busyPress(busy, disabled, onClick)}
-				type={type}
+				type="button"
 				role="switch"
-				className={classNames("switch", className)}
+				className="switch"
 				aria-checked={checked}
 				aria-label={label}
 				data-busy={progress ? "true" : undefined}

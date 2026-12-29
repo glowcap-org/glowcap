@@ -10,13 +10,12 @@
 // list of live rooms to browse or a room to enter. Handing over there would
 // swap one wait for another and present it as the page.
 //
-// So the screen stays up until the peer's first attempt has settled, whichever
-// way it settled. Either it reached the room server, and the page opens with its
-// rooms already listed, or it did not, and the interface takes over saying so in
-// the line under the rail. What must not happen is the screen outliving the
-// answer, which is why the other end is here too: a render that crashed hands
-// over immediately, because a card explaining a crash to a reader who cannot see
-// it is not an explanation.
+// So the screen stays up until the session has answered with what it holds and
+// the open room is back, or has had its moment to be. A server that does not
+// answer does not keep the screen up: the interface takes over and says so in
+// the line under the rail. A render that crashed hands over immediately,
+// because a card explaining a crash to a reader who cannot see it is not an
+// explanation.
 
 import * as store from "./store.ts";
 import { clearBootDelay, firstBootNote, restoreBootAside } from "./boot_note.ts";
@@ -46,17 +45,6 @@ const MARK_WAIT_MS = 4_000;
 /** How long the screen waits for the open room to rejoin once the session has
  * answered. A room whose server is slower than this is drawn joining. */
 const REJOIN_WAIT_MS = 1_500;
-
-type RoomsOpeningReadiness = "controller-snapshot" | "directory-attempt";
-
-/** Whether the wait this screen covers is over: the page's first attempt at a
- * room server has come back, connected or not.
- *
- * Any directory answering ends the wait. The screen covers reaching a server at
- * all, not the health of every one this tab may go on to hold. */
-function settled(projection: PageProjection): boolean {
-	return store.anyDirSettled(projection);
-}
 
 /** The document element this module stamps, when a document exists. */
 function bootRoot(): HTMLElement | null {
@@ -352,21 +340,15 @@ function rejoined(projection: PageProjection): boolean {
 	return conv?.type !== "room" || conv.membership !== "joining";
 }
 
-/** Hold the screen until the controller has answered, the open room has
- * rejoined or had `REJOIN_WAIT_MS` to, and the mark has assembled once, then
- * hand over. An attached controller answers with its complete initial
- * snapshot. Unlike local reconstruction, that snapshot may correctly contain
- * no directory whose attempt could settle the store.
+/** Hold the screen until the open room has rejoined or had `REJOIN_WAIT_MS`
+ * to, and the mark has assembled once, then hand over. The session has
+ * answered with its complete first snapshot before this is called.
  *
  * The entry module calls this last to move the page out of the opening state
  * stamped by page.html, and therefore out of the reach of its watcher:
  * an error before this point is a page that never started and gets the
  * explanation, and an error after it belongs to the running page. */
-export function handOffWhenReady(
-	projection: PageProjection,
-	readiness: RoomsOpeningReadiness,
-	readyWithoutDirectory?: Promise<void>,
-): void {
+export function handOffWhenReady(projection: PageProjection): void {
 	if (handedOver()) return;
 	document.documentElement.dataset.boot = RUNNING;
 	let finishing = false;
@@ -380,13 +362,9 @@ export function handOffWhenReady(
 		void markAssembled().then(handOffNow);
 	};
 	const check = () => {
-		if (readiness !== "controller-snapshot" && !settled(projection)) return;
 		if (rejoined(projection)) return finish();
 		rejoinDue ??= setTimeout(finish, REJOIN_WAIT_MS);
 	};
 	stop = projection.subscribe(check);
 	check();
-	void readyWithoutDirectory?.then(() => {
-		if (projection.get().dirs.size === 0) finish();
-	});
 }

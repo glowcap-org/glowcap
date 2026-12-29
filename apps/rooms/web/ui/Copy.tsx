@@ -75,7 +75,7 @@ function Said({ copied }: { copied: boolean }) {
 }
 
 type CopyButtonProps =
-	& Omit<IconButtonProps, "icon" | "label" | "onClick">
+	& Omit<IconButtonProps, "icon" | "label" | "onClick" | "disabled">
 	& {
 		/** What lands on the clipboard, or null while it is not known yet. */
 		text: string | null;
@@ -84,7 +84,7 @@ type CopyButtonProps =
 	};
 
 /** A control beside the thing it copies. */
-export function CopyButton({ text, label, disabled, ...button }: CopyButtonProps) {
+export function CopyButton({ text, label, ...button }: CopyButtonProps) {
 	const { copied, copy } = useCopy(text);
 	return (
 		<span className="copy">
@@ -93,7 +93,7 @@ export function CopyButton({ text, label, disabled, ...button }: CopyButtonProps
 				icon={copied ? "check" : "copy"}
 				label={label}
 				tone={copied ? "teal" : button.tone}
-				disabled={disabled || text === null}
+				disabled={text === null}
 				onClick={copy}
 			/>
 			<Said copied={copied} />

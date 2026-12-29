@@ -119,12 +119,12 @@ export function useWhileRunning<T>(value: T, running: boolean): T {
 
 /** `value` once `typed` has rested, so a heading does not change with every
  * letter of a name. Only wording waits. The act itself never does. */
-export function useAtRest<T>(value: T, typed: unknown, delay: number = PRESENTATION.busy): T {
+export function useAtRest<T>(value: T, typed: unknown): T {
 	const [shown, setShown] = useState(value);
 	useEffect(() => {
-		const timer = setTimeout(() => setShown(value), delay);
+		const timer = setTimeout(() => setShown(value), PRESENTATION.busy);
 		return () => clearTimeout(timer);
-	}, [value, typed, delay]);
+	}, [value, typed]);
 	return shown;
 }
 
