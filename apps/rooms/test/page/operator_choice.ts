@@ -186,10 +186,6 @@ export async function operatorChoosing(
 	const asked = JSON.stringify([["ash", "1", "empty"], ["elm", "1"], ["fir", "1", "empty"], ["oak", "1"]]);
 	if (sent !== asked) fail(`forgetting the rooms sent ${sent}, not what was asked about: ${asked}`);
 	await late.locator("li").first().waitFor({ state: "detached" });
-	if (await late.locator(".ops-choice[data-held]").count() === 0) fail("the answer to a run let go of its place");
 	if (await focused() !== answer) fail(`forgetting every room left the focus on "${await focused()}"`);
-	await page.mouse.wheel(0, 40);
-	await late.locator(".ops-choice[data-held]").waitFor({ state: "detached" })
-		.catch(() => fail("the answer to a run still held its place once its reader scrolled on"));
 	await show({ late: null });
 }

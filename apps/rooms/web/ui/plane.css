@@ -1,9 +1,7 @@
 /* The card plane: the ground and well vocabulary a raised card's content
-   stands on. It began as the modal's own planes, and then the Operations page
-   and session setup stood their cards on the same treatment, so the system
-   moved here and surfaces opt in by wearing `card-plane` beside their own
-   card class. Every modal card, the /ops pane and gate cards, and the setup
-   page. One class and one authority: a group, a well, or a choice reads
+   stands on. A surface opts in by wearing `card-plane` beside its own card
+   class: every modal card, the /ops pane and gate cards, and the setup page.
+   One class and one authority: a group, a well, or a choice reads
    identically wherever the plane is worn, and forms.css and entries.css draw
    what stands on it in the same way. */
 

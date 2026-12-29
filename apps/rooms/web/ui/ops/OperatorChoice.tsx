@@ -31,7 +31,7 @@ import type { FilterAnswers } from "../list_filter.ts";
 import { Said } from "../Said.tsx";
 import { filterTerms, type OperatorFilter, sameList } from "../../../lib/operator_vocabulary.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
-import { useHeldBar } from "./held_bar.ts";
+import { useListBar } from "./list_bar.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {
 	type ChoiceCategory,
@@ -238,29 +238,9 @@ export function OperatorChoiceBar(
 	const narrowing = choice.narrowing(category);
 	const locked = activity.sweeping || !scopeReady || narrowing;
 	const refused = last?.why || unread;
-	// The answer to a run stands where the run did, so its reader is not moved
-	// back to the head of the list to hear it.
-	const [left, setLeft] = useState(false);
-	const answered = run.answer != null;
-	const held = count > 0 || run.running || answered && !left;
-	const bar = useHeldBar(held);
-	// It lets go once its reader scrolls, types or presses anything else.
-	useEffect(() => {
-		setLeft(false);
-		if (!answered) return;
-		const page = document.documentElement;
-		const leave = ({ type, target }: Event) => {
-			const own = type === "pointerdown" && target instanceof Node && bar.current?.contains(target);
-			if (!own) setLeft(true);
-		};
-		const acts = ["wheel", "touchmove", "pointerdown", "keydown"];
-		for (const act of acts) page.addEventListener(act, leave, { passive: true });
-		return () => {
-			for (const act of acts) page.removeEventListener(act, leave);
-		};
-	}, [answered]);
+	const bar = useListBar();
 	return (
-		<div className="ops-choice" ref={bar} data-held={held || undefined}>
+		<div className="ops-choice" ref={bar}>
 			{run.running
 				? <div className="ops-choice-line" data-arrival="fade" key="run">{run.progress}</div>
 				: (loading || choice.offered(category) && open.length > 0) && (

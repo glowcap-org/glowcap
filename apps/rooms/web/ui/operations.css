@@ -471,9 +471,12 @@
 /* The head of a list whose rows can be ticked: one box over the rows' own
    boxes, ruled off from them at its foot. It is quiet until a row is ticked.
    Its line holds one control's height, so the act arrives without moving a
-   row. */
+   row. It stays in reach however far down the list its reader is, stuck a pixel
+   past the edge, which is how `list_bar.ts` tells that it is. */
 .ops-choice {
-	position: relative;
+	position: sticky;
+	top: -1px;
+	z-index: 2;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--gap-row);
@@ -518,14 +521,6 @@
 .ops-choice > .confirm {
 	margin-bottom: var(--gap-row);
 }
-/* While rows are ticked, their count and the act on them stay in reach however
-   far down the list the next one is. It sticks a pixel past the edge, which is
-   how `held_bar.ts` tells that it has. */
-.ops-choice[data-held] {
-	position: sticky;
-	top: -1px;
-	z-index: 2;
-}
 /* Rows pass under it, so it takes a solid ground and an edge of its own. In its
    place it has neither, because the card behind it is no one color. */
 .ops-choice[data-stuck] {
@@ -536,7 +531,7 @@
 	opacity: 0;
 }
 .ops-rows :is(a, button, input) {
-	scroll-margin-top: var(--held, 0);
+	scroll-margin-top: var(--list-bar, 0);
 }
 /* Every row keeps the boxes' column, so a row with nothing to tick lines up
    with the rest, and a row's later lines stay under its name. */
