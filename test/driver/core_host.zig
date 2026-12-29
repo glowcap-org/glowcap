@@ -92,6 +92,7 @@ test {
     _ = @import("core_host/memory_limit_test.zig");
     _ = @import("core_host/memory_held_test.zig");
     _ = @import("core_host/memory_serving_test.zig");
+    _ = @import("core_host/memory_wait_test.zig");
     _ = @import("core_host/memory_limit_sealed_test.zig");
     _ = @import("core_host/range_test.zig");
     _ = @import("core_host/identity_test.zig");

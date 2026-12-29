@@ -515,11 +515,15 @@ fn a_host_keeps_the_memory_limit_it_is_given() {
 	assert_eq!(host.memory_limit().unwrap(), None);
 	host.set_memory_patience(core::time::Duration::from_millis(250))
 		.expect("a wait in milliseconds is accepted");
-	assert!(
-		host.set_memory_patience(core::time::Duration::from_secs(u64::from(u32::MAX)))
-			.is_err(),
-		"a wait past what the Host can hold was accepted"
-	);
+	for unkept in [
+		core::time::Duration::from_secs(u64::from(u32::MAX)),
+		core::time::Duration::from_micros(500),
+	] {
+		assert!(
+			host.set_memory_patience(unkept).is_err(),
+			"a wait of {unkept:?} was accepted"
+		);
+	}
 }
 
 #[test]

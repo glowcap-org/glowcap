@@ -429,13 +429,14 @@ impl HostShared {
 			let Some((host, drain_failed)) = tick.fire() else {
 				return;
 			};
+			// A feed the Host refused for memory arms this tick and runs no
+			// drain, and a failing drain measures nothing, so every tick gives
+			// the Host the time before the retry that acts on it.
+			host.measure_memory_wait();
 			if !drain_failed {
 				if crate::gc::release_parked(&host) || host.kicks.stalled.get() {
 					host.kick_committed();
 				}
-				// A feed the Host refused for memory arms this tick and runs no
-				// drain, so the tick gives the Host the time.
-				host.measure_memory_wait();
 				return;
 			}
 			match host.start_owned_task() {

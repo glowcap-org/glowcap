@@ -34,8 +34,11 @@ pub fn resumeAtDrain(self: *HostSession) void {
             // With the flag down that flush moves nothing, so the drain
             // ends, and the wake hands the flush out once there is room.
             self.flow.feed_resume_pending = false;
+            // A frame refused though the Host holds little enough to serve
+            // it failed for another cause, and waits for the soft limit.
             self.room.awaits_room = true;
             self.host.memory_held = true;
+            if (host_memory.refusing(self.host)) |memory| _ = host_memory.noteHeldNeeds(self, memory);
             host_memory.refused(self);
             return;
         }

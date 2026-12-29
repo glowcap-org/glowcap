@@ -56,6 +56,9 @@ mod failed_drains;
 #[path = "session_tests/held_input.rs"]
 mod held_input;
 
+#[path = "session_tests/memory_wait.rs"]
+mod memory_wait;
+
 #[path = "session_tests/close_deadline.rs"]
 mod close_deadline;
 

@@ -217,15 +217,20 @@ impl Host {
 	/// Set how long a partner's input may stay refused for memory before the
 	/// Host ends the session that holds the most. The default is five
 	/// seconds. A long wait keeps every session and serves calls late. A
-	/// short one ends a session sooner, so the others are served sooner.
+	/// short one ends a session sooner, so the others are served sooner. A
+	/// wait that is not a whole number of milliseconds is refused.
 	pub fn set_memory_patience(&self, patience: core::time::Duration) -> Result<()> {
 		self.shared.guard_handle()?;
-		let patience_ms = u32::try_from(patience.as_millis()).map_err(|_| {
-			Error::with_detail(
-				sys::ERR_INVALID_ARGUMENT,
-				"memory patience exceeds u32 milliseconds".to_string(),
-			)
-		})?;
+		let whole = patience.subsec_nanos().is_multiple_of(1_000_000);
+		let patience_ms = u32::try_from(patience.as_millis())
+			.ok()
+			.filter(|_| whole)
+			.ok_or_else(|| {
+				Error::with_detail(
+					sys::ERR_INVALID_ARGUMENT,
+					"memory patience is a whole number of milliseconds that fits u32".to_string(),
+				)
+			})?;
 		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null; the wait is an
 		// integer passed by value.
 		check_host(unsafe { ffi::glowcap_host_set_memory_patience(self.shared.raw(), patience_ms) })

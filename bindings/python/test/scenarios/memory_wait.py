@@ -33,9 +33,12 @@ async def run() -> None:
                 low = middle + 1
         server.set_memory_limit(low)
         server.set_memory_patience(20)
+        began = asyncio.get_running_loop().time()
         with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5):
             asking = asyncio.ensure_future(dialed.fetch("echo"))
             ended = await raised(accepted.serve())
+        waited = asyncio.get_running_loop().time() - began
+        assert waited >= 0.020, f"the session ended {waited:.3f}s into a 20 ms wait"
         assert isinstance(ended, GlowcapError) and ended.abort is not None, repr(ended)
         assert "OutOfMemory" in ended.abort.error_name, ended.abort
         await asyncio.gather(asking, return_exceptions=True)

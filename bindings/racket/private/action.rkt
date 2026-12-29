@@ -359,7 +359,9 @@
      (host-bump-progress! m)])
   ;; A turn this pass resumed may have parked a session release.
   (define released? (host-drain-parked-releases! m))
-  (define due? (and (not (drained-failed? pass)) (memory-wait-ran-out? m)))
+  ;; Only a pass that ran the library's drain can act on a wait that ran out.
+  (define due?
+    (and (or (not failing?) retry?) (not (drained-failed? pass)) (memory-wait-ran-out? m)))
   (merge-drain-effects
    (drain-effects (reverse (drained-fires pass)) #f (drained-any? pass) #f)
    (if (or (drained-more? pass) released? due? (host-gift-ids-needed? m))
@@ -419,10 +421,12 @@
                 [(unbox (host-released? m)) no-drain-effects]
                 [else
                  ;; A feed the Host refused for memory arms this timer and runs no
-                 ;; drain, so the timer gives the Host the time.
+                 ;; drain, and a failing drain measures nothing, so every round
+                 ;; gives the Host the time before the retry that acts on it.
                  (define failing? (unbox (host-drain-failing? m)))
+                 (define due? (memory-wait-ran-out? m))
                  (define drained
-                   (if (or failing? (memory-wait-ran-out? m))
+                   (if (or failing? due?)
                        (drain-pump-actions! m #:retry? failing?)
                        no-drain-effects))
                  (merge-drain-effects drained (release-kept! m))]))))))))

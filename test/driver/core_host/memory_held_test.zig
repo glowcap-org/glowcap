@@ -87,7 +87,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         defer quiet_peer.releaseSession(dialed) catch unreachable;
         var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
         defer hello.deinit();
-        // A third has been refused all but once before the wait runs out.
+        // A third is refused beside it.
         var late_peer = test_host.init(allocator, @as([32]u8, @splat(0x9b)), options());
         defer late_peer.deinit();
         const late = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7312", &.{});

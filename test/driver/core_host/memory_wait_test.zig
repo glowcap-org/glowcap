@@ -1,0 +1,231 @@
+//! The marks a Host keeps while it measures how long input has stayed
+//! refused for memory. A wait that ended another way leaves nothing behind
+//! that could end a session early.
+
+const std = @import("std");
+const glowcap = @import("glowcap");
+const test_host = @import("../../support/core_host.zig");
+const harness = @import("harness.zig");
+const fixture = @import("memory_limit_fixture.zig");
+
+const driver = glowcap.driver;
+const Host = driver.core.Host;
+const pressure = glowcap.foundation.pressure;
+const model = glowcap.ocapn.model;
+const openWidgetPair = @import("vow/widget_pair.zig").open;
+const sealed_pair = @import("../../support/sealed_pair.zig");
+
+const patience_ms: i64 = driver.core.transport_close_ms;
+
+fn options() Host.Options {
+    var set = Host.Options.init(.unchecked, harness.frame_cap);
+    set.captp_version = .next;
+    set.features = model.FeatureSet.full().forCaptpVersion(.next);
+    return set;
+}
+
+test "a wait that ran out as room came back ends no one when the Host refuses again" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x98), @splat(0x99), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+        var quiet_peer = test_host.init(allocator, @as([32]u8, @splat(0x9a)), options());
+        defer quiet_peer.deinit();
+        const quiet = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7311", &.{});
+        try quiet_peer.ensureAdvertisedLocator("tcp");
+        const dialed = try quiet_peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7311"));
+        defer quiet_peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+
+        // The quiet partner's hello waits until a drain is due.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expectEqual(patience_ms, server.progressMemory(1_000));
+        try std.testing.expectEqual(0, server.progressMemory(1_000 + patience_ms));
+        // Room comes back before that drain, which then ends no one.
+        try server.setMemoryLimits(fixture.roomy);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionOpen() and !quiet.sessionClosed());
+
+        // The Host refuses again, and the hello's wait starts over.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expectEqual(patience_ms, server.progressMemory(20_000));
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionOpen() and !quiet.sessionClosed());
+
+        try server.setMemoryLimits(fixture.roomy);
+        try server.releaseSession(quiet);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a session that ended while its input waited ends no other" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x98), @splat(0x99), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+        var quiet_peer = test_host.init(allocator, @as([32]u8, @splat(0x9a)), options());
+        defer quiet_peer.deinit();
+        const quiet = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7311", &.{});
+        try quiet_peer.ensureAdvertisedLocator("tcp");
+        const dialed = try quiet_peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7311"));
+        defer quiet_peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+
+        // The quiet partner's hello waits, and then its transport ends.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expectEqual(patience_ms, server.progressMemory(1_000));
+        _ = try server.transportClosed(quiet, "gone", .ended, 1_000);
+        while (try server.nextAction()) |_| {}
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+
+        // When the wait runs out no input waits, so nothing is due.
+        try std.testing.expectEqual(-1, server.progressMemory(1_000 + patience_ms));
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionOpen());
+
+        try server.setMemoryLimits(fixture.roomy);
+        try server.releaseSession(quiet);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+/// Drain `host`, resuming `session`'s held input at each flush as an
+/// embedder that owns the drive does.
+fn drainResuming(host: *Host, session: anytype) !void {
+    var drains: usize = 0;
+    while (try host.nextAction()) |action| : (drains += 1) {
+        if (drains == 64) return error.DrainDidNotEnd;
+        if (action == .flush and action.flush == session.peer_handle) session.resumeAtDrain();
+    }
+}
+
+test "a call the Host began with room is served once it fits, though the Host still refuses new work" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xc1);
+    const seed_b: [32]u8 = @splat(0xc2);
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xc3, Host.Options.init(.unchecked, harness.frame_cap));
+        defer a.deinit();
+        var b = try Host.initLimited(&limit, seed_b, @splat(0xc4), Host.Options.init(.unchecked, harness.frame_cap));
+        defer b.deinit();
+        const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+
+        // A sealed call is two records, its length and then its body.
+        var read: std.ArrayList(u8) = .empty;
+        defer read.deinit(allocator);
+        _ = try a.fetch(pair.a, "nothing");
+        while (try pair.a.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            try read.appendSlice(allocator, frame.bytes());
+        }
+        const first = 2 + std.mem.readInt(u16, read.items[0..2], .big);
+        try std.testing.expect(first < read.items.len);
+
+        // The Host begins the call with room. When the body arrives it
+        // holds too much under its hard limit to serve the call, and the
+        // record is open, so the Host keeps it.
+        try b.feedBytes(pair.b, read.items[0..first]);
+        try std.testing.expect(pair.b.room.front_started);
+        const held = limit.allocated();
+        try limit.setLimits(.{ .soft = held, .hard = held + 2048, .limit = held + 2048 + fixture.band });
+        try b.feedBytes(pair.b, read.items[first..]);
+        try drainResuming(&b, pair.b);
+        try std.testing.expect(pair.b.room.front_started and pair.b.room.awaits_room);
+        try std.testing.expectEqual(0, pair.b.served.queuedOutboundBytes());
+        try std.testing.expect(!b.hasRunnableWork());
+
+        // Room comes back under the hard limit. The Host is still at its
+        // soft limit, which the gathered call alone keeps it at.
+        const roomier = limit.allocated() + fixture.band;
+        try limit.setLimits(.{ .soft = held, .hard = roomier, .limit = roomier + fixture.band });
+        try std.testing.expect(limit.refusesNew());
+        try std.testing.expect(b.hasRunnableWork());
+        try drainResuming(&b, pair.b);
+        try std.testing.expect(!pair.b.room.awaits_room);
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0 or (try pair.b.takeOutbound()) != null);
+        try b.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "input the Host holds itself keeps its wait when another session is ended" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xc5);
+    const seed_b: [32]u8 = @splat(0xc6);
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xc7, options());
+        defer a.deinit();
+        var server = try Host.initLimited(&limit, seed_b, @splat(0xc8), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+        const kept = try sealed_pair.openSealedPair(allocator, &a, seed_a, &server, seed_b, null, null);
+
+        // One partner's unread answers fill the server.
+        for (0..60) |_| {
+            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+            while (try client.nextAction()) |_| {}
+            while (try opened.pair.a.takeOutbound()) |taken| {
+                var call = taken;
+                defer call.deinit();
+                try server.feed(opened.pair.b, call.view());
+            }
+        }
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(kept.b));
+
+        // A sealed partner's call arrives while the server refuses. Its
+        // records are open, so the server keeps it, and its partner sends
+        // nothing more while it waits for the answer.
+        var read: std.ArrayList(u8) = .empty;
+        defer read.deinit(allocator);
+        _ = try a.fetch(kept.a, "nothing");
+        while (try kept.a.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            try read.appendSlice(allocator, frame.bytes());
+        }
+        const full = limit.allocated() + fixture.band;
+        try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full + fixture.band });
+        try server.feedBytes(kept.b, read.items);
+        try drainResuming(&server, kept.b);
+        try std.testing.expect(kept.b.room.awaits_room);
+
+        // The wait runs out and the session that holds the most is ended.
+        try std.testing.expectEqual(patience_ms, server.progressMemory(1_000));
+        try std.testing.expectEqual(0, server.progressMemory(1_000 + patience_ms));
+        try drainResuming(&server, kept.b);
+        try std.testing.expect(opened.pair.b.sessionClosed());
+        try std.testing.expect(kept.b.sessionOpen() and kept.b.room.awaits_room);
+
+        // The kept call still waits, with nothing fed, so its wait starts
+        // over and the Host goes on measuring it.
+        try std.testing.expectEqual(patience_ms, server.progressMemory(1_000 + patience_ms));
+        try server.setMemoryLimits(fixture.roomy);
+        try drainResuming(&server, kept.b);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}

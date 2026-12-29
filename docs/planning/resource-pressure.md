@@ -67,8 +67,8 @@ This plan gives glowcap two guarantees.
     session and serves calls late. A short one ends a session sooner, so
     the others are served sooner.
   - A byte-fed embedder gives the Host the time after each drain. The
-    bindings do this on the timer they already run for retries, so a wait
-    shorter than that timer's interval is rounded up to it.
+    bindings do this on the timer they already run for retries, so they
+    end a session up to two of that timer's intervals later.
   - The session that holds the most is found by summing each session's
     tables and queues. Rows the Host keeps for several sessions, such as a
     promise two sessions follow, count for none of them, and neither does

@@ -255,6 +255,11 @@ pub const Host = struct {
     /// (`HostSession.resumeAtDrain`), and the next action drain that finds
     /// room wakes it (`host/memory.zig`).
     memory_held: bool = false,
+    /// The least room under the hard limit that lets some session's held
+    /// frame be served, when the Host began that frame with room
+    /// (`host/memory.zig`, `heldCanResume`). The largest value when no
+    /// such frame is held.
+    memory_held_needs: u64 = std.math.maxInt(u64),
     /// A session's input is refused for memory, so `progressMemory` has a
     /// wait to measure (`host/memory.zig`).
     memory_waits: bool = false,

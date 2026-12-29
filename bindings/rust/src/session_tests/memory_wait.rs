@@ -1,0 +1,83 @@
+//! A session the Host ends because its input stayed refused for memory. The
+//! binding gives the Host the time on the timer it runs for retries, so the
+//! session ends after the wait the Host was told to keep. The tests run on
+//! Tokio's paused clock.
+use super::ending_stream::{Ending, connect_ending};
+use super::support::*;
+use crate::{Argument, PendingWork};
+
+const LAST: &str = "memory-wait";
+const RETRY: Duration = Duration::from_millis(sys::HOST_MEMORY_RETRY_MS as u64);
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// Open a pair, then give the server the least limit it accepts, which
+/// leaves it no room for new work, and the wait to keep.
+async fn connected_without_room() -> (Host, Host, Ending) {
+	let (server, client) = (Host::new_host(), Host::new_host());
+	server.publish(LAST, || Box::new(|_, _| Ok("here".into()))).unwrap();
+	client.publish("inbox", || Box::new(|_, _| Ok(Argument::Void))).unwrap();
+	let ending = connect_ending(&client, &server, LAST).await;
+	let mut low = server.memory_allocated().unwrap();
+	let mut high = low + (1 << 30);
+	while low < high {
+		let middle = low + (high - low) / 2;
+		match server.set_memory_limit(core::num::NonZeroU64::new(middle)) {
+			Ok(()) => high = middle,
+			Err(_) => low = middle + 1,
+		}
+	}
+	server.set_memory_limit(core::num::NonZeroU64::new(low)).unwrap();
+	server.set_memory_patience(PATIENCE).unwrap();
+	(server, client, ending)
+}
+
+fn assert_ended_for_memory(ended: crate::Result<()>) {
+	let error = ended.expect_err("the session ended cleanly");
+	let abort = error.abort().expect("the ending carries its cause");
+	assert!(abort.error_name.contains("OutOfMemory"), "{abort:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_whose_call_stays_refused_is_ended_after_the_wait() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected_without_room().await;
+			let began = tokio::time::Instant::now();
+			let mut asking = Box::pin(ending.dialed.fetch(LAST));
+			let (ended, asked) = tokio::join!(ending.accepted.ended(), &mut asking);
+			assert_ended_for_memory(ended);
+			assert!(asked.is_err(), "a Host without room served a call");
+			assert!(began.elapsed() >= PATIENCE, "{:?}", began.elapsed());
+			assert!(began.elapsed() <= PATIENCE * 2 + RETRY * 2, "{:?}", began.elapsed());
+			drop(asking);
+			server.close(PendingWork::Cancel).await.unwrap();
+			client.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+/// The wait is measured while the drain that would act on it keeps failing,
+/// so the first drain that works ends the session.
+#[tokio::test(start_paused = true)]
+async fn a_wait_that_runs_out_under_failing_drains_ends_the_session_at_the_first_that_works() {
+	LocalSet::new()
+		.run_until(async {
+			let (server, client, ending) = connected_without_room().await;
+			server.shared().kicks.starved.set(true);
+			let mut asking = Box::pin(ending.dialed.fetch(LAST));
+			tokio::time::timeout(PATIENCE * 2 + RETRY * 2, &mut asking)
+				.await
+				.expect_err("a Host without room served a call");
+			assert!(ending.accepted.is_open(), "a failed drain ended the session");
+			server.shared().kicks.starved.set(false);
+			let mended = tokio::time::Instant::now();
+			let (ended, asked) = tokio::join!(ending.accepted.ended(), &mut asking);
+			assert_ended_for_memory(ended);
+			assert!(asked.is_err(), "a Host without room served a call");
+			assert!(mended.elapsed() <= RETRY * 2, "{:?}", mended.elapsed());
+			drop(asking);
+			server.close(PendingWork::Cancel).await.unwrap();
+			client.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
