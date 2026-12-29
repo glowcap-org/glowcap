@@ -8,8 +8,40 @@
 
 import { couldnt } from "./controls.ts";
 import { accessAnswers } from "./access_answers.ts";
-import { historyKeepLabel } from "./holdings.ts";
 import { sessionSettingsLocation } from "./session_places.ts";
+
+/** Message history: whether it is kept, and where. */
+export const historyKeepLabel = "Keep message history";
+export const historyOffSession =
+	"New messages aren’t saved. They show up in whatever windows are open, and are gone after that.";
+export const historyOnSession = "Messages are saved in this session.";
+export const historyKeptByPeer = "New room and direct messages are kept by your archive peer.";
+export const historyPeerConnecting = "Connecting to your archive peer.";
+export const historyPeerUnavailable =
+	"The archive peer you chose is unavailable. This session doesn’t save new messages in its place.";
+/** Asked before turning it off. */
+export const historyOnSessionOff = "Turning this off erases them and stops saving new ones.";
+export const historyKeptByPeerOff =
+	"Turning this off stops saving and erases this session’s own copy. The archive peer keeps its copy.";
+export const historyKeep = "Keep saving";
+export const historyErase = "Turn off and erase";
+/** Which archive keeps it. */
+export const historyArchivePeerTitle = "Archive peer";
+export const historyChoosePeerAsk = "Choose…";
+export const historyChangePeerAsk = "Change…";
+export const historySessionArchive = "Session archive";
+export const historySwitchBack = "Switch back";
+export const historySwitchBackRefused = (why: string): string => couldnt("switch back to the session archive", why);
+/** The card that takes an archive peer's link. */
+export const historyArchivePeerLabel = "Archive peer link";
+export const historyPeerModalLead =
+	"A separate glowcap peer keeps your history. Rooms and message recipients never receive it.";
+export const historyPeerLead =
+	"A link that can read and write the archive. A new one starts keeping messages from now on, and doesn’t copy what’s already there.";
+export const historyPeerSessionRetains =
+	"This session retains the archive link across reloads and for every attached view.";
+export const historyPeerCommit = "Use archive peer";
+export const historyPeerTaken = "This archive peer keeps new history now.";
 
 /** Rooms and settings: what this browser works from. */
 export const currentSessionTitle = "Rooms and settings";
@@ -104,27 +136,6 @@ export const sessionDataClearSharedAsk = "Empty for everyone…";
 export const sessionDataClearLocalAsk = "Empty this session…";
 export const sessionDataClearSharedDone = "Emptied. Everyone attached is on the empty session now.";
 export const sessionDataClearLocalDone = "Emptied. This browser is on an empty session now.";
-
-/** Message history. */
-export function historyKeptBy(label: string): string {
-	return `New room and direct messages are kept by ${label}.`;
-}
-/** Asked before turning it off. */
-export const historyKeptByOff =
-	"Turning this off stops saving and erases this session’s own copy. The archive peer keeps its copy.";
-export const historyPeerUnavailableSaid =
-	"The archive peer you chose is unavailable. This session doesn’t save new messages in its place.";
-export const historyArchiveTitle = "Archive link";
-export const historyOwnedSession = "Keeps this session’s message history.";
-export const historyUseSessionArchive = "Use session archive";
-export const historyChangePeerAsk = "Change archive peer…";
-export const historyUsePeerAsk = "Use an archive peer…";
-export const historyPeerTaken = "This archive peer keeps new history now.";
-export const historyPeerModalLead =
-	"A separate glowcap peer keeps your history. Rooms and message recipients never receive it.";
-export const historyPeerSessionRetains =
-	"This session retains the archive link across reloads and for every attached view.";
-export const historyPeerCommit = "Use archive peer";
 
 /** Holdings: the capabilities this session has. The lead is in `ops.ts` and
  * the access title is in `settings.ts`. */

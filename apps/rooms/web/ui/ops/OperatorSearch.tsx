@@ -12,7 +12,7 @@
 // arrive out of order are dropped by comparing what was asked with what is in
 // force.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	operatorSearchAll,
 	operatorSearching,
@@ -28,7 +28,7 @@ import { Icon } from "../icons.tsx";
 import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { useReading } from "./reading.ts";
 import { Input } from "../Input.tsx";
 
 /** How long the pane waits after the last keystroke. Long enough that a
@@ -50,8 +50,9 @@ export function OperatorSearch(
 ) {
 	const session = useRoomsSession();
 	const [typed, setTyped] = useState(search);
-	const [busy, setBusy] = useState(false);
 	const [why, setWhy] = useState("");
+	const scan = useReading<string>((_, refused) => setWhy(refused));
+	const busy = scan.asked != null;
 	const settled = typed === search && !busy && why === "";
 	// Before the paint, so no frame offers a sweep of rows the box no longer names.
 	useLayoutEffect(() => onSettled(settled), [onSettled, settled]);
@@ -60,31 +61,18 @@ export function OperatorSearch(
 	// carries the search in force, so what is typed waits for it.
 	const held = reading && !busy;
 	const asked = useRef({ selection, search });
-	const generation = useRef(0);
 	const field = useRef<HTMLInputElement>(null);
-	const submit = useCallback((wanted: string) => {
-		void (async () => {
-			const request = ++generation.current;
-			asked.current = { selection, search: wanted };
-			setBusy(true);
-			setWhy("");
-			try {
-				const refused = await session.searchOperator(selection, wanted);
-				if (generation.current === request) setWhy(refused);
-			} catch (error) {
-				if (generation.current === request) setWhy(refusalText(error));
-			} finally {
-				if (generation.current === request) setBusy(false);
-			}
-		})();
-	}, [selection, session]);
+	const submit = (wanted: string) => {
+		asked.current = { selection, search: wanted };
+		setWhy("");
+		void scan.read(wanted, () => session.searchOperator(selection, wanted));
+	};
 	// The search in force is the store's, so a refresh from elsewhere (another
 	// tab retiring rows, this pane's own sweep) cannot leave the box saying
 	// something the rows do not answer.
 	useEffect(() => {
 		if (selection === asked.current.selection && search === asked.current.search) return;
-		generation.current += 1;
-		setBusy(false);
+		scan.stop();
 		setWhy("");
 		asked.current = { selection, search };
 		setTyped(search);
@@ -98,7 +86,7 @@ export function OperatorSearch(
 			if (typed !== asked.current.search) submit(typed);
 		}, settleMs);
 		return () => clearTimeout(timer);
-	}, [sweeping, held, typed, submit]);
+	}, [sweeping, held, typed, selection, session]);
 
 	return (
 		<div className="ops-search">

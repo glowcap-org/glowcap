@@ -188,7 +188,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
-- In Rooms, turning off **Keep message history** asks before it erases what the session has saved. Emptying a session says that saved messages stay. The way to an archive peer opens **Holdings**, where you choose one, and a room’s welcome no longer says the room failed to send messages it was never asked for.
+- In Rooms, turning off **Keep message history** asks before it erases what the session has saved. Emptying a session says that saved messages stay. You choose an archive peer under **Message history** in **Session**, beside the switch for keeping messages, and only if you can change the session. A room’s welcome no longer says the room failed to send messages it was never asked for.
 - Rooms conversations and agent sessions open at their newest line and stay there while pictures, previews and agent output arrive. If you scroll up, the page holds your place.
 - Rooms cards open and close with the same movement whatever their size.
 - The boxes in Rooms settings and on the **Operator** page grow and close smoothly when a question or an answer opens in them. Pausing or resuming an access no longer flashes a row or a warning on its card while the change is sent.

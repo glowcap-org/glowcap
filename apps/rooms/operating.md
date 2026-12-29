@@ -375,12 +375,12 @@ Whoever holds that link can read and write the whole archive.
 - A corrupt complete row stops startup. An unfinished final append is
   repaired.
 
-In the browser, **Settings**, **Holdings**, **Use an archive peer…** takes the
-link and sends new history there.
+In the browser, open **Settings**, **Session**. Under **Message history**,
+**Choose…** beside **Archive peer** takes the link and sends new history there.
 
 - If the peer cannot be reached, it shows as unavailable and writes are
   refused, never redirected to the browser's own store.
-- **Use session archive** sends later reads and writes back to the session's
+- **Switch back** beside **Session archive** sends later reads and writes back to the session's
   own archive.
 - Reads come from every archive the member holds at once, with each archive
   named at its own divider.

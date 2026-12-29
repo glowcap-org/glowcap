@@ -30,9 +30,12 @@ import {
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
-import { historyKeepLabel } from "../../lib/text/holdings.ts";
 import { archiveChoosePeer } from "../../lib/text/conversation_card.ts";
-import { historyUseSessionArchive, sessionDataClearLocalCommit } from "../../lib/text/session_settings.ts";
+import {
+	historyKeepLabel,
+	historySwitchBackRefused,
+	sessionDataClearLocalCommit,
+} from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
 import { peeringPublish, publishRefused } from "../../lib/text/peering.ts";
@@ -316,7 +319,7 @@ try {
 	await refuseActs();
 	await page.waitForFunction(() => notices.closed === 1);
 	const tab = await page.evaluate(() => notices.settingsTab());
-	if (tab !== "holdings") fail(`the way to an archive peer opened Settings on ${tab}`);
+	if (tab !== "session") fail(`the way to an archive peer opened Settings on ${tab}`);
 	// The card goes with a dialog still open on it, and its notice stays.
 	await show({ card: false });
 	const stayed = await texts();
@@ -459,7 +462,7 @@ try {
 			pressRefused(operatorLinkRemove, "", "plans"),
 		],
 		history: [["#keepHistoryToggle", "#historyErase"], pressRefused(historyKeepLabel, "")],
-		archive: [[`text="${historyUseSessionArchive}"`], pressRefused(historyUseSessionArchive, "")],
+		archive: [["#sessionArchiveUse"], historySwitchBackRefused("")],
 		sessionData: [["#stateClearAsk", "#stateClear"], pressRefused(sessionDataClearLocalCommit, "")],
 		directory: [["#dircardLeaveAsk", "#dircardLeave"], leaveRefused("directory", "")],
 		direct: [[".dms .room-leave"], closeDmRefused("cy", "")],

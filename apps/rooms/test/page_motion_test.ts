@@ -4,6 +4,7 @@
 import { ownPost, planTravel, type TravelRow } from "../web/ui/panes/log_travel.tsx";
 import { arrivals } from "../web/ui/conversation.ts";
 import { ARRIVAL, NEAR_MOVE, OPEN, pace, TRAVEL } from "../web/ui/motion.ts";
+import { PLACEHOLDER } from "../web/ui/card_height.ts";
 import { PRESENTATION } from "../web/ui/presentation.ts";
 import { recordMoves } from "../web/ui/live/record_travel.ts";
 import { assert, assertEquals } from "./assert.ts";
@@ -12,6 +13,10 @@ const source = (path: string) => Deno.readTextFileSync(new URL(`../web/ui/${path
 
 Deno.test("a barred control dims when a busy mark would come", () => {
 	assertEquals(source("page.css").match(/--wait-shown: (.+)s;/)?.[1], `${PRESENTATION.busy / 1000}`.slice(1));
+});
+
+Deno.test("a card holds its height for the placeholder its script watches", () => {
+	assert(source("settings.css").includes(`:has(${PLACEHOLDER.replaceAll("'", '"')})`), PLACEHOLDER);
 });
 
 Deno.test("a thread reply cannot take a main-chat reader to the end", () => {

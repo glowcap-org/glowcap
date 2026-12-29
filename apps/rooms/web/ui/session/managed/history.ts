@@ -152,12 +152,11 @@ export class ManagedHistory {
 		]);
 	}
 	#target(snapshot: WorkspaceSnapshot, status: "connecting" | "connected" | "unavailable", error = ""): void {
-		const label = managedText.archivePeer;
 		const target: ArchiveTargetView = snapshot.intent.archive == null
 			? { kind: "owned", status, error }
 			: this.#session.permits("readArchive")
-			? { kind: "peer", status, label, error }
-			: { kind: "peer", status: "denied", label, error: managedText.archiveReadPermission };
+			? { kind: "peer", status, error }
+			: { kind: "peer", status: "denied", error: managedText.archiveReadPermission };
 		setArchiveTarget(this.#page.projection, target);
 	}
 	#changed(): void {

@@ -2,7 +2,7 @@
 // the explicit moves that replace or export that data owner.
 //
 // Independently held session management remains available to local owners and
-// observers. Archive peers, room authority and operations live under Holdings.
+// observers. Room authority and operations live under Holdings.
 //
 // Attaching a session and replacing stored state open cards of their own. A
 // bearer link needs a line to itself and a sentence about what it hands over.

@@ -161,7 +161,7 @@ function ArchiveNeedsPeer() {
 				onClick={() =>
 					commitments.request(() => {
 						browser.closeAboutConversation();
-						browser.setSettingsTab("holdings");
+						browser.setSettingsTab("session");
 						browser.openSettings();
 					})}
 			>

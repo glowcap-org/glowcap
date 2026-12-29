@@ -1,34 +1,43 @@
-// Where this session's messages are kept.
-//
-// One switch answers whether anything is kept at all and one sentence under it
-// says where. Choosing the archive capability lives under Holdings. Policy and
-// authority therefore do not masquerade as one setting.
+// Whether this session's messages are kept, and where: in the session itself,
+// or in an archive peer reached by a link.
 //
 // The sentence is written for the state the reader is in, including the state
 // where nothing is being kept: a switch that is off under a sentence about
 // where messages are kept is a page describing someone else's session.
 
-import { TextLine } from "../TextLine.tsx";
 import { useState } from "react";
 import {
+	historyArchivePeerTitle,
+	historyChangePeerAsk,
+	historyChoosePeerAsk,
 	historyErase,
 	historyKeep,
 	historyKeepLabel,
+	historyKeptByPeer,
+	historyKeptByPeerOff,
 	historyOffSession,
 	historyOnSession,
 	historyOnSessionOff,
-} from "../../../lib/text/holdings.ts";
-import { historyKeptBy, historyKeptByOff, historyPeerUnavailableSaid } from "../../../lib/text/session_settings.ts";
+	historyPeerConnecting,
+	historyPeerUnavailable,
+	historySessionArchive,
+	historySwitchBack,
+	historySwitchBackRefused,
+} from "../../../lib/text/session_settings.ts";
 import { historyReadAgain, historyTitle } from "../../../lib/text/session_places.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
+import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { useRoomsSession } from "../controller/session.ts";
+import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { useLateRefusal } from "../late_refusal.ts";
+import { useOpenModal } from "../modal.ts";
 import { Said } from "../Said.tsx";
 import { Switch } from "../Switch.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import { pressRefused } from "../../../lib/text/controls.ts";
+import { TextLine } from "../TextLine.tsx";
+import { ArchivePeerModal } from "./ArchivePeer.tsx";
 
 /** The peer that keeps the messages can't be reached, which is news and not guidance. */
 function archiveLost({ kind, status }: ArchiveTargetView): boolean {
@@ -39,8 +48,9 @@ function archiveLost({ kind, status }: ArchiveTargetView): boolean {
 function historySaid(keepHistory: boolean, archiveTarget: ArchiveTargetView): string {
 	if (!keepHistory) return historyOffSession;
 	if (archiveTarget.kind === "owned") return historyOnSession;
+	if (archiveLost(archiveTarget)) return historyPeerUnavailable;
 	// What this access may read does not change who keeps the messages.
-	return archiveLost(archiveTarget) ? historyPeerUnavailableSaid : historyKeptBy(archiveTarget.label);
+	return archiveTarget.status === "connecting" ? historyPeerConnecting : historyKeptByPeer;
 }
 
 /** A retry's reply stands only while the archive status it was asked under
@@ -58,8 +68,10 @@ export function HistorySettings(
 	},
 ) {
 	const session = useRoomsSession();
+	const openModalFrom = useOpenModal();
 	const [under, setUnder] = useState(archiveTarget.status);
 	const [asking, setAsking] = useState(false);
+	const [peerOpen, setPeerOpen] = useState(false);
 	const keep = useAsyncAction(
 		() => session.setKeepHistory(!keepHistory).then(() => setAsking(false)),
 		useLateRefusal((why) => pressRefused(historyKeepLabel, why)),
@@ -68,17 +80,18 @@ export function HistorySettings(
 		() => session.retryHistory(),
 		useLateRefusal((why) => pressRefused(historyReadAgain, why)),
 	);
-	const busy = keep.busy || again.busy;
-	const failure = keep.why || standingReply(again.why, under, archiveTarget.status) || archiveTarget.error;
-	const toggle = () => {
-		again.clear();
-		void keep.run();
+	const own = useAsyncAction(
+		() => session.useOwnedArchive(),
+		useLateRefusal(historySwitchBackRefused),
+	);
+	const acts = [keep, again, own];
+	const busy = acts.some((act) => act.busy);
+	const press = (act: typeof keep) => {
+		for (const other of acts) other.clear();
+		void act.run();
 	};
-	const retry = () => {
-		keep.clear();
-		setUnder(archiveTarget.status);
-		void again.run();
-	};
+	const failure = keep.why || own.why || standingReply(again.why, under, archiveTarget.status) || archiveTarget.error;
+	const onPeer = archiveTarget.kind === "peer";
 
 	return (
 		<>
@@ -95,7 +108,7 @@ export function HistorySettings(
 							busy={busy}
 							aria-labelledby="keepHistoryLegend"
 							// Turning it off erases what is saved, so it asks first.
-							onClick={() => keepHistory ? setAsking(!asking) : toggle()}
+							onClick={() => keepHistory ? setAsking(!asking) : press(keep)}
 						/>
 					</div>
 				)}
@@ -105,27 +118,53 @@ export function HistorySettings(
 				{asking && keepHistory && canConfigure && (
 					<Confirm
 						label={historyKeepLabel}
-						say={archiveTarget.kind === "owned" ? historyOnSessionOff : historyKeptByOff}
+						say={onPeer ? historyKeptByPeerOff : historyOnSessionOff}
 						keep={historyKeep}
 						commit={historyErase}
 						commitId="historyErase"
 						busy={keep.busy}
 						onKeep={() => setAsking(false)}
-						onCommit={toggle}
+						onCommit={() => press(keep)}
 					/>
 				)}
 				{canRead && archiveTarget.status === "unavailable" && (
 					<div className="actions">
 						<Button
 							id="historyReadAgain"
-							busy={busy}
-							onClick={retry}
+							busy={again.busy}
+							disabled={busy}
+							onClick={() => {
+								setUnder(archiveTarget.status);
+								press(again);
+							}}
 						>
 							{historyReadAgain}
 						</Button>
 					</div>
 				)}
+				{canConfigure && (
+					<EntryActs>
+						<EntryAct
+							name={historyArchivePeerTitle}
+							id="archivePeerOpen"
+							act={onPeer ? historyChangePeerAsk : historyChoosePeerAsk}
+							disabled={busy}
+							onClick={(event) => openModalFrom(event.currentTarget, () => setPeerOpen(true))}
+						/>
+						{onPeer && (
+							<EntryAct
+								name={historySessionArchive}
+								id="sessionArchiveUse"
+								act={historySwitchBack}
+								busy={own.busy}
+								disabled={busy}
+								onClick={() => press(own)}
+							/>
+						)}
+					</EntryActs>
+				)}
 			</div>
+			{canConfigure && <ArchivePeerModal open={peerOpen} onClose={() => setPeerOpen(false)} />}
 		</>
 	);
 }

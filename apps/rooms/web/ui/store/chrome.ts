@@ -261,10 +261,9 @@ export function setOpsPane(projection: PageProjection, opsPane: OperationsCapabi
  * from that archive stands. */
 export function setArchiveTarget(projection: PageProjection, archiveTarget: ArchiveTargetView): void {
 	const standing = projection.get().archiveTarget;
-	const label = (target: ArchiveTargetView) => target.kind === "peer" ? target.label : null;
 	if (
 		standing.kind === archiveTarget.kind && standing.status === archiveTarget.status &&
-		standing.error === archiveTarget.error && label(standing) === label(archiveTarget)
+		standing.error === archiveTarget.error
 	) return;
 	projection.set({ archiveTarget });
 }

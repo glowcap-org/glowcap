@@ -344,7 +344,6 @@ Deno.test("managed archive status belongs to the session and requires a successf
 		assertEquals(target(), {
 			kind: "peer",
 			status: "connecting",
-			label: "Archive peer",
 			error: "",
 		});
 		blocked.reject(new Error("archive refused the read"));
@@ -553,6 +552,7 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 	const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 	const { HistorySettings } = await import("../../web/ui/settings/History.tsx");
 	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
+	const { ModalProvider } = await import("../../web/ui/modal.ts");
 	const f = controllerFixture();
 	try {
 		const html = renderToStaticMarkup(h(
@@ -561,12 +561,16 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 			h(
 				RoomsSessionProvider,
 				{ value: f.controller },
-				h(HistorySettings, {
-					canRead: true,
-					canConfigure: false,
-					keepHistory: false,
-					archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
-				}),
+				h(
+					ModalProvider,
+					null,
+					h(HistorySettings, {
+						canRead: true,
+						canConfigure: false,
+						keepHistory: false,
+						archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
+					}),
+				),
 			),
 		));
 		assert(!html.includes("keepHistoryToggle"), "read access cannot change recording policy");

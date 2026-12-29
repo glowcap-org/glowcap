@@ -188,8 +188,8 @@ Session setup, the Settings tabs, the room and directory cards, and every Operat
 Settings tabs divide by subject:
 
 - **Connection** holds the directory and server addresses.
-- **Session** holds where the session lives and what it keeps.
-- **Holdings** holds what the session is holding: room links, archive peers and their shares, operations capabilities,
+- **Session** holds where the session lives, whether it keeps messages, and which archive keeps them.
+- **Holdings** holds what the session is holding: room links, shares from an archive peer, operations capabilities,
   the attached-session link, and access grants.
 
 ### Pages under an Operations page

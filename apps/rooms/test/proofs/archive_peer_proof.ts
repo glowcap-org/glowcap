@@ -21,6 +21,7 @@ import { reapOwned } from "../support/children.ts";
 import { confirmTitleLeave, directOpened } from "../page/harness.ts";
 import { namedDirectRow } from "../support/conversation_row.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
+import { historyKeptByPeer } from "../../lib/text/session_settings.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 
@@ -69,30 +70,22 @@ async function join(browser: Browser, port: number, nick: string): Promise<{ con
 async function chooseArchive(tab: Page, sturdyref: string): Promise<void> {
 	await tab.click("#settingsBtn");
 	await tab.waitForSelector("#settingsTitle");
-	await tab.click("#holdingsTab");
+	await tab.click("#sessionTab");
 	await tab.click("#archivePeerOpen");
 	await tab.waitForSelector("#archivePeerTitle");
 	const historyForm = await tab.evaluate(() => {
-		const holdings = document.getElementById("holdingsPanel");
-		const data = document.getElementById("sessionPanel");
-		const history = document.getElementById("historyLegend");
-		const archive = document.getElementById("archiveHoldingLegend");
 		const remember = document.getElementById("rememberArchivePeer");
 		const form = document.getElementById("archivePeerForm");
 		const card = form?.closest(".modal-card");
-		// History policy remains Data; the archive capability and Operations are
-		// both explicit Holdings.
 		return {
-			ordered: holdings?.contains(archive) === true &&
-				holdings?.contains(document.getElementById("opsLegend")) ===
-					true &&
-				data === null && history === null,
+			// Whether messages are kept and where are one box.
+			besideHistory: document.querySelector('[aria-labelledby="historyLegend"] #archivePeerOpen') != null,
 			sessionOwned: remember === null && (form?.textContent ?? "").includes("session retains"),
 			contained: form?.contains(document.getElementById("archivePeerLink")) === true,
 			copy: (card?.textContent ?? "") + (document.getElementById("archivePeerLinkHint")?.textContent ?? ""),
 		};
 	});
-	if (!historyForm.ordered) fail("archive authority is not in Holdings, separate from Data's history policy");
+	if (!historyForm.besideHistory) fail("the archive peer is not chosen under Message history");
 	if (!historyForm.sessionOwned || !historyForm.contained) {
 		fail(`the archive choice is not one design-system form: ${JSON.stringify(historyForm)}`);
 	}
@@ -108,8 +101,8 @@ async function chooseArchive(tab: Page, sturdyref: string): Promise<void> {
 	await tab.waitForSelector("#archivePeerTaken")
 		.catch(() => fail("taking an archive peer never said it went through"));
 	await tab.locator(".archive-peer-modal").getByRole("button", { name: "Close" }).click();
-	await tab.waitForSelector('.hint:has-text("Connected")', { timeout: 30_000 }).catch(async () => {
-		const panel = await tab.textContent("#holdingsPanel").catch(() => "?");
+	await tab.locator("#historyWhere", { hasText: historyKeptByPeer }).waitFor({ timeout: 30_000 }).catch(async () => {
+		const panel = await tab.textContent("#sessionPanel").catch(() => "?");
 		fail(`Settings did not connect the archive peer: ${JSON.stringify(panel)}`);
 	});
 	await tab.click("#settingsClose");

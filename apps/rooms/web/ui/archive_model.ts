@@ -12,7 +12,6 @@ export type ArchiveTargetView =
 	| {
 		readonly kind: "peer";
 		readonly status: "connecting" | "connected" | "unavailable" | "denied";
-		readonly label: string;
 		readonly error: string;
 	};
 

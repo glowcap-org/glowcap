@@ -37,7 +37,6 @@ import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.t
 import type { EndingListener } from "../../web/ui/session/managed/effects.ts";
 import { SessionRecoveryModal } from "../../web/ui/panes/SessionRecovery.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
-import { ArchiveHolding } from "../../web/ui/settings/ArchiveHolding.tsx";
 import { HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
@@ -115,7 +114,7 @@ function NamedAccess() {
 	);
 }
 
-const peer = { kind: "peer", label: "shelf", status: "connected", error: "" } as const;
+const peer = { kind: "peer", status: "connected", error: "" } as const;
 
 /** The session's data card, which its own Close puts away. */
 function SessionData() {
@@ -469,7 +468,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 		share: () => <ShareControl control={reachable} />,
 		shareLink: () => <ShareControl control={reachable} />,
 		history: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
-		archive: () => <ArchiveHolding archiveTarget={peer} />,
+		archive: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
 		sessionData: () => <SessionData />,
 		operator: () => (
 			<OperatorActivityProvider>

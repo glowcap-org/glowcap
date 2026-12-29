@@ -6,7 +6,7 @@
 // that leaves. The act then takes each row by its own name, never by a rule that
 // could match a row the reader did not see.
 
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	operatorChoiceAll,
 	operatorChoiceClear,
@@ -22,7 +22,6 @@ import {
 } from "../../../lib/text/operator.ts";
 import { asking } from "../../../lib/text/ops.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
-import { actionRefusal } from "../async_action.ts";
 import { Button } from "../Button.tsx";
 import { Checkbox } from "../Checkbox.tsx";
 import { Confirm } from "../Confirm.tsx";
@@ -46,6 +45,7 @@ import {
 import { MAX_OPERATOR_ROWS } from "./operator_projection.ts";
 import { planChoice } from "./operator_retiring.ts";
 import { useOperatorRun } from "./operator_run.tsx";
+import { useReading } from "./reading.ts";
 
 type Ticks = Partial<Record<ChoiceCategory, ReadonlySet<string>>>;
 
@@ -57,35 +57,6 @@ interface Unread {
 	state: RoomsOperatorState;
 	/** It was read for a filter. */
 	narrowed: boolean;
-}
-
-/** One read at a time, answered by `then` once the page has drawn what the read
- * brought. A newer read, `stop` or leaving the page ends the one before. */
-function useReading<T>(then: (asked: T, refused: string) => void) {
-	const [turn, setTurn] = useState<{ asked: T; refused?: string } | null>(null);
-	const own = useRef<object | null>(null);
-	useLayoutEffect(() => () => {
-		own.current = null;
-	}, []);
-	useEffect(() => {
-		if (turn?.refused == null) return;
-		setTurn(null);
-		then(turn.asked, turn.refused);
-	}, [turn]);
-	return {
-		asked: turn?.asked,
-		async read(asked: T, request: (on: () => boolean) => Promise<string>) {
-			const mine = own.current = {};
-			const on = () => own.current === mine;
-			setTurn({ asked });
-			const refused = await actionRefusal(() => request(on));
-			if (on()) setTurn({ asked, refused });
-		},
-		stop() {
-			own.current = null;
-			setTurn(null);
-		},
-	};
 }
 
 export type OperatorChoice = ReturnType<typeof useOperatorChoice>;

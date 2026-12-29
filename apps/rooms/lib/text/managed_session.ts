@@ -15,7 +15,6 @@ export const managedSessionText = {
 	acquisitionUnknown: "Rooms couldn’t tell whether this change was saved. Pick it back up from Unfinished changes.",
 	composerBusy: "Two sends are still in progress. Keep this draft and send it when they finish.",
 	archiveOfferMissing: "The original archive offer is no longer held",
-	archivePeer: "Archive peer",
 	archiveUnavailable:
 		`The selected archive peer is unavailable. Messages still reach their recipients. When it returns, choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}.`,
 	archiveReadPermission: "This access doesn’t allow reading the selected archive.",

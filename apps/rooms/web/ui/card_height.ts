@@ -3,7 +3,7 @@ import { hardlyShown, OPEN, still } from "./motion.ts";
 import { watchParts } from "./standing_parts.ts";
 
 /** What stands in for a tab or a page of the card still being fetched. */
-const PLACEHOLDER = '[role="tabpanel"] > .ops-loading, .chunk-loading';
+export const PLACEHOLDER = '[role="tabpanel"] > .ops-loading, .chunk-loading';
 
 /** Measure the body independently so the shell can follow its natural height
  * while the fields and scroll region lay out normally. */

@@ -78,7 +78,8 @@ export class OperatorRows extends Component<HTMLAttributes<HTMLDivElement>> {
 		if (before == null) return;
 		// The list's own box draws nothing, so its last child holds the room the
 		// list had. That can move the page's scroll, so it starts before the rows
-		// are read.
+		// are read. It also starts before `standing_parts.ts` reads the page, so
+		// this margin alone moves what stands under the list.
 		const grew = this.height() - before.height;
 		if (Math.abs(grew) >= 1) {
 			this.list.current?.lastElementChild?.animate(

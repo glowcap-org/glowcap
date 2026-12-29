@@ -17,7 +17,6 @@ import { useRoomsState } from "../hooks.ts";
 import type { RoomConv } from "../conversation.ts";
 import { onOperations } from "../ops/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
-import { ArchiveHolding } from "./ArchiveHolding.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";
 import { BotOperator } from "./BotOperator.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
@@ -185,7 +184,6 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 				)}
 			</div>
 
-			<ArchiveHolding archiveTarget={archiveTarget} />
 			<IssuedArchiveShares archiveTarget={archiveTarget} />
 			<BotOperator />
 
