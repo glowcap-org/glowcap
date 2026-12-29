@@ -90,11 +90,9 @@ A review or an external requirement can still block a small change.
     ([plan to plan](planning/plan-to-plan.md)).
 10. **Stay within memory and storage.** A Host takes one memory limit, and
     a store keeps part of its size so it can still delete, revoke and
-    collect when it is full. First is a test of the whole protocol
-    under every limit, with an untrusted peer. Next the memory limit is
-    made to hold for sealed sessions and for the runtime's buffers. Then
-    a bench measures what the limit costs and how many sessions fit under
-    it. Last, a store collects on its own and says why it refused a write. See the [pressure plan](planning/resource-pressure.md).
+    collect when it is full. What is left starts with a test of the
+    whole protocol under every limit, then makes the memory limit hold
+    for sealed sessions and for the runtime's buffers. See the [pressure plan](planning/resource-pressure.md).
 
 ### Product and interface changes
 
