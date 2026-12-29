@@ -75,13 +75,14 @@ pub const layer_table = [_]arch_check.LayerSpec{
     .{ .name = "loam_access_records", .prefix = "loam/access/records/", .imports = &.{ "loam_access_core", "loam_records", "model", "syrup" }, .core = true },
     .{ .name = "loam_access_storage", .prefix = "loam/access/storage/", .imports = &.{ "loam_access_core", "loam_access_records", "loam_core" }, .core = true },
     .{ .name = "net_thread_id", .prefix = "net/thread_id.zig", .imports = &.{"foundation"}, .core = false },
+    .{ .name = "net_machine_memory", .prefix = "net/machine_memory.zig", .imports = &.{}, .core = false },
     .{ .name = "net", .prefix = "net/", .imports = &.{ "foundation", "crypto", "model", "codec", "engine", "net_thread_id" }, .core = false },
     .{ .name = "driver_core", .prefix = "driver/core/", .imports = &.{ "foundation", "crypto", "sealed", "model", "engine", "actors" }, .core = true },
     .{ .name = "loam_hosting", .prefix = "loam/hosting/", .imports = &.{ "foundation", "loam_core", "actors", "driver_core", "model" }, .core = true },
     .{ .name = "loam_access_hosting", .prefix = "loam/access/hosting/", .imports = &.{ "loam_access_core", "loam_access_records", "loam_access_storage", "loam_core", "loam_hosting", "driver_core", "model" }, .core = true },
     .{ .name = "loam_access", .prefix = "loam/access/", .imports = &.{ "loam_access_core", "loam_access_records", "loam_access_storage", "loam_access_hosting" }, .core = true },
     .{ .name = "loam", .prefix = "loam/", .imports = &.{ "loam_collections", "loam_records", "loam_core", "loam_volatile", "loam_access", "loam_hosting" }, .core = true },
-    .{ .name = "driver", .prefix = "driver/", .imports = &.{ "foundation", "crypto", "model", "engine", "actors", "net", "driver_core", "net_thread_id" }, .core = false },
+    .{ .name = "driver", .prefix = "driver/", .imports = &.{ "foundation", "crypto", "model", "engine", "actors", "net", "driver_core", "net_thread_id", "net_machine_memory" }, .core = false },
     .{ .name = "diagnostics", .prefix = "diagnostics/", .imports = &.{}, .core = false },
     .{ .name = "c_abi_shared", .prefix = "c_abi/shared/", .imports = &.{ "foundation", "model", "engine", "diagnostics" }, .core = false },
     .{ .name = "c_abi", .prefix = "c_abi/ocapn/", .imports = &.{ "model", "engine", "c_abi_shared" }, .core = false },
@@ -91,7 +92,7 @@ pub const layer_table = [_]arch_check.LayerSpec{
     .{ .name = "c_abi_net_transport_relay", .prefix = "c_abi/net_transport/relay/", .imports = &.{ "foundation", "model", "net", "c_abi_shared" }, .core = false, .graph = false },
     .{ .name = "c_abi_net_transport_inproc", .prefix = "c_abi/net_transport/inproc/", .imports = &.{ "net", "c_abi_shared" }, .core = false, .graph = false },
     .{ .name = "c_abi_net_transport_onion", .prefix = "c_abi/net_transport/onion/", .imports = &.{ "model", "net", "c_abi_shared" }, .core = false, .graph = false },
-    .{ .name = "c_abi_host", .prefix = "c_abi/host/", .imports = &.{ "foundation", "crypto", "model", "engine", "actors", "driver_core", "c_abi_shared", "net_thread_id" }, .core = false, .graph = false },
+    .{ .name = "c_abi_host", .prefix = "c_abi/host/", .imports = &.{ "foundation", "crypto", "model", "engine", "actors", "driver_core", "c_abi_shared", "net_thread_id", "net_machine_memory" }, .core = false, .graph = false },
     .{ .name = "c_abi_loam", .prefix = "c_abi/loam/", .imports = &.{ "loam_core", "loam_access", "loam_hosting", "driver_core", "c_abi_shared", "c_abi_host" }, .core = false, .graph = false },
     .{ .name = "c_abi_loam_lmdb", .prefix = "c_abi/loam_lmdb/", .imports = &.{ "loam_lmdb", "c_abi_loam", "c_abi_shared" }, .core = false, .graph = false },
     .{ .name = "c_abi_loam_sqlite", .prefix = "c_abi/loam_sqlite/", .imports = &.{ "loam_sqlite", "c_abi_loam", "c_abi_shared" }, .core = false, .graph = false },
@@ -257,7 +258,7 @@ pub fn build(b: *std.Build) void {
     // Roots on its own layer module, importing `driver_core` (the sans-io serve
     // core it wraps) and the shared vocabulary leaf, so it exports only
     // `glowcap_host_*`.
-    const host_abi_imports = modules.layerImports(&.{ "net_thread_id", "foundation", "crypto", "model", "engine", "actors", "driver_core", "c_abi_shared" }, host_mods);
+    const host_abi_imports = modules.layerImports(&.{ "net_thread_id", "net_machine_memory", "foundation", "crypto", "model", "engine", "actors", "driver_core", "c_abi_shared" }, host_mods);
     const host_abi_mod = transportAbiModule(b, target, optimize, "src/c_abi/host/mod.zig", &host_abi_imports);
     const host_archive_mod = transportAbiModule(b, target, optimize, "src/c_abi/host/archive.zig", &host_abi_imports);
 

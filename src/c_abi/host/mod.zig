@@ -517,6 +517,7 @@ pub const glowcap_host_remove_advertised_locator = locators.glowcap_host_remove_
 pub const glowcap_host_set_session_limits = session_limits.glowcap_host_set_session_limits;
 pub const glowcap_host_set_ingress_limits = session_limits.glowcap_host_set_ingress_limits;
 pub const glowcap_host_set_memory_limit = memory_limit.glowcap_host_set_memory_limit;
+pub const glowcap_host_machine_memory_share = memory_limit.glowcap_host_machine_memory_share;
 pub const glowcap_host_set_memory_patience = memory_limit.glowcap_host_set_memory_patience;
 pub const glowcap_host_set_memory_session_floor = memory_limit.glowcap_host_set_memory_session_floor;
 pub const glowcap_host_memory_progress = memory_limit.glowcap_host_memory_progress;

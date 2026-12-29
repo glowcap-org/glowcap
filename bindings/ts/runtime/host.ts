@@ -34,6 +34,7 @@ export interface HostOptions {
 	localTurnBudget?: number;
 }
 export type { MemoryStanding, SessionLimitOptions } from "./host/limits.ts";
+export { machineMemoryShare } from "./host/limits.ts";
 
 import { HostDrive } from "./host/drive.ts";
 

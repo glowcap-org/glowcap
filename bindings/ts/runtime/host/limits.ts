@@ -19,6 +19,22 @@ export interface SessionLimitOptions {
 	readonly maxSessions?: bigint | number;
 }
 
+/** The bytes that `percent` hundredths of this machine's memory is. On Linux a
+ * control group limit smaller than the machine counts in its place, so a
+ * container reads its own limit. Pass the result to `Host.setMemoryLimit`
+ * once, when the Host starts. A store's record cache and what the application
+ * allocates are outside a Host's count, so choose a share that leaves them
+ * room. A browser does not say how much memory it allows, so the call throws
+ * there. */
+export function machineMemoryShare(percent: number): number {
+	if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
+		throw new GlowcapError(INVALID_ARGUMENT, "a memory share is a whole number from 1 to 100");
+	}
+	const out = new Uint8Array(8);
+	checkHost(hostS.glowcap_host_machine_memory_share(percent, out));
+	return Number(new DataView(out.buffer).getBigUint64(0, true));
+}
+
 /** Where a Host stands against its memory limit (`Host.memoryStanding`). */
 export interface MemoryStanding {
 	/** The Host holds calls that start new work and refuses new sessions. */

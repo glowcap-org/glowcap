@@ -12,6 +12,7 @@
 //! leaves the count as it is handed out (`Frame.disownFrom`).
 
 const shared = @import("c_abi_shared");
+const machine_memory = @import("net_machine_memory");
 const c = @import("mod.zig");
 const host_error = @import("error.zig");
 const instance = @import("instance.zig");
@@ -22,6 +23,23 @@ pub fn glowcap_host_set_memory_limit(host: ?*c.GlowcapHost, limit_bytes: u64) ca
     shared.lastErrorClear();
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     inst.core.setMemoryLimit(if (limit_bytes == 0) null else limit_bytes) catch |err| return host_error.errToCode(err);
+    return shared.GLOWCAP_OK;
+}
+
+/// Read into `*out_bytes` the share of this machine's memory, or of its
+/// container's limit when that is smaller, that `percent` hundredths is. The
+/// header states how an embedder uses it.
+pub fn glowcap_host_machine_memory_share(percent: u32, out_bytes: ?*u64) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const out = out_bytes orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (percent == 0 or percent > 100) {
+        shared.setLastError("host: a memory share is 1 to 100 hundredths", .{});
+        return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    }
+    out.* = machine_memory.share(percent) orelse {
+        shared.setLastError("host: this system does not say how much memory it allows", .{});
+        return shared.GLOWCAP_ERR_NOT_FOUND;
+    };
     return shared.GLOWCAP_OK;
 }
 

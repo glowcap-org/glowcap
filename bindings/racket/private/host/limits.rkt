@@ -12,7 +12,7 @@
 
 (provide host-set-session-limits! host-set-ingress-limits!
          host-set-memory-limit! host-set-memory-patience! host-set-memory-session-floor!
-         host-memory-allocated host-memory-limit host-memory-standing)
+         host-memory-allocated host-memory-limit host-memory-standing machine-memory-share)
 
 ;; Selective limits copied into peers minted after this call. Zero leaves a
 ;; field unchanged. Durable sent answers stay separate from transient flow,
@@ -105,6 +105,20 @@
       (define-values (rc allocated limit) (glowcap_host_memory (host-ptr m)))
       (check/host rc)
       (values allocated limit))))
+
+;; The bytes that `percent` hundredths of this machine's memory is. On Linux a
+;; control group limit smaller than the machine counts in its place, so a
+;; container reads its own limit. Pass the result to host-set-memory-limit!
+;; once, when the Host starts. A store's record cache and what the application
+;; allocates are outside a Host's count, so choose a share that leaves them
+;; room.
+(define (machine-memory-share percent)
+  (unless (and (exact-positive-integer? percent) (<= percent 100))
+    (raise-glowcap 'machine-memory-share ERR-INVALID-ARGUMENT
+                   "a memory share is a whole number from 1 to 100"))
+  (define-values (rc bytes) (glowcap_host_machine_memory_share percent))
+  (check/host rc)
+  bytes)
 
 ;; Where the Host stands against its memory limit, as four values: whether
 ;; it refuses new work, the sessions whose input waits for memory now, and

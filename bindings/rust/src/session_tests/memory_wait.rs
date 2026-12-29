@@ -50,6 +50,12 @@ async fn a_session_whose_call_stays_refused_is_ended_after_the_wait() {
 			assert!(began.elapsed() >= PATIENCE, "{:?}", began.elapsed());
 			assert!(began.elapsed() <= PATIENCE * 2 + RETRY * 2, "{:?}", began.elapsed());
 			let standing = server.memory_standing().unwrap();
+			let (whole, half) = (
+				crate::machine_memory_share(100).unwrap(),
+				crate::machine_memory_share(50).unwrap(),
+			);
+			assert!(whole != 0 && whole - half * 2 <= 1, "{whole} {half}");
+			assert!(crate::machine_memory_share(0).is_err());
 			assert!(standing.refusing && standing.sessions_ended == 1, "{standing:?}");
 			drop(asking);
 			server.close(PendingWork::Cancel).await.unwrap();

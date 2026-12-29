@@ -86,6 +86,10 @@ pub fn drawSessionSecret(io: std.Io) Error!crypto.SecretKey {
     return crypto.SecretKey.fromSeed(seed);
 }
 
+/// A share of what the machine or its container allows this process, in
+/// bytes, for a Host memory limit. The limit stays a byte count.
+pub const machineMemoryShare = @import("net_machine_memory").share;
+
 /// Check Host affinity against OS threads. HostRuntime uses this policy.
 /// Direct core embedders can choose it without constructing a reader.
 pub const checked_threads: core.Host.Options.ThreadPolicy = .{ .checked = @import("net_thread_id").reader };

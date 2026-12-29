@@ -114,6 +114,7 @@ def driver_sigs(
         "glowcap_host_observer_state": ([P, u64, u64], u32),
         "glowcap_host_set_ingress_limits": ([P, u32, u32, u32], i32),
         "glowcap_host_set_memory_limit": ([P, u64], i32),
+        "glowcap_host_machine_memory_share": ([u32, u64_p], i32),
         "glowcap_host_set_memory_patience": ([P, u32], i32),
         "glowcap_host_set_memory_session_floor": ([P, u32], i32),
         "glowcap_host_memory_progress": ([P, i64, i64_p], i32),

@@ -118,7 +118,7 @@ from ._dial import Runtime
 from ._errors import AbortDetail, FetchFailed, GlowcapError, PartnerAbort, VowBroken, abi_version, last_error
 from ._failure import FailureEvent, FailureLayer, FailureScope, take_runtime_failures
 from ._host import Host
-from ._host.publication import MemoryStanding
+from ._host.publication import MemoryStanding, machine_memory_share
 from ._lifecycle import PendingWork
 from ._locator import (
     Locator,
@@ -153,6 +153,7 @@ __all__ = [
     "BreakReason",
     "GlowcapError",
     "MemoryStanding",
+    "machine_memory_share",
     "VowBroken",
     "FetchFailed",
     # Argument vocabulary

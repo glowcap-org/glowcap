@@ -20,6 +20,7 @@
                      glowcap_host_diagnostic_id*
                      glowcap_host_close_progress*
                      glowcap_host_close_wait_ms*
+                     glowcap_host_machine_memory_share*
                      glowcap_host_memory_progress*
                      glowcap_host_memory*
                      glowcap_host_memory_standing*
@@ -98,6 +99,10 @@
 (define-host glowcap_host_observer_state (_fun _pointer _uint64 _uint64 -> _uint32))
 (define-host glowcap_host_set_ingress_limits (_fun _pointer _uint32 _uint32 _uint32 -> _int32))
 (define-host glowcap_host_set_memory_limit (_fun _pointer _uint64 -> _int32))
+(define-host glowcap_host_machine_memory_share*
+  (_fun _uint32 _pointer -> _int32)
+  #:c-id glowcap_host_machine_memory_share)
+(define glowcap_host_machine_memory_share (wrap-out1 glowcap_host_machine_memory_share* _uint64 0))
 (define-host glowcap_host_set_memory_patience (_fun _pointer _uint32 -> _int32))
 (define-host glowcap_host_set_memory_session_floor (_fun _pointer _uint32 -> _int32))
 (define-host glowcap_host_memory_progress*

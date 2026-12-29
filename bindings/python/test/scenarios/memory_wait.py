@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import patch
 
-from glowcap import GlowcapError, Host
+from glowcap import GlowcapError, Host, machine_memory_share
 from glowcap import _constants as _abi
 from held_channel import accept, dial, held_pair, retire, turns
 
@@ -74,6 +74,8 @@ async def run() -> None:
         assert isinstance(ended, GlowcapError) and ended.abort is not None, repr(ended)
         assert "OutOfMemory" in ended.abort.error_name, ended.abort
         standing = server.memory_standing()
+        whole, half = machine_memory_share(100), machine_memory_share(50)
+        assert whole > 0 and whole - half * 2 <= 1, (whole, half)
         assert standing.refusing and standing.sessions_ended == 1, standing
         await asyncio.gather(asking, return_exceptions=True)
     finally:

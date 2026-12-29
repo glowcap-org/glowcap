@@ -92,6 +92,7 @@ fn wasmModules(b: *std.Build) WasmModules {
     // use site the way the transport archives are, wiring the wasm modules above.
     const host_imports = [_]modules.AbiImport{
         .{ .name = "net_thread_id", .module = pick(sub, mods, "net_thread_id") },
+        .{ .name = "net_machine_memory", .module = pick(sub, mods, "net_machine_memory") },
         .{ .name = "foundation", .module = pick(sub, mods, "foundation") },
         .{ .name = "crypto", .module = pick(sub, mods, "crypto") },
         .{ .name = "model", .module = pick(sub, mods, "model") },

@@ -46,6 +46,9 @@
              (regexp-match? #rx"OutOfMemory"
                             (abort-info-error-name (exn:fail:glowcap-abort ended))))
         (format "the session ends for memory: ~s" ended))
+(let ([whole (machine-memory-share 100)])
+  (expect (and (positive? whole) (<= (- whole (* 2 (machine-memory-share 50))) 1))
+          "a share of the machine's memory is half of the whole"))
 (let-values ([(refusing _held _refused ended-count) (host-memory-standing server)])
   (expect (and refusing (= 1 ended-count)) "the Host's standing counts the session it ended"))
 (expect (sync/timeout 5 asking) "the call of an ended session settles")

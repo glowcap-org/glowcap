@@ -228,3 +228,15 @@ test "a frame handed out through C leaves the Host's count and is freed on any t
     thread.join();
     try std.testing.expectEqual(taken, (try memoryOf(client)).allocated);
 }
+
+test "a share of the machine's memory is bytes a Host takes as its limit" {
+    var whole: u64 = 0;
+    var half: u64 = 0;
+    try harness.expectOk(cd.glowcap_host_machine_memory_share(100, &whole));
+    try harness.expectOk(cd.glowcap_host_machine_memory_share(50, &half));
+    try std.testing.expect(whole != 0);
+    try std.testing.expect(whole - half * 2 <= 1);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_machine_memory_share(0, &half));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_machine_memory_share(101, &half));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_machine_memory_share(50, null));
+}

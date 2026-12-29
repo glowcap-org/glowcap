@@ -29,6 +29,19 @@ pub struct MemoryStanding {
 	pub sessions_ended: u64,
 }
 
+/// The bytes that `percent` hundredths of this machine's memory is. On Linux
+/// a control group limit smaller than the machine counts in its place, so a
+/// container reads its own limit. Pass the result to
+/// [`Host::set_memory_limit`] once, when the Host starts. A store's record
+/// cache and what the application allocates are outside a Host's count, so
+/// choose a share that leaves them room.
+pub fn machine_memory_share(percent: u32) -> Result<u64> {
+	let mut bytes = 0;
+	// SAFETY: the percent is an integer passed by value, and the out-parameter is a local the callee writes.
+	check_host(unsafe { ffi::glowcap_host_machine_memory_share(percent, &mut bytes) })?;
+	Ok(bytes)
+}
+
 /// Identity authority for a listening Host.
 ///
 /// A seed restores the Host's durable identity without retaining an existing

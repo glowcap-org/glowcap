@@ -535,6 +535,16 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    and a frame once a take has handed it out. Call from the thread
    that drives the Host. A Host a driver loop has taken sets it the same way. */
 int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
+/* Read into *out_bytes the bytes that percent hundredths of this machine's
+   memory is. On Linux a control group limit smaller than the machine counts in
+   its place, so a container reads its own limit. Pass the result to
+   glowcap_host_set_memory_limit once, when the Host starts: the limit stays a
+   byte count and does not follow a later change. A store's record cache and
+   what the embedder allocates are outside a Host's count, so choose a share
+   that leaves them room. A percent outside 1 to 100 returns
+   GLOWCAP_ERR_INVALID_ARGUMENT, and GLOWCAP_ERR_NOT_FOUND means this system
+   does not say how much memory it allows. It needs no Host. */
+int32_t glowcap_host_machine_memory_share(uint32_t percent, uint64_t *out_bytes);
 /* Set how long a session's input may stay refused for memory before the Host
    ends the session that holds the most, in milliseconds. The default is
    GLOWCAP_HOST_TRANSPORT_CLOSE_MS. A long wait keeps every session and serves

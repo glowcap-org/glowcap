@@ -26,6 +26,21 @@ if TYPE_CHECKING:
     from .._transport import Connector
 
 
+def machine_memory_share(percent: int) -> int:
+    """The bytes that ``percent`` hundredths of this machine's memory is.
+
+    On Linux a control group limit smaller than the machine counts in its
+    place, so a container reads its own limit. Pass the result to
+    ``Host.set_memory_limit`` once, when the Host starts. A store's record
+    cache and what the application allocates are outside a Host's count, so
+    choose a share that leaves them room.
+    """
+    out = ctypes.c_uint64()
+    share = _c_uint("percent", percent, ctypes.c_uint32, minimum=1)
+    _check_host(_host.glowcap_host_machine_memory_share(share, ctypes.byref(out)))
+    return out.value
+
+
 class MemoryStanding(NamedTuple):
     """Where a Host stands against its memory limit (``Host.memory_standing``)."""
 

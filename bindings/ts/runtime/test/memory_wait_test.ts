@@ -2,7 +2,7 @@
 // input has stayed refused for memory.
 import { DESIGNATOR_SCHEME_KEY, HOST_MEMORY_RETRY_MS, OK } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
-import { Host } from "../host.ts";
+import { Host, machineMemoryShare } from "../host.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
 import { bareLocator } from "../locator.ts";
 import { Session } from "../session.ts";
@@ -73,6 +73,8 @@ Deno.test("a session whose call stays refused for memory is ended when memory pa
 			"the session did not end with the memory cause",
 		);
 		const standing = server.memoryStanding();
+		const whole = machineMemoryShare(100);
+		assert(whole > 0 && whole - machineMemoryShare(50) * 2 <= 1, `${whole}`);
 		assert(standing.refusing && standing.sessionsEnded === 1n, JSON.stringify(standing, (_k, v) => `${v}`));
 		await asking;
 		await dialedServing;
