@@ -366,11 +366,14 @@
 /* How many rows a section holds, said in its own title, because that is the
    first thing an operator wants from a page of inventories and the eye is
    already stopping there. */
+.ops-section .well-title {
+	--count-height: 17px;
+}
 .ops-section-count {
 	display: inline-flex;
 	align-items: center;
 	min-width: 18px;
-	height: 17px;
+	height: var(--count-height);
 	margin-inline-start: 7px;
 	padding-inline: 5px;
 	border-radius: var(--radius-pill);
@@ -386,7 +389,7 @@
 .ops-section .well-title:has(> .list-filter) {
 	display: flex;
 	align-items: center;
-	min-height: 17px;
+	min-height: var(--count-height);
 }
 .list-filter + .ops-section-count {
 	margin-inline-start: calc(var(--row-pad) + 4px);
@@ -490,7 +493,6 @@
    Its line holds one control's height, so the act arrives without moving a
    row. */
 .ops-choice {
-	--choice-inset: 14px;
 	position: relative;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -499,7 +501,7 @@
 .ops-choice::after {
 	content: "";
 	position: absolute;
-	inset: auto var(--choice-inset) 0;
+	inset: auto var(--well-inset) 0;
 	border-bottom: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
 	transition: opacity var(--motion-state) ease;
 }
@@ -508,8 +510,8 @@
 }
 /* Out to the well's edges, so rows pass under all of it. */
 .card-plane .ops-choice {
-	margin: -6px calc(-1 * var(--choice-inset)) 0;
-	padding: 6px var(--choice-inset) 7px;
+	margin: -6px calc(-1 * var(--well-inset)) 0;
+	padding: 6px var(--well-inset) 7px;
 	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
 }
 .ops-choice-line {

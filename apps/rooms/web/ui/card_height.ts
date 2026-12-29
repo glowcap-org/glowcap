@@ -2,9 +2,6 @@ import { type RefObject, useLayoutEffect } from "react";
 import { hardlyShown, OPEN, still } from "./motion.ts";
 import { watchParts } from "./standing_parts.ts";
 
-/** What stands in for a tab or a page of the card still being fetched. */
-export const PLACEHOLDER = '[role="tabpanel"] > .ops-loading, .chunk-loading';
-
 /** Measure the body independently so the shell can follow its natural height
  * while the fields and scroll region lay out normally. */
 export function useCardHeight(card: RefObject<HTMLElement | null>, fitted: boolean): void {
@@ -29,9 +26,9 @@ export function useCardHeight(card: RefObject<HTMLElement | null>, fitted: boole
 			const next = bodyHeight + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) +
 				parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
 			const previous = natural;
-			// One on its way holds the card at the height it had. What arrives
-			// takes the card from there to its own.
-			if (content.querySelector(PLACEHOLDER) != null && previous != null && next < previous) return;
+			// While a tab is fetched the sheet holds the card at the height it had.
+			// What arrives takes the card from there to its own.
+			if (next < parseFloat(style.minHeight)) return;
 			natural = next;
 			shell.style.setProperty("--card-height", `${next}px`);
 			if (previous === undefined || Math.abs(previous - next) < 1) return;

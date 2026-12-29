@@ -44,8 +44,9 @@
    so the recess stays readable in light exactly as in dark and a well shares
    the ground's settle toward the floor. */
 .card-plane .well {
+	--well-inset: 14px;
 	box-sizing: border-box;
-	padding: 12px 14px;
+	padding: 12px var(--well-inset);
 	border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
 	border-radius: var(--radius-control);
 	background: color-mix(in srgb, var(--ink) 3%, transparent);
