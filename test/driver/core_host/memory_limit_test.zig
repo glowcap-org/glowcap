@@ -10,7 +10,7 @@ const harness = @import("harness.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
-const MemoryLimit = glowcap.foundation.memory_limit.MemoryLimit;
+const Allocator = glowcap.foundation.pressure.Allocator;
 const Marks = glowcap.foundation.pressure.Marks;
 const frame_cap = harness.frame_cap;
 const publishAndOpenAccepted = harness.publishAndOpenAccepted;
@@ -24,14 +24,14 @@ fn marks(resume_at: u64, soft: u64, hard: u64) !Marks {
     return .init(resume_at, soft, hard, hard, hard);
 }
 
-fn limited(limit: *MemoryLimit, seed: u8) Host {
+fn limited(limit: *Allocator, seed: u8) Host {
     var options = Host.Options.init(.unchecked, frame_cap);
     options.memory = limit;
     return test_host.init(limit.allocator(), @as([32]u8, @splat(seed)), options);
 }
 
 test "a Host refuses input at its soft limit and reads it once it holds less" {
-    var limit = MemoryLimit.init(std.testing.allocator, try marks(1, roomy - frame_cap, roomy));
+    var limit = Allocator.init(std.testing.allocator, try marks(1, roomy - frame_cap, roomy));
     {
         var host = limited(&limit, 0x81);
         defer host.deinit();
@@ -68,7 +68,7 @@ test "a Host refuses input at its soft limit and reads it once it holds less" {
 }
 
 test "an allocation past the hard limit fails its own work and the Host carries on" {
-    var limit = MemoryLimit.init(std.testing.allocator, try marks(1, roomy - frame_cap, roomy));
+    var limit = Allocator.init(std.testing.allocator, try marks(1, roomy - frame_cap, roomy));
     {
         var host = limited(&limit, 0x83);
         defer host.deinit();
@@ -90,13 +90,13 @@ test "an allocation past the hard limit fails its own work and the Host carries 
 }
 
 test "a memory limit that does not count the Host's allocator is refused" {
-    var limit = MemoryLimit.init(std.testing.allocator, try marks(1, roomy - frame_cap, roomy));
+    var limit = Allocator.init(std.testing.allocator, try marks(1, roomy - frame_cap, roomy));
     var options = Host.Options.init(.unchecked, frame_cap);
     options.memory = &limit;
     try expectError(error.InvalidMemoryLimit, Host.init(std.testing.allocator, @splat(0x84), @splat(0x85), options));
 
     // No frame fits between marks closer than the frame cap.
-    var narrow = MemoryLimit.init(std.testing.allocator, try marks(1, roomy - frame_cap + 1, roomy));
+    var narrow = Allocator.init(std.testing.allocator, try marks(1, roomy - frame_cap + 1, roomy));
     options.memory = &narrow;
     try expectError(error.InvalidMemoryLimit, Host.init(narrow.allocator(), @splat(0x84), @splat(0x85), options));
 
@@ -107,7 +107,7 @@ test "a memory limit that does not count the Host's allocator is refused" {
 }
 
 /// Open one session pair and bring it to rest with the acceptor under `limit`.
-fn openUnder(limit: *MemoryLimit) !void {
+fn openUnder(limit: *Allocator) !void {
     var host = limited(limit, 0x87);
     defer host.deinit();
     var peer = test_host.init(std.testing.allocator, @as([32]u8, @splat(0x88)), Host.Options.init(.unchecked, frame_cap));
@@ -124,7 +124,7 @@ test "a Host under every hard limit from too small to roomy never passes it and 
     while (hard < 64 * frame_cap) : (hard += 256) {
         // The soft limit sits one frame under the hard limit, so each limit
         // meets the refusal before reading and the failure while working.
-        var limit = MemoryLimit.init(std.testing.allocator, try marks(1, hard - frame_cap, hard));
+        var limit = Allocator.init(std.testing.allocator, try marks(1, hard - frame_cap, hard));
         if (openUnder(&limit)) |_| {
             opened += 1;
         } else |_| failed += 1;

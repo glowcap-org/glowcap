@@ -21,6 +21,9 @@
 
 const std = @import("std");
 
+/// The allocator that counts every byte through a `Limiter`.
+pub const Allocator = @import("pressure_allocator.zig").Allocator;
+
 /// The five marks of one limit, in bytes.
 pub const Marks = struct {
     /// New work starts again when kept bytes fall to this point. It sits

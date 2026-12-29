@@ -114,7 +114,7 @@ pub const Options = struct {
     /// Host holds its soft limit or more, and an allocation that would pass
     /// the hard limit fails the work that asked. Null counts nothing.
     /// An adopted peer keeps its embedder's allocator and is not counted.
-    memory: ?*foundation.memory_limit.MemoryLimit = null,
+    memory: ?*foundation.pressure.Allocator = null,
     /// Every embedder chooses its thread-ownership policy. The core reads no
     /// threads. Checked owners supply a reader. HostRuntime and the OS C Host
     /// use the shared OS reader. Unchecked owners enforce confinement themselves.

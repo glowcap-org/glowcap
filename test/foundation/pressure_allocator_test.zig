@@ -1,10 +1,10 @@
-//! The memory limit: an allocator that counts every byte through a pressure
+//! The pressure allocator: an allocator that counts every byte through a pressure
 //! limiter. The count equals what is allocated after every call, a refused or
 //! failed allocation counts nothing, and no allocation passes the hard limit.
 
 const std = @import("std");
 const foundation = @import("glowcap").foundation;
-const MemoryLimit = foundation.memory_limit.MemoryLimit;
+const Allocator = foundation.pressure.Allocator;
 const Marks = foundation.pressure.Marks;
 const Answer = foundation.pressure.Answer;
 const expectEqual = std.testing.expectEqual;
@@ -15,7 +15,7 @@ fn marks(resume_at: u64, soft: u64, hard: u64) !Marks {
 }
 
 test "an allocation is counted and a free gives it back" {
-    var limit = MemoryLimit.init(std.testing.allocator, try marks(40, 60, 80));
+    var limit = Allocator.init(std.testing.allocator, try marks(40, 60, 80));
     const allocator = limit.allocator();
     const first = try allocator.alloc(u8, 50);
     try expectEqual(50, limit.allocated());
@@ -31,7 +31,7 @@ test "an allocation is counted and a free gives it back" {
 }
 
 test "a reservation is drawn down before growth is asked for" {
-    var limit = MemoryLimit.init(std.testing.allocator, try marks(40, 60, 80));
+    var limit = Allocator.init(std.testing.allocator, try marks(40, 60, 80));
     const allocator = limit.allocator();
     try expectEqual(Answer.yes, limit.reserve(20));
     try expectEqual(20, limit.limiter.kept);
@@ -56,7 +56,7 @@ test "a reservation is drawn down before growth is asked for" {
 }
 
 test "new work is refused from the soft limit and started work grows to the hard limit" {
-    var limit = MemoryLimit.init(std.testing.allocator, try marks(40, 60, 80));
+    var limit = Allocator.init(std.testing.allocator, try marks(40, 60, 80));
     const allocator = limit.allocator();
     const held = try allocator.alloc(u8, 60);
     defer allocator.free(held);
@@ -69,7 +69,7 @@ test "new work is refused from the soft limit and started work grows to the hard
 
 test "a child allocator that fails leaves the count unchanged" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-    var limit = MemoryLimit.init(failing.allocator(), try marks(40, 60, 80));
+    var limit = Allocator.init(failing.allocator(), try marks(40, 60, 80));
     const allocator = limit.allocator();
     try expectEqual(Answer.yes, limit.reserve(10));
     failing.fail_index = failing.alloc_index;
@@ -84,7 +84,7 @@ test "a child allocator that fails leaves the count unchanged" {
 test "growing and shrinking in place are counted by their difference" {
     var buffer: [256]u8 = undefined;
     var fixed = std.heap.FixedBufferAllocator.init(&buffer);
-    var limit = MemoryLimit.init(fixed.allocator(), try marks(40, 60, 80));
+    var limit = Allocator.init(fixed.allocator(), try marks(40, 60, 80));
     const allocator = limit.allocator();
     var memory = try allocator.alloc(u8, 10);
     try std.testing.expect(allocator.resize(memory, 70));
@@ -107,7 +107,7 @@ test "growing and shrinking in place are counted by their difference" {
 
 test "the count equals what is allocated through a random run" {
     const hard = 4096;
-    var limit = MemoryLimit.init(std.testing.allocator, try marks(1024, 2048, hard));
+    var limit = Allocator.init(std.testing.allocator, try marks(1024, 2048, hard));
     const allocator = limit.allocator();
     var prng = std.Random.DefaultPrng.init(0x6c696d6974);
     const random = prng.random();
