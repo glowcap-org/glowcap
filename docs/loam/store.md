@@ -213,7 +213,8 @@ A refused commit fails with `error.StorageCapacity` and changes nothing. So a
 store that adds have filled still revokes, deletes and collects, and it
 takes adds again once it holds less than three quarters.
 
-Loam decides the kind from the record bytes before and after the commit, so
+Loam decides the kind from the record count, the record bytes and the names
+before and after the commit, so
 a caller declares nothing for a delete or a smaller replacement. A record
 written again with the same content is no larger, though the revision it
 carries is.

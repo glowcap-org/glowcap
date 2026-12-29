@@ -115,7 +115,7 @@ export function failureView(err: unknown): FailureView {
 			code: "storage-capacity",
 			retry: "after-state-change",
 			summary: "The service has reached its storage limit.",
-			action: "Check the available space where this session runs before trying again.",
+			action: "Restart this session so it clears what it no longer needs, and check the available space where it runs.",
 			detail,
 		};
 	}

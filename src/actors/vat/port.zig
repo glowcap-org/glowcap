@@ -60,9 +60,6 @@ pub const Port = struct {
         return .{ .allocator = allocator, .peer = peer };
     }
 
-    /// Tear down this Port, releasing the export-binding root each projected
-    /// actor held (ADR-0014): a session's closure releases exactly the
-    /// retains that session held, never the actor itself.
     /// The heap bytes this Port's own tables hold, with each at its
     /// capacity. The Peer's are counted by `engine.Peer.heldBytes`.
     pub fn heldBytes(self: *const Port) usize {
@@ -71,6 +68,9 @@ pub const Port = struct {
             self.far_listeners.entries.capacity * (@sizeOf(engine.OutboundAnswerTarget) + @sizeOf(Listener) + @sizeOf(u32));
     }
 
+    /// Tear down this Port, releasing the export-binding root each projected
+    /// actor held (ADR-0014): a session's closure releases exactly the
+    /// retains that session held, never the actor itself.
     pub fn deinit(self: *Port, vat: *Vat) void {
         var bound = self.reverse_exports.keyIterator();
         while (bound.next()) |actor_id| vat.releaseActor(actor_id.*);

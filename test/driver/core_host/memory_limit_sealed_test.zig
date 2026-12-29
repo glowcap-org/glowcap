@@ -121,9 +121,10 @@ test "a sealed session at its hard limit holds a call and keeps the record behin
         try b.feedBytes(pair.b, read.items);
         try std.testing.expect(pair.b.sessionOpen());
         try std.testing.expect(pair.b.sealed.?.pendingPlaintext() != null);
+        try std.testing.expect(pair.b.sealed.?.staged.isActive());
         try expectEqual(@as(usize, 0), pair.b.served.queuedOutboundBytes());
 
-        // With room, both calls are read.
+        // With room, both calls are read and each is answered.
         try b.setMemoryLimits(roomy);
         var answered: usize = 0;
         while (try b.nextAction()) |action| {
@@ -134,7 +135,8 @@ test "a sealed session at its hard limit holds a call and keeps the record behin
             frame.deinit();
             answered += 1;
         }
-        try std.testing.expect(answered != 0);
+        // Each fetch is answered with two records.
+        try expectEqual(@as(usize, 4), answered);
         try std.testing.expect(pair.b.sealed.?.pendingPlaintext() == null);
         try std.testing.expect(!pair.b.sealed.?.staged.isActive());
     }

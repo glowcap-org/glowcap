@@ -253,8 +253,8 @@ An older service cannot read those registrations. Keep a copy of the state
 directory from before the upgrade if you need to roll back.
 
 **If the shared session reports `StorageCapacity`**, keep the saved workspace
-in your browser. Ask the operator to check free space on the session host
-and restart the session service with its existing state directory. Wait for
+in your browser. Ask the operator to restart the session service with its existing state
+directory, which collects what nothing reaches, and to check free space on its host. Wait for
 the service to be ready, then reload the page. If it still refuses writes,
 keep the entire directory intact for inspection.
 
@@ -273,7 +273,7 @@ cause, starts anyway and collects while it runs. A stop signal during this
 collection takes effect after the batch in progress, and the next start
 collects again.
 
-While the session runs, each <!-- value rust/runtime/src/session/managed/profile.rs COLLECTION_GROWTH_BYTES bytes -->8 MiB<!-- /value --> of record growth starts another cycle
+While the session runs, each <!-- value rust/runtime/src/session/managed/profile.rs COLLECTION_GROWTH_BYTES bytes -->8 MiB<!-- /value --> of record growth, or a write refused for room, starts another cycle
 in small batches.
 
 Browser sessions count records from previous visits and collect in the

@@ -70,8 +70,8 @@ of pages. Page headers and SQLite's other working memory come on top. The
 writer and each reader have separate caches, outside the Store's cache budget.
 
 A refused `put` or `remove` ends the transaction with nothing applied, as on
-every engine. A write past the capacity is refused at the put, not at the
-commit. Reader connections are opened read-only. If SQLite ever ends a
+every engine. A write past the file's page limit is refused at the put, and one
+[the store's size refuses](store.md#when-a-store-fills) at the commit. Reader connections are opened read-only. If SQLite ever ends a
 transaction on its own, every later operation on it is refused, so a write
 can never commit piecemeal.
 
