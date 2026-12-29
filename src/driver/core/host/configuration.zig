@@ -159,8 +159,9 @@ pub fn setReleaseOnDrop(self: *Host, enabled: bool) error{ ReenteredHost, WrongT
 /// were minted with. `max_sessions` is the Host-wide cap and takes effect at
 /// the next mint. A zero outbound high water refuses
 /// `error.InvalidOutboundHighWater`. Any other zero refuses
-/// `error.InvalidSessionLimit`, and so does a frame cap that needs more room
-/// than the Host's memory limit keeps (`memoryBandFor`). A refused call
+/// `error.InvalidSessionLimit`. A frame cap that needs more room than the
+/// Host's memory limit keeps (`memoryBandFor`) refuses
+/// `error.InvalidMemoryLimit`, as it does at construction. A refused call
 /// changes nothing.
 pub fn setSessionLimits(
     self: *Host,
@@ -169,7 +170,7 @@ pub fn setSessionLimits(
     outbound_high_water_bytes: ?usize,
     max_retained_sent_answer_bytes: ?u32,
     max_sessions: ?usize,
-) error{ ReenteredHost, WrongThread, HostClosing, InvalidSessionLimit, InvalidOutboundHighWater }!void {
+) error{ ReenteredHost, WrongThread, HostClosing, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryLimit }!void {
     try admission.admitConfigurationMutation(self);
     var next = self.opts;
     if (max_sessions) |cap| next.max_sessions = cap;
@@ -184,7 +185,7 @@ pub fn setSessionLimits(
     };
     if (self.memory) |memory| {
         const cap = host_memory.largestFrameCap(self, next.limits.max_frame_bytes);
-        if (!host_memory.roomFits(memory.limitsNow(), cap)) return error.InvalidSessionLimit;
+        if (!host_memory.roomFits(memory.limitsNow(), cap)) return error.InvalidMemoryLimit;
     }
     self.opts = next;
 }

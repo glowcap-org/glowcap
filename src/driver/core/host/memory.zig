@@ -58,19 +58,21 @@ pub fn largestFrameCap(self: *const Host, configured: usize) usize {
     return largest;
 }
 
-pub const SetError = error{ ReenteredHost, WrongThread, HostClosing, InvalidMemoryLimit, MemoryLimitBelowUse };
+pub const SetError = error{ ReenteredHost, WrongThread, HostClosing, MemoryNotCounted, InvalidMemoryLimit, MemoryLimitBelowUse };
 
 /// Let this Host allocate at most `limit` bytes, or remove its limit with
 /// null. The soft and hard limits keep the least room the largest frame of
 /// any open session needs (`memoryLimitsUnder`). A `limit` too small for
-/// that refuses `error.InvalidMemoryLimit`, and so does a Host that was not
-/// constructed with a memory limit. A `limit` below what the Host has
-/// allocated refuses `error.MemoryLimitBelowUse`. A refused call changes
+/// that refuses `error.InvalidMemoryLimit`. A `limit` below what the Host
+/// has allocated refuses `error.MemoryLimitBelowUse`. A Host that was not
+/// constructed over a counting allocator (`Host.initLimited`) counts nothing
+/// to limit and refuses `error.MemoryNotCounted`. A refused call changes
 /// nothing.
 pub fn setMemoryLimit(self: *Host, limit: ?u64) SetError!void {
     try admission.admitConfigurationMutation(self);
+    const memory = self.memory orelse return error.MemoryNotCounted;
     const cap = largestFrameCap(self, self.opts.limits.max_frame_bytes);
-    return apply(self, if (limit) |bytes| try memoryLimitsUnder(bytes, cap) else null);
+    return apply(memory, if (limit) |bytes| try memoryLimitsUnder(bytes, cap) else null);
 }
 
 /// Set each limit of this Host's memory limit, for an embedder that sizes
@@ -81,12 +83,12 @@ pub fn setMemoryLimit(self: *Host, limit: ?u64) SetError!void {
 /// room a frame needs holds.
 pub fn setMemoryLimits(self: *Host, limits: Allocator.Limits) SetError!void {
     try admission.admitConfigurationMutation(self);
+    const memory = self.memory orelse return error.MemoryNotCounted;
     if (!roomFits(limits, largestFrameCap(self, self.opts.limits.max_frame_bytes))) return error.InvalidMemoryLimit;
-    return apply(self, limits);
+    return apply(memory, limits);
 }
 
-fn apply(self: *Host, limits: ?Allocator.Limits) error{ InvalidMemoryLimit, MemoryLimitBelowUse }!void {
-    const memory = self.memory orelse return error.InvalidMemoryLimit;
+fn apply(memory: *Allocator, limits: ?Allocator.Limits) error{ InvalidMemoryLimit, MemoryLimitBelowUse }!void {
     memory.setLimits(limits) catch |err| return switch (err) {
         error.MarksOutOfOrder => error.InvalidMemoryLimit,
         error.MarksBelowUse => error.MemoryLimitBelowUse,

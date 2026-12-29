@@ -4,6 +4,7 @@ const records = @import("loam_records");
 const tx = @import("transaction.zig");
 const names = @import("names.zig");
 const collection = @import("collection.zig");
+const size = @import("size.zig");
 
 /// The immutable batch and its bytes stay at stable addresses until evaluation
 /// retires. Only get and next may return RecordUnloaded. Writes must synchronously consume
@@ -21,6 +22,8 @@ pub const Evaluation = struct {
     next: tx.Metadata = undefined,
     /// The record bytes the store held before the batch.
     held_record_bytes: u64 = undefined,
+    /// The batch took a name the store did not have.
+    named: bool = false,
     index: usize = 0,
     view: ?records.View = null,
     edge_cursor: usize = 0,
@@ -33,6 +36,17 @@ pub const Evaluation = struct {
 
     pub fn init(batch: *const tx.Batch) Evaluation {
         return .{ .batch = batch };
+    }
+
+    /// What the finished batch did to the size of the store. A batch that
+    /// leaves the store no more record bytes than it held shrinks it,
+    /// whatever it wrote, unless it took a new name. The store keeps a
+    /// name's row for good, so such a batch adds.
+    pub fn kind(self: *const Evaluation) size.Kind {
+        std.debug.assert(self.phase == .done);
+        if (self.batch.collection != null) return .collects;
+        if (self.next.record_bytes <= self.held_record_bytes and !self.named) return .shrinks;
+        return if (self.batch.removal) .removes else .adds;
     }
 
     pub fn advance(self: *Evaluation, kv: anytype) !tx.Metadata {
@@ -152,7 +166,9 @@ pub const Evaluation = struct {
                 self.phase = .name;
             },
             .name => {
-                if (self.view) |view| try names.install(kv, view, batch.schemas);
+                if (self.view) |view| if (try names.install(kv, view, batch.schemas)) {
+                    self.named = true;
+                };
                 self.phase = .source;
             },
             .source => {

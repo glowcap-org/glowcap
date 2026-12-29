@@ -234,6 +234,11 @@ again. The batch lists its changes in identity order, so a target inside the
 batch is found by binary search over that list, never by reading the store. A
 strong edge to a record the batch removes refuses the batch.
 
+Each commit measures the store before and after it applies the batch, to
+decide whether the batch may grow it. LMDB reads counters it already holds,
+SQLite asks for its page count and free-page count each time, and the
+in-memory engine walks the batch's entries.
+
 After a commit, unchanged records in the cache stay valid for the new
 revision. Changed and removed records go stale, and `retainOnCommit` can put
 the new versions straight into the cache. Each lease keeps the revision it was taken

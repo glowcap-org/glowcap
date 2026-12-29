@@ -219,8 +219,8 @@ pub const Sqlite = struct {
         if (capacity_bytes <= current.capacity_bytes or capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
         try setCapacity(self.writer.db, capacity_bytes);
         self.capacity_limit_bytes = capacity_bytes;
-        // tolerant: limits the store already exceeds stay as they were, and its larger file still takes what they allow.
-        self.size.setLimits(sizeLimits(capacity_bytes)) catch {};
+        // The limits of a larger file are in order, as the opened file's were.
+        self.size.raise(sizeLimits(capacity_bytes)) catch unreachable;
     }
 
     /// Rewrite the file without its free pages, in place, while no engine

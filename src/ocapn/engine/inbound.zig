@@ -64,11 +64,13 @@ pub const Class = enum {
 /// Classify `frame` before it is copied. The body is decoded where the
 /// caller's bytes lie and nothing is allocated or recorded, so a caller under
 /// a memory limit learns what a frame costs before it pays for it, and a
-/// frame it holds back costs one decode each time it is offered.
+/// frame it holds back costs one decode each time it is offered. A frame
+/// whose front says it gives room back is not decoded at all.
 pub fn classify(self: *const Peer, frame: foundation.FrameView) Class {
     if (self.sessionIsClosed()) return .gives_room_back;
     // tolerant: a frame the ordinary path refuses ends the session there, with the cause.
     checkFrameSize(self, frame.bytes.len) catch return .gives_room_back;
+    if (codec.dispatch.headGivesRoomBack(self.inboundCodec(), frame.bytes) orelse false) return .gives_room_back;
     // tolerant: a frame that does not decode is refused by the ordinary path, which ends the session with the cause.
     const body = codec.dispatch.decodeBodyForProfile(self.inboundCodec(), self.inboundProfile(), frame) catch return .gives_room_back;
     if (model.view.Body.givesRoomBack(body)) return .gives_room_back;

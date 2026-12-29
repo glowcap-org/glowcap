@@ -39,8 +39,12 @@ pub const Diagnostics = struct {
 /// `@fieldParentPtr`.
 pub const Instance = struct {
     core: driver_core.Host,
-    /// Counts what `core` allocates (`memory_limit.zig`). `core` holds this
-    /// field's address, so the instance never moves.
+    /// Counts what `core` allocates (`memory_limit.zig`), limited or not, at
+    /// one indirect call and an integer compare and add for each allocation
+    /// and free. A block is freed through the allocator that made it, so a
+    /// Host that is given a limit while it runs must have counted from
+    /// construction. `core` holds this field's address, so the instance
+    /// never moves.
     memory: foundation.pressure.Allocator,
     /// Allocates the C-side state around the core, outside the count.
     allocator: std.mem.Allocator,

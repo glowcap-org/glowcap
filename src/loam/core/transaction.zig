@@ -123,18 +123,11 @@ pub const Batch = struct {
         return (try self.applySized(kv)).next;
     }
 
-    /// `apply`, with what the batch did to the size of the store. A batch
-    /// that leaves the store no more record bytes than it held shrinks it,
-    /// whatever it wrote.
+    /// `apply`, with what the batch did to the size of the store.
     pub fn applySized(self: Batch, kv: anytype) !struct { next: Metadata, kind: size.Kind } {
         var evaluation = Evaluation.init(&self);
         const next = try evaluation.advance(kv);
-        const kind: size.Kind = if (self.collection != null)
-            .collects
-        else if (next.record_bytes <= evaluation.held_record_bytes)
-            .shrinks
-        else if (self.removal) .removes else .adds;
-        return .{ .next = next, .kind = kind };
+        return .{ .next = next, .kind = evaluation.kind() };
     }
 
     /// This batch's change to `id`, or null when the batch leaves it alone.

@@ -31,9 +31,9 @@ This plan gives glowcap two guarantees.
   buffers are outside the count, and so is a frame once C has handed it out.
 - From the soft limit the Host sorts each frame by what it does before it
   copies anything. A frame that starts work is held and costs one decode on
-  the stack each time it is fed. A whole frame the Host keeps is not read
-  again until there is room, and bytes fed behind it are refused before they
-  are copied. An answer to a call the Host made is
+  the stack each time it is fed. A held frame the Host keeps bytes of, in
+  its tail or as an opened record, is not read again until there is room,
+  and bytes fed behind it are refused before they are copied. An answer to a call the Host made is
   started work, so it is read up to the hard limit. Work that would pass
   the hard limit fails.
 - A frame that arrives in pieces is gathered up to the hard limit and sorted
@@ -89,7 +89,11 @@ This plan gives glowcap two guarantees.
   - A hosted store starts a collection cycle when a write is refused for
     room. A store its embedder drives directly collects when the embedder
     asks.
-  - Name rows are never reclaimed, and they are not record bytes.
+  - A commit does not say whether it could have left a record unreachable.
+    So a writer that rewrites records in a full store with nothing to
+    collect can start a whole cycle with each refused add.
+  - Name rows are never reclaimed, and they are not record bytes. A commit
+    that takes a new name is an add, however small its records.
   - A store driven through the C work interface over an embedder's own
     key-value storage has no engine and no size limit.
 - New work waits while the limiter refuses, whatever its size, and is then

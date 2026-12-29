@@ -241,6 +241,35 @@ test "loam batch fetches only the strong targets a rewrite introduces" {
     });
 }
 
+test "loam batch that takes a new name adds to the store however small its records" {
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfReplacing(7, false));
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(8, false));
+    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(8, true));
+}
+
+/// The kind of a batch that deletes one record and creates a smaller one of
+/// `schema`, whose records are named when it is 8.
+fn kindOfReplacing(schema: u64, removal: bool) !core.size.Kind {
+    var kv: Kv = .{};
+    defer kv.deinit();
+    const previous: core.Record = .{ .id = object(1), .revision = 5, .schema = 7, .payload = "a longer payload than its replacement" };
+    const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(old_bytes);
+    try kv.put(&previous.id.key(), old_bytes);
+    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
+    try kv.put("m", &old.encode());
+    const record: core.Record = .{ .id = object(2), .revision = 6, .schema = schema, .payload = "sixteen byte name"[0..16] };
+    const bytes = try record.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(bytes);
+    try std.testing.expect(bytes.len < old_bytes.len);
+    const changes = [_]core.Mutation{ .{ .id = object(1), .expected = 5, .staged = null }, .{ .id = object(2), .expected = null, .staged = try staged(bytes) } };
+    var submitted = batch(&changes);
+    submitted.removal = removal;
+    var cursor = core.Batch.Evaluation.init(&submitted);
+    _ = try advance(&cursor, &kv);
+    return cursor.kind();
+}
+
 fn checkRewrite(before: []const core.Edge, after: []const core.Edge) !void {
     var kv: Kv = .{};
     defer kv.deinit();

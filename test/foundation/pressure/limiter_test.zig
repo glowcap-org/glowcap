@@ -38,6 +38,7 @@ const Marks = pressure.Marks;
 const Purpose = pressure.Purpose;
 const expectEqual = std.testing.expectEqual;
 const expect = std.testing.expect;
+const holding = @import("holding.zig").holding;
 
 const purposes = [_]Purpose{ .new, .grow, .remove };
 const max_request = 3;
@@ -224,7 +225,7 @@ fn walk(allocator: std.mem.Allocator, marks: Marks, all: []const Marks, reached:
     // refusing from the soft limit, and on nothing past it.
     var opened: u64 = 0;
     while (opened <= marks.remove_limit) : (opened += 1) {
-        const limiter: Limiter = try .initHolding(marks, opened);
+        const limiter = try holding(marks, opened);
         try expectEqual(Limiter{
             .marks = marks,
             .kept = opened,
@@ -235,7 +236,7 @@ fn walk(allocator: std.mem.Allocator, marks: Marks, all: []const Marks, reached:
         }, limiter);
         try w.visit(limiter, opened -| marks.hard);
     }
-    try std.testing.expectError(error.KeptAboveRemoveLimit, Limiter.initHolding(marks, marks.remove_limit + 1));
+    try std.testing.expectError(error.KeptAboveRemoveLimit, holding(marks, marks.remove_limit + 1));
 
     var next: usize = 0;
     while (next < w.queue.items.len) : (next += 1) {

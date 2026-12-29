@@ -9,6 +9,7 @@ const Limiter = pressure.Limiter;
 const Marks = pressure.Marks;
 const expectEqual = std.testing.expectEqual;
 const expect = std.testing.expect;
+const holding = @import("holding.zig").holding;
 
 test "marks out of order are refused" {
     try std.testing.expectError(error.MarksOutOfOrder, Marks.init(4, 4, 6, 7, 8));
@@ -198,19 +199,19 @@ test "a store that opens above the hard limit keeps room to remove" {
     // Live data above the hard limit sits in the room removals use. This
     // store removes at most five bytes at once and collects with seven, so
     // its limit for removals is 93: what it keeps and one removal.
-    var short: Limiter = try .initHolding(try .init(40, 60, 80, 90, 100), 88);
+    var short = try holding(try .init(40, 60, 80, 90, 100), 88);
     try expectEqual(Answer{ .wait = 3 }, short.admit(.remove, 5));
-    var limiter: Limiter = try .initHolding(try .init(40, 60, 80, 93, 100), 88);
+    var limiter = try holding(try .init(40, 60, 80, 93, 100), 88);
     try expectEqual(Answer.yes, limiter.admit(.remove, 5));
     try expectEqual(Answer.yes, limiter.admitCollecting(7));
 }
 
 test "a store that keeps more than its limit opens with the limit raised" {
     const marks = try Marks.init(40, 60, 80, 90, 100);
-    try std.testing.expectError(error.KeptAboveRemoveLimit, Limiter.initHolding(marks, 95));
+    try std.testing.expectError(error.KeptAboveRemoveLimit, holding(marks, 95));
     // The limit is raised by the largest removal too, so a store whose data
     // is all live can still delete, and a collection has the rest.
-    var limiter: Limiter = try .initHolding(try .init(40, 60, 80, 96, 100), 95);
+    var limiter = try holding(try .init(40, 60, 80, 96, 100), 95);
     try expectEqual(Answer.yes, limiter.admit(.remove, 1));
     try expectEqual(Answer.yes, limiter.admitCollecting(4));
     limiter.release(11);

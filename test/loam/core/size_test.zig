@@ -73,6 +73,25 @@ test "a store opened over its limits keeps room to free and takes its limits bac
     try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, limits.removal + 1));
 }
 
+test "a store that grows while over its limits takes the larger limits as it empties" {
+    var account = try holding(200);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.adds, 200));
+    // Still over the larger removal limit, so the room to free stays above
+    // what the store holds.
+    const larger: size.Limits = .{ .soft = 110, .hard = 130, .removal = 150, .limit = 170 };
+    try account.raise(larger);
+    try std.testing.expectEqual(larger, account.limits);
+    try std.testing.expect(account.limiter.marks.remove_limit > larger.removal);
+    try account.admit(.shrinks, 200 + larger.removal - larger.hard);
+    account.observe(200);
+    // Emptied, it is under the larger limits, not the ones it opened with.
+    account.observe(larger.soft - 1);
+    try std.testing.expectEqual(larger.limit, account.limiter.marks.capacity);
+    try account.admit(.adds, limits.hard + 1);
+    try std.testing.expectError(error.StorageCapacity, account.raise(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }));
+    try std.testing.expectEqual(larger, account.limits);
+}
+
 test "limits out of order or below what the store holds are refused and change nothing" {
     try std.testing.expectError(error.StorageCapacity, size.Account.init(.{ .soft = 0, .hard = 1, .removal = 2, .limit = 3 }));
     try std.testing.expectError(error.StorageCapacity, size.Account.init(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }));

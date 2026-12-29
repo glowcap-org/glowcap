@@ -43,13 +43,15 @@ pub fn of(view: records.View, schemas: []const records.Schema) !?Name {
 
 /// Called inside the backend's atomic batch. The key is immutable even when
 /// the target becomes a tombstone. Duplicate names refuse the whole batch.
-pub fn install(kv: anytype, view: records.View, schemas: []const records.Schema) !void {
-    const name = (try of(view, schemas)) orelse return;
+/// True when the name is new, and its row is one the store keeps for good.
+pub fn install(kv: anytype, view: records.View, schemas: []const records.Schema) !bool {
+    const name = (try of(view, schemas)) orelse return false;
     const key = name.key();
     const id = view.id.key();
     if (try kv.get(&key)) |existing| {
         if (!std.mem.eql(u8, existing, &id)) return error.NameCollision;
-        return;
+        return false;
     }
     try kv.put(&key, &id);
+    return true;
 }

@@ -111,6 +111,7 @@ pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
         bytes: []const u8,
         was_open: bool,
         pub fn call(s: @This()) !void {
+            defer stream_feed.forgetCallerFrame(s.c);
             try stream_feed.feedStreamChunk(s.gpa, s.c, s.bytes, s.was_open);
         }
     }{ .gpa = self.allocator, .c = session, .bytes = bytes, .was_open = was_open }) catch |err|

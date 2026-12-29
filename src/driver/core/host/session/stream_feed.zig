@@ -41,6 +41,7 @@ pub fn retryablePressure(session: *const HostSession, err: anyerror) bool {
 /// of making an applied frame look unconsumed. A drive that the end of the
 /// session interrupts is no failure of its Peer.
 pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView) !void {
+    defer forgetCallerFrame(session);
     try recvUnderLimit(session, frame, false);
     return driveCommitted(session);
 }
@@ -50,6 +51,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
     const peer = session.served.port.peer;
     // A codec without a frame shape is the Peer's refusal to project.
     const shape = engine.frameShape(peer.inboundCodec()) orelse return peer.recvPacket(packet);
+    defer forgetCallerFrame(session);
     return recvUnderLimit(session, .{ .bytes = packet, .shape = shape }, false);
 }
 
@@ -57,12 +59,12 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 /// refuses new work the frame is sorted where it lies, before any copy:
 ///
 /// - A frame that gives memory back is applied, and applying it may allocate
-///   above the hard limit. Its front says so (`engine.headGivesRoomBack`).
+///   above the hard limit.
 /// - The answer to one of this Host's own calls is applied as started work,
 ///   up to the hard limit.
 /// - Any other frame is held: `error.OutOfMemory` with nothing recorded, the
 ///   refusal a caller already retries. The session remembers the verdict
-///   for a frame its own tail keeps (`frontStaysHeld`).
+///   while the Host keeps bytes of the frame (`frontStaysHeld`).
 ///
 /// `started` says the Host began keeping this frame's bytes while it refused
 /// nothing (`HostSession.room`). Such a frame is started work, read up to
@@ -75,10 +77,7 @@ fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: b
     const peer = session.served.port.peer;
     session.room.front_held = false;
     const memory = host_memory.refusing(session.host) orelse return peer.recvBorrowed(frame);
-    const head = frame.bytes[0..@min(frame.bytes.len, engine.head_bytes)];
-    const gives_room_back = engine.headGivesRoomBack(peer.inboundCodec(), head) orelse false;
-    const class: engine.InboundClass = if (gives_room_back) .gives_room_back else peer.classifyInbound(frame);
-    switch (class) {
+    switch (peer.classifyInbound(frame)) {
         .request => {
             if (started) return peer.recvBorrowed(frame);
             session.room.front_held = true;
@@ -93,13 +92,24 @@ fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: b
     }
 }
 
-/// Whether the whole frame at the front of the tail was held as new work and
-/// the limit still refuses, so offering it again changes nothing. A feed that
-/// brings bytes behind such a frame is refused before any of them is copied.
+/// Whether the next frame of the stream was held as new work and the limit
+/// still refuses, so offering it again changes nothing. A feed is then
+/// refused before the frame is read again and before any byte is copied.
 /// A closed session's frames are refused by the ordinary path.
 fn frontStaysHeld(session: *const HostSession) bool {
     return session.room.front_held and host_memory.refusing(session.host) != null and
         !session.served.port.peer.sessionIsClosed();
+}
+
+/// Forget the verdict on a held frame the Host kept no bytes of. A refusal
+/// that kept nothing recorded nothing, so the caller may feed anything next.
+pub fn forgetCallerFrame(session: *HostSession) void {
+    if (!session.feed_tail.isActive()) session.room.front_held = false;
+}
+
+/// Whether `bytes` are the front of one frame that is not whole yet.
+fn isCutFrame(session: *const HostSession, bytes: []const u8) bool {
+    return bytes.len != 0 and foundation.stream_framing.parsePrefix(bytes, session.served.port.peer.limits().max_frame_bytes) == .incomplete;
 }
 
 /// The stretch of freeing work that keeping these bytes is, when the limit
@@ -153,6 +163,7 @@ fn driveCommitted(session: *HostSession) !void {
 /// the caller's bytes, the sealed arm each opened record's plaintext.
 pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool) !void {
     const tail = &session.feed_tail;
+    if (frontStaysHeld(session)) return error.OutOfMemory;
     if (!tail.isActive()) return feedBorrowed(gpa, session, bytes, was_open, false);
     const peer = session.served.port.peer;
     const mark = tail.len;
@@ -174,9 +185,6 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             return feedBorrowed(gpa, session, bytes[frame.used..], was_open, true);
         },
         .parse => |used| {
-            // The frame at the front is still held, so nothing behind it can
-            // move and none of it is copied.
-            if (frontStaysHeld(session)) return error.OutOfMemory;
             errdefer tail.truncate(mark);
             // Only a complete, paused frame can own more input. Refuse a
             // bad prefix before copying any bytes behind it into the tail.
@@ -184,8 +192,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             try tail.absorbBytes(gpa, bytes[used..]);
             const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false);
             tail.consume(gpa, parsed.consumed, steady_feed_tail_bytes);
-            // What stays arrived behind a pause, at whatever level.
-            session.room.front_started = false;
+            session.room.front_started = isCutFrame(session, tail.bytes()) and host_memory.refusing(session.host) == null;
             if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
         },
     }
@@ -199,14 +206,17 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
 fn feedBorrowed(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool, committed: bool) !void {
     const parsed = try parseOuterStreamPrefix(session, bytes, was_open, committed);
     if (parsed.consumed < bytes.len) {
-        // A suffix held behind a whole frame is no frame being gathered.
-        const freeing: foundation.pressure.Allocator.Freeing = if (parsed.needs_resume) .none else gatheringRelease(session, &.{bytes[parsed.consumed..]});
+        const suffix = bytes[parsed.consumed..];
+        // A suffix held behind a pause may begin with whole frames, and
+        // then it is no frame being gathered.
+        const cut = isCutFrame(session, suffix);
+        const freeing: foundation.pressure.Allocator.Freeing = if (cut) gatheringRelease(session, &.{suffix}) else .none;
         defer freeing.end();
-        session.feed_tail.absorbBytes(gpa, bytes[parsed.consumed..]) catch |err| {
+        session.feed_tail.absorbBytes(gpa, suffix) catch |err| {
             if (!committed and parsed.consumed == 0) return err;
             return error.StreamTailOutOfMemory;
         };
-        session.room.front_started = !parsed.needs_resume and host_memory.refusing(session.host) == null;
+        session.room.front_started = cut and host_memory.refusing(session.host) == null;
         if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
     }
 }

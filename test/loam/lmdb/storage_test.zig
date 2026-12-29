@@ -164,6 +164,16 @@ test "a commit that rewrites many pages of a full LMDB map leaves room for the n
     try std.testing.expect(large >= 8);
     try filled.fillWith(&store, &db, false, Filled.payload, 1);
     try filled.fillWith(&store, &db, true, Filled.payload, 1);
+    // A store filled to its removal limit is still under it at the next
+    // measure, so its limits stay where they were set.
+    {
+        var write = try db.beginWrite();
+        defer write.abort();
+        const account = db.sizeAccount();
+        account.observe(try write.usedBytes());
+        try std.testing.expectEqual(account.limits.limit, account.limiter.marks.capacity);
+        try std.testing.expectEqual(account.limits.removal, account.limiter.marks.remove_limit);
+    }
     // Replacing eight large records holds the record bytes level, so the
     // batch shrinks by kind, yet it writes forty pages and frees as many.
     // Those freed pages cannot serve the next transaction. The batch is

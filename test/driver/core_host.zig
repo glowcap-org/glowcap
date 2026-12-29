@@ -90,6 +90,7 @@ test {
     _ = @import("core_host/admission_test.zig");
     _ = @import("core_host/session_cap_test.zig");
     _ = @import("core_host/memory_limit_test.zig");
+    _ = @import("core_host/memory_limit_sealed_test.zig");
     _ = @import("core_host/range_test.zig");
     _ = @import("core_host/identity_test.zig");
     _ = @import("core_host/identity/provenance_test.zig");

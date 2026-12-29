@@ -124,25 +124,6 @@ pub const Limiter = struct {
         return .{ .marks = marks };
     }
 
-    /// A limiter for an owner that already keeps `kept` bytes, as a store does
-    /// when it opens. The count includes bytes promised to later removals.
-    /// Bytes past the hard limit are accepted, because work that frees room
-    /// must be able to go on. What a collection had borrowed is not kept:
-    /// the owner asks for it again when the collection goes on.
-    ///
-    /// Bytes past the hard limit that are not garbage take the room removals
-    /// need. An owner that keeps more than `hard` opens with `remove_limit`
-    /// no lower than what it keeps and its largest single removal, and
-    /// lowers it as room is freed. The room above must still hold what a
-    /// collection borrows at once. When the three do not fit under
-    /// `capacity`, the owner has no room to free in and needs a larger
-    /// limit before it opens.
-    pub fn initHolding(marks: Marks, kept: u64) error{KeptAboveRemoveLimit}!Limiter {
-        std.debug.assert(marks.ordered());
-        if (kept > marks.remove_limit) return error.KeptAboveRemoveLimit;
-        return .{ .marks = marks, .kept = kept, .refusing = kept >= marks.soft };
-    }
-
     pub fn total(self: Limiter) u64 {
         return self.kept + self.spare + self.collecting;
     }
@@ -176,11 +157,21 @@ pub const Limiter = struct {
     }
 
     /// Take `marks` and count `kept` bytes as the owner measured them, when
-    /// that is not what was counted, as a store finds when it opens. Bytes
-    /// past the hard limit are accepted as `initHolding` accepts them. What a
-    /// collection borrowed and what the owner reported stay as they were.
-    /// The errors of `initHolding` and `setMarks` refuse with nothing
-    /// changed.
+    /// that is not what was counted, as a store finds when it opens. The
+    /// count includes bytes promised to later removals. What a collection
+    /// borrowed and what the owner reported stay as they were. Kept and
+    /// spare bytes past the `remove_limit` of `marks` refuse
+    /// `error.KeptAboveRemoveLimit`, and the errors of `setMarks` refuse
+    /// too, with nothing changed.
+    ///
+    /// Bytes past the hard limit are accepted, because work that frees room
+    /// must be able to go on. Those that are not garbage take the room
+    /// removals need. An owner that keeps more than `hard` passes a
+    /// `remove_limit` no lower than what it keeps and its largest single
+    /// removal, and lowers it as room is freed. The room above must still
+    /// hold what a collection borrows at once. When the three do not fit
+    /// under `capacity`, the owner has no room to free in and needs a
+    /// larger limit.
     pub fn recount(self: *Limiter, marks: Marks, kept: u64) error{ KeptAboveRemoveLimit, MarksBelowUse }!void {
         std.debug.assert(marks.ordered());
         if (kept + self.spare > marks.remove_limit) return error.KeptAboveRemoveLimit;
@@ -312,7 +303,7 @@ pub const Limiter = struct {
     /// refused and change nothing. To lower a limit below the bytes in use,
     /// lower the soft and hard limits first, free room, then lower the rest.
     /// A `hard` lowered below kept bytes that are not garbage leaves
-    /// removals only the room above those bytes, as `initHolding` says.
+    /// removals only the room above those bytes, as `recount` says.
     ///
     /// The latch follows the new marks by its ordinary rule: refusing starts
     /// at the new soft limit, ends at the new resume point, or below the

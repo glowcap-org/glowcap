@@ -54,14 +54,16 @@ pub const Limits = struct {
     }
 };
 
-/// What a batch does to the size of the store. `Batch.kind` decides it.
+/// What a batch does to the size of the store. `Batch.Evaluation.kind`
+/// decides it.
 pub const Kind = enum {
     /// The batch leaves the store more record bytes than it held.
     adds,
     /// The same, and its writer declared it a removal, as a revoke is.
     removes,
-    /// The batch leaves the store no more record bytes than it held: it
-    /// deletes records or replaces them with smaller ones.
+    /// The batch leaves the store no more record bytes than it held and
+    /// takes no new name: it deletes records or replaces them with smaller
+    /// ones.
     shrinks,
     /// The batch is a step of a collection.
     collects,
@@ -98,9 +100,25 @@ pub const Account = struct {
     pub fn observe(self: *Account, measured: u64) void {
         const counted = self.used();
         if (measured <= counted) return self.giveBack(counted - measured);
+        self.hold(measured - self.limiter.collecting);
+    }
+
+    /// Take larger `limits`, as an engine does when its store grows. A store
+    /// that holds more than the new removal limit keeps room above what it
+    /// holds, as `observe` gives it, and comes under the new limits as it
+    /// frees. Limits out of order refuse `error.StorageCapacity` and change
+    /// nothing.
+    pub fn raise(self: *Account, limits: Limits) error{StorageCapacity}!void {
+        _ = try limits.marks();
+        self.limits = limits;
+        self.hold(self.limiter.kept);
+    }
+
+    /// Count `kept` bytes under the limits. More than the removal limit
+    /// moves that limit and the collection's room above what is kept.
+    fn hold(self: *Account, kept: u64) void {
         // The limits were checked when they were set.
         var marks = self.limits.marks() catch unreachable;
-        const kept = measured - self.limiter.collecting;
         if (kept > marks.remove_limit) {
             const collection_room = marks.capacity - marks.remove_limit;
             marks.remove_limit = kept + (marks.remove_limit - marks.hard);

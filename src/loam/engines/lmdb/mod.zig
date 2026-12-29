@@ -207,8 +207,8 @@ pub const Lmdb = struct {
         if (map_bytes <= stat.map_bytes or map_bytes > std.math.maxInt(std.c.off_t) or map_bytes % stat.page_bytes != 0) return error.InvalidLimits;
         try check(c.mdb_env_set_mapsize(self.env, map_bytes));
         self.capacity_limit_bytes = map_bytes;
-        // tolerant: limits the store already exceeds stay as they were, and its larger map still takes what they allow.
-        self.size.setLimits(sizeLimits(map_bytes, stat.page_bytes)) catch {};
+        // The limits of a larger map are in order, as the opened map's were.
+        self.size.raise(sizeLimits(map_bytes, stat.page_bytes)) catch unreachable;
     }
 
     fn statistics(self: *Lmdb) !Statistics {

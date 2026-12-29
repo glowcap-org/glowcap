@@ -20,6 +20,7 @@ const Purpose = pressure.Purpose;
 const expectEqual = std.testing.expectEqual;
 
 const top = std.math.maxInt(u64);
+const holding = @import("holding.zig").holding;
 const values = [_]u64{ 0, 1, 2, top - 2, top - 1, top };
 const purposes = [_]Purpose{ .new, .grow, .remove };
 
@@ -256,7 +257,7 @@ test "the limiter agrees with a wider model at both ends of the range" {
     var collecting_near_top = false;
     for (all_marks) |marks| {
         for (values) |opened| {
-            const start = Limiter.initHolding(marks, opened) catch |err| {
+            const start = holding(marks, opened) catch |err| {
                 try expectEqual(error.KeptAboveRemoveLimit, err);
                 try std.testing.expect(opened > marks.remove_limit);
                 continue;
