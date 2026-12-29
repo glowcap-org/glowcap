@@ -134,7 +134,16 @@ the limit small enough to reach.
    is refused, so a person is told the store is full while it holds
    records nothing reaches. Starting at the soft limit gives that room
    back before any write is refused.
-6. **Windows for what step 3 finds.** Rooms history, session inboxes and
+6. **A refused write says why and what frees room.** The store returns
+   one error for a write refused for room, for limits given out of order
+   and for a removal that does not fit. The C interface reports it with
+   the code it uses for failed storage, so a caller cannot tell a full
+   store from a broken one. The store knows more than it says: which kind
+   of write was refused, and whether a collection is still running or has
+   nothing left to free. The step gives a refusal for room its own code
+   in C and each binding, and makes it say whether to wait for the
+   collection or to delete.
+7. **Windows for what step 3 finds.** Rooms history, session inboxes and
    direct-message lines already keep a fixed number of entries. A kind of
    record that step 3 shows growing without end declares how much it
    keeps, and the oldest beyond that is removed first past the soft
