@@ -88,6 +88,9 @@ This plan gives glowcap two guarantees.
     be refused for room that any smaller commit makes usable.
   - A large value needs adjacent free pages in LMDB, and SQLite's
     write-ahead log grows outside the count.
+  - An LMDB commit needs a few whole free pages. On a map of few pages,
+    such as 1 MiB where a page is 16 KiB, the room above the hard limit is
+    smaller than that, so declared removals stop at the hard limit.
   - A collection writes a mark for each record it keeps. It uses the room
     free below the soft limit and then its own sixteenth, so only a store
     past its soft limit that holds very many small records can lack the

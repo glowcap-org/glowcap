@@ -62,8 +62,8 @@ test "loam LMDB map exhaustion aborts the entire write and remains readable" {
 }
 
 const Filled = struct {
-    ids: [1024]core.ObjectId = undefined,
-    revisions: [1024]u64 = undefined,
+    ids: [4096]core.ObjectId = undefined,
+    revisions: [4096]u64 = undefined,
     count: usize = 0,
     next: usize = 0,
 
@@ -123,7 +123,11 @@ const Filled = struct {
 test "a full LMDB map still deletes every record, across a reopen, and then takes adds" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
-    var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });
+    // The room above the hard limit is a share of the map, and a commit
+    // needs a few whole pages of it. The same count of pages on every
+    // platform keeps that room larger than a commit.
+    const map_bytes = 256 * std.heap.pageSize();
+    var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = map_bytes });
     var filled: Filled = .{};
     {
         var store = try core.Store.init(std.testing.allocator, db.metadata, &Filled.schemas, Filled.limits());
@@ -138,7 +142,7 @@ test "a full LMDB map still deletes every record, across a reopen, and then take
         try filled.delete(&store, &db, filled.count / 2);
     }
     try db.close();
-    db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .open }, .map_bytes = 1024 * 1024 });
+    db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .open }, .map_bytes = map_bytes });
     defer db.close() catch unreachable;
     var store = try core.Store.init(std.testing.allocator, db.metadata, &Filled.schemas, Filled.limits());
     defer store.deinit() catch unreachable;
