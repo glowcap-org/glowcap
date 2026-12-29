@@ -3,6 +3,7 @@
 import { type ComponentProps, useMemo, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
+import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { Surface } from "../../web/ui/async_action.ts";
 import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
@@ -13,7 +14,7 @@ import { CommitmentPrompt, CommitmentProvider, useChangeGroup, useCommitments } 
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
-import type { DirView } from "../../web/ui/directory.ts";
+import type { DirId, DirView } from "../../web/ui/directory.ts";
 import {
 	operatorLinkRemove,
 	operatorLinkRemoveEffect,
@@ -41,6 +42,8 @@ import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";
 import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
+import { ensureRoom } from "../../web/ui/store/convs.ts";
+import { patchDir } from "../../web/ui/store/dirs.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import deploymentReview from "../operator/deployment.json" with { type: "json" };
@@ -169,6 +172,18 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 			/>
 		</RoomsBrowserProvider>
 	);
+}
+
+/** The peering pane beside a room whose link it can publish. */
+function Peering({ projection, dir }: { projection: PageProjection; dir: DirId }) {
+	useState(() => {
+		patchDir(projection, dir, { session: "connected" });
+		ensureRoom(projection, dir, "library", {
+			policy: OPEN_ROOM_POLICY,
+			link: "ocapn://rooms.example/s/bGlicmFyeQ",
+		});
+	});
+	return <PeeringPane state={{ publications: [] }} />;
 }
 
 const noop = () => {};
@@ -446,12 +461,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 				onAct={() => ask().then(() => "", (error: Error) => error.message)}
 			/>
 		),
-		peering: () => (
-			<PeeringPane
-				state={{ publications: [] }}
-				sources={[{ key: "plans", room: "plans", directory: "elsewhere" }]}
-			/>
-		),
+		peering: () => <Peering projection={projection} dir={direct.dir} />,
 		accessRow: () => <SessionAccessModal open onClose={nothing} />,
 		accessCard: () => <SessionGrantEditModal control={revoked} open onClose={nothing} />,
 		accessName: () => <NamedAccess />,

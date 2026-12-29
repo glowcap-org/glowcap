@@ -45,7 +45,7 @@ Releases before 0.1.10 are in the
 - A Rooms bot can [read a file on an earlier message](docs/rooms/bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message) when a later request needs it. The message can be a recent request the bot took or a recent message that did not address it. Before, it could read only the files of the messages a turn answered.
 - A Rooms bot shows a Claude Code subagent as one step of the turn, named by the subagent's title, whose card holds the task, the subagent's own steps, and its answer. Before, the task and the answer showed as two `raw` steps and the subagent's work did not show. A Pi subagent's card holds its task and its answer, or the error it failed with.
 
-- On the Rooms Operator page you can tick rows and act on all of them at once. The room, link, membership and retained reference lists narrow from their headings, to the private rooms or the empty ones for instance, and **Select all** ticks what is left. The directory does the narrowing, so it covers rows past the first page. A room that was empty when Rooms asked is kept if someone joins before it goes. Each room row says how many members are in it.
+- On the Rooms Operator page you can tick rows and act on all of them at once. The room, link, membership and retained reference lists narrow from their headings, to the private rooms or the empty ones for instance, and **Select all** ticks what is left. The directory does the narrowing, so it covers rows past the first page. A room that was empty when Rooms asked is kept if someone joins before it goes, whether you ticked it or removed it alone. Each room row says how many members are in it.
 
 ### Changed
 
@@ -193,7 +193,11 @@ Releases before 0.1.10 are in the
 - A direct message in the Rooms sidebar whose connection ended shows a refresh arrow while you can reconnect to the same person. It says **closed** only once that person has left for good. The dot beside their picture shows only while the conversation is connected.
 - Reconnecting a direct message in Rooms carries on when you open another conversation, and leaves you where you went. Before, going elsewhere closed it again. **Stop** in the sidebar still ends it.
 - A Rooms sidebar row, message or attached file no longer keeps its buttons showing after you press it and move the pointer away.
+- The Rooms join card offers **Connect** and turns orange for every directory you are not connected to, your home directory included. The directory of the Rooms server you are using needs no Connect step while the page is connected to that server. Before, a home directory that no longer answered looked ready, and joining a room there waited 30 seconds and then said the registration didn’t finish.
+- Connecting again to a directory Rooms already holds says why it failed as soon as the attempt fails, and keeps the nickname you use there.
+- When your home directory isn’t connected, the Rooms join card offers this server’s directory in its place. The card stops filling in the address of a directory you left.
 - Settings and Help tabs in Rooms switch as soon as you press them and show that they are loading. **Unfinished changes** and **Restore room access** appear only when Rooms needs something from you, or is taking a while.
+- The arrow of the **Member type** box in Rooms has the same space around it as in every other box.
 - Links and settings in Rooms cards keep their place while they load. A link or a server directory that could not be read says so and offers **Try again**.
 - A full Rooms session inbox records the count of the events it dropped in the same write that removes them. Before, a write that failed between the two lost the events without a `dropped` row.
 - A Rooms session keeps sending direct messages. It refused every send once it held about 250 lines it had sent, until it closed those conversations. It now forgets the oldest line it sent, which it can no longer edit or withdraw.
@@ -228,6 +232,7 @@ Releases before 0.1.10 are in the
 - A bulk act on the Rooms Operator page says how many rows it applies to, names a reference kind by its label, and keeps keyboard focus on **Stop** while it runs.
 - Loading more rows on the Rooms Operator page during a reread keeps that page.
 - A refusal that arrives after a search took its row off the Rooms Operator page is shown as a notice.
+- Revoking a manager or moderator link on the Rooms Operator page acts on the link the page shows. One issued since then stays, and the page shows it.
 - A part of the Rooms page whose download failed loads when you choose **Try again**. Its card says the download failed in plain words, and the operations links in the top bar and every other part missing that download come back with it.
 - On the Rooms Operator page, a kind of retained reference and a search wait for each other, so neither takes the other off the page. The IRC page marks the connection the gateway says it opened, named as it was first opened. A bridge form keeps each cleared secret's notice until that field is typed in again.
 - A signaling exchange the Rooms Operator page lists among its references shows when it is offered and leaves when it ends. Before, the page learned of either only at its next other change. A thread's publications and an away word in a bridged IRC room no longer make the page read its lists again.

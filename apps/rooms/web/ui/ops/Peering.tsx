@@ -12,6 +12,7 @@
 // drawing an empty picker.
 
 import { useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
 	opsPeeringAsLabel,
 	opsPeeringRoomLabel,
@@ -37,6 +38,8 @@ import {
 	publishRefused,
 } from "../../../lib/text/peering.ts";
 import { useRoomsSession } from "../controller/session.ts";
+import { useRoomsState } from "../hooks.ts";
+import { peeringSourcesOf } from "./peering_sources.ts";
 import { fieldRequired, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../late_refusal.ts";
 import { useFormSave } from "../form_save.ts";
@@ -53,14 +56,14 @@ import { Section } from "./Section.tsx";
 import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
 
-export function PeeringPane(
-	{ state, sources }: {
-		state: PeeringState | null;
-		/** Held durable room entrances on another connected directory, derived
-		 * from the same custody projection the publish command selects. */
-		sources: readonly PeeringSource[];
-	},
-) {
+export function PeeringPane({ state }: { state: PeeringState | null }) {
+	const held = useRoomsState(useShallow((page) => ({
+		convs: page.convs,
+		target: page.opsDirs.peering ?? null,
+		home: page.homeDirectory,
+		dirs: page.dirs,
+	})));
+	const sources = peeringSourcesOf(held.convs, held.target, held.home, held.dirs);
 	const session = useRoomsSession();
 	const [picked, setPicked] = useState("");
 	/** The published name, once the reader has touched it. An untouched field
@@ -126,27 +129,25 @@ export function PeeringPane(
 					>
 						<Field id="peeringSource" label={opsPeeringRoomLabel}>
 							{(wiring) => (
-								<span className="select-wrap">
-									<Select
-										id={wiring.id}
-										name="source"
-										value={source?.key ?? ""}
-										disabled={publish.busy}
-										onChange={(event) => {
-											setPicked(event.target.value);
-											setNamed(null);
-											setPublished("");
-											publish.clear();
-										}}
-									>
-										{source === null && <option value="" disabled>{peeringPickRoom}</option>}
-										{sources.map((row) => (
-											<option key={row.key} value={row.key}>
-												{peeringSourceOption(row.room, row.directory)}
-											</option>
-										))}
-									</Select>
-								</span>
+								<Select
+									id={wiring.id}
+									name="source"
+									value={source?.key ?? ""}
+									disabled={publish.busy}
+									onChange={(event) => {
+										setPicked(event.target.value);
+										setNamed(null);
+										setPublished("");
+										publish.clear();
+									}}
+								>
+									{source === null && <option value="" disabled>{peeringPickRoom}</option>}
+									{sources.map((row) => (
+										<option key={row.key} value={row.key}>
+											{peeringSourceOption(row.room, row.directory)}
+										</option>
+									))}
+								</Select>
 							)}
 						</Field>
 						<Field

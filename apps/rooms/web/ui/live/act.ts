@@ -5,18 +5,18 @@
 // the object's own control calls that instead (`control.tsx`).
 import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/live.ts";
 import { createContext, useContext, useEffect, useRef } from "react";
-import { distinctNames } from "../../../lib/limits.ts";
+import { distinctNames } from "../../../lib/live/thread.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
 import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
 import { SurfaceShown, useAsyncAction } from "../async_action.ts";
 import { RoomsSessionContext } from "../controller/session.ts";
-import { useConversationPosting } from "../hooks.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useThreadWord } from "./session_thread.ts";
 import type { ControlPress } from "./control.tsx";
 import { type LivePlace, useLivePlace } from "./place.ts";
+import { useConversationPosting } from "./posting.ts";
 
 /** Inline cards hold an action's follow while they are near the viewport. */
 export const ActAvailable = createContext(true);
