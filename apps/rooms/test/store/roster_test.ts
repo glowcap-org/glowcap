@@ -68,7 +68,7 @@ Deno.test("late activity cannot restore a forgotten conversation's roster", () =
 });
 
 Deno.test("a subject replaces its link exactly, and taking it down clears both", () => {
-	projection.reset();
+	const projection = new store.PageProjection();
 	const room = store.ensureRoom(projection, dirId("test-dir"), "subject-link", { persistId: "subject-link" });
 	const subjectOf = () => {
 		const conv = store.getConv(projection, room.key);

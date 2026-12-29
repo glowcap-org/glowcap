@@ -255,10 +255,10 @@ export function createManagedController(
 		});
 	// A verb whose control says its own refusal settles to it, or to nothing
 	// when the work landed or the page asked for a server instead.
-	const answered = (work: Promise<unknown>, resume: Resume = null): Promise<string> =>
+	const answered = (work: Promise<unknown>): Promise<string> =>
 		work.then(() => "", (error: unknown) => {
 			if (gaveUp(error)) return "";
-			return explained(error, resume) ?? "";
+			return explained(error, null) ?? "";
 		});
 	// A direct message needs this browser to have an address of its own.
 	// Browser to browser, it has one with or without a Rooms server. Through

@@ -54,8 +54,7 @@
 	width: min(var(--card-rows), 100%);
 }
 .kitchen-swatch,
-.kitchen-icon,
-.kitchen-person {
+.kitchen-icon {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--gap-tight);
@@ -74,6 +73,8 @@
 	line-height: 1.2;
 }
 .kitchen-person {
+	display: inline-flex;
+	align-items: center;
 	gap: var(--gap-row);
 	color: var(--ink);
 	font-size: var(--type-ui);

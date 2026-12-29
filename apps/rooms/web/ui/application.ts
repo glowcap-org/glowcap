@@ -74,15 +74,11 @@ export function directReach(intent: WorkspaceIntent, directory: string, registra
 interface RoomsAddress {
 	readonly authority: string;
 	readonly address: string;
-	readonly transport: string;
-	readonly designator: string;
 }
 
 const RoomsAddressSchema: z.ZodMiniType<RoomsAddress> = z.object({
 	authority: z.string(),
 	address: z.string(),
-	transport: z.string(),
-	designator: z.string(),
 });
 
 export function inspectDirectory(value: string): RoomsAddress | null {

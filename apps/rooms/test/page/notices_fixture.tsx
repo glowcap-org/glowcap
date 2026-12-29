@@ -251,7 +251,7 @@ function Acts() {
 	return (
 		<>
 			<button type="button" id="access" onClick={access.createLink}>Access</button>
-			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} />
+			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} disabled={false} />
 			<RoomArchiveHistory conv={room} you="ada" />
 			<div id="direct">
 				<DmArchiveHistory conv={direct} shares={[]} />

@@ -401,7 +401,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			...args,
 		]);
 	}
-	async function operation(cap: OperationsCapability, action: string, args: string[] = []): Promise<unknown> {
+	async function operation(cap: OperationsCapability, action: string, args: string[]): Promise<unknown> {
 		const result = await sendOperation(cap, action, args);
 		await refreshAfter(cap);
 		return result;

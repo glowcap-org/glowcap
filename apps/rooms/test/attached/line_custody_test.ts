@@ -13,7 +13,6 @@ const { assertEquals } = await import("../assert.ts");
 const { dirId } = await import("../../web/ui/directory.ts");
 
 function resetRoom(page: InstanceType<typeof RoomsPage>, name: string) {
-	page.projection.reset();
 	const directory = dirId("directory");
 	store.openDir(page.projection, directory, "127.0.0.1:1");
 	return store.ensureRoom(page.projection, directory, name, { persistId: name });

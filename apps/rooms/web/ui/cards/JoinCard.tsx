@@ -162,7 +162,7 @@ export const JoinCard = memo(function JoinCard(
 		requested: string,
 		at: string,
 		target: ReturnType<typeof joinNickTarget>,
-		refusal: JoinError = null,
+		refusal: JoinError,
 	) => {
 		const offered = suggestedJoinNick(at, dirs, directoryContext, session.directoryId);
 		const refusedSuggestion = refusal?.field === "nick" && refusal.suggestion !== undefined &&

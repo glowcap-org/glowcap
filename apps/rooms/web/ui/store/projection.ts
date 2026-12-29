@@ -486,15 +486,6 @@ export class PageProjection {
 		return this.api.subscribe(listener);
 	}
 
-	/** Empty presentation and presentation counters. The line-drop hook stays:
-	 * it is wiring, not a snapshot field. */
-	reset(): void {
-		this.#nextItemId = 0;
-		this.#nextToastId = 1;
-		this.#introductions = 0;
-		this.api.setState(initialState(), true);
-	}
-
 	/** Report whether the tab is being looked at.
 	 *
 	 * The count rises on the change to visible, not on every report, so telling

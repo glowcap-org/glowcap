@@ -172,7 +172,7 @@ export function travel(log: Element, stood: LogStanding): void {
 
 /** The moves that take the rows of `log` from where they stood to where it
  * now puts them: how far the farthest goes, and `run`, which starts them all. */
-export type Planned = { far: number; run: (timing: Timing) => void };
+type Planned = { far: number; run: (timing: Timing) => void };
 
 /** Read the moves of `log`'s rows before any of them starts. Every part of
  * one answer to a change keeps one pace, so a caller that moves more than

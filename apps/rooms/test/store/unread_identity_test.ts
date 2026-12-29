@@ -6,11 +6,11 @@ import "../support/browser_application.ts";
 import { assertEquals } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const projection = new store.PageProjection();
+let projection = new store.PageProjection();
 const { dirId } = await import("../../web/ui/directory.ts");
 
 function setup() {
-	projection.reset();
+	projection = new store.PageProjection();
 	const read = store.ensureRoom(projection, dirId("test-dir"), "read-room", { persistId: "read-room" });
 	const away = store.ensureRoom(projection, dirId("test-dir"), "away-room", { persistId: "away-room" });
 	projection.set({ activeKey: read.key, visible: true });

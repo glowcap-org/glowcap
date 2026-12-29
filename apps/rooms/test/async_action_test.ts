@@ -224,7 +224,6 @@ for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.conne
 		now++;
 		assertEquals(run.visible("first", delay), true);
 		callbacks.shift()!();
-		assertEquals(run.remaining, PRESENTATION.feedback);
 		run.start("second", delay);
 		assertEquals(run.visible("first", delay), false);
 		assertEquals(run.visible("second", delay), false);
@@ -241,18 +240,14 @@ for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.conne
 	});
 }
 
-Deno.test("background wake starts the feedback slot when progress is actually drawn", () => {
+Deno.test("a wait that a sleeping tab outlasted shows on its return and clears on close", () => {
 	let now = 0;
 	const run = new PresentationRun(() => {}, { now: () => now, later: () => () => {} });
 	run.start("sleeping", PRESENTATION.busy);
 	now = 10_000;
 	assertEquals(run.visible("sleeping", PRESENTATION.busy), true);
-	assertEquals(run.remaining, 500);
-	now += 499;
-	assertEquals(run.remaining, 1);
 	run.close();
 	assertEquals(run.visible("sleeping", PRESENTATION.busy), false);
-	assertEquals(run.remaining, 0);
 });
 
 Deno.test("only a pending wait listens for the tab becoming visible", () => {

@@ -6,12 +6,11 @@ import "../support/browser_application.ts";
 import { assert } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const projection = new store.PageProjection();
 const { dirId } = await import("../../web/ui/directory.ts");
 const { assertEquals } = await import("../assert.ts");
 
 Deno.test("a typing flag does not replace the conversation", () => {
-	projection.reset();
+	const projection = new store.PageProjection();
 	const room = store.ensureRoom(projection, dirId("test-dir"), "typing-identity", { persistId: "typing-identity" });
 	const before = store.getConv(projection, room.key);
 	store.setTyper(projection, room.key, "bob", true);
@@ -25,7 +24,7 @@ Deno.test("a typing flag does not replace the conversation", () => {
 });
 
 Deno.test("forgetting a conversation forgets who was composing in it", () => {
-	projection.reset();
+	const projection = new store.PageProjection();
 	const room = store.ensureRoom(projection, dirId("test-dir"), "typing-forget", { persistId: "typing-forget" });
 	store.setTyper(projection, room.key, "bob", true);
 	store.forgetConv(projection, room.key);
@@ -118,7 +117,7 @@ Deno.test("a draft that changes with no keystroke is not typing", async () => {
 
 Deno.test("a composer speaks only for a draft that a line can follow", async () => {
 	const { composerSpeaks } = await import("../../web/ui/typing.ts");
-	projection.reset();
+	const projection = new store.PageProjection();
 	const room = store.ensureRoom(projection, dirId("test-dir"), "typing-speaks", { persistId: "typing-speaks" });
 	const writing: Parameters<typeof composerSpeaks>[1] = {
 		enabled: true,

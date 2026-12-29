@@ -342,7 +342,7 @@ Deno.test("a direct line is not opened with yourself", () => {
 });
 
 Deno.test("error detail stacks without discarding the modal that opened it", () => {
-	projection.reset();
+	const projection = new store.PageProjection();
 	const directory = dirId("stacked-directory");
 	store.openDir(projection, directory, "stacked-directory-route");
 	store.showAboutDir(projection, directory);
@@ -351,7 +351,6 @@ Deno.test("error detail stacks without discarding the modal that opened it", () 
 	assert(projection.get().errorDetail?.text === "the complete refusal", "the error detail did not open");
 	store.closeErrorDetail(projection);
 	assert(projection.get().aboutDir === directory, "closing error detail did not return to its underlying card");
-	projection.reset();
 });
 
 Deno.test("a direct row relays the rooms' word on who is away", () => {

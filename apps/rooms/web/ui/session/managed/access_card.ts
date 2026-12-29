@@ -17,7 +17,7 @@ import type { PressRefusal } from "./press_answer.ts";
 import { type PendingIssue, shareStep } from "./share_state.ts";
 
 /** What the card says beside the setting an edit changes. */
-export interface EditAnswer {
+interface EditAnswer {
 	readonly kind: EditIntent["kind"];
 	/** Whether the edit still waits, so its way on shows beside it. */
 	readonly open: boolean;

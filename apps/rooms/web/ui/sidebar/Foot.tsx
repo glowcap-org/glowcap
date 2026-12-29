@@ -106,7 +106,7 @@ export function Foot(
 		: [];
 	// The state row is the one live region the foot carries, in both arms, so a
 	// phase change or a standing change is announced without a second voice.
-	const stateRow = (className?: string) => (
+	const stateRow = (className: string) => (
 		<span id="status" role="status" aria-live="polite" className={className} title={foot.said}>
 			{foot.said}
 		</span>

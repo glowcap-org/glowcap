@@ -422,9 +422,8 @@ Presentation follows `presentation.ts`:
 | Dimming a control another act disabled | <!-- value presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value --> |
 | Supported Stop action                                                                    | Immediate, in reserved space |
 
-A feedback slot may hand off to a confirmed result for the rest of its <!-- value presentation.ts RESULT_MINIMUM_MS milliseconds -->0.5 seconds<!-- /value --> minimum. A surface with no real
-result to show clears its progress at once. Neither the minimum nor a delayed spinner extends the effect, keeps a
-settled control disabled, or postpones a failure.
+Progress clears as soon as its work ends. A delayed spinner never extends the effect, keeps a settled control
+disabled, or postpones a failure.
 
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such

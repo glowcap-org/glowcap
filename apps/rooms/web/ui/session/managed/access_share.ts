@@ -258,10 +258,10 @@ export class AccessShare {
 	}
 	/** Get the made access's link, once it is saved or removed, and keep it as
 	 * the share's. */
-	async publish(): Promise<string> {
+	async publish(): Promise<void> {
 		this.#owner.checkOpen();
 		const issue = this.#committed();
-		if (issue.link != null) return issue.link;
+		if (issue.link != null) return;
 		const step = shareStep(issue);
 		const access = issue.access;
 		if (step.kind !== "publish" || access == null) throw new LocalRefusal(unfinished(step) ?? "not-sent");
@@ -270,7 +270,6 @@ export class AccessShare {
 		const link = await this.#owner.through(issue.source, () => access.publish());
 		this.#owner.checkOpen();
 		this.#become({ ...this.#unmoved(issue), link });
-		return link;
 	}
 	/** Let go of the share at the person's word, once it has nothing left to
 	 * do: refused while its next step is unfinished. */

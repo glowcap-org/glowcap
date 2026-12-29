@@ -11,8 +11,8 @@ export function pageBase(): URL {
 
 /** The router's basename: the base path without its trailing `/`, and `/` at
  * the root, which is the form react-router expects. */
-export function routerBasename(base: URL = pageBase()): string {
-	const path = base.pathname.replace(/\/$/, "");
+export function routerBasename(): string {
+	const path = pageBase().pathname.replace(/\/$/, "");
 	return path === "" ? "/" : path;
 }
 

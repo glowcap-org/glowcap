@@ -89,7 +89,7 @@ export function managedArchiveReading(
 				sharedHistoryLabel(conversation.id),
 			]);
 		});
-	async function drop(id: string, identity?: string): Promise<void> {
+	async function drop(id: string, identity: string): Promise<void> {
 		const snapshot = await session.candidateBeforeSending();
 		const shares = snapshot.intent.archiveShares;
 		if (shares == null) return;

@@ -326,7 +326,7 @@ function said(id: number, from: string, links: readonly [string, string][]) {
 }
 
 Deno.test("the chip row restores each bot's newest turn from the room or its thread", () => {
-	projection.reset();
+	const projection = new store.PageProjection();
 	const key = "general";
 	const word = "0123456789abcdef0123456789abcdef";
 	const history: Item[] = [

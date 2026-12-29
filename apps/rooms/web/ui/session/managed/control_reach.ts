@@ -70,7 +70,7 @@ export async function describe(handle: RoomsManagedControl): Promise<Description
 }
 
 /** How a call through a control hears of a loss. */
-export interface Through<T> {
+interface Through<T> {
 	/** Reads a loss from a value the call returns, for a call that answers
 	 * with its failure. */
 	readonly lostIn?: (value: T) => unknown;

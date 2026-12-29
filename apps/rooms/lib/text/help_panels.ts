@@ -34,7 +34,7 @@ export const helpAboutLead: LinkedText = [
 	", so a room can be a link, and whoever holds the link is in.",
 ];
 
-export const helpAbout: readonly { title: string; said: string; link?: HelpLink }[] = [
+export const helpAbout: readonly { title: string; said: string }[] = [
 	{
 		title: "Getting in",
 		said:

@@ -513,11 +513,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	 * room can match it by that, and afresh when it holds what it was to send.
 	 * It left the composer, so what is typed there now neither holds it back
 	 * nor goes with it. A wait the composer is under holds the line too, and
-	 * one the line meets holds the composer. Says whether it offers either. */
-	function sendFromLog(row: SessionConv, item: ChatItem): boolean {
+	 * one the line meets holds the composer. */
+	function sendFromLog(row: SessionConv, item: ChatItem): void {
 		const { id, again, unsent } = item;
 		const first = sendsAgain(item) ? again : undefined;
-		if (first == null && (unsent == null || !holdsUnsent(item))) return false;
+		if (first == null && (unsent == null || !holdsUnsent(item))) return;
 		const thread = item.place?.kind === "in" ? item.place.word : undefined;
 		const place = store.draftKey(row.key, thread);
 		const send = async () => {
@@ -535,7 +535,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		} catch (error) {
 			refusals.notice(row, error);
 		}
-		return true;
 	}
 	return {
 		setDraft,
