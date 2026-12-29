@@ -189,10 +189,6 @@
 .boot-insecure h1 {
 	margin: 0 0 10px;
 	font-size: var(--type-display);
-	/* Balanced rather than pretty, the same as every heading on the card
-	   plane: these are short enough that evening the lines out beats pulling
-	   one word down from the last of them. */
-	text-wrap: balance;
 }
 .boot-explain p,
 .boot-lost p,

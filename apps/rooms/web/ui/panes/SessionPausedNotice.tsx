@@ -16,7 +16,7 @@ export function SessionPausedNotice({ card = false }: { card?: boolean }) {
 		return (
 			<div className="join-wrap">
 				<section className="join session-paused-notice" aria-labelledby="sessionAccessReason">
-					<div role="status">
+					<div className="join-body" role="status">
 						<h2 id="sessionAccessReason">{reason}</h2>
 						<TextLine className="lead">{sessionAccessNext[status]}</TextLine>
 					</div>

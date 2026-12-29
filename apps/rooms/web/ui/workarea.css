@@ -185,7 +185,6 @@
 	margin: 0 0 6px;
 	font-size: var(--type-title);
 	color: var(--intro-ink);
-	text-wrap: balance;
 }
 .conv-intro h2:has(.avatar-chip) {
 	gap: var(--avatar-gap);

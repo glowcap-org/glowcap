@@ -255,6 +255,14 @@
 	scrollbar-width: thin;
 	scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
 }
+/* A title that wraps breaks into even lines, set closer than the prose under
+   it, so its lines read as one title. */
+:is(h1, h2, h3, h4) {
+	text-wrap: balance;
+}
+:is(h1, h2) {
+	line-height: 1.25;
+}
 /* Inline code: one chip wherever a sentence names a flag, a verb, or an
    address: the mono a step under the prose, a breath of ink behind it, and
    the corner radius of a small thing. The message bubbles taught this shape.
