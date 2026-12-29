@@ -66,6 +66,34 @@ Other ways this could go, and why not:
   would break interoperation. Not reading from a session slows the sender
   without it.
 
+## The trade an application chooses
+
+Under pressure something has to give. glowcap gives in a fixed order, and
+an application moves the points with a few numbers.
+
+1. New sessions are refused. This is step 3 below.
+2. New calls wait, so they are served late.
+3. After memory patience, the session that holds the most is ended.
+
+The Host never passes its limit and never crashes from it, whatever the
+numbers are.
+
+| Setting | Larger | Smaller |
+| --- | --- | --- |
+| Memory limit | More sessions and more work at once | Pressure starts sooner |
+| Memory patience | Calls wait longer and every session is kept | A session is ended sooner and the others are served sooner |
+| Session floor | A quiet session is still served under pressure | More of the limit is shared by whoever uses it |
+| Store size | More is kept | Collection and refusals start sooner |
+
+An application that would rather be late than lose a session sets a long
+memory patience. One that would rather shed load sets a short one. A call
+that has not started is never answered with an error, because OCapN has no
+error that says a call did not start, and dropping one call breaks the
+order of the calls behind it.
+
+The limit is worth having only if it costs little when there is room and
+holds against a peer that means harm. Steps 1, 10 and 12 measure that.
+
 ## What is built
 
 Both guarantees hold for the parts below. An application cannot yet get
@@ -110,60 +138,76 @@ program in `examples/`. An application's own behavior is never the proof.
 
 Each step is one pull request.
 
-1. **The whole protocol under every limit.** A test runs calls, promises
-   and handoffs under every limit from too small to roomy, as the
-   session-opening test does now. It asserts that the limit is never
-   passed and that no session ends except by memory patience. It comes
-   first because it checks what is built before more is built on it.
+1. **The whole protocol under every limit, against a hostile peer.** A
+   test runs calls, promises and handoffs under every limit from too
+   small to roomy, as the session-opening test does now. A second peer
+   sends whatever it likes. The test asserts that the limit is never
+   passed, that no session ends except by memory patience, and that a
+   quiet peer under its floor is still served. It comes first because it
+   checks what is built before more is built on it.
 2. **Sealed output survives the limit.** Taking a sealed session's output
    allocates after the frame has left its queue, so a refusal there ends
    the session. Sealed sessions are the ordinary path. The take allocates
    first, so it can be tried again.
-3. **One limit covers all the memory glowcap takes.** The Host's count
+3. **New sessions are new work.** Opening a session is not held at the
+   soft limit today, and is refused only when it would pass the hard
+   limit. So a rush of new sessions uses the room kept for work already
+   started. The step refuses a new session from the soft limit, before
+   any call of an open session is made to wait.
+4. **One limit covers all the memory glowcap takes.** The Host's count
    leaves out the runtime's buffers and each store's record cache, so an
    application has to add those up itself to stay within its machine.
-   The step puts them under the same limit.
-4. **The limit can be a share of the machine.** glowcap reads how much
+   The step puts them under the same limit. A session's own limits can
+   each be larger than the Host's whole limit today. Under a Host limit
+   they are held to what the limit allows.
+5. **The limit can be a share of the machine.** glowcap reads how much
    memory the machine or its container allows and turns a share into
    bytes once, when the Host starts. The runtime and each binding offer
    it. The limits inside a Host stay byte counts, because the room
    between them is what one call needs and does not grow with the
    machine.
-5. **glowcap reports where it stands.** An application can read the bytes
+6. **glowcap reports where it stands.** An application can read the bytes
    counted and the limit today, and nothing else. The step adds whether
    the Host is refusing new work, how many sessions have calls held, and
-   how many sessions it has ended for memory. For a store it adds the
-   bytes used, the limits, whether adds are refused and whether a
-   collection is running. These are values to read, and glowcap logs
+   how many sessions it has refused or ended for memory. For a store it
+   adds the bytes used, the limits, whether adds are refused and whether
+   a collection is running. These are values to read, and glowcap logs
    nothing.
-6. **A refused write says why and what frees room.** The store returns
+7. **A refused write says why and what frees room.** The store returns
    one error for a write refused for room, for limits given out of order
    and for a removal that does not fit. The C interface reports it with
    the code it uses for failed storage, so a caller cannot tell a full
    store from a broken one. The step gives a refusal for room its own
    code in C and each binding, and makes it say whether to wait for a
    collection or to delete.
-7. **A store collects on its own.** A store collects today only when its
+8. **A store collects on its own.** A store collects today only when its
    embedder asks, or, once its embedder has told it to collect, after a
-   write is refused. The step makes a
-   store with a size collect from its soft limit, so room comes back
-   before any write is refused and the application asks for nothing.
-8. **A record that keeps a window.** A log that grows without end is the
+   write is refused. The step makes a store with a size collect from its
+   soft limit, so room comes back before any write is refused and the
+   application asks for nothing.
+9. **A record that keeps a window.** A log that grows without end is the
    ordinary way a store fills. The step adds a kind of record that is
    given how many entries it keeps and drops the oldest in the write that
    adds the newest. An application declares the number and writes no
    trimming of its own.
-9. **An example that runs under limits.** A program in `examples/` sets
-   one memory number and one store size and does nothing else about
-   pressure. A guide page explains the two numbers, memory patience and
-   the floor, and what each refusal means.
-10. **A constrained machine.** A container with 64 MB of memory and a
-    512 MB disk runs that example. One peer floods it while a quiet peer
-    makes a small call each second, and a second run fills the disk. The
-    results say how many sessions fit under a limit and how late a held
-    call is served at each memory patience. They are recorded beside the
-    tests.
-11. **Rooms uses it.** Rooms sets the two numbers, moves its history,
+10. **What the limit costs.** A bench runs the same calls on a Host with
+    no limit, with a roomy limit, and held at its soft limit, and the
+    same writes on a store with room and at its soft limit. A roomy limit
+    has to cost nothing a bench can see. The build's performance check
+    holds the result.
+11. **An example that runs under limits.** A program in `examples/` sets
+    one memory number and one store size and does nothing else about
+    pressure. A guide page explains the settings above and what each
+    refusal means.
+12. **How many sessions, at what cost.** The session-scaling bench runs
+    under several limits, and a container with 64 MB of memory and a
+    512 MB disk runs the example while one peer floods it and a quiet
+    peer makes a small call each second. A second run fills the disk.
+    The results give, for each limit, how many sessions fit, how late a
+    held call is served at each memory patience, and how many sessions
+    are refused or ended. The same table says how much memory 500,000
+    sessions need. It is recorded beside the tests.
+13. **Rooms uses it.** Rooms sets the two numbers, moves its history,
     inboxes and direct-message lines onto windowed records, and shows the
     reason a refusal carries. It adds no pressure handling of its own.
     Anything it still has to write is a gap in an earlier step.
