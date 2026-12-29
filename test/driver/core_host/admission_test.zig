@@ -94,8 +94,9 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // header beyond the old cached minimum. Eight bytes count the finishes
     // that began, which orders them against queued operations, and eight count
     // the actions that left the Node's queue. Eight more point at the memory
-    // limit the embedder owns. None of these grows a session.
-    try std.testing.expectEqual(@as(usize, 3000), @sizeOf(Host));
+    // limit the embedder owns, and eight at the session ended to give memory
+    // back until its release. None of these grows a session.
+    try std.testing.expectEqual(@as(usize, 3008), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

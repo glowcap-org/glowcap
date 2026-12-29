@@ -85,6 +85,7 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
         host_pump.condemnExhausted(self, session, err, "stream input could not be retained under memory pressure");
         return;
     }
+    if (err == error.OutOfMemory) host_memory.refusedAgain(session);
     if (HostFailure.classify(err) != .would_block) return err;
     if (err != error.OutboundBackpressure or session.sessionClosed()) host_pump.endSession(self, session, err);
 }

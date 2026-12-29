@@ -73,10 +73,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool) !enum { applied, held } {
     const peer = session.served.port.peer;
     const freeing: foundation.pressure.Allocator.Freeing = if (host_memory.refusing(session.host)) |memory| switch (peer.classifyInbound(frame)) {
-        .request => if (started) .none else {
-            host_memory.refusedAgain(session);
-            return .held;
-        },
+        .request => if (started) .none else return .held,
         .answer => .none,
         .gives_room_back => memory.beginFreeing(),
     } else .none;
@@ -165,10 +162,7 @@ fn driveCommitted(session: *HostSession) !void {
 /// the caller's bytes, the sealed arm each opened record's plaintext.
 pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool) !void {
     const tail = &session.feed_tail;
-    if (frontStaysHeld(session)) {
-        host_memory.refusedAgain(session);
-        return error.OutOfMemory;
-    }
+    if (frontStaysHeld(session)) return error.OutOfMemory;
     if (!tail.isActive()) return feedBorrowed(gpa, session, bytes, was_open, false);
     const peer = session.served.port.peer;
     const mark = tail.len;
@@ -330,6 +324,7 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
         // Pressure on a live session moved no authority: the owned tail
         // remains the retry source.
         if (host_pump.retriesLater(err) and session.canServeInput()) session.flow.feed_resume_pending = true;
+        if (err == error.OutOfMemory) host_memory.refusedAgain(session);
         return err;
     };
 }

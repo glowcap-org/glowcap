@@ -110,8 +110,10 @@ pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
 /// last as long as the Host waits on a stream its partner has ended.
 pub const refusals_before_end: u5 = @divExact(vocab.transport_close_ms, vocab.memory_retry_ms);
 
-/// The limit refused `session`'s next frame, which its caller offers again.
-/// Memory that has not come back in `refusals_before_end` tries is held by
+/// `session`'s input was refused for memory, by the limit's hold or by an
+/// allocation that failed, and is offered again. Every such refusal comes
+/// here, once for each feed or resume, whatever the input was. Memory that
+/// has not come back in `refusals_before_end` tries is held by
 /// state no started work will free: tables a partner keeps full, output a
 /// partner does not read, or the input of a partner that has gone. Waiting
 /// longer would leave every session's new work refused for as long as that
@@ -127,24 +129,32 @@ pub fn refusedAgain(session: *host_mod.HostSession) void {
 /// refused (`refusedAgain`) and the limit still refuses. The measure is taken
 /// here and nowhere else, one pass over each session's tables, so no
 /// allocation pays for it. The session ends as one that ran out of memory:
-/// its partner hears the abort, its embedder reads the cause, and what it
-/// held is what the others wait for. Top-level, at an action drain.
+/// its partner hears a resource-exhausted abort, sent from the room kept for
+/// work that frees memory, and its embedder reads the cause. What it held
+/// comes back as its embedder releases it, so no other session is ended
+/// before that release, and every session starts its count over.
+/// Top-level, at an action drain.
 pub fn endLargestIfDue(host: *Host) void {
     if (!host.memory_end_due) return;
     host.memory_end_due = false;
-    if (refusing(host) == null) return;
+    const memory = refusing(host) orelse return;
     var largest: ?*host_mod.HostSession = null;
     var most: usize = 0;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        if (!session.*.canServeInput()) continue;
+        session.*.room.refusals = 0;
+        if (host.memory_ended != null or !session.*.canServeInput()) continue;
         const held = sessionHeldBytes(session.*);
         if (largest == null or held > most) {
             largest = session.*;
             most = held;
         }
     }
-    if (largest) |session| host_pump.endSession(host, session, error.OutOfMemory);
+    const session = largest orelse return;
+    host.memory_ended = session;
+    const freeing = memory.beginFreeing();
+    defer freeing.end();
+    host_pump.condemnExhausted(host, session, error.OutOfMemory, "session ended to give memory back");
 }
 
 /// The Host's memory limit while it refuses new work.

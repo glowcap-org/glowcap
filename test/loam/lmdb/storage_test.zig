@@ -153,7 +153,7 @@ test "a full LMDB map still deletes every record, across a reopen, and then take
     try std.testing.expect(again.count > 64);
 }
 
-test "a rewrite of many pages that a full LMDB map refuses leaves room for the next delete" {
+test "a rewrite of many pages that a full LMDB store refuses leaves room for the next delete" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
     var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });

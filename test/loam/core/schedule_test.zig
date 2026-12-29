@@ -5,7 +5,8 @@
 //! bytes, a write refused for room, and each way a due step can end. Each
 //! rule was checked by breaking it and seeing the walk fail: a step restored
 //! whenever the bytes fell, a refused smallest step tried again with nothing
-//! moved, and a failed step that waited on nothing. The walk does not reach
+//! moved, a failed step that waited on nothing, and a refused write that left
+//! such a step waiting. The walk does not reach
 //! a store reopened in the middle of a cycle.
 const std = @import("std");
 const Schedule = @import("fixture.zig").core.Schedule;
@@ -13,7 +14,7 @@ const Schedule = @import("fixture.zig").core.Schedule;
 const work = 4;
 const depth = 9;
 
-const Event = enum { commit_more, commit_less, refused_write, step_continues, step_finishes, step_refused, step_fails };
+const Event = enum { commit_more, commit_less, refused_write, step_continues, step_finishes, step_refused, step_fails, prepare_fails };
 
 const Model = struct {
     now: Schedule.Facts = .{ .revision = 1, .record_bytes = 8, .refused_for_room = 0, .could_orphan = 0, .running = false, .traces = true },
@@ -36,6 +37,13 @@ const Model = struct {
                 self.now.refused_for_room += 1;
                 // A refused write gave a refused smallest step no room.
                 if (self.plan.waits == .commit and self.plan.failed.revision == self.now.revision) try std.testing.expect(!self.plan.due(self.now));
+                // It ends the wait of a step that failed for another cause.
+                if (self.plan.waits == .write) try std.testing.expectEqual(dueWithoutWaits(self.plan, self.now), self.plan.due(self.now));
+            },
+            .prepare_fails => {
+                if (!self.plan.due(self.now)) return false;
+                self.plan.failedPrepare(self.now);
+                try std.testing.expect(!self.plan.due(self.now));
             },
             .step_continues, .step_finishes, .step_refused, .step_fails => {
                 if (!self.plan.due(self.now)) return false;

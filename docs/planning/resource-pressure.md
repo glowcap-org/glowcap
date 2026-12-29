@@ -56,13 +56,15 @@ This plan gives glowcap two guarantees.
   - A session whose next frame stays refused for as long as the Host waits
     on an ended stream makes the Host end the session that holds the most.
     The wait is counted in refused tries, which a caller paces, so a caller
-    that offers a refused frame again without waiting shortens it. Input
-    the Host holds itself is tried only when the Host is under its soft
-    limit, so it counts no tries, and it waits on a session whose caller
-    does.
+    that offers a refused frame again without waiting shortens it. No other
+    session is ended until the ended one is released.
   - The session that holds the most is found by summing each session's
     tables and queues. Rows the Host keeps for several sessions, such as a
-    promise two sessions follow, count for none of them.
+    promise two sessions follow, count for none of them, and neither does
+    a reply to the Host's own call that the application still holds.
+  - Nothing checks that the session ended holds enough to matter. When the
+    Host's own tables, the application or many small sessions hold the
+    memory, the largest session is still the one ended.
   - The Zig runtime closes a held wire whose partner has ended its stream
     when the wait an ended stream has runs out.
   - A partner that stops partway through a frame keeps the bytes it sent

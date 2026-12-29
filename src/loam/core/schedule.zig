@@ -8,8 +8,9 @@
 //!
 //! A step refused for room is tried again at once at half the size. The
 //! smallest step waits for a commit, and a step that failed for another cause
-//! waits for a commit or a write refused for room. No failed step is tried
-//! again until the store's facts have moved, so a schedule never spins.
+//! waits for a commit or a write refused for room. Only a halved step is tried
+//! again before the store's facts move, and halving ends at one, so a schedule
+//! never spins.
 //!
 //! A halved step lasts until its cycle ends, because a whole step that is
 //! refused starts the trace over. Only a refused smallest step is tried whole
