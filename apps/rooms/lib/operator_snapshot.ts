@@ -42,7 +42,7 @@ export interface OperatorSnapshot {
 
 const revisionText = z.string().check(z.maxLength(32), z.regex(/^\d+$/));
 
-export const OperatorSnapshotJsonSchema = z.strictObject({
+const OperatorSnapshotJsonSchema = z.strictObject({
 	revision: revisionText,
 	stewardships: z.array(StewardshipRowSchema).check(z.maxLength(MAX_OPERATOR_PAGE)),
 	links: z.array(OperatorLinkRowSchema).check(z.maxLength(MAX_OPERATOR_PAGE)),

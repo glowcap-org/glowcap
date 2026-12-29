@@ -2,7 +2,7 @@
 // them, and the rules that derive one from the other.
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 
-export interface PolicyView {
+interface PolicyView {
 	permissions: RoomsPermission[];
 	bounds: { key: string; operator: string; value: string }[];
 }

@@ -9,7 +9,7 @@ import type { ManagedOperation } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
 /** The reads a follow-up makes. None waits for the link. */
-export type AfterReads = Pick<ManagedRoomsSession, "current" | "readNow" | "candidateNow" | "requestNow">;
+type AfterReads = Pick<ManagedRoomsSession, "current" | "readNow" | "candidateNow" | "requestNow">;
 
 type Owner = AfterReads & Pick<ManagedRoomsSession, "actions" | "completeResult">;
 

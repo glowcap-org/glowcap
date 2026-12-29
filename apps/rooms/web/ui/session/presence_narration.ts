@@ -8,10 +8,10 @@ import { dayKey } from "../../../lib/text/log.ts";
 
 /** How long a conversation goes without a change before its comings and goings
  * stop folding into one notice. */
-export const PRESENCE_WINDOW_MS = 5000;
+const PRESENCE_WINDOW_MS = 5000;
 /** The longest one notice keeps folding, so steady churn still reaches the
  * newest lines of the log. */
-export const PRESENCE_MOMENT_MS = 30_000;
+const PRESENCE_MOMENT_MS = 30_000;
 
 type Change = "join" | "offline" | "leave";
 type MemberChanges = Map<

@@ -47,7 +47,7 @@ export function ToastCard(
 		/** Changes with each repeat, which draws the words anew, so they are read
 		 * out again. */
 		raised?: number;
-		onDismiss?: () => void;
+		onDismiss: () => void;
 		/** Take this notice off before the error card opens, so the stack is not
 		 * portaled into the card that just took its words. */
 		onExpand?: () => void;
@@ -82,16 +82,14 @@ export function ToastCard(
 					</button>
 				)
 				: <p key={raised} className="toast-text">{text}</p>}
-			{onDismiss !== undefined && (
-				<IconButton
-					className="toast-dismiss"
-					icon="close"
-					label={toastDismiss}
-					size="small"
-					variant="ghost"
-					onClick={onDismiss}
-				/>
-			)}
+			<IconButton
+				className="toast-dismiss"
+				icon="close"
+				label={toastDismiss}
+				size="small"
+				variant="ghost"
+				onClick={onDismiss}
+			/>
 		</div>
 	);
 }

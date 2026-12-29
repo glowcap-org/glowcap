@@ -13,7 +13,7 @@
 
 import { type Command, type CommandHere, type CommandPowers, held, hereOf, known } from "../web/ui/commands.ts";
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";
-import { NO_DIRECTORY_TO_GIVE_BACK, NOT_ON_A_DIRECTORY } from "../web/ui/commands/targets.ts";
+import { noDirectoryToGiveBack, notOnADirectory } from "../lib/text/commands.ts";
 import { applyCommandPlan } from "../web/ui/commands/execute.ts";
 import { applyComposerPlan, planComposerSend } from "../web/ui/composer/send.ts";
 import type { ComposerDraft } from "../web/ui/composer/send.ts";
@@ -595,19 +595,19 @@ Deno.test("a missing handle is a catalog refusal, not a successful command", () 
 	const join = known().find((command) => command.name === "join") ?? fail("there is no /join command");
 	const entered = join.run("lobby", QUIET, null);
 	if (entered.kind !== "refused") fail(`/join without a directory ran: ${entered.kind}`);
-	if (entered.why !== NOT_ON_A_DIRECTORY) {
+	if (entered.why !== notOnADirectory) {
 		fail(`/join without a directory said ${JSON.stringify(entered.why)}`);
 	}
 	const msg = known().find((command) => command.name === "msg") ?? fail("there is no /msg command");
 	const lined = msg.run("alice", QUIET, null);
 	if (lined.kind !== "refused") fail(`/msg without a directory ran: ${lined.kind}`);
-	if (lined.why !== NOT_ON_A_DIRECTORY) {
+	if (lined.why !== notOnADirectory) {
 		fail(`/msg without a directory said ${JSON.stringify(lined.why)}`);
 	}
 	const quit = known().find((command) => command.name === "quit") ?? fail("there is no /quit command");
 	const given = quit.run("", QUIET, null);
 	if (given.kind !== "refused") fail(`/quit without a directory ran: ${given.kind}`);
-	if (given.why !== NO_DIRECTORY_TO_GIVE_BACK) {
+	if (given.why !== noDirectoryToGiveBack) {
 		fail(`/quit without a directory said ${JSON.stringify(given.why)}`);
 	}
 	const holding: CommandPowers = { ...QUIET, quitDirectory: () => null };

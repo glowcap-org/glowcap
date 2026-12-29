@@ -97,7 +97,7 @@ const HeadSchema = z.strictObject({
 });
 
 /** A transcript's state. */
-export const TranscriptSchema = z.strictObject({
+const TranscriptSchema = z.strictObject({
 	head: HeadSchema,
 	entries: z.array(EntrySchema).check(z.maxLength(TRANSCRIPT_MAX_ENTRIES)),
 	/** Entries this state no longer holds. */
@@ -109,7 +109,6 @@ export const TranscriptSchema = z.strictObject({
 export type Transcript = z.infer<typeof TranscriptSchema>;
 export type TranscriptHead = z.infer<typeof HeadSchema>;
 export type TranscriptEntry = z.infer<typeof EntrySchema>;
-export type TranscriptContent = z.infer<typeof ContentSchema>;
 export type TranscriptBody = z.infer<typeof BodySchema>;
 export type TranscriptRequest = z.infer<typeof RequestSchema>;
 
@@ -136,12 +135,6 @@ export function openRequest(entry: TranscriptEntry): TranscriptRequest | null {
 	const { content } = entry;
 	if (entry.ended != null || typeof content !== "object" || !("request" in content.body)) return null;
 	return content.body.request.answer == null ? content.body.request : null;
-}
-
-/** Whether `transcript` waits on a request this copy's reader may answer:
- * one still open whose control the reader's share kept. */
-export function asksReader(transcript: Transcript): boolean {
-	return transcript.entries.some((entry) => openRequest(entry)?.control != null);
 }
 
 /** The transcript a followed object's state text holds, or null when the text

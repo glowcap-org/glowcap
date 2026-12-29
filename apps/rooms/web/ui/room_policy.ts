@@ -3,7 +3,7 @@ import { invariant } from "../../lib/invariant.ts";
 import { applicationModule } from "./application.ts";
 import { isRoomPolicy, type RoomPolicy, type RoomPreset } from "../../lib/room/policy.ts";
 export type { RoomPolicy, RoomPreset } from "../../lib/room/policy.ts";
-export { nextRoomPreset, roomIsListed, roomPoliciesEqual, roomPreset, standingOffered } from "../../lib/room/policy.ts";
+export { nextRoomPreset, roomIsListed, roomPreset, standingOffered } from "../../lib/room/policy.ts";
 
 const policies = new Map<RoomPreset, RoomPolicy>();
 export function policyForRoomPreset(preset: RoomPreset): RoomPolicy {

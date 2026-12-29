@@ -90,11 +90,6 @@
 	align-items: center;
 	gap: var(--gap-tight);
 }
-/* The connection dot sits on the text's own line rather than on the row's, so
-   it lines up with the word beside it the way it does in the rail's foot. */
-.dirfacts dd .dot {
-	flex: none;
-}
 /* A section's title stands outside its well so a heading cannot be mistaken
    for a row label inside the box. Its type is the shared caption voice,
    `.overline` beside it in the markup. This rule only tucks the title toward

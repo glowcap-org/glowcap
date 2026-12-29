@@ -5,11 +5,6 @@ import type { DirId, DirView } from "./directory.ts";
 import type { Given } from "./intent.ts";
 export { directoryId } from "./application.ts";
 
-export class PageBootstrap {
-	pageDirectoryId: DirId | null = null;
-	selectionReservedByAddress = false;
-}
-
 /** The address a directory is reached at, as a link that leaves the page says
  * it: its address, or its id while no address is known. */
 export function dirAddress(dirs: ReadonlyMap<DirId, DirView>, id: DirId): string {
@@ -22,8 +17,4 @@ export function actAddress(page: RoomsPageContext, given: Given<string>): Given<
 	if (known == null) return given;
 	if (known === page.projection.get().homeDirectory) return { ...given, value: "" };
 	return { ...given, value: page.projection.get().dirs.get(known)?.address ?? given.value };
-}
-
-export function reserveSelectionForAddress(page: RoomsPageContext): void {
-	page.bootstrap.selectionReservedByAddress = true;
 }

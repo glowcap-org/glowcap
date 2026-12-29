@@ -83,24 +83,23 @@ export function waitingSaid(waits: Waits | null, place: LivePlace | null, notice
 	return waits.askers.length > 0 ? liveWaitingOnAskers(waits.askers) : liveProgressWords.waiting;
 }
 
-/** How the turn waits, while `waiting`, for this view's reader, in words and
- * whether it waits on them. The whole copy of the turn the view's line links
- * holds the lines that asked it, so it answers when it is the turn that waits.
- * The view’s own copy supplies the request and wait reason while it loads. */
+/** How the turn waits, while `waiting`, for this view's reader, in words. The
+ * whole copy of the turn the view's line links holds the lines that asked it,
+ * so it answers when it is the turn that waits. The view’s own copy supplies
+ * the request and wait reason while it loads. */
 export function useWaiting(
 	transcript: Transcript,
 	calls: boolean,
 	waiting: boolean,
 	readOnly = false,
-): { said: string; onReader: boolean } {
+): string {
 	const place = useLivePlace();
 	const acts = useContext(ActAvailable);
 	const canPost = useConversationPosting(place?.conv);
 	const at = !readOnly && (calls || acts) && (place?.conv == null || canPost) ? place : null;
 	const { turn, turnCalls } = useThread(waiting && !readOnly ? place?.line ?? null : null);
 	const waits = (turn == null ? null : waitsOf(turn, turnCalls)) ?? waitsOf(transcript, calls);
-	const notice = waitingNotice(transcript.entries.at(-1));
-	return { said: waitingSaid(waits, at, notice), onReader: waitsOnReader(waits, at) };
+	return waitingSaid(waits, at, waitingNotice(transcript.entries.at(-1)));
 }
 
 /** A producer's own wait explanation, when the waiting state has no request. */

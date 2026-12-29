@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef } from "react";
 import { arrive, fillIn } from "../motion.ts";
 
 /** How one chip comes in, or null for a chip already drawn. */
-export type ChipEntrance = "arrive" | "fill" | null;
+type ChipEntrance = "arrive" | "fill" | null;
 
 /** How each chip of `names`, in the row's order, comes in. A chip already
  * `drawn` does not. One for a bot `known` when the reader opened the

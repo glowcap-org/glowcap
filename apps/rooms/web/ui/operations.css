@@ -55,16 +55,16 @@
 .ops-head > .icon-button {
 	margin-block: calc((1.5 * var(--type-body) - var(--icon-button-small)) / 2);
 }
-.ops-head .lead {
-	margin: 0;
-	/* A one-word last line reads as a typo. Let the engine balance the break. */
-	text-wrap: pretty;
-}
 
-.ops-kind {
+.ops-kind,
+.ops-trouble-count,
+.ops-kind-count {
 	font-size: var(--type-caption);
 	font-weight: 700;
 	color: var(--ink-soft);
+}
+.ops-kind,
+.ops-trouble-count {
 	white-space: nowrap;
 }
 .ops-note {
@@ -133,12 +133,6 @@
 	min-width: 0;
 	white-space: normal;
 	overflow-wrap: anywhere;
-}
-.ops-trouble-count {
-	font-size: var(--type-caption);
-	font-weight: 700;
-	color: var(--ink-soft);
-	white-space: nowrap;
 }
 /* A held capability's first answer. The address is already here, so it stands
    in the pane's own rhythm, it wears `ops-pane` for that, instead of
@@ -269,10 +263,6 @@
 }
 .ops-gate p {
 	margin: 0 0 10px;
-}
-.ops-gate .hint {
-	font-size: var(--type-caption);
-	color: var(--ink-soft);
 }
 .ops-gate > .actions {
 	margin-top: 10px;
@@ -426,11 +416,6 @@
 .ops-kind-head .button[data-variant="link"] {
 	font-size: inherit;
 	font-weight: inherit;
-}
-.ops-kind-count {
-	font-size: var(--type-caption);
-	font-weight: 700;
-	color: var(--ink-soft);
 }
 
 /* ── The operator's search ──────────────────────────────────────────────── */

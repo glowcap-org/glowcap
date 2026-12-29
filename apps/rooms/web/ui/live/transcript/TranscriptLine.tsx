@@ -38,7 +38,7 @@ export function TranscriptLine({ value, call, readOnly }: LiveDrawn<Transcript>)
 	const { head } = value;
 	const stop = useStop(value, call, readOnly);
 	const word = progressWord(head.progress);
-	const waiting = useWaiting(value, call != null, word === "waiting", readOnly).said;
+	const waiting = useWaiting(value, call != null, word === "waiting", readOnly);
 	const latest = stepNow(value);
 	const step = word === "waiting" && waitingNotice(latest) === waiting ? null : latest;
 	const drawn = useFilledIn<HTMLSpanElement>(step?.id ?? null);

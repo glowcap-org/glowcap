@@ -40,16 +40,11 @@ export type SysLine = {
 export type Block =
 	| { kind: "day"; key: string; label: string }
 	| { kind: "unread"; key: string }
-	| { kind: "banner"; key: string; className: string; text: string; who?: string }
+	| { kind: "banner"; key: string; className: string; text: string }
 	/** Consecutive system lines of one kind, drawn as one run. Local lines share
 	 * a single "Only you"; shared announcements share one centred stretch. */
 	| { kind: "span"; key: string; className: string; who?: string; lines: SysLine[] }
 	| { kind: "group"; key: string; group: Group };
-
-/** The short mark on a line that never left this tab. Shared banners carry
- * none: they already sit in the room's centre, which is the default. One mark
- * names a whole run, so a packed stretch of local answers is still one aside. */
-export const ONLY_YOU = onlyYou;
 
 type Span = Extract<Block, { kind: "span" }>;
 
@@ -62,7 +57,7 @@ export interface LogPlace {
 }
 
 /** The main stream, which leaves a thread's own lines to the thread. */
-export const MAIN_PLACE: LogPlace = { shows: (item) => item.kind !== "chat" || !outOfMain(item.place) };
+const MAIN_PLACE: LogPlace = { shows: (item) => item.kind !== "chat" || !outOfMain(item.place) };
 
 /** An act line's words, naming a setting as `place` names it. */
 function actWords(from: string, act: LineAct, place: LogPlace): string {
@@ -132,7 +127,7 @@ export function blocksOf(
 			breakRow();
 		}
 		if (item.kind === "sys") {
-			if (item.audience === "here") intoSpan("sys here", ONLY_YOU, item);
+			if (item.audience === "here") intoSpan("sys here", onlyYou, item);
 			else intoSpan("sys", undefined, item);
 			continue;
 		}
@@ -146,10 +141,6 @@ export function blocksOf(
 			});
 			breakRow();
 		};
-		if (item.kind === "action") {
-			action(item.text);
-			continue;
-		}
 		// The command rides as text, so any client can send it without the room
 		// knowing. The store read it once, with the same reader the composer
 		// uses, and stamped the line; here it is a field.

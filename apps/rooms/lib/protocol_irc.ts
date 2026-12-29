@@ -14,25 +14,6 @@
  * in the same way. A room that is not bridged says nothing and a reader sees
  * an ordinary roster. */
 export const BRIDGE = "bridge";
-/** Ask a membership for the form its bridge wants drawn right now, or null
- * when the bridge asks for nothing.
- *
- * A form is declared for the state it is in, so this is asked when a reader
- * opens the surface and is not pushed on every change. A bridge that has moved
- * on answers differently the next time somebody looks.
- *
- * The answer is JSON checked against `BridgeFormSchema`, which is how every
- * other structured value crosses this wire. */
-export const BRIDGE_FORM = "bridgeForm";
-
-/** Submit one of that form's actions with what the reader typed.
- *
- * Takes the action's id and the answers as JSON. The bridge decides whether
- * they are any good. A form says what a field is called and whether it is
- * required, and says nothing about what makes a password valid on somebody
- * else's service. */
-export const SUBMIT_BRIDGE_FORM = "submitBridgeForm";
-
 /** A bridged room's current projection of one Rooms member onto the service it
  * bridges. The member name, the seat's phase, the name they go by over there,
  * the service, and the bridge's badge and sentence follow the display text.

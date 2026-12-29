@@ -25,21 +25,14 @@ import { type DirId, dirId, type DirView } from "../web/ui/directory.ts";
 // watched their own standing replaced by whichever directory was reaching a
 // locator, and the line under their name showed an address instead.
 Deno.test("the foot says the reader's standing on a settled connection", () => {
-	assertEquals(footState("connected", "back in ten", true), { said: "back in ten", away: true });
-	assertEquals(footState("connected", "", true), { said: "here", away: false });
+	assertEquals(footState("connected", "back in ten"), { said: "back in ten", away: true });
+	assertEquals(footState("connected", ""), { said: "here", away: false });
 });
 
 Deno.test("the foot says the phase before a connection settles, never an address", () => {
-	assertEquals(footState("connecting", "", true), { said: "connecting…", away: false });
-	assertEquals(footState("reconnecting", "back in ten", true), { said: "reconnecting…", away: false });
-	assertEquals(footState("disconnected", "", true), { said: "not connected", away: false });
-});
-
-Deno.test("with no name granted the foot says the plain connected word", () => {
-	assertEquals(footState("connected", "", false), { said: "connected", away: false });
-	// A standing is the reader's own, so it is said even before a directory
-	// has granted them a name.
-	assertEquals(footState("connected", "away", false), { said: "away", away: true });
+	assertEquals(footState("connecting", ""), { said: "connecting…", away: false });
+	assertEquals(footState("reconnecting", "back in ten"), { said: "reconnecting…", away: false });
+	assertEquals(footState("disconnected", ""), { said: "not connected", away: false });
 });
 
 // How one directory is doing is that directory's own fact, and every surface

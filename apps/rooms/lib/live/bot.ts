@@ -7,7 +7,7 @@ import { BOT_MAX_NAME_BYTES, BOT_MAX_TURNS, BOT_STATUS_WORDS } from "../applicat
 import { LinkedSchema, parseState, text } from "./share.ts";
 
 /** A bot's state. */
-export const BotSchema = z.strictObject({
+const BotSchema = z.strictObject({
 	name: text(BOT_MAX_NAME_BYTES),
 	/** The turns it has open, oldest first, each a link to its transcript. */
 	turns: z.array(LinkedSchema).check(z.maxLength(BOT_MAX_TURNS)),

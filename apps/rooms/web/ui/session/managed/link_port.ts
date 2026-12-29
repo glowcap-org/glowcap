@@ -42,7 +42,7 @@ export function requireCurrent(port: Pick<LinkPort, "isCurrent">, stamp: Stamp):
 }
 
 /** What the session supplies to build its port. */
-export interface LinkSource {
+interface LinkSource {
 	/** The current link, read at once. */
 	current(): LinkHandle;
 	/** A call under a handle stamped `stamp` failed with `error`. A lost

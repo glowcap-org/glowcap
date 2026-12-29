@@ -16,6 +16,7 @@ import { useOpenModal } from "../modal.ts";
 import { useProgress } from "../presentation.ts";
 import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { ActAvailable } from "./act.ts";
+import { unanswered } from "./followed.ts";
 import { followProblem } from "./frame.ts";
 import { HeldView } from "./HeldView.tsx";
 import { LiveNote } from "./LiveNote.tsx";
@@ -73,10 +74,7 @@ export function ContinuedDirectTurn(
 	const wanted = useContinuedWatch(link);
 	const followed = useFollowed(wanted);
 	const problem = followProblem(followed);
-	const loading = useProgress(
-		followed == null || followed.phase === "asking" ||
-			(followed.phase === "stopped" && followed.stopped === "opening"),
-	);
+	const loading = useProgress(unanswered(followed));
 	const transcript = followed?.phase === "following" ? parseTranscript(followed.copy.state) : null;
 	const active = transcript != null && !isClosed(transcript.head.progress) ? transcript : null;
 	const progress = active?.head.progress;

@@ -2,7 +2,8 @@
 // never left this tab is marked, and drawn on your side, so the two cannot
 // be mistaken for each other. Consecutive lines of one kind share one run.
 
-import { blocksOf, ONLY_YOU } from "../web/ui/log_blocks.ts";
+import { onlyYou } from "../lib/text/conversation.ts";
+import { blocksOf } from "../web/ui/log_blocks.ts";
 import { lineCarried } from "../web/ui/commands.ts";
 import type { Item } from "../web/ui/conversation.ts";
 import { assertEquals } from "./assert.ts";
@@ -12,7 +13,7 @@ const none = new Set<string>();
 function banners(history: readonly Item[]) {
 	return blocksOf(history, null, none).flatMap((block) => {
 		if (block.kind === "banner") {
-			return [{ className: block.className, text: block.text, who: block.who }];
+			return [{ className: block.className, text: block.text }];
 		}
 		if (block.kind === "span") {
 			return block.lines.map((line) => ({
@@ -28,23 +29,31 @@ function banners(history: readonly Item[]) {
 Deno.test("a local system line sits on this tab's side and says only you", () => {
 	assertEquals(
 		banners([{ kind: "sys", id: 1, text: "Not connected", at: 0, audience: "here" }]),
-		[{ className: "sys here", text: "Not connected", who: ONLY_YOU }],
+		[{ className: "sys here", text: "Not connected", who: onlyYou }],
 	);
 });
 
 Deno.test("a room announcement stays a centred banner with no caption", () => {
 	assertEquals(
 		banners([{ kind: "sys", id: 1, text: "alice joined", at: 0, audience: "shared" }]),
-		[{ className: "sys", text: "alice joined", who: undefined }],
+		[{ className: "sys", text: "alice joined" }],
 	);
 });
 
 Deno.test("an action and a notice stay shared banners", () => {
 	assertEquals(
 		banners([
-			{ kind: "action", id: 1, from: "alice", text: "waves", at: 0 },
 			// A line reaches the log already stamped with what its words carry,
 			// by the same reader the store runs when the line enters.
+			{
+				kind: "chat",
+				id: 1,
+				from: "alice",
+				text: "/me waves",
+				carried: lineCarried("/me waves"),
+				mine: false,
+				at: 0,
+			},
 			{
 				kind: "chat",
 				id: 2,
@@ -56,8 +65,8 @@ Deno.test("an action and a notice stay shared banners", () => {
 			},
 		]),
 		[
-			{ className: "sys action", text: "✻ alice waves", who: undefined },
-			{ className: "sys notice", text: "-alice- keep it down", who: undefined },
+			{ className: "sys action", text: "✻ alice waves" },
+			{ className: "sys notice", text: "-alice- keep it down" },
 		],
 	);
 });
@@ -82,7 +91,7 @@ Deno.test("consecutive local lines share one Only-you run", () => {
 			kind: "span",
 			key: "s-1",
 			className: "sys here",
-			who: ONLY_YOU,
+			who: onlyYou,
 			lines: [
 				{ key: "b-1", text: "Ignoring alice. Their messages still reach the room." },
 				{ key: "b-2", text: "No longer ignoring alice." },

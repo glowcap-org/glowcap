@@ -195,9 +195,6 @@ export function openSettings(projection: PageProjection): void {
 	projection.set({
 		settingsOpen: true,
 		helpOpen: false,
-		// The last panel the reader chose, not a reset: the store keeps it and
-		// its localStorage twin carries it across reloads.
-		settingsTab: projection.get().settingsTab,
 		aboutDir: null,
 		aboutDirLeave: false,
 		aboutMember: null,

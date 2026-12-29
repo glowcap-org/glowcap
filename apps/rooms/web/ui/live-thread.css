@@ -41,10 +41,6 @@
 .live-chip:active {
 	background: var(--hover);
 }
-.live-chip:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
-}
 /* A chip whose newest turn's copy stopped shows the last state known, dimmed
    as that turn's card is, and its ring stands still (live.css). */
 .live-chip[data-dim] > :not(.clamp-chevron),
@@ -300,10 +296,6 @@
 	border-color: var(--field-rule);
 	background: var(--hover);
 }
-.live-setting:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
-}
 .live-setting[aria-expanded="true"] {
 	border-color: var(--accent);
 }
@@ -409,9 +401,6 @@
 }
 .row.mine .live-ask-where {
 	margin: 4px var(--bubble-text) 2px 0;
-}
-.live-ask-where > svg {
-	flex: none;
 }
 /* Asks from the session and scheduled check-ins use the accent on the glyph. */
 .live-ask-where:is([data-asked="here"], [data-asked="direct-session"], [data-asked="schedule"]) > svg {

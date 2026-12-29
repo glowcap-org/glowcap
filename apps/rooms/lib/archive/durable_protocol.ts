@@ -14,7 +14,7 @@ export const ARCHIVE_SHARE = "share";
 export const ARCHIVE_REVOKE_SHARE = "revokeShare";
 export const ARCHIVE_LIST_SHARES = "shares";
 export const ARCHIVE_SHARE_UNHANDLED = Symbol("archive durable share verb not handled");
-export const ARCHIVE_CANNOT_MINT_SHARE = "this archive cannot mint a durable share";
+const ARCHIVE_CANNOT_MINT_SHARE = "this archive cannot mint a durable share";
 
 function isWholeReadWrite(facet: ArchiveFacet): boolean {
 	const scope = facet.scope;

@@ -274,10 +274,6 @@ export function App() {
 	// dance: the browser already makes everything under the topmost one inert.
 	const settingsBlocked = state.helpOpen || layersHeld.help || state.aboutDir !== null || layersHeld.dir ||
 		state.aboutConv || layersHeld.conv || state.aboutMember !== null || layersHeld.member;
-	const opsHeld = state.opsHeld;
-	// What the peering pane could publish: rooms joined on a directory other
-	// than this one. Memoised on the maps it reads, the same reason the roster
-	// is: the pane sits behind a modal, and a keystroke must not rebuild it.
 	// The directory this page came from: Settings still names its address, and
 	// a button there opens the same card a room caption would. Null when this
 	// tab does not hold that session, before it has answered, or after Leave.
@@ -287,6 +283,9 @@ export function App() {
 	// from the one the open conversation is on. The join card, with nothing open,
 	// reads the first this tab holds.
 	const acting = store.directoryHere(conv, state.dirs);
+	const roomStanding = conv?.type === "room"
+		? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
+		: "";
 	const activeDir = conv === null ? acting : state.dirs.get(conv.dir) ?? null;
 	const peerRegistrations = activeDir?.dmablePeers;
 	const dmablePeers = useMemo(
@@ -311,7 +310,7 @@ export function App() {
 	//
 	// Held across renders that cannot have changed it, because resolving builds
 	// a fresh object and the rail is memoised on its props: recomputed every
-	// render, the store.answers would be a new identity on every composer keystroke
+	// render, the answer would be a new identity on every composer keystroke
 	// and would redraw the whole rail with them.
 	//
 	// The fields go in one at a time rather than as the whole `state`, because
@@ -443,7 +442,7 @@ export function App() {
 				   in the colour they just pressed.
 
 				   A direct line is included, because the rail marks one exactly as it
-				   marks a room. What the colour store.answers is which directory a thing
+				   marks a room. What the colour answers is which directory a thing
 				   is on, and a direct line is on one. Undefined whenever the rail is
 				   showing no colours at all, so the chat side never draws a
 				   distinction a reader cannot also see beside it.
@@ -479,11 +478,7 @@ export function App() {
 						rosterShown={rosterShown}
 						onToggleRoster={toggleRoster}
 						settingsOpen={state.settingsOpen}
-						standing={conv == null
-							? ""
-							: conv.type === "room"
-							? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
-							: state.standing}
+						standing={roomStanding}
 						follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
 						aboutConv={state.aboutConv}
 						aboutDir={state.aboutDir !== null}
@@ -571,14 +566,13 @@ export function App() {
 				theme={state.theme}
 				notifyOn={state.notifyOn}
 				dir={onDir}
-				opsHeld={opsHeld}
+				opsHeld={state.opsHeld}
 				keepHistory={state.keepHistory}
 				archiveTarget={state.archiveTarget}
 				tab={state.settingsTab}
 			/>
 			<Help
 				open={state.helpOpen}
-				retain={state.helpOpen}
 				theme={state.theme}
 				notifyOn={state.notifyOn}
 				onLayer={onHelpLayer}
@@ -615,9 +609,7 @@ export function App() {
 				dir={conv === null ? null : state.dirs.get(conv.dir) ?? null}
 				homeDirectory={state.homeDirectory}
 				mark={conv === null ? undefined : dirMarkIn(conv.dir, state.homeDirectory, state.dirs)}
-				standing={conv == null || conv.type !== "room"
-					? ""
-					: conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing}
+				standing={roomStanding}
 				follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
 				online={directOnline}
 				open={state.aboutConv && conv?.type !== "directory" && state.aboutDir === null && !layersHeld.dir}

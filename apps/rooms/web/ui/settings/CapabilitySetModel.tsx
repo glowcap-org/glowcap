@@ -37,11 +37,7 @@ import { ModalForm } from "../ModalCard.tsx";
 
 interface CapabilitySetModel {
 	readonly draft: OpsBundleDraft;
-	readonly savedBundle: string;
-	/** The set as it stands in the editor, whichever face is showing. */
-	readonly currentBundle: string;
-	/** The editor holds changes the server has not been told about. Settings
-	 * reads this to ask before closing over them. */
+	/** The editor holds changes the server has not been told about. */
 	readonly dirty: boolean;
 	/** Switches and their capability URIs, or the whole set as text. Held here
 	 * rather than in the form so a tab change does not throw away an edit. */
@@ -323,8 +319,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		if (!paused && unread.current) void read.current();
 	}, [paused]);
 
-	const currentBundle = bundleShown(state);
-	const dirty = state.loaded && currentBundle !== state.savedBundle;
+	const dirty = state.loaded && bundleShown(state) !== state.savedBundle;
 	const discard = () => {
 		leftBehind.current = committing.current;
 		dispatch({ kind: "discard" });
@@ -363,8 +358,6 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 
 	const model: CapabilitySetModel = {
 		draft: state.draft,
-		savedBundle: state.savedBundle,
-		currentBundle,
 		dirty,
 		mode: state.mode,
 		text: state.text,

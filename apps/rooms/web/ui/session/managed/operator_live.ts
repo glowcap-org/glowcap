@@ -10,17 +10,17 @@
 export const OPERATOR_LIVE_GAP_MS = 3_000;
 /** An answer that the lists stood, sooner than this, came from a directory
  * that held no ask. */
-export const OPERATOR_LIVE_HELD_MS = 3_000;
+const OPERATOR_LIVE_HELD_MS = 3_000;
 /** How long a refused ask, or lists a reread left as they were, wait before
  * the directory is asked again. Lists shown meanwhile end the wait. */
 export const OPERATOR_LIVE_RETRY_MS = 10_000;
 
-export interface OperatorListsHeld {
+interface OperatorListsHeld {
 	selection: string;
 	revision: string;
 }
 
-export interface OperatorLiveDirectory {
+interface OperatorLiveDirectory {
 	/** The lists shown, as the selection that returned them and their
 	 * revision, or null when none are. */
 	held(): OperatorListsHeld | null;

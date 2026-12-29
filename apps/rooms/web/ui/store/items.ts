@@ -261,9 +261,8 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	// badge that clears to nothing teaches a reader to stop trusting the badge.
 	// Nor is a line this page shows of its own send (one with a send state),
 	// which the reader made here and has nothing to catch up on.
-	const counts = (item.kind === "chat" || item.kind === "action") &&
-		!silencedByIgnore(item, state.ignored) &&
-		!(item.kind === "chat" && (item.state != null || outOfMain(item.place)));
+	const counts = item.kind === "chat" && !silencedByIgnore(item, state.ignored) && item.state == null &&
+		!outOfMain(item.place);
 	const history = [...historyOf(projection, key, state), item];
 	// How much a room says is the room's own choice, and this window's log grew
 	// with it for as long as the tab was open.
@@ -276,8 +275,6 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	const unread = repairUnreadAfterDrop(admittedUnread, history, gone);
 	writeHistory(projection, key, history, unread);
 	projection.letLinesGo(key, gone);
-	const kept = item.kind !== "chat" || item.state == null;
-	if (kept) projection.recordLine(conv, item);
 }
 
 /** Whether `item` is the only copy of what it says: still on its way, or not
@@ -340,7 +337,7 @@ function historyItems(projection: PageProjection, lines: readonly HistoryLine[])
 	});
 }
 
-export function historyCoordinateKey(coordinate: HistoryCoordinate): string {
+function historyCoordinateKey(coordinate: HistoryCoordinate): string {
 	return `${coordinate.source}\u0000${coordinate.generation}\u0000${coordinate.id}`;
 }
 
@@ -360,11 +357,7 @@ function chronologicalOrder(left: Item, right: Item): number {
 	return 0;
 }
 
-/** Change any number of drawn lines from an archive account's current truth,
- * without naming them line changes. An archive re-read revising what it
- * already showed is not the reader editing and must not reach the line
- * recorder: recording it would write somebody's account back into an archive
- * it was read from.
+/** Change any number of drawn lines from an archive account's current truth.
  *
  * One history copy and one store notification however many lines moved, the
  * same contract `updateAttachments` keeps, because a re-read revises lines in
@@ -502,18 +495,8 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
 	const next = changed(previous, fields);
 	history[at] = next;
 	writeHistory(projection, key, history);
-	// Kept history follows a line's life: a withdrawal or an edit on a chat
-	// line reaches the recorder, so a kept copy cannot outlive a takedown.
-	if (next.kind === "chat") {
-		const change = fields as { withdrawn?: boolean; text?: string };
-		if (change.withdrawn === true) {
-			projection.recordLine(conv, next, "withdrawn");
-			detachDraftsFromLines(projection, key, (line) => line === id);
-		} else if (typeof change.text === "string") projection.recordLine(conv, next, "edited");
-		else if (
-			Object.hasOwn(fields, "state") && previous.kind === "chat" && previous.state != null &&
-			next.state == null
-		) projection.recordLine(conv, next);
+	if (next.kind === "chat" && (fields as Partial<ChatItem>).withdrawn === true) {
+		detachDraftsFromLines(projection, key, (line) => line === id);
 	}
 }
 

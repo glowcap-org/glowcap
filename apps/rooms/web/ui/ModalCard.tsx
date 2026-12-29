@@ -1,7 +1,7 @@
 // The surface used by modal cards and forms. A content-sized card grows around
 // its own scroll body. Live records own their sizing and scroll behavior.
 
-import { type ComponentPropsWithRef, useImperativeHandle, useRef } from "react";
+import { type ComponentPropsWithoutRef, type ComponentPropsWithRef, useImperativeHandle, useRef } from "react";
 import { classNames } from "./classes.ts";
 import { useCardHeight } from "./card_height.ts";
 
@@ -28,17 +28,14 @@ export function ModalCard(
 	);
 }
 
-export function ModalForm(
-	{ className, fixedHeight = false, ref, ...form }: ComponentPropsWithRef<"form"> & SurfaceSizing,
-) {
+export function ModalForm({ className, ...form }: ComponentPropsWithoutRef<"form">) {
 	const shell = useRef<HTMLFormElement>(null);
-	useImperativeHandle(ref, () => shell.current!, []);
-	useCardHeight(shell, !fixedHeight);
+	useCardHeight(shell, true);
 	return (
 		<form
 			{...form}
 			ref={shell}
-			data-fit-height={fixedHeight ? undefined : ""}
+			data-fit-height=""
 			className={classNames(CARD, className)}
 		/>
 	);

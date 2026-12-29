@@ -28,7 +28,7 @@ export const ALL_ARCHIVE_RECORDS: ArchiveFilter = {
 
 export type ArchiveAccess = "read" | "read-write";
 
-export type ArchiveScopedRecord =
+type ArchiveScopedRecord =
 	& {
 		readonly source: string;
 		readonly generation: string;

@@ -163,6 +163,32 @@ mod tests {
 	}
 
 	#[test]
+	fn a_paste_keeps_only_the_capability_lines_of_the_boot_output() {
+		let draft = Draft::parse(
+			"rooms: ready\nROOMS-WEB-LISTENING 8080\nROOMS-IRC ocapn://host/s/irc\nROOMS-OPERATOR ocapn://host/s/key\n",
+			true,
+		)
+		.unwrap();
+		assert_eq!(
+			draft.format(),
+			"ROOMS-OPERATOR ocapn://host/s/key\nROOMS-IRC ocapn://host/s/irc"
+		);
+	}
+
+	#[test]
+	fn a_paste_refuses_a_line_it_would_have_to_change_or_drop() {
+		for raw in [
+			"ROOMS-OPERATOR ocapn://host/s/a\nROOMS-OPERATOR ocapn://host/s/b",
+			"ROOMS-UNKNOWN value",
+			"ROOMS-OPERATOR",
+			"ROOMS-OPERATOR ocapn://host/s/a extra",
+			"rooms: ready",
+		] {
+			assert!(Draft::parse(raw, true).is_err(), "{raw}");
+		}
+	}
+
+	#[test]
 	fn every_invalid_variant_displays_its_operator_line() {
 		let lines = [
 			(Invalid::BundleLimit, "The capability set exceeds its text limit."),

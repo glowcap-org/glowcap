@@ -11,7 +11,7 @@ export interface ArchiveFacet {
 export const WHOLE_ARCHIVE: ArchiveFacet = { scope: ALL_ARCHIVE_RECORDS, access: "read-write" };
 
 /** Issues, revokes, and lists the durable shares of one archive root. */
-export interface ArchiveDurableShareIssuer {
+interface ArchiveDurableShareIssuer {
 	issue(id: string, label: string, filter: ArchiveFilter): Promise<string>;
 	revoke(id: string): Promise<boolean>;
 	list(): Promise<readonly ArchiveDurableShareView[]>;

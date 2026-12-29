@@ -15,30 +15,31 @@ import { type ConversationOpening, gaveUp } from "./openings.ts";
 import type { CommandPowers } from "../../commands.ts";
 import { type DirId, liveRoomCounts } from "../../directory.ts";
 import { convCalled, directoryName, roomCalled } from "../../text.ts";
-import {
-	inviteWithoutTheRoom,
-	KICK_WITHOUT_MODERATOR,
-	linkNotHeldFor,
-	linkRoomNotJoined,
-	moderatorLinkLine,
-	moderatorLinkTaken,
-	NO_DIRECTORY_TO_GIVE_BACK,
-	NO_LINE_TO_CHANGE,
-	NO_LINE_TO_TAKE_BACK,
-	NO_ROOM_TO_HAND_OVER,
-	NO_ROOM_TO_LINK,
-	NO_ROOM_TO_MODERATE,
-	NO_ROOM_TO_SAY_THAT_IN,
-	NO_SUBJECT_OFFERED,
-	NOT_ON_A_DIRECTORY,
-	notRegisteredForDirect,
-	roomLinkLine,
-} from "../../commands/targets.ts";
 import { roomBearer } from "../bearer.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
 import { askedRoom, JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
 import { alreadyInRoom } from "../../../../lib/text/attached.ts";
-import { leaveKeepsUnsent, thatLinkDidNotOpen } from "../../../../lib/text/commands.ts";
+import {
+	inviteWithoutTheRoom,
+	kickWithoutModerator,
+	leaveKeepsUnsent,
+	linkNotHeldFor,
+	linkRoomNotJoined,
+	moderatorLinkLine,
+	moderatorLinkTaken,
+	noDirectoryToGiveBack,
+	noLineToChange,
+	noLineToTakeBack,
+	noRoomToHandOver,
+	noRoomToLink,
+	noRoomToModerate,
+	noRoomToSayThatIn,
+	noSubjectOffered,
+	notOnADirectory,
+	notRegisteredForDirect,
+	roomLinkLine,
+	thatLinkDidNotOpen,
+} from "../../../../lib/text/commands.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 
@@ -103,7 +104,7 @@ export function managedCommandPowers(
 	const edit = async (verb: "editLine" | "withdrawLine", text?: string) => {
 		const row = selected();
 		const line = row?.lines?.at(-1);
-		if (row == null || line == null) return verb === "editLine" ? NO_LINE_TO_CHANGE : NO_LINE_TO_TAKE_BACK;
+		if (row == null || line == null) return verb === "editLine" ? noLineToChange : noLineToTakeBack;
 		const conversation = store.convByPersistId(projection, row.id);
 		const item = conversation == null
 			? null
@@ -130,7 +131,7 @@ export function managedCommandPowers(
 		say: (text, key = conv.key) => store.deliver(projection, key, store.sysItem(projection, text)),
 		joinRoom: async (name) => {
 			const id = directory();
-			if (id == null) return NOT_ON_A_DIRECTORY;
+			if (id == null) return notOnADirectory;
 			await pick(id, name, keepsPage);
 			return null;
 		},
@@ -186,7 +187,7 @@ export function managedCommandPowers(
 		},
 		directMessage: async (who) => {
 			const id = directory();
-			if (id == null) return NOT_ON_A_DIRECTORY;
+			if (id == null) return notOnADirectory;
 			const said = await openDm(who, id, keepsPage);
 			return said === "" ? null : said;
 		},
@@ -213,7 +214,7 @@ export function managedCommandPowers(
 		withdrawLast: () => edit("withdrawLine"),
 		setSubject: async (description, link) => {
 			const row = selected();
-			if (row?.kind !== "room" || row.subject == null) return NO_SUBJECT_OFFERED;
+			if (row?.kind !== "room" || row.subject == null) return noSubjectOffered;
 			await session.actions.run(
 				"setRoomSubject",
 				link === undefined ? [row.id, description] : [row.id, description, link],
@@ -222,14 +223,14 @@ export function managedCommandPowers(
 		},
 		setAway: async (text) => {
 			const row = selected();
-			if (row?.kind !== "room") return NO_ROOM_TO_SAY_THAT_IN;
+			if (row?.kind !== "room") return noRoomToSayThatIn;
 			await session.actions.run("setEffectiveStanding", [row.id, text]);
 			return null;
 		},
 		invite: (who) => {
 			const live = active();
 			const row = selected();
-			if (live?.type !== "room" || row?.kind !== "room") return Promise.resolve(NO_ROOM_TO_HAND_OVER);
+			if (live?.type !== "room" || row?.kind !== "room") return Promise.resolve(noRoomToHandOver);
 			// A seat in the room is not the room. Joining a listed room by name
 			// seats the member; the room itself is held by whoever made it or
 			// was handed it, and only that reference can cross to somebody.
@@ -240,18 +241,18 @@ export function managedCommandPowers(
 		},
 		kick: async (who) => {
 			const row = active();
-			if (row?.type !== "room") return NO_ROOM_TO_MODERATE;
+			if (row?.type !== "room") return noRoomToModerate;
 			// The catalog hides /kick from a member the room handed no steward
 			// capability, but typing it still reaches here. Possession is the
 			// permission, so a session without it is told that, not refused by
 			// the room in words meant for a moderator.
-			if (!row.grants.has("steward")) return KICK_WITHOUT_MODERATOR;
+			if (!row.grants.has("steward")) return kickWithoutModerator;
 			const refusal = await rooms.askRoomMemberOut(row.key, who);
 			return refusal === "" ? null : refusal;
 		},
 		steward: async (link) => {
 			const row = active();
-			if (row?.type !== "room") return NO_ROOM_TO_MODERATE;
+			if (row?.type !== "room") return noRoomToModerate;
 			const refusal = await rooms.stewardRoom(row.key, link);
 			if (refusal !== "") return refusal;
 			const held = await roomBearer(session, row, "steward");
@@ -260,7 +261,7 @@ export function managedCommandPowers(
 		},
 		roomLink: async (name) => {
 			const here = active();
-			if (here?.type !== "room") return NO_ROOM_TO_LINK;
+			if (here?.type !== "room") return noRoomToLink;
 			const target = name == null || name.toLowerCase() === here.id.toLowerCase() ? here : roomNamed(here, name);
 			if (target == null) return linkRoomNotJoined(name ?? here.id);
 			if (!session.permits("shareCustody")) return linksNotShownHere;
@@ -325,7 +326,7 @@ export function managedCommandPowers(
 			})),
 		quitDirectory: async () => {
 			const id = directory();
-			if (id == null) return NO_DIRECTORY_TO_GIVE_BACK;
+			if (id == null) return noDirectoryToGiveBack;
 			return await leaving(
 				store.leavingDropsOn(projection.get(), id) || pageDrops(),
 				directoryName(id, projection.get().homeDirectory),

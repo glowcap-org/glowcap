@@ -4,7 +4,7 @@ import { invariant } from "../../lib/invariant.ts";
 import { applicationModule, openGraphMetadata, openGraphSelection, openGraphTargets } from "./application.ts";
 import { ROOMS_FAILURES, type RoomsErrorCode, type RoomsFailureRetry } from "../../lib/failure_data.ts";
 
-export interface OpenGraphImage {
+interface OpenGraphImage {
 	readonly url: string;
 	readonly mediaType?: string;
 	readonly width?: number;

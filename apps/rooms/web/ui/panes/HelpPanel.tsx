@@ -121,7 +121,7 @@ export function HelpPanel({ tab, onSecret }: { tab: HelpTab; onSecret: () => voi
 					<p className="hint guidance">
 						<Linked parts={writingMore} />
 					</p>
-					<h4 className="help-keys-title">{writingShortcutsTitle}</h4>
+					<h4 className="overline help-keys-title">{writingShortcutsTitle}</h4>
 					<ul className="help-keys">
 						{writingShortcuts.map((shortcut) => (
 							<li key={shortcut.what}>

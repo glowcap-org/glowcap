@@ -226,9 +226,6 @@
 	border-radius: var(--radius-well);
 	background: var(--paper);
 }
-/* The same chip on a line of yours: the tint behind it is the page's paper
-   warmed, so the chip keeps the paper ground and the page's ink it has on
-   anybody else's line, and the row's own neutral action sits on it. */
 .attach-file .glyph {
 	display: flex;
 	color: var(--ink-soft);
@@ -415,10 +412,6 @@
 	background: var(--paper-raised);
 	color: var(--ink);
 }
-.standing-said:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
-}
 /* The word itself gives up room before the pip does: the pip is the part that
    reads at a glance, and a long reason is worth truncating to keep it. */
 .standing-word {
@@ -541,10 +534,6 @@
 	color: var(--on-accent);
 	font-size: var(--type-caption);
 	cursor: pointer;
-}
-.standing-say:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
 }
 /* In the rail's foot the whole identity lockup is the trigger. Its shape and
    seat live with the rail in rails.css. */

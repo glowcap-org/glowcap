@@ -136,7 +136,7 @@ export { attachmentRefusal };
 /** Validate a source before creating an actor for it. A direct-message sender
  * is its file host, so this is the same admission boundary the room server owns
  * for room-hosted files. */
-export function validateAttachmentSource(source: AttachmentSource): number {
+function validateAttachmentSource(source: AttachmentSource): number {
 	const size = sourceSize(source);
 	const refused = attachmentRefusal(source.name, source.mime, size);
 	if (refused !== null) throw new Error(refused);
@@ -307,7 +307,7 @@ function sourcePixelCount(value: number | undefined): number {
 }
 
 /** The trailing arguments a room broadcasts for one posted file. */
-export function attachmentArgs(attachment: Attachment): Argument[] {
+function attachmentArgs(attachment: Attachment): Argument[] {
 	return [
 		"file",
 		attachment.name,

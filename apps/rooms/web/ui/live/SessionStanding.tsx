@@ -191,7 +191,7 @@ export function SessionRowFace(
 }
 
 export interface Listed {
-	readonly id?: string;
+	readonly id: string;
 	readonly poster: string;
 	readonly report: SessionReport | null;
 }
@@ -220,7 +220,7 @@ export function MoreSessions(
 		if (opener == null) return;
 		opener.focus();
 		if (item.report != null) item.report.open(opener);
-		else onFollow(item.id ?? item.poster, opener);
+		else onFollow(item.id, opener);
 	};
 	return (
 		<div className="live-sessions-more" ref={holder}>
@@ -244,7 +244,7 @@ export function MoreSessions(
 							const standing = item.report?.standing ?? null;
 							return (
 								<MenuRow
-									key={item.id ?? item.poster}
+									key={item.id}
 									className="line-menu-row"
 									first={at === 0}
 									label={sessionRowName(item.poster, room, standing)}

@@ -502,17 +502,6 @@ pre > code {
 		transparent) 78%, color-mix(in srgb, color-mix(in srgb, var(--paper-raised)
 		80%, var(--raised-foot)) var(--rail-solid), transparent) 94%);
 }
-/* "Syrup": the same warmth turned down to a dark roast, and the face this
-   app wears. One arm, mirroring ui/tokens.css: a page nobody has stamped and
-   a page stamped `dark` are the same page, and `data-theme="light"` is the
-   only thing that turns it off. Guarded like the token pairs, so a browser
-   without `light-dark()` keeps light native controls on its light-locked
-   palette. */
-@supports (color: light-dark(#000, #fff)) {
-	html:not([data-theme="light"]) {
-		color-scheme: dark;
-	}
-}
 * {
 	box-sizing: border-box;
 }

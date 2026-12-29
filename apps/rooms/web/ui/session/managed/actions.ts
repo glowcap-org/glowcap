@@ -334,16 +334,6 @@ export class ManagedActions {
 	async clear(): Promise<void> {
 		await this.run("clearWorkspace");
 	}
-	async post(conversation: string, text: string): Promise<void> {
-		const operation = crypto.randomUUID();
-		await this.#session.press(
-			operation,
-			({ command }) => command("say", [conversation, text], operation),
-			async (command, after) => {
-				await this.acquireLine(conversation, command, after);
-			},
-		);
-	}
 	async acquireLine(
 		conversation: string,
 		command: ManagedOperation,

@@ -138,7 +138,3 @@
 .toast-more:focus-visible {
 	border-radius: var(--radius-chip);
 }
-.toast-dismiss {
-	flex: none;
-	pointer-events: auto;
-}

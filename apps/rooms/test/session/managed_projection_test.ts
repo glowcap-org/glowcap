@@ -343,7 +343,7 @@ Deno.test("managed discovery establishes directory liveness and ignores stale pu
 	const f = fixture();
 	try {
 		const id = dirId("directory");
-		assertEquals(f.page.projection.get().dirs.get(id)?.reached, false);
+		assertEquals(f.page.projection.get().dirs.get(id)?.session, "connecting");
 		const entry: RoomInfo = {
 			id: "current",
 			name: "garden",
@@ -373,7 +373,7 @@ Deno.test("managed discovery establishes directory liveness and ignores stale pu
 				},
 			},
 		}, false);
-		assertEquals(store.liveRoom(f.page.projection, id, "garden")?.id, "current");
+		assertEquals(f.page.projection.get().dirs.get(id)?.liveRooms.get("garden")?.id, "current");
 	} finally {
 		f.close();
 	}
@@ -522,11 +522,7 @@ Deno.test("managed invitation and archive offers retire when removed from intent
 			durable: false,
 		}];
 		f.apply();
-		assertEquals(f.page.projection.get().invites.map((row) => [row.id, row.label, row.link]), [[
-			"invite",
-			"plans",
-			"",
-		]]);
+		assertEquals(f.page.projection.get().invites.map((row) => [row.id, row.label]), [["invite", "plans"]]);
 		assertEquals(f.page.projection.get().archiveShares.map((row) => [row.id, row.custody, row.copyable]), [[
 			"history",
 			"live",

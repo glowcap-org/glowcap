@@ -2,7 +2,7 @@
 // the glossary. Help is an icon here rather than a tab, so it can sit pressed
 // the same way the Settings control sits pressed while its layer is up.
 
-import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import type { Theme } from "../../../lib/view_state.ts";
 import { themeToggle } from "../../../lib/text/controls.ts";
 import { IconButton } from "../IconButton.tsx";
@@ -29,7 +29,7 @@ export function SettingsHead(
 		theme,
 		notifyOn,
 		helpOpen,
-		ops,
+		onOpenOps,
 		named = true,
 		closeId,
 		closeRef,
@@ -45,10 +45,7 @@ export function SettingsHead(
 		 * enabled. It leads the toggle row from the left, apart from the
 		 * window toggles, because it opens a layer about the server rather
 		 * than changing something about this window. */
-		ops?: {
-			open: boolean;
-			onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
-		};
+		onOpenOps?: () => void;
 		/** The layer's one dismiss, an X at the row's end like the directory
 		 * card's, so every modal is left the same way. A form's own Cancel
 		 * beside its submit is an action and stays in the form. */
@@ -75,15 +72,15 @@ export function SettingsHead(
 				onClose={onClose}
 			/>
 			<div className="settings-toggles">
-				{ops !== undefined && (
+				{onOpenOps != null && (
 					<IconButton
 						id={id("opsBtn")}
 						className="ops-lead"
 						icon="wrench"
 						label={operationsTitle}
 						title={operationsTitle}
-						aria-pressed={ops.open}
-						onClick={ops.onOpen}
+						aria-pressed={false}
+						onClick={onOpenOps}
 					/>
 				)}
 				<IconButton

@@ -57,12 +57,7 @@ export function useRoomsState<T>(selector: (state: Readonly<State>) => T): T {
  * surfaces are empty at once for one reason and each has to say which emptiness
  * this is rather than offer the act it usually suggests. They ask here so the
  * reading is made once.
- *
- * Which access applies is `effectiveRoomsSessionAccess`'s answer and not this
- * one's: a browser holding its own session is not under a link's access at all
- * and can never be paused, and an attached one that has not been answered yet
- * is not paused either. Deciding that here a second time is how the two drift
- * into disagreeing about the same browser. */
+ */
 export function useSessionPaused(): boolean {
 	return useRoomsState((state) => state.managedAccess.status !== "active");
 }

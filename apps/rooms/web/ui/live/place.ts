@@ -39,9 +39,9 @@ export interface LivePlace {
 	readonly thread?: string | null;
 }
 
-/** The place of a line `poster` posted in `conv`, read by `reader`. */
-export function livePlace(poster: string, conv: Conv | undefined, reader = ""): LivePlace {
-	return { poster, room: conv?.type === "room" ? roomCalled(conv.id, conv.held) : null, reader };
+/** The room `conv` is, as its header names it, or null for any other kind. */
+export function roomNameOf(conv: Conv | undefined): string | null {
+	return conv?.type === "room" ? roomCalled(conv.id, conv.held) : null;
 }
 
 /** The nick this reader goes by in the conversation at `convKey`, or "". */
@@ -54,7 +54,7 @@ function readerIn(state: Readonly<State>, convKey: string): string {
  * carrying the link `line`, read by the reader there. The place keeps the
  * link the line carries, whatever link this page follows its object through. */
 export function useLinePlace(poster: string, convKey: string, line: string, lineThread?: string): LivePlace {
-	const room = useRoomsState((state) => livePlace(poster, state.convs.get(convKey)).room);
+	const room = useRoomsState((state) => roomNameOf(state.convs.get(convKey)));
 	const reader = useRoomsState((state) => readerIn(state, convKey));
 	const seatAuthor = useSeatAuthor(convKey);
 	return useMemo(() => ({ poster, room, reader, seatAuthor, conv: convKey, line, lineThread }), [

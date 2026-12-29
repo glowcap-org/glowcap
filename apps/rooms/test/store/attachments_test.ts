@@ -13,7 +13,6 @@ import { fakeHandle } from "../support/managed_link.ts";
 import type { RoomsPageContext } from "../../web/ui/page.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { authorityToken } = await import("../../web/ui/store/rooms.ts");
 const projection = new store.PageProjection();
 const types = await import("../../web/ui/conversation.ts");
 const { isUnsent } = types;
@@ -21,7 +20,6 @@ const { dirId } = await import("../../web/ui/directory.ts");
 const { MAX_MESSAGE_FILES, MAX_SCROLLBACK } = await import("../../lib/limits.ts");
 const { addFiles } = await import("../../web/ui/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
-const { roomAuthorityToken } = await import("../../lib/room/authority.ts");
 
 Deno.test("parallel attachment progress is one immutable store update", () => {
 	const room = store.ensureRoom(projection, dirId("test-dir"), "batch-progress");
@@ -150,23 +148,6 @@ Deno.test("a message is unsent once it failed or nobody confirmed it", () => {
 	assert(!isUnsent(undefined), "a line that went is not unsent");
 	assert(isUnsent("failed"), "a line that failed is unsent");
 	assert(isUnsent("unconfirmed"), "a line nobody confirmed is drawn as unsent");
-});
-
-Deno.test("room management is retained authority, never creator-connection state", () => {
-	const dir = dirId("test-dir-room-manager");
-	const manager = "ocapn://127.0.0.1%3A1.tcp/s/bWFuYWdlcg";
-	const room = store.ensureRoom(projection, dir, "harbor", { manager });
-	assert(room.managerToken === authorityToken(manager), "the room did not retain its manager capability");
-	assert(
-		store.ensureRoom(projection, dir, "harbor").managerToken === authorityToken(manager),
-		"an ordinary room update erased management",
-	);
-	assert(
-		store.dropRoomManager(projection, room.key, roomAuthorityToken(manager)),
-		"the exact manager could not be discarded",
-	);
-	const dropped = store.getConv(projection, room.key);
-	assert(dropped?.type === "room" && dropped.managerToken == null, "manager drop lingered");
 });
 
 Deno.test("room history progress says what the membership actually learned", () => {
@@ -395,28 +376,6 @@ Deno.test("a direct row relays the rooms' word on who is away", () => {
 	assert(types.awayOf(words, other, "cy") === null, "a directory read another directory's roster");
 });
 
-Deno.test("only a confirmed optimistic line reaches the history recorder", () => {
-	const room = store.ensureRoom(projection, dirId("history-confirmation"), "moderated");
-	const recorded: number[] = [];
-	projection.setLineRecorder((_conv, item) => recorded.push(item.id));
-	try {
-		const unconfirmed = store.chatItem(projection, "ada", "not sent", true, "sending");
-		store.deliver(projection, room.key, unconfirmed);
-		store.updateItem(projection, room.key, unconfirmed.id, { state: "unconfirmed" });
-		assert(recorded.length === 0, "an unconfirmed optimistic line reached history");
-		const accepted = store.chatItem(projection, "ada", "sent", true, "sending");
-		store.deliver(projection, room.key, accepted);
-		store.updateItem(projection, room.key, accepted.id, { state: undefined });
-		assert(
-			Number(recorded.length) === 1 && recorded[0] === accepted.id,
-			"a confirmed line was not recorded exactly once",
-		);
-	} finally {
-		projection.setLineRecorder(null);
-		store.forgetConv(projection, room.key);
-	}
-});
-
 Deno.test("room listings preserve exact local, foreign and bridge publication identity", () => {
 	const dir = dirId("test-dir-entered-pub");
 	store.openDir(projection, dir, "test-dir-entered-pub-route");
@@ -449,20 +408,20 @@ Deno.test("room listings preserve exact local, foreign and bridge publication id
 		offers: "participant",
 	});
 	assert(
-		store.liveRoom(projection, dir, "lobby")?.id === "gen-1",
+		projection.get().dirs.get(dir)?.liveRooms.get("lobby")?.id === "gen-1",
 		"a local listing lost its publication identity",
 	);
 	assert(
-		store.liveRoom(projection, dir, "unlisted") === null,
+		projection.get().dirs.get(dir)?.liveRooms.get("unlisted") == null,
 		"an unlisted name was offered a publication",
 	);
 	// Bridge presentation follows the exact publication, independently of entry.
 	assert(
-		store.liveRoom(projection, dir, "annex")?.id === "gen-2",
+		projection.get().dirs.get(dir)?.liveRooms.get("annex")?.id === "gen-2",
 		"a foreign room did not enter by its publication",
 	);
 	assert(
-		store.liveRoom(projection, dir, "network-channel")?.id === "gen-3",
+		projection.get().dirs.get(dir)?.liveRooms.get("network-channel")?.id === "gen-3",
 		"a bridge room did not enter by its publication",
 	);
 	assert(

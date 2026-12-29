@@ -217,14 +217,8 @@ function SettingsDialog(
 						notifyOn={notifyOn}
 						helpOpen={false}
 						named={open}
-						ops={anyOpsHeld(opsHeld)
-							? {
-								// Operations is its own page, so the control
-								// navigates rather than layering: never pressed.
-								open: false,
-								onOpen: () =>
-									commitments.request(() => browser.openOperations(), { leaving: "everything" }),
-							}
+						onOpenOps={anyOpsHeld(opsHeld)
+							? () => commitments.request(() => browser.openOperations(), { leaving: "everything" })
 							: undefined}
 						closeId={open ? "settingsClose" : undefined}
 						onClose={requestClose}

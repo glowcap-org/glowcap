@@ -44,13 +44,6 @@ export const OPERATOR_RETIRE_MATCHING = "operatorRetireMatching";
  * caller holds, or nothing after the wait the operator keeps an ask. */
 export const OPERATOR_CHANGED_SINCE = "operatorChangedSince";
 export const REVOKE_ROOM_LINK = "revokeRoomLink";
-/** Release a managed public room's registered name and retire its entry,
- * moderator, and manager authority together. Current memberships remain until
- * they leave. The name is available again once the live room empties. */
-export const UNREGISTER_ROOM = "unregisterRoom";
-/** Change one managed room's discovery and admission policy without rotating
- * its room, moderator, or manager authority. */
-export const SET_ROOM_POLICY = "setRoomPolicy";
 /** Retire the exact current room-link or moderator generation identified by
  * its opaque publication token. Unlike a room name, this remains unambiguous
  * for private rooms and cannot let a delayed action revoke a replacement. */

@@ -151,9 +151,6 @@
 #roomList .inviterow:has(.room-open[data-busy]) .room-leave {
 	opacity: 0;
 }
-/* One template row, always. The caption is a sibling of that button and never a
-   child of it, a control cannot live inside a control, so a second row here
-   would hold nothing and add its own height to every captioned row. */
 #roomList .hash,
 #dmList .avatar-presence {
 	/* The flat tone the rail reads as: the pip's ring is a box-shadow, and a

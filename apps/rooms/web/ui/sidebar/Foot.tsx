@@ -55,20 +55,19 @@ export function Foot(
 	// them; the page's own directory answers first while it has granted one.
 	const grants = [...dirs.values()].filter((held) => held.nick !== "");
 	const named = grants.find((held) => held.id === home) ?? grants[0];
-	const primary = named?.nick ?? "";
-	const session = named?.session ?? "connecting";
+	if (named == null) return null;
+	const { nick: primary, session } = named;
 	// Distinct names, not directories: two directories both granting "alice"
 	// agree, and a count that said otherwise would raise a question the title
 	// could not answer.
-	const others = new Set(grants.map((held) => held.nick)).size - (primary === "" ? 0 : 1);
+	const others = new Set(grants.map((held) => held.nick)).size - 1;
 	const whoSaid = grants.map((held) => `${held.nick} on ${directoryName(held.id, home)}`).join(", ");
-	const foot = footState(session, standing, primary !== "");
+	const foot = footState(session, standing);
 	// Whose grant this name is, drawn only when the reader can see the same
 	// mark elsewhere: one directory needs no colour to be told apart from, and
 	// past the ramp nothing is marked at all (`dirsWearMarks`). The title beside
 	// it says every name and its directory in words whatever the colors do.
-	if (primary === "") return null;
-	const mark = named === undefined ? undefined : dirMarkIn(named.id, home, dirs);
+	const mark = dirMarkIn(named.id, home, dirs);
 	// What is known about the reader, from the one seat on the page that is about
 	// the reader. It comes first because the menu's other rows all take something
 	// away, and this one only reads.
@@ -121,7 +120,7 @@ export function Foot(
 				about="you"
 				up
 				faceClass="foot-lockup"
-				label={primary === "" ? undefined : footStandingLabel(whoSaid, foot.said)}
+				label={footStandingLabel(whoSaid, foot.said)}
 				onSay={(said) => rooms.setStanding(said ?? "")}
 				actions={[aboutAction, ...releaseActions]}
 				disabled={!canInteract}

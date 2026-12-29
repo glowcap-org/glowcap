@@ -64,13 +64,6 @@
 	text-align: center;
 	font-weight: 700;
 }
-#dmList .empty {
-	padding: 6px var(--row-pad);
-	color: var(--ink-soft);
-	font-size: var(--type-ui);
-	cursor: default;
-	text-wrap: pretty;
-}
 /* A conversation whose member is offline recedes by chip, the way the
    reader's own does in the sidebar's foot, so the name keeps its ink.
 
@@ -206,15 +199,12 @@
 	.sidebar {
 		--rooms-rail-fade: var(--motion-press);
 		--rooms-rail-hide-delay: var(--rooms-rail-hide-time, var(--motion-open));
-		display: flex;
 		position: absolute;
 		z-index: 2;
 		left: 0;
 		top: 0;
 		width: calc(100% - var(--rail-peek));
 		height: 100%;
-		overflow: hidden;
-		border-right: 1px solid var(--rule);
 		padding-top: env(safe-area-inset-top);
 		transform: translateX(-100%);
 		opacity: 0;
@@ -245,7 +235,6 @@
 	.workspace {
 		/* Phone list header. Safe-area lives on the sidebar, not here, so the
 		   two do not count it twice. */
-		min-height: var(--header-h);
 		padding: calc(10px + var(--accent-line)) calc(var(--rail-pad) + var(--row-pad)) 10px;
 	}
 	/* Both lists pad the button, not the row around it. Padding on the row is
@@ -297,24 +286,14 @@
 	.topbar h1 {
 		flex: 1;
 	}
-	/* Content-sized here, not stretched. Stretched, the chip filled the bar and
-	   carried its mark off to the far right, a whole screen from the name it
-	   belongs to. The heading around it does the filling instead. */
-	.topbar .title-chip {
-		flex: 0 1 auto;
-		min-width: 0;
-	}
 	.topbar .title-about {
 		flex: 1;
-		min-width: 0;
 	}
 	/* A phone's bar keeps its width for the name, and leaving stays in the
 	   card the title opens, as on a touch screen. */
 	.topbar .leave-x {
 		display: none;
 	}
-	/* The roster is a sheet here, and it already travels. An animated transform
-	   would take the transform it slides on. */
 	#roomName {
 		flex: 1;
 		min-width: 0;
@@ -361,7 +340,6 @@
 	}
 	.members {
 		--roster-fade: var(--motion-press);
-		display: flex;
 		position: absolute;
 		left: 0;
 		right: 0;

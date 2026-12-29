@@ -153,11 +153,6 @@
 	margin: 0;
 }
 .kitchen .hint.room-cap {
-	position: static;
-	inset: auto;
-	opacity: 1;
-	overflow: visible;
-	white-space: normal;
 	font-size: var(--type-fine);
 }
 .kitchen .viewer-failure {

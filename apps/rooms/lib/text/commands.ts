@@ -11,8 +11,6 @@ export const noDirectoryToGiveBack = "There is no directory to give back.";
 export function leaveKeepsUnsent(what: string): string {
 	return `You’re still in ${what}, because something there hasn’t been sent. Leave again to choose what happens to it.`;
 }
-/** Why a direct line cannot open to this reader. */
-export const directNotSelf = "You can’t start a direct message with yourself.";
 /** Why a room entry link was not a room entry link. */
 export const notARoomEntryLink = "This isn’t a room entry link. Ask someone in the room to share one.";
 /** Why a room entry link did not open, once the adapter knows the cause. */

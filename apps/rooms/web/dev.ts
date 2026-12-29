@@ -344,7 +344,7 @@ async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Pr
 
 /** What rooms-dev says once its bot serves: who to mention, which agent
  * answers, and, for the stand-in, the words that make it work. */
-export function devBotServing(harness: string): string {
+function devBotServing(harness: string): string {
 	const where = `dev bot ${DEV_BOT_NICK} is in #${DEV_BOT_ROOM} and answers mentions and direct messages`;
 	if (harness !== SCRIPTED) return `${where} with ${harness}`;
 	return `${where} with the scripted stand-in agent. Try "@${DEV_BOT_NICK} tour:" for a whole turn, "steps:done", "ask-color:", or "ask-run:notes.txt"`;

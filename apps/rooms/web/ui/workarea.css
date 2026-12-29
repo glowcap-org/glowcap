@@ -17,10 +17,6 @@
 	flex-direction: column;
 }
 /* The topbar that heads this column lives in topbar.css. */
-/* A toggle has to look toggled. The Members button has always carried
-   aria-pressed, so assistive software knew whether the roster was up. Everyone
-   else was told only by the roster itself, which is the one thing the button
-   takes away. */
 .content {
 	/* The rest of the column, and no more: bars above it are sized by their own
 	   content and this takes the remainder. */

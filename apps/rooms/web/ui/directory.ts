@@ -64,10 +64,6 @@ export interface DirView {
 	/** The nickname this live directory connection granted. */
 	nick: string;
 	slot: number;
-	/** Once true, this tab has had an answer from this directory. First Connect
-	 * and a standing drop are different words because of this, not because a row
-	 * exists. */
-	reached: boolean;
 	session: SessionPhase;
 	statusText: string;
 	/** The transport the live connection runs over, as the registered notice

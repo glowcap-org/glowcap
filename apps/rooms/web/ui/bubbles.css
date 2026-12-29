@@ -467,8 +467,6 @@
 .line-menu-row.danger:focus-visible {
 	background: color-mix(in srgb, var(--danger) 12%, var(--paper));
 }
-/* The roster control's badge lives in IconButton. It reserves two tabular
-   digits there, so ordinary joins and leaves do not walk the toolbar sideways. */
 /* ── Emoji picker popup ───────────────────────────────────────────────── */
 /* Inline completion: the list a sigil raises over the composer. One column,
    keyboard-first: the picked row is state, not :hover, so the arrows and the

@@ -35,7 +35,7 @@ export type EditState =
 		readonly reason: string;
 	};
 /** An edit that holds its request: prepared, or sent and unanswered. */
-export type LiveEdit = Extract<EditState, { phase: "prepared" | "uncertain" }>;
+type LiveEdit = Extract<EditState, { phase: "prepared" | "uncertain" }>;
 /** `control`'s edit while it holds its request, or null. */
 export function liveEdit(control: HeldControl): LiveEdit | null {
 	const edit = control.edit;

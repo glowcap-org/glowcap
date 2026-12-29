@@ -221,7 +221,7 @@ const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobb
 const direct = store.restoreDm(projection, directory, "cy", "registration", "cy", false)!;
 const other = store.restoreDm(projection, directory, "bo", "other", "bo", false)!;
 const where = { name: null, mark: undefined };
-const invite = { id: "den", dir: directory, way: "handed", label: "den", from: "bo", link: "" } as const;
+const invite = { id: "den", dir: directory, label: "den", from: "bo" } as const;
 
 function Rows() {
 	const answer = () => (invitation = Promise.withResolvers<string>()).promise;

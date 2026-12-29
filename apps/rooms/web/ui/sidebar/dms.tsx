@@ -41,7 +41,8 @@ import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, ty
 import { directPeer, type DirId, dirId, type DirView, type SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { Empty, heldBack, nothingMatches, PendingRow, RowClose, RowStop } from "./rows.tsx";
+import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
+import { Empty, PendingRow, RowClose, RowStop } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
 

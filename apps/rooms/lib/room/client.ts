@@ -62,7 +62,7 @@ interface RoomSubscribeOptions {
 
 /** One kept line of a room, with where it was said and the act it performs
  * when it has them. */
-export interface HistoryRow {
+interface HistoryRow {
 	readonly id: number;
 	readonly from: string;
 	readonly text: string;

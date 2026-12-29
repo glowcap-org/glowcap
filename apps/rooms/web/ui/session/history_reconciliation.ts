@@ -129,7 +129,7 @@ export function reconcileAttachedHistory(
 	return retained;
 }
 
-export type HistoryRead =
+type HistoryRead =
 	| { phase: "loading" }
 	| { phase: "ready"; records: ArchiveRecord[]; local: boolean; peer: boolean }
 	| { phase: "unavailable"; error: string };

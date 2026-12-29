@@ -241,8 +241,7 @@ export function dirWhere(dir: DirId, home: DirId | null, dirs: ReadonlyMap<DirId
  * locator in the reader's standing line says nothing about the reader and
  * crowds out the one thing this line is for. A settled connection lets that
  * word through: their standing when they set one, worn in the roster's away
- * tint, and otherwise a quiet "here" once a directory has granted a name, or
- * the plain connected word before one has. */
+ * tint, and otherwise a quiet "here". */
 interface FootState {
 	said: string;
 	/** Whether the row is the reader's standing, which is the one arm the foot
@@ -250,14 +249,10 @@ interface FootState {
 	away: boolean;
 }
 
-export function footState(
-	session: SessionPhase,
-	standing: string,
-	named: boolean,
-): FootState {
+export function footState(session: SessionPhase, standing: string): FootState {
 	if (session !== "connected") return { said: phaseWord(session), away: false };
 	if (standing !== "") return { said: standing, away: true };
-	return { said: named ? footHere : phaseWord("connected"), away: false };
+	return { said: footHere, away: false };
 }
 
 /** A locator is escaped for a wire, and what comes back out of one is not a name:

@@ -2,7 +2,7 @@
 
 import * as z from "zod/mini";
 
-export const RoomPolicySchema = z.union([
+const RoomPolicySchema = z.union([
 	z.strictObject({ visibility: z.literal("listed"), entry: z.literal("open"), speaking: z.literal("open") }),
 	z.strictObject({ visibility: z.literal("listed"), entry: z.literal("open"), speaking: z.literal("moderated") }),
 	z.strictObject({
@@ -18,12 +18,6 @@ export const OPEN_ROOM_POLICY: RoomPolicy = {
 	visibility: "listed",
 	entry: "open",
 	speaking: "open",
-};
-
-export const PRIVATE_ROOM_POLICY: RoomPolicy = {
-	visibility: "secret",
-	entry: "invite-only",
-	speaking: "moderated",
 };
 
 export type RoomPreset = "open" | "moderated" | "private";
@@ -58,10 +52,6 @@ export function isRoomPolicy(value: unknown): value is RoomPolicy {
 
 export function roomIsListed(policy: RoomPolicy): boolean {
 	return policy.visibility === "listed";
-}
-
-export function roomPoliciesEqual(left: RoomPolicy, right: RoomPolicy): boolean {
-	return left.visibility === right.visibility && left.entry === right.entry && left.speaking === right.speaking;
 }
 
 export function parseRoomPolicy(value: unknown): RoomPolicy | null {

@@ -6,7 +6,7 @@
 // directory to several, reporting these without saying which directory is
 // what made holding two of them unspellable.
 
-import type { DirId, DirView, SessionPhase } from "../directory.ts";
+import type { DirId, DirView } from "../directory.ts";
 import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publications.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";
@@ -51,7 +51,6 @@ export function openDir(projection: PageProjection, dir: DirId, address: string)
 		requestedNick: "",
 		requestedAllocation: "exact",
 		nick: "",
-		reached: false,
 		liveRooms: new Map(),
 		dmablePeers: new Map(),
 		listsAll: true,
@@ -81,10 +80,6 @@ export function forgetDir(projection: PageProjection, dir: DirId): void {
 	projection.set(state.aboutDir === dir ? { dirs, aboutDir: null, aboutDirLeave: false } : { dirs });
 }
 
-export function setDirSession(projection: PageProjection, dir: DirId, session: SessionPhase): void {
-	patchDir(projection, dir, { session });
-}
-
 /** Whether `name` is the name this directory granted this tab.
  *
  * A direct line, an invitation, and an inbox offer are acts toward somebody
@@ -98,10 +93,6 @@ export function isSelf(projection: PageProjection, dir: DirId, name: string): bo
 
 function liveRoomKey(name: string): string {
 	return name.toLowerCase();
-}
-
-export function liveRoom(projection: PageProjection, dir: DirId, name: string): RoomInfo | null {
-	return projection.get().dirs.get(dir)?.liveRooms.get(liveRoomKey(name)) ?? null;
 }
 
 /** Where one exact bridged publication's channel lives, or null for every

@@ -4,12 +4,8 @@
    the cream background: two panels flanking the conversation, only one of
    which looked like it was there. */
 .members {
-	min-height: 0;
 	overflow: hidden;
 	border-left: 1px solid var(--rule);
-	display: flex;
-	flex-direction: column;
-	background: var(--rail-fill);
 }
 /* Padding lives on the scroller, the way a section's padding lives inside
    `.sidebar-body`, so the thumb sits on the pane's edge rather than inset

@@ -8,7 +8,7 @@ import type { Conv } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import { ConversationSettingsContext } from "../panes/conversation_settings.ts";
 import type { State } from "../store/projection.ts";
-import { livePlace } from "./place.ts";
+import { roomNameOf } from "./place.ts";
 
 const SessionChips = arriving(loadSessionChips, (module) => module.SessionChips);
 
@@ -79,7 +79,7 @@ export function SessionRow(
 							rows={rows}
 							standing={standing}
 							conversation={conv.key}
-							room={livePlace("", conv).room}
+							room={roomNameOf(conv)}
 							mobile={mobile}
 						/>
 					</Suspense>

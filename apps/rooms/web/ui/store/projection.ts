@@ -446,8 +446,6 @@ export function initialState(): State {
 	};
 }
 
-type LineRecorder = (conv: Conv, item: Item, change?: "withdrawn" | "edited") => void;
-
 /** One page's non-authoritative presentation. Domain verbs take this instance;
  * React observes `api` through the page's provider. */
 export class PageProjection {
@@ -456,9 +454,7 @@ export class PageProjection {
 	#nextItemId = 0;
 	#nextToastId = 1;
 	#introductions = 0;
-	#heldRooms = 0;
 	#lettingGo: ((key: string, gone: readonly Item[]) => void) | null = null;
-	#lineRecorder: LineRecorder | null = null;
 
 	constructor() {
 		this.api = createStore<State>()(() => initialState());
@@ -498,13 +494,12 @@ export class PageProjection {
 		return this.api.subscribe(listener);
 	}
 
-	/** Empty presentation and presentation counters. Recorder and line-drop
-	 * wiring stay: those are I/O seats, not snapshot fields. */
+	/** Empty presentation and presentation counters. The line-drop hook stays:
+	 * it is wiring, not a snapshot field. */
 	reset(): void {
 		this.#nextItemId = 0;
 		this.#nextToastId = 1;
 		this.#introductions = 0;
-		this.#heldRooms = 0;
 		this.api.setState(initialState(), true);
 	}
 
@@ -553,14 +548,6 @@ export class PageProjection {
 		if (gone.length > 0) this.#lettingGo?.(key, gone);
 	}
 
-	setLineRecorder(fn: LineRecorder | null): void {
-		this.#lineRecorder = fn;
-	}
-
-	recordLine(conv: Conv, item: Item, change?: "withdrawn" | "edited"): void {
-		this.#lineRecorder?.(conv, item, change);
-	}
-
 	allocItemId(): number {
 		return this.#nextItemId++;
 	}
@@ -572,11 +559,6 @@ export class PageProjection {
 	nextIntroduction(): number {
 		this.#introductions += 1;
 		return this.#introductions;
-	}
-
-	nextHeldRoom(): string {
-		this.#heldRooms += 1;
-		return "held:" + this.#heldRooms;
 	}
 }
 

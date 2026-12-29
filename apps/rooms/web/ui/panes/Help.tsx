@@ -40,23 +40,21 @@ const tabs: readonly TabFace<HelpTab>[] = [
 ];
 
 export const Help = memo(function Help(
-	{ open, retain = false, theme, notifyOn, onLayer }: {
+	{ open, theme, notifyOn, onLayer }: {
 		open: boolean;
-		retain?: boolean;
 		theme: Theme;
 		notifyOn: boolean;
 		onLayer: (held: boolean) => void;
 	},
 ) {
-	const { held, onExited } = useHeldModal(open, retain, onLayer);
+	const { held, onExited } = useHeldModal(open, false, onLayer);
 	if (!held) return null;
-	return <HelpDialog open={open} retain={retain} theme={theme} notifyOn={notifyOn} onExited={onExited} />;
+	return <HelpDialog open={open} theme={theme} notifyOn={notifyOn} onExited={onExited} />;
 });
 
 function HelpDialog(
-	{ open, retain, theme, notifyOn, onExited }: {
+	{ open, theme, notifyOn, onExited }: {
 		open: boolean;
-		retain: boolean;
 		theme: Theme;
 		notifyOn: boolean;
 		onExited: () => void;
@@ -67,7 +65,7 @@ function HelpDialog(
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [sink, setSink] = useState(false);
-	useModalDialog(dialog, () => browser.closeHelp(), close, open, onExited, retain);
+	useModalDialog(dialog, () => browser.closeHelp(), close, open, onExited);
 	// The store is the one authority on the tab, so a control that opens Help
 	// on one and the tab bar itself cannot disagree.
 	const pane = useRoomsState((state) => state.helpTab);

@@ -57,16 +57,8 @@
 // the tab holds no handle for that line, and `/edit` there says it has no
 // message it can still change rather than failing strangely.
 
-export type {
-	Command,
-	CommandHere,
-	CommandKind,
-	CommandOutcome,
-	CommandPowers,
-	HeldDirectory,
-} from "./commands/types.ts";
+export type { Command, CommandHere, CommandPowers } from "./commands/types.ts";
 export { held, hereOf, known } from "./commands/catalog.ts";
-export { inviteWhy } from "./commands/targets.ts";
 import { invariant } from "../../lib/invariant.ts";
 import type { Command, CommandPowers } from "./commands/types.ts";
 import type { Conv, LineCarried } from "./conversation.ts";

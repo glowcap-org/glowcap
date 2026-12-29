@@ -12,7 +12,6 @@ import type { PageProjection, State } from "./projection.ts";
 import { getConv, put } from "./convs.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { retireRoomLineIds } from "./items.ts";
-import { roomAuthorityToken } from "../application.ts";
 import type { RoomPolicy } from "../room_policy.ts";
 import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../../lib/failure_data.ts";
 import { failureSaid } from "../../../lib/text/failure.ts";
@@ -103,28 +102,4 @@ export function setRoomMembership(
 		membershipIssue: membership === "unavailable" ? issue : "",
 		seat: membership === "joined" && seat != null ? { key: seat } : undefined,
 	});
-}
-
-/** The token a bearer string is kept as here. The store never holds the
- * string itself: a token says an authority is held and tells one from
- * another, and that is all a row needs to draw. */
-export function authorityToken(bearer: string): string {
-	return roomAuthorityToken(bearer);
-}
-
-export function dropRoomManager(projection: PageProjection, key: string, token: string): boolean {
-	const conv = getConv(projection, key);
-	if (conv?.type !== "room" || conv.managerToken == null || conv.managerToken !== token) return false;
-	const { managerToken: _manager, ...withoutManager } = conv;
-	put(projection, withoutManager);
-	return true;
-}
-
-/** Mint the identity for a room this tab holds a reference to.
- *
- * A private room is not named by anything anybody could look up, so exactly
- * like an introduced direct line, its conversation is keyed by the holding
- * rather than by what the room is called. */
-export function heldRoomKey(projection: PageProjection): string {
-	return projection.nextHeldRoom();
 }

@@ -148,9 +148,6 @@
 	justify-content: center;
 }
 @media (max-width: 620px) {
-	.session-setup-inner {
-		gap: var(--gap-section);
-	}
 	.session-setup-choice {
 		padding: 20px;
 	}

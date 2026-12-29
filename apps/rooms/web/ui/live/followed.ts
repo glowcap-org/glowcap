@@ -13,3 +13,9 @@ export function selectedFrom(wanted: Wanted, selected: DisplayStamp | undefined)
 export function copyOf(followed: Followed | null): Copy | null {
 	return followed?.phase === "following" || followed?.phase === "stopped" ? followed.copy : null;
 }
+
+/** Whether the page has yet to hear a first answer about the object. */
+export function unanswered(followed: Followed | null): boolean {
+	return followed == null || followed.phase === "asking" ||
+		(followed.phase === "stopped" && followed.stopped === "opening");
+}

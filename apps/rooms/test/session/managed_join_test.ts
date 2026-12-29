@@ -5,7 +5,7 @@ import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { actionSession, fakeHandle, oneLink, operationOf, timedOutOutcome } from "../support/managed_link.ts";
-import { OPEN_ROOM_POLICY, PRIVATE_ROOM_POLICY } from "../../lib/room/policy.ts";
+import { OPEN_ROOM_POLICY, type RoomPolicy } from "../../lib/room/policy.ts";
 import { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
 import type { WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
@@ -279,7 +279,8 @@ for (const existing of [true, false]) {
 	});
 }
 
-for (const policy of [OPEN_ROOM_POLICY, PRIVATE_ROOM_POLICY]) {
+const privatePolicy: RoomPolicy = { visibility: "secret", entry: "invite-only", speaking: "moderated" };
+for (const policy of [OPEN_ROOM_POLICY, privatePolicy]) {
 	Deno.test(`managed ${policy.visibility} room acquisition preserves reach and waits for commitment`, async () => {
 		const accepted = snapshot();
 		accepted.intent.directories.push({

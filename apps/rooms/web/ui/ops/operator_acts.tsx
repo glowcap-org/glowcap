@@ -87,7 +87,7 @@ function Asked({ about, onCommit, ...controls }: {
 	);
 }
 
-export function useOperatorActs(selection: string | undefined): OperatorActs {
+export function useOperatorActs(selection: string): OperatorActs {
 	const session = useRoomsSession();
 	const { sweeping } = useOperatorActivity();
 	const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -115,7 +115,7 @@ export function useOperatorActs(selection: string | undefined): OperatorActs {
 		setConfirming(asked ? key : null);
 	};
 	const run = (key: string, { request, label, about, done: answer }: OperatorAct) => {
-		if (selection == null || running.current.has(key) || sweeping) return;
+		if (running.current.has(key) || sweeping) return;
 		// Whether this act is the commitment of a question already open on its
 		// row. An act pressed without one (a grant, a reset) must not put away
 		// a question the reader opened while it was in flight, and rows reuse one

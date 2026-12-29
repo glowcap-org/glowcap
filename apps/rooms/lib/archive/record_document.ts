@@ -10,7 +10,7 @@ import type { ArchivedAttachment } from "./record_attachments.ts";
 import { type ArchiveLine, type ArchiveRecord, type LineLink, parseArchiveRecord } from "./record.ts";
 import { filingDocument, filingText, parseFiling } from "./record_filing.ts";
 
-export interface ArchivedAttachmentDocument {
+interface ArchivedAttachmentDocument {
 	readonly name: string;
 	readonly mime: string;
 	readonly size: number;
@@ -27,7 +27,7 @@ interface ArchiveDocumentCommon {
 	readonly at: number;
 }
 
-export interface ArchiveStandingDocument extends ArchiveDocumentCommon {
+interface ArchiveStandingDocument extends ArchiveDocumentCommon {
 	readonly kind: "standing";
 	readonly room: string;
 	readonly nick: string;

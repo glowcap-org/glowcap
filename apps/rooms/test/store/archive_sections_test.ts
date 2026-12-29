@@ -94,12 +94,10 @@ Deno.test("re-reading a shared account revises in place and never doubles a line
 	store.forgetConv(page.projection, conv.key);
 });
 
-Deno.test("shared archive rereads refresh file metadata without recording or borrowing byte authority", () => {
+Deno.test("shared archive rereads refresh file metadata without borrowing byte authority", () => {
 	const page = new RoomsPage();
 	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
-	let recorded = 0;
-	page.projection.setLineRecorder(() => recorded++);
 	const first = shared("file", 1, "caption", {
 		state: "edited",
 		attachments: [{ name: "first.txt", mime: "text/plain", size: 1, width: 0, height: 0, blob: "a".repeat(64) }],
@@ -146,7 +144,6 @@ Deno.test("shared archive rereads refresh file metadata without recording or bor
 		assertEquals(drawn() === changed, true, "an unchanged shared read does not redraw");
 		reconcileSharedArchive(page, conv.key, [{ ...replacement, attachments: [] }], "alice");
 		assertEquals(drawn().attachments, undefined, "removed files leave the view");
-		assertEquals(recorded, 0, "reading a share cannot write it into the reader's archive");
 	} finally {
 		store.forgetConv(page.projection, conv.key);
 	}

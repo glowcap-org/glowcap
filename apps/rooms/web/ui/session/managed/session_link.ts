@@ -14,7 +14,7 @@ import { FIRST_LINK, type LinkPort, linkPort, type Stamp } from "./link_port.ts"
 import { dialAgain, type DialedLink, type LinkOwners, resumeLink } from "./relink.ts";
 
 /** What the link reads of the session that holds the handles it replaces. */
-export interface LinkedSession {
+interface LinkedSession {
 	/** The workspace handle of the current link. */
 	workspace(): RoomsManagedWorkspace;
 	/** Check the current receiver, sharing any readiness poll. */

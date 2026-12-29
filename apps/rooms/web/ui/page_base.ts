@@ -2,10 +2,7 @@
 // Where this build of the page is served from. The build writes the path into
 // page.html's `<base>` element, `/` by default, and the browser exposes it as
 // `document.baseURI`. That element is the one authority for the page's files
-// and its router, so one build works at whatever path the build named. A
-// server route the page reads sits under the base too, through `pageRoute`.
-
-import { invariant } from "../../lib/invariant.ts";
+// and its router, so one build works at whatever path the build named.
 
 /** The page base as a URL, always ending in `/`. */
 export function pageBase(): URL {
@@ -75,11 +72,4 @@ export function reloadPage(): void {
 	const at = reloadAddress(new URL(location.href));
 	if (at == null) location.reload();
 	else location.replace(at);
-}
-
-/** A server route under the page base, such as `locator`. A name starting
- * with `/` would leave the base, so it is refused. */
-export function pageRoute(name: string, base: URL = pageBase()): URL {
-	invariant(!name.startsWith("/"), `page route ${name} must be relative to the page base`);
-	return new URL(name, base);
 }

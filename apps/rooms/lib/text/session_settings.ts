@@ -126,8 +126,8 @@ export const sessionDataClearLocalAsk = "Empty this session…";
 export const sessionDataClearSharedDone = "Emptied. Everyone attached is on the empty session now.";
 export const sessionDataClearLocalDone = "Emptied. This browser is on an empty session now.";
 
-/** Holdings: the capabilities this session has. The lead is in `ops.ts` and
- * the access title is in `settings.ts`. */
+/** Holdings: the capabilities this session has. Its leads are in
+ * `holdings.ts`. */
 export const holdingsCopyAttached = "Copy the attached session link";
 export const holdingsLinkPending = "This session’s link shows here once Rooms reaches the session.";
 export const holdingsLinkUnread = (why: string): string => `Rooms couldn’t read this session’s link: ${why}`;

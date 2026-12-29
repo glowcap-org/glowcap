@@ -23,7 +23,7 @@ export function openedBy(entry: TranscriptEntry): Opened | null {
 }
 
 /** The progress words of an object that has not ended. */
-const OPEN_WORDS: ReadonlySet<string> = new Set(PROGRESS_OPEN_WORDS);
+export const OPEN_WORDS: ReadonlySet<string> = new Set(PROGRESS_OPEN_WORDS);
 
 function readingOf(standing: Frame | null): LiveReading | null {
 	return standing?.form === "reading" ? standing.reading : null;

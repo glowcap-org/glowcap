@@ -218,13 +218,7 @@ function TopbarPane(
 					{conv === null
 						? (
 							<>
-								<span
-									className={heldRoom ? "hash held-lock" : isRoom ? "hash" : undefined}
-									id="roomSigil"
-									hidden
-								>
-									{sigil}
-								</span>
+								<span id="roomSigil" hidden />
 								<span id="roomName">{title.name}</span>
 							</>
 						)

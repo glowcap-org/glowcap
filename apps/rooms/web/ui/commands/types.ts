@@ -7,7 +7,7 @@ import type { Theme } from "../../../lib/view_state.ts";
 import type { Conv } from "../conversation.ts";
 
 /** Where a command's authority comes from. See the header. */
-export type CommandKind = "tab" | "line" | "granted";
+type CommandKind = "tab" | "line" | "granted";
 
 /** One directory this tab holds, as a command sees it.
  *

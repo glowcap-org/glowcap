@@ -20,7 +20,7 @@ export const DEV_BOT_ROOM = "general";
 export const SCRIPTED = "scripted";
 /** The most numbered bots a deployment keeps beside `devbot`. Each runs a
  * session and a bot process. */
-export const DEV_BOT_CROWD_MAX = 50;
+const DEV_BOT_CROWD_MAX = 50;
 const SESSION_LISTENING = "ROOMS-SESSION-LISTENING ";
 const SESSION_READY_MS = 30_000;
 const BOT_SHUTDOWN_GRACE_MS = 35_000;
@@ -29,7 +29,7 @@ const BOT_SHUTDOWN_GRACE_MS = 35_000;
 const STARTING_AT_ONCE = 4;
 const SESSION_SHUTDOWN_GRACE_MS = 35_000;
 
-export interface DevBotLaunch {
+interface DevBotLaunch {
 	/** The `rooms-session` executable the bot's session runs as. */
 	session: string;
 	/** The test-support `rooms-bot`, installed beside the stand-in agent. */
@@ -44,7 +44,7 @@ export interface DevBotLaunch {
 
 /** One dev bot: the nickname it joins under, where its session and bot keep
  * their state, and the agent it runs. */
-export interface DevBotMember {
+interface DevBotMember {
 	nick: string;
 	state: string;
 	harness: string;

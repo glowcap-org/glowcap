@@ -14,7 +14,7 @@ export type LinePlace =
 	| { readonly kind: typeof DIRECT_SESSION_PLACE }
 	| { readonly kind: "unreadable" };
 
-export const ACT_VERBS = ["stop", "answer", "set"] as const;
+const ACT_VERBS = ["stop", "answer", "set"] as const;
 
 /** A request to a live object: its share link, a verb, and the verb's
  * argument bytes in lowercase hex. */

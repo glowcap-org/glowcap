@@ -68,7 +68,6 @@ function drawBlock(
 		case "banner":
 			return (
 				<div key={block.key} className={block.className}>
-					{block.who !== undefined && <span className="who">{block.who}</span>}
 					<span className="sys-line">{block.text}</span>
 				</div>
 			);

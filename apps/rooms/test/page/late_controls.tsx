@@ -42,7 +42,7 @@ import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";
 import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
-import { ensureRoom } from "../../web/ui/store/convs.ts";
+import { ensureRoom, put } from "../../web/ui/store/convs.ts";
 import { patchDir } from "../../web/ui/store/dirs.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
@@ -178,10 +178,8 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 function Peering({ projection, dir }: { projection: PageProjection; dir: DirId }) {
 	useState(() => {
 		patchDir(projection, dir, { session: "connected" });
-		ensureRoom(projection, dir, "library", {
-			policy: OPEN_ROOM_POLICY,
-			link: "ocapn://rooms.example/s/bGlicmFyeQ",
-		});
+		const room = ensureRoom(projection, dir, "library", { policy: OPEN_ROOM_POLICY });
+		put(projection, { ...room, linkToken: "library-link" });
 	});
 	return <PeeringPane state={{ publications: [] }} />;
 }
@@ -376,7 +374,7 @@ function BridgeRead({ ask }: { ask: () => Promise<void> }) {
 		<RoomsSessionProvider value={session}>
 			<button type="button" id="seatMoves" onClick={() => setSeat((held) => held + 1)}>Move</button>
 			<BridgeIdentityForm
-				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined, bridgeIssue: "" })}
+				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined })}
 				connected
 				stateKey={String(seat)}
 			/>

@@ -52,7 +52,7 @@ function isHeld(record: AcquisitionRecord): boolean {
 }
 
 /** What an acquisition carries besides its request. */
-export interface AcquireOptions {
+interface AcquireOptions {
 	/** What the request asks for. A second press with the same id and another
 	 * intent is refused. Defaults to the id. */
 	readonly intent?: string;

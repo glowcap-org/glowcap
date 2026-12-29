@@ -55,7 +55,6 @@
 .icon-button[data-size="large"] {
 	width: var(--icon-button-large);
 	height: var(--icon-button-large);
-	border-radius: var(--radius-control);
 }
 .icon-button[data-shape="circle"] {
 	border-radius: 50%;
@@ -291,9 +290,6 @@
 	align-items: center;
 	gap: var(--gap-tight);
 	color: var(--teal-ink);
-}
-.said[data-kind="success"] > .icon-svg {
-	flex: none;
 }
 /* Two lines where the reply appeared, and the rest where it stands. */
 .said:empty {

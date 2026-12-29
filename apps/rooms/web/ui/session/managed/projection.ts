@@ -356,10 +356,8 @@ export class ManagedProjection {
 		const invites = intent.invitations.map((row) => ({
 			id: row.id,
 			dir: dirId(row.directory),
-			way: "handed" as const,
 			label: row.label,
 			from: row.from,
-			link: "",
 		}));
 		if (!sameRows(state.invites, invites)) projection.set({ invites });
 		const priorShares = projection.get().archiveShares;
@@ -450,7 +448,6 @@ export class ManagedProjection {
 					store.patchDir(projection, directory, {
 						nick: notice.nick ?? "",
 						session: "connected",
-						reached: true,
 						statusText: "",
 						transport: notice.transport ?? "",
 					});
@@ -471,7 +468,7 @@ export class ManagedProjection {
 		if (notice.kind === "discoverySnapshot" && notice.snapshot != null) {
 			const { rooms, peers, omitted } = notice.snapshot;
 			store.resetDirectoryDiscovery(projection, directory, rooms, peers, omitted);
-			store.patchDir(projection, directory, { session: "connected", reached: true, statusText: "" });
+			store.patchDir(projection, directory, { session: "connected", statusText: "" });
 			return;
 		}
 		if (notice.kind !== "discoveryChanged" || notice.event == null) return;
@@ -598,7 +595,6 @@ export class ManagedProjection {
 
 interface DirectoryConnectionPatch {
 	readonly session?: "connected" | "reconnecting";
-	readonly reached?: true;
 	readonly statusText?: string;
 }
 
@@ -612,7 +608,7 @@ function resolveDirectoryConnectionStatus(
 		row.name == null && held.nick !== "";
 	const registrationArrived = row.name != null && row.assignedNick != null && held.nick !== row.assignedNick;
 	if (registrationArrived) {
-		return { session: "connected", reached: true, statusText: "" };
+		return { session: "connected", statusText: "" };
 	}
 	if (lostRegistration) {
 		return { session: "reconnecting", statusText: managedText.directoryUnavailable };

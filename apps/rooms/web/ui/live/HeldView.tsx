@@ -112,8 +112,8 @@ function OpenedView({ word, kind, whole, open, onClose }: Required<Held>) {
 	);
 	// The object is asked for at the press, so its copy and the code that
 	// draws it travel together.
-	const followed = useFollowedFrame(here?.openedKind(word) ?? UNDRAWN, whole, open, under);
-	const frame = module === "lost" ? LOST : here == null ? WAITING : followed.frame;
+	const drawn = useFollowedFrame(here?.openedKind(word) ?? UNDRAWN, whole, open, under);
+	const frame = module === "lost" ? LOST : here == null ? WAITING : drawn.frame;
 	const { title, rest, settings } = openedHead(frame);
 	const { answers, close } = useAnswerCard(open, onClose);
 	const requestReload = useRequestReload();
@@ -139,7 +139,7 @@ function OpenedView({ word, kind, whole, open, onClose }: Required<Held>) {
 				? <OpenedWaiting />
 				: (
 					<AnswerCard value={answers}>
-						<here.LiveOpenedView frame={frame} onRetry={followed.retry} />
+						<here.LiveOpenedView frame={frame} onRetry={drawn.retry} />
 					</AnswerCard>
 				)}
 			{here != null && frame.form !== "reading" && <here.WrittenAnswers written={answers.written} />}

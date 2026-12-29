@@ -30,8 +30,9 @@ interface PeeringPublication {
 	name: string;
 	/** The directory the room lives on, as the address this tab used. */
 	source: string;
-	/** Publishing is in flight, live at the destination, or being revoked. A
-	 * failed publish leaves no row. Its reason lands in the form that asked. */
+	/** Publishing is in flight, live at the destination, being revoked, or
+	 * `failed` when a revoke did not finish. A failed publish leaves no row.
+	 * Its reason lands in the form that asked. */
 	phase: "publishing" | "live" | "revoking" | "failed";
 }
 

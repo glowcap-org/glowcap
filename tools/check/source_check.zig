@@ -75,6 +75,7 @@ const checks = .{
     test_reach,
     entry_wiring,
     @import("source_check/ui.zig"),
+    @import("source_check/css_theme.zig"),
     @import("source_check/css_wellformed.zig"),
     @import("source_check/css_lightdark.zig"),
     @import("source_check/rooms_ui.zig"),

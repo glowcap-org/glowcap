@@ -1,5 +1,5 @@
 import type { Attachment } from "../../../lib/attachment.ts";
-export type FileData = Uint8Array | import("../../../../../zig-out/wasm/rooms/rooms_browser.js").RoomsBrowserFileView;
+type FileData = Uint8Array | import("../../../../../zig-out/wasm/rooms/rooms_browser.js").RoomsBrowserFileView;
 // Live attachment capabilities projected from a durable Rooms session.
 
 import * as store from "../store.ts";

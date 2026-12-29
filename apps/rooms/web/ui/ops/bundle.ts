@@ -29,22 +29,19 @@ function prove(encoded: string): Projection {
 	}
 	return parsed.data;
 }
-function parse(raw: string, pasted: boolean): Projection {
+export function parseOpsBundleDraft(raw: string): OpsBundleDraft {
 	const application = applicationModule();
 	let encoded: string;
 	try {
-		encoded = application.operationsBundleDraft(raw, pasted);
+		encoded = application.operationsBundleDraft(raw);
 	} catch (cause) {
 		if (cause instanceof WebAssembly.RuntimeError) throw cause;
 		throw new LocalRefusal("capability-set-unreadable", { cause });
 	}
-	return prove(encoded);
+	return new Map(prove(encoded).entries);
 }
 function project(draft: OpsBundleDraft): Projection {
 	return prove(applicationModule().operationsBundleEntries(JSON.stringify([...draft])));
-}
-export function parseOpsBundleDraft(raw: string): OpsBundleDraft {
-	return new Map(parse(raw, false).entries);
 }
 export function formatOpsBundle(draft: OpsBundleDraft): string {
 	return project(draft).formatted;
@@ -62,7 +59,4 @@ export function opsBundleReady(draft: OpsBundleDraft): boolean {
 		return false;
 	}
 	return prove(encoded).ready;
-}
-export function parseOpsBundle(raw: string): Map<OperationsCapability, string> {
-	return new Map(parse(raw, true).entries);
 }

@@ -133,7 +133,6 @@ export const paths = {
 			<circle cx="12" cy="12" r="2.7" />
 		</>
 	),
-	arrowDown: <path d="M12 4.6v14.8M6 13.4l6 6 6-6" />,
 	send: (
 		<>
 			<path d="M12 19.4V5" />

@@ -8,7 +8,7 @@ import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
 const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { toast } = await import("../web/ui/store/chrome.ts");
-const { openDir, setDirSession } = await import("../web/ui/store/dirs.ts");
+const { openDir, patchDir } = await import("../web/ui/store/dirs.ts");
 const { bindReloadToBuild, pageReloadLoss } = await import("../web/ui/build_reload.ts");
 const { mayReloadFor, servedBuild } = await import("../web/ui/served_build.ts");
 const { UnsavedForms } = await import("../web/ui/unsaved_forms.ts");
@@ -69,7 +69,7 @@ function watched(current = "one") {
 		/** Open directory `a` and connect it. */
 		connect() {
 			openDir(projection, a, "ocapn://a");
-			setDirSession(projection, a, "connected");
+			patchDir(projection, a, { session: "connected" });
 		},
 		done() {
 			stop();
@@ -90,7 +90,7 @@ Deno.test("a first connection that opens before the beat never asks", () => {
 	openDir(page.projection, a, "ocapn://a");
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), true);
-	setDirSession(page.projection, a, "connected");
+	patchDir(page.projection, a, { session: "connected" });
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), false);
 	page.done();
@@ -101,7 +101,7 @@ Deno.test("a first connection that cannot open asks on the beat", async () => {
 	openDir(page.projection, a, "ocapn://a");
 	page.tick();
 	await page.answer(null);
-	setDirSession(page.projection, a, "disconnected");
+	patchDir(page.projection, a, { session: "disconnected" });
 	assertEquals(page.asked.length, 0);
 	page.tick();
 	await page.answer("two");
@@ -113,7 +113,7 @@ Deno.test("a directory that never connects beside a live one neither asks nor be
 	const page = watched();
 	page.connect();
 	openDir(page.projection, b, "ocapn://b");
-	setDirSession(page.projection, b, "disconnected");
+	patchDir(page.projection, b, { session: "disconnected" });
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), false);
 	page.done();
@@ -123,11 +123,11 @@ Deno.test("the page asks only once every connection it had is lost", () => {
 	const page = watched();
 	page.connect();
 	openDir(page.projection, b, "ocapn://b");
-	setDirSession(page.projection, b, "connected");
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, b, { session: "connected" });
+	patchDir(page.projection, a, { session: "reconnecting" });
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), false);
-	setDirSession(page.projection, b, "reconnecting");
+	patchDir(page.projection, b, { session: "reconnecting" });
 	assertEquals(page.asked.length, 1);
 	assertEquals(page.beating(), true);
 	page.done();
@@ -152,12 +152,12 @@ Deno.test("a refused reload keeps watching for a later build", async () => {
 	);
 	try {
 		openDir(projection, a, "ocapn://a");
-		setDirSession(projection, a, "connected");
-		setDirSession(projection, a, "reconnecting");
+		patchDir(projection, a, { session: "connected" });
+		patchDir(projection, a, { session: "reconnecting" });
 		for (const answer of asked.splice(0)) answer("two");
 		await settle();
 		assertEquals(attempts, ["two"]);
-		setDirSession(projection, a, "connected");
+		patchDir(projection, a, { session: "connected" });
 		assertEquals(asked.length, 1);
 		for (const answer of asked.splice(0)) answer("three");
 		await settle();
@@ -171,12 +171,12 @@ Deno.test("a refused reload keeps watching for a later build", async () => {
 Deno.test("a lost connection asks on the drop and on every beat until it returns", async () => {
 	const page = watched();
 	page.connect();
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "reconnecting" });
 	assertEquals(page.asked.length, 1);
 	await page.answer(null);
 	page.tick();
 	await page.answer("one");
-	setDirSession(page.projection, a, "connected");
+	patchDir(page.projection, a, { session: "connected" });
 	assertEquals(page.beating(), false);
 	await page.answer("one");
 	assertEquals(page.reloads, []);
@@ -186,12 +186,12 @@ Deno.test("a lost connection asks on the drop and on every beat until it returns
 Deno.test("a server that comes back on another build reloads the page once and ends the binding", async () => {
 	const page = watched();
 	page.connect();
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "reconnecting" });
 	await page.answer("two");
 	assertEquals(page.reloads, ["two"]);
 	assertEquals(page.beating(), false);
-	setDirSession(page.projection, a, "connected");
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "connected" });
+	patchDir(page.projection, a, { session: "reconnecting" });
 	assertEquals(page.asked.length, 0);
 	page.done();
 });
@@ -199,7 +199,7 @@ Deno.test("a server that comes back on another build reloads the page once and e
 Deno.test("overlapping checks that both name another build reload once", async () => {
 	const page = watched();
 	page.connect();
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "reconnecting" });
 	page.tick();
 	assertEquals(page.asked.length, 2);
 	await page.answer("two");
@@ -252,7 +252,7 @@ Deno.test("only a build name under a build name's type names a build", async () 
 Deno.test("a host that answers ui-version with the page never reloads it, and another build does", async () => {
 	const page = watched(BUILT);
 	page.connect();
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "reconnecting" });
 	await page.answer(await buildNamed("text/html; charset=utf-8", PAGE));
 	page.tick();
 	await page.answer(await buildNamed("text/plain", ""));

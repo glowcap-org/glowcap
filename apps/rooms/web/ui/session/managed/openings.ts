@@ -13,7 +13,7 @@ export function gaveUp(error: unknown): boolean {
 	return error instanceof DOMException && error.name === "AbortError";
 }
 
-export type AcquisitionTarget =
+type AcquisitionTarget =
 	| {
 		readonly kind: "direct";
 		readonly directory: string;

@@ -10,7 +10,7 @@
 
 import { useLeavePage } from "../commitment.tsx";
 import { TextLine } from "../TextLine.tsx";
-import { type Conv, conversationCarries, conversationTakesFiles, membersHere } from "../conversation.ts";
+import { conversationCarries, conversationTakesFiles, membersHere, type SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers } from "../hooks.ts";
 import { useDirectRoute, useRoomBearer } from "../session_fact.ts";
@@ -70,7 +70,7 @@ function lineSaid(line: "introducing" | "live" | "closed"): string {
 
 export function ConvFacts(
 	{ conv, dir, directory, bridgeOrigin = null }: {
-		conv: Conv;
+		conv: SessionConv;
 		dir: DirView | null;
 		directory: string;
 		bridgeOrigin?: string | null;
@@ -95,11 +95,7 @@ export function ConvFacts(
 			<dl className="dirfacts">
 				<dt>{factThisIs}</dt>
 				<dd>
-					{conv.type === "room"
-						? roomKind(conv.held, conv.policy)
-						: conv.type === "dm"
-						? factDirectMessage
-						: factDirectory}
+					{conv.type === "room" ? roomKind(conv.held, conv.policy) : factDirectMessage}
 				</dd>
 				<dt>{factDirectory}</dt>
 				<dd>
@@ -205,7 +201,7 @@ export function ConvFacts(
 					label={factCopyAddressFor(directory)}
 				/>
 			)}
-			{conv.type !== "directory" && <TextLine guidance id="convcardReach">{conversationReach(conv)}</TextLine>}
+			<TextLine guidance id="convcardReach">{conversationReach(conv)}</TextLine>
 		</div>
 	);
 }

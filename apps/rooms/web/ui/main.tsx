@@ -33,7 +33,6 @@ import {
 import { clearBootDelay, noteBootDelay, noteBootPhase } from "./boot_note.ts";
 import { keepsTyped } from "./page_navigation.ts";
 import { refusePageScaling } from "./gestures.ts";
-import { reserveSelectionForAddress } from "./page_bootstrap.ts";
 import { RoomsPage } from "./page.ts";
 import { bindNetwork, bindTabVisibility, RoomsProjectionProvider } from "./hooks.ts";
 import { dmFrom } from "./dm_transport.ts";
@@ -424,7 +423,6 @@ async function showEstablishedPage(
 		files.close();
 		await history.close();
 	});
-	if (pagePath() !== "/") reserveSelectionForAddress(page);
 	const { EstablishedSession, bindEstablishedRouting } = await establishedUi;
 	bindEstablishedRouting(page);
 	root.render(

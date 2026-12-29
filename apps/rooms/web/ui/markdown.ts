@@ -140,7 +140,7 @@ const readings = new Map<string, readonly RichTextPart[]>();
  * and for lines read from history or an archive. A reader's own line addresses
  * nobody, and the application finds the mention inside IRC formatting. */
 const LineMentionsSchema = z.object({ member: z.boolean(), room: z.boolean() });
-export type LineMentions = z.infer<typeof LineMentionsSchema>;
+type LineMentions = z.infer<typeof LineMentionsSchema>;
 
 export function lineMentions(from: string, text: string, own: string): LineMentions {
 	return applicationProjection(lineMentionsOf(from, text, own), LineMentionsSchema, "line mentions");

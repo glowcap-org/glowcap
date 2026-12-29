@@ -26,11 +26,9 @@ export interface TabFace<T extends string> {
 }
 
 export function Tabs<T extends string>(
-	{ id, className, tabs, selected, labelledBy, chosenRef, onSelect }: {
+	{ id, tabs, selected, labelledBy, chosenRef, onSelect }: {
 		/** The tablist's own id, where a proof looks for the bar itself. */
 		id?: string;
-		/** Anything the caller styles the bar by, beyond the shared look. */
-		className?: string;
 		tabs: readonly TabFace<T>[];
 		/** The chosen tab, or null while none of these is the one on screen. */
 		selected: T | null;
@@ -57,7 +55,7 @@ export function Tabs<T extends string>(
 	return (
 		<div
 			id={id}
-			className={className === undefined ? "tabs" : `tabs ${className}`}
+			className="tabs"
 			data-count={String(tabs.length)}
 			data-thumb={String(at)}
 			role="tablist"

@@ -14,8 +14,6 @@ import { bootNote, type BootPhase, bootStillOpening, bootStillOpeningStatic } fr
 import { servedByRooms } from "./page_base.ts";
 import { bootReload } from "../../lib/text/session.ts";
 
-export type { BootPhase };
-
 function note(): HTMLElement | null {
 	return document.querySelector("#boot .boot-note");
 }

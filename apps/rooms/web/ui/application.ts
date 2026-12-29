@@ -41,10 +41,6 @@ export function directoryId(locator: string): DirId | null {
 	return authority == null ? null : dirId(authority);
 }
 
-export function directConversationId(directory: string, registration: string): string {
-	return applicationModule().directConversationId(directory, registration);
-}
-
 export function directHistoryId(directory: string, registration: string): string {
 	return applicationModule().directHistoryId(directory, registration);
 }
@@ -52,7 +48,7 @@ export function directHistoryId(directory: string, registration: string): string
 /** Which direct row reaches a member, by the rule the session holds: the open
  * row a new route is given back to, and the closed row a new route reopens
  * when none is open. Each is a conversation id, or null. */
-export interface DirectReach {
+interface DirectReach {
 	readonly open: string | null;
 	readonly reopened: string | null;
 }
@@ -75,7 +71,7 @@ export function directReach(intent: WorkspaceIntent, directory: string, registra
 }
 
 /** Display facts from the shared Rooms route reader. They hold no live capability. */
-export interface RoomsAddress {
+interface RoomsAddress {
 	readonly authority: string;
 	readonly address: string;
 	readonly transport: string;
@@ -98,7 +94,7 @@ export function inspectDirectory(value: string): RoomsAddress | null {
  * relay of the first door it opens by itself, or null when the address names
  * none it can open, and whether any door needs a Rooms server. Null for text
  * that is not a directory address. */
-export interface BrowserDoors {
+interface BrowserDoors {
 	readonly relay: URL | null;
 	readonly throughServer: boolean;
 }
@@ -137,7 +133,7 @@ export function roomAuthorityToken(sturdyref: string): string {
 	return applicationModule().roomAuthorityToken(sturdyref);
 }
 
-export type RustNicknameAvailability =
+type RustNicknameAvailability =
 	| { readonly kind: "unknown" }
 	| { readonly kind: "available" }
 	| { readonly kind: "taken"; readonly source: "directory" | "room"; readonly suggestion: string };

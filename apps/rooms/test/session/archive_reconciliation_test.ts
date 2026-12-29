@@ -93,8 +93,6 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 			};
 		},
 	} as unknown as FileSources, page.projection);
-	let recorded = 0;
-	page.projection.setLineRecorder(() => recorded++);
 	const record: ArchiveLine = {
 		kind: "line",
 		source: "source",
@@ -147,7 +145,6 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 		reconcileAttachedHistory(page, conv.key, [{ ...replacement, state: "withdrawn", attachments: [] }], files);
 		assertEquals(drawn().withdrawn, true);
 		assertEquals(drawn().attachments, undefined);
-		assertEquals(recorded, 0, "archive reads must never become archive writes");
 	} finally {
 		files.close();
 		store.forgetConv(page.projection, conv.key);

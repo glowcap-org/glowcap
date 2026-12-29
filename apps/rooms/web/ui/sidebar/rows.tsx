@@ -109,14 +109,6 @@ export function PendingRow({ name, status, quiet, stop, onCancel }: {
 	);
 }
 
-/** What a list says when the filter is holding every one of its rows back.
- *
- * Two different things a reader has to tell apart: a list with nothing in it,
- * and a list whose rows are all hidden. Both lists say it the same way, so the
- * words live here beside the row that carries them rather than once per
- * list. */
-export { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
-
 /** The mark that ends a row, in the slot the row's badge otherwise fills. Both
  * lists carry one and they differ only in what they are called.
  *

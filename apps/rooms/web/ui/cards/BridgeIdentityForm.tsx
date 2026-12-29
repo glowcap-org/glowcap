@@ -46,7 +46,6 @@ export function BridgeIdentityForm(
 				idPrefix="convcardBridge"
 				group="bridge-identity"
 				connected={connected}
-				standingIssue={conv.bridgeIssue}
 				onAct={(action, answers, secrets) =>
 					session.submitBridgeForm(conv.key, form.scope, action, answers, secrets)}
 			/>

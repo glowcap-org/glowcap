@@ -12,7 +12,6 @@ import { coordinate } from "../session/managed/model.ts";
 import { SessionRow, type StandingSession } from "./SessionRow.tsx";
 
 const DirectConversationSessions = arriving(loadDirectSessions, (module) => module.default);
-export { newestTurns } from "./SessionRow.tsx";
 
 const unsubscribe = () => () => {};
 const noStanding: readonly StandingSession[] = [];

@@ -135,15 +135,7 @@ export function Composer(
 	const field = useRef<HTMLTextAreaElement>(null);
 	const filePick = useRef<HTMLInputElement>(null);
 	const [sessions, setSessions] = useState<HTMLElement | null>(null);
-	// Two pieces of state nothing outside this band ever reads, so they stay here:
-	// whether the tray is open, and whether the field holds the caret.
 	const closeEmoji = useCallback(() => dispatch({ kind: "tray", open: false }), []);
-	// Inline completion. The caret is tracked as state so the trigger under it
-	// is a plain derivation; Escape remembers which trigger it dismissed (by
-	// its start index), so the list stays down until a new token begins.
-
-	// Last submitted line sitting in the field because Up recalled it.
-	// Down restores empty while this still matches; any other edit drops it.
 	const [state, dispatch] = useReducer(composerReducer, initialComposerState);
 	const { emojiOpen, focused, caret, picked, recalled } = state;
 	const { trigger, candidates } = useComposerCompletion({

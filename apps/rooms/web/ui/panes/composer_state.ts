@@ -14,7 +14,11 @@ export type ComposerState = {
 	focused: boolean;
 	caret: number;
 	picked: number;
+	/** Where the token whose list Escape put away begins, so the list stays
+	 * down until another token does. */
 	dismissedAt: number | null;
+	/** The last sent line, in the field because Up recalled it. Down empties
+	 * the field while the line is untouched. */
 	recalled: string | null;
 };
 

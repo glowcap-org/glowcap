@@ -8,7 +8,7 @@ import { errorMessage } from "./error_message.ts";
 /** A closed CapTP session has already reclaimed every reference it carried.
  * Later release or unwatch calls cannot do more cleanup and are successful for
  * ownership purposes. Other failures still need to be surfaced. */
-export function cleanupSettledBySessionClose(error: unknown): boolean {
+function cleanupSettledBySessionClose(error: unknown): boolean {
 	return error instanceof GlowcapError && error.code === CLOSED;
 }
 

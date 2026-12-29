@@ -7,7 +7,7 @@ import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript, type Transcript } from "../../../lib/live/transcript.ts";
 import type { DisplayStamp, Followed, Wanted } from "../session/managed/following.ts";
 import { useFollowed } from "../session/managed/context.tsx";
-import { copyOf } from "./followed.ts";
+import { copyOf, unanswered } from "./followed.ts";
 import { sameName } from "../../../lib/limits.ts";
 import type { PageProjection } from "../store/projection.ts";
 
@@ -79,9 +79,7 @@ export function useThread(
 	// The turn's own copy, never one kept from an earlier turn, since the
 	// number a copy links its session by is only a way through that copy.
 	const followed = useFollowed(wanted);
-	const turnPending = wanted != null &&
-		(followed == null || followed.phase === "asking" ||
-			(followed.phase === "stopped" && followed.stopped === "opening"));
+	const turnPending = wanted != null && unanswered(followed);
 	const turnState = stateOf(followed);
 	const turn = useMemo(() => turnState == null ? null : parseTranscript(turnState), [turnState]);
 	const within = turn?.head.within ?? null;

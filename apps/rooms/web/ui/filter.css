@@ -40,9 +40,6 @@
 	cursor: pointer;
 	transition: background-color var(--motion-state) ease, color var(--motion-state) ease;
 }
-.list-filter-head .icon-svg {
-	flex: none;
-}
 .list-filter-title {
 	min-width: 0;
 	overflow: hidden;

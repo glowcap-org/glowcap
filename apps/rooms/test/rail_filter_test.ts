@@ -43,7 +43,6 @@ function room(id: string): RoomConv {
 		grants: new Set(),
 		standing: null,
 		standingPending: false,
-		bridgeIssue: "",
 		held: false,
 		policyHeard: true,
 	};
@@ -93,7 +92,7 @@ Deno.test("a direct line answers the question the same way a room does", () => {
 });
 
 Deno.test("a row with no conversation behind it stays in view either way", () => {
-	const invite: Invitation = { id: "1", dir: home, way: "handed", label: "orchard", from: "alice", link: "" };
+	const invite: Invitation = { id: "1", dir: home, label: "orchard", from: "alice" };
 	const bare: DirView = {
 		id: home,
 		address: home,
@@ -105,7 +104,6 @@ Deno.test("a row with no conversation behind it stays in view either way", () =>
 		requestedAllocation: "exact",
 		nick: "alice",
 		slot: 0,
-		reached: true,
 		session: "connected",
 		statusText: "",
 		dmUnreachable: "",

@@ -46,8 +46,6 @@ import {
 	secretNotKept,
 } from "../../../lib/text/controls.ts";
 
-const SECRET_PROMISE = secretPromise;
-
 function prefixed(prefix: string | undefined, input: ReactNode): ReactNode {
 	if (prefix == null) return input;
 	return (
@@ -80,7 +78,7 @@ function LeafField(
 	},
 ) {
 	const secret = field.kind === "secret";
-	const hint = secret ? (field.hint == null ? SECRET_PROMISE : `${field.hint} ${SECRET_PROMISE}`) : field.hint;
+	const hint = secret ? (field.hint == null ? secretPromise : `${field.hint} ${secretPromise}`) : field.hint;
 	const prefix = field.kind === "text" ? field.prefix : undefined;
 	const control = (id: string, describedBy?: string) => (
 		<Input
@@ -120,35 +118,31 @@ function LeafField(
  * An action declaring `confirm` opens its second step before it runs, whatever
  * its tone: the declaration decides, not the button that carried it. */
 export function BridgeFormView(
-	{ form, seat, idPrefix, connected, resetOnDone = false, layout = "stack", standingIssue = "", group = null, onAct }:
-		{
-			form: BridgeForm;
-			/** The seat a member's own form speaks for. Secrets typed for one seat are
-			 * dropped when it changes or ends, and the other entries stay. */
-			seat?: string;
-			idPrefix: string;
-			connected: boolean;
-			/** Clear the fields after an action that succeeds, for a form that opens
-			 * something new rather than editing a standing identity. */
-			resetOnDone?: boolean;
-			/** How the form is laid out. A wide surface (the operations pane's
-			 * connection form) packs its fields into a `grid` with a footer. A short
-			 * one-field-and-act form (a lease's channel beside Join) is a single `row`.
-			 * Everything else `stack`s. It is where the form is drawn, not what it asks,
-			 * so it is the caller's choice rather than the bridge's. */
-			layout?: "stack" | "grid" | "row";
-			/** A failure the owner already knows about (a bridge link that dropped),
-			 * shown in the form's own refusal line while no act has one of its own. */
-			standingIssue?: string;
-			/** What the form is asked about by, on a card that asks before it closes
-			 * over one. Null for a form on the page itself. */
-			group?: string | null;
-			onAct: (
-				action: string,
-				answers: Record<string, string>,
-				secrets: Record<string, string>,
-			) => Promise<string>;
-		},
+	{ form, seat, idPrefix, connected, resetOnDone = false, layout = "stack", group = null, onAct }: {
+		form: BridgeForm;
+		/** The seat a member's own form speaks for. Secrets typed for one seat are
+		 * dropped when it changes or ends, and the other entries stay. */
+		seat?: string;
+		idPrefix: string;
+		connected: boolean;
+		/** Clear the fields after an action that succeeds, for a form that opens
+		 * something new rather than editing a standing identity. */
+		resetOnDone?: boolean;
+		/** How the form is laid out. A wide surface (the operations pane's
+		 * connection form) packs its fields into a `grid` with a footer. A short
+		 * one-field-and-act form (a lease's channel beside Join) is a single `row`.
+		 * Everything else `stack`s. It is where the form is drawn, not what it asks,
+		 * so it is the caller's choice rather than the bridge's. */
+		layout?: "stack" | "grid" | "row";
+		/** What the form is asked about by, on a card that asks before it closes
+		 * over one. Null for a form on the page itself. */
+		group?: string | null;
+		onAct: (
+			action: string,
+			answers: Record<string, string>,
+			secrets: Record<string, string>,
+		) => Promise<string>;
+	},
 ) {
 	/** The entries the bridge already has: what it declared, or what it last took. */
 	const [held, setHeld] = useState(() => declaredBridgeEntries(form));
@@ -402,9 +396,7 @@ export function BridgeFormView(
 					</div>
 				)
 				: actions}
-			{(why !== "" || standingIssue !== "") && (
-				<Said id={`${idPrefix}Why`} kind="failure">{why !== "" ? why : standingIssue}</Said>
-			)}
+			{why !== "" && <Said id={`${idPrefix}Why`} kind="failure">{why}</Said>}
 		</form>
 	);
 }

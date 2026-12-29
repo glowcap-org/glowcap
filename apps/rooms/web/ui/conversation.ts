@@ -3,7 +3,6 @@
 import type { RoomMemberState } from "../../lib/room/presence.ts";
 import type { RoomCarries, RoomFacts } from "../../lib/room/message.ts";
 import type { RoomFeature } from "../../lib/protocol.ts";
-import type { WorkspaceRoomBridgeIntent } from "../../lib/rooms_state.ts";
 import type { RoomMembershipKind } from "../../lib/room/membership.ts";
 import type { RoomPolicy } from "./room_policy.ts";
 import type { DirId } from "./directory.ts";
@@ -146,8 +145,7 @@ export type Item =
 		 * its keeper attribution changes after each authoritative archive read. */
 		historyBoundary?: "session";
 		archiveSection?: Pick<ArchiveCoordinates, "source" | "generation">;
-	}
-	| { kind: "action"; id: number; from: string; text: string; at: number };
+	};
 
 export type ChatItem = Extract<Item, { kind: "chat" }>;
 
@@ -295,11 +293,10 @@ export type Conv =
 		 * defaults the page started the room with, not the room's word. */
 		policyHeard: boolean;
 		reconnect?: "manual" | "requested";
-		/** Which room entry link, room manager, and room moderator this session
-		 * holds for the room, as the identity the Rust application gives each
-		 * one (`roomAuthorityToken`), never the sturdyref itself.
+		/** The keys the Rust application keeps this session's room entry link,
+		 * room manager, and room moderator under, never the sturdyref itself.
 		 *
-		 * A token says that an authority is held and tells one from another. It
+		 * A key says that an authority is held and tells one from another. It
 		 * opens nothing. The bearer string stays in the Rust checkpoint, and a
 		 * control that copies it asks there at press time (`session/bearer.ts`),
 		 * so a rail row subscribed to this map is never handed a secret it does
@@ -310,8 +307,6 @@ export type Conv =
 		standing: string | null;
 		/** A standing command still owns this room's mutation scope. */
 		standingPending: boolean;
-		bridgeIntent?: WorkspaceRoomBridgeIntent | null;
-		bridgeIssue: string;
 	})
 	| (ConvBase & {
 		type: "dm";
@@ -344,10 +339,8 @@ export interface Invitation {
 	dir: DirId;
 	locator?: string;
 	nick?: string;
-	way: "handed" | "link";
 	label: string;
 	from: string;
-	link: string;
 }
 
 /** The bridge half of a room's standing facts. */
