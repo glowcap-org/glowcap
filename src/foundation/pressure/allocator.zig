@@ -13,8 +13,9 @@
 //! up to a size class uses more than the count, and memory the owner takes
 //! from any other allocator is not counted.
 //!
-//! The limit and its allocator belong to one thread. The child allocator is
-//! used for nothing the limit does not count.
+//! The limit and its allocator belong to one thread. A block that must be
+//! freed on another thread, or after the limit is gone, leaves the count
+//! first (`Allocator.disown`).
 
 const std = @import("std");
 const limiter = @import("limiter.zig");
@@ -36,6 +37,13 @@ pub const Allocator = struct {
         soft: u64,
         hard: u64,
         limit: u64,
+
+        /// Limits no use reaches, for an allocator that only counts.
+        pub const none: Limits = .{
+            .soft = std.math.maxInt(u64) / 3,
+            .hard = std.math.maxInt(u64) / 3 * 2,
+            .limit = std.math.maxInt(u64),
+        };
 
         /// The marks these limits mean. Memory has no collection, so nothing
         /// sits above `limit`. Nothing an allocator holds takes work to
@@ -65,6 +73,20 @@ pub const Allocator = struct {
         return .{ .ptr = self, .vtable = &vtable };
     }
 
+    /// Whether `other` is this limit's allocator.
+    pub fn owns(self: *const Allocator, other: std.mem.Allocator) bool {
+        return other.vtable == &vtable and @intFromPtr(other.ptr) == @intFromPtr(self);
+    }
+
+    /// Stop counting a block of `bytes` this limit allocated, and return the
+    /// allocator that frees it from here on. The block is never freed
+    /// through this limit again, so its holder may free it on any thread and
+    /// after the limit is gone.
+    pub fn disown(self: *Allocator, bytes: usize) std.mem.Allocator {
+        self.limiter.release(bytes);
+        return self.child;
+    }
+
     /// Bytes allocated now.
     pub fn allocated(self: *const Allocator) u64 {
         return self.limiter.kept;
@@ -73,6 +95,13 @@ pub const Allocator = struct {
     /// Whether new work is refused: `soft` bytes or more are allocated.
     pub fn refusesNew(self: *const Allocator) bool {
         return self.limiter.refusing;
+    }
+
+    /// Whether this allocator holds `Limits.none`, so it counts and never
+    /// refuses.
+    pub fn countsOnly(self: *const Allocator) bool {
+        const marks = self.limiter.marks;
+        return marks.soft == Limits.none.soft and marks.hard == Limits.none.hard and marks.remove_limit == Limits.none.limit;
     }
 
     /// The room between the soft and hard limits.

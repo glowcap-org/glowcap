@@ -180,6 +180,32 @@ class _PublicationMixin(HostMixinBase):
         ]
         _check_host(_host.glowcap_host_set_ingress_limits(self.raw, *values))
 
+    def set_memory_limit(self, limit_bytes: int | None) -> None:
+        """Limit the memory this Host allocates, or remove the limit with ``None``.
+
+        Near its limit the Host holds each call a partner sends until there
+        is room, and still reads releases and answers. A limit too small for
+        the room the Host keeps to free memory is refused, and so is one
+        below what the Host holds now.
+        """
+        limit = 0 if limit_bytes is None else _c_uint("limit_bytes", limit_bytes, ctypes.c_uint64, minimum=1)
+        _check_host(_host.glowcap_host_set_memory_limit(self.raw, limit))
+        # Room is progress for input the Host held, and no caller waits on it.
+        self.schedule_kick()
+
+    def memory_allocated(self) -> int:
+        """The bytes this Host and its sessions hold now."""
+        return self._memory()[0]
+
+    def memory_limit(self) -> int | None:
+        """This Host's memory limit in bytes, or ``None`` when it has none."""
+        return self._memory()[1] or None
+
+    def _memory(self) -> tuple[int, int]:
+        allocated, limit = ctypes.c_uint64(), ctypes.c_uint64()
+        _check_host(_host.glowcap_host_memory(self.raw, ctypes.byref(allocated), ctypes.byref(limit)))
+        return allocated.value, limit.value
+
     def designator(self) -> str:
         """The canonical key designator (64 lowercase hex digits) for this
         node's identity seed: what a keyed-tcp locator names as its

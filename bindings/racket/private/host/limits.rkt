@@ -1,0 +1,87 @@
+#lang racket/base
+;; Internal: the limits an embedder sets on a Host. Each call reaches the one
+;; C verb that owns the rule, and checks here only that a value fits its C
+;; field.
+
+(require ffi/unsafe
+         "../constants.rkt"
+         "../ffi-shared.rkt"
+         "../ffi-host.rkt"
+         "../errors.rkt"
+         "state.rkt")
+
+(provide host-set-session-limits! host-set-ingress-limits!
+         host-set-memory-limit! host-memory-allocated host-memory-limit)
+
+;; Selective limits copied into peers minted after this call. Zero leaves a
+;; field unchanged; durable sent answers stay separate from transient flow,
+;; and max-sessions is the Host-wide cap on live sessions.
+(define (host-set-session-limits! m
+                                  #:max-frame-bytes [max-frame-bytes 0]
+                                  #:queue-cap [queue-cap 0]
+                                  #:outbound-high-water-bytes [outbound-high-water-bytes 0]
+                                  #:max-retained-sent-answer-bytes [max-retained-sent-answer-bytes 0]
+                                  #:max-sessions [max-sessions 0])
+  (define size-max (sub1 (expt 2 (* 8 (ctype-sizeof _size)))))
+  (for ([name (in-list '(max-frame-bytes queue-cap outbound-high-water-bytes
+                                      max-retained-sent-answer-bytes max-sessions))]
+        [value (in-list (list max-frame-bytes queue-cap outbound-high-water-bytes
+                              max-retained-sent-answer-bytes max-sessions))])
+    (unless (and (exact-nonnegative-integer? value) (<= value size-max))
+      (raise-glowcap 'host-set-session-limits! ERR-INVALID-ARGUMENT
+                     (format "#:~a exceeds this target's supported range" name))))
+  (when (> max-retained-sent-answer-bytes #xffffffff)
+    (raise-glowcap 'host-set-session-limits! ERR-INVALID-ARGUMENT
+                   "#:max-retained-sent-answer-bytes exceeds uint32 capacity"))
+  (define options
+    (make-GlowcapSessionLimitOptions
+     SESSION-LIMIT-OPTIONS-ABI-VERSION
+     (ctype-sizeof _GlowcapSessionLimitOptions)
+     max-frame-bytes queue-cap outbound-high-water-bytes
+     max-retained-sent-answer-bytes max-sessions))
+  (call-with-host m
+    (lambda ()
+      (check/host (glowcap_host_set_session_limits (host-ptr m) options)))))
+
+;; Bootstrap queue bounds include message spines and rows, with no eager backing.
+(define (host-set-ingress-limits! m #:max-pending-turns turns
+                                  #:max-pending-bytes bytes #:max-chunk-bytes chunk)
+  (for ([value (in-list (list turns bytes chunk))])
+    (unless (and (exact-positive-integer? value) (<= value #xffffffff))
+      (raise-glowcap 'host-set-ingress-limits! ERR-INVALID-ARGUMENT
+                     "ingress limits must be positive uint32 integers")))
+  (call-with-host m
+    (lambda ()
+      (check/host (glowcap_host_set_ingress_limits (host-ptr m) turns bytes chunk)))))
+
+;; Limit the memory the Host allocates to `limit` bytes, or remove the limit
+;; with #f. Near its limit the Host holds each call a partner sends until
+;; there is room, and still reads releases and answers. A limit too small for
+;; the room the Host keeps to free memory is refused, and so is one below
+;; what the Host holds now.
+(define (host-set-memory-limit! m limit)
+  (unless (or (not limit) (and (exact-positive-integer? limit) (<= limit #xffffffffffffffff)))
+    (raise-glowcap 'host-set-memory-limit! ERR-INVALID-ARGUMENT
+                   "a memory limit is a positive uint64 integer, or #f for none"))
+  (call-with-host m
+    (lambda ()
+      (check/host (glowcap_host_set_memory_limit (host-ptr m) (or limit 0)))))
+  ;; Room is progress for input the Host held, and no caller waits on it.
+  (host-bump-progress! m))
+
+(define (host-memory m)
+  (call-with-host m
+    (lambda ()
+      (define-values (rc allocated limit) (glowcap_host_memory (host-ptr m)))
+      (check/host rc)
+      (values allocated limit))))
+
+;; The bytes the Host and its sessions hold now.
+(define (host-memory-allocated m)
+  (define-values (allocated _limit) (host-memory m))
+  allocated)
+
+;; The Host's memory limit in bytes, or #f when it has none.
+(define (host-memory-limit m)
+  (define-values (_allocated limit) (host-memory m))
+  (and (positive? limit) limit))

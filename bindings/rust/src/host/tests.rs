@@ -493,6 +493,29 @@ fn set_session_limits_is_callable_on_host() {
 }
 
 #[test]
+fn a_host_keeps_the_memory_limit_it_is_given() {
+	let host = Host::new_host();
+	assert_eq!(host.memory_limit().unwrap(), None);
+	let before = host.memory_allocated().unwrap();
+	host.publish("counted", || Box::new(|_, _| Ok(Argument::Void))).unwrap();
+	assert!(
+		host.memory_allocated().unwrap() > before,
+		"publishing allocated nothing the Host counts"
+	);
+	let too_small = core::num::NonZeroU64::new(1);
+	assert!(
+		host.set_memory_limit(too_small).is_err(),
+		"a limit with no room for one frame was accepted"
+	);
+	assert_eq!(host.memory_limit().unwrap(), None);
+	let roomy = core::num::NonZeroU64::new(64 * 1024 * 1024);
+	host.set_memory_limit(roomy).expect("a roomy limit is accepted");
+	assert_eq!(host.memory_limit().unwrap(), roomy);
+	host.set_memory_limit(None).expect("the limit is removed");
+	assert_eq!(host.memory_limit().unwrap(), None);
+}
+
+#[test]
 fn advertised_locator_lifecycle_is_callable_on_host() {
 	let host = Host::new_host();
 	let locator = Locator {

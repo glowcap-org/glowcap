@@ -235,6 +235,28 @@ pub const Frame = struct {
         };
     }
 
+    /// The allocator that frees this frame and the bytes of the block it
+    /// frees. Null for storage something else owns.
+    pub fn allocation(self: *const Frame) ?struct { allocator: std.mem.Allocator, bytes: usize } {
+        return switch (self.owner) {
+            .allocator => |owner| .{
+                .allocator = owner.allocator,
+                .bytes = @as(usize, owner.head_len) + self.storage.len + owner.spare_len,
+            },
+            .external => null,
+        };
+    }
+
+    /// Free this frame through `allocator` from here on. It must free what
+    /// the frame's own allocator allocated, as the allocator a counting
+    /// wrapper forwards to does. A frame something else owns is unchanged.
+    pub fn rehome(self: *Frame, allocator: std.mem.Allocator) void {
+        switch (self.owner) {
+            .allocator => |*owner| owner.allocator = allocator,
+            .external => {},
+        }
+    }
+
     /// Let the storage go. An allocator-owned frame is freed with the alignment
     /// it remembered. An external frame gets its `release` called. The frame is
     /// left undefined afterward, so a second `deinit` or a late read trips the

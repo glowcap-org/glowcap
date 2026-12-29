@@ -33,7 +33,9 @@
          (only-in "session/state.rkt"
                   await-armed-close! record-host-dialed-failure! retain-partner-abort!))
 
-(provide (except-out (all-defined-out) library-dial-failed current-context-new))
+(require "host/limits.rkt")
+(provide (except-out (all-defined-out) library-dial-failed current-context-new)
+         (all-from-out "host/limits.rkt"))
 
 ;; Every session's maximum admissible frame; mirrors GLOWCAP_DEFAULT_FRAME_CAP.
 (define HOST-FRAME-CAP DEFAULT-FRAME-CAP)
@@ -468,47 +470,6 @@
     (lambda ()
       (check/host (glowcap_host_remove_advertised_locator
                    (host-ptr m) (pin-immobile bs) (bytes-length bs))))))
-
-;; Selective limits copied into peers minted after this call. Zero leaves a
-;; field unchanged; durable sent answers stay separate from transient flow,
-;; and max-sessions is the Host-wide cap on live sessions.
-(define (host-set-session-limits! m
-                                  #:max-frame-bytes [max-frame-bytes 0]
-                                  #:queue-cap [queue-cap 0]
-                                  #:outbound-high-water-bytes [outbound-high-water-bytes 0]
-                                  #:max-retained-sent-answer-bytes [max-retained-sent-answer-bytes 0]
-                                  #:max-sessions [max-sessions 0])
-  (define size-max (sub1 (expt 2 (* 8 (ctype-sizeof _size)))))
-  (for ([name (in-list '(max-frame-bytes queue-cap outbound-high-water-bytes
-                                      max-retained-sent-answer-bytes max-sessions))]
-        [value (in-list (list max-frame-bytes queue-cap outbound-high-water-bytes
-                              max-retained-sent-answer-bytes max-sessions))])
-    (unless (and (exact-nonnegative-integer? value) (<= value size-max))
-      (raise-glowcap 'host-set-session-limits! ERR-INVALID-ARGUMENT
-                     (format "#:~a exceeds this target's supported range" name))))
-  (when (> max-retained-sent-answer-bytes #xffffffff)
-    (raise-glowcap 'host-set-session-limits! ERR-INVALID-ARGUMENT
-                   "#:max-retained-sent-answer-bytes exceeds uint32 capacity"))
-  (define options
-    (make-GlowcapSessionLimitOptions
-     SESSION-LIMIT-OPTIONS-ABI-VERSION
-     (ctype-sizeof _GlowcapSessionLimitOptions)
-     max-frame-bytes queue-cap outbound-high-water-bytes
-     max-retained-sent-answer-bytes max-sessions))
-  (call-with-host m
-    (lambda ()
-      (check/host (glowcap_host_set_session_limits (host-ptr m) options)))))
-
-;; Bootstrap queue bounds include message spines and rows, with no eager backing.
-(define (host-set-ingress-limits! m #:max-pending-turns turns
-                                  #:max-pending-bytes bytes #:max-chunk-bytes chunk)
-  (for ([value (in-list (list turns bytes chunk))])
-    (unless (and (exact-positive-integer? value) (<= value #xffffffff))
-      (raise-glowcap 'host-set-ingress-limits! ERR-INVALID-ARGUMENT
-                     "ingress limits must be positive uint32 integers")))
-  (call-with-host m
-    (lambda ()
-      (check/host (glowcap_host_set_ingress_limits (host-ptr m) turns bytes chunk)))))
 
 ;; Derive the canonical key designator (64 lowercase hex digits) from a 32-byte
 ;; Ed25519 identity seed (the public half of the key a host signs with,

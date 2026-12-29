@@ -14,6 +14,7 @@ const shared = @import("c_abi_shared");
 const c = @import("mod.zig");
 const host_error = @import("error.zig");
 const instance = @import("instance.zig");
+const memory_limit = @import("memory_limit.zig");
 const capability_ids = @import("capability_ids.zig");
 const host_actions = @import("actions.zig");
 const host_lifecycle = @import("lifecycle.zig");
@@ -115,12 +116,14 @@ pub fn hostNewIn(
     var session_root = seed_nn[crypto.seed_bytes..session_root_len].*;
     defer std.crypto.secureZero(u8, &session_root);
     opts.capability_id_issuer = capability_ids.issuer(identity_seed);
-    const core = Host.init(alloc, identity_seed, session_root, opts) catch |err| {
+    const core = memory_limit.initCore(inst, alloc, identity_seed, session_root, opts) catch |err| {
         alloc.destroy(inst);
         return errToCode(err);
     };
+    const memory = inst.memory;
     inst.* = .{
         .core = core,
+        .memory = memory,
         .allocator = alloc,
         .diagnostics = diagnostics,
         .arg_scratch = std.heap.ArenaAllocator.init(alloc),

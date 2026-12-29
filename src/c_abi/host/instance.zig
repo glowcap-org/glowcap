@@ -6,6 +6,7 @@ const std = @import("std");
 
 const actors = @import("actors");
 const driver_core = @import("driver_core");
+const foundation = @import("foundation");
 const shared = @import("c_abi_shared");
 
 const c = @import("mod.zig");
@@ -38,6 +39,12 @@ pub const Diagnostics = struct {
 /// `@fieldParentPtr`.
 pub const Instance = struct {
     core: driver_core.Host,
+    /// Counts what `core` allocates (`memory_limit.zig`). `core` holds this
+    /// field's address, so the instance never moves.
+    memory: foundation.pressure.Allocator,
+    /// The limit the embedder set, zero for none.
+    memory_limit_bytes: u64 = 0,
+    /// Allocates the C-side state around the core, outside the count.
     allocator: std.mem.Allocator,
     diagnostics: ?Diagnostics,
     /// Journals each told turn that broke. The Vat points here only when the
@@ -112,6 +119,7 @@ fn recordToldFailure(observer: *const actors.ToldFailureObserver, failure: actor
 pub fn releaseInstance(inst: *Instance) ?anyerror {
     const alloc = inst.allocator;
     const failure = inst.core.deinitAfterOwnershipTransfer();
+    std.debug.assert(inst.memory.allocated() == 0);
     inst.arg_scratch.deinit();
     inst.turn_scratch.deinit();
     inst.completion_scratch.deinit();

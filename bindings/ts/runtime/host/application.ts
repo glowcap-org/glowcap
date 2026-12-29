@@ -214,6 +214,37 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		checkHost(hostS.glowcap_host_set_ingress_limits(this._raw, values[0], values[1], values[2]));
 	}
 
+	/** Limit the memory this Host allocates to `limitBytes`, or remove the
+	 * limit with `null`. Near its limit the Host holds each call a partner
+	 * sends until there is room, and still reads releases and answers. A limit
+	 * too small for the room the Host keeps to free memory is refused, and so
+	 * is one below what the Host holds now. */
+	setMemoryLimit(limitBytes: number | null): void {
+		if (limitBytes != null && (!Number.isSafeInteger(limitBytes) || limitBytes <= 0)) {
+			throw new GlowcapError(INVALID_ARGUMENT, "a memory limit is a positive safe integer, or null for none");
+		}
+		checkHost(hostS.glowcap_host_set_memory_limit(this._raw, BigInt(limitBytes ?? 0)));
+		// Room is progress for input the Host held, and no caller waits on it.
+		this.scheduleKick();
+	}
+
+	/** The bytes this Host and its sessions hold now. */
+	memoryAllocated(): number {
+		return Number(this._memory().getBigUint64(0, true));
+	}
+
+	/** This Host's memory limit in bytes, or `null` when it has none. */
+	memoryLimit(): number | null {
+		const limit = this._memory().getBigUint64(8, true);
+		return limit === 0n ? null : Number(limit);
+	}
+
+	private _memory(): DataView {
+		const out = new Uint8Array(16);
+		checkHost(hostS.glowcap_host_memory(this._raw, out.subarray(0, 8), out.subarray(8)));
+		return new DataView(out.buffer);
+	}
+
 	/** The canonical key designator (64 lowercase hex digits) for this host's
 	 * identity seed (what a keyed-tcp locator names as its designator,
 	 * (ADR-0028)). */

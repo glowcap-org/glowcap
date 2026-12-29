@@ -560,6 +560,7 @@ comptime {
         _ = @import("c_abi/host/feed_state_test.zig");
         _ = @import("c_abi/host/release_retry_test.zig");
         _ = @import("c_abi/host/take_outbound_test.zig");
+        _ = @import("c_abi/host/memory_limit_test.zig");
         _ = @import("c_abi/host/thread_affinity_test.zig");
         _ = @import("c_abi/host/trace_borrow_test.zig");
         _ = @import("c_abi/host/callback_test.zig");

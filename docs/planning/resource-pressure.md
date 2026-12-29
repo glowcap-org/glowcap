@@ -25,9 +25,10 @@ This plan gives glowcap two guarantees.
   fixed size and drops its oldest records, which are read again on demand.
 - A session has many separate limits and no total. Four of them are 16 MiB
   each, so the default 1,024 sessions may hold 64 GiB between them.
-- A Host written in Zig can be made under one memory limit, byte-fed or
-  inside the runtime that owns sockets. It counts every byte the Host asks
-  its allocator for. The runtime's own buffers are outside the count.
+- A Host can be given one memory limit: in Zig, byte-fed or inside the
+  runtime that owns sockets, and through the C interface and each binding.
+  It counts every byte the Host asks its allocator for. The runtime's own
+  buffers are outside the count, and so is a frame once C has handed it out.
 - From the soft limit the Host sorts each frame by what it does before it
   copies anything. A frame that starts work is held and costs one decode on
   the stack each time it is fed. An answer to a call the Host made is
@@ -45,10 +46,12 @@ This plan gives glowcap two guarantees.
     for each such session, and nothing behind it is taken.
   - A release is still refused while its session's outbound queue is full.
   - A session held at the soft limit is held without end. Nothing sheds the
-    session that holds the most.
-  - A Host made through the C interface or a binding has no limit.
-  - Held input that begins with an answer or a release, and still meets
-    the limit when an action drain resumes it, ends its session.
+    session that holds the most. Input the Host holds itself waits until
+    the Host is under its soft limit.
+  - A partner that stops partway through a release keeps up to one frame of
+    the room above the hard limit until its session ends.
+  - Above the hard limit, bytes that arrive in the same read behind a
+    served release cannot be kept, and the session ends with that cause.
 - The count leaves out what an allocator rounds a request up by, memory an
   operation takes from its caller's allocator, and adopted peers.
 - Every store has the same limit for its size, whichever engine holds it.
@@ -149,15 +152,12 @@ enough to reach.
 
 ### Memory
 
-2. **A Host memory total.** One Host setting sets one limiter. The byte-fed
-   Host has it in Zig. What is left is the setting everywhere else a Host
-   is made, and one path that must not lose a session to the limit.
+2. **A Host memory total.** One Host setting sets one limiter, in Zig, in
+   C and in each binding. What is left is one path that must not lose a
+   session to the limit, and a test of the whole protocol under it.
    - Taking a sealed session's output allocates after the frame has left
      its queue, so a refusal there ends the session. It allocates first, so
      the take can be tried again. The other settings wait for this.
-   - The C interface and each binding set the limit. The C driver loop
-     holds input as the Zig runtime does. A frame handed out through C is
-     freed on any thread, so it leaves the count when it is taken.
    - A test runs calls, promises and handoffs under every limit from too
      small to roomy, as the session-opening test does now.
 3. **Give room back at the soft limit.** The record cache drops records, and

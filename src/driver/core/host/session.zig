@@ -1,7 +1,8 @@
 //! The byte-fed Host session wire: the session shell, outbound frame drain,
 //! and transport-packet framing. Stream delimiting and retained-tail
-//! resumption live in `session/stream_feed.zig`, and the transport-loss verbs
-//! in `session/transport_close.zig`.
+//! resumption live in `session/stream_feed.zig`, the resume of held input in
+//! `session/held_input.zig`, and the transport-loss verbs in
+//! `session/transport_close.zig`.
 //!
 //! This is an internal owner. Consumers reach the supported type and verbs
 //! through `host.zig`. Sibling `pub` declarations provide only Zig cross-file
@@ -20,7 +21,7 @@ const vocab = @import("../vocab.zig");
 const publish = @import("../publish.zig");
 const host_pump = @import("pump.zig");
 const promise_projection = @import("../capability_promise/projection.zig");
-const stream_feed = @import("session/stream_feed.zig");
+const held_input = @import("session/held_input.zig");
 
 const Host = host_mod.Host;
 const HostError = host_mod.HostError;
@@ -314,30 +315,11 @@ pub const HostSession = struct {
         return outbound;
     }
 
-    /// Resume the input this session held for outbound room, when a `.flush`
-    /// is handed to an embedder that owns the drive. The C ABI's action drain
-    /// calls it. The driver loop's sweep resumes its own wires, because it
-    /// knows which opens have committed. Top-level, like every feed: it runs
-    /// behaviors. A session still at its waterline waits for the next relief.
-    /// Input whose first frame the Host's memory limit holds waits too, and
-    /// the first action drain after the Host has room hands out this
-    /// session's flush again. No caller owns this input and the Host has no
-    /// clock to retry on, so any other cause, an allocator that fails
-    /// included, ends the session with that cause recorded, and its close
-    /// follows. Other sessions are untouched.
-    pub fn resumeAtDrain(self: *HostSession) void {
-        if (!self.flow.feed_resume_pending or !self.canServeInput()) return;
-        if (stream_feed.heldForMemory(self)) {
-            self.host.memory_held = true;
-            return;
-        }
-        self.resumeHeldInput() catch |err| {
-            if (!self.canServeInput()) return;
-            // tolerant: the refusal latched the relief that wakes this again.
-            if (err == error.OutboundBackpressure) return;
-            host_pump.endSession(self.host, self, err);
-        };
-    }
+    pub const resumeAtDrain = held_input.resumeAtDrain;
+    pub const holdsInput = held_input.holdsInput;
+    pub const resumeFeed = held_input.resumeFeed;
+    const holdsAcceptedEvents = held_input.holdsAcceptedEvents;
+    const hasCompleteStreamInput = held_input.hasCompleteStreamInput;
 
     pub fn takeTransportOutbound(self: *HostSession) HostError!?TransportOutbound {
         return switch (self.wire_framing) {
@@ -347,60 +329,6 @@ pub const HostSession = struct {
             else
                 null,
         };
-    }
-
-    /// Leave held input for the edge that makes room. A taken frame finds the
-    /// cue (`wakePressured`), and a charge lowered with no frame to take brings
-    /// a drain through the relief latch, as it does for refused input. A
-    /// session that stays at its waterline asks for no further drain.
-    fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
-        self.flow.feed_resume_pending = self.hasCompleteStreamInput();
-        if (!self.flow.feed_resume_pending) return;
-        self.served.port.peer.latchOutboundRelief() catch return error.OutOfMemory;
-    }
-
-    /// Resume input already retained by a previous feed, without treating an
-    /// empty transport packet as new input. Accepted events run first, up to
-    /// the waterline, because they are older than any held bytes. Byte streams
-    /// may also have a held tail. Message-framed transports never do. A
-    /// pressured session (`outboundPressured`) that holds bytes a resume could
-    /// move refuses `error.OutboundBackpressure` before moving any of them, as
-    /// `feedBytes` does for new bytes, so the caller calls again once the
-    /// outbound drains below the waterline. A resume that itself brings the
-    /// session to the waterline succeeds and keeps the rest of its input held
-    /// for that call.
-    pub fn resumeFeed(self: *HostSession) !void {
-        try @import("session/ingress.zig").checkServesInput(self.host, self);
-        if (self.holdsAcceptedEvents() and !self.outboundAtWaterline())
-            try stream_feed.resumeEvents(self.host, self);
-        if (!self.canResumeStreamInput()) return;
-        if (self.hasCompleteStreamInput() and self.outboundPressured()) return self.refusePressured();
-        try self.resumeHeldInput();
-    }
-
-    /// Move the input this session holds: the plaintext tail, then a sealed
-    /// channel's staged records. It stops at the opening hello and at the
-    /// waterline, and a session already there moves nothing. `resumeFeed` and
-    /// `resumeAtDrain` both resume through it.
-    fn resumeHeldInput(self: *HostSession) !void {
-        if (self.outboundPressured()) return self.awaitRelief();
-        const was_open = self.served.port.peer.sessionIsOpen();
-        if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
-            try stream_feed.resumeFeedTail(self.host, self);
-            if (!was_open and self.served.port.peer.sessionIsOpen()) return;
-        }
-        if (self.sealed) |channel| {
-            // The tail's last frame reached the waterline with a record
-            // still staged.
-            if (self.outboundPressured()) return self.awaitRelief();
-            if (channel.hasStagedInbound()) {
-                try self.host.feedBytes(self, &.{});
-                if (!was_open and self.served.port.peer.sessionIsOpen()) return;
-            }
-            if (self.outboundPressured()) return;
-            if (was_open and self.feed_tail.isActive())
-                try stream_feed.resumeFeedTail(self.host, self);
-        }
     }
 
     /// The live trace's outbound seat, the mirror of the inbound seat in
@@ -521,10 +449,6 @@ pub const HostSession = struct {
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
 
-    fn holdsAcceptedEvents(self: *const HostSession) bool {
-        return self.canServeInput() and self.served.port.peer.hasEvent();
-    }
-
     /// Whether held input can still reach the application. The Host shell may
     /// remain active long enough to flush a closed Peer's abort.
     pub fn canServeInput(self: *const HostSession) bool {
@@ -533,15 +457,6 @@ pub const HostSession = struct {
 
     pub fn canResumeStreamInput(self: *const HostSession) bool {
         return self.wire_framing == .byte_stream and self.canServeInput();
-    }
-
-    fn hasCompleteStreamInput(self: *const HostSession) bool {
-        if (self.feed_tail.isActive()) {
-            const max_frame_bytes = self.served.port.peer.limits().max_frame_bytes;
-            if (foundation.stream_framing.parsePrefix(self.feed_tail.bytes(), max_frame_bytes) != .incomplete) return true;
-        }
-        if (self.sealed) |channel| return channel.canMoveInbound();
-        return false;
     }
 };
 

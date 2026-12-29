@@ -497,8 +497,33 @@ int32_t glowcap_host_ensure_advertised_locator(GlowcapHost *host, const uint8_t 
 int32_t glowcap_host_remove_advertised_locator(GlowcapHost *host, const uint8_t *transport, size_t transport_len);
 /* Apply versioned selective session-limit overrides before minting sessions.
    Zero fields leave the current value unchanged. Already-open peers keep the
-   limits they were minted with. `options` is borrowed and must not be NULL. */
+   limits they were minted with. A frame limit larger than the Host's memory
+   limit keeps room for is refused GLOWCAP_ERR_INVALID_ARGUMENT, so raise the
+   memory limit first. `options` is borrowed and must not be NULL. */
 int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionLimitOptions *options);
+/* Limit the memory this Host allocates to limit_bytes. Zero removes the limit.
+   The Host keeps room below the limit for work that frees memory, sized by its
+   frame cap, so a limit too small for that room returns
+   GLOWCAP_ERR_INVALID_ARGUMENT, and so does one below what the Host holds now.
+   A refused call changes nothing.
+
+   A Host near its limit holds each frame that starts work for a partner. The
+   feed returns GLOWCAP_ERR_INTERNAL with no last-abort and takes nothing: wait
+   GLOWCAP_HOST_MEMORY_RETRY_MS and feed the same bytes again. A partner's
+   releases, its abort, and answers to calls this Host made are still read. Work
+   that would pass the limit fails as it does when the allocator has no memory.
+   Input the Host holds itself waits, and the first action drain after there is
+   room hands out its FLUSH again.
+
+   The count covers what the Host's protocol state and its sessions allocate.
+   It leaves out the Host handle, the values and scratch a call converts for its
+   caller, behavior and trace storage on the C side, a driver loop's buffers,
+   and a frame once a take has handed it out. Call from the thread
+   that drives the Host. A Host a driver loop has taken sets it the same way. */
+int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
+/* Read the bytes this Host counts now into *out_allocated and its memory limit
+   into *out_limit, zero when it has none (glowcap_host_set_memory_limit). */
+int32_t glowcap_host_memory(GlowcapHost *host, uint64_t *out_allocated, uint64_t *out_limit);
 /* Begin an observation before asking the source. Supply GLOWCAP_OBSERVER_SIZE zeroed bytes for a new observer and retain them privately for all calls. Returns a nonzero ticket, or zero after close. No Host or allocation is required. */
 uint64_t glowcap_host_observer_begin(uint8_t *bytes, uint64_t now);
 /* Supply the source verdict for this ticket as booleans. Only CURRENT admits the sample, subject to the age limit. A superseded answer returns STALE without changing the observer. */

@@ -92,38 +92,32 @@ fn gatheringRelease(session: *HostSession, parts: []const []const u8) ?*foundati
     return if (engine.headGivesRoomBack(peer.inboundCodec(), head) orelse true) memory else null;
 }
 
-/// Whether the first frame `session` holds is one the Host's memory limit
-/// refuses now, so a resume would move nothing. It reads the plaintext tail,
-/// or a sealed channel's opened record when the tail is empty. Held input
-/// that does not begin with a whole frame answers false, and its resume
-/// finds out.
-pub fn heldForMemory(session: *const HostSession) bool {
-    if (refusingMemory(session.host) == null) return false;
-    const peer = session.served.port.peer;
-    const held = if (session.feed_tail.isActive())
-        session.feed_tail.bytes()
-    else if (session.sealed) |channel|
-        channel.pendingPlaintext() orelse return false
-    else
-        return false;
-    const body = switch (foundation.stream_framing.parsePrefix(held, peer.limits().max_frame_bytes)) {
-        .decoded => |frame| frame.body,
-        else => return false,
-    };
-    const shape = engine.frameShape(peer.inboundCodec()) orelse return false;
-    return peer.classifyInbound(.{ .bytes = body, .shape = shape }) == .request;
-}
-
-/// Hand out again the flush of each session whose held input waited for the
-/// memory limit, once the limit has stopped refusing. Each session's flush
-/// seat was reserved when it registered, so this allocates nothing.
-pub fn wakeMemoryHeld(host: *Host) void {
-    if (!host.memory_held or refusingMemory(host) != null) return;
+/// Hand out again the flush of each session that holds input, once the
+/// memory limit some of it waited for has stopped refusing. A session that
+/// holds only the front of a frame gets a flush that moves nothing. Each
+/// session's flush seat was reserved when it registered, so this allocates
+/// nothing.
+/// Answers whether there was any to wake.
+pub fn wakeMemoryHeld(host: *Host) bool {
+    if (!memoryHeldCanResume(host)) return false;
     host.memory_held = false;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        if (session.*.flow.feed_resume_pending) host_pump.scheduleFeedResume(host, session.*);
+        if (session.*.holdsInput()) host_pump.scheduleFeedResume(host, session.*);
     }
+    return true;
+}
+
+/// Whether held input waits for the memory limit and the limit has stopped
+/// refusing, so the next action drain resumes it.
+pub fn memoryHeldCanResume(host: *const Host) bool {
+    return host.memory_held and refusingMemory(host) == null;
+}
+
+/// Whether the Host's memory limit refuses new work now, which makes an
+/// `OutOfMemory` from held input a wait for room.
+pub fn memoryRefuses(host: *const Host) bool {
+    return refusingMemory(host) != null;
 }
 
 /// The Host's memory limit while it refuses new work.

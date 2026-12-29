@@ -1,0 +1,173 @@
+//! A C Host under a memory limit: the setting, what it reads back, a call
+//! held at the limit, and a frame that leaves the count when it is handed out.
+
+const std = @import("std");
+const c = @import("c_abi");
+const cd = @import("c_abi_host");
+const harness = @import("harness.zig");
+
+const Memory = struct { allocated: u64, limit: u64 };
+
+fn memoryOf(host: ?*cd.GlowcapHost) !Memory {
+    var read: Memory = undefined;
+    try harness.expectOk(cd.glowcap_host_memory(host, &read.allocated, &read.limit));
+    return read;
+}
+
+/// The least limit at or above what `host` holds that it accepts. The Host is
+/// then at or past its soft limit, because the room it keeps below a limit
+/// reaches down to what it holds.
+fn tightestLimit(host: ?*cd.GlowcapHost) !u64 {
+    const held = (try memoryOf(host)).allocated;
+    try std.testing.expect(held != 0);
+    var refused = held - 1;
+    var accepted = held;
+    while (cd.glowcap_host_set_memory_limit(host, accepted) != c.GLOWCAP_OK) : (accepted *= 2) refused = accepted;
+    while (accepted - refused > 1) {
+        const middle = refused + (accepted - refused) / 2;
+        if (cd.glowcap_host_set_memory_limit(host, middle) == c.GLOWCAP_OK) accepted = middle else refused = middle;
+    }
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(host, accepted));
+    return accepted;
+}
+
+const Counter = struct {
+    ran: usize = 0,
+
+    fn behavior(
+        ctx: ?*anyopaque,
+        _: ?*cd.GlowcapHostTurn,
+        _: ?[*]const u8,
+        _: usize,
+        _: ?[*]const c.GlowcapArgument,
+        _: usize,
+        out_reply: *c.GlowcapArgument,
+    ) callconv(.c) i32 {
+        const self: *Counter = @ptrCast(@alignCast(ctx.?));
+        self.ran += 1;
+        out_reply.* = harness.argStr("pong");
+        return c.GLOWCAP_OK;
+    }
+};
+
+fn releaseElsewhere(frame: *c.GlowcapManagedFrame) void {
+    c.glowcap_managed_frame_release(frame);
+}
+
+test "a Host reads back the memory limit it was given and refuses one it cannot keep" {
+    const host = try harness.newHost(0xb1);
+    defer _ = cd.glowcap_host_release(host);
+
+    const fresh = try memoryOf(host);
+    try std.testing.expectEqual(@as(u64, 0), fresh.limit);
+
+    // A limit with no room for one frame is refused and changes nothing.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_set_memory_limit(host, 1));
+    try std.testing.expectEqual(@as(u64, 0), (try memoryOf(host)).limit);
+
+    const roomy: u64 = 64 * 1024 * 1024;
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(host, roomy));
+    try std.testing.expectEqual(roomy, (try memoryOf(host)).limit);
+
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(host, 0));
+    try std.testing.expectEqual(@as(u64, 0), (try memoryOf(host)).limit);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_memory(host, null, null));
+}
+
+test "a Host with no memory limit takes any frame limit, and a limited one refuses a frame it has no room for" {
+    const host = try harness.newHost(0xb5);
+    defer _ = cd.glowcap_host_release(host);
+
+    var frames: cd.GlowcapSessionLimitOptions = .{
+        .abi_version = cd.GLOWCAP_SESSION_LIMIT_OPTIONS_ABI_VERSION,
+        .struct_size = @sizeOf(cd.GlowcapSessionLimitOptions),
+        .max_frame_bytes = 64 * 1024 * 1024,
+        .queue_cap = 0,
+        .outbound_high_water_bytes = 0,
+        .max_retained_sent_answer_bytes = 0,
+        .max_sessions = 0,
+    };
+    try harness.expectOk(cd.glowcap_host_set_session_limits(host, &frames));
+    frames.max_frame_bytes = std.math.maxInt(usize);
+    try harness.expectOk(cd.glowcap_host_set_session_limits(host, &frames));
+
+    // No limit has room for a frame that large, and the refusal says so.
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_set_memory_limit(host, std.math.maxInt(u64)));
+    try std.testing.expectEqual(@as(u64, 0), (try memoryOf(host)).limit);
+
+    // Under a limit the frame limit rises only as far as the room kept.
+    frames.max_frame_bytes = 1024 * 1024;
+    try harness.expectOk(cd.glowcap_host_set_session_limits(host, &frames));
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(host, 16 * 1024 * 1024));
+    frames.max_frame_bytes = 64 * 1024 * 1024;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_set_session_limits(host, &frames));
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(host, 0));
+    try harness.expectOk(cd.glowcap_host_set_session_limits(host, &frames));
+}
+
+test "a C Host at its memory limit holds a call on its feed and runs it once there is room" {
+    const client = try harness.newHost(0xb2);
+    defer _ = cd.glowcap_host_release(client);
+    const server = try harness.newHost(0xb3);
+    defer _ = cd.glowcap_host_release(server);
+    const hosts = [_]?*cd.GlowcapHost{ client, server };
+    var dials = harness.Dials{};
+    var watches = harness.Watches{};
+    const pair = try harness.openPair(&hosts, client, server, "127.0.0.1:7102", &dials, &watches);
+
+    var counter = Counter{};
+    var local: c.GlowcapReference = .{ .id = 0 };
+    try harness.expectOk(cd.glowcap_host_session_publish(pair.b, "echo", 4, Counter.behavior, &counter, null, &local));
+    var fetched = harness.CapturedSettle{};
+    var vow: u64 = 0;
+    try harness.expectOk(cd.glowcap_host_session_fetch(pair.a, "echo", 4, &vow));
+    watches.add(client, vow, &fetched);
+    try harness.pump(&hosts, &.{pair}, &dials, &watches);
+    const echo = try fetched.requireRef();
+
+    try harness.expectOk(cd.glowcap_host_session_send(pair.a, &echo, "ping", 4, null, 0, &vow));
+    var call: c.GlowcapManagedFrame = undefined;
+    try harness.expectOk(harness.takeOutbound(pair.a, &call));
+    defer c.glowcap_managed_frame_release(&call);
+    const borrowed: c.GlowcapFrame = .{ .bytes = call.bytes, .len = call.len, .shape = call.shape };
+
+    // At its limit the server takes nothing of the call, as often as it is fed.
+    _ = try tightestLimit(server);
+    const held = (try memoryOf(server)).allocated;
+    for (0..3) |_| {
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INTERNAL, cd.glowcap_host_session_feed(pair.b, &borrowed));
+        var abort: c.GlowcapLastAbort = undefined;
+        try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_session_last_abort(pair.b, &abort));
+        try std.testing.expectEqual(held, (try memoryOf(server)).allocated);
+    }
+    try std.testing.expectEqual(@as(usize, 0), counter.ran);
+
+    // With the limit gone the same bytes are read and the call runs.
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(server, 0));
+    try harness.expectOk(cd.glowcap_host_session_feed(pair.b, &borrowed));
+    try harness.pump(&hosts, &.{pair}, &dials, &watches);
+    try std.testing.expectEqual(@as(usize, 1), counter.ran);
+}
+
+test "a frame handed out through C leaves the Host's count and is freed on any thread" {
+    const client = try harness.newHost(0xb4);
+    defer _ = cd.glowcap_host_release(client);
+    const server = try harness.newHost(0xb5);
+    defer _ = cd.glowcap_host_release(server);
+    const hosts = [_]?*cd.GlowcapHost{ client, server };
+    var dials = harness.Dials{};
+    var watches = harness.Watches{};
+    const pair = try harness.openPair(&hosts, client, server, "127.0.0.1:7103", &dials, &watches);
+
+    var vow: u64 = 0;
+    try harness.expectOk(cd.glowcap_host_session_fetch(pair.a, "absent", 6, &vow));
+    const queued = (try memoryOf(client)).allocated;
+    var frame: c.GlowcapManagedFrame = undefined;
+    try harness.expectOk(harness.takeOutbound(pair.a, &frame));
+    const taken = (try memoryOf(client)).allocated;
+    try std.testing.expect(queued - taken >= frame.len);
+
+    const thread = try std.Thread.spawn(.{}, releaseElsewhere, .{&frame});
+    thread.join();
+    try std.testing.expectEqual(taken, (try memoryOf(client)).allocated);
+}

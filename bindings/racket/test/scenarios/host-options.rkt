@@ -19,6 +19,30 @@
                (= ERR-INVALID-ARGUMENT (exn:fail:glowcap-code refused)))
           "Host must reject a seed that is not 32 bytes"))
 
+;; A memory limit is kept, read back, and removed. One with no room for a
+;; frame is refused and changes nothing.
+(define limited-host (make-host (make-bytes 32 9)))
+(define held-before (host-memory-allocated limited-host))
+(host-publish limited-host "counted" (lambda (method . args) (void)))
+(expect (and (not (host-memory-limit limited-host))
+             (> (host-memory-allocated limited-host) held-before))
+        "a new Host counts its memory under no limit")
+(for ([unkept (list 0 -1 1 (expt 2 64))])
+  (define refused
+    (with-handlers ([exn:fail:glowcap? values])
+      (host-set-memory-limit! limited-host unkept)
+      #f))
+  (expect (and (exn:fail:glowcap? refused)
+               (= ERR-INVALID-ARGUMENT (exn:fail:glowcap-code refused))
+               (not (host-memory-limit limited-host)))
+          "a memory limit the Host cannot keep is refused and changes nothing"))
+(host-set-memory-limit! limited-host (* 64 1024 1024))
+(expect (equal? (* 64 1024 1024) (host-memory-limit limited-host))
+        "a Host keeps the memory limit it is given")
+(host-set-memory-limit! limited-host #f)
+(expect (not (host-memory-limit limited-host)) "#f removes the memory limit")
+(host-close! limited-host)
+
 (define caller-seed (make-bytes 32 7))
 (define owned-seed-host (make-host caller-seed))
 (bytes-set! caller-seed 0 8)

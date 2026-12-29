@@ -12,6 +12,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const host_pump = @import("pump.zig");
 const pump_schedule = @import("pump/schedule.zig");
+const stream_feed = @import("session/stream_feed.zig");
 const sessions_mod = @import("../sessions.zig");
 const vow_completion = @import("../vows/completion.zig");
 
@@ -175,13 +176,17 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
         return nextAction(self);
     }
-    @import("session/stream_feed.zig").wakeMemoryHeld(self);
     try resumeWorkForActionDrain(self);
     if (self.last_action) |last| {
         self.last_action = null;
         freePayload(self, last);
     }
-    const action = popAction(self) orelse return null;
+    const action = popAction(self) orelse woken: {
+        // Freeing the last payload or the resume above may have made the
+        // room held input waited for.
+        if (!stream_feed.wakeMemoryHeld(self)) return null;
+        break :woken popAction(self) orelse return null;
+    };
     self.last_action = action;
     return action;
 }
@@ -193,7 +198,7 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
 /// is due. Querying never drives a turn.
 pub fn hasRunnableWork(self: *const Host) bool {
     if (self.memory_retry_due_ms != null) return false;
-    return self.retry_last_action or self.actions.peek() != null or
+    return self.retry_last_action or self.actions.peek() != null or stream_feed.memoryHeldCanResume(self) or
         (!self.resume_pump_refused and host_pump.hasInternalWork(self));
 }
 
@@ -223,7 +228,7 @@ pub fn peekAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
     }
     try resumeWorkForActionDrain(self);
-    return liveHead(self);
+    return liveHead(self) orelse if (stream_feed.wakeMemoryHeld(self)) liveHead(self) else null;
 }
 
 /// The first queued action an embedder will be handed, after dropping the
@@ -278,7 +283,7 @@ pub fn takeAction(self: *Host) HostError!?HostAction {
         return takeAction(self);
     }
     try resumeWorkForActionDrain(self);
-    return popAction(self);
+    return popAction(self) orelse if (stream_feed.wakeMemoryHeld(self)) popAction(self) else null;
 }
 
 /// Free an action `takeAction` transferred, once its payload is consumed
@@ -319,6 +324,7 @@ pub fn popAction(self: *Host) ?HostAction {
 }
 
 pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
+    _ = stream_feed.wakeMemoryHeld(self);
     // External actions already wake the embedder and must leave before more
     // core work is admitted. Pumping while one is parked lets a drain grow an
     // unbounded action suffix before the reactor can honor its first effect.

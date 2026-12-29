@@ -237,6 +237,30 @@ Deno.test("release downloads enforce the shared transport policy", () => {
 	);
 });
 
+Deno.test("a Host keeps the memory limit it is given", async () => {
+	const host = new Host();
+	assert(host.memoryLimit() === null, "a new Host had a memory limit");
+	const before = host.memoryAllocated();
+	host.publish("counted", () => null);
+	assert(host.memoryAllocated() > before, "publishing allocated nothing the Host counts");
+	for (const refused of [1, 0, -1, 1.5]) {
+		let code: number | null = null;
+		try {
+			host.setMemoryLimit(refused);
+		} catch (error) {
+			if (GlowcapError.is(error)) code = error.code;
+		}
+		assert(code === INVALID_ARGUMENT, `a memory limit of ${refused} was accepted`);
+		assert(host.memoryLimit() === null, "a refused memory limit changed the Host");
+	}
+	const roomy = 64 * 1024 * 1024;
+	host.setMemoryLimit(roomy);
+	assert(host.memoryLimit() === roomy, "the Host did not keep its memory limit");
+	host.setMemoryLimit(null);
+	assert(host.memoryLimit() === null, "the memory limit was not removed");
+	await host.close();
+});
+
 Deno.test("Host session limits carry independent transient and durable byte budgets", async () => {
 	const host = new Host();
 	host.setSessionLimits({

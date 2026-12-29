@@ -197,6 +197,41 @@ impl Host {
 		})
 	}
 
+	/// Limit the memory this Host allocates, or remove the limit with `None`.
+	/// Near its limit the Host holds each call a partner sends until there is
+	/// room, and still reads releases and answers. A limit too small for the
+	/// room the Host keeps to free memory is refused, and so is one below
+	/// what the Host holds now.
+	pub fn set_memory_limit(&self, limit_bytes: Option<core::num::NonZeroU64>) -> Result<()> {
+		self.shared.guard_handle()?;
+		let limit = limit_bytes.map_or(0, core::num::NonZeroU64::get);
+		// SAFETY: `self.shared.raw()` is the `GlowcapHost` handle owned by this Host's `HostShared`, released only when
+		// the Host closes, and `guard_handle` above proved it non-null; the limit is an integer passed by value.
+		check_host(unsafe { ffi::glowcap_host_set_memory_limit(self.shared.raw(), limit) })?;
+		// Room is progress for input the Host held, and no caller waits on it.
+		self.shared.kick_committed();
+		Ok(())
+	}
+
+	/// The bytes this Host and its sessions hold now.
+	pub fn memory_allocated(&self) -> Result<u64> {
+		Ok(self.memory()?.0)
+	}
+
+	/// This Host's memory limit, or `None` when it has none.
+	pub fn memory_limit(&self) -> Result<Option<core::num::NonZeroU64>> {
+		Ok(core::num::NonZeroU64::new(self.memory()?.1))
+	}
+
+	fn memory(&self) -> Result<(u64, u64)> {
+		self.shared.guard_handle()?;
+		let (mut allocated, mut limit) = (0, 0);
+		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null, and both
+		// out-parameters are locals the callee writes.
+		check_host(unsafe { ffi::glowcap_host_memory(self.shared.raw(), &mut allocated, &mut limit) })?;
+		Ok((allocated, limit))
+	}
+
 	/// Give back one occurrence, even after its arrival session closes.
 	/// A consumed release spends every clone. A refusal leaves the caller
 	/// holding the occurrence, including when automatic cleanup is off.

@@ -101,6 +101,8 @@ unsafe extern "C" {
 		max_pending_bytes: c_uint,
 		max_chunk_bytes: c_uint,
 	) -> c_int;
+	pub fn glowcap_host_set_memory_limit(host: *mut GlowcapHost, limit_bytes: u64) -> c_int;
+	pub fn glowcap_host_memory(host: *mut GlowcapHost, out_allocated: *mut u64, out_limit: *mut u64) -> c_int;
 	pub fn glowcap_host_session_open_dialed_locator(
 		host: *mut GlowcapHost,
 		locator: *const GlowcapLocatorView,

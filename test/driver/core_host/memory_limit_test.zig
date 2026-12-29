@@ -513,9 +513,28 @@ test "a sealed session held at the soft limit keeps one record and takes nothing
         }
         try std.testing.expect(pair.b.sessionOpen());
 
-        // With room again both calls are read, in order.
+        // An action drain that resumes held input while the Host still
+        // refuses keeps the session and its record, and the drain ends.
+        var drains: usize = 0;
+        while (try b.nextAction()) |action| : (drains += 1) {
+            try std.testing.expect(drains < 8);
+            if (action == .flush) pair.b.resumeAtDrain();
+        }
+        try std.testing.expect(drains != 0);
+        try std.testing.expect(pair.b.sessionOpen());
+        try std.testing.expect(channel.pendingPlaintext() != null);
+        try expectEqual(@as(usize, 0), pair.b.served.queuedOutboundBytes());
+        try std.testing.expect(!b.hasRunnableWork());
+
+        // Room is work to run, and the first drain after it reads the held
+        // call. The second follows it, in order.
         try b.setMemoryLimits(roomy);
-        try pair.b.resumeFeed();
+        try std.testing.expect(b.hasRunnableWork());
+        while (try b.nextAction()) |action| {
+            if (action == .flush) pair.b.resumeAtDrain();
+        }
+        try std.testing.expect(channel.pendingPlaintext() == null);
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0);
         try b.feedBytes(pair.b, records[1].items);
         while (try b.nextAction()) |_| {}
         try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0);
