@@ -13,11 +13,66 @@ pub struct GraphPage<'a> {
 	pub field_count: usize,
 }
 
+/// A saved graph read without its provenance, the origins of sent lines and
+/// bridges and the direct continuations. Those pages are the largest part of a
+/// busy session, and few reads use them.
+pub struct Reading<R: References> {
+	pub intent: super::super::workspace::Intent,
+	/// The revision read by the write that last changed `intent`.
+	pub fence: super::Fence,
+	pub custody: custody::Custody<R>,
+	pub effects: custody::EffectReceipts<R>,
+}
+/// The parts of one graph, with its provenance still encoded.
+struct Parts<'a, R: References> {
+	reading: Reading<R>,
+	provenance: Vec<&'a [u8]>,
+}
+
+/// Read everything but the provenance, whose page order and field counts are
+/// checked and whose payloads stay unparsed. `decode_graph` also checks the
+/// provenance against custody and the space every sent line reserves. The open
+/// and each write make those checks before the pages are committed.
+pub fn decode_reading<R: References>(
+	input: &[GraphPage<'_>],
+	restore: impl FnMut(usize, Coordinate, usize) -> Result<RetainedField<R>, Error>,
+) -> Result<Reading<R>, Error> {
+	decode_parts(input, restore).map(|parts| parts.reading)
+}
 pub fn decode_graph<R: References, C>(
 	binding: custody::ResourceBinding<C>,
 	input: &[GraphPage<'_>],
-	mut restore: impl FnMut(usize, Coordinate, usize) -> Result<RetainedField<R>, Error>,
+	restore: impl FnMut(usize, Coordinate, usize) -> Result<RetainedField<R>, Error>,
 ) -> Result<super::super::workspace::Record<R, C>, Error> {
+	let Parts {
+		reading: Reading {
+			intent,
+			fence,
+			custody,
+			effects,
+		},
+		provenance,
+	} = decode_parts(input, restore)?;
+	let private = super::provenance::decode(&provenance)?;
+	super::check_outgoing(&private.outgoing, &custody)?;
+	super::provenance::check_bridges(&private.bridges, &custody)?;
+	let record = super::super::workspace::Record {
+		binding,
+		intent,
+		fence,
+		custody,
+		outgoing: private.outgoing,
+		bridges: private.bridges,
+		continuations: private.continuations,
+		effects,
+	};
+	super::reservations::check_sizes(&record, input.iter().map(|page| (page.schema, page.payload.len())))?;
+	Ok(record)
+}
+fn decode_parts<'a, R: References>(
+	input: &[GraphPage<'a>],
+	mut restore: impl FnMut(usize, Coordinate, usize) -> Result<RetainedField<R>, Error>,
+) -> Result<Parts<'a, R>, Error> {
 	super::check_budget(input.iter().map(|page| page.payload))?;
 	if input.is_empty() || input.len() > MAX_PAGES {
 		return Err(Error::Capacity);
@@ -61,10 +116,7 @@ pub fn decode_graph<R: References, C>(
 	if input[at..at + count].iter().any(|page| page.field_count != 0) {
 		return Err(Error::Fields);
 	}
-	let payloads: Vec<_> = input[at..at + count].iter().map(|page| page.payload).collect();
-	let private = super::provenance::decode(&payloads)?;
-	super::check_outgoing(&private.outgoing, &custody)?;
-	super::provenance::check_bridges(&private.bridges, &custody)?;
+	let provenance = input[at..at + count].iter().map(|page| page.payload).collect();
 	at += count;
 	let mut receipts = Vec::new();
 	while at < input.len() {
@@ -89,18 +141,15 @@ pub fn decode_graph<R: References, C>(
 		at += count;
 	}
 	intent.validate(&custody).map_err(|_| Error::Fields)?;
-	let record = super::super::workspace::Record {
-		binding,
-		intent,
-		fence,
-		custody,
-		outgoing: private.outgoing,
-		bridges: private.bridges,
-		continuations: private.continuations,
-		effects: crate::fields::List::new(receipts).ok_or(Error::Capacity)?,
-	};
-	super::reservations::check_sizes(&record, input.iter().map(|page| (page.schema, page.payload.len())))?;
-	Ok(record)
+	Ok(Parts {
+		reading: Reading {
+			intent,
+			fence,
+			custody,
+			effects: crate::fields::List::new(receipts).ok_or(Error::Capacity)?,
+		},
+		provenance,
+	})
 }
 
 fn group(input: &[GraphPage<'_>], at: usize, schema: u64) -> Result<usize, Error> {

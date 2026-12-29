@@ -122,7 +122,7 @@ pub(super) fn open<P: Tasks + Deadline + Clone + 'static>(
 ) -> Result<Argument> {
 	let route =
 		read_route(input.args).ok_or_else(|| refuse("two exact direct continuation coordinates are required"))?;
-	continuation::installed(&records::metadata(input)?.intent, route)?;
+	continuation::installed(&records::intent(input)?, route)?;
 	let grant = recovery_access::posting_grant(call)?;
 	let source = call.source()?;
 	let mut entropy = owner

@@ -59,7 +59,7 @@ pub(super) fn admission_requirement(input: Invocation<'_>) -> Result<Requirement
 /// these coordinates through snapshot. This query carries no custody and
 /// cannot authorize callbacks or substitute another initiating source.
 pub(super) fn selected(input: Invocation<'_>) -> Result<Argument> {
-	Ok(selection(input)?.matches(&records::metadata(input)?.intent).into())
+	Ok(selection(input)?.matches(&records::intent(input)?).into())
 }
 pub(super) fn admission_references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	let location = admission_location(input, record)?;

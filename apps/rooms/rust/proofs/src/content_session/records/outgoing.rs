@@ -187,20 +187,25 @@ pub(super) fn run() {
 			field_count: 0,
 		}))
 		.collect();
-	let graph = records::decode_graph(
-		custody::ResourceBinding { resource: 41 },
-		&pages,
-		|page, coordinate, index| {
-			let field = restored(&encoded.custody[page - encoded.workspace.len()])
-				.fields
-				.into_iter()
-				.nth(index)
-				.unwrap();
-			assert_eq!(coordinate, field.borrowed().coordinate());
-			Ok(field)
-		},
-	)
-	.unwrap();
+	let restore = |page: usize, coordinate, index| {
+		let field = restored(&encoded.custody[page - encoded.workspace.len()])
+			.fields
+			.into_iter()
+			.nth(index)
+			.unwrap();
+		assert_eq!(coordinate, field.borrowed().coordinate());
+		Ok(field)
+	};
+	let graph = records::decode_graph(custody::ResourceBinding { resource: 41 }, &pages, restore).unwrap();
+	// A reading steps over this page, and the page read alone gives the same origins.
+	let reading = records::decode_reading(&pages, restore).unwrap();
+	assert_eq!(reading.intent, graph.intent);
+	assert_eq!(reading.custody.fields().count(), graph.custody.fields().count());
+	let provenance: Vec<_> = encoded.provenance.iter().map(Vec::as_slice).collect();
+	assert_eq!(
+		records::decode_provenance(&provenance).unwrap().outgoing.as_slice(),
+		graph.outgoing.as_slice()
+	);
 	assert_eq!(graph.outgoing.as_slice(), &[update().origin]);
 	let decoded = records::decode(
 		custody::ResourceBinding { resource: 41 },

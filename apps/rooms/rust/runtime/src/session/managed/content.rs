@@ -90,7 +90,7 @@ pub(super) fn refuse_configuration(invalid: workspace::InvalidIntent) -> glowcap
 pub(super) fn text(value: &Argument) -> Result<&str> {
 	value.as_str().ok_or_else(|| refuse("session text argument required"))
 }
-pub(super) type MetadataRecord = workspace::Record<records::Metadata, loam::BoundResource>;
+pub(super) use records::Reading as MetadataRecord;
 impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 	fn declared_requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
 		let owner = self.owner(input.verb)?;
@@ -540,8 +540,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			if !input.args.is_empty() || call.source()? != owner.writer.root()? {
 				return Err(refuse("private session root required for bridge witnesses"));
 			}
-			let record = records::metadata(input)?;
-			return super::bridge::credential_snapshot(&input.bound_resource.id.owner, record.bridges.as_slice());
+			let provenance = records::provenance(input)?;
+			return super::bridge::credential_snapshot(&input.bound_resource.id.owner, provenance.bridges.as_slice());
 		}
 		if input.verb == "resource-key" {
 			if !input.args.is_empty() {

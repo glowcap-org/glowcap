@@ -92,6 +92,8 @@ roles!(
 );
 
 pub type Record = workspace::Record<References, BoundResource>;
+/// A saved graph's descriptive parts, without its provenance.
+pub type Reading = records::Reading<Metadata>;
 
 /// Decode candidate locations without acquiring upstream capabilities. The
 /// prepared graph owns exact committed edge custody until atomic replacement.
@@ -105,10 +107,52 @@ pub fn decode(input: Invocation<'_>) -> Result<Record> {
 /// The walk covers at most MAX_PAGES and MAX_AUTHORITY_BYTES. Rust owns the
 /// decoded intent and field-location spines through this callback. Loam owns
 /// prepared page bytes. Neither decode nor its locations grant invocation.
-pub fn metadata(input: Invocation<'_>) -> Result<workspace::Record<Metadata, BoundResource>> {
-	decode_with(input, unreadable, |page, coordinate, field| {
-		Ok(located(coordinate, Location { page, field }))
-	})
+pub fn metadata(input: Invocation<'_>) -> Result<Reading> {
+	records::decode_reading(&graph(input)?, locate).map_err(unreadable)
+}
+/// The provenance alone: where sent lines and bridges came from and the direct
+/// continuations that stand. A read that needs it asks for it beside
+/// `metadata`, so every other read leaves those pages unparsed.
+pub fn provenance(input: Invocation<'_>) -> Result<records::Private> {
+	let payloads: Vec<_> = input
+		.graph
+		.ok_or_else(|| loam::refusal("session graph is not prepared"))?
+		.iter()
+		.filter(|page| page.schema().id == records::PROVENANCE.id)
+		.map(|page| page.payload())
+		.collect();
+	records::decode_provenance(&payloads).map_err(unreadable)
+}
+fn locate(
+	page: usize,
+	coordinate: custody::Coordinate,
+	field: usize,
+) -> core::result::Result<custody::RetainedField<Metadata>, records::Error> {
+	Ok(located(coordinate, Location { page, field }))
+}
+/// The workspace intent alone, for a read that uses nothing else. It parses
+/// the workspace pages and leaves custody, provenance, and receipts unread, so
+/// it repeats none of the checks between them. The open and every write made
+/// those checks before the pages were committed.
+pub fn intent(input: Invocation<'_>) -> Result<workspace::Intent> {
+	records::decode_workspace(&workspace_payloads(input)?)
+		.map(|(intent, _)| intent)
+		.map_err(unreadable)
+}
+/// The workspace's fragments in order: the root payload, then the graph pages
+/// that continue it.
+fn workspace_payloads(input: Invocation<'_>) -> Result<Vec<&[u8]>> {
+	let pages = input
+		.graph
+		.ok_or_else(|| loam::refusal("session graph is not prepared"))?;
+	Ok(core::iter::once(input.payload)
+		.chain(
+			pages
+				.iter()
+				.take_while(|page| page.schema().id == records::WORKSPACE.id)
+				.map(|page| page.payload()),
+		)
+		.collect())
 }
 /// Decode the saved graph as the session opens. Only here is a body the
 /// codec cannot parse refused as saved data in another stored form, because
@@ -119,24 +163,15 @@ pub fn metadata(input: Invocation<'_>) -> Result<workspace::Record<Metadata, Bou
 /// leave the new marker committed in place of the prior one. The marker
 /// carries no capability, and nothing of the session's records changes.
 pub fn opened(input: Invocation<'_>) -> Result<()> {
-	decode_with(input, unreadable_at_open, |page, coordinate, field| {
-		Ok(located(coordinate, Location { page, field }))
-	})
-	.map(drop)
+	decode_with(input, unreadable_at_open, locate).map(drop)
 }
-fn decode_with<R: custody::References>(
-	input: Invocation<'_>,
-	refused: fn(records::Error) -> glowcap::Error,
-	restore: impl FnMut(
-		usize,
-		custody::Coordinate,
-		usize,
-	) -> core::result::Result<custody::RetainedField<R>, records::Error>,
-) -> Result<workspace::Record<R, BoundResource>> {
+/// The root payload and every graph page, in saved order, as the codec reads
+/// them.
+fn graph(input: Invocation<'_>) -> Result<Vec<records::GraphPage<'_>>> {
 	let pages = input
 		.graph
 		.ok_or_else(|| loam::refusal("session graph is not prepared"))?;
-	let graph: Vec<_> = core::iter::once(records::GraphPage {
+	Ok(core::iter::once(records::GraphPage {
 		schema: records::WORKSPACE.id,
 		version: records::WORKSPACE.version,
 		payload: input.payload,
@@ -148,12 +183,22 @@ fn decode_with<R: custody::References>(
 		payload: page.payload(),
 		field_count: page.field_count(),
 	}))
-	.collect();
+	.collect())
+}
+fn decode_with<R: custody::References>(
+	input: Invocation<'_>,
+	refused: fn(records::Error) -> glowcap::Error,
+	restore: impl FnMut(
+		usize,
+		custody::Coordinate,
+		usize,
+	) -> core::result::Result<custody::RetainedField<R>, records::Error>,
+) -> Result<workspace::Record<R, BoundResource>> {
 	records::decode_graph(
 		custody::ResourceBinding {
 			resource: input.bound_resource,
 		},
-		&graph,
+		&graph(input)?,
 		restore,
 	)
 	.map_err(refused)
@@ -188,16 +233,7 @@ pub const OTHER_FORM: &str = "a saved record is in another stored form";
 pub fn replace(call: &mut Call<'_>, input: Invocation<'_>, record: &mut Record) -> Result<()> {
 	rooms_application::content::session::bridge::retire(record);
 	rooms_application::content::session::outgoing::retire(record);
-	let stored: Vec<_> = core::iter::once(input.payload)
-		.chain(
-			input
-				.graph
-				.ok_or_else(|| loam::refusal("session graph is not prepared"))?
-				.iter()
-				.take_while(|page| page.schema().id == records::WORKSPACE.id)
-				.map(|page| page.payload()),
-		)
-		.collect();
+	let stored = workspace_payloads(input)?;
 	let encoded = records::encode_replacement(record, &stored, input.content_revision)
 		.map_err(|_| loam::refusal("session record exceeds its profile"))?;
 	let pages: Vec<_> = encoded

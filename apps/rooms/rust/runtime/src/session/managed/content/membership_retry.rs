@@ -21,7 +21,7 @@ pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 /// membership worker on its next pass.
 pub(super) fn invoke(refresh: &super::super::watching::Refresh, input: Invocation<'_>) -> Result<Argument> {
 	let id = row(input.args)?;
-	let intent = records::decode(input)?.intent;
+	let intent = records::intent(input)?;
 	let named = |held: &workspace::Id| held.text().as_str() == Some(id);
 	let held = intent.directories.as_slice().iter().any(|row| named(&row.id))
 		|| intent.conversations.as_slice().iter().any(|row| named(row.id()));

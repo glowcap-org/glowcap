@@ -29,15 +29,16 @@ use std::{num::NonZeroU64, rc::Rc};
 /// seat. Only the exact worker's held admission for the current room inbox
 /// can make an otherwise unselected post wait. An arbitrary held receipt,
 /// another conversation, or a failed membership cannot.
-pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: custody::References, C>(
+pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: custody::References>(
 	owner: &State<P>,
 	request: &Request<'_, impl rooms_application::room::ArgumentView>,
-	record: &workspace::Record<R, C>,
+	intent: &workspace::Intent,
+	receipts: &custody::EffectReceipts<R>,
 ) -> bool {
 	if request.route() != Route::Effect(Effect::Say) {
 		return false;
 	}
-	let Some(room) = request.args().next().and_then(|id| record.intent.room(id)) else {
+	let Some(room) = request.args().next().and_then(|id| intent.room(id)) else {
 		return false;
 	};
 	if room.seat.is_some() || !room.requests_membership() {
@@ -46,7 +47,7 @@ pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: cust
 	let (Some(inbox), Some(entrance)) = (room.inbox, room.entrance()) else {
 		return false;
 	};
-	record.effects.as_slice().iter().any(|receipt| {
+	receipts.as_slice().iter().any(|receipt| {
 		let [target, custody::RetainedField::RoomInbox(callback)] = receipt.targets.as_slice() else {
 			return false;
 		};
@@ -161,7 +162,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	let revocation = dispatch.revokes_selected();
 	let offer = dispatch.offers_selected();
 	let coordinates = dispatch.targets(&record.intent).map_err(|_| {
-		if acquiring_post_seat(owner, &request, &record) {
+		if acquiring_post_seat(owner, &request, &record.intent, &record.effects) {
 			crate::session::fault::room_post_waited();
 			return refuse(&FailureCode::RoomJoining.line("the session is acquiring this room's seat"));
 		}

@@ -146,10 +146,12 @@ impl<'a> Request<'a> {
 	/// admission decodes a candidate. Single imports decode no workspace.
 	/// Neither path adds heap indirection. Preparation and invocation call this
 	/// before requesting saves or changing custody.
-	fn prepare_workspace<R: custody::References, C>(
+	fn prepare_workspace<R: custody::References>(
 		&self,
 		input: Invocation<'_>,
-		record: &workspace::Record<R, C>,
+		current: &workspace::Intent,
+		fence: session::records::Fence,
+		held: &custody::Custody<R>,
 	) -> Result<WorkspacePreparation> {
 		if let Self::Workspace {
 			expected,
@@ -162,15 +164,10 @@ impl<'a> Request<'a> {
 			// A request prepared before the last intent change is stale. Only an
 			// exact replay of it recovers: it cannot install new fields or
 			// replace the intervening intent.
-			if !record.fence.admits(*expected, input.content_revision)
-				&& (intent != record.intent
-					|| self
-						.entries()
-						.iter()
-						.any(|entry| record.custody.get(entry.coordinate).is_none())
-					|| releases
-						.iter()
-						.any(|coordinate| record.custody.get(*coordinate).is_some()))
+			if !fence.admits(*expected, input.content_revision)
+				&& (&intent != current
+					|| self.entries().iter().any(|entry| held.get(entry.coordinate).is_none())
+					|| releases.iter().any(|coordinate| held.get(*coordinate).is_some()))
 			{
 				return Ok(Err(WorkspaceConflict));
 			}
@@ -189,7 +186,10 @@ pub(super) fn references_from(
 	source: Option<&Ref>,
 ) -> Result<Vec<ReferenceRequest>> {
 	let request = Request::read(input)?;
-	if matches!(request.prepare_workspace(input, record)?, Err(WorkspaceConflict)) {
+	if matches!(
+		request.prepare_workspace(input, &record.intent, record.fence, &record.custody)?,
+		Err(WorkspaceConflict)
+	) {
 		return Ok(Vec::new());
 	}
 	let mut references = Vec::with_capacity(request.entries().len() * 2);
@@ -227,7 +227,7 @@ pub(super) fn invoke_from(call: &mut Call<'_>, input: Invocation<'_>, source: Op
 fn invoke_checked(call: &mut Call<'_>, input: Invocation<'_>, source: Option<&Ref>, private: bool) -> Result<Argument> {
 	let request = Request::read(input)?;
 	let mut record = records::decode(input)?;
-	let replacement = request.prepare_workspace(input, &record)?;
+	let replacement = request.prepare_workspace(input, &record.intent, record.fence, &record.custody)?;
 	if matches!(replacement, Err(WorkspaceConflict)) {
 		return Ok("conflict".into());
 	}

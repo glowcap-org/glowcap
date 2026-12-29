@@ -11,8 +11,10 @@ pub(super) fn selection(input: Invocation<'_>) -> Result<custody::FieldKey<custo
 	}
 	serde_json::from_str(encoded).map_err(|_| refuse("invalid outgoing line coordinate"))
 }
-fn source(record: &MetadataRecord, selected: custody::FieldKey<custody::Line>) -> Result<records::Location> {
-	let origin = record
+fn source(input: Invocation<'_>, record: &MetadataRecord) -> Result<records::Location> {
+	let selected = selection(input)?;
+	let provenance = records::provenance(input)?;
+	let origin = provenance
 		.outgoing
 		.as_slice()
 		.iter()
@@ -37,7 +39,7 @@ fn source(record: &MetadataRecord, selected: custody::FieldKey<custody::Line>) -
 	Ok(records::location(&held))
 }
 pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
-	let location = source(record, selection(input)?)?;
+	let location = source(input, record)?;
 	Ok(vec![ReferenceRequest::RestorePage {
 		page: location
 			.page
@@ -48,7 +50,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let record = records::metadata(input)?;
-	let source = source(&record, selection(input)?)?;
+	let source = source(input, &record)?;
 	let page = input
 		.graph
 		.and_then(|pages| pages.get(source.page.checked_sub(1)?))

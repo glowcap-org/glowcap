@@ -54,6 +54,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				| "forget-bridge"
 				| "settle-history-erasure"
 				| "retention-intent"
+				| "snapshot"
 		) {
 			return Ok(Vec::new());
 		}
@@ -84,7 +85,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"acquire-activity" | "activity-recipe" | "retain-incoming" => {
 				activity::references(&self.owner(input.verb)?, input, &metadata)?
 			}
-			"snapshot" | "addressed-snapshot" => snapshot::references(input, &metadata)?,
+			"addressed-snapshot" => snapshot::references(&metadata)?,
 			"typing-sender" | "thread-publisher" => presence::references(input, &metadata)?,
 			"signaling-route" => signaling::references(input, &metadata)?,
 			"room-membership-ready" | "room-membership-reader" => listed_room::ready_references(input, &metadata)?,
@@ -164,12 +165,19 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 						Ok(targets) => targets,
 						// No seat to restore yet. Invocation answers with a coded
 						// refusal before reserving an effect or dispatching it.
-						Err(_) if commands::acquiring_post_seat(&*self.owner(input.verb)?, &request, record) => {
+						Err(_)
+							if commands::acquiring_post_seat(
+								&*self.owner(input.verb)?,
+								&request,
+								&record.intent,
+								&record.effects,
+							) =>
+						{
 							return Ok(Vec::new());
 						}
 						Err(_) => return Err(refuse("effect target is not selected in this workspace")),
 					};
-					let outgoing = super::super::outgoing::references(record, targets[0])?;
+					let outgoing = super::super::outgoing::references(input, record, targets[0])?;
 					let mut restored = targets
 						.into_iter()
 						.enumerate()

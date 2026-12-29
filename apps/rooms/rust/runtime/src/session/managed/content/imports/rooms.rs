@@ -228,25 +228,10 @@ pub(super) mod tests {
 			}
 			.unwrap();
 		}
-		workspace::Record {
-			binding: custody::ResourceBinding {
-				resource: loam::BoundResource {
-					id: loam::ResourceId {
-						owner: [7; 16],
-						slot: 1,
-						generation: GENERATION,
-					},
-					kind: 1,
-					object: [0; 33],
-					revision: 1,
-				},
-			},
+		MetadataRecord {
 			intent: intent(None),
 			fence: Default::default(),
 			custody: held,
-			outgoing: List::default(),
-			bridges: Default::default(),
-			continuations: Default::default(),
 			effects: List::default(),
 		}
 	}
