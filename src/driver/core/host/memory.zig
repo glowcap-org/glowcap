@@ -106,9 +106,10 @@ pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
 }
 
 /// How many times the limit refuses one session's next frame, with none of
-/// its frames read between, before the Host ends the session that holds the most. A feed refused for memory
-/// is offered again every `vocab.memory_retry_ms`, so this many refusals
-/// last as long as the Host waits on a stream its partner has ended.
+/// its frames read between, before the Host ends the session that holds the
+/// most. A feed refused for memory is offered again every
+/// `vocab.memory_retry_ms`, so this many refusals last as long as the Host
+/// waits on a stream its partner has ended.
 pub const refusals_before_end: u5 = @divExact(vocab.transport_close_ms, vocab.memory_retry_ms);
 
 /// Pass on the result of a feed or resume its embedder made for `session`,
@@ -144,9 +145,9 @@ fn refusedAgain(session: *host_mod.HostSession) void {
 /// its partner hears a resource-exhausted abort, sent from the room kept for
 /// work that frees memory, and its embedder reads the cause. It retires
 /// here, outside that room and ahead of the sessions the pump would serve
-/// first, so its CLOSE never waits behind work that is short of memory. What it held
-/// comes back as its embedder releases it, so no other session is ended
-/// before that release, and every session starts its count over.
+/// first, so its CLOSE never waits behind work that is short of memory.
+/// What it held comes back as its embedder releases it, so no other session
+/// is ended before that release, and every session starts its count over.
 /// Top-level, at an action drain.
 pub fn endLargestIfDue(host: *Host) void {
     if (!host.memory_end_due) return;

@@ -401,6 +401,9 @@ pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_c
     while (initialized < shard_count) : (initialized += 1) {
         try shards[initialized].init(allocator, worker_io, &shared, initialized, shardQuota(total, shard_count, initialized), counted);
     }
+    // What the Hosts hold before any session, which is not a session's cost.
+    var base_bytes: u64 = 0;
+    for (shards) |*shard| base_bytes += shard.memory.allocated();
     var started: usize = 0;
     errdefer {
         shared.stop.store(true, .release);
@@ -430,7 +433,7 @@ pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_c
     if (counted) {
         var bytes: u64 = 0;
         for (shards) |*shard| bytes += shard.memory.allocated();
-        try stdout.interface.print("COUNTED {d}\n", .{bytes});
+        try stdout.interface.print("COUNTED {d}\n", .{bytes - base_bytes});
         try stdout.interface.flush();
     }
     for (shards) |*shard| shard.deinit();

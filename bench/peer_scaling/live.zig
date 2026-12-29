@@ -150,7 +150,8 @@ fn runStep(
     const client_rss = try rss.kb(io, client_pid);
     const server_delta = server_rss_after -| server_rss_before;
 
-    try client.signal(io);
+    // The server stops and counts while every client still holds its
+    // session open, so the count is of open sessions.
     try server.signal(io);
     var counted_bytes: ?u64 = null;
     if (counted) {
@@ -158,6 +159,7 @@ fn runStep(
         if (!std.mem.startsWith(u8, line, "COUNTED ")) return error.InvalidServerCount;
         counted_bytes = try std.fmt.parseInt(u64, line["COUNTED ".len..], 10);
     }
+    try client.signal(io);
     try client.waitOk(io);
     try server.waitOk(io);
 
@@ -177,8 +179,9 @@ fn runStep(
             @as(f64, @floatFromInt(elapsed_ns)) / @as(f64, @floatFromInt(total)) / 1_000.0,
         },
     );
-    // What a Host memory limit counts for these sessions, beside the
-    // process growth above that also holds sockets and runtime rows.
+    // What a Host memory limit counts for these sessions above what the
+    // Hosts held before them, beside the process growth above that also
+    // holds sockets and runtime rows.
     if (counted_bytes) |bytes| std.debug.print(
         "peer_scaling phase2 n={d} counted_bytes={d} counted_bytes_per_session={d:.0}\n",
         .{ total, bytes, @as(f64, @floatFromInt(bytes)) / @as(f64, @floatFromInt(total)) },

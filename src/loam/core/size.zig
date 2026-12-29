@@ -9,7 +9,8 @@
 //! soft limit and never takes it past the hard limit. A removal its writer
 //! declared, such as a revoke, writes more than it frees and may go halfway
 //! into the room kept for removals. A batch that leaves the store no more
-//! record bytes than it held may use all of that room, because an engine can
+//! record bytes and no more records than it held, and takes no new name,
+//! may use all of that room, because an engine can
 //! need pages to delete. A collection uses the room free below the soft
 //! limit and then room at the top which nothing else uses. So a store that
 //! adds have filled still revokes, one that revokes have filled still

@@ -149,7 +149,7 @@ test "a write another attachment had refused for room starts the scheduled colle
     try owner.completeWrite(batch.ticket, fixture.data.backend.commit(batch));
 }
 
-test "a collection step that fails for another cause is tried again after any write" {
+test "a collection step that fails for another cause is tried again after a commit" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});
     defer fixture.deinit();
