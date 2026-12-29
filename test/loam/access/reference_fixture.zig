@@ -10,7 +10,7 @@ pub const contents = [_]h.access.ContentBehavior{.{ .schema = 7, .requirement = 
 fn requirement(_: ?*anyopaque, _: std.mem.Allocator, input: h.access.ContentInvocation) !h.c.core.Policy.Requirement {
     const verb = input.verb;
     if (std.mem.eql(u8, verb, "get") or std.mem.eql(u8, verb, "ref") or std.mem.eql(u8, verb, "dependent")) return .{ .permissions = &.{h.f.vocabulary.read} };
-    if (std.mem.eql(u8, verb, "put") or std.mem.eql(u8, verb, "append") or std.mem.eql(u8, verb, "copy") or std.mem.eql(u8, verb, "remove")) return .{ .permissions = &.{h.f.vocabulary.post} };
+    if (std.mem.eql(u8, verb, "put") or std.mem.eql(u8, verb, "append") or std.mem.eql(u8, verb, "keep") or std.mem.eql(u8, verb, "copy") or std.mem.eql(u8, verb, "remove")) return .{ .permissions = &.{h.f.vocabulary.post} };
     return error.NoSuchMethod;
 }
 pub const ForwardingProbe = struct {
@@ -31,7 +31,7 @@ fn dependentRequirement(context: ?*anyopaque, _: std.mem.Allocator, input: h.acc
     return error.NoSuchMethod;
 }
 fn retry(_: ?*anyopaque, verb: []const u8, _: []const h.driver.Value) !h.access.RetryMode {
-    return if (std.mem.eql(u8, verb, "put") or std.mem.eql(u8, verb, "append") or std.mem.eql(u8, verb, "copy") or std.mem.eql(u8, verb, "remove")) .idempotent else .read_only;
+    return if (std.mem.eql(u8, verb, "put") or std.mem.eql(u8, verb, "append") or std.mem.eql(u8, verb, "keep") or std.mem.eql(u8, verb, "copy") or std.mem.eql(u8, verb, "remove")) .idempotent else .read_only;
 }
 fn index(args: []const h.driver.Value) !usize {
     if (args.len == 0 or args[0] != .integer) return error.InvalidArguments;
@@ -45,7 +45,7 @@ fn references(_: ?*anyopaque, arena: std.mem.Allocator, input: h.access.ContentI
         requests[0] = .{ .restore = try index(args) };
         return requests;
     }
-    if (std.mem.eql(u8, verb, "put") or std.mem.eql(u8, verb, "append")) {
+    if (std.mem.eql(u8, verb, "put") or std.mem.eql(u8, verb, "append") or std.mem.eql(u8, verb, "keep")) {
         if ((args.len != 2 and args.len != 3) or args[1] != .capability or (args.len == 3 and args[2] != .string)) return error.InvalidArguments;
         const requests = try arena.alloc(refs.Request, 1);
         requests[0] = .{ .save = .{ .capability = args[1].capability, .uri = if (args.len == 3) args[2].string else null } };
@@ -73,6 +73,10 @@ fn invoke(_: ?*anyopaque, call: *h.access.ContentCall, input: h.access.ContentIn
     }
     if (std.mem.eql(u8, verb, "append")) {
         try call.appendReference(args[1].capability);
+        return .{ .boolean = true };
+    }
+    if (std.mem.eql(u8, verb, "keep")) {
+        try call.appendReferenceKeeping(args[1].capability, .{ .first = 1, .keep = try index(args) });
         return .{ .boolean = true };
     }
     if (std.mem.eql(u8, verb, "remove")) {

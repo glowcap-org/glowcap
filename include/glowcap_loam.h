@@ -291,7 +291,7 @@ typedef int32_t (*GlowcapLoamKvFn)(void *, uint32_t, const uint8_t *, size_t, co
 #define GLOWCAP_LOAM_METADATA_SIZE 142
 #define GLOWCAP_LOAM_MAX_KEY_BYTES 35
 #define GLOWCAP_LOAM_MAX_URI_BYTES 4096
-#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 7095587438183788809
+#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 6952016010183522682
 /* Construct a portable Store from exclusively claimed encoded metadata. Schema descriptors are copied. Inputs borrow for this call; out_store owns one release. No backend is opened. */
 int32_t glowcap_loam_store_new(const uint8_t *metadata, size_t metadata_len, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamStore **out_store);
 /* Construct a portable Store using the Context allocator for every Store and attachment allocation. The Context and its allocator callbacks outlive the Store and all its borrows. Metadata and schema rules match store_new. */
@@ -373,6 +373,8 @@ int32_t glowcap_loam_live_generation(GlowcapLoamAttachment *raw, uint64_t *out_g
 int32_t glowcap_loam_live_marker(GlowcapLoamAttachment *raw, GlowcapLoamObject *out_marker);
 /* Append a strong saved field after surviving committed fields. Foreign targets need declared preparation. Payload and fields share one transaction; no authority escapes before confirmed commit. */
 int32_t glowcap_loam_call_append_reference(GlowcapLoamCall *call, const GlowcapReference *reference);
+/* Append a strong saved field and keep at most keep fields, dropping the oldest in the same commit. A content that is a log declares its length here and writes no trimming. A dropped field is removed as glowcap_loam_call_remove_reference removes one. keep of zero is refused with nothing recorded. On a store that refuses adds, an append that drops as many fields as it adds still commits when it leaves the store no more bytes. */
+int32_t glowcap_loam_call_append_reference_keeping(GlowcapLoamCall *call, const GlowcapReference *reference, size_t keep);
 /* Replace a committed strong field with exact held authority. Indices name the committed list throughout invocation; duplicate edits refuse. Foreign targets need declared preparation. */
 int32_t glowcap_loam_call_replace_reference(GlowcapLoamCall *call, size_t index, const GlowcapReference *reference);
 /* Remove a committed strong field without revoking its target or publication. Indices name the committed list throughout invocation. Payload and removals commit together. */

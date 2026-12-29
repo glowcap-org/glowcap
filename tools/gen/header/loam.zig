@@ -89,6 +89,7 @@ const names = [_][]const u8{
     "glowcap_loam_live_marker",
     "glowcap_loam_live_generation",
     "glowcap_loam_call_append_reference",
+    "glowcap_loam_call_append_reference_keeping",
     "glowcap_loam_call_replace_reference",
     "glowcap_loam_call_remove_reference",
     "glowcap_loam_last_error",
@@ -233,6 +234,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try E.emitFn(&b, gpa, "glowcap_loam_live_generation", &.{ "raw", "out_generation" }, "Return the confirmed generation of this live marker. The generation advances on each Host restart; the marker name remains stable. Pending and failed startup zero output. Together marker and generation identify an incarnation but confer no invocation or restoration authority.");
     try E.emitFn(&b, gpa, "glowcap_loam_live_marker", &.{ "raw", "out_marker" }, "Return the confirmed lifetime's descriptive marker name. WouldBlock keeps output zero until startup's storage work and recovery retire. Failure also zeroes output. Persist the name with trusted startup metadata; it carries no invocation or restoration authority.");
     try E.emitFn(&b, gpa, "glowcap_loam_call_append_reference", &.{ "call", "reference" }, "Append a strong saved field after surviving committed fields. Foreign targets need declared preparation. Payload and fields share one transaction; no authority escapes before confirmed commit.");
+    try E.emitFn(&b, gpa, "glowcap_loam_call_append_reference_keeping", &.{ "call", "reference", "keep" }, "Append a strong saved field and keep at most keep fields, dropping the oldest in the same commit. A content that is a log declares its length here and writes no trimming. A dropped field is removed as glowcap_loam_call_remove_reference removes one. keep of zero is refused with nothing recorded. On a store that refuses adds, an append that drops as many fields as it adds still commits when it leaves the store no more bytes.");
     try E.emitFn(&b, gpa, "glowcap_loam_call_replace_reference", &.{ "call", "index", "reference" }, "Replace a committed strong field with exact held authority. Indices name the committed list throughout invocation; duplicate edits refuse. Foreign targets need declared preparation.");
     try E.emitFn(&b, gpa, "glowcap_loam_call_remove_reference", &.{ "call", "index" }, "Remove a committed strong field without revoking its target or publication. Indices name the committed list throughout invocation. Payload and removals commit together.");
     try E.emitFn(&b, gpa, "glowcap_loam_last_error", &.{ "buf", "len" }, "Read the immediate thread-local Loam error. Text is diagnostic; return codes own branching." ++ header_emit.last_error_copy_doc);

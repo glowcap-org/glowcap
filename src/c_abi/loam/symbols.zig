@@ -79,6 +79,7 @@ pub const symbols = [_]shared.symbols.Symbol{
     .{ .name = "glowcap_loam_live_marker", .out_params = &.{1} },
     .{ .name = "glowcap_loam_live_generation", .out_params = &.{1} },
     .{ .name = "glowcap_loam_call_append_reference" },
+    .{ .name = "glowcap_loam_call_append_reference_keeping" },
     .{ .name = "glowcap_loam_call_replace_reference" },
     .{ .name = "glowcap_loam_call_remove_reference" },
     .{ .name = "glowcap_loam_last_error" },

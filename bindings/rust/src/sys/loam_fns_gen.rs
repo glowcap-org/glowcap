@@ -337,6 +337,11 @@ unsafe extern "C" {
 	pub fn glowcap_loam_live_marker(raw: *mut GlowcapLoamAttachment, out_marker: *mut GlowcapLoamObject) -> c_int;
 	pub fn glowcap_loam_live_generation(raw: *mut GlowcapLoamAttachment, out_generation: *mut u64) -> c_int;
 	pub fn glowcap_loam_call_append_reference(call: *mut GlowcapLoamCall, reference: *const GlowcapReference) -> c_int;
+	pub fn glowcap_loam_call_append_reference_keeping(
+		call: *mut GlowcapLoamCall,
+		reference: *const GlowcapReference,
+		keep: usize,
+	) -> c_int;
 	pub fn glowcap_loam_call_replace_reference(
 		call: *mut GlowcapLoamCall,
 		index: usize,

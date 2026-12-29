@@ -281,6 +281,14 @@ pub fn glowcap_loam_call_append_reference(call: ?*GlowcapLoamCall, reference: ?*
     callbacks.editReference(call, null, ref.*) catch |err| return refusal.code(err);
     return shared.GLOWCAP_OK;
 }
+/// Append an exact held reference and keep at most `keep` fields, dropping
+/// the oldest in the same commit.
+pub fn glowcap_loam_call_append_reference_keeping(call: ?*GlowcapLoamCall, reference: ?*const shared.GlowcapReference, keep: usize) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const ref = reference orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    callbacks.appendReferenceKeeping(call, ref.*, keep) catch |err| return refusal.code(err);
+    return shared.GLOWCAP_OK;
+}
 /// Replace a committed strong field in the payload's transaction. The field
 /// index addresses the committed list, independently of other edits.
 pub fn glowcap_loam_call_replace_reference(call: ?*GlowcapLoamCall, index: usize, reference: ?*const shared.GlowcapReference) callconv(.c) i32 {

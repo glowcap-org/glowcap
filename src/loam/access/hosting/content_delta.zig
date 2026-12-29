@@ -10,8 +10,9 @@ pub const ContentDelta = struct {
     /// The edit only drops references: it replaces or appends none, and
     /// leaves no more payload bytes.
     unlinks: bool,
-    /// The content row comes out smaller: fewer payload bytes or fewer
-    /// references, and no more of either.
+    /// The content row comes out no larger: no more payload bytes and no more
+    /// references, with at least one of either dropped. An append that
+    /// drops as many references as it adds is one.
     smaller: bool,
 
     /// Encode validated recipes inside the same transaction as their fields.
@@ -62,7 +63,7 @@ pub const ContentDelta = struct {
             }
         }
         @memcpy(edges[output..], appended);
-        const no_more = payload.len <= view.payload.len and appended.len == 0;
-        return .{ .payload = payload, .edges = edges, .unlinks = no_more and removed != 0 and removed == edits.len, .smaller = no_more and (payload.len < view.payload.len or removed != 0) };
+        const shorter = payload.len <= view.payload.len;
+        return .{ .payload = payload, .edges = edges, .unlinks = shorter and appended.len == 0 and removed != 0 and removed == edits.len, .smaller = shorter and appended.len <= removed and (payload.len < view.payload.len or removed != 0) };
     }
 };

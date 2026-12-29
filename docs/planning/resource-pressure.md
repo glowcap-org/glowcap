@@ -24,7 +24,8 @@ applies to memory and to storage.
 
 1. **Below the soft limit** nothing is refused.
 2. **At the soft limit** glowcap gives room back, cheapest loss first:
-   garbage, then cached copies, then data older than its declared window.
+   garbage, then cached copies. A log that declared a window never grows
+   past it, because the write that adds the newest entry drops the oldest.
    Work that has not started waits. Work that has started is given up only
    when it cannot grow or new work cannot start, and nothing else can free
    room.
@@ -260,10 +261,14 @@ is built, and each later step is its own pull request.
     number and one store size and does nothing else about pressure. A
     guide page explains the settings above and what each refusal means.
 14. **A record that keeps a window.** A log that grows without end is the
-    ordinary way a store fills. The step adds a kind of record that is
-    given how many entries it keeps and drops the oldest in the write
-    that adds the newest. An application declares the number and writes
-    no trimming of its own.
+    ordinary way a store fills, and collection cannot help because every
+    entry is still referred to. A content's reference list takes an
+    append that keeps a declared number of entries and drops the oldest
+    in the same commit, in Zig, C and Rust. What is left is an example,
+    the rule as a law, and a window over a content graph's pages.
+    A record outside a window is never dropped. That is how an
+    application says which records matter more, and glowcap deletes
+    nothing an application still refers to on its own decision.
 15. **Rooms uses it.** Rooms sets the two numbers, moves its history,
     inboxes and direct-message lines onto windowed records, and shows the
     reason a refusal carries. It adds no pressure handling of its own.

@@ -243,6 +243,16 @@ impl Call<'_> {
 			unsafe { ffi::glowcap_loam_call_append_reference(self.raw, &reference.to_sys()?) },
 		)
 	}
+	/// Append a reference and keep at most `keep`, dropping the oldest in the
+	/// same commit. A content that is a log declares its length here.
+	pub fn append_reference_keeping(&mut self, reference: &Ref, keep: usize) -> Result<()> {
+		check(
+			// SAFETY: `self.raw` is the call handle the C side passed to the enclosing `invoke`/`admit_forward`
+			// callback; `Call`'s lifetime ties this borrow to that callback, which keeps the handle live until it
+			// returns; the `to_sys()` temporary lives to the end of this statement and the callee only reads it.
+			unsafe { ffi::glowcap_loam_call_append_reference_keeping(self.raw, &reference.to_sys()?, keep) },
+		)
+	}
 	/// Borrow the facet from this call's matching prepared declaration. Shared
 	/// call custody owns its retain. Obtaining it grants no reply disclosure.
 	pub fn prepared_live_dependent(&mut self, source: &Ref, target: &Ref) -> Result<Ref> {

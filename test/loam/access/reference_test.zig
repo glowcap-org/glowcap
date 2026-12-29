@@ -133,6 +133,39 @@ test "loam managed fields append from empty custody and refuse schema capacity a
     try std.testing.expect(exact.result().ready.capability.eql(target));
 }
 
+test "a windowed append keeps its declared number of fields past the schema's capacity" {
+    var backend = try h.loam.Volatile.init(a, h.f.store_id, 16 * 1024 * 1024);
+    defer backend.deinit();
+    var store = try h.loam.core.Store.init(a, try backend.open(), &f.schemas, h.limits);
+    defer store.deinit() catch unreachable;
+    const data = try h.seed(&store, &backend);
+    try f.fields(&store, &backend, data.content, 1);
+    var host: h.Hosted = undefined;
+    try host.init(&store, &backend, data);
+    defer host.deinit();
+    host.service.contents = &f.contents;
+    var peer = h.host_support.init(a, @splat(0x66), .{ .thread_policy = .unchecked });
+    defer peer.deinit();
+    const pair = try f.pairs.openPair(&host.host, &peer, "127.0.0.1:9793");
+    const target = try host.restore(&backend, data.use);
+    defer host.host.releaseCapabilityTerminal(target);
+    // The schema holds eight fields. Twenty appends into a window of three
+    // after one fixed field never reach that, and never hold more than four.
+    for (0..20) |round| {
+        const call = try host.host.callCapability(a, pair.a, host.use, "keep", &.{ .{ .integer = 3 }, .{ .capability = target } }, 4096);
+        defer call.deinit();
+        try finishCall(&host, &backend, pair, call);
+        try std.testing.expect(call.result().ready.boolean);
+        const lease = try h.c.load(&store, &backend, data.content);
+        defer store.release(lease) catch unreachable;
+        try std.testing.expectEqual(@min(round + 2, 4), (try store.currentView(lease)).edge_count);
+    }
+    const zero = try host.host.callCapability(a, pair.a, host.use, "keep", &.{ .{ .integer = 0 }, .{ .capability = target } }, 4096);
+    defer zero.deinit();
+    try finishCall(&host, &backend, pair, zero);
+    try std.testing.expect(zero.result() == .failed);
+}
+
 fn finishCall(host: *h.Hosted, backend: *h.loam.Volatile, pair: f.pairs.Pair, call: *h.driver.Host.Call) !void {
     for (0..256) |_| {
         try host.host.flushSession(pair.a);
