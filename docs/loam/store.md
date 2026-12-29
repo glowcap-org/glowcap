@@ -207,7 +207,7 @@ and each kind has room the kind before it cannot use.
 | Adds records or record bytes, or takes a new name | while the store holds three quarters of its size, and when it would pass seven eighths |
 | A declared removal that adds, such as a revoke | when it would pass halfway between seven eighths and fifteen sixteenths |
 | Leaves the store no more records and no more record bytes than it held, and takes no new name: a delete or a smaller replacement | when it would pass fifteen sixteenths |
-| A collection step | when it would pass fifteen sixteenths and what the collection has written above that would pass one sixteenth |
+| A collection step | when it would pass the store's size. It uses the room the kinds above left, and the last sixteenth is its own |
 
 A refused commit fails with `error.StorageCapacity` and changes nothing. So a
 store that adds have filled still revokes, deletes and collects, and it
