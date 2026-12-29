@@ -90,7 +90,7 @@ pub fn failure(err: anytype) Failure {
 pub const min_capacity_bytes: usize = 1024 * 1024;
 
 const read_operations = [_][]const u8{ "get", "next", "end" };
-const write_operations = [_][]const u8{ "get", "next", "put", "remove", "commit", "abort" };
+const write_operations = [_][]const u8{ "get", "next", "put", "remove", "freeing", "commit", "abort" };
 const backend_operations = [_][]const u8{ "read", "commit", "lookup", "recover" };
 
 /// The first operation `Engine` lacks, phrased for a compile error, or null.
@@ -163,6 +163,8 @@ pub fn read(engine: anytype, request: residency.Read) residency.ReadResult {
 /// refused commit changed nothing. Only an uncertain commit is `.unknown`.
 pub fn commit(engine: anytype, batch: transaction.Batch) transaction.Outcome {
     var txn = engine.beginWrite() catch |err| return .{ .unchanged = failure(err) };
+    // An engine that keeps room for work that frees lets this batch use it.
+    if (batch.frees()) txn.freeing();
     const next = batch.apply(&txn) catch |err| {
         txn.abort();
         return .{ .unchanged = failure(err) };

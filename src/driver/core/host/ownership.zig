@@ -60,15 +60,19 @@ pub fn init(
 /// Construct a Host under one memory limit. The Host allocates only through
 /// the limit's allocator, so every byte it asks for is counted. The embedder
 /// owns the limit and keeps it at one address for the Host's life. A limit
-/// whose soft and hard limits are closer than the frame cap needs
-/// (`Host.memoryBandFor`) is refused `error.InvalidMemoryLimit`.
+/// whose limits are closer than the frame cap needs (`Host.memoryBandFor`)
+/// is refused `error.InvalidMemoryLimit`. `Host.memoryLimitsUnder` gives
+/// the limits for one number.
 ///
-/// While the Host has allocated its soft limit or more, input that starts a
-/// frame is refused `error.OutOfMemory` with nothing taken, so the same
-/// input feeds again. Input that continues a frame the session already holds
-/// is read. An allocation that would pass the hard limit fails the work that
-/// asked. Memory an operation takes from its caller's allocator is not
-/// counted, and neither is an adopted peer, which keeps its embedder's.
+/// While the Host has allocated its soft limit or more, a frame that starts
+/// work is held: its feed is refused `error.OutOfMemory` with nothing
+/// recorded, so the same input feeds again. A partner's releases and its
+/// abort are still served, and may allocate above the hard limit, because
+/// they give memory back. A session's frames apply in order, so a release
+/// behind a held frame waits with it. An allocation by any other work that
+/// would pass the hard limit fails the work that asked. Memory an operation
+/// takes from its caller's allocator is not counted, and neither is an
+/// adopted peer, which keeps its embedder's.
 pub fn initLimited(
     memory: *foundation.pressure.Allocator,
     seed: [crypto.seed_bytes]u8,
@@ -76,7 +80,7 @@ pub fn initLimited(
     opts: Host.Options,
 ) Host.InitError!Host {
     try opts.validate();
-    if (memory.band() < Host.memoryBandFor(opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    if (!Host.memoryRoomFits(memory, opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
     return construct(memory.allocator(), memory, seed, session_seed_root, opts);
 }
 

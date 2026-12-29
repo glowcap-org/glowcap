@@ -438,6 +438,8 @@ pub const Peer = struct {
     pub const takeEncoded = peer_send.takeEncoded;
 
     pub const recvBorrowed = peer_drive.recvBorrowed;
+    pub const recvBorrowedAdmitting = peer_drive.recvBorrowedAdmitting;
+    pub const recvPacketAdmitting = peer_drive.recvPacketAdmitting;
     pub const pollEvent = peer_drive.pollEvent;
 };
 

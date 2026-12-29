@@ -118,7 +118,9 @@ root work from tracing and commit counts.
 The engine stores the marks and a first-in, first-out work queue, so the store
 needs free space for them and for the batch writes. A full store aborts the
 batch without deleting anything it has not shown to be garbage. The in-memory
-engine counts these rows against its byte limit. Both disk engines find rows
+engine counts these rows against its size limit and keeps room above its hard
+limit that only a collection may use, so writes cannot
+fill the space a collection needs. Both disk engines find rows
 with ordered queries, while the in-memory engine scans its hash table, so
 their costs differ.
 

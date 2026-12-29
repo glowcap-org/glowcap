@@ -4,8 +4,10 @@
 //! allocator is asked for is a kept byte. An allocation that would pass the
 //! hard limit fails with the allocator's ordinary out-of-memory answer, so
 //! the work that asked is the work that fails. From the soft limit the
-//! limiter refuses new work, and the owner asks `limiter.refusing` before it
-//! starts any.
+//! limiter refuses new work, and the owner asks `refusesNew` before it
+//! starts any. Work that gives memory back may allocate above the hard
+//! limit, up to the limit nothing passes, and the owner marks that work with
+//! `beginFreeing` and `endFreeing`.
 //!
 //! The count is the bytes asked for. A child allocator that rounds a request
 //! up to a size class uses more than the count, and memory the owner takes
@@ -22,22 +24,25 @@ const Alignment = std.mem.Alignment;
 pub const Allocator = struct {
     limiter: limiter.Limiter,
     child: std.mem.Allocator,
+    /// Whether the work running now gives memory back (`beginFreeing`).
+    freeing: bool = false,
 
-    /// A memory limit in two numbers. New work is refused while `soft` bytes
-    /// or more are allocated, and no allocation passes `hard`. The room
-    /// between them is what work that started just under the soft limit may
-    /// still allocate.
+    /// A memory limit. New work is refused while `soft` bytes or more are
+    /// allocated. Started work allocates up to `hard`, and the room between
+    /// the two is what work that started just under the soft limit may still
+    /// allocate. Work that gives memory back allocates up to `limit`, which
+    /// nothing passes, so started work can never take the room that frees.
     pub const Limits = struct {
         soft: u64,
         hard: u64,
+        limit: u64,
 
-        /// The marks these limits mean. Memory has no work that removes
-        /// data and no collection, so nothing sits above the hard limit.
-        /// Nothing an allocator holds takes work to free, so new work
-        /// resumes as soon as use is under the soft limit.
+        /// The marks these limits mean. Memory has no collection, so nothing
+        /// sits above `limit`. Nothing an allocator holds takes work to
+        /// free, so new work resumes as soon as use is under the soft limit.
         fn marks(self: Limits) error{MarksOutOfOrder}!limiter.Marks {
             if (self.soft == 0) return error.MarksOutOfOrder;
-            return .init(self.soft - 1, self.soft, self.hard, self.hard, self.hard);
+            return .init(self.soft - 1, self.soft, self.hard, self.limit, self.limit);
         }
     };
 
@@ -48,8 +53,8 @@ pub const Allocator = struct {
         .free = free,
     };
 
-    /// A limit with nothing allocated. A soft limit of zero or one that is
-    /// not below the hard limit is refused.
+    /// A limit with nothing allocated. A soft limit of zero, one that is not
+    /// below the hard limit, or a hard limit above `limit` is refused.
     pub fn init(child: std.mem.Allocator, limits: Limits) error{MarksOutOfOrder}!Allocator {
         return .{ .limiter = .init(try limits.marks()), .child = child };
     }
@@ -75,14 +80,32 @@ pub const Allocator = struct {
         return self.limiter.marks.band();
     }
 
-    /// Change the limits. A hard limit below what is allocated is refused
-    /// and changes nothing.
+    /// The room above the hard limit that only freeing work may use.
+    pub fn freeingRoom(self: *const Allocator) u64 {
+        return self.limiter.marks.remove_limit - self.limiter.marks.hard;
+    }
+
+    /// Count what is allocated from here to `endFreeing` as work that gives
+    /// memory back, which may use the room above the hard limit. The owner
+    /// marks only work whose purpose is to free, such as serving a release.
+    pub fn beginFreeing(self: *Allocator) void {
+        std.debug.assert(!self.freeing);
+        self.freeing = true;
+    }
+
+    pub fn endFreeing(self: *Allocator) void {
+        std.debug.assert(self.freeing);
+        self.freeing = false;
+    }
+
+    /// Change the limits. A `limit` below what is allocated is refused and
+    /// changes nothing.
     pub fn setLimits(self: *Allocator, limits: Limits) error{ MarksOutOfOrder, MarksBelowUse }!void {
         try self.limiter.setMarks(try limits.marks());
     }
 
     fn take(self: *Allocator, bytes: usize) bool {
-        return self.limiter.admit(.grow, bytes) == .yes;
+        return self.limiter.admit(if (self.freeing) .remove else .grow, bytes) == .yes;
     }
 
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: usize) ?[*]u8 {

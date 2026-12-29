@@ -39,8 +39,45 @@ pub fn retryablePressure(session: *const HostSession, err: anyerror) bool {
 /// outbound pressure parks the remaining drive on the Host dirty queue instead
 /// of making an applied frame look unconsumed. A drive that the end of the
 /// session interrupts is no failure of its Peer.
+///
+/// Under a memory limit that refuses new work, only a frame that gives memory
+/// back is applied, and it and the drive that serves it may allocate above
+/// the hard limit. Any other frame is held and returns `error.OutOfMemory`
+/// with nothing recorded, the refusal a caller already retries.
 pub fn feedBorrowedCommitted(session: *HostSession, frame: foundation.FrameView) !void {
-    try session.served.port.peer.recvBorrowed(frame);
+    const peer = session.served.port.peer;
+    const memory = refusingMemory(session.host) orelse {
+        try peer.recvBorrowed(frame);
+        return driveCommitted(session);
+    };
+    memory.beginFreeing();
+    defer memory.endFreeing();
+    peer.recvBorrowedAdmitting(frame, .releases) catch |err| switch (err) {
+        error.InboundHeld => return error.OutOfMemory,
+        else => |refusal| return refusal,
+    };
+    return driveCommitted(session);
+}
+
+/// One whole packet from a message-framed transport, under the same rule.
+pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
+    const peer = session.served.port.peer;
+    const memory = refusingMemory(session.host) orelse return peer.recvPacket(packet);
+    memory.beginFreeing();
+    defer memory.endFreeing();
+    peer.recvPacketAdmitting(packet, .releases) catch |err| switch (err) {
+        error.InboundHeld => return error.OutOfMemory,
+        else => |refusal| return refusal,
+    };
+}
+
+/// The Host's memory limit while it refuses new work.
+fn refusingMemory(host: *const Host) ?*foundation.pressure.Allocator {
+    const memory = host.memory orelse return null;
+    return if (memory.refusesNew()) memory else null;
+}
+
+fn driveCommitted(session: *HostSession) !void {
     session.served.driveFed(&session.host.vat) catch |err| {
         // tolerant: the dirty row carries the drive to a later drain.
         if (retryablePressure(session, err)) {

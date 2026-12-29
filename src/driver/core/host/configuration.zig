@@ -26,15 +26,33 @@ pub const InitError = OptionsError || error{InvalidMemoryLimit};
 /// What `Options.validate` refuses.
 pub const OptionsError = error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater };
 
-/// The least room a memory limit keeps between its soft and hard limits for
-/// a Host whose frames are at most `max_frame_bytes`. A frame that starts
-/// just under the soft limit is gathered in the session's tail and then
-/// copied behind its head and argument views, and both must fit below the
-/// hard limit. What serving the frame allocates comes on top, so an embedder
-/// sizes the room for its own handlers.
+/// The least room a memory limit keeps between its soft and hard limits, and
+/// again above its hard limit, for a Host whose frames are at most
+/// `max_frame_bytes`. A frame that starts just under the soft limit is
+/// gathered in the session's tail and then copied behind its head and
+/// argument views, and both must fit below the hard limit. A release read
+/// at the hard limit is copied the same way above it. What serving a frame
+/// allocates comes on top, so an embedder sizes the room for its own
+/// handlers.
 pub fn memoryBandFor(max_frame_bytes: usize) u64 {
     const head = engine.events.inbound_head_budget_bytes + engine.events.head_views_cap * model.view.argument_view_budget_bytes;
     return 2 * @as(u64, max_frame_bytes) + head;
+}
+
+/// The limits for a Host that may never allocate more than `limit` bytes,
+/// with the least room `memoryBandFor` allows above the hard limit and
+/// between the soft and hard limits. A `limit` too small to leave any soft
+/// limit refuses `error.InvalidMemoryLimit`.
+pub fn memoryLimitsUnder(limit: u64, max_frame_bytes: usize) error{InvalidMemoryLimit}!foundation.pressure.Allocator.Limits {
+    const room = memoryBandFor(max_frame_bytes);
+    if (limit <= 2 * room) return error.InvalidMemoryLimit;
+    return .{ .soft = limit - 2 * room, .hard = limit - room, .limit = limit };
+}
+
+/// Whether `memory` keeps the room this frame cap needs in both places.
+pub fn memoryRoomFits(memory: *const foundation.pressure.Allocator, max_frame_bytes: usize) bool {
+    const room = memoryBandFor(max_frame_bytes);
+    return memory.band() >= room and memory.freeingRoom() >= room;
 }
 
 /// Live sessions a Host holds by default. A shell lives from mint to close,
@@ -193,7 +211,7 @@ pub fn setSessionLimits(
         error.InvalidSessionLimit, error.InvalidOutboundHighWater => |refusal| return refusal,
     };
     if (self.memory) |memory| {
-        if (memory.band() < memoryBandFor(next.limits.max_frame_bytes)) return error.InvalidSessionLimit;
+        if (!memoryRoomFits(memory, next.limits.max_frame_bytes)) return error.InvalidSessionLimit;
     }
     self.opts = next;
 }
@@ -201,7 +219,7 @@ pub fn setSessionLimits(
 /// Change the limits of the memory limit this Host was constructed with.
 /// Limits out of order, or closer than the frame cap needs (`memoryBandFor`),
 /// refuse `error.InvalidMemoryLimit`, and so does a Host with no limit. A
-/// hard limit below what the Host has allocated refuses
+/// `limit` below what the Host has allocated refuses
 /// `error.MemoryLimitBelowUse`. A refused call changes nothing. The embedder
 /// changes a live Host's limits only here, so the room a frame needs holds.
 pub fn setMemoryLimits(
@@ -210,7 +228,8 @@ pub fn setMemoryLimits(
 ) error{ ReenteredHost, WrongThread, HostClosing, InvalidMemoryLimit, MemoryLimitBelowUse }!void {
     try admission.admitConfigurationMutation(self);
     const memory = self.memory orelse return error.InvalidMemoryLimit;
-    if (limits.hard -| limits.soft < memoryBandFor(self.opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    const room = memoryBandFor(self.opts.limits.max_frame_bytes);
+    if (limits.hard -| limits.soft < room or limits.limit -| limits.hard < room) return error.InvalidMemoryLimit;
     memory.setLimits(limits) catch |err| return switch (err) {
         error.MarksOutOfOrder => error.InvalidMemoryLimit,
         error.MarksBelowUse => error.MemoryLimitBelowUse,
