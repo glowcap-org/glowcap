@@ -183,8 +183,10 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         owner.writing = null;
         const policy = &owner.collection.?;
         if (failure) |err| {
-            policy.swept = null;
+            // A cycle that never began swept nothing.
+            if (owner.store.metadata.collection.phase == .idle) policy.swept = null;
             if (policy.turn != .stopped) policy.turn = if (err == error.StorageCapacity) .no_room else .blocked;
+            policy.refused_at = owner.store.metadata.revision;
             try owner.store.pauseCollection();
             return err;
         }
@@ -195,9 +197,9 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
         return;
     }
     if (owner.collection) |*policy| if (policy.turn != .stopped) {
-        // A cycle refused for room waits for a write that commits. A
-        // refused write gave it no room.
-        if (failure == null or policy.turn != .no_room) policy.turn = .after_write;
+        // A cycle refused for room waits for a commit. A refused write gave
+        // it no room.
+        if (policy.turn != .no_room or policy.refused_at != owner.store.metadata.revision) policy.turn = .after_write;
         if (failure) |err| if (err == error.StorageCapacity and policy.swept != owner.store.could_orphan) {
             policy.full = true;
         };
@@ -242,11 +244,15 @@ pub const Collection = struct {
     turn: enum { idle, after_write, blocked, no_room, stopped } = .idle,
     /// A write was refused for room since the last finished cycle.
     full: bool = false,
-    /// `Store.could_orphan` when the last cycle began.
+    /// `Store.could_orphan` when the last cycle began its trace.
     swept: ?u64 = null,
+    /// The store's revision when a step last failed. A step refused for
+    /// room is tried again once any attachment's commit has moved it.
+    refused_at: u64 = 0,
 
     pub fn due(self: Collection, store: *const core.Store) bool {
-        return self.turn != .blocked and self.turn != .no_room and self.turn != .stopped and (store.metadata.collection.phase != .idle or
+        if (self.turn == .no_room and self.refused_at == store.metadata.revision) return false;
+        return self.turn != .blocked and self.turn != .stopped and (store.metadata.collection.phase != .idle or
             self.full or store.metadata.record_bytes -| self.baseline >= self.growth);
     }
 };
@@ -299,9 +305,12 @@ pub fn collectDue(owner: *h.Attachment) !bool {
         };
     }
     policy.turn = .idle;
-    if (store.metadata.collection.phase == .idle) policy.swept = store.could_orphan;
+    const swept = policy.swept;
+    // A trace starts here when no cycle is running or a paused one starts
+    // over. A cycle that goes on has its trace already.
+    if (store.metadata.collection.phase == .idle or store.restart_collection) policy.swept = store.could_orphan;
     const ticket = store.prepareCollection(policy.work) catch |err| {
-        policy.swept = null;
+        policy.swept = swept;
         policy.turn = .blocked;
         return err;
     };

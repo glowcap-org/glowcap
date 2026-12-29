@@ -292,6 +292,19 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     // A refused write gave the cycle no room, so it is not tried again.
     try refuseWrite(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
+    // Another attachment's commit can have made the room.
+    const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    defer sibling.destroy() catch unreachable;
+    try store.begin();
+    try store.putCopying(records.record(try store.allocateId(), "sibling"), null);
+    _ = try sibling.submit();
+    const other = (try sibling.nextWrite()).?;
+    try sibling.completeWrite(other.ticket, fixture.data.backend.commit(other));
+    try std.testing.expect(owner.hasPendingWork());
+    try owner.advance();
+    const retried = (try owner.nextWrite()).?;
+    try std.testing.expectError(error.StorageCapacity, owner.completeWrite(retried.ticket, .{ .unchanged = error.StorageCapacity }));
+    try std.testing.expect(!owner.hasPendingWork());
 
     var result: f.Capture = .{};
     try fixture.send("add", &.{.{ .integer = 4 }}, &result);
@@ -380,6 +393,25 @@ test "a collection step that fails for another cause is tried again after any wr
     try std.testing.expect(!owner.hasPendingWork());
     try refuseWrite(owner, store);
     try std.testing.expect(owner.hasPendingWork());
+
+    // A step that fails after the cycle began leaves the cycle to go on,
+    // and what it finds is still everything there was to find.
+    try owner.advance();
+    const began = (try owner.nextWrite()).?;
+    try owner.completeWrite(began.ticket, fixture.data.backend.commit(began));
+    try std.testing.expect(store.metadata.collection.phase != .idle);
+    try owner.advance();
+    const failed = (try owner.nextWrite()).?;
+    try std.testing.expectError(error.OutOfMemory, owner.completeWrite(failed.ticket, .{ .unchanged = error.OutOfMemory }));
+    try refuseWrite(owner, store);
+    for (0..64) |_| {
+        try owner.advance();
+        const step = (try owner.nextWrite()) orelse break;
+        try owner.completeWrite(step.ticket, fixture.data.backend.commit(step));
+    }
+    try std.testing.expect(store.metadata.collection.phase == .idle);
+    try refuseWrite(owner, store);
+    try std.testing.expect(!owner.hasPendingWork());
 }
 
 test "loam attached collection answers a finished write before it takes its turn" {

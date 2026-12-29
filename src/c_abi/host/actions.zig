@@ -2,9 +2,9 @@
 //!
 //! The Host owns the queue and all transaction semantics. The projection turns
 //! one borrowed action into its C carrier and sends embedder acknowledgements
-//! back to that same owner, with no scheduling or policy of its own. A pop is
-//! consume-on-success: allocator refusal leaves the action and the preceding
-//! borrowed projection intact. Embedders drain through WOULD_BLOCK. Ignoring a
+//! back to that same owner, with no scheduling or policy of its own. A pop
+//! ends the borrow of the action before it, also when the pop is refused for
+//! memory, and a refused pop loses no action. Embedders drain through WOULD_BLOCK. Ignoring a
 //! returned action leaves its dial, flush, handoff, or settlement consequence
 //! unsettled.
 
@@ -141,8 +141,8 @@ pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(inst, "next_action")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const slot = out_action orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    // A refused core pop leaves the preceding action and all of its borrowed C
-    // views intact. Reset projection scratch only after the pop commits.
+    // The core pop ends the preceding action's borrow even when it is
+    // refused. The projection scratch is reset once the pop commits.
     var popped = popAction(inst) catch |err| return host_error.errToCode(err);
     _ = inst.completion_scratch.reset(.{ .retain_with_limit = instance.steady_scratch_bytes });
     while (popped) |action| : (popped = popAction(inst) catch |err| return host_error.errToCode(err)) {

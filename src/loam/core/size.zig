@@ -10,8 +10,8 @@
 //! declared, such as a revoke, writes more than it frees and may go halfway
 //! into the room kept for removals. A batch that leaves the store no more
 //! record bytes than it held may use all of that room, because an engine can
-//! need pages to delete. A collection has room above that which nothing else
-//! uses. So a store that adds have filled still revokes, one that revokes
+//! need pages to delete. A collection uses whatever of that room is left and
+//! then room above it which nothing else uses. So a store that adds have filled still revokes, one that revokes
 //! have filled still deletes, and one that deletes have filled still
 //! collects.
 const pressure = @import("foundation").pressure;
@@ -25,7 +25,8 @@ pub const Limits = struct {
     /// No batch but a collection takes the store past this. A declared
     /// removal stops halfway between `hard` and this.
     removal: u64,
-    /// Nothing passes this. The room below it is a collection's own.
+    /// Nothing passes this. The room between `removal` and this is a
+    /// collection's own, for a store whose other room is used.
     limit: u64,
 
     /// The limits for a store of `max_bytes`. An eighth is kept for one
@@ -149,7 +150,7 @@ pub const Account = struct {
             .adds => self.limiter.admit(.new, growth),
             .removes => self.limiter.admitUnder(.remove, growth, declared_ceiling),
             .shrinks => self.limiter.admit(.remove, growth),
-            .collects => self.limiter.admitCollecting(growth),
+            .collects => self.admitCollection(growth),
         };
         if (answer != .yes) return error.StorageCapacity;
         self.collected = kind == .collects;
@@ -158,6 +159,27 @@ pub const Account = struct {
         // A writer's batch frees bytes the store kept, and only what is
         // left over was a collection's.
         if (kind == .collects) self.giveBack(freed) else self.giveBackKept(freed);
+    }
+
+    /// A collection step takes the room a removal may use first, and its
+    /// own room for the rest. So a store with room collects however many
+    /// records it marks, and a full one still has the collection's room.
+    fn admitCollection(self: *Account, growth: u64) pressure.Answer {
+        const limiter = &self.limiter;
+        const shared = @min(growth, limiter.marks.remove_limit -| (limiter.kept + limiter.spare));
+        const answer = limiter.admitCollecting(growth - shared);
+        if (answer != .yes) return answer;
+        // What is left under the removal limit holds the shared bytes.
+        if (limiter.admit(.remove, shared) != .yes) unreachable;
+        return .yes;
+    }
+
+    /// A collection cycle ended. What it borrowed and did not give back the
+    /// store keeps, so the next cycle has all of the collection's room.
+    pub fn endCollection(self: *Account) void {
+        const left = self.limiter.collecting;
+        self.limiter.releaseCollecting(left);
+        self.hold(self.limiter.kept + left);
     }
 
     /// Bytes a collection borrowed are the first given back, because the

@@ -32,6 +32,7 @@ pub fn exercise(comptime f: type, engine: anytype, metadata: f.core.Metadata, op
     try recoversAfterUnknownCommit(f, engine);
     if (options.capacity_bytes) |bytes| try refusesPastCapacity(f, engine, bytes);
     try filledStoreStillFrees(f, engine);
+    try storeWithRoomCollectsManyRecords(f, engine);
     try admitsItsReaderCapacity(engine);
     try closeRefusesWhileBusy(engine);
 }
@@ -120,6 +121,44 @@ fn filledStoreStillFrees(comptime f: type, engine: anytype) !void {
     try store.putCopying(f.record(try store.allocateId(), &payload), null);
     try f.commit(&store, engine);
     try std.testing.expect(account.used() < base + 64 * kib);
+    try account.setLimits(configured);
+}
+
+/// A collection writes a mark for each record it keeps. A store with room
+/// under its removal limit collects in that room, so the marks of many small
+/// records do not have to fit the collection's own room.
+fn storeWithRoomCollectsManyRecords(comptime f: type, engine: anytype) !void {
+    const core = f.core;
+    const account = engine.sizeAccount();
+    const configured = account.limits;
+    var store = try core.Store.init(std.testing.allocator, try current(f, engine), &f.schemas, f.limits);
+    // best-effort: a failed case leaves the store busy, and the assertion is the report.
+    defer store.deinit() catch {};
+    for (0..48) |round| {
+        try store.begin();
+        // The cases before this one minted ids in this incarnation from
+        // stores of their own, so this store starts past them.
+        if (round == 0) for (0..4096) |_| {
+            _ = try store.allocateId();
+        };
+        for (0..4) |_| {
+            var kept = f.record(try store.allocateId(), "kept");
+            kept.rooted = true;
+            try store.putCopying(kept, null);
+        }
+        try f.commit(&store, engine);
+    }
+    try store.begin();
+    try store.putCopying(f.record(try store.allocateId(), "garbage"), null);
+    try f.commit(&store, engine);
+    const objects = store.metadata.objects;
+    const base = account.used();
+    const kib = 1024;
+    // The collection's own room is smaller than the marks it writes.
+    try account.setLimits(.{ .soft = base + 256 * kib, .hard = base + 320 * kib, .removal = base + 384 * kib, .limit = base + 385 * kib });
+    try f.collect(&store, engine);
+    try std.testing.expect(store.metadata.objects < objects and store.metadata.objects >= 192);
+    try expectEqual(@as(u64, 0), account.limiter.collecting);
     try account.setLimits(configured);
 }
 

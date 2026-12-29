@@ -186,6 +186,8 @@ pub const ResourceChange = struct {
         header.version.resources = self.base.next() orelse return error.RevisionExhausted;
         const store = self.view.store;
         errdefer store.abort() catch unreachable;
+        // A delete rewrites its resource and adds to the history.
+        if (self.action == .delete_leaf) try store.declareRemoval();
         self.view.transaction = store.ticket;
         const old = try self.old_index.stage(null);
         if (self.old_parent) |parent| try record.putChildren(store, parent, old, header.version.resources) else header.roots = old;

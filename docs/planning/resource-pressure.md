@@ -75,7 +75,7 @@ This plan gives glowcap two guarantees.
   operation takes from its caller's allocator, and adopted peers.
 - Every store has the same limit for its size, whichever engine holds it.
   A commit is one of four kinds: it adds record bytes, it is a removal its
-  writer declared (a revoke), it leaves the store no more record bytes than
+  writer declared (a revoke, or managed access's delete or maintenance step), it leaves the store no more record bytes than
   it held, or it is a collection step. Each kind has room the kind before
   it cannot use, so a store that adds have filled still revokes, deletes
   and collects.
@@ -88,9 +88,9 @@ This plan gives glowcap two guarantees.
     be refused for room that any smaller commit makes usable.
   - A large value needs adjacent free pages in LMDB, and SQLite's
     write-ahead log grows outside the count.
-  - Collection is charged for its marks when it runs, not when each record
-    is written, so its room can be too small for a store of very many small
-    records.
+  - A collection writes a mark for each record it keeps. It uses any room
+    left under the removal limit and then its own sixteenth, so only a full
+    store of very many small records can lack the room to collect.
   - A hosted store starts a collection cycle when a write is refused for
     room. A store its embedder drives directly collects when the embedder
     asks.
@@ -102,8 +102,10 @@ This plan gives glowcap two guarantees.
     reopens during a collection, refuses revokes until it is back under.
     One opened over its hard limit keeps room to delete above what it held
     then, which can reach past its size, where the engine refuses.
-  - A collection step refused for room is tried again only after a write
-    commits.
+  - A collection step refused for room is tried again only after a
+    commit to the store, from any attachment. A store that only grew does
+    not try again until then, because the hosted policy does not see the
+    engine's limits.
   - A lease, read or retention that ends while a collection cycle runs
     counts as a record that could be unreachable, so adds refused while
     cycles run can start one cycle after another.

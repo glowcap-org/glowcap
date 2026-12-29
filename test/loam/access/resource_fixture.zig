@@ -39,6 +39,7 @@ pub fn change(store: *h.loam.core.Store, backend: anytype, owner: h.loam.core.Ob
     try store.begin();
     errdefer if (store.phase == .staging or store.phase == .prepared) store.abort() catch unreachable;
     const changed = try edit.stage();
+    try std.testing.expectEqual(changed and action == .delete_leaf, store.removal);
     try f.commit(store, backend);
     return changed;
 }

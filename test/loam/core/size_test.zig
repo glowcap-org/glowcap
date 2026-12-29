@@ -25,7 +25,7 @@ test "every kind of batch is admitted up to its own ceiling and a refusal counts
                     // A store that opens over its hard limit has its room
                     // to delete above what it holds.
                     .shrinks => after <= limits.removal + (kept -| limits.hard),
-                    .collects => growth <= collection_room,
+                    .collects => after <= limits.limit + (kept -| limits.hard),
                 };
                 if (account.admit(kind, after)) |_| {
                     try std.testing.expect(allowed);
@@ -60,23 +60,34 @@ test "each kind still has room after the kind before it has taken all it can" {
     try account.admit(.adds, limits.soft);
 }
 
-test "a delete during a collection frees what the store kept and leaves what the collection borrowed" {
+test "a collection uses the room a removal may use before its own, and a delete frees what the store kept" {
     var account = try holding(0);
     try account.admit(.adds, limits.soft - 1);
-    try account.admit(.collects, limits.soft - 1 + collection_room);
-    try account.admit(.shrinks, limits.soft - 2 + collection_room);
+    // A store with room collects in that room, however much it marks.
+    try account.admit(.collects, limits.removal);
+    try std.testing.expectEqual(@as(u64, 0), account.limiter.collecting);
+    try std.testing.expectEqual(limits.removal, account.limiter.kept);
+    try account.admit(.collects, limits.limit);
     try std.testing.expectEqual(collection_room, account.limiter.collecting);
-    try std.testing.expectEqual(limits.soft - 2, account.limiter.kept);
+    try account.admit(.shrinks, limits.limit - 1);
+    try std.testing.expectEqual(collection_room, account.limiter.collecting);
+    try std.testing.expectEqual(limits.removal - 1, account.limiter.kept);
     // Pages a delete freed can stay in the engine's measure until its
     // transaction ends. Found freed at the next measure, they are still
     // the writer's.
-    try account.admit(.shrinks, limits.soft + collection_room);
-    account.observe(limits.soft - 3 + collection_room);
+    try account.admit(.shrinks, limits.limit);
+    account.observe(limits.limit - 2);
     try std.testing.expectEqual(collection_room, account.limiter.collecting);
-    try std.testing.expectEqual(limits.soft - 3, account.limiter.kept);
+    try std.testing.expectEqual(limits.removal - 2, account.limiter.kept);
     // A collection step gives back what it borrowed first.
-    try account.admit(.collects, limits.soft - 4 + collection_room);
+    try account.admit(.collects, limits.limit - 3);
     try std.testing.expectEqual(collection_room - 1, account.limiter.collecting);
+    // What a finished cycle left borrowed the store keeps, and the next
+    // cycle has the whole of the collection's room.
+    account.endCollection();
+    try std.testing.expectEqual(@as(u64, 0), account.limiter.collecting);
+    try std.testing.expectEqual(limits.limit - 3, account.used());
+    try account.admit(.collects, limits.limit - 3 + collection_room);
 }
 
 test "a store opened anywhere over its hard limit deletes all the way down" {

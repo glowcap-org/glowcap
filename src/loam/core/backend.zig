@@ -186,7 +186,10 @@ fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) 
     // next transaction's measure corrects it.
     errdefer account.* = counted;
     return switch (try txn.commit()) {
-        .committed => .{ .committed = applied.next },
+        .committed => {
+            if (applied.kind == .collects and applied.next.collection.phase == .idle) account.endCollection();
+            return .{ .committed = applied.next };
+        },
         .unknown => .unknown,
     };
 }
