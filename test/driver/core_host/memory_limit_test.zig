@@ -476,6 +476,11 @@ test "a partner's release is served at the hard limit while its call is held" {
         try std.testing.expect(opened.pair.b.sessionOpen());
         try std.testing.expect(opened.pair.b.feed_tail.isActive());
         try expectEqual(@as(usize, 0), opened.pair.b.served.queuedOutboundBytes());
+        // The Host's own resumes are no tries of its embedder's, so they
+        // count nothing toward ending a session. Its resume does.
+        try expectEqual(0, opened.pair.b.room.refusals);
+        try expectError(error.OutOfMemory, opened.pair.b.resumeFeed());
+        try expectEqual(1, opened.pair.b.room.refusals);
 
         // Bytes that arrive behind the held call are refused before any of
         // them is copied, though started work has room for them.
@@ -483,6 +488,7 @@ test "a partner's release is served at the hard limit while its call is held" {
         try server.setMemoryLimits(.{ .soft = 1, .hard = kept + band, .limit = kept + 2 * band });
         try expectError(error.OutOfMemory, server.feedBytes(opened.pair.b, both.items));
         try expectEqual(kept, limit.allocated());
+        try expectEqual(2, opened.pair.b.room.refusals);
 
         // With room, a frame fed behind the held call is kept and the call
         // is read, though keeping the frame takes the server to its soft

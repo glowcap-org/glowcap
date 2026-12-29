@@ -58,6 +58,11 @@ This plan gives glowcap two guarantees.
     The wait is counted in refused tries, which a caller paces, so a caller
     that offers a refused frame again without waiting shortens it. No other
     session is ended until the ended one is released.
+  - Only a feed or resume an embedder makes counts as a try. A frame the
+    Host kept behind one it served is tried again when there is room and
+    counts nothing, so when its partner sends no more and no other
+    session is refused, it waits until memory comes back another way.
+    The Zig runtime resumes it on its retry interval, which counts.
   - The session that holds the most is found by summing each session's
     tables and queues. Rows the Host keeps for several sessions, such as a
     promise two sessions follow, count for none of them, and neither does

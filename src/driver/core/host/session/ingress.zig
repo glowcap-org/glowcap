@@ -29,6 +29,10 @@ const HostSession = session_wire.HostSession;
 /// typed `op:abort` onto the outbound queue. The flush action is still queued
 /// so the embedder writes it before closing the transport.
 pub fn feed(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
+    return host_memory.counted(session, feedFrame(self, session, frame));
+}
+
+fn feedFrame(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
     try admitFeed(self, session);
     try dispatchFed(self, session, struct {
         c: *HostSession,
@@ -85,7 +89,6 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
         host_pump.condemnExhausted(self, session, err, "stream input could not be retained under memory pressure");
         return;
     }
-    if (err == error.OutOfMemory) host_memory.refusedAgain(session);
     if (HostFailure.classify(err) != .would_block) return err;
     if (err != error.OutboundBackpressure or session.sessionClosed()) host_pump.endSession(self, session, err);
 }
@@ -101,6 +104,12 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
 /// success. Whole-frame callers continue to use `feed`.
 /// Intrinsically message-framed transports do not add this envelope.
 pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
+    return host_memory.counted(session, feedStream(self, session, bytes));
+}
+
+/// `feedBytes` for the Host's own resume of a sealed session's staged
+/// records, which is no try of its caller's.
+pub fn feedStream(self: *Host, session: *HostSession, bytes: []const u8) !void {
     try checkServesInput(self, session);
     try self.checkOutboundAdmission(session);
     if (session.sealed) |channel| return feedSealedBytes(self, session, channel, bytes);
@@ -124,10 +133,10 @@ pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
 /// Message-framed packets are exactly one bare codec frame. The transport
 /// profile, not the binding or adapter language, owns that distinction.
 pub fn feedTransportPacket(self: *Host, session: *HostSession, packet: []const u8) !void {
-    return switch (session.wire_framing) {
-        .byte_stream => self.feedBytes(session, packet),
+    return host_memory.counted(session, switch (session.wire_framing) {
+        .byte_stream => feedStream(self, session, packet),
         .message => feedMessagePacket(self, session, packet),
-    };
+    });
 }
 
 fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !void {

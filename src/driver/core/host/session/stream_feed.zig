@@ -324,7 +324,6 @@ pub fn resumeFeedTail(self: *Host, session: *HostSession) HostError!void {
         // Pressure on a live session moved no authority: the owned tail
         // remains the retry source.
         if (host_pump.retriesLater(err) and session.canServeInput()) session.flow.feed_resume_pending = true;
-        if (err == error.OutOfMemory) host_memory.refusedAgain(session);
         return err;
     };
 }

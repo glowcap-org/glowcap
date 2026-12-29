@@ -62,6 +62,10 @@ fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
 /// session to the waterline succeeds and keeps the rest of its input held
 /// for that call.
 pub fn resumeFeed(self: *HostSession) !void {
+    return host_memory.counted(self, resumeOffered(self));
+}
+
+fn resumeOffered(self: *HostSession) !void {
     try @import("ingress.zig").checkServesInput(self.host, self);
     if (holdsAcceptedEvents(self) and !self.outboundAtWaterline())
         try stream_feed.resumeEvents(self.host, self);
@@ -86,7 +90,7 @@ fn resumeHeldInput(self: *HostSession) !void {
         // still staged.
         if (self.outboundPressured()) return awaitRelief(self);
         if (channel.hasStagedInbound()) {
-            self.host.feedBytes(self, &.{}) catch |err| {
+            @import("ingress.zig").feedStream(self.host, self, &.{}) catch |err| {
                 // Pressure on a live session moved no authority: the
                 // staged records remain the retry source.
                 if (host_pump.retriesLater(err) and self.canServeInput()) self.flow.feed_resume_pending = true;

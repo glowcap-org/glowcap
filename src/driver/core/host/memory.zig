@@ -110,15 +110,26 @@ pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
 /// last as long as the Host waits on a stream its partner has ended.
 pub const refusals_before_end: u5 = @divExact(vocab.transport_close_ms, vocab.memory_retry_ms);
 
+/// Pass on the result of a feed or resume its embedder made for `session`,
+/// counting one that was refused for memory. Input the Host resumes itself
+/// is no try of an embedder's and is not counted, because nothing paces it.
+pub fn counted(session: *host_mod.HostSession, result: anytype) @TypeOf(result) {
+    return result catch |err| {
+        if (err == error.OutOfMemory) refusedAgain(session);
+        return err;
+    };
+}
+
 /// `session`'s input was refused for memory, by the limit's hold or by an
-/// allocation that failed, and is offered again. Every such refusal comes
-/// here, once for each feed or resume, whatever the input was. Memory that
+/// allocation that failed, and its embedder offers it again. Memory that
 /// has not come back in `refusals_before_end` tries is held by
 /// state no started work will free: tables a partner keeps full, output a
 /// partner does not read, or the input of a partner that has gone. Waiting
 /// longer would leave every session's new work refused for as long as that
 /// partner likes, so the next action drain ends the one that holds the most.
-pub fn refusedAgain(session: *host_mod.HostSession) void {
+fn refusedAgain(session: *host_mod.HostSession) void {
+    // A session that ended in this try gives its memory back.
+    if (!session.canServeInput()) return;
     session.room.refusals += 1;
     if (session.room.refusals < refusals_before_end) return;
     session.room.refusals = 0;
@@ -130,7 +141,8 @@ pub fn refusedAgain(session: *host_mod.HostSession) void {
 /// here and nowhere else, one pass over each session's tables, so no
 /// allocation pays for it. The session ends as one that ran out of memory:
 /// its partner hears a resource-exhausted abort, sent from the room kept for
-/// work that frees memory, and its embedder reads the cause. What it held
+/// work that frees memory, and its embedder reads the cause. Its vows break
+/// when the pump retires it, outside that room. What it held
 /// comes back as its embedder releases it, so no other session is ended
 /// before that release, and every session starts its count over.
 /// Top-level, at an action drain.
@@ -154,7 +166,7 @@ pub fn endLargestIfDue(host: *Host) void {
     host.memory_ended = session;
     const freeing = memory.beginFreeing();
     defer freeing.end();
-    host_pump.condemnExhausted(host, session, error.OutOfMemory, "session ended to give memory back");
+    host_pump.condemnDeferred(host, session, .resource_exhausted, "session ended to give memory back", error.OutOfMemory);
 }
 
 /// The Host's memory limit while it refuses new work.
