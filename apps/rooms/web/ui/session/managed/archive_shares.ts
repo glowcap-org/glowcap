@@ -14,8 +14,8 @@ import { ArchiveSource } from "./history.ts";
 import { conversationIdentity, coordinate, type ReceivedArchive } from "./model.ts";
 import * as store from "../../store.ts";
 import { reconcileSharedArchive } from "../shared_archive_projection.ts";
-import type { ArchiveRecord } from "../../../../lib/archive/protocol.ts";
-import { MAX_ARCHIVE_RECORDS } from "../../../../lib/archive/limits.ts";
+import type { ArchiveRecord } from "../../../../lib/archive/record.ts";
+import { MAX_ARCHIVE_RECORDS } from "../../../../lib/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { type ManagedReads, revisionReadKey } from "./reads.ts";
 

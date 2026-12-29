@@ -281,8 +281,6 @@ const batches: []const []const []const u8 = &.{
 };
 
 const archive_files: []const []const u8 = &.{
-    "apps/rooms/test/archive/merge_test.ts",
-    "apps/rooms/test/archive/protocol_test.ts",
     "apps/rooms/test/archive/record_document_test.ts",
     "apps/rooms/test/archive/record_filing_test.ts",
     "apps/rooms/test/archive/wire_test.ts",

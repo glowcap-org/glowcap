@@ -5,7 +5,7 @@
 
 import * as store from "../store.ts";
 import { filingOf } from "../../../lib/archive/record_filing.ts";
-import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/protocol.ts";
+import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts";
 import {
 	adoptableArchiveDigests,
 	archivedAttachmentsMatch,

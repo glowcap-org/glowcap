@@ -4,7 +4,7 @@ import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { initializeApplication } from "../support/application.ts";
-import type { ArchiveLine } from "../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../lib/archive/record.ts";
 import { archiveRecordDocument } from "../../lib/archive/record_document.ts";
 import type { ReceivedArchive, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { oneLinkDoor } from "../support/managed_link.ts";

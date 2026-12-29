@@ -184,7 +184,7 @@ export interface RoomsWorkspaceController {
 	offerDurableArchive(key: string, peer?: string, records?: "line" | "standing"): Promise<string>;
 	readArchiveShare(id: string): Promise<string>;
 	dropArchiveShare(id: string): void;
-	listIssuedArchiveShares(): Promise<readonly import("../../../lib/archive/facet.ts").ArchiveDurableShareView[]>;
+	listIssuedArchiveShares(): Promise<readonly import("../../../lib/archive/handover.ts").ArchiveDurableShareView[]>;
 	revokeIssuedArchiveShare(id: string): Promise<string>;
 }
 

@@ -1,7 +1,7 @@
 // Issued archive-peer shares: independently revocable Host publications.
 
 import { useMemo, useState } from "react";
-import type { ArchiveDurableShareView } from "../../../lib/archive/facet.ts";
+import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
 import { useAnswer } from "../answer.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { revokeRefused } from "../../../lib/text/controls.ts";

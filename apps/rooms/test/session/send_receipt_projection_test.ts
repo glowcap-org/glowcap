@@ -89,7 +89,7 @@ Deno.test("shared archive rereads publish edits and withdrawals as one history r
 	const page = new RoomsPage();
 	const direct = store.restoreDm(page.projection, dirId("directory"), "bob", "registration", "direct", false);
 	if (direct == null) throw new Error("direct conversation missing");
-	const records: import("../../lib/archive/protocol.ts").ArchiveLine[] = Array.from({ length: 32 }, (_, index) => ({
+	const records: import("../../lib/archive/record.ts").ArchiveLine[] = Array.from({ length: 32 }, (_, index) => ({
 		kind: "line",
 		source: "shared-archive",
 		generation: "first",

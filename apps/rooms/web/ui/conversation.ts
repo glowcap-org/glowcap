@@ -6,7 +6,7 @@ import type { RoomFeature } from "../../lib/protocol.ts";
 import type { RoomMembershipKind } from "../../lib/room/membership.ts";
 import type { RoomPolicy } from "./room_policy.ts";
 import type { DirId } from "./directory.ts";
-import type { ArchiveCoordinates, LineLink } from "../../lib/archive/protocol.ts";
+import type { ArchiveCoordinates, LineLink } from "../../lib/archive/record.ts";
 import type { LineAct, LinePlace } from "../../lib/room/thread_line.ts";
 import type { Subject } from "../../lib/room/subject.ts";
 import type { SvgPicture } from "./svg_picture.ts";

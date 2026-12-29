@@ -10,7 +10,7 @@
 // green while the reader refused every real line.
 
 import { archiveRecordDocument, parseArchiveRecordDocument } from "../../lib/archive/record_document.ts";
-import { archiveRecordRow, parseArchiveRecord } from "../../lib/archive/protocol.ts";
+import { archiveRecordRow, parseArchiveRecord } from "../../lib/archive/record.ts";
 import { assertEquals } from "../assert.ts";
 
 const fixture = JSON.parse(

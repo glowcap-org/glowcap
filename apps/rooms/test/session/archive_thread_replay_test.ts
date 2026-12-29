@@ -4,7 +4,7 @@
 /// <reference lib="dom" />
 
 import "../support/match_media.ts";
-import type { ArchiveLine } from "../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../lib/archive/record.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 import { dirId } from "../../web/ui/directory.ts";
 import { reconcileAttachedHistory } from "../../web/ui/session/history_reconciliation.ts";

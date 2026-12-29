@@ -1,6 +1,7 @@
 // Pure projection and comparison of archived line content.
 
-import type { ArchivedAttachment, ArchiveLine, LineLink } from "../../lib/archive/protocol.ts";
+import type { ArchiveLine, LineLink } from "../../lib/archive/record.ts";
+import type { ArchivedAttachment } from "../../lib/archive/record_attachments.ts";
 import type { AttachmentView, Item } from "./conversation.ts";
 
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";

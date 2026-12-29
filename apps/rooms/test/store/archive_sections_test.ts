@@ -7,7 +7,7 @@
 
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
-import type { ArchiveLine } from "../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../lib/archive/record.ts";
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";
 
 Object.defineProperty(globalThis, "localStorage", {

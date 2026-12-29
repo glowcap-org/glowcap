@@ -244,14 +244,6 @@ fn main() -> Result<(), String> {
 		("MAX_ARCHIVE_ID_BYTES", archive::MAX_ID_BYTES),
 		("MAX_ARCHIVE_CONTEXT_BYTES", archive::MAX_CONTEXT_BYTES),
 		("MAX_ARCHIVE_FILING_BYTES", archive::filing::MAX_ENCODED_BYTES),
-		(
-			"MAX_ARCHIVE_BLOB_READS_PER_SESSION",
-			archive::blobs::MAX_READERS_PER_SESSION,
-		),
-		(
-			"MAX_ARCHIVE_FACETS_PER_SESSION",
-			archive::request::MAX_FACETS_PER_SESSION,
-		),
 		("MAX_LINK_PREVIEWS", open_graph::MAX_PREVIEWS),
 		("MAX_LINK_PREVIEW_URL_BYTES", open_graph::MAX_URL_BYTES),
 		("LINK_PREVIEW_FETCH_TIMEOUT_MS", open_graph::FETCH_TIMEOUT_MS as usize),

@@ -22,7 +22,7 @@ import type { Draft, PageProjection, State } from "./projection.ts";
 import { draftConv, getConv } from "./convs.ts";
 import { detachedDraft } from "./drafts.ts";
 import { lineCarried } from "../commands.ts";
-import type { LineLink } from "../../../lib/archive/protocol.ts";
+import type { LineLink } from "../../../lib/archive/record.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
 
 /** Where each line stands in one history, by the three names a line is looked

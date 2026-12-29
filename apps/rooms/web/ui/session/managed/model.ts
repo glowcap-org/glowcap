@@ -189,7 +189,7 @@ export interface EffectView {
 	released: boolean;
 }
 /** An archive coordinate as the wire carries it. Mirrors ArchiveCoordinates
- * in lib/archive/protocol.ts, which owns no JSON schema. */
+ * in lib/archive/record.ts, which owns no JSON schema. */
 export const HistoryCoordinateSchema = z.object({
 	source: z.string(),
 	generation: z.string(),

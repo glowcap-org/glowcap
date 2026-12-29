@@ -1,5 +1,5 @@
 {
-  "authority": "apps/rooms/test/support/archive/merge.ts",
+  "authority": "apps/rooms/rust/application/src/archive/merge.rs",
   "cases": [
     {
       "name": "present-present",

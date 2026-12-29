@@ -580,7 +580,8 @@ messages, typing, room invitations, or archive shares across the connection,
 whichever side opened it.
 
 A member-owned archive is one more ordinary object, defined in
-`lib/archive/protocol.ts`. `put(record)` inserts or replaces one line or
+`rust/application/src/archive/protocol.rs`. `put(record)` inserts or
+replaces one line or
 standing, keyed by its recorder source, conversation generation, and record id.
 `read(filter, afterRevision, limit)` returns a bounded page.
 `narrow(filter, access)` returns a facet whose scope can only shrink and whose

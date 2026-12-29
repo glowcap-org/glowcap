@@ -4,7 +4,7 @@ import type { RoomsManagedFile } from "../../../../../../zig-out/wasm/rooms/room
 import { AttachedSessionFiles, type FileDescription, type FileSources } from "../attached_files.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import type { ArchiveSource } from "./history.ts";
-import type { ArchiveLine } from "../../../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../../../lib/archive/record.ts";
 
 export interface PresentedFile extends FileDescription {
 	open(progress: (got: number) => void, signal: AbortSignal): ReturnType<RoomsManagedFile["open"]>;

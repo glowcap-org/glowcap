@@ -1,5 +1,5 @@
 // One archive record: what a recorder writes down, and the validator every
-// form of it answers to. The wire row the archive verbs carry (`protocol.ts`)
+// form of it answers to. The wire row the archive verbs carry (`archiveRecordRow`)
 // and the document the Rust runtime writes (`record_document.ts`) are two
 // forms of the record defined here, and both read through
 // `parseArchiveRecord`, so a field is bounded in one place.
@@ -98,7 +98,7 @@ export function opaqueId(raw: unknown, what: string): string {
 	return value;
 }
 
-export function parseArchiveCoordinates(source: unknown, generation: unknown, id: unknown): ArchiveCoordinates {
+function parseArchiveCoordinates(source: unknown, generation: unknown, id: unknown): ArchiveCoordinates {
 	return {
 		source: opaqueId(source, "archive source"),
 		generation: opaqueId(generation, "archive generation"),

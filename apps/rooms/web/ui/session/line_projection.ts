@@ -1,5 +1,5 @@
 import { invariant } from "../../../lib/invariant.ts";
-import type { ArchiveCoordinates, LineLink } from "../../../lib/archive/protocol.ts";
+import type { ArchiveCoordinates, LineLink } from "../../../lib/archive/record.ts";
 import { PresenceNarration } from "./presence_narration.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
 import type { RoomFacts } from "../../../lib/room/message.ts";

@@ -12,7 +12,7 @@ import { ARCHIVED_BYTES_UNAVAILABLE } from "../archive_content.ts";
 import { settleViewCleanup } from "./cleanup.ts";
 import type { PageProjection } from "../store/projection.ts";
 
-import type { ArchiveLine } from "../../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../../lib/archive/record.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 export interface HeldFile {
 	readonly mime: string;

@@ -85,33 +85,7 @@ export function readAttachments(args: Argument[], recordAt = ROOM_RECORD_AT): At
 	return out;
 }
 
-/** Parse an attachment suffix as one complete, bounded record sequence. This
- * is for mutation verbs that must not accept a valid prefix while ignoring a
- * trailing capability or malformed record. Ordinary message display keeps the
- * tolerant reader above because its input is remote content, not an admitted
- * state transition. */
-export function readAttachmentsExact(args: Argument[], recordAt = ROOM_RECORD_AT): Attachment[] {
-	const remaining = args.length - recordAt;
-	if (remaining < 0 || remaining % ATTACHMENT_RECORD_SPAN !== 0) {
-		throw new Error("attachment arguments do not form complete file records");
-	}
-	const count = remaining / ATTACHMENT_RECORD_SPAN;
-	if (count > MAX_MESSAGE_FILES) {
-		throw new Error(`a message may carry at most ${MAX_MESSAGE_FILES} files`);
-	}
-	const out: Attachment[] = [];
-	for (let at = recordAt; at < args.length; at += ATTACHMENT_RECORD_SPAN) {
-		const record = readAttachmentRecord(args, at);
-		if (record === null) throw new Error("attachment arguments contain a malformed file record");
-		out.push(record);
-	}
-	return out;
-}
-
-/** Parse exactly one attachment record. Message readers may stop on null.
- * Mutation verbs use the same parser but reject null and trailing arguments,
- * so the record vocabulary has one authority and ordinary message display is
- * not all-or-nothing. */
+/** Parse exactly one attachment record, or null when it does not read. */
 function readAttachmentRecord(args: Argument[], at: number): Attachment | null {
 	if (args[at] !== "file") return null;
 	const name = args[at + 1];
@@ -425,10 +399,8 @@ export async function fetchBlob(
 	return out;
 }
 
-/** Read one validated bounded slice without allocating the complete blob. A
- * durable session uses this to proxy a live attachment capability to each
- * attached view. */
-export async function fetchBlobChunk(
+/** Read one validated bounded slice. */
+async function fetchBlobChunk(
 	session: RequestSession,
 	attachment: Attachment,
 	offset: number,

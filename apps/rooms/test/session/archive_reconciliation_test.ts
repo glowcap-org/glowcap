@@ -6,7 +6,7 @@ const {
 	AttachedSessionFiles,
 } = await import("../../web/ui/session/attached_files.ts");
 type FileSources = import("../../web/ui/session/attached_files.ts").FileSources<Attachment>;
-type ArchiveLine = import("../../lib/archive/protocol.ts").ArchiveLine;
+type ArchiveLine = import("../../lib/archive/record.ts").ArchiveLine;
 type Attachment = import("../../lib/attachment.ts").Attachment;
 const store = await import("../../web/ui/store.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");

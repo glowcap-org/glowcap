@@ -1,5 +1,5 @@
 {
-  "authority": "apps/rooms/session/archive.ts:DurableRoomsArchive.recordMessage",
+  "authority": "apps/rooms/rust/application/src/archive/recording.rs",
   "cases": [
     {
       "name": "said",
