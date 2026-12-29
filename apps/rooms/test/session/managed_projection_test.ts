@@ -241,6 +241,28 @@ Deno.test("managed authority changes preserve selection, history and a newer loc
 	}
 });
 
+Deno.test("a joined room carries the kind of seat its saved row holds", () => {
+	const row = room();
+	row.inbox = "inbox";
+	row.seat = "seat";
+	row.seatKind = "observer";
+	const f = fixture(row);
+	try {
+		const watching = f.selected();
+		assert(watching.type === "room", "managed projection contract");
+		assertEquals([watching.membership, watching.membershipKind], ["joined", "observer"]);
+		row.inbox = "next-inbox";
+		row.seat = "next-seat";
+		row.seatKind = "participant";
+		f.apply();
+		const invited = f.selected();
+		assert(invited.type === "room", "managed projection contract");
+		assertEquals([invited.membership, invited.membershipKind], ["joined", "participant"]);
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("managed direct route replacement cannot inherit the previous peer history", () => {
 	const f = fixture(direct());
 	try {

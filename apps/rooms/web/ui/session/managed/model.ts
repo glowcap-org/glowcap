@@ -7,6 +7,7 @@ import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import type { DirectoryMember, RoomEvent, RoomInfo } from "../../../../lib/directory_publications.ts";
 import type { Presence } from "../../../../lib/room/presence.ts";
 import type { RoomFacts } from "../../../../lib/room/message.ts";
+import type { RoomMembershipKind } from "../../../../lib/room/membership.ts";
 import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 
 export type FieldKey = string;
@@ -59,6 +60,8 @@ export interface RoomIntent {
 	/** Exact public generation. Descriptive even after acquiring a linked entrance. */
 	publication?: string;
 	seat?: FieldKey;
+	/** What the room lets the held seat do. Present only beside `seat`. */
+	seatKind?: RoomMembershipKind;
 	subject?: FieldKey;
 	files?: FieldKey;
 	moderator?: FieldKey;

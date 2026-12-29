@@ -159,7 +159,12 @@ impl Content for Upstream {
 				}
 				Ok(Argument::List(vec![
 					call.disclose(0, false)?,
-					"participant".into(),
+					if self.options & 16 != 0 {
+						"observer"
+					} else {
+						"participant"
+					}
+					.into(),
 					if self.options & 1 != 0 {
 						call.disclose(1, false)?
 					} else {

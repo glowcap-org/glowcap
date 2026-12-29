@@ -275,6 +275,18 @@ Deno.test("room nickname availability uses only live registration or exact roste
 		"one room's roster claimed knowledge about another room",
 	);
 	assert(
+		joinNick.joinNickAvailability(
+			"alice",
+			{ ...target, link: "ocapn://room.example/s/general" },
+			{ granted: "home-name" },
+			null,
+			conversations,
+			members,
+		)
+			.kind === "unknown",
+		"a pasted link was matched to a room by its name",
+	);
+	assert(
 		joinNick.joinNickAvailability("alice", target, { granted: "home-name" }, null, conversations, new Map())
 			.kind === "unknown",
 		"a missing roster was mistaken for an empty authoritative one",

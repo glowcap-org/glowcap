@@ -53,6 +53,9 @@ pub struct Room {
 	pub publication: Option<Text<128, true>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub seat: Option<FieldKey<custody::RoomSeat>>,
+	/// What the room lets the held seat do. It arrives and leaves with `seat`.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub seat_kind: Option<crate::room::policy::MembershipKind>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<FieldKey<custody::RoomSubject>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,6 +134,7 @@ impl Room {
 			public_entry: None,
 			publication: None,
 			seat: None,
+			seat_kind: None,
 			subject: None,
 			files: None,
 			lines: Default::default(),
@@ -150,6 +154,7 @@ impl Room {
 	/// control, and reconnect choice stay.
 	pub fn retire_connection(&mut self) {
 		self.seat = None;
+		self.seat_kind = None;
 		self.subject = None;
 		self.files = None;
 		self.inbox = None;

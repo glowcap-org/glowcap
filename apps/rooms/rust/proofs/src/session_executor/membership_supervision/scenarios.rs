@@ -31,7 +31,7 @@ impl Scenario {
 		match self {
 			Self::Installation | Self::Standing | Self::Receipts => 0,
 			Self::Workspace | Self::JoinRetry | Self::Stalled => 3,
-			Self::Revocation => 4,
+			Self::Revocation => 20,
 			Self::Pending => 5,
 			Self::UncertainJoin => 6,
 			Self::UncertainRegistration => 7,

@@ -190,6 +190,8 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A Rooms deployment can grant a member an operations link when its directory keeps only some of them.
+- Rooms tells you when you can only read a room and hides the controls that need posting access. A browser session saved by this version doesn’t open in an earlier one.
 - In Rooms, turning off **Keep message history** asks before it erases what the session has saved. Emptying a session says that saved messages stay. You choose an archive peer under **Message history** in **Session**, beside the switch for keeping messages, and only if you can change the session. A room’s welcome no longer says the room failed to send messages it was never asked for.
 - Rooms conversations and agent sessions open at their newest line and stay there while pictures, previews and agent output arrive. If you scroll up, the page holds your place.
 - Rooms cards open and close with the same movement whatever their size.

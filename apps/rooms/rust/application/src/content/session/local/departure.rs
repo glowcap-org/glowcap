@@ -81,6 +81,7 @@ pub fn retire_membership<R: References>(
 				return None;
 			}
 			room.seat = None;
+			room.seat_kind = None;
 			room.reconnect = Reconnect::Manual;
 			Some((
 				room.subject.take(),

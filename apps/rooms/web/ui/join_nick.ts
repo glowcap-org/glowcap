@@ -4,12 +4,14 @@
 import type { Conv, Standing } from "./conversation.ts";
 import type { DirId, DirView } from "./directory.ts";
 import type { JoinNicknameIntent } from "./controller/session.ts";
-import { nicknameAvailability, type OwnNick, roomAuthorityToken } from "./application.ts";
+import { nicknameAvailability, type OwnNick } from "./application.ts";
 
 export interface JoinNickTarget {
 	readonly directory: DirId;
-	/** A link is exact room identity. Without one, the public room's folded name
-	 * is identity inside its directory. */
+	/** The pasted link, when the draft holds one. It names no room this tab can
+	 * match, because a tab holds coordinates for its links and never their text.
+	 * Without a link, the public room's folded name is identity inside its
+	 * directory. */
 	readonly link: string | null;
 	readonly room: string;
 }
@@ -92,13 +94,13 @@ export function joinNickAvailability(
 ): JoinNickAvailability {
 	if (nick === "" || target === null) return { kind: "unknown" };
 	const directoryNames = registeredNames === null ? null : [...registeredNames];
-	const room = [...conversations.values()].find((candidate) =>
-		candidate.type === "room" && candidate.membership === "joined" &&
-		(target.link !== null
-			? candidate.linkToken === roomAuthorityToken(target.link)
-			: !candidate.held && candidate.dir === target.directory &&
-				candidate.id.toLowerCase() === target.room.toLowerCase())
-	);
+	const room = target.link !== null
+		? undefined
+		: [...conversations.values()].find((candidate) =>
+			candidate.type === "room" && candidate.membership === "joined" &&
+			!candidate.held && candidate.dir === target.directory &&
+			candidate.id.toLowerCase() === target.room.toLowerCase()
+		);
 	const roster = room === undefined ? undefined : members.get(room.key);
 	// A joined room announces a roster containing this reader. Its absence is a
 	// projection gap, not evidence that every name is free.

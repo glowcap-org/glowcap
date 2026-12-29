@@ -1,6 +1,7 @@
 //! A participant may install only the seat and facets its original join
 //! returned, in the still-empty membership of that same room and callback.
 use super::*;
+use rooms_application::content::session::results::Membership;
 
 impl Request<'_> {
 	/// Membership results remain tied to both original targets and to the
@@ -118,9 +119,20 @@ impl Request<'_> {
 				.take()
 				.map(|key| Coordinate::new(custody::Role::RoomFiles, key)),
 		];
-		let Outcome::Committed { retained, .. } = &receipt.outcome else {
+		let Outcome::Committed { result, retained } = &receipt.outcome else {
 			return Ok(false);
 		};
+		// The room decides what a seat may do, so the row may only repeat it.
+		let answered: Membership = serde_json::from_str(
+			result
+				.text()
+				.as_str()
+				.ok_or_else(|| refuse("invalid membership result"))?,
+		)
+		.map_err(|_| refuse("invalid membership result"))?;
+		if next.seat_kind.take() != Some(answered.kind) {
+			return Ok(false);
+		}
 		if destinations.iter().flatten().count() != self.selections.len()
 			|| self.selections.len() != retained.as_slice().len()
 		{
