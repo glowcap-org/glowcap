@@ -17,7 +17,7 @@ import { ModalProvider } from "../../web/ui/modal.ts";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
-import { historyKeptBy, historyKeptByOff } from "../../lib/text/session_settings.ts";
+import { historyKeptBy } from "../../lib/text/session_settings.ts";
 import { historyReadAgain, historyTitle, sessionSettingsLocation } from "../../lib/text/session_places.ts";
 import { historyPeerUnavailable } from "../../lib/text/holdings.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
@@ -150,7 +150,6 @@ Deno.test("an archive this access may not read shows its reason and offers no re
 		assert(html.includes("not permitted here"));
 		assert(!html.includes("is unavailable"), "a peer this access may not read is not reported as unreachable");
 		assert(html.includes(historyKeptBy("Archive peer")), "the reader is told who keeps the messages");
-		assert(!html.includes(historyKeptByOff.split(".")[0]), "no advice about a switch this reader is not shown");
 		assert(!html.includes("historyReadAgain"), "a retry cannot change what this access permits");
 	} finally {
 		f.close();

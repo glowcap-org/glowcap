@@ -8,8 +8,10 @@ import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./sessi
 export const historyOffSession =
 	"New messages aren’t saved. They show up in whatever windows are open, and are gone after that.";
 export const historyOnSession = "Messages are saved in this session.";
-/** Said beside the switch, to a reader who can use it. */
+/** Asked before turning it off. */
 export const historyOnSessionOff = "Turning this off erases them and stops saving new ones.";
+export const historyKeep = "Keep saving";
+export const historyErase = "Turn off and erase";
 export const historyKeepLabel = "Keep message history";
 export const historyArchivePeerLabel = "Archive peer link";
 export const historyArchivePeerTitle = "Archive peer";

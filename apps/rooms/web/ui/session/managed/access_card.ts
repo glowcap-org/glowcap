@@ -118,8 +118,9 @@ function editAnswer(edit: EditState | null, checkAgain: boolean): EditAnswer | n
 	}
 	const committed = edit.outcome === "committed";
 	if (edit.reason !== "") return { kind, open: false, tone: committed ? "warning" : "failure", said: edit.reason };
-	// A committed revoke answers through the card's lead and status tag.
-	if (!committed || kind === "revoke") return null;
+	// A committed pause or resume answers through its switch and the words under
+	// it, and a revoke through the card's lead and status tag.
+	if (!committed || (kind !== "label" && kind !== "policy")) return null;
 	return { kind, open: false, tone: "success", said: text.committedEdit };
 }
 /** What reads a press's answer from the access owner. */

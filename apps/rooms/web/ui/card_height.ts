@@ -1,5 +1,5 @@
 import { type RefObject, useLayoutEffect } from "react";
-import { hardlyShown, still } from "./motion.ts";
+import { hardlyShown, OPEN, still } from "./motion.ts";
 import { watchParts } from "./standing_parts.ts";
 
 /** What stands in for a tab or a page of the card still being fetched. */
@@ -15,9 +15,6 @@ export function useCardHeight(card: RefObject<HTMLElement | null>, fitted: boole
 		if (!fitted || shell == null || content == null) return;
 
 		const style = getComputedStyle(shell);
-		const time = style.getPropertyValue("--motion-open").trim();
-		const duration = parseFloat(time) * (time.endsWith("ms") ? 1 : 1000);
-		const easing = style.getPropertyValue("--ease-travel").trim();
 		let natural: number | undefined;
 		let motion: Animation | undefined;
 		const observer = new ResizeObserver(([entry]) => {
@@ -42,7 +39,7 @@ export function useCardHeight(card: RefObject<HTMLElement | null>, fitted: boole
 			motion?.cancel();
 			motion = undefined;
 			if (still() || hardlyShown(layer) || Math.abs(start - next) < 1) return;
-			motion = shell.animate([{ height: `${start}px` }, { height: `${next}px` }], { duration, easing });
+			motion = shell.animate([{ height: `${start}px` }, { height: `${next}px` }], OPEN);
 		});
 		observer.observe(content, { box: "border-box" });
 		// The join form moves between its steps itself.

@@ -4,7 +4,7 @@
 // once and a slow or failed load is explained within it.
 
 import { SurfaceScope } from "../Menu.tsx";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { RoomConv, SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
@@ -88,6 +88,41 @@ function bridgeTab(serviceBadge: string): TabFace<RoomPane> {
 	return { id: "bridge", domId: "convcardBridgeTab", label: serviceBadge, panelId: "convcardBridgePanel" };
 }
 
+/** One tab's panel, which comes back into view when something in it is opened. */
+function Panel({ tab, pane, tabbed = true, onShow, children }: {
+	tab: TabFace<RoomPane>;
+	pane: RoomPane;
+	tabbed?: boolean;
+	onShow(pane: RoomPane): void;
+	children: ReactNode;
+}) {
+	const hidden = pane !== tab.id;
+	return (
+		<div
+			id={tab.panelId}
+			hidden={hidden}
+			role={tabbed ? "tabpanel" : undefined}
+			aria-labelledby={tabbed ? tab.domId : undefined}
+		>
+			<SurfaceScope hidden={hidden} returnTo={tab.domId} onShow={() => onShow(tab.id)}>{children}</SurfaceScope>
+		</div>
+	);
+}
+
+interface CardProps {
+	conv: SessionConv;
+	dir: DirView | null;
+	directory: string;
+	named: string;
+	standing: string;
+	follows: string;
+	asking: boolean;
+	setAsking: (asking: boolean) => void;
+	initialPane: "about" | "bridge" | "capabilities";
+	administeredBridge: AdministeredBridge | null;
+	canInteract: boolean;
+}
+
 function RoomCardBody(
 	{
 		conv,
@@ -101,19 +136,7 @@ function RoomCardBody(
 		initialPane,
 		administeredBridge,
 		canInteract,
-	}: {
-		conv: RoomConv;
-		dir: DirView | null;
-		directory: string;
-		named: string;
-		standing: string;
-		follows: string;
-		asking: boolean;
-		setAsking: (asking: boolean) => void;
-		initialPane: "about" | "bridge" | "capabilities";
-		administeredBridge: AdministeredBridge | null;
-		canInteract: boolean;
-	},
+	}: CardProps & { conv: RoomConv },
 ) {
 	const session = useRoomsSession();
 	const roster = useConversationMembers(conv.key);
@@ -141,12 +164,13 @@ function RoomCardBody(
 	const ownSeat = seated !== undefined || (canInteract && chosen === "bridge" && lastSeat.current?.key === conv.key)
 		? lastSeat.current?.seat
 		: undefined;
+	const bridge = ownSeat == null ? null : bridgeTab(conv.bridge?.badge ?? roomBridgeDefault);
 	const tabs: TabFace<RoomPane>[] = [
 		ABOUT_TAB,
 		...(canInteract ? [CAPABILITIES_TAB] : []),
 		...(canInteract && canModerate ? [MODERATION_TAB] : []),
 		// Last, because it waits for the roster and would push the others over.
-		...(ownSeat != null ? [bridgeTab(conv.bridge?.badge ?? roomBridgeDefault)] : []),
+		...(bridge != null ? [bridge] : []),
 	];
 	const pane = !canInteract
 		? "about"
@@ -167,99 +191,59 @@ function RoomCardBody(
 					onSelect={setChosen}
 				/>
 			)}
-			<div
-				id="convcardAboutPanel"
-				hidden={pane !== "about"}
-				role={tabbed ? "tabpanel" : undefined}
-				aria-labelledby={tabbed ? "convcardAboutTab" : undefined}
-			>
-				<SurfaceScope hidden={pane !== "about"} returnTo="convcardAboutTab" onShow={() => setChosen("about")}>
-					<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
-					<div className="group well">
-						<div className="dircard-standing">
-							<span>{memberStanding}</span>
-							<StandingMenu
-								id="convcardStanding"
-								card="conversation-standing"
-								own={conv.standing}
-								effective={standing}
-								follows={follows}
-								about={named}
-								up
-								onSay={(said) => session.setRoomStanding(conv.key, said)}
-								pending={conv.standingPending}
-								disabled={!canInteract}
-							/>
-						</div>
+			<Panel tab={ABOUT_TAB} pane={pane} tabbed={tabbed} onShow={setChosen}>
+				<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
+				<div className="group well">
+					<div className="dircard-standing">
+						<span>{memberStanding}</span>
+						<StandingMenu
+							id="convcardStanding"
+							card="conversation-standing"
+							own={conv.standing}
+							effective={standing}
+							follows={follows}
+							about={named}
+							up
+							onSay={(said) => session.setRoomStanding(conv.key, said)}
+							pending={conv.standingPending}
+							disabled={!canInteract}
+						/>
 					</div>
-					{canInteract && <RoomArchiveHistory conv={conv} you={dir?.nick ?? ""} />}
-					{canInteract && (
-						<LeaveControls
-							key={conv.key}
-							conv={conv}
-							asking={asking}
-							setAsking={setAsking}
-						/>
-					)}
-				</SurfaceScope>
-			</div>
+				</div>
+				{canInteract && <RoomArchiveHistory conv={conv} you={dir?.nick ?? ""} />}
+				{canInteract && (
+					<LeaveControls
+						key={conv.key}
+						conv={conv}
+						asking={asking}
+						setAsking={setAsking}
+					/>
+				)}
+			</Panel>
 			{canInteract && (
-				<div
-					id="convcardCapabilitiesPanel"
-					hidden={pane !== "capabilities"}
-					role="tabpanel"
-					aria-labelledby="convcardCapabilitiesTab"
-				>
-					<SurfaceScope
-						hidden={pane !== "capabilities"}
-						returnTo="convcardCapabilitiesTab"
-						onShow={() => setChosen("capabilities")}
-					>
-						<RoomCapabilities conv={conv} available={roomAvailable} authoritySource={authoritySource} />
-					</SurfaceScope>
-				</div>
+				<Panel tab={CAPABILITIES_TAB} pane={pane} onShow={setChosen}>
+					<RoomCapabilities conv={conv} available={roomAvailable} authoritySource={authoritySource} />
+				</Panel>
 			)}
-			{ownSeat !== undefined && (
-				<div
-					id="convcardBridgePanel"
-					hidden={pane !== "bridge"}
-					role="tabpanel"
-					aria-labelledby="convcardBridgeTab"
-				>
-					<SurfaceScope
-						hidden={pane !== "bridge"}
-						returnTo="convcardBridgeTab"
-						onShow={() => setChosen("bridge")}
-					>
-						<BridgeIdentityForm
-							key={conv.key}
-							conv={conv}
-							connected={roomAvailable && seated !== undefined}
-							stateKey={lastSeat.current?.stateKey ?? ""}
-						/>
-					</SurfaceScope>
-				</div>
+			{bridge != null && (
+				<Panel tab={bridge} pane={pane} onShow={setChosen}>
+					<BridgeIdentityForm
+						key={conv.key}
+						conv={conv}
+						connected={roomAvailable && seated !== undefined}
+						stateKey={lastSeat.current?.stateKey ?? ""}
+					/>
+				</Panel>
 			)}
 			{canModerate && (
-				<div
-					id="convcardModerationPanel"
-					hidden={pane !== "moderation"}
-					role="tabpanel"
-					aria-labelledby="convcardModerationTab"
-				>
-					<SurfaceScope
-						hidden={pane !== "moderation"}
-						returnTo="convcardModerationTab"
-						onShow={() => setChosen("moderation")}
-					>
-						<RoomModeration
-							conv={conv}
-							you={dir?.nick ?? ""}
-							available={roomAvailable}
-							administeredBridge={administeredBridge}
-						/>
-					</SurfaceScope>
-				</div>
+				<Panel tab={MODERATION_TAB} pane={pane} onShow={setChosen}>
+					<RoomModeration
+						conv={conv}
+						you={dir?.nick ?? ""}
+						available={roomAvailable}
+						administeredBridge={administeredBridge}
+					/>
+				</Panel>
 			)}
 		</>
 	);
@@ -321,62 +305,21 @@ function LeaveControls(
 }
 
 export function ConvBody(
-	{
-		conv,
-		archiveShares,
-		dir,
-		directory,
-		named,
-		standing,
-		follows,
-		asking,
-		setAsking,
-		initialPane,
-		request,
-		administeredBridge,
-		canInteract,
-	}: {
-		conv: SessionConv;
+	{ archiveShares, request, ...card }: CardProps & {
 		archiveShares: readonly ArchiveShareView[];
-		dir: DirView | null;
-		directory: string;
-		named: string;
-		standing: string;
-		follows: string;
-		asking: boolean;
-		setAsking: (asking: boolean) => void;
-		initialPane: "about" | "bridge" | "capabilities";
 		request: number;
-		administeredBridge: AdministeredBridge | null;
-		canInteract: boolean;
 	},
 ) {
-	return conv.type === "room"
-		? (
-			<RoomCardBody
-				key={`${conv.key}:${request}`}
-				conv={conv}
-				dir={dir}
-				directory={directory}
-				named={named}
-				standing={standing}
-				follows={follows}
-				asking={asking}
-				setAsking={setAsking}
-				initialPane={initialPane}
-				administeredBridge={administeredBridge}
-				canInteract={canInteract}
-			/>
-		)
-		: (
-			<>
-				<ConvFacts conv={conv} dir={dir} directory={directory} />
-				{canInteract && (
-					<Fragment key={conv.key}>
-						{conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
-						<LeaveControls conv={conv} asking={asking} setAsking={setAsking} />
-					</Fragment>
-				)}
-			</>
-		);
+	const { conv, dir, directory, asking, setAsking, canInteract } = card;
+	return conv.type === "room" ? <RoomCardBody key={`${conv.key}:${request}`} {...card} conv={conv} /> : (
+		<>
+			<ConvFacts conv={conv} dir={dir} directory={directory} />
+			{canInteract && (
+				<Fragment key={conv.key}>
+					{conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
+					<LeaveControls conv={conv} asking={asking} setAsking={setAsking} />
+				</Fragment>
+			)}
+		</>
+	);
 }

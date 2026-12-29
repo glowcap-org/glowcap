@@ -357,6 +357,7 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 		await alice.click("#sessionTab");
 		const keeping = await alice.getAttribute("#keepHistoryToggle", "aria-checked");
 		await alice.click("#keepHistoryToggle");
+		if (keeping === "true") await alice.click("#historyErase");
 		await alice.waitForFunction(({ keeping, takesPress }) => {
 			const control = document.querySelector<HTMLButtonElement>("#keepHistoryToggle");
 			return control != null && control.matches(takesPress) && control.getAttribute("aria-checked") !== keeping;

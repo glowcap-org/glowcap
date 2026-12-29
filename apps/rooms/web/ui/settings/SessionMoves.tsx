@@ -45,11 +45,8 @@ import {
 	sessionStopHosting,
 	sessionStopHostingAsk,
 } from "../../../lib/text/session_settings.ts";
-import { Button } from "../Button.tsx";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { Confirm } from "../Confirm.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
 import { sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
 import { useOpenModal } from "../modal.ts";
 import { useServerGate } from "../hooks.ts";
@@ -59,6 +56,7 @@ import { savedWorkspaceTitle, serverNeedAddress } from "../../../lib/text/sessio
 import { browseWorkspaces } from "../../../lib/text/workspaces.ts";
 import { Said } from "../Said.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { LinkForm } from "./LinkForm.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
 import { useRequestReload } from "./request_reload.ts";
@@ -66,8 +64,6 @@ import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.t
 import { useFormSave } from "../form_save.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
-import { Input } from "../Input.tsx";
 import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
 
 export function SessionMoves(
@@ -93,7 +89,7 @@ export function SessionMoves(
 		confirmed.withdraw();
 		setAsking(next);
 	};
-	const sharedSession = sessionKind === "attached" || sessionKind === "hosted";
+	const sharedSession = sessionKind !== "local";
 	const hosting = sessionKind === "hosted";
 	return (
 		<>
@@ -135,41 +131,39 @@ export function SessionMoves(
 						/>
 					)
 					: (
-						<>
-							<EntryActs>
+						<EntryActs>
+							<EntryAct
+								name={savedWorkspaceTitle}
+								id="sessionBrowseWorkspaces"
+								act={browseWorkspaces}
+								onClick={(event) =>
+									openModalFrom(event.currentTarget, () => setWorkspacesOpen(true))}
+							/>
+							<EntryAct
+								name={sessionMoveAnother}
+								id="sessionAttachOpen"
+								act={sessionAttachAsk}
+								variant="primary"
+								onClick={(event) =>
+									openModalFrom(event.currentTarget, () => setOpen(true))}
+							/>
+							{sessionKind === "attached" && (
 								<EntryAct
-									name={savedWorkspaceTitle}
-									id="sessionBrowseWorkspaces"
-									act={browseWorkspaces}
-									onClick={(event) =>
-										openModalFrom(event.currentTarget, () => setWorkspacesOpen(true))}
+									name={sessionMoveThisBrowser}
+									id="sessionLocalCopyAsk"
+									act={sessionContinueLocallyAsk}
+									onClick={() => ask("local-copy")}
 								/>
+							)}
+							{sharedSession && (
 								<EntryAct
-									name={sessionMoveAnother}
-									id="sessionAttachOpen"
-									act={sessionAttachAsk}
-									variant="primary"
-									onClick={(event) =>
-										openModalFrom(event.currentTarget, () => setOpen(true))}
+									name={sessionMoveThis}
+									id="sessionLeaveAsk"
+									act={hosting ? sessionStopHostingAsk : sessionDetachAsk}
+									onClick={() => ask("leave")}
 								/>
-								{sessionKind === "attached" && (
-									<EntryAct
-										name={sessionMoveThisBrowser}
-										id="sessionLocalCopyAsk"
-										act={sessionContinueLocallyAsk}
-										onClick={() => ask("local-copy")}
-									/>
-								)}
-								{sharedSession && (
-									<EntryAct
-										name={sessionMoveThis}
-										id="sessionLeaveAsk"
-										act={hosting ? sessionStopHostingAsk : sessionDetachAsk}
-										onClick={() => ask("leave")}
-									/>
-								)}
-							</EntryActs>
-						</>
+							)}
+						</EntryActs>
 					)}
 				{move.why !== "" && <Said kind="failure">{move.why}</Said>}
 			</div>
@@ -249,51 +243,24 @@ function AttachModal(
 			<p className="lead guidance">
 				{hosting ? sessionAttachHostingLead : sharedSession ? sessionAttachSharedLead : sessionAttachLocalLead}
 			</p>
-			<form
-				className="group well"
-				onSubmit={(event) => {
-					event.preventDefault();
-					submit();
+			<LinkForm
+				id="sharedSessionCapability"
+				commitId="sessionAttachGo"
+				label={sessionCapabilityLabel}
+				hint={hosting
+					? sessionAttachHostingHint
+					: sharedSession
+					? sessionAttachSharedHint
+					: sessionAttachLocalHint}
+				commit={sessionAttachCommit}
+				link={link}
+				onLink={(next) => {
+					setLink(next);
+					save.clear();
 				}}
-			>
-				<Field
-					id="sharedSessionCapability"
-					label={sessionCapabilityLabel}
-					hint={hosting
-						? sessionAttachHostingHint
-						: sharedSession
-						? sessionAttachSharedHint
-						: sessionAttachLocalHint}
-					said={save.why}
-				>
-					{(wiring) => (
-						<Input
-							id={wiring.id}
-							{...addressField}
-							value={link}
-							busy={save.busy}
-							aria-describedby={wiring.describedBy}
-							aria-invalid={wiring.invalid}
-							onChange={(event) => {
-								setLink(event.currentTarget.value);
-								save.clear();
-							}}
-							placeholder={sturdyrefPlaceholder}
-						/>
-					)}
-				</Field>
-				<div className="actions" data-fill>
-					<Button
-						id="sessionAttachGo"
-						type="submit"
-						size="large"
-						busy={save.busy}
-						disabled={link.trim() === ""}
-					>
-						{sessionAttachCommit}
-					</Button>
-				</div>
-			</form>
+				save={save}
+				onTake={submit}
+			/>
 		</Submodal>
 	);
 }

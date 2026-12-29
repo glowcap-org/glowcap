@@ -330,6 +330,15 @@ Deno.test("the issuer keeps revocation through a pause and can forget it after r
 	assert(refusal instanceof LocalRefusal, String(refusal));
 	assertEquals(refusal.code, "local-access-issuer-kept");
 	assert(access.held.includes(live), "the issuer still holds the control");
+	live.edit = {
+		phase: "prepared",
+		intent: { kind: "resume" },
+		base: "",
+		request: fakeHandle<RoomsManagedEdit>({ free() {} }),
+		reason: "",
+	};
+	assertEquals(access.removal(live), "access-issuer-kept", "a change under way offers no Remove");
+	live.edit = undefined;
 	const revoked = await heldBy(access, {}, { status: "revoked" }, issuedRowId(true));
 	assertEquals(access.removal(revoked), null);
 	const limited = await heldBy(access, {}, { status: "active" }, issuedRowId(false));

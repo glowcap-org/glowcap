@@ -44,6 +44,7 @@
    so the recess stays readable in light exactly as in dark and a well shares
    the ground's settle toward the floor. */
 .card-plane .well {
+	box-sizing: border-box;
 	padding: 12px 14px;
 	border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
 	border-radius: var(--radius-control);
@@ -186,7 +187,8 @@
 .card-plane .choices > .choice-row {
 	--choice-pad-block: 10px;
 	padding: var(--choice-pad-block) 12px;
-	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
+	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .card-plane .choices > * + * {
 	border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
@@ -205,6 +207,7 @@
 }
 .card-plane .choice {
 	cursor: pointer;
+	transition: opacity var(--motion-state) ease;
 }
 .card-plane .choice-row > .choice {
 	grid-column: 1 / -1;
@@ -228,6 +231,7 @@
 .card-plane .choice:has(input:disabled) {
 	opacity: .55;
 	cursor: not-allowed;
+	transition-delay: var(--wait-shown);
 }
 .card-plane .choice input {
 	margin-top: 3px;

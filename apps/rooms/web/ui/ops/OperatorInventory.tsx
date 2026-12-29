@@ -130,7 +130,6 @@ export function OperatorInventory(
 				: (
 					<OperatorRows
 						ref={list}
-						rows={state[category]}
 						data-ticks={choose?.choice.offered(choose.category) || undefined}
 						{...kept.each(placeOf)}
 					>

@@ -12,15 +12,13 @@ import { sessionTryNow } from "../../../lib/text/page.ts";
 import { accessHoldRefused } from "../../../lib/text/session_settings.ts";
 import { permissionSummary } from "./PermissionFields.tsx";
 import { Button } from "../Button.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
 import { Said } from "../Said.tsx";
+import { LinkForm } from "./LinkForm.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { useAccessLate } from "./access_press.ts";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
-import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
 import { useFormSave } from "../form_save.ts";
 import { useOpenModal } from "../modal.ts";
@@ -28,7 +26,6 @@ import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
 import { serverNeedAddress, serverNeedLink } from "../../../lib/text/session.ts";
 import { useAsyncAction } from "../async_action.ts";
-import { Input } from "../Input.tsx";
 
 /** The row's one-line account of what its access allows, when this viewer knows. */
 const rowSaid = (control: HeldControl): string | null =>
@@ -46,42 +43,30 @@ type HeldDoor = { readonly kind: "manage" | "issue"; readonly id: string };
 type Door = HeldDoor | { readonly kind: "hold" };
 /** What a press opens: a card on the access `control` holds, or the Hold card. */
 type Opening = { readonly kind: "manage" | "issue"; readonly control: HeldControl } | { readonly kind: "hold" };
-/** A row gesture, run against the control it names. */
-type RowAction = { readonly busy: boolean; run(control: HeldControl): Promise<unknown> };
+/** What a row does itself, without a card. A revoked access has nothing left to
+ * manage, so its row forgets it, and losing nothing, it asks nothing. */
+type RowGesture = "reachAgain" | "save" | "forget";
 
 export function SessionAccessModal({ open, onClose }: { open: boolean; onClose(): void }) {
 	const { management } = useManagedSession();
 	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
 	const openModalFrom = useOpenModal();
 	const serverGate = useServerGate();
-	// Which row the running save or removal belongs to.
-	const [acting, setActing] = useState<string | null>(null);
+	/** The last gesture pressed, and the row it was pressed on. */
+	const [acting, setActing] = useState<{ id: string; gesture: RowGesture } | null>(null);
 	// Each row's last refused press, which its row shows by the rule
 	// `rowRefused` keeps.
 	const [refusals, setRefusals] = useState<RowRefusals>(new Map());
 	const sayLate = useAccessLate(open);
-	/** Run `press` on `control`'s row through the owner, keeping its answer. A
+	/** Run `gesture` on `control`'s row through the owner, keeping its answer. A
 	 * fault the owner reported ends the row's action, which leaves it usable. */
-	const pressOn = async (signal: AbortSignal, control: HeldControl, press: () => Promise<unknown>) => {
-		setActing(control.id);
+	const row = useAsyncAction(async (signal, control: HeldControl, gesture: RowGesture) => {
+		setActing({ id: control.id, gesture });
 		setRefusals((prior) => rowPressed(prior, management, control, null));
-		const refusal = await management.answer(control, press);
+		const refusal = await management.answer(control, () => management[gesture](control));
 		if (!signal.aborted) setRefusals((prior) => rowPressed(prior, management, control, refusal));
 		sayLate(control, refusal?.said ?? "");
-	};
-	const saveAction = useAsyncAction((signal, control: HeldControl) =>
-		pressOn(signal, control, () => management.save(control))
-	);
-	// A revoked access has nothing left to manage, so its row offers removal
-	// in place of the card; removing loses nothing, so it asks nothing.
-	const removeAction = useAsyncAction((signal, control: HeldControl) =>
-		pressOn(signal, control, () => management.forget(control))
-	);
-	// An access the page's link could not reach is reached again on request.
-	const reachAction = useAsyncAction((signal, control: HeldControl) =>
-		pressOn(signal, control, () => management.reachAgain(control))
-	);
-	const rowBusy = saveAction.busy || removeAction.busy || reachAction.busy;
+	});
 	// Which card is up, kept apart from whether it is open so a closing card
 	// keeps its subject while it leaves. Each opening is a fresh card.
 	const [door, setDoor] = useState<Door | null>(null);
@@ -120,11 +105,9 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 							key={control.id}
 							control={control}
 							refused={rowRefused(refusals, management, control)}
-							acting={acting === control.id}
-							rowBusy={rowBusy}
-							reach={reachAction}
-							save={saveAction}
-							remove={removeAction}
+							running={row.busy && acting?.id === control.id ? acting.gesture : null}
+							waiting={row.busy}
+							press={(gesture) => void row.run(control, gesture)}
 							go={go}
 						/>
 					))}
@@ -183,16 +166,15 @@ export function HeldCard({ door, open, onClose, onGone }: {
 }
 
 /** One held control and the buttons that can work on it now. */
-function AccessRow({ control, refused, acting, rowBusy, reach, save, remove, go }: {
+function AccessRow({ control, refused, running, waiting, press, go }: {
 	control: HeldControl;
 	/** The answer to a press on this row that was refused. */
 	refused: string | null;
-	/** Whether the row gesture under way is this row's. */
-	acting: boolean;
-	rowBusy: boolean;
-	reach: RowAction;
-	save: RowAction;
-	remove: RowAction;
+	/** This row's gesture under way. */
+	running: RowGesture | null;
+	/** Whether any row's gesture is under way. */
+	waiting: boolean;
+	press(gesture: RowGesture): void;
 	go(event: { currentTarget: HTMLElement }, opening: Opening): void;
 }) {
 	const { management } = useManagedSession();
@@ -209,9 +191,9 @@ function AccessRow({ control, refused, acting, rowBusy, reach, save, remove, go 
 					{offers.tryNow && (
 						<Button
 							variant="quiet"
-							busy={reach.busy && acting}
-							disabled={rowBusy}
-							onClick={() => void reach.run(control)}
+							busy={running === "reachAgain"}
+							disabled={waiting}
+							onClick={() => press("reachAgain")}
 						>
 							{sessionTryNow}
 						</Button>
@@ -219,9 +201,9 @@ function AccessRow({ control, refused, acting, rowBusy, reach, save, remove, go 
 					{offers.save && (
 						<Button
 							variant="quiet"
-							busy={save.busy && acting}
-							disabled={rowBusy}
-							onClick={() => void save.run(control)}
+							busy={running === "save"}
+							disabled={waiting}
+							onClick={() => press("save")}
 						>
 							{text.saveControl}
 						</Button>
@@ -240,9 +222,9 @@ function AccessRow({ control, refused, acting, rowBusy, reach, save, remove, go 
 							<Button
 								key="remove"
 								variant="quiet"
-								busy={remove.busy && acting}
-								disabled={rowBusy}
-								onClick={() => void remove.run(control)}
+								busy={running === "forget"}
+								disabled={waiting}
+								onClick={() => press("forget")}
 							>
 								{text.remove}
 							</Button>
@@ -309,36 +291,19 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
 			<p className="lead guidance">{text.holdLead}</p>
-			<form
-				className="group well"
-				onSubmit={(event) => {
-					event.preventDefault();
-					hold();
+			<LinkForm
+				id="sessionControlUri"
+				label={text.controlLink}
+				hint={text.controlLinkHint}
+				commit={text.holdControl}
+				link={uri}
+				onLink={(next) => {
+					setUri(next);
+					save.clear();
 				}}
-			>
-				<Field id="sessionControlUri" label={text.controlLink} hint={text.controlLinkHint} said={save.why}>
-					{(wiring) => (
-						<Input
-							id={wiring.id}
-							{...addressField}
-							value={uri}
-							busy={save.busy}
-							placeholder={sturdyrefPlaceholder}
-							aria-describedby={wiring.describedBy}
-							aria-invalid={wiring.invalid}
-							onChange={(event) => {
-								setUri(event.currentTarget.value);
-								save.clear();
-							}}
-						/>
-					)}
-				</Field>
-				<div className="actions" data-fill>
-					<Button type="submit" size="large" busy={save.busy} disabled={uri.trim() === ""}>
-						{text.holdControl}
-					</Button>
-				</div>
-			</form>
+				save={save}
+				onTake={hold}
+			/>
 		</Submodal>
 	);
 }

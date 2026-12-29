@@ -7,6 +7,7 @@ import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
 import type { OperatorResetScope } from "../../../lib/operator.ts";
 import { OperatorReferences } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";
+import { standingParts } from "../standing_parts.ts";
 import { Section } from "./Section.tsx";
 import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx";
 import { TroubleList } from "./TroubleList.tsx";
@@ -157,7 +158,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 	useEffect(() => questioned ? undefined : session.followOperator(), [session, questioned]);
 	const inventory = { state, acts, scopeReady };
 	return (
-		<div className="ops-pane">
+		<div className="ops-pane" ref={standingParts}>
 			<OperatorSearch
 				selection={state.selection}
 				search={state.search}

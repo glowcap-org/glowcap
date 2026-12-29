@@ -117,7 +117,42 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		if (!await page.isChecked("#keepHistoryToggle")) {
 			fail("Message history did not start with its remembered choice");
 		}
-		await page.click("#keepHistoryToggle");
+		const box = await page.evaluate(async () => {
+			const toggle = document.getElementById("keepHistoryToggle")!;
+			const well = toggle.closest(".well") as HTMLElement;
+			const asks = () => document.getElementById("historyErase") != null;
+			const press = async (asked: boolean) => {
+				toggle.click();
+				do await new Promise(requestAnimationFrame); while (asks() !== asked);
+			};
+			const goals: string[] = [];
+			const animate = well.animate;
+			well.animate = (frames, timing) => {
+				goals.push(...(frames as { height?: string[] }).height ?? []);
+				return animate.call(well, frames, timing);
+			};
+			await press(true);
+			const grows = goals.length > 0;
+			// The question leaves while the box is on its way to holding it.
+			for (const motion of well.getAnimations()) motion.currentTime = 60;
+			await press(false);
+			await Promise.allSettled(well.getAnimations().map((motion) => motion.finished));
+			const settles = goals.at(-1) === `${well.offsetHeight}px`;
+			await press(true);
+			return { grows, settles, goals, height: well.offsetHeight };
+		});
+		if (!box.grows) fail("The box around Message history jumped to the height of its question");
+		if (!box.settles) {
+			fail(
+				`The box around Message history jumped at the end of a move it changed on its way: ${
+					JSON.stringify(box)
+				}`,
+			);
+		}
+		if (!await page.isChecked("#keepHistoryToggle")) {
+			fail("Message history turned off before its question was answered");
+		}
+		await page.click("#historyErase");
 		await page.waitForFunction(() =>
 			document.getElementById("keepHistoryToggle")?.getAttribute("aria-checked") === "false"
 		);

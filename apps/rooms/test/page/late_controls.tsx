@@ -37,7 +37,8 @@ import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.t
 import type { EndingListener } from "../../web/ui/session/managed/effects.ts";
 import { SessionRecoveryModal } from "../../web/ui/panes/SessionRecovery.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
-import { ArchiveHolding, HistorySettings } from "../../web/ui/settings/History.tsx";
+import { ArchiveHolding } from "../../web/ui/settings/ArchiveHolding.tsx";
+import { HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";

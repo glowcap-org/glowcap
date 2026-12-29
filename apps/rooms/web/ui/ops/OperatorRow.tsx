@@ -28,23 +28,19 @@ export function OperatorRowHead({ tick, name, act, children }: {
 /** The rows on screen, first to last, and where the top of each stands. */
 type Tops = Map<Element, number>;
 
-/** A list before its rows changed: the ones on screen, all of them, and how
- * tall it was. */
+/** A list before it changed: its rows on screen, all of them, and how tall it
+ * was. */
 interface Standing {
 	tops: Tops;
 	rows: ReadonlySet<Element>;
 	height: number;
 }
 
-interface Props extends HTMLAttributes<HTMLDivElement> {
-	/** The rows drawn. The list moves when these change. */
-	rows: readonly unknown[];
-}
-
-/** A list whose rows travel to their new places when others leave or arrive,
- * and whose new rows fade in. What stands under the list travels with its end.
+/** A list whose rows travel to their new places when others leave or arrive or
+ * one opens its question, and whose new rows fade in. What stands under the
+ * list travels with its end.
  * React gives only a class component the moment before it changes the page. */
-export class OperatorRows extends Component<Props> {
+export class OperatorRows extends Component<HTMLAttributes<HTMLDivElement>> {
 	readonly list = createRef<HTMLDivElement>();
 
 	private rows(): Element[] {
@@ -74,10 +70,8 @@ export class OperatorRows extends Component<Props> {
 			: last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
 	}
 
-	override getSnapshotBeforeUpdate(before: Readonly<Props>): Standing | null {
-		return before.rows === this.props.rows || still()
-			? null
-			: { tops: this.tops(), rows: new Set(this.rows()), height: this.height() };
+	override getSnapshotBeforeUpdate(): Standing | null {
+		return still() ? null : { tops: this.tops(), rows: new Set(this.rows()), height: this.height() };
 	}
 
 	override componentDidUpdate(_props: unknown, _state: unknown, before: Standing | null): void {
@@ -109,7 +103,6 @@ export class OperatorRows extends Component<Props> {
 	}
 
 	override render(): ReactNode {
-		const { rows: _, ...list } = this.props;
-		return <div {...list} className="ops-rows" ref={this.list} />;
+		return <div {...this.props} className="ops-rows" ref={this.list} />;
 	}
 }

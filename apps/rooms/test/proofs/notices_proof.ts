@@ -458,7 +458,7 @@ try {
 			[`#late button:text-is("${operatorRevokeAsk}")`, `#late button:text-is("${operatorLinkRemove}")`],
 			pressRefused(operatorLinkRemove, "", "plans"),
 		],
-		history: [["#keepHistoryToggle"], pressRefused(historyKeepLabel, "")],
+		history: [["#keepHistoryToggle", "#historyErase"], pressRefused(historyKeepLabel, "")],
 		archive: [[`text="${historyUseSessionArchive}"`], pressRefused(historyUseSessionArchive, "")],
 		sessionData: [["#stateClearAsk", "#stateClear"], pressRefused(sessionDataClearLocalCommit, "")],
 		directory: [["#dircardLeaveAsk", "#dircardLeave"], leaveRefused("directory", "")],

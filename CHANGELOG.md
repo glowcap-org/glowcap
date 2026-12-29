@@ -188,9 +188,10 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
-- In Rooms, **Keep message history** says that turning it off erases what the session has saved. Emptying a session says that saved messages stay. The way to an archive peer opens **Holdings**, where you choose one, and a room’s welcome no longer says the room failed to send messages it was never asked for.
+- In Rooms, turning off **Keep message history** asks before it erases what the session has saved. Emptying a session says that saved messages stay. The way to an archive peer opens **Holdings**, where you choose one, and a room’s welcome no longer says the room failed to send messages it was never asked for.
 - Rooms conversations and agent sessions open at their newest line and stay there while pictures, previews and agent output arrive. If you scroll up, the page holds your place.
 - Rooms cards open and close with the same movement whatever their size.
+- The boxes in Rooms settings and on the **Operator** page grow and close smoothly when a question or an answer opens in them. Pausing or resuming an access no longer flashes a row or a warning on its card while the change is sent.
 - A direct message in the Rooms sidebar whose connection ended shows a refresh arrow while you can reconnect to the same person. It says **closed** only once that person has left for good. The dot beside their picture shows only while the conversation is connected.
 - Reconnecting a direct message in Rooms carries on when you open another conversation, and leaves you where you went. Before, going elsewhere closed it again. **Stop** in the sidebar still ends it.
 - A Rooms sidebar row, message or attached file no longer keeps its buttons showing after you press it and move the pointer away.

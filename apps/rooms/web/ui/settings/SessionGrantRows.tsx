@@ -46,6 +46,8 @@ export function EditAnswer({ control, offers, running, on, act }: RowProps & {
 }) {
 	const answer = offers.answer;
 	if (answer?.kind !== on) return null;
+	// The card is sending this one now, and its control says so.
+	if (offers.edit?.phase === "prepared" && running != null && running !== "discard") return null;
 	if (!answer.open) return <Said kind={answer.tone}>{answer.said}</Said>;
 	const conflict = offers.edit?.phase === "conflict" && control.state.grant != null;
 	const busy = running != null;
@@ -209,7 +211,8 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 	setAsking(asking: boolean): void;
 	remove: { busy: boolean; run(): void };
 }) {
-	const removal = offers.removal;
+	// While a press runs, every control on the card waits for it.
+	const removal = running == null ? offers.removal : null;
 	const say = offers.removeUnconfirmed ? `${text.removeUnconfirmedSaid} ${text.removeSaid}` : text.removeSaid;
 	return (
 		<li className="entry">
@@ -285,26 +288,15 @@ export function DescendantsSection({ descendants, inspect }: {
 						</ul>
 					)}
 				{rows.length > 0 && <TextLine guidance>{text.descriptive}</TextLine>}
-				{more != null && (
-					<div className="actions">
-						<Button
-							variant="quiet"
-							busy={inspect.busy}
-							onClick={inspect.run}
-						>
-							{text.more}
-						</Button>
-					</div>
-				)}
 				{inspect.refused != null && <Said kind="failure">{inspect.refused}</Said>}
-				{inspect.again && (
+				{(more != null || inspect.again) && (
 					<div className="actions">
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
 							onClick={inspect.run}
 						>
-							{sessionTryNow}
+							{more != null ? text.more : sessionTryNow}
 						</Button>
 					</div>
 				)}

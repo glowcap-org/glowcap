@@ -593,6 +593,9 @@ export class ManagedAccess {
 	/** Why removing `control` cannot work now, or null when it can. */
 	removal(control: HeldControl): LocalRefusalKey | null {
 		if (control.id === OWN_CONTROL) return "access-own-stays-held";
+		// One that can never be removed says so before anything passing, so its
+		// card does not offer Remove for as long as a change takes.
+		if (keepsRevocation(control)) return "access-issuer-kept";
 		if (this.#editing.submitting(control)) return "access-edit-submitting";
 		// A change never sent, an edit through the access or a share from it,
 		// waits on the person while the access can still be asked. One sent may
@@ -611,7 +614,6 @@ export class ManagedAccess {
 		// A share's new access not yet saved is in no saved row, so removing it
 		// would leave nothing on this page to revoke it from.
 		if (this.#sharing.made === control && !saved(control)) return "access-share-made-unsaved";
-		if (keepsRevocation(control)) return "access-issuer-kept";
 		return null;
 	}
 	/** Whether `control` is the one this page holds under its id. */

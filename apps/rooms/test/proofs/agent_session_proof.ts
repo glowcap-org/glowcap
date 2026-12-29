@@ -86,6 +86,7 @@ async function joinHostedReader(
 	await reader.click("#settingsBtn");
 	await reader.click("#sessionTab");
 	await reader.locator('#keepHistoryToggle[aria-checked="true"]').click();
+	await reader.click("#historyErase");
 	await reader.locator('#keepHistoryToggle[aria-checked="false"]').waitFor();
 	await reader.keyboard.press("Escape");
 	return reader;
@@ -183,7 +184,10 @@ async function proveLocalDirectReload(reader: Page) {
 	await reader.click("#sessionTab");
 	const history = reader.locator("#keepHistoryToggle");
 	await history.waitFor();
-	if (await history.getAttribute("aria-checked") === "true") await history.click();
+	if (await history.getAttribute("aria-checked") === "true") {
+		await history.click();
+		await reader.click("#historyErase");
+	}
 	await reader.locator('#keepHistoryToggle[aria-checked="false"]').waitFor();
 	await reader.keyboard.press("Escape");
 	await openDmTo(reader, "scout");

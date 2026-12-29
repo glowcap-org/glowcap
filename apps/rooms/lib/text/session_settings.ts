@@ -109,7 +109,7 @@ export const sessionDataClearLocalDone = "Emptied. This browser is on an empty s
 export function historyKeptBy(label: string): string {
 	return `New room and direct messages are kept by ${label}.`;
 }
-/** Said beside the switch, to a reader who can use it. */
+/** Asked before turning it off. */
 export const historyKeptByOff =
 	"Turning this off stops saving and erases this session’s own copy. The archive peer keeps its copy.";
 export const historyPeerUnavailableSaid =

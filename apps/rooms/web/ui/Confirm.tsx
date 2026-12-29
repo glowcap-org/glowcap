@@ -25,6 +25,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
 import { focusHomeOf, returnFocus } from "./focus.ts";
+import { still } from "./motion.ts";
 
 export function Confirm(
 	{
@@ -78,7 +79,11 @@ export function Confirm(
 	// this in, and by the time an effect runs the focus it held is gone.
 	const [home] = useState(() => focusHomeOf(document.activeElement));
 	useEffect(() => {
-		if (focusOnMount) keepButton.current?.focus();
+		if (!focusOnMount) return;
+		// The page goes to a question that opens past its edge, and is not put
+		// there.
+		keepButton.current?.focus({ preventScroll: true });
+		question.current?.scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" });
 	}, [focusOnMount]);
 	// However the question ends, the focus it held does not end with it. Read
 	// as the question leaves, while it is still on the page: focus a reader took
