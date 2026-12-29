@@ -23,13 +23,13 @@ export function useListBar(): RefObject<HTMLDivElement | null> {
 		});
 		sized.observe(bar);
 		// Its sheet sticks it a pixel past the edge, so it is cut only while stuck.
-		// A jump can take it from below the fold to stuck, so any part of it counts.
+		// A jump can take it from below the fold, or cut by the foot, to stuck.
 		const cut = new IntersectionObserver(
 			(seen) => {
 				const { boundingClientRect, intersectionRect } = seen[seen.length - 1];
 				bar.toggleAttribute("data-stuck", boundingClientRect.top < intersectionRect.top);
 			},
-			{ root: bar.closest(".ops-main"), threshold: [0, 1] },
+			{ root: bar.closest(".ops-main"), threshold: [0, 0.95, 1] },
 		);
 		cut.observe(bar);
 		return () => {

@@ -85,10 +85,14 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 			asked,
 			() =>
 				enterNamedRoom(session, id, name, policy, opening, {
-					peered: (row) =>
-						row.kind === "room" &&
-						roomPublication(projection.get().dirs.get(dirId(row.directory)), row.publication)?.kind ===
-							"foreign",
+					peered: (row) => {
+						if (row.kind !== "room" || row.publication == null) return false;
+						const listed = roomPublication(
+							projection.get().dirs.get(dirId(row.directory)),
+							row.publication,
+						);
+						return listed == null || listed.kind === "foreign";
+					},
 					already: (held) => sayAlreadyIn(projection, held),
 				}).catch(givenUp(id, name, policy, opening)),
 		);

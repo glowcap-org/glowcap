@@ -44,6 +44,7 @@ export function fixture(
 		// The one held directory is reached through its own route and no other.
 		directoryRouteHeld: (directory: string, through: string) =>
 			Promise.resolve(directory === id && through === route),
+		standingInListed: () => Promise.resolve(undefined),
 		directoryReader: (directory: string) => {
 			calls.push(["directoryReader", directory]);
 			return Promise.resolve({

@@ -63,8 +63,14 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		if snapshot.intent.conversations.as_slice().iter().any(|row|matches!(row,workspace::Conversation::Room(room) if room.directory==directory.id && room.name==listing.name && !same_listing(room))) {
 			return Err(Error::Input("a same-name room is already held through another entrance; the selected publication cannot be confirmed".into()));
 		}
-		// A room another directory holds may be one this session is already in.
-		if listing.kind == rooms_application::directory::PublicationKind::Foreign
+		// A room listed from another directory, on either side, may be one this
+		// session is already in.
+		let elsewhere = |row: &workspace::Conversation| {
+			matches!(row, workspace::Conversation::Room(room)
+				if room.seat.is_some() && room.publication.is_some() && room.directory != directory.id)
+		};
+		if (listing.kind == rooms_application::directory::PublicationKind::Foreign
+			|| snapshot.intent.conversations.as_slice().iter().any(elsewhere))
 			&& let Some(publication) = listing.id.text().as_str()
 			&& let Some(standing) = self
 				.settled(

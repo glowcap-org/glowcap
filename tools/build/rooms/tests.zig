@@ -38,6 +38,7 @@ const command: []const []const u8 = &.{
 const batches: []const []const []const u8 = &.{
     &.{
         "apps/rooms/test/peering_client_test.ts",
+        "apps/rooms/test/peering_pane_test.ts",
     },
     // Every pair of share gestures at every call is a batch of its own.
     &.{

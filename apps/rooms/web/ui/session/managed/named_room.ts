@@ -110,7 +110,7 @@ export async function listedRoom(
  * caller never takes it for a join that landed.
  *
  * A directory can list a room another one holds. `peered` says whether a held
- * conversation came in that way, and `already` hears of the conversation that
+ * conversation may have come in that way, and `already` hears of the conversation that
  * is in the listed room under another name, which opens in place of a second. */
 export async function enterNamedRoom(
 	session: ManagedRoomsSession,

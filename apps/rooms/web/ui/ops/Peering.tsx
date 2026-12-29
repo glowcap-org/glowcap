@@ -18,6 +18,7 @@ import {
 	opsPeeringRoomLabel,
 	peeringAsHint,
 	peeringAsPlaceholder,
+	peeringFailed,
 	peeringFrom,
 	peeringLead,
 	peeringListedAs,
@@ -213,7 +214,8 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 		() => session.revokePeeredPublication(row.id),
 		(why) => revokeRefused(row.name, why),
 	);
-	const revoking = revoke.busy || row.phase === "revoking";
+	// Nobody came in through a listing that failed, so its Revoke asks nothing.
+	const failed = row.phase === "failed";
 	return (
 		<li className="entry" data-phase={row.phase}>
 			<div className="entry-head">
@@ -233,17 +235,18 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 									id={`peeringRevokeAsk-${row.id}`}
 									type="button"
 									variant="quiet"
-									busy={revoking}
+									busy={revoke.busy}
 									aria-label={peeringRevokeLabel(row.name)}
-									onClick={() => ask(true)}
+									onClick={() => failed ? void revoke.run() : ask(true)}
 								>
-									{peeringRevokeAsk}
+									{failed ? peeringRevoke : peeringRevokeAsk}
 								</Button>
 							)}
 						</div>
 					)}
 			</div>
 			<p className="entry-meta">{peeringFrom(row.source)}</p>
+			{failed && <Said kind="failure">{peeringFailed}</Said>}
 			{asking && row.phase !== "publishing" && (
 				<Confirm
 					label={peeringRevokeLabel(row.name)}
@@ -252,7 +255,6 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 					commit={peeringRevoke}
 					commitId={`peeringRevoke-${row.id}`}
 					{...question}
-					busy={revoking}
 				/>
 			)}
 			{revoke.why !== "" && <Said id={`peeringRowWhy-${row.id}`} kind="failure">{revoke.why}</Said>}

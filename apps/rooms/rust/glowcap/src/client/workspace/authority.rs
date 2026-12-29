@@ -141,15 +141,18 @@ impl<D: Deadline + Clone> Workspace<D> {
 		if seated.is_empty() {
 			return Ok(None);
 		}
-		// tolerant: a listed room that does not say which one it is, as a
-		// bridged channel does not, is entered as its own conversation.
-		let Ok(identity) = self
+		let identity = match self
 			.directory_reader(directory)
 			.await?
 			.publication_identity(publication)
 			.await
-		else {
-			return Ok(None);
+		{
+			Ok(identity) => identity,
+			// No answer came, so entering could end a seat held in that room.
+			Err(error) if error.connection_failed() || matches!(error, Error::RequestTimedOut(_)) => return Err(error),
+			// tolerant: a listed room that does not say which one it is, as a
+			// bridged channel does not, is entered as its own conversation.
+			Err(_) => return Ok(None),
 		};
 		let standing = self.standing_in(seated, &identity).await;
 		Ok(standing.map(|index| intent.conversations.as_slice()[index].id().clone()))

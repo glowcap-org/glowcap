@@ -22,6 +22,7 @@ export const peeringNothingToPublish =
 	"Nothing to publish yet. Hold a room link on another connected directory, and it will be offered here.";
 export const peeringAsHint =
 	"Anyone on this directory can enter it under that name. The room itself stays where it lives. The listing lasts until you revoke it or this directory connection ends.";
+export const peeringFailed = "This room isn’t listed here. Revoke it to use the name again.";
 export const peeringRevokeAsk = "Revoke…";
 export const peeringRevoke = "Revoke";
 export const peeringRevokeLabel = (name: string) => `Revoke ${name}`;
