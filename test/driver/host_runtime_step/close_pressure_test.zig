@@ -445,6 +445,9 @@ test "a wire whose write fails reads its partner's abort before it closes" {
     while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
     try std.testing.expect(wire.closed);
     try std.testing.expect(rig.session.served.abortReason() != null);
+    // The partner said why it ended, so the write it never read is no
+    // failure of this close.
+    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
 }
 
 test "a wire whose write fails closes at its partner's stream end" {

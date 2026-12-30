@@ -503,9 +503,12 @@ that a runtime never reports memory work due that its next step cannot run.
 
 A write can be lost because the partner closed first, while the abort the
 partner sent is still waiting to be read. Bend proves that an abort behind
-any number of lost writes ends the session, and that a wire which lost a
-write reports it whether it closes at its stream end, at its close time or
-at a failed read. Zig drives one wire down each of the four paths.
+any number of lost writes is what the close reports, and that a wire which
+lost a write and read no abort reports the write whether it closes at its
+stream end, at its close time or at a failed read. A wire that waits for
+memory at its partner's stream end closes clean once there is room and timed
+out at its close time. No wire whose close time runs is open past it. Zig
+drives one wire down each path.
 [Lost write laws](driver/lost_write_laws/LAWS.bend)
 
 ### Driver dial plans

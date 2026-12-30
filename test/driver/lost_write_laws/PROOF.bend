@@ -1,11 +1,6 @@
 import Base
 import ./LAWS.bend as L
 
-def L.a_told_session_stays_told(events):
-  match events:
-    case Nil{}: {==}
-    case _ <> rest: L.a_told_session_stays_told(rest)
-
 def L.an_ended_wire_keeps_its_cause(cause, events):
   match events:
     case Nil{}: {==}
@@ -14,16 +9,16 @@ def L.an_ended_wire_keeps_its_cause(cause, events):
 law reading_reads_the_abort:
   for +count: Nat
   for +rest: List<&2, L.WireEvent>
-  {L.run(L.lost(count, L.PartnerAbort{} <> rest), L.Reading{}) == L.Told{} : L.Wire}
+  {L.run(L.lost(count, L.PartnerAbort{} <> rest), L.Reading{}) == L.Ended{L.PartnerSaid{}} : L.Wire}
 
 def reading_reads_the_abort(count, rest):
   match count:
-    case 0n: L.a_told_session_stays_told(rest)
+    case 0n: L.an_ended_wire_keeps_its_cause(L.PartnerSaid{}, rest)
     case 1n+more: reading_reads_the_abort(more, rest)
 
-def L.an_abort_behind_any_lost_writes_ends_the_session(count, rest):
+def L.an_abort_behind_any_lost_writes_is_what_the_close_reports(count, rest):
   match count:
-    case 0n: L.a_told_session_stays_told(rest)
+    case 0n: L.an_ended_wire_keeps_its_cause(L.PartnerSaid{}, rest)
     case 1n+more: reading_reads_the_abort(more, rest)
 
 law reading_reports_the_lost_write:
@@ -41,3 +36,35 @@ def reading_reports_the_lost_write(count, how, rest):
 
 def L.a_wire_that_lost_a_write_reports_it_however_it_closes(count, how, rest):
   reading_reports_the_lost_write(count, how, rest)
+
+def L.a_wire_that_waits_for_room_closes_clean_once_there_is_room(rest):
+  L.an_ended_wire_keeps_its_cause(L.Clean{}, rest)
+
+def L.a_wire_that_waits_for_room_closes_at_its_close_time(rest):
+  L.an_ended_wire_keeps_its_cause(L.TimedOut{}, rest)
+
+def L.a_close_time_that_runs_keeps_running(wire, event):
+  match wire event:
+    case L.Open{} _: {==}
+    case L.Reading{} L.WriteLost{}: {==}
+    case L.Reading{} L.PartnerAbort{}: {==}
+    case L.Reading{} L.StreamEnd{}: {==}
+    case L.Reading{} L.StreamEndOwed{}: {==}
+    case L.Reading{} L.RoomFound{}: {==}
+    case L.Reading{} L.CloseTimeUp{}: {==}
+    case L.Reading{} L.ReadFailed{}: {==}
+    case L.Waiting{} L.WriteLost{}: {==}
+    case L.Waiting{} L.PartnerAbort{}: {==}
+    case L.Waiting{} L.StreamEnd{}: {==}
+    case L.Waiting{} L.StreamEndOwed{}: {==}
+    case L.Waiting{} L.RoomFound{}: {==}
+    case L.Waiting{} L.CloseTimeUp{}: {==}
+    case L.Waiting{} L.ReadFailed{}: {==}
+    case L.Ended{cause} _: {==}
+
+def L.a_wire_whose_close_time_is_up_has_ended(wire):
+  match wire:
+    case L.Open{}: {==}
+    case L.Reading{}: {==}
+    case L.Waiting{}: {==}
+    case L.Ended{cause}: {==}

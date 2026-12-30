@@ -232,7 +232,7 @@ pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 /// transport holds is more exact than `cause` and takes its place.
 pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
     if (wire.closed) return;
-    const lost: ?anyerror = if (wire.link.write_failed) error.ConnectionLost else cause;
+    const lost: ?anyerror = if (lostWrite(wire)) error.ConnectionLost else cause;
     const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (lost) |err| .fromError(err) else null;
     closeWireAs(self, wire, closeVerdict(wire, if (failure == null) .ended else .write_failed), failure);
 }
@@ -246,7 +246,7 @@ pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
 pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed) return;
     // A wire that lost a write closes for that, whatever its read met since.
-    const verdict = closeVerdict(wire, if (wire.link.write_failed) .write_failed else .read_failed);
+    const verdict = closeVerdict(wire, if (lostWrite(wire)) .write_failed else .read_failed);
     if (verdict.end == .clean) return endWire(self, wire, @errorName(err));
     closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(lostWriteOr(wire, err)));
 }
@@ -254,16 +254,24 @@ pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) vo
 /// The cause a close reports when its transport kept no report: the write
 /// the wire lost, which came first, or else `err`.
 fn lostWriteOr(wire: *const Wire, err: anyerror) anyerror {
-    return if (wire.link.write_failed) error.ConnectionLost else err;
+    return if (lostWrite(wire)) error.ConnectionLost else err;
+}
+
+/// Whether a write the wire lost is what its close reports. A partner whose
+/// abort was read said why the session ended, and the write it never read
+/// is no failure then.
+fn lostWrite(wire: *const Wire) bool {
+    return wire.link.write_failed and wire.session.served.partnerAbort() == null;
 }
 
 /// End `wire`'s writes because one failed with `err`. A partner that ends a
 /// session says why before it closes, and those bytes arrive ahead of the
 /// failure. So a write the transport lost leaves the wire open to read to the
 /// end of its partner's stream, within the time a close has
-/// (`armEndOfStreamDeadline`). The read that reaches the end, fails, or feeds
-/// the partner's abort closes the wire, and that close reports the lost
-/// write (`closeWire`). Any other failed write closes the wire now.
+/// (`armEndOfStreamDeadline`). The read that reaches the end or fails closes
+/// the wire, and that close reports the lost write (`closeWire`). A read
+/// that feeds the partner's abort closes it with what the partner said. Any
+/// other failed write closes the wire now.
 pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed or wire.link.write_failed) return;
     if (err != error.ConnectionLost) return closeWire(self, wire, err);
