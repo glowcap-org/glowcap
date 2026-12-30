@@ -54,8 +54,13 @@ session's stream is still read, because it gives memory back.
 | A new session is refused | The open fails for memory and may be tried again. | Try again later. |
 | A session is ended | It closes with an `OutOfMemory` abort, and the others carry on. A partner whose own write fails first still reads the abort. | Reconnect. |
 
-A session is ended only when input has waited as long as the Host's memory
-patience, and the one ended is the one holding the most memory. A call also
+A session is ended when input has waited as long as the Host's memory
+patience, and the one ended is the one holding the most memory. The Host
+ends one session at a time and measures a new wait before it ends another.
+A session is also ended at once when memory runs out for a call the Host
+has already taken from it, because that call cannot be read again.
+
+A call also
 waits when the rows it needs do not fit, as when a session's table of unread
 answers has to double, and the Host opens no new session until they do. Two
 settings change the tradeoff:
@@ -135,7 +140,8 @@ next allocation of any size. The heap keeps the pools its recent peak used,
 so use that rises and falls within them takes nothing from the operating
 system, and it gives them back as later frees go by and when a session ends.
 A block larger than a pool comes from the operating system and goes back to
-it when freed.
+it when freed. A WebAssembly program's memory never shrinks, so there a
+freed block of that size is kept for the next one of its size.
 
 Over this heap the Host counts what each block
 costs in it, and the heap holds no more than the limit. So the limit bounds what the process pays

@@ -281,3 +281,26 @@ test "limits that change while a store is held past its hard limit give it no mo
         try account.admit(.shrinks, account.limiter.marks.remove_limit - 1);
     }
 }
+
+// A store resized to the least its engine takes holds every byte but the
+// ones held back, with limits that are its own. The engine gives the bytes a
+// batch freed to the batch after the next, as in the test under a wall.
+test "a store at its least size always has room for the next delete" {
+    const held_back = 32;
+    const share = held_back / size.Account.held_back_share;
+    const least: size.Limits = .underReserving(920, held_back);
+    try std.testing.expectEqual(@as(u64, held_back), least.held_back);
+    var account = try size.Account.init(least);
+    account.observe(least.limit);
+    var freed_before: u64 = 0;
+    for (0..64) |_| {
+        const held = account.used();
+        // One batch has a share of the bytes held back and no more.
+        const most = @min(share, least.limit + held_back - held);
+        try std.testing.expectEqual(@as(u64, share), most);
+        try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, held + most + 1));
+        try account.admit(.shrinks, held + most);
+        account.observe(account.used() - freed_before);
+        freed_before = most;
+    }
+}

@@ -80,3 +80,41 @@ def a_number_is_below_itself_and_more(n, more):
 
 def L.a_halved_step_is_smaller(rest, odd):
   a_number_is_below_itself_and_more(rest, Nat.add(rest, L.bit(odd)))
+
+def L.a_cycle_that_freed_nothing_is_not_followed_at_the_next_event(fruitless): {==}
+
+def L.a_cycle_that_freed_a_record_is_followed_at_the_next_event(reclaimed, fruitless, most, since):
+  match since:
+    case 0n: {==}
+    case 1n+s: {==}
+
+law at_most_itself:
+  for +n: Nat
+  {Nat.is_le(n, n) == True{} : Bool}
+
+def at_most_itself(n):
+  match n:
+    case 0n: {==}
+    case 1n+m: at_most_itself(m)
+
+def L.every_wait_between_cycles_ends(fruitless): at_most_itself(L.patience(fruitless))
+
+def L.a_refused_write_waits_for_one_event(since):
+  match since:
+    case 0n: {==}
+    case 1n+s: {==}
+
+law the_lesser_is_at_most_the_first:
+  for +a: Nat
+  for +b: Nat
+  {Nat.is_le(Nat.min(a, b), a) == True{} : Bool}
+
+def the_lesser_is_at_most_the_first(a, b):
+  match a b:
+    case 0n _: {==}
+    case 1n+x 0n: {==}
+    case 1n+x 1n+y: the_lesser_is_at_most_the_first(x, y)
+
+def L.the_count_of_cycles_is_held_to_its_most(fruitless, most): the_lesser_is_at_most_the_first(most, 1n+fruitless)
+
+def L.the_wait_doubles(): {==}

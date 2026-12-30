@@ -216,14 +216,15 @@ pub const Sqlite = struct {
         return self.statistics();
     }
 
-    /// The least capacity `resize` takes now: the file's size, and no less
-    /// than the smallest a store opens with. Compacting lowers it.
+    /// The least capacity `resize` takes now: the file's size and the pages
+    /// a delete or a collection needs to run, and no less than the smallest
+    /// a store opens with. Compacting lowers it.
     pub fn leastCapacity(self: *Sqlite) !usize {
         return leastFor(try self.inspect());
     }
 
     fn leastFor(current: Statistics) usize {
-        return @max(current.file_bytes, core.backend.min_capacity_bytes);
+        return @max(current.file_bytes +| reserve_pages * page_bytes, core.backend.min_capacity_bytes);
     }
 
     /// Set the capacity between engine operations, larger or smaller, to
@@ -565,9 +566,9 @@ const row_inline_most = (page_bytes - 12) * 64 / 255 - 23;
 /// type for each of the two columns, nine bytes each at most.
 const row_header_most = 3 * 9;
 
-/// The most a change of `bytes` adds to the log: a frame for each of the
-/// two pages of the tree it rewrites, and for each page a row too large for
-/// the tree continues on. Such a page gives four bytes to the link to the
+/// What a change of `bytes` adds to the log when no page of the tree
+/// splits: a frame for each of the two pages of the tree it rewrites, and
+/// for each page a row too large for the tree continues on. Such a page gives four bytes to the link to the
 /// next, and a frame is a page behind a header of twenty four.
 pub fn writeCost(bytes: usize) usize {
     const row = bytes +| row_header_most;

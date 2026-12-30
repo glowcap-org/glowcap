@@ -510,6 +510,7 @@ pub const Store = struct {
             .near_full = self.near_full,
             .could_orphan = self.could_orphan,
             .running = phase != .idle,
+            .reclaimed = self.metadata.collection.reclaimed_objects,
             .traces = phase == .idle or phase == .clearing or self.restart_collection,
         };
     }

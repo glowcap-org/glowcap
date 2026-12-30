@@ -30,6 +30,9 @@ pub const Limits = struct {
     /// Nothing passes this. The room between `removal` and this is a
     /// collection's own, for a store whose other room is used.
     limit: u64,
+    /// Bytes the store's medium holds back past `limit` for the pages a
+    /// delete needs. One batch has `Account.held_back_share` of them.
+    held_back: u64 = 0,
 
     /// The limits for a store of `max_bytes`. An eighth is kept for one
     /// batch's growth, a sixteenth for removals and a sixteenth for
@@ -48,7 +51,10 @@ pub const Limits = struct {
     /// from every limit, as pages a delete needs to run. A small store holds
     /// back a quarter.
     pub fn underReserving(max_bytes: u64, reserve_bytes: u64) Limits {
-        return .under(max_bytes - @min(reserve_bytes, max_bytes / 4));
+        const held_back = @min(reserve_bytes, max_bytes / 4);
+        var limits: Limits = .under(max_bytes - held_back);
+        limits.held_back = held_back;
+        return limits;
     }
 
     fn marks(self: Limits) error{InvalidLimits}!pressure.Marks {
@@ -247,7 +253,7 @@ pub const Account = struct {
             // holds, so a full store answers the same on every engine.
             .adds => self.limiter.admit(.new, growth),
             .removes => self.limiter.admitUnder(.remove, growth, declared_ceiling),
-            .shrinks => self.limiter.admit(.remove, growth),
+            .shrinks => self.limiter.admitUnder(.remove, growth, self.shrinkCeiling(counted)),
             .collects => self.admitCollection(growth),
         };
         if (answer != .yes) return error.StorageCapacity;
@@ -257,6 +263,17 @@ pub const Account = struct {
         // A writer's batch frees bytes the store kept, and only what is
         // left over was a collection's.
         if (kind == .collects) self.giveBack(freed) else self.giveBackKept(freed);
+    }
+
+    /// The most a store that holds `counted` bytes keeps after a batch that
+    /// shrinks it. The room a store past its hard limit is given can reach
+    /// into the bytes its medium holds back, and one batch has a share of
+    /// those, as under a wall.
+    fn shrinkCeiling(self: *const Account, counted: u64) u64 {
+        const held_back = self.limits.held_back;
+        if (held_back == 0 or self.wall != null) return self.limiter.marks.remove_limit;
+        const limit = self.limits.limit;
+        return @min(limit +| held_back, @max(counted, limit) +| held_back / held_back_share);
     }
 
     /// A collection step takes the room free below the soft limit first,

@@ -7,7 +7,10 @@
 //! soft limit, so room comes back before a write is refused. Refusals and a
 //! near full store start no cycle while nothing since the last trace began
 //! could have left a record unreachable, so a store full of records in use
-//! traces once and then waits for one to be let go.
+//! traces once and then waits for one to be let go. A near full store whose
+//! cycle freed nothing waits for twice as many such events before the next,
+//! so a full store that still takes writes does not trace for each. A cycle
+//! that frees a record, or a write refused for room, ends that wait.
 //!
 //! A step refused for room is tried again at once at half the size. The
 //! smallest step waits for a commit, and a step that failed for another cause
@@ -29,6 +32,10 @@ pub const Schedule = struct {
     finished: struct { record_bytes: u64, refused_for_room: u64 },
     /// `Facts.could_orphan` when the last trace began.
     traced: ?u64 = null,
+    /// How many cycles in a row finished and freed nothing, up to
+    /// `most_fruitless`. A near full store starts its next cycle after two
+    /// to this power events that could have left a record unreachable.
+    fruitless: u6 = 0,
     /// What the last failed step waits for before it is tried again.
     waits: enum { nothing, commit, write } = .nothing,
     /// The facts the last failed step left.
@@ -65,12 +72,18 @@ pub const Schedule = struct {
         could_orphan: u64,
         /// A cycle is under way.
         running: bool,
+        /// Records the cycle under way, or the last one, has freed.
+        reclaimed: u64 = 0,
         /// The next step starts a trace: no cycle is under way, or the step
         /// erases the marks of one that starts over.
         traces: bool,
     };
 
     pub const Cause = enum { room, other };
+
+    /// The longest a near full store waits between cycles is two to this
+    /// power events.
+    pub const most_fruitless = 10;
 
     pub fn init(baseline_bytes: u64, growth_bytes: u64, work_limit: usize, now: Facts) error{InvalidLimits}!Schedule {
         if (baseline_bytes > now.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
@@ -89,8 +102,12 @@ pub const Schedule = struct {
             .commit => if (!committed) return false,
             .write => if (!committed and now.refused_for_room == self.failed.refused_for_room) return false,
         }
+        // Events since the last trace began that could have left a record
+        // unreachable.
+        const since = if (self.traced) |traced| now.could_orphan -% traced else ~@as(u64, 0);
         return now.running or
-            ((now.near_full or now.refused_for_room != self.finished.refused_for_room) and self.traced != now.could_orphan) or
+            (now.refused_for_room != self.finished.refused_for_room and since != 0) or
+            (now.near_full and since >> self.fruitless != 0) or
             now.record_bytes -| self.finished.record_bytes >= self.growth;
     }
 
@@ -109,6 +126,7 @@ pub const Schedule = struct {
     /// The step that began committed and left `now`.
     pub fn finishedStep(self: *Schedule, now: Facts) void {
         if (now.running) return;
+        self.fruitless = if (now.reclaimed != 0) 0 else @min(most_fruitless, self.fruitless + 1);
         self.finished = .{ .record_bytes = now.record_bytes, .refused_for_room = now.refused_for_room };
         self.step = self.work;
     }

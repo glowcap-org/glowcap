@@ -133,3 +133,35 @@ test "a store near full traces once until a record could be unreachable" {
     now.could_orphan += 1;
     try std.testing.expect(plan.due(now));
 }
+
+test "a near full store whose cycles free nothing waits twice as long for each" {
+    var now: Schedule.Facts = .{ .revision = 1, .record_bytes = 8, .refused_for_room = 0, .near_full = true, .could_orphan = 0, .running = false, .traces = true };
+    var plan = Schedule.forRoom(work, now);
+    var wait: u64 = 1;
+    for (0..Schedule.most_fruitless + 2) |_| {
+        try std.testing.expect(plan.due(now));
+        plan.began(now, plan.nextStep(now));
+        now.revision += 1;
+        plan.finishedStep(now);
+        wait = @min(wait * 2, 1 << Schedule.most_fruitless);
+        // Every commit adds a record and none is let go.
+        now.could_orphan += wait - 1;
+        try std.testing.expect(!plan.due(now));
+        now.could_orphan += 1;
+    }
+    // A write refused for room does not wait.
+    try std.testing.expect(plan.due(now));
+    plan.began(now, plan.nextStep(now));
+    plan.finishedStep(now);
+    now.could_orphan += 1;
+    try std.testing.expect(!plan.due(now));
+    now.refused_for_room += 1;
+    try std.testing.expect(plan.due(now));
+    // A cycle that frees a record is followed at the next event.
+    plan.began(now, plan.nextStep(now));
+    now.reclaimed = 1;
+    plan.finishedStep(now);
+    try std.testing.expect(!plan.due(now));
+    now.could_orphan += 1;
+    try std.testing.expect(plan.due(now));
+}
