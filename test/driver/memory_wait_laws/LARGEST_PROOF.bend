@@ -93,3 +93,10 @@ def L.half_the_largest_or_less_never_wins(old, other, extra, need):
     Equal.trans(Bool, Bool.and(enough, Nat.is_lt(gap, old)), Bool.and(enough, False{}), False{},
       Equal.cong(Bool, Bool, b => Bool.and(enough, b), Nat.is_lt(gap, old), False{},
         gap_at_least_the_prefix(old, other, extra)), never_both(enough)))
+
+def L.checking_the_floor_in_parts_preserves_admission(first, rest, floor):
+  match first floor:
+    case 0n 0n: {==}
+    case 0n 1n+_: {==}
+    case 1n+_ 0n: {==}
+    case 1n+i 1n+n: L.checking_the_floor_in_parts_preserves_admission(i, rest, n)

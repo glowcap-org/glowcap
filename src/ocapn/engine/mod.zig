@@ -346,6 +346,7 @@ pub const Peer = struct {
     pub const ensureOutboundCapacity = peer_outbound.ensureOutboundCapacity;
     pub const queuedOutboundBytes = peer_outbound.queuedOutboundBytes;
     pub const heldBytes = @import("peer/held_bytes.zig").heldBytes;
+    pub const holdsAtMost = @import("peer/held_bytes.zig").holdsAtMost;
     pub const outboundSaturated = peer_outbound.outboundSaturated;
     pub const latchOutboundRelief = peer_outbound.latchOutboundRelief;
     pub const encodedOutboundBytes = peer_outbound.encodedOutboundBytes;

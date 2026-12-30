@@ -102,6 +102,19 @@ test "a session under its floor is served at the soft limit while the one that f
         try std.testing.expectError(error.OutOfMemory, rig.call());
         try std.testing.expect(rig.flooded.sessionOpen());
 
+        // This unsealed, frame-fed session holds only its partner's share.
+        // The cheap refusal and the full count must agree to the byte.
+        const held: u32 = @intCast(Host.sessionHeldBytes(rig.flooded));
+        _ = try rig.client.send(rig.flooder, rig.widget, .{ .verb = "poke" });
+        while (try rig.client.nextAction()) |_| {}
+        var frame = (try rig.flooder.takeOutbound()).?;
+        defer frame.deinit();
+        try rig.server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try rig.server.setMemorySessionFloor(held - 1);
+        try std.testing.expectError(error.OutOfMemory, rig.server.feed(rig.flooded, frame.view()));
+        try rig.server.setMemorySessionFloor(held);
+        try rig.server.feed(rig.flooded, frame.view());
+
         try rig.server.setMemoryLimits(fixture.roomy);
         try rig.server.releaseSession(rig.quiet);
     }

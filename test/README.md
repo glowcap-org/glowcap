@@ -501,6 +501,9 @@ always has a time to be offered again.
 The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
 check both maxima, the original output left after any sequence of drains and refills,
 and why a session holding half the largest share or less cannot displace it.
+The same book proves that checking the floor in parts admits exactly the
+sessions that fit when counted in full.
+
 Zig checks the choice with competing live sessions, a refused write buffer and a
 closing session whose memory has yet to come back. It holds every step of the Host's
 wait to the laws, drives a sealed frame through a refused buffer, and checks

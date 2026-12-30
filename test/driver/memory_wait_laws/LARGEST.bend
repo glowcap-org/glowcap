@@ -97,3 +97,11 @@ law half_the_largest_or_less_never_wins:
   for +extra: Nat
   for +need: Nat
   {beats(Nat.add(old, other), Nat.add(Nat.add(old, other), extra), old, need) == False{} : Bool}
+
+# Apply once to the Port and Peer, then to the Peer's tables and rows.
+# The first comparison guards the subtraction in the Host and Peer.
+law checking_the_floor_in_parts_preserves_admission:
+  for +first: Nat
+  for +rest: Nat
+  for +floor: Nat
+  {Bool.and(Nat.is_le(first, floor), Nat.is_le(rest, Nat.sub(floor, first))) == Nat.is_le(Nat.add(first, rest), floor) : Bool}

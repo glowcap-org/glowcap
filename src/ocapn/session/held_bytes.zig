@@ -1,9 +1,8 @@
 //! How many heap bytes one session's tables hold.
 //!
-//! Nothing keeps this total. It is summed when a caller asks, by reading
-//! each table's capacity and the byte counters the limits already keep, and
-//! by one pass over the answer rows a partner made carry work. A Host asks
-//! under memory pressure for session admission and selection.
+//! Table capacities and existing byte counters give a lower bound in
+//! constant time. For the exact total add the arenas and row allocations.
+//! No mutation has to keep a second count up to date.
 //!
 //! The total counts what this session alone owns and can reach from its
 //! tables, with each table at its capacity. A payload only a queued carrier
@@ -28,8 +27,8 @@ fn payloadBytes(payload: *const answers.AnswerPayload) usize {
         listBytes(payload.listeners.entries) + listBytes(payload.projections);
 }
 
-pub fn heldBytes(self: *const Session) usize {
-    var total: usize = self.key_arena.queryCapacity() + self.recv_scratch.queryCapacity();
+pub fn tableBytes(self: *const Session) usize {
+    var total: usize = 0;
     // The counters the limits hold: retained answers and their release
     // batches, queued calls and projection names, and lifted Host data.
     total += self.retained_sent_answer_bytes + self.queued_call_bytes + self.inbound_answers.host_data_bytes;
@@ -39,16 +38,23 @@ pub fn heldBytes(self: *const Session) usize {
     if (self.imports.identities) |identities|
         total += mapBytes(identities.*);
     total += mapBytes(self.imported_promises);
+    total += mapBytes(self.inbound_answers.rows);
+    if (self.detached_inbound_answers) |store| total += mapBytes(store.rows);
+    total += listBytes(self.sturdyref_cache);
+    total += mapBytes(self.pending_enlivens);
+    return total;
+}
+
+pub fn rowBytes(self: *const Session) usize {
+    var total = self.key_arena.queryCapacity() + self.recv_scratch.queryCapacity();
     var promises = self.imported_promises.iterator();
     while (promises.next()) |entry| total += listBytes(entry.value_ptr.settling_followers);
 
-    total += mapBytes(self.inbound_answers.rows);
     var inbound = self.inbound_answers.rows.valueIterator();
     while (inbound.next()) |cell| if (cell.payload) |payload| {
         total += payloadBytes(payload);
     };
     if (self.detached_inbound_answers) |store| {
-        total += mapBytes(store.rows);
         var detached = store.rows.valueIterator();
         while (detached.next()) |row| total += payloadBytes(row.payload);
     }
@@ -57,7 +63,5 @@ pub fn heldBytes(self: *const Session) usize {
         total += payloadBytes(payload);
     };
 
-    total += listBytes(self.sturdyref_cache);
-    total += mapBytes(self.pending_enlivens);
     return total;
 }

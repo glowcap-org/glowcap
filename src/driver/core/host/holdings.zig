@@ -5,12 +5,9 @@
 const std = @import("std");
 const HostSession = @import("../host.zig").HostSession;
 
-/// What `session` keeps for its partner: its Port's and Peer's tables and
-/// queues, and a frame its transport has not finished writing.
-fn sessionKeptBytes(session: *const HostSession, include_peer: bool) usize {
-    const port = &session.served.port;
-    const peer_bytes = if (include_peer) port.peer.heldBytes() else 0;
-    return port.heldBytes() + peer_bytes + session.transport_held_bytes;
+/// The partner's share outside the Peer, including an unfinished write.
+fn portAndTransport(session: *const HostSession) usize {
+    return session.served.port.heldBytes() + session.transport_held_bytes;
 }
 
 /// The heap bytes `session` holds, summed now: what it keeps for its
@@ -19,7 +16,8 @@ fn sessionKeptBytes(session: *const HostSession, include_peer: bool) usize {
 /// pinned Peer survive session release, so they cannot buy room here.
 pub fn sessionHeldBytes(session: *const HostSession) usize {
     const sealed_bytes = if (session.sealed) |channel| channel.heldBytes() else 0;
-    return sessionKeptBytes(session, session.flow.owns_peer) + session.feed_tail.buf.len + session.transport_input_bytes + sealed_bytes;
+    const peer = if (session.flow.owns_peer) session.served.port.peer.heldBytes() else 0;
+    return portAndTransport(session) + peer + session.feed_tail.buf.len + session.transport_input_bytes + sealed_bytes;
 }
 
 /// Whether `session` keeps no more than its floor, so its new calls are
@@ -30,7 +28,9 @@ pub fn sessionHeldBytes(session: *const HostSession) usize {
 pub fn underFloor(session: *const HostSession) bool {
     const floor = session.host.opts.memory_session_floor_bytes;
     // Pinned Peers face the same admission limits as every other Peer.
-    return floor != 0 and sessionKeptBytes(session, true) <= floor;
+    if (floor == 0) return false;
+    const kept = portAndTransport(session);
+    return kept <= floor and session.served.port.peer.holdsAtMost(floor - kept);
 }
 
 /// Only output the Host can release and could put on the wire is evidence.
