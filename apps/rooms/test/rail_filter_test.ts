@@ -55,7 +55,7 @@ function line(id: string): DmConv {
 		key: "dm:" + id,
 		dir: home,
 		peerRegistrationId: registrationId(id === "alice" ? 1 : 2),
-		line: "live",
+		line: { state: "live" },
 	};
 }
 

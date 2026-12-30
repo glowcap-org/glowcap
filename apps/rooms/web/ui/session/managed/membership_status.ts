@@ -14,8 +14,8 @@ import {
 } from "../../admission_feedback.ts";
 import { projectedError, roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { DIRECT_UNCERTAIN, REGISTRATION_UNCERTAIN } from "../../../../lib/failure_data.ts";
+import { refusedName } from "../../refused_name.ts";
 import { failureSaid, refusalText } from "../../../../lib/text/failure.ts";
-import { refusedName } from "./naming.ts";
 
 /** `stands` says no wait clears the failure: the session tries again only once
  * something it names changes, or when it is asked to. */
@@ -101,8 +101,7 @@ export function membershipStatus(
 					if (room.type !== "room") continue;
 					const over = refusedBy == null
 						? failure.target.kind === "room" && room.persistId === failure.target.id
-						: room.dir === refusedBy && room.reconnect === "requested" &&
-							room.membership.state !== "joined";
+						: room.dir === refusedBy && (room.membership.state === "joining" || joinStop(room) != null);
 					if (!over) continue;
 					nextStopped.add(room.key);
 					const said = code == null ? refusalText(error) : failureSaid(code);
@@ -119,7 +118,10 @@ export function membershipStatus(
 				const line = store.convByPersistId(projection, failure.target.id);
 				if (line?.type === "dm") {
 					nextUnopened.add(line.key);
-					if (line.openingUncertain !== true) store.put(projection, { ...line, openingUncertain: true });
+					if (line.line.state !== "uncertain") {
+						const saved = line.line.state === "live" ? "live" : "introducing";
+						store.put(projection, { ...line, line: { state: "uncertain", saved } });
+					}
 				}
 			}
 			const id = dirId(failure.target.id);
@@ -154,8 +156,8 @@ export function membershipStatus(
 		stopped = nextStopped;
 		for (const key of unopened) {
 			const line = store.getConv(projection, key);
-			if (!nextUnopened.has(key) && line?.type === "dm" && line.openingUncertain === true) {
-				store.put(projection, { ...line, openingUncertain: undefined, reconnectAttempt: undefined });
+			if (!nextUnopened.has(key) && line?.type === "dm" && line.line.state === "uncertain") {
+				store.put(projection, { ...line, line: { state: line.line.saved } });
 			}
 		}
 		unopened = nextUnopened;

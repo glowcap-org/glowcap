@@ -194,7 +194,7 @@ export function Composer(
 	// device there is no Shift, so Return inserts a newline and sending is the
 	// button's job.
 	const coarse = useCoarsePointer();
-	const join = useComposerReconnect(conv, nick, canInteract, field);
+	const join = useComposerReconnect(conv, canInteract, field);
 	const direct = useDirectAttempt(conv);
 	const refused = direct.why || join.why;
 

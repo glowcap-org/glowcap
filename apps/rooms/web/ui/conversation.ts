@@ -260,7 +260,7 @@ export type RoomSeat = { readonly key: string };
 
 /** Whether this tab is in a room. `setRoomMembership` moves it. */
 export type RoomMembership =
-	/** Rooms is going into it, now or once its directory answers. */
+	/** Rooms is going into it by itself, now or once its directory answers. */
 	| { readonly state: "joining" }
 	| { readonly state: "joined"; readonly seat?: RoomSeat }
 	| {
@@ -307,7 +307,6 @@ export type Conv =
 		 * only `setRoomPolicy` records. Until then `policy` and `held` are the
 		 * defaults the page started the room with, not the room's word. */
 		policyHeard: boolean;
-		reconnect?: "manual" | "requested";
 		/** The keys the Rust application keeps this session's room entry link,
 		 * room manager, and room moderator under, never the sturdyref itself.
 		 *
@@ -329,15 +328,22 @@ export type Conv =
 		persistId: string;
 		peerRegistrationId: string;
 		line: DmLine;
-		/** The reconnect press for this closing, shared by the banner and composer. */
-		reconnectAttempt?: { readonly busy: boolean; readonly why: string };
-		/** The session's opening of this line ended with an unknown outcome,
-		 * so it waits for the reader's Reconnect (`membershipStatus`). */
-		openingUncertain?: boolean;
 	})
 	| (ConvBase & { type: "directory" });
 
-type DmLine = "introducing" | "live" | "closed";
+/** One reconnect press, shared by the banner and the composer. */
+export type ReconnectAttempt = { readonly busy: boolean; readonly why: string };
+/** Where a direct line stands. */
+export type DmLine =
+	/** Not open yet. The first message asks for the introduction. */
+	| { readonly state: "introducing" }
+	| { readonly state: "live" }
+	/** The line ended, and waits for the reader's Reconnect. */
+	| { readonly state: "closed"; readonly attempt?: ReconnectAttempt }
+	/** The session could not tell whether the line opened, and waits for the
+	 * same press (`membershipStatus`). `saved` is what the workspace says of
+	 * the line meanwhile, which it goes back to once the doubt clears. */
+	| { readonly state: "uncertain"; readonly saved: "introducing" | "live"; readonly attempt?: ReconnectAttempt };
 export type RoomConv = Extract<Conv, { type: "room" }>;
 export type DmConv = Extract<Conv, { type: "dm" }>;
 
@@ -384,10 +390,10 @@ export function conversationCarries(conv: Conv | null, feature: RoomFeature): bo
 	return conv.carries === undefined || conv.carries[feature];
 }
 
-/** Whether direct line `conv` takes nothing until its reader reconnects it: it
- * closed, or its opening has an unknown outcome. */
-export function directNeedsReconnect(conv: DmConv): boolean {
-	return conv.line === "closed" || conv.openingUncertain === true;
+/** A direct line that takes nothing until its reader reconnects it, or null
+ * for one that needs no press. */
+export function endedLine({ line }: DmConv): Extract<DmLine, { state: "uncertain" | "closed" }> | null {
+	return line.state === "uncertain" || line.state === "closed" ? line : null;
 }
 
 /** Whether this conversation takes files: a direct line always does, and a

@@ -12,24 +12,17 @@
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
 import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actionRefusal, SurfaceShown } from "../async_action.ts";
-import {
-	composerJoin,
-	composerJoining,
-	composerJoinRefused,
-	composerLink,
-	composerRestoreAccess,
-	composerRetryJoining,
-} from "../../../lib/text/controls.ts";
+import { composerJoinRefused, composerLink } from "../../../lib/text/controls.ts";
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { useJoinWait } from "../ActionFeedback.tsx";
 import { Button } from "../Button.tsx";
 import { type Conv, roomIssue } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomPlace, useRoomsState } from "../hooks.ts";
+import { useRoomPlace } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { roomJoiningNow, roomJoinStopped, roomReturning } from "../store/rooms.ts";
-import { PHASE_SAID } from "../text.ts";
+import { roomWay } from "../store/rooms.ts";
+import { ROOM_PRESS } from "../text.ts";
 
 /** A join this composer's press asked for, keyed on its room, with why the room
  * was not joined when it was pressed, and whether the join has been seen under
@@ -75,7 +68,6 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * the join they pressed here. One that Rooms is taking back by itself is not. */
 export function useComposerReconnect(
 	conv: Conv | null,
-	nick: string,
 	canInteract: boolean,
 	field: RefObject<HTMLElement | null>,
 ): { press: ReactNode; why: string; wait: ReactNode; waits: boolean } {
@@ -87,11 +79,11 @@ export function useComposerReconnect(
 	const room = conv?.type === "room" ? conv : null;
 	const place = useRoomPlace(conv);
 	const wait = useJoinWait(room?.dir ?? "", room?.id ?? "");
-	const dirs = useRoomsState((state) => state.dirs);
-	const joiningNow = room != null && roomJoiningNow(room, dirs);
+	const way = place == null ? null : roomWay(place);
+	const joiningNow = way === "joining";
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
 	const startedHere = started != null && started.room === room?.key;
-	const joined = room != null && place !== "out";
+	const joined = room != null && way == null;
 	const issue = room == null ? "" : roomIssue(room);
 	const shown = useRef<string | null>(null);
 	const surface = useRef(true);
@@ -125,16 +117,15 @@ export function useComposerReconnect(
 		return { press, why: "", wait: null, waits: true };
 	}
 	if (
-		room == null || joined || !canInteract ||
+		room == null || way == null || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
 	) {
 		return { press: null, why: "", wait: null, waits: false };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
-	const directoryAway = room.membership.state === "joining" && !joiningNow;
-	// A join that stopped is retried as it stands, so a private room entered by
-	// invitation needs no link restored first.
-	const restore = !roomJoinStopped(room) && room.held && room.linkToken == null;
+	const directoryAway = way === "away";
+	// A new link is taken on the room card.
+	const restore = way === "access";
 	const recover = () => {
 		if (recovering.has(room.key)) return;
 		if (restore) {
@@ -166,22 +157,14 @@ export function useComposerReconnect(
 			field={field}
 			onPress={recover}
 		>
-			{directoryAway
-				? PHASE_SAID.disconnected
-				: joiningNow
-				? composerJoining
-				: restore
-				? composerRestoreAccess
-				: nick === ""
-				? composerJoin
-				: composerRetryJoining}
+			{ROOM_PRESS[way]}
 		</JoinPress>
 	);
 	return {
 		press,
 		why: refusal?.room === room.key ? refusal.why : "",
 		wait: restore ? null : wait.said,
-		waits: !directoryAway && (pressedHere || !(joiningNow || roomReturning(room))),
+		waits: !directoryAway && (pressedHere || !joiningNow),
 	};
 }
 

@@ -563,7 +563,7 @@ export function createManagedController(
 			}),
 		recoverDm: (key) => {
 			const row = store.getConv(projection, key);
-			if (row?.type === "dm" && row.openingUncertain === true) {
+			if (row?.type === "dm" && row.line.state === "uncertain") {
 				// An opening whose outcome is unknown is retried as it stands.
 				return session.actions.retryMembership(row.persistId).then(
 					() => "",

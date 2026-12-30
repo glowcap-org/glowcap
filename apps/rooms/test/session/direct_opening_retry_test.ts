@@ -44,7 +44,7 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 	store.openDir(f.page.projection, f.id, f.route);
 	const opened = store.restoreDm(f.page.projection, f.id, "bob", "registration", "dm-bob", true);
 	assert(opened != null, "the direct conversation is shown");
-	store.put(f.page.projection, { ...opened, line: "live" });
+	store.put(f.page.projection, { ...opened, line: { state: "live" } });
 	f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 	f.page.projection.api.getInitialState = f.page.projection.api.getState;
 	const line = () => {
@@ -77,7 +77,7 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 	try {
 		assertEquals(banner(), "", "a live line offers nothing");
 		report(uncertain);
-		assertEquals(line().openingUncertain, true);
+		assertEquals(line().line.state, "uncertain");
 		const shown = banner();
 		assert(shown.includes(failureSaid(DIRECT_UNCERTAIN)), shown);
 		assertEquals(pressState(shown, "dmReconnect"), "offered", shown);
@@ -93,8 +93,7 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 		assertEquals(retried, ["dm-bob"]);
 		// The retry under way leaves the report, and the line with it.
 		report({ failures: [] });
-		assertEquals(line().openingUncertain, undefined);
-		assertEquals(line().reconnectAttempt, undefined);
+		assertEquals(line().line, { state: "live" });
 		assertEquals(banner(), "");
 		// A retry that ends unknown again offers the press again.
 		report(uncertain);

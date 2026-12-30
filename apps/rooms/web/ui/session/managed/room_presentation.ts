@@ -36,7 +36,7 @@ export function changedRoomPresentation(
 	if (
 		conversation.id === row.name && conversation.standing === standing &&
 		conversation.standingPending === standingPending && !audienceChanged &&
-		conversation.reconnect === row.reconnect && conversation.linkToken === linkToken &&
+		conversation.linkToken === linkToken &&
 		conversation.membershipKind === membershipKind && conversation.managerToken === managerToken &&
 		conversation.stewardToken === row.moderator &&
 		conversation.publicationId === row.publication && sameGrants(conversation.grants, grants)
@@ -48,7 +48,6 @@ export function changedRoomPresentation(
 		standing,
 		standingPending,
 		audience: row.audience,
-		reconnect: row.reconnect,
 		membershipKind,
 		linkToken,
 		managerToken,

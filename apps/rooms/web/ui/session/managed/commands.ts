@@ -305,7 +305,9 @@ export function managedCommandPowers(
 			const row = key == null ? active() : store.getConv(projection, key);
 			// A direct line has one person on the other end. Whether the line is
 			// live is what this window knows of them.
-			if (row?.type === "dm") return [{ name: row.id, online: row.line === "live", away: "", reachable: true }];
+			if (row?.type === "dm") {
+				return [{ name: row.id, online: row.line.state === "live", away: "", reachable: true }];
+			}
 			if (row?.type !== "room") return [];
 			const reachable = projection.get().dirs.get(row.dir)?.dmablePeers;
 			return [...store.membersOf(projection, row.key)].map(([name, standing]) => ({

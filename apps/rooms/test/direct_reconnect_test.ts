@@ -39,7 +39,7 @@ const conv: DmConv = {
 	key: "dm:alice",
 	dir: home,
 	peerRegistrationId: peer,
-	line: "closed",
+	line: { state: "closed" },
 };
 const refusal = "The directory did not answer.";
 
@@ -171,8 +171,8 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 		shown.draw();
 		assert(shown.held.press != null, "the closed line offers its reconnect");
 		shown.held.press();
-		shown.setLine("live");
-		shown.setLine("closed");
+		shown.setLine({ state: "live" });
+		shown.setLine({ state: "closed" });
 		const closed = shown.draw();
 		assertEquals(pressState(closed, "dmReconnectSend"), "offered", "the new closing can be reconnected");
 		shown.held.press();

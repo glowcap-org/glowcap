@@ -8,8 +8,8 @@ import { Said } from "../Said.tsx";
 import { busyPress, PRESENTATION, useProgress } from "../presentation.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { type Invitation, membersHere, type RoomConv } from "../conversation.ts";
-import { roomJoiningOn } from "../store/rooms.ts";
-import { useConversationMembers } from "../hooks.ts";
+import { type RoomWay, roomWay } from "../store/rooms.ts";
+import { useConversationMembers, useRoomPlace } from "../hooks.ts";
 import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useLeavePage } from "../commitment.tsx";
@@ -32,10 +32,12 @@ import {
 	rowJoining,
 	rowJoiningStatus,
 	rowJoinRoomOn,
+	rowJoinStatus,
 	rowLeave,
 	rowNotJoined,
 	rowOpen,
 	rowPrivateRoom,
+	rowRestoreStatus,
 	rowRetryStatus,
 	rowTakeInvitation,
 	rowTakingInvitation,
@@ -151,6 +153,15 @@ export function RowClose(
 	);
 }
 
+/** What a row says of a room its reader is not in. One waiting for its
+ * directory says so on the line under the name. */
+const ROW_SAID: Record<Exclude<RoomWay, "away">, string> = {
+	joining: rowJoiningStatus,
+	join: rowJoinStatus,
+	retry: rowRetryStatus,
+	access: rowRestoreStatus,
+};
+
 /** One room this tab is in.
  *
  * The rail lists the rooms you hold, not the rooms a directory advertises. Those
@@ -196,7 +207,9 @@ export function RoomRow(
 	// open, and pressing it brings the wait there.
 	const target = { directory: conv.dir, room: conv.id };
 	const cooldown = useActionCooldown(feedback, target);
-	const waiting = cooldown > 0 && conv.membership.state !== "joined";
+	const place = useRoomPlace(conv);
+	const way = place == null ? null : roomWay(place);
+	const waiting = cooldown > 0 && way != null;
 	const people = membersHere(useConversationMembers(conv.key));
 	// How the directory serving this room is doing, and empty while it is
 	// connected. A room you cannot reach is a fact about this row, so it is said
@@ -204,7 +217,7 @@ export function RoomRow(
 	// with nothing wrong with it.
 	const progress = useProgress(phase === "connecting" || phase === "reconnecting", PRESENTATION.connection, phase);
 	const standing = phase === "disconnected" || progress ? dirStanding(phase) : "";
-	const joiningNow = roomJoiningOn(conv, phase);
+	const joiningNow = way === "joining";
 	const joining = useProgress(joiningNow, PRESENTATION.connection, conv.key);
 	// The row opens the room and carries a second control beside it to leave.
 	// Both are real buttons: an interactive control nested inside another is a
@@ -229,11 +242,7 @@ export function RoomRow(
 	// The count is free to show because nothing sorts by it. Sorting by it would
 	// let a stranger joining anywhere walk the rows out from under the pointer.
 	// That is a property of the ordering, not of the number.
-	const membership = conv.membership.state === "joined" || (conv.membership.state === "joining" && !joiningNow)
-		? ""
-		: joiningNow
-		? rowJoining
-		: rowNotJoined;
+	const membership = way == null || way === "away" ? "" : joiningNow ? rowJoining : rowNotJoined;
 	const bridgeSaid = conv.bridge !== undefined && bridgedFrom !== null
 		? rowBridged(conv.bridge.badge, bridgedFrom)
 		: bridgedFrom !== null
@@ -268,10 +277,10 @@ export function RoomRow(
 							<RollingCount count={people} of={conv.key} />
 						</span>
 					)
-					: conv.membership.state !== "joined" && (conv.membership.state !== "joining" || joining)
+					: way != null && way !== "away" && (!joiningNow || joining)
 					? (
 						<span className="rcount" data-arrival="fade">
-							{joiningNow ? rowJoiningStatus : rowRetryStatus}
+							{ROW_SAID[way]}
 						</span>
 					)
 					: null}
@@ -301,7 +310,7 @@ export function RoomRow(
 					{standing !== "" && <span className="rwhere-how">{standing}</span>}
 				</Button>
 			)}
-			{conv.membership.state !== "joined" && <ActionFeedback action={feedback} target={target} />}
+			{way != null && <ActionFeedback action={feedback} target={target} />}
 			{canInteract && (
 				<RowClose
 					title={railLeave}

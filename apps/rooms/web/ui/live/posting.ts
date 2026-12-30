@@ -18,7 +18,9 @@ export function useConversationPosting(key: string | undefined): boolean {
 			return false;
 		}
 		const conv = convs.get(key);
-		return conv?.type === "room" ? roomPlace(state, conv) === "posts" : conv?.type === "dm" && conv.line === "live";
+		return conv?.type === "room"
+			? roomPlace(state, conv) === "posts"
+			: conv?.type === "dm" && conv.line.state === "live";
 	};
 	return useSyncExternalStore(page?.api.subscribe ?? noSubscription, read, read);
 }

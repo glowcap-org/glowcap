@@ -188,7 +188,7 @@ export function Rejoin({ projection, directory, direct, at }: {
 }
 
 function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAreaElement | null> }) {
-	const { press, why } = useComposerReconnect(conv, "ada", true, field);
+	const { press, why } = useComposerReconnect(conv, true, field);
 	return (
 		<div id="rejoin">
 			{press}
@@ -200,7 +200,7 @@ function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAre
 function ReconnectPress(
 	{ projection, direct, moved }: { projection: PageProjection; direct: DmConv; moved: boolean },
 ) {
-	useEffect(() => store.put(projection, { ...direct, line: "closed" }), []);
+	useEffect(() => store.put(projection, { ...direct, line: { state: "closed" } }), []);
 	const conv = useRoomsState((state) => state.convs.get(direct.key));
 	const { reconnect, why } = useDirectAttempt(moved ? null : conv ?? null);
 	return (

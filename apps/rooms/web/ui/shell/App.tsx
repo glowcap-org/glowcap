@@ -8,6 +8,9 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 
 import * as store from "../store.ts";
 import { relayAway } from "../store/projection.ts";
+import { roomIssue } from "../conversation.ts";
+import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
+import { failureSummary } from "../../../lib/text/failure.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import {
 	cannotSendBridgeReadOnly,
@@ -340,7 +343,7 @@ export function App() {
 		target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
 	const openingProgress = useProgress(openingHere, PRESENTATION.busy, conv?.key);
 	const joiningProgress = useProgress(
-		conv?.type === "room" && store.roomJoiningNow(conv, state.dirs),
+		place === "joining",
 		PRESENTATION.connection,
 		conv?.key,
 	);
@@ -380,12 +383,14 @@ export function App() {
 		// than as each answering for what it owns.
 		? cannotSendPaused
 		// A closed line being reconnected stays closed until the wait is worth saying.
-		: openingHere && (openingProgress || conv.line !== "closed")
+		: openingHere && (openingProgress || conv.line.state !== "closed")
 		? openingProgress ? openingDirect(conv.id) : ""
 		: !canInteract
 		? cannotSendReadOnly
-		: conv?.type === "dm" && conv.line === "closed"
+		: conv?.type === "dm" && conv.line.state === "closed"
 		? cannotSendDmClosed
+		: conv?.type === "dm" && conv.line.state === "uncertain"
+		? failureSummary(DIRECT_UNCERTAIN)
 		: directRegistrationChanged
 		? cannotSendRegistrationEnded
 		: conv?.type === "directory" && activeDir != null && activeDir.session !== "connected" &&
@@ -401,15 +406,9 @@ export function App() {
 		? cannotSendOffBridge(roomBridgeName(conv.bridge))
 		: conv?.type !== "room" || place === "posts"
 		? ""
-		: conv.membership.state === "unavailable"
-		? conv.membership.issue !== ""
-			? conv.membership.issue
-			: conv.held && conv.linkToken == null
-			? cannotSendNotInPrivateRoom
-			: cannotSendNotInRoom
-		: joiningProgress
-		? cannotSendJoining
-		: "";
+		: place === "joining" || place === "away"
+		? (joiningProgress ? cannotSendJoining : "")
+		: roomIssue(conv) || (conv.held && place === "access" ? cannotSendNotInPrivateRoom : cannotSendNotInRoom);
 
 	return (
 		<div
@@ -536,7 +535,7 @@ export function App() {
 												(conv.type === "directory" ||
 													(conv.type === "room"
 														? place === "posts"
-														: !directRegistrationChanged && conv.line === "live"))}
+														: !directRegistrationChanged && conv.line.state === "live"))}
 											composerPhase={activeDir?.session ?? "disconnected"}
 											composerAvailability={composerAvailability}
 											ignored={state.ignored}

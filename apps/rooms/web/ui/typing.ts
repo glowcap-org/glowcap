@@ -62,7 +62,8 @@ export function composerSpeaks(
 	conv: Conv | null,
 	composer: { enabled: boolean; focused: boolean; changing: number | undefined; draft: string },
 ): boolean {
-	return composer.enabled && composer.focused && conv !== null && (conv.type !== "dm" || conv.line === "live") &&
+	return composer.enabled && composer.focused && conv !== null &&
+		(conv.type !== "dm" || conv.line.state === "live") &&
 		composer.changing === undefined && composer.draft.trim() !== "" && conversationCarries(conv, "typing");
 }
 

@@ -199,6 +199,8 @@ Releases before 0.1.10 are in the
 - In Rooms, pressing **Join** without a name in that directory asks for one where you are, then joins. Creating a room, accepting an invitation, and opening a direct message ask the same way. Before, the join never finished.
 - Releasing your name in a Rooms directory leaves its rooms, and each one offers **Join**, also after you reload the page. Once you choose a name again, the rooms you were in join again. Before, a room went back to a message box whose every message failed, or stayed on **Joining…** after a reload.
 - A Rooms join that cannot go on says why and stops waiting.
+- In Rooms, a room you are out of offers **Join** when nothing failed, and **Retry** only after a join that did. A room Rooms is going back into by itself says it is joining. The sidebar, the message box and the room's card always say the same thing.
+- A direct message whose start Rooms could not confirm says so, and no longer looks open while its message box is closed.
 - In Rooms, the message box gets shorter while all you can do there is press **Join**, **Reconnect**, or link to IRC. Words you had already typed stay in view.
 - A bridged IRC room can be joined from another Rooms server again, by its link or through peering. Restart both servers to get this.
 - **Unfinished changes** in Rooms has a checkbox on each change and one that selects them all, so you can settle several at once.

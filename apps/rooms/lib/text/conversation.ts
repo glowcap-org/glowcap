@@ -146,7 +146,11 @@ export const rowStopOpening = (name: string): string => `Stop opening a direct m
 export function rowStopJoining(name: string): string {
 	return `Stop joining ${name}`;
 }
+/** What opening a room its reader is out of leads to, at the end of its row:
+ * the button's own verb (`ROOM_PRESS`), in one word. */
+export const rowJoinStatus = "join";
 export const rowRetryStatus = "retry";
+export const rowRestoreStatus = "restore";
 export function rowBridged(badge: string, from: string): string {
 	return `, a bridged ${badge} channel via ${from}`;
 }

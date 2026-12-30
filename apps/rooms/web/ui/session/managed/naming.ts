@@ -3,21 +3,14 @@
 // name can be missing long after the directory was joined: given back, or
 // refused. So the act waits here while the page asks, and goes on by itself.
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
-import { NICK_NEEDED, NICK_NOT_ALLOWED, NICK_TAKEN, NICK_TOO_LONG } from "../../../../lib/failure_data.ts";
 import { failureSaid } from "../../../../lib/text/failure.ts";
 import type { DirId } from "../../directory.ts";
+import { refusedName } from "../../refused_name.ts";
 import { askName } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import { directoryName } from "../../text.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
-
-const REFUSED_NAMES = [NICK_NEEDED, NICK_NOT_ALLOWED, NICK_TAKEN, NICK_TOO_LONG] as const;
-
-/** `code` when it says a directory wants another name from its reader. */
-export function refusedName(code: string | undefined) {
-	return REFUSED_NAMES.find((name) => name === code);
-}
 
 /** What an act says as it asks: why it needs a name in the directory `where`
  * names, and the act itself. */

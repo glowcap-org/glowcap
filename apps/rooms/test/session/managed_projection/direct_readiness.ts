@@ -20,7 +20,7 @@ Deno.test("managed direct readiness waits for committed route and callback custo
 	const line = () => {
 		const selected = f.selected();
 		assert(selected.type === "dm", "direct scenario");
-		return selected.line;
+		return selected.line.state;
 	};
 	try {
 		f.projection.activity({
@@ -74,7 +74,7 @@ for (const change of ["route", "registration", "opening", "local"] as const) {
 			const after = f.selected();
 			assert(after.type === "dm", "direct scenario");
 			assertEquals(after.key === before.key, change !== "registration");
-			assertEquals(after.line, change !== "registration" ? "live" : "introducing");
+			assertEquals(after.line.state, change !== "registration" ? "live" : "introducing");
 			assertEquals(store.historyOf(f.page.projection, after.key).length, change !== "registration" ? 1 : 0);
 			const said = f.page.projection.get().toasts.map((notice) => notice.text);
 			assertEquals(said, change === "registration" ? [unsentGone(before.id)] : [], "picked files went with it");
@@ -110,7 +110,7 @@ Deno.test("committed direct reconnect reopens saved presentation only after rout
 		}, false);
 		const notified = f.selected();
 		assertEquals(
-			notified.type === "dm" && notified.line,
+			notified.type === "dm" && notified.line.state,
 			"closed",
 			"notifications cannot reopen the saved row",
 		);
@@ -121,12 +121,12 @@ Deno.test("committed direct reconnect reopens saved presentation only after rout
 		row.introduction.opening = "new-opening";
 		f.apply();
 		const introducing = f.selected();
-		assertEquals(introducing.type === "dm" && introducing.line, "introducing");
+		assertEquals(introducing.type === "dm" && introducing.line.state, "introducing");
 		row.inbox = "new-callback";
 		f.apply();
 		const after = f.selected();
 		assert(after.type === "dm", "direct projection");
-		assertEquals([after.key, after.line], [before.key, "live"]);
+		assertEquals([after.key, after.line.state], [before.key, "live"]);
 		assertEquals(store.historyOf(f.page.projection, after.key).length, 2);
 	} finally {
 		f.close();

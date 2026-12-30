@@ -93,7 +93,6 @@ import { Said } from "../Said.tsx";
 import type { RoomConv } from "../conversation.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
-import { roomReturning } from "../store/rooms.ts";
 import { roomIsListed } from "../room_policy.ts";
 import { RoomAccessControl } from "./RoomAccess.tsx";
 import { useRoomCapabilityActs } from "../room_capability_acts.ts";
@@ -155,7 +154,7 @@ export function RoomCapabilities(
 	const notShown = <p className="hint guidance">{linksNotShownHere}</p>;
 	// Rooms goes back into a room by itself, after its link is replaced for one,
 	// so the way back is offered once that has taken too long or cannot work.
-	const returning = !available && roomReturning(conv);
+	const returning = !available && conv.membership.state === "joining";
 	const overdue = useProgress(returning, PRESENTATION.connection);
 
 	return (

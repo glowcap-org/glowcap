@@ -9,8 +9,8 @@ import { placed } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import { directoryId } from "../../application.ts";
-import { type DirId, dirId, type DirView } from "../../directory.ts";
-import { isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
+import { type DirId, dirId } from "../../directory.ts";
+import { isSessionConv, type Item, joinStop, type RoomConv, roomIssue, type SessionConv } from "../../conversation.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../application_data.ts";
 import type { ArchiveShareView } from "../../archive_model.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -20,12 +20,13 @@ import {
 	type ActivityNotice,
 	type ActivityPage,
 	type ConversationIntent,
-	type DirectoryIntent,
+	type RoomIntent,
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import { releaseActivity } from "./activity.ts";
 import { keptDraft } from "./drafts.ts";
 import { showOwnDraft } from "./own_draft.ts";
+import { resolveDirectoryConnectionStatus } from "./directory_connection.ts";
 import { AttachedLineProjection } from "../line_projection.ts";
 import { type PresentedFile, presentFile } from "./files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
@@ -86,9 +87,20 @@ export class ManagedProjection {
 		this.#lines.endPresenceMoment(key);
 		store.forgetConv(this.#page.projection, key);
 	}
-	#endMembership(conversation: SessionConv, reason: string): void {
-		store.setRoomMembership(this.#page.projection, conversation.key, { state: "unavailable", issue: reason });
-		this.#rosters.forget(conversation.key);
+	/** Room `conversation` holds no seat. While its saved row asks to be in it,
+	 * the session goes back in by itself, unless that join stopped, which
+	 * `membershipStatus` says. Otherwise nothing is under way, and going back in
+	 * is the reader's to ask. */
+	#withoutSeat(conversation: RoomConv, row: RoomIntent | null, reason: string): void {
+		const stopped = joinStop(conversation) != null;
+		const asked = row?.reconnect === "requested";
+		if (stopped && asked) return;
+		const issue = reason || (stopped ? "" : roomIssue(conversation));
+		store.setRoomMembership(
+			this.#page.projection,
+			conversation.key,
+			asked ? { state: "joining" } : { state: "unavailable", issue },
+		);
 	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
@@ -291,7 +303,6 @@ export class ManagedProjection {
 					? store.ensureRoom(projection, id, row.name, {
 						persistId: row.id,
 						publicationId: row.publication,
-						reconnect: row.reconnect,
 					})
 					: store.restoreDm(
 						projection,
@@ -313,22 +324,30 @@ export class ManagedProjection {
 				// Callback replacement can precede seat adoption. Retained seat
 				// authority does not make that replacement membership ready.
 				const seated = row.seat != null && row.seat !== endedSeat;
-				if ((row.seat == null || replaced) && conversation.membership.state === "joined") {
+				const ended = (row.seat == null || replaced) && conversation.membership.state === "joined";
+				if (ended) {
 					// The next seat may have sent its roster ahead of this snapshot,
 					// and it sends one roster only.
 					const keep = seated ? this.#rosters.hold(conversation.key) : undefined;
-					this.#endMembership(conversation, managedText.membershipEnded);
+					this.#withoutSeat(conversation, row, managedText.membershipEnded);
+					this.#rosters.forget(conversation.key);
 					this.#files.markLost(managedText.membershipEnded, conversation.dir);
 					keep?.();
 				}
 				if (seated) this.#joinMembership(conversation);
+				else if (!ended) this.#withoutSeat(conversation, row, "");
 			}
 			if (row.kind === "direct" && conversation.type === "dm") {
 				// Committed intent can reopen this exact peer's saved presentation.
 				// Notifications cannot. Send authority and the installed callback
 				// must both be held before the composer becomes live.
-				const line = row.closed ? "closed" : row.access != null && row.inbox != null ? "live" : "introducing";
-				if (conversation.line !== line) store.put(projection, { ...conversation, line });
+				const state = row.closed ? "closed" : row.access != null && row.inbox != null ? "live" : "introducing";
+				const { line } = conversation;
+				if (line.state === "uncertain" && state !== "closed") {
+					if (line.saved !== state) {
+						store.put(projection, { ...conversation, line: { ...line, saved: state } });
+					}
+				} else if (line.state !== state) store.put(projection, { ...conversation, line: { state } });
 			}
 			const { drafts } = this.#session;
 			showOwnDraft(projection, drafts, row.id, conversation.key, drafts.value(row.id, row.draft));
@@ -499,12 +518,13 @@ export class ManagedProjection {
 			// shows the sentence, as it shows a plain reason such as a removal.
 			const said = notice.reason ?? managedText.membershipEnded;
 			const reason = RoomsError.from(said)?.detail || said;
-			if (conversation.type === "dm") store.put(projection, { ...conversation, line: "closed" });
+			if (conversation.type === "dm") store.put(projection, { ...conversation, line: { state: "closed" } });
 			if (conversation.type === "room") {
 				const identity = this.#identities.get(conversation.persistId);
 				const row = conversationById(this.#session.current, conversation.persistId);
 				if (identity != null && row?.kind === "room") identity.endedSeat = row.seat;
-				this.#endMembership(conversation, reason);
+				this.#withoutSeat(conversation, row?.kind === "room" ? row : null, reason);
+				this.#rosters.forget(conversation.key);
 			}
 			this.#files.markLost(reason, conversation.dir);
 			return;
@@ -548,7 +568,9 @@ export class ManagedProjection {
 		// Transfer each wrapper before constructing its presentation source.
 		// A partial conversion failure releases both converted and untouched rows.
 		try {
-			while (handles.length !== 0) files.push(presentFile(handles.shift()!));
+			for (let handle = handles.shift(); handle != null; handle = handles.shift()) {
+				files.push(presentFile(handle));
+			}
 		} catch (error) {
 			for (const file of files) file.release();
 			throw error;
@@ -589,29 +611,6 @@ export class ManagedProjection {
 		return conversationById(this.#session.current, conversationId)
 			?.lines?.some((line) => line.id === lineId) === true;
 	}
-}
-
-interface DirectoryConnectionPatch {
-	readonly session?: "connected" | "reconnecting";
-	readonly statusText?: string;
-}
-
-function resolveDirectoryConnectionStatus(
-	row: DirectoryIntent,
-	held: DirView,
-): DirectoryConnectionPatch {
-	// Registration retirement is a live fact, even when cleanup succeeds.
-	// A directory with no nickname can still be observed independently.
-	const lostRegistration = row.nick !== "" && row.nick === held.requestedNick &&
-		row.name == null && held.nick !== "";
-	const registrationArrived = row.name != null && row.assignedNick != null && held.nick !== row.assignedNick;
-	if (registrationArrived) {
-		return { session: "connected", statusText: "" };
-	}
-	if (lostRegistration) {
-		return { session: "reconnecting", statusText: managedText.directoryUnavailable };
-	}
-	return {};
 }
 
 // Presentation identity is not the custody identity in model.ts. Custody

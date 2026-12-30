@@ -165,17 +165,14 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 				if (!await named(projection, session, dirId(selected.directory), asks)) {
 					throw new LocalRefusal("name-needed");
 				}
-				if ((uri == null || uri === "") && seen != null && store.roomJoinStopped(seen)) {
-					// A join that stopped waits for this press, which retries that
-					// one room's membership whatever its row holds.
-					await session.actions.retryMembership(selected.id);
-					return;
-				}
-				if ((uri == null || uri === "") && view?.type === "room" && store.roomInvitationEnded(view)) {
+				if ((uri == null || uri === "") && seen != null && joinStop(seen) != null) {
 					// A spent invitation admits nobody again. Its row is entered
 					// through the directory's listing of the name, or refused
-					// with why that listing cannot be joined.
-					await rejoinByName(selected);
+					// with why that listing cannot be joined. Any other join that
+					// stopped waits for this press, which retries that one room's
+					// membership whatever its row holds.
+					if (store.roomInvitationEnded(seen)) await rejoinByName(selected);
+					else await session.actions.retryMembership(selected.id);
 					return;
 				}
 				const snapshot = await session.candidateBeforeSending();

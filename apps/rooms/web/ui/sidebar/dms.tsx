@@ -99,15 +99,16 @@ function DmRow(
 	// The close button is on every conversation, not only the one on screen: the
 	// room you are in can be left while you are reading a direct message, and the
 	// reverse has to be true too.
-	const closed = conv.line === "closed";
+	const { state } = conv.line;
+	const closed = state === "closed";
 	const online = peer === "here" && phase === "connected";
 	const again = canInteract &&
-		(conv.openingUncertain === true || closed && online);
-	const ended = closed && conv.openingUncertain !== true && peer === "left";
+		(state === "uncertain" || closed && online);
+	const ended = closed && peer === "left";
 	// Choosing a new conversation gives up the one on its way, so that row holds
 	// still. A reconnect carries on, and its row leads back to it.
 	const session = useRoomsSession();
-	const reconnecting = useRoomsState((state) => conv.line !== "live" && state.opening.has(conv.key));
+	const reconnecting = useRoomsState((page) => state !== "live" && page.opening.has(conv.key));
 	const stop = reconnecting ? () => session.stopReconnect(conv.key) : stopOpening;
 	const lineMark = stop !== null
 		? null
@@ -119,7 +120,7 @@ function DmRow(
 		)
 		: ended
 		? <span className="row-state" data-arrival="fade" title={railClosedTitle}>{railClosed}</span>
-		: conv.line === "live"
+		: state === "live"
 		? (
 			<span className="lock" title={dmMarkTitle}>
 				<Icon name="lock" size={12} />
@@ -305,7 +306,7 @@ function DmRows(
 			home={home}
 			phase={dirs.get(conv.dir)?.session ?? "disconnected"}
 			here={conv.key === activeKey}
-			stopOpening={conv === drawn && conv.line !== "live" ? browser.cancelConversationOpening : null}
+			stopOpening={conv === drawn && conv.line.state !== "live" ? browser.cancelConversationOpening : null}
 			canInteract={canInteract}
 			onOpen={onOpen}
 			onClose={onClose}

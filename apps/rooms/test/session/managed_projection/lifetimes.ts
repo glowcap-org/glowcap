@@ -494,6 +494,38 @@ for (const left of ["room", "directory", "cancelled room"] as const) {
 	});
 }
 
+Deno.test("a room with no seat is on its way in only while its row asks for that", () => {
+	const row = room();
+	assert(row.kind === "room", "room fixture");
+	delete row.seat;
+	row.reconnect = "manual";
+	const f = fixture(row);
+	try {
+		const { projection } = f.page;
+		const place = () => {
+			const shown = f.selected();
+			assert(shown.type === "room", "room remains selected");
+			return store.roomPlace(projection.get(), shown);
+		};
+		assertEquals(place(), "join", "nothing is under way after a reload");
+		row.reconnect = "requested";
+		f.apply();
+		assertEquals(place(), "joining");
+		store.setRoomMembership(projection, f.selected().key, {
+			state: "unavailable",
+			issue: "Try later.",
+			stopped: "x",
+		});
+		f.apply();
+		assertEquals(place(), "retry", "a snapshot leaves a join that stopped to its reader");
+		row.reconnect = "manual";
+		f.apply();
+		assertEquals(place(), "join", "a row that no longer asks has no join to retry");
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("a reader is out of a room, reads it, is off its network, or posts in it", () => {
 	const f = fixture();
 	try {
@@ -515,7 +547,7 @@ Deno.test("a reader is out of a room, reads it, is off its network, or posts in 
 			place({ membershipKind: "observer" }, "rooms"),
 			place({ membership: { state: "joining" } }),
 			place({ membership: { state: "unavailable", issue: "" }, membershipKind: "observer" }),
-		], ["posts", "unlinked", "reads", "out", "out"]);
+		], ["posts", "unlinked", "reads", "joining", "join"]);
 	} finally {
 		f.close();
 	}

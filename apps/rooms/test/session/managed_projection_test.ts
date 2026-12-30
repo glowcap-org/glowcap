@@ -156,10 +156,9 @@ Deno.test("managed connection loss retires live grants while preserving the conv
 		f.apply();
 		const after = f.selected();
 		assert(after.type === "room", "room remains selected");
-		assertEquals(after.membership.state, "unavailable");
+		assertEquals(after.membership.state, "joining", "the session goes back in by itself");
 		assertEquals(after.key, before.key);
 		assertEquals(after.linkToken, "entrance-one");
-		assertEquals(after.reconnect, "requested");
 		assertEquals([after.grants.has("files"), after.grants.has("subject")], [false, false]);
 		assertEquals(store.historyOf(f.page.projection, after.key).length, 1);
 		assertEquals(store.draftFor(f.page.projection, after.key).text, "kept draft");
@@ -338,7 +337,7 @@ Deno.test("managed direct readiness and line activity preserve live state across
 		f.apply();
 		const ready = f.selected();
 		assert(ready.type === "dm", "managed projection contract");
-		assertEquals(ready.line, "live");
+		assertEquals(ready.line.state, "live");
 		f.projection.activity({
 			cursor: "line",
 			event: {
@@ -355,7 +354,7 @@ Deno.test("managed direct readiness and line activity preserve live state across
 		f.apply();
 		const closed = f.selected();
 		assert(closed.type === "dm", "managed projection contract");
-		assertEquals(closed.line, "closed");
+		assertEquals(closed.line.state, "closed");
 	} finally {
 		f.close();
 	}
@@ -600,9 +599,9 @@ Deno.test("managed direct activity isolates same-named peers in different direct
 			},
 		}, false);
 		const closed = store.getConv(f.page.projection, first.key);
-		assertEquals(closed?.type === "dm" ? closed.line : null, "closed");
+		assertEquals(closed?.type === "dm" ? closed.line.state : null, "closed");
 		const live = store.getConv(f.page.projection, other.key);
-		assertEquals(live?.type === "dm" ? live.line : null, "live");
+		assertEquals(live?.type === "dm" ? live.line.state : null, "live");
 	} finally {
 		f.close();
 	}
