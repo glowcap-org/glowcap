@@ -66,6 +66,8 @@ const Filled = struct {
     revisions: [4096]u64 = undefined,
     count: usize = 0,
     next: usize = 0,
+    /// The most bytes one delete left the store holding past what it held.
+    most_written: u64 = 0,
 
     const schemas = [_]core.Schema{.{ .id = 7, .version = 1, .max_payload = 20 * 1024, .max_edges = 0 }};
     const bytes: [20 * 1024]u8 = @splat(0x5a);
@@ -117,9 +119,15 @@ const Filled = struct {
     fn delete(self: *Filled, store: *core.Store, db: *Lmdb, most: usize) !void {
         const end = @min(self.count, self.next + most);
         while (self.next < end) : (self.next += 1) {
+            const held = held: {
+                var write = try db.beginWrite();
+                defer write.abort();
+                break :held try write.usedBytes();
+            };
             try store.begin();
             try store.remove(self.ids[self.next], self.revisions[self.next]);
             try f.commit(store, db);
+            self.most_written = @max(self.most_written, db.sizeAccount().used() -| held);
         }
     }
 };
@@ -152,6 +160,10 @@ test "a full LMDB map still deletes every record, across a reopen, and then take
     defer store.deinit() catch unreachable;
     try filled.delete(&store, &db, filled.count);
     try std.testing.expectEqual(@as(u64, 0), store.metadata.objects);
+    // A delete writes pages before it frees any, and fewer than the share
+    // of the pages held back that one batch has.
+    const share = 32 / core.size.Account.held_back_share * std.heap.pageSize();
+    try std.testing.expect(filled.most_written != 0 and filled.most_written <= share);
     var again: Filled = .{};
     try again.fill(&store, &db, false);
     try std.testing.expect(again.count > 64);
@@ -208,6 +220,7 @@ test "a rewrite of many pages that a full LMDB store refuses leaves room for the
     try std.testing.expectError(error.StorageCapacity, f.commit(&store, &db));
     try filled.delete(&store, &db, filled.count);
     try std.testing.expectEqual(@as(u64, 0), store.metadata.objects);
+    try std.testing.expect(filled.most_written <= 32 / core.size.Account.held_back_share * std.heap.pageSize());
 }
 
 test "the LMDB measure holds the pages a transaction frees until the commit after it" {

@@ -229,6 +229,16 @@ walks one schedule through every short history of commits, refusals and
 step outcomes.
 [Schedule laws](loam/core/schedule_laws/LAWS.bend)
 
+### Loam pages held back
+
+A disk engine holds pages back for the pages a delete writes, and gives the
+pages a batch freed to the batch after the next. Bend proves that while one
+batch writes no more than a share of them, the next batch always finds a
+share free, and that the pages free or about to be never fall. Zig runs the
+size account against an engine that returns pages that late, and holds one
+LMDB delete under a share.
+[Held-back laws](loam/core/held_back_laws/LAWS.bend)
+
 ### Loam reference window
 
 A windowed append adds one reference and drops what the window no longer

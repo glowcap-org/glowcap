@@ -207,11 +207,20 @@ pub const Account = struct {
     /// that limit for deletes, less what a collection has borrowed, and a
     /// collection has no more. A delete also has the bytes the medium holds
     /// back past the limits, up to `wall`, since those are kept for the
-    /// pages a delete needs and the medium refuses what does not fit.
+    /// pages a delete needs. One batch has `held_back_share` of them. A
+    /// medium gives the pages a batch freed to the batch after the next, so
+    /// a batch that took them all would leave the next delete none, and no
+    /// later commit to free any.
+    /// One batch in so many has the bytes a medium holds back. A batch
+    /// that writes no more than its share leaves the next one a share while
+    /// at least two are free or about to be, and a store comes to those
+    /// bytes with all of them free.
+    pub const held_back_share = 4;
+
     fn walledMarks(marks: pressure.Marks, kept: u64, collecting: u64, wall: u64) pressure.Marks {
         var held = marks;
         const lifted = held.remove_limit +| (kept -| held.hard);
-        const kept_back = @min(wall, kept +| (wall - marks.capacity));
+        const kept_back = @min(wall, kept +| (wall - marks.capacity) / held_back_share);
         held.remove_limit = @max(@max(kept, 2), @min(lifted, held.capacity -| collecting), kept_back);
         // A medium that shrank under a running collection holds what the
         // store already keeps, and gives no room past it.

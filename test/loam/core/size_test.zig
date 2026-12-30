@@ -209,8 +209,36 @@ test "a delete has the bytes an engine holds back past the limits, and no more" 
     // The engine refuses past 920 bytes and keeps 32 of them out of the limits.
     try account.follow(.under(888), 920);
     try std.testing.expectError(error.StorageCapacity, account.admit(.adds, 901));
-    try account.admit(.shrinks, 920);
+    // One batch has a share of them, so the next delete has pages to write.
+    const share = 32 / size.Account.held_back_share;
+    try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, 900 + share + 1));
+    try account.admit(.shrinks, 900 + share);
     try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, 921));
+}
+
+// The engine here gives the bytes a batch freed to the batch after the next,
+// as LMDB does. Each batch writes the most the account allows and frees as
+// much, so the store never grows, and every batch must still find a share.
+test "a store at the bytes its engine holds back always has room for the next delete" {
+    const wall = 920;
+    const share = 32 / size.Account.held_back_share;
+    var account = try size.Account.init(.under(1000));
+    // Every byte the engine can hold is in use but the ones it holds back.
+    account.observe(wall - 32);
+    try account.follow(.under(wall - 32), wall);
+    var freed_before: u64 = 0;
+    for (0..64) |_| {
+        const held = account.used();
+        const most = account.limiter.marks.remove_limit - held;
+        try std.testing.expect(most >= share);
+        try account.admit(.shrinks, held + most);
+        try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, held + most + 1));
+        try std.testing.expect(account.used() <= wall);
+        // The next transaction measures the store without what the batch
+        // before this one freed.
+        account.observe(account.used() - freed_before);
+        freed_before = most;
+    }
 }
 
 test "a disk that shrinks under a running collection holds the store at once" {
