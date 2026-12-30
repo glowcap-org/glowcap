@@ -74,7 +74,11 @@ pub(super) fn selected_history(call: &mut Call<'_>, input: Invocation<'_>, local
 	archive_reader(call, &target, files)
 }
 pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
-	if matches!(input.verb, "room-identity-reader" | ARRIVES_BESIDE) {
+	if input.verb == ARRIVES_BESIDE {
+		rooms::admits(input)?;
+		return Requirement::new(&[Permission::ObserveWorkspace.key()], &[]);
+	}
+	if input.verb == "room-identity-reader" {
 		rooms::admits(input)?;
 		return Requirement::new(
 			&[Permission::ManageCustody.key(), Permission::ReplaceWorkspace.key()],

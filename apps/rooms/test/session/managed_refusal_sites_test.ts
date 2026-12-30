@@ -169,10 +169,17 @@ Deno.test("the join-link command returns the catalog refusal without a second se
 	const session = viewer({});
 	store.openDir(page.projection, dirId("directory"), "directory");
 	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "held" });
+	const reached: unknown[] = [];
 	const powers = managedCommandPowers(
 		room,
 		page,
-		{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
+		{
+			setTheme() {},
+			showRoster() {},
+			aboutConversation() {},
+			aboutDirectory() {},
+			reachFor: ({ address, room }) => reached.push([address?.value, room?.value]),
+		},
 		session,
 		managedRoomActions(page, session),
 		() => Promise.resolve(),
@@ -181,6 +188,14 @@ Deno.test("the join-link command returns the catalog refusal without a second se
 	);
 	try {
 		assertEquals(await powers.joinLink("not a room link", "room"), refusalText(new LocalRefusal("not-room-entry")));
+		// Nobody has a name on the link's server or on this one, so nothing is
+		// entered and the join card asks.
+		const link = `ocapn://${"ab".repeat(32)}.iroh/s/YQ`;
+		assertEquals(await powers.joinLink(link, ""), refusalText(new LocalRefusal("name-needed")));
+		assertEquals(reached, []);
+		store.switchTo(page.projection, room.key);
+		assertEquals(await powers.joinLink(link, ""), null);
+		assertEquals(reached, [[link, undefined]]);
 	} finally {
 		await session.close();
 	}

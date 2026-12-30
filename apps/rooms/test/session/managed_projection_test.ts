@@ -111,7 +111,7 @@ Deno.test("managed public room retains its publication for bridge facts and repe
 		assert(selected.type === "room", "room projection");
 		assertEquals(selected.publicationId, "bridge-publication");
 		assertEquals(
-			store.existingRoom(f.page.projection.get().convs, dirId("directory"), "garden")?.persistId,
+			store.existingRoom(f.page.projection.get(), dirId("directory"), "garden")?.persistId,
 			row.id,
 		);
 		f.apply();

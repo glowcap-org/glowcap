@@ -11,13 +11,8 @@ import {
 	modalClose,
 } from "../../lib/text/controls.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import {
-	recoveryKeep,
-	recoveryLetGoMany,
-	recoveryLetGoOf,
-	recoveryPickUp,
-	recoveryTitle,
-} from "../../lib/text/recovery.ts";
+import { recoveryTitle } from "../../lib/text/recovery.ts";
+import { recoveryKeep, recoveryLetGoMany, recoveryLetGoOf, recoveryPickUp } from "../../lib/text/recovery_list.ts";
 import { ticksChosen } from "../../lib/text/ticks.ts";
 import { sessionConfirmKeep } from "../../lib/text/session.ts";
 import { fail } from "../support/fail.ts";

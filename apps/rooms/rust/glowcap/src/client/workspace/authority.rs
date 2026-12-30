@@ -1,10 +1,7 @@
 //! Imported room roles are checked against the room the session stands in:
 //! the seat it holds there, or the entrance the same acquisition imports.
 use super::*;
-use rooms_application::{
-	directory::{PublicationKind, RoomInfo},
-	room::{authority, membership::Identity, policy::MembershipKind},
-};
+use rooms_application::room::{authority, membership::Identity, policy::MembershipKind};
 
 /// Where a room's identity is asked while its roles are imported.
 enum Standing<'a> {
@@ -21,9 +18,6 @@ struct Arriving {
 	access: custody::FieldKey<custody::RoomAccess>,
 	/// What answers for the room it opens.
 	entrance: Ref,
-	/// How the session is told which way in this is: by the field that holds
-	/// it, or by the capability itself while only this client does.
-	named: Argument,
 	/// The link it can be opened by again, or none for a room handed over live.
 	link: Option<String>,
 }
@@ -67,7 +61,6 @@ impl<D: Deadline + Clone> Workspace<D> {
 					let arriving = Arriving {
 						access,
 						entrance: import.reference.clone(),
-						named: Argument::Reference(import.reference.clone()),
 						link: import.uri.clone(),
 					};
 					Some((arriving, room.seat.is_none()))
@@ -156,7 +149,6 @@ impl<D: Deadline + Clone> Workspace<D> {
 		let arriving = Arriving {
 			access,
 			entrance: self.held_reader(entrance).await?,
-			named: super::acquisition::coordinate(entrance)?,
 			link: self.link(entrance).await,
 		};
 		let identity = self.identity_through(&arriving.entrance).await?;
@@ -197,7 +189,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 	/// `arriving` opens, and how that room takes it. Rooms match by identity
 	/// and never by name or directory: two rooms can share a name, and one
 	/// server's room can be held through another's listing. Any server can claim
-	/// another's identity, so both ways in have to reach one server.
+	/// another's identity, so both have to be on one server.
 	async fn standing_beside(
 		&self,
 		intent: &Intent,
@@ -215,7 +207,11 @@ impl<D: Deadline + Clone> Workspace<D> {
 			if held.is_some() && held == arriving.link {
 				return Ok(Some((index, Way::Held)));
 			}
-			if !self.one_server(room, held.as_deref(), arriving).await? {
+			let linked = match (&held, &arriving.link) {
+				(Some(held), Some(link)) => crate::routes::same_server(held, link).map_err(Error::Binding)?,
+				_ => false,
+			};
+			if !linked && !self.one_server(room, &arriving.entrance).await? {
 				continue;
 			}
 			let way = workspace::WayIn {
@@ -227,76 +223,59 @@ impl<D: Deadline + Clone> Workspace<D> {
 		}
 		Ok(None)
 	}
-	/// Whether `arriving` reaches the server `room` is on. Each of these proves
-	/// it alone, and a row may be able to give only one: a seat ends with its
-	/// connection, and a link can be revoked. Two links can name one server, the
-	/// seat or the row's own way in can come over the same connection, and a
-	/// room another server lists is listed with the key of its host.
-	async fn one_server(&self, room: &workspace::Room, held: Option<&str>, arriving: &Arriving) -> Result<bool, Error> {
-		let link = arriving.link.as_deref();
-		if let (Some(held), Some(link)) = (held, link)
-			&& crate::routes::same_server(held, link).map_err(Error::Binding)?
-		{
-			return Ok(true);
-		}
-		let seat = room
-			.seat
-			.map(|seat| custody::Coordinate::new(custody::Role::RoomSeat, seat));
-		for held in [seat, room.entrance()].into_iter().flatten() {
-			if self.arrives_beside(held, arriving).await? {
+	/// Whether `entrance` reaches the server `room` is on. A seat ends with its
+	/// connection, and a row can go in by a way that no longer opens, so either
+	/// one proves it alone. A row that has neither open proves nothing.
+	async fn one_server(&self, room: &workspace::Room, entrance: &Ref) -> Result<bool, Error> {
+		if let Some(seat) = room.seat {
+			let seat = super::acquisition::coordinate(custody::Coordinate::new(custody::Role::RoomSeat, seat))?;
+			if self.arrives_beside(seat, entrance).await? {
 				return Ok(true);
 			}
 		}
-		let (Some(link), Some(entry)) = (link, self.listed(room).await) else {
-			return Ok(false);
+		let own = match room.entrance() {
+			// The directory's connection says who lists the room and not who
+			// holds it, so the listed way in is compared.
+			Some(way) if way.role == custody::Role::DirectoryAccess => match self.own_way_in(room).await {
+				Some(listed) => Argument::Reference(listed),
+				None => return Ok(false),
+			},
+			Some(way) => super::acquisition::coordinate(way)?,
+			None => return Ok(false),
 		};
-		match entry.origin.text().as_str() {
-			Some(host) if entry.kind == PublicationKind::Foreign => {
-				crate::routes::names_host(link, host).map_err(Error::Binding)
-			}
-			_ => Ok(false),
-		}
-	}
-	/// The entry of the listing `room` is held through, or none when it is held
-	/// another way or is no longer listed.
-	async fn listed(&self, room: &workspace::Room) -> Option<RoomInfo> {
-		room.public_entry.as_ref()?;
-		let publication = room.publication.as_ref()?;
-		// tolerant: a listing that does not answer names no server, and the
-		// room it lists then stays its own row.
-		let directory = self.directory_reader(room.directory.text().as_str()?).await.ok()?;
-		let named = directory.named_rooms(room.name.text().as_str()?).await.ok()?;
-		named
-			.into_iter()
-			.find(|entry| entry.id.text().as_str() == publication.text().as_str())
+		self.arrives_beside(own, entrance).await
 	}
 	/// The conversation this session already holds for the room `publication`
 	/// lists, or none. A directory can list a room another one holds, and that
 	/// room seats one membership per connection, so a second one would end the
-	/// first. A listing that claims another room's identity only opens that
-	/// room's own row, which is entered through its own way in.
+	/// first. Any server can claim a room's identity, so a held row counts only
+	/// when it is on the server the listing leads to.
 	pub async fn standing_in_listed(&self, directory: &str, publication: &str) -> Result<Option<workspace::Id>, Error> {
 		let mut intent = self.snapshot().await?.intent;
 		self.identify(&mut intent, |_| true).await;
 		if !rooms(&intent).any(|(_, room)| room.identity.is_some()) {
 			return Ok(None);
 		}
-		let identity = match self
-			.directory_reader(directory)
-			.await?
-			.publication_identity(publication)
-			.await
-		{
-			Ok(identity) => identity,
+		let directory = self.directory_reader(directory).await?;
+		let listed = async {
+			let entrance = directory.publication_entrance(publication).await?;
+			let identity = self.identity_through(&entrance).await?;
+			Ok::<_, Error>((entrance, identity))
+		};
+		let (entrance, identity) = match listed.await {
+			Ok(listed) => listed,
 			// No answer came, so entering could end a seat held in that room.
 			Err(error) if error.connection_failed() || matches!(error, Error::RequestTimedOut(_)) => return Err(error),
 			// tolerant: a listed room that cannot name itself is entered as
 			// its own conversation.
 			Err(_) => return Ok(None),
 		};
-		Ok(rooms(&intent)
-			.find(|(_, room)| room.identity.as_ref() == Some(&identity))
-			.map(|(_, room)| room.id.clone()))
+		for (_, room) in rooms(&intent) {
+			if room.identity.as_ref() == Some(&identity) && self.one_server(room, &entrance).await? {
+				return Ok(Some(room.id.clone()));
+			}
+		}
+		Ok(None)
 	}
 	/// Record which room each row `among` picks is, where the row does not say
 	/// yet. A row learns it with its first seat, so one whose join has not
@@ -355,10 +334,11 @@ impl<D: Deadline + Clone> Workspace<D> {
 	async fn offered_through(&self, entrance: &Ref) -> Result<MembershipKind, Error> {
 		super::discovery::offered(&self.caller, entrance).await
 	}
-	/// Whether `arriving` comes over the connection the seat or way in `held`
-	/// does. The session holds that one, so the session answers.
-	async fn arrives_beside(&self, held: custody::Coordinate, arriving: &Arriving) -> Result<bool, Error> {
-		let args = [super::acquisition::coordinate(held)?, arriving.named.clone()];
+	/// Whether `entrance` comes from the server `held` does: a seat or way in the
+	/// session names, or the way in a listing gave. The session holds the
+	/// connections, so the session answers.
+	async fn arrives_beside(&self, held: Argument, entrance: &Ref) -> Result<bool, Error> {
+		let args = [held, Argument::Reference(entrance.clone())];
 		match self.call("room-arrives-beside", &args).await {
 			Ok(Argument::Boolean(same)) => Ok(same),
 			Ok(_) => Err(loam::refusal("invalid room server comparison").into()),

@@ -312,6 +312,8 @@ test "loam read scope mediates foreign recursive results and preserves identity 
     defer reader_scope.release();
     const reader = try reader_scope.project(held, 1);
     defer fixture.host.releaseCapabilityTerminal(reader);
+    try std.testing.expect(Scope.targetOf(fixture.attached, reader).?.eql(held));
+    try std.testing.expect(Scope.targetOf(fixture.attached, held) == null);
     const reader_swiss = try fixture.host.publishDurableCapability(@splat(0x40), reader);
     defer fixture.host.removeDurable(reader_swiss.slice()) catch unreachable;
     var fetched_reader: CapturedRef = .{};

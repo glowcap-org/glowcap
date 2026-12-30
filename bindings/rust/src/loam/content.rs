@@ -193,16 +193,17 @@ impl Call<'_> {
 		)?;
 		Ok(count)
 	}
-	/// Observe the exporter of exact committed live custody. This borrowed view
-	/// creates no connection owner and exposes neither guarded capability.
-	pub fn live_dependent_exporter(&self, facet: &Ref) -> Result<Option<crate::Session>> {
+	/// Observe the exporter behind a facet this attachment made: a read facade
+	/// it disclosed, or exact committed live custody. This borrowed view creates
+	/// no connection owner and exposes no guarded capability.
+	pub fn facet_exporter(&self, facet: &Ref) -> Result<Option<crate::Session>> {
 		let mut session = core::ptr::null_mut();
 		check(
 			// SAFETY: `self.raw` is the call handle the C side passed to the enclosing `invoke`/`admit_forward`
 			// callback; `Call`'s lifetime ties this borrow to that callback, which keeps the handle live until it
 			// returns; the `to_sys()` temporary lives to the end of this statement and the callee only reads it;
 			// `session` is an out-parameter the callee fills.
-			unsafe { ffi::glowcap_loam_call_live_dependent_exporter(self.raw, &facet.to_sys()?, &mut session) },
+			unsafe { ffi::glowcap_loam_call_facet_exporter(self.raw, &facet.to_sys()?, &mut session) },
 		)?;
 		Ok(self.owner.host.exporter_session(session)?.map(crate::Session::view))
 	}

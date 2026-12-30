@@ -14,6 +14,7 @@ import type { RoomsRoomController } from "../../controller/session.ts";
 import { sayAlreadyIn } from "./entering.ts";
 import { openJoined } from "./going_in.ts";
 import { openingNamed } from "./naming.ts";
+import { named } from "../../intent.ts";
 import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
 import { managedSessionText } from "../../../../lib/text/managed_session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -63,13 +64,18 @@ async function unlessUnregistered(who: string, work: () => Promise<void>): Promi
 	}
 	return null;
 }
+/** What a command does to the page itself. */
+export type CommandBrowser = Pick<
+	RoomsBrowserController,
+	"setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory" | "reachFor"
+>;
 /** What commands typed in `conv` act with. A command can wait behind a send
  * while the reader opens another conversation, so each acts on the one it was
  * typed in and never on the one on screen. */
 export function managedCommandPowers(
 	conv: Conv,
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
+	browser: CommandBrowser,
 	session: ManagedRoomsSession,
 	rooms: RoomsRoomController,
 	pick: (id: DirId, name: string, asked: AskedJoin, keepsPage?: () => boolean) => Promise<void>,
@@ -148,33 +154,37 @@ export function managedCommandPowers(
 			try {
 				const destination = roomLinkDestination(link, name);
 				if (destination == null) throw new LocalRefusal("not-room-entry");
+				const { directory: id, label } = destination;
 				const held = await enteredBy(link);
-				if (held != null) {
-					let already = false;
-					await session.openings.run(
-						async (opening) => {
-							already = await openJoined(projection, session, held, opening);
-						},
-						null,
-						undefined,
-						keepsPage,
-					);
-					joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
-					if (already) sayAlreadyIn(projection, held);
+				const directories = () => session.current?.intent.directories ?? [];
+				const nickOn = (at: DirId | undefined) => directories().find((row) => row.id === at)?.nick || "";
+				// A directory this session has not joined has no name to ask about
+				// here, so the join card asks for one with the link filled in.
+				if (held == null && directories().every((row) => row.id !== id) && nickOn(directory()) === "") {
+					if (!attending()) throw new LocalRefusal("name-needed");
+					browser.reachFor({
+						source: "press",
+						address: named(link),
+						...(name !== "" && { room: named(name) }),
+					});
 					return null;
 				}
-				const { directory: id, label } = destination;
 				await session.openings.run(
 					async (opening) => {
+						if (held != null) {
+							const already = await openJoined(projection, session, held, opening);
+							joinLanded(projection, id, askedRoom({ address: link, room: name }));
+							if (already) sayAlreadyIn(projection, held);
+							return;
+						}
 						const asks = { lead: nameToJoin(label || managedSessionText.sharedRoom), act: joinJoinRoom };
 						await openingNamed(projection, session, id, asks, opening);
 						// Read after the question, whose answer names the reader here.
-						const rows = session.current?.intent.directories ?? [];
-						const row = rows.find((row) => row.id === id);
-						const nick = row?.nick || rows.find((row) => row.id === directory())?.nick || "";
+						const row = directories().find((row) => row.id === id);
+						const nick = nickOn(id) || nickOn(directory());
 						const asked: AskedJoin = {
 							destination: { address: link, room: name },
-							nick: nick === "" || row?.nickAllocation === "exact"
+							nick: row?.nickAllocation === "exact"
 								? { kind: "exact", name: nick }
 								: { kind: "automatic", base: nick },
 						};

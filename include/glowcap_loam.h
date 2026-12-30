@@ -291,7 +291,7 @@ typedef int32_t (*GlowcapLoamKvFn)(void *, uint32_t, const uint8_t *, size_t, co
 #define GLOWCAP_LOAM_METADATA_SIZE 142
 #define GLOWCAP_LOAM_MAX_KEY_BYTES 35
 #define GLOWCAP_LOAM_MAX_URI_BYTES 4096
-#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 15885337199602908375
+#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 174651407521051354
 /* Construct a portable Store from exclusively claimed encoded metadata. Schema descriptors are copied. Inputs borrow for this call; out_store owns one release. No backend is opened. */
 int32_t glowcap_loam_store_new(const uint8_t *metadata, size_t metadata_len, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamStore **out_store);
 /* Construct a portable Store using the Context allocator for every Store and attachment allocation. The Context and its allocator callbacks outlive the Store and all its borrows. Metadata and schema rules match store_new. */
@@ -363,8 +363,8 @@ int32_t glowcap_loam_references_save_live_dependent(GlowcapLoamReferences *raw, 
 int32_t glowcap_loam_call_prepared_live_dependent(GlowcapLoamCall *call, const GlowcapReference *source, const GlowcapReference *target, GlowcapReference *out_reference);
 /* Compare a committed live facet's actual guarded pair for exact settlement retry. Returns zero on mismatch; constructs and discloses no authority. */
 int32_t glowcap_loam_call_matches_live_dependent(GlowcapLoamCall *call, const GlowcapReference *facet, const GlowcapReference *source, const GlowcapReference *target, uint32_t *out_matches);
-/* Borrow the Host-owned exporter of a committed live dependent facet in this attachment. Null means no exporter. No target capability is disclosed and no retain is created. Do not release the session handle; its lifetime belongs to the existing Host session. */
-int32_t glowcap_loam_call_live_dependent_exporter(GlowcapLoamCall *call, const GlowcapReference *facet, GlowcapHostSession **out_session);
+/* Borrow the Host-owned exporter behind a facet this attachment made: a read facade it disclosed, or a committed live dependent facet. Null means no exporter. No target capability is disclosed and no retain is created. Do not release the session handle; its lifetime belongs to the existing Host session. */
+int32_t glowcap_loam_call_facet_exporter(GlowcapLoamCall *call, const GlowcapReference *facet, GlowcapHostSession **out_session);
 /* Reserve the bounded live-reference inventory and initiate a new lifetime through this attachment's existing work lane. Null prior creates a marker; a non-null prior is trusted stored startup metadata and advances its checked current row. Drive advance, work and recovery until live_marker succeeds. Repeated start refuses. No live authority is admitted before exact commit confirmation. */
 int32_t glowcap_loam_live_start(GlowcapLoamAttachment *raw, const GlowcapLoamObject *prior, uint32_t capacity);
 /* Return the confirmed generation of this live marker. The generation advances on each Host restart; the marker name remains stable. Pending and failed startup zero output. Together marker and generation identify an incarnation but confer no invocation or restoration authority. */

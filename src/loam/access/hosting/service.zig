@@ -126,11 +126,14 @@ pub const ContentCall = opaque {
         return scope.matchesDependent(facet, source, target);
     }
 
-    /// Borrow exporter metadata from this attachment's committed live custody.
-    /// No target capability is returned and no new retain or facade is made.
-    pub fn liveDependentExporter(self: *ContentCall, facet: driver.Capability) !?*driver.HostSession {
-        const scope = state(self).call.attachment.options.live_scope orelse return error.LiveScopeRequired;
-        return scope.dependentExporter(facet);
+    /// Borrow exporter metadata from a facet this attachment made: a read
+    /// facade it disclosed, or its committed live custody. No target capability
+    /// is returned and no new retain or facade is made.
+    pub fn facetExporter(self: *ContentCall, facet: driver.Capability) !?*driver.HostSession {
+        const attachment = state(self).call.attachment;
+        const scope = attachment.options.live_scope orelse return error.LiveScopeRequired;
+        const target = hosting.ReadScope.targetOf(attachment, facet) orelse return scope.dependentExporter(facet);
+        return try attachment.host.capabilitySession(target) orelse scope.dependentExporter(target);
     }
 
     /// Declare a returned facet whose every call must pass both the current

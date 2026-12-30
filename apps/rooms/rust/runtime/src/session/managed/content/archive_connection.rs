@@ -58,7 +58,7 @@ pub(super) fn invoke<P: Tasks + Deadline + Clone + 'static>(
 			let facet = call.page_reference(page, location.field)?;
 			match owner.writer.host.reference_session(&facet)? {
 				Some(session) => Some(session.borrowed()),
-				None => call.live_dependent_exporter(&facet)?,
+				None => call.facet_exporter(&facet)?,
 			}
 		}
 		None => None,

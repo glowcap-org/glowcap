@@ -114,7 +114,7 @@ export function fixture(
 	page.projection.set({ server: { base: "https://rooms.test/", chosen: false, directory: route } });
 	const controller = createManagedController(
 		page,
-		{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} },
+		{ setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {}, reachFor() {} },
 		session,
 		files,
 		fakeHandle<ManagedHistory>({ refresh: () => Promise.resolve() }),

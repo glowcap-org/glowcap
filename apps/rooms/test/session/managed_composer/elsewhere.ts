@@ -39,6 +39,7 @@ function twoRooms() {
 				showRoster: () => ran.push(["showRoster"]),
 				aboutConversation: () => ran.push(["aboutConversation"]),
 				aboutDirectory: (dir) => ran.push(["aboutDirectory", String(dir)]),
+				reachFor: () => ran.push(["reachFor"]),
 			},
 			f.session,
 			managedRoomActions(f.page, f.session),
@@ -194,7 +195,7 @@ for (
 		openings.keepsPage = () => keepsTyped(f.page);
 		Object.assign(f.session, { openings });
 		const { pick, enterByLink } = roomEntries(projection, f.session);
-		const browser = { setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} };
+		const browser = { setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {}, reachFor() {} };
 		const rooms = managedRoomActions(f.page, f.session);
 		f.commanding((conv, keepsPage) =>
 			managedCommandPowers(

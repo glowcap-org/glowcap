@@ -450,7 +450,7 @@ export function resolveJoin(
 	// Another address for a directory this tab holds asks to reach it that way,
 	// which opening a room would not do.
 	const rerouted = typed !== "" && view != null && typed !== view.address;
-	const held = dir == null || rerouted ? null : existingRoom(convs, dir, named);
+	const held = dir == null || rerouted ? null : existingRoom({ convs, dirs }, dir, named);
 	if (held != null) {
 		// Opening it asks its directory nothing. Joining one that is watched does.
 		const watched = enters && roomSeat(held)?.watching === true;

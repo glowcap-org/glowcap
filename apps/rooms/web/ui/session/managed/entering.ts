@@ -1,7 +1,7 @@
 // Entering a room as its directory admits it, by name, by making it, or by a
 // link. Every way keeps the wait a directory asked for, files the join that
 // met it, and settles what was said of that join once it lands.
-import { type DirId, dirId } from "../../directory.ts";
+import type { DirId } from "../../directory.ts";
 import { joinCreateRoom, joinJoinRoom, nameToCreate, nameToJoin } from "../../../../lib/text/join.ts";
 import { roomCalled } from "../../text.ts";
 import { openingNamed } from "./naming.ts";
@@ -23,10 +23,10 @@ import {
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
-import { convByPersistId, deliver, roomPublication, sysItem } from "../../store.ts";
+import { convByPersistId, deliver, sysItem } from "../../store.ts";
 import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { openJoined } from "./going_in.ts";
+import { heldRoom, isIn, openJoined } from "./going_in.ts";
 import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -90,14 +90,16 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		const watchOnly = asked != null && "destination" in asked && asked.nick.kind === "none";
 		const watch = asked == null || watchOnly;
 		const standing = async (held: string, elsewhere: boolean) => {
-			let already = true;
-			if (watch) await opening.select(held);
-			else already = await openJoined(projection, session, held, opening);
+			let already: boolean;
+			if (watch) {
+				already = isIn(projection, heldRoom(session.current, held), true);
+				await opening.select(held);
+			} else already = await openJoined(projection, session, held, opening);
 			if (elsewhere && already) sayAlreadyIn(projection, held);
 		};
 		// A room this session holds its own entrance to asks its directory
 		// nothing, so no wait holds it.
-		const saved = savedRoom(session, id, name);
+		const saved = savedRoom(projection, session, id, name);
 		if (saved != null) {
 			await standing(saved, false);
 			return joinLanded(projection, id, name);
@@ -109,17 +111,9 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 			asked,
 			async () => {
 				const asks = { lead: nameToJoin(roomCalled(name, false)), act: joinJoinRoom };
-				await enterNamedRoom(session, id, name, policy, opening, {
+				await enterNamedRoom(projection, session, id, name, policy, opening, {
 					watch,
 					named: watchOnly ? null : () => openingNamed(projection, session, id, asks, opening),
-					peered: (row) => {
-						if (row.kind !== "room" || row.publication == null) return false;
-						const listed = roomPublication(
-							projection.get().dirs.get(dirId(row.directory)),
-							row.publication,
-						);
-						return listed == null || listed.kind === "foreign";
-					},
 					standing,
 				}).catch(givenUp(id, name, policy, opening));
 			},

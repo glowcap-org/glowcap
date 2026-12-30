@@ -46,36 +46,29 @@ fn identified(args: &[Argument]) -> Result<custody::Coordinate> {
 	}
 	Ok(room)
 }
-/// A way in that arrives for a room, before any row of it is saved.
-enum Arriving<'a> {
-	/// The held invitation it came as.
-	Invited(custody::Coordinate),
-	/// A link the caller opened, which the session does not hold yet.
-	Opened(&'a Ref),
+/// A room this session holds: its seat or way in, or the way in a listing gave
+/// the caller.
+enum Held<'a> {
+	Saved(custody::Coordinate),
+	Listed(&'a Ref),
 }
-/// A room's seat or way in, and the way in to compare its server with.
+/// A held room, and a way into a room to compare its server with.
 struct Beside<'a> {
-	held: custody::Coordinate,
-	arriving: Arriving<'a>,
+	held: Held<'a>,
+	arriving: &'a Ref,
 }
 impl<'a> Beside<'a> {
 	fn read(args: &'a [Argument]) -> Result<Self> {
-		let [room, arriving] = args else {
+		let [held, Argument::Reference(arriving)] = args else {
 			return Err(refuse("a room server comparison takes a held room and a way into one"));
 		};
 		Ok(Self {
-			held: decoded(core::slice::from_ref(room))?,
-			arriving: match arriving {
-				Argument::Reference(opened) => Arriving::Opened(opened),
-				invitation => Arriving::Invited(decoded(core::slice::from_ref(invitation))?),
+			held: match held {
+				Argument::Reference(listed) => Held::Listed(listed),
+				saved => Held::Saved(decoded(core::slice::from_ref(saved))?),
 			},
+			arriving,
 		})
-	}
-	fn invitation(&self) -> Option<custody::Coordinate> {
-		match self.arriving {
-			Arriving::Invited(coordinate) => Some(coordinate),
-			Arriving::Opened(_) => None,
-		}
 	}
 }
 pub(super) fn admits(input: Invocation<'_>) -> Result<()> {
@@ -89,10 +82,11 @@ pub(super) fn admits(input: Invocation<'_>) -> Result<()> {
 /// one of them nowhere.
 pub(super) fn selected(input: Invocation<'_>, intent: &workspace::Intent) -> Result<Vec<custody::Coordinate>> {
 	if input.verb == ARRIVES_BESIDE {
-		let asked = Beside::read(input.args)?;
-		let known = held(intent, asked.held) && asked.invitation().is_none_or(|key| invited(intent, key));
-		let both = core::iter::once(asked.held).chain(asked.invitation());
-		return Ok(both.filter(|_| known).collect());
+		let saved = match Beside::read(input.args)?.held {
+			Held::Saved(coordinate) if held(intent, coordinate) => Some(coordinate),
+			Held::Saved(_) | Held::Listed(_) => None,
+		};
+		return Ok(saved.into_iter().collect());
 	}
 	let room = identified(input.args)?;
 	let known = held(intent, room) || invited(intent, room);
@@ -146,28 +140,26 @@ fn resolve(
 		.ok_or_else(|| refuse("room identity custody is absent"))?;
 	records::reference(&field).resolve(call, input)
 }
-/// Whether a way into a room arrives from the server a held room's seat or way
-/// in does. Any server can claim another's room identity, so a claim is taken
-/// only beside this answer.
+/// Whether a way into a room arrives from the server a held room does. Any
+/// server can claim another's room identity, and a listing can claim any host,
+/// so a claim is taken only beside this answer, which each connection gives.
 pub(in crate::session::managed::content) fn arrives_beside(
 	host: &glowcap::Host,
 	call: &mut Call<'_>,
 	input: Invocation<'_>,
 ) -> Result<Argument> {
-	let record = records::decode(input)?;
-	if selected(input, &record.intent)?.is_empty() {
-		return Ok(Argument::Boolean(false));
-	}
 	let asked = Beside::read(input.args)?;
-	let held = resolve(call, input, &record, asked.held)?;
-	let same = match asked.arriving {
-		Arriving::Invited(coordinate) => {
-			let arriving = resolve(call, input, &record, coordinate)?;
-			connection::same_exporter(host, call, &held, &arriving)?
+	let held = match asked.held {
+		Held::Listed(listed) => listed.clone(),
+		Held::Saved(coordinate) => {
+			let record = records::decode(input)?;
+			if !held(&record.intent, coordinate) {
+				return Ok(Argument::Boolean(false));
+			}
+			resolve(call, input, &record, coordinate)?
 		}
-		Arriving::Opened(arriving) => connection::same_exporter(host, call, &held, arriving)?,
 	};
-	Ok(Argument::Boolean(same))
+	connection::same_host(host, call, &held, asked.arriving).map(Argument::Boolean)
 }
 /// One facade over the seat answers both identities: the manager's, and the
 /// room's public digest a steward governs. A way in answers the manager's and

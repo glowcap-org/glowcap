@@ -14,12 +14,11 @@ import type { OpenChange } from "../session/managed/open_changes.ts";
 import { isRetainedCommandIntent } from "../session/managed/admission.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { sentLineShown } from "../store.ts";
+import { recoveryFinish, recoveryLetGoAsk, recoveryStatus } from "../../../lib/text/recovery.ts";
 import {
-	recoveryFinish,
 	recoveryFinishAll,
 	recoveryKeep,
 	recoveryLetGo,
-	recoveryLetGoAsk,
 	recoveryLetGoLabel,
 	recoveryLetGoMany,
 	recoveryLetGoOf,
@@ -33,10 +32,9 @@ import {
 	recoveryPickUp,
 	recoveryPickUpAll,
 	recoveryRowHint,
-	recoveryStatus,
 	recoverySubject,
 	recoveryWords,
-} from "../../../lib/text/recovery.ts";
+} from "../../../lib/text/recovery_list.ts";
 import { asking as askingAct } from "../../../lib/text/ops.ts";
 import type { RecoveryActs } from "./recovery_acts.ts";
 

@@ -1,10 +1,15 @@
 // Naming a room: the conversation this session already has in it comes first.
+/// <reference lib="dom" />
+import "../support/match_media.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { assertEquals } from "../assert.ts";
 import { heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
-import { enterNamedRoom } from "../../web/ui/session/managed/named_room.ts";
+import { RoomsPage } from "../../web/ui/page.ts";
 import { dirId } from "../../web/ui/directory.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
+
+const { enterNamedRoom, savedRoom } = await import("../../web/ui/session/managed/named_room.ts");
+const store = await import("../../web/ui/store.ts");
 
 Deno.test("a peered room already open is opened again, and a room listed at home asks nothing first", async () => {
 	const current = snapshot();
@@ -16,7 +21,8 @@ Deno.test("a peered room already open is opened again, and a room listed at home
 		nickAllocation: "exact",
 		standing: null,
 	});
-	let kind: "local" | "foreign" = "foreign", standing: string | undefined = "held", peered = false;
+	let kind: "local" | "foreign" = "foreign", standing: string | undefined = "held";
+	const { projection } = new RoomsPage();
 	const asked: string[] = [], prepared: string[] = [];
 	const session = viewer({
 		snapshot: () => Promise.resolve(current),
@@ -41,10 +47,9 @@ Deno.test("a peered room already open is opened again, and a room listed at home
 				opened.push(id);
 				return Promise.resolve();
 			};
-			return enterNamedRoom(session, dirId("dir"), "annex-here", OPEN_ROOM_POLICY, opening, {
+			return enterNamedRoom(projection, session, dirId("dir"), "annex-here", OPEN_ROOM_POLICY, opening, {
 				watch: false,
 				named: () => Promise.resolve(),
-				peered: () => peered,
 				standing: (id, elsewhere) => {
 					if (elsewhere) already.push(id);
 					return opening.select(id);
@@ -61,16 +66,58 @@ Deno.test("a peered room already open is opened again, and a room listed at home
 	assertEquals(asked, ["listing", "listing"]);
 	kind = "local";
 	assertEquals(await enter(), { opened: ["joined"], already: [] });
-	assertEquals(asked.length, 2, "an ordinary join waited on a question");
-	current.intent.conversations.push(heldRoom());
-	peered = true;
+	store.openDir(projection, dirId("dir"), "dir");
+	store.setLiveRoom(projection, dirId("dir"), {
+		id: "home-listing",
+		name: "porch",
+		kind: "local",
+		count: 0,
+		origin: "",
+		proof: "local",
+		offers: "participant",
+	});
+	current.intent.conversations = [heldRoom({ directory: "dir", publication: "home-listing" })];
 	await session.readNow();
+	assertEquals(await enter(), { opened: ["joined"], already: [] });
+	assertEquals(asked.length, 2, "an ordinary join waited on a question");
 	standing = "held";
-	assertEquals(
-		await enter(),
-		{ opened: ["held"], already: ["held"] },
-		"the room is held through a listing elsewhere",
-	);
+	for (
+		const [how, row] of [
+			["a link or an invitation", heldRoom({ name: "another label", access: "link" })],
+			["a listing elsewhere", heldRoom({ directory: "elsewhere", publication: "there" })],
+		] as const
+	) {
+		current.intent.conversations = [row];
+		await session.readNow();
+		assertEquals(await enter(), { opened: ["held"], already: ["held"] }, `the room is held by ${how}`);
+	}
+});
+
+Deno.test("a private room's label gives way to a room its directory lists under it", async () => {
+	const { projection } = new RoomsPage();
+	const dir = dirId("dir");
+	const current = snapshot();
+	current.intent.conversations.push(heldRoom({ directory: "dir", name: "garden", access: "link" }));
+	const session = viewer({ snapshot: () => Promise.resolve(current) });
+	await session.readNow();
+	store.openDir(projection, dir, "dir");
+	const row = store.ensureRoom(projection, dir, "garden", { persistId: "first" });
+	store.setRoomPolicy(projection, row.key, { visibility: "secret", entry: "invite-only", speaking: "moderated" });
+	const found = () => [
+		savedRoom(projection, session, dir, "garden"),
+		store.existingRoom(projection.get(), dir, "garden")?.persistId ?? null,
+	];
+	assertEquals(found(), ["first", "first"]);
+	store.setLiveRoom(projection, dir, {
+		id: "listing",
+		name: "Garden",
+		kind: "local",
+		count: 0,
+		origin: "",
+		proof: "local",
+		offers: "participant",
+	});
+	assertEquals(found(), [null, null]);
 });
 
 // Watching takes no name and makes no room, a room picked by its name alone is
@@ -115,12 +162,19 @@ Deno.test("a name is asked for only to join a room or make one", async () => {
 		did.length = 0;
 		await session.openings.run((opening) => {
 			opening.select = () => Promise.resolve();
-			return enterNamedRoom(session, dirId("dir"), "garden", OPEN_ROOM_POLICY, opening, {
-				watch,
-				named: asks,
-				peered: () => false,
-				standing: () => Promise.resolve(),
-			});
+			return enterNamedRoom(
+				new RoomsPage().projection,
+				session,
+				dirId("dir"),
+				"garden",
+				OPEN_ROOM_POLICY,
+				opening,
+				{
+					watch,
+					named: asks,
+					standing: () => Promise.resolve(),
+				},
+			);
 		}).catch((error) => did.push(LocalRefusal.is(error, "room-not-made") ? "refused" : String(error)));
 		return [...did];
 	};

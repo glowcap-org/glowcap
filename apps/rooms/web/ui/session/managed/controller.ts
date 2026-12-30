@@ -2,7 +2,6 @@
 import { conversationById, directoryById } from "./conversation_lookup.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
-import type { RoomsBrowserController } from "../../controller/browser.ts";
 import { heldNickname, nicknameChoice } from "../../join_nick.ts";
 import type { JoinName, JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -57,7 +56,7 @@ import { gaveUp } from "./openings.ts";
 import { managedRoomActions } from "./rooms.ts";
 import { managedWorkspaceActions } from "./workspace.ts";
 import { managedOperations } from "./operations.ts";
-import { managedCommandPowers } from "./commands.ts";
+import { type CommandBrowser, managedCommandPowers } from "./commands.ts";
 import { coordinate } from "./model.ts";
 import type { ManagedHistory } from "./history.ts";
 import { managedArchiveReading } from "./archive_shares.ts";
@@ -93,7 +92,7 @@ const serverNeedOf = (view: FailureView): string => view.detail === serverNeedHo
 
 export function createManagedController(
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
+	browser: CommandBrowser,
 	session: ManagedRoomsSession,
 	files: AttachedSessionFiles<PresentedFile>,
 	history: ManagedHistory,

@@ -30,7 +30,7 @@ function shownRoom(projection: PageProjection, id: string): RoomConv | null {
 
 /** Whether this session is in the room of `row` as the reader asks to be, on
  * its roster or `watching` it. */
-function isIn(projection: PageProjection, row: RoomIntent, watching: boolean): boolean {
+export function isIn(projection: PageProjection, row: RoomIntent, watching: boolean): boolean {
 	const view = shownRoom(projection, row.id);
 	return row.seat != null && view?.membership.state === "joined" && (row.watching === true) === watching;
 }

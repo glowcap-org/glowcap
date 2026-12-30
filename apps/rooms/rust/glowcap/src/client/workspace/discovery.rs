@@ -114,12 +114,8 @@ impl<D: Deadline> DirectoryReader<D> {
 		let reply = self.call(directory::NAMED, &[name.into()]).await?;
 		Ok(directory::rooms(&crate::Value(&reply))?)
 	}
-	/// Which room `publication` lists, as its manager identity. The entrance
-	/// read here answers that one question and lets nobody in.
-	pub async fn publication_identity(&self, publication: &str) -> Result<Identity, Error> {
-		identified(&self.caller, &self.publication_entrance(publication).await?).await
-	}
-	/// The way in `publication` lists.
+	/// The way in `publication` lists. What the session discloses says which room
+	/// it is and what it offers, and lets nobody in.
 	pub(super) async fn publication_entrance(&self, publication: &str) -> Result<Ref, Error> {
 		let entrance = self
 			.call(directory::creation::ENTER_PUBLICATION, &[publication.into()])

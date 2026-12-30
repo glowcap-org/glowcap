@@ -14,15 +14,15 @@ pub fn glowcap_loam_references_save_live_dependent(raw: ?*c.GlowcapLoamReference
     return shared.GLOWCAP_OK;
 }
 
-/// Borrow Host-owned exporter metadata for a committed live dependent facet.
-/// Null means no exporter. The result discloses no target capability and must
+/// Borrow Host-owned exporter metadata for a facet this attachment made: a
+/// read facade it disclosed, or a committed live dependent facet. Null means no exporter. The result discloses no target capability and must
 /// not be released. Its lifetime belongs to the existing Host session.
-pub fn glowcap_loam_call_live_dependent_exporter(raw: ?*c.GlowcapLoamCall, facet: ?*const shared.GlowcapReference, out_session: ?*?*cd.GlowcapHostSession) callconv(.c) i32 {
+pub fn glowcap_loam_call_facet_exporter(raw: ?*c.GlowcapLoamCall, facet: ?*const shared.GlowcapReference, out_session: ?*?*cd.GlowcapHostSession) callconv(.c) i32 {
     shared.lastErrorClear();
     const out = out_session orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     out.* = null;
     const call = callbacks.active(raw) catch |err| return refusal.code(err);
-    const session = call.content_call.liveDependentExporter(
+    const session = call.content_call.facetExporter(
         call.host.capabilityFromRaw((facet orelse return shared.GLOWCAP_ERR_NULL_POINTER).id),
     ) catch |err| return refusal.code(err);
     out.* = if (session) |value| cd.embedding.sessionHandle(value) else null;

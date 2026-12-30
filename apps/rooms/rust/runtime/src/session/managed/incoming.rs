@@ -108,11 +108,10 @@ impl Sender {
 		{
 			return Ok(*key);
 		}
-		let identity = session.partner_identity().map_err(|e| e.to_string())?;
-		let key = if identity.durable_identity_authenticated() && !identity.designator.is_empty() {
+		let key = if let Some(host) = rooms_glowcap::routes::proved_host(session).map_err(|e| e.to_string())? {
 			let mut hash = Sha256::new();
 			hash.update(b"rooms:direct-sender:v1:");
-			hash.update(rooms_glowcap::routes::proved_key(&identity.designator).as_bytes());
+			hash.update(host.as_bytes());
 			hash.finalize().into()
 		} else {
 			[0; 32]

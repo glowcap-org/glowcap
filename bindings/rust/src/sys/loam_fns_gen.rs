@@ -317,7 +317,7 @@ unsafe extern "C" {
 		target: *const GlowcapReference,
 		out_matches: *mut u32,
 	) -> c_int;
-	pub fn glowcap_loam_call_live_dependent_exporter(
+	pub fn glowcap_loam_call_facet_exporter(
 		call: *mut GlowcapLoamCall,
 		facet: *const GlowcapReference,
 		out_session: *mut *mut GlowcapHostSession,

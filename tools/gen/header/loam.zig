@@ -83,7 +83,7 @@ const names = [_][]const u8{
     "glowcap_loam_references_save_live_dependent",
     "glowcap_loam_call_prepared_live_dependent",
     "glowcap_loam_call_matches_live_dependent",
-    "glowcap_loam_call_live_dependent_exporter",
+    "glowcap_loam_call_facet_exporter",
     "glowcap_loam_live_start",
     "glowcap_loam_live_marker",
     "glowcap_loam_live_generation",
@@ -227,7 +227,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try E.emitFn(&b, gpa, "glowcap_loam_references_save_live_dependent", &.{ "raw", "source", "target" }, "Declare a live dependent facet from an actual managed source and exact target. Preparation constructs and reserves the facet before waits. Its calls check both authorities; its recipe contains no runtime handles.");
     try E.emitFn(&b, gpa, "glowcap_loam_call_prepared_live_dependent", &.{ "call", "source", "target", "out_reference" }, "Borrow only the facet from this callback's matching prepared declaration. The borrow ends with the callback. Obtaining it grants no reply disclosure.");
     try E.emitFn(&b, gpa, "glowcap_loam_call_matches_live_dependent", &.{ "call", "facet", "source", "target", "out_matches" }, "Compare a committed live facet's actual guarded pair for exact settlement retry. Returns zero on mismatch; constructs and discloses no authority.");
-    try E.emitFn(&b, gpa, "glowcap_loam_call_live_dependent_exporter", &.{ "call", "facet", "out_session" }, "Borrow the Host-owned exporter of a committed live dependent facet in this attachment. Null means no exporter. No target capability is disclosed and no retain is created. Do not release the session handle; its lifetime belongs to the existing Host session.");
+    try E.emitFn(&b, gpa, "glowcap_loam_call_facet_exporter", &.{ "call", "facet", "out_session" }, "Borrow the Host-owned exporter behind a facet this attachment made: a read facade it disclosed, or a committed live dependent facet. Null means no exporter. No target capability is disclosed and no retain is created. Do not release the session handle; its lifetime belongs to the existing Host session.");
     try E.emitFn(&b, gpa, "glowcap_loam_live_start", &.{ "raw", "prior", "capacity" }, "Reserve the bounded live-reference inventory and initiate a new lifetime through this attachment's existing work lane. Null prior creates a marker; a non-null prior is trusted stored startup metadata and advances its checked current row. Drive advance, work and recovery until live_marker succeeds. Repeated start refuses. No live authority is admitted before exact commit confirmation.");
     try E.emitFn(&b, gpa, "glowcap_loam_live_generation", &.{ "raw", "out_generation" }, "Return the confirmed generation of this live marker. The generation advances on each Host restart; the marker name remains stable. Pending and failed startup zero output. Together marker and generation identify an incarnation but confer no invocation or restoration authority.");
     try E.emitFn(&b, gpa, "glowcap_loam_live_marker", &.{ "raw", "out_marker" }, "Return the confirmed lifetime's descriptive marker name. WouldBlock keeps output zero until startup's storage work and recovery retire. Failure also zeroes output. Persist the name with trusted startup metadata; it carries no invocation or restoration authority.");

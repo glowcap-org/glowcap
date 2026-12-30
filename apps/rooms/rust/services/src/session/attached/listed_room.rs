@@ -61,10 +61,10 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 					.is_some_and(|entry| entry.access == directory.access)
 		};
 		// The room may be one this session already holds through a link or an
-		// invitation, which has its name, or through another directory's listing.
+		// invitation, under any label, or through another directory's listing.
 		let same_name =
 			|room: &workspace::Room| room.directory == directory.id && room.name == listing.name && !same_listing(room);
-		let elsewhere = |room: &workspace::Room| room.publication.is_some() && room.directory != directory.id;
+		let elsewhere = |room: &workspace::Room| room.publication.is_none() || room.directory != directory.id;
 		let holds = |held: &dyn Fn(&workspace::Room) -> bool| {
 			let mut rows = snapshot.intent.conversations.as_slice().iter();
 			rows.any(|row| matches!(row, workspace::Conversation::Room(room) if held(room)))

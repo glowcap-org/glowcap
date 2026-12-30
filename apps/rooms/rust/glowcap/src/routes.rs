@@ -128,6 +128,14 @@ pub fn proved_key(proved: &str) -> &str {
 	}
 }
 
+/// The Host key the far end of `session` proved, or none when its connection
+/// proves none.
+pub fn proved_host(session: &glowcap::Session) -> glowcap::Result<Option<String>> {
+	let identity = session.partner_identity()?;
+	let proved = identity.durable_identity_authenticated() && !identity.designator.is_empty();
+	Ok(proved.then(|| proved_key(&identity.designator).to_owned()))
+}
+
 /// Compose the identity-first location a Rooms host may advertise from every
 /// listener it holds. Key-proving listeners whose designator is the host key
 /// establish the identity. Baseline listeners remain weak fallbacks. One
@@ -283,11 +291,6 @@ pub fn same_server(left: &str, right: &str) -> Result<bool> {
 	Ok(left.authority == right.authority)
 }
 
-/// Whether `link` goes to the Host `key` names, over a route that proves it.
-pub fn names_host(link: &str, key: &str) -> Result<bool> {
-	Ok(capability_link(link)?.is_some_and(|link| identity_key(&link.locator) == Some(key)))
-}
-
 fn identity_key(locator: &Locator) -> Option<&str> {
 	if locator.transport == TRANSPORT_ID || ROUTE_ORDER.contains(&locator.transport.as_str()) {
 		host_key(locator)
@@ -339,9 +342,6 @@ mod tests {
 		assert!(same(&format!("ocapn://{key}.id/s/Yg?via=ocapn%3A%2F%2Fone.tcp")));
 		assert!(!same(&link.replace(&key, &"b".repeat(64))));
 		assert!(!same("not a link"));
-		assert!(super::names_host(&link, &key).unwrap());
-		assert!(!super::names_host(&link, &"b".repeat(64)).unwrap());
-		assert!(!super::names_host(&link.replace("iroh", "tcp"), &key).unwrap());
 	}
 
 	#[test]
