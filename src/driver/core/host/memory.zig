@@ -71,6 +71,15 @@ pub fn largestFrameCap(self: *const Host, configured: usize) usize {
     return largest;
 }
 
+/// The least `limit` `setMemoryLimit` takes now: what the Host has
+/// allocated, and no less than the room the largest frame of any open
+/// session needs. Null for a Host that counts nothing.
+pub fn leastMemoryLimit(self: *const Host) ?u64 {
+    const memory = self.memory orelse return null;
+    const room = memoryBandFor(largestFrameCap(self, self.opts.limits.max_frame_bytes));
+    return @max(memory.allocated(), 2 *| room +| 1);
+}
+
 pub const SetError = error{ ReenteredHost, WrongThread, HostClosing, MemoryNotCounted, InvalidMemoryLimit, MemoryLimitBelowUse };
 
 /// Let this Host allocate at most `limit` bytes, or remove its limit with

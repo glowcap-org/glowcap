@@ -298,6 +298,7 @@ pub const Host = struct {
     pub const setSessionLimits = host_configuration.setSessionLimits;
     pub const setMemoryLimit = host_memory.setMemoryLimit;
     pub const setMemoryLimits = host_memory.setMemoryLimits;
+    pub const leastMemoryLimit = host_memory.leastMemoryLimit;
     pub const setMemorySessionFloor = host_memory.setSessionFloor;
     pub const progressMemory = host_memory.progressMemory;
     pub const memoryStanding = host_memory.standing;

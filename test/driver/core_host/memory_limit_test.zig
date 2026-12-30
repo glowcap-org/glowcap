@@ -304,6 +304,10 @@ test "limits with too little room for a frame are refused" {
     const held = try limit.allocator().alloc(u8, 2 * band);
     defer limit.allocator().free(held);
     try expectError(error.MemoryLimitBelowUse, host.setMemoryLimits(.{ .soft = 1, .hard = band + 1, .limit = 2 * band - 1 }));
+    // The least limit is the first one the Host takes.
+    try expectError(error.MemoryLimitBelowUse, host.setMemoryLimit(host.leastMemoryLimit().? - 1));
+    try host.setMemoryLimit(host.leastMemoryLimit().?);
+    try host.setMemoryLimits(refusingFrom(m));
     try expectEqual(refusingFrom(m), limit.limitsNow().?);
 
     var plain = unlimited(0x87);

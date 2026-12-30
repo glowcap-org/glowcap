@@ -22,7 +22,14 @@ const instance = @import("instance.zig");
 pub fn glowcap_host_set_memory_limit(host: ?*c.GlowcapHost, limit_bytes: u64) callconv(.c) i32 {
     shared.lastErrorClear();
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    inst.core.setMemoryLimit(if (limit_bytes == 0) null else limit_bytes) catch |err| return host_error.errToCode(err);
+    inst.core.setMemoryLimit(if (limit_bytes == 0) null else limit_bytes) catch |err| {
+        const code = host_error.errToCode(err);
+        if (err != error.InvalidMemoryLimit and err != error.MemoryLimitBelowUse) return code;
+        // A Host that refuses a limit for its size counts, so it has a least limit.
+        const least = inst.core.leastMemoryLimit() orelse return code;
+        shared.setLastErrorCause(shared.lastErrorCauseFor(err), "host: {s}: the Host needs {d} bytes", .{ @errorName(err), least });
+        return code;
+    };
     return shared.GLOWCAP_OK;
 }
 

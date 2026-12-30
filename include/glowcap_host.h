@@ -505,7 +505,8 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    The Host keeps room below the limit for work that frees memory, sized by its
    frame cap, so a limit too small for that room returns
    GLOWCAP_ERR_INVALID_ARGUMENT, and so does one below what the Host holds now.
-   A refused call changes nothing.
+   Either refusal names the least limit the Host takes in last_error, and a
+   refused call changes nothing.
 
    A Host near its limit holds each frame that starts work for a partner, unless
    its session is under its floor (glowcap_host_set_memory_session_floor). The

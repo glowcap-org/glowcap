@@ -63,6 +63,9 @@ test "a Host reads back the memory limit it was given and refuses one it cannot 
 
     // A limit with no room for one frame is refused and changes nothing.
     try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_set_memory_limit(host, 1));
+    var cause: [160]u8 = undefined;
+    const cause_len = cd.glowcap_host_last_error(&cause, cause.len);
+    try std.testing.expect(std.mem.find(u8, cause[0..cause_len], "InvalidMemoryLimit: the Host needs") != null);
     try std.testing.expectEqual(@as(u64, 0), (try memoryOf(host)).limit);
 
     const roomy: u64 = 64 * 1024 * 1024;
