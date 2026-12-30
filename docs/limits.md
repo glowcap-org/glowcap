@@ -126,15 +126,15 @@ With Zig's `std.heap.smp_allocator` beneath the Host, the same run held
 three and a half times the limit, grew with every session the Host ended,
 and was ended by the kernel at a 50% share.
 
-So a limited Host allocates from a heap of its own, `pressure.Heap`. One
-Host owns it and uses it on one thread. Memory a session frees serves the
-next allocation of any size. The heap keeps the pools its recent peak used,
-so use that rises and falls within them takes nothing from the operating
-system, and it gives them back as later frees go by and when a session ends.
-A large block gets its own pool. On native systems the heap returns that
-pool to the operating system when the block is freed. In WebAssembly,
-linear memory cannot shrink. The allocator can reuse the pages and the
-heap charges whole pages, including the allocator's bookkeeping.
+A limited Host owns a single-threaded heap, `pressure.Heap`. Sessions
+can reuse memory freed by other sessions. The heap keeps enough pools
+to handle another burst, then returns spare pools as blocks are freed
+and sessions end.
+
+A large block gets its own pool. With Zig's page allocator, freeing the
+block returns that pool to the operating system. In WebAssembly, linear
+memory cannot shrink. The allocator can reuse the pages and the heap
+charges whole pages, including the allocator's bookkeeping.
 
 One small live block in each pool can keep almost empty pools in use.
 The heap refuses another pool if it would cross the limit. Work that

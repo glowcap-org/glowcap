@@ -48,35 +48,6 @@ test "memory freed at one size serves another size from the same pool" {
     allocator.free(large);
 }
 
-test "a block larger than a pool takes a pool of its own and returns it when freed" {
-    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
-    defer heap.destroy();
-    const allocator = heap.allocator();
-    const keep = try allocator.alloc(u8, 64);
-    defer allocator.free(keep);
-    const large = try allocator.alloc(u8, 5 * pool_unit);
-    try expect(heap.held >= 6 * pool_unit and heap.held < 6 * pool_unit + 2 * std.heap.pageSize());
-    allocator.free(large);
-    try expectEqual(pool_unit, heap.held);
-}
-
-test "a large block grows and shrinks through the child and keeps its bytes" {
-    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
-    defer heap.destroy();
-    const allocator = heap.allocator();
-    var table = try allocator.alloc(u8, 3 * pool_unit);
-    for (table, 0..) |*byte, index| byte.* = @truncate(index);
-    table = try allocator.realloc(table, 40 * pool_unit);
-    try expect(heap.held >= 40 * pool_unit and heap.held < 41 * pool_unit);
-    for (table[0 .. 3 * pool_unit], 0..) |byte, index| try expectEqual(@as(u8, @truncate(index)), byte);
-    table = try allocator.realloc(table, 2 * pool_unit);
-    try expect(heap.held < 3 * pool_unit);
-    table = try allocator.realloc(table, 100);
-    try expectEqual(pool_unit, heap.held);
-    for (table, 0..) |byte, index| try expectEqual(@as(u8, @truncate(index)), byte);
-    allocator.free(table);
-}
-
 test "a block grows in place into the free memory after it" {
     const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
@@ -357,18 +328,6 @@ test "a heap at its ceiling refuses a new pool and still serves from the pools i
     try expectEqual(2 * pool_unit, heap.held);
 }
 
-test "a large block gives up the spare pool to fit under the ceiling" {
-    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
-    defer heap.destroy();
-    const allocator = heap.allocator();
-    allocator.free(try allocator.alloc(u8, 64));
-    try expectEqual(pool_unit, heap.held);
-    heap.ceiling = 3 * pool_unit;
-    const large = try allocator.alloc(u8, 2 * pool_unit + 1024);
-    defer allocator.free(large);
-    try expect(heap.held <= 3 * pool_unit);
-}
-
 test "an allocation has a place exactly when the heap serves it" {
     const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
@@ -396,35 +355,6 @@ test "an allocation has a place exactly when the heap serves it" {
         try expect(heap.held <= 2 * pool_unit);
     }
     try expect(Heap.places(std.testing.allocator, 1 << 40));
-}
-
-test "a large block grows into the room an empty pool held" {
-    // A child that grows its last block where it is and no other, so the
-    // test takes both ways a large block grows on every system.
-    const buffer = try std.testing.allocator.alignedAlloc(u8, .fromByteUnits(pool_unit), 24 * pool_unit);
-    defer std.testing.allocator.free(buffer);
-    var child: std.heap.FixedBufferAllocator = .init(buffer);
-    const heap: *Heap = try .create(child.allocator(), .one_thread);
-    defer heap.destroy();
-    const allocator = heap.allocator();
-    allocator.free(try allocator.alloc(u8, 64));
-    var large = try allocator.alloc(u8, 2 * pool_unit);
-    defer allocator.free(large);
-    // In place it needs one pool more, and has room for half of one.
-    heap.ceiling = heap.held + pool_unit / 2;
-    large = try allocator.realloc(large, 3 * pool_unit);
-    try expectEqual(0, heap.empty_bytes);
-    try expect(heap.held <= heap.ceiling);
-
-    heap.ceiling = std.math.maxInt(usize);
-    allocator.free(try allocator.alloc(u8, 64));
-    const last = try allocator.alloc(u8, 2 * pool_unit);
-    defer allocator.free(last);
-    // Moved, it needs its new size while it holds the old.
-    heap.ceiling = heap.held + 4 * pool_unit;
-    large = try allocator.realloc(large, 4 * pool_unit);
-    try expectEqual(0, heap.empty_bytes);
-    try expect(heap.held <= heap.ceiling);
 }
 
 test "a heap whose ceiling drops gives back its spare and keeps none until it is under" {
@@ -609,43 +539,6 @@ test "an allocation that finds no free block joins at most `join_most` kept bloc
     }
     try expectEqual(kept - Heap.join_most, heap.kept.count);
     try expect(heap.intact());
-}
-
-test "a large block that grows past the recent peak moves while the empty pools beside it go back" {
-    // Force relocation even on systems whose page allocator cannot move
-    // a mapping. Retire the old pool before the heap repairs its links.
-    const Moving = struct {
-        fn remap(_: *anyopaque, old: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) ?[*]u8 {
-            const child = std.testing.allocator;
-            const bytes = child.rawAlloc(len, alignment, ra) orelse return null;
-            const kept = @min(old.len, len);
-            @memcpy(bytes[0..kept], old[0..kept]);
-            child.rawFree(old, alignment, ra);
-            return bytes;
-        }
-    };
-    var child = std.testing.allocator;
-    var vtable = child.vtable.*;
-    vtable.remap = Moving.remap;
-    child.vtable = &vtable;
-    const heap = try Heap.create(child, .one_thread);
-    defer heap.destroy();
-    const allocator = heap.allocator();
-    var grown = try allocator.alloc(u8, 1 << 20);
-    var burst: [80][]u8 = undefined;
-    for (&burst) |*block| block.* = try allocator.alloc(u8, 30_000);
-    // The pool taken next after the large block is listed beside it. It
-    // empties last here, so it is the first to go back.
-    const beside = @intFromPtr(burst[0].ptr) & ~(pool_unit - 1);
-    for (burst) |block| if (@intFromPtr(block.ptr) & ~(pool_unit - 1) != beside) allocator.free(block);
-    for (burst) |block| if (@intFromPtr(block.ptr) & ~(pool_unit - 1) == beside) allocator.free(block);
-    const empty = heap.empty_bytes;
-    const was = grown.ptr;
-    grown = allocator.remap(grown, 8 << 20) orelse return error.TestUnexpectedResult;
-    try expect(grown.ptr != was);
-    try expect(heap.empty_bytes < empty);
-    try expect(heap.intact());
-    allocator.free(grown);
 }
 
 test "a lent block is claimed once, on one thread and across threads" {

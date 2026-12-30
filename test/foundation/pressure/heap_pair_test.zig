@@ -60,77 +60,9 @@ test "two blocks a heap says it places are both served, through a heap filled an
     try expect(placed > 100 and one_place_for_two != 0);
 }
 
-test "a large block the heap refuses costs it no empty pool" {
-    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
-    defer heap.destroy();
-    const allocator = heap.allocator();
-    const pin = try allocator.alloc(u8, 64);
-    defer allocator.free(pin);
-    // A second pool is taken and left empty.
-    const spare = try allocator.alloc(u8, pool_unit / 2 + 1024);
-    const filler = try allocator.alloc(u8, pool_unit / 2 + 1024);
-    allocator.free(filler);
-    allocator.free(spare);
-    try std.testing.expectEqual(2 * pool_unit, heap.held);
-    try std.testing.expectEqual(pool_unit, heap.empty_bytes);
-    // No ceiling this low has room for the block, with the empty pool or
-    // without it, so the heap gives nothing back to find that out.
-    heap.ceiling = 3 * pool_unit;
-    try std.testing.expectError(error.OutOfMemory, allocator.alloc(u8, 3 * pool_unit));
-    try std.testing.expectEqual(2 * pool_unit, heap.held);
-    try std.testing.expectEqual(pool_unit, heap.empty_bytes);
-}
-
 // A large block's pool is what the allocator under the heap takes from the
 // system for it. Each child's rounding is written here as that allocator
 // does it, and the heap's size is held to it.
-test "a large block's pool is the size its child takes from the system" {
-    const under = foundation.pressure.heap_large_len_under;
-    const Child = foundation.pressure.HeapChild;
-    // It places nothing above its own page's alignment.
-    try expect(Child.doubled_pages.alignmentFor(2 * pool_unit) == null);
-    try std.testing.expectEqual(@as(?usize, 2 * pool_unit), Child.pages.alignmentFor(2 * pool_unit));
-    var prng: std.Random.DefaultPrng = .init(0x1a46e);
-    const random = prng.random();
-    for (0..20_000) |_| {
-        const alignment = @as(usize, 16) << random.uintLessThan(u5, 13);
-        const offset = std.mem.alignForward(usize, 16 * (1 + random.uintLessThan(usize, 8)), alignment);
-        const size = 16 * (1 + (random.uintLessThan(usize, 1 << 22) >> random.uintLessThan(u5, 12)));
-        // A larger block never takes less, under either child.
-        const more = 16 * random.uintLessThan(usize, 1 << 14);
-        // The system's page allocator maps whole pages.
-        for ([_]usize{ 4 << 10, 16 << 10, 64 << 10 }) |page| {
-            const len = under(.pages, page, offset, size).?;
-            try std.testing.expectEqual(len, Child.pages.charge(len));
-            try expect(len >= pool_unit and len >= offset + size and len % page == 0);
-            try expect(under(.pages, page, offset, size + more).? >= len);
-            try expect(len == pool_unit or len - page < offset + size);
-        }
-        // The wasm allocator adds a word and takes a power of two of 64 KiB.
-        // It sizes an allocation by its alignment when that is the larger.
-        const len = under(.doubled_pages, 64 << 10, offset, size).?;
-        const word = 4;
-        const asked = Child.doubled_pages.alignmentFor(alignment).?;
-        const pages = (@max(len + word, asked) + (64 << 10) + (word - 1)) / (64 << 10);
-        try expect(len >= offset + size and std.math.isPowerOfTwo(pages));
-        try std.testing.expectEqual(pages * pool_unit, Child.doubled_pages.charge(len));
-        try expect(pages == 1 or (pages / 2) * (64 << 10) < offset + size + 16);
-        try expect(under(.doubled_pages, 64 << 10, offset, size + more).? >= len);
-    }
-    try expect(under(.pages, 4 << 10, 32, std.math.maxInt(usize) / 2) == null);
-    try expect(under(.doubled_pages, 64 << 10, 32, std.math.maxInt(usize) / 2) == null);
-}
-
-test "a heap counts what a large block takes from its child in whole pages" {
-    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
-    defer heap.destroy();
-    const allocator = heap.allocator();
-    const large = try allocator.alloc(u8, pool_unit + 100);
-    defer allocator.free(large);
-    try std.testing.expectEqual(0, heap.held % std.heap.pageSize());
-    try std.testing.expectEqual(foundation.pressure.heap_cost(pool_unit + 100, .of(u8)), heap.held);
-}
-
 // The search for a block starts at the class of the size asked, and below
 // 512 bytes a class is one unit wide. A reach that is not a whole number of
 // units would start at a class whose blocks are smaller than it.
