@@ -204,10 +204,14 @@ test "held input its embedder resumed leaves no wait behind" {
         try limit.setLimits(.{ .soft = held, .hard = fits, .limit = fits + fixture.band });
         try pair.b.resumeFeed();
         try std.testing.expect(limit.refusesNew());
-        // The offer that was timed comes due and finds nothing held.
-        try std.testing.expectEqual(0, b.progressMemory(1_000 + patience_ms));
+        // Resume consumed the only held input. Its ordinary actions drain
+        // without a second wake to offer bytes that have already gone.
+        try std.testing.expect(!pair.b.room.held() and pair.b.room.wait.isIdle());
+        try std.testing.expectEqual(0, b.memory_state.held);
         while (try b.nextAction()) |_| {}
         try std.testing.expectEqual(-1, b.progressMemory(1_000 + patience_ms));
+        try std.testing.expectEqual(null, b.memoryDueMs(1_000 + patience_ms));
+        try std.testing.expect(!b.hasRunnableWork());
         try std.testing.expectEqual(-1, b.progressMemory(1_000 + 3 * patience_ms));
         try std.testing.expect(pair.b.sessionOpen());
         try b.setMemoryLimits(fixture.roomy);

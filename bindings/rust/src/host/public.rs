@@ -229,11 +229,11 @@ impl Host {
 	}
 
 	/// Limit the memory this Host allocates, or remove the limit with `None`.
-	/// Near its limit the Host holds each call a partner sends until there is
-	/// room, and still reads the releases and answers ahead of one. A limit too small for the
-	/// room the Host keeps to free memory is refused, and so is one below
-	/// what the Host holds now. When a partner's input stays refused, the
-	/// Host ends the session that holds the most memory.
+	/// The limit must cover current use and leave room to process releases.
+	/// Near the limit, new calls wait while earlier releases and answers get
+	/// through. If a read or sealed write still needs memory after the wait,
+	/// the Host can close one session. It weighs the memory each holds and
+	/// how much output stayed queued.
 	pub fn set_memory_limit(&self, limit_bytes: Option<core::num::NonZeroU64>) -> Result<()> {
 		self.shared.guard_handle()?;
 		let limit = limit_bytes.map_or(0, core::num::NonZeroU64::get);
@@ -246,7 +246,7 @@ impl Host {
 	}
 
 	/// Set how long a partner's input may stay refused for memory before the
-	/// Host ends the session that holds the most. The default is five
+	/// Host can close a session. The default is five
 	/// seconds. A long wait keeps every session and serves calls late. A
 	/// short one ends a session sooner, so the others are served sooner. A
 	/// wait of zero, or one that is not a whole number of milliseconds, is

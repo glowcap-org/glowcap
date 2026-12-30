@@ -75,6 +75,10 @@ test "openAcceptedAdvertisedOver adopts an embedder-pinned peer: handshake, fetc
     // The adopted shell serves the pinned peer, not a node-owned twin, and
     // the host posture landed on it.
     try std.testing.expect(adopted.served.port.peer == &pinned);
+    // Releasing this shell gives back the Port but leaves the Peer with
+    // the embedder. Its tables cannot relieve the Host's memory limit.
+    try std.testing.expect(pinned.heldBytes() > 0);
+    try std.testing.expectEqual(adopted.served.port.heldBytes(), Host.sessionHeldBytes(adopted));
     try std.testing.expectEqual(@as(usize, frame_cap), pinned.session_state.limits.max_frame_bytes);
 
     // Publish and fetch over the adopted connection.

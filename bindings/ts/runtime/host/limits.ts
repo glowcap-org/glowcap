@@ -100,12 +100,11 @@ export abstract class HostLimits extends HostLifecycle {
 	}
 
 	/** Limit the memory this Host allocates to `limitBytes`, or remove the
-	 * limit with `null`. Near its limit the Host holds each call a partner
-	 * sends until there is room, and still reads the releases and answers ahead
-	 * of one. A limit
-	 * too small for the room the Host keeps to free memory is refused, and so
-	 * is one below what the Host holds now. When a partner's input stays
-	 * refused, the Host ends the session that holds the most memory. */
+	 * limit with `null`. The limit must cover current use and leave room
+	 * to process releases. Near the limit, new calls wait while earlier
+	 * releases and answers get through. If a read or sealed write still
+	 * needs memory after the wait, the Host can close one session. It weighs
+	 * the memory each holds and how much output stayed queued. */
 	setMemoryLimit(limitBytes: number | null): void {
 		if (limitBytes != null && (!Number.isSafeInteger(limitBytes) || limitBytes <= 0)) {
 			throw new GlowcapError(INVALID_ARGUMENT, "a memory limit is a positive safe integer, or null for none");
@@ -116,7 +115,7 @@ export abstract class HostLimits extends HostLifecycle {
 	}
 
 	/** Set how long a partner's input may stay refused for memory before the
-	 * Host ends the session that holds the most, in milliseconds. The default
+	 * Host can close a session, in milliseconds. The default
 	 * is five seconds. A long wait keeps every session and serves calls late.
 	 * A short one ends a session sooner, so the others are served sooner.
 	 * Zero is refused. A change applies to input that already waits. */

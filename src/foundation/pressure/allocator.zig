@@ -118,6 +118,14 @@ pub const Allocator = struct {
         return self.inUse() >= self.limiter.marks.soft or self.unmet != 0;
     }
 
+    /// Bytes to get below soft, or the largest outstanding allocation if
+    /// greater. Releasing that much need not free a pool or a big enough block.
+    pub fn refusalBytes(self: *const Allocator) u64 {
+        const used = self.inUse();
+        const soft = self.limiter.marks.soft;
+        return @max(self.unmet, if (used >= soft) (used - soft) +| 1 else 0);
+    }
+
     /// Forget the allocation the hard limit refused. The owner calls
     /// this when no work waits for memory or the work that waited is gone,
     /// so a request nobody will repeat refuses no new work.

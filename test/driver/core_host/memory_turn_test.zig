@@ -6,7 +6,7 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
+const fixture = @import("memory_limit_fixture.zig");
 const harness = @import("harness.zig");
 
 const driver = glowcap.driver;
@@ -25,11 +25,12 @@ fn options() Host.Options {
     return set;
 }
 
-/// Mark `waiting` as holding input for memory, drain, and return the
+/// Refuse a write buffer for each waiter, drain, and return the
 /// sessions in the order the Host offered them.
 fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.PeerHandle) ![]const engine.PeerHandle {
-    for (waiting) |session| session.room.input = true;
-    server.memory_state.held = true;
+    try server.setMemoryLimits(fixture.refusingFrom(server.memory.?.allocated()));
+    for (waiting) |session| session.bufferRefused(.write_buffer);
+    try server.setMemoryLimits(fixture.roomy);
     var offered: usize = 0;
     while (try server.nextAction()) |action| switch (action) {
         .flush => |handle| {
@@ -38,13 +39,17 @@ fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.Pee
         },
         else => {},
     };
-    for (waiting) |session| try std.testing.expect(!session.room.input);
+    for (waiting) |session| {
+        try std.testing.expect(!session.room.held());
+        session.bufferMade(.write_buffer);
+    }
     return order[0..offered];
 }
 
 test "sessions that wait for memory are offered room in turn" {
     const allocator = std.testing.allocator;
-    var server = test_host.init(allocator, @as([32]u8, @splat(0x71)), options());
+    var limit = try glowcap.foundation.pressure.Allocator.init(allocator, fixture.roomy);
+    var server = try Host.initLimited(&limit, @splat(0x71), @splat(0x72), options());
     defer server.deinit();
     var sessions: [count]*HostSession = undefined;
     for (&sessions, 0..) |*session, index| {
@@ -74,6 +79,12 @@ test "sessions that wait for memory are offered room in turn" {
 
     // The turn follows a table row. Removing the first session must not
     // move the second one behind the rest, even when that row is empty.
+    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+    in_order[0].bufferRefused(.write_buffer);
+    in_order[0].bufferRefused(.write_buffer);
+    try std.testing.expectEqual(1, server.memory_state.held);
     try server.releaseSession(in_order[0]);
+    try std.testing.expectEqual(0, server.memory_state.held);
+    try std.testing.expectEqual(0, server.memory_state.retries.count());
     try std.testing.expectEqualSlices(engine.PeerHandle, first[1..], try offer(&server, in_order[1..], &order));
 }

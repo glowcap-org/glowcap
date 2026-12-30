@@ -74,7 +74,8 @@ pub fn init(
 /// would pass the hard limit fails the work that asked. Memory an operation
 /// takes from its caller's allocator is not counted, and neither is an
 /// adopted peer, which keeps its embedder's. When a session's input stays
-/// refused, the Host ends the session that holds the most memory.
+/// refused, the Host chooses one session to close by memory held and
+/// how much output stayed queued throughout the wait.
 pub fn initLimited(
     memory: *foundation.pressure.Allocator,
     seed: [crypto.seed_bytes]u8,
@@ -198,6 +199,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     }
     self.vows.deinit(self.allocator);
     enliven.deinitParkedEnlivens(self);
+    self.memory_state.retries.deinit(self.allocator);
     self.held_releases.deinit(self.allocator);
     self.session_finishes.deinit(self.allocator);
     capability_promise.deinit(self);

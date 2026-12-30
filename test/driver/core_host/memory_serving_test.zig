@@ -81,6 +81,41 @@ const Rig = struct {
     }
 };
 
+test "memory pressure gives back only a drained stream buffer before starting a wait" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    {
+        var rig: Rig = undefined;
+        try rig.open(&limit, 0xad, 256);
+        defer rig.close();
+        const session = rig.pair.b;
+        const cut = rig.stream.items.len - 1;
+        try rig.server.feedBytes(session, rig.stream.items[0..cut]);
+        try rig.server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        session.bufferRefused(.read_buffer);
+        try std.testing.expect(rig.server.progressMemory(0) > 0);
+        try std.testing.expectEqualSlices(u8, rig.stream.items[0..cut], session.feed_tail.bytes());
+
+        // Complete the frame while there is room, leaving a warm buffer.
+        session.bufferMade(.read_buffer);
+        try rig.server.setMemoryLimits(fixture.roomy);
+        try rig.server.feedBytes(session, rig.stream.items[cut..]);
+        try rig.settle();
+        try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+        const idle = session.feed_tail.buf.len;
+        try std.testing.expect(idle > 0 and !session.feed_tail.isActive());
+
+        // No other memory returns. The spare capacity alone suffices.
+        const before = limit.allocated();
+        try rig.server.setMemoryLimits(fixture.refusingFrom(before));
+        session.bufferRefused(.read_buffer);
+        try std.testing.expectEqual(-1, rig.server.progressMemory(glowcap.driver.core.transport_close_ms));
+        try std.testing.expectEqual(before - idle, limit.allocated());
+        try std.testing.expect(!limit.refusesNew() and session.room.wait.isIdle());
+        try std.testing.expect(session.sessionOpen());
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
 test "a call of the frame cap gathered just under the soft limit is served and answered as largely" {
     var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
     {

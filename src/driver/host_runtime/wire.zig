@@ -80,8 +80,7 @@ pub const Wire = struct {
         wire.chargeInput();
     }
 
-    /// The Host counts the buffer of parked input for the session, so the
-    /// session that holds the most is found with its input.
+    /// Include parked input in the memory session release would return.
     fn chargeInput(wire: *Wire) void {
         wire.session.transport_input_bytes = std.math.lossyCast(u32, wire.link.parked.capacity);
     }

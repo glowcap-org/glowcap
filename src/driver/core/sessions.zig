@@ -464,12 +464,10 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
         .over => |peer| try self.node.registerPeerOver(peer),
     };
     errdefer self.node.removePeer(peer_handle);
-    try self.sessions.reserve(self.allocator, peer_handle);
-    const peer = switch (source) {
-        .mint => self.node.peer(peer_handle).?,
-        .over => |peer| peer,
-    };
-    return mintShell(self, peer, peer_handle, spec, transport);
+    // A refusal must never need memory to mark its session for retry.
+    const retries = if (self.memory != null) &self.memory_state.retries else null;
+    try self.sessions.reserveWithMarks(self.allocator, peer_handle, retries);
+    return mintShell(self, source, peer_handle, spec, transport);
 }
 
 /// The host posture imposed on every minted or adopted peer. The export
@@ -492,7 +490,11 @@ fn negotiatingOptions(self: *const Host) engine.Peer.NegotiatingOptions {
 /// is not among the knobs: `engine.Node` draws one at registration on both
 /// paths, and `reposture` cannot overwrite it because `NegotiatingOptions`
 /// does not carry one.
-fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, spec: RoleSpec, transport: []const u8) !*HostSession {
+fn mintShell(self: *Host, source: PeerSource, peer_handle: engine.PeerHandle, spec: RoleSpec, transport: []const u8) !*HostSession {
+    const peer = switch (source) {
+        .mint => self.node.peer(peer_handle).?,
+        .over => |pinned| pinned,
+    };
     const profile = try self.transportProfile(transport);
     var session_seed = secrets.nextSessionSeed(self);
     defer std.crypto.secureZero(u8, &session_seed);
@@ -520,7 +522,7 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .served = Served.over(self.allocator, peer),
         .transport = identity[0..transport.len],
         .identity_len = identity_len,
-        .flow = .{ .dialed = spec == .dialed },
+        .flow = .{ .dialed = spec == .dialed, .owns_peer = source == .mint },
         .wire = .{ .framing = profile.wire_framing },
     };
     // A refused mint frees the shell, so its seed is wiped first, as
@@ -588,6 +590,7 @@ pub const spawnHosted = publication.spawnHosted;
 /// its closed Peer. Call after `unindexSession`, because the directory borrows
 /// the transport and designator from this shell.
 pub fn retireSessionShell(self: *Host, session: *HostSession) void {
+    host_memory.cancelRetry(session);
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();

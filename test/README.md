@@ -496,9 +496,13 @@ ends no other, that a frame read ends the waits for input and its buffer and
 leaves output waiting, and that a cause which stays refused runs out
 whatever else happens to its session. It proves that no wait runs out within
 one patience, that ending a session leaves no wait due, and that held input
-always has a time to be offered again. The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
-check that each comparison preserves the largest byte count, including
-a closing session whose memory has yet to come back. Zig holds every step of the Host's
+always has a time to be offered again.
+
+The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
+check both maxima, the original output left after any sequence of drains and refills,
+and why a session holding half the largest share or less cannot displace it.
+Zig checks the choice with competing live sessions, a refused write buffer and a
+closing session whose memory has yet to come back. It holds every step of the Host's
 wait to the laws, drives a sealed frame through a refused buffer, and checks
 that a runtime never reports memory work due that its next step cannot run.
 [Memory wait laws](driver/memory_wait_laws/LAWS.bend)

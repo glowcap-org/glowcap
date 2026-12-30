@@ -84,8 +84,8 @@ pub const Options = struct {
     /// safe only when every partner is trusted.
     max_sessions: ?usize = default_max_sessions,
     /// How long a session's input may stay refused for memory, with none of
-    /// its frames read, before the Host ends the session that holds the
-    /// most, in milliseconds on the clock `Host.progressMemory` is given.
+    /// its frames read, before the Host can close one session, in
+    /// milliseconds on the clock `Host.progressMemory` is given.
     /// A long wait keeps every session and serves calls late. A short one
     /// ends a session sooner, so the others are served sooner. Zero is
     /// refused, because a wait of no time ends a session for input the

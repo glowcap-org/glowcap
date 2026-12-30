@@ -1,9 +1,5 @@
-//! A Host whose memory stays held ends the session that holds the most, and the others carry on.
-//!
-//! The measure a Host takes of one session follows what its allocator counts
-//! for that session. A session whose input stays refused for memory as long
-//! as the Host waits makes the next action drain end the largest holder, and
-//! a quiet session beside a flooded one is the one that stays.
+//! Session selection when a memory wait expires. The Host weighs output
+//! left in the queue throughout the wait against each session's holdings.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -360,4 +356,63 @@ test "a call whose rows never fit ends the session that holds the most when the 
         try server.setMemoryLimits(fixture.roomy);
     }
     try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "memory selection distinguishes an undrained queue from a larger one that refilled" {
+    for (std.enums.values(Drain)) |drain| try expectSelection(drain);
+}
+
+const Drain = enum { stalled, partial, blocked_before, blocked_during, shortfall };
+
+fn expectSelection(drain: Drain) !void {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    var first = test_host.init(allocator, @as([32]u8, @splat(0xa1)), options());
+    defer first.deinit();
+    var second = test_host.init(allocator, @as([32]u8, @splat(0xa2)), options());
+    defer second.deinit();
+    var server = try Host.initLimited(&limit, @splat(0xa3), @splat(0xa4), options());
+    defer server.deinit();
+    var dials: std.ArrayList(harness.ParkedDial) = .empty;
+    defer dials.deinit(allocator);
+    const stalled = (try harness.openPair(allocator, &first, &server, "127.0.0.1:7411", &dials)).b;
+    const moving = (try harness.openPair(allocator, &second, &server, "127.0.0.1:7412", &dials)).b;
+    const name: [2560]u8 = @splat('s');
+    _ = try server.fetch(stalled, name[0..1024]);
+    _ = try server.fetch(stalled, name[0..1024]);
+    _ = try server.fetch(moving, &name);
+    while (try server.nextAction()) |_| {}
+
+    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+    moving.bufferRefused(.read_buffer);
+    if (drain == .blocked_before) stalled.bufferRefused(.write_buffer);
+    try std.testing.expect(server.progressMemory(0) > 0);
+    if (drain == .blocked_during) stalled.bufferRefused(.write_buffer);
+    if (drain == .blocked_before or drain == .blocked_during) stalled.bufferMade(.write_buffer);
+
+    // Queue a replacement before taking the first frame, so even the
+    // queue that makes progress is never empty during the wait.
+    _ = try server.fetch(moving, &name);
+    while (try server.nextAction()) |_| {}
+    var taken = (try moving.takeOutbound()).?;
+    taken.deinit();
+    if (drain == .partial) {
+        var part = (try stalled.takeOutbound()).?;
+        part.deinit();
+    }
+    const old = stalled.served.port.peer.encodedOutboundBytes();
+    const smaller = Host.sessionHeldBytes(stalled);
+    const larger = Host.sessionHeldBytes(moving);
+    try std.testing.expect(larger > smaller);
+    try std.testing.expectEqual(drain == .partial, larger - smaller >= old);
+    try std.testing.expect(moving.served.port.peer.encodedOutboundBytes() > old);
+    // The old bytes either cover the refusal exactly or fall one byte short.
+    const need = if (drain == .shortfall) old + 1 else old;
+    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated() - (need - 1)));
+    try std.testing.expectEqual(need, limit.refusalBytes());
+    try std.testing.expectEqual(0, server.progressMemory(patience_ms));
+    while (try server.nextAction()) |_| {}
+    const favor_stall = drain == .stalled;
+    try std.testing.expect(server.memory_state.ended == if (favor_stall) stalled else moving);
+    try std.testing.expect(if (favor_stall) moving.sessionOpen() else stalled.sessionOpen());
 }

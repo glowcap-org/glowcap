@@ -1,7 +1,7 @@
 import Base
 
 # Sessions that wait for memory are offered room in one pass over the
-# Host's sessions. The pass starts at the turn: it offers the sessions from
+# marked sessions in row order. The pass starts at the turn: it offers the sessions from
 # the turn on, then those before it. The next turn is the place after the
 # session offered first.
 

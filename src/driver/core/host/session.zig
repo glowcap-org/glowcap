@@ -56,6 +56,9 @@ pub const HostSession = struct {
     /// Host's allocator while its transport cannot take them. The adapter
     /// keeps this, and `host/memory.zig` counts it for the session.
     transport_held_bytes: u32 = 0,
+    /// Prefix of the encoded FIFO left from the start of a memory wait.
+    /// Appends never extend it. The Host excludes embedder-owned queues.
+    undrained_bytes: usize = 0,
     /// The bytes of input the adapter holds for this session under the
     /// Host's allocator until the Host can read them. The adapter keeps
     /// this, and `host/memory.zig` counts it as input the session holds.
@@ -133,8 +136,8 @@ pub const HostSession = struct {
         /// How the session ended, when that decides a later verdict. It lives
         /// until shell release, here because ControlWord is full.
         ended: Ended = .other,
-        /// The released session's Peer left the Node with it, and is freed
-        /// with the shell.
+        /// The Host minted this Peer and frees it with the shell. A pinned
+        /// Peer belongs to its embedder even after the session ends.
         owns_peer: bool = false,
         /// A dial target can be empty, so its length cannot tell us the role.
         dialed: bool = false,
@@ -251,7 +254,7 @@ pub const HostSession = struct {
             return frame;
         };
         const handshake = channel.takeWire(self.host.allocator) catch |err| {
-            host_memory.holdOutboundForRoom(self);
+            self.bufferRefused(.write_buffer);
             return err;
         };
         // The wait for a write buffer is over once this take makes the one
@@ -271,7 +274,7 @@ pub const HostSession = struct {
             defer freeing.end();
             break :storage gpa.alloc(u8, wire_len) catch {
                 buffer_refused = true;
-                host_memory.holdOutboundForRoom(self);
+                self.bufferRefused(.write_buffer);
                 return error.OutOfMemory;
             };
         };
@@ -299,6 +302,8 @@ pub const HostSession = struct {
     // frame through one more optional.
     inline fn takeEncoded(self: *HostSession) ?foundation.Frame {
         const taken = self.served.port.peer.takeEncoded() orelse return null;
+        if (self.undrained_bytes != 0)
+            self.undrained_bytes -|= taken.frame.bytes().len;
         self.unowed_taken = if (taken.owed) 0 else self.unowed_taken +| 1;
         return taken.frame;
     }
@@ -509,7 +514,7 @@ pub const HostSession = struct {
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
 
-    pub const bufferRefused = host_memory.bufferRefused;
+    pub const bufferRefused = host_memory.markRefused;
     pub const bufferMade = host_memory.bufferMade;
 
     /// Whether held input can still reach the application. The Host shell may
@@ -614,7 +619,7 @@ pub fn bindVerifiedChannelKey(self: *Host, session: *HostSession, designator: []
 /// cost 16 bytes, one per list, so a session's close reads its own vow rows
 /// and no other session's. The transport and dial target
 /// share one allocation and one pointer.
-pub const host_session_struct_budget_bytes = 536;
+pub const host_session_struct_budget_bytes = 528;
 comptime {
     if (@sizeOf(HostSession) > host_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "driver_core.HostSession is {d} bytes, over the {d}-byte per-session shell budget. " ++

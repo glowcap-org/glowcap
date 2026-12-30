@@ -57,11 +57,11 @@
       (check/host (glowcap_host_set_ingress_limits (host-ptr m) turns bytes chunk)))))
 
 ;; Limit the memory the Host allocates to `limit` bytes, or remove the limit
-;; with #f. Near its limit the Host holds each call a partner sends until
-;; there is room, and still reads the releases and answers ahead of one. A limit too small for
-;; the room the Host keeps to free memory is refused, and so is one below
-;; what the Host holds now. When a partner's input stays refused, the Host
-;; ends the session that holds the most memory.
+;; with #f. The limit must cover current use and leave room to process
+;; releases. Near the limit, new calls wait while earlier releases and
+;; answers get through. If a read or sealed write still needs memory after
+;; the wait, the Host can close one session. It weighs the memory each
+;; holds and how much output stayed queued.
 (define (host-set-memory-limit! m limit)
   (unless (or (not limit) (and (exact-positive-integer? limit) (<= limit #xffffffffffffffff)))
     (raise-glowcap 'host-set-memory-limit! ERR-INVALID-ARGUMENT
@@ -73,7 +73,7 @@
   (host-bump-progress! m))
 
 ;; Set how long a partner's input may stay refused for memory before the Host
-;; ends the session that holds the most, in milliseconds. The default is five
+;; can close a session, in milliseconds. The default is five
 ;; seconds. A long wait keeps every session and serves calls late. A short one
 ;; ends a session sooner, so the others are served sooner. Zero is refused. A change
 ;; applies to input that already waits.

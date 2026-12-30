@@ -161,6 +161,40 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
             rows: []Row,
             at: usize = 0,
 
+            /// Intersect this walk with a subset reserved alongside the
+            /// rows. The caller can remove the row just returned. Other
+            /// changes to the set may wait until the next walk.
+            pub fn marked(self: *ValueIterator, marks: std.bit_set.Dynamic) Marked {
+                std.debug.assert(marks.bit_length >= self.rows.len);
+                const width = @bitSizeOf(std.bit_set.Dynamic.MaskInt);
+                const first = self.at / width;
+                const base = first * width;
+                // Borrow only the words overlapping this range. The first
+                // and last words may also contain rows outside the range.
+                const view: std.bit_set.Dynamic = .{
+                    .masks = marks.masks + first,
+                    .bit_length = self.rows.len - base,
+                };
+                return .{ .range = self, .base = base, .bits = view.iterator(.{}) };
+            }
+
+            pub const Marked = struct {
+                range: *ValueIterator,
+                base: usize,
+                bits: std.bit_set.Dynamic.Iterator(.{}),
+
+                pub fn next(self: *Marked) ?*V {
+                    while (self.bits.next()) |bit| {
+                        const i = self.base + bit;
+                        if (i >= self.range.rows.len) return null;
+                        if (i < self.range.at) continue;
+                        self.range.at = i + 1;
+                        if (self.range.rows[i].value) |*value| return value;
+                    }
+                    return null;
+                }
+            };
+
             pub fn next(self: *ValueIterator) ?*V {
                 while (self.at < self.rows.len) {
                     const row = &self.rows[self.at];
@@ -224,10 +258,20 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
         /// fail. Rows up to that index that hold nothing are added with
         /// generation zero, which no handle carries.
         pub fn reserve(self: *Self, allocator: std.mem.Allocator, handle: H) std.mem.Allocator.Error!void {
+            return self.reserveWithMarks(allocator, handle, null);
+        }
+
+        /// Reserve an optional subset alongside the rows, before publishing
+        /// any new row to an iterator. A failed resize leaves both lengths
+        /// intact. The subset follows the table's geometric growth.
+        pub fn reserveWithMarks(self: *Self, allocator: std.mem.Allocator, handle: H, marks: ?*std.bit_set.Dynamic) std.mem.Allocator.Error!void {
             comptime std.debug.assert(role == .mirror);
             const needed = @as(usize, index(handle)) + 1;
-            if (self.rows.items.len >= needed) return;
             try self.rows.ensureTotalCapacity(allocator, needed);
+            if (marks) |bits| {
+                if (bits.bit_length < self.rows.capacity)
+                    try bits.resize(allocator, self.rows.capacity, false);
+            }
             while (self.rows.items.len < needed)
                 self.rows.appendAssumeCapacity(.{ .generation = 0, .value = null });
         }

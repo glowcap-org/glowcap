@@ -135,8 +135,7 @@ fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorte
     try session.served.port.peer.recvBorrowed(frame);
     // A frame was read, so no input of this session waits for memory. A
     // frame refused behind it is marked by its own refusal.
-    session.room.wait = session.room.wait.after(.frame_read);
-    session.room.input = false;
+    host_memory.frameRead(session);
 }
 
 /// Whether the next frame of the stream was held as new work and the limit

@@ -47,3 +47,53 @@ law only_a_live_winner_is_ended:
   for +amount: Nat
   for +live: Bool
   {end(False{}, Holding{amount, live}) == live : Bool}
+
+# Only takes retire the FIFO prefix sampled at the start of a wait.
+# Refills can change the holding, never the age of the bytes they add.
+type Output is Data:
+  Take{size: Nat}
+  Append{size: Nat}
+
+def left(trace: List<&2, Output>, old: Nat) -> Nat:
+  match trace:
+    case Nil{}: old
+    case Take{size} <> rest: left(rest, Nat.sub(old, size))
+    case Append{_} <> rest: left(rest, old)
+
+def taken(trace: List<&2, Output>) -> Nat:
+  match trace:
+    case Nil{}: 0n
+    case Take{size} <> rest: Nat.add(size, taken(rest))
+    case Append{_} <> rest: taken(rest)
+
+law only_the_original_prefix_can_remain:
+  for +trace: List<&2, Output>
+  for +old: Nat
+  {left(trace, old) == Nat.sub(old, taken(trace)) : Nat}
+
+# A refused wire buffer clears the sample for the rest of this wait.
+law a_blocked_write_cannot_regain_weight:
+  for +trace: List<&2, Output>
+  {left(trace, 0n) == 0n : Nat}
+
+# Compare a live alternative with the raw maximum, which leads by gap.
+# Arithmetic here is exact. The Host saturates a score at u64 max, which
+# can only turn a strict win over the raw maximum into a tie there.
+def beats(+held: Nat, gap: Nat, +old: Nat, need: Nat) -> Bool:
+  Bool.and(Nat.is_le(need, old), Nat.is_lt(Nat.add(held, gap), Nat.add(held, old)))
+
+law the_prefix_must_cover_the_refusal_and_exceed_the_gap:
+  for +held: Nat
+  for +gap: Nat
+  for +old: Nat
+  for +need: Nat
+  {beats(held, gap, old, need) == Bool.and(Nat.is_le(need, old), Nat.is_lt(gap, old)) : Bool}
+
+# The prefix is part of the holding. If the gap is at least that holding,
+# no amount of that session's output can displace the largest session.
+law half_the_largest_or_less_never_wins:
+  for +old: Nat
+  for +other: Nat
+  for +extra: Nat
+  for +need: Nat
+  {beats(Nat.add(old, other), Nat.add(Nat.add(old, other), extra), old, need) == False{} : Bool}

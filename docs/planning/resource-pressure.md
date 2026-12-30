@@ -46,8 +46,8 @@ For memory, the work that is paused is reading new calls, from every session
 that keeps more than its floor. A session is an ordered stream, so a peer that is not read from is
 slowed by its own transport with no change to the protocol. A session can
 be given a floor, so a quiet peer still has room. When new work stays
-refused for as long as the Host's memory patience, the session that holds the
-most is ended, and only that session.
+refused for as long as the Host's memory patience, the Host can
+[close one session](../limits.md).
 
 Every limit is a setting, so a test can make it small and reach it in
 seconds.
@@ -76,7 +76,7 @@ an application moves the points with a few numbers.
 
 1. New sessions are refused. This is step 3 above.
 2. New calls wait, so they are served late.
-3. After memory patience, the session that holds the most is ended.
+3. After memory patience, the Host weighs memory held and output still queued.
 
 The Host never passes its limit and never crashes from it, whatever the
 numbers are.
@@ -136,7 +136,7 @@ is the page for someone using them.
 - A quiet session can be given a floor, so its calls are still read while
   another session fills the Host.
 - When calls stay held for as long as the Host's memory patience, the
-  Host ends the one session that holds the most. A long patience keeps
+  Host can close one session. A long patience keeps
   every session and serves calls late. A short one ends a session sooner.
 - A new session is refused from the soft limit, and a sealed session
   keeps room of its own for one record, so a shortage ends neither.
@@ -224,12 +224,10 @@ pages, which are a Rooms feature of their own.
    reads to the end of its partner's stream, within the time a close has,
    as its own change to the transports.
 
-A session holds nothing the Host could give back on its own. A quiet
-session holds about 8 KB. After 240 calls that want no answer it holds the
-same 8 KB. After 240 answered calls it holds about 110 KB, all of it
-answers its partner has not released. So for memory, giving room back at
-the soft limit is reading releases and ending the largest session, and
-both are built.
+In this run a quiet session held about 8 KB, even after 240 calls that
+wanted no answer. After 240 answered calls it held about 110 KB. The Host
+can return an empty stream buffer on its own. It must keep answers until
+the partner releases them or the session ends.
 
 ## How the built parts work
 
@@ -295,7 +293,7 @@ both are built.
   Enough held sessions leave no room there to serve a release.
 - A release is still refused while its session's outbound queue is full.
 - A session whose next frame stays refused for as long as the Host's
-  memory patience makes the Host end the session that holds the most.
+  memory patience can cause the Host to close one session.
   Memory patience is a setting in milliseconds, five seconds unless
   changed, and it
   is measured on the embedder's clock, so offering a refused frame again
@@ -308,19 +306,25 @@ both are built.
 - The wait is the trade an embedder chooses. A long one keeps every
   session and serves calls late. A short one ends a session sooner, so
   the others are served sooner.
+- A counting Host reserves one retry bit per session slot at open. A held
+  read and a blocked sealed write on the same session share one flush.
+  Only marked sessions are visited on a retry. A full wait still considers
+  quiet sessions that hold memory without generating new events.
 - A byte-fed embedder gives the Host the time after each drain. The
   bindings do this on the timer they already run for retries, so they
   end a session up to two of that timer's intervals later.
-- The session that holds the most is found by summing each session's
-  tables and queues. Rows the Host keeps for several sessions, such as a
-  promise two sessions follow, count for none of them, and neither does
-  a reply to the Host's own call that the application still holds.
+- The Host counts each session's tables, queues and buffers. It leaves out
+  shared rows, replies the application holds and an adopted Peer's own
+  storage. It counts output that stayed queued for a whole wait twice
+  if that output covers the bytes needed to get below the soft limit
+  and the largest allocation still refused. A weighted score must beat
+  the largest holding outright. Equal scores within either group keep
+  the first session visited.
 - Work a handler allocates past the room a frame and its reply get fails
   at the hard limit and ends its own session, so an embedder sizes the
   room for its handlers.
-- Nothing checks that the session ended holds enough to matter. When the
-  Host's own tables, the application or many small sessions hold the
-  memory, the largest session is still the one ended.
+- When the Host's own tables, the application or many small sessions hold
+  the memory, even closing the largest session may free too little.
 - A session's share is summed in the bytes it asked for, and the heap
   holds whole pools. A partner that leaves one small block in each of many
   pools holds those pools and looks small, so larger sessions are ended
@@ -405,7 +409,7 @@ both are built.
   `src/foundation/pressure/`. Their tests and laws are in
   `test/foundation/pressure/`.
 - Where the Host sorts a frame before reading it: `src/driver/core/host/session/stream_feed.zig`.
-- The limits, the floor and the wait: `src/driver/core/host/memory.zig`.
+- The limits and wait live in `src/driver/core/host/memory.zig`. The floor and session selection share `src/driver/core/host/holdings.zig`.
 - Host settings and the session count: `src/driver/core/host/configuration.zig`.
 - Session limits: `src/ocapn/session/limits.zig`.
 - The record cache: `src/loam/core/residency.zig`.

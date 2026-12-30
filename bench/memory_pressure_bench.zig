@@ -7,7 +7,7 @@
 //! The rows say what the settings bought: how late the quiet partner's calls
 //! were served, how many sessions the Host ended to get memory back, and how
 //! many it refused as they opened. Memory patience is how long input may wait
-//! for memory before the Host ends the session that holds the most. The
+//! for memory before the Host can close one session. The
 //! session floor is how much a session may hold and still be read while the
 //! Host refuses new work.
 //!

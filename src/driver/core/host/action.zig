@@ -332,7 +332,7 @@ pub fn popAction(self: *Host) ?HostAction {
 pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
     // Held input wakes when the caller's own frees made its room, and again
     // when the pump below did, so the drain that follows finds its flush.
-    host_memory.endLargestIfDue(self);
+    host_memory.endSessionIfDue(self);
     host_memory.wakeHeld(self);
     defer host_memory.wakeHeld(self);
     // External actions already wake the embedder and must leave before more

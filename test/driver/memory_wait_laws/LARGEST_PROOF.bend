@@ -1,5 +1,6 @@
 import Base
 import ./LARGEST.bend as L
+import ../../support/bounded_arithmetic/PROOF.bend as Arithmetic
 
 law lift:
   for +larger: Bool
@@ -43,3 +44,52 @@ def L.a_tie_keeps_the_first_session(a, x, y):
 def L.a_previous_ending_waits_for_release(winner): {==}
 
 def L.only_a_live_winner_is_ended(amount, live): {==}
+
+def L.only_the_original_prefix_can_remain(trace, old):
+  match trace old:
+    case Nil{} 0n: {==}
+    case Nil{} 1n+_: {==}
+    case L.Append{_} <> rest n: L.only_the_original_prefix_can_remain(rest, n)
+    case L.Take{size} <> rest n:
+      %Arithmetic.subtract_two(n, size, L.taken(rest)) : {L.left(rest, Nat.sub(n, size)) == _ : Nat}
+      L.only_the_original_prefix_can_remain(rest, Nat.sub(n, size))
+
+def L.a_blocked_write_cannot_regain_weight(trace):
+  L.only_the_original_prefix_can_remain(trace, 0n)
+
+def L.the_prefix_must_cover_the_refusal_and_exceed_the_gap(held, gap, old, need):
+  match held:
+    case 0n: {==}
+    case 1n+h: L.the_prefix_must_cover_the_refusal_and_exceed_the_gap(h, gap, old, need)
+
+law gap_at_least_the_prefix:
+  for +old: Nat
+  for +other: Nat
+  for +extra: Nat
+  {Nat.is_lt(Nat.add(Nat.add(old, other), extra), old) == False{} : Bool}
+
+def gap_at_least_the_prefix(old, other, extra):
+  match old other extra:
+    case 0n 0n 0n: {==}
+    case 0n 0n 1n+_: {==}
+    case 0n 1n+_ _: {==}
+    case 1n+n a b: gap_at_least_the_prefix(n, a, b)
+
+law never_both:
+  for +enough: Bool
+  {Bool.and(enough, False{}) == False{} : Bool}
+
+def never_both(enough):
+  match enough:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.half_the_largest_or_less_never_wins(old, other, extra, need):
+  +held = Nat.add(old, other)
+  +gap = Nat.add(held, extra)
+  +enough = Nat.is_le(need, old)
+  Equal.trans(Bool, L.beats(held, gap, old, need), Bool.and(enough, Nat.is_lt(gap, old)), False{},
+    L.the_prefix_must_cover_the_refusal_and_exceed_the_gap(held, gap, old, need),
+    Equal.trans(Bool, Bool.and(enough, Nat.is_lt(gap, old)), Bool.and(enough, False{}), False{},
+      Equal.cong(Bool, Bool, b => Bool.and(enough, b), Nat.is_lt(gap, old), False{},
+        gap_at_least_the_prefix(old, other, extra)), never_both(enough)))

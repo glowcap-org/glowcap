@@ -5,7 +5,7 @@
 //! `pressure.Allocator`. This owner sizes its limits against the largest
 //! frame a session may send, says when the limit refuses new work, and wakes
 //! the sessions whose held input waited for it. When input stays refused it
-//! ends the session that holds the most. `session/stream_feed.zig` sorts
+//! selects a session by its holdings and output drain. `session/stream_feed.zig` sorts
 //! each frame under the limit.
 
 const std = @import("std");
@@ -16,6 +16,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const admission = @import("admission.zig");
 const host_action = @import("action.zig");
+const holdings = @import("holdings.zig");
 const host_pump = @import("pump.zig");
 const vocab = @import("../vocab.zig");
 const stream_feed = @import("session/stream_feed.zig");
@@ -148,32 +149,8 @@ fn apply(memory: *Allocator, limits: ?Allocator.Limits) error{ InvalidMemoryLimi
     };
 }
 
-/// What `session` keeps for its partner: its Port's and Peer's tables and
-/// queues, and a frame its transport has not finished writing.
-fn sessionKeptBytes(session: *const host_mod.HostSession) usize {
-    const port = &session.served.port;
-    return port.heldBytes() + port.peer.heldBytes() + session.transport_held_bytes;
-}
-
-/// The heap bytes `session` holds, summed now: what it keeps for its
-/// partner, the input it and its transport hold, and a sealed channel's
-/// records. Rows the
-/// Host's own tables keep for several sessions belong to none of them and
-/// are left out.
-pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
-    const sealed_bytes = if (session.sealed) |channel| channel.heldBytes() else 0;
-    return sessionKeptBytes(session) + session.feed_tail.buf.len + session.transport_input_bytes + sealed_bytes;
-}
-
-/// Whether `session` keeps no more than its floor, so its new calls are
-/// still read while the Host refuses new work
-/// (`Host.Options.memory_session_floor_bytes`). Input that waits to be read
-/// is left out, because it is what the floor decides on. It sums the
-/// session's tables, and is asked only while the limit refuses.
-pub fn underFloor(session: *const host_mod.HostSession) bool {
-    const floor = session.host.opts.memory_session_floor_bytes;
-    return floor != 0 and sessionKeptBytes(session) <= floor;
-}
+pub const sessionHeldBytes = holdings.sessionHeldBytes;
+pub const underFloor = holdings.underFloor;
 
 /// Change the patience of current and future waits without resetting their clock.
 pub fn setPatience(host: *Host, ms: u32) error{ ReenteredHost, WrongThread, HostClosing, InvalidMemoryPatience }!void {
@@ -189,37 +166,63 @@ pub fn setPatience(host: *Host, ms: u32) error{ ReenteredHost, WrongThread, Host
 pub fn setSessionFloor(host: *Host, floor_bytes: u32) error{ ReenteredHost, WrongThread, HostClosing }!void {
     try admission.admitConfigurationMutation(host);
     host.opts.memory_session_floor_bytes = floor_bytes;
-    if (host.memory_state.held) host.memory_state.offer = .due;
+    if (host.memory_state.held != 0) host.memory_state.offer = .due;
 }
 
 /// Pass on the result of a feed or resume its embedder made for `session`,
 /// noting one that was refused for memory.
 pub fn noting(session: *host_mod.HostSession, result: anytype) @TypeOf(result) {
     return result catch |err| {
-        if (err == error.OutOfMemory) refused(session);
+        if (err == error.OutOfMemory) markRefused(session, .input);
         return err;
     };
 }
 
-/// `session`'s input was refused for memory, by the limit's hold or by an
-/// allocation that failed. Its wait starts here if it has none, and ends
-/// when one of its frames is read.
-pub fn refused(session: *host_mod.HostSession) void {
-    // A session that ended in this try gives its memory back, and with
-    // no limit refusing there is no session to end.
-    if (!session.canServeInput() or refusing(session.host) == null) return;
-    session.room.wait = session.room.wait.after(.{ .refused = .input });
+/// Mark a refusal only under a live limit. Queued output waits for
+/// the Host to offer it again, even when it belongs to a closing session.
+pub inline fn markRefused(session: *host_mod.HostSession, cause: host_mod.HostSession.Wait.Cause) void {
+    // Repeated input offers cannot restart a wait. A write must still
+    // enroll another flush after each failed attempt to seal its frame.
+    if (cause != .write_buffer and session.room.wait.mark(cause) != .none) return;
+    // Output the Host could not put on the wire tells us nothing about
+    // the transport's ability to drain it, even if the retry succeeds.
+    if (cause == .write_buffer) session.undrained_bytes = 0;
+    if (refusing(session.host) == null) return;
+    if (cause == .write_buffer) {
+        hold(session);
+        session.room.output = true;
+    }
+    if (!session.canServeInput()) return;
+    session.room.wait = session.room.wait.after(.{ .refused = cause });
     session.host.memory_state.waits = true;
 }
 
-/// A buffer the Host needs to move `session`'s bytes was refused for memory:
-/// the wire form of a sealed frame, or its runtime's buffer for a read. The
-/// wait this starts ends when that buffer is made (`bufferMade`), since no
-/// frame need be read for that.
-pub fn bufferRefused(session: *host_mod.HostSession, buffer: host_mod.HostSession.Wait.Cause) void {
-    if (!session.canServeInput() or refusing(session.host) == null) return;
-    session.room.wait = session.room.wait.after(.{ .refused = buffer });
-    session.host.memory_state.waits = true;
+fn hold(session: *host_mod.HostSession) void {
+    if (session.room.held()) return;
+    const state = &session.host.memory_state;
+    state.retries.set(foundation.handle_table.index(session.peer_handle));
+    state.held += 1;
+}
+
+/// Retire the retry before its row can be reused. Offering the session
+/// hands both directions to a single flush.
+pub fn cancelRetry(session: *host_mod.HostSession) void {
+    if (!session.room.held()) return;
+    const state = &session.host.memory_state;
+    state.retries.unset(foundation.handle_table.index(session.peer_handle));
+    state.held -= 1;
+    if (state.held == 0) state.offer = .untimed;
+    session.room.input = false;
+    session.room.output = false;
+}
+
+/// A frame consumed the held input. A blocked sealed write still needs
+/// its retry even when this read succeeded.
+pub fn frameRead(session: *host_mod.HostSession) void {
+    session.room.wait = session.room.wait.after(.frame_read);
+    if (!session.room.input) return;
+    if (!session.room.output) return cancelRetry(session);
+    session.room.input = false;
 }
 
 /// Whether `session` waits for memory, so an allocation the limit refused
@@ -228,31 +231,23 @@ pub fn waitsForRoom(session: *const host_mod.HostSession) bool {
     return session.room.held() or !session.room.wait.isIdle();
 }
 
-/// The buffer `bufferRefused` waited for was made, or nothing needs it any
+/// The buffer `markRefused` waited for was made, or nothing needs it any
 /// longer, so its wait is over.
 pub fn bufferMade(session: *host_mod.HostSession, buffer: host_mod.HostSession.Wait.Cause) void {
-    if (buffer == .write_buffer) session.room.output = false;
+    if (buffer == .write_buffer and session.room.output) {
+        if (session.room.input) session.room.output = false else cancelRetry(session);
+    }
     session.room.wait = session.room.wait.after(.{ .ended = buffer });
 }
 
-/// `session` holds input or queued output the limit refused, with no
+/// `session` holds input the limit refused, with no
 /// caller to offer it again. The Host hands the session its flush once
 /// there is room (`wakeHeld`), and the refusal starts a wait as a refused
 /// feed does.
 pub fn holdForRoom(session: *host_mod.HostSession) void {
+    hold(session);
     session.room.input = true;
-    session.host.memory_state.held = true;
-    refused(session);
-}
-
-/// `holdForRoom`, for queued output the Host had no memory to give its
-/// wire form. An allocator that fails under no limit has no room to wait
-/// for, so that session is not held and the taker sees the failure.
-pub fn holdOutboundForRoom(session: *host_mod.HostSession) void {
-    if (refusing(session.host) == null) return;
-    session.room.output = true;
-    session.host.memory_state.held = true;
-    bufferRefused(session, .write_buffer);
+    markRefused(session, .input);
 }
 
 /// Give the Host the time, on the embedder's monotonic clock, and return
@@ -264,12 +259,10 @@ pub fn holdOutboundForRoom(session: *host_mod.HostSession) void {
 /// Input the Host holds itself is offered again each
 /// `vocab.memory_retry_ms` while the limit refuses (`heldCanResume`).
 ///
-/// Memory that has not come back in `Options.memory_patience_ms` is held
-/// by state no started work will free: tables a partner keeps full, output
-/// a partner does not read, or the input of a partner that has gone.
-/// Waiting longer would leave every session's new work refused for as long
-/// as that partner likes, so an action drain ends the session that holds
-/// the most (`endLargestIfDue`).
+/// After `Options.memory_patience_ms` of continuous refusal an action
+/// drain can end one session (`endSessionIfDue`). The Host measures how
+/// much of each session's encoded output survived that wait. It cannot
+/// tell whether a transport or its partner delayed the drain.
 ///
 /// A wait is measured from the first call after it began. Input refused
 /// while another wait is measured joins the next one, so it may wait up to
@@ -277,7 +270,7 @@ pub fn holdOutboundForRoom(session: *host_mod.HostSession) void {
 /// the session ends, or when a wait runs out and the Host has room, and
 /// every wait starts over when the Host ends a session. With nothing
 /// refused this reads two flags. When a wait begins and each time one runs
-/// out it visits every session once.
+/// out it visits the sessions to mark waits and sample output.
 pub fn progressMemory(host: *Host, now_ms: i64) i64 {
     const offer_ms = offerWaitMs(host, now_ms);
     const end_ms = endWaitMs(host, now_ms);
@@ -296,31 +289,60 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     if (host.memory_state.end != .no) return 0;
     if (patienceDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
     const still = refusing(host) != null;
+    const starting = host.memory_state.wait_since_ms == null;
+    // A drained tail holds only spare capacity between reads. A callback
+    // may still be inside a read, with room reserved for its suffix.
+    const reclaim = still and !host.withinCallback();
+    var relieved = false;
     var waits = false;
     var held = false;
+    var due = false;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        const wait = &session.*.room.wait;
-        // A session that has ended waits for nothing.
-        const live = session.*.canServeInput();
-        if (!still or !live) wait.* = wait.after(.stopped);
-        held = held or (live and session.*.room.held());
-        if (wait.isDue()) {
-            host.memory_state.end = .due;
-        } else if (!wait.isIdle()) waits = true;
+        const s = session.*;
+        const tail = &s.feed_tail;
+        if (reclaim and !relieved and tail.buf.len != 0 and !tail.isActive()) {
+            tail.deinit(host.allocator);
+            relieved = refusing(host) == null;
+        }
+        const live = s.canServeInput();
+        held = held or (live and s.room.held());
+        if (!still or !live) {
+            stopWait(s);
+            continue;
+        }
+        due = due or s.room.wait.isDue();
+        waits = waits or !s.room.wait.isIdle();
+        // No prior sample is needed on the first refusal. Take this one
+        // here so the common case visits each session just once.
+        if (starting) measureWait(s);
     }
-    // Input refused during the wait that ran out joins the next one, which
-    // is measured from here when no session is to be ended for this one.
-    if (waits and host.memory_state.end == .no) {
+    // Relief cancels even a deadline reached during this scan. Otherwise,
+    // when only newer refusals remain, measure them from this boundary.
+    if (relieved or (!starting and waits and !due)) {
         sessions = host.sessions.valueIterator();
         while (sessions.next()) |session| {
-            session.*.room.wait = session.*.room.wait.after(.measured);
+            if (relieved) stopWait(session.*) else measureWait(session.*);
         }
     }
-    host.memory_state.waits = waits or held or host.memory_state.end != .no;
-    host.memory_state.wait_since_ms = if (waits and host.memory_state.end == .no) now_ms else null;
-    if (host.memory_state.end != .no) return 0;
+    host.memory_state.waits = held or (waits and !relieved);
+    host.memory_state.wait_since_ms = if (waits and !relieved and !due) now_ms else null;
+    if (relieved) return if (held) 0 else -1;
+    if (due) {
+        host.memory_state.end = .due;
+        return 0;
+    }
     return if (waits) host.opts.memory_patience_ms else -1;
+}
+
+fn stopWait(session: *host_mod.HostSession) void {
+    session.room.wait = session.room.wait.after(.stopped);
+    session.undrained_bytes = 0;
+}
+
+fn measureWait(session: *host_mod.HostSession) void {
+    session.room.wait = session.room.wait.after(.measured);
+    session.undrained_bytes = holdings.queuedOutput(session);
 }
 
 /// The time at which the wait being measured runs out, on the embedder's
@@ -331,7 +353,7 @@ fn patienceDueMs(host: *const Host) ?i64 {
     return since_ms +| host.opts.memory_patience_ms;
 }
 
-/// End the session that holds the most memory, when a session's input stayed
+/// End one session when a session's input stayed
 /// refused (`progressMemory`) and the limit still refuses. The measure is taken
 /// here and nowhere else, one pass over each session's tables, so no
 /// allocation pays for it. The session ends as one that ran out of memory:
@@ -342,12 +364,12 @@ fn patienceDueMs(host: *const Host) ?i64 {
 /// What it held comes back as its embedder releases it, so no other session
 /// is ended before that release, and every session's wait starts over.
 /// Top-level, at an action drain.
-pub fn endLargestIfDue(host: *Host) void {
+pub fn endSessionIfDue(host: *Host) void {
     if (host.memory_state.end == .no) return;
     // Input the Host holds is offered once more first, so no session is
     // ended for input that can be read by now. When a session takes the
     // offer, the next drain ends a session if a wait remains.
-    if (host.memory_state.held and host.memory_state.end == .due and refusing(host) != null) {
+    if (host.memory_state.held != 0 and host.memory_state.end == .due and refusing(host) != null) {
         host.memory_state.offer = .due;
         if (offerHeld(host)) {
             host.memory_state.end = .offered;
@@ -359,9 +381,8 @@ pub fn endLargestIfDue(host: *Host) void {
     if (!host_action.onlyDialsQueued(host)) return;
     host.memory_state.end = .no;
     host.memory_state.wait_since_ms = null;
-    const refuses = refusing(host);
-    var largest: ?*host_mod.HostSession = null;
-    var most: usize = 0;
+    const memory = if (host.memory_state.ended == null) host.memory else null;
+    var selection: holdings.Selection = .{ .needed = if (memory) |limit| limit.refusalBytes() else 0 };
     // Input the Host holds itself still waits when this ends, and
     // `progressMemory` starts its next wait.
     var holds_work = false;
@@ -371,45 +392,41 @@ pub fn endLargestIfDue(host: *Host) void {
     var later_waits = false;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        const wait = session.*.room.wait;
-        still_waits = still_waits or (wait.isDue() and session.*.canServeInput());
-        session.*.room.wait = wait.after(.restarted);
-        later_waits = later_waits or (!session.*.room.wait.isIdle() and session.*.canServeInput());
-        holds_work = holds_work or (session.*.room.held() and session.*.canServeInput());
-        if (refuses == null or host.memory_state.ended != null) continue;
-        const held = sessionHeldBytes(session.*);
-        if (largest == null or held > most) {
-            largest = session.*;
-            most = held;
-        }
+        const s = session.*;
+        const live = s.canServeInput();
+        const wait = s.room.wait;
+        still_waits = still_waits or (live and wait.isDue());
+        s.room.wait = wait.after(.restarted);
+        later_waits = later_waits or (live and !s.room.wait.isIdle());
+        holds_work = holds_work or (live and s.room.held());
+        selection.consider(s, live);
+        s.undrained_bytes = 0;
     }
     host.memory_state.waits = holds_work or later_waits;
     if (!still_waits) return;
-    const memory = refuses orelse return;
-    const session = largest orelse return;
-    // One that has ended another way gives back what it holds at its
-    // release, so the Host ends no one while it holds the most.
-    if (!session.canServeInput()) return;
+    const session = selection.winner() orelse return;
+    const limit = memory orelse return;
     host.memory_state.ended = session;
     host.memory_state.counts.sessions_ended +%= 1;
     const waited = waitsForRoom(session);
     {
-        const freeing = memory.beginFreeing();
+        const freeing = limit.beginFreeing();
         defer freeing.end();
         host_pump.condemnDeferred(host, session, .resource_exhausted, "session ended to give memory back", error.OutOfMemory);
     }
     // The session that asked for rows may be the one ended. Any other asks
     // again at its next offer.
-    if (waited) memory.forgetUnmet();
+    if (waited) limit.forgetUnmet();
     if (session.lifecyclePhase() == .cancel_pending) host_pump.finishCancellation(host, session);
 }
 
 /// What a Host keeps about input that waits for its memory limit.
 pub const State = struct {
-    /// A session's held input was refused for memory
-    /// (`HostSession.resumeAtDrain`), and the next action drain that finds
-    /// it due wakes it (`heldCanResume`).
-    held: bool = false,
+    /// Number of marked slots. No bitmap walk on an idle action drain.
+    held: u32 = 0,
+    /// One bit per session slot, reserved at mint. A read and a write
+    /// blocked together share one retry and leave the set together.
+    retries: std.bit_set.Dynamic = .{},
     /// When held input is next offered while the limit refuses.
     offer: union(enum) {
         /// No offer is timed.
@@ -430,7 +447,7 @@ pub const State = struct {
     wait_since_ms: ?i64 = null,
     /// A session's input stayed refused for memory for as long as the Host
     /// waits (`Options.memory_patience_ms`), so the next action drain ends
-    /// the session that holds the most (`endLargestIfDue`). That drain
+    /// one session (`endSessionIfDue`). That drain
     /// offers input the Host holds once more first, and the drain after it
     /// ends the session.
     end: enum(u8) { no, due, offered } = .no,
@@ -445,7 +462,7 @@ pub const State = struct {
 pub const Counts = struct {
     /// Sessions refused as they opened, because the Host refused new work.
     sessions_refused: u64 = 0,
-    /// Sessions ended to give memory back (`endLargestIfDue`).
+    /// Sessions ended to give memory back (`endSessionIfDue`).
     sessions_ended: u64 = 0,
 };
 
@@ -504,7 +521,7 @@ pub fn freeingWhileRefusing(host: *const Host) Allocator.Freeing {
 /// Hand out again the flush of each session whose held input waited for the
 /// memory limit (`HostSession.resumeAtDrain`), once it is due
 /// (`heldCanResume`). Each session's flush seat was reserved when it
-/// registered, so this allocates nothing. It visits every session once.
+/// registered, so this allocates nothing. Only marked sessions are visited.
 /// A session whose next frame was held as new work, and would be held
 /// again, keeps waiting and is handed no flush
 /// (`stream_feed.frontStaysHeld`). Any other frame that is offered again
@@ -516,32 +533,33 @@ pub fn wakeHeld(host: *Host) void {
 /// `wakeHeld`, saying whether any session was handed its flush.
 fn offerHeld(host: *Host) bool {
     if (!heldCanResume(host)) return false;
-    host.memory_state.held = false;
     host.memory_state.offer = .untimed;
     // Sessions are offered in turn, starting after the one offered first
     // last time, so the room that comes back does not always go to the
     // same session.
     var offered = false;
+    var remaining = host.memory_state.held;
     var ranges = host.sessions.valueRanges(host.memory_state.turn);
     for (&ranges) |*sessions| {
-        while (sessions.next()) |session| {
-            const room = &session.*.room;
-            if (!room.held()) continue;
+        if (remaining == 0) break;
+        var marked = sessions.marked(host.memory_state.retries);
+        while (remaining != 0) : (remaining -= 1) {
+            const session = (marked.next() orelse break).*;
+            std.debug.assert(session.room.held());
             // Queued output is taken whatever the input behind it waits for.
             // A frame that would be held again is refused again here, with
             // no flush to say so.
-            if (!room.output and stream_feed.frontStaysHeld(session.*) and !session.*.served.hasOutbound()) {
-                host.memory_state.held = true;
-                refused(session.*);
+            if (!session.room.output and stream_feed.frontStaysHeld(session) and !session.served.hasOutbound()) {
+                markRefused(session, .input);
                 continue;
             }
-            room.input = false;
-            room.output = false;
-            host_pump.scheduleFeedResume(host, session.*);
+            cancelRetry(session);
+            host_pump.scheduleFeedResume(host, session);
             if (!offered) host.memory_state.turn = @intCast(sessions.at);
             offered = true;
         }
     }
+    std.debug.assert(remaining == 0);
     return offered;
 }
 
@@ -552,7 +570,7 @@ fn offerHeld(host: *Host) bool {
 /// so a frame that may be read up to the hard limit is read once it fits
 /// and a drain never offers unchanged input twice.
 pub fn heldCanResume(host: *const Host) bool {
-    return host.memory_state.held and (host.memory_state.offer == .due or refusing(host) == null);
+    return host.memory_state.held != 0 and (host.memory_state.offer == .due or refusing(host) == null);
 }
 
 /// How long until input the Host holds is offered again: `-1` when none
@@ -560,7 +578,7 @@ pub fn heldCanResume(host: *const Host) bool {
 /// after the limit stopped refusing keeps the pace, so it is never left
 /// without a time.
 fn offerWaitMs(host: *Host, now_ms: i64) i64 {
-    if (!host.memory_state.held) {
+    if (host.memory_state.held == 0) {
         host.memory_state.offer = .untimed;
         return -1;
     }

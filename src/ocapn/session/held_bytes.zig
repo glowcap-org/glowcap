@@ -3,8 +3,7 @@
 //! Nothing keeps this total. It is summed when a caller asks, by reading
 //! each table's capacity and the byte counters the limits already keep, and
 //! by one pass over the answer rows a partner made carry work. A Host asks
-//! only when it must choose which session holds the most, so no allocation
-//! pays for the answer.
+//! under memory pressure for session admission and selection.
 //!
 //! The total counts what this session alone owns and can reach from its
 //! tables, with each table at its capacity. A payload only a queued carrier

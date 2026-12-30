@@ -96,7 +96,7 @@ pub const Served = struct {
     pub const PartnerAbort = struct {
         kind: model.AbortKind,
         message_buf: [128]u8,
-        message_len: usize,
+        message_len: u8,
     };
 
     /// Bind a sans-io serve core over `peer`. The caller owns the loop and

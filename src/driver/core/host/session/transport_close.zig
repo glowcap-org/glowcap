@@ -186,6 +186,7 @@ pub fn recordDiscard(session: *HostSession, verdict: Verdict) void {
 /// frame the partner was owed counts as output that did not leave
 /// (`discardsOutput`).
 pub fn dropQueuedOutput(session: *HostSession) void {
+    session.undrained_bytes = 0;
     var owed = false;
     var dropped = false;
     while (session.served.port.peer.takeEncoded()) |taken| : (dropped = true) {

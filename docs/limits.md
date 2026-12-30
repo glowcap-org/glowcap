@@ -4,6 +4,7 @@ description: The two numbers that keep a glowcap program inside its memory and i
 audience: human
 sources:
   - resource: /src/driver/core/host/memory.zig
+  - resource: /src/driver/core/host/holdings.zig
   - resource: /src/net/machine_memory.zig
   - resource: /src/loam/core/size.zig
   - resource: /src/loam/core/schedule.zig
@@ -59,10 +60,29 @@ stream can still free memory.
 
 When a read or a sealed write runs out of room, the Host gives it time
 to finish. If it still cannot proceed after a full interval of **memory
-patience**, the Host ends the session holding the most bytes. The Host
-waits for its release before ending another. A call already accepted
+patience**, the Host can close one session. It waits for the embedder
+to release that session before closing another. A call already accepted
 cannot be replayed, so running out of memory during that call can end
-its session immediately.
+its own session immediately.
+
+Which session closes? Suppose one holds 10 MiB and another holds 8 MiB.
+The first is busy, but its output keeps moving. The second has 3 MiB of
+the same output still queued after the whole wait. If the Host needs
+2 MiB, it closes the second session. If it needs 4 MiB, it picks the first.
+
+The Host starts by returning unused buffers from drained streams. If
+that makes room, both sessions stay open. Otherwise it counts what each
+session holds. Output that sat in the queue through the entire wait counts
+a second time only when those bytes alone cover the shortage. The extra
+weight must put the session ahead of the largest holding to change the
+choice. The Host ignores this extra weight if it couldn't
+allocate the buffer to seal a write.
+
+Only bytes the transport has yet to take count as old output. A slow
+network, a busy embedder and a partner that stopped reading can look
+the same. The Host keeps no score across waits or reconnects. It also
+can't predict which heap pools a release will empty, so a shortage can
+last through more than one wait.
 
 A shorter interval gives other sessions a chance sooner, at the cost of
 more disconnects. The **session floor** lets a small session keep making
