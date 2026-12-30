@@ -270,7 +270,7 @@ pub const HostSession = struct {
             const freeing = host_memory.freeingWhileRefusing(self.host);
             defer freeing.end();
             break :storage gpa.alloc(u8, wire_len) catch {
-                host_memory.outputRefused(self);
+                host_memory.holdForRoom(self);
                 return error.OutOfMemory;
             };
         };

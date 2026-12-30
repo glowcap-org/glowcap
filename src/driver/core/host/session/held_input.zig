@@ -34,9 +34,7 @@ pub fn resumeAtDrain(self: *HostSession) void {
             // With the flag down that flush moves nothing, so the drain
             // ends, and the wake hands the flush out once there is room.
             self.flow.feed_resume_pending = false;
-            self.room.awaits_room = true;
-            self.host.memory_held = true;
-            host_memory.refused(self);
+            host_memory.holdForRoom(self);
             return;
         }
         host_pump.endSession(self.host, self, err);

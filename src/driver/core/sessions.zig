@@ -450,7 +450,7 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
     // partner sends. A Host that refuses new work refuses it before it
     // costs anything, and the open may be tried again.
     if (host_memory.refusing(self) != null) {
-        self.memory_counts.sessions_refused +%= 1;
+        self.memory_state.counts.sessions_refused +%= 1;
         return error.OutOfMemory;
     }
     try self.held_releases.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
@@ -603,7 +603,7 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
 /// Free a retired shell and its Peer. No behavior runs here, and none may name
 /// the session afterwards.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
-    if (self.memory_ended == session) self.memory_ended = null;
+    if (self.memory_state.ended == session) self.memory_state.ended = null;
     if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {

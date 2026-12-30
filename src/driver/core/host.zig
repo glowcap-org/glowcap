@@ -251,35 +251,9 @@ pub const Host = struct {
     parked_node_actions: std.AutoHashMapUnmanaged(engine.PeerHandle, @import("host/pump/parked.zig").Row) = .empty,
     /// Runtime-owned retry deadline for work a memory refusal left queued.
     memory_retry_due_ms: ?i64 = null,
-    /// A session's held input was refused for memory
-    /// (`HostSession.resumeAtDrain`), and the next action drain that finds
-    /// it due wakes it (`host/memory.zig`, `heldCanResume`).
-    memory_held: bool = false,
-    /// The time, on the embedder's clock, at which held input is next
-    /// offered while the limit refuses (`host/memory.zig`, `heldCanResume`).
-    /// The largest value while no offer is timed, and the least when one
-    /// is due at the next action drain.
-    memory_offer_ms: i64 = std.math.maxInt(i64),
-    /// Where the next offer of held input starts among the sessions, so
-    /// they take turns (`host/memory.zig`, `wakeHeld`).
-    memory_turn: u32 = 0,
-    /// A session's input is refused for memory, so `progressMemory` has a
-    /// wait to measure (`host/memory.zig`).
-    memory_waits: bool = false,
-    /// The time, on the embedder's clock, at which the wait `progressMemory`
-    /// is measuring began. Null until that clock is read after a refusal.
-    memory_wait_since_ms: ?i64 = null,
-    /// A session's input stayed refused for memory for as long as the Host
-    /// waits (`Options.memory_patience_ms`), so the next action drain ends
-    /// the session that holds the most (`host/memory.zig`, `endLargestIfDue`).
-    /// That drain offers input the Host holds once more first, and the
-    /// drain after it ends the session.
-    memory_end: enum(u8) { no, due, offered } = .no,
-    /// The session ended to give memory back, until its release returns
-    /// what it held (`sessions.freeSessionShell`).
-    memory_ended: ?*const HostSession = null,
-    /// What the limit has cost since the Host began (`memoryStanding`).
-    memory_counts: host_memory.Counts = .{},
+    /// The input that waits for the memory limit and what the limit has
+    /// cost (`host/memory.zig`).
+    memory_state: host_memory.State = .{},
     /// Held while a top-level verb fires callbacks or pumps.
     callback_latch: host_admission.CallbackLatch = .{},
     /// Releases asked for inside a callback, run by that callback's verb tail.

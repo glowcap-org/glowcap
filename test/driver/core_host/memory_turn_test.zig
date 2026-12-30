@@ -29,7 +29,7 @@ fn options() Host.Options {
 /// sessions in the order the Host offered them.
 fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.PeerHandle) ![]const engine.PeerHandle {
     for (waiting) |session| session.room.awaits_room = true;
-    server.memory_held = true;
+    server.memory_state.held = true;
     var offered: usize = 0;
     while (try server.nextAction()) |action| switch (action) {
         .flush => |handle| {
