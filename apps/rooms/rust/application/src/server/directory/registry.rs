@@ -90,7 +90,8 @@ pub struct Face<C> {
 
 pub(super) struct Withdrawn<C, R> {
 	pub effects: Effects<C, R>,
-	/// Folded nicks whose registrations left, for the exchanges aimed at them.
+	/// Folded nicks whose registrations left or lost their Host key, for the
+	/// exchanges aimed at them.
 	pub withdrawn_keys: Vec<String>,
 }
 
@@ -339,6 +340,7 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 			&& let Some(row) = self.rows.get_mut(&unproved)
 		{
 			row.host_key = None;
+			withdrawn.withdrawn_keys.push(unproved);
 		}
 		self.rows.insert(key, row);
 		withdrawn.effects.tell(
