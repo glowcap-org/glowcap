@@ -282,6 +282,32 @@ test "a block that grows to the size refused ends the refusal" {
     allocator.free(block);
 }
 
+test "a block that grows where it stands to the size refused ends the refusal" {
+    var buffer: [64 * 1024]u8 = undefined;
+    var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+    var memory: Allocator = try .init(fixed.allocator(), .{ .soft = 40 * 1024, .hard = 48 * 1024, .limit = 64 * 1024 });
+    const allocator = memory.allocator();
+    const other = try allocator.alloc(u8, 30 * 1024);
+    const block = try allocator.alloc(u8, 4 * 1024);
+    try std.testing.expect(!allocator.resize(block, 20 * 1024));
+    try std.testing.expect(memory.refusesNew());
+    allocator.free(other);
+    try std.testing.expect(allocator.resize(block, 20 * 1024));
+    try std.testing.expect(!memory.refusesNew());
+    allocator.free(block.ptr[0 .. 20 * 1024]);
+}
+
+test "work that frees remembers no allocation the limit refuses" {
+    var buffer: [64 * 1024]u8 = undefined;
+    var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+    var memory: Allocator = try .init(fixed.allocator(), .{ .soft = 8 * 1024, .hard = 16 * 1024, .limit = 24 * 1024 });
+    const allocator = memory.allocator();
+    const freeing = memory.beginFreeing();
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 32 * 1024));
+    freeing.end();
+    try std.testing.expect(!memory.refusesNew());
+}
+
 test "the soft limit is measured against the pools a heap has in use, and no limit goes under them" {
     const heap: *foundation.pressure.Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();

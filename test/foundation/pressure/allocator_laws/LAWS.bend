@@ -233,7 +233,9 @@ def allocate(is_made: Bool, +bytes: Nat, now: Nat, memory: Memory) -> Memory:
     case False{} Memory{soft, hard, limit, count, above, was, +on}:
       Memory{soft, hard, limit, count, above, after_refused(on, bytes, was), on}
 
-# A block grows by `adds` bytes to `whole`. Made, it ends the wait of a
+# A block grows by `adds` bytes to `whole`. The step is a growth the count
+# sees: a block that changes length within what it already costs is no step.
+# Made, it ends the wait of a
 # refusal no larger than the whole block. Refused by the count, the bytes it
 # adds are unmet.
 def grow(is_made: Bool, counted: Bool, +adds: Nat, +whole: Nat, now: Nat, memory: Memory) -> Memory:
@@ -289,7 +291,7 @@ def still_waits(steps: List<&2, Step>, +bytes: Nat, +memory: Memory) -> Bool:
 
 # The refused allocation may be any of those a history refuses. Later ones,
 # smaller or larger, do not end its wait.
-law a_refused_allocation_stays_ahead_of_new_work:
+law a_refused_allocation_waits_through_later_ones:
   for +bytes: Nat
   for +place: Bool
   for +now: Nat

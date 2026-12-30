@@ -112,8 +112,8 @@ pub const Allocator = struct {
     /// (`inUse`), or an allocation was refused, by the hard limit or by a `Heap` with no
     /// place for it under that limit, and has not been made since
     /// (`forgetUnmet`). One allocation can be larger than the room between
-    /// the soft and hard limits, as a table that doubles is, and the work
-    /// that waits for it is ahead of any new work.
+    /// the soft and hard limits, as a table that doubles is, and no session
+    /// opens while work waits for it.
     pub fn refusesNew(self: *const Allocator) bool {
         return self.inUse() >= self.limiter.marks.soft or self.unmet != 0;
     }

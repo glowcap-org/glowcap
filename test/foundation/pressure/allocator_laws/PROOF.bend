@@ -383,7 +383,7 @@ def a_refusal_starts_a_wait(is_made, bytes, now, memory, refused, started):
     case False{} L.Memory{_, _, _, _, _, +was, True{}}:
       O.not_both(Nat.is_le(1n+bytes, was), True{}, Equal.sym(Bool, True{}, False{}, started))
 
-def L.a_refused_allocation_stays_ahead_of_new_work(bytes, place, now, memory, steps, refused, started, waits):
+def L.a_refused_allocation_waits_through_later_ones(bytes, place, now, memory, steps, refused, started, waits):
   +next = L.step(L.Alloc{1n+bytes, place, now}, memory)
   a_wait_refuses_new_work(bytes, L.run(steps, next),
     a_history_keeps_a_wait(steps, next, bytes,
