@@ -28,6 +28,11 @@ test "connection failure order keeps a refused receive before an independent fai
     Resident.Completions.startSend(&resident, id, resident.conns.getPtr(id).?);
     const ud = resident.backend.pending_send.?.user_data;
     resident.backend.pending_send = .{ .user_data = ud, .result = -1, .failure = error.BrokenPipe };
+    var events: [4]net.multiplexed_resident.ReadyEvent = undefined;
+    const ready = try ops.drainReady(&events);
+    for (ready) |event| {
+        if (event.subject == id and event.events & net.multiplexed_resident.ev_write_failed != 0) break;
+    } else return error.MissingFailedSend;
     const result = ops.connCloseOutcome(id, .awaited);
     try std.testing.expect(result == .failed);
     try std.testing.expectEqual(error.SubmitFailed, result.failed.chain.cause);

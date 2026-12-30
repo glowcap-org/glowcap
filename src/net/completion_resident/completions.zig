@@ -77,7 +77,6 @@ pub fn Machine(comptime Self: type) type {
             }
             self.backend.submitSend(userData(.send, id), conn.fd, conn.front.items[conn.sent..]) catch |err| {
                 failSend(self, id, conn, err, null);
-                record(self, id, resident_mod.ev_writable);
                 return;
             };
             conn.send = .armed;
@@ -376,16 +375,12 @@ pub fn Machine(comptime Self: type) type {
                     conn.send = .idle;
                     recycle(self, comp);
                     if (conn.close == .closing) return retireIfQuiet(self, id, conn);
-                    if (comp.result <= 0) {
-                        record(self, id, resident_mod.ev_writable | resident_mod.ev_readable);
-                        return;
-                    }
+                    if (comp.result <= 0) return;
                     // A packet leaves whole or not at all.
                     if (self.backend.wireFraming(conn.fd) == .message and
                         @as(usize, @intCast(comp.result)) != conn.front.items.len - conn.sent)
                     {
                         failSend(self, id, conn, error.WriteFailed, null);
-                        record(self, id, resident_mod.ev_writable | resident_mod.ev_readable);
                         return;
                     }
                     conn.sent += @intCast(comp.result);
@@ -498,6 +493,7 @@ pub fn Machine(comptime Self: type) type {
             conn.sent = conn.front.items.len;
             retireStaging(self, &conn.back);
             Failures.writeFailed(self, id, conn, cause, comp);
+            record(self, id, resident_mod.ev_write_failed | resident_mod.ev_readable | resident_mod.ev_writable);
         }
 
         /// Copy the structured failure a backend lent with `comp` before the

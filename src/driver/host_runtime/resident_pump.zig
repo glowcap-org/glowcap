@@ -193,7 +193,9 @@ fn handleResidentEvent(
         Internal.progressWireCarrierClose(self, wire);
         return 0;
     }
-    if (event.events & er.ev_writable != 0) {
+    if (event.events & er.ev_write_failed != 0) {
+        carrier.closeWireForFailedWrite(self, wire, error.ConnectionLost);
+    } else if (event.events & er.ev_writable != 0) {
         Internal.writeOutbound(self, wire) catch |err| carrier.closeWireForFailedWrite(self, wire, err);
         if (wire.closed) return 0;
     }

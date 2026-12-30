@@ -29,6 +29,9 @@ pub const ev_listen: u32 = 32;
 /// The resident finished the shutdown its `shutdown` verb answered `pending`
 /// for. The record names the resident itself, so its subject is zero.
 pub const ev_shutdown: u32 = 64;
+/// A send failed after the resident accepted its bytes. The owner may
+/// have no more output to try. It can still read the partner's abort.
+pub const ev_write_failed: u32 = 128;
 
 /// One drained readiness record. `subject` is the connection id for
 /// connection events, the caller's request id for `ev_connect`, and the
