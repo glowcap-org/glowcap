@@ -62,8 +62,8 @@ rustup_init_sha256() {
 
 opencode_sha256() {
     glowcap_pick_by_arch opencode_sha256 \
-        "df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170" \
-        "14416c34a8b777a9f4f1631eb17b6c4d075c0c7b9a715d45eb7782217437af19"
+        "528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217" \
+        "0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184"
 }
 
 uv_sha256() {

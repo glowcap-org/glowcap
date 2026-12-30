@@ -80,10 +80,10 @@ MYPY_VERSION="2.5.0"
 # `tools.sh update` may move a tool past its seed; the seed stays what a cold
 # machine installs.
 # dep Coding agents: Claude Code, opencode, Codex and Pi, installed on first use.
-CLAUDE_CODE_VERSION="2.1.352"
-OPENCODE_VERSION="2.6.4"
-CODEX_VERSION="0.179.0"
-PI_VERSION="1.10.0"
+CLAUDE_CODE_VERSION="2.1.357"
+OPENCODE_VERSION="2.6.7"
+CODEX_VERSION="0.180.0"
+PI_VERSION="1.11.0"
 
 # --- Host side (not in the image; used by up.sh when no CLI is installed) ---
 # dep Dev Container CLI: Starts and rebuilds the container from the host.
