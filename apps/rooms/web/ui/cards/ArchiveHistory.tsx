@@ -44,8 +44,9 @@ import {
 	archiveWhatStandingSaid,
 	archiveWhatTitle,
 } from "../../../lib/text/archive.ts";
-import type { Conv, RoomConv } from "../conversation.ts";
+import type { DmConv, RoomConv } from "../conversation.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
+import { useShallow } from "zustand/react/shallow";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
 import { useArchiveShareBearer } from "../session_fact.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -248,9 +249,10 @@ function IncomingShare({ offered, shown }: { offered: ArchiveShareView; shown: b
 	);
 }
 
-export function DmArchiveHistory(
-	{ conv, shares }: { conv: Conv & { type: "dm" }; shares: readonly ArchiveShareView[] },
-) {
+export function DmArchiveHistory({ conv }: { conv: DmConv }) {
+	const shares = useRoomsState(
+		useShallow((state) => state.archiveShares.filter((share) => share.conversationKey === conv.key)),
+	);
 	const session = useRoomsSession();
 	const openModalFrom = useOpenModal();
 	const archive = useRoomsState((state) => state.archiveTarget);

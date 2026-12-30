@@ -107,14 +107,11 @@ export function activeConv(projection: PageProjection): Conv | null {
 /** The directory a reader means by "here": the one the open conversation is on,
  * or their home directory when none is open. A tab without a home directory
  * takes the first it holds. */
-export function directoryHere(conv: Conv | null, s: Readonly<Pick<State, "dirs" | "homeDirectory">>): DirView | null {
+export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs" | "homeDirectory">>): DirView | null {
+	const conv = s.activeKey === null ? null : s.convs.get(s.activeKey);
 	const open = conv == null ? null : s.dirs.get(conv.dir);
 	const home = s.homeDirectory == null ? null : s.dirs.get(s.homeDirectory);
 	return open ?? home ?? s.dirs.values().next().value ?? null;
-}
-
-export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs" | "homeDirectory">>): DirView | null {
-	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s);
 }
 
 /** Put a conversation into the map, replacing whatever was there.

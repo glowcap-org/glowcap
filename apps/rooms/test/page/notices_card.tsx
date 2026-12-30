@@ -97,17 +97,13 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 						<button type="button" id="seatNext" onClick={() => reseat(crypto.randomUUID())}>Next</button>
 						<ConvBody
 							conv={conv!}
-							archiveShares={[]}
 							dir={dir ?? null}
 							directory="directory"
 							named="#bridged"
-							standing=""
-							follows="you"
 							asking={false}
 							setAsking={() => {}}
 							initialPane="bridge"
 							request={0}
-							administeredBridge={null}
 						/>
 					</div>
 					<CommitmentPrompt />
@@ -139,17 +135,13 @@ export function DirectCard({ projection, directory, peers }: {
 					<button type="button" id="directNext" onClick={() => setAt(1)}>Next</button>
 					<ConvBody
 						conv={peers[at]}
-						archiveShares={[]}
 						dir={projection.get().dirs.get(directory) ?? null}
 						directory="directory"
 						named={peers[at].id}
-						standing=""
-						follows="you"
 						asking={false}
 						setAsking={() => {}}
 						initialPane="about"
 						request={0}
-						administeredBridge={null}
 					/>
 				</div>
 			</CommitmentProvider>
@@ -246,17 +238,13 @@ function Card({ projection, directory }: { projection: PageProjection; directory
 			</button>
 			<ConvBody
 				conv={conv}
-				archiveShares={[]}
 				dir={projection.get().dirs.get(directory) ?? null}
 				directory="directory"
 				named="#atrium"
-				standing=""
-				follows="you"
 				asking={asking}
 				setAsking={setAsking}
 				initialPane="capabilities"
 				request={0}
-				administeredBridge={null}
 			/>
 		</div>
 	);

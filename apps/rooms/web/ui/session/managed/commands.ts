@@ -322,7 +322,7 @@ export function managedCommandPowers(
 		},
 		standingHere: () => {
 			const row = active();
-			return row?.type === "room" ? store.standingFor(projection, row.key) : "";
+			return row?.type === "room" ? store.standingFor(projection.get(), row) : "";
 		},
 		granted: () => commandGrants(active()),
 		liveRooms: () => liveRoomCounts(projection.get().dirs.get(conv.dir)?.liveRooms ?? new Map()),

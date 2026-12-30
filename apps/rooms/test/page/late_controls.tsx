@@ -141,23 +141,18 @@ function Opened({ projection, layer, children }: { projection: PageProjection; l
 
 /** A room's card. */
 function Room({ projection, dir }: { projection: PageProjection; dir: DirView | null }) {
-	const [conv] = useState(() => dir && managedRoom(projection, dir.id));
+	useState(() => {
+		if (dir == null) return;
+		const conv = managedRoom(projection, dir.id);
+		put(projection, conv);
+		projection.set({ activeKey: conv.key });
+	});
 	return (
 		<Opened
 			projection={projection}
 			layer={{ kind: "conversation", pane: "capabilities", leaving: false, request: 0 }}
 		>
-			<ConvCard
-				conv={conv}
-				archiveShares={[]}
-				dir={dir}
-				homeDirectory={null}
-				mark={undefined}
-				standing=""
-				follows="you"
-				online
-				administeredBridge={null}
-			/>
+			<ConvCard />
 		</Opened>
 	);
 }

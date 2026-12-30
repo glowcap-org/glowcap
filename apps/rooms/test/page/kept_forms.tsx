@@ -9,7 +9,6 @@ import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
 import { MemberCard } from "../../web/ui/cards/MemberCard.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import type { DirId } from "../../web/ui/directory.ts";
-import { useRoomsState } from "../../web/ui/hooks.ts";
 import { Request, RequestAsker, RequestCall } from "../../web/ui/live/transcript/Request.tsx";
 import { LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
@@ -82,8 +81,6 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 	const [session] = useState(() =>
 		fakeHandle<ManagedRoomsSession>({ permits: () => true, current: null, subscribe: () => () => {} })
 	);
-	const state = useRoomsState((held) => held);
-	const conv = store.activeConv(projection);
 	useEffect(() => {
 		const { activeKey } = projection.get();
 		const { key } = store.ensureRoom(projection, directory, "attic", {
@@ -102,17 +99,7 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 		<MemoryRouter>
 			<ManagedSessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
-					<ConvCard
-						conv={conv?.type === "room" ? conv : null}
-						archiveShares={[]}
-						administeredBridge={null}
-						dir={state.dirs.get(directory) ?? null}
-						homeDirectory={null}
-						mark={undefined}
-						standing=""
-						follows="you"
-						online
-					/>
+					<ConvCard />
 				</CommitmentProvider>
 			</ManagedSessionProvider>
 		</MemoryRouter>

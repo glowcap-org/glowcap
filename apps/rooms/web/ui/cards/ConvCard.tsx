@@ -14,10 +14,11 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
-import type { AdministeredBridge } from "../ops/capabilities.ts";
 import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
-import type { DirId, DirView } from "../directory.ts";
+import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
+import { activeConvOf } from "../store/projection.ts";
+import { peerHere } from "../store/writing.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Surface } from "../async_action.ts";
 import { useLast, useModalDialog } from "../modal.ts";
@@ -28,54 +29,22 @@ import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { DirectAvatar } from "../Avatar.tsx";
 import { convCalled, directoryName } from "../text.ts";
-import type { ArchiveShareView } from "../archive_model.ts";
 import { GoesWithPage, useCommitments } from "../commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
 import { ModalCard } from "../ModalCard.tsx";
 
-/** What the card is given about its conversation, and what the reader asked of it. */
-interface ConversationCard {
-	archiveShares: readonly ArchiveShareView[];
-	dir: DirView | null;
-	homeDirectory: DirId | null;
-	mark: string | undefined;
-	standing: string;
-	follows: string;
-	online: boolean;
-	administeredBridge: AdministeredBridge | null;
-}
-
-export const ConvCard = memo(function ConvCard(
-	{
-		conv,
-		archiveShares,
-		dir,
-		homeDirectory,
-		mark,
-		standing,
-		follows,
-		online,
-		administeredBridge,
-	}: ConversationCard & {
-		/** The conversation on screen. */
-		conv: SessionConv | null;
-	},
-) {
+export const ConvCard = memo(function ConvCard() {
 	const { layer, open, retain, held, onExited } = useLayer("conversation");
-	const shown = useLast(
-		layer === null || conv === null ? null : {
-			layer,
-			conv,
-			archiveShares,
-			dir,
-			homeDirectory,
-			mark,
-			standing,
-			follows,
-			online,
-			administeredBridge,
-		},
+	const onScreen = useRoomsState(activeConvOf);
+	const conv = onScreen?.type === "directory" ? null : onScreen;
+	const homeDirectory = useRoomsState((state) => state.homeDirectory);
+	const dir = useRoomsState((state) => conv === null ? null : state.dirs.get(conv.dir) ?? null);
+	const mark = useRoomsState((state) =>
+		conv === null ? undefined : dirMarkIn(conv.dir, state.homeDirectory, state.dirs)
 	);
+	const online = useRoomsState((state) => conv?.type === "dm" && peerHere(state, conv));
+	// The card leaves the way it stood, so what it showed is kept until it is gone.
+	const shown = useLast(layer === null || conv === null ? null : { layer, conv, dir, homeDirectory, mark, online });
 	const away = useRoomsState((state) =>
 		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
 	);
@@ -119,19 +88,19 @@ function ConvDialog(
 		retain,
 		onExited,
 		conv,
-		archiveShares,
 		dir,
 		homeDirectory,
 		mark,
-		standing,
-		follows,
 		online,
 		away,
 		layer,
-		administeredBridge,
 		load,
 		again,
-	}: ConversationCard & {
+	}: {
+		dir: DirView | null;
+		homeDirectory: DirId | null;
+		mark: string | undefined;
+		online: boolean;
 		load: BodyLoad;
 		again: () => void;
 		layer: LayerOf<"conversation">;
@@ -179,17 +148,13 @@ function ConvDialog(
 							load={load}
 							again={again}
 							conv={conv}
-							archiveShares={archiveShares}
 							dir={dir}
 							directory={directory}
 							named={named}
-							standing={standing}
-							follows={follows}
 							asking={askedOf === conv.key}
 							setAsking={setAsking}
 							initialPane={layer.pane}
 							request={layer.request}
-							administeredBridge={administeredBridge}
 						/>
 					</GoesWithPage>
 				</div>

@@ -3,12 +3,12 @@
 // the same way the Settings control sits pressed while its layer is up.
 
 import { type ReactNode, type Ref, useState } from "react";
-import type { Theme } from "../../../lib/view_state.ts";
 import { themeToggle } from "../../../lib/text/controls.ts";
 import { IconButton } from "../IconButton.tsx";
 import { ModalHead } from "../ModalHead.tsx";
 import { useOpenModal } from "../modal.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
+import { useRoomsState } from "../hooks.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { helpTitle } from "../../../lib/text/help.ts";
@@ -26,8 +26,6 @@ export function SettingsHead(
 	{
 		titleId,
 		title,
-		theme,
-		notifyOn,
 		helpOpen,
 		onOpenOps,
 		named,
@@ -38,8 +36,6 @@ export function SettingsHead(
 	}: {
 		titleId: string;
 		title: string;
-		theme: Theme;
-		notifyOn: boolean;
 		helpOpen: boolean;
 		/** The Operations control, present while any operations pane is
 		 * enabled. It leads the toggle row from the left, apart from the
@@ -59,6 +55,8 @@ export function SettingsHead(
 ) {
 	const openModalFrom = useOpenModal();
 	const browser = useRoomsBrowser();
+	const theme = useRoomsState((state) => state.theme);
+	const notifyOn = useRoomsState((state) => state.notifyOn);
 	const [notifyErr, setNotifyErr] = useState<string | null>(null);
 	const [notifyBusy, setNotifyBusy] = useState(false);
 	const id = (value: string) => named ? value : undefined;

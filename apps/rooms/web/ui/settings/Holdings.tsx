@@ -9,7 +9,6 @@ import { useEffect, useRef, useState } from "react";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
-import type { ArchiveTargetView } from "../archive_model.ts";
 import { useRoomsBrowser, useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useAsyncAction } from "../async_action.ts";
@@ -74,7 +73,8 @@ export function SessionLinkHolding({ shared }: { shared: AttachedRoomsController
 	);
 }
 
-export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }) {
+export function Holdings() {
+	const archiveTarget = useRoomsState((state) => state.archiveTarget);
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();
 	const session = useRoomsSession();

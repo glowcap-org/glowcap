@@ -62,7 +62,11 @@ Deno.test("an attached reader can retry saved history without changing recording
 	const f = fixture();
 	const session = viewer({});
 	f.page.controllerSelection.set({ kind: "attached", sturdyref: "session-link" });
-	f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: ["history"] } } });
+	f.page.projection.set({
+		managedAccess: { status: "active", effective: { permissions: ["history"] } },
+		keepHistory: false,
+		archiveTarget: { kind: "owned", status: "unavailable", error: "offline" },
+	});
 	// Server rendering reads the fixture state as its initial snapshot.
 	f.page.projection.api.getInitialState = f.page.projection.api.getState;
 	const browser = createRoomsBrowserController(
@@ -91,10 +95,7 @@ Deno.test("an attached reader can retry saved history without changing recording
 								h(
 									CommitmentProvider,
 									{ unsavedForms: new UnsavedForms() },
-									h(SessionSettings, {
-										keepHistory: false,
-										archiveTarget: { kind: "owned", status: "unavailable", error: "offline" },
-									}),
+									h(SessionSettings),
 								),
 							),
 						),

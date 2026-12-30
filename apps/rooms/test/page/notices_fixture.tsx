@@ -11,7 +11,7 @@ import { loadApplication } from "../../web/ui/application.ts";
 import { useAsyncAction } from "../../web/ui/async_action.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
+import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { useLateRefusal, useSayLate } from "../../web/ui/late_refusal.ts";
 import { SurfaceScope } from "../../web/ui/Menu.tsx";
 import { ModalProvider } from "../../web/ui/modal.ts";
@@ -272,7 +272,7 @@ function Acts() {
 			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} disabled={false} />
 			<RoomArchiveHistory conv={room} you="ada" />
 			<div id="direct">
-				<DmArchiveHistory conv={direct} shares={[]} />
+				<DmArchiveHistory conv={direct} />
 			</div>
 		</>
 	);
@@ -398,7 +398,7 @@ function Page() {
 				<JoinRefusal onCard={null} />
 			</ul>
 			<ErrorDetail />
-			<Toasts toasts={useRoomsState((held) => held.toasts)} />
+			<Toasts />
 		</>
 	);
 }

@@ -531,45 +531,6 @@ export class PageProjection {
 	}
 }
 
-/** Projection the page shell reads. Drafts, last-sent recall, typing flags,
- * rosters, history, unread, the join form, and the conversation map stay out so a keystroke,
- * a join, or a line does not rebuild Settings, overlays, and directory cards. */
-export function appShellState({
-	actionRefusals: _actionRefusals,
-	refusedJoins: _refusedJoins,
-	waitingSends: _waitingSends,
-	drafts: _drafts,
-	lastSent: _lastSent,
-	typers: _typers,
-	members: _members,
-	histories: _histories,
-	unreads: _unreads,
-	convs: _convs,
-	reaching: _reaching,
-	edits: _edits,
-	remembered: _remembered,
-	layers: _layers,
-	...state
-}: State): Omit<
-	State,
-	| "actionRefusals"
-	| "refusedJoins"
-	| "waitingSends"
-	| "drafts"
-	| "lastSent"
-	| "typers"
-	| "members"
-	| "histories"
-	| "unreads"
-	| "convs"
-	| "reaching"
-	| "edits"
-	| "remembered"
-	| "layers"
-> {
-	return state;
-}
-
 /** Whether the link this page holds the session by allows `permission`. */
 export function sessionPermits(
 	{ managedAccess: access }: Pick<State, "managedAccess">,

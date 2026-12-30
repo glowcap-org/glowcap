@@ -9,7 +9,6 @@
 // one answering.
 
 import { memo, Suspense, useRef, useState } from "react";
-import type { Theme } from "../../../lib/view_state.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useModalDialog } from "../modal.ts";
 import { useLayer } from "../use_layer.ts";
@@ -40,19 +39,15 @@ const tabs: readonly TabFace<HelpTab>[] = [
 	{ id: "glossary", domId: "helpGlossaryTab", label: helpTabGlossary, panelId: "helpGlossaryPanel" },
 ];
 
-export const Help = memo(function Help(
-	{ theme, notifyOn }: { theme: Theme; notifyOn: boolean },
-) {
+export const Help = memo(function Help() {
 	const { open, held, onExited } = useLayer("help");
 	if (!held) return null;
-	return <HelpDialog open={open} theme={theme} notifyOn={notifyOn} onExited={onExited} />;
+	return <HelpDialog open={open} onExited={onExited} />;
 });
 
 function HelpDialog(
-	{ open, theme, notifyOn, onExited }: {
+	{ open, onExited }: {
 		open: boolean;
-		theme: Theme;
-		notifyOn: boolean;
 		onExited: () => void;
 	},
 ) {
@@ -81,8 +76,6 @@ function HelpDialog(
 					<SettingsHead
 						titleId={titleId}
 						title={helpTitle}
-						theme={theme}
-						notifyOn={notifyOn}
 						helpOpen
 						named={open}
 						closeId={open ? "helpClose" : undefined}

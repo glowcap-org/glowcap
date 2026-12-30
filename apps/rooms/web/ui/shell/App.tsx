@@ -34,59 +34,36 @@ import { ConvCard } from "../cards/ConvCard.tsx";
 import { ErrorDetail } from "../panes/ErrorDetail.tsx";
 import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../Toast.tsx";
-import type { AdministeredBridge } from "../ops/capabilities.ts";
-import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-import { dirMarkIn } from "../directory.ts";
-import { directoryName, dirWhere, roomCalled } from "../text.ts";
+import { dirWhere } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface, OneWait } from "../Loading.tsx";
 import { JoinFormProvider } from "../join_form.tsx";
-import { brandRoomsTitle } from "../../../lib/text/page.ts";
-import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
-
-/** How long the "New messages" rule stays up once you have arrived. Long enough
- * to see where you left off, short enough not to become furniture. */
-const UNREAD_RULE_MS = 1500;
+import { DocumentTheme, DocumentTitle, ReadOnArrival } from "./page_effects.tsx";
+import { operationsLoadingNoun } from "../../../lib/text/settings.ts";
 
 const OpsMain = arriving(loadOpsPage, (module) => module.OpsMain);
 
-/** The bridge lease this room is, when the reader holds the gateway that owns
- * it: what the room's moderation surface needs to retire it. */
-function administeredBridgeFor(
-	gateway: BridgeGateway | null,
-	publicationId: string | undefined,
-): AdministeredBridge | null {
-	// An empty publication id is "no room yet" on a lease, not an identity, so it
-	// must never match a room that also has none.
-	if (gateway == null || publicationId == null || publicationId === "") return null;
-	for (const connection of gateway.connections) {
-		for (const lease of connection.leases) {
-			if (lease.publicationId === publicationId) {
-				return { connectionId: connection.id, leaseId: lease.id };
-			}
-		}
-	}
-	return null;
-}
-
-/** Unread total for the window title. Subscribes here so a line in another room
- * does not rebuild the shell. */
-function DocumentTitle({ where }: { where: string }) {
-	const unread = useRoomsState(store.unreadTotal);
-	useEffect(() => {
-		document.title = (unread > 0 ? "(" + unread + ") " : "") +
-			(where ? where + " · " : "") + brandRoomsTitle;
-	}, [unread, where]);
-	return null;
-}
-
 export function App() {
 	useVisualViewport();
-	// Drafts, last-sent recall, typing flags, room rosters, and the conversation
-	// map subscribe where they are drawn. Including them here rebuilds Settings
-	// and overlays for a peer's keystroke, a join, or a line in another room.
-	const state = useRoomsState(useShallow(store.appShellState));
+	// Only what the layout itself turns on. Everything drawn reads its own part of
+	// the store, so a peer's keystroke, a join, or a line in another room rebuilds
+	// nothing here.
+	const state = useRoomsState(useShallow((all) => ({
+		mobile: all.mobile,
+		listScreen: all.listScreen,
+		railOpen: all.railOpen,
+		rosterOpen: all.rosterOpen,
+		rosterSheet: all.rosterSheet,
+		activeKey: all.activeKey,
+	})));
 	const conv = useRoomsState(store.activeConvOf);
+	// The colour the chat side is drawn in, which is the colour the rail row that
+	// opened it wears. With nothing open there is no directory to name, which is
+	// the same "unknown" the join card wears when it is aimed at an address this
+	// tab does not hold, and it lets the bar keep its stripe on the way in.
+	const mark = useRoomsState((all) =>
+		conv === null ? "unknown" : dirWhere(conv.dir, all.homeDirectory, all.dirs).mark
+	);
 	const projection = useRoomsProjection();
 	// Where the address stands: on /ops the content cell shows the operations
 	// surface instead of the conversation, and the rest of the shell stays
@@ -95,9 +72,6 @@ export function App() {
 	const ops = opsAddressOf(path);
 	const mobile = state.mobile;
 	const controller = useRoomsController();
-	const returns = state.returns;
-	// What is half-written here, which belongs to this conversation and not to the
-	// page: switching rooms leaves it behind and coming back finds it again.
 	// Each layout reads its own field, so neither has to be told what the other
 	// did and crossing between them needs no repair.
 	const railShown = store.railShown(state);
@@ -128,50 +102,6 @@ export function App() {
 	useLayoutEffect(() => {
 		if (mobile && state.rosterSheet && !rosterSheet) store.closeRosterSheet(projection);
 	}, [mobile, projection, rosterSheet, state.rosterSheet]);
-
-	// The remembered theme, stamped where the stylesheet reads it. page.html
-	// stamps the same value before the first paint, so a cold load does not flash
-	// the other palette on its way here.
-	useEffect(() => {
-		document.documentElement.dataset.theme = state.theme;
-		// The phone paints its own chrome around this page, and it takes the
-		// colour from here. Read it back off the token the page paints with
-		// rather than naming a colour twice: a palette that moves takes the
-		// browser's bar with it, and the two cannot drift apart.
-		const tint = document.querySelector('meta[name="theme-color"]');
-		if (tint !== null) {
-			const paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
-			if (paper !== "") tint.setAttribute("content", paper);
-		}
-	}, [state.theme]);
-
-	const where = ops.on
-		? operationsTitle
-		: conv
-		? (conv.type === "dm"
-			? "@" + conv.id
-			: conv.type === "directory"
-			? directoryName(conv.dir, state.homeDirectory)
-			: roomCalled(conv.id, conv.held))
-		: "";
-
-	// Coming back to the tab catches you up on the conversation you left open.
-	useEffect(() => {
-		if (returns === 0 || state.activeKey === null) return;
-		store.markRead(projection, state.activeKey);
-	}, [projection, returns, state.activeKey]);
-
-	// The rule retires a moment after you arrive, however you arrived. This is its
-	// own effect because arriving and coming back are different events: folding
-	// the two together behind the return counter meant a tab that was never put
-	// in the background never retired a rule at all, and it stayed up for the
-	// life of the tab.
-	useEffect(() => {
-		const key = state.activeKey;
-		if (key === null) return;
-		const done = setTimeout(() => store.clearUnreadRule(projection, key), UNREAD_RULE_MS);
-		return () => clearTimeout(done);
-	}, [projection, returns, state.activeKey]);
 
 	// Native dialogs own their Escape lifecycle. This chain covers the two
 	// responsive layers that are part of the application layout rather than
@@ -205,20 +135,6 @@ export function App() {
 		workareaHadFocus.current = false;
 	}, [mobile, state.listScreen]);
 
-	// The directory this page came from: Settings still names its address, and
-	// a button there opens the same card a room caption would. Null when this
-	// tab does not hold that session, before it has answered, or after Leave.
-	const onDir = state.homeDirectory === null ? null : state.dirs.get(state.homeDirectory) ?? null;
-
-	// Everything a directory says belongs to one directory, so the page reads it
-	// from the one the open conversation is on. The join card, with nothing open,
-	// reads the home directory.
-	const acting = store.directoryHere(conv, state);
-	const roomStanding = conv?.type === "room"
-		? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
-		: "";
-	const directOnline = conv?.type === "dm" &&
-		state.dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase())?.registrationId === conv.peerRegistrationId;
 	// Leave persists `none` and reloads. That write can notify this tree before
 	// the document unloads. Every hook above has already run, so drawing nothing
 	// is not a crash card and not a change in hook order. The cover is already up.
@@ -252,45 +168,21 @@ export function App() {
 				}
 			}}
 		>
-			<DocumentTitle where={where} />
+			<DocumentTitle ops={ops.on} />
+			<DocumentTheme />
+			<ReadOnArrival />
 			<RailToggle shown={railShown} mobile={mobile} onToggle={toggleRail} />
 			<JoinFormProvider shown={conv === null && !ops.on}>
 				<div className="sidebar-slot">
 					<Sidebar
-						dirs={state.dirs}
-						homeDirectory={state.homeDirectory}
 						activeKey={ops.on ? null : state.activeKey}
-						acting={acting?.id ?? null}
 						railShown={railShown}
-						mobile={mobile}
-						standing={state.standing}
-						invites={state.invites}
 					/>
 				</div>
-				{
-					/* The colour the chat side is drawn in, which is the colour the rail
-				   row that opened it wears. Read through the same `dirWhere` that row
-				   reads, so the two cannot come to disagree rather than merely
-				   agreeing: a reader picks a row and the conversation arrives
-				   in the colour they just pressed.
-
-				   A direct line is included, because the rail marks one exactly as it
-				   marks a room. What the colour answers is which directory a thing
-				   is on, and a direct line is on one. Undefined whenever the rail is
-				   showing no colours at all, so the chat side never draws a
-				   distinction a reader cannot also see beside it.
-
-				   With no conversation open there is no directory to name, which is
-				   the same "unknown" the join card wears when it is aimed at an
-				   address this tab does not hold. Saying so rather than saying
-				   nothing is what lets the bar keep its stripe on the way in. */
-				}
 				<SurfaceScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
 					<div
 						className="workarea"
-						data-dir={ops.on || conv === null
-							? "unknown"
-							: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
+						data-dir={ops.on ? "unknown" : mark}
 						inert={mobile && state.listScreen ? true : undefined}
 						onFocusCapture={(event) => {
 							if (event.currentTarget.contains(event.target)) workareaHadFocus.current = true;
@@ -304,13 +196,9 @@ export function App() {
 						<Topbar
 							conv={conv}
 							ops={ops.on}
-							online={directOnline}
-							mobile={mobile}
 							railShown={railShown}
 							rosterShown={rosterShown}
 							onToggleRoster={toggleRoster}
-							standing={roomStanding}
-							follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
 						/>
 						{(conv !== null || ops.on) && <SessionPausedNotice />}
 						<SessionLinkNotice />
@@ -369,39 +257,14 @@ export function App() {
 					else if (state.listScreen) store.showRail(projection, false);
 				}}
 			/>
-			<Settings
-				theme={state.theme}
-				notifyOn={state.notifyOn}
-				dir={onDir}
-				opsHeld={state.opsHeld}
-				keepHistory={state.keepHistory}
-				archiveTarget={state.archiveTarget}
-				tab={state.settingsTab}
-			/>
-			<Help
-				theme={state.theme}
-				notifyOn={state.notifyOn}
-			/>
+			<Settings />
+			<Help />
 			<DirectoryCard />
 			<MemberCard />
 			<ErrorDetail />
-			<ConvCard
-				conv={conv?.type === "directory" ? null : conv}
-				archiveShares={conv == null || conv.type === "directory"
-					? []
-					: state.archiveShares.filter((share) => share.conversationKey === conv.key)}
-				administeredBridge={conv?.type === "room" && conv.dir === state.opsDirs.irc
-					? administeredBridgeFor(state.irc, conv.publicationId)
-					: null}
-				dir={conv === null ? null : state.dirs.get(conv.dir) ?? null}
-				homeDirectory={state.homeDirectory}
-				mark={conv === null ? undefined : dirMarkIn(conv.dir, state.homeDirectory, state.dirs)}
-				standing={roomStanding}
-				follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
-				online={directOnline}
-			/>
+			<ConvCard />
 			<Viewer />
-			<Toasts toasts={state.toasts} />
+			<Toasts />
 		</div>
 	);
 }

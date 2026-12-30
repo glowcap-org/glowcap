@@ -149,14 +149,8 @@ function Page() {
 		<JoinFormProvider shown={!(lands && state.activeKey !== null)}>
 			<div id="rail">
 				<Sidebar
-					dirs={state.dirs}
-					homeDirectory={state.homeDirectory}
 					activeKey={state.activeKey}
-					acting={f.id}
 					railShown={listed}
-					mobile={state.mobile}
-					standing=""
-					invites={state.invites}
 				/>
 			</div>
 			<SurfaceScope hidden={state.mobile && listed} returnTo="roomsRailToggle">
@@ -164,7 +158,7 @@ function Page() {
 					{!(lands && state.activeKey !== null) && <JoinCard />}
 				</div>
 			</SurfaceScope>
-			<Toasts toasts={state.toasts} />
+			<Toasts />
 		</JoinFormProvider>
 	);
 }

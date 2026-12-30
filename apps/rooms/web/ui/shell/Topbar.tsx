@@ -45,7 +45,9 @@ import { useRoomsSession } from "../controller/session.ts";
 import { useOpenModal } from "../modal.ts";
 import { useLayerOpen } from "../use_layer.ts";
 import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { standingFor } from "../store.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
+import { peerHere } from "../store/writing.ts";
 import { directoryName, roomCalled } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 
@@ -95,28 +97,17 @@ function TopbarPane(
 	{
 		conv,
 		ops,
-		online,
-		mobile,
 		railShown,
 		rosterShown,
 		onToggleRoster,
-		standing,
-		follows,
 	}: {
 		conv: Conv | null;
 		/** Standing on /ops: the bar keeps its shell controls and wears the
 		 * operations title, with the panes beside it. */
 		ops: boolean;
-		online: boolean;
-		mobile: boolean;
 		railShown: boolean;
 		rosterShown: boolean;
 		onToggleRoster: () => void;
-		/** Where the reader stands in this room, whichever level is answering. */
-		standing: string;
-		/** What this room follows while it has no word of its own, named for a
-		 * reader: the directory it is on. */
-		follows: string;
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
@@ -124,6 +115,9 @@ function TopbarPane(
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
+	const mobile = useRoomsState((state) => state.mobile);
+	const online = useRoomsState((state) => conv?.type === "dm" && peerHere(state, conv));
+	const standing = useRoomsState((state) => conv?.type === "room" ? standingFor(state, conv) : "");
 	const opsHeld = useRoomsState((state) => state.opsHeld);
 	const roster = useRoomsState((state) =>
 		conv?.type === "room" ? state.members.get(conv.key) ?? NO_MEMBERS : NO_MEMBERS
@@ -300,7 +294,7 @@ function TopbarPane(
 						id="roomStanding"
 						own={conv.standing}
 						effective={standing}
-						follows={follows}
+						follows={directoryName(conv.dir, homeDirectory)}
 						about={roomCalled(conv.id, conv.held)}
 						onSay={(said) => session.setRoomStanding(conv.key, said)}
 						pending={conv.standingPending}

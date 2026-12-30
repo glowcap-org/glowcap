@@ -11,7 +11,7 @@ import { pressRefused } from "../../../lib/text/controls.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
-import { useSessionPermission } from "../hooks.ts";
+import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { directoryName, footState } from "../text.ts";
 import { Avatar } from "../Avatar.tsx";
 import { StandingMenu } from "../Standing.tsx";
@@ -42,15 +42,15 @@ import {
  * A reader can then see that this name belongs to one of the directories on
  * screen rather than to the page. */
 export function Foot(
-	{ dirs, home, standing }: {
+	{ dirs, home }: {
 		dirs: ReadonlyMap<DirId, DirView>;
 		home: DirId | null;
-		standing: string;
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const rooms = useRoomsSession();
+	const standing = useRoomsState((state) => state.standing);
 	const [releasing, setReleasing] = useState<ReadonlySet<DirId>>(new Set());
 	// Every directory that has granted a name, in the order this tab opened
 	// them; the page's own directory answers first while it has granted one.
