@@ -42,7 +42,10 @@ pub async fn size() -> Result<(), JsValue> {
 	);
 	let refused = store.size().map_err(message)?.expect("the capacity is the limit");
 	assert_eq!(refused.writes_refused, 1);
-	assert!(refused.adds_refused(), "measuring the origin again leaves a full Store full");
+	assert!(
+		refused.adds_refused(),
+		"measuring the origin again leaves a full Store full"
+	);
 
 	// Room given back admits the same creation.
 	store.resize(1 << 30).map_err(message)?;

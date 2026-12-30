@@ -7,11 +7,12 @@ const foundation = @import("glowcap").foundation;
 
 const Heap = foundation.pressure.Heap;
 const pool_unit = foundation.pressure.heap_pool_unit;
+const across_threads = @import("glowcap").driver.heap_across_threads;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 
 test "the heap passes the standard allocator contract" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     try std.heap.testAllocator(heap.allocator());
     try std.heap.testAllocatorAligned(heap.allocator());
@@ -20,7 +21,7 @@ test "the heap passes the standard allocator contract" {
 }
 
 test "a heap with nothing allocated holds at most its spare pool, and trim returns that" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     try expectEqual(0, heap.held);
@@ -33,7 +34,7 @@ test "a heap with nothing allocated holds at most its spare pool, and trim retur
 }
 
 test "memory freed at one size serves another size from the same pool" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     // Fill most of one pool with small blocks.
@@ -48,7 +49,7 @@ test "memory freed at one size serves another size from the same pool" {
 }
 
 test "a block larger than a pool takes a pool of its own and returns it when freed" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     const keep = try allocator.alloc(u8, 64);
@@ -60,7 +61,7 @@ test "a block larger than a pool takes a pool of its own and returns it when fre
 }
 
 test "a large block grows and shrinks through the child and keeps its bytes" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var table = try allocator.alloc(u8, 3 * pool_unit);
@@ -77,7 +78,7 @@ test "a large block grows and shrinks through the child and keeps its bytes" {
 }
 
 test "a block grows in place into the free memory after it" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var block = try allocator.alloc(u8, 1000);
@@ -92,7 +93,7 @@ test "a block grows in place into the free memory after it" {
 }
 
 test "what the heap holds stays near what is live through sessions that come and go" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var prng = std.Random.DefaultPrng.init(0x6865_6170);
@@ -136,7 +137,7 @@ test "what the heap holds stays near what is live through sessions that come and
 }
 
 test "blocks never overlap and every pool returns through a random run" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var prng = std.Random.DefaultPrng.init(0x7069_6e65);
@@ -188,7 +189,7 @@ test "blocks never overlap and every pool returns through a random run" {
 }
 
 test "a lent block is freed on another thread and the owner takes it back" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, across_threads);
     defer heap.destroy();
     const allocator = heap.allocator();
     var lent: [64][]u8 = undefined;
@@ -201,13 +202,14 @@ test "a lent block is freed on another thread and the owner takes it back" {
         }
     }.run, .{ holder, &lent });
     thread.join();
-    // The owner's next call takes every block back, and the pool empties.
-    allocator.free(try allocator.alloc(u8, 16));
+    // The owner takes every block back when it asks what it holds.
+    try expectEqual(0, Heap.holding(allocator).?);
     try expectEqual(pool_unit, heap.held);
+    try expect(heap.intact());
 }
 
 test "four threads free lent blocks while the owner allocates, and none is lost" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, across_threads);
     defer heap.destroy();
     const allocator = heap.allocator();
     const each = 2000;
@@ -233,7 +235,7 @@ test "four threads free lent blocks while the owner allocates, and none is lost"
 }
 
 test "a lent block outlasts its owner, and freeing the last one returns the heap" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     const allocator = heap.allocator();
     const block = try allocator.alloc(u8, 5000);
     @memset(block, 0x33);
@@ -250,7 +252,7 @@ test "lending from an allocator that is no heap changes nothing" {
 }
 
 test "a block freed twice is refused, whether its pool is in use or spare" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     const kept = try allocator.alloc(u8, 100);
@@ -269,7 +271,7 @@ test "a block freed twice is refused, whether its pool is in use or spare" {
 }
 
 test "a block whose header was written over is refused" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     const first = try allocator.alloc(u8, 64);
@@ -304,9 +306,9 @@ test "a block whose header was written over is refused" {
 }
 
 test "memory that is no block of this heap is refused" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
-    const other: *Heap = try .create(std.testing.allocator);
+    const other: *Heap = try .create(std.testing.allocator, .one_thread);
     defer other.destroy();
     const theirs = try other.allocator().alloc(u8, 64);
     defer other.allocator().free(theirs);
@@ -326,7 +328,7 @@ test "memory that is no block of this heap is refused" {
 }
 
 test "a lent block is not the owner's to free, and trim takes back one its holder freed" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     const block = try allocator.alloc(u8, 3 * pool_unit);
@@ -339,7 +341,7 @@ test "a lent block is not the owner's to free, and trim takes back one its holde
 }
 
 test "a heap at its ceiling refuses a new pool and still serves from the pools it holds" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     heap.ceiling = 2 * pool_unit;
@@ -358,7 +360,7 @@ test "a heap at its ceiling refuses a new pool and still serves from the pools i
 }
 
 test "a large block gives up the spare pool to fit under the ceiling" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     allocator.free(try allocator.alloc(u8, 64));
@@ -370,7 +372,7 @@ test "a large block gives up the spare pool to fit under the ceiling" {
 }
 
 test "an allocation has a place exactly when the heap serves it" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     heap.ceiling = 2 * pool_unit;
@@ -398,20 +400,37 @@ test "an allocation has a place exactly when the heap serves it" {
     try expect(Heap.places(std.testing.allocator, 1 << 40));
 }
 
-test "a large block grows into the room the spare pool held" {
-    const heap: *Heap = try .create(std.testing.allocator);
+test "a large block grows into the room an empty pool held" {
+    // A child that grows its last block where it is and no other, so the
+    // test takes both ways a large block grows on every system.
+    const buffer = try std.testing.allocator.alignedAlloc(u8, .fromByteUnits(pool_unit), 24 * pool_unit);
+    defer std.testing.allocator.free(buffer);
+    var child: std.heap.FixedBufferAllocator = .init(buffer);
+    const heap: *Heap = try .create(child.allocator(), .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     allocator.free(try allocator.alloc(u8, 64));
     var large = try allocator.alloc(u8, 2 * pool_unit);
     defer allocator.free(large);
+    // In place it needs one pool more, and has room for half of one.
     heap.ceiling = heap.held + pool_unit / 2;
     large = try allocator.realloc(large, 3 * pool_unit);
+    try expectEqual(0, heap.empty_bytes);
+    try expect(heap.held <= heap.ceiling);
+
+    heap.ceiling = std.math.maxInt(usize);
+    allocator.free(try allocator.alloc(u8, 64));
+    const last = try allocator.alloc(u8, 2 * pool_unit);
+    defer allocator.free(last);
+    // Moved, it needs its new size while it holds the old.
+    heap.ceiling = heap.held + 4 * pool_unit;
+    large = try allocator.realloc(large, 4 * pool_unit);
+    try expectEqual(0, heap.empty_bytes);
     try expect(heap.held <= heap.ceiling);
 }
 
 test "a heap whose ceiling drops gives back its spare and keeps none until it is under" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var kept: [3][]u8 = undefined;
@@ -428,7 +447,7 @@ test "a heap whose ceiling drops gives back its spare and keeps none until it is
 }
 
 test "a block freed before its pool served another size is not the heap's to free again" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var blocks: [500][]u8 = undefined;
@@ -437,7 +456,8 @@ test "a block freed before its pool served another size is not the heap's to fre
     for (blocks, 0..) |block, index| if (index % 2 == 1) allocator.free(block);
     // No kept block joins to this size within `join_most`, so the empty
     // pool is taken whole for it.
-    const wide = try allocator.alloc(u8, 20_000);
+    // Taken raw, so its bytes are as the freed blocks left them.
+    const wide = allocator.rawAlloc(20_000, .of(u8), @returnAddress()).?[0..20_000];
     defer allocator.free(wide);
     try expectEqual(pool_unit, heap.held);
     for (blocks) |block| try expect(!heap.owns(block));
@@ -445,7 +465,7 @@ test "a block freed before its pool served another size is not the heap's to fre
 }
 
 test "a freed block the heap keeps serves the next allocation of its size and is not freed twice" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     const first = try allocator.alloc(u8, 200);
@@ -462,7 +482,7 @@ test "a freed block the heap keeps serves the next allocation of its size and is
 }
 
 test "a block grows in place over the blocks after it that the heap kept" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     Heap.setCeiling(allocator, pool_unit);
@@ -484,7 +504,7 @@ test "a block grows in place over the blocks after it that the heap kept" {
 }
 
 test "a small block aligned past a header's width takes no kept block" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var blocks: [8][]u8 = undefined;
@@ -502,7 +522,7 @@ test "a small block aligned past a header's width takes no kept block" {
 }
 
 test "blocks the heap keeps cost no pool and no refusal" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var blocks: [2 * Heap.join_most][]u8 = undefined;
@@ -526,7 +546,7 @@ test "blocks the heap keeps cost no pool and no refusal" {
 }
 
 test "a heap whose owner says use fell for good gives back its empty pools at once" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var blocks: [3 * Heap.keep_least / 1024][]u8 = undefined;
@@ -541,7 +561,7 @@ test "a heap whose owner says use fell for good gives back its empty pools at on
 }
 
 test "a heap keeps the pools of its recent peak, gives them back as frees go by, and keeps none over its ceiling" {
-    const heap: *Heap = try .create(std.testing.allocator);
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var blocks: [3 * Heap.keep_least / 1024][]u8 = undefined;

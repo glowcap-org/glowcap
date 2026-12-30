@@ -273,7 +273,7 @@ fn together(io: std.Io, gpa: std.mem.Allocator, base: Settings, patiences: []con
     for (patiences) |patience_ms| {
         var settings = base;
         settings.patience_ms = patience_ms;
-        const heap: *Heap = try .create(gpa);
+        const heap: *Heap = try .create(gpa, .one_thread);
         defer heap.destroy();
         var memory = Allocator.counting(heap.allocator());
         const server = try listen(io, &memory, settings);
@@ -309,7 +309,7 @@ pub fn main(init: std.process.Init) !void {
     }
     try parse(&args, &settings);
     if (std.mem.eql(u8, role, "serve")) {
-        const heap: *Heap = try .create(gpa);
+        const heap: *Heap = try .create(gpa, .one_thread);
         defer heap.destroy();
         var memory = Allocator.counting(heap.allocator());
         const server = try listen(io, &memory, settings);

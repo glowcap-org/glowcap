@@ -188,7 +188,7 @@ test "the count equals what is allocated through a random run" {
 }
 
 test "over a heap the count is what each block takes, and the heap holds no more than the hard limit" {
-    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator);
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const unit = foundation.pressure.heap_pool_unit;
     var memory: Allocator = try .init(heap.allocator(), .{ .soft = 8 * unit, .hard = 16 * unit, .limit = 20 * unit });
@@ -234,7 +234,7 @@ test "over a heap the count is what each block takes, and the heap holds no more
 }
 
 test "an allocation a heap has no place for is unmet until one as large is made" {
-    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator);
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const unit = foundation.pressure.heap_pool_unit;
     var memory: Allocator = try .init(heap.allocator(), .{ .soft = 8 * unit, .hard = 9 * unit, .limit = 12 * unit });
@@ -263,7 +263,7 @@ test "an allocation a heap has no place for is unmet until one as large is made"
 }
 
 test "the soft limit is measured against the pools a heap has in use, and no limit goes under them" {
-    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator);
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();
     const unit = foundation.pressure.heap_pool_unit;
     var memory: Allocator = try .init(heap.allocator(), .{ .soft = 4 * unit, .hard = 8 * unit, .limit = 12 * unit });

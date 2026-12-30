@@ -127,7 +127,7 @@ fn recordToldFailure(observer: *const actors.ToldFailureObserver, failure: actor
 pub fn allocate(alloc: std.mem.Allocator, diagnostics: ?Diagnostics) error{OutOfMemory}!*Instance {
     const inst = try alloc.create(Instance);
     errdefer alloc.destroy(inst);
-    const heap: ?*foundation.pressure.Heap = if (alloc.vtable == shared.library_allocator.vtable) try .create(alloc) else null;
+    const heap: ?*foundation.pressure.Heap = if (alloc.vtable == shared.library_allocator.vtable) try .create(alloc, @import("net_heap_sharing").across_threads) else null;
     inst.* = .{
         .core = undefined,
         .heap = heap,

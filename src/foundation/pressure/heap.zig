@@ -47,7 +47,9 @@
 //! block that must be freed on another thread, or after the owner is done,
 //! is lent first (`Heap.lend`): its holder's free puts it on a list the
 //! owner takes back, and the heap's memory lasts until the owner is done and
-//! every lent block is freed. The child allocator is called on whichever
+//! every lent block is freed. The heap's `Sharing` says how the list is
+//! written: the embedder that owns threads supplies one for holders on
+//! other threads, and then the child allocator is called on whichever
 //! thread frees last, so it must allow any thread.
 
 const std = @import("std");
@@ -110,16 +112,20 @@ pub const Heap = struct {
     /// pools and one whose use fell for good gives them back.
     peak: usize = 0,
     frees: usize = 0,
-    /// What other threads write, on a cache line the owner's fields are not
-    /// on, so a holder's free does not slow the owner's next call.
-    shared: Shared align(std.atomic.cache_line) = .{},
+    /// How the two words below are read and written.
+    sharing: Sharing,
+    /// What a lent block's holder writes, on a cache line the owner's fields
+    /// are not on, so a holder's free does not slow the owner's next call.
+    shared: Shared align(layout.shared_line) = .{},
+
+    pub const Sharing = @import("heap_sharing.zig").Sharing;
 
     const Shared = struct {
         /// Lent blocks their holders freed, until the owner takes them back.
-        returned: std.atomic.Value(?*Block) = .init(null),
+        returned: ?*Block = null,
         /// Lent blocks not yet freed, plus one while the owner is not done.
-        holders: std.atomic.Value(usize) = .init(1),
-        rest_of_line: [std.atomic.cache_line - 2 * @sizeOf(usize)]u8 = undefined,
+        holders: usize = 1,
+        rest_of_line: [layout.shared_line - 2 * @sizeOf(usize)]u8 = undefined,
     };
 
     const lent_vtable: std.mem.Allocator.VTable = .{
@@ -138,17 +144,18 @@ pub const Heap = struct {
 
     /// A heap with nothing allocated. The heap itself is allocated from
     /// `child`, so that it can outlast its owner while a block is lent.
-    pub fn create(child: std.mem.Allocator) error{OutOfMemory}!*Heap {
+    /// `sharing` says which threads free the blocks it lends.
+    pub fn create(child: std.mem.Allocator, sharing: Sharing) error{OutOfMemory}!*Heap {
         const self = try child.create(Heap);
         const address: u64 = @intFromPtr(self);
-        self.* = .{ .child = child, .key = @truncate(address *% 0x9e37_79b9_7f4a_7c15) };
+        self.* = .{ .child = child, .sharing = sharing, .key = @truncate(address *% 0x9e37_79b9_7f4a_7c15) };
         return self;
     }
 
     /// The owner is done. No block but a lent one is usable afterwards. The
     /// pools go back to the child now, or when the last lent block is freed.
     pub fn destroy(self: *Heap) void {
-        if (self.shared.holders.fetchSub(1, .acq_rel) == 1) self.finish();
+        if (self.sharing.sub(&self.shared.holders) == 0) self.finish();
     }
 
     fn finish(self: *Heap) void {
@@ -188,14 +195,18 @@ pub const Heap = struct {
     pub fn settle(held: std.mem.Allocator) void {
         if (held.vtable != &vtable) return;
         const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        self.takeBack();
         self.peak = self.held - self.empty_bytes;
         self.shed();
     }
 
     /// The bytes the pools in use hold, when `held` is a heap's allocator.
+    /// The owner asks, and lent blocks their holders have freed are taken
+    /// back first.
     pub fn holding(held: std.mem.Allocator) ?usize {
         if (held.vtable != &vtable) return null;
-        const self: *const Heap = @ptrCast(@alignCast(held.ptr));
+        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        self.takeBack();
         return self.held - self.empty_bytes;
     }
 
@@ -207,7 +218,7 @@ pub const Heap = struct {
     pub fn places(held: std.mem.Allocator, len: usize) bool {
         if (held.vtable != &vtable) return true;
         const self: *Heap = @ptrCast(@alignCast(held.ptr));
-        if (self.shared.returned.load(.monotonic) != null) self.takeBack();
+        self.takeBack();
         const size = sizeFor(len) orelse return false;
         if (layout.smallReach(size, unit)) |reach| {
             if (size < kept_limit and self.kept.bins[size / unit] != null) return true;
@@ -228,32 +239,32 @@ pub const Heap = struct {
         const self: *Heap = @ptrCast(@alignCast(held.ptr));
         if (!self.owns(memory)) corrupt();
         Block.from(memory.ptr).tagged_size |= Block.lent_bit;
-        _ = self.shared.holders.fetchAdd(1, .monotonic);
+        self.sharing.add(&self.shared.holders);
         return .{ .ptr = self, .vtable = &lent_vtable };
     }
 
     fn freeLent(context: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
         const self: *Heap = @ptrCast(@alignCast(context));
         const block = Block.from(memory.ptr);
-        // Only the first free of a lent block finds the bit, so a second
-        // one cannot count the heap's holders down twice.
-        const tagged = @atomicRmw(usize, &block.tagged_size, .And, ~Block.lent_bit, .acq_rel);
+        // The holder reads its block's header and writes none of it, so the
+        // owner reads the blocks beside a lent one with no thread writing
+        // them. The owner clears the bit when it takes the block back.
+        const tagged = block.tagged_size;
         if (tagged & (Block.lent_bit | Block.free_bit) != Block.lent_bit) corrupt();
         if (tagged & Block.large_bit == 0 and !holds(tagged & ~Block.flags, memory.len)) corrupt();
-        var head = self.shared.returned.load(.monotonic);
-        while (true) {
-            block.links().next = head;
-            head = self.shared.returned.cmpxchgWeak(head, block, .release, .monotonic) orelse break;
-        }
-        if (self.shared.holders.fetchSub(1, .acq_rel) == 1) self.finish();
+        self.sharing.push(&self.shared.returned, block);
+        if (self.sharing.sub(&self.shared.holders) == 0) self.finish();
     }
 
     /// Free the lent blocks their holders have freed.
     fn takeBack(self: *Heap) void {
-        @branchHint(.unlikely);
-        var block = self.shared.returned.swap(null, .acquire);
+        var block = self.sharing.take(&self.shared.returned);
         while (block) |returned_block| {
             block = returned_block.links().next;
+            // A block its holder freed twice is in the list twice, and the
+            // second time it is no longer lent.
+            if (returned_block.tagged_size & Block.lent_bit == 0) corrupt();
+            returned_block.tagged_size &= ~Block.lent_bit;
             self.freeBlock(returned_block, null);
         }
     }
@@ -262,7 +273,7 @@ pub const Heap = struct {
     /// owner that is short of memory: lent blocks their holders have freed,
     /// and its empty pools.
     pub fn trim(self: *Heap) void {
-        if (self.shared.returned.load(.monotonic) != null) self.takeBack();
+        self.takeBack();
         self.peak = self.held - self.empty_bytes;
         while (self.returnEmpty()) {}
     }
@@ -278,6 +289,7 @@ pub const Heap = struct {
 
     /// Return empty pools until `bytes` more fit under the ceiling.
     pub fn makeRoom(self: *Heap, bytes: usize) void {
+        self.takeBack();
         while (bytes > self.ceiling -| self.held and self.returnEmpty()) {}
     }
 
@@ -524,7 +536,6 @@ pub const Heap = struct {
 
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
         const self: *Heap = @ptrCast(@alignCast(context));
-        if (self.shared.returned.load(.monotonic) != null) self.takeBack();
         const size = sizeFor(len) orelse return null;
         const aligned_to = alignment.toByteUnits();
         if (size < kept_limit and aligned_to <= unit) {
@@ -536,7 +547,9 @@ pub const Heap = struct {
         }
         const reach = layout.smallReach(size, aligned_to) orelse return large.alloc(self, size, aligned_to);
         var block = self.free_blocks.take(reach) orelse found: {
-            // What the heap kept may hold the block once it is joined.
+            // What a holder freed or the heap kept may hold the block once
+            // it is taken back and joined.
+            self.takeBack();
             self.join(join_most);
             if (self.free_blocks.take(reach)) |joined| break :found joined;
             if (self.grow()) break :found self.free_blocks.take(reach) orelse corrupt();
@@ -605,7 +618,6 @@ pub const Heap = struct {
 
     fn free(context: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
         const self: *Heap = @ptrCast(@alignCast(context));
-        if (self.shared.returned.load(.monotonic) != null) self.takeBack();
         const block = Block.from(memory.ptr);
         self.freeBlock(block, memory.len);
     }

@@ -43,7 +43,7 @@ pub const Squeeze = struct {
 /// With a `ceiling` the heap refuses to hold more, and the second fill ends
 /// at its first refusal.
 pub fn squeeze(gpa: std.mem.Allocator, fill: usize, ceiling: ?usize) !Squeeze {
-    const heap: *Heap = try .create(gpa);
+    const heap: *Heap = try .create(gpa, .one_thread);
     defer heap.destroy();
     heap.ceiling = ceiling orelse heap.ceiling;
     const allocator = heap.allocator();

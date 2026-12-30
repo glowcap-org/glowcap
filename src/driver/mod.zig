@@ -89,6 +89,8 @@ pub fn drawSessionSecret(io: std.Io) Error!crypto.SecretKey {
 /// A share of what the machine or its container allows this process, in
 /// bytes, for a Host memory limit. The limit stays a byte count.
 pub const machineMemoryShare = @import("net_machine_memory").share;
+/// For a `foundation.pressure.Heap` whose lent blocks other threads free.
+pub const heap_across_threads = @import("net_heap_sharing").across_threads;
 
 /// Check Host affinity against OS threads. HostRuntime uses this policy.
 /// Direct core embedders can choose it without constructing a reader.

@@ -33,6 +33,10 @@ pub fn corrupt() noreturn {
     @panic("glowcap heap: a block or free list is corrupted");
 }
 
+/// No narrower than a cache line of any target, so the words a lent block's
+/// holder writes share no line with the words the owner writes.
+pub const shared_line = 128;
+
 pub const Block = extern struct {
     /// The block before this one in its pool, or null for the pool's first.
     /// A large block holds its pool here. Its alignment makes the header
@@ -56,11 +60,9 @@ pub const Block = extern struct {
 
     pub const Links = extern struct { next: ?*Block, prev: ?*Block };
 
-    /// The size and flags. A lent block's holder clears its lent bit on
-    /// another thread while the owner reads the block beside it, so the
-    /// owner reads the word whole.
+    /// The size and flags. Only the heap's owner writes them.
     pub fn tagged(self: *const Block) usize {
-        return @atomicLoad(usize, &self.tagged_size, .monotonic);
+        return self.tagged_size;
     }
 
     pub fn size(self: *const Block) usize {

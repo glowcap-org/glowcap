@@ -28,6 +28,7 @@ pub const Answer = limiter.Answer;
 pub const Limiter = limiter.Limiter;
 pub const Allocator = @import("pressure/allocator.zig").Allocator;
 pub const Heap = @import("pressure/heap.zig").Heap;
+pub const HeapBlock = @import("pressure/heap_layout.zig").Block;
 pub const heap_cost = @import("pressure/heap.zig").cost;
 pub const heap_sure_room = @import("pressure/heap.zig").sureRoom;
 pub const heap_pool_room = @import("pressure/heap.zig").pool_room;

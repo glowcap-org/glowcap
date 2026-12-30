@@ -93,6 +93,7 @@ fn wasmModules(b: *std.Build) WasmModules {
     const host_imports = [_]modules.AbiImport{
         .{ .name = "net_thread_id", .module = pick(sub, mods, "net_thread_id") },
         .{ .name = "net_machine_memory", .module = pick(sub, mods, "net_machine_memory") },
+        .{ .name = "net_heap_sharing", .module = pick(sub, mods, "net_heap_sharing") },
         .{ .name = "foundation", .module = pick(sub, mods, "foundation") },
         .{ .name = "crypto", .module = pick(sub, mods, "crypto") },
         .{ .name = "model", .module = pick(sub, mods, "model") },

@@ -98,13 +98,14 @@ test "Loam C staging sizing separates row families and resets refused output" {
     try std.testing.expectEqual(@as(usize, 5), bound.changes);
     const plain = bound;
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_content_staging_size_bound(1, 1, &bound));
-    try std.testing.expectEqual(plain.changes + 2, bound.changes);
+    // A receipt stages two rows and the deletion that keeps its window.
+    try std.testing.expectEqual(plain.changes + 3, bound.changes);
     try std.testing.expect(bound.staging_bytes > plain.staging_bytes);
     try std.testing.expect(bound.record_bytes <= bound.staging_bytes);
     const access = @import("loam_access");
     const path = access.records.ChangeBatchRecord.max_path;
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_content_staging_size_bound(path, 1, &bound));
-    try std.testing.expectEqual(path + 5, bound.changes);
+    try std.testing.expectEqual(path + 7, bound.changes);
     for ([_][2]usize{ .{ 0, 1 }, .{ path + 1, 1 }, .{ 1, 2 } }) |input| {
         bound = .{ .changes = 999, .staging_bytes = 999, .record_bytes = 999 };
         try std.testing.expect(c.glowcap_loam_content_staging_size_bound(input[0], @intCast(input[1]), &bound) != shared.GLOWCAP_OK);

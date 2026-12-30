@@ -46,7 +46,7 @@ pub fn main(init: std.process.Init) !void {
 
     // The first number. The Host counts what it allocates under it, from a
     // heap of its own that returns what the Host frees.
-    const heap: *glowcap.foundation.pressure.Heap = try .create(init.gpa);
+    const heap: *glowcap.foundation.pressure.Heap = try .create(init.gpa, .one_thread);
     defer heap.destroy();
     var memory = glowcap.foundation.pressure.Allocator.counting(heap.allocator());
     var durable_seed: [32]u8 = undefined;

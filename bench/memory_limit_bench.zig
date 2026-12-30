@@ -83,7 +83,7 @@ const Pair = struct {
     echo: u64,
 
     fn open(self: *Pair, gpa: std.mem.Allocator, mode: Mode) !void {
-        self.heap = if (mode == .heap) try .create(gpa) else null;
+        self.heap = if (mode == .heap) try .create(gpa, .one_thread) else null;
         errdefer if (self.heap) |heap| heap.destroy();
         self.memory = .counting(if (self.heap) |heap| heap.allocator() else gpa);
         self.measured = switch (mode) {
@@ -263,7 +263,7 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("memory_limit held_feed_ns={d:.1}\n", .{held});
     std.debug.print("store_limit commit_room_ns={d:.1} commit_refused_ns={d:.1}\n", .{ store.room_ns, store.refused_ns });
     if (!gate) {
-        const heap: *glowcap.foundation.pressure.Heap = try .create(gpa);
+        const heap: *glowcap.foundation.pressure.Heap = try .create(gpa, .one_thread);
         defer heap.destroy();
         const blocks: usize = if (smoke) 512 else 25_000;
         std.debug.print("heap churn_shared_ns={d:.1} churn_heap_ns={d:.1}\n", .{ try heap_cost.churn(io, gpa, gpa, blocks), try heap_cost.churn(io, gpa, heap.allocator(), blocks) });
