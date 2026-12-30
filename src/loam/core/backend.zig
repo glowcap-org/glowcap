@@ -184,13 +184,20 @@ fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) 
     const held = try txn.usedBytes();
     account.observe(held);
     const applied = try batch.applySized(txn);
-    try account.admit(applied.kind, try txn.usedBytes());
-    if (applied.kind == .collects and applied.next.collection.phase == .idle) account.endCollection();
-    const standing = account.standing();
+    const standing = try admitApplied(account, applied.kind, applied.next, try txn.usedBytes());
     return switch (try txn.commit()) {
         .committed => .{ .committed = .{ .metadata = applied.next, .size = standing } },
         .unknown => .unknown,
     };
+}
+
+/// Count an applied batch of `kind` that leaves the store `next` and
+/// `measured` bytes, and answer where that leaves the store. A refusal
+/// counts nothing.
+pub fn admitApplied(account: *size.Account, kind: size.Kind, next: transaction.Metadata, measured: u64) error{StorageCapacity}!size.Standing {
+    try account.admit(kind, measured);
+    if (kind == .collects and next.collection.phase == .idle) account.endCollection();
+    return account.standing();
 }
 
 pub fn lookup(engine: anytype, request: names.Lookup) names.Result {

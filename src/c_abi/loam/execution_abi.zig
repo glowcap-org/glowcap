@@ -111,10 +111,19 @@ pub fn glowcap_loam_store_size(raw: ?*c.GlowcapLoamStore, out_used: ?*u64, out_s
     inline for (.{ used, soft, limit, refused }) |out| out.* = 0;
     const owner = owners.store(raw) catch |err| return refusal.code(err);
     refused.* = owner.value.refused_for_room;
-    const size = owner.value.size orelse return shared.GLOWCAP_OK;
+    const size = owner.size.standing() orelse owner.value.size orelse return shared.GLOWCAP_OK;
     used.* = size.used;
     soft.* = size.limits.soft;
     limit.* = size.limits.limit;
+    return shared.GLOWCAP_OK;
+}
+/// Report the bytes the embedding's storage holds and the most it allows.
+pub fn glowcap_loam_store_report_size(raw: ?*c.GlowcapLoamStore, used_bytes: u64, max_bytes: u64) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const owner = owners.store(raw) catch |err| return refusal.code(err);
+    if (owner.backend_owned) return refusal.code(error.BackendOwned);
+    // The storage holds at least the records the store has committed to it.
+    owner.size.report(@max(used_bytes, owner.value.metadata.record_bytes), max_bytes) catch |err| return refusal.code(err);
     return shared.GLOWCAP_OK;
 }
 pub fn glowcap_loam_store_finish(raw: ?*c.GlowcapLoamStore, recovery: u32, outcome: u32) callconv(.c) i32 {
@@ -144,7 +153,7 @@ pub fn glowcap_loam_work_plan(raw: ?*c.GlowcapLoamWork, callback: ?execution.Glo
     var guard: owners.EvaluationGuard = .{};
     guard.enter(work.owner.store) catch |err| return refusal.code(err);
     defer guard.leave();
-    const result = execution.plan(work.slot.request, if (work.evaluation) |*cursor| cursor else null, &kv) catch |err| return refusal.code(err);
+    const result = execution.plan(&work.owner.store.size, work.slot.request, if (work.evaluation) |*cursor| cursor else null, &kv) catch |err| return refusal.code(err);
     work.planned = result;
     return shared.GLOWCAP_OK;
 }
@@ -152,7 +161,8 @@ pub fn glowcap_loam_work_finish(raw: ?*c.GlowcapLoamWork, outcome: u32) callconv
     shared.lastErrorClear();
     const work = works.from(raw) catch |err| return refusal.code(err);
     if (work.slot.completed or work.slot.result != null) return refusal.code(error.StaleCompletion);
-    const result = execution.finish(work.slot.request, work.planned, outcome) catch |err| return refusal.code(err);
+    const settled = if (work.slot.request == .write) work.owner.store.size.settle(outcome) else outcome;
+    const result = execution.finish(work.slot.request, work.planned, settled) catch |err| return refusal.code(err);
     work.slot.settle(result);
     work.planned = null;
     return shared.GLOWCAP_OK;

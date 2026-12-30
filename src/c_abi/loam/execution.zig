@@ -13,6 +13,8 @@ pub const GlowcapLoamKvFn = *const fn (?*anyopaque, u32, ?[*]const u8, usize, ?*
 pub const Kv = struct {
     callback: GlowcapLoamKvFn,
     context: ?*anyopaque,
+    /// Where a write counts the bytes it puts.
+    written: ?*u64 = null,
     /// The key a walk last returned, kept so its row can be read back.
     key: [core.max_key_bytes]u8 = undefined,
     fn call(self: *Kv, op: u32, key: []const u8, input: ?*const GlowcapLoamBytes, output: ?*GlowcapLoamBytes) !void {
@@ -32,6 +34,7 @@ pub const Kv = struct {
     pub fn put(self: *Kv, key: []const u8, value: []const u8) !void {
         const bytes: GlowcapLoamBytes = .{ .data = value.ptr, .len = value.len, .present = 1 };
         try self.call(1, key, &bytes, null);
+        if (self.written) |total| total.* +|= key.len + value.len;
     }
     pub fn remove(self: *Kv, key: []const u8) !void {
         try self.call(2, key, null, null);
@@ -59,9 +62,13 @@ pub fn claim(identity: []const u8, mode: core.OpenMode, previous: ?[]const u8) !
     const old = try core.Metadata.select(id, mode, previous);
     return old.claim();
 }
-pub fn plan(request: work.Request, evaluation: ?*core.Batch.Evaluation, kv: *Kv) !work.Result {
+pub fn plan(size: *owners.Store.Size, request: work.Request, evaluation: ?*core.Batch.Evaluation, kv: *Kv) !work.Result {
     return switch (request) {
-        .write => .{ .write = .{ .committed = .{ .metadata = try evaluation.?.advance(kv) } } },
+        .write => blk: {
+            kv.written = &size.written;
+            const next = try evaluation.?.advance(kv);
+            break :blk .{ .write = .{ .committed = .{ .metadata = next, .size = try size.admit(evaluation.?.kind(), next) } } };
+        },
         .recover => |batch| .{ .recover = try batch.resolve(try core.backend.metadata(kv)) },
         .lookup => |lookup| .{ .lookup = try lookup.read(kv) },
         .read => |read| .{ .read = try core.backend.readRecord(kv, read) },
@@ -113,9 +120,11 @@ pub fn collectPlan(owner: *owners.Store, work_limit: usize, kv: *Kv) !void {
 }
 fn evaluate(owner: *owners.Store, kv: *Kv) !void {
     if (owner.store_evaluation == null) owner.store_evaluation = core.Batch.Evaluation.init(&owner.store_batch.?);
+    kv.written = &owner.size.written;
     // Advance into a local first, because a suspended step must leave no result.
-    const result: core.Resolution = .{ .committed = try owner.store_evaluation.?.advance(kv) };
-    owner.store_result = result;
+    const next = try owner.store_evaluation.?.advance(kv);
+    _ = try owner.size.admit(owner.store_evaluation.?.kind(), next);
+    owner.store_result = .{ .committed = next };
 }
 pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
     if (owner.attachments != 0) return error.Busy;
@@ -133,11 +142,12 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
         if (result == .unchanged) return error.WriteNotCommitted;
     } else {
         const batch = owner.store_batch orelse return error.StaleCompletion;
-        const result: core.Outcome = switch (outcome) {
+        const settled = owner.size.settle(outcome);
+        const result: core.Outcome = switch (settled) {
             // A recovery plan's result can sit here when the caller names the
             // wrong unit. It is not this write's, and it stays for its own finish.
             0 => switch (owner.store_result orelse return error.WorkerNotRetired) {
-                .committed => |metadata| .{ .committed = .{ .metadata = metadata } },
+                .committed => |metadata| .{ .committed = .{ .metadata = metadata, .size = owner.size.standing() } },
                 .unchanged => return error.StaleCompletion,
             },
             1 => .{ .unchanged = error.WriteNotCommitted },
@@ -156,6 +166,6 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
         if (owner.value.phase == .uncertain) return error.RecoveryRequired;
         owner.store_batch = null;
         // Either abort committed nothing, and the caller holds the database's cause.
-        if (outcome == 1 or outcome == 3) return error.WriteNotCommitted;
+        if (settled == 1 or settled == 3) return error.WriteNotCommitted;
     }
 }

@@ -291,7 +291,7 @@ typedef int32_t (*GlowcapLoamKvFn)(void *, uint32_t, const uint8_t *, size_t, co
 #define GLOWCAP_LOAM_METADATA_SIZE 142
 #define GLOWCAP_LOAM_MAX_KEY_BYTES 35
 #define GLOWCAP_LOAM_MAX_URI_BYTES 4096
-#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 6952016010183522682
+#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 12102655979961920207
 /* Construct a portable Store from exclusively claimed encoded metadata. Schema descriptors are copied. Inputs borrow for this call; out_store owns one release. No backend is opened. */
 int32_t glowcap_loam_store_new(const uint8_t *metadata, size_t metadata_len, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamStore **out_store);
 /* Construct a portable Store using the Context allocator for every Store and attachment allocation. The Context and its allocator callbacks outlive the Store and all its borrows. Metadata and schema rules match store_new. */
@@ -422,6 +422,8 @@ int32_t glowcap_loam_collect_stop(GlowcapLoamAttachment *raw);
 int32_t glowcap_loam_store_collecting(GlowcapLoamStore *raw, uint32_t *out_collecting);
 /* Read where the last commit left the store against its size limit, without I/O. *out_used is the bytes the engine measured, *out_soft the size from which a write that adds data is refused with GLOWCAP_LOAM_ERR_FULL, and *out_limit the size nothing passes. All three are zero until a commit of this opening has measured, and under an executor that keeps no size limit. *out_refused counts the writes refused for room since the store opened. A store at or past *out_soft still reads, deletes, revokes and collects, and a collection or a delete is what gives it room. */
 int32_t glowcap_loam_store_size(GlowcapLoamStore *raw, uint64_t *out_used, uint64_t *out_soft, uint64_t *out_limit, uint64_t *out_refused);
+/* Give a store whose storage the embedding supplies a size limit: that storage holds used_bytes and allows max_bytes. From then on the store counts the bytes each write puts, refuses a write that adds data with GLOWCAP_LOAM_ERR_FULL before the storage runs out, and keeps room for the deletes, revokes and collection that free it, as an engine does. The plan of a refused write returns that code and its transaction must abort. glowcap_loam_store_size reads the result at once. The count credits no byte a write removes, so report again after work that frees and whenever the storage's own figures move. A store that holds more than max_bytes allows takes the limit and refuses adds until it has freed enough. A max_bytes too small to keep its limits apart returns GLOWCAP_ERR_INVALID_ARGUMENT, and one that leaves a running collection less room than it has borrowed returns GLOWCAP_ERR_WOULD_BLOCK until its cycle ends. A store an engine companion opened keeps its engine's account and refuses this. It does no I/O. */
+int32_t glowcap_loam_store_report_size(GlowcapLoamStore *raw, uint64_t used_bytes, uint64_t max_bytes);
 /* After the startup transaction retires, report 0=completed plan, 1=known abort, 2=indeterminate write, 3=a write the database aborted for lack of room, returned like a known abort. Recovery admits only 0 and 1, refuses indeterminate or aborted outcomes and preserves its barrier. Only successful installation permits exposing provisional resource names. */
 int32_t glowcap_loam_store_finish(GlowcapLoamStore *raw, uint32_t recovery, uint32_t outcome);
 /* Report 0=read, 1=write, 2=name lookup, 3=recovery. Only writes need a readwrite transaction; recovery observes committed metadata. */

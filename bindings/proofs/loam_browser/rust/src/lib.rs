@@ -51,6 +51,7 @@ mod deletion;
 #[path = "../../../_support/loam_inventory.rs"]
 mod inventory;
 mod operations;
+mod size;
 const NAME: &str = "glowcap-loam-browser-proof";
 const SCHEMA: Schema = Schema {
 	id: 7,

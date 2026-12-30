@@ -186,6 +186,7 @@ try {
 	await bounded(() => page.evaluate(() => binding.record_bound()));
 	await bounded(() => page.evaluate(() => binding.empty_store()));
 	await bounded(() => page.evaluate(() => binding.deletion()));
+	await bounded(() => page.evaluate(() => binding.size()));
 	console.log(await bounded(() => page.evaluate(() => binding.collection())));
 	const counts = await bounded(() =>
 		page.evaluate(async () => {

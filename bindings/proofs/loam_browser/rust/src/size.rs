@@ -1,0 +1,55 @@
+//! A browser Store holds itself to the origin's quota and to the capacity
+//! its application sets, and refuses an add before the database does.
+use super::*;
+
+const SIZED: &str = "glowcap-loam-size-proof";
+
+#[wasm_bindgen]
+pub async fn size() -> Result<(), JsValue> {
+	let mut store = Store::open(SIZED, [8; 16], true, &[SCHEMA], Limits::default())
+		.await
+		.map_err(message)?;
+	let opened = store
+		.size()
+		.map_err(message)?
+		.expect("the origin's quota limits a new Store");
+	assert!(!opened.adds_refused(), "a new Store has room under the origin's quota");
+	store
+		.create_resource(&policy(), SCHEMA, 1, b"kept", 2)
+		.await
+		.map_err(message)?;
+	let held = store.size().map_err(message)?.expect("the limit stays");
+	assert!(held.used > opened.used, "a commit counts the bytes it put");
+
+	// A capacity below what the Store holds is taken, and adds are refused.
+	store.resize(64).map_err(message)?;
+	let full = store.size().map_err(message)?.expect("the capacity is the limit");
+	assert_eq!(full.limit, 64);
+	assert!(full.adds_refused());
+	assert!(
+		store
+			.create_resource(&policy(), SCHEMA, 1, b"refused", 2)
+			.await
+			.is_err(),
+		"a full Store refuses a creation"
+	);
+	assert!(
+		store
+			.recover_creation()
+			.await
+			.is_err_and(|error| error.code() == UNCHANGED),
+		"the refused creation wrote nothing"
+	);
+	let refused = store.size().map_err(message)?.expect("the capacity is the limit");
+	assert_eq!(refused.writes_refused, 1);
+	assert!(refused.adds_refused(), "measuring the origin again leaves a full Store full");
+
+	// Room given back admits the same creation.
+	store.resize(1 << 30).map_err(message)?;
+	store
+		.create_resource(&policy(), SCHEMA, 1, b"admitted", 2)
+		.await
+		.map_err(message)?;
+	store.close().await.map_err(message)?;
+	Ok(())
+}

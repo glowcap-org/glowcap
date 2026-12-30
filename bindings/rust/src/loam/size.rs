@@ -26,7 +26,10 @@ impl StoreSize {
 
 impl Store {
 	/// Where the last commit left the store against its size limit, or `None`
-	/// until a commit of this opening has measured it. It does no I/O.
+	/// until a commit of this opening has measured it. A browser store
+	/// answers from its count since the origin's usage was last read, and
+	/// `None` where the browser reports no quota and no capacity is set. It
+	/// does no I/O.
 	pub fn size(&self) -> Result<Option<StoreSize>> {
 		self.inner.live()?;
 		let (mut used, mut soft, mut limit, mut writes_refused) = (0, 0, 0, 0);
@@ -43,7 +46,6 @@ impl Store {
 	}
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Store {
 	/// Set the engine's capacity while the store runs, larger or smaller. A
 	/// capacity below what the store holds or below 1 MiB is refused with
@@ -54,12 +56,21 @@ impl Store {
 	/// disk engine refuses `WouldBlock` while one of its transactions is
 	/// open, so try again. [`Store::size`] reports the new limit from the
 	/// next commit, and a disk store reopens with the capacity its engine
-	/// value names. A browser store has no capacity of its own to set, so
-	/// this is absent there.
+	/// value names.
+	///
+	/// A browser store has no file to fit, and its capacity is the
+	/// application's own under the origin's quota. One below what the store
+	/// holds is taken, and the store refuses adds until it has freed enough.
+	/// It lasts until the store closes.
 	pub fn resize(&self, capacity_bytes: usize) -> Result<()> {
 		self.inner.live()?;
-		let executor = &self.inner.executor;
-		executor.check(executor.resize(capacity_bytes))
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			let executor = &self.inner.executor;
+			executor.check(executor.resize(capacity_bytes))
+		}
+		#[cfg(target_arch = "wasm32")]
+		self.inner.backend.set_capacity(self.inner.store, capacity_bytes as u64)
 	}
 }
 

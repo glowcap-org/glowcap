@@ -1392,7 +1392,7 @@ pub const GLOWCAP_LOAM_DEFAULT_LIMITS: GlowcapLoamLimits = GlowcapLoamLimits {
 #[cfg(target_arch = "wasm32")]
 pub use crate::sys::layouts_gen::LOAM_ARCHIVE_FINGERPRINT;
 #[cfg(not(target_arch = "wasm32"))]
-pub const LOAM_ARCHIVE_FINGERPRINT: u64 = 6952016010183522682;
+pub const LOAM_ARCHIVE_FINGERPRINT: u64 = 12102655979961920207;
 #[cfg(not(target_arch = "wasm32"))]
 pub const LOAM_LMDB_ARCHIVE_FINGERPRINT: u64 = 5740040018399334160;
 #[cfg(not(target_arch = "wasm32"))]
