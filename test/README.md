@@ -180,8 +180,10 @@ between, and after owner settlement across both profiles and codecs.
 
 When a commit advances the revision, its stamp identifies one ticket by
 store, incarnation, revision, and sequence. Bend proves uniqueness and the
-classification of matching, unchanged, stale, and exhausted tickets. Zig
-exercises the concrete metadata and revision boundaries.
+classification of matching, unchanged, stale, and exhausted tickets.
+The same book follows the byte count and the collection loan through
+recovery. Only the original writer's receipt can settle a pending charge.
+Zig checks the metadata, revision boundaries and transaction outcomes.
 [Recovery law](loam/core/recovery_laws/LAWS.bend)
 
 ### Loam resource scope

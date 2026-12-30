@@ -145,3 +145,22 @@ def L.exhausted_revision_cannot_confirm(store, incarnation, ceiling, sequence, c
         L.confirms(L.Stamp{store, incarnation, ceiling, sequence}, current, ceiling) ==
         Bool.and(_, Bool.and(Nat.is_eq(seen_revision, 1n+ceiling), Nat.is_eq(seen_sequence, sequence))) : Bool}
       {==}
+
+def L.another_ticket_cannot_settle(result, before, after):
+  {==}
+
+def L.unresolved_read_keeps_both_balances(before, after):
+  {==}
+
+def L.stale_writer_keeps_both_balances(before, after):
+  {==}
+
+def L.a_failed_final_step_keeps_the_loan(ticket, current, ceiling, before, used, absent):
+  %Equal.sym(L.Recovery, L.resolve(ticket, current, ceiling), L.Unchanged{}, absent) : {
+    L.settle(True{}, _, before, L.Balance{used, 0n}) == L.Settled{before} : L.Account}
+  {==}
+
+def L.only_the_confirmed_measure_becomes_visible(ticket, current, ceiling, before, after, confirmed):
+  %Equal.sym(L.Recovery, L.resolve(ticket, current, ceiling), L.Committed{}, confirmed) : {
+    L.settle(True{}, _, before, after) == L.Settled{after} : L.Account}
+  {==}
