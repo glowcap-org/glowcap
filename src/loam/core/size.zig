@@ -16,6 +16,7 @@
 //! adds have filled still revokes, one that revokes have filled still
 //! deletes, and one that deletes have filled still collects.
 const std = @import("std");
+const Ticket = @import("transaction.zig").Ticket;
 const pressure = @import("foundation").pressure;
 
 /// A store's size limit, in bytes of its engine's measure.
@@ -110,9 +111,57 @@ pub const Account = struct {
     /// hard limit then has room only up to its limits, and a delete has what
     /// the medium holds past them.
     wall: ?u64 = null,
+    // Only the count and the lifted marks can change in a transaction.
+    // Keep the proposal separate until the writer knows what landed.
+    pending: ?struct { ticket: Ticket, limiter: pressure.Limiter, collected: bool } = null,
 
     pub fn init(limits: Limits) error{InvalidLimits}!Account {
         return .{ .limits = limits, .limiter = .init(try limits.marks()) };
+    }
+
+    /// Prepare one writer's charge. Until the receipt is known a query
+    /// still sees the committed measure, including any collection loan.
+    pub fn prepare(self: *Account, ticket: Ticket, kind: Kind, measured: u64, finishes_cycle: bool) error{StorageCapacity}!Standing {
+        std.debug.assert(self.pending == null);
+        var next = self.*;
+        try next.admit(kind, measured);
+        if (kind == .collects and finishes_cycle) next.endCollection();
+        self.pending = .{ .ticket = ticket, .limiter = next.limiter, .collected = next.collected };
+        return next.standing();
+    }
+
+    /// A receipt from the preceding batch can still be on disk. Only
+    /// recovery of the fenced writer may decide this charge.
+    pub fn checkTicket(self: *const Account, ticket: Ticket) error{StaleCompletion}!void {
+        const pending = self.pending orelse return;
+        if (!std.meta.eql(ticket, pending.ticket)) return error.StaleCompletion;
+    }
+
+    /// A recovery read that finds a receipt also recovers its charge.
+    pub fn proposed(self: *const Account) Standing {
+        const pending = self.pending orelse return self.standing();
+        return .{ .used = pending.limiter.total(), .limits = self.limits };
+    }
+
+    /// Settle before releasing the writer. An uncertain write leaves
+    /// this decision to recovery under the same exclusive admission.
+    pub fn settle(self: *Account, committed: bool) void {
+        const pending = self.pending orelse return;
+        if (committed) {
+            self.limiter = pending.limiter;
+            self.collected = pending.collected;
+        }
+        self.pending = null;
+    }
+
+    /// The first whole page capacity whose standard collection room
+    /// covers today's loan. Invert the sixteenth first, then the reserve
+    /// of at most a quarter. Saturate if a custom limit allowed a loan
+    /// no standard capacity on this target can cover.
+    pub fn collectionFloor(self: *const Account, reserve: usize, page: usize) usize {
+        const need: usize = @intCast(@min(std.math.maxInt(usize), self.limiter.collecting *| 16));
+        const bytes = need +| @min(reserve, (need -| 1) / 3);
+        return bytes +| ((page - bytes % page) % page);
     }
 
     /// The bytes last measured.
@@ -182,6 +231,7 @@ pub const Account = struct {
     /// ends. An engine asks before it changes its own capacity.
     pub fn takes(self: *const Account, limits: Limits) error{ InvalidLimits, Busy }!void {
         const marks = try limits.marks();
+        if (self.pending != null) return error.Busy;
         if (self.limiter.collecting > marks.collectionRoom()) return error.Busy;
     }
 
@@ -202,7 +252,9 @@ pub const Account = struct {
             return self.limiter.recount(walledMarks(marks, kept, self.limiter.collecting, wall), kept) catch unreachable;
         }
         const over = @max(from -| marks.hard, kept -| marks.remove_limit);
-        marks.remove_limit +|= over;
+        // At the word limit the two lifted marks can saturate together.
+        // Keep every byte already on loan in the collection's room.
+        marks.remove_limit = @min(marks.remove_limit +| over, std.math.maxInt(u64) - self.limiter.collecting);
         marks.capacity +|= over;
         // The marks hold `kept` and leave the collection's room as it was.
         self.limiter.recount(marks, kept) catch unreachable;

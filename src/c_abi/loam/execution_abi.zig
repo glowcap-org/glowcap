@@ -166,10 +166,9 @@ pub fn glowcap_loam_work_finish(raw: ?*c.GlowcapLoamWork, outcome: u32) callconv
     shared.lastErrorClear();
     const work = works.from(raw) catch |err| return refusal.code(err);
     if (work.slot.completed or work.slot.result != null) return refusal.code(error.StaleCompletion);
-    const settled = if (work.slot.request == .write) work.owner.store.size.settle(outcome) else outcome;
+    const settled = if (work.slot.request == .write) work.owner.store.size.outcomeFor(outcome) else outcome;
     const result = execution.finish(work.slot.request, work.planned, settled) catch |err| return refusal.code(err);
-    work.slot.settle(result);
-    work.planned = null;
+    work.settle(result);
     return shared.GLOWCAP_OK;
 }
 /// Restore only from a validated snapshot owned by this adapter. The caller

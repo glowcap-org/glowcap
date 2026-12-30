@@ -28,6 +28,17 @@ pub const Work = struct {
         if (slot.request == .write) work.evaluation = core.Batch.Evaluation.init(&slot.request.write);
         return work;
     }
+    /// Every portable terminal result retires the same proposal, including
+    /// a worker joined without its acknowledgement.
+    pub fn settle(self: *Work, result: Result) void {
+        switch (result) {
+            .write => |write| self.owner.store.size.finish(write),
+            .recover => |resolution| self.owner.store.size.resolve(resolution == .committed),
+            else => {},
+        }
+        self.slot.settle(result);
+        self.planned = null;
+    }
     pub fn complete(self: *Work) !void {
         try self.owner.worker.complete(self.slot, self.owner.value);
     }

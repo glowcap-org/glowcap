@@ -365,3 +365,59 @@ test "a volatile overwrite or removal needs no new map slot at commit" {
         try std.testing.expectEqual(before, engine.storedBytes());
     }
 }
+
+test "lifting removal marks near the word limit preserves the collection loan" {
+    const top = std.math.maxInt(u64);
+    for (1..17) |loan| {
+        var account = try size.Account.init(.{ .soft = 8, .hard = 16, .removal = top - loan, .limit = top });
+        account.observe(7);
+        try account.admit(.collects, 7 + loan);
+        account.observe(32 + loan);
+        try std.testing.expectEqual(loan, account.limiter.collecting);
+        try std.testing.expectEqual(32 + loan, account.used());
+        try std.testing.expectEqual(top, account.limiter.marks.capacity);
+    }
+}
+
+test "a prepared final collection returns its loan only when the write lands" {
+    const ticket: @import("fixture.zig").core.Ticket = .{ .store = @fromBackingInt(1), .incarnation = 1, .revision = 1, .sequence = 2 };
+    for (0..collection_room + 1) |loan| {
+        var account = try holding(limits.soft - 1);
+        const used = limits.soft - 1 + loan;
+        try account.admit(.collects, used);
+        const before = account;
+        for ([_]bool{ false, true }) |committed| {
+            const receipt = try account.prepare(ticket, .collects, used - 1, true);
+            var stale = ticket;
+            stale.sequence -= 1;
+            try std.testing.expectError(error.StaleCompletion, account.checkTicket(stale));
+            try account.checkTicket(ticket);
+            try std.testing.expectEqual(receipt, account.proposed());
+            try std.testing.expectEqual(before.standing(), account.standing());
+            try std.testing.expectError(error.Busy, account.resize(limits));
+            account.settle(committed);
+            if (!committed) {
+                try std.testing.expectEqualDeep(before, account);
+            } else {
+                try std.testing.expectEqual(receipt, account.standing());
+                try std.testing.expectEqual(0, account.limiter.collecting);
+            }
+        }
+    }
+}
+
+test "the collection floor is the first page count whose reserve covers the loan" {
+    for (1..65) |loan| {
+        var account = try size.Account.init(.under(1024));
+        try account.admit(.collects, account.limits.soft - 1 + loan);
+        for ([_]usize{ 0, 8, 32, 1024 }) |reserve| {
+            for ([_]usize{ 1, 16, 64 }) |page| {
+                const floor = account.collectionFloor(reserve, page);
+                try std.testing.expectEqual(0, floor % page);
+                try account.takes(.underReserving(floor, reserve));
+                const below = size.Limits.underReserving(floor - page, reserve);
+                try std.testing.expect(below.limit - below.removal < loan);
+            }
+        }
+    }
+}

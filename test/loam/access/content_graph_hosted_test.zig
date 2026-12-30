@@ -168,7 +168,7 @@ test "loam managed content graph confirms pages receipt and one content stamp to
     // The store is sized for this commit so what it holds is past its soft
     // limit, where it refuses adds. The drop commits there.
     try backend.resize(@intCast(backend.stored + backend.stored / 4));
-    try std.testing.expect(backend.sizeAccount().standing().addsRefused());
+    try std.testing.expect(backend.size.standing().addsRefused());
     try host.attached.completeWrite(trim.ticket, backend.commit(trim));
     try backend.resize(16 * 1024 * 1024);
     try host.drain(&backend);

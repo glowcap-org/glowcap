@@ -16,8 +16,8 @@ pub const SuppliedSize = @This();
 account: ?core.size.Account = null,
 /// The key and value bytes the write being evaluated has put.
 written: u64 = 0,
-/// The write being evaluated was refused for room.
-refused: bool = false,
+/// Even an unmetered plan must finish before accepting its first report.
+state: enum { evaluating, planned, refused } = .evaluating,
 
 /// The storage holds `used_bytes` and allows `max_bytes`. The embedding is
 /// the authority for both, so a store that holds more than the limits allow
@@ -25,6 +25,7 @@ refused: bool = false,
 /// order refuse `error.InvalidLimits`, and a collection that has borrowed
 /// more than they give one refuses `error.Busy`. Neither changes anything.
 pub fn report(self: *SuppliedSize, used_bytes: u64, max_bytes: u64) error{ InvalidLimits, Busy }!void {
+    if (self.state == .planned) return error.Busy;
     const limits: core.size.Limits = .under(max_bytes);
     // A store over its limits has room above what it holds and above what
     // a collection borrows, and a quarter of the range for each figure
@@ -46,19 +47,33 @@ pub fn standing(self: *const SuppliedSize) ?core.size.Standing {
 }
 
 /// Count the batch the evaluation finished, of `kind`, leaving `next`. A
-/// refusal counts nothing, and `settle` turns the abort that follows into
+/// refusal counts nothing, and `outcomeFor` turns the abort that follows into
 /// the refusal for room.
-pub fn admit(self: *SuppliedSize, kind: core.size.Kind, next: core.Metadata) error{StorageCapacity}!?core.size.Standing {
+pub fn admit(self: *SuppliedSize, ticket: core.Ticket, kind: core.size.Kind, next: core.Metadata) error{StorageCapacity}!?core.size.Standing {
+    self.state = .planned;
     const account = if (self.account) |*held| held else return null;
-    return core.backend.admitApplied(account, kind, next, account.used() +| self.written) catch |err| {
-        self.refused = true;
+    return account.prepare(ticket, kind, account.used() +| self.written, next.collection.phase == .idle) catch |err| {
+        self.state = .refused;
         return err;
     };
 }
 
-/// The outcome to settle a write with, given the one its transaction
-/// reported. It ends the write's count.
-pub fn settle(self: *SuppliedSize, outcome: u32) u32 {
-    defer self.* = .{ .account = self.account };
-    return if (self.refused and outcome == 1) 3 else outcome;
+pub fn proposed(self: *const SuppliedSize) ?core.size.Standing {
+    return if (self.account) |*account| account.proposed() else null;
+}
+
+pub fn outcomeFor(self: *const SuppliedSize, outcome: u32) u32 {
+    return if (self.state == .refused and outcome == 1) 3 else outcome;
+}
+
+/// Finish only after the caller's outcome has been validated. An aborted
+/// recovery keeps the proposal for the next read of the receipt.
+pub fn finish(self: *SuppliedSize, result: core.Outcome) void {
+    self.written = 0;
+    if (result != .unknown) self.resolve(result == .committed);
+}
+
+pub fn resolve(self: *SuppliedSize, committed: bool) void {
+    self.state = .evaluating;
+    if (self.account) |*account| account.settle(committed);
 }

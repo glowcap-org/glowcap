@@ -127,7 +127,7 @@ const Filled = struct {
             try store.begin();
             try store.remove(self.ids[self.next], self.revisions[self.next]);
             try f.commit(store, db);
-            self.most_written = @max(self.most_written, db.sizeAccount().used() -| held);
+            self.most_written = @max(self.most_written, db.size.used() -| held);
         }
     }
 };
@@ -150,7 +150,7 @@ test "a full LMDB map still deletes every record, across a reopen, and then take
         // Declared removals take the store on to the limit kept for them.
         try filled.fill(&store, &db, true);
         try std.testing.expect(filled.count > adds);
-        try std.testing.expect(db.sizeAccount().used() > db.sizeAccount().limits.hard);
+        try std.testing.expect(db.size.used() > db.size.limits.hard);
         try filled.delete(&store, &db, filled.count / 2);
     }
     try db.close();
@@ -205,7 +205,7 @@ test "a rewrite of many pages that a full LMDB store refuses leaves room for the
     {
         var write = try db.beginWrite();
         defer write.abort();
-        const account = db.sizeAccount();
+        const account = write.sizeAccount();
         account.observe(try write.usedBytes());
         try std.testing.expectEqual(account.limits.limit, account.limiter.marks.capacity);
         try std.testing.expectEqual(account.limits.removal, account.limiter.marks.remove_limit);
@@ -318,7 +318,7 @@ test "loam LMDB growth refuses invalid sizes and maps nothing for a large limit"
     const smaller = 2 * before.map_bytes;
     try db.resize(smaller);
     try std.testing.expectEqual(smaller, (try db.inspect()).map_bytes);
-    try std.testing.expect(db.sizeAccount().standing().limits.limit <= smaller);
+    try std.testing.expect(db.size.standing().limits.limit <= smaller);
     try std.testing.expectError(error.CapacityBelowUse, db.resize(before.high_water_bytes - before.page_bytes));
     try std.testing.expectEqual(@max(before.high_water_bytes + 32 * before.page_bytes, core.backend.min_capacity_bytes), try db.leastCapacity());
     try db.close();

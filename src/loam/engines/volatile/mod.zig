@@ -46,10 +46,6 @@ pub const Volatile = struct {
         return @intCast(self.stored);
     }
 
-    pub fn sizeAccount(self: *Volatile) *core.size.Account {
-        return &self.size;
-    }
-
     /// Change the size limit. Limits out of order refuse
     /// `error.InvalidLimits`, a `removal` below what the rows hold refuses
     /// `error.CapacityBelowUse`, and a collection that has borrowed more
@@ -63,13 +59,14 @@ pub const Volatile = struct {
         self.size = next;
     }
 
-    /// The least size `resize` takes now: the smallest whose removal limit
-    /// holds the rows.
+    /// The smallest size that holds the rows and any collection loan.
     pub fn leastCapacity(self: *const Volatile) usize {
         // Each complete group of 15 usable bytes needs one byte of
         // collection reserve before the next group starts.
         const used = self.storedBytes();
-        return used +| (used -| 1) / 15;
+        var current = self.size;
+        current.observe(used);
+        return @max(used +| (used -| 1) / 15, current.collectionFloor(0, 1));
     }
 
     /// Set the most the store holds, larger or smaller: `setLimits` with
@@ -165,6 +162,10 @@ pub const Volatile = struct {
         const State = enum { active, committed, aborted };
 
         const Measure = struct { bytes: u64, inserts: u32 = 0 };
+
+        pub fn sizeAccount(self: *WriteTransaction) *core.size.Account {
+            return &self.store.size;
+        }
 
         /// The bytes the rows would hold if this transaction committed now.
         pub fn usedBytes(self: *WriteTransaction) !u64 {
@@ -274,6 +275,7 @@ pub const Volatile = struct {
             };
             self.entries.deinit(self.store.allocator);
             self.entries = .empty;
+            self.store.size.settle(state == .committed);
             self.state = state;
             std.debug.assert(self.store.admission == .writer);
             self.store.admission = .{ .readers = 0 };

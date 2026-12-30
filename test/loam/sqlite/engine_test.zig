@@ -58,11 +58,13 @@ test "loam SQLite engine refuses a put past its page count, ends the transaction
 // log that was restarted is written over from its start and grows only past
 // its old length, and the file grows by no more than the write.
 fn peakDisk(log: usize, restarted: bool, wrote: usize, file_grows: usize) usize {
-    return if (restarted) wrote -| log + file_grows else wrote + file_grows;
+    const old_frames_end = if (restarted) 0 else log;
+    const log_end = @max(old_frames_end, 32) + wrote;
+    return (log_end -| log) + file_grows;
 }
 
 test "loam SQLite engine gives a write no more room than its disk has at the write's peak" {
-    const sizes = [_]usize{ 0, 1, 2, 3, 5, 8, 13, 21, 34, 55 };
+    const sizes = [_]usize{ 0, 1, 2, 3, 5, 8, 13, 21, 31, 32, 33, 34, 55, 89, 144 };
     for (sizes) |free| for (sizes) |log| for ([_]bool{ false, true }) |restarted| {
         const room = Sqlite.writeRoom(free, log, restarted);
         // Every write costs two pages at least, so none writes nothing.
@@ -78,7 +80,8 @@ test "loam SQLite engine gives a write no more room than its disk has at the wri
 test "loam SQLite engine refuses a write past the room its disk has for one, and takes a smaller one" {
     // A log the next write starts over is room. One it appends to still
     // owes the file a copy of its pages.
-    try std.testing.expectEqual(@as(usize, 600), Sqlite.writeRoom(1000, 200, true));
+    try std.testing.expectEqual(@as(usize, 484), Sqlite.writeRoom(1000, 0, false));
+    try std.testing.expectEqual(@as(usize, 584), Sqlite.writeRoom(1000, 200, true));
     try std.testing.expectEqual(@as(usize, 400), Sqlite.writeRoom(1000, 200, false));
     try std.testing.expectEqual(@as(usize, 0), Sqlite.writeRoom(100, 200, false));
     var tmp = try fixture.Temp.init();

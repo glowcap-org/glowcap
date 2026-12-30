@@ -9,8 +9,9 @@ pub const Admission = struct {
     const closing: usize = @as(usize, 1) << (@bitSizeOf(usize) - 1);
     const maintenance = closing >> 1;
     const reopen_required = maintenance >> 1;
-    /// The user count below the lowest fence bit.
-    const count_mask = reopen_required - 1;
+    const writer = reopen_required >> 1;
+    /// Readers occupy the low bits. A writer can coexist with them.
+    const count_mask = writer - 1;
 
     /// Stop new users for good. Busy while a user or maintenance holds the
     /// engine, and the stop stays set for the retry.
@@ -58,21 +59,29 @@ pub const Admission = struct {
         _ = self.word.fetchOr(reopen_required, .acq_rel);
     }
 
-    /// What a writer checks after taking its slot: the previous writer may
-    /// have fenced between this user's retain and its release of the slot.
-    pub fn checkOpen(self: *const Admission) error{ ReopenRequired, Closed }!void {
-        const current = self.word.load(.acquire);
-        if (current & reopen_required != 0) return error.ReopenRequired;
-        if (current & closing != 0) return error.Closed;
+    /// Claim the writer and check the fences in one change. A writer
+    /// leaving an uncertain commit sets its fence before giving up its bit.
+    pub fn retainWriter(self: *Admission) error{ ReopenRequired, Closed, Busy }!void {
+        try self.claim(writer);
+    }
+
+    pub fn releaseWriter(self: *Admission) void {
+        const previous = self.word.fetchAnd(~writer, .release);
+        std.debug.assert(previous & writer != 0);
     }
 
     pub fn retain(self: *Admission) error{ ReopenRequired, Closed, Busy }!void {
+        try self.claim(1);
+    }
+
+    fn claim(self: *Admission, comptime unit: usize) error{ ReopenRequired, Closed, Busy }!void {
+        const mask = if (unit == writer) writer else count_mask;
         var current = self.word.load(.acquire);
         while (true) {
             if (current & reopen_required != 0) return error.ReopenRequired;
             if (current & closing != 0) return error.Closed;
-            if (current & maintenance != 0 or current == count_mask) return error.Busy;
-            current = self.word.cmpxchgWeak(current, current + 1, .acq_rel, .acquire) orelse return;
+            if (current & maintenance != 0 or current & mask == mask) return error.Busy;
+            current = self.word.cmpxchgWeak(current, current + unit, .acq_rel, .acquire) orelse return;
         }
     }
 
