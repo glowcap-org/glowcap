@@ -62,6 +62,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 ci/require_main_check.py --tip "$DEPLOY_SHA"
 
+      # check.yml's sources job saves these on dev, which main's runs can read.
+      # A miss fetches from the upstream hosts.
+      - name: Restore Linux Zig packages
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/glowcap/ci/zig-pkg
+          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', 'site/build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
+
       - uses: ./.github/actions/image
         with:
           start: true
