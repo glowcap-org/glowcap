@@ -18,7 +18,6 @@ export function useTextArrival<T extends HTMLElement>(content: ReactNode, reveal
 		animation.current?.cancel();
 		animation.current = current && text && (reveal || before?.node === current) ? fillIn(current, .65) : undefined;
 		// The content signals a commit. Its rendered text is the comparison.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [content, reveal]);
 	useLayoutEffect(() => () => {
 		animation.current?.cancel();

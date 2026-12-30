@@ -132,10 +132,11 @@ function SessionData() {
 /** The card `layer` opens, which its own Close puts away. */
 function Opened({ projection, layer, children }: { projection: PageProjection; layer: Layer; children: ReactNode }) {
 	const [browser] = useState(() => fakeHandle<Browser>({ closeLayer: (kind) => closeLayer(projection, kind) }));
+	const [first] = useState(layer);
 	useLayoutEffect(() => {
-		openLayer(projection, layer);
+		openLayer(projection, first);
 		return () => closeLayers(projection);
-	}, []);
+	}, [projection, first]);
 	return <RoomsBrowserProvider value={browser}>{children}</RoomsBrowserProvider>;
 }
 

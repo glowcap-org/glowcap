@@ -146,7 +146,6 @@ export function Composer(
 	const triggerId = trigger === null ? null : `${trigger.kind}:${trigger.start}`;
 	useEffect(() => {
 		dispatch({ kind: "token", id: triggerId });
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on token identity, not the object
 	}, [triggerId]);
 	useEffect(() => {
 		if (recalled !== null && draft !== recalled) dispatch({ kind: "recalled", line: null });
@@ -161,7 +160,7 @@ export function Composer(
 	useLayoutEffect(() => {
 		if (!listOpen) return;
 		document.getElementById(`complete${scope}-${pick}`)?.scrollIntoView({ block: "nearest" });
-	}, [listOpen, pick]);
+	}, [listOpen, scope, pick]);
 	const syncCaret = (box: HTMLTextAreaElement) => dispatch({ kind: "caret", caret: box.selectionStart ?? 0 });
 	const accept = (candidate: Candidate) => {
 		if (trigger === null) return;

@@ -287,7 +287,7 @@ export function managedCommandPowers(
 			if (row?.type !== "room") return noRoomToModerate;
 			const refusal = await rooms.stewardRoom(row.key, link);
 			if (refusal !== "") return refusal;
-			const held = await roomBearer(session, row, "steward");
+			const held = await roomBearer(session, row.persistId, "steward");
 			powers.say(held == null ? moderatorLinkTaken(row.id) : moderatorLinkLine(row.id, held), row.key);
 			return null;
 		},
@@ -302,7 +302,7 @@ export function managedCommandPowers(
 			// not whether the row holds access. Minting is the room manager's, and
 			// only for the room it is typed in. Anyone else holds a seat, or the
 			// handed room, and the card says the same.
-			let link = await roomBearer(session, target, "link");
+			let link = await roomBearer(session, target.persistId, "link");
 			if (link == null) {
 				if (target !== here) return linkNotHeldFor(target.id);
 				if (target.managerToken == null) {
@@ -310,7 +310,7 @@ export function managedCommandPowers(
 				}
 				const refusal = await rooms.createRoomLink(target.key);
 				if (refusal !== "") return refusal;
-				link = await roomBearer(session, target, "link");
+				link = await roomBearer(session, target.persistId, "link");
 				if (link == null) return roomLinkNoneHint;
 			}
 			powers.say(roomLinkLine(target.id, link), here.key);

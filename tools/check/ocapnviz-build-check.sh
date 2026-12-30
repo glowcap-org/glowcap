@@ -19,7 +19,7 @@ if ! {
 	deno task typecheck &&
 	deno test -A --no-run &&
 	deno task fmt:check &&
-	deno lint &&
+	deno task lint &&
 	deno task build
 } >"$log" 2>&1; then
 	cat "$log" >&2

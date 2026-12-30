@@ -38,7 +38,9 @@ function useStandingSessions(conversation: string) {
 		if (managed == null || id == null || seat == null) return;
 		let current = true;
 		const result = managed.reads.runWhenReady({ seat, generation, revision }, () => {
-			if (!current || generationOf() !== generation) return Promise.reject(new LocalRefusal("session-unread"));
+			if (!current || (managed.link?.generation ?? 0) !== generation) {
+				return Promise.reject(new LocalRefusal("session-unread"));
+			}
 			return managed.request((workspace) => workspace.roomThreadPublications(coordinate("roomSeat", seat.key)));
 		});
 		void result.then((encoded) => {

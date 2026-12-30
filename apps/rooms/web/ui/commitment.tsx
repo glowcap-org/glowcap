@@ -185,14 +185,14 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 		selected.flatMap((group) => group.settling?.() ?? []).filter((save) => !leftBehind.current.has(save));
 	/** What the question says goes. A reload takes every form on the page, one
 	 * outside the request included. */
-	const leadOf = (selection: CommitmentSelection): string => {
+	const leadOf = useCallback((selection: CommitmentSelection): string => {
 		const reload = selection.losesOnReload != null;
 		const lost = (reload ? [...groups.current.values()] : selectedGroups(groups.current, selection))
 			.filter((group) => group.dirty());
 		const all = !reload || lost.length === unsavedForms.countBut(selection.except ?? []);
 		const lead = lost[0]?.lead;
 		return all && lead !== undefined && lost.every((group) => group.lead === lead) ? lead : unsavedLead;
-	};
+	}, [unsavedForms]);
 	const run = async ({ proceed, selection }: Pick<PendingCommitment, "proceed" | "selection">): Promise<void> => {
 		// Only a reload the reader answered for leaves the page unasked.
 		allowUnload.current = selection.losesOnReload != null;
@@ -320,7 +320,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			drop();
 			await run(request);
 		},
-	}), [busy, error, lead, pending, waitingAct, register, unregister, unsavedForms]);
+	}), [busy, error, lead, leadOf, pending, waitingAct, register, unregister, unsavedForms]);
 
 	return <CommitmentContext.Provider value={boundary}>{children}</CommitmentContext.Provider>;
 }

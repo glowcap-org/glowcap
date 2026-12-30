@@ -127,6 +127,7 @@ Declared in [`apps/rooms/deno.json`](../apps/rooms/deno.json). The committed `de
 - **vite**: Builds and serves the Rooms web client.
 - **@vitejs/plugin-react**: Vite's React support.
 - **@deno/vite-plugin**: Lets Vite resolve Deno imports.
+- **oxlint**: Checks that each React hook lists the values it reads.
 - **@std/assert**: Test assertions.
 - **playwright**: Drives the browser tests.
 - **es-module-lexer**: Reads import graphs in Rooms bundle tests.
@@ -189,6 +190,7 @@ Declared in [`apps/ocapnviz/deno.json`](../apps/ocapnviz/deno.json). The committ
 - **vite**: Builds and serves ocapnviz.
 - **@vitejs/plugin-react**: Vite's React support.
 - **@deno/vite-plugin**: Lets Vite resolve Deno imports.
+- **oxlint**: Checks that each React hook lists the values it reads.
 - **@std/assert**: Test assertions.
 - **playwright**: Drives ocapnviz's browser scripts.
 

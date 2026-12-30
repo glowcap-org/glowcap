@@ -96,9 +96,11 @@ export function useThread(
 	);
 	named.current = namedSession(previous, link, within, keepPrevious, copyOf(followed)?.children);
 	const at = named.current;
-	const session = useMemo(() => at == null ? null : sessionWanted(at.link, at.reference).session, [
-		at?.link,
-		at?.reference,
+	const atLink = at?.link ?? null;
+	const atReference = at?.reference ?? null;
+	const session = useMemo(() => atLink == null ? null : sessionWanted(atLink, atReference).session, [
+		atLink,
+		atReference,
 	]);
 	const threadFollow = useFollowed(session);
 	const threadState = stateOf(threadFollow);

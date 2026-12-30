@@ -1,6 +1,6 @@
 // A room's card for the notices proof: its real tabs, with a Close that asks
 // the forms on it first, as the page's own does.
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
 import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
@@ -72,7 +72,8 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 		const here = new Map([["ada", { online: true, away: "", seat: held }]]);
 		projection.set({ members: new Map(projection.get().members).set(key, here) });
 	};
-	useEffect(() => reseat("one"), []);
+	const seat = useEffectEvent(reseat);
+	useEffect(() => seat("one"), []);
 	const conv = useRoomsState((state) => state.convs.get(key)) as RoomConv | undefined;
 	const dir = useRoomsState((state) => state.dirs.get(directory));
 	const seated = useRef(false);
@@ -190,7 +191,7 @@ function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAre
 function ReconnectPress(
 	{ projection, direct, moved }: { projection: PageProjection; direct: DmConv; moved: boolean },
 ) {
-	useEffect(() => store.put(projection, { ...direct, line: { state: "closed" } }), []);
+	useEffect(() => store.put(projection, { ...direct, line: { state: "closed" } }), [projection, direct]);
 	const conv = useRoomsState((state) => state.convs.get(direct.key));
 	const { reconnect, why } = useDirectAttempt(moved ? null : conv ?? null);
 	return (

@@ -126,7 +126,7 @@ export function Deployment({ link, selection }: {
 	}
 	useEffect(() => {
 		setInteraction((current) => advance(current, report, stale));
-	}, [report, stale]);
+	}, [setInteraction, report, stale]);
 
 	/** The button that opens the review of one offer, gone while it is open, and
 	 * the review itself. */

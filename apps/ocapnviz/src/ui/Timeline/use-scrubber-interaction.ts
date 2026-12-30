@@ -38,6 +38,7 @@ export function useScrubberInteraction(args: {
 		// Live appends may preserve the array identity. Entity-map identity and
 		// event count are the shape inputs the index owns; effective times remain
 		// live reads from `doc` during each hit.
+		// oxlint-disable-next-line react/exhaustive-deps -- arrays change in place, so their length and the entity map say when
 		[args.doc, args.entities, args.events, args.events.length],
 	);
 	return { interactionRows, eventHitIndex };

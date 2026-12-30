@@ -150,6 +150,7 @@ export function useOperatorActs(selection: string): OperatorActs {
 	};
 	// A row a search took off the page takes its open question with it, so
 	// the question is not standing there, and taking focus, when the row returns.
+	// oxlint-disable-next-line react/exhaustive-deps -- the rows on the page are read after each draw, and the write is guarded
 	useEffect(() => {
 		if (confirming !== null && !running.current.has(confirming) && !drawn(confirming)) setConfirming(null);
 	});

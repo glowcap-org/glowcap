@@ -67,7 +67,7 @@ export function ServerChoice(
 	const field = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		if (framed) field.current?.focus();
-	}, []);
+	}, [framed]);
 	const [why, setWhy] = useState("");
 	const [served] = useState(servedByRooms);
 	const [tested, setTested] = useState<Tested | null>(null);

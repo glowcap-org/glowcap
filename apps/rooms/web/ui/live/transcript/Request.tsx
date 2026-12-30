@@ -13,6 +13,7 @@ import {
 	type FormEvent,
 	type ReactNode,
 	useContext,
+	useEffectEvent,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -121,7 +122,8 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 	const missed = requestOpen == null && text.trim() !== "" && request.answer?.text.trim() !== text.trim();
 	const ended = missed && standing === "unsent";
 	const stands = written ? sent ? "sent" : "unsent" : missed ? standing : null;
-	useLayoutEffect(() => stand(stands), [entry.id, stands]);
+	const restand = useEffectEvent(stand);
+	useLayoutEffect(() => restand(stands), [entry.id, stands]);
 	if (answer == null && !written) {
 		return (
 			<>

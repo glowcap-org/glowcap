@@ -52,7 +52,7 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 			store.closeLayer(projection, "member");
 			projection.set({ managedAccess });
 		};
-	}, []);
+	}, [projection, directory]);
 	/** The introduction changes from another of the reader's pages. */
 	const elsewhere = () => {
 		const { members } = projection.get();
@@ -94,7 +94,7 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 			store.closeLayer(projection, "conversation");
 			projection.set({ activeKey });
 		};
-	}, []);
+	}, [projection, directory]);
 	return (
 		<MemoryRouter>
 			<ManagedSessionProvider value={session}>
@@ -198,7 +198,7 @@ export function OpenedTurn({ ask, nested }: { ask: () => Promise<void>; nested: 
 	const [open, setOpen] = useState(true);
 	const [turns] = useState(() => followedTurn(ask));
 	const [session] = useState(() => fakeHandle<ManagedRoomsSession>({ following: turns.following }));
-	useEffect(() => nested ? turns.following.want(asked) : undefined, []);
+	useEffect(() => nested ? turns.following.want(asked) : undefined, [turns, nested]);
 	return (
 		<ManagedSessionProvider value={session}>
 			<CommitmentProvider unsavedForms={forms}>
@@ -240,7 +240,7 @@ export function AskedInThread({ projection, directory, ask }: {
 			} as typeof managedAccess,
 		});
 		return () => projection.set({ managedAccess });
-	}, []);
+	}, [projection]);
 	useEffect(() => {
 		store.setRoomMembership(
 			projection,
@@ -252,7 +252,7 @@ export function AskedInThread({ projection, directory, ask }: {
 		const conv = projection.get().convs.get(key);
 		if (conv?.type !== "room") throw new Error("the workshop is a room");
 		projection.set({ convs: new Map(projection.get().convs).set(key, { ...conv, membershipKind: "participant" }) });
-	}, [seated]);
+	}, [projection, key, seated]);
 	const place = {
 		poster: "builder",
 		room: "workshop",

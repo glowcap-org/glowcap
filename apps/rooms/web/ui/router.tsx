@@ -276,13 +276,7 @@ function RoomRoute() {
 		// directory implied.
 		if (!net.showRoom(routing(), session, home, name)) replaceWith(joinAddress({ room: name, directory: "" }));
 		arrival.mark();
-		// The address this route names, and the directory state it is waiting on.
-		// The session and the parsed location are read as they stand: arriving
-		// somewhere is a thing that happens once per address, and re-running it
-		// because a session was re-established would navigate a reader who is
-		// already where this sent them.
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the address, reads the session as it stands
-	}, [arrival, name, dirParam, isPrivate, homeDirectory, dirs, heldRoomKey, policyPending]);
+	}, [arrival, session, routed, name, dirParam, isPrivate, homeDirectory, dirs, heldRoomKey, policyPending]);
 	return null;
 }
 
@@ -332,10 +326,7 @@ function DmRoute() {
 		}
 		session.startDm(nick);
 		arrival.mark();
-		// As the room route above: on the address, reading the session as it
-		// stands.
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the address, reads the session as it stands
-	}, [arrival, nick, homeDirectory, dirs, conversations]);
+	}, [arrival, session, nick, homeDirectory, dirs, conversations]);
 	return null;
 }
 
@@ -365,7 +356,7 @@ function JoinRoute() {
 			roomPreset: fields.get("private") === "1" ? named("private") : undefined,
 		});
 		arrival.mark();
-	}, [arrival, routed.hash]);
+	}, [arrival, routed]);
 	return null;
 }
 
@@ -405,11 +396,7 @@ function DirectoryRoute() {
 		}
 		net.selectDirectory(routing(), home);
 		arrival.mark();
-		// As the routes above. `routed` is compared against where this already
-		// sent the reader, so depending on it would re-enter the check that
-		// exists to stop exactly that.
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the address, reads the location as it stands
-	}, [arrival, dirParam, homeDirectory, dirs]);
+	}, [arrival, routed, dirParam, homeDirectory, dirs]);
 	return null;
 }
 

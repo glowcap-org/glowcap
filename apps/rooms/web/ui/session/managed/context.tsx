@@ -31,7 +31,7 @@ export function useFollowed(wanted: Wanted | null): Followed | null {
 	const following = useManagedSessionOrNull()?.following;
 	// One wish holds still while its key does, whichever object carries it.
 	const key = wanted == null ? null : keyOf(wanted);
-	// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what the wish names, not the object
+	// oxlint-disable-next-line react/exhaustive-deps -- keyed on what the wish names, not the object
 	const stable = useMemo(() => wanted, [key]);
 	const read = () => stable == null || following == null ? null : following.read(stable);
 	return useSyncExternalStore(

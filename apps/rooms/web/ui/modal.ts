@@ -187,7 +187,7 @@ export function useModalDialog(
 		if (dialog.current != null) coordinator.drop(dialog.current);
 		const opener = openerRef.current;
 		if (opener != null) coordinator.handOn(opener);
-	}, [coordinator]);
+	}, [coordinator, dialog]);
 
 	useLayoutEffect(() => {
 		const layer = dialog.current;

@@ -8,7 +8,7 @@
 // left. A row that is refused does not stop the rows after it, and the first
 // reason is said at the end. A directory that cannot do the act at all does.
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	type RetiringWords,
 	sweepKept,
@@ -49,6 +49,10 @@ export function useOperatorRun(words: RetiringWords, askId: string): OperatorRun
 	const [turn, setTurn] = useState<{ done: number; left: number; stopping: boolean } | null>(null);
 	/** What went, and why the rest did not. */
 	const [ended, setEnded] = useState({ said: "", why: "" });
+	const clear = useCallback(
+		() => setEnded((last) => last.said === "" && last.why === "" ? last : { said: "", why: "" }),
+		[],
+	);
 	const running = turn != null;
 	const stopped = useRef(false);
 	useLayoutEffect(() => () => {
@@ -128,7 +132,7 @@ export function useOperatorRun(words: RetiringWords, askId: string): OperatorRun
 		running,
 		start: (plan, total) => void run(plan, total),
 		refuse: (why) => setEnded({ said: "", why }),
-		clear: () => setEnded((last) => last.said === "" && last.why === "" ? last : { said: "", why: "" }),
+		clear,
 		progress: running && (
 			<>
 				<span className="ops-sweep-progress" aria-hidden="true">{words.running(done, left)}</span>

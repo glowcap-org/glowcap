@@ -12,7 +12,7 @@
  * drag doubles/halves the value, scale-invariant.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useGestureSurface } from "../../interactions/use-gesture-surface.ts";
 import { FONT, SIZE } from "../tokens.ts";
 import { releasePointerCaptureIfHeld } from "../pointer-capture.ts";
@@ -235,9 +235,10 @@ export function ScrubInput(
 	// Deps narrow: only on a change of mode. A
 	// parent-driven `value` change while the user is typing must NOT
 	// overwrite their draft.
+	const seedDraft = useEffectEvent(() => setDraft(formatInput(readValue())));
 	useLayoutEffect(() => {
 		if (editing) {
-			setDraft(formatInput(readValue()));
+			seedDraft();
 			const el = inputRef.current;
 			if (el) {
 				el.focus();

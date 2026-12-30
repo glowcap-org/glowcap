@@ -1,6 +1,6 @@
 // The cards opened on a held access: managing it, or sharing from it. The
 // Session tab's Share and the access list open them the same way.
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { serverNeedLink } from "../../../lib/text/session.ts";
 import { useServerGate } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
@@ -62,8 +62,9 @@ export function HeldCard({ door, open, onClose, onGone }: {
 	const { management } = useManagedSession();
 	const control = cardSubject(management, door.id);
 	const gone = control == null;
+	const leave = useEffectEvent(onGone);
 	useEffect(() => {
-		if (gone) onGone();
+		if (gone) leave();
 	}, [gone]);
 	if (control == null) return null;
 	return door.kind === "manage"

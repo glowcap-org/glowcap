@@ -7,7 +7,7 @@
 // what a reader typed and refuses a required field left empty.
 
 import { TextLine } from "../TextLine.tsx";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button, type ButtonVariant } from "../Button.tsx";
 import { WorkingAction } from "../WorkingAction.tsx";
 import { Checkbox } from "../Checkbox.tsx";
@@ -203,17 +203,20 @@ export function BridgeFormView(
 	// form. What a refused send said stays too, with the secrets it emptied: the
 	// bridge restoring the earlier identity is what declares the form again.
 	const seeded = useRef(form);
+	const reseed = useEffectEvent((previous: BridgeForm) => {
+		const declared = declaredBridgeEntries(form);
+		if (!edited) return open(declared);
+		setHeld(declared);
+		setValues((current) => refreshBridgeAnswers(previous, form, current));
+		setToggles((current) => refreshBridgeToggles(previous, form, current));
+	});
 	useEffect(() => {
 		const previous = seeded.current;
 		if (previous === form || JSON.stringify(previous) === JSON.stringify(form)) return;
 		seeded.current = form;
 		setConfirming(null);
 		setStoppedAt(null);
-		const declared = declaredBridgeEntries(form);
-		if (!edited) return open(declared);
-		setHeld(declared);
-		setValues((current) => refreshBridgeAnswers(previous, form, current));
-		setToggles((current) => refreshBridgeToggles(previous, form, current));
+		reseed(previous);
 	}, [form]);
 
 	const [typedFor, setTypedFor] = useState(seat);

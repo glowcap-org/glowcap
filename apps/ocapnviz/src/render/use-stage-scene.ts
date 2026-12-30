@@ -572,5 +572,6 @@ export function useStageScene(args: StageSceneRefs): void {
 		// `onSelect` is NOT in this dep array, it's
 		// read via `onSelectRef` so the entire Pixi scene doesn't
 		// rebuild every time App.handleSelect's identity changes.
+		// oxlint-disable-next-line react/exhaustive-deps -- every argument left out is a ref or a stable painter
 	}, [ctx, engine]);
 }

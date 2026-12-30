@@ -14,6 +14,14 @@ import type { LiveLineKind, LiveLineReading } from "./kind.ts";
 import { stateOf, useThread } from "./session_thread.ts";
 import { type Waits, waitsOf } from "./transcript/waiting.ts";
 
+/** `stamp` as one object for as long as it names one display, since each copy
+ * that arrives carries a stamp of its own. */
+function useStamp(stamp: DisplayStamp | undefined): DisplayStamp | undefined {
+	const generation = stamp?.generation;
+	const token = stamp?.token;
+	return useMemo(() => generation == null || token == null ? undefined : { generation, token }, [generation, token]);
+}
+
 /** The session a bot's newest turn ran in, how its newest turn stands, and,
  * while it waits, on what and the turn whole as its record opens it
  * (`asking`). `calls` says the reader's hold calls the turn's controls, which
@@ -49,8 +57,8 @@ export function useSessionReading(
 	const opened = copy == null ? null : parseThread(copy.state);
 	const thread = standing == null ? viaTurn.thread : opened?.word === word ? opened : null;
 	const turnPending = standing == null ? viaTurn.turnPending : follow == null || follow.phase === "asking";
-	const turnChildren = viaTurn.turnChildren;
-	const threadChildren = standing == null ? viaTurn.threadChildren : copy?.children;
+	const turnChildren = useStamp(viaTurn.turnChildren);
+	const threadChildren = useStamp(standing == null ? viaTurn.threadChildren : copy?.children);
 	const last = thread?.turns.at(-1) ?? null;
 	const lastNumber = last?.transcript.reference ?? null;
 	const lastKind = last?.transcript.kind ?? null;

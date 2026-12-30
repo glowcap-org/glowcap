@@ -144,7 +144,7 @@ export function SessionDataModal(
 		if (!open) return;
 		exporting.clear();
 		clearing.clear();
-	}, [open]);
+	}, [open, exporting, clearing]);
 	const dataLabel = sharedSession ? sessionDataSharedTitle : sessionDataLocalTitle;
 	useChangeGroup("settings-session-data", {
 		dirty: file !== null,

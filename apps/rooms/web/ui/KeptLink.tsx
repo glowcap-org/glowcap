@@ -4,7 +4,7 @@
 // first one of three things: on its way, refused, or here. The field stands
 // from the start, so nothing around it moves when the link lands.
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { CopyField } from "./Copy.tsx";
 import { focusUnplaced } from "./focus.ts";
 import type { SessionFact } from "./session_fact.ts";
@@ -14,10 +14,11 @@ import { ReadRefused } from "./ReadRefused.tsx";
  * refusal, so `heir` finds what takes the keyboard it held. */
 export function useAskAgain(link: SessionFact, heir: () => HTMLElement | null | undefined): () => void {
 	const asked = useRef(false);
+	const next = useEffectEvent(heir);
 	useLayoutEffect(() => {
 		if (!asked.current || link.refused != null) return;
 		asked.current = false;
-		if (focusUnplaced()) heir()?.focus({ preventScroll: true });
+		if (focusUnplaced()) next()?.focus({ preventScroll: true });
 	}, [link.refused]);
 	return () => {
 		asked.current = true;

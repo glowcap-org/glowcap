@@ -1,6 +1,6 @@
 // Reading an operator's lists for one asker, where only the newest answer counts.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { actionRefusal } from "../async_action.ts";
 
 /** One read at a time, answered by `then` once the page has drawn what the read
@@ -11,11 +11,16 @@ export function useReading<T>(then: (asked: T, refused: string) => void) {
 	useLayoutEffect(() => () => {
 		own.current = null;
 	}, []);
+	const answered = useEffectEvent(then);
 	useEffect(() => {
 		if (turn?.refused == null) return;
 		setTurn(null);
-		then(turn.asked, turn.refused);
+		answered(turn.asked, turn.refused);
 	}, [turn]);
+	const stop = useCallback(() => {
+		own.current = null;
+		setTurn(null);
+	}, []);
 	return {
 		asked: turn?.asked,
 		async read(asked: T, request: (on: () => boolean) => Promise<string>) {
@@ -25,9 +30,6 @@ export function useReading<T>(then: (asked: T, refused: string) => void) {
 			const refused = await actionRefusal(() => request(on));
 			if (on()) setTurn({ asked, refused });
 		},
-		stop() {
-			own.current = null;
-			setTurn(null);
-		},
+		stop,
 	};
 }

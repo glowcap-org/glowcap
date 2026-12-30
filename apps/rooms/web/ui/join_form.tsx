@@ -60,7 +60,7 @@ export function JoinFormProvider({ shown, children }: { shown: boolean; children
 		// The home address lives on the session, where React cannot see it move.
 		// `dirs` and `kind` move when the session's directory list does, so they
 		// are the invalidation key though the body does not read them.
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what moves the session's own directory list
+		// oxlint-disable-next-line react/exhaustive-deps -- keyed on what moves the session's own directory list
 		[session, home, served, serverAway, dirs, kind],
 	);
 	const form = useMemo(() => {

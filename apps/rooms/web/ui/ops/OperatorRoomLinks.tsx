@@ -7,7 +7,7 @@
 // manager link and only the bridge removes it, so its manager well says why
 // and it has no Forget well.
 
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useEffectEvent } from "react";
 import type { StewardshipView } from "./capabilities.ts";
 import {
 	operatorBridgedManagerHint,
@@ -97,8 +97,9 @@ export function OperatorRoomLinksCard(
 	// A question or a refusal belongs to the card that raised it, and closing
 	// the card ends it, whether its reader closed it or its room left the
 	// list. An act still running then answers as a notice.
+	const dismiss = useEffectEvent(() => acts.dismiss(["manager", "moderator", "forget"].map(keyOf)));
 	useEffect(() => {
-		if (!open) acts.dismiss(["manager", "moderator", "forget"].map(keyOf));
+		if (!open) dismiss();
 	}, [open]);
 	// An issued link takes the place of the button that asked for it.
 	const kept = useFocusHeir((kind: string) =>

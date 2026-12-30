@@ -3,7 +3,7 @@
 // Access being taken in goes in turn, because each one is saved over the last
 // and one that keeps losing that race is given up.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invariant } from "../../../lib/invariant.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { recoveryEnded } from "../../../lib/text/recovery.ts";
@@ -33,11 +33,12 @@ export function useRecoveryActs(session: ManagedRoomsSession, open: boolean) {
 		setSaid({});
 		setEnded({});
 	}, [open]);
+	const notify = useEffectEvent((words: string) => sayLate(words, (said) => said));
 	// Heard for as long as an act can run, which outlasts the open card.
 	useEffect(() => {
 		const heard = actVerdicts(session.effects, (id, end) => {
 			if (shown.current) setEnded((prior) => ({ ...prior, [id]: end }));
-			else if (!end.committed) sayLate(end.words, (words) => words);
+			else if (!end.committed) notify(end.words);
 		});
 		verdicts.current = heard;
 		return () => {

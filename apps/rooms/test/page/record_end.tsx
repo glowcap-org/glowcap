@@ -49,7 +49,7 @@ const noRows = () => null;
 export function ReturnedTo({ rows, top }: ReturnedLog) {
 	const region = useRef<HTMLDivElement>(null);
 	const { acts } = useEndScroll(region, noRows, true);
-	useLayoutEffect(() => acts.arrive({ line: null, past: 0, top }), []);
+	useLayoutEffect(() => acts.arrive({ line: null, past: 0, top }), [acts, top]);
 	return (
 		<div id="returned" ref={region} className="log-scroll end-scroll" style={{ height: 400, flex: "none" }}>
 			<div className="record-body">

@@ -11,6 +11,7 @@
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
 import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useFocusHandOn } from "../focus_hand_on.ts";
 import { actionRefusal, SurfaceShown } from "../async_action.ts";
 import { composerJoinRefused, composerLink } from "../../../lib/text/controls.ts";
 import { directReconnect, directReconnecting } from "../../../lib/text/direct_reconnect.ts";
@@ -212,12 +213,7 @@ export function ComposerPress(
 	},
 ) {
 	const button = useRef<HTMLButtonElement>(null);
-	useLayoutEffect(() => {
-		const element = button.current;
-		return () => {
-			if (element != null && document.activeElement === element) field.current?.focus({ preventScroll: true });
-		};
-	}, [field]);
+	useFocusHandOn(button, field);
 	return (
 		<Button
 			ref={button}

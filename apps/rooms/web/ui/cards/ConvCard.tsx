@@ -12,7 +12,7 @@
 // already asked. `/invite` and `/join` stay commands: they are destinations and offers, not
 // facts about this conversation.
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
 import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
@@ -121,7 +121,8 @@ function ConvDialog(
 	const setAsking = (asked: boolean) => setAskedOf(asked ? conv.key : null);
 	// Each request to open the card says whether it asks. Staying answers it, so
 	// a card that comes back from behind another does not ask again.
-	useEffect(() => setAsking(layer.leaving), [layer]);
+	const opened = useEffectEvent((leaving: boolean) => setAsking(leaving));
+	useEffect(() => opened(layer.leaving), [layer]);
 	const requestClose = () => commitments.request(() => browser.closeLayer("conversation"));
 	useModalDialog(dialog, requestClose, close, open, onExited, retain);
 	const directory = dir === null ? homeDirectoryName : directoryName(dir.id, homeDirectory);

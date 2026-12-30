@@ -97,7 +97,9 @@ function useSeatAuthor(convKey: string): string | undefined {
 		let asked = authors.get(seat);
 		if (asked == null || (asked.author == null && asked.generation !== generation)) {
 			const result = session.reads.runWhenReady({ seat, generation }, () => {
-				if (generationOf() !== generation) return Promise.reject(new LocalRefusal("session-unread"));
+				if ((session.link?.generation ?? 0) !== generation) {
+					return Promise.reject(new LocalRefusal("session-unread"));
+				}
 				return session.request((workspace) => workspace.roomAuthor(coordinate("roomSeat", seat.key)));
 			});
 			asked = { generation, result };

@@ -36,7 +36,7 @@ export function OperatorSweep(
 	useEffect(() => {
 		setPlan(null);
 		clear();
-	}, [selection, search, filter]);
+	}, [clear, selection, search, filter]);
 	// A search being typed holds the control in its place, so nothing below it
 	// moves with each letter. A question about rows that are gone goes with
 	// them, so rows that come back later are not asked about unprompted.
