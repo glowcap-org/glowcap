@@ -49,7 +49,7 @@ fn names_host_key(transport: &str) -> bool {
 /// Read `locator` against `session`. A durable identity the partner proved
 /// must prove the designator the locator claims (ADR-0028, ADR-0082). An address
 /// designator names a socket a key does not determine, so an unproved
-/// connection holds its own claim.
+/// connection holds its own claim until someone proves the key it names.
 fn claim(session: &Session, locator: &str) -> Result<Claim, String> {
 	let (designator, host_key, parsed) = if locator.contains("://") {
 		let parsed =

@@ -3,6 +3,7 @@
 use super::*;
 use glowcap::Argument;
 use rooms_application::{
+	admission::Class,
 	failure::FailureCode,
 	room::authority::{GIVE_STEWARD, GOVERNS, KICK, REVOKE_STEWARD, room_identity},
 	server::{
@@ -104,6 +105,13 @@ fn behavior(
 			return Err(FailureCode::NotSteward.line("this IRC moderator capability was retired"));
 		}
 		drop(authority);
+		let (caller, _) = super::super::rooms::caller(&mut state)?;
+		if verb == KICK {
+			state.admit_work(caller, Class::Cleanup, 1)?;
+		} else {
+			state.ingress(caller)?;
+			state.admit_work(caller, Class::Read, 1)?;
+		}
 		match (verb, args) {
 			(GOVERNS, []) => room_identity(publication.swiss.borrow().as_deref().ok_or_else(retired)?)
 				.map(Argument::from)

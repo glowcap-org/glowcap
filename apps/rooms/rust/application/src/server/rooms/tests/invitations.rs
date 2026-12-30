@@ -60,6 +60,32 @@ fn invitations_admit_one_claimant_and_end_with_their_minter() {
 }
 
 #[test]
+fn a_full_room_of_invitations_lets_go_of_a_spent_one() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Secret", RoomPolicy::Private);
+	let alice = world.join(1, &entrance, "Alice").membership;
+	let mint = |world: &mut World| {
+		world
+			.rooms
+			.mint_invitation(&entrance.room, alice, MembershipKind::Participant)
+	};
+	let unused = mint(&mut world).unwrap();
+	let spent = mint(&mut world).unwrap();
+	let receipt = "0123456789abcdef0123456789abcdef";
+	let claimed = world.rooms.claim_invitation(spent, receipt).unwrap();
+	world.join(2, &claimed, "Bob");
+	for _ in 2..MAX_ROOM_INVITATIONS {
+		mint(&mut world).unwrap();
+	}
+	mint(&mut world).expect("the spent invitation makes room");
+	assert!(mint(&mut world).is_err(), "every invitation held is unused");
+	assert!(world.rooms.claim_invitation(unused, receipt).is_ok());
+	assert!(world.rooms.claim_invitation(spent, receipt).is_err());
+	// Bob keeps the seat, and joining again is still the same admission.
+	assert!(world.rooms.gate_open(2, &claimed, &world.authority));
+}
+
+#[test]
 fn a_spent_invitation_answers_only_the_seat_it_admitted() {
 	let mut world = World::new(false);
 	let entrance = world.open(1, "Secret", RoomPolicy::Private);

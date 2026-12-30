@@ -444,6 +444,10 @@ async fn scenario() {
 		.send(&memberships[1], "mintInvitation", &["observer".into()])
 		.await
 		.unwrap());
+	let unused = cap(session
+		.send(&memberships[1], "mintInvitation", &["observer".into()])
+		.await
+		.unwrap());
 	let receipt = "0123456789abcdef0123456789abcdef";
 	let first = cap(session
 		.send(&invitation, "claimInvitation", &[receipt.into()])
@@ -536,6 +540,12 @@ async fn scenario() {
 	);
 	session.send(&moderator, "kick", &["alice".into()]).await.unwrap();
 	assert!(session.send(&observer, "membershipKind", &[]).await.is_err());
+	// An invitation nobody used ends with the member who made it.
+	let ended = session
+		.send(&unused, "claimInvitation", &[receipt.into()])
+		.await
+		.unwrap_err();
+	assert!(ended.to_string().contains("invitation-ended"), "{ended}");
 
 	viewer.heard(r#""meta":{"label":null}"#, Duration::from_secs(5)).await;
 	let snapshot = session.send(&diagnostic, "snapshot", &[]).await.unwrap();

@@ -237,7 +237,7 @@ fn a_proved_peer_reconnecting_replaces_its_own_rows() {
 }
 
 #[test]
-fn a_webrtc_designator_belongs_to_its_first_writer() {
+fn a_host_key_belongs_to_its_first_writer_until_someone_proves_it() {
 	let mut dir = Dir::default();
 	let mut alice = request("Alice", "a-inbox");
 	alice.host_key = Some("designator".into());
@@ -247,8 +247,21 @@ fn a_webrtc_designator_belongs_to_its_first_writer() {
 	let refusal = dir.register(2, bob, id(2)).unwrap_err();
 	assert_eq!(refusal.code, Some(FailureCode::NotYourLocator));
 	// The holder may re-register with it.
-	dir.register(1, alice, id(3)).expect("re-registers");
+	dir.register(1, alice.clone(), id(3)).expect("re-registers");
 	assert_eq!(dir.member_registration("Alice"), Ok(id(3)));
+	// Whoever proves the key takes it, and the first claim keeps its name.
+	let mut owner = request("Carol", "c-inbox");
+	owner.host_key = Some("designator".into());
+	owner.claimant = Some("designator".into());
+	dir.register(3, owner, id(4)).expect("a proved key registers");
+	assert_eq!(dir.member_registration("Alice"), Ok(id(3)));
+	assert_eq!(dir.registry.host_key_of(1), None);
+	assert_eq!(dir.registry.host_key_of(3), Some("designator"));
+	// The first claim can't take it back, and its leaving frees nothing.
+	let refusal = dir.register(1, alice, id(5)).unwrap_err();
+	assert_eq!(refusal.code, Some(FailureCode::NotYourLocator));
+	dir.registry.withdraw_connection(1);
+	assert_eq!(dir.registry.host_key_of(3), Some("designator"));
 }
 
 #[test]

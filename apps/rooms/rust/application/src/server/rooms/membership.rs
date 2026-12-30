@@ -485,14 +485,28 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let (member, _) = speaker(&self.rooms, room, membership)?;
 		let minter = member.connection;
 		let held = &self.rooms[room];
-		if held.invitations.len() >= MAX_ROOM_INVITATIONS {
-			return Err(Refusal::plain(format!(
-				"this room already holds {MAX_ROOM_INVITATIONS} live invitations"
-			)));
-		}
+		// The oldest spent invitation makes room. The person it let in keeps
+		// their seat, which their membership holds.
+		let spent = (held.invitations.len() >= MAX_ROOM_INVITATIONS).then(|| {
+			held.invitations
+				.iter()
+				.copied()
+				.find(|key| self.invitations.get(key).is_some_and(|row| row.admission.is_spent()))
+				.ok_or_else(|| {
+					Refusal::plain(format!(
+						"this room already holds {MAX_ROOM_INVITATIONS} unused invitations"
+					))
+				})
+		});
+		let spent = spent.transpose()?;
 		let generation = held.entry_id.clone();
 		let key = InvitationKey(self.next_id());
-		live(&mut self.rooms, room)?.invitations.insert(key);
+		let held = live(&mut self.rooms, room)?;
+		if let Some(spent) = spent {
+			held.invitations.remove(&spent);
+			self.invitations.remove(&spent);
+		}
+		held.invitations.insert(key);
 		self.invitations.insert(
 			key,
 			Invitation {

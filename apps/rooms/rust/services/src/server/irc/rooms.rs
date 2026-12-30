@@ -34,16 +34,21 @@ pub(super) fn gated_entrance(
 	shared: Shared,
 	publication: Rc<Publication>,
 	kind: MembershipKind,
-	admission: Option<Rc<RefCell<rooms_application::server::invitation::Admission>>>,
+	admission: Option<std::rc::Weak<RefCell<rooms_application::server::invitation::Admission>>>,
 ) -> impl FnMut(Option<&str>, &[Argument]) -> Result<Argument, String> {
 	move |verb, args| {
 		let verb = verb.ok_or("direct invocation is not supported")?;
-		if admission
-			.as_ref()
-			.is_some_and(|admission| !admission.borrow().is_open())
-		{
-			return Err("this room invitation entrance has ended".into());
+		if !publication.active.get() {
+			return Err(retired());
 		}
+		let admission = match &admission {
+			Some(held) => Some(
+				held.upgrade()
+					.filter(|admission| admission.borrow().is_open())
+					.ok_or_else(invitation::ended)?,
+			),
+			None => None,
+		};
 		if verb == LINK && admission.is_some() {
 			return Err(super::super::rooms::INVITATION_TELLS_NO_LINK.into());
 		}
