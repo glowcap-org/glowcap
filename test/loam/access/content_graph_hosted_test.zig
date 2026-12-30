@@ -165,7 +165,12 @@ test "loam managed content graph confirms pages receipt and one content stamp to
     try host.send(host.use, "trim", &.{.{ .integer = 4 }}, &trimmed);
     const trim = try host.untilWrite(&backend);
     try std.testing.expect(trim.removal == .declared);
+    // The store is sized for this commit so what it holds is past its soft
+    // limit, where it refuses adds. The drop commits there.
+    try backend.resize(@intCast(backend.stored + backend.stored / 4));
+    try std.testing.expect(backend.sizeAccount().standing().addsRefused());
     try host.attached.completeWrite(trim.ticket, backend.commit(trim));
+    try backend.resize(16 * 1024 * 1024);
     try host.drain(&backend);
     try std.testing.expectEqual(@as(?bool, true), trimmed.changed);
     try std.testing.expectEqual(@as(usize, 3), try links(&store, &backend, seeded.data.content));
