@@ -59,3 +59,24 @@ test "two blocks a heap says it places are both served, through a heap filled an
     }
     try expect(placed > 100 and one_place_for_two != 0);
 }
+
+test "a large block the heap refuses costs it no empty pool" {
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const pin = try allocator.alloc(u8, 64);
+    defer allocator.free(pin);
+    // A second pool is taken and left empty.
+    const spare = try allocator.alloc(u8, pool_unit / 2 + 1024);
+    const filler = try allocator.alloc(u8, pool_unit / 2 + 1024);
+    allocator.free(filler);
+    allocator.free(spare);
+    try std.testing.expectEqual(2 * pool_unit, heap.held);
+    try std.testing.expectEqual(pool_unit, heap.empty_bytes);
+    // No ceiling this low has room for the block, with the empty pool or
+    // without it, so the heap gives nothing back to find that out.
+    heap.ceiling = 3 * pool_unit;
+    try std.testing.expectError(error.OutOfMemory, allocator.alloc(u8, 3 * pool_unit));
+    try std.testing.expectEqual(2 * pool_unit, heap.held);
+    try std.testing.expectEqual(pool_unit, heap.empty_bytes);
+}

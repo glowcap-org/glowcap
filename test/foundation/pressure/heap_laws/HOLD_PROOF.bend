@@ -382,6 +382,39 @@ def rising_is_right(fits, pool, keep, more, bytes, count, most, high, before):
       shedding_is_right(pool, keep, count, Nat.add(bytes, more), most, Nat.max(high, Nat.add(bytes, more)),
         O.second_is_no_more_than_the_larger(high, Nat.add(bytes, more)))
 
+law a_rise_or_none_is_right:
+  for +fits: Bool
+  for +pool: Nat
+  for +keep: Nat
+  for +risen: H.Books
+  for +books: H.Books
+  for +one: {sound(pool, keep, risen) == True{} : Bool}
+  for +two: {sound(pool, keep, books) == True{} : Bool}
+  {sound(pool, keep, H.unless_refused(fits, risen, books)) == True{} : Bool}
+
+def a_rise_or_none_is_right(fits, pool, keep, risen, books, one, two):
+  match fits:
+    case True{}: one
+    case False{}: two
+
+law refused_or_not_the_books_stay:
+  for +fits: Bool
+  for +risen: H.Books
+  for +books: H.Books
+  {H.unless_refused(fits, books, H.unless_refused(fits, risen, books)) == books : H.Books}
+
+def refused_or_not_the_books_stay(fits, risen, books):
+  match fits:
+    case True{}: {==}
+    case False{}: {==}
+
+def H.a_refused_large_block_changes_nothing(pool, keep, more, books):
+  match books:
+    case H.Books{+bytes, +count, +most, +high}:
+      +left = H.room_for(pool, count, bytes, most, more)
+      refused_or_not_the_books_stay(Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left))),
+        H.rise_in(pool, keep, more, bytes, left, most, high), H.Books{bytes, count, most, high})
+
 law fewer_bytes_in_use:
   for +pool: Nat
   for +bytes: Nat
@@ -434,8 +467,11 @@ def an_act_is_right(pool, keep, act, books, before):
       emptying_is_right(Nat.is_le(pool, bytes), pool, keep, bytes, count, most, high, {==}, before)
     case H.Rise{+more} H.Books{+bytes, +count, +most, +high}:
       +left = H.room_for(pool, count, bytes, most, more)
-      rising_is_right(Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left))), pool, keep, more, bytes, left, most,
-        high, making_room_is_right(pool, count, keep, bytes, most, high, more, before))
+      +fits = Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left)))
+      a_rise_or_none_is_right(fits, pool, keep, H.rise_if(fits, pool, keep, more, bytes, left, most, high),
+        H.Books{bytes, count, most, high},
+        rising_is_right(fits, pool, keep, more, bytes, left, most, high,
+          making_room_is_right(pool, count, keep, bytes, most, high, more, before)), before)
     case H.Fall{+less} +all: falling_is_right(pool, keep, less, all, before)
     case H.Settle{} H.Books{+bytes, +count, +most, _}:
       shedding_is_right(pool, keep, count, bytes, most, bytes, O.same(bytes))

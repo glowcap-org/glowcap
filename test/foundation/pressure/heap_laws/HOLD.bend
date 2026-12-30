@@ -134,16 +134,32 @@ def rise_if(fits: Bool, +pool: Nat, +keep: Nat, +more: Nat, +bytes: Nat, count: 
 def rise_in(+pool: Nat, +keep: Nat, +more: Nat, +bytes: Nat, +count: Nat, +most: Nat, high: Nat) -> Books:
   rise_if(Nat.is_le(more, Nat.sub(most, with(pool, bytes, count))), pool, keep, more, bytes, count, most, high)
 
-# Take a large block. Empty pools go back until it fits.
+def unless_refused(fits: Bool, risen: Books, books: Books) -> Books:
+  match fits:
+    case True{}: risen
+    case False{}: books
+
+# Take a large block. Empty pools go back until it fits. A block that fits
+# with none of them is refused, and the heap gives nothing back for it.
 def rise(+pool: Nat, +keep: Nat, +more: Nat, books: Books) -> Books:
   match books:
-    case Books{+bytes, count, +most, high}:
-      rise_in(pool, keep, more, bytes, room_for(pool, count, bytes, most, more), most, high)
+    case Books{+bytes, +count, +most, +high}:
+      unless_refused(Nat.is_le(more, Nat.sub(most, with(pool, bytes, room_for(pool, count, bytes, most, more)))),
+        rise_in(pool, keep, more, bytes, room_for(pool, count, bytes, most, more), most, high),
+        Books{bytes, count, most, high})
 
 def rises(+pool: Nat, +more: Nat, books: Books) -> Bool:
   match books:
     case Books{+bytes, count, +most, _}:
       Nat.is_le(more, Nat.sub(most, with(pool, bytes, room_for(pool, count, bytes, most, more))))
+
+# A refused block leaves the heap as it was.
+law a_refused_large_block_changes_nothing:
+  for +pool: Nat
+  for +keep: Nat
+  for +more: Nat
+  for +books: Books
+  {unless_refused(rises(pool, more, books), books, rise(pool, keep, more, books)) == books : Books}
 
 def fall(less: Nat, books: Books) -> Books:
   match books:

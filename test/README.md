@@ -293,7 +293,8 @@ class ranges, large blocks and lent blocks.
 [Heap laws](foundation/pressure/heap_laws/LAWS.bend)
 
 A heap held to a ceiling takes no pool past it in any history, and holds no
-more than its recent peak and the empty pools it keeps. A freed block the
+more than its recent peak and the empty pools it keeps. A large block it
+refuses leaves it as it was. A freed block the
 heap keeps is taken only at its size, never twice, and costs no refusal. An
 allocation has a place exactly when the heap serves it, two have places
 exactly when the heap serves one and then the other, and no pool is

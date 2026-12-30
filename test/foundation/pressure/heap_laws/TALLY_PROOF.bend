@@ -918,6 +918,24 @@ def a_large_block_is_counted(fits, pool, keep, len, pools, large, bytes, count, 
         more_large_bytes(pool, bytes, S.in_use(pools), S.sum(large), len, was),
         O.onward(after, count, S.unused(pools), a_heap_sheds_what_it_has(pool, keep, count, now, most, peak), enough))
 
+law a_large_block_or_none_is_counted:
+  for +fits: Bool
+  for +pool: Nat
+  for +len: Nat
+  for +pools: List<&2, S.Pool>
+  for +large: List<&2, Nat>
+  for +risen: H.Books
+  for +books: H.Books
+  for +left: Nat
+  for +one: balanced(pool, S.after(S.add_large(fits, len, pools, large, risen, left)))
+  for +two: balanced(pool, S.after(S.add_large(False{}, len, pools, large, books, left)))
+  balanced(pool, S.after(S.add_large(fits, len, pools, large, H.unless_refused(fits, risen, books), left)))
+
+def a_large_block_or_none_is_counted(fits, pool, len, pools, large, risen, books, left, one, two):
+  match fits:
+    case True{}: one
+    case False{}: two
+
 law one_large_block_and_the_rest:
   for +large: List<&2, Nat>
   for +at: Nat
@@ -996,10 +1014,17 @@ def a_step_is_counted(header, room, most, pool, keep, often, change, heap, befor
     case S.Large{+len} S.Heap{+pools, +large, H.Books{+bytes, +count, +top, +high}, +left}:
       +fewer = H.room_for(pool, count, bytes, top, len)
       +all = bytes_of(pool, S.in_use(pools), S.sum(large))
-      a_large_block_is_counted(Nat.is_le(len, Nat.sub(top, H.with(pool, bytes, fewer))), pool, keep, len, pools, large, bytes,
-        fewer, top, high, left, one_of_a_pair(bytes, count, all, S.unused(pools), before),
-        as_many(fewer, count, S.unused(pools), a_heap_makes_room_from_what_it_has(pool, count, bytes, top, len),
-          two_of_a_pair(bytes, count, all, S.unused(pools), before)))
+      +fits = Nat.is_le(len, Nat.sub(top, H.with(pool, bytes, fewer)))
+      a_large_block_or_none_is_counted(fits, pool, len, pools, large,
+        H.rise_if(fits, pool, keep, len, bytes, fewer, top, high), H.Books{bytes, count, top, high}, left,
+        a_large_block_is_counted(fits, pool, keep, len, pools, large, bytes, fewer, top, high, left,
+          one_of_a_pair(bytes, count, all, S.unused(pools), before),
+          as_many(fewer, count, S.unused(pools), a_heap_makes_room_from_what_it_has(pool, count, bytes, top, len),
+            two_of_a_pair(bytes, count, all, S.unused(pools), before))),
+        a_large_block_is_counted(False{}, pool, keep, len, pools, large, bytes, count, top, high, left,
+          one_of_a_pair(bytes, count, all, S.unused(pools), before),
+          as_many(count, count, S.unused(pools), O.same(count),
+            two_of_a_pair(bytes, count, all, S.unused(pools), before))))
     case S.FreeSmall{+at, +place, +keeps} S.Heap{+pools, +large, +books, +left}:
       a_free_is_counted(S.free_in(header, pools, at, place, keeps), pool, keep, often, pools, large, books, left,
         a_free_moves_one_pool(header, pools, at, place, keeps), before)

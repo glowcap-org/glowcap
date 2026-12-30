@@ -166,6 +166,21 @@ def a_rise_is_a_sum(pool, bytes, more, count):
     Equal.sym(Nat, Nat.add(Nat.add(bytes, rest), more), Nat.add(bytes, Nat.add(rest, more)),
       O.sum_associates(bytes, rest, more)))
 
+law a_rise_or_none_is_within:
+  for +room: Bool
+  for +pool: Nat
+  for +risen: H.Books
+  for +books: H.Books
+  for +limit: Nat
+  for +one: P.le(H.held(pool, risen), limit)
+  for +two: P.le(H.held(pool, books), limit)
+  P.le(H.held(pool, H.unless_refused(room, risen, books)), limit)
+
+def a_rise_or_none_is_within(room, pool, risen, books, limit, one, two):
+  match room:
+    case True{}: one
+    case False{}: two
+
 law rising_is_within:
   for +room: Bool
   for +pool: Nat
@@ -208,8 +223,11 @@ def an_act_is_within(pool, keep, act, books, limit, above, fits):
       emptying_is_within(Nat.is_le(pool, bytes), pool, keep, bytes, count, most, high, limit, {==}, fits)
     case H.Rise{+more} H.Books{+bytes, +count, +most, +high}:
       +left = H.room_for(pool, count, bytes, most, more)
-      rising_is_within(Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left))), pool, keep, more, bytes, left, most,
-        high, limit, {==}, above, making_room_is_within(pool, count, bytes, most, more, limit, fits))
+      +room = Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left)))
+      a_rise_or_none_is_within(room, pool, H.rise_if(room, pool, keep, more, bytes, left, most, high),
+        H.Books{bytes, count, most, high}, limit,
+        rising_is_within(room, pool, keep, more, bytes, left, most, high, limit, {==}, above,
+          making_room_is_within(pool, count, bytes, most, more, limit, fits)), fits)
     case H.Fall{+less} H.Books{+bytes, +count, _, _}:
       O.onward(H.with(pool, Nat.sub(bytes, less), count), H.with(pool, bytes, count), limit,
         P.fewer_bytes_in_use(pool, bytes, less, count), fits)
@@ -279,6 +297,20 @@ def an_emptied_pool_keeps_the_ceiling(in_use, pool, keep, bytes, count, most, hi
       +less = Nat.sub(bytes, pool)
       a_given_pool_keeps_the_ceiling(Nat.is_le(H.with(pool, less, 1n+count), most), pool, keep, less, 1n+count, most, high)
 
+law a_rise_or_none_keeps_the_ceiling:
+  for +room: Bool
+  for +risen: H.Books
+  for +books: H.Books
+  for +most: Nat
+  for +one: {H.top(risen) == most : Nat}
+  for +two: {H.top(books) == most : Nat}
+  {H.top(H.unless_refused(room, risen, books)) == most : Nat}
+
+def a_rise_or_none_keeps_the_ceiling(room, risen, books, most, one, two):
+  match room:
+    case True{}: one
+    case False{}: two
+
 law a_rise_keeps_the_ceiling:
   for +room: Bool
   for +pool: Nat
@@ -311,8 +343,10 @@ def the_ceiling_stays(pool, keep, act, books, limit, above, sets):
     case H.Rise{+more} H.Books{+bytes, +count, +most, +high}:
       +left = H.room_for(pool, count, bytes, most, more)
       +fits = Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left)))
-      P.as_much(H.top(H.rise_if(fits, pool, keep, more, bytes, left, most, high)), most, limit,
-        a_rise_keeps_the_ceiling(fits, pool, keep, more, bytes, left, most, high), above)
+      +risen : H.Books = H.rise_if(fits, pool, keep, more, bytes, left, most, high)
+      P.as_much(H.top(H.unless_refused(fits, risen, H.Books{bytes, count, most, high})), most, limit,
+        a_rise_or_none_keeps_the_ceiling(fits, risen, H.Books{bytes, count, most, high}, most,
+          a_rise_keeps_the_ceiling(fits, pool, keep, more, bytes, left, most, high), {==}), above)
     case H.Fall{_} H.Books{_, _, _, _}: above
     case H.Settle{} H.Books{_, _, _, _}: above
     case H.Trim{} H.Books{_, _, _, _}: above
@@ -555,6 +589,20 @@ def an_emptied_pool_leaves_the_peak(in_use, pool, keep, bytes, count, most, high
       +less = Nat.sub(bytes, pool)
       a_given_pool_leaves_the_peak(Nat.is_le(H.with(pool, less, 1n+count), most), pool, keep, less, 1n+count, most, high)
 
+law a_rise_or_none_raises_the_peak:
+  for +room: Bool
+  for +risen: H.Books
+  for +books: H.Books
+  for +high: Nat
+  for +one: P.le(H.peak(risen), Nat.max(high, H.used(risen)))
+  for +two: P.le(H.peak(books), Nat.max(high, H.used(books)))
+  P.le(H.peak(H.unless_refused(room, risen, books)), Nat.max(high, H.used(H.unless_refused(room, risen, books))))
+
+def a_rise_or_none_raises_the_peak(room, risen, books, high, one, two):
+  match room:
+    case True{}: one
+    case False{}: two
+
 law a_rise_raises_the_peak:
   for +room: Bool
   for +pool: Nat
@@ -583,8 +631,11 @@ def the_peak_rises_only_to_what_is_in_use(pool, keep, act, books):
       an_emptied_pool_leaves_the_peak(Nat.is_le(pool, bytes), pool, keep, bytes, count, most, high)
     case H.Rise{+more} H.Books{+bytes, +count, +most, +high}:
       +left = H.room_for(pool, count, bytes, most, more)
-      a_rise_raises_the_peak(Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left))), pool, keep, more, bytes, left,
-        most, high)
+      +room = Nat.is_le(more, Nat.sub(most, H.with(pool, bytes, left)))
+      a_rise_or_none_raises_the_peak(room, H.rise_if(room, pool, keep, more, bytes, left, most, high),
+        H.Books{bytes, count, most, high}, high,
+        a_rise_raises_the_peak(room, pool, keep, more, bytes, left, most, high),
+        O.first_is_no_more_than_the_larger(high, bytes))
     case H.Fall{+less} H.Books{+bytes, _, _, +high}: O.first_is_no_more_than_the_larger(high, Nat.sub(bytes, less))
     case H.Settle{} H.Books{+bytes, _, _, +high}: O.second_is_no_more_than_the_larger(high, bytes)
     case H.Trim{} H.Books{+bytes, _, _, +high}: O.second_is_no_more_than_the_larger(high, bytes)
