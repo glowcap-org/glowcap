@@ -265,6 +265,46 @@ test "an allocation a heap has no place for is unmet until one as large is made"
     freeing.end();
 }
 
+test "over a heap a block that changes length within what it costs leaves the count" {
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator, .one_thread);
+    defer heap.destroy();
+    const unit = foundation.pressure.heap_pool_unit;
+    var memory: Allocator = try .init(heap.allocator(), .{ .soft = 8 * unit, .hard = 9 * unit, .limit = 12 * unit });
+    const allocator = memory.allocator();
+    var block = try allocator.alloc(u8, 10);
+    const counted = memory.allocated();
+    try expectEqual(foundation.pressure.heap_cost(10, .of(u8)), counted);
+    // Lengths of 1 to 16 take the same block.
+    for ([_]usize{ 12, 16, 1, 10 }) |len| {
+        try std.testing.expect(allocator.resize(block, len));
+        block.len = len;
+        try expectEqual(counted, memory.allocated());
+    }
+    allocator.free(block);
+    try expectEqual(0, memory.allocated());
+}
+
+test "a growth the count allows and the heap has no place for is not waited on" {
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator, .one_thread);
+    defer heap.destroy();
+    const unit = foundation.pressure.heap_pool_unit;
+    var memory: Allocator = try .init(heap.allocator(), .{ .soft = 8 * unit, .hard = 9 * unit, .limit = 12 * unit });
+    const allocator = memory.allocator();
+    const block = try allocator.alloc(u8, 1024);
+    // The block behind it is in use, so the first cannot grow where it is.
+    const behind = try allocator.alloc(u8, 1024);
+    defer allocator.free(behind);
+    defer allocator.free(block);
+    const counted = memory.allocated();
+    try std.testing.expect(!allocator.resize(block, 4096));
+    try expectEqual(counted, memory.allocated());
+    // Its owner asks for the whole block next, and that is the allocation a
+    // refusal would wait for.
+    try std.testing.expect(!memory.refusesNew());
+    const moved = try allocator.alloc(u8, 4096);
+    allocator.free(moved);
+}
+
 test "a block that grows to the size refused ends the refusal" {
     var buffer: [64 * 1024]u8 = undefined;
     var fixed: std.heap.FixedBufferAllocator = .init(&buffer);

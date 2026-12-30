@@ -91,10 +91,13 @@ test "a large block's pool is the size its child takes from the system" {
     for (0..20_000) |_| {
         const offset = 16 * (1 + random.uintLessThan(usize, 8));
         const size = 16 * (1 + (random.uintLessThan(usize, 1 << 22) >> random.uintLessThan(u5, 12)));
+        // A larger block never takes less, under either child.
+        const more = 16 * random.uintLessThan(usize, 1 << 14);
         // The system's page allocator maps whole pages.
         for ([_]usize{ 4 << 10, 16 << 10, 64 << 10 }) |page| {
             const len = under(.pages, page, offset, size).?;
             try expect(len >= pool_unit and len >= offset + size and len % page == 0);
+            try expect(under(.pages, page, offset, size + more).? >= len);
             try expect(len == pool_unit or len - page < offset + size);
         }
         // The wasm allocator adds a word and takes a power of two of 64 KiB.
@@ -104,6 +107,7 @@ test "a large block's pool is the size its child takes from the system" {
         try expect(len >= offset + size and std.math.isPowerOfTwo(pages));
         try expect(pages * (64 << 10) - len == 16);
         try expect(pages == 1 or (pages / 2) * (64 << 10) < offset + size + 16);
+        try expect(under(.doubled_pages, 64 << 10, offset, size + more).? >= len);
     }
     try expect(under(.pages, 4 << 10, 32, std.math.maxInt(usize) / 2) == null);
     try expect(under(.doubled_pages, 64 << 10, 32, std.math.maxInt(usize) / 2) == null);

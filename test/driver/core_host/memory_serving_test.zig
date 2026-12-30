@@ -152,6 +152,19 @@ test "the room a limit keeps holds two frames and a head in pools of their own, 
             if (room == pool) try std.testing.expect(2 * frame < pressure.heap_pool_room);
         }
         last = room;
+        // The blocks themselves, placed in a heap that holds nothing, take
+        // no more than the room wherever the head comes among the frames.
+        const events = glowcap.ocapn.engine.events;
+        const head = events.inbound_head_budget_bytes + events.head_views_cap * model.view.argument_view_budget_bytes;
+        for ([_][3]usize{ .{ head, cap, cap }, .{ cap, head, cap }, .{ cap, cap, head } }) |order| {
+            const heap: *pressure.Heap = try .create(std.testing.allocator, .one_thread);
+            defer heap.destroy();
+            const allocator = heap.allocator();
+            var blocks: [3][]align(@alignOf(usize)) u8 = undefined;
+            for (&blocks, order) |*block, len| block.* = try allocator.alignedAlloc(u8, .of(usize), len);
+            defer for (blocks) |block| allocator.free(block);
+            try std.testing.expect(pressure.Heap.holding(allocator).? <= room);
+        }
     }
     try std.testing.expectEqual(pool, Host.memoryBandFor(4096));
     try std.testing.expectEqual(3 * pool, Host.memoryBandFor(40_000));

@@ -54,7 +54,9 @@ def search(classes: Classes, +size: Nat) -> Nat:
 # blocks is `pool` bytes and starts as one free block of `largest` behind a
 # header. A request whose search is for more than that has a pool to itself,
 # which starts with `lead` bytes and a header, is a multiple of `1 + page`, and
-# is at least `pool`.
+# is at least `pool`. That is a child allocator that gives whole pages. One
+# that gives a power of two of pools is not in the model, and Zig checks that
+# its pools are no smaller than asked and never shrink as a request grows.
 type Layout is Data:
   Layout{grain: Nat, header: Nat, largest: Nat, lead: Nat, page: Nat, pool: Nat, classes: Classes}
 
