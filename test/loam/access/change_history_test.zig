@@ -53,7 +53,7 @@ test "access history drops oldest edges at capacity and refuses invalid edge cus
     for (1..40) |sequence| {
         var id = object;
         id.sequence = sequence;
-        try std.testing.expectEqual(sequence, try history.append(id));
+        try std.testing.expectEqual(sequence, (try history.append(id)).sequence);
     }
     try std.testing.expectEqual(@as(usize, 32), history.count);
     try std.testing.expectEqual(@as(u64, 8), history.firstSequence());

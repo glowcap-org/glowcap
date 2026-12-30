@@ -164,7 +164,7 @@ pub const Mutation = struct {
         const bytes = try (records.MutationRecord{ .intent = self.intent, .result = self.result, .facets = facets }).encodeAlloc(self.call.arena());
         try store.putCopying(.{ .id = receipt, .revision = 0, .schema = records.profile.mutation, .payload = bytes, .edges = edges[0..self.bindings.items.len] }, null);
         var endpoint = self.endpoint.*;
-        try endpoint.mutations.append(receipt);
+        if (try endpoint.mutations.append(receipt)) |pushed_out| try store.removeOwned(pushed_out);
         try service.putEndpoint(store, self.call.arena(), self.call.view.id, endpoint, storage.Rooting.ofStored(self.call.view.rooted), self.call.view.revision);
     }
 

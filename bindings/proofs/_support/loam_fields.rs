@@ -7,9 +7,9 @@ use super::{
 
 pub fn sizing() {
 	let content = StagingBounds::content(1, true).unwrap();
-	assert_eq!(content.changes, 6);
+	assert_eq!(content.changes, 8);
 	let recipes = StagingBounds::references(3592).unwrap();
-	assert_eq!(recipes.changes + 64 + content.changes, 3662);
+	assert_eq!(recipes.changes + 64 + content.changes, 3664);
 	assert!(recipes.record_bytes < content.record_bytes);
 	assert!(StagingBounds::content(0, true).is_err());
 	assert!(StagingBounds::references(usize::MAX).is_err());

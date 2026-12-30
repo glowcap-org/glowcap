@@ -1,5 +1,6 @@
-//! A log kept in the pages of a content graph drops its oldest page in a
-//! full store, and the page's bytes leave in that commit.
+//! A log kept in the pages of a content graph keeps a window in a full
+//! store. A page it drops leaves in that commit, and a call that writes a
+//! page and drops one is accepted.
 use super::*;
 
 const LINE: Schema = Schema {
@@ -32,12 +33,12 @@ impl Content for Log {
 		let line = input.args.first().and_then(Argument::as_bytes);
 		let kept = pages
 			.iter()
-			.skip(usize::from(input.verb == "drop"))
+			.skip(usize::from(input.verb != "append"))
 			.map(GraphPage::Keep);
 		let next: Vec<_> = match (input.verb, line) {
 			("count", _) => return Ok(Argument::Integer(pages.len() as i64)),
 			("drop", _) => kept.collect(),
-			("append", Some(payload)) => kept
+			("append" | "slide", Some(payload)) => kept
 				.chain([GraphPage::Write {
 					schema: PageSchema {
 						id: LINE.id,
@@ -77,13 +78,14 @@ fn log() -> Registration {
 			method("count", Retry::ReadOnly),
 			method("drop", Retry::Idempotent),
 			method("append", Retry::Receipt),
+			method("slide", Retry::Receipt),
 		],
 		content: Box::new(Log),
 	}
 }
 
 #[tokio::test]
-async fn a_log_in_a_full_store_drops_its_oldest_page_and_holds_less() {
+async fn a_log_in_a_full_store_keeps_its_window() {
 	tokio::task::LocalSet::new()
 		.run_until(async {
 			tokio::time::timeout(CAPTP_BUDGET, async {
@@ -112,15 +114,16 @@ async fn a_log_in_a_full_store_drops_its_oldest_page_and_holds_less() {
 				let opened = client.send(&catalog, "open", &[]).await.unwrap();
 				let root = Ref::try_from(&opened.as_list().unwrap()[0]).unwrap();
 				let line = vec![7u8; LINE.max_payload];
-				let append = |sequence: i64| {
+				let write = |verb: &'static str, sequence: i64| {
 					let request = [
 						Argument::Integer(sequence),
-						Argument::String("append".to_owned()),
+						Argument::String(verb.to_owned()),
 						Argument::Bytes(line.clone()),
 					];
 					let (client, root) = (&client, &root);
 					async move { client.send(root, "mutate", &request).await }
 				};
+				let append = |sequence: i64| write("append", sequence);
 				for sequence in 1..=6 {
 					append(sequence).await.unwrap();
 				}
@@ -141,6 +144,21 @@ async fn a_log_in_a_full_store_drops_its_oldest_page_and_holds_less() {
 				// still the next, and a store with room takes it.
 				store.resize(8 * 1024 * 1024).unwrap();
 				append(7).await.expect("a store with room takes a page");
+				// Enough calls that the receipts and the change history each
+				// hold all they keep, so each call from here pushes one out.
+				for sequence in 8..=48 {
+					write("slide", sequence).await.unwrap();
+				}
+				let held = store.size().unwrap().unwrap().used;
+				store.resize((held + held / 4) as usize).unwrap();
+				// A call that writes a page and drops one holds no more, so
+				// the full store takes every one of them. Were a call to
+				// leave anything behind, these would outgrow the room left.
+				for sequence in 49..=304 {
+					let taken = write("slide", sequence).await;
+					let size = store.size().unwrap().unwrap();
+					assert!(taken.is_ok(), "slide {sequence} in {size:?}: {taken:?}");
+				}
 				drop(root);
 				host.close(PendingWork::Cancel).await.unwrap();
 				attachment.close().await.unwrap();

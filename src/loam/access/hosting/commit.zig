@@ -113,9 +113,9 @@ fn stage(context: *anyopaque, store: *loam.Store) !void {
     // is a record the batch adds. Dropping a reference with no receipt is
     // declared as a revoke is: what it unlinks is freed by collection, and a
     // writer has only as many as the content holds. Any other cut is a
-    // removal when the batch leaves no more record bytes, which the store
-    // counts, so neither a receipt nor a history of small cuts can fill the
-    // room kept for removals.
+    // removal when the batch leaves no more counted bytes, which the store
+    // counts. A receipt and a history record are tracking records: their
+    // windows bound them and delete what they push out.
     // A graph that only drops pages is declared the same way, and one that
     // comes out with no more pages is a removal by the store's count.
     if (value.creation == null and !(if (value.participants) |*participants| participants.changed() else false)) {

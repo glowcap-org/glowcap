@@ -88,6 +88,9 @@ pub const Mutation = struct {
     /// Null destroys a non-root record. Incoming references then resolve gone.
     /// This explicit deletion is distinct from tracing garbage collection.
     staged: ?Staged,
+    /// The deletion takes the row at whatever revision it holds, and
+    /// `expected` is null. `Store.removeOwned` stages it.
+    any_revision: bool = false,
 };
 /// An encoded record and its view. Staging decodes the bytes once under the
 /// batch's limits and schemas, and evaluation trusts the view to describe them.

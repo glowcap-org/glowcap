@@ -108,7 +108,7 @@ pub async fn rooms_session_foreign_reload(
 				[96; 16],
 				creating,
 				&session_storage::schemas(),
-				limits(3662),
+				limits(super::CAPACITY),
 			)
 			.await
 			.unwrap();

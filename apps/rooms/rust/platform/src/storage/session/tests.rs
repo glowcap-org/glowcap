@@ -332,8 +332,8 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 				let snapshot = workspace.snapshot().await.unwrap();
 				assert_eq!(snapshot.intent.standing.text().as_str(), Some("still here"));
 			} else {
-				// Each change past the receipts a session keeps drops the oldest
-				// one, which leaves a record for the startup collection.
+				// Each change past the effects a session keeps drops the oldest
+				// one, and its commit deletes that page.
 				for i in 0..2 * MAX_EFFECTS {
 					let standing = if i % 2 == 0 { "away" } else { "still here" };
 					let snapshot = workspace.snapshot().await.unwrap();
@@ -358,11 +358,12 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		}
 		let prepared = Prepared::open(&path).unwrap();
 		let mut collected = prepared.store(limits(), CAPACITY).unwrap();
-		// The filler resources have rooted endpoints. Only the dropped receipts
-		// should disappear during the startup sweep.
+		// The filler resources have rooted endpoints, so the startup sweep
+		// keeps them. The changes left it nothing: they hold less than one
+		// more record.
 		let remaining = collected.record_bytes().unwrap();
 		assert!(
-			(COLLECTION_GROWTH_BYTES..full).contains(&remaining),
+			(COLLECTION_GROWTH_BYTES..full + limits().record_bytes as u64).contains(&remaining),
 			"{remaining} of {full} bytes"
 		);
 		collected.close().unwrap();

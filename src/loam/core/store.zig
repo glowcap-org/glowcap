@@ -359,6 +359,18 @@ pub const Store = struct {
         self.state_generation +%= 1;
     }
 
+    /// Stage deletion of a non-root record at whatever revision it holds.
+    /// It is for a record one other record alone links, written once, when
+    /// the batch also rewrites that record without the link. That rewrite's
+    /// expected revision is what holds the batch to the state its writer
+    /// read. A row that is gone refuses `error.Gone` at commit.
+    pub fn removeOwned(self: *Store, id: records.ObjectId) !void {
+        const at = try self.admit(id);
+        self.changes[self.count] = .{ .id = id, .expected = null, .staged = null, .any_revision = true };
+        self.insertOrder(at);
+        self.state_generation +%= 1;
+    }
+
     /// Declare that the batch being staged removes data, though the records
     /// it writes may hold more bytes than before. A revoke is one: it
     /// rewrites a capability and adds to its history. A store that adds have
@@ -369,9 +381,9 @@ pub const Store = struct {
     }
 
     /// Declare that the batch being staged removes data if it leaves the
-    /// store no more record bytes than it held, though it adds a record. A
+    /// store no more counted bytes than it held, though it adds a record. A
     /// call that cuts content and journals the cut is one. The store counts
-    /// the bytes, so a cut smaller than what its batch writes is an add.
+    /// the bytes, so a batch that writes more content than it cuts is an add.
     pub fn declareNetRemoval(self: *Store) !void {
         if (self.phase != .staging) return error.WrongPhase;
         if (self.removal == .none) self.removal = .net;

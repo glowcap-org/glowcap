@@ -320,8 +320,12 @@ and written pages:
 - A log keeps a window by leaving its oldest pages out of the list. The
   commit deletes each page left out, so its bytes are free at once. A
   replacement that only drops pages is a removal, and one that ends with no
-  more pages is a removal when its commit leaves the store no more record
-  bytes. A store that has reached its size limit still accepts both.
+  more pages is a removal when it writes no more bytes of pages than it
+  takes away. A store that has reached its size limit still accepts both, so
+  a log there can write a page for each one it drops.
+- Each call's receipt and history record go in windows of a fixed length. A
+  full window deletes the record it pushes out in the same commit, so they
+  take no more room as calls go by.
 - A replacement stages one change for each page it writes, one for each page
   it leaves out, and one for the root. `Limits.max_changes` covers all three.
 

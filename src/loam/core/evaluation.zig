@@ -20,15 +20,15 @@ pub const Evaluation = struct {
     batch: *const tx.Batch,
     phase: enum { metadata, change, previous, edges, account, writes, index, name, source, barrier, collect, finish, done, failed } = .metadata,
     next: tx.Metadata = undefined,
-    /// The record bytes the store held before the batch.
-    held_record_bytes: u64 = undefined,
     /// The records the store held before the batch.
     held_objects: u64 = undefined,
     /// The batch took a name the store did not have.
     named: bool = false,
-    /// The bytes the batch's replacements hold only because a record
-    /// carries the revision it was written at, and a later one is longer.
-    stamp_bytes: u64 = 0,
+    /// The bytes that count as the store's size in the records the batch
+    /// wrote, and in the records it replaced or deleted. `counted` says
+    /// which bytes those are.
+    written: u64 = 0,
+    gone: u64 = 0,
     index: usize = 0,
     view: ?records.View = null,
     edge_cursor: usize = 0,
@@ -44,16 +44,14 @@ pub const Evaluation = struct {
     }
 
     /// What the finished batch did to the size of the store. A batch that
-    /// leaves the store no more records and no more record bytes than it
+    /// leaves the store no more records and no more counted bytes than it
     /// held shrinks it, whatever it wrote, unless it took a new name. Each
     /// record has a key the record bytes leave out, and the store keeps a
-    /// name's row for good, so a batch with more of either adds. A longer
-    /// revision in a replacement is the store's own and counts for nothing,
-    /// so writing a record again as it was shrinks at any revision.
+    /// name's row for good, so a batch with more of either adds.
     pub fn kind(self: *const Evaluation) size.Kind {
         std.debug.assert(self.phase == .done);
         if (self.batch.collection != null) return .collects;
-        const more_bytes = self.next.record_bytes > self.held_record_bytes + self.stamp_bytes;
+        const more_bytes = self.written > self.gone;
         if (!more_bytes and self.next.objects <= self.held_objects and !self.named) return .shrinks;
         return switch (self.batch.removal) {
             .none => .adds,
@@ -89,7 +87,6 @@ pub const Evaluation = struct {
                     .gt => return error.InvalidBatch,
                 };
                 self.next = old;
-                self.held_record_bytes = old.record_bytes;
                 self.held_objects = old.objects;
                 if (batch.restart_collection) self.next.collection = .{ .phase = .clearing };
                 self.next.revision = try std.math.add(u64, old.revision, 1);
@@ -118,23 +115,26 @@ pub const Evaluation = struct {
                 if (try kv.get(&change.id.key())) |bytes| {
                     const old = try records.View.decode(bytes, batch.limits, batch.schemas);
                     if (!old.id.eql(change.id) or old.revision > batch.ticket.revision) return error.Corrupt;
-                    if (change.expected == null or old.revision != change.expected.?) return error.RevisionConflict;
+                    if (!change.any_revision and (change.expected == null or old.revision != change.expected.?)) return error.RevisionConflict;
                     if (self.view) |replacement| {
                         if (!std.meta.eql(try names.of(old, batch.schemas), try names.of(replacement, batch.schemas))) return error.NameChanged;
                     }
                     if (change.staged == null and old.rooted) return error.Rooted;
                     if (self.view) |replacement| {
                         self.introduced = introducedEdges(old, replacement);
-                        self.stamp_bytes += std.math.sub(u64, std.fmt.count("{d}", .{replacement.revision}), std.fmt.count("{d}", .{old.revision})) catch return error.Corrupt;
                     }
+                    self.gone += try counted(old, bytes.len, batch.schemas);
                     self.next.record_bytes = std.math.sub(u64, self.next.record_bytes, bytes.len) catch return error.Corrupt;
                     self.next.objects = std.math.sub(u64, self.next.objects, 1) catch return error.Corrupt;
                     self.next.roots = std.math.sub(u64, self.next.roots, @intFromBool(old.rooted)) catch return error.Corrupt;
-                } else if (change.expected != null or change.staged == null) return error.Gone else if (self.view) |created| {
+                } else if (change.expected != null or change.staged == null) {
+                    return error.Gone;
+                } else if (self.view) |created| {
                     self.introduced.setRangeValue(.{ .start = 0, .end = created.edge_count }, true);
                 }
                 if (self.view) |view| {
                     if (!view.id.eql(change.id) or view.revision != self.next.revision) return error.Corrupt;
+                    self.written += try counted(view, change.staged.?.bytes.len, batch.schemas);
                     if (change.expected == null and change.id.incarnation != self.next.incarnation) return error.StaleWriter;
                 }
                 self.edge_cursor = 0;
@@ -243,6 +243,15 @@ const EdgeSet = std.bit_set.Static(records.Limits.max_edges_bound);
 
 /// Walk the previous targets in order. One wrap covers an insertion or
 /// rotation. On a second wrap, index the old record while it is borrowed.
+/// The bytes of a record that count when the store asks whether a batch left
+/// it more to hold. The revision in a record is the store's own, so a batch
+/// that writes a record again as it was holds no more at any revision. A
+/// tracking record counts for nothing: see `records.Schema.tracking`.
+fn counted(view: records.View, len: usize, schemas: []const records.Schema) !u64 {
+    if ((try records.findSchema(schemas, view.schema, view.schema_version)).tracking) return 0;
+    return len - std.fmt.count("{d}", .{view.revision});
+}
+
 fn introducedEdges(old: records.View, new: records.View) EdgeSet {
     if (std.mem.eql(u8, old.edge_bytes, new.edge_bytes)) return .empty;
     var introduced: EdgeSet = .empty;

@@ -53,7 +53,11 @@ pub fn storage_limits(
 		.encoded_size_bound()?;
 		Ok::<_, glowcap::Error>(largest.max(bytes))
 	})?;
+	// The root and each page a replacement writes, and each page it leaves
+	// out, which its commit deletes.
 	let max_changes = records::MAX_PAGES
+		.checked_add(pages)
+		.ok_or_else(exhausted)?
 		.checked_add(managed.changes)
 		.ok_or_else(exhausted)?
 		.checked_add(recipes.changes)

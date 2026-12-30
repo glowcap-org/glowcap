@@ -59,11 +59,20 @@ pub const ChangeHistoryRecord = struct {
         return self.next_sequence - self.count;
     }
 
-    pub fn append(self: *ChangeHistoryRecord, object: loam.ObjectId) !u64 {
+    pub const Appended = struct {
+        sequence: u64,
+        /// The batch a full history pushed out. Its writer stages that
+        /// batch's deletion in the same commit.
+        pushed_out: ?loam.ObjectId,
+    };
+
+    pub fn append(self: *ChangeHistoryRecord, object: loam.ObjectId) !Appended {
         try self.validate();
         if (self.next_sequence == std.math.maxInt(u64)) return error.RevisionExhausted;
         for (self.batches[0..self.count]) |prior| if (prior.eql(object)) return error.InvalidRecord;
+        var pushed_out: ?loam.ObjectId = null;
         if (self.count == capacity) {
+            pushed_out = self.batches[0];
             @memmove(self.batches[0 .. capacity - 1], self.batches[1..capacity]);
             self.count -= 1;
         }
@@ -71,7 +80,7 @@ pub const ChangeHistoryRecord = struct {
         self.count += 1;
         const sequence = self.next_sequence;
         self.next_sequence += 1;
-        return sequence;
+        return .{ .sequence = sequence, .pushed_out = pushed_out };
     }
 
     fn validate(self: ChangeHistoryRecord) !void {

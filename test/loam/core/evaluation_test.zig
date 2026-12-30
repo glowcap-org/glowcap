@@ -265,22 +265,63 @@ test "loam batch that writes a record again shrinks, though its revision is long
     try std.testing.expectError(error.Corrupt, kindOfRewriting("the same payload", 10, 9));
 }
 
-/// The kind of a batch that replaces a record written at revision `from`
-/// with `payload` at revision `to`.
-fn kindOfRewriting(payload: []const u8, from: u64, to: u64) !core.size.Kind {
+test "loam batch counts no bytes of a tracking record" {
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfRewritingAs(7, "a longer payload than it was", 9, 10));
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfRewritingAs(9, "a longer payload than it was", 9, 10));
+}
+
+test "loam batch deletes a record its writer owns at any revision, and refuses one that is gone" {
     var kv: Kv = .{};
     defer kv.deinit();
-    const previous: core.Record = .{ .id = object(1), .revision = from, .schema = 7, .payload = "the same payload" };
-    const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &schemas);
+    const owned: core.Record = .{ .id = object(1), .revision = 3, .schema = 7, .payload = "written once" };
+    const bytes = try owned.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(bytes);
+    try kv.put(&owned.id.key(), bytes);
+    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 1, .roots = 0, .record_bytes = bytes.len };
+    try kv.put("m", &old.encode());
+    const changes = [_]core.Mutation{.{ .id = object(1), .expected = null, .staged = null, .any_revision = true }};
+    var submitted = batch(&changes);
+    var cursor = core.Batch.Evaluation.init(&submitted);
+    const next = try advance(&cursor, &kv);
+    try std.testing.expectEqual(@as(u64, 0), next.objects);
+    try std.testing.expectEqual(@as(u64, 0), next.record_bytes);
+    try std.testing.expectEqual(core.size.Kind.shrinks, cursor.kind());
+    const absent = [_]core.Mutation{.{ .id = object(2), .expected = null, .staged = null, .any_revision = true }};
+    var empty: Kv = .{};
+    defer empty.deinit();
+    const none: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 0, .roots = 0, .record_bytes = 0 };
+    try empty.put("m", &none.encode());
+    submitted = batch(&absent);
+    var gone = core.Batch.Evaluation.init(&submitted);
+    try std.testing.expectError(error.Gone, advance(&gone, &empty));
+}
+
+fn kindOfRewriting(payload: []const u8, from: u64, to: u64) !core.size.Kind {
+    return kindOfRewritingAs(7, payload, from, to);
+}
+
+/// The kind of a batch that replaces a record of `schema` written at
+/// revision `from` with `payload` at revision `to`. Schema 9 is a tracking
+/// schema.
+fn kindOfRewritingAs(schema: u64, payload: []const u8, from: u64, to: u64) !core.size.Kind {
+    const tracked = [_]core.Schema{
+        .{ .id = 7, .version = 1, .max_payload = 256, .max_edges = 8 },
+        .{ .id = 9, .version = 1, .max_payload = 256, .max_edges = 8, .tracking = true },
+    };
+    var kv: Kv = .{};
+    defer kv.deinit();
+    const previous: core.Record = .{ .id = object(1), .revision = from, .schema = schema, .payload = "the same payload" };
+    const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &tracked);
     defer gpa.free(old_bytes);
     try kv.put(&previous.id.key(), old_bytes);
     const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = from, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
     try kv.put("m", &old.encode());
-    const record: core.Record = .{ .id = object(1), .revision = to, .schema = 7, .payload = payload };
-    const bytes = try record.encodeAlloc(gpa, f.limits.records, &schemas);
+    const record: core.Record = .{ .id = object(1), .revision = to, .schema = schema, .payload = payload };
+    const bytes = try record.encodeAlloc(gpa, f.limits.records, &tracked);
     defer gpa.free(bytes);
-    const changes = [_]core.Mutation{.{ .id = object(1), .expected = from, .staged = try staged(bytes) }};
+    const changes = [_]core.Mutation{.{ .id = object(1), .expected = from, .staged = try .decode(bytes, f.limits.records, &tracked) }};
     var submitted = batch(&changes);
+    submitted.schemas = &tracked;
     submitted.ticket.revision = from;
     var cursor = core.Batch.Evaluation.init(&submitted);
     _ = try advance(&cursor, &kv);

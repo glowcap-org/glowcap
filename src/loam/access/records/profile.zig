@@ -32,18 +32,26 @@ fn schema(id: u64, comptime Record: type) records.Schema {
     return .{ .id = id, .version = @intCast(Record.format_version), .max_payload = Record.max_encoded_bytes, .max_edges = Record.max_edges };
 }
 
+/// A record every content change writes to track it: fixed in size, or kept
+/// in a window that deletes what it pushes out.
+fn tracking(id: u64, comptime Record: type) records.Schema {
+    var result = schema(id, Record);
+    result.tracking = true;
+    return result;
+}
+
 pub const schemas = [_]records.Schema{
     schema(terminal, terminal_record.TerminalRecord),
-    schema(owner, owner_record.OwnerRecord),
+    tracking(owner, owner_record.OwnerRecord),
     schema(directory, directory_page.DirectoryPage),
-    schema(resource, resource_record.ResourceRecord),
+    tracking(resource, resource_record.ResourceRecord),
     schema(grant, grant_record.GrantRecord),
     schema(capability, capability_record.CapabilityRecord),
-    schema(endpoint, endpoint_record.EndpointRecord),
-    schema(derivation, derivation_record.DerivationRecord),
-    schema(mutation, mutation_record.MutationRecord),
-    schema(change_history, change_history_record.ChangeHistoryRecord),
-    schema(change_batch, change_batch_record.ChangeBatchRecord),
+    tracking(endpoint, endpoint_record.EndpointRecord),
+    tracking(derivation, derivation_record.DerivationRecord),
+    tracking(mutation, mutation_record.MutationRecord),
+    tracking(change_history, change_history_record.ChangeHistoryRecord),
+    tracking(change_batch, change_batch_record.ChangeBatchRecord),
     schema(observation, observation_record.ObservationRecord),
     schema(observation_index, observation_index_record.ObservationIndexRecord),
     schema(observation_endpoint, observation_endpoint_record.ObservationEndpointRecord),

@@ -193,8 +193,10 @@ test "loam managed graph row-family bound admits exact capacity and refuses one 
     };
     const managed = try h.c.storage.stage.contentStagingSizeBound(1, true);
     const graph_rows = 7; // Six child writes and their root.
-    const rows = managed.changes + graph_rows;
-    try std.testing.expectEqual(@as(usize, 13), rows);
+    try std.testing.expectEqual(@as(usize, 15), managed.changes + graph_rows);
+    // Neither the history nor the receipt window is full here, so neither
+    // deletes the record the bound allows for.
+    const rows = managed.changes + graph_rows - 2;
     var limits = h.limits;
     var graph_bytes: usize = 0;
     for (h.schemas) |schema| if (schema.id == 7) {
