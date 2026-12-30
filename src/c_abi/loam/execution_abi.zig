@@ -130,7 +130,12 @@ pub fn glowcap_loam_store_finish(raw: ?*c.GlowcapLoamStore, recovery: u32, outco
     shared.lastErrorClear();
     if (recovery > 1) return refusal.code(error.InvalidArgument);
     const owner = owners.store(raw) catch |err| return refusal.code(err);
-    execution.startupFinish(owner, recovery == 1, outcome) catch |err| return refusal.code(err);
+    execution.startupFinish(owner, recovery == 1, outcome) catch |err| {
+        const code = refusal.code(err);
+        // A write refused for room is a proven unchanged outcome, as an
+        // engine's refused commit is, and the last error keeps the cause.
+        return if (err == error.StorageCapacity) refusal.codeOf(error.WriteNotCommitted) else code;
+    };
     return shared.GLOWCAP_OK;
 }
 pub fn glowcap_loam_work_kind(raw: ?*c.GlowcapLoamWork, out_kind: ?*u32) callconv(.c) i32 {

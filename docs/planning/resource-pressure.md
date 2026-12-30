@@ -30,11 +30,8 @@ applies to memory and to storage.
    when it cannot grow or new work cannot start, and nothing else can free
    room.
 3. **Between the soft and hard limits**, when giving room back is not enough,
-   new work is refused or paused. Refusing stops once use falls to a resume
-   point below the soft limit, so the system does not switch on and off at
-   the line. It also stops below the soft limit when what is left to give
-   back would not reach the resume point, because waiting for that point
-   would never end.
+   new work is refused or paused. Refusing stops as soon as use is back
+   under the soft limit.
 4. **The hard limit is never passed.** The gap below it covers the request
    that crossed the soft limit and work already in flight when refusing
    starts. That gap is the largest single request new work can make, so
@@ -146,13 +143,16 @@ is the page for someone using them.
 - The limit covers the runtime's buffers as well as the Host. A store's
   record cache has its own fixed size outside it, on the store's thread.
 - The limit can be a share of the machine or its container, turned into
-  bytes once.
+  bytes once. A WebAssembly module's share is of its address space.
 - A Host and a store each report where they stand against their limits.
 - Sessions that wait for room take turns.
 - The blocking in-process pipe makes its writer wait when its reader
   stops, as a socket does.
 - A store's size can be set while it runs, in Zig, C and Rust. A size
   below what the store holds is refused.
+- A store over storage its embedder supplies takes the same size limit
+  once the embedder reports the bytes used and allowed. The Rust browser
+  store reports its origin's quota.
 - A content graph that drops pages commits in a full store, so a log
   kept in pages can keep a window.
 - The rules that are deterministic are proved for every input: what a
@@ -215,6 +215,19 @@ pages, which are a Rooms feature of their own.
    move the limits under it while the service runs, show where it
    stands, and show the reason a refusal carries.
 
+5. **Finish the surface.** These are small and each has one owner.
+   - The least size a store takes and the least limit a Host takes are
+     functions in Zig and words in an error in C. C and the bindings need
+     a call that returns the number.
+   - A store's resize has no Python, Racket or TypeScript wrapper.
+   - Two witnesses are missing: a commit on each disk engine fills the
+     store's reported size, and the full-store code through C on each.
+   - The Rooms tab's Host limit has not been watched in a running tab.
+6. **The browser store's size policy moves to Zig.** When the store reads
+   its origin's quota again is decided in the Rust binding. It moves with
+   the rest of the browser store's driver, which is
+   [its own roadmap item](../roadmap.md#what-starts-next).
+
 A session holds nothing the Host could give back on its own. A quiet
 session holds about 8 KB. After 240 calls that want no answer it holds the
 same 8 KB. After 240 answered calls it holds about 110 KB, all of it
@@ -272,7 +285,7 @@ both are built.
   outside every limit so a delete at the limit can run.
 - New work waits while the limiter refuses, whatever its size, and is then
   counted as growth. A store's adds ask that way. The Host reads the same
-  latch before it copies a frame and counts growth as it allocates.
+  answer before it copies a frame and counts growth as it allocates.
 
 ## Known limits
 
@@ -373,8 +386,12 @@ both are built.
   size rule refuses it, on each retry.
 - Name rows are never reclaimed, and they are not record bytes. A commit
   that takes a new name is an add, however small its records.
-- A store driven through the C work interface over an embedder's own
-  key-value storage has no engine and no size limit.
+- A store over storage its embedder supplies has no size limit until the
+  embedder reports one. Its count credits nothing a write removes, so
+  freed room shows at the embedder's next report. A browser's usage
+  covers the whole origin and the browser updates it late.
+- A WebAssembly Host's share is of its 4 GiB address space. A browser can
+  give a tab less, and an application that knows passes its own number.
 
 ## Where the code is
 

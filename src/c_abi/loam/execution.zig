@@ -165,7 +165,8 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
         };
         if (owner.value.phase == .uncertain) return error.RecoveryRequired;
         owner.store_batch = null;
-        // Either abort committed nothing, and the caller holds the database's cause.
-        if (settled == 1 or settled == 3) return error.WriteNotCommitted;
+        // Either abort committed nothing. A refusal for room names its cause.
+        if (settled == 3) return error.StorageCapacity;
+        if (settled == 1) return error.WriteNotCommitted;
     }
 }

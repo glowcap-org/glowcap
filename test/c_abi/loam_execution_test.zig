@@ -291,6 +291,8 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_FULL, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
     kv.clearWrites();
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 0, 1));
+    var cause: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("loam: StorageCapacity", cause[0..c.glowcap_loam_last_error(&cause, cause.len)]);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_size(store, &used, &soft, &limit, &refused));
     try std.testing.expectEqual(@as(u64, 1), refused);
     try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
