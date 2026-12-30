@@ -330,3 +330,28 @@ test "a volatile store reports the first size that fits and a refused resize cha
         try engine.resize(8192);
     }
 }
+
+test "a volatile overwrite or removal needs no new map slot at commit" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var engine = try @import("glowcap").loam.Volatile.init(failing.allocator(), @import("fixture.zig").id, 8192);
+    defer engine.deinit();
+    _ = try engine.open();
+    // Exercise the same transitions across the map's growth boundaries.
+    for (1..33) |n| {
+        const key = [_]u8{ 'a', @intCast(n) };
+        var add = try engine.beginWrite();
+        try add.put(&key, "one");
+        _ = try add.commit();
+        var edit = try engine.beginWrite();
+        const before = try edit.usedBytes();
+        try edit.remove(&key);
+        try std.testing.expectEqual(before - key.len - 3, try edit.usedBytes());
+        try edit.put(&key, "two");
+        try std.testing.expectEqual(before, try edit.usedBytes());
+        if (n > 1) try edit.remove("missing");
+        failing.fail_index = failing.alloc_index;
+        _ = try edit.commit();
+        failing.fail_index = std.math.maxInt(usize);
+        try std.testing.expectEqual(before, engine.storedBytes());
+    }
+}

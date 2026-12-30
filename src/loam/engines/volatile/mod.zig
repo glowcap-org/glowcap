@@ -161,17 +161,32 @@ pub const Volatile = struct {
         store: *Volatile,
         entries: std.ArrayList(Entry) = .empty,
         state: State = .active,
+        measured: ?Measure = null,
         const State = enum { active, committed, aborted };
+
+        const Measure = struct { bytes: u64, inserts: u32 = 0 };
 
         /// The bytes the rows would hold if this transaction committed now.
         pub fn usedBytes(self: *WriteTransaction) !u64 {
             if (self.state != .active) return error.Closed;
-            var used = self.store.stored;
+            return (try self.measure()).bytes;
+        }
+
+        // Admission and commit see the same overlay until append changes
+        // it. Reserve map slots only for keys that are actually new.
+        fn measure(self: *WriteTransaction) !Measure {
+            if (self.measured) |held| return held;
+            var held: Measure = .{ .bytes = self.store.stored };
             for (self.entries.items) |entry| {
-                if (self.store.rows.get(entry.key)) |old| used -= entry.key.length + old.len;
-                if (entry.value) |bytes| used = try std.math.add(u64, used, entry.key.length + bytes.len);
+                if (self.store.rows.get(entry.key)) |old| {
+                    held.bytes -= entry.key.length + old.len;
+                } else if (entry.value != null) {
+                    held.inserts = try std.math.add(u32, held.inserts, 1);
+                }
+                if (entry.value) |bytes| held.bytes = try std.math.add(u64, held.bytes, entry.key.length + bytes.len);
             }
-            return used;
+            self.measured = held;
+            return held;
         }
 
         pub fn get(self: *WriteTransaction, key: []const u8) !?[]const u8 {
@@ -202,6 +217,7 @@ pub const Volatile = struct {
         }
 
         fn append(self: *WriteTransaction, key: []const u8, value: ?[]u8) !void {
+            self.measured = null;
             const k = try storageKey(key);
             for (self.entries.items) |*entry| if (std.meta.eql(entry.key, k)) {
                 if (entry.value) |old| self.store.allocator.free(old);
@@ -222,14 +238,14 @@ pub const Volatile = struct {
             errdefer self.finish(.aborted);
             const store = self.store;
             const meta = try core.Metadata.decode((try self.get(core.metadata_key)) orelse return error.Corrupt);
-            const after = try self.usedBytes();
+            const after = try self.measure();
             // The rows have no size of their own to run out of, so growth
             // past the limit nothing passes is refused here for every
             // caller.
-            if (after > store.size.limits.limit and after > store.stored) return error.StorageCapacity;
-            try store.rows.ensureUnusedCapacity(store.allocator, @intCast(self.entries.items.len));
-            store.stored = after;
-            for (self.entries.items) |*entry| {
+            if (after.bytes > store.size.limits.limit and after.bytes > store.stored) return error.StorageCapacity;
+            try store.rows.ensureUnusedCapacity(store.allocator, after.inserts);
+            store.stored = after.bytes;
+            for (self.entries.items) |entry| {
                 if (entry.value) |value| {
                     const result = store.rows.getOrPutAssumeCapacity(entry.key);
                     if (result.found_existing) {
@@ -239,7 +255,6 @@ pub const Volatile = struct {
                 } else {
                     if (store.rows.fetchRemove(entry.key)) |removed| store.allocator.free(removed.value);
                 }
-                entry.value = null;
             }
             store.metadata = meta;
             self.finish(.committed);
@@ -253,9 +268,9 @@ pub const Volatile = struct {
         }
 
         fn finish(self: *WriteTransaction, state: State) void {
-            for (self.entries.items) |entry| {
+            if (state == .aborted) for (self.entries.items) |entry| {
                 if (entry.value) |bytes| self.store.allocator.free(bytes);
-            }
+            };
             self.entries.deinit(self.store.allocator);
             self.entries = .empty;
             self.state = state;
