@@ -221,15 +221,12 @@ fn a_collaborator_joins_one_listed_room_in_one_turn_and_reuses_its_seat() {
 			.any(|row| row["name"] == "absent-listing")
 	);
 
-	let other_entrance = action("join", json!({"room":[super::captp::ROOM]}), &[]);
-	assert_eq!(turn(&world, &[other_entrance]), "exit=1");
+	// The room this turn is in came by a link, and its listing is the same room.
+	let listed_too = action("join", json!({"room":[super::captp::ROOM]}), &[]);
+	assert_eq!(turn(&world, &[listed_too]), "exit=0");
 	let original = output(&world, 0);
-	assert!(
-		original["error"]["message"]
-			.as_str()
-			.is_some_and(|text| text.contains("another entrance")),
-		"{original}"
-	);
+	assert_eq!(original["status"], "joined", "{original}");
+	assert_eq!(original["conversation"], world.fixture.room_id(0), "{original}");
 	world.stopped(bot);
 	// A second, live caller cannot claim the saved seat is ready after the grant
 	// that established its callback has been paused.

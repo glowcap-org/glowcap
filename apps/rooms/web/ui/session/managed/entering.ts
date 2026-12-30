@@ -26,7 +26,7 @@ import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import { convByPersistId, deliver, sysItem } from "../../store.ts";
 import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { heldRoom, isIn, openJoined } from "./going_in.ts";
+import { heldRoom, isSeated, openJoined } from "./going_in.ts";
 import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -92,7 +92,7 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		const standing = async (held: string, elsewhere: boolean) => {
 			let already: boolean;
 			if (watch) {
-				already = isIn(projection, heldRoom(session.current, held), true);
+				already = isSeated(projection, heldRoom(session.current, held));
 				await opening.select(held);
 			} else already = await openJoined(projection, session, held, opening);
 			if (elsewhere && already) sayAlreadyIn(projection, held);

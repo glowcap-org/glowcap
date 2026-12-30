@@ -159,6 +159,7 @@ pub const subscribe_answer_fields = [_]Field{
     .{ .name = "kind", .ty = .text, .nullable = false, .values = &membership_kinds },
     .{ .name = "subject", .ty = .reference, .nullable = true, .values = &.{} },
     .{ .name = "files", .ty = .reference, .nullable = true, .values = &.{} },
+    .{ .name = "identity", .ty = .text, .nullable = false, .values = &.{} },
 };
 
 /// After the line tag: the line's id, then the file records apps/rooms/lib/attachment.ts reads.

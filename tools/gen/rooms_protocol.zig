@@ -389,6 +389,7 @@ const subscribe_answer_fields = [_]Field{
     .{ .name = "kind", .ty = .text, .values = .membership_kinds },
     .{ .name = "subject", .ty = .reference, .nullable = true },
     .{ .name = "files", .ty = .reference, .nullable = true },
+    .{ .name = "identity", .ty = .text },
 };
 
 const line_trailing = [_]Field{.{ .name = "id", .ty = .natural }};

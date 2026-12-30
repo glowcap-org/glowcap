@@ -530,6 +530,7 @@ mod tests {
 			Argument::from("participant"),
 			Argument::Void,
 			Argument::Void,
+			Argument::from("room-1"),
 		]);
 		assert!(membership_seat(&unseated).is_none());
 		let unoffered = Argument::from(vec![
@@ -537,6 +538,7 @@ mod tests {
 			Argument::from("steward"),
 			Argument::Void,
 			Argument::Void,
+			Argument::from("room-1"),
 		]);
 		assert!(membership_seat(&unoffered).is_none());
 		assert!(membership_seat(&Argument::from("not-a-list")).is_none());
@@ -545,7 +547,7 @@ mod tests {
 				.iter()
 				.map(|field| field.name)
 				.collect::<Vec<_>>(),
-			["seat", "kind", "subject", "files"],
+			["seat", "kind", "subject", "files", "identity"],
 		);
 	}
 }

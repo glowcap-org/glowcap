@@ -150,6 +150,7 @@ export const SUBSCRIBE_ANSWER_FIELDS: readonly Field[] = [
 	{ name: "kind", type: "text", nullable: false, values: MEMBERSHIP_KINDS },
 	{ name: "subject", type: "reference", nullable: true, values: [] },
 	{ name: "files", type: "reference", nullable: true, values: [] },
+	{ name: "identity", type: "text", nullable: false, values: [] },
 ];
 
 /** After the line tag: the line's id, then the file records apps/rooms/lib/attachment.ts reads. */

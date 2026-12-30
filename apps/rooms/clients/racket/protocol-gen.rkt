@@ -158,7 +158,8 @@
    (field "seat" 'reference #f '())
    (field "kind" 'text #f MEMBERSHIP-KINDS)
    (field "subject" 'reference #t '())
-   (field "files" 'reference #t '())))
+   (field "files" 'reference #t '())
+   (field "identity" 'text #f '())))
 
 ;; After the line tag: the line's id, then the file records apps/rooms/lib/attachment.ts reads.
 (define LINE-TRAILING

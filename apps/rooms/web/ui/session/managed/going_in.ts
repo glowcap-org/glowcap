@@ -28,11 +28,16 @@ function shownRoom(projection: PageProjection, id: string): RoomConv | null {
 	return view?.type === "room" ? view : null;
 }
 
+/** Whether this session has a seat in the room of `row`, to watch it or on its
+ * roster. */
+export function isSeated(projection: PageProjection, row: RoomIntent): boolean {
+	return row.seat != null && shownRoom(projection, row.id)?.membership.state === "joined";
+}
+
 /** Whether this session is in the room of `row` as the reader asks to be, on
  * its roster or `watching` it. */
-export function isIn(projection: PageProjection, row: RoomIntent, watching: boolean): boolean {
-	const view = shownRoom(projection, row.id);
-	return row.seat != null && view?.membership.state === "joined" && (row.watching === true) === watching;
+function isIn(projection: PageProjection, row: RoomIntent, watching: boolean): boolean {
+	return isSeated(projection, row) && (row.watching === true) === watching;
 }
 
 /** What `row` asks for once its reader wants to watch it, or to be on its

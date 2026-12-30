@@ -303,6 +303,12 @@ pub const SUBSCRIBE_ANSWER_FIELDS: &[Field] = &[
 		nullable: true,
 		values: &[],
 	},
+	Field {
+		name: "identity",
+		ty: Ty::Text,
+		nullable: false,
+		values: &[],
+	},
 ];
 
 /// After the line tag: the line's id, then the file records apps/rooms/lib/attachment.ts reads.
