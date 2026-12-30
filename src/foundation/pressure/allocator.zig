@@ -27,6 +27,10 @@ pub const Allocator = struct {
     child: std.mem.Allocator,
     /// Whether the work running now gives memory back (`beginFreeing`).
     freeing: bool = false,
+    /// The size of the allocation the hard limit last refused, until one
+    /// that large is allocated or the owner forgets it (`forgetUnmet`). Zero
+    /// for none.
+    unmet: usize = 0,
 
     /// A memory limit. New work is refused while `soft` bytes or more are
     /// allocated. Started work allocates up to `hard`, and the room between
@@ -93,9 +97,20 @@ pub const Allocator = struct {
         return self.limiter.kept;
     }
 
-    /// Whether new work is refused: `soft` bytes or more are allocated.
+    /// Whether new work is refused: `soft` bytes or more are allocated, or
+    /// the hard limit refused an allocation that has not been made since
+    /// (`forgetUnmet`). One allocation can be larger than the room between
+    /// the soft and hard limits, as a table that doubles is, and the work
+    /// that waits for it is ahead of any new work.
     pub fn refusesNew(self: *const Allocator) bool {
-        return self.limiter.refusing();
+        return self.limiter.refusing() or self.unmet != 0;
+    }
+
+    /// Forget the allocation the hard limit last refused. The owner calls
+    /// this when no work waits for memory, so a request nobody will repeat
+    /// refuses no new work.
+    pub fn forgetUnmet(self: *Allocator) void {
+        self.unmet = 0;
     }
 
     /// The limits in force, or null for an allocator that only counts.
@@ -135,7 +150,12 @@ pub const Allocator = struct {
     }
 
     fn take(self: *Allocator, bytes: usize) bool {
-        return self.limiter.admit(if (self.freeing) .remove else .grow, bytes) == .yes;
+        if (self.limiter.admit(if (self.freeing) .remove else .grow, bytes) == .yes) {
+            if (self.unmet != 0 and bytes >= self.unmet) self.unmet = 0;
+            return true;
+        }
+        if (!self.freeing) self.unmet = bytes;
+        return false;
     }
 
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: usize) ?[*]u8 {

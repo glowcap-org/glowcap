@@ -44,9 +44,38 @@ const codec = @import("codec");
 /// typed error (and should flush `takeOutbound` to send the abort frame).
 pub fn dispatchOwnedFrame(self: *Peer, frame_in: foundation.Frame) !void {
     return dispatchOwnedFrameInner(self, frame_in) catch |err| {
-        failClosed(self, err);
-        return err;
+        // The frame is gone, so memory refused before it applied ends the
+        // session as memory refused after does.
+        const cause = switch (err) {
+            error.UnappliedOutOfMemory => error.OutOfMemory,
+            else => |other| other,
+        };
+        failClosed(self, cause);
+        return cause;
     };
+}
+
+/// Dispatch the copy of a frame whose caller still holds its bytes
+/// (`Peer.recvBorrowed`). Memory refused before the frame applied
+/// (`unapplied`) returns `OutOfMemory` with the session open and nothing
+/// recorded, so the caller offers the same bytes again. Every other failure
+/// is `dispatchOwnedFrame`'s.
+pub fn dispatchCopiedFrame(self: *Peer, frame_in: foundation.Frame) !void {
+    return dispatchOwnedFrameInner(self, frame_in) catch |err| switch (err) {
+        error.UnappliedOutOfMemory => error.OutOfMemory,
+        else => |cause| {
+            failClosed(self, cause);
+            return cause;
+        },
+    };
+}
+
+/// Name memory refused while a frame was only classified and its rows
+/// reserved. Nothing the session records has changed and the caller's
+/// unwinding released what was reserved, so the frame applies whole when it
+/// is offered again. Any other failure passes through.
+pub inline fn unapplied(err: anytype) (@TypeOf(err) || error{UnappliedOutOfMemory}) {
+    return if (err == error.OutOfMemory) error.UnappliedOutOfMemory else err;
 }
 
 /// What applying an inbound frame does to the room its receiver holds.

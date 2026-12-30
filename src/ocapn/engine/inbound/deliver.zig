@@ -256,6 +256,9 @@ const Preparation = union(enum) {
 /// Apply an inbound deliver, consuming `frame_in` and its `parse` on every
 /// outcome: they move into the surfaced event, or are released once an
 /// unsurfaced route commits or any step refuses.
+///
+/// Classifying the deliver and reserving its rows change no authority, so
+/// memory refused there is `inbound.unapplied`.
 pub fn apply(
     self: *Peer,
     frame_in: foundation.Frame,
@@ -275,7 +278,7 @@ pub fn apply(
     defer introduced.deinit();
 
     var route: Route = undefined;
-    try route.init(self, body, &introduced);
+    route.init(self, body, &introduced) catch |err| return inbound.unapplied(err);
     errdefer route.abandon(self);
 
     // Callback routes validate through specialized semantic views after
@@ -283,10 +286,10 @@ pub fn apply(
     // routes already reserved the full answer/import apply before retaining
     // their destination; do not replay that O(reference-count) capacity pass.
     if (route.classified.needsIntroducedImportPreparation())
-        try self.session_state.prepareIntroducedImports(&introduced);
+        self.session_state.prepareIntroducedImports(&introduced) catch |err| return inbound.unapplied(err);
 
     var prepared: Preparation = undefined;
-    try prepared.init(self, &route, &introduced);
+    prepared.init(self, &route, &introduced) catch |err| return inbound.unapplied(err);
     errdefer prepared.abandon(self);
 
     if (try commitUnsurfaced(self, &route, &prepared, body, &introduced)) {

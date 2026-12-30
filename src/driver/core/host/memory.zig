@@ -215,7 +215,11 @@ pub fn progressMemory(host: *Host, now_ms: i64) i64 {
 /// How long until a wait for memory runs out: `-1` when none is measured,
 /// and zero when the drain that ends a session is due.
 fn endWaitMs(host: *Host, now_ms: i64) i64 {
-    if (!host.memory_state.waits) return -1;
+    if (!host.memory_state.waits) {
+        // No session waits for an allocation the limit refused.
+        if (host.memory) |memory| memory.forgetUnmet();
+        return -1;
+    }
     if (host.memory_state.end != .no) return 0;
     if (patienceDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
     const still = refusing(host) != null;
@@ -326,6 +330,9 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
         defer freeing.end();
         host_pump.condemnDeferred(host, session, .resource_exhausted, "session ended to give memory back", error.OutOfMemory);
     }
+    // The session that asked for rows may be the one ended. Any other asks
+    // again at its next offer.
+    memory.forgetUnmet();
     if (session.lifecyclePhase() == .cancel_pending) host_pump.finishCancellation(host, session);
 }
 

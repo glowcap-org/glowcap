@@ -38,10 +38,29 @@ test "new work is refused from the soft limit and started work grows to the hard
     try expectError(error.OutOfMemory, allocator.alloc(u8, 1));
     allocator.free(grown);
     try std.testing.expect(limit.refusesNew());
-    // One byte under the soft limit is enough to start new work again.
+    // The byte the hard limit refused still waits, so one byte under the
+    // soft limit starts no new work until that byte is allocated.
     allocator.free(one);
+    try std.testing.expect(limit.refusesNew());
+    const waited = try allocator.alloc(u8, 1);
+    allocator.free(waited);
     try std.testing.expect(!limit.refusesNew());
     allocator.free(most);
+}
+
+test "an allocation the hard limit refused holds new work until one that large fits or its owner forgets it" {
+    var limit = try Allocator.init(std.testing.allocator, limits);
+    const allocator = limit.allocator();
+    // Nothing is held, and 81 bytes can never fit under a hard limit of 80.
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 81));
+    try expectEqual(0, limit.allocated());
+    try std.testing.expect(limit.refusesNew());
+    // A smaller allocation is not the one that waits.
+    const small = try allocator.alloc(u8, 8);
+    try std.testing.expect(limit.refusesNew());
+    allocator.free(small);
+    limit.forgetUnmet();
+    try std.testing.expect(!limit.refusesNew());
 }
 
 test "work that gives memory back allocates above the hard limit and other work does not" {
@@ -161,6 +180,7 @@ test "the count equals what is allocated through a random run" {
             },
         }
         try expectEqual(expected, limit.allocated());
+        limit.forgetUnmet();
         try expectEqual(expected >= 2048, limit.refusesNew());
         try std.testing.expect(expected <= hard);
     }
