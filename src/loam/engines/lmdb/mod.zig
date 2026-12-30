@@ -57,6 +57,9 @@ pub const Lmdb = struct {
         errdefer c.mdb_env_close(env);
         var readers: c_uint = 0;
         try check(c.mdb_env_get_maxreaders(env, &readers));
+        // The claim below is a write, and the disk holds it as it holds any other.
+        var disk: custody.DiskBound = .{};
+        _ = try holdToDisk(env, &lock, &disk, options.map_bytes);
         var txn: ?*c.Txn = null;
         try check(c.mdb_txn_begin(env, null, 0, &txn));
         defer if (txn) |active| c.mdb_txn_abort(active);
@@ -78,7 +81,7 @@ pub const Lmdb = struct {
         if (c.mdb_txn_commit(active) != 0) return error.OpenOutcomeUnknown;
         var stat: c.Stat = undefined;
         try check(c.mdb_env_stat(env, &stat));
-        return .{ .env = env, .directory = absolute, .capacity_limit_bytes = options.map_bytes, .size = core.size.Account.init(sizeLimits(options.map_bytes, stat.page_size)) catch return error.InvalidLimits, .dbi = dbi, .lock = lock, .reader_capacity = readers, .metadata = claimed };
+        return .{ .env = env, .directory = absolute, .capacity_limit_bytes = options.map_bytes, .disk = disk, .size = core.size.Account.init(sizeLimits(options.map_bytes, stat.page_size)) catch return error.InvalidLimits, .dbi = dbi, .lock = lock, .reader_capacity = readers, .metadata = claimed };
     }
 
     /// Stops new work and refuses to free the environment while a worker or
@@ -233,10 +236,14 @@ pub const Lmdb = struct {
     }
 
     fn statistics(self: *Lmdb) !Statistics {
+        return statisticsOf(self.env);
+    }
+
+    fn statisticsOf(env: *c.Env) !Statistics {
         var stat: c.Stat = undefined;
         var info: c.Info = undefined;
-        try check(c.mdb_env_stat(self.env, &stat));
-        try check(c.mdb_env_info(self.env, &info));
+        try check(c.mdb_env_stat(env, &stat));
+        try check(c.mdb_env_info(env, &info));
         return .{
             .map_bytes = info.map_size,
             .high_water_bytes = try std.math.mul(usize, try std.math.add(usize, info.last_page, 1), stat.page_size),
@@ -332,13 +339,20 @@ pub const Lmdb = struct {
     /// One `fstatvfs` and one `fstatat` a write, beside statistics LMDB
     /// answers from memory.
     fn followDisk(self: *Lmdb) !void {
-        const stat = try self.statistics();
-        const on_disk = self.lock.fileBytes(file_name);
-        const file_bytes = @max(stat.high_water_bytes, on_disk - on_disk % stat.page_bytes);
-        const capacity = self.disk.capacity(self.capacity_limit_bytes, file_bytes, self.lock.room(), stat.page_bytes) orelse return;
-        c.loam_lmdb_hold_pages(self.env, capacity / stat.page_bytes);
+        const held = try holdToDisk(self.env, &self.lock, &self.disk, self.capacity_limit_bytes) orelse return;
         // The file holds its two header pages at least, so the limits are in order.
-        self.size.follow(sizeLimits(capacity, stat.page_bytes), if (self.disk.bound) capacity else null) catch unreachable;
+        self.size.follow(sizeLimits(held.capacity, held.page_bytes), if (self.disk.bound) held.capacity else null) catch unreachable;
+    }
+
+    /// Hold LMDB to the pages `followDisk` describes and return their bytes,
+    /// or null when the disk leaves the store's limits as they are.
+    fn holdToDisk(env: *c.Env, lock: *const custody.owner_lock.Held, disk: *custody.DiskBound, given: usize) !?struct { capacity: usize, page_bytes: usize } {
+        const stat = try statisticsOf(env);
+        const on_disk = lock.fileBytes(file_name);
+        const file_bytes = @max(stat.high_water_bytes, on_disk - on_disk % stat.page_bytes);
+        const capacity = disk.capacity(given, file_bytes, lock.room(), stat.page_bytes) orelse return null;
+        c.loam_lmdb_hold_pages(env, capacity / stat.page_bytes);
+        return .{ .capacity = capacity, .page_bytes = stat.page_bytes };
     }
 
     pub const ReadTransaction = struct {

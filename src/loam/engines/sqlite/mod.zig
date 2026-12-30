@@ -91,6 +91,9 @@ pub const Sqlite = struct {
         var result: Sqlite = .{ .directory = absolute, .capacity_limit_bytes = options.capacity_bytes, .size = core.size.Account.init(sizeLimits(options.capacity_bytes)) catch return error.InvalidLimits, .reader_limit = options.max_readers, .writer = undefined, .readers = undefined, .reader_count = 0, .idle_readers = .init(0), .connections_open = false, .lock = lock, .metadata = undefined };
         try result.openConnections(creating);
         errdefer result.closeConnections() catch {}; // best-effort: opening failure is the report
+        // The claim below is a write, and the disk holds it as it holds any other.
+        try result.followDisk();
+        if (writeCost(core.metadata_key.len + core.Metadata.encoded_size) > result.write_room) return error.StorageCapacity;
         try result.writer.beginTransaction();
         errdefer _ = result.writer.rollBack(); // best-effort: the connections close above, which ends any transaction
         const stored = try result.writer.get(core.metadata_key);
@@ -330,6 +333,11 @@ pub const Sqlite = struct {
         const on_disk = self.lock.fileBytes(file_name);
         const file_bytes = @max(on_disk - on_disk % page_bytes, page_bytes);
         const capacity = self.disk.capacity(self.capacity_limit_bytes, file_bytes, free -| log_bytes, page_bytes) orelse return;
+        // SQLite refuses the statement that would grow the file past these
+        // pages, so a write that shrinks the store on balance cannot leave
+        // the log a page the disk has no place for. One pragma a write while
+        // the disk holds the store, and none otherwise.
+        try setCapacity(self.writer.db, capacity);
         // The size is a page at least, so its limits are in order.
         self.size.follow(sizeLimits(capacity), if (self.disk.bound) capacity else null) catch unreachable;
     }
@@ -398,10 +406,9 @@ pub const Sqlite = struct {
             try self.abortOnError(self.owner.writer.put(key, value));
         }
 
-        /// Count a change of `bytes` against the transaction's room: its
-        /// bytes and the two pages of the tree it rewrites at least.
+        /// Count a change of `bytes` against the transaction's room.
         fn spend(self: *WriteTransaction, bytes: usize) error{StorageCapacity}!void {
-            const cost = bytes +| 2 * page_bytes;
+            const cost = writeCost(bytes);
             if (cost > self.room) return error.StorageCapacity;
             self.room -= cost;
         }
@@ -546,6 +553,12 @@ const reserve_pages = 8;
 /// The size limits for a file of `capacity_bytes`.
 fn sizeLimits(capacity_bytes: usize) core.size.Limits {
     return .underReserving(capacity_bytes, reserve_pages * page_bytes);
+}
+
+/// What a change of `bytes` writes at least: its bytes and the two pages of
+/// the tree it rewrites.
+fn writeCost(bytes: usize) usize {
+    return bytes +| 2 * page_bytes;
 }
 
 /// Hold the file to `capacity_bytes`, rounded down to whole pages. SQLite

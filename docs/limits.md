@@ -201,14 +201,14 @@ again once the deletes had made room
 
 A store held to its disk has no room past the disk, so a delete or a
 collection step the disk cannot take is refused the same way. A store that
-holds more than seven eighths of its disk has no room for a collection step
-until deletes bring it under.
+fills nearly all of its disk has no room for a collection step until deletes
+bring it under.
 
 SQLite writes its log before its file, and the disk pays for a write in
 both until the log is copied over. So a SQLite store refuses a write larger
-than half the room its disk has left, and on a disk with less than 4 MiB
-free it first copies its log to the file so the log's own bytes serve the
-write. The room is read before the write, so a commit can still meet a full
+than half the room its disk has left, and when that leaves a write less than 4 MiB it first copies its log to the
+file so the log's own bytes serve the write. It refuses a write that would
+grow its file past the disk as well. The room is read before the write, so a commit can still meet a full
 disk when something else fills it in between. That
 write's [outcome is unknown](loam/store.md#when-a-writes-outcome-is-unknown)
 and the store recovers as it does from any other.

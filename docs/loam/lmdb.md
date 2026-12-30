@@ -105,7 +105,7 @@ keeps room to delete and collect, as
 [When a store fills](store.md#when-a-store-fills) describes. A reader that
 holds an old snapshot keeps LMDB from reusing the pages freed since, so a
 long read can make a full store refuse deletes until it ends. A refusal
-covers the whole transaction and leaves the store unchanged. A full disk is different: it leaves the outcome unknown, as
+covers the whole transaction and leaves the store unchanged. A disk that something else fills while a commit is written is different: it leaves the outcome unknown, as
 [Commits](#commits) describes.
 
 ## Changing the limit
