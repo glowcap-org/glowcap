@@ -99,12 +99,12 @@ allocated from a heap of its own.
 
 | Share | Memory patience | Quiet calls answered | Slowest quiet call | Sessions ended | Sessions refused | Most the container held |
 | --- | --- | --- | --- | --- | --- | --- |
-| 25% | 2 s | 125 | 1 ms | 14 | 437 | 22 MB |
-| 50% | 250 ms | 148 | 1 ms | 110 | 25 | 38 MB |
-| 50% | 2 s | 134 | 3.8 s | 17 | 285 | 38 MB |
-| 50% | 8 s | 87 | 15.5 s | 3 | 90 | 38 MB |
-| 60% | 2 s | 127 | 3.8 s | 15 | 128 | 45 MB |
-| 75% | 2 s | 148 | 3 ms | 16 | 173 | 55 MB |
+| 25% | 2 s | 125 | 1 ms | 16 | 360 | 22 MB |
+| 50% | 250 ms | 148 | under 1 ms | 106 | 52 | 38 MB |
+| 50% | 2 s | 148 | 1 ms | 15 | 216 | 37 MB |
+| 50% | 8 s | 54 | 15.8 s | 3 | 124 | 37 MB |
+| 60% | 2 s | 134 | 3.8 s | 15 | 241 | 44 MB |
+| 75% | 2 s | 148 | 1 ms | 16 | 511 | 60 MB |
 
 Half of the quiet partner's calls were answered in under a millisecond in
 every run. A call that arrives while the Host is at its soft limit is held
@@ -116,9 +116,9 @@ while the Host is there is refused and tries again.
 The heap held less than the Host's limit throughout, and no session of the
 quiet partner was lost. Every flooding session the Host ended read the
 abort that says why. A short patience ends more flooding sessions, and a
-long one lets them wait. The container held four to five megabytes more
-than the limit, which is the rest of the process, so leave that much room
-beside the Host.
+long one lets them wait. The container held four to ten megabytes more
+than the limit. That memory is outside the Host's count, so leave that much
+room beside the Host.
 
 ## The allocator under a limit
 
