@@ -369,7 +369,8 @@ export async function openDirectoryCard(tab: Page): Promise<void> {
 	// title cannot prove that this press opened the selected directory's card.
 	await tab.waitForSelector("#dircardTitle", { state: "detached", timeout: 10_000 });
 	await tab.click("#roomAbout");
-	await tab.waitForSelector('dialog[aria-labelledby="dircardTitle"]:modal:not([inert]) #dircardTitle', {
+	// The card's facts load the first time it opens.
+	await tab.waitForSelector('dialog[aria-labelledby="dircardTitle"]:modal:not([inert]) .dirfacts', {
 		timeout: 10_000,
 	})
 		.catch(() => fail("the directory conversation's title did not open its card"));
