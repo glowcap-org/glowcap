@@ -6,6 +6,7 @@ const model = @import("model");
 const net = @import("net");
 const driver_core = @import("driver_core");
 
+const carrier = @import("carrier.zig");
 const descriptor_wait = @import("descriptor_wait.zig");
 const pump = @import("pump.zig");
 const resident_pump = @import("resident_pump.zig");
@@ -75,8 +76,8 @@ fn bindResidentWire(
 fn startWire(self: *HostRuntime, session: *driver_core.HostSession, own: ?*driver_core.HostSession) !void {
     const wire = self.wires.get(session.peer_handle).?;
     Internal.writeOutbound(self, wire) catch |err| {
-        Internal.closeWire(self, wire, err);
-        return;
+        carrier.closeWireForFailedWrite(self, wire, err);
+        if (wire.closed) return;
     };
     // The read lists the wire if it leaves input the sweep can move
     // (`readAndFeed`).

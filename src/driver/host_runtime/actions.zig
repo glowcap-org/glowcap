@@ -233,6 +233,11 @@ pub fn attemptWith(
     // With no input refused it also forgets a refusal nobody will repeat, so
     // one refused call does not keep new sessions out.
     if (gated and self.core.memory != null) _ = self.core.progressMemory(self.nowMs());
+    // A refusal inside this drain starts its wait here, so the step that
+    // follows has the time to come back for it.
+    defer if (gated and self.core.memory != null) {
+        _ = self.core.progressMemory(self.nowMs());
+    };
     // Resident debt has its own deadline and runs before the core gate, so a
     // not-due or failed core drain cannot starve it. A callback skips it
     // without renewing, and the next top-level attempt runs it.

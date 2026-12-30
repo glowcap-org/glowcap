@@ -112,7 +112,7 @@ const Behind = struct {
 fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, started: bool, frees: ?usize, behind: Behind) error{OutOfMemory}!Sorted {
     const memory = host_memory.refusing(session.host) orelse return .serve;
     const limits = memory.limitsNow() orelse return .serve;
-    if (memory.inUse() -| behind.kept < limits.soft and memory.places(session.served.port.peer.limits().max_frame_bytes)) return .serve;
+    if (roomForNew(session, memory, limits, behind.kept)) return .serve;
     const peer = session.served.port.peer;
     const cap = peer.limits().max_frame_bytes;
     const begun = switch (peer.classifyInbound(frame)) {
@@ -149,8 +149,18 @@ fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorte
 /// soon as it fits under the hard limit.
 /// A closed session's frames are refused by the ordinary path.
 pub fn frontStaysHeld(session: *const HostSession) bool {
-    return session.room.front_held and host_memory.refusing(session.host) != null and
-        !session.served.port.peer.sessionIsClosed() and !host_memory.underFloor(session);
+    if (!session.room.front_held or session.served.port.peer.sessionIsClosed() or host_memory.underFloor(session)) return false;
+    const memory = host_memory.refusing(session.host) orelse return false;
+    const limits = memory.limitsNow() orelse return false;
+    return !roomForNew(session, memory, limits, 0);
+}
+
+/// Whether a Host that refuses new work still serves a frame of it: use is
+/// under the soft limit and a frame has a place, so only an allocation
+/// refused earlier keeps the Host refusing. `kept` bytes are room an
+/// earlier frame of the same call kept, which is no use of the Host's yet.
+fn roomForNew(session: *const HostSession, memory: *const foundation.pressure.Allocator, limits: foundation.pressure.Allocator.Limits, kept: usize) bool {
+    return memory.inUse() -| kept < limits.soft and memory.places(session.served.port.peer.limits().max_frame_bytes);
 }
 
 /// Forget the verdict on a held frame of an unsealed stream when the tail
@@ -335,7 +345,8 @@ fn needsRoomBehind(session: *const HostSession, behind: usize) bool {
     const memory = session.host.memory orelse return false;
     const limits = memory.limitsNow() orelse return false;
     const band = host_memory.memoryBandFor(session.served.port.peer.limits().max_frame_bytes);
-    return memory.allocated() +| band +| behind > limits.hard;
+    // The hard limit holds the pools a heap has in use, not the bytes in them.
+    return memory.inUse() +| band +| behind > limits.hard;
 }
 
 /// Keep room in the tail for `behind` more bytes. Kept after the frame is

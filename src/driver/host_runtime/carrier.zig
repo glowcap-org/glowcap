@@ -259,9 +259,7 @@ pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) vo
 /// write (`closeWire`). Any other failed write closes the wire now.
 pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed or wire.link.write_failed) return;
-    // A stream that ended with nothing held has no more to read.
-    const read_out = wire.link.resident_closed and !wire.link.read_deferred and wire.link.parked.items.len == 0;
-    if (err != error.ConnectionLost or read_out) return closeWire(self, wire, err);
+    if (err != error.ConnectionLost) return closeWire(self, wire, err);
     wire.link.write_failed = true;
     armEndOfStreamDeadline(self, wire);
 }

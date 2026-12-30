@@ -45,8 +45,8 @@ share that leaves room for both.
 
 Near its limit a Host stops reading calls that start new work. The sender's
 bytes wait in the transport, so a busy partner slows down and nothing it sent
-is lost or reordered. Releases, answers and aborts are still read, because
-they give memory back.
+is lost or reordered. A release, an answer or an abort at the front of a
+session's stream is still read, because it gives memory back.
 
 | What happens | What the program sees | What to do |
 | --- | --- | --- |

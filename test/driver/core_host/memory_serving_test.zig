@@ -183,3 +183,39 @@ test "a memory limit keeps room for the largest frame an open session may send" 
     }
     try std.testing.expectEqual(0, limit.allocated());
 }
+
+test "a held frame is read once the Host has room, though an allocation nobody repeats was refused" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    {
+        var host = try Host.initLimited(&limit, @splat(0xa7), @splat(0x58), Host.Options.init(.unchecked, frame_cap));
+        defer host.deinit();
+        var peer = test_host.init(std.testing.allocator, @as([32]u8, @splat(0xa8)), Host.Options.init(.unchecked, frame_cap));
+        defer peer.deinit();
+        const accepted = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7361", &.{});
+        try peer.ensureAdvertisedLocator("tcp");
+        const dialed = try peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7361"));
+        defer peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+        var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+        const prefix = stream_framing.renderPrefix(&prefix_buffer, hello.bytes().len);
+
+        // The application's own block brings the Host to its soft limit,
+        // so the frame that would open a session is held.
+        const held = limit.allocated();
+        const limits = fixture.refusingFrom(held + 4096);
+        try host.setMemoryLimits(limits);
+        const own = try limit.allocator().alloc(u8, 4096);
+        try host.feedBytes(accepted, prefix);
+        try std.testing.expectError(error.OutOfMemory, host.feedBytes(accepted, hello.bytes()));
+        // One allocation past the hard limit is refused and never asked
+        // for again, and the block is freed.
+        try std.testing.expectError(error.OutOfMemory, limit.allocator().alloc(u8, limits.limit));
+        limit.allocator().free(own);
+        try std.testing.expect(limit.refusesNew());
+        try host.feedBytes(accepted, hello.bytes());
+        try std.testing.expect(accepted.sessionOpen());
+        try host.releaseSession(accepted);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
