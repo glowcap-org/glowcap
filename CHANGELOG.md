@@ -201,7 +201,8 @@ Releases before 0.1.10 are in the
 - A Rooms join that cannot go on says why and stops waiting.
 - In Rooms, a room you are out of offers **Join** when nothing failed, and **Retry** only after a join that did. A room Rooms is going back into by itself says it is joining. The sidebar, the message box and the room's card always say the same thing.
 - A direct message whose start Rooms could not confirm says so, and no longer looks open while its message box is closed.
-- In Rooms, the message box gets shorter while all you can do there is press **Join**, **Reconnect**, or link to IRC. Words you had already typed stay in view.
+- In Rooms, the message box gets shorter while there is nothing to write there, such as in a room you can only read or one you have yet to join. The reason stands inside it, beside **Join**, **Reconnect**, or the link to IRC. Words you had already typed stay in view.
+- In Rooms, being asked out of a room, or having its IRC bridge removed, says why and offers **Join**. Rooms no longer goes back in until you press it. Before, the room said **Joining…** and pressing **Join** did nothing.
 - A bridged IRC room can be joined from another Rooms server again, by its link or through peering. Restart both servers to get this.
 - **Unfinished changes** in Rooms has a checkbox on each change and one that selects them all, so you can settle several at once.
 - In Rooms, changing the words of a message keeps its files in your message history. Before, the saved copy could lose them.

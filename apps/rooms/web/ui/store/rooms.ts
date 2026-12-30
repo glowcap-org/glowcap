@@ -14,7 +14,7 @@ import type { DirView } from "../directory.ts";
 import { refusedName } from "../refused_name.ts";
 import { retireRoomLineIds } from "./items.ts";
 import type { RoomPolicy } from "../room_policy.ts";
-import { INVITATION_ENDED, NO_SUCH_ROOM, ROOM_RETIRED } from "../../../lib/failure_data.ts";
+import { INVITATION_ENDED, NO_SUCH_ROOM, NOT_ROOM_MEMBER, ROOM_RETIRED } from "../../../lib/failure_data.ts";
 
 /** Where the reader stands in a room. Every surface that says or offers
  * something about it reads this one answer. In the room:
@@ -28,7 +28,7 @@ import { INVITATION_ENDED, NO_SUCH_ROOM, ROOM_RETIRED } from "../../../lib/failu
  * - `away`: the room waits for its directory, which is not connected.
  *
  * Out of it, until the reader acts:
- * - `join`: nothing failed. They choose a name, or go in.
+ * - `join`: nothing failed, or the room put them out. They choose a name, or go in.
  * - `retry`: the last join failed, and the same one can be tried again.
  * - `access`: they need a new link or invitation. */
 export type RoomPlace = "posts" | "reads" | "unlinked" | RoomWay;
@@ -45,10 +45,12 @@ export function roomPlace(state: Pick<State, "dirs" | "members">, room: RoomConv
 			return state.members.get(room.key)?.get(dir?.nick ?? "")?.seat?.state === "rooms" ? "unlinked" : "posts";
 		case "unavailable": {
 			const { stopped } = room.membership;
+			// Someone the room put out can ask to go back in, as if they had left.
+			const out = stopped == null || stopped === NOT_ROOM_MEMBER;
 			const gone = stopped === NO_SUCH_ROOM || stopped === ROOM_RETIRED;
 			const linkless = room.held && room.linkToken == null;
-			if (stopped === INVITATION_ENDED || (linkless && (stopped == null || gone))) return "access";
-			return stopped == null || refusedName(stopped) != null ? "join" : "retry";
+			if (stopped === INVITATION_ENDED || (linkless && (out || gone))) return "access";
+			return out || refusedName(stopped) != null ? "join" : "retry";
 		}
 	}
 }

@@ -375,27 +375,10 @@ export async function run(
 	const refusing = await tab.evaluate(() => {
 		const line = document.getElementById("line") as HTMLTextAreaElement | null;
 		const availability = document.getElementById("composerAvailability");
-		const typing = document.getElementById("typing");
-		const availabilityStyle = availability == null ? null : getComputedStyle(availability);
-		const typingStyle = typing == null ? null : getComputedStyle(typing);
 		return line === null ? null : {
 			disabled: line.disabled,
 			said: line.placeholder,
 			detail: availability?.textContent?.trim() ?? "",
-			statusStyle: availabilityStyle == null || typingStyle == null ? null : {
-				availability: {
-					color: availabilityStyle.color,
-					fontSize: availabilityStyle.fontSize,
-					fontStyle: availabilityStyle.fontStyle,
-					fontWeight: availabilityStyle.fontWeight,
-				},
-				typing: {
-					color: typingStyle.color,
-					fontSize: typingStyle.fontSize,
-					fontStyle: typingStyle.fontStyle,
-					fontWeight: typingStyle.fontWeight,
-				},
-			},
 			// What the rail and the header actually hold, so a wrong answer names
 			// the state it was taken in rather than leaving it to be guessed at.
 			open: document.getElementById("roomName")?.textContent ?? "(none)",
@@ -411,8 +394,8 @@ export async function run(
 	} else if (refusing.said !== "") {
 		// A field that cannot be sent from does not invite a message, and does not
 		// carry the reason either: whatever the reader had already typed covers a
-		// placeholder, and the reason has to be readable then. It goes below the
-		// control, once.
+		// placeholder, and the reason has to be readable then. It goes on the row
+		// under the field, once.
 		fail(
 			`a disabled composer still put ${JSON.stringify(refusing.said)} in the field, with ` +
 				`${JSON.stringify(refusing.open)} open and the ` +
@@ -424,11 +407,6 @@ export async function run(
 				`${JSON.stringify(refusing.open)} open and the ` +
 				`rail holding ${JSON.stringify(refusing.rows)}`,
 		);
-	} else if (
-		refusing.statusStyle == null ||
-		JSON.stringify(refusing.statusStyle.availability) !== JSON.stringify(refusing.statusStyle.typing)
-	) {
-		fail(`composer availability did not keep the typing line's quiet treatment: ${JSON.stringify(refusing)}`);
 	}
 	const priorViewport = tab.viewportSize();
 	await tab.setViewportSize({ width: 390, height: 720 });
@@ -445,15 +423,15 @@ export async function run(
 	)
 		.catch(() => fail("the composer detail control did not match the failure text's actual clipping"));
 	const availabilityBounds = await tab.evaluate(() => {
-		const status = document.querySelector<HTMLElement>(".composer-status");
+		const status = document.querySelector<HTMLElement>("#composer");
 		const availability = document.getElementById("composerAvailability");
 		if (status == null || availability == null) return null;
 		const outer = status.getBoundingClientRect();
 		const inner = availability.getBoundingClientRect();
 		return { left: inner.left - outer.left, right: outer.right - inner.right };
 	});
-	if (availabilityBounds == null || availabilityBounds.left < 14 || availabilityBounds.right < 14) {
-		fail(`the phone composer's Show affordance escaped its status inset: ${JSON.stringify(availabilityBounds)}`);
+	if (availabilityBounds == null || availabilityBounds.left < 0 || availabilityBounds.right < 0) {
+		fail(`the phone composer's reason escaped its box: ${JSON.stringify(availabilityBounds)}`);
 	}
 	if (priorViewport != null) await tab.setViewportSize(priorViewport);
 

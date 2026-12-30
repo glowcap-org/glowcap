@@ -11,6 +11,7 @@ use rooms_application::{
 	content::session::{custody, workspace::InboxSelection},
 	direct,
 	directory::registration,
+	failure::{Failure, FailureCode},
 	room::{
 		attachment::Attachment,
 		carries::Carried,
@@ -175,12 +176,19 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 						notice
 					}
 					(inbox::Notice::Ended(reason), _) => {
+						// A reason with no code of its own is a removal, so the
+						// page and the worker read one code for what stands.
+						let ended = Failure::parse(reason).unwrap_or(Failure {
+							code: FailureCode::NotRoomMember,
+							detail: reason,
+						});
 						if let Some(owner) = owner.upgrade()
 							&& let Some((InboxSelection::Room { inbox, .. }, _)) = origin.installed()
 						{
-							owner.memberships.room_ended(*inbox);
+							let why = crate::Error::coded(ended.code, ended.detail.to_owned());
+							owner.memberships.room_ended(*inbox, why);
 						}
-						json!({"kind":"ended","reason":reason})
+						json!({"kind":"ended","reason":ended.code.line(ended.detail)})
 					}
 					(inbox::Notice::ThreadPublicationsChanged, _) => json!({"kind":"threadPublicationsChanged"}),
 					(inbox::Notice::AuthorPresenceChanged, _) => {

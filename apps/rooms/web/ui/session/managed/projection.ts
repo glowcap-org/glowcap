@@ -2,6 +2,7 @@
 // Neither projection constructs capabilities or holds a bearer string.
 import { invariant } from "../../../../lib/invariant.ts";
 import { RoomsError } from "../../../../lib/error_codes.ts";
+import { NOT_ROOM_MEMBER } from "../../../../lib/failure_data.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { ROOM_SENDER } from "../../../../lib/protocol_data.ts";
@@ -91,9 +92,9 @@ export class ManagedProjection {
 	 * the session goes back in by itself, unless that join stopped, which
 	 * `membershipStatus` says. Otherwise nothing is under way, and going back in
 	 * is the reader's to ask. */
-	#withoutSeat(conversation: RoomConv, row: RoomIntent | null, reason: string): void {
+	#withoutSeat(conversation: RoomConv, row: RoomIntent, reason: string): void {
 		const stopped = joinStop(conversation) != null;
-		const asked = row?.reconnect === "requested";
+		const asked = row.reconnect === "requested";
 		if (stopped && asked) return;
 		const issue = reason || (stopped ? "" : roomIssue(conversation));
 		store.setRoomMembership(
@@ -514,16 +515,19 @@ export class ManagedProjection {
 		if (conversation == null) return;
 		if (notice.kind === "ended") {
 			this.#lines.endPresenceMoment(conversation.key);
-			// A room an operator removed says why after its failure code. The page
-			// shows the sentence, as it shows a plain reason such as a removal.
-			const said = notice.reason ?? managedText.membershipEnded;
-			const reason = RoomsError.from(said)?.detail || said;
+			const ended = RoomsError.from(notice.reason ?? "");
+			const reason = ended?.detail || managedText.membershipEnded;
 			if (conversation.type === "dm") store.put(projection, { ...conversation, line: { state: "closed" } });
 			if (conversation.type === "room") {
 				const identity = this.#identities.get(conversation.persistId);
 				const row = conversationById(this.#session.current, conversation.persistId);
 				if (identity != null && row?.kind === "room") identity.endedSeat = row.seat;
-				this.#withoutSeat(conversation, row?.kind === "room" ? row : null, reason);
+				// The session waits to be asked before it goes back in.
+				store.setRoomMembership(projection, conversation.key, {
+					state: "unavailable",
+					issue: reason,
+					stopped: ended?.code ?? NOT_ROOM_MEMBER,
+				});
 				this.#rosters.forget(conversation.key);
 			}
 			this.#files.markLost(reason, conversation.dir);

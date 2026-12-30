@@ -1,21 +1,17 @@
 // The line under the field: what the field has to say about itself.
 //
-// One row for four things: why the field refuses, what the draft is doing to
-// the room's cap, what the keys do, and who else is typing. One row rather
-// than a row each, because the composer reserves this height once and never
-// moves when a line comes or goes.
+// One row for three things: what the draft is doing to the room's cap, what the
+// keys do, and who else is typing. One row rather than a row each, because the
+// composer reserves this height once and never moves when a line comes or goes.
+// Why the field refuses is said inside the box, where its tools stood
+// (`panes/Composer.tsx`).
 //
 // The row reads left to right, what is standing then what is passing. A
-// standing line is true until something changes it: the session is read only,
-// the conversation is closed, the draft is past the cap. A passing line is
-// true only now: somebody is at their keyboard, and in a moment they are not.
+// standing line is true until something changes it, such as a draft past the
+// cap. A passing line is true only now: somebody is at their keyboard, and in a
+// moment they are not.
 // They sit beside each other rather than taking turns, so neither has to lose
-// for the other to be read. That is also what makes the row truthful by
-// construction. Stacking them in one box and fading them in turn would make "one at a
-// time" a promise kept by a stylesheet rule per pair of lines, only as
-// complete as the pairs somebody thought to write: a read-only session with a
-// peer typing would print both sentences through each other, and so would a
-// draft past the cap. In a row there is nothing to referee.
+// for the other to be read.
 //
 // Its own component, and its own subscription to who is typing, so a peer's
 // keystroke repaints this row and not the whole composer around it.
@@ -24,16 +20,15 @@ import { Fragment, useContext } from "react";
 import { useTypingSaid } from "./bits.tsx";
 import { ComposerScope } from "./pops.tsx";
 import { keyLabel } from "./keys.ts";
-import { Said } from "../Said.tsx";
 import { useTextArrival } from "../text_arrival.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useOpenModal } from "../modal.ts";
 import { composerHint, composerHintFormatting } from "../../../lib/text/writing.ts";
 
 export function ComposerStatus(
-	{ unavailable, capSaid, convKey, nick, mobile, directory, commands }: {
-		/** Why the field refuses, or empty while it does not. */
-		unavailable: string;
+	{ enabled, capSaid, convKey, nick, mobile, directory, commands }: {
+		/** Whether the field takes words, which is when a reminder of its keys helps. */
+		enabled: boolean;
 		/** What the draft is doing to the room's cap, or null while nothing. */
 		capSaid: { over: boolean; said: string } | null;
 		/** The conversation whose typers to name, or null with none open or
@@ -65,27 +60,10 @@ export function ComposerStatus(
 	// a stylesheet rule, because the caret rule that shows the hint sets
 	// `display` and outranks a plain `display: none` by specificity, which is
 	// how the reminder came back on phones for one commit.
-	const standing: "availability" | "cap" | "hint" | null = unavailable !== ""
-		? "availability"
-		: capSaid !== null
-		? "cap"
-		: mobile
-		? null
-		: "hint";
+	const standing = capSaid !== null ? "cap" : enabled && !mobile ? "hint" : null;
 	const hint = composerHint(directory, commands);
 	return (
 		<div className="composer-status">
-			{
-				/* Mounted even with nothing to say, which is this component's one
-			    exception and why `Said` explains itself about it. */
-			}
-			<Said
-				id={"composerAvailability" + scope}
-				className={standing === "availability" ? "composer-availability show" : "composer-availability"}
-				kind="warning"
-			>
-				{unavailable}
-			</Said>
 			{standing === "cap" && capSaid !== null
 				? (
 					<div
@@ -133,9 +111,8 @@ export function ComposerStatus(
 				: null}
 			{
 				/* Last, because what is passing follows what is standing: the reader
-			    keeps the reason the field is dead and still learns that somebody
-			    is answering. Mounted while empty for the same reason the line
-			    above it is. */
+			    keeps the cap's warning and still learns that somebody is
+			    answering. Mounted while empty, so it can fade as it comes. */
 			}
 			<div ref={typing} id={"typing" + scope} className={said ? "typing show" : "typing"} aria-hidden="true">
 				{said}

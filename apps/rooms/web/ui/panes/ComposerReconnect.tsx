@@ -64,13 +64,14 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * gone to another conversation by then, or put a list over this one, hears it
  * as a notice naming the room.
  * `wait` counts down a wait that holds the join, which bars the press.
- * `waits` says the conversation is at a stop until its reader presses, or runs
- * the join they pressed here. One that Rooms is taking back by itself is not. */
+ * `closed` says there is nothing to write here: the reader may only read, or
+ * the conversation is at a stop until they press, or runs the join they pressed
+ * here. One that Rooms is taking back by itself is not closed. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	canInteract: boolean,
 	field: RefObject<HTMLElement | null>,
-): { press: ReactNode; why: string; wait: ReactNode; waits: boolean } {
+): { press: ReactNode; why: string; wait: ReactNode; closed: boolean } {
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const [recovering, setRecovering] = useState<ReadonlySet<string>>(() => new Set());
@@ -114,13 +115,15 @@ export function useComposerReconnect(
 				{composerLink(roomBridgeName(room.bridge))}
 			</JoinPress>
 		);
-		return { press, why: "", wait: null, waits: true };
+		return { press, why: "", wait: null, closed: true };
 	}
+	// A moderator can let this reader post, and nothing here asks for it.
+	if (place === "reads") return { press: null, why: "", wait: null, closed: true };
 	if (
 		room == null || way == null || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
 	) {
-		return { press: null, why: "", wait: null, waits: false };
+		return { press: null, why: "", wait: null, closed: false };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
 	const directoryAway = way === "away";
@@ -164,7 +167,7 @@ export function useComposerReconnect(
 		press,
 		why: refusal?.room === room.key ? refusal.why : "",
 		wait: restore ? null : wait.said,
-		waits: !directoryAway && (pressedHere || !joiningNow),
+		closed: !directoryAway && (pressedHere || !joiningNow),
 	};
 }
 

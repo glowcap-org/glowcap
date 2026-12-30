@@ -357,6 +357,8 @@ for (const [caughtUp, seat] of [[true, "new-seat"], [false, "new-seat"], [true, 
 Deno.test("an ended room membership empties its roster and says why", () => {
 	const row = room();
 	assert(row.kind === "room", "room fixture");
+	// The saved row still asks to be in the room, and nobody goes back in by it.
+	row.reconnect = "requested";
 	row.seat = "accepted-seat";
 	row.inbox = "accepted-inbox";
 	const f = fixture(row);
@@ -371,6 +373,7 @@ Deno.test("an ended room membership empties its roster and says why", () => {
 				notice: { kind: "ended", reason: "room-retired: An operator removed this room." },
 			},
 		}, false);
+		f.apply();
 		const ended = f.selected();
 		assert(ended.type === "room", "room remains selected");
 		assertEquals(ended.membership.state, "unavailable");

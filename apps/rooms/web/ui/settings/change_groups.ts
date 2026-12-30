@@ -13,5 +13,7 @@ export const INTRODUCTION_GROUP = "introduction";
 export const NAME_ASK_GROUP = "name-ask";
 /** A session link pasted into the card that attaches this browser to it. */
 export const SESSION_ATTACH_GROUP = "settings-session-attach";
+/** Where the reader stands on one directory, on its card. */
+export const DIRECTORY_STANDING = "directory-standing";
 /** What the join card holds. */
 export const JOIN_FORM = "join-card";

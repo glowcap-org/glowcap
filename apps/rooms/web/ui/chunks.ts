@@ -134,6 +134,9 @@ export function loadConvBody(): Promise<typeof import("./cards/ConvBody.tsx")> {
 	return import("./cards/ConvBody.tsx");
 }
 
+/** The directory card's body, which loads inside its open dialog. */
+export const loadDirectoryBody = kept(() => import("./cards/DirectoryBody.tsx"));
+
 /** What reads the operator's lists, which waits for a session that holds an
  * operator link to read one. A download that did not arrive is refused in
  * the page's words, and the next read asks for it again. */

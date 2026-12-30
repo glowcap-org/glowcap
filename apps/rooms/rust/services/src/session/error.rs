@@ -32,7 +32,7 @@ pub enum Error {
 	/// A failure that names its own catalog code, which owns its retry class.
 	Coded {
 		code: rooms_application::failure::FailureCode,
-		detail: &'static str,
+		detail: Cow<'static, str>,
 	},
 	Refused(Cow<'static, str>),
 	/// Caller-supplied arguments, or a retained document, failed validation.

@@ -83,6 +83,8 @@ export function presenceTitle(state: string, reason?: string): string {
 
 /** The part of the conversation card that loads after its head. */
 export const convBodyPart = "conversation details";
+/** The same part of a directory's card. */
+export const directoryCardPart = "directory details";
 
 export const factLineNotOpen = "Not open yet";
 export const factLineClosed = "Closed";

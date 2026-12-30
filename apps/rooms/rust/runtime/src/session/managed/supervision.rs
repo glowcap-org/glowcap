@@ -404,9 +404,22 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 				};
 				let mut cancellation = worker.stopping.clone();
 				let retirement = worker.retirement.clone();
+				let member = worker.retirement.clone();
 				let outcome = tokio::select! {
 					biased;
 					_ = cancellation.changed() => Ok(()),
+					() = async {
+						match &member {
+							Some(owner) => owner.room_ended.notified().await,
+							None => std::future::pending().await,
+						}
+					} => {
+						// Being put out is no failure to recover from, so not even a
+						// new connection goes back in. The person's retry gives up
+						// the dead seat, and the registry starts a fresh join.
+						worker.live = false;
+						worker.retry_wait().await.map(|retried| worker.connection_expiry_pending = retried)
+					},
 					ended = async {
 						match retirement {
 							Some(owner) => owner.ended().await.map_err(Error::from),

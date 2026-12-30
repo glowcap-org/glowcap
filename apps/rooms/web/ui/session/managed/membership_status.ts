@@ -1,7 +1,7 @@
 // Supervisor reports are snapshots. Only a new failure is a journal event.
 import * as store from "../../store.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { joinStop } from "../../conversation.ts";
+import { joinStop, roomIssue } from "../../conversation.ts";
 import { dirId } from "../../directory.ts";
 import { managedSessionText as text } from "../../../../lib/text/managed_session.ts";
 import {
@@ -104,7 +104,9 @@ export function membershipStatus(
 						: room.dir === refusedBy && (room.membership.state === "joining" || joinStop(room) != null);
 					if (!over) continue;
 					nextStopped.add(room.key);
-					const said = code == null ? refusalText(error) : failureSaid(code);
+					// The room's own reason for ending a membership says more than its code.
+					const heard = code != null && joinStop(room) === code ? roomIssue(room) : "";
+					const said = heard || (code == null ? refusalText(error) : failureSaid(code));
 					store.setRoomMembership(projection, room.key, {
 						state: "unavailable",
 						issue: said,
