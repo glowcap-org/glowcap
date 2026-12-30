@@ -55,7 +55,7 @@ test "a block larger than a pool takes a pool of its own and returns it when fre
     const keep = try allocator.alloc(u8, 64);
     defer allocator.free(keep);
     const large = try allocator.alloc(u8, 5 * pool_unit);
-    try expect(heap.held >= 6 * pool_unit and heap.held < 6 * pool_unit + 8192);
+    try expect(heap.held >= 6 * pool_unit and heap.held < 6 * pool_unit + 2 * std.heap.pageSize());
     allocator.free(large);
     try expectEqual(pool_unit, heap.held);
 }
@@ -614,6 +614,11 @@ test "an allocation that finds no free block joins at most `join_most` kept bloc
 test "a large block that grows past the recent peak moves while the empty pools beside it go back" {
     // The page allocator moves a mapping that cannot grow where it is, and
     // unmaps where it was.
+    // A system that moves no mapping has nothing to show here.
+    const probe = try std.heap.page_allocator.alloc(u8, 1 << 20);
+    const moved = std.heap.page_allocator.remap(probe, 8 << 20);
+    std.heap.page_allocator.free(moved orelse probe);
+    if (moved == null) return error.SkipZigTest;
     const heap = try Heap.create(std.heap.page_allocator, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
