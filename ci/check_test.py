@@ -100,7 +100,7 @@ class EventsTest(unittest.TestCase):
             events, ["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft", "edited", "closed"]
         )
         found = jobs(CHECK)
-        self.assertEqual(found["macos-runtime"]["needs"], "plan")
+        self.assertCountEqual(found["macos-runtime"]["needs"], ["plan", "sources"])
         for scope, macos, check in (
             ("full", True, "gates"),
             ("development", True, "dev-gates"),

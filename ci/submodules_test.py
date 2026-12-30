@@ -59,6 +59,17 @@ class SubmodulesTest(unittest.TestCase):
         self.assertEqual(slept, [], "a warm cache needs no second attempt")
         self.assertEqual(SUBMODULES.unsettled(second), [])
 
+    def test_a_packed_checkout_serves_another_job_with_its_host_gone(self):
+        first = self.clone("first")
+        SUBMODULES.checkout(first, waits=())
+        archive = self.scratch / "submodules.tar"
+        SUBMODULES.pack(archive, first)
+        second = self.clone("second")
+        shutil.rmtree(self.upstream)
+        SUBMODULES.unpack(archive, second)
+        SUBMODULES.checkout(second, waits=())
+        self.assertEqual((second / "dep/pinned.txt").read_text(), "one\n")
+
     def test_an_unreachable_host_is_retried_then_reported(self):
         root = self.clone("cold")
         shutil.rmtree(self.upstream)
@@ -92,8 +103,9 @@ class SubmodulesTest(unittest.TestCase):
         git(root, "add", ".gitmodules")
         self.assertNotEqual(SUBMODULES.key(root), before, "a moved source names a new cache")
 
-    def test_every_job_takes_submodules_from_the_cache(self):
-        takers = 0
+    def test_every_job_takes_submodules_from_the_cache_or_the_run(self):
+        handed = 'python3 ci/submodules.py checkout --from "$RUNNER_TEMP/submodules.tar"'
+        takers = receivers = 0
         for path in sorted(WORKFLOWS.glob("*.yml")):
             for name, job in workflow(path.relative_to(ROOT))["jobs"].items():
                 steps = job.get("steps", ())
@@ -103,6 +115,11 @@ class SubmodulesTest(unittest.TestCase):
                             "submodules", step.get("with", {}), "actions/checkout clones each one on every job"
                         )
                     runs = [step.get("run") for step in steps]
+                    if handed in runs:
+                        receivers += 1
+                        for transfer in steps[runs.index(handed) - 2 : runs.index(handed)]:
+                            self.assertEqual(transfer["with"]["name"], "submodules")
+                        continue
                     if "python3 ci/submodules.py checkout" not in runs:
                         continue
                     takers += 1
@@ -113,6 +130,7 @@ class SubmodulesTest(unittest.TestCase):
                     )
                     self.assertEqual(steps[at - 2]["id"], "submodules")
         self.assertGreater(takers, 0)
+        self.assertGreater(receivers, 0)
 
 
 if __name__ == "__main__":

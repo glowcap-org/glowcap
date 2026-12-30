@@ -6,11 +6,14 @@ donated forge, and every job needs the tree whole, so a job clones only when
 the pinned commits changed. The job caches `.git/modules` under `key`, and
 `checkout` finds the pinned commits there and touches no network. A miss
 clones, and a host that stumbles gets a bounded wait and another attempt.
-Git verifies every object it checks out, so a restored cache is held to the
-pins by the same code that holds a fresh clone.
+A run with many jobs does this once: one job packs what it checked out, and
+the others check out from that archive. Git verifies every object it checks
+out, so a restored cache or archive is held to the pins by the same code that
+holds a fresh clone.
 
-    submodules.py key        print the cache key to GITHUB_OUTPUT
-    submodules.py checkout   check out every submodule at its pinned commit
+    submodules.py key                       print the cache key to GITHUB_OUTPUT
+    submodules.py checkout [--from ARCHIVE]  check out every submodule at its pinned commit
+    submodules.py pack ARCHIVE              write the checked-out submodules' objects
 """
 
 import argparse
@@ -18,6 +21,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -69,14 +73,31 @@ def checkout(root=ROOT, waits=WAITS, sleep=time.sleep):
         raise SystemExit("submodules: not at the pinned commits:\n" + "\n".join(left))
 
 
+def pack(archive, root=ROOT):
+    with tarfile.open(archive, "w") as packed:
+        packed.add(root / ".git/modules", "modules")
+
+
+def unpack(archive, root=ROOT):
+    with tarfile.open(archive) as packed:
+        packed.extractall(root / ".git", filter="data")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("key", "checkout"))
-    command = parser.parse_args().command
-    if command == "key":
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("key")
+    commands.add_parser("checkout").add_argument("--from", dest="archive")
+    commands.add_parser("pack").add_argument("archive")
+    options = parser.parse_args()
+    if options.command == "key":
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"key={key()}\n")
+    elif options.command == "pack":
+        pack(options.archive)
     else:
+        if options.archive is not None:
+            unpack(options.archive)
         checkout()
 
 
