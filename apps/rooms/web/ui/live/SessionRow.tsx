@@ -6,7 +6,7 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { arriving, loadSessionChips } from "../chunks.ts";
 import type { Conv } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
-import { ConversationSettingsContext } from "../panes/conversation_settings.ts";
+import { ConversationColumnContext } from "../panes/conversation_column.ts";
 import type { State } from "../store/projection.ts";
 import { roomNameOf } from "./place.ts";
 
@@ -56,7 +56,7 @@ export function SessionRow(
 ) {
 	const rows = useRoomsState((state) => standing != null ? "" : newestTurns(state, conv.key));
 	const available = standing == null ? rows !== "" : standing.length > 0;
-	const publish = useContext(ConversationSettingsContext)?.publishSessions;
+	const publish = useContext(ConversationColumnContext)?.publishSessions;
 	useLayoutEffect(() => {
 		if (standing == null || publish == null) return;
 		publish({ conversation: conv.key, rows: standing });

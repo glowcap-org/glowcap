@@ -30,7 +30,7 @@ import {
 } from "../../lib/text/live_opened.ts";
 import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { CAUGHT_UP, type Conv, type DmConv, type Item } from "../../web/ui/conversation.ts";
+import { CAUGHT_UP, type Conv, type DmConv, type Item, type RoomConv } from "../../web/ui/conversation.ts";
 import { dirId } from "../../web/ui/directory.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
@@ -42,12 +42,13 @@ import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { ModalProvider } from "../../web/ui/modal.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
-import { type ConversationSettings, ConversationSettingsContext } from "../../web/ui/panes/conversation_settings.ts";
+import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
 import { Log } from "../../web/ui/panes/Log.tsx";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import type { StopWord } from "../../web/ui/session/managed/following.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { ensureRoom } from "../../web/ui/store/convs.ts";
+import { openDir, patchDir } from "../../web/ui/store/dirs.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { initializeApplication } from "../support/application.ts";
 import { pageMarkup } from "../support/page_markup.ts";
@@ -58,10 +59,14 @@ import { assert, assertEquals } from "../assert.ts";
 await initializeApplication();
 
 const home = dirId("127.0.0.1:1");
-const room = (() => {
+const room = ((): RoomConv => {
 	const projection = new PageProjection();
 	try {
-		return ensureRoom(projection, home, "general", { persistId: "general" });
+		return {
+			...ensureRoom(projection, home, "general", { persistId: "general" }),
+			membership: { state: "joined" },
+			membershipKind: "participant",
+		};
 	} finally {
 		projection.dispose();
 	}
@@ -83,19 +88,11 @@ const viewer = fakeHandle<ManagedRoomsSession>({
 	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined }),
 });
 
-const settings: ConversationSettings = {
+const column: ConversationColumn = {
 	publications: null,
 	publishSessions: () => {},
-	nick: "ann",
-	liveRooms: new Map(),
-	reachable: new Set(),
-	composerEnabled: true,
-	composerPhase: "connected",
-	composerAvailability: "",
-	ignored: new Set(),
 	Log,
 	Composer,
-	mobile: false,
 };
 
 function line(id: number, from: string, text: string, place?: LinePlace): Item {
@@ -180,6 +177,8 @@ function onPage(
 	ignored: readonly string[] = [],
 ): string {
 	const projection = new PageProjection();
+	openDir(projection, home, "127.0.0.1:1");
+	patchDir(projection, home, { nick: "ann", session: "connected" });
 	projection.set({
 		ignored: new Set(ignored),
 		convs: new Map([[conv.key, conv]]),
@@ -209,8 +208,8 @@ function onPage(
 						RoomsSessionProvider,
 						{ value: fakeHandle<RoomsSessionController>({}) },
 						h(
-							ConversationSettingsContext.Provider,
-							{ value: settings },
+							ConversationColumnContext.Provider,
+							{ value: column },
 							h(
 								ManagedSessionProvider,
 								{ value: viewer },
@@ -364,7 +363,7 @@ Deno.test("the main chat marks no line with where it asked a session's turn", ()
 			readingEarlier: false,
 			hidden: false,
 			changing: undefined,
-			ignored: settings.ignored,
+			ignored: new Set<string>(),
 		}),
 		room,
 		ROOM_HISTORY,
@@ -428,16 +427,7 @@ Deno.test("the session's composer takes its own element ids, so the main chat's 
 Deno.test("typing is the main stream's, so a room session's composer names no one typing in the room", () => {
 	const typing = (html: string) => /<div id="typing[^"]*" class="typing show"[^>]*>([^<]*)</.exec(html)?.[1] ?? "";
 	const main = onPage(
-		h(Composer, {
-			conv: room,
-			nick: "ann",
-			liveRooms: settings.liveRooms,
-			reachable: settings.reachable,
-			mobile: false,
-			enabled: true,
-			phase: "connected",
-			availability: "",
-		}),
+		h(Composer, { conv: room }),
 		room,
 		ROOM_HISTORY,
 		["cy"],

@@ -18,6 +18,7 @@ import {
 import { serverAskFor } from "../../lib/text/session.ts";
 import type { RoomsPermission } from "../../lib/session_content_data.ts";
 import type { Conv, Standing } from "./conversation.ts";
+import type { DirView } from "./directory.ts";
 
 /** The subscription of a store that is absent or never changes. */
 export const noSubscription = () => () => {};
@@ -85,6 +86,13 @@ export function useListedRoomsOn(conv: Conv | null): readonly string[] {
  * away word does not rebuild the shell. */
 export function useConversationMembers(key: string | null): ReadonlyMap<string, Standing> {
 	return useRoomsState((state) => key == null ? NO_MEMBERS : state.members.get(key) ?? NO_MEMBERS);
+}
+
+/** The directory `conv` is on, or null when this tab does not hold it. Who the
+ * reader is there is its grant: two directories may each have granted an
+ * `alice`, and they are two people. */
+export function useConversationDirectory(conv: Conv | null): DirView | null {
+	return useRoomsState((state) => conv == null ? null : state.dirs.get(conv.dir) ?? null);
 }
 
 /** Where the reader stands in this room, or null for any other conversation. */

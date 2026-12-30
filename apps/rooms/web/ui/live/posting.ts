@@ -2,8 +2,7 @@
 // it stands in. A view drawn outside the page has none to post into.
 import { useContext, useSyncExternalStore } from "react";
 import { noSubscription, RoomsProjectionContext } from "../hooks.ts";
-import { sessionPermits } from "../store/projection.ts";
-import { roomPlace } from "../store/rooms.ts";
+import { mayWrite } from "../store/writing.ts";
 
 /** Whether this workspace can post a line into the named conversation. */
 export function useConversationPosting(key: string | undefined): boolean {
@@ -11,11 +10,8 @@ export function useConversationPosting(key: string | undefined): boolean {
 	const read = () => {
 		if (page == null || key == null) return false;
 		const state = page.get();
-		if (!sessionPermits(state, "interactWorkspace")) return false;
 		const conv = state.convs.get(key);
-		return conv?.type === "room"
-			? roomPlace(state, conv) === "posts"
-			: conv?.type === "dm" && conv.line.state === "live";
+		return conv != null && mayWrite(state, conv);
 	};
 	return useSyncExternalStore(page?.api.subscribe ?? noSubscription, read, read);
 }

@@ -17,7 +17,13 @@ import {
 	type Standing,
 	watchingHere,
 } from "../conversation.ts";
-import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
+import {
+	useConversationDirectory,
+	useConversationMembers,
+	useRoomsState,
+	useSessionPaused,
+	useSessionPermission,
+} from "../hooks.ts";
 import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
@@ -205,13 +211,13 @@ function MemberRowView(
 }
 
 function MembersPane(
-	{ conv, nick, dmablePeers, shown }: {
+	{ conv, shown }: {
 		conv: RoomConv | null;
-		nick: string;
-		dmablePeers: ReadonlySet<string>;
 		shown: boolean;
 	},
 ) {
+	const dir = useConversationDirectory(conv);
+	const nick = dir?.nick ?? "";
 	const members = useConversationMembers(conv?.key ?? null);
 	const roster = useMemo(() => rosterOf(members, nick), [members, nick]);
 	const list = useRef<HTMLUListElement>(null);
@@ -232,7 +238,6 @@ function MembersPane(
 		}
 	}, [conv?.key, roster, shown]);
 	const paused = useSessionPaused();
-	const away = useRoomsState((state) => conv != null && state.dirs.get(conv.dir)?.session === "disconnected");
 	// Before the first join there is no room to have a roster, so the pane says
 	// what would fill it rather than reporting a wait that is not happening. Once
 	// there is a room, this line already says when the list is empty, so no
@@ -244,7 +249,7 @@ function MembersPane(
 		// that is closed to them, and the invitation reads as an explanation.
 		? paused ? nothingWhilePaused : rosterJoinARoom
 		: roster.rows.length + watching === 0
-		? away ? rosterDirectoryAway : rosterWaiting
+		? dir?.session === "disconnected" ? rosterDirectoryAway : rosterWaiting
 		: rosterHere(roster.online + watching, roster.rows.length + watching, watching);
 	const copy = useTextArrival<HTMLParagraphElement>(summary);
 	return (
@@ -262,7 +267,7 @@ function MembersPane(
 								name={name}
 								standing={standing}
 								you={name === nick}
-								reachable={dmablePeers.has(name.toLowerCase())}
+								reachable={dir?.dmablePeers.has(name.toLowerCase()) === true}
 							/>
 						))}
 				</ul>

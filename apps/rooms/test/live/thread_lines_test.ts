@@ -28,7 +28,6 @@ import {
 	line,
 	onPage,
 	room,
-	settings,
 	settles,
 	threadLines,
 	wholeSample,
@@ -162,16 +161,7 @@ function divEnd(html: string, at: number): number {
 	return -1;
 }
 
-const composer = h(Composer, {
-	conv: room,
-	nick: "bo",
-	liveRooms: new Map(),
-	reachable: new Set<string>(),
-	mobile: false,
-	enabled: true,
-	phase: "connected",
-	availability: "",
-});
+const composer = h(Composer, { conv: room });
 
 Deno.test("Send runs a command through a wait that holds messages", () => {
 	const held = (text: string, waits: boolean) => {
@@ -203,11 +193,7 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 	);
 	assert(view.includes(`${compose}</div></div>`), "and its composer ends the band and the record");
 	const page = onPage(
-		h(Stream, {
-			...settings,
-			conv: room,
-			nick: "bo",
-		}),
+		h(Stream, { conv: room }),
 		at("bo"),
 	);
 	const region = page.indexOf('<div class="log-scroll end-scroll"');

@@ -27,10 +27,10 @@ import { CAUGHT_UP, type Item, NO_HISTORY } from "../../conversation.ts";
 import { draftKey } from "../../store.ts";
 import { carriesFiles } from "../../composer/files.ts";
 import { useRoomsBrowser } from "../../controller/browser.ts";
-import { useRoomsState } from "../../hooks.ts";
+import { useConversationDirectory, useRoomsState } from "../../hooks.ts";
 import { roomCalled } from "../../text.ts";
 import type { LogPlace } from "../../log_blocks.ts";
-import { ConversationSettingsContext } from "../../panes/conversation_settings.ts";
+import { ConversationColumnContext } from "../../panes/conversation_column.ts";
 import { LogRowContext, RowChange } from "../../panes/log_row.ts";
 import type { LiveDrawn } from "../kind.ts";
 import { ThreadStatus } from "./ThreadParts.tsx";
@@ -83,30 +83,32 @@ function useSameLines(lines: readonly Item[]): readonly Item[] {
 /** The conversation the view stands in and its history. */
 function useThreadOf() {
 	const place = useLivePlace();
-	const settings = useContext(ConversationSettingsContext);
+	const column = useContext(ConversationColumnContext);
 	const key = place?.conv ?? "";
 	const conv = useRoomsState((state) => state.convs.get(key) ?? null);
 	const history = useRoomsState((state) => state.histories.get(key) ?? NO_HISTORY);
 	const room = conv?.type === "room" ? roomCalled(conv.id, conv.held) : null;
-	return { conv, history, settings, room };
+	return { conv, history, column, room };
 }
 
 /** The session's lines, as the conversation's log draws them, each that
  * began a turn marked with where it was asked. Before anything asked, the
  * lines say so, and say who reads an ask made here. */
 export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
-	const { conv, history, settings, room } = useThreadOf();
+	const { conv, history, column, room } = useThreadOf();
+	const dir = useConversationDirectory(conv);
+	const nick = dir?.nick ?? "";
+	const ignored = useRoomsState((state) => state.ignored);
 	const direct = conv?.type === "dm";
 	const shown = useMemo(() => threadPlace(value, direct), [value, direct]);
 	const aside = useMemo(() => originAside(value, room), [value, room]);
 	const place = useLivePlace();
-	const hasLog = conv != null && settings != null;
-	const ignored = settings?.ignored;
+	const hasLog = conv != null && column != null;
 	const poster = place?.poster;
 	const visible = useMemo(() => {
 		if (!hasLog) return value.turns;
 		return missingTurns(value, history)
-			.filter(({ line }) => !ignored?.has((line?.from ?? poster ?? "").toLowerCase()));
+			.filter(({ line }) => !ignored.has((line?.from ?? poster ?? "").toLowerCase()));
 	}, [hasLog, value, history, ignored, poster]);
 	const retained = under != null && visible.length > 0 && (
 		<LinkedTurns
@@ -133,7 +135,7 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 		last.current = newest?.id;
 		landed(newest?.kind === "chat" && newest.mine);
 	}, [newest, landed]);
-	if (conv == null || settings == null) {
+	if (conv == null || column == null) {
 		return (
 			<>
 				<p className="live-session-empty">{liveThreadConversationUnavailable}</p>
@@ -141,7 +143,7 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 			</>
 		);
 	}
-	const { Log } = settings;
+	const { Log } = column;
 	const empty = value.turns.length > 0 ? null : (
 		<p className="live-session-empty guidance">
 			{asking ? `${liveThreadNoTurns} ${liveThreadAskHere(room)}` : liveThreadNoTurns}
@@ -154,11 +156,11 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 				conv={conv}
 				history={history}
 				unread={CAUGHT_UP}
-				nick={settings.nick}
+				nick={nick}
 				readingEarlier={false}
 				hidden={false}
 				changing={changing}
-				ignored={settings.ignored}
+				ignored={ignored}
 				place={shown}
 				thread={thread}
 				draftActions={asking}
@@ -175,10 +177,10 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
  * ended, or the view stands under no conversation's line, or the bot has not
  * opened its thread in the room yet. */
 function useComposing(value: Thread) {
-	const { conv, settings } = useThreadOf();
-	if (conv == null || settings == null || value.status !== "open" || conv.type === "directory") return null;
+	const { conv, column } = useThreadOf();
+	if (conv == null || column == null || value.status !== "open" || conv.type === "directory") return null;
 	if (conv.type === "room" && value.word == null) return null;
-	return { conv, settings, thread: conv.type === "room" ? value.word ?? undefined : undefined };
+	return { conv, column, thread: conv.type === "room" ? value.word ?? undefined : undefined };
 }
 
 /** The conversation's composer, posting into the session's thread in a room
@@ -192,8 +194,8 @@ export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 	const browser = useRoomsBrowser();
 	const place = useLivePlace();
 	if (composing == null) return null;
-	const { conv, settings, thread } = composing;
-	const { Composer } = settings;
+	const { conv, column, thread } = composing;
+	const { Composer } = column;
 	return (
 		<div
 			className="live-compose"
@@ -218,13 +220,6 @@ export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 				scope="-session"
 				beside={<ThreadStatus {...drawn} />}
 				conv={conv}
-				nick={settings.nick}
-				liveRooms={settings.liveRooms}
-				reachable={settings.reachable}
-				mobile={settings.mobile}
-				enabled={settings.composerEnabled}
-				phase={settings.composerPhase}
-				availability={settings.composerAvailability}
 			/>
 		</div>
 	);

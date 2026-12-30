@@ -1,4 +1,3 @@
-import { PRESENTATION, useProgress } from "../presentation.ts";
 // The whole page, and the only place that decides what each layout is showing.
 //
 // Every class on the containers below is derived here from the store, in one
@@ -7,27 +6,10 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 // different answer from `state.mobile`.
 
 import * as store from "../store.ts";
-import { roomIssue } from "../conversation.ts";
-import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
-import { failureSaid } from "../../../lib/text/failure.ts";
-import { openingDirect } from "../../../lib/text/managed_session.ts";
-import {
-	cannotSendBridgeReadOnly,
-	cannotSendDmClosed,
-	cannotSendJoining,
-	cannotSendNotInPrivateRoom,
-	cannotSendNotInRoom,
-	cannotSendOffBridge,
-	cannotSendPaused,
-	cannotSendReadOnly,
-	cannotSendReadOnlySeat,
-	cannotSendRegistrationEnded,
-	cannotSendWatching,
-} from "../../../lib/text/conversation.ts";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useRoomPlace, useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useVisualViewport } from "./viewport.ts";
 import { Sidebar } from "./Sidebar.tsx";
@@ -54,23 +36,17 @@ import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../Toast.tsx";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-import { dirMarkIn, type LiveRooms } from "../directory.ts";
+import { dirMarkIn } from "../directory.ts";
 import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface, OneWait } from "../Loading.tsx";
 import { JoinFormProvider } from "../join_form.tsx";
-import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
 import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
 
 /** How long the "New messages" rule stays up once you have arrived. Long enough
  * to see where you left off, short enough not to become furniture. */
 const UNREAD_RULE_MS = 1500;
-
-// Shared empties, so a directory this tab does not hold yet draws as one with
-// nothing in it rather than making every reader below handle null.
-const EMPTY_PEERS: ReadonlySet<string> = new Set();
-const EMPTY_ROOMS: LiveRooms = new Map();
 
 const OpsMain = arriving(loadOpsPage, (module) => module.OpsMain);
 
@@ -241,41 +217,12 @@ export function App() {
 	const roomStanding = conv?.type === "room"
 		? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
 		: "";
-	const activeDir = conv === null ? acting : state.dirs.get(conv.dir) ?? null;
-	const peerRegistrations = activeDir?.dmablePeers;
-	const dmablePeers = useMemo(
-		() => peerRegistrations == null ? EMPTY_PEERS : new Set(peerRegistrations.keys()),
-		[peerRegistrations],
-	);
-	const currentDirectRegistration = conv?.type === "dm"
-		? activeDir?.dmablePeers.get(conv.id.toLowerCase()) ?? null
-		: null;
 	const directOnline = conv?.type === "dm" &&
-		currentDirectRegistration?.registrationId === conv.peerRegistrationId;
-	const directRegistrationChanged = conv?.type === "dm" && currentDirectRegistration != null &&
-		currentDirectRegistration.registrationId !== conv.peerRegistrationId;
-	// The name is the directory's grant, so "am I this line's author" is answered
-	// by the directory the conversation is in and by no other. Two directories
-	// may each have granted an `alice`, and they are two people.
-	const nick = activeDir?.nick ?? "";
-	const place = useRoomPlace(conv);
-	const target = state.opening.get(null)?.target;
-	const openingHere = conv?.type === "dm" && (state.opening.has(conv.key) ||
-		target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
-	const openingProgress = useProgress(openingHere, PRESENTATION.busy, conv?.key);
-	const joiningProgress = useProgress(
-		place === "joining",
-		PRESENTATION.connection,
-		conv?.key,
-	);
+		state.dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase())?.registrationId === conv.peerRegistrationId;
 	// Leave persists `none` and reloads. That write can notify this tree before
 	// the document unloads. Every hook above has already run, so drawing nothing
 	// is not a crash card and not a change in hook order. The cover is already up.
 	if (controller.kind === "none") return null;
-	const permissions = state.managedAccess.status === "active"
-		? state.managedAccess.effective?.permissions
-		: undefined;
-	const canInteract = permissions?.includes("interactWorkspace") === true;
 
 	const appClass = ["app"];
 	if (!state.railOpen) appClass.push("rooms-hidden");
@@ -294,44 +241,6 @@ export function App() {
 	// `members-open` above drives.
 	const noMembers = ops.on || conv?.type === "dm" || conv?.type === "directory" ||
 		(!mobile && !state.rosterOpen);
-	// A direct line still being opened has no route yet, so only its own
-	// composer waits; every other conversation stays open to write in.
-	const composerAvailability = permissions?.includes("observeWorkspace") !== true
-		// Paused is not read-only, so this does not say read-only. Nor does it
-		// repeat the bar standing above it: that one carries the state and the
-		// reason it was given, and this one says what this control cannot do. Two
-		// surfaces saying one sentence reads as the page saying it twice, rather
-		// than as each answering for what it owns.
-		? cannotSendPaused
-		// A closed line being reconnected stays closed until the wait is worth saying.
-		: openingHere && (openingProgress || conv.line.state !== "closed")
-		? openingProgress ? openingDirect(conv.id) : ""
-		: !canInteract
-		? cannotSendReadOnly
-		: conv?.type === "dm" && conv.line.state === "closed"
-		? cannotSendDmClosed
-		: conv?.type === "dm" && conv.line.state === "uncertain"
-		? failureSaid(DIRECT_UNCERTAIN)
-		: directRegistrationChanged
-		? cannotSendRegistrationEnded
-		: conv?.type === "directory" && activeDir != null && activeDir.session !== "connected" &&
-				activeDir.statusText !== ""
-		? activeDir.statusText
-		: conv?.type === "directory"
-		? ""
-		// A read-only seat on a bridged room is the bridge running one way, so
-		// it is said in the bridge's terms: no invitation would change it.
-		: conv?.type === "room" && place === "reads"
-		? (conv.bridge === undefined ? cannotSendReadOnlySeat : cannotSendBridgeReadOnly(conv.bridge.badge))
-		: conv?.type === "room" && place === "watching"
-		? cannotSendWatching
-		: conv?.type === "room" && place === "unlinked"
-		? cannotSendOffBridge(roomBridgeName(conv.bridge))
-		: conv?.type !== "room" || place === "posts"
-		? ""
-		: place === "joining" || place === "away"
-		? (joiningProgress ? cannotSendJoining : "")
-		: roomIssue(conv) || (conv.held && place === "access" ? cannotSendNotInPrivateRoom : cannotSendNotInRoom);
 
 	return (
 		<div
@@ -438,30 +347,10 @@ export function App() {
 									)
 									: (
 										<>
-											<Stream
-												conv={conv}
-												nick={nick}
-												liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
-												reachable={dmablePeers}
-												composerEnabled={canInteract && conv !== null && !openingHere &&
-													(conv.type === "directory" ||
-														(conv.type === "room"
-															? place === "posts"
-															: !directRegistrationChanged &&
-																conv.line.state === "live"))}
-												composerPhase={activeDir?.session ?? "disconnected"}
-												composerAvailability={composerAvailability}
-												ignored={state.ignored}
-												mobile={mobile}
-											/>
+											<Stream conv={conv} />
 											<ErrorBoundary part="member list" over={conv?.key}>
 												<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
-													<Members
-														conv={room}
-														nick={nick}
-														dmablePeers={dmablePeers}
-														shown={!noMembers && rosterShown}
-													/>
+													<Members conv={room} shown={!noMembers && rosterShown} />
 												</div>
 											</ErrorBoundary>
 										</>

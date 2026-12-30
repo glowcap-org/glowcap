@@ -22,7 +22,13 @@ import {
 	composerSend,
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
-import { useCoarsePointer, useDismissOnClickOutside, useRoomsState, useSessionPermission } from "../hooks.ts";
+import {
+	useCoarsePointer,
+	useConversationDirectory,
+	useDismissOnClickOutside,
+	useRoomsState,
+	useSessionPermission,
+} from "../hooks.ts";
 import { draftKey, NO_DRAFT, standsOver } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
@@ -31,11 +37,10 @@ import { useLeavePage } from "../commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { composerSpeaks } from "../typing.ts";
 import { type Conv, conversationTakesFiles } from "../conversation.ts";
-import type { LiveRooms, SessionPhase } from "../directory.ts";
 import { acceptCompletion, type Candidate, type ListedCommand, slashListsCommands } from "../complete.ts";
 import { useComposerCompletion } from "../composer/completion.ts";
 import { Said } from "../Said.tsx";
-import { lineCapSaid, PHASE_SAID, roomCalled } from "../text.ts";
+import { lineCapSaid, roomCalled } from "../text.ts";
 import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
 
 import { IconButton } from "../IconButton.tsx";
@@ -52,17 +57,11 @@ import { DraftSpeechButton } from "../composer/DraftSpeechButton.tsx";
 import { useComposerFit } from "../composer/fit.tsx";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
+import { useWriting } from "./writing.ts";
 
 export function Composer(
 	{
 		conv,
-		nick,
-		liveRooms,
-		reachable,
-		mobile,
-		enabled,
-		phase,
-		availability,
 		thread,
 		to,
 		agentCommands = null,
@@ -70,20 +69,6 @@ export function Composer(
 		beside,
 	}: {
 		conv: Conv | null;
-		nick: string;
-		liveRooms: LiveRooms;
-		/** Names this directory says are reachable for a direct message. What a
-		 * command whose target is somebody to bring in (`/invite`, `/msg`)
-		 * completes against, since those want the people the members list omits. */
-		reachable: ReadonlySet<string>;
-		mobile: boolean;
-		enabled: boolean;
-		/** What this conversation's directory is doing. Read only when the field
-		 * cannot be used, to say why in the one place a reader is already looking. */
-		phase: SessionPhase;
-		/** A room-membership realization that is more specific than its
-		 * directory connection, empty while the membership is live. */
-		availability: string;
 		/** The room thread this composer posts into, or the main stream when
 		 * absent. Typing and saved mentions are the main stream's, so a thread's
 		 * composer carries neither. */
@@ -103,6 +88,9 @@ export function Composer(
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
+	const { open: enabled, why: closedWhy } = useWriting(conv);
+	const mobile = useRoomsState((state) => state.mobile);
+	const dir = useConversationDirectory(conv);
 	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
@@ -142,9 +130,7 @@ export function Composer(
 		draft,
 		state,
 		enabled,
-		reachable,
-		nick,
-		liveRooms,
+		dir,
 		agentCommands,
 	});
 	const listOpen = candidates.length > 0;
@@ -298,7 +284,7 @@ export function Composer(
 		} else send();
 	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
-	const unavailable = join.why || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
+	const unavailable = join.why || closedWhy;
 	const placeholder = enabled ? addressee : "";
 	// An empty field gives its row up, and its send, while there is nothing to
 	// write here. A connection Rooms restores by itself keeps both, so a drop
@@ -594,7 +580,7 @@ export function Composer(
 					enabled={enabled}
 					capSaid={capSaid}
 					convKey={thread == null ? conv?.key ?? null : null}
-					nick={nick}
+					nick={dir?.nick ?? ""}
 					mobile={mobile}
 					directory={conv?.type === "directory"}
 					commands={slashListsCommands(agentCommands)}

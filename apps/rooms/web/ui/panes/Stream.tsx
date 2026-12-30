@@ -5,7 +5,6 @@ import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../.
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../conversation.ts";
-import type { LiveRooms, SessionPhase } from "../directory.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./Composer.tsx";
 import { ConvIntro } from "./ConvIntro.tsx";
@@ -20,7 +19,8 @@ import { JumpToLatest } from "../JumpToLatest.tsx";
 import { CopyButton } from "../Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../icons.tsx";
-import { useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
+import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
+import { mayWrite } from "../store/writing.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../motion.ts";
 import { type Left, useEndScroll } from "../end_scroll.ts";
@@ -29,34 +29,9 @@ import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { LogRowContext, useRowTravel } from "./log_row.ts";
 import { anyInMain, fadeAppendedMessages, type LogStanding, LogStood, ownPost, stand, travel } from "./log_travel.tsx";
-import { type ConversationPublications, ConversationSettingsContext } from "./conversation_settings.ts";
+import { ConversationColumnContext, type ConversationPublications } from "./conversation_column.ts";
 
-export function Stream(
-	{
-		conv,
-		nick,
-		liveRooms,
-		reachable,
-		composerEnabled,
-		composerPhase,
-		composerAvailability,
-		ignored,
-		mobile,
-	}: {
-		conv: Conv | null;
-		nick: string;
-		liveRooms: LiveRooms;
-		reachable: ReadonlySet<string>;
-		composerEnabled: boolean;
-		/** What the conversation's directory is doing, for the field to say when it
-		 * cannot be used. */
-		composerPhase: SessionPhase;
-		composerAvailability: string;
-		/** Names this window is not showing, straight through to the log. */
-		ignored: ReadonlySet<string>;
-		mobile: boolean;
-	},
-) {
+export function Stream({ conv }: { conv: Conv | null }) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const accessBlocked = useSessionPaused();
@@ -65,30 +40,12 @@ export function Stream(
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
 	const [publications, publishSessions] = useState<ConversationPublications | null>(null);
-	const settings = useMemo(() => ({
-		nick,
-		liveRooms,
-		reachable,
-		composerEnabled,
-		composerPhase,
-		composerAvailability,
-		ignored,
-		mobile,
-		Log,
-		Composer,
-		publications,
-		publishSessions,
-	}), [
-		nick,
-		liveRooms,
-		reachable,
-		composerEnabled,
-		composerPhase,
-		composerAvailability,
-		ignored,
-		mobile,
-		publications,
-	]);
+	const column = useMemo(() => ({ Log, Composer, publications, publishSessions }), [publications]);
+	const dir = useConversationDirectory(conv);
+	const nick = dir?.nick ?? "";
+	const ignored = useRoomsState((state) => state.ignored);
+	const mobile = useRoomsState((state) => state.mobile);
+	const writable = useRoomsState((state) => conv != null && mayWrite(state, conv));
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);
 	const log = useRef<HTMLElement>(null);
@@ -197,12 +154,12 @@ export function Stream(
 	// opens the file and throws the page away. The invitation to drop is
 	// drawn only where the file can actually go; elsewhere the drop lands on
 	// the same admission the picker uses, which says why in the log.
-	const dropEnabled = composerEnabled && conv?.type !== "directory";
+	const dropEnabled = writable && conv?.type !== "directory";
 	const dropInvited = dropEnabled && conversationTakesFiles(conv);
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
 	return (
-		<ConversationSettingsContext.Provider value={settings}>
+		<ConversationColumnContext.Provider value={column}>
 			<div
 				className={dragDepth > 0 ? "stream dropping" : "stream"}
 				onDragEnter={(e) => {
@@ -303,18 +260,11 @@ export function Stream(
 					/>
 					<Composer
 						conv={conv}
-						nick={nick}
-						liveRooms={liveRooms}
-						reachable={reachable}
-						mobile={mobile}
-						enabled={composerEnabled}
-						phase={composerPhase}
-						availability={composerAvailability}
 						beside={<ConversationSessions conv={conv} mobile={mobile} />}
 					/>
 				</div>
 			</div>
-		</ConversationSettingsContext.Provider>
+		</ConversationColumnContext.Provider>
 	);
 }
 
