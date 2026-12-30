@@ -16,9 +16,8 @@
 # client. --cc and --no-cc override that detection.
 #
 # Each column shares enter.sh's lifecycle: that worktree's own up.sh starts
-# or reuses its container, whether the file still sits beside compose or has
-# moved into bin/. Every pane in the column opens a shell in it. The pane
-# runtime is this launcher's; it sources the worktree's panes.sh in each
+# or reuses its container. Every pane in the column opens a shell in it. The
+# pane runtime is this launcher's; it sources the worktree's panes.sh in each
 # pane's container shell, and the paneN function matching the pane's row
 # runs as its startup command. .devcontainer/pane/panes.example.sh shows the
 # shape. With --session NAME a panes-NAME.sh file is preferred when it

@@ -413,13 +413,13 @@ def release_for(repository, tag):
     return matches[0] if matches else None
 
 
-def draft_state(repository, tag, run_id, *, complete=False, allow_published=False):
+def draft_state(repository, tag, run_id, *, complete=False):
     release = release_for(repository, tag)
     require(not complete or release is not None, "release draft is missing")
     published = release is not None and release["draft"] is False
     if release:
         require(
-            (release["draft"] is True or (allow_published and published))
+            (release["draft"] is True or (published and not complete))
             and run_marker(run_id) in (release["body"] or ""),
             "existing release is published or is another run's draft",
         )
@@ -436,10 +436,7 @@ def draft_state(repository, tag, run_id, *, complete=False, allow_published=Fals
         )
     missing = sorted(set(expected) - {asset["name"] for asset in assets})
     require(not (complete or published) or not missing, f"release is incomplete: {missing}")
-    result = {"draft_exists": release is not None and not published, "missing_assets": missing}
-    if allow_published:
-        result["published"] = published
-    return result
+    return {"draft_exists": release is not None and not published, "missing_assets": missing, "published": published}
 
 
 def gh_release(verb, tag, *arguments, timeout):
@@ -448,7 +445,7 @@ def gh_release(verb, tag, *arguments, timeout):
 
 def publish_draft(repository, tag, run_id):
     """Fill this run's draft from what is missing, verify it whole, then make it public."""
-    state = draft_state(repository, tag, run_id, allow_published=True)
+    state = draft_state(repository, tag, run_id)
     if state["published"]:
         print(f"The release {tag} is already public with every asset")
         return

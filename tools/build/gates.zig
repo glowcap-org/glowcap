@@ -88,7 +88,6 @@ fn scenariosModule(b: *std.Build, mods: []*std.Build.Module, t: std.Build.Resolv
     return mod;
 }
 
-/// One named import edge for a transport C ABI module.
 pub fn register(ctx: Context) Registered {
     const b = ctx.b;
     const target = ctx.target;

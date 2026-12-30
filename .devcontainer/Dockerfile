@@ -30,8 +30,8 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CURSOR_DATA_DIR=/home/vscode/.cursor \
     PATH=/home/vscode/.cache/glowcap/cargo/bin:/usr/local/cargo/bin:/usr/local/bin:${PATH}
 
-# `ripgrep` is a floor for the agent CLIs this image installs. Every one of them
-# reaches for `rg` by default, and only Claude Code carries its own copy behind a
+# `ripgrep` is a floor for the agent CLIs this container installs. Every one of
+# them reaches for `rg` by default, and only Claude Code carries its own copy behind a
 # shell function, so without the real binary the others fail their first search
 # and fall back to something slower that does not read `.gitignore`.
 #

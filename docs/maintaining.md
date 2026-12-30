@@ -387,7 +387,7 @@ effects, so a script can run it. The names it enters come from the tree.
 | Registry | What a person does once |
 | --- | --- |
 | PyPI | Registers a pending trusted publisher for the project. It becomes the project's publisher at the first upload, and the command reports it as waiting until then. |
-| crates.io | Verifies the account's email address, which crates.io requires before any upload. Stores a publish token as the `CARGO_REGISTRY_TOKEN` secret of the `crates-io` environment for the first upload, because a trusted publisher binds to an existing crate. After that upload, adds the trusted publisher, and the command deletes the secret. |
+| crates.io | Verifies the account's email address, which crates.io requires before any upload. Publishes the crate's first version, because a trusted publisher binds to an existing crate, and then adds the trusted publisher. |
 | JSR | Creates each workspace package in the `@glowcap` scope and links it to this repository. In the scope's settings, turns off the option that requires the user who triggered the workflow to be a scope member, because the release workflow dispatches the publication as `github-actions[bot]`. |
 | Racket catalog | Creates the account that owns the `glowcap` entry and enters its email and password. The command stores them as the `RACKET_CATALOG_EMAIL` and `RACKET_CATALOG_PASSWORD` secrets of the `racket` environment. When the entry lags the newest release, the command offers to dispatch `publish.yml` at that release. |
 

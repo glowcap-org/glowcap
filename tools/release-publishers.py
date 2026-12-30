@@ -15,11 +15,10 @@ publish.yml.
 Stages, in this order: github (the pypi, crates-io, jsr, and racket
 environments with the maintainer as reviewer and the v* tag policy), jsr (every
 workspace package exists and is linked to this repository), pypi (the project
-exists, or its pending trusted publisher is registered), crates-io (the
-first-publish token secret until the crate exists, then a trusted publisher and
-no secret), and racket (the racket environment holds the catalog account's
-email and password, and the catalog entry names the newest release). Each stage ends
-complete, waiting (it cannot be verified until an outside event, such as the
+exists, or its pending trusted publisher is registered), crates-io (the crate
+exists, because a trusted publisher binds only to an existing crate), and
+racket (the racket environment holds the catalog account's email and password,
+and the catalog entry names the newest release). Each stage ends complete, waiting (it cannot be verified until an outside event, such as the
 first publish), or incomplete.
 
   --check   verifies only. It prints one `release-publishers: <stage>: <verdict>`
@@ -54,9 +53,6 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = "publish.yml"
 ENVIRONMENTS = ("pypi", "crates-io", "jsr", "racket")
 TAG_POLICY = "v*"
-# The crates-io environment secret publish.yml reads for the first publish, before
-# the trusted publisher takes over. This is its name, which the messages print.
-FIRST_PUBLISH_VARIABLE = "CARGO_REGISTRY_TOKEN"
 
 # The publisher publish.yml runs owns the catalog's names: the package, its
 # public entry, the release archive URL, and the two secrets of the racket
@@ -408,49 +404,18 @@ def register_pypi(context, verdict):
 
 
 def verify_crates(context):
-    crate, slug = context.facts["crate"], context.slug()
+    crate = context.facts["crate"]
     url = f"https://crates.io/api/v1/crates/{crate}"
-    exists = present(fetch(url, slug)[0], url)
-    names = gh("api", f"repos/{slug}/environments/crates-io/secrets", "--jq", ".secrets[].name").split()
-    secret = FIRST_PUBLISH_VARIABLE in names
-    if not exists and secret:
-        return Verdict(WAITING, [f"the first publish of {crate} will use the {FIRST_PUBLISH_VARIABLE} secret"])
-    if not exists:
-        return Verdict(
-            INCOMPLETE,
-            [
-                f"{crate} is not on crates.io and the crates-io environment has no {FIRST_PUBLISH_VARIABLE} secret "
-                "for the first publish"
-            ],
-            ("first",),
-        )
-    if secret:
-        return Verdict(
-            INCOMPLETE,
-            [
-                f"{crate} is on crates.io, so its trusted publisher must take over and the "
-                f"{FIRST_PUBLISH_VARIABLE} secret must be deleted"
-            ],
-            ("handover",),
-        )
-    return Verdict(COMPLETE, [])
+    if present(fetch(url, context.slug())[0], url):
+        return Verdict(COMPLETE, [])
+    return Verdict(INCOMPLETE, [f"{crate} is not on crates.io, and a trusted publisher binds only to a crate that is"])
 
 
-def hand_over_crates(context, verdict):
-    slug, crate = context.slug(), context.facts["crate"]
-    if verdict.items == ("first",):
-        say("crates-io", f"create a token with the publish-new and publish-update scopes for crate {crate}")
-        say("crates-io", "page: https://crates.io/settings/tokens/new")
-        open_page("https://crates.io/settings/tokens/new")
-        token = ask_secret("release-publishers: crates-io: paste the token (input is hidden): ").strip()
-        if not token or not confirm(f"Store it as {FIRST_PUBLISH_VARIABLE} on the crates-io environment of {slug}?"):
-            say("crates-io", "nothing was written")
-            return False
-        gh("secret", "set", FIRST_PUBLISH_VARIABLE, "--env", "crates-io", "-R", slug, input=token)
-        return True
+def register_crates(context, verdict):
     owner, name = context.owner_and_name()
+    crate = context.facts["crate"]
     page = f"https://crates.io/crates/{crate}/settings/new-trusted-publisher"
-    say("crates-io", "add a trusted publisher with these values")
+    say("crates-io", f"publish the first version of {crate} with your own token, then add a trusted publisher")
     for label, value in (
         ("Repository owner", owner),
         ("Repository name", name),
@@ -460,14 +425,7 @@ def hand_over_crates(context, verdict):
         say("crates-io", f"{label}: {value}")
     say("crates-io", f"page: {page}")
     open_page(page)
-    if not confirm("Is the trusted publisher added?"):
-        return False
-    if not confirm(f"Delete the {FIRST_PUBLISH_VARIABLE} secret from the crates-io environment of {slug}?"):
-        say("crates-io", f"the {FIRST_PUBLISH_VARIABLE} secret was kept")
-        return False
-    gh("secret", "delete", FIRST_PUBLISH_VARIABLE, "--env", "crates-io", "-R", slug)
-    say("crates-io", "revoke the token at https://crates.io/settings/tokens")
-    return True
+    return confirm("Is the trusted publisher added?")
 
 
 # Stage 5: the Racket catalog.
@@ -531,7 +489,7 @@ def dispatch_publication(slug, tag):
     if not confirm(f"Dispatch publish.yml at {tag} on {slug}?"):
         say("racket", "nothing was dispatched")
         return
-    gh("workflow", "run", WORKFLOW, "--ref", f"refs/tags/{tag}", "-f", f"tag={tag}", "-R", slug)
+    gh("workflow", "run", WORKFLOW, "--ref", f"refs/tags/{tag}", "-R", slug)
     say("racket", "dispatched: approve the racket environment in the run, then run this check again once it finishes")
 
 
@@ -557,7 +515,7 @@ REMEDY = {
     "github": repair_github,
     "jsr": link_jsr,
     "pypi": register_pypi,
-    "crates-io": hand_over_crates,
+    "crates-io": register_crates,
     "racket": update_racket,
 }
 

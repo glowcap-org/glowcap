@@ -1,14 +1,11 @@
-"""The GitHub release script holds a release to its exact archives, draft, and public state.
+"""ci/github_release.py assembles a release only from archives that match it.
 
-These tests drive every mode of ci/github_release.py against built
-archives and a stub gh, then run the release.yml steps that call it. They prove
-that assemble refuses any archive whose digest, metadata, or entry points
-disagree with the release, that a re-run of the release job resumes only a
-draft of its own run holding matching uploads, and that the release is made
-public only after the complete draft verifies. A failure here
-means a release could ship bytes nobody verified, or a failed run could not
-resume. The tests do not reach GitHub, so they say nothing about the Actions
-runner itself.
+These tests run it against built archives and a stub gh. They prove that
+assemble refuses any archive whose digest, metadata, or entry points disagree
+with the release, and that a re-run resumes only a draft of its own run
+holding matching uploads. ci/github_release_prepared_test.py holds the sealed
+generation, and ci/github_release_workflow_test.py the publication calls. No
+test reaches GitHub.
 """
 
 import contextlib
@@ -389,9 +386,7 @@ class Draft(unittest.TestCase):
             return answer
 
         with mock.patch.object(RELEASE, "api", side_effect=lookup):
-            if complete:
-                return RELEASE.draft_state(REPOSITORY, TAG, "123", complete=True)
-            return RELEASE.draft_state(REPOSITORY, TAG, "123", allow_published=True)
+            return RELEASE.draft_state(REPOSITORY, TAG, "123", complete=complete)
 
     def test_draft_state_resumes_only_matching_uploads_of_this_run(self):
         count = len(self.NAMES)

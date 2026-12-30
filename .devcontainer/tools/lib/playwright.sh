@@ -44,8 +44,8 @@ glowcap_tools_playwright_download() {
 # install's browser directory, and each must launch against the image's
 # system libraries. Launching both binaries is the check; --version is what
 # a headless launch can answer offline. The layout resolver is the same one
-# the image verifier and preflight use, so all readers agree on what an
-# installed browser looks like.
+# the browser-proof preflight uses, so both agree on what an installed browser
+# looks like.
 glowcap_tools_playwright_verify() {
     local install_dir="$1" requirement="$2"
     local browsers_dir="${install_dir}/browser"

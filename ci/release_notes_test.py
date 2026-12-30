@@ -147,21 +147,15 @@ class ReleaseNotes(unittest.TestCase):
         )
 
     def test_release_needs_its_changelog_entry_and_an_empty_unreleased_section(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            changelog = Path(temporary) / "CHANGELOG.md"
-            changelog.write_text(CHANGELOG)
-            self.assertEqual(
-                NOTES.changelog_section("0.1.0", changelog),
-                "### Added\n\n- The first tagged release.\n- See the [guide](docs/x.md).\n",
-            )
+        self.assertEqual(
+            NOTES.changelog_section("0.1.0", CHANGELOG),
+            "### Added\n\n- The first tagged release.\n- See the [guide](docs/x.md).\n",
+        )
+        pending = CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n- A pending change.\n")
+        malformed = CHANGELOG.replace("## [0.1.0] - 2026-10-31", "## 0.1.0")
+        for version, changelog in (("0.1.1", CHANGELOG), ("0.1.0", pending), ("0.1.0", malformed)):
             with self.assertRaises(ValueError):
-                NOTES.changelog_section("0.1.1", changelog)
-            changelog.write_text(CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n- A pending change.\n"))
-            with self.assertRaises(ValueError):
-                NOTES.changelog_section("0.1.0", changelog)
-            changelog.write_text(CHANGELOG.replace("## [0.1.0] - 2026-10-31", "## 0.1.0"))
-            with self.assertRaises(ValueError):
-                NOTES.changelog_section("0.1.0", changelog)
+                NOTES.changelog_section(version, changelog)
         self.assertTrue((ROOT / "CHANGELOG.md").is_file())
         workflow = jobs(".github/workflows/release.yml")
         self.assertLess(list(workflow).index("contract"), list(workflow).index("ubuntu_24_04"))
@@ -245,7 +239,7 @@ class ReleaseNotes(unittest.TestCase):
             version = TAG[1:]
             section = run("--changelog", version)
             self.assertEqual(section.returncode, 0, section.stderr)
-            self.assertEqual(section.stdout, NOTES.changelog_section(version, changelog))
+            self.assertEqual(section.stdout, NOTES.changelog_section(version, CHANGELOG))
             for label, arguments in (
                 ("changelog with facts", ("--changelog", version, "--facts", str(release))),
                 ("facts without a digest", ("--facts", str(release), "--output", str(output))),

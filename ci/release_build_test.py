@@ -57,7 +57,7 @@ class ReleaseBuild(unittest.TestCase):
             ("contract", None),
             *((host, "contract") for host in HOSTS),
             ("attest-archives", list(HOSTS)),
-            ("browser-proof", ["contract", "ubuntu_24_04"]),
+            ("browser-proof", "ubuntu_24_04"),
             ("image-sbom", ["contract", "ubuntu_24_04"]),
         ):
             with self.subTest(job=name):

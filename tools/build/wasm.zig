@@ -203,7 +203,7 @@ pub fn register(b: *std.Build, cross_check_step: *std.Build.Step) Registered {
 
     // Product proof for the @glowcap/web Wasm peer: keyed WebSocket call and
     // callback against a Zig host, then a Zig CLI cold-dial into that
-    // browser-shaped Host over sealed noise-relay rendezvous. Needs the wasm
+    // browser-shaped Host over sealed noise-relay rendezvous.
     const web_peer_test = commands.addRootedSystemCommand(b, .{ .browser_proof = 120 }, &.{
         "deno",                                  "run", "--config", "deno.json", "--allow-all",
         "bindings/ts/web/test/web_peer_test.ts",

@@ -73,9 +73,7 @@ glowcap_devcontainer_enter() {
     # Which container this checkout has, and starting it when it is down, are
     # that script's contract rather than this shell's. A container stopped or
     # rebuilt since the pane opened comes back from the pane that wants it,
-    # instead of sending the reader to another window for it. The lookup is
-    # this launcher's: the column checkout may still keep `up.sh` beside
-    # compose, or have no `bin/container-id.sh` of its own.
+    # instead of sending the reader to another window for it.
     container="$(bash "${glowcap_tmux_launcher_root}/bin/container-id.sh" "${glowcap_tmux_checkout}")" || return 1
     shell_argv=(docker exec -it --user vscode --workdir "${glowcap_tmux_workspace}")
     if [[ -f "${glowcap_tmux_checkout}/.devcontainer/pane/container/.zshrc" ]]; then

@@ -109,9 +109,9 @@ glowcap caches: the same tree on the host (~/.cache/glowcap) and in the
 container (/home/vscode/.cache/glowcap). See .devcontainer/README.md
 (Persistent paths).
 
-  tool/       shared downloads (zig, deno, npm, pip, bun, uv, zls)
+  tool/       shared downloads (zig, deno, npm, pip, bun, uv)
   cargo/      CARGO_HOME (registry, git, cargo install)
-  installed/  managed tools (AI harnesses) per platform, owned by
+  installed/  managed tools (AI harnesses, browsers, bend), owned by
               .devcontainer/tools; see .devcontainer/tools/lib/lifecycle.sh
 
 Per-worktree Zig objects and extracted packages live in the Docker volume

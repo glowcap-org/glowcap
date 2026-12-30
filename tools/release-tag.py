@@ -4,8 +4,8 @@
 The maintainer runs it from any directory inside any worktree of the
 repository, on the host that holds the signing key, with gh authenticated.
 It fetches main from origin and requires that main's commit states <version>
-in bindings/c-abi-resolve.json, carries the version's CHANGELOG.md section,
-has no v<version> tag on origin, and passed full validation
+in bindings/c-abi-resolve.json, carries a CHANGELOG.md the release workflow
+accepts for it (ci/release_notes.py), has no v<version> tag on origin, and passed full validation
 (ci/require_main_check.py, through gh). Then it signs v<version> at that
 commit, verifies the signature, and pushes the tag. The push is the one
 effect, and the release workflow takes over from there.
@@ -21,13 +21,13 @@ a stub gh under infrastructure-check.
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
+import release_notes  # noqa: E402
 import release_signature  # noqa: E402
 import release_version  # noqa: E402
 
@@ -106,9 +106,11 @@ def release(version):
             f"land `zig build set-version -Dversion={version}` on dev "
             "and let promotion move main first"
         )
-    missing = f"CHANGELOG.md on main has no [{version}] section"
-    if not re.search(rf"^## \[{re.escape(version)}\]", git("show", f"{commit}:CHANGELOG.md", refusal=missing), re.M):
-        raise Refusal(missing)
+    changelog = git("show", f"{commit}:CHANGELOG.md", refusal="cannot read the changelog on main")
+    try:
+        release_notes.changelog_section(version, changelog)
+    except ValueError as error:
+        raise Refusal(f"main ({commit}): {error}") from None
 
     repository = command(
         ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],

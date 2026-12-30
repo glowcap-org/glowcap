@@ -260,10 +260,11 @@ Cargo is configured for build speed:
   requests the deployable module.
 - The source analyzer uses optimized code with safety checks.
 
-## Managed tools: the AI harnesses
+## Managed tools
 
 `claude`, `codex`, `opencode`, `pi`, and the Cursor agent CLI (`agent` and
-`cursor-agent`) are not in the image, and neither is Playwright's browser set.
+`cursor-agent`) are not in the image, and neither are Playwright's browser set
+and the Bend prover.
 A harness's first use installs the checkout's seed, the version `pins.sh`
 names, into the shared cache at `~/.cache/glowcap/installed/<platform>/<tool>`.
 It is verified by registry integrity for npm packages and by checksum for
@@ -426,8 +427,8 @@ space and the prune command, so a full disk is not mistaken for a busy lease.
 | Path | Owner | What |
 | --- | --- | --- |
 | `tool/zig/<pinned-version>` | `ZIG_GLOBAL_CACHE_DIR` | Zig compiler / global cache, separate for each compiler version |
-| `tool/deno`, `npm`, `pip`, `bun`, `uv`, `zls` | those tools' cache vars | shared downloads |
-| `installed/<platform>/<tool>` | the managed-tool lifecycle | AI harness installs: one immutable directory per version plus a `current` selection, with a receipt. Shared by every worktree container |
+| `tool/deno`, `npm`, `pip`, `bun`, `uv` | those tools' cache vars | shared downloads |
+| `installed/<platform>/<tool>` | the managed-tool lifecycle | Managed tool installs: one immutable directory per version plus a `current` selection, with a receipt. Shared by every worktree container |
 | `cargo/` | `CARGO_HOME` | registry, git, `cargo install` bins |
 | `/home/vscode/.cache/glowcap-dev-zig-work/zig-local` | `ZIG_LOCAL_CACHE_DIR` | that container's Zig compile objects |
 | `/home/vscode/.cache/glowcap-dev-zig-work/zig-pkg` | `ZIG_LOCAL_PKG_DIR` | that container's extracted Zig packages |
@@ -528,7 +529,7 @@ procedure for moving an existing checkout's ports.
 | Directory | Holds |
 | --- | --- |
 | `bin/` | The commands a person or a tool runs: configure a checkout, bring its container up, open a tmux session, find a container, bump the pins, maintain the managed tools |
-| `tools/` | The managed-tool runtime: the dispatcher every managed command name links to, and one driver per AI harness that owns its install, verification, and update lifecycle |
+| `tools/` | The managed-tool runtime: the dispatcher every managed command name links to, and one driver per tool that owns its install, verification, and update lifecycle |
 | `lib/` | The shared shell library, one module per subject, entered through `lib/mod.sh` |
 | `image/` | Everything the image is built from: one installer per toolchain group, the patches they apply, and the version check that closes the build |
 | `hooks/` | The lifecycle hooks the devcontainer CLI runs, on the host before creation and in the container after it |
@@ -544,6 +545,8 @@ shell file here, so a lint finding fails container open and the CI push checks.
 
 `test/env-sync.sh` runs in `zig build source-check`, and the executable
 behavior tests run in `zig build infrastructure-check`.
+`test/tool-shared-cache.sh` runs by hand, because it proves the shared cache
+between two containers and needs a Docker host.
 
 Cursor users can enable Serena from [`.cursor/mcp.json`](../.cursor/mcp.json).
 The [Serena skill](../.agents/skills/serena/SKILL.md) covers project use.

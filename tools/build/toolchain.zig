@@ -77,7 +77,6 @@ const in_tree_runtimes = [_]toolchain_check.Runtime{
 /// the toolchain. Declaring the probe argv here keeps a host-tool call reached
 /// from the gate's own artifact as reviewed as a row above.
 const Capability = struct {
-    gates: []const Gate,
     /// The text `probe` must report. It is also how the failure names itself.
     expected: []const u8,
     /// The member that needs it, phrased the way a `Runtime.why` is.
@@ -85,11 +84,9 @@ const Capability = struct {
     probe: []const []const u8,
 };
 
-const Gate = enum { isolated, runtime };
-
-const in_tree_capabilities = [_]Capability{
+/// What the runtime gate's programs need. Nothing `check` runs needs one.
+const runtime_capabilities = [_]Capability{
     .{
-        .gates = &.{.runtime},
         .expected = "wasm32-unknown-unknown",
         .why = "the Rooms browser application compiles for it, and cargo reports its absence as a missing `core` crate from inside a dependency build",
         .probe = &.{ "rustup", "target", "list", "--installed" },
@@ -138,17 +135,6 @@ pub fn register(
     present_run.step.dependOn(verdict.declaration);
     step.dependOn(&present_run.step);
 
-    // One run per capability, so a failure names the capability rather than the
-    // batch it happened to travel in.
-    for (in_tree_capabilities) |capability| {
-        if (!containsGate(capability.gates, .isolated)) continue;
-        const probe_run = execution.addLiveRun(b, .{ .deterministic = 10 }, present);
-        probe_run.addArgs(&.{ "capability", capability.expected, capability.why, "--" });
-        probe_run.addArgs(capability.probe);
-        probe_run.step.dependOn(verdict.declaration);
-        step.dependOn(&probe_run.step);
-    }
-
     // Like the source gate's own parsers, the toolchain gate's two analysis
     // files are build-time imports, so their `test` blocks only run when
     // something compiles them as a test artifact. One root carries both halves.
@@ -177,8 +163,9 @@ pub fn register(
     runtime_present.has_side_effects = true;
     runtime_present.step.dependOn(runtime_verdict.declaration);
     runtime_preflight.dependOn(&runtime_present.step);
-    for (in_tree_capabilities) |capability| {
-        if (!containsGate(capability.gates, .runtime)) continue;
+    // One run per capability, so a failure names the capability rather than the
+    // batch it happened to travel in.
+    for (runtime_capabilities) |capability| {
         const probe_run = execution.addLiveRun(b, .{ .deterministic = 10 }, present);
         probe_run.addArgs(&.{ "capability", capability.expected, capability.why, "--" });
         probe_run.addArgs(capability.probe);
@@ -188,9 +175,4 @@ pub fn register(
     runtime_gate.step.dependOn(runtime_preflight);
     runtime_gate.finalize(check_step);
     execution.addCompileHalf(check_step, b.step("check-build", "Compile everything check runs, so its deadline measures only the runs"));
-}
-
-fn containsGate(gates: []const Gate, expected: Gate) bool {
-    for (gates) |gate| if (gate == expected) return true;
-    return false;
 }

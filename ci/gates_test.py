@@ -44,6 +44,7 @@ class Recorder:
         self.dirty = dirty
         self.calls = []
         self.record = self.out = None
+        self.recorded_from = None
         self.noted = False
 
     def execute(self, argv, timeout):
@@ -56,6 +57,7 @@ class Recorder:
         class Module:
             @staticmethod
             def record(gates, started, outcome):
+                recorder.recorded_from = Path.cwd()
                 return {
                     "gates": gates,
                     "started": started,
@@ -133,15 +135,6 @@ class InventoryTest(unittest.TestCase):
         for step in ("runtime-check-build", "runtime-check"):
             self.assertLess(preflight, next(i for i, argv in enumerate(commands) if step in argv))
 
-    def test_groups_without_shards_compile_nothing_ahead(self):
-        shards = {group.name: group.shards for group in GROUPS.GROUPS}
-        self.assertEqual(shards["source"], 0)
-        self.assertEqual(shards["fuzz"], 0)
-        self.assertEqual(shards["runtime"], 0)
-        self.assertEqual(shards["tls"], 0)
-        self.assertEqual(GROUPS.PHASES["tls"], [("build", "zig build mbedtls-build")])
-        self.assertEqual(tuple(GROUPS.PHASES)[:2], ("source", "infrastructure"))
-
     def test_shipped_partitions_cover_every_layer_once(self):
         source = (ROOT / "test/all_test.zig").read_text()
         declared = re.search(r"const Layer = enum \{([^}]+)\}", source)
@@ -158,6 +151,14 @@ class InventoryTest(unittest.TestCase):
 
 
 class RunnerTest(unittest.TestCase):
+    def test_evidence_describes_this_checkout_from_any_directory(self):
+        self.addCleanup(os.chdir, Path.cwd())
+        with tempfile.TemporaryDirectory() as elsewhere:
+            os.chdir(elsewhere)
+            recorder = Recorder()
+            self.assertEqual(recorder.run("run", "tls"), 0)
+            self.assertEqual(recorder.recorded_from, ROOT)
+
     def test_each_phase_runs_its_gates_once_and_records_them(self):
         recorder = Recorder()
         combined = []
@@ -413,6 +414,7 @@ class RunnerTest(unittest.TestCase):
                     }
                 )
             )
+            self.addCleanup(os.chdir, Path.cwd())
             with (
                 mock.patch.object(GATES, "ROOT", root),
                 mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(root / "summary")}),

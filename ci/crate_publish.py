@@ -14,8 +14,8 @@ cargo publishes the manifest's version whatever the release asked for.
                               uploads the package without building it
 
 Any other answer, a failed lookup, or a failed cargo exits 1 with a
-`crate-publish:` message. ci/crate_publish_test.py drives it against a stub
-curl and cargo.
+`crate-publish:` message. Any other argument exits 2 with the usage.
+ci/crate_publish_test.py drives it against a stub curl and cargo.
 """
 
 import os
@@ -36,7 +36,11 @@ def fail(message):
 
 
 def main(argv=None):
-    verify = (sys.argv[1:] if argv is None else argv) == ["verify"]
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments not in ([], ["verify"]):
+        print("usage: crate_publish.py [verify]", file=sys.stderr)
+        return 2
+    verify = bool(arguments)
     version = os.environ.get("VERSION", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     if not release_version.accepted(version):

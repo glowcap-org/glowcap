@@ -18,6 +18,12 @@ INTO_DEV = {"pull_request": {"base": {"ref": "dev"}}}
 DEVELOPMENT = [name for name in PLAN.GROUP_NAMES if name != "fuzz"]
 
 
+def select(event_name, ref, event, paths):
+    """The planned group names and validation scope."""
+    groups, scope = PLAN.plan(event_name, ref, event, paths)
+    return [group["name"] for group in groups], scope
+
+
 class PlanTest(unittest.TestCase):
     def test_full_qualification_never_uses_paths(self):
         for event, ref, payload in (
@@ -28,7 +34,7 @@ class PlanTest(unittest.TestCase):
             ("pull_request", "refs/pull/7/merge", {"pull_request": {"base": {"ref": "main"}}}),
         ):
             with self.subTest(event=event):
-                self.assertEqual(PLAN.select(event, ref, payload, ["README.md"]), (list(PLAN.GROUP_NAMES), PLAN.FULL))
+                self.assertEqual(select(event, ref, payload, ["README.md"]), (list(PLAN.GROUP_NAMES), PLAN.FULL))
 
     def test_development_selects_consumers_and_fails_closed(self):
         cases = [
@@ -60,9 +66,9 @@ class PlanTest(unittest.TestCase):
         ]
         for paths, selected, scope in cases:
             with self.subTest(paths=paths):
-                self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths), (selected, scope))
+                self.assertEqual(select("pull_request", "refs/pull/7/merge", INTO_DEV, paths), (selected, scope))
         self.assertEqual(
-            PLAN.select(
+            select(
                 "pull_request", "refs/pull/7/merge", INTO_DEV, ["src/loam/core/mod.zig", "bindings/rust/src/lib.rs"]
             ),
             (DEVELOPMENT, PLAN.DEVELOPMENT),
@@ -72,7 +78,7 @@ class PlanTest(unittest.TestCase):
         def scope(position, size, target="dev", paths=("README.md",), *, draft=False):
             stack = {"base": {"ref": target}, "position": position, "size": size}
             event = {"pull_request": {"base": {"ref": "topic"}, "stack": stack, "draft": draft}}
-            return PLAN.select("pull_request", "refs/pull/7/merge", event, paths)
+            return select("pull_request", "refs/pull/7/merge", event, paths)
 
         self.assertEqual(scope(1, 2, paths=["src/root.zig"]), (["source"], PLAN.SOURCE))
         full = (list(PLAN.GROUP_NAMES), PLAN.FULL)
@@ -115,7 +121,7 @@ class PlanTest(unittest.TestCase):
         self.assertIn("docs/rooms/bot.md", docs)
         for path in docs:
             with self.subTest(path=path):
-                groups, _ = PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, [path])
+                groups, _ = select("pull_request", "refs/pull/7/merge", INTO_DEV, [path])
                 self.assertIn("runtime", groups)
 
     def test_rooms_process_inputs_use_the_owning_runtime_phase(self):
@@ -131,7 +137,7 @@ class PlanTest(unittest.TestCase):
         )
         other = ["apps/rooms/rust/product/src/bin/rooms-bot/install.rs"]
         self.assertEqual(
-            PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths + other), (DEVELOPMENT, PLAN.DEVELOPMENT)
+            select("pull_request", "refs/pull/7/merge", INTO_DEV, paths + other), (DEVELOPMENT, PLAN.DEVELOPMENT)
         )
 
     def planned_phases(self, paths):
@@ -210,7 +216,7 @@ class PlanTest(unittest.TestCase):
         )
         self.assertEqual(PLAN.plan("pull_request", "refs/pull/7/merge", INTO_DEV, paths[::-1]), planned)
         self.assertEqual(
-            PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, [*paths, "system/unknown.md"])[1], PLAN.FULL
+            select("pull_request", "refs/pull/7/merge", INTO_DEV, [*paths, "system/unknown.md"])[1], PLAN.FULL
         )
 
     def test_guides_consumed_by_infrastructure_run_all_their_owning_phases(self):
@@ -222,7 +228,7 @@ class PlanTest(unittest.TestCase):
             {"source": ["source", "infrastructure"], "browser": ["site-content"]},
         )
         self.assertEqual(
-            PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, ["README.md"]), (["source"], PLAN.FOCUSED)
+            select("pull_request", "refs/pull/7/merge", INTO_DEV, ["README.md"]), (["source"], PLAN.FOCUSED)
         )
 
     def test_product_guides_keep_infrastructure_without_all_product_groups(self):
@@ -232,7 +238,7 @@ class PlanTest(unittest.TestCase):
         source = next(group for group in groups if group["name"] == "source")
         self.assertIn("infrastructure", source["phases"])
         self.assertNotIn("browser", {group["name"] for group in groups})
-        self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, ["ci/README.md"])[1], PLAN.SOURCE)
+        self.assertEqual(select("pull_request", "refs/pull/7/merge", INTO_DEV, ["ci/README.md"])[1], PLAN.SOURCE)
 
     def test_every_bend_model_selects_verification_and_inventory(self):
         expected = {"source", "infrastructure", "bend-proofs"}
@@ -288,12 +294,16 @@ class PlanTest(unittest.TestCase):
             git("mv", "source.zig", "README.md")
             git("rm", "delete.zig")
             git("commit", "-qm", "rename and delete")
-            for event in ({"before": base}, {"pull_request": {"base": {"sha": base}}}):
+            git("update-ref", "refs/remotes/origin/main", base)
+            for event in ({"before": "1" * 40}, {"pull_request": {"base": {"sha": base}}}):
                 paths = PLAN.changed_paths(event, root)
                 self.assertEqual(set(paths), {"source.zig", "README.md", "delete.zig"})
-                self.assertEqual(PLAN.select("pull_request", "refs/pull/7/merge", INTO_DEV, paths)[1], PLAN.FULL)
+                self.assertEqual(select("pull_request", "refs/pull/7/merge", INTO_DEV, paths)[1], PLAN.FULL)
             for base in ("", "0" * 40, "1" * 40, "--help"):
-                self.assertIsNone(PLAN.changed_paths({"before": base}, root))
+                self.assertIsNone(PLAN.changed_paths({"pull_request": {"base": {"sha": base}}}, root))
+            git("update-ref", "-d", "refs/remotes/origin/main")
+            self.assertIsNone(PLAN.changed_paths({"before": "1" * 40}, root))
+            self.assertIsNone(PLAN.changed_paths({}, root), "a scheduled or requested run has no range")
 
     def test_docs_followup_keeps_the_pull_requests_code_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -324,11 +334,13 @@ class PlanTest(unittest.TestCase):
             event = {"before": before, "pull_request": {"base": {"ref": "dev", "sha": base}}}
             paths = PLAN.changed_paths(event, root)
             self.assertEqual(set(paths), {"README.md", "conformance/goblins-peer/peer.rkt"})
-            groups, scope = PLAN.select("pull_request", "refs/pull/7/merge", event, paths)
+            groups, scope = select("pull_request", "refs/pull/7/merge", event, paths)
             self.assertIn("interop", groups)
             self.assertIn("transports", groups)
             self.assertEqual(scope, PLAN.DEVELOPMENT)
-            self.assertEqual(PLAN.changed_paths({"before": before}, root), ["README.md"])
+            git("update-ref", "refs/remotes/origin/main", base)
+            pushed = PLAN.changed_paths({"before": before}, root)
+            self.assertEqual(pushed, paths, "a dev push covers what earlier unpromoted pushes changed")
             stack = {"base": {"ref": "dev", "sha": base}, "position": 2, "size": 2}
             stacked = {"pull_request": {"base": {"sha": before}, "stack": stack}}
             self.assertEqual(PLAN.changed_paths(stacked, root), paths)

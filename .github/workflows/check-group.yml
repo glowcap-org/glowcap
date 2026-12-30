@@ -18,7 +18,7 @@ on:
         type: string
         required: true
       shards:
-        description: JSON array of the build shards, 1 to n; empty when the phases compile at run time and hand nothing over.
+        description: JSON array of the build shards, 1 to n. Empty means no build jobs, and each phase compiles on its test runner.
         type: string
         required: true
       image:

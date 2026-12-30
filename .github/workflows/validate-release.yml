@@ -101,15 +101,9 @@ jobs:
         with:
           deno-version: ${{ steps.pins.outputs.deno }}
 
-      # The checkout is the released tag, whose tree can predate the local
-      # actions this workflow's branch holds, so this job uses only the pins
-      # action every release carries and installs Rust from its output.
-      - name: Install the pinned Rust
-        env:
-          RUST_VERSION: ${{ steps.pins.outputs.rust }}
-        run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal
-          rustup default "$RUST_VERSION"
+      # The checkout is the released tag, so this job can use only the local
+      # actions that tag carries.
+      - uses: ./.github/actions/rust
 
       - uses: Bogdanp/setup-racket@bc44014285a059d4943211af178ad2383f2c2a1f # v1.16
         with:

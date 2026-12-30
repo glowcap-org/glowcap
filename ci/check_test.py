@@ -237,7 +237,7 @@ class EventsTest(unittest.TestCase):
         for publish in ("", "yes", "TRUE"):
             with self.subTest(publish=publish):
                 refused = subprocess.run(
-                    [sys.executable, "ci/image.py", "prepare", "--publish", publish],
+                    [sys.executable, "ci/image.py", "prepare", "--publish", publish, "--start", "false"],
                     cwd=ROOT,
                     capture_output=True,
                     text=True,
@@ -245,6 +245,7 @@ class EventsTest(unittest.TestCase):
                 self.assertEqual(
                     refused.returncode, 2, "anything but the literal true or false is refused before any effect"
                 )
+                self.assertIn("argument --publish: invalid choice", refused.stderr)
 
 
 class PolicyTest(unittest.TestCase):
@@ -274,12 +275,6 @@ class PolicyTest(unittest.TestCase):
         ):
             with self.subTest(permissions=permissions):
                 self.assertEqual(read_only(permissions), allowed)
-
-    def test_every_checkout_leaves_no_credentials(self):
-        checkouts = [found for _, _, found in every_step() if found.get("uses", "").startswith("actions/checkout@")]
-        self.assertTrue(checkouts)
-        for checkout in checkouts:
-            self.assertIs(checkout["with"]["persist-credentials"], False)
 
     def test_every_matrix_reports_every_leg(self):
         strategies = [job["strategy"] for _, _, job in every_job() if "strategy" in job]

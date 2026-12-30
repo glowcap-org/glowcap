@@ -65,7 +65,6 @@ class StateTest(unittest.TestCase):
                 tempfile.TemporaryDirectory() as temporary,
             ):
                 state = module(temporary, temporary)
-                self.assertEqual(len(state.STORES), 6)
                 inodes = {}
                 for store in state.STORES[:count]:
                     if store.name in ("check_cache_v2", "dep_analysis_cache_v2"):

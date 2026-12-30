@@ -82,8 +82,8 @@ Claude Code credentials live in `~/.claude/.credentials.json`, opencode uses
 `~/.local/share/opencode/auth.json`, Codex uses `~/.codex/auth.json`, Pi uses
 `~/.pi/agent/auth.json`, and the Cursor agent CLI on Linux keeps tokens in
 `~/.config/cursor/auth.json` (or takes `CURSOR_API_KEY` from the environment). Their host binds include each file. The
-`gh` binary and agent CLIs come from the image, and the [README](../README.md)
-covers signing in to Cursor from a container with no browser.
+`gh` binary comes from the image, each agent CLI installs on first use, and the
+[README](../README.md) covers signing in to Cursor from a container with no browser.
 
 GPG signing is not forwarded. Install `gnupg2` and forward the GPG agent socket
 if you need signed commits. Personal shell dotfiles belong in the editor's

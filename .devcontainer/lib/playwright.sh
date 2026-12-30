@@ -6,11 +6,10 @@
 # `chrome-linux-arm64/` and `chrome-headless-shell-linux-arm64/` on arm64.
 # Those names are the pinned Playwright's to choose, so a PLAYWRIGHT_VERSION
 # bump that renames them is finished here, in one place, and test/playwright.sh
-# holds both layouts. The image verifier, the browser-proof preflight, and that
-# test all resolve through this one function so they cannot disagree about
-# what an installed browser looks like.
+# holds both layouts. Every reader resolves through this one function, so they
+# cannot disagree about what an installed browser looks like.
 #
-# Not loaded by mod.sh: only those three readers need it, so they source it
+# Not loaded by mod.sh: few scripts look for a browser, so each sources it
 # directly, the same terms launcher.sh sits on.
 
 # Find exactly one full browser and one headless shell under the given

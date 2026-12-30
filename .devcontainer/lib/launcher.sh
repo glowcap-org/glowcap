@@ -177,9 +177,8 @@ glowcap_devcontainer_registered_worktrees() {
 }
 
 # Bring up a column's container and report its id, by running this
-# launcher's container-id.sh against that checkout. The column may still keep
-# `up.sh` beside compose; this tree's lookup is what finds it. The lifecycle
-# mode passes straight through as that script's option.
+# launcher's container-id.sh against that checkout. The lifecycle mode passes
+# straight through as that script's option.
 glowcap_devcontainer_column_container() {
     local checkout="$1" mode="$2" launcher_root
     launcher_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

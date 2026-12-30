@@ -115,7 +115,7 @@ class Prepared(unittest.TestCase):
                 # The complete-draft check keeps refusing published releases.
                 with self.assertRaisesRegex(ValueError, "existing release is published"):
                     RELEASE.draft_state(REPOSITORY, TAG, "123", complete=True)
-                state = RELEASE.draft_state(REPOSITORY, TAG, "123", allow_published=True)
+                state = RELEASE.draft_state(REPOSITORY, TAG, "123")
                 self.assertEqual(state, {"draft_exists": False, "missing_assets": [], "published": True})
             for changed in (
                 {**released, "body": RELEASE.run_marker("124")},
@@ -124,7 +124,7 @@ class Prepared(unittest.TestCase):
             ):
                 with self.subTest(changed), mock.patch.object(RELEASE, "release_for", return_value=changed):
                     with self.assertRaises(ValueError):
-                        RELEASE.draft_state(REPOSITORY, TAG, "123", allow_published=True)
+                        RELEASE.draft_state(REPOSITORY, TAG, "123")
 
     def test_identity_inventory_and_saved_notes_are_required(self):
         for key, replacement in (

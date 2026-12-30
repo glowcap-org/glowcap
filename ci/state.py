@@ -42,10 +42,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / ".cache/glowcap"
+# The runner directories ci/image.py mounts at the container's declared paths.
+ZIG_PACKAGES = CACHE / "ci/zig-pkg"
+ZIG_LOCAL = CACHE / "ci/zig-local"
 CARGO_BUILD = CACHE / "ci/cargo-build"
 STORES = (
     CACHE / "tool/zig",
-    CACHE / "ci/zig-local",
+    ZIG_LOCAL,
     CARGO_BUILD,
     CACHE / "tool/deno/gen",
     CACHE / "tool/deno/check_cache_v2",

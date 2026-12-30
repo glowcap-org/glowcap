@@ -1,7 +1,7 @@
 """Run CI gates: one phase, every phase, or one build shard's compile.
 
-Called from the repository root, inside the devcontainer in CI and under
-`glowcap-dev` locally. ci/groups.py says what runs.
+Runs inside the devcontainer in CI and under `glowcap-dev` locally, from any
+directory. ci/groups.py says what runs.
 
     ci/gates.py run [PHASE]        run one phase, or every phase in order
     ci/gates.py compile K/N PHASE...  compile shard K of N of what the phases run
@@ -246,6 +246,8 @@ def main(argv):
     verbs.add_parser("fetch").add_argument("--site", action="store_true")
     verbs.add_parser("summary")
     args = parser.parse_args(argv)
+    # The evidence record reads git state and the pins from the directory it runs in.
+    os.chdir(ROOT)
     if args.verb == "fetch":
         return fetch(args.site)
     if args.verb == "summary":

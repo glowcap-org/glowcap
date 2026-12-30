@@ -7,8 +7,9 @@ install each piece, where the packages appear, and where to report a problem.
 Every link pins the tag, and a changelog link relative to the repository is made
 absolute. `--changelog VERSION` alone prints the section so the release contract
 fails before any build when it is missing or Unreleased still holds entries. No
-extraction, builds, or remote effects. ci/release_notes_test.py holds the
-rendered sections and the refusals.
+extraction, builds, or remote effects. tools/release-tag.py applies the same
+rule before it signs. ci/release_notes_test.py holds the rendered sections and
+the refusals.
 """
 
 import argparse
@@ -30,11 +31,11 @@ PLATFORMS = {
 EXAMPLE_TARGET = "aarch64-macos"
 
 
-def changelog_section(version, path=CHANGELOG):
-    """The version's changelog body, with the Unreleased section already emptied."""
+def changelog_section(version, changelog):
+    """The version's body from the changelog text, with the Unreleased section already emptied."""
     sections: dict[str, list[str]] = {}
     heading = None
-    for line in path.read_text().splitlines():
+    for line in changelog.splitlines():
         if line.startswith("## "):
             match = re.fullmatch(r"## \[([^\]]+)\](?: - [0-9]{4}-[0-9]{2}-[0-9]{2})?", line)
             if match is None:
@@ -85,7 +86,7 @@ def render(facts, image_digest, changelog=CHANGELOG):
         f"[C SDK]({base}/{archives[(target, 'sdk')]['name']}) | {archives[(target, 'product')]['minimum_runtime']} or newer |"
         for target, title in PLATFORMS.items()
     )
-    changes = absolute_links(changelog_section(version, changelog), repository, tag)
+    changes = absolute_links(changelog_section(version, changelog.read_text()), repository, tag)
     return f"""glowcap is a Zig library for capability-based networking (OCapN and CapTP) and
 durable application state, with a CLI, the Rooms chat app, and packages for
 Rust, Python, TypeScript, and Racket. This page is the complete release: every
@@ -267,7 +268,7 @@ def main():
     if args.changelog:
         if args.facts or args.image_digest or args.output:
             parser.error("--changelog takes the version alone")
-        print(changelog_section(args.changelog), end="")
+        print(changelog_section(args.changelog, CHANGELOG.read_text()), end="")
         return
     if not (args.facts and args.image_digest and args.output):
         parser.error("--facts, --image-digest, and --output are required")

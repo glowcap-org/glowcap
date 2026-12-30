@@ -31,14 +31,13 @@ class PublishDraft(unittest.TestCase):
             if command[1:3] == ["release", "upload"] and upload:
                 raise subprocess.CalledProcessError(upload, command)
 
-        def state(repository, tag, run_id, *, complete=False, allow_published=False):
+        def state(repository, tag, run_id, *, complete=False):
             self.assertEqual((repository, tag, run_id), (REPOSITORY, TAG, "123"))
             if complete:
                 verified.append(True)
                 if verify:
                     raise ValueError("release is incomplete")
-                return {"draft_exists": True, "missing_assets": []}
-            self.assertTrue(allow_published)
+                return {"draft_exists": True, "missing_assets": [], "published": False}
             missing = [] if published else ["a", "b"]
             return {"draft_exists": draft_exists, "missing_assets": missing, "published": published}
 

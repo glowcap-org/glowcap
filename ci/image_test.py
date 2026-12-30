@@ -296,7 +296,12 @@ class ImageTest(unittest.TestCase):
                     self.subTest(same_job=same_job),
                     mock.patch.object(IMAGE, "ROOT", root),
                     mock.patch.dict(os.environ, {"RUNNER_TEMP": str(root)}),
-                    mock.patch.object(IMAGE, "CI_CACHE", root / "cache"),
+                    mock.patch.multiple(
+                        IMAGE.state,
+                        ZIG_PACKAGES=root / "zig-pkg",
+                        ZIG_LOCAL=root / "zig-local",
+                        CARGO_BUILD=root / "cargo-build",
+                    ),
                     mock.patch.object(IMAGE, "run", side_effect=response) as run,
                     mock.patch.object(IMAGE, "resolve_or_build", return_value=DIGEST),
                     mock.patch.object(IMAGE, "output") as output,
@@ -338,15 +343,13 @@ class ImageTest(unittest.TestCase):
         self.assertIn("/usr/share/dotnet", IMAGE.RUNNER_SDKS)
 
     def test_runner_disk_is_reclaimed_only_below_what_a_job_needs(self):
-        for free, need, removed in ((86, None, False), (60, None, False), (59, None, True), (86, 90, True)):
+        for free, removed in ((86, False), (60, False), (59, True)):
             with (
-                self.subTest(free=free, need=need),
+                self.subTest(free=free),
                 mock.patch.object(IMAGE.shutil, "disk_usage", return_value=mock.Mock(free=free * 1_000_000_000)),
                 mock.patch.object(IMAGE, "run") as run,
                 mock.patch("builtins.print"),
-                mock.patch.object(
-                    sys, "argv", ["image.py", "reclaim"] + ([] if need is None else ["--need-gb", str(need)])
-                ),
+                mock.patch.object(sys, "argv", ["image.py", "reclaim"]),
             ):
                 IMAGE.main()
                 self.assertEqual(bool(run.call_args_list), removed)
