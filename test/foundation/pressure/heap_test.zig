@@ -585,3 +585,27 @@ test "a heap keeps the pools of its recent peak, gives them back as frees go by,
     try expectEqual(0, Heap.holding(allocator).?);
     try expect(heap.intact());
 }
+
+test "an allocation that finds no free block joins at most `join_most` kept blocks before it takes a pool" {
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    // Every other block is freed, so no kept block has a free neighbor and
+    // joining them makes no block larger.
+    const kept = 3 * Heap.join_most;
+    var blocks: [2 * kept][]u8 = undefined;
+    for (&blocks) |*block| block.* = try allocator.alloc(u8, 48);
+    defer for (blocks, 0..) |block, i| if (i % 2 == 1) allocator.free(block);
+    for (blocks, 0..) |block, i| if (i % 2 == 0) allocator.free(block);
+    try expectEqual(kept, heap.kept.count);
+
+    var large: [64][]u8 = undefined;
+    var taken: usize = 0;
+    defer for (large[0..taken]) |block| allocator.free(block);
+    while (heap.kept.count == kept) : (taken += 1) {
+        try expect(taken < large.len);
+        large[taken] = try allocator.alloc(u8, 8192);
+    }
+    try expectEqual(kept - Heap.join_most, heap.kept.count);
+    try expect(heap.intact());
+}

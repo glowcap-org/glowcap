@@ -474,6 +474,13 @@ session offered first is the last one the next pass offers. Zig reads the
 order of four sessions from the Host's flush actions.
 [Memory turn laws](driver/memory_turn_laws/LAWS.bend)
 
+A write can be lost because the partner closed first, while the abort the
+partner sent is still waiting to be read. Bend proves that an abort behind
+any number of lost writes ends the session, and that a wire which lost a
+write ends at its stream end or its close time. Zig drives one wire down
+each of the three paths.
+[Lost write laws](driver/lost_write_laws/LAWS.bend)
+
 ### Driver dial plans
 
 Signaling and rendezvous require a key and follow the selected transport

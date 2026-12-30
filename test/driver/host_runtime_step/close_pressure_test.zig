@@ -446,3 +446,35 @@ test "a wire whose write fails reads its partner's abort before it closes" {
     try std.testing.expect(wire.closed);
     try std.testing.expect(rig.session.served.abortReason() != null);
 }
+
+test "a wire whose write fails closes at its partner's stream end" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const wire = try rig.holdBehindRefusedWrite();
+    rig.resident.write_fails = true;
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    rig.endStream();
+    var rounds: usize = 0;
+    while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
+    try std.testing.expect(wire.closed);
+    try std.testing.expect(rig.session.served.abortReason() == null);
+}
+
+test "a wire whose write fails and whose partner stays silent closes at the transport close deadline" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 60, .clock_step_ns = 0 });
+    defer rig.destroy();
+    const wire = try rig.holdBehindRefusedWrite();
+    rig.resident.write_fails = true;
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.write_failed);
+    rig.clock.advanceMs(driver.transport_close_ms - 1);
+    for (0..4) |_| _ = try rig.step();
+    try std.testing.expect(!wire.closed);
+    rig.clock.advanceMs(1);
+    var rounds: usize = 0;
+    while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
+    try std.testing.expect(wire.closed);
+}
