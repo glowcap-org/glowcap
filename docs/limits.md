@@ -7,6 +7,7 @@ sources:
   - resource: /src/net/machine_memory.zig
   - resource: /src/loam/core/size.zig
   - resource: /src/loam/core/schedule.zig
+  - resource: /src/c_abi/loam/supplied_size.zig
   - resource: /examples/zig/08_two_limits.zig
   - resource: /bench/memory_limit_bench.zig
 ---
@@ -23,7 +24,8 @@ writes nothing else about pressure.
 
 Set it once, when the Host starts. It is a byte count, and
 `machineMemoryShare` turns a share of the machine into bytes. On Linux the
-share is of the container's limit when that is smaller than the machine.
+share is of the container's limit when that is smaller than the machine. In
+WebAssembly it is of the module's address space.
 
 | Language | Set the limit | A share of the machine |
 | --- | --- | --- |
@@ -106,3 +108,7 @@ The size can change while the store runs. `resize` on a Zig engine,
 Rust set it larger or smaller. A size below what the store holds is refused
 and changes nothing. The refusal names its cause and the least size the
 store takes, which for a disk store is its file's size until it is compacted.
+
+A store in a browser has no file of its own. The
+[browser store](loam/browser.md) reads how much the browser allows its site
+and holds the store to that.
