@@ -137,3 +137,24 @@ law a_smaller_close_preserves_a_net_drop:
   for +need: Nat
   for +gap: Nat
   {returning(start, now, need, gap) == Bool.and(Nat.is_lt(gap, need), Nat.is_lt(Nat.add(now, gap), start)) : Bool}
+
+# The clock observes the allocator after release. A lower byte count
+# while refusal persists cannot make a second smaller close eligible.
+type Relief is Data:
+  Refusing{}
+  Room{}
+
+def can_reconsider(readings: List<&2, Relief>) -> Bool:
+  match readings:
+    case Nil{}: False{}
+    case Room{} <> _: True{}
+    case Refusing{} <> rest: can_reconsider(rest)
+
+def still_short(count: Nat) -> List<&2, Relief>:
+  match count:
+    case 0n: Nil{}
+    case 1n+n: Refusing{} <> still_short(n)
+
+law continued_refusal_keeps_the_largest:
+  for +count: Nat
+  {can_reconsider(still_short(count)) == False{} : Bool}

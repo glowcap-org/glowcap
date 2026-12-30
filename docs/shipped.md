@@ -148,8 +148,9 @@ listening, and events through one transport-independent ABI.
 - **A memory limit.** Set a [Host budget](limits.md) in bytes or as a share of machine memory from Zig, C or any binding.
   It includes runtime buffers allocated through the Host and excludes kernel socket buffers.
   Near the limit the Host returns spare stream buffers and holds new calls while still reading earlier releases
-  and answers. A per-session floor lets small calls through. After a sustained refusal the Host can close one
-  session. It weighs memory held, stalled output and the work a close would interrupt.
+  and answers. A per-session floor lets small calls through. Before closing a session under sustained pressure,
+  the Host gives the writer a chance to retry a sealed frame. It weighs memory held, stalled output
+  and the work a close would interrupt.
 - **Memory shortage in a drain.** When a stepped or blocking `HostRuntime` runs out of memory while draining work the
   core queued (a completion, a held release, a closing session), it keeps that work and retries after a short interval
   instead of failing the loop. The Host reports no runnable work until that retry runs, so a progress loop parks. A

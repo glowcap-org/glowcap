@@ -302,6 +302,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     var waits = false;
     var held = false;
     var due = false;
+    var write_due = false;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
         const s = session.*;
@@ -317,6 +318,9 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
             continue;
         }
         due = due or s.room.wait.isDue();
+        // A previous retry may already have handed a flush to the
+        // embedder. The wait, not the retry slot, owns the deadline.
+        write_due = write_due or s.room.wait.mark(.write_buffer) == .through;
         waits = waits or !s.room.wait.isIdle();
         // No prior sample is needed on the first refusal. Take this one
         // here so the common case visits each session just once.
@@ -335,12 +339,12 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         return if (relieved and held) 0 else -1;
     }
     if (due) {
-        state.wait = .due;
+        state.wait = if (write_due) .write_due else .due;
         return 0;
     }
     state.wait = .measuring;
     state.wait_since_ms = now_ms;
-    if (state.recovery == .waiting) state.recovery.waiting = host.memory.?.inUse();
+    if (state.recovery == .returning) state.recovery.returning = host.memory.?.inUse();
     return host.opts.memory_patience_ms;
 }
 
@@ -363,6 +367,35 @@ fn patienceDueMs(host: *const Host) ?i64 {
     return state.wait_since_ms +| host.opts.memory_patience_ms;
 }
 
+/// Prepare the next action. A batch-oriented embedder can take all its
+/// FLUSH actions before running a single writer. End that batch once
+/// after the final write offer. A peek never spends this boundary.
+pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
+    const state = &host.memory_state;
+    if (!state.ending()) return false;
+    if (state.wait == .due or state.wait == .write_due) {
+        // A writer may already have its FLUSH. An input offer that
+        // queued nothing is still owed after older actions make room.
+        if (state.wait == .write_due) state.wait = .flushing;
+        if (state.held != 0 and refusing(host) != null) {
+            state.offer = .due;
+            if (offerHeld(host)) {
+                if (state.wait == .due) state.wait = .offered;
+                return false;
+            }
+        }
+    }
+    // A dial waits for the same memory. Other queued actions may still
+    // give it back, so let them leave before deciding.
+    if (!host_action.onlyDialsQueued(host)) return false;
+    if (state.wait == .flushing) {
+        if (take) state.wait = .offered;
+        return true;
+    }
+    endSessionIfDue(host);
+    return false;
+}
+
 /// End one session when a session's input stayed
 /// refused (`progressMemory`) and the limit still refuses. The measure is taken
 /// here and nowhere else, one pass over each session's tables, so no
@@ -374,21 +407,7 @@ fn patienceDueMs(host: *const Host) ?i64 {
 /// What it held comes back as its embedder releases it, so no other session
 /// is ended before that release, and every session's wait starts over.
 /// Top-level, at an action drain.
-pub fn endSessionIfDue(host: *Host) void {
-    if (!host.memory_state.ending()) return;
-    // Input the Host holds is offered once more first, so no session is
-    // ended for input that can be read by now. When a session takes the
-    // offer, the next drain ends a session if a wait remains.
-    if (host.memory_state.held != 0 and host.memory_state.wait == .due and refusing(host) != null) {
-        host.memory_state.offer = .due;
-        if (offerHeld(host)) {
-            host.memory_state.wait = .offered;
-            return;
-        }
-    }
-    // An action still queued may be an offer its embedder has not made. A
-    // dial is none: it waits for the same memory, so it ends no wait.
-    if (!host_action.onlyDialsQueued(host)) return;
+fn endSessionIfDue(host: *Host) void {
     const memory = if (host.memory_state.recovery == .closing) null else host.memory;
     var selection = if (memory) |limit|
         holdings.Selection.init(limit.refusal(), host.opts.memory_session_floor_bytes, host.memory_state.recovery)
@@ -452,7 +471,7 @@ pub const State = struct {
     turn: u32 = 0,
     /// Only a measuring wait reads the clock. On expiry the action drain
     /// gets one last offer before it may close a session.
-    wait: enum { idle, pending, measuring, due, offered } = .idle,
+    wait: enum { idle, pending, measuring, due, write_due, flushing, offered } = .idle,
     wait_since_ms: i64 = 0,
     /// Whether a previous close has given lasting relief.
     recovery: holdings.Recovery = .ready,
@@ -460,7 +479,10 @@ pub const State = struct {
     counts: Counts = .{},
 
     pub fn ending(self: *const State) bool {
-        return self.wait == .due or self.wait == .offered;
+        return switch (self.wait) {
+            .idle, .pending, .measuring => false,
+            .due, .write_due, .flushing, .offered => true,
+        };
     }
 };
 

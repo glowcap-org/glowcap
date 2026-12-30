@@ -349,8 +349,9 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\NEED_GIFT_ID carries ticket. SETTLE carries the settled vow id in ticket
         \\and the fulfilled value in value; FAIL carries the vow id in ticket and
         \\the typed failure code in result and the reason in message/message_len.
-        \\RESUME carries no payload and
-        \\means the finite host scheduler yielded with internal work remaining.
+        \\RESUME ends the batch and carries no payload. Run the actions
+        \\already taken and yield to the scheduler before draining again.
+        \\A final FLUSH can retry a sealed write before a pressure close.
         \\Every popped byte view and
         \\value's sub-structure are host-owned and valid until the NEXT
         \\glowcap_host_next_action call, which frees them. Unused fields are zeroed.

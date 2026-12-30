@@ -16,9 +16,17 @@ fn portAndTransport(session: *const HostSession) usize {
 /// records. Shared rows and the tables and queues of an embedder's
 /// pinned Peer survive session release, so they cannot buy room here.
 pub fn sessionHeldBytes(session: *const HostSession) usize {
-    const sealed_bytes = if (session.sealed) |channel| channel.heldBytes() else 0;
-    const peer = if (session.flow.owns_peer) session.served.port.peer.heldBytes() else 0;
-    return portAndTransport(session) + peer + session.feed_tail.buf.len + session.transport_input_bytes + sealed_bytes;
+    // Match freeSessionShell. The shell owns the dial target and transport
+    // name even when the embedder supplied the Peer.
+    var held: usize = @sizeOf(HostSession);
+    held += session.identity_len;
+    held += portAndTransport(session) + session.feed_tail.buf.len + session.transport_input_bytes;
+    if (session.flow.owns_peer) {
+        const peer = session.served.port.peer;
+        held += @sizeOf(@TypeOf(peer.*)) + peer.heldBytes();
+    }
+    if (session.sealed) |channel| held += @sizeOf(@TypeOf(channel.*)) + channel.heldBytes();
+    return held;
 }
 
 /// Whether `session` keeps no more than its floor, so its new calls are
@@ -58,26 +66,27 @@ const Largest = struct {
 pub const Recovery = union(enum) {
     ready,
     closing: *const HostSession,
-    /// Bytes in use when this wait began. Until measured, zero gives
-    /// no credit for progress, even if the limit changes.
-    waiting: u64,
+    /// Release alone does not show that even one pool became available.
+    unrelieved,
     clear_since: i64,
+    /// Pressure returned after observed relief. A new wait samples use.
+    returning: u64,
 
     pub fn released(self: *Recovery, session: *const HostSession) void {
-        if (self.* == .closing and self.closing == session) self.* = .{ .waiting = 0 };
+        if (self.* == .closing and self.closing == session) self.* = .unrelieved;
     }
 
     pub fn observe(self: *Recovery, now: i64, patience: u32, refusing: bool) void {
         switch (self.*) {
             .ready, .closing => {},
-            .waiting => if (!refusing) {
+            .unrelieved, .returning => if (!refusing) {
                 self.* = .{ .clear_since = now };
             },
             .clear_since => |since| {
                 if (now -| since >= patience) {
                     self.* = .ready;
                 } else if (refusing) {
-                    self.* = .{ .waiting = 0 };
+                    self.* = .{ .returning = 0 };
                 }
             },
         }
@@ -101,8 +110,8 @@ pub const Selection = struct {
         // soft limit alone cannot buy that preference.
         const gap_limit = if (refusal.hard) 0 else switch (recovery) {
             .ready => refusal.bytes,
-            .waiting => |start| @min(refusal.bytes, start -| refusal.used),
-            .clear_since, .closing => 0,
+            .returning => |start| @min(refusal.bytes, start -| refusal.used),
+            .unrelieved, .clear_since, .closing => 0,
         };
         return .{
             .needed = refusal.bytes,
@@ -139,18 +148,28 @@ pub const Selection = struct {
         // Both alternatives must hold more than half the largest share.
         if (self.quiet.session) |quiet| {
             if (self.largest.bytes - self.quiet.bytes < self.gap_limit and
-                largest.sessionOpen() and largest.pendingOperations() != 0) return quiet;
+                largest.sessionOpen() and hasCommitment(largest) and
+                // Check shared and parked actions only for the finalist.
+                !quiet.owesOutput()) return quiet;
         }
         return largest;
     }
 };
 
+/// Only count work already admitted here. The peer can have other calls
+/// in transit. Retaining a settled answer alone is not unfinished work.
+fn hasCommitment(session: *const HostSession) bool {
+    const peer = session.served.port.peer;
+    return session.pendingOperations() != 0 or peer.pendingWithdrawCount() != 0 or
+        peer.session_state.hasDeferredAnswerWork();
+}
+
 /// Local evidence only. The partner can still have work we cannot see.
 fn quietSession(session: *const HostSession) bool {
     const peer = session.served.port.peer;
-    if (!session.flow.owns_peer or !session.sessionOpen() or session.pendingOperations() != 0 or
-        session.promise_head != 0 or session.room.held() or !session.room.wait.isIdle()) return false;
-    if (peer.hasEvent() or peer.queuedOutboundBytes() != 0 or peer.session_state.hasDeferredAnswerWork()) return false;
+    if (!session.flow.owns_peer or !session.sessionOpen() or session.lifecyclePhase() != .active) return false;
+    if (hasCommitment(session) or session.promise_head != 0 or session.room.held() or !session.room.wait.isIdle()) return false;
+    if (peer.hasEvent() or peer.queuedOutboundBytes() != 0) return false;
     if (session.sealed) |channel| if (channel.hasStagedInbound()) return false;
     return session.transport_held_bytes == 0 and session.transport_input_bytes == 0 and !session.feed_tail.isActive();
 }

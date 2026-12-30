@@ -289,6 +289,10 @@ test "input the Host holds itself keeps its wait when another session is ended" 
 }
 
 test "a sealed frame the Host had no memory to seal ends its wait when it leaves" {
+    for ([_]bool{ false, true }) |already_offered| try expectLastWrite(already_offered);
+}
+
+fn expectLastWrite(already_offered: bool) !void {
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0xd5);
     const seed_b: [32]u8 = @splat(0xd6);
@@ -324,9 +328,36 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
         try std.testing.expect(kept.b.room.wait == measured);
         try std.testing.expectEqual(1, server.memoryStanding().sessions_held);
 
-        // The Host still refuses new work, and the frame now fits and leaves.
+        // A retry may already have queued the flush before expiry.
+        if (already_offered) {
+            try std.testing.expectEqual(0, server.progressMemory(1_000 + driver.core.memory_retry_ms));
+            try std.testing.expect((try server.peekAction()).? == .flush);
+            try std.testing.expect(!kept.b.room.output);
+        }
+        // The buffer fits at expiry. A batching embedder pops to the
+        // scheduling boundary before running any of the offered writes.
         try limit.setLimits(.{ .soft = 1, .hard = full + fixture.band, .limit = full + 2 * fixture.band });
-        while (try server.nextAction()) |_| {}
+        try std.testing.expectEqual(0, server.progressMemory(1_000 + patience_ms));
+        var offered = false;
+        while (true) {
+            const next = try server.peekAction() orelse return error.MissingWriteBoundary;
+            if (next == .resume_work) {
+                // Peeking must not spend the boundary.
+                try std.testing.expect((try server.peekAction()).? == .resume_work);
+                try std.testing.expect((try server.nextAction()).? == .resume_work);
+                break;
+            }
+            switch ((try server.nextAction()).?) {
+                .flush => |handle| {
+                    try std.testing.expectEqual(kept.b.peer_handle, handle);
+                    kept.b.resumeAtDrain();
+                    offered = true;
+                },
+                .close => return error.ClosedBeforeWrite,
+                else => {},
+            }
+        }
+        try std.testing.expect(offered and kept.b.sessionOpen());
         var left: usize = 0;
         while (try kept.b.takeOutbound()) |taken| : (left += 1) {
             var frame = taken;

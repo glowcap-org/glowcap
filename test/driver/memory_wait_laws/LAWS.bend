@@ -309,6 +309,7 @@ type Ending is Data:
   NoEnding{}
   EndOwed{}
   EndOffered{}
+  Writing{}
 
 type Drained is Data:
   Kept{ending: Ending}
@@ -335,6 +336,13 @@ def settle(quiet: Bool, ending: Ending) -> Drained:
     case True{}: EndedOne{}
     case False{}: Kept{ending}
 
+# A sealed write runs after the embedder has collected its batch. Peeking
+# leaves the boundary in place. Taking it allows a decision next turn.
+def writer(+quiet: Bool, +take: Bool) -> Drained:
+  match quiet take:
+    case True{} True{}: Kept{EndOffered{}}
+    case _ _: Kept{Writing{}}
+
 # One drain. `takes` says a session took the offer of its held input.
 def drain(ending: Ending, takes: Bool, queue: List<&2, Queued>) -> Drained:
   match ending takes:
@@ -342,6 +350,7 @@ def drain(ending: Ending, takes: Bool, queue: List<&2, Queued>) -> Drained:
     case EndOwed{} True{}: Kept{EndOffered{}}
     case EndOwed{} False{}: settle(only_dials(queue), EndOwed{})
     case EndOffered{} _: settle(only_dials(queue), EndOffered{})
+    case Writing{} _: writer(only_dials(queue), True{})
 
 def drain_again(drained: Drained, takes: Bool, queue: List<&2, Queued>) -> Drained:
   match drained:
@@ -353,7 +362,16 @@ def is_kept(drained: Drained) -> Bool:
     case Kept{_}: True{}
     case EndedOne{}: False{}
 
-# An ending owed is made by the second drain when nothing but dials is
+law peeking_never_consumes_a_write_boundary:
+  for +queue: List<&2, Queued>
+  {writer(only_dials(queue), False{}) == Kept{Writing{}} : Drained}
+
+law a_final_write_gets_one_turn_past_dials:
+  for +count: Nat
+  for +takes: Bool
+  {drain(Writing{}, takes, dials(count)) == Kept{EndOffered{}} : Drained}
+
+# An ending owed for input is made by the second drain when nothing but dials is
 # queued, however many, and whether or not held input took its offer.
 law an_ending_owed_is_made_by_the_second_drain_past_any_dials:
   for +first_takes: Bool

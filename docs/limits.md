@@ -65,6 +65,10 @@ to release that session before closing another. A call already accepted
 cannot be replayed, so running out of memory during that call can end
 its own session immediately.
 
+If you collect actions in batches, run the batch and yield to your
+writers when you see `RESUME`. A final `FLUSH` gives a writer a turn
+to retry a sealed frame before the Host decides whether to close.
+
 A shorter interval gives other sessions a chance sooner, at the cost of
 more disconnects. The **session floor** lets a small session keep making
 calls while the Host refuses new work. It applies to the tables and
@@ -94,9 +98,11 @@ for a quieter session that would free nearly as much. For example, if it
 needs 20 MiB, it can close a quiet session holding 97 MiB to spare a busy
 one holding 100 MiB. Giving up 20 MiB or more would cost too much.
 
-A quiet session here has no pending Host operations, queued messages,
-held reads or writes, or deferred answer work visible to the Host.
-It can still hold answers the partner hasn't released.
+The Host looks for a session with no pending operations, queued messages,
+held reads or writes, or deferred answers it can see. It checks the final
+candidate for output still owed through other sessions. Even a quiet
+session can hold answers the partner hasn't released. The partner may
+also have calls on the way. The Host can only protect work it knows about.
 
 The quiet session must cover the shortage and leave at least as much
 again, or its session floor if larger. That margin is an estimate.
@@ -111,7 +117,11 @@ limits. If the Host holds a frame, let it retry when memory frees up.
 If the previous connection broke after a call went out, check its
 outcome before attempting it again.
 
-Suppose the Host is short again a second later. Closing the 97 MiB
+Until the Host observes room again after release, it picks the largest
+holding if another wait expires. Two sessions can share a heap pool,
+so closing one may leave the whole pool in use.
+
+Suppose the Host saw room and is short again a second later. Closing the 97 MiB
 session instead of the 100 MiB one would give up 3 MiB. This time
 the Host will make that trade only if memory use has already fallen
 by more than 3 MiB during the new wait. Raising the limit doesn't count.

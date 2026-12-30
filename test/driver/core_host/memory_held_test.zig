@@ -416,7 +416,7 @@ test "memory selection spares pending work only when another close leaves room t
     for (std.enums.values(Relief)) |mode| try expectRelief(mode);
 }
 
-const Relief = enum { enough, gap, floor, hard, retry, early, refill, falling, even, raised };
+const Relief = enum { enough, gap, floor, hard, retry, early, refill, falling, even, raised, unobserved };
 
 fn expectRelief(mode: Relief) !void {
     const allocator = std.testing.allocator;
@@ -464,7 +464,7 @@ fn expectRelief(mode: Relief) !void {
     try expireWait(&server, 0);
     const spare = switch (mode) {
         .gap, .floor, .hard => false,
-        .enough, .retry, .early, .refill, .falling, .even, .raised => true,
+        .enough, .retry, .early, .refill, .falling, .even, .raised, .unobserved => true,
     };
     try std.testing.expectEqual(spare, quiet.sessionClosed());
     try std.testing.expectEqual(!spare, busy.sessionClosed());
@@ -474,7 +474,7 @@ fn expectRelief(mode: Relief) !void {
     try std.testing.expect(!limit.refusesNew());
     try second.releaseSession(b.pair.a);
     // The clock may or may not have seen room between sessions.
-    if (mode != .retry) _ = server.progressMemory(patience_ms);
+    if (mode != .retry and mode != .unobserved) _ = server.progressMemory(patience_ms);
     const restored = try openWidgetPair(allocator, &second, &server, &dials);
     if (other) |block| {
         // Fill the original limit again. Keep the refused frame and
@@ -504,7 +504,7 @@ fn expectRelief(mode: Relief) !void {
     // Under renewed pressure, giving back exactly the difference between
     // the two sessions leaves no gain. One byte more should save the fetch.
     const drop = switch (mode) {
-        .falling => gap + 1,
+        .falling, .unobserved => gap + 1,
         .even => gap,
         else => 0,
     };

@@ -153,3 +153,8 @@ def L.a_smaller_close_preserves_a_net_drop(start, now, need, gap):
         case 1n+a 1n+b: no_drop(Nat.is_lt(b, a))
     case 0n 0n: below_both(gap, need, 0n)
     case 1n+s 0n: below_both(gap, need, 1n+s)
+
+def L.continued_refusal_keeps_the_largest(count):
+  match count:
+    case 0n: {==}
+    case 1n+n: L.continued_refusal_keeps_the_largest(n)

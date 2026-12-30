@@ -119,9 +119,9 @@ pub const HostAction = union(enum) {
         message: RetainedFailureMessage,
         cause: engine.BreakCause,
     },
-    /// The finite Host scheduler yielded with internal work remaining and no
-    /// ordinary action available to wake the next drain. A reactor-backed
-    /// embedder returns to its scheduler before starting the next drain turn.
+    /// The scheduler ended this batch. Run the actions already taken
+    /// before requesting the next batch. In particular, a final FLUSH
+    /// gets a chance to make its write buffer before a pressure close.
     /// No I/O or session belongs to this action.
     resume_work,
 };
@@ -181,8 +181,7 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
         freePayload(self, last);
     }
-    try resumeWorkForActionDrain(self);
-    const action = popAction(self) orelse return null;
+    const action = try readyAction(self, .take) orelse return null;
     self.last_action = action;
     return action;
 }
@@ -223,8 +222,7 @@ pub fn peekAction(self: *Host) HostError!?HostAction {
         self.retry_last_action = false;
         self.last_action = null;
     }
-    try resumeWorkForActionDrain(self);
-    return liveHead(self);
+    return readyAction(self, .peek);
 }
 
 /// The first queued action an embedder will be handed, after dropping the
@@ -288,8 +286,13 @@ pub fn takeAction(self: *Host) HostError!?HostAction {
         if (beginEffect(self, action)) return action;
         return takeAction(self);
     }
+    return readyAction(self, .take);
+}
+
+fn readyAction(self: *Host, comptime mode: enum { peek, take }) HostError!?HostAction {
+    if (host_memory.yieldBeforeClose(self, mode == .take)) return .resume_work;
     try resumeWorkForActionDrain(self);
-    return popAction(self);
+    return if (mode == .take) popAction(self) else liveHead(self);
 }
 
 /// Free an action `takeAction` transferred, once its payload is consumed
@@ -329,10 +332,9 @@ pub fn popAction(self: *Host) ?HostAction {
     return action;
 }
 
-pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
+fn resumeWorkForActionDrain(self: *Host) HostError!void {
     // Held input wakes when the caller's own frees made its room, and again
     // when the pump below did, so the drain that follows finds its flush.
-    host_memory.endSessionIfDue(self);
     host_memory.wakeHeld(self);
     defer host_memory.wakeHeld(self);
     // External actions already wake the embedder and must leave before more

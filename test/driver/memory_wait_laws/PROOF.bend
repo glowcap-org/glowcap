@@ -313,12 +313,31 @@ def an_effect_behind_dials_keeps_the_ending(count, rest, ending):
     case 0n: {==}
     case 1n+more: an_effect_behind_dials_keeps_the_ending(more, rest, ending)
 
+def peek_writer(quiet: Bool) -> {L.writer(quiet, False{}) == L.Kept{L.Writing{}} : L.Drained}:
+  match quiet:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.peeking_never_consumes_a_write_boundary(queue):
+  peek_writer(L.only_dials(queue))
+
+def keep_writer(quiet: Bool) -> {L.is_kept(L.writer(quiet, True{})) == True{} : Bool}:
+  match quiet:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.a_final_write_gets_one_turn_past_dials(count, takes):
+  match count:
+    case 0n: {==}
+    case 1n+n: L.a_final_write_gets_one_turn_past_dials(n, takes)
+
 def L.no_session_ends_ahead_of_a_queued_effect(ending, takes, count, rest):
   match ending takes:
     case L.NoEnding{} _: {==}
     case L.EndOwed{} True{}: {==}
     case L.EndOwed{} False{}: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOwed{})
     case L.EndOffered{} _: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOffered{})
+    case L.Writing{} _: keep_writer(L.only_dials(L.then_queued(L.dials(count), L.EffectQueued{} <> rest)))
 
 def L.nothing_owed_ends_no_session(takes, queue):
   {==}

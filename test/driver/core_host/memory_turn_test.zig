@@ -83,8 +83,15 @@ test "sessions that wait for memory are offered room in turn" {
     in_order[0].bufferRefused(.write_buffer);
     in_order[0].bufferRefused(.write_buffer);
     try std.testing.expectEqual(1, server.memory_state.held);
+    const removed = in_order[0].peer_handle;
     try server.releaseSession(in_order[0]);
     try std.testing.expectEqual(0, server.memory_state.held);
     try std.testing.expectEqual(0, server.memory_state.retries.count());
+    try server.setMemoryLimits(fixture.roomy);
+    const replacement = try harness.publishAndOpenAccepted(&server, "tcp", addresses[0], &.{});
+    const index = glowcap.foundation.handle_table.index;
+    try std.testing.expectEqual(index(removed), index(replacement.peer_handle));
+    try std.testing.expect(removed != replacement.peer_handle);
+    while (try server.nextAction()) |_| {}
     try std.testing.expectEqualSlices(engine.PeerHandle, first[1..], try offer(&server, in_order[1..], &order));
 }

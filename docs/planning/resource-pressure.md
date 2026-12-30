@@ -317,7 +317,8 @@ the partner releases them or the session ends.
   shared rows, replies the application holds and an adopted Peer's own
   storage. [Session selection](../limits.md#which-session-closes)
   weighs stalled output and unfinished work. A hard refusal favors the
-  largest holding. If pressure returns quickly, the Host spares pending
+  largest holding, as does a release followed by continued refusal.
+  If the Host observes room and pressure returns quickly, it spares pending
   work only when use has fallen by more than the difference in holdings.
 - Work a handler allocates past the room a frame and its reply get fails
   at the hard limit and ends its own session, so an embedder sizes the

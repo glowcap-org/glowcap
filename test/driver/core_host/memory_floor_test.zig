@@ -102,9 +102,10 @@ test "a session under its floor is served at the soft limit while the one that f
         try std.testing.expectError(error.OutOfMemory, rig.call());
         try std.testing.expect(rig.flooded.sessionOpen());
 
-        // This unsealed, frame-fed session holds only its partner's share.
-        // The cheap refusal and the full count must agree to the byte.
-        const held: u32 = @intCast(Host.sessionHeldBytes(rig.flooded));
+        // The floor charges tables and queued output, independently of the
+        // shell and Peer objects a close would also release.
+        const port = &rig.flooded.served.port;
+        const held: u32 = @intCast(port.heldBytes() + port.peer.heldBytes());
         _ = try rig.client.send(rig.flooder, rig.widget, .{ .verb = "poke" });
         while (try rig.client.nextAction()) |_| {}
         var frame = (try rig.flooder.takeOutbound()).?;
@@ -333,7 +334,8 @@ test "a call the Host holds for a session under its floor is read at the next of
         // The floor is what the session keeps for its partner. The Host
         // refuses new work and has no room under its hard limit for a
         // call, so it keeps the whole call it is fed.
-        const floor = Host.sessionHeldBytes(pair.b) - pair.b.feed_tail.buf.len;
+        const port = &pair.b.served.port;
+        const floor = port.heldBytes() + port.peer.heldBytes();
         try b.setMemorySessionFloor(@intCast(floor));
         const held = limit.allocated();
         try limit.setLimits(.{ .soft = held, .hard = held + 2048, .limit = held + 2048 + fixture.band });
@@ -341,7 +343,15 @@ test "a call the Host holds for a session under its floor is read at the next of
         try fixture.drainResuming(&b, pair.b);
         try std.testing.expect(pair.b.room.input and !pair.b.wire.front_started);
         // The call the session waits on does not count against its floor.
-        try std.testing.expect(Host.sessionHeldBytes(pair.b) > floor);
+        try std.testing.expect(pair.b.inboundResumable());
+        try std.testing.expectEqual(floor, port.heldBytes() + port.peer.heldBytes());
+        // A blocked write on the same session shares the retry slot.
+        // Making the write buffer cannot withdraw the held read.
+        pair.b.bufferRefused(.write_buffer);
+        try std.testing.expectEqual(1, b.memory_state.held);
+        pair.b.bufferMade(.write_buffer);
+        try std.testing.expect(pair.b.room.input and !pair.b.room.output);
+        try std.testing.expectEqual(1, b.memory_state.held);
 
         // Offered again short of room, it is held again.
         try fixture.offerDue(&b, 1_000);
