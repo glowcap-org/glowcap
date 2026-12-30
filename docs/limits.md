@@ -99,12 +99,12 @@ allocated from a heap of its own.
 
 | Share | Memory patience | Quiet calls answered | Slowest quiet call | Sessions ended | Sessions refused | Most the container held |
 | --- | --- | --- | --- | --- | --- | --- |
-| 25% | 2 s | 141 | 1 ms | 17 | 278 | 22 MB |
-| 50% | 250 ms | 148 | 2 ms | 109 | 4 | 38 MB |
-| 50% | 2 s | 148 | 1 ms | 17 | 86 | 38 MB |
-| 50% | 8 s | 86 | 8.0 s | 3 | 2 | 37 MB |
-| 60% | 2 s | 127 | 3.8 s | 17 | 118 | 44 MB |
-| 75% | 2 s | 148 | 1 ms | 18 | 6 | 54 MB |
+| 25% | 2 s | 125 | 1 ms | 14 | 437 | 22 MB |
+| 50% | 250 ms | 148 | 1 ms | 110 | 25 | 38 MB |
+| 50% | 2 s | 134 | 3.8 s | 17 | 285 | 38 MB |
+| 50% | 8 s | 87 | 15.5 s | 3 | 90 | 38 MB |
+| 60% | 2 s | 127 | 3.8 s | 15 | 128 | 45 MB |
+| 75% | 2 s | 148 | 3 ms | 16 | 173 | 55 MB |
 
 Half of the quiet partner's calls were answered in under a millisecond in
 every run. A call that arrives while the Host is at its soft limit is held
