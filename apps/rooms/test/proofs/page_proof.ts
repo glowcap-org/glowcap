@@ -18,6 +18,8 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // one of them is about what a reader can see or reach, and a stylesheet read on
 // its own says nothing about either.
 //
+// Visits that need none of this conversation are in `page_visits_proof.ts`.
+//
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
 // (the web front and room server run Rust), and a Playwright Chromium
 // (the devcontainer image ships one).
@@ -29,8 +31,6 @@ import { ROOT, SERVER } from "../support/paths.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import * as opening from "../page/opening.ts";
-import { proveProxySignIn } from "../page/proxy_sign_in.ts";
-import { proveFocusKeepsMobileViewport } from "../page/mobile_controls.ts";
 import * as firstRail from "../page/first_rail.ts";
 import * as details from "../page/details.ts";
 import { installDraftSpeech, proveDraftSpeech } from "../page/draft_speech.ts";
@@ -39,9 +39,6 @@ import * as completion from "../page/completion.ts";
 import * as fieldOffers from "../page/field_offers.ts";
 import * as files from "../page/files.ts";
 import * as layout from "../page/layout.ts";
-import * as logTravel from "../page/log_travel.ts";
-import * as phoneCover from "../page/phone_cover.ts";
-import * as touchTargets from "../page/touch_targets.ts";
 import * as foreign from "../page/foreign.ts";
 import * as directories from "../page/directories.ts";
 import * as standing from "../page/standing.ts";
@@ -50,6 +47,7 @@ import * as registration from "../page/registration.ts";
 import * as memberCard from "../page/member_card.ts";
 import { recordNotices } from "../page/harness.ts";
 import { reapOwned, spawnOwned } from "../support/children.ts";
+import { phasesWithin } from "../support/phases.ts";
 
 // The Operations scene needs the room server started with every operator
 // capability and somewhere their swiss numbers persist, so the scene can
@@ -89,9 +87,7 @@ const foreignRoom = spawnOwned(SERVER, {
 });
 
 const front = spawnWeb({
-	// The secure-origin proof opens this front at a network address, so it
-	// listens beyond loopback.
-	args: ["--transport=tcp", "--http-bind=0.0.0.0", String(homeRoomPort)],
+	args: ["--transport=tcp", String(homeRoomPort)],
 	cwd: ROOT,
 	env: {
 		GLOWCAP_RELAY_TCP_PEERS: `127.0.0.1:${foreignRoomPort},127.0.0.1:${hangPort}`,
@@ -104,67 +100,10 @@ const front = spawnWeb({
 });
 const httpPort = await webPort(front);
 
-// The scenario's own deadline. A throw from a timer does not reach the try
-// below, so the `finally` there cleans up nothing on this path. What reaps the
-// servers instead is `support/children.ts`, which answers the uncaught error
-// this raises.
-// The timeout names the phase it interrupted and how long each finished phase
-// took, so one failed run says where it stopped instead of only that it did.
-// A healthy local run takes about 220s, most of it the page's own reconnect and
-// observation timers. The deadline leaves a runner twice as slow room to
-// finish, and the step's wrapper deadline sits just above it.
-const scenarioSeconds = 450;
-const seconds = (since: number) => ((performance.now() - since) / 1000).toFixed(1);
-const finished: string[] = [];
-let running = "startup";
-const deadline = setTimeout(
-	() =>
-		fail(
-			`web-page scenario timed out after ${scenarioSeconds}s in ${running}; finished: ${
-				finished.join(", ") || "none"
-			}`,
-		),
-	scenarioSeconds * 1000,
-);
-async function phase<T>(name: string, work: () => Promise<T>): Promise<T> {
-	running = name;
-	const at = performance.now();
-	let result: T;
-	try {
-		result = await work();
-	} catch (error) {
-		for (const context of browser?.contexts() ?? []) {
-			for (const page of context.pages()) {
-				const state = await page.evaluate(() => ({
-					url: location.href,
-					room: document.getElementById("roomName")?.textContent,
-					members: document.getElementById("members")?.textContent,
-					standing: document.getElementById("standingBtn")?.textContent,
-					roomStanding: document.getElementById("roomStanding")?.parentElement?.textContent,
-					toasts: document.getElementById("toasts")?.textContent,
-					notices: (globalThis as { proofNotices?: string[] }).proofNotices,
-					rooms: document.getElementById("roomList")?.textContent,
-					input: (document.getElementById("newRoomInput") as HTMLInputElement | null)?.value,
-					composer: (() => {
-						const line = document.getElementById("line") as HTMLTextAreaElement | null;
-						// The bar's text carries a send refusal and its cooldown.
-						const bar = document.querySelector(".composer")?.textContent?.slice(0, 500);
-						return line == null ? null : { value: line.value, disabled: line.disabled, bar };
-					})(),
-					// The join card carries a refused or still-running join's own words.
-					join: document.getElementById("joinScreen")?.textContent?.slice(0, 1000),
-					log: document.getElementById("log")?.textContent?.slice(-4000),
-				})).catch(() => ({ url: page.url(), unavailable: true }));
-				console.error(`PAGE-STATE ${name}: ${JSON.stringify(state)}`);
-			}
-		}
-		throw error;
-	}
-	finished.push(`${name} ${seconds(at)}s`);
-	return result;
-}
-
+// Most of a healthy run is the page's own reconnect and observation timers. The
+// step's wrapper deadline sits just above this one.
 let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
+const { phase, end, finished } = phasesWithin("web-page", 450, () => browser);
 
 try {
 	await waitForHttp(httpPort);
@@ -193,7 +132,6 @@ try {
 	// than tests that could be run on their own.
 	await phase("opening", () => opening.run(tab, httpPort, activeBrowser));
 	await phase("draft speech", () => proveDraftSpeech(tab));
-	await phase("mobile focus", () => proveFocusKeepsMobileViewport(activeBrowser, httpPort));
 	await phase("first rail", () => firstRail.run(tab));
 	await phase("details", () => details.run(tab));
 	const second = await phase("rails", () => rails.run(tab, activeBrowser, httpPort));
@@ -217,10 +155,6 @@ try {
 	await phase("operations", () => operations.run(tab, opsState, foreignLocator));
 	await phase("registration", () => registration.run(tab));
 	await phase("member card", () => memberCard.run(tab));
-	await phase("log travel", () => logTravel.run(activeBrowser, httpPort));
-	await phase("phone cover", () => phoneCover.run(activeBrowser, httpPort));
-	await phase("touch targets", () => touchTargets.run(activeBrowser, httpPort));
-	await phase("sign-in", () => proveProxySignIn(activeBrowser, httpPort));
 	if (invalidMarkup.length !== 0) {
 		fail(`the page rendered invalid nested markup: ${invalidMarkup.join(" | ")}`);
 	}
@@ -232,8 +166,9 @@ try {
 			"holding the operator capabilities over its own server, and recognizing " +
 			"one person across the directory-scoped names both doors use",
 	);
+	console.log(`phases: ${finished()}`);
 } finally {
-	clearTimeout(deadline);
+	end();
 	for (const conn of held) {
 		try {
 			conn.close();
