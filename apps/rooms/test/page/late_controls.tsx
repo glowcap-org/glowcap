@@ -1,6 +1,6 @@
 // Controls for the notices proof that change something kept elsewhere, each
 // drawn by itself so its card or row can go before the answer.
-import { type ComponentProps, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
@@ -44,6 +44,7 @@ import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";
 import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
 import { ensureRoom, put } from "../../web/ui/store/convs.ts";
 import { patchDir } from "../../web/ui/store/dirs.ts";
+import { closeLayer, closeLayers, type Layer, openLayer } from "../../web/ui/store/layers.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import deploymentReview from "../operator/deployment.json" with { type: "json" };
@@ -128,35 +129,27 @@ function SessionData() {
 	);
 }
 
-/** A directory's card, which its own Close puts away. */
-function Directory({ dir, homeDirectory }: Pick<ComponentProps<typeof DirectoryCard>, "dir" | "homeDirectory">) {
-	const [open, setOpen] = useState(true);
-	const [browser] = useState(() => fakeHandle<Browser>({ aboutDirectory: () => setOpen(false) }));
-	return (
-		<RoomsBrowserProvider value={browser}>
-			<DirectoryCard
-				canInteract
-				dir={open ? dir : null}
-				mark={undefined}
-				standing=""
-				homeDirectory={homeDirectory}
-				askingLeave={false}
-				onLayer={() => {}}
-			/>
-		</RoomsBrowserProvider>
-	);
+/** The card `layer` opens, which its own Close puts away. */
+function Opened({ projection, layer, children }: { projection: PageProjection; layer: Layer; children: ReactNode }) {
+	const [browser] = useState(() => fakeHandle<Browser>({ closeLayer: (kind) => closeLayer(projection, kind) }));
+	useLayoutEffect(() => {
+		openLayer(projection, layer);
+		return () => closeLayers(projection);
+	}, []);
+	return <RoomsBrowserProvider value={browser}>{children}</RoomsBrowserProvider>;
 }
 
-/** A room's card, which its own Close puts away. */
+/** A room's card. */
 function Room({ projection, dir }: { projection: PageProjection; dir: DirView | null }) {
-	const [open, setOpen] = useState(true);
 	const [conv] = useState(() => dir && managedRoom(projection, dir.id));
-	const [browser] = useState(() => fakeHandle<Browser>({ closeAboutConversation: () => setOpen(false) }));
 	return (
-		<RoomsBrowserProvider value={browser}>
+		<Opened
+			projection={projection}
+			layer={{ kind: "conversation", pane: "capabilities", leaving: false, request: 0 }}
+		>
 			<ConvCard
 				canInteract
-				conv={open ? conv : null}
+				conv={conv}
 				archiveShares={[]}
 				dir={dir}
 				homeDirectory={null}
@@ -164,14 +157,9 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 				standing=""
 				follows="you"
 				online
-				open={open}
-				initialPane="capabilities"
-				request={0}
 				administeredBridge={null}
-				askingLeave={false}
-				onLayer={() => {}}
 			/>
-		</RoomsBrowserProvider>
+		</Opened>
 	);
 }
 
@@ -443,7 +431,11 @@ export function LateControls({ shown, projection, direct, ask }: {
 	const { dirs, homeDirectory } = projection.get();
 	const nothing = () => {};
 	const controls: Record<LateControl, () => React.ReactNode> = {
-		directory: () => <Directory dir={dirs.get(direct.dir) ?? null} homeDirectory={homeDirectory} />,
+		directory: () => (
+			<Opened projection={projection} layer={{ kind: "directory", dir: direct.dir, leaving: false }}>
+				<DirectoryCard canInteract />
+			</Opened>
+		),
 		room: () => <Room projection={projection} dir={dirs.get(direct.dir) ?? null} />,
 		direct: () => (
 			<DirectMessages

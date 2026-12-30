@@ -72,7 +72,6 @@ function SidebarPane(
 		mobile,
 		standing,
 		invites,
-		settingsOpen,
 	}: {
 		canInteract: boolean;
 		/** Every directory this tab holds, in the order it opened them. */
@@ -90,7 +89,6 @@ function SidebarPane(
 		standing: string;
 		/** Rooms somebody handed this tab and it has not answered yet. */
 		invites: readonly Invitation[];
-		settingsOpen: boolean;
 	},
 ) {
 	const convs = useRoomsState((state) => state.convs);
@@ -381,7 +379,6 @@ function SidebarPane(
 					<SettingsButton
 						id={railShown ? "settingsBtn" : undefined}
 						mobile={mobile}
-						settingsOpen={settingsOpen}
 					/>
 				</div>
 				<div className="sidebar-body" ref={railBody}>

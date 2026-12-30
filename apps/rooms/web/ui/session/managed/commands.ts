@@ -90,10 +90,7 @@ export function managedCommandPowers(
 	const onScreen = () => projection.get().activeKey === conv.key;
 	/** The reader is here with no card, Settings or Help open. One opened while a command waited
 	 * may hold something typed, and the command would take its place. */
-	const attending = () => {
-		const { aboutConv, aboutDir, aboutMember, settingsOpen, helpOpen } = projection.get();
-		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null && !settingsOpen && !helpOpen;
-	};
+	const attending = () => onScreen() && projection.get().layers.open.length === 0;
 	const directory = () => active()?.dir;
 	/** Whether leaving moves the page over something typed on it. */
 	const pageDrops = () => onScreen() && page.unsavedForms.onPage;

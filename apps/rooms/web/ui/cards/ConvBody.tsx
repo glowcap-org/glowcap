@@ -28,6 +28,7 @@ import { type TabFace, Tabs } from "../Tabs.tsx";
 import type { ArchiveShareView } from "../archive_model.ts";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
 import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
+import type { ConversationPane } from "../store/layers.ts";
 import { useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { onOperations } from "../ops/address.ts";
 import { useAsyncAction } from "../async_action.ts";
@@ -122,7 +123,7 @@ interface CardProps {
 	follows: string;
 	asking: boolean;
 	setAsking: (asking: boolean) => void;
-	initialPane: "about" | "bridge" | "capabilities";
+	initialPane: ConversationPane;
 	administeredBridge: AdministeredBridge | null;
 	canInteract: boolean;
 }

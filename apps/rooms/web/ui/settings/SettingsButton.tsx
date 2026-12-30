@@ -5,21 +5,23 @@
 import { IconButton } from "../IconButton.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useCommitments } from "../commitment.tsx";
+import { useLayerOpen } from "../use_layer.ts";
 import { settingsTitle } from "../../../lib/text/settings.ts";
 
 export function SettingsButton(
-	{ id, mobile, settingsOpen }: { id?: string; mobile: boolean; settingsOpen: boolean },
+	{ id, mobile }: { id?: string; mobile: boolean },
 ) {
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();
+	const open = useLayerOpen("settings");
 	return (
 		<IconButton
 			id={id}
 			icon="gear"
 			label={settingsTitle}
 			size={mobile ? "large" : "normal"}
-			aria-pressed={settingsOpen}
-			onClick={() => settingsOpen ? commitments.request(() => browser.closeSettings()) : browser.openSettings()}
+			aria-pressed={open}
+			onClick={() => open ? commitments.request(() => browser.closeLayer("settings")) : browser.openSettings()}
 		/>
 	);
 }

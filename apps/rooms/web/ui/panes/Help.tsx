@@ -11,7 +11,8 @@
 import { memo, Suspense, useRef, useState } from "react";
 import type { Theme } from "../../../lib/view_state.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useModalDialog } from "../modal.ts";
+import { useLayer } from "../use_layer.ts";
 import { arriving, loadHelpPanel, loadKitchen } from "../chunks.ts";
 import { DeferredSurface, LoadingSurface } from "../Loading.tsx";
 import { SettingsHead } from "../settings/SettingsHead.tsx";
@@ -40,14 +41,9 @@ const tabs: readonly TabFace<HelpTab>[] = [
 ];
 
 export const Help = memo(function Help(
-	{ open, theme, notifyOn, onLayer }: {
-		open: boolean;
-		theme: Theme;
-		notifyOn: boolean;
-		onLayer: (held: boolean) => void;
-	},
+	{ theme, notifyOn }: { theme: Theme; notifyOn: boolean },
 ) {
-	const { held, onExited } = useHeldModal(open, false, onLayer);
+	const { open, held, onExited } = useLayer("help");
 	if (!held) return null;
 	return <HelpDialog open={open} theme={theme} notifyOn={notifyOn} onExited={onExited} />;
 });
@@ -65,7 +61,7 @@ function HelpDialog(
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [sink, setSink] = useState(false);
-	useModalDialog(dialog, () => browser.closeHelp(), close, open, onExited);
+	useModalDialog(dialog, () => browser.closeLayer("help"), close, open, onExited);
 	// The store is the one authority on the tab, so a control that opens Help
 	// on one and the tab bar itself cannot disagree.
 	const pane = useRoomsState((state) => state.helpTab);
@@ -91,7 +87,7 @@ function HelpDialog(
 						named={open}
 						closeId={open ? "helpClose" : undefined}
 						closeRef={close}
-						onClose={() => browser.closeHelp()}
+						onClose={() => browser.closeLayer("help")}
 					>
 						{!sink && (
 							<Tabs

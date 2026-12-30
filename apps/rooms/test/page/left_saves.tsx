@@ -126,7 +126,7 @@ export function LeftSaves({ shown, room, ask }: {
 		fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
 			toast: outer.toast,
 			attachRoomsSession: answered,
-			closeAboutConversation: () => setClosed((was) => was + 1),
+			closeLayer: () => setClosed((was) => was + 1),
 			controllerSelection: fakeHandle<typeof outer.controllerSelection>({
 				getSnapshot: () => ({ kind: "attached", sturdyref: LEFT_LINK }),
 			}),

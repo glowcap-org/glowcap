@@ -29,7 +29,6 @@ import type { RoomsManagedFollow, RoomsManagedWorkspace } from "../../../../zig-
 /** The reader's own card, opened from a room that carries introductions. */
 export function OwnCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
 	const [forms] = useState(() => new UnsavedForms());
-	const about = useRoomsState((state) => state.aboutMember);
 	useEffect(() => {
 		const { managedAccess, members } = projection.get();
 		store.patchDir(projection, directory, { nick: "ada" });
@@ -48,9 +47,12 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 				status: "active",
 				effective: { permissions: ["replaceWorkspace"] },
 			} as typeof managedAccess,
-			aboutMember: { conv: key, name: "ada" },
 		});
-		return () => projection.set({ managedAccess, aboutMember: null });
+		store.openLayer(projection, { kind: "member", about: { conv: key, name: "ada" } });
+		return () => {
+			store.closeLayer(projection, "member");
+			projection.set({ managedAccess });
+		};
 	}, []);
 	/** The introduction changes from another of the reader's pages. */
 	const elsewhere = () => {
@@ -67,7 +69,7 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 		<CommitmentProvider unsavedForms={forms}>
 			<button type="button" id="introducedElsewhere" onClick={elsewhere}>Elsewhere</button>
 			<div id="ownCard">
-				<MemberCard about={about} canInteract onLayer={() => {}} />
+				<MemberCard canInteract />
 			</div>
 			<CommitmentPrompt />
 		</CommitmentProvider>
@@ -90,9 +92,9 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 		});
 		store.setRoomMembership(projection, key, { state: "joined", seat: { key: "attic", watching: false } });
 		projection.set({ activeKey: key });
-		store.showAboutConv(projection, "about", true);
+		store.openConversationCard(projection, "about", true);
 		return () => {
-			store.closeAboutConv(projection);
+			store.closeLayer(projection, "conversation");
 			projection.set({ activeKey });
 		};
 	}, []);
@@ -102,10 +104,8 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 				<CommitmentProvider unsavedForms={forms}>
 					<ConvCard
 						canInteract
-						conv={state.aboutConv && conv?.type === "room" ? conv : null}
+						conv={conv?.type === "room" ? conv : null}
 						archiveShares={[]}
-						initialPane={state.aboutConvPane}
-						request={state.aboutConvRequest}
 						administeredBridge={null}
 						dir={state.dirs.get(directory) ?? null}
 						homeDirectory={null}
@@ -113,9 +113,6 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 						standing=""
 						follows="you"
 						online
-						open={state.aboutConv}
-						askingLeave={state.aboutConvLeave}
-						onLayer={() => {}}
 					/>
 				</CommitmentProvider>
 			</ManagedSessionProvider>

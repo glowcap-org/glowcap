@@ -68,7 +68,6 @@ export function SessionSetup(
 	},
 ) {
 	const browser = useRoomsBrowser();
-	const errorDetail = useRoomsState((state) => state.errorDetail);
 	const unreadable = useRoomsState((state) => state.savedSessionUnreadable);
 	const [capability, setCapability] = useState(initialCapability);
 	const link = capability.trim();
@@ -321,10 +320,7 @@ export function SessionSetup(
 					onCommit={() => void deleteBrowserData()}
 				/>
 			</div>
-			<ErrorDetail
-				title={errorDetail?.title ?? null}
-				text={errorDetail?.text ?? null}
-			/>
+			<ErrorDetail />
 		</main>
 	);
 }

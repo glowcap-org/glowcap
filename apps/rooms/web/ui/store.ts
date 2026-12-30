@@ -9,6 +9,7 @@ import { isSubjectEmpty, type Subject } from "../../lib/room/subject.ts";
 import { getConv, put } from "./store/convs.ts";
 export * from "./store/projection.ts";
 export * from "./store/chrome.ts";
+export * from "./store/layers.ts";
 export * from "./store/drafts.ts";
 export * from "./store/unsent.ts";
 export * from "./store/archive.ts";

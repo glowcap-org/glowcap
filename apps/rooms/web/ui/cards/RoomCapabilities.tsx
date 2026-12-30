@@ -184,7 +184,7 @@ export function RoomCapabilities(
 										const bridges = opsAddress(paneForCap("irc"));
 										const there = pathname === bridges;
 										commitments.request(() => {
-											browser.closeAboutConversation();
+											browser.closeLayer("conversation");
 											if (!there) return navigate(bridges);
 										}, there ? {} : { leaving: "everything" });
 									}}

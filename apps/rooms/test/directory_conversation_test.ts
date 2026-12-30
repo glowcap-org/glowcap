@@ -12,6 +12,10 @@ import { assert, assertEquals } from "./assert.ts";
 
 const store = await import("../web/ui/store.ts");
 const { dirId } = await import("../web/ui/directory.ts");
+type Page = InstanceType<typeof store.PageProjection>;
+const openDirectory = (projection: Page, dir: ReturnType<typeof dirId>, leaving = false) =>
+	store.openLayer(projection, { kind: "directory", dir, leaving });
+const directoryCard = (projection: Page) => store.layerOf(projection.get().layers, "directory");
 
 Deno.test("a directory conversation does not fill a directory's empty rail row", () => {
 	const projection = new store.PageProjection();
@@ -38,9 +42,9 @@ Deno.test("a directory view is selected without opening its card, and putting it
 	const conv = store.ensureDirectory(projection, directory);
 	store.switchTo(projection, conv.key);
 	assert(projection.get().activeKey === conv.key, "the directory view was not selected");
-	assert(projection.get().aboutDir === null, "selecting a directory opened its card");
-	store.showAboutDir(projection, directory);
-	assert(projection.get().aboutDir === directory, "the directory card did not open from about");
+	assert(directoryCard(projection) === null, "selecting a directory opened its card");
+	openDirectory(projection, directory);
+	assert(directoryCard(projection)?.dir === directory, "the directory card did not open from about");
 	store.dismissDirectoryView(projection, conv.key);
 	assert(projection.get().activeKey === null, "closing the directory view did not put the join card up");
 	assert(store.getConv(projection, conv.key) === null, "closing the directory view left its row");
@@ -52,27 +56,29 @@ Deno.test("the title's close mark asks to leave the directory without leaving ye
 	store.openDir(projection, directory, "shown-dir");
 	const conv = store.ensureDirectory(projection, directory);
 	store.switchTo(projection, conv.key);
-	store.showAboutDir(projection, directory, true);
-	assert(projection.get().aboutDir === directory, "asking to leave did not open the directory card");
-	assert(projection.get().aboutDirLeave === true, "the directory card did not open already asking");
+	openDirectory(projection, directory, true);
+	assert(directoryCard(projection)?.dir === directory, "asking to leave did not open the directory card");
+	assert(directoryCard(projection)?.leaving === true, "the directory card did not open already asking");
 	assert(store.getConv(projection, conv.key)?.type === "directory", "asking to leave dropped the directory view");
 	assert(projection.get().dirs.has(directory), "asking to leave dropped the directory");
-	store.showAboutDir(projection, directory);
-	assert(projection.get().aboutDirLeave === false, "opening the card about the directory left it asking to leave");
+	openDirectory(projection, directory);
+	assert(
+		directoryCard(projection)?.leaving === false,
+		"opening the card about the directory left it asking to leave",
+	);
 });
 
 Deno.test("forgetting a directory settles the card that was viewing its authority", () => {
 	const projection = new store.PageProjection();
 	const directory = dirId("departing-dir");
 	store.openDir(projection, directory, "departing-dir");
-	store.showAboutDir(projection, directory, true);
+	openDirectory(projection, directory, true);
 
 	store.forgetDir(projection, directory);
 
-	assert(projection.get().aboutDir === null, "the removed directory left its card intent standing");
-	assert(projection.get().aboutDirLeave === false, "the removed directory left its confirmation intent standing");
+	assert(directoryCard(projection) === null, "the removed directory left its card intent standing");
 	store.openDir(projection, directory, "departing-dir");
-	assert(projection.get().aboutDir === null, "reacquiring the directory reopened its old card");
+	assert(directoryCard(projection) === null, "reacquiring the directory reopened its old card");
 });
 
 Deno.test("the title's close mark asks to leave a room without leaving yet", () => {
@@ -81,13 +87,14 @@ Deno.test("the title's close mark asks to leave a room without leaving yet", () 
 	store.openDir(projection, directory, "home-dir");
 	const conv = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby" });
 	store.switchTo(projection, conv.key);
-	store.showAboutConv(projection, "bridge", true);
-	assert(projection.get().aboutConv, "asking to leave did not open the conversation card");
-	assert(projection.get().aboutConvLeave === true, "the conversation card did not open already asking");
-	assert(projection.get().aboutConvPane === "about", "asking to leave opened a pane other than about");
+	store.openConversationCard(projection, "bridge", true);
+	const card = () => store.layerOf(projection.get().layers, "conversation");
+	assert(card() !== null, "asking to leave did not open the conversation card");
+	assert(card()?.leaving === true, "the conversation card did not open already asking");
+	assert(card()?.pane === "about", "asking to leave opened a pane other than about");
 	assert(store.getConv(projection, conv.key)?.type === "room", "asking to leave dropped the room");
-	store.showAboutConv(projection);
-	assert(projection.get().aboutConvLeave === false, "opening the card about the room left it asking to leave");
+	store.openConversationCard(projection);
+	assert(card()?.leaving === false, "opening the card about the room left it asking to leave");
 });
 
 Deno.test("leaving a room does not return to a directory view that was only looked at", () => {
@@ -144,10 +151,10 @@ Deno.test("leaving a room for the front page closes the card about it", () => {
 	const directory = dirId("shown-dir");
 	store.openDir(projection, directory, "shown-dir");
 	store.switchTo(projection, store.ensureRoom(projection, directory, "lobby", { persistId: "lobby" }).key);
-	projection.set({ aboutConv: true, aboutConvLeave: true });
+	store.openConversationCard(projection, "about", true);
 	store.clearConv(projection);
-	const { activeKey, aboutConv, aboutConvLeave } = projection.get();
-	assert(activeKey === null && !aboutConv && !aboutConvLeave, "the card outlived the room it was about");
+	const { activeKey, layers } = projection.get();
+	assert(activeKey === null && layers.open.length === 0, "the card outlived the room it was about");
 });
 
 Deno.test("with no conversation open, a room is named in the home directory whichever directory came first", () => {

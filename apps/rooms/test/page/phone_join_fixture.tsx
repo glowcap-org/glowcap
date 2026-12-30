@@ -157,7 +157,6 @@ function Page() {
 					mobile={state.mobile}
 					standing=""
 					invites={state.invites}
-					settingsOpen={false}
 				/>
 			</div>
 			<SurfaceScope hidden={state.mobile && listed} returnTo="roomsRailToggle">

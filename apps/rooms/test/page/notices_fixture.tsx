@@ -200,13 +200,15 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 });
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
 	toast: (kind, text) => toast(projection, kind, text),
-	showError: (detail) => store.showErrorDetail(projection, detail),
-	closeError: () => store.closeErrorDetail(projection),
-	closeAboutConversation: () => void page.closed++,
-	aboutMember: (about) => store.showAboutMember(projection, about),
-	showDirectory: () => store.showAboutMember(projection, null),
+	showError: (detail) => store.openLayer(projection, { kind: "error", ...detail }),
+	closeLayer: (kind) => {
+		if (kind === "conversation") page.closed++;
+		store.closeLayer(projection, kind);
+	},
+	aboutMember: (about) => store.openLayer(projection, { kind: "member", about }),
+	showDirectory: () => store.closeLayers(projection),
 	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
-	openSettings: () => store.openSettings(projection),
+	openSettings: () => store.openLayer(projection, { kind: "settings" }),
 	cancelConversationOpening: () => {
 		page.stopped++;
 		page.openDirect(null);
@@ -335,7 +337,6 @@ function Page() {
 		returned: null,
 	});
 	const [forms] = useState(() => new UnsavedForms());
-	const detail = useRoomsState((held) => held.errorDetail);
 	show = (patch) => flushSync(() => setView((held) => ({ ...held, ...patch })));
 	return (
 		<>
@@ -396,7 +397,7 @@ function Page() {
 			<ul>
 				<JoinRefusal onCard={null} />
 			</ul>
-			<ErrorDetail title={detail?.title ?? null} text={detail?.text ?? null} />
+			<ErrorDetail />
 			<Toasts toasts={useRoomsState((held) => held.toasts)} />
 		</>
 	);

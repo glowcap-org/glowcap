@@ -4,13 +4,14 @@ import { useCallback, useState } from "react";
 import { Button } from "../Button.tsx";
 import { useRoomsState } from "../hooks.ts";
 import { useOpenModal } from "../modal.ts";
+import { useLayerOpen } from "../use_layer.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { SessionRecoveryModal } from "./SessionRecovery.tsx";
 import { sessionEffectMany, sessionEffectOne, sessionEffectReview } from "../../../lib/text/page.ts";
 
 export function SessionEffectNotice() {
 	const effects = useRoomsState((state) => state.sessionEffects);
-	const settingsOpen = useRoomsState((state) => state.settingsOpen);
+	const settingsOpen = useLayerOpen("settings");
 	const openModalFrom = useOpenModal();
 	const [reviewing, setReviewing] = useState(false);
 	const closeReview = useCallback(() => setReviewing(false), []);

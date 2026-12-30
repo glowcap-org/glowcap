@@ -26,8 +26,8 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
 import { LoadingSurface } from "../Loading.tsx";
 import { type MemberIdentity, memberIdentity } from "../member_identity.ts";
-import type { MemberRef } from "../member_ref.ts";
-import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
+import { useLast, useModalDialog } from "../modal.ts";
+import { useLayer } from "../use_layer.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { ModalHead } from "../ModalHead.tsx";
 import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
@@ -68,12 +68,10 @@ export interface MemberView {
 }
 
 export const MemberCard = memo(function MemberCard(
-	{ about, canInteract, onLayer }: {
-		about: MemberRef | null;
-		canInteract: boolean;
-		onLayer: (held: boolean) => void;
-	},
+	{ canInteract }: { canInteract: boolean },
 ) {
+	const { layer, open, held, onExited } = useLayer("member");
+	const about = layer?.about ?? null;
 	// Each of these is one stable reference out of the store. Building the view
 	// inside the selector instead returns a fresh object on every call, so no
 	// equality check can ever match it and React re-renders until it gives up;
@@ -123,11 +121,10 @@ export const MemberCard = memo(function MemberCard(
 		};
 	}, [about, convs, dirs, homeDirectory, members, pageStanding]);
 	const shown = useLast(view);
-	const { held, onExited } = useHeldModal(about !== null, false, onLayer);
 	if (!held || shown === null) return null;
 	return (
-		<Surface shown={about !== null}>
-			<MemberDialog open={about !== null} onExited={onExited} view={shown} canInteract={canInteract} />
+		<Surface shown={open}>
+			<MemberDialog open={open} onExited={onExited} view={shown} canInteract={canInteract} />
 		</Surface>
 	);
 });
@@ -165,7 +162,7 @@ function MemberDialog(
 	const browser = useRoomsBrowser();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const requestClose = useCloseForm(INTRODUCTION_GROUP, () => browser.aboutMember(null));
+	const requestClose = useCloseForm(INTRODUCTION_GROUP, () => browser.closeLayer("member"));
 	useModalDialog(dialog, requestClose, close, open, onExited);
 	const presence = presenceOf(view);
 	return (

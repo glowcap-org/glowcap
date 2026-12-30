@@ -43,6 +43,7 @@ import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOpenModal } from "../modal.ts";
+import { useLayerOpen } from "../use_layer.ts";
 import { useRoomPlace, useRoomsState } from "../hooks.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { directoryName, roomCalled } from "../text.ts";
@@ -100,11 +101,8 @@ function TopbarPane(
 		railShown,
 		rosterShown,
 		onToggleRoster,
-		settingsOpen,
 		standing,
 		follows,
-		aboutConv,
-		aboutDir,
 	}: {
 		canInteract: boolean;
 		conv: Conv | null;
@@ -116,16 +114,11 @@ function TopbarPane(
 		railShown: boolean;
 		rosterShown: boolean;
 		onToggleRoster: () => void;
-		settingsOpen: boolean;
 		/** Where the reader stands in this room, whichever level is answering. */
 		standing: string;
 		/** What this room follows while it has no word of its own, named for a
 		 * reader: the directory it is on. */
 		follows: string;
-		/** Whether the card about this conversation is up. */
-		aboutConv: boolean;
-		/** Whether the card about this directory is up. */
-		aboutDir: boolean;
 	},
 ) {
 	const openModalFrom = useOpenModal();
@@ -149,12 +142,12 @@ function TopbarPane(
 				<SettingsButton
 					id={railShown ? undefined : "settingsBtn"}
 					mobile={mobile}
-					settingsOpen={settingsOpen}
 				/>
 			</span>
 		</span>
 	);
 	const place = useRoomPlace(conv);
+	const aboutOpen = useLayerOpen(conv?.type === "directory" ? "directory" : "conversation");
 	if (ops) {
 		return (
 			<header className="topbar ops-bar">
@@ -197,7 +190,6 @@ function TopbarPane(
 		: conv?.type === "dm"
 		? <DirectAvatar conv={conv} online={online} away={away} />
 		: null;
-	const aboutOpen = isDirectory ? aboutDir : aboutConv;
 	const aboutControls = isDirectory ? "dircardTitle" : "convcardTitle";
 	const about = conv === null
 		? undefined

@@ -24,7 +24,7 @@ import {
 	cannotSendRegistrationEnded,
 	cannotSendWatching,
 } from "../../../lib/text/conversation.ts";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomPlace, useRoomsProjection, useRoomsState } from "../hooks.ts";
@@ -66,18 +66,6 @@ import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settin
 /** How long the "New messages" rule stays up once you have arrived. Long enough
  * to see where you left off, short enough not to become furniture. */
 const UNREAD_RULE_MS = 1500;
-
-/** The four modal layers this shell hosts. Each card reports whether its
- * dialog is still held, animating out, after its content closed, and the
- * block rule below refuses Settings while any layer stands instead of it. */
-type ShellLayer = "help" | "dir" | "conv" | "member";
-type ShellLayerAction = { layer: ShellLayer; held: boolean };
-type ShellLayerState = Readonly<Record<ShellLayer, boolean>>;
-const noLayerHeld: ShellLayerState = { help: false, dir: false, conv: false, member: false };
-
-function shellLayerReducer(state: ShellLayerState, action: ShellLayerAction): ShellLayerState {
-	return { ...state, [action.layer]: action.held };
-}
 
 // Shared empties, so a directory this tab does not hold yet draws as one with
 // nothing in it rather than making every reader below handle null.
@@ -241,24 +229,6 @@ export function App() {
 		workareaHadFocus.current = false;
 	}, [mobile, state.listScreen]);
 
-	const [layersHeld, dispatchLayer] = useReducer(shellLayerReducer, noLayerHeld);
-	const onHelpLayer = useCallback((held: boolean) => dispatchLayer({ layer: "help", held }), []);
-	const onDirLayer = useCallback((held: boolean) => dispatchLayer({ layer: "dir", held }), []);
-	const onMemberLayer = useCallback((held: boolean) => dispatchLayer({ layer: "member", held }), []);
-	const onConvLayer = useCallback((held: boolean) => dispatchLayer({ layer: "conv", held }), []);
-	// A layer that stands *instead of* Settings blocks it in the same commit
-	// that opens it, and the held state keeps it blocked while that layer
-	// animates out. Waiting for a child layout effect alone briefly leaves two
-	// modal dialogs open, which gives the browser two competing focus traps.
-	//
-	// The error card is not one of those. It is opened from a refusal inside
-	// whichever layer the reader is already in, and it closes back onto that
-	// refusal. Closing the layer under it would put that layer back into the
-	// top layer *after* the card it opened from, so Settings would come back
-	// standing over its own open manager card. Nested dialogs need no such
-	// dance: the browser already makes everything under the topmost one inert.
-	const settingsBlocked = state.helpOpen || layersHeld.help || state.aboutDir !== null || layersHeld.dir ||
-		state.aboutConv || layersHeld.conv || state.aboutMember !== null || layersHeld.member;
 	// The directory this page came from: Settings still names its address, and
 	// a button there opens the same card a room caption would. Null when this
 	// tab does not hold that session, before it has answered, or after Leave.
@@ -387,7 +357,6 @@ export function App() {
 						mobile={mobile}
 						standing={state.standing}
 						invites={state.invites}
-						settingsOpen={state.settingsOpen}
 					/>
 				</div>
 				{
@@ -433,11 +402,8 @@ export function App() {
 							railShown={railShown}
 							rosterShown={rosterShown}
 							onToggleRoster={toggleRoster}
-							settingsOpen={state.settingsOpen}
 							standing={roomStanding}
 							follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
-							aboutConv={state.aboutConv}
-							aboutDir={state.aboutDir !== null}
 						/>
 						{(conv !== null || ops.on) && <SessionPausedNotice />}
 						<SessionLinkNotice />
@@ -519,8 +485,6 @@ export function App() {
 				}}
 			/>
 			<Settings
-				open={state.settingsOpen && !settingsBlocked}
-				retain={state.settingsOpen}
 				theme={state.theme}
 				notifyOn={state.notifyOn}
 				dir={onDir}
@@ -530,37 +494,18 @@ export function App() {
 				tab={state.settingsTab}
 			/>
 			<Help
-				open={state.helpOpen}
 				theme={state.theme}
 				notifyOn={state.notifyOn}
-				onLayer={onHelpLayer}
 			/>
-			<DirectoryCard
-				canInteract={canInteract}
-				dir={state.aboutDir === null ? null : state.dirs.get(state.aboutDir) ?? null}
-				mark={state.aboutDir === null ? undefined : dirMarkIn(state.aboutDir, state.homeDirectory, state.dirs)}
-				standing={state.standing}
-				homeDirectory={state.homeDirectory}
-				askingLeave={state.aboutDirLeave}
-				onLayer={onDirLayer}
-			/>
-			<MemberCard
-				canInteract={canInteract}
-				about={state.aboutMember}
-				onLayer={onMemberLayer}
-			/>
-			<ErrorDetail
-				title={state.errorDetail?.title ?? null}
-				text={state.errorDetail?.text ?? null}
-			/>
+			<DirectoryCard canInteract={canInteract} />
+			<MemberCard canInteract={canInteract} />
+			<ErrorDetail />
 			<ConvCard
 				canInteract={canInteract}
-				conv={state.aboutConv && conv != null && conv.type !== "directory" ? conv : null}
+				conv={conv?.type === "directory" ? null : conv}
 				archiveShares={conv == null || conv.type === "directory"
 					? []
 					: state.archiveShares.filter((share) => share.conversationKey === conv.key)}
-				initialPane={state.aboutConvPane}
-				request={state.aboutConvRequest}
 				administeredBridge={conv?.type === "room" && conv.dir === state.opsDirs.irc
 					? administeredBridgeFor(state.irc, conv.publicationId)
 					: null}
@@ -570,10 +515,6 @@ export function App() {
 				standing={roomStanding}
 				follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
 				online={directOnline}
-				open={state.aboutConv && conv?.type !== "directory" && state.aboutDir === null && !layersHeld.dir}
-				retain={state.aboutConv}
-				askingLeave={state.aboutConvLeave}
-				onLayer={onConvLayer}
 			/>
 			<Viewer />
 			<Toasts toasts={state.toasts} />

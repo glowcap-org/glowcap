@@ -145,9 +145,8 @@ export function useLast<T>(value: T | null): T | null {
 }
 
 /** Keep a modal's tree mounted through its close transition. `retain` keeps it
- * mounted while another dialog has the top layer (Help over Settings), and
- * `onLayer` hears whether it is mounted. */
-export function useHeldModal(open: boolean, retain = false, onLayer?: (held: boolean) => void): {
+ * mounted while another dialog has the top layer (Help over Settings). */
+export function useHeldModal(open: boolean, retain = false): {
 	held: boolean;
 	onExited: () => void;
 } {
@@ -156,12 +155,7 @@ export function useHeldModal(open: boolean, retain = false, onLayer?: (held: boo
 		if (open || retain) setHolding(true);
 	}, [open, retain]);
 	const onExited = useCallback(() => setHolding(false), []);
-	const held = open || retain || holding;
-	useLayoutEffect(() => {
-		onLayer?.(held);
-		return () => onLayer?.(false);
-	}, [held, onLayer]);
-	return { held, onExited };
+	return { held: open || retain || holding, onExited };
 }
 
 export function useModalDialog(

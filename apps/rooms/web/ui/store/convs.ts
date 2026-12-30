@@ -8,6 +8,7 @@ import { type DirId, type DirView, liveRoomKey } from "../directory.ts";
 import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../room_policy.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { isSelf } from "./dirs.ts";
+import { layersAfter } from "./layers.ts";
 
 // ── Conversations ─────────────────────────────────────────────────────────
 /** One view per held directory. Recreated when shown. Never a workspace row. */
@@ -268,6 +269,10 @@ export function forgetConv(projection: PageProjection, key: string): void {
 	unreads.delete(key);
 	const gone = { convs, drafts, lastSent, typers, members, histories, unreads };
 	if (state.activeKey === key) {
-		projection.set({ ...gone, activeKey: null, aboutConv: false, aboutConvLeave: false });
+		projection.set({
+			...gone,
+			activeKey: null,
+			layers: layersAfter(state.layers, { act: "close", kind: "conversation" }),
+		});
 	} else projection.set(gone);
 }

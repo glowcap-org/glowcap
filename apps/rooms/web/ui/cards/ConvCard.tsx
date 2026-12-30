@@ -20,7 +20,9 @@ import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Surface } from "../async_action.ts";
-import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
+import { useLast, useModalDialog } from "../modal.ts";
+import type { LayerOf } from "../store/layers.ts";
+import { useLayer } from "../use_layer.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
@@ -41,11 +43,7 @@ interface ConversationCard {
 	standing: string;
 	follows: string;
 	online: boolean;
-	open: boolean;
-	initialPane: "about" | "bridge" | "capabilities";
-	request: number;
 	administeredBridge: AdministeredBridge | null;
-	askingLeave: boolean;
 }
 
 export const ConvCard = memo(function ConvCard(
@@ -59,21 +57,16 @@ export const ConvCard = memo(function ConvCard(
 		standing,
 		follows,
 		online,
-		open,
-		initialPane,
-		request,
 		administeredBridge,
-		retain = false,
-		askingLeave,
-		onLayer,
 	}: ConversationCard & {
+		/** The conversation on screen. */
 		conv: SessionConv | null;
-		retain?: boolean;
-		onLayer: (held: boolean) => void;
 	},
 ) {
+	const { layer, open, retain, held, onExited } = useLayer("conversation");
 	const shown = useLast(
-		conv === null ? null : {
+		layer === null || conv === null ? null : {
+			layer,
 			conv,
 			archiveShares,
 			dir,
@@ -82,8 +75,6 @@ export const ConvCard = memo(function ConvCard(
 			standing,
 			follows,
 			online,
-			initialPane,
-			request,
 			administeredBridge,
 			canInteract,
 		},
@@ -92,7 +83,6 @@ export const ConvCard = memo(function ConvCard(
 		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
 	);
 	const { load, again } = useConvBody(open);
-	const { held, onExited } = useHeldModal(open, retain, onLayer);
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={open}>
@@ -102,7 +92,6 @@ export const ConvCard = memo(function ConvCard(
 				onExited={onExited}
 				{...shown}
 				away={away}
-				askingLeave={askingLeave}
 				load={load}
 				again={again}
 			/>
@@ -141,16 +130,16 @@ function ConvDialog(
 		follows,
 		online,
 		away,
-		initialPane,
-		request,
+		layer,
 		administeredBridge,
 		canInteract,
-		askingLeave,
 		load,
 		again,
 	}: ConversationCard & {
 		load: BodyLoad;
 		again: () => void;
+		layer: LayerOf<"conversation">;
+		open: boolean;
 		retain: boolean;
 		onExited: () => void;
 		conv: SessionConv;
@@ -163,12 +152,12 @@ function ConvDialog(
 	const dialog = useRef<HTMLDialogElement>(null);
 	// The conversation asked about leaving, because the browser's Back can put
 	// another one on the card.
-	const [askedOf, setAskedOf] = useState(askingLeave ? conv.key : null);
+	const [askedOf, setAskedOf] = useState(layer.leaving ? conv.key : null);
 	const setAsking = (asked: boolean) => setAskedOf(asked ? conv.key : null);
 	// Each request to open the card says whether it asks. Staying answers it, so
 	// a card that comes back from behind another does not ask again.
-	useEffect(() => setAsking(askingLeave), [request]);
-	const requestClose = () => commitments.request(() => browser.closeAboutConversation());
+	useEffect(() => setAsking(layer.leaving), [layer]);
+	const requestClose = () => commitments.request(() => browser.closeLayer("conversation"));
 	useModalDialog(dialog, requestClose, close, open, onExited, retain);
 	const directory = dir === null ? homeDirectoryName : directoryName(dir.id, homeDirectory);
 	const named = convCalled(conv);
@@ -202,8 +191,8 @@ function ConvDialog(
 							follows={follows}
 							asking={askedOf === conv.key}
 							setAsking={setAsking}
-							initialPane={initialPane}
-							request={request}
+							initialPane={layer.pane}
+							request={layer.request}
 							administeredBridge={administeredBridge}
 							canInteract={canInteract}
 						/>

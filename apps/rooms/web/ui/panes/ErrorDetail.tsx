@@ -11,19 +11,18 @@
 
 import { memo, useRef } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
+import { useLast, useModalDialog } from "../modal.ts";
+import { useLayer } from "../use_layer.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { CopyButton } from "../Copy.tsx";
 import { copyNamed } from "../../../lib/text/controls.ts";
 import { ModalCard } from "../ModalCard.tsx";
 
-export const ErrorDetail = memo(function ErrorDetail(
-	{ title, text }: { title: string | null; text: string | null },
-) {
-	const shown = useLast(title === null || text === null ? null : { title, text });
-	const { held, onExited } = useHeldModal(title !== null);
+export const ErrorDetail = memo(function ErrorDetail() {
+	const { layer, open, held, onExited } = useLayer("error");
+	const shown = useLast(layer);
 	if (!held || shown === null) return null;
-	return <ErrorDialog open={title !== null} onExited={onExited} {...shown} />;
+	return <ErrorDialog open={open} onExited={onExited} title={shown.title} text={shown.text} />;
 });
 
 function ErrorDialog(
@@ -37,7 +36,7 @@ function ErrorDialog(
 	const browser = useRoomsBrowser();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	useModalDialog(dialog, () => browser.closeError(), close, open, onExited);
+	useModalDialog(dialog, () => browser.closeLayer("error"), close, open, onExited);
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="errorTitle">
 			<ModalCard>
@@ -48,7 +47,7 @@ function ErrorDialog(
 						closeId="errorClose"
 						closeRef={close}
 						actions={<CopyButton text={text} label={copyNamed(title)} size="small" variant="ghost" />}
-						onClose={() => browser.closeError()}
+						onClose={() => browser.closeLayer("error")}
 					/>
 					<pre id="errorBody" className="error-body">{text}</pre>
 				</div>

@@ -14,7 +14,8 @@ import { type DmMode, dmMode } from "../dm_transport.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { useServerGate, useSessionPermission } from "../hooks.ts";
 import { SettingsHead } from "./SettingsHead.tsx";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useModalDialog } from "../modal.ts";
+import { useLayer } from "../use_layer.ts";
 import { type TabFace, Tabs } from "../Tabs.tsx";
 import { anyOpsHeld, type OpsHeld } from "../ops/capabilities.ts";
 import type { DirView } from "../directory.ts";
@@ -37,7 +38,6 @@ const ConnectionSettings = arriving(loadSettingsConnection, (module) => module.C
 const SessionSettings = arriving(loadSettingsSession, (module) => module.SessionSettings);
 
 interface SettingsProps {
-	open: boolean;
 	theme: Theme;
 	notifyOn: boolean;
 	/** The directory this page came from, while this tab still holds it. Null
@@ -52,14 +52,12 @@ interface SettingsProps {
 	archiveTarget: ArchiveTargetView;
 	/** Which panel to show when this dialog mounts. */
 	tab: RoomsSettingsTab;
-	/** Keep the tree while another native dialog has the top layer. */
-	retain?: boolean;
 }
 
 export const Settings = memo(function Settings(
-	{ open, retain = false, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }: SettingsProps,
+	{ theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }: SettingsProps,
 ) {
-	const { held, onExited } = useHeldModal(open, retain);
+	const { open, retain, held, onExited } = useLayer("settings");
 	if (!held) return null;
 	return (
 		<Surface shown={open}>
@@ -81,6 +79,9 @@ export const Settings = memo(function Settings(
 
 function SettingsDialog(
 	{ open, retain, onExited, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }: SettingsProps & {
+		open: boolean;
+		/** Keep the tree while another native dialog has the top layer. */
+		retain: boolean;
 		onExited: () => void;
 	},
 ) {
@@ -170,12 +171,12 @@ function SettingsDialog(
 		}, { only: [BOT_LINK_GROUP, SERVER_ADDRESS_GROUP] });
 	};
 	const requestClose = () => {
-		commitments.request(() => browser.closeSettings());
+		commitments.request(() => browser.closeLayer("settings"));
 	};
 	requestCloseRef.current = requestClose;
 	const save = async (next: DmMode) => {
 		if (next === savedDm) {
-			browser.closeSettings();
+			browser.closeLayer("settings");
 			return;
 		}
 		// Reaching this browser through the relay needs a Rooms server to relay.

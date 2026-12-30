@@ -113,7 +113,9 @@ export function SettingsHead(
 					label={helpTitle}
 					aria-pressed={helpOpen}
 					onClick={(event) =>
-						helpOpen ? browser.closeHelp() : openModalFrom(event.currentTarget, () => browser.openHelp())}
+						helpOpen
+							? browser.closeLayer("help")
+							: openModalFrom(event.currentTarget, () => browser.openHelp())}
 				/>
 			</div>
 			{

@@ -146,7 +146,7 @@ Deno.test("saving a public room entrance preserves its identity through worker r
 		store.setRoomMembership(f.page.projection, before.key, { state: "joined" });
 		store.deliver(f.page.projection, before.key, store.sysItem(f.page.projection, "kept line"));
 		f.stage("kept draft");
-		f.page.projection.set({ aboutConv: true });
+		store.openConversationCard(f.page.projection);
 		row.access = "exact-saved-link";
 		delete row.publicEntry;
 		f.apply();
@@ -160,7 +160,7 @@ Deno.test("saving a public room entrance preserves its identity through worker r
 		assertEquals(f.page.projection.get().convs.size, 1);
 		assertEquals(store.historyOf(f.page.projection, after.key).length, 1);
 		assertEquals(store.draftFor(f.page.projection, after.key).text, "kept draft");
-		assertEquals(f.page.projection.get().aboutConv, true);
+		assert(store.inFront(f.page.projection.get().layers, "conversation"), "the card did not open");
 	} finally {
 		f.close();
 	}

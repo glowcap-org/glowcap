@@ -12,6 +12,7 @@
 
 import { standingRefusedJoins } from "./admission_feedback.ts";
 import type { PageProjection, State } from "./store/projection.ts";
+import { layerOf } from "./store/layers.ts";
 import { heldHereAlone, sessionKeeps } from "./store/drafts.ts";
 import { holdsUnsentLine } from "./conversation.ts";
 import { draftConv, draftThread, getConv } from "./store/convs.ts";
@@ -66,8 +67,8 @@ export function reloadLosesWork(page: ReloadingPage): boolean {
 export function pageReloadLoss(
 	page: ReloadingPage & { readonly unsavedForms: Pick<UnsavedForms, "any" | "subscribe"> },
 ): ReloadLoss {
-	const failureShown = ({ toasts, errorDetail }: State) =>
-		errorDetail !== null || toasts.some((notice) => notice.kind === "failure");
+	const failureShown = ({ toasts, layers }: State) =>
+		layerOf(layers, "error") != null || toasts.some((notice) => notice.kind === "failure");
 	return {
 		loses: () => page.unsavedForms.any || reloadLosesWork(page) || failureShown(page.projection.get()),
 		subscribe: (listener) => {
