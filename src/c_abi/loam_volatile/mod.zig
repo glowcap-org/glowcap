@@ -42,6 +42,9 @@ pub fn glowcap_loam_volatile_collect(raw: ?*GlowcapLoamVolatile, work_limit: usi
 pub fn glowcap_loam_volatile_resize(raw: ?*GlowcapLoamVolatile, capacity_bytes: usize) callconv(.c) i32 {
     return (Executor.from(raw) catch |err| return bridge.code(err)).resize(capacity_bytes);
 }
+pub fn glowcap_loam_volatile_least_capacity(raw: ?*GlowcapLoamVolatile, out_bytes: ?*usize) callconv(.c) i32 {
+    return (Executor.from(raw) catch |err| return bridge.code(err)).leastCapacity(out_bytes);
+}
 pub fn glowcap_loam_volatile_last_error(buf: ?[*]u8, len: usize) callconv(.c) usize {
     return shared.lastErrorRead(buf, len);
 }

@@ -9,6 +9,7 @@ pub const symbols = [_]shared.symbols.Symbol{
     .{ .name = "glowcap_loam_lmdb_commit" },
     .{ .name = "glowcap_loam_lmdb_collect" },
     .{ .name = "glowcap_loam_lmdb_resize" },
+    .{ .name = "glowcap_loam_lmdb_least_capacity", .out_params = &.{1} },
     .{ .name = "glowcap_loam_lmdb_last_error" },
     .{ .name = "glowcap_loam_lmdb_clear_last_error" },
     .{ .name = "glowcap_loam_lmdb_archive_fingerprint" },

@@ -22,6 +22,7 @@ async fn volatile_store_restores_a_created_resource_and_serves_its_content() {
 				assert_eq!(store.size().unwrap().unwrap().limit, 8 * 1024 * 1024);
 				let refused = store.resize(1).unwrap_err();
 				assert!(refused.to_string().contains("the store needs"), "{refused}");
+				store.resize(store.least_capacity().unwrap()).unwrap();
 				store.resize(16 * 1024 * 1024).unwrap();
 				store.collect(4).unwrap();
 				assert_eq!(store.size().unwrap().unwrap().limit, 16 * 1024 * 1024);

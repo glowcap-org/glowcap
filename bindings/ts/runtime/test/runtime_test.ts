@@ -253,6 +253,9 @@ Deno.test("a Host keeps the memory limit it is given", async () => {
 		assert(code === INVALID_ARGUMENT, `a memory limit of ${refused} was accepted`);
 		assert(host.memoryLimit() === null, "a refused memory limit changed the Host");
 	}
+	const least = host.leastMemoryLimit();
+	host.setMemoryLimit(least);
+	assert(host.memoryLimit() === least, "the least limit the Host reports was not taken");
 	const roomy = 64 * 1024 * 1024;
 	host.setMemoryLimit(roomy);
 	assert(host.memoryLimit() === roomy, "the Host did not keep its memory limit");

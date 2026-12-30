@@ -12,6 +12,8 @@ mod continuation;
 mod continuations;
 mod engines;
 #[cfg(feature = "tcp")]
+mod full;
+#[cfg(feature = "tcp")]
 mod held;
 #[cfg(feature = "tcp")]
 mod lifecycle;

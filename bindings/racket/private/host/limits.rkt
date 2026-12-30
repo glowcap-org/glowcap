@@ -12,7 +12,8 @@
 
 (provide host-set-session-limits! host-set-ingress-limits!
          host-set-memory-limit! host-set-memory-patience! host-set-memory-session-floor!
-         host-memory-allocated host-memory-limit host-memory-standing machine-memory-share)
+         host-memory-allocated host-memory-limit host-least-memory-limit host-memory-standing
+         machine-memory-share)
 
 ;; Selective limits copied into peers minted after this call. Zero leaves a
 ;; field unchanged. Durable sent answers stay separate from transient flow,
@@ -102,9 +103,9 @@
 (define (host-memory m)
   (call-with-host m
     (lambda ()
-      (define-values (rc allocated limit) (glowcap_host_memory (host-ptr m)))
+      (define-values (rc allocated limit least) (glowcap_host_memory (host-ptr m)))
       (check/host rc)
-      (values allocated limit))))
+      (values allocated limit least))))
 
 ;; The bytes that `percent` hundredths of this machine's memory is. On Linux a
 ;; control group limit smaller than the machine counts in its place, so a
@@ -132,10 +133,16 @@
 
 ;; The bytes the Host and its sessions hold now.
 (define (host-memory-allocated m)
-  (define-values (allocated _limit) (host-memory m))
+  (define-values (allocated _limit _least) (host-memory m))
   allocated)
 
 ;; The Host's memory limit in bytes, or #f when it has none.
 (define (host-memory-limit m)
-  (define-values (_allocated limit) (host-memory m))
+  (define-values (_allocated limit _least) (host-memory m))
   (and (positive? limit) limit))
+
+;; The least limit host-set-memory-limit! takes now: what the Host has
+;; allocated, and no less than the room its largest frame needs.
+(define (host-least-memory-limit m)
+  (define-values (_allocated _limit least) (host-memory m))
+  least)

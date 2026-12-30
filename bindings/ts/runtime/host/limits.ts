@@ -160,6 +160,12 @@ export abstract class HostLimits extends HostLifecycle {
 		return limit === 0n ? null : Number(limit);
 	}
 
+	/** The least limit `setMemoryLimit` takes now: what the Host has
+	 * allocated, and no less than the room its largest frame needs. */
+	leastMemoryLimit(): number {
+		return Number(this._memory().getBigUint64(16, true));
+	}
+
 	/**
 	 * Where this Host stands against its memory limit. glowcap logs none of
 	 * it, so an application reads it to show or record.
@@ -185,8 +191,8 @@ export abstract class HostLimits extends HostLifecycle {
 	}
 
 	private _memory(): DataView {
-		const out = new Uint8Array(16);
-		checkHost(hostS.glowcap_host_memory(this._raw, out.subarray(0, 8), out.subarray(8)));
+		const out = new Uint8Array(24);
+		checkHost(hostS.glowcap_host_memory(this._raw, out.subarray(0, 8), out.subarray(8, 16), out.subarray(16)));
 		return new DataView(out.buffer);
 	}
 }

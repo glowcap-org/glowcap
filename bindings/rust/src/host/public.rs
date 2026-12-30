@@ -294,6 +294,12 @@ impl Host {
 		Ok(core::num::NonZeroU64::new(self.memory()?.1))
 	}
 
+	/// The least limit [`Host::set_memory_limit`] takes now: what the Host
+	/// has allocated, and no less than the room its largest frame needs.
+	pub fn least_memory_limit(&self) -> Result<u64> {
+		Ok(self.memory()?.2)
+	}
+
 	/// Where this Host stands against its memory limit. glowcap logs none of
 	/// it, so an application reads it to show or record.
 	pub fn memory_standing(&self) -> Result<MemoryStanding> {
@@ -318,13 +324,13 @@ impl Host {
 		})
 	}
 
-	fn memory(&self) -> Result<(u64, u64)> {
+	fn memory(&self) -> Result<(u64, u64, u64)> {
 		self.shared.guard_handle()?;
-		let (mut allocated, mut limit) = (0, 0);
-		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null, and both
+		let (mut allocated, mut limit, mut least) = (0, 0, 0);
+		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null, and the
 		// out-parameters are locals the callee writes.
-		check_host(unsafe { ffi::glowcap_host_memory(self.shared.raw(), &mut allocated, &mut limit) })?;
-		Ok((allocated, limit))
+		check_host(unsafe { ffi::glowcap_host_memory(self.shared.raw(), &mut allocated, &mut limit, &mut least) })?;
+		Ok((allocated, limit, least))
 	}
 
 	/// Give back one occurrence, even after its arrival session closes.

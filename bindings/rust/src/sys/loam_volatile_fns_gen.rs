@@ -35,6 +35,7 @@ unsafe extern "C" {
 	pub fn glowcap_loam_volatile_commit(raw: *mut GlowcapLoamVolatile) -> c_int;
 	pub fn glowcap_loam_volatile_collect(raw: *mut GlowcapLoamVolatile, work_limit: usize) -> c_int;
 	pub fn glowcap_loam_volatile_resize(raw: *mut GlowcapLoamVolatile, capacity_bytes: usize) -> c_int;
+	pub fn glowcap_loam_volatile_least_capacity(raw: *mut GlowcapLoamVolatile, out_bytes: *mut usize) -> c_int;
 	pub fn glowcap_loam_volatile_last_error(buf: *mut c_uchar, len: usize) -> usize;
 	pub fn glowcap_loam_volatile_clear_last_error();
 	pub fn glowcap_loam_volatile_archive_fingerprint() -> u64;

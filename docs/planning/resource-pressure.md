@@ -149,7 +149,8 @@ is the page for someone using them.
 - The blocking in-process pipe makes its writer wait when its reader
   stops, as a socket does.
 - A store's size can be set while it runs, in Zig, C and Rust. A size
-  below what the store holds is refused.
+  below what the store holds is refused. A store and a Host each report
+  the least limit they take.
 - A store over storage its embedder supplies takes the same size limit
   once the embedder reports the bytes used and allowed. The Rust browser
   store reports its origin's quota.
@@ -215,14 +216,8 @@ pages, which are a Rooms feature of their own.
    move the limits under it while the service runs, show where it
    stands, and show the reason a refusal carries.
 
-5. **Finish the surface.** These are small and each has one owner.
-   - The least size a store takes and the least limit a Host takes are
-     functions in Zig and words in an error in C. C and the bindings need
-     a call that returns the number.
-   - A store's resize has no Python, Racket or TypeScript wrapper.
-   - Two witnesses are missing: a commit on each disk engine fills the
-     store's reported size, and the full-store code through C on each.
-   - The Rooms tab's Host limit has not been watched in a running tab.
+5. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
+   its address space. No proof runs a tab to that limit.
 6. **The browser store's size policy moves to Zig.** When the store reads
    its origin's quota again is decided in the Rust binding. It moves with
    the rest of the browser store's driver, which is

@@ -72,6 +72,22 @@ impl Store {
 		#[cfg(target_arch = "wasm32")]
 		self.inner.backend.set_capacity(self.inner.store, capacity_bytes as u64)
 	}
+
+	/// The least capacity [`Store::resize`] takes now. For a disk engine it
+	/// is the size of the file until the store is compacted. A browser store
+	/// takes any capacity, so its least is zero.
+	pub fn least_capacity(&self) -> Result<usize> {
+		self.inner.live()?;
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			let executor = &self.inner.executor;
+			let mut least = 0;
+			executor.check(executor.least_capacity(&mut least))?;
+			Ok(least)
+		}
+		#[cfg(target_arch = "wasm32")]
+		Ok(0)
+	}
 }
 
 impl Attachment {

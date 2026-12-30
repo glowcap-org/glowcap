@@ -594,8 +594,10 @@ int32_t glowcap_host_memory_progress(GlowcapHost *host, int64_t now_ms, int64_t 
    A Host with no limit reads zero for each. glowcap logs none of this. */
 int32_t glowcap_host_memory_standing(GlowcapHost *host, uint32_t *out_refusing, uint32_t *out_sessions_held, uint64_t *out_sessions_refused, uint64_t *out_sessions_ended);
 /* Read the bytes this Host counts now into *out_allocated and its memory limit
-   into *out_limit, zero when it has none (glowcap_host_set_memory_limit). */
-int32_t glowcap_host_memory(GlowcapHost *host, uint64_t *out_allocated, uint64_t *out_limit);
+   into *out_limit, zero when it has none (glowcap_host_set_memory_limit).
+   *out_least is the least limit the Host takes now: what it has allocated, and
+   no less than the room its largest frame needs. */
+int32_t glowcap_host_memory(GlowcapHost *host, uint64_t *out_allocated, uint64_t *out_limit, uint64_t *out_least);
 /* Begin an observation before asking the source. Supply GLOWCAP_OBSERVER_SIZE zeroed bytes for a new observer and retain them privately for all calls. Returns a nonzero ticket, or zero after close. No Host or allocation is required. */
 uint64_t glowcap_host_observer_begin(uint8_t *bytes, uint64_t now);
 /* Supply the source verdict for this ticket as booleans. Only CURRENT admits the sample, subject to the age limit. A superseded answer returns STALE without changing the observer. */

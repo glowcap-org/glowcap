@@ -43,6 +43,7 @@ static ARCHIVE: Archive<ffi::GlowcapLoamLmdb> = Archive {
 	commit: ffi::glowcap_loam_lmdb_commit,
 	collect: ffi::glowcap_loam_lmdb_collect,
 	resize: ffi::glowcap_loam_lmdb_resize,
+	least_capacity: ffi::glowcap_loam_lmdb_least_capacity,
 	recover: ffi::glowcap_loam_lmdb_recover,
 	release: ffi::glowcap_loam_lmdb_release,
 	last_error: ffi::glowcap_loam_lmdb_last_error,

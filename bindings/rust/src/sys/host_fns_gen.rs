@@ -106,7 +106,12 @@ unsafe extern "C" {
 	pub fn glowcap_host_set_memory_patience(host: *mut GlowcapHost, patience_ms: c_uint) -> c_int;
 	pub fn glowcap_host_set_memory_session_floor(host: *mut GlowcapHost, floor_bytes: c_uint) -> c_int;
 	pub fn glowcap_host_memory_progress(host: *mut GlowcapHost, now_ms: i64, out_wait_ms: *mut i64) -> c_int;
-	pub fn glowcap_host_memory(host: *mut GlowcapHost, out_allocated: *mut u64, out_limit: *mut u64) -> c_int;
+	pub fn glowcap_host_memory(
+		host: *mut GlowcapHost,
+		out_allocated: *mut u64,
+		out_limit: *mut u64,
+		out_least: *mut u64,
+	) -> c_int;
 	pub fn glowcap_host_memory_standing(
 		host: *mut GlowcapHost,
 		out_refusing: *mut u32,

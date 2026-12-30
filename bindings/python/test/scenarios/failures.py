@@ -147,6 +147,9 @@ async def _integers_too_wide_for_their_c_field_are_refused() -> None:
         for unkept in (0, -1, 1, 1 << 64):
             refused(lambda: host.set_memory_limit(unkept))
             assert host.memory_limit() is None
+        least = host.least_memory_limit()
+        host.set_memory_limit(least)
+        assert host.memory_limit() == least, "the least limit the Host reports was not taken"
         host.set_memory_limit(64 * 1024 * 1024)
         assert host.memory_limit() == 64 * 1024 * 1024
         host.set_memory_limit(None)

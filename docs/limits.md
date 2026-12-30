@@ -108,6 +108,10 @@ The size can change while the store runs. `resize` on a Zig engine,
 Rust set it larger or smaller. A size below what the store holds is refused
 and changes nothing. The refusal names its cause and the least size the
 store takes, which for a disk store is its file's size until it is compacted.
+`leastCapacity` on a Zig engine, `glowcap_loam_sqlite_least_capacity` and its
+siblings, and `Store::least_capacity` read that size. A Host's least memory
+limit is `Host.leastMemoryLimit`, the third number `glowcap_host_memory`
+reads, and `least_memory_limit` in each binding.
 
 A store in a browser has no file of its own. The
 [browser store](loam/browser.md) reads how much the browser allows its site

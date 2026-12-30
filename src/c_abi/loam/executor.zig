@@ -210,6 +210,14 @@ pub fn Executor(comptime Engine: type) type {
             return shared.GLOWCAP_OK;
         }
 
+        /// Read the least capacity `resize` takes now.
+        pub fn leastCapacity(self: *Self, out_bytes: ?*usize) i32 {
+            shared.lastErrorClear();
+            const out = out_bytes orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+            out.* = self.engine.leastCapacity() catch |err| return bridge.code(err);
+            return shared.GLOWCAP_OK;
+        }
+
         /// Resolve unattached creation or collection after the commit worker exits.
         pub fn recover(self: *Self) i32 {
             shared.lastErrorClear();

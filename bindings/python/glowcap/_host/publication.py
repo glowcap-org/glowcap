@@ -258,6 +258,11 @@ class _PublicationMixin(HostMixinBase):
         """This Host's memory limit in bytes, or ``None`` when it has none."""
         return self._memory()[1] or None
 
+    def least_memory_limit(self) -> int:
+        """The least limit ``set_memory_limit`` takes now: what the Host has
+        allocated, and no less than the room its largest frame needs."""
+        return self._memory()[2]
+
     def memory_standing(self) -> MemoryStanding:
         """Where this Host stands against its memory limit. glowcap logs none
         of it, so an application reads it to show or record."""
@@ -270,10 +275,12 @@ class _PublicationMixin(HostMixinBase):
         )
         return MemoryStanding(bool(refusing.value), held.value, refused.value, ended.value)
 
-    def _memory(self) -> tuple[int, int]:
-        allocated, limit = ctypes.c_uint64(), ctypes.c_uint64()
-        _check_host(_host.glowcap_host_memory(self.raw, ctypes.byref(allocated), ctypes.byref(limit)))
-        return allocated.value, limit.value
+    def _memory(self) -> tuple[int, int, int]:
+        allocated, limit, least = ctypes.c_uint64(), ctypes.c_uint64(), ctypes.c_uint64()
+        _check_host(
+            _host.glowcap_host_memory(self.raw, ctypes.byref(allocated), ctypes.byref(limit), ctypes.byref(least))
+        )
+        return allocated.value, limit.value, least.value
 
     def designator(self) -> str:
         """The canonical key designator (64 lowercase hex digits) for this

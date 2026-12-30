@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 typedef struct GlowcapLoamLmdb GlowcapLoamLmdb;
-#define GLOWCAP_LOAM_LMDB_ARCHIVE_FINGERPRINT 5740040018399334160
+#define GLOWCAP_LOAM_LMDB_ARCHIVE_FINGERPRINT 10327911889515813191
 /* Open exclusive LMDB custody in an existing directory and reserve a fresh incarnation. create=0 requires an existing Store, create=1 requires absence, and create=2 atomically initializes absence or opens the exact persisted identity. map_bytes is the most the file may grow to. A write that adds record bytes, records or a new name is refused once about three quarters of it is in use and may take use to seven eighths. The rest is kept for revokes, deletes and collection, so a store that writes have filled can still free room. Corrupt or mismatched metadata always refuses. The storage owner owns the returned borrowed Store; limits and schemas are copied. */
 int32_t glowcap_loam_lmdb_open(const uint8_t *path, size_t path_len, const uint8_t *store_id, uint32_t create, size_t map_bytes, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamLmdb **out_storage, GlowcapLoamStore **out_store);
 /* Release a quiescent storage owner and its Store, then close LMDB. A busy Store refuses before teardown and leaves both alive. Attachments and storage workers must finish first. Once the Store is released the handle is consumed. A failing engine close still frees it and preserves the engine's failure code in the release result. Never retry a consumed result.
@@ -22,6 +22,8 @@ int32_t glowcap_loam_lmdb_restore(GlowcapLoamLmdb *raw, GlowcapLoamAttachment *a
 int32_t glowcap_loam_lmdb_commit(GlowcapLoamLmdb *raw);
 /* Run one bounded collection batch of work_limit steps on the LMDB owner and commit it like commit. Returns OK when the batch commits and UNCHANGED when it is refused or aborted, with the cause in last_error. Poll glowcap_loam_store_collecting on the paired Store for whether a cycle remains. */
 int32_t glowcap_loam_lmdb_collect(GlowcapLoamLmdb *raw, size_t work_limit);
+/* Read into *out_bytes the least capacity resize takes now. For a disk engine it is the size of the file until the store is compacted. */
+int32_t glowcap_loam_lmdb_least_capacity(GlowcapLoamLmdb *raw, size_t *out_bytes);
 /* Set the capacity while the Store runs, larger or smaller. A capacity below what the store holds or below 1 MiB returns GLOWCAP_ERR_INVALID_ARGUMENT with the least capacity the store takes in last_error, and one a disk engine cannot hold as whole pages returns it too. Neither changes anything. GLOWCAP_ERR_WOULD_BLOCK means a disk engine has a transaction open, or a running collection has borrowed more room than the new capacity leaves one, and the caller retries. The Store reports the new limits from its next commit. A disk store reopens with the capacity its open names. */
 int32_t glowcap_loam_lmdb_resize(GlowcapLoamLmdb *raw, size_t capacity_bytes);
 /* Read the immediate storage companion error. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. */

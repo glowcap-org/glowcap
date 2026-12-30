@@ -6,11 +6,11 @@ const c = @import("c_abi");
 const cd = @import("c_abi_host");
 const harness = @import("harness.zig");
 
-const Memory = struct { allocated: u64, limit: u64 };
+const Memory = struct { allocated: u64, limit: u64, least: u64 };
 
 fn memoryOf(host: ?*cd.GlowcapHost) !Memory {
     var read: Memory = undefined;
-    try harness.expectOk(cd.glowcap_host_memory(host, &read.allocated, &read.limit));
+    try harness.expectOk(cd.glowcap_host_memory(host, &read.allocated, &read.limit, &read.least));
     return read;
 }
 
@@ -74,7 +74,12 @@ test "a Host reads back the memory limit it was given and refuses one it cannot 
 
     try harness.expectOk(cd.glowcap_host_set_memory_limit(host, 0));
     try std.testing.expectEqual(@as(u64, 0), (try memoryOf(host)).limit);
-    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_memory(host, null, null));
+    // The least limit the Host reports is taken, and one byte less is not.
+    const least = (try memoryOf(host)).least;
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_set_memory_limit(host, least - 1));
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(host, least));
+    try harness.expectOk(cd.glowcap_host_set_memory_limit(host, 0));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_memory(host, null, null, null));
 }
 
 test "a Host with no memory limit takes any frame limit, and a limited one refuses a frame it has no room for" {

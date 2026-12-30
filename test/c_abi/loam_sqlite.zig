@@ -83,6 +83,12 @@ test "Loam C SQLite atomic resource creation and reopen" {
     // in whole pages is taken.
     try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, n.glowcap_loam_sqlite_resize(backend, 64 * 1024 * 1024 + 1));
     try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_resize(backend, 64 * 1024 * 1024));
+    // The least capacity the store reports is taken.
+    var least: usize = 0;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_least_capacity(backend, &least));
+    try std.testing.expect(least != 0 and least < 64 * 1024 * 1024);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_resize(backend, least));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_resize(backend, 64 * 1024 * 1024));
     try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_release(backend));
 
     try std.testing.expectEqual(shared.GLOWCAP_OK, open(path, &id, 0, &backend, &store));

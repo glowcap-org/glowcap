@@ -508,6 +508,9 @@ fn a_host_keeps_the_memory_limit_it_is_given() {
 		"a limit with no room for one frame was accepted"
 	);
 	assert_eq!(host.memory_limit().unwrap(), None);
+	let least = core::num::NonZeroU64::new(host.least_memory_limit().unwrap());
+	host.set_memory_limit(least)
+		.expect("the least limit the Host reports is accepted");
 	let roomy = core::num::NonZeroU64::new(64 * 1024 * 1024);
 	host.set_memory_limit(roomy).expect("a roomy limit is accepted");
 	assert_eq!(host.memory_limit().unwrap(), roomy);

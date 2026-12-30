@@ -162,7 +162,7 @@
            host-set-advertised-locator!
            host-set-session-limits! host-set-ingress-limits! format-peer-uri
            host-set-memory-limit! host-set-memory-patience! host-set-memory-session-floor!
-           host-memory-allocated host-memory-limit host-memory-standing machine-memory-share
+           host-memory-allocated host-memory-limit host-least-memory-limit host-memory-standing machine-memory-share
            check check-with read-last-error raise-glowcap
            retain-cleanup-failure raise-retained-failures bytes<-c codec-id
            pin-immobile

@@ -45,6 +45,7 @@ pub trait Executor: Send + Sync {
 	fn commit(&self) -> i32;
 	fn collect(&self, work_limit: usize) -> i32;
 	fn resize(&self, capacity_bytes: usize) -> i32;
+	fn least_capacity(&self, out_bytes: &mut usize) -> i32;
 	fn recover(&self) -> i32;
 	/// Return the C release result, with ownership separate from the error code.
 	fn release(&self) -> i32;

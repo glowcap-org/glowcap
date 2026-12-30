@@ -107,15 +107,19 @@ pub fn glowcap_host_memory_standing(host: ?*c.GlowcapHost, out_refusing: ?*u32, 
     return shared.GLOWCAP_OK;
 }
 
-/// Read the bytes this Host's core holds now into `*out_allocated`, and its
-/// limit into `*out_limit`, zero when it has none.
-pub fn glowcap_host_memory(host: ?*c.GlowcapHost, out_allocated: ?*u64, out_limit: ?*u64) callconv(.c) i32 {
+/// Read the bytes this Host's core holds now into `*out_allocated`, its
+/// limit into `*out_limit`, zero when it has none, and the least limit it
+/// takes now into `*out_least`.
+pub fn glowcap_host_memory(host: ?*c.GlowcapHost, out_allocated: ?*u64, out_limit: ?*u64, out_least: ?*u64) callconv(.c) i32 {
     shared.lastErrorClear();
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const allocated = out_allocated orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     const limit = out_limit orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    const least = out_least orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (instance.readerRefusal(&inst.core)) |code| return code;
     allocated.* = inst.memory.allocated();
     limit.* = if (inst.memory.limitsNow()) |limits| limits.limit else 0;
+    // Every C Host counts, so it has a least limit.
+    least.* = inst.core.leastMemoryLimit().?;
     return shared.GLOWCAP_OK;
 }

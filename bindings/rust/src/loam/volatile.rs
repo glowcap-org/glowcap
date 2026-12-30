@@ -51,6 +51,7 @@ static ARCHIVE: Archive<ffi::GlowcapLoamVolatile> = Archive {
 	commit: ffi::glowcap_loam_volatile_commit,
 	collect: ffi::glowcap_loam_volatile_collect,
 	resize: ffi::glowcap_loam_volatile_resize,
+	least_capacity: ffi::glowcap_loam_volatile_least_capacity,
 	recover: ffi::glowcap_loam_volatile_recover,
 	release: ffi::glowcap_loam_volatile_release,
 	last_error: ffi::glowcap_loam_volatile_last_error,

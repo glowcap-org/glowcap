@@ -9,6 +9,7 @@ pub const symbols = [_]shared.symbols.Symbol{
     .{ .name = "glowcap_loam_sqlite_commit" },
     .{ .name = "glowcap_loam_sqlite_collect" },
     .{ .name = "glowcap_loam_sqlite_resize" },
+    .{ .name = "glowcap_loam_sqlite_least_capacity", .out_params = &.{1} },
     .{ .name = "glowcap_loam_sqlite_last_error" },
     .{ .name = "glowcap_loam_sqlite_clear_last_error" },
     .{ .name = "glowcap_loam_sqlite_archive_fingerprint" },

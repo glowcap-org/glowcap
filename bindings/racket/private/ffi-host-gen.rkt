@@ -110,12 +110,12 @@
   #:c-id glowcap_host_memory_progress)
 (define glowcap_host_memory_progress (wrap-out1 glowcap_host_memory_progress* _int64 0))
 (define-host glowcap_host_memory*
-  (_fun _pointer _pointer _pointer -> _int32)
+  (_fun _pointer _pointer _pointer _pointer -> _int32)
   #:c-id glowcap_host_memory)
 (define (glowcap_host_memory host)
-  (call/outs (list (cons _uint64 0) (cons _uint64 0))
-             (lambda (out0 out1)
-               (glowcap_host_memory* host out0 out1))))
+  (call/outs (list (cons _uint64 0) (cons _uint64 0) (cons _uint64 0))
+             (lambda (out0 out1 out2)
+               (glowcap_host_memory* host out0 out1 out2))))
 (define-host glowcap_host_memory_standing*
   (_fun _pointer _pointer _pointer _pointer _pointer -> _int32)
   #:c-id glowcap_host_memory_standing)
