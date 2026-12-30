@@ -21,6 +21,12 @@ pub const Child = enum {
         return if (self == .doubled_pages) unit else 0;
     }
 
+    /// The full pages behind a pool. Only the raw allocator sees the
+    /// shorter request that leaves room for the child's own header.
+    pub fn charge(self: Child, requested: usize) usize {
+        return requested + self.slack();
+    }
+
     /// The alignment to ask this child for so that a pool starts at a
     /// multiple of `alignment`, or null when the child places none there.
     /// The wasm allocator starts every pool on a 64 KiB page, and takes an
@@ -195,9 +201,7 @@ pub fn largeOffset(alignment: usize) usize {
     return std.mem.alignForward(usize, Pool.header + Block.header, alignment);
 }
 
-/// The pool size that holds a large block of `size` bytes at `offset`: what
-/// the allocator under the heap takes from the system for it, so the heap
-/// counts every byte it holds.
+/// The request length for a large block. Use `child.charge` for its cost.
 pub fn largeLen(offset: usize, size: usize) ?usize {
     return largeLenUnder(child, std.heap.pageSize(), offset, size);
 }
@@ -240,7 +244,7 @@ pub fn cost(len: usize, alignment: std.mem.Alignment) usize {
     const size = sizeFor(len) orelse return len;
     const aligned_to = alignment.toByteUnits();
     if (smallReach(size, aligned_to) != null) return size + Block.header;
-    return largeLen(largeOffset(@max(unit, aligned_to)), size) orelse len;
+    return child.charge(largeLen(largeOffset(@max(unit, aligned_to)), size) orelse return len);
 }
 
 pub fn sizeFor(len: usize) ?usize {

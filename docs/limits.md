@@ -131,15 +131,14 @@ Host owns it and uses it on one thread. Memory a session frees serves the
 next allocation of any size. The heap keeps the pools its recent peak used,
 so use that rises and falls within them takes nothing from the operating
 system, and it gives them back as later frees go by and when a session ends.
-A block larger than a pool comes from the operating system and goes back to
-it when freed. A WebAssembly program's memory never shrinks, so there a
-freed block of that size is kept for the next one of its size.
+A large block gets its own pool. On native systems the heap returns that
+pool to the operating system when the block is freed. In WebAssembly,
+linear memory cannot shrink. The allocator can reuse the pages and the
+heap charges whole pages, including the allocator's bookkeeping.
 
-Over this heap the Host counts what each block
-costs in it, and the heap holds no more than the limit. So the limit bounds what the process pays
-for the Host, even against a partner that leaves one small block in every
-pool to keep the pools from going back. The heap refuses the pool that
-would pass the limit, and work that fits in the pools it holds goes on.
+One small live block in each pool can keep almost empty pools in use.
+The heap refuses another pool if it would cross the limit. Work that
+fits in existing pools can continue.
 
 The Host treats that refusal as the limit's own. The soft limit is
 measured against the pools the heap has in use, and an allocation the heap

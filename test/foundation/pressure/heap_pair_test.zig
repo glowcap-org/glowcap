@@ -101,6 +101,7 @@ test "a large block's pool is the size its child takes from the system" {
         // The system's page allocator maps whole pages.
         for ([_]usize{ 4 << 10, 16 << 10, 64 << 10 }) |page| {
             const len = under(.pages, page, offset, size).?;
+            try std.testing.expectEqual(len, Child.pages.charge(len));
             try expect(len >= pool_unit and len >= offset + size and len % page == 0);
             try expect(under(.pages, page, offset, size + more).? >= len);
             try expect(len == pool_unit or len - page < offset + size);
@@ -112,7 +113,7 @@ test "a large block's pool is the size its child takes from the system" {
         const asked = Child.doubled_pages.alignmentFor(alignment).?;
         const pages = (@max(len + word, asked) + (64 << 10) + (word - 1)) / (64 << 10);
         try expect(len >= offset + size and std.math.isPowerOfTwo(pages));
-        try expect(pages * (64 << 10) - len == 16);
+        try std.testing.expectEqual(pages * pool_unit, Child.doubled_pages.charge(len));
         try expect(pages == 1 or (pages / 2) * (64 << 10) < offset + size + 16);
         try expect(under(.doubled_pages, 64 << 10, offset, size + more).? >= len);
     }
