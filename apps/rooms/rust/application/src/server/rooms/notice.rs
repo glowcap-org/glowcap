@@ -49,6 +49,9 @@ pub enum Notice {
 	},
 	/// Who is present, said to the one reader who just arrived.
 	Roster(Vec<String>),
+	/// How many members watch, told to an arrival and to
+	/// everyone when it changes.
+	Watching(usize),
 	Join {
 		nick: String,
 		count: usize,
@@ -219,6 +222,7 @@ impl Notice {
 			| Self::Profile { .. }
 			| Self::Profiles(_)
 			| Self::Forgotten(_)
+			| Self::Watching(_)
 			| Self::OfflineRoster(_)
 			| Self::Listed(_)
 			| Self::Carries(_)

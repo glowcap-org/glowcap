@@ -14,7 +14,7 @@ export function railChangeDirectory(where: string): string {
 	return `Change directory. This room is going in ${where}`;
 }
 export const railReachingDirectory = "Reaching a directory…";
-export const railRoomsAppearHere = "Rooms you join appear here.";
+export const railRoomsAppearHere = "Rooms you join or watch appear here.";
 export const railIn = "in";
 export const railFrom = "from";
 export const railChange = "Change";

@@ -1,6 +1,6 @@
 // What the recovery card calls a change the session still holds.
 import { assertEquals } from "../assert.ts";
-import { recoverySubject, recoveryWords } from "../../lib/text/recovery.ts";
+import { recoverySubject, recoveryWords } from "../../lib/text/recovery_list.ts";
 
 const place = (id: string) => (id === "room" ? "#garden" : null);
 

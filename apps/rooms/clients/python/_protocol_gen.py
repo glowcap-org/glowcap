@@ -103,6 +103,7 @@ SUBSCRIBE_ANSWER_FIELDS = (
     ("kind", "text", False, MEMBERSHIP_KINDS),
     ("subject", "reference", True, ()),
     ("files", "reference", True, ()),
+    ("identity", "text", False, ()),
 )
 
 # After the line tag: the line's id, then the file records apps/rooms/lib/attachment.ts reads.

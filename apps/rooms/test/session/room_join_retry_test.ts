@@ -283,6 +283,29 @@ Deno.test("a join its directory stopped for want of a name says so and offers th
 	}
 });
 
+Deno.test("a watcher whose name was refused is asked for another when they press Join", async () => {
+	const opening = await opened(false);
+	try {
+		const { projection } = opening.page;
+		store.setRoomMembership(projection, opening.room.key, { state: "joined" });
+		opening.report({
+			failures: [{
+				target: { kind: "room", id: "general-id" },
+				reason: NICK_TAKEN,
+				stands: true,
+				failure: { status: -12, reason: NICK_TAKEN, code: NICK_TAKEN, detail: "" },
+			}],
+		});
+		const joining = managedRoomActions(opening.page, opening.session).recoverRoom(opening.room.key, "");
+		assertEquals(projection.get().nameAsk?.why, failureSaid(NICK_TAKEN));
+		projection.get().nameAsk?.dismissed();
+		assertEquals(await joining, refusalText(new LocalRefusal("name-needed")));
+		assertEquals(opening.retried, [], "the refused name is not sent again");
+	} finally {
+		await opening.close();
+	}
+});
+
 Deno.test("a directory that refused its reader's name says so in its rooms, which offer the join again", async () => {
 	const opening = await opened(false);
 	try {

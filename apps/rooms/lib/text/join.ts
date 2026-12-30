@@ -10,7 +10,7 @@ import type { RoomPreset } from "../room/policy.ts";
  * second sentence explains why there is no separate "create a room" step:
  * entering a name creates the room. */
 export const joinLeadPlain =
-	"There’s no account to make. Type a room name to go there. If no room has that name yet, going there makes one.";
+	"There’s no account to make. Type a room name to watch or join it. If no room has that name yet, joining makes one.";
 
 /** The lead when a link decided the destination. The reader did not choose
  * this room, so the card says what it shows before asking for anything. */
@@ -28,7 +28,7 @@ export function joinLeadNamedDirectory(where: string): string {
 }
 
 export function joinLeadPressedRoom(room: string, where: string): string {
-	return `This is #${room} in ${where}. Pick the name you’ll use.`;
+	return `This is #${room} in ${where}.`;
 }
 
 /** On the name field, not in the lead. A join nickname is the directory-wide
@@ -37,6 +37,13 @@ export function joinLeadPressedRoom(room: string, where: string): string {
 export const joinNickLabel = "Display name";
 export const joinNickHint = "Your name on this server, in rooms and direct messages. Nobody else here can be using it.";
 export const joinNickAside = "A nickname is fine.";
+/** Under the name while the room is one the reader already has, which opens
+ * without asking for one. */
+export const joinNickHeld = "This room is already in your list, so it just opens.";
+/** In place of the aside while the room can be watched without a name. */
+export const joinNickBlank = "Leave it blank to watch without joining.";
+export const joinNeedsName = "Enter a display name to join.";
+export const nameAskNeeded = "Enter a display name.";
 
 /** The address field's hint, where the two pasted forms belong. */
 export const joinAddressLabel = "Address";
@@ -86,17 +93,19 @@ export const joinLinkLabel = "Room link";
 
 /** The card's title, the lead when the session cannot join, the access
  * control's spoken label, and the button's states. */
+export const joinTitleConnect = "Connect to a directory";
 export const joinTitleCreate = "Create a room";
 export const joinTitleJoin = "Join a room";
+export const joinTitleWatch = "Watch a room";
+export const joinTitleJoinOrWatch = "Join or watch a room";
+export const joinTitleOpen = "Open a room";
+export const joinTitleJoinOrOpen = "Join or open a room";
 export const joinLeadReadOnly = "Your session link lets you browse the shared rooms but not join one.";
 export function joinAccessFixedLabel(standing: string, room: string): string {
 	return `Room access: ${standing}. ${room} already exists, and its manager sets this.`;
 }
 export function joinAccessLabel(standing: string, next: string): string {
 	return `Room access: ${standing}. Change to ${next}.`;
-}
-export function roomAccessFixedLabel(standing: string): string {
-	return `Room access: ${standing}. Not this session’s to change.`;
 }
 export const joinStopConnecting = "Stop connecting";
 export const joinStopCreating = "Stop creating";
@@ -110,18 +119,16 @@ export const joinCreating = "Creating…";
 export const joinJoining = "Joining…";
 export const joinCreateRoom = "Create room";
 export const joinJoinRoom = "Join room";
+export const joinWatchRoom = "Watch room";
+export const joinOpenRoom = "Open room";
+export const joinOpening = "Opening…";
+export const joinStopOpening = "Stop opening";
 export const joinBrowseLiveRooms = "Browse live rooms";
 export const joinHideDirectories = "Hide your directories";
 export const joinChooseDirectory = "Choose one of your directories";
 export const joinNickTakenOnDirectory = "That name is already in use on this directory.";
 export const joinNickTakenInRoom = "That name is already in this room.";
 
-/** A private-room name the directory's live rooms already hold. The room name
- * renders with its `#`, so the sentence opens with the mark. It is written
- * here and not at its call site so the text catalog sees it. */
-export function joinPrivateRoomTaken(name: string): string {
-	return `#${name} is already live here. Turn off Private to open it, or choose another name for a new private room.`;
-}
 export const joinInstead = " instead.";
 
 /** What the join card calls the room field from its resolved access. Each
@@ -142,6 +149,8 @@ export const nameAskStop = "Stop waiting for this name";
 export const nameAskAccept = "Accept invitation";
 export const nameAskMessage = "Open message";
 export const nameToJoin = (room: string) => (where: string): string => `You need a name in ${where} to join ${room}.`;
+export const nameToPost = (room: string) => (where: string): string =>
+	`You need a name in ${where} to post in ${room}.`;
 export const nameToCreate = (room: string) => (where: string): string =>
 	`You need a name in ${where} to create ${room}.`;
 export const nameToAccept = (room: string) => (where: string): string =>

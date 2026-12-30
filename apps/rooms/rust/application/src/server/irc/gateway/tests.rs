@@ -75,12 +75,12 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 	gateway
 		.subscribe_reader(&one, 99, "observer", 0, crate::room::policy::MembershipKind::Observer)
 		.unwrap();
-	gateway.seat_reader(&one, 99, "observer", 99, None);
+	gateway.seat_reader(&one, 99, 99, None);
 	assert!(gateway.seat(&one, 99).is_none());
 	assert!(gateway.identity(99, "net").is_none());
-	gateway.seat_reader(&one, 7, "web alice", 7, None);
+	gateway.seat_reader(&one, 7, 7, None);
 	assert_eq!(gateway.seat(&one, 7).unwrap().phase, Phase::Connecting);
-	gateway.seat_reader(&two, 7, "web alice", 8, None);
+	gateway.seat_reader(&two, 7, 8, None);
 	let identity = gateway.identity(7, "net").unwrap();
 	assert_eq!(identity.incarnation, 7);
 	assert!(identity.irc_nick.starts_with("rooms-"));
@@ -92,7 +92,7 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 	assert_eq!(gateway.retire_seat(&one, 7), Some(false));
 	assert_eq!(gateway.retire_seat(&two, 7), Some(true));
 	assert!(gateway.identity(7, "net").is_none());
-	gateway.seat_reader(&two, 7, "web alice", 77, None);
+	gateway.seat_reader(&two, 7, 77, None);
 	assert_eq!(gateway.identity(7, "net").unwrap().incarnation, 77);
 	gateway.retire_seat(&two, 7);
 	gateway.identity_mut(7, "net");
@@ -107,7 +107,7 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 				crate::room::policy::MembershipKind::Participant,
 			)
 			.unwrap();
-		gateway.seat_reader(&one, at + 10, &nick, u64::from(at + 10), None);
+		gateway.seat_reader(&one, at + 10, u64::from(at + 10), None);
 		gateway.show_seat(&one, at + 10, Phase::Linked, None);
 	}
 	assert!(gateway.speaker_fits(&one, 99).is_err());
@@ -125,7 +125,7 @@ fn a_chosen_identity_returns_only_with_the_proved_member_and_the_same_network() 
 		let nick = alloc::format!("alice{connection}");
 		let kind = crate::room::policy::MembershipKind::Participant;
 		gateway.subscribe_reader(&one, connection, &nick, 0, kind).unwrap();
-		gateway.seat_reader(&one, connection, &nick, u64::from(connection), member);
+		gateway.seat_reader(&one, connection, u64::from(connection), member);
 		gateway.identity(connection, "net").unwrap().clone()
 	};
 	stand(&mut gateway);

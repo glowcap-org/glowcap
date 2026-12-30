@@ -555,7 +555,7 @@ export class PageProjection {
 }
 
 /** Projection the page shell reads. Drafts, last-sent recall, typing flags,
- * rosters, history, unread, handed shares, and the conversation map stay out so a keystroke,
+ * rosters, history, unread, the join form, and the conversation map stay out so a keystroke,
  * a join, or a line does not rebuild Settings, overlays, and directory cards. */
 export function appShellState({
 	actionRefusals: _actionRefusals,
@@ -568,6 +568,9 @@ export function appShellState({
 	histories: _histories,
 	unreads: _unreads,
 	convs: _convs,
+	reaching: _reaching,
+	edits: _edits,
+	remembered: _remembered,
 	...state
 }: State): Omit<
 	State,
@@ -581,6 +584,9 @@ export function appShellState({
 	| "histories"
 	| "unreads"
 	| "convs"
+	| "reaching"
+	| "edits"
+	| "remembered"
 > {
 	return state;
 }

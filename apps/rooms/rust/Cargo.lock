@@ -938,6 +938,7 @@ dependencies = [
 name = "rooms-glowcap"
 version = "0.1.10"
 dependencies = [
+ "futures-util",
  "glowcap",
  "rooms-application",
  "serde",

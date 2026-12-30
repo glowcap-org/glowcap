@@ -130,22 +130,22 @@ export { PUBLICATION_READY, REVOKE } from "./protocol_data.ts";
 export { LINK, LINK_PUBLICATION } from "./protocol_data.ts";
 
 /** Room and membership methods a client sends. `subscribe(nick, inboxCap,
- * voucher?)` returns `[seat, kind, subject, files]`. The client sends
+ * voucher?)` returns `[seat, kind, subject, files, identity]`. The client sends
  * `post(text)`, `typing(on)`, and `leave()` to that seat. A post broadcasts
  * to every subscriber. Typing is ephemeral and never stored or echoed.
  * Leaving drops this membership without closing the connection.
  *
- * The last two slots are facets the room hands over or withholds. A client
- * draws its controls from holding them, not from anything the room says about
- * itself. `subject` is the authority to set what the room is about, handed to
- * a participant in a room that lets members do that. `files` is the authority to
- * stage files against the room's storage and publish them (`ATTACH`,
- * `POST_FILES`), handed to a participant in a room that can hold bytes at all.
- * A room bridged to a service that cannot carry a file answers null there, and
- * a client that holds nothing draws no attach control. An observer seat holds
- * neither. What a member can do is what they hold. What the room keeps of a
- * message, where no capability stands for it, the room states instead
- * (`CARRIES`).
+ * `identity` is what the room's entrances answer from `managedRoomIdentity`, so
+ * a client keeps one row for a room however it came in.
+ *
+ * `subject` and `files` are facets the room hands over or withholds, and a
+ * client draws its controls from holding them. `subject` is the authority to
+ * set what the room is about, for a participant in a room that lets members do
+ * that. `files` is the authority to stage files against the room's storage and
+ * publish them (`ATTACH`, `POST_FILES`), for a participant in a room that can
+ * hold bytes at all. It is null in a room bridged to a service that cannot
+ * carry a file. An observer seat holds neither. What the room keeps of a
+ * message has no capability to stand for it, so the room says it (`CARRIES`).
  *
  * The voucher is the third argument, needed only by a subscribe arriving on the
  * wrong connection. It is proof, created by the name capability (`VOUCHER`),
@@ -191,7 +191,7 @@ export { EDITED, HISTORY, WITHDRAWN } from "./protocol_data.ts";
  * receiving connection, so retaining a file does not require downloading it
  * again. A client that predates this skips the tag and keeps showing the
  * files it already had, which is stale but never wrong. */
-export { LINE_BYTES, REFILED, SUBJECT } from "./protocol_data.ts";
+export { LINE_BYTES, REFILED, SUBJECT, WATCHING } from "./protocol_data.ts";
 export {
 	AWAY,
 	CARRIES,
@@ -231,9 +231,9 @@ export {
  * by `rust/application/src/room/receipt.rs`.
  */
 
-/** Arrival tags: whether this occupancy is a directory name. They are
- * additive, and an older client skips them. `/join` of a locator seats from this, not from a method
- * asked before subscribe. */
+/** Arrival tags: whether this occupancy is a directory name. An older client
+ * skips them. `/join` of a locator seats from this, not from a question asked
+ * before `subscribe`. */
 export { LISTED, UNLISTED } from "./protocol_data.ts";
 /** The steward's verb: ask a member, by nick, to leave. A steward is
  * handed out by the room manager's `giveSteward` or by the operator capability, never asked of the room by a nickname. */
@@ -316,11 +316,9 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 
 // What rides after a room line's display text, at the third argument. This is
 // the full set the `LINE` tag above points at. It documents no single
-// declaration, so it is a standing note.
-//
-// A subscriber that does not know a tag skips it. The room can say more over
-// time without every client being rebuilt, and a client meeting a tag it
-// cannot interpret still draws the line.
+// declaration, so it is a standing note. A subscriber that does not know a tag
+// skips it. The room can say more over time without every client being rebuilt,
+// and a client meeting a tag it cannot interpret still draws the line.
 //
 //   `"line"`, id            an ordinary line, and the id this room knows it by
 //   `"line"`, id, …files    a line carrying that id and a run of file records
@@ -337,6 +335,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //   `"away"`, nick, reason  that member has stepped away (empty reason: back)
 //   `"subject"`, text, link? what the room is about (empty: taken down)
 //   `"line-bytes"`, n       the longest line this room will carry
+//   `"watching"`, n         how many members watch, on arrival and when it changes
 //
 // After its files, a line carries up to five tagged values, in this order. A reader takes the ones it knows and draws the line
 // either way.

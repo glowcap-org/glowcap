@@ -212,10 +212,7 @@ pub(super) fn facet(
 					rooms_application::server::rooms::wire::attachment(args.len(), |at| args.get(at).map(Value))
 						.map_err(seat::refusal)?;
 				let now = state.now();
-				state
-					.rooms
-					.require_participant(&room, membership)
-					.map_err(seat::refusal)?;
+				state.rooms.require_speaker(&room, membership).map_err(seat::refusal)?;
 				state.admit_work(connection, rooms_application::admission::Class::Upload, 1)?;
 				let key = state
 					.rooms

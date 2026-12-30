@@ -10,16 +10,9 @@
 
 import { current, type Reach } from "../intent.ts";
 import type { RoomPreset } from "../room_policy.ts";
-import {
-	type DirectoryDestinationContext,
-	JOIN_DEFAULT_ROOM,
-	type JoinAnswers,
-	joinAnswers,
-	type RoomDestination,
-	typedRoomLink,
-} from "../joining.ts";
+import { JOIN_DEFAULT_ROOM, type JoinAnswers, joinAnswers, type RoomDestination, typedRoomLink } from "../joining.ts";
 import { clearConv, showJoinCard } from "./chrome.ts";
-import type { PageProjection, State } from "./projection.ts";
+import type { PageProjection } from "./projection.ts";
 
 /** Somebody has arrived at the join card, and this is how.
  *
@@ -89,7 +82,7 @@ export function editJoin(projection: PageProjection, patch: {
 /** The answers a join that worked leaves behind. What was typed for it is
  * spent, and the card offers it back as remembered. So is the lock: left
  * pressed, the next name typed would make a private room nobody asked for. */
-export const SPENT_JOIN = { room: undefined, address: undefined, nick: "", roomPreset: "open" } as const;
+export const SPENT_JOIN = { room: undefined, address: undefined, nick: undefined, roomPreset: "open" } as const;
 
 /** Watch the card's answers as they stand now. The check says whether they are
  * still the ones a join was asked with. */
@@ -137,16 +130,13 @@ export function forgetAddress(projection: PageProjection, left: (address: string
 	});
 }
 
-/** What the join card shows, and the evidence behind each field. */
-export function answers(
-	projection: PageProjection,
-	snapshot: Readonly<Pick<State, "homeDirectory" | "reaching" | "edits" | "remembered">> = projection.get(),
-	context: DirectoryDestinationContext = {
-		home: snapshot.homeDirectory,
+/** What the reader has asked the join card for, away from the card itself. */
+export function answers(projection: PageProjection): JoinAnswers {
+	const { homeDirectory, reaching, edits, remembered } = projection.get();
+	return joinAnswers(reaching, edits, remembered, {
+		home: homeDirectory,
 		defaultDirectory: null,
 		served: null,
 		serverAway: false,
-	},
-): JoinAnswers {
-	return joinAnswers(snapshot.reaching, snapshot.edits, snapshot.remembered, context);
+	});
 }

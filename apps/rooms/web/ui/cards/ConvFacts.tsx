@@ -13,7 +13,7 @@ import {
 	conversationCarries,
 	conversationTakesFiles,
 	type DmLine,
-	membersHere,
+	peopleHere,
 	type SessionConv,
 } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
@@ -85,6 +85,7 @@ export function ConvFacts(
 	const leavePage = useLeavePage("everything");
 	const rooms = useRoomsSession();
 	const roster = useConversationMembers(conv.type === "room" ? conv.key : null);
+	const people = conv.type === "room" ? peopleHere(conv, roster) : 0;
 	const phase = dir?.session;
 	const connection = dir == null ? null : dirConnection(dir.session, dir.statusText);
 	const asksLink = conv.type === "room" && conv.held;
@@ -152,7 +153,7 @@ export function ConvFacts(
 						{conv.membership.state !== "unavailable" && (
 							<>
 								<dt>{factMembersHere}</dt>
-								<dd>{roster.size === 0 ? factPending : factPeopleHere(membersHere(roster))}</dd>
+								<dd>{people === 0 ? factPending : factPeopleHere(people)}</dd>
 							</>
 						)}
 						{conv.lineBytes !== undefined && (

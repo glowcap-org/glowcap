@@ -12,7 +12,7 @@
 // `/whois`, `/ignore` or `/unignore`. Written out in full, that argument is
 // the whole instruction, so its row hands Enter back to sending.
 
-import { type CommandHere, commandIn, held, hereOf } from "./commands.ts";
+import { commandGrants, type CommandHere, commandIn, held, hereOf } from "./commands.ts";
 import { MENTION_QUERY, ROOM_MENTIONS_OFFERED } from "./text.ts";
 import { EMOJI_TABLE } from "./emoji.ts";
 import type { Conv, Standing } from "./conversation.ts";
@@ -381,7 +381,7 @@ export function composerCandidates(
 		nicks: nickSource(trigger, conv, targets, draft, reachable, you, members),
 		roomMembers: conv?.type === "room" && (agentCommands != null || !draft.startsWith("/")) ? members : undefined,
 		rooms,
-		grants: conv?.type === "room" ? conv.grants : undefined,
+		grants: commandGrants(conv),
 		here: hereOf(conv),
 		targets,
 		agentCommands,

@@ -100,7 +100,7 @@ impl<'a> Post<'a> {
 		let key = Rc::new(Cell::new(None));
 		state
 			.rooms
-			.require_participant(self.room, self.membership)
+			.require_speaker(self.room, self.membership)
 			.map_err(seat::refusal)?;
 		// A name the room already answered for makes no second line. The
 		// first line's capability and notification are the answer again.

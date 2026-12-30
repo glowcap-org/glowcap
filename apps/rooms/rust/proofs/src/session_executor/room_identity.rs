@@ -5,7 +5,8 @@
 //! two ways: the direct identity reads refuse it with their own sentence, and
 //! the validation of a candidate that names it reports a workspace conflict.
 //! An imported entrance whose manager identity the held seat answers folds onto
-//! that seat's row, and one to another room keeps its own. A manager or
+//! that seat's row, whichever directory each is held through, and one to another
+//! room, or from another server that claims the identity, keeps its own. A manager or
 //! moderator link for another room is refused. A foreign observer
 //! reads the posting identity through the exact live seat's read facade.
 use super::*;
@@ -87,7 +88,7 @@ pub(super) async fn run() {
 			owner.import(access, source.clone(), None).await.unwrap();
 			owner.import(requests::coordinate(custody::Role::SessionAccess, 1), source.clone(), None).await.unwrap();
 			owner.import(requests::coordinate(custody::Role::DirectoryAccess, 1), source.clone(), None).await.unwrap();
-			let row = serde_json::json!({"kind":"room", "id":"conversation", "directory":"directory", "name":"room", "access":access.key, "seat":seat.key, "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
+			let row = serde_json::json!({"kind":"room", "id":"conversation", "directory":"directory", "name":"room", "access":access.key, "seat":seat.key, "identity":"manager-identity", "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
 			let mut original = Intent::empty();
 			original.directories = serde_json::from_value(serde_json::json!([{"id":"directory", "access":key::<custody::DirectoryAccess>(), "home":true, "nick":"peer", "nickAllocation":"exact", "standing":null}])).unwrap();
 			original.conversations = serde_json::from_str(&serde_json::json!([row]).to_string()).unwrap();
@@ -106,19 +107,8 @@ pub(super) async fn run() {
 			assert!(view.room_management_identity(seat).await.is_err(), "a room observer holds only the author read");
 			// A link to the room the seat stands in is that room's way in, not a
 			// second row: the standing row takes the import as its access.
-			let entrance = |called: &'static str, identity: &'static str| {
-				server.spawn(move |verb, args| {
-					let verb = verb.ok_or("fixture requires a method")?;
-					assert!(args.is_empty(), "entrance reads take no arguments");
-					match verb {
-						"called" => Ok(Argument::String(called.into())),
-						"managedRoomIdentity" => Ok(Argument::String(identity.into())),
-						_ => Err(format!("the entrance fixture has no method {verb}")),
-					}
-				}).unwrap()
-			};
 			let staged_access = requests::coordinate(custody::Role::RoomAccess, 2);
-			let staged = serde_json::json!({"kind":"room", "id":"staged", "directory":"directory", "name":"shared room", "access":staged_access.key, "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
+			let staged = serde_json::json!({"kind":"room", "id":"staged", "directory":"elsewhere", "name":"shared room", "access":staged_access.key, "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
 			let two_rows = || -> Intent {
 				let mut intent = original.clone();
 				intent.conversations = serde_json::from_str(&serde_json::json!([row, staged]).to_string()).unwrap();
@@ -131,7 +121,7 @@ pub(super) async fn run() {
 				}).collect()
 			};
 			// The entrance reaches this host as the seat did: handed over the session.
-			let same_room = entrance("room", "manager-identity");
+			let same_room = entrance(&server, "room", "manager-identity");
 			client.session().send(&remote_sink, "seat", &[Argument::Reference(same_room.clone())]).await.unwrap();
 			let same_room_here = handed.borrow().clone().expect("the server handed the entrance");
 			let mut folded = two_rows();
@@ -151,9 +141,10 @@ pub(super) async fn run() {
 			assert_eq!(kept[0].id.text().as_str(), Some("conversation"), "the staged row survived instead of the seated one");
 			assert_eq!(kept[0].access.map(|key| key.slot()), Some(staged_access.key.slot()), "the seated row did not take the link as its access");
 			assert_eq!(kept[0].seat.map(|key| key.slot()), Some(seat.key.slot()), "the fold lost the seat");
-			let other_room = entrance("garden", "other-identity");
+			let other_room = entrance(&server, "garden", "other-identity");
 			client.session().send(&remote_sink, "seat", &[Argument::Reference(other_room.clone())]).await.unwrap();
 			let other_room_here = handed.borrow().clone().expect("the server handed the entrance");
+			let garden = other_room_here.clone();
 			let mut apart = two_rows();
 			let mut imports = vec![rooms_glowcap::client::workspace::Import { coordinate: staged_access, reference: other_room_here, uri: None }];
 			workspace.resolve_imported_rooms(&mut imports, &mut apart).await.unwrap();
@@ -161,18 +152,37 @@ pub(super) async fn run() {
 			let kept = rooms(&apart);
 			assert_eq!(kept.len(), 2, "a link to another room was folded away");
 			assert_eq!(kept[1].name.text().as_str(), Some("garden"), "the imported room did not take its name");
+			// A row whose first join has not landed does not say which room it is,
+			// so its own way in answers.
+			let joining_access = requests::coordinate(custody::Role::AcceptedAccess, 1);
+			owner.import(joining_access, garden, None).await.unwrap();
+			let joining = serde_json::json!({"kind":"room", "id":"joining", "directory":"directory", "name":"garden", "access":null, "accepted":joining_access.key, "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
+			let with = |rows: serde_json::Value| -> Intent {
+				let mut intent = original.clone();
+				intent.conversations = serde_json::from_str(&rows.to_string()).unwrap();
+				intent
+			};
+			owner.replace_workspace(&with(serde_json::json!([row, joining]))).await.unwrap();
+			let mut again = with(serde_json::json!([row, joining, staged]));
+			let mut imports = vec![rooms_glowcap::client::workspace::Import { coordinate: staged_access, reference: handed.borrow().clone().unwrap(), uri: None }];
+			workspace.resolve_imported_rooms(&mut imports, &mut again).await.unwrap();
+			let kept = rooms(&again);
+			assert_eq!(kept.len(), 2, "a link to a room still being joined made a second row");
+			assert_eq!(kept[1].id.text().as_str(), Some("joining"), "the staged row survived instead of the one being joined");
+			owner.replace_workspace(&original).await.unwrap();
+			a_link_to_a_listed_room(&workspace, &owner, &host, &original, &staged, (&server, &same_room)).await;
 			drop((same_room, other_room));
-			let wrong_role = workspace.room_management_identity(access).await.unwrap_err().to_string();
-			assert!(wrong_role.contains("requires a room seat"), "the client took room access as a seat: {wrong_role}");
+			let listing = requests::coordinate(custody::Role::DirectoryAccess, 1);
+			let wrong_role = workspace.room_author(listing).await.is_err();
+			assert!(wrong_role, "the session took directory access as a room");
 			let runtime_role = host
-				.send(&source, "room-identity-reader", &[serde_json::to_string(&access).unwrap().into()])
+				.send(&source, "room-identity-reader", &[serde_json::to_string(&listing).unwrap().into()])
 				.await
 				.unwrap_err()
 				.to_string();
 			// The runtime refuses the coordinate before the facade exists, and
-			// that stage answers with the refusal code alone. The client's own
-			// role check above is the sentence a person reads.
-			assert!(runtime_role.contains("ApplicationRefused"), "the runtime took room access as a seat: {runtime_role}");
+			// that stage answers with the refusal code alone.
+			assert!(runtime_role.contains("ApplicationRefused"), "the runtime took directory access as a room: {runtime_role}");
 			// A manager link taken with no seat and no entrance in the same
 			// acquisition has nothing to prove the link against.
 			let mut unseated = original.clone();
@@ -214,6 +224,170 @@ pub(super) async fn run() {
 	}).await;
 }
 
+/// A room held through a listing, with no seat to compare, takes a link from the
+/// server that listing leads to, and no other. A listing or a link that only
+/// claims a held room's identity never stands for that room.
+async fn a_link_to_a_listed_room(
+	workspace: &Workspace<Platform>,
+	owner: &managed::Session<Platform>,
+	host: &Host,
+	original: &Intent,
+	staged: &serde_json::Value,
+	(server, room): (&Host, &Ref),
+) {
+	use rooms_application::content::session::workspace::Conversation;
+	let impostor = Host::from_seed([125; 32]).unwrap();
+	let claimed = entrance(&impostor, "room", "manager-identity");
+	let ours = Listing::reach(server, host, "127.0.0.1:9161", room).await;
+	let theirs = Listing::reach(&impostor, host, "127.0.0.1:9162", &claimed).await;
+	let real = requests::coordinate(custody::Role::DirectoryAccess, 2);
+	let forged = requests::coordinate(custody::Role::DirectoryAccess, 3);
+	let seat = requests::coordinate(custody::Role::RoomSeat, 3);
+	owner
+		.import(real, ours.directory.clone(), Some(ours.uri.clone()))
+		.await
+		.unwrap();
+	owner
+		.import(forged, theirs.directory.clone(), Some(theirs.uri.clone()))
+		.await
+		.unwrap();
+	owner.import(seat, ours.room.clone(), None).await.unwrap();
+	let row = |listing: &str, access: custody::Coordinate| serde_json::json!({"kind":"room", "id":"left", "directory":listing, "name":"room", "identity":"manager-identity", "access":null, "publication":"listed", "publicEntry":{"access":access.key}, "source":key::<custody::SessionAccess>(), "reconnect":"manual", "standing":null, "draft":""});
+	let with = |rows: serde_json::Value| -> Intent {
+		let mut intent = original.clone();
+		let directory = |id: &str, access: serde_json::Value, home: bool| serde_json::json!({"id":id, "access":access, "home":home, "nick":"peer", "nickAllocation":"exact", "standing":null});
+		intent.directories = serde_json::from_str(
+			&serde_json::json!([
+				directory("directory", serde_json::json!(key::<custody::DirectoryAccess>()), true),
+				directory("real", serde_json::json!(real.key), false),
+				directory("forged", serde_json::json!(forged.key), false)
+			])
+			.to_string(),
+		)
+		.unwrap();
+		intent.conversations = serde_json::from_str(&rows.to_string()).unwrap();
+		intent
+	};
+	let new = requests::coordinate(custody::Role::RoomAccess, 2);
+	for (case, listing, access, arriving, folds) in [
+		("the listed room's link", "real", real, &ours.room, true),
+		("an impostor's link", "real", real, &theirs.room, false),
+		(
+			"a link to the room an impostor lists",
+			"forged",
+			forged,
+			&ours.room,
+			false,
+		),
+	] {
+		let held = row(listing, access);
+		owner.replace_workspace(&with(serde_json::json!([held]))).await.unwrap();
+		let mut candidate = with(serde_json::json!([held, staged]));
+		let mut imports = vec![rooms_glowcap::client::workspace::Import {
+			coordinate: new,
+			reference: arriving.clone(),
+			uri: None,
+		}];
+		workspace
+			.resolve_imported_rooms(&mut imports, &mut candidate)
+			.await
+			.unwrap();
+		let rows = candidate.conversations.as_slice().len();
+		assert_eq!(rows, if folds { 1 } else { 2 }, "{case} left the wrong rows");
+		let Conversation::Room(room) = &candidate.conversations.as_slice()[0] else {
+			panic!("the fixture holds one room")
+		};
+		if !folds {
+			assert_eq!(room.access, None, "{case} became the held room's way in");
+		}
+	}
+	// The row that is seated in the room, and then the one that lists it.
+	let listed = row("real", real);
+	let mut seated = listed.clone();
+	seated["publicEntry"] = serde_json::Value::Null;
+	seated["publication"] = serde_json::Value::Null;
+	seated["seat"] = serde_json::json!(seat.key);
+	for (held, how) in [(seated, "its seat"), (listed, "its listing")] {
+		let rows = serde_json::json!([held]);
+		owner.replace_workspace(&with(rows)).await.unwrap();
+		let standing = workspace.standing_in_listed("real", "listed").await.unwrap();
+		assert_eq!(
+			standing.as_ref().and_then(|room| room.text().as_str()),
+			Some("left"),
+			"a room held by {how} was missed"
+		);
+		assert!(
+			workspace
+				.standing_in_listed("forged", "listed")
+				.await
+				.unwrap()
+				.is_none(),
+			"a listing stood for a room held by {how} by claiming its identity"
+		);
+	}
+	owner.replace_workspace(original).await.unwrap();
+}
+/// A server's directory, its one listed room, and the sessions that reach them.
+struct Listing {
+	directory: Ref,
+	/// The link the session restores the directory from.
+	uri: String,
+	room: Ref,
+	_sessions: (glowcap::Session, glowcap::Session),
+}
+impl Listing {
+	async fn reach(server: &Host, visitor: &Host, address: &str, room: &Ref) -> Self {
+		let locator = glowcap::Locator::bare("tcp", address);
+		let (left, right) = tokio::io::duplex(8192);
+		let budget = Some(std::time::Duration::from_secs(2));
+		let (dialed, accepted) = tokio::join!(
+			glowcap::Session::dial_over(visitor, &locator, left, budget),
+			glowcap::Session::accept_over(server, "tcp", address, "127.0.0.1:9160", right, budget)
+		);
+		let (dialed, accepted) = (dialed.unwrap(), accepted.unwrap());
+		let swiss = server.publish_durable(|| Box::new(lists(room))).unwrap();
+		let uri = glowcap::format_sturdyref(&locator, swiss.as_bytes(), glowcap::CaptpVersion::V1_0).unwrap();
+		let directory = dialed.enliven(&uri).await.unwrap();
+		let entered = dialed
+			.send(
+				&directory,
+				rooms_application::directory::creation::ENTER_PUBLICATION,
+				&["listed".into()],
+			)
+			.await
+			.unwrap();
+		Self {
+			directory,
+			uri,
+			room: Ref::try_from(&entered).unwrap(),
+			_sessions: (dialed, accepted),
+		}
+	}
+}
+/// A way into the room `called`, which says it is the one `identity` names.
+fn entrance(server: &Host, called: &'static str, identity: &'static str) -> Ref {
+	server
+		.spawn(move |verb, args| {
+			let verb = verb.ok_or("fixture requires a method")?;
+			assert!(args.is_empty(), "entrance reads take no arguments");
+			match verb {
+				"called" => Ok(Argument::String(called.into())),
+				"managedRoomIdentity" => Ok(Argument::String(identity.into())),
+				"membershipKind" => Ok(Argument::String("participant".into())),
+				_ => Err(format!("the entrance fixture has no method {verb}")),
+			}
+		})
+		.unwrap()
+}
+/// A directory whose one listing leads to `entrance`.
+fn lists(entrance: &Ref) -> impl FnMut(Option<&str>, &[Argument]) -> std::result::Result<Argument, String> + 'static {
+	let entrance = entrance.clone();
+	move |verb, _| match verb {
+		Some(rooms_application::directory::creation::ENTER_PUBLICATION) => Ok(Argument::Reference(entrance.clone())),
+		verb => Err(format!("the directory fixture has no method {verb:?}")),
+	}
+}
+
 /// The direct identity reads refuse a seat the session does not select, with
 /// the sentence the client owns for it.
 async fn assert_not_held(workspace: &Workspace<Platform>, seat: custody::Coordinate) {
@@ -223,7 +397,7 @@ async fn assert_not_held(workspace: &Workspace<Platform>, seat: custody::Coordin
 		let text = outcome.as_ref().err().map(ToString::to_string);
 		assert!(
 			text.as_deref()
-				.is_some_and(|text| text.ends_with("the session does not hold that room seat")),
+				.is_some_and(|text| text.ends_with("the session does not hold that room")),
 			"the {read} of an unselected seat read as {outcome:?}"
 		);
 	}

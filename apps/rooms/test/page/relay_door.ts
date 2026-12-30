@@ -19,6 +19,7 @@ import { roomsIdentityDoors, roomsIdentityRoute } from "../support/routes.ts";
 import { memberProfileText } from "../../lib/text/conversation.ts";
 import { routeRelay } from "../../lib/text/directory.ts";
 import { doorUnreachable } from "../../lib/text/failure.ts";
+import { joinOpenRoom } from "../../lib/text/join.ts";
 import { serverAskAfterDoor } from "../../lib/text/session.ts";
 import { currentSessionAttached } from "../../lib/text/session_settings.ts";
 import { stopOwned } from "../support/children.ts";
@@ -92,8 +93,8 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 				}`,
 			)
 		);
-		at("re-routing the held directory through its bare relay door");
-		await reroutesHeldDirectory(open, host.page, address);
+		at("opening the held room by the directory's bare relay door");
+		await opensHeldRoomByRelayDoor(open, host.page, address);
 		at("naming a relay door nothing answers at");
 		const newcomer = await browser.newPage();
 		try {
@@ -194,10 +195,10 @@ async function attachesThroughRelayDoor(browser: Browser, front: string, page: s
 	}
 }
 
-/** The directory is held through the address it was first reached by. Its
- * bare relay door typed on the join card re-routes it through that door
- * alone, so the page reaches it again with no Rooms server asked for. */
-async function reroutesHeldDirectory(open: Page, page: string, address: string): Promise<void> {
+/** The page reached the directory through its relay door. That door alone,
+ * typed on the join card, is the address already in use, so the card opens the
+ * room the page is in, asking for neither a name nor a Rooms server. */
+async function opensHeldRoomByRelayDoor(open: Page, page: string, address: string): Promise<void> {
 	const relay = roomsIdentityDoors(parseLocator(address)).find((door) => door.transport === TRANSPORT_NOISE_RELAY);
 	if (relay == null) fail(`the front's address did not list a relay door: ${address}`);
 	// The page is in the room it reached; the join card is the join route.
@@ -206,14 +207,11 @@ async function reroutesHeldDirectory(open: Page, page: string, address: string):
 		fail("the join card did not come back for a page already in a room")
 	);
 	await fillSettled(open, "#joinAddressField", formatLocatorUri(relay));
-	await fillSettled(open, "#nick", "door");
-	if (await reachDirectoryOnCard(open, "garden") === "question") {
-		await fillSettled(open, "#room", "garden");
-		await open.click("#joinBtn");
-	}
+	await fillSettled(open, "#room", "garden");
+	await open.locator("#joinBtn").getByText(joinOpenRoom, { exact: true }).click();
 	await open.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(async () =>
 		fail(
-			"re-routing a held directory through its bare relay door did not reach it: " +
+			"the directory's own relay door did not open the room already joined: " +
 				JSON.stringify({
 					refused: await open.textContent("#joinAddressFieldSaid").catch(() => null),
 					asked: await open.locator("#serverAddress").count(),
@@ -221,7 +219,7 @@ async function reroutesHeldDirectory(open: Page, page: string, address: string):
 		)
 	);
 	if (await open.locator("#serverAddress").count() !== 0) {
-		fail("re-routing a held directory through a door the browser opens itself asked for a Rooms server");
+		fail("opening a held room by a door the browser opens itself asked for a Rooms server");
 	}
 	// The card this leaves still holds the link that opened it, and the front
 	// page keeps its own address over it.

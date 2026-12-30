@@ -1,6 +1,6 @@
 //! Shared consumers parse the domain protocol after managed callback admission.
 //! Event custody retains the original source, files, offers and direct line owner.
-use super::{Activity, Event, History, PreparedEvent};
+use super::{Activity, Event, History, Origin, PreparedEvent};
 use crate::session::managed::{
 	LineMemory, LineReceiver, LineResize, MembershipEvent, MembershipReceiver, MembershipTarget,
 };
@@ -82,6 +82,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 			let mut files = Vec::new();
 			let mut recorded = None;
 			let mut mentions = Mentions::default();
+			let mut said_by: Origin = origin.clone().into();
 			let mut advertised_presence_moments = None;
 			let notice = match &target {
 				MembershipTarget::Discovery(_) => return Err("discovery needs its observation consumer".into()),
@@ -118,11 +119,15 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 				MembershipTarget::Room(_) => match read_with_author("notify", &values).map_err(|e| e.to_string())? {
 					(inbox::Notice::Line(line), room_author) => {
 						// The callback's installed nickname is the one its room seat
-						// answers to, and a changed name replaces the callback.
-						let own = origin.installed().and_then(|(selection, _)| match selection {
-							InboxSelection::Room { nickname, .. } => nickname.text().text().as_str(),
-							_ => None,
-						});
+						// answers to, and a changed name replaces the callback. A
+						// watcher is nobody a line can mention.
+						let own = origin
+							.installed()
+							.and_then(|(selection, _)| match selection {
+								InboxSelection::Room { nickname, .. } => nickname.text().text().as_str(),
+								_ => None,
+							})
+							.filter(|nick| !nick.is_empty());
 						mentions = Mentions::of_line(line.from, line.text, own);
 						// A thread's lines are recorded like any other, with their place,
 						// so a replay files each one where it belongs.
@@ -176,17 +181,20 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 						notice
 					}
 					(inbox::Notice::Ended(reason), _) => {
-						// A reason with no code of its own is a removal, so the
-						// page and the worker read one code for what stands.
+						// A reason with no code of its own is a removal.
 						let ended = Failure::parse(reason).unwrap_or(Failure {
 							code: FailureCode::NotRoomMember,
 							detail: reason,
 						});
-						if let Some(owner) = owner.upgrade()
-							&& let Some((InboxSelection::Room { inbox, .. }, _)) = origin.installed()
-						{
-							let why = crate::Error::coded(ended.code, ended.detail.to_owned());
-							owner.memberships.room_ended(*inbox, why);
+						if let Some((InboxSelection::Room { id, inbox, .. }, _)) = origin.installed() {
+							said_by = Origin::Ended {
+								source: origin.source().clone(),
+								room: id.clone(),
+								inbox: *inbox,
+							};
+							if let Some(owner) = owner.upgrade() {
+								owner.memberships.room_ended(*inbox);
+							}
 						}
 						json!({"kind":"ended","reason":ended.code.line(ended.detail)})
 					}
@@ -208,7 +216,7 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 			events.upgrade().ok_or("Session activity has closed")?.push(Event {
 				history: recorded.map_or(History::None, History::Recorded).into(),
 				data: envelope(&target, notice, mentions),
-				origin: origin.clone().into(),
+				origin: said_by,
 				files,
 				incoming: None,
 				line: None,

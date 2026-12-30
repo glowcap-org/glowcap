@@ -11,6 +11,16 @@ export function liveRoomNames(rooms: LiveRooms): string[] {
 	return [...rooms.values()].map((room) => room.name);
 }
 
+/** A directory holds one live room by a name, whatever its case. */
+export function liveRoomKey(name: string): string {
+	return name.toLowerCase();
+}
+
+/** The live room that already answers to `name`, whose access is its own. */
+export function liveRoomNamed(view: Pick<DirView, "liveRooms"> | undefined, name: string): RoomInfo | undefined {
+	return view?.liveRooms.get(liveRoomKey(name));
+}
+
 export function liveRoomCounts(rooms: LiveRooms): ReadonlyMap<string, number | null> {
 	return new Map([...rooms.values()].map((room) => [room.name, room.count]));
 }

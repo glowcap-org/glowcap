@@ -45,12 +45,8 @@ impl Intent {
 		for row in next.conversations.as_mut_slice() {
 			match row {
 				Conversation::Room(room) => {
-					room.seat = None;
-					room.seat_kind = None;
-					room.subject = None;
-					room.files = None;
-					room.inbox = None;
-					room.lines = Default::default();
+					room.retire_connection();
+					room.entering = None;
 				}
 				Conversation::Direct(direct) => {
 					direct.inbox = None;

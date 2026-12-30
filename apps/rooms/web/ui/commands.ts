@@ -59,7 +59,7 @@
 // message it can still change rather than failing strangely.
 
 export type { Command, CommandHere, CommandPowers } from "./commands/types.ts";
-export { held, hereOf, known } from "./commands/catalog.ts";
+export { commandGrants, held, hereOf, known } from "./commands/catalog.ts";
 import { invariant } from "../../lib/invariant.ts";
 import type { Command, CommandPowers } from "./commands/types.ts";
 import type { Conv, LineCarried } from "./conversation.ts";
@@ -117,6 +117,7 @@ const NO_POWERS: CommandPowers = {
 	joinRoom: () => reading(),
 	joinLink: () => reading(),
 	leaveHere: () => reading(),
+	watchHere: () => reading(),
 	directMessage: () => reading(),
 	you: () => reading(),
 	setRoomAudience: () => reading(),

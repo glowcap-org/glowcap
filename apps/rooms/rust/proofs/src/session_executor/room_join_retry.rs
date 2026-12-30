@@ -76,7 +76,11 @@ pub(super) async fn run(
 			},
 		)
 		.unwrap();
-	settled(&mut reported, started.len(), uncertain).await;
+	let lost = |ids: &[String]| ids.iter().map(|id| (id.clone(), "join-uncertain")).collect::<Vec<_>>();
+	let refused = (uncertain[3].clone(), "no-such-room");
+	let mut waiting = lost(&uncertain[..3]);
+	waiting.push(refused.clone());
+	settled(&mut reported, started.len(), &waiting).await;
 	assert_eq!(joins.get(), prior + 5);
 	assert!(
 		workspace.held_effects().await.unwrap().is_empty(),
@@ -99,7 +103,7 @@ pub(super) async fn run(
 		"no room is asked again before its delay passes"
 	);
 	workspace.retry_membership(&uncertain[1]).await.unwrap();
-	let waiting = [uncertain[0].clone(), uncertain[2].clone(), uncertain[3].clone()];
+	waiting.remove(1);
 	settled(&mut reported, 2, &waiting).await;
 	assert_eq!(joins.get(), prior + 6, "the retry asks its own room only");
 	// One room's retry loses its answer again. The report shows the retry
@@ -133,36 +137,46 @@ pub(super) async fn run(
 	// The delay passes, and each room whose answer was lost is asked again
 	// once. The room that answered would answer the same, so it is left alone.
 	clock.send_replace(10_000);
-	settled(&mut reported, 4, &uncertain[3..]).await;
+	settled(&mut reported, 4, &[refused]).await;
 	assert_eq!(joins.get(), prior + 9);
 	clock.send_replace(20_000);
 	assert!(
 		environment::stays_still(|| joins.get() != prior + 9).await,
 		"a join the room refused is asked again only by the person"
 	);
+	// A room that grants the join in an answer this side cannot read, as
+	// another version of Rooms does, is not asked again either. The seat it
+	// granted is given back at once.
+	let left = async || host.send(upstream, "leave-count", &[]).await.unwrap().as_i64().unwrap();
+	let before = left().await;
+	host.send(upstream, "shorten-next-joins", &[1i64.into()]).await.unwrap();
+	workspace.retry_membership(&uncertain[3]).await.unwrap();
+	settled(&mut reported, 4, &[(uncertain[3].clone(), "answer-unreadable")]).await;
+	clock.send_replace(30_000);
+	assert!(
+		environment::stays_still(|| joins.get() != prior + 10).await,
+		"an answer this side cannot read is asked for again only by the person"
+	);
+	assert_eq!(left().await, before + 1, "the granted seat is given back");
 	workspace.retry_membership(&uncertain[3]).await.unwrap();
 	settled(&mut reported, 5, &[]).await;
-	assert_eq!(joins.get(), prior + 10);
+	assert_eq!(joins.get(), prior + 11);
 	*platform.clock_ms.borrow_mut() = None;
 	activity.close().await.unwrap();
 }
 
-/// Wait for a report with `ready` rooms in which exactly `uncertain` wait on
-/// a join whose outcome is unknown.
-async fn settled(reported: &mut watch::Receiver<Report>, ready: usize, uncertain: &[String]) {
+/// Wait for a report with `ready` rooms in which exactly the `waiting` ones
+/// say why their join stopped, each by its failure code.
+async fn settled(reported: &mut watch::Receiver<Report>, ready: usize, waiting: &[(String, &str)]) {
 	let found = environment::within(5_000, async {
 		loop {
 			let (now, failures) = reported.borrow_and_update().clone();
-			let waiting = failures
-				.iter()
-				.filter(|(_, failure)| failure.to_string().contains("join-uncertain"))
-				.map(|(target, _)| target.clone())
-				.collect::<Vec<_>>();
-			let expected = uncertain
-				.iter()
-				.map(|id| managed::MembershipTarget::Room(id.as_str().into()))
-				.collect::<Vec<_>>();
-			if now == ready && failures.len() == expected.len() && waiting == expected {
+			let stopped = failures.len() == waiting.len()
+				&& failures.iter().zip(waiting).all(|((target, failure), (id, code))| {
+					*target == managed::MembershipTarget::Room(id.as_str().into())
+						&& failure.to_string().starts_with(code)
+				});
+			if now == ready && stopped {
 				return;
 			}
 			reported.changed().await.unwrap();

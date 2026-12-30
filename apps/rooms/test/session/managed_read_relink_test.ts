@@ -52,7 +52,7 @@ Deno.test("a press whose first step reads the session waits for the new link and
 	await settle();
 	assert(session.link?.state.kind === "dialing", "the page to dial again");
 	let outcome: unknown = "pending";
-	const press = session.actions.publicRoom("d", "room", "publication").then(
+	const press = session.actions.publicRoom("d", "room", "publication", "requested").then(
 		() => null,
 		(error: unknown) => error,
 	).then((settled) => outcome = settled);
@@ -75,7 +75,10 @@ Deno.test("a press whose first step reads the session ends with the link's refus
 	lose();
 	await settle();
 	assert(session.link?.state.kind === "refused", "the refusal");
-	const met = await session.actions.publicRoom("d", "room", "publication").then(() => null, (error) => error);
+	const met = await session.actions.publicRoom("d", "room", "publication", "requested").then(
+		() => null,
+		(error) => error,
+	);
 	assertEquals(met, revoked, "the press says why the link ended, not that the session is unreachable");
 	await session.close();
 });

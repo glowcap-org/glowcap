@@ -42,6 +42,7 @@ export const TYPING = "typing";
 export const LEAVE = "leave";
 export const SUBJECT = "subject";
 export const LINE_BYTES = "line-bytes";
+export const WATCHING = "watching";
 export const CARRIES = "carries";
 export const LISTED = "listed";
 export const UNLISTED = "unlisted";

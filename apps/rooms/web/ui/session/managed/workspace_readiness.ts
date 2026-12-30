@@ -1,7 +1,7 @@
 // Readiness on the accepted workspace. Each gesture keeps the authority it
 // started with while waiting for supervision to complete the selection.
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import {
 	conversationIdentity,
 	type DirectIntent,
@@ -14,7 +14,7 @@ import {
  * `failure` answers why it is not going to, once it has failed. */
 export function directoryRegistration(original: DirectoryIntent, failure: () => unknown) {
 	return (snapshot: WorkspaceSnapshot | null) => {
-		const row = snapshot?.intent.directories.find((row) => row.id === original.id);
+		const row = directoryById(snapshot, original.id);
 		if (
 			row == null || row.access !== original.access || row.source !== original.source ||
 			row.nick !== original.nick || row.nickAllocation !== original.nickAllocation

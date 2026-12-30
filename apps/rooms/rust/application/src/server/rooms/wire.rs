@@ -158,6 +158,12 @@ pub fn arguments<E: Encoder>(notice: &Notice, e: &mut E) -> Result<Vec<E::Value>
 			out.push(e.text(crate::protocol_data::LEAVE.into()));
 			out.push(e.text(nick.clone()));
 		}
+		Notice::Watching(count) => {
+			out.push(e.text(ROOM.into()));
+			out.push(e.text(String::new()));
+			out.push(e.text(crate::protocol_data::WATCHING.into()));
+			out.push(e.integer(*count as u64));
+		}
 		Notice::ThreadPublicationsChanged => {
 			out.push(e.text(ROOM.into()));
 			out.push(e.text(String::new()));

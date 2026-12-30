@@ -55,28 +55,26 @@ pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, roo
 				&mut row.lines
 			}
 			workspace::Conversation::Room(row) => {
-				changed |= row.seat.is_some() || row.subject.is_some() || row.files.is_some() || row.inbox.is_some();
-				row.seat_kind = None;
-				if let Some(key) = row.seat.take() {
-					record
-						.custody
-						.remove(custody::Coordinate::new(custody::Role::RoomSeat, key));
+				for field in [
+					row.seat
+						.map(|key| custody::Coordinate::new(custody::Role::RoomSeat, key)),
+					row.subject
+						.map(|key| custody::Coordinate::new(custody::Role::RoomSubject, key)),
+					row.files
+						.map(|key| custody::Coordinate::new(custody::Role::RoomFiles, key)),
+					row.inbox
+						.map(|key| custody::Coordinate::new(custody::Role::RoomInbox, key)),
+					row.entering
+						.map(|key| custody::Coordinate::new(custody::Role::RoomInbox, key)),
+				]
+				.into_iter()
+				.flatten()
+				{
+					record.custody.remove(field);
+					changed = true;
 				}
-				if let Some(key) = row.subject.take() {
-					record
-						.custody
-						.remove(custody::Coordinate::new(custody::Role::RoomSubject, key));
-				}
-				if let Some(key) = row.files.take() {
-					record
-						.custody
-						.remove(custody::Coordinate::new(custody::Role::RoomFiles, key));
-				}
-				if let Some(key) = row.inbox.take() {
-					record
-						.custody
-						.remove(custody::Coordinate::new(custody::Role::RoomInbox, key));
-				}
+				row.retire_seat();
+				row.entering = None;
 				&mut row.lines
 			}
 		};

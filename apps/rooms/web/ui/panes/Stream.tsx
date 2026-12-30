@@ -5,8 +5,7 @@ import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../.
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../conversation.ts";
-import type { DirId, DirView, LiveRooms, SessionPhase } from "../directory.ts";
-import type { DirectoryDestinationContext, JoinAnswers, JoinResolution } from "../joining.ts";
+import type { LiveRooms, SessionPhase } from "../directory.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./Composer.tsx";
 import { ConvIntro } from "./ConvIntro.tsx";
@@ -39,10 +38,6 @@ export function Stream(
 		nick,
 		liveRooms,
 		reachable,
-		join,
-		joinResolution,
-		dirs,
-		directoryContext,
 		composerEnabled,
 		composerPhase,
 		composerAvailability,
@@ -54,14 +49,6 @@ export function Stream(
 		nick: string;
 		liveRooms: LiveRooms;
 		reachable: ReadonlySet<string>;
-		/** Every join-card field with the evidence behind it, resolved from the
-		 * act the reader arrived by. */
-		join: JoinAnswers;
-		joinResolution: JoinResolution;
-		/** Passed straight through to the join card, which offers the directories
-		 * this tab already holds under its address field. */
-		dirs: ReadonlyMap<DirId, DirView>;
-		directoryContext: DirectoryDestinationContext;
 		composerEnabled: boolean;
 		/** What the conversation's directory is doing, for the field to say when it
 		 * cannot be used. */
@@ -309,10 +296,6 @@ export function Stream(
 					{conv === null && !accessBlocked && (
 						<JoinCard
 							canInteract={canInteract}
-							answers={join}
-							resolved={joinResolution}
-							dirs={dirs}
-							directoryContext={directoryContext}
 						/>
 					)}
 				</div>

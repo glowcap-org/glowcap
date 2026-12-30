@@ -89,7 +89,8 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await observer.goto(`http://127.0.0.1:${httpPort}/`);
 		await observer.fill("#sessionSetupCapability", link);
 		await Promise.all([observer.waitForNavigation(), observer.click("#sessionAttach")]);
-		await observer.waitForSelector("#line[disabled]");
+		// The box with nothing typed in it folds away while it is closed.
+		await observer.waitForSelector("#line[disabled]", { state: "attached" });
 		await observer.locator("#roomList").getByText("mirror-one", { exact: true }).waitFor();
 		await access.locator("li.entry").filter({ hasText: "Page observer" }).getByRole("button", {
 			name: text.manage,
@@ -260,7 +261,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await editor.getByRole("radio", { name: /^Observer/ }).check();
 		await editor.getByRole("radio", { name: /^None/ }).check();
 		await editor.getByRole("button", { name: text.savePermissions, exact: true }).click();
-		await observer.waitForSelector("#line[disabled]");
+		await observer.waitForSelector("#line[disabled]", { state: "attached" });
 		await editor.getByRole("switch", { name: text.activeLabel, exact: true }).click();
 		await observer.locator(".session-paused-notice").waitFor().catch(async () =>
 			fail(
@@ -319,13 +320,14 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 
 async function proveNamedJoining(owner: Page, visitor: Page): Promise<void> {
 	const room = "shared-access-room";
-	async function open() {
+	async function open(join?: () => Promise<void>) {
 		await visitor.click("#newRoomBtn");
 		await visitor.fill("#newRoomInput", room);
 		await visitor.press("#newRoomInput", "Enter");
 		await namedRoomRow(visitor, room, true, "membership-joined").waitFor({ timeout: 15_000 }).catch(async () =>
 			fail(`named join through shared access failed: ${await visitor.locator("body").innerText()}`)
 		);
+		await join?.();
 		await visitor.waitForFunction((room) => {
 			const line = document.querySelector<HTMLTextAreaElement>("#line");
 			return document.querySelector("#roomName")?.textContent === room && line != null && !line.disabled;
@@ -342,7 +344,8 @@ async function proveNamedJoining(owner: Page, visitor: Page): Promise<void> {
 	await say(visitor, "Created through shared access");
 	await waitForPostedLine(visitor, "Created through shared access");
 	await leave();
-	await open();
+	// The owner is still in the room, so its name opens it to watch.
+	await open(async () => await visitor.click("#roomReconnect"));
 	await say(visitor, "Rejoined through shared access");
 	await waitForPostedLine(visitor, "Rejoined through shared access");
 	await namedRoomRow(owner, room, false, "membership-joined").waitFor();

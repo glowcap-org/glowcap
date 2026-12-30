@@ -219,10 +219,12 @@ export function operatorRoomFrom(origin: string): string {
 export function operatorRoomRetains(count: number): string {
 	return `holds ${count} live reference${count === 1 ? "" : "s"}`;
 }
-/** Who is in a room. `more` says the server left some members out. */
+/** Who is in a room. One with no name watches it. `more` says the server left
+ * some members out. */
 export function operatorRoomWith(members: readonly { nick: string; state: string }[], more: boolean): string {
-	const named = members.map((member) => member.state === "" ? member.nick : `${member.nick} (${member.state})`)
-		.join(", ");
+	const named = members.map(({ nick, state }) =>
+		nick === "" ? "someone watching" : state === "" ? nick : `${nick} (${state})`
+	).join(", ");
 	return more ? `with ${named}, and more` : `with ${named}`;
 }
 export const operatorRoomsRetiring: MatchingWords = {

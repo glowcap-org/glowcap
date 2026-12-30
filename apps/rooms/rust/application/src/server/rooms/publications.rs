@@ -34,7 +34,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			Some(ThreadPublication {
 				word,
 				author,
-				nick: &member.nick,
+				nick: member.nick.as_deref()?,
 				link,
 			})
 		}))
@@ -50,7 +50,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		link: LineLink,
 		start: impl FnOnce(PublicationIncarnation) -> M,
 	) -> Result<Effects<C, R>, Refusal> {
-		self.require_participant(key, seat)?;
+		self.require_speaker(key, seat)?;
 		let author = self.membership_author(key, seat)?;
 		let room = self
 			.rooms

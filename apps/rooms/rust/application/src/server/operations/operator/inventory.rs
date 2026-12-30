@@ -219,7 +219,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 						.take(MAX_MEMBERS_PER_ROOM)
 						.map(|member| {
 							(
-								member.nick.to_string(),
+								member.nick.unwrap_or_default().to_string(),
 								self.session_id(member.connection).unwrap_or("").to_string(),
 								member.away.to_string(),
 							)
@@ -332,7 +332,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					id,
 					"room membership",
 					room.name.to_string(),
-					member.nick.to_string(),
+					member.nick.unwrap_or_default().to_string(),
 					"membership inbox".into(),
 					Some(Act::EndMembership {
 						room: room.key.clone(),
@@ -449,7 +449,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 					id,
 					"IRC room membership",
 					bridge.stewardship.label.clone(),
-					member.nick.clone(),
+					member.nick.clone().unwrap_or_default(),
 					"membership inbox".into(),
 					Some(Act::EndIrcMembership {
 						publication: publication.clone(),

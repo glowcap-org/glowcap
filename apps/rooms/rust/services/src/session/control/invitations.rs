@@ -163,7 +163,8 @@ impl Invitations {
 			.as_str()
 			.and_then(|s| rooms_application::fields::Text::new(s.into()))
 			.ok_or_else(|| Failure::invalid("room invitation has an invalid room label"))?;
-		let id = workspace::Id::new(format!("arrival:{token}").as_str().into())
+		let arrival = format!("arrival:{token}");
+		let id = workspace::Id::new(arrival.as_str().into())
 			.ok_or_else(|| Failure::invalid("invalid invitation identity"))?;
 		let access = super::accesses::fresh_key::<custody::RoomAccess>()?;
 		let source = super::accesses::fresh_key::<custody::SessionAccess>()?;
@@ -190,19 +191,14 @@ impl Invitations {
 			}) else {
 				return Ok(());
 			};
+			if intent.room(&arrival).is_some() {
+				return Ok(());
+			}
+			if intent.invitations.as_slice().iter().any(|held| held.id == id) {
+				return accept(app, &arrival).await;
+			}
 			let Some((_, witness)) = Selection::directory(app, directory, Some(policy)).await? else {
 				return Ok(());
-			};
-			let (access, source) = match intent.invitations.as_slice().iter().find(|inv| inv.id == id) {
-				Some(inv) => match (inv.authority, inv.source) {
-					(workspace::InvitationAuthority::RoomAccess(key), Some(origin)) => (key, origin),
-					_ => {
-						return Err(Failure::invalid(
-							"the retained invitation has no room entrance or incoming source",
-						));
-					}
-				},
-				None => (access, source),
 			};
 			let selection = workspace::RoomInvitation {
 				id: id.clone(),
@@ -210,27 +206,51 @@ impl Invitations {
 				access,
 				source,
 			};
-			if !selection
+			selection
 				.stage(&mut intent, &dm, &policy.directory)
-				.map_err(Failure::invalid)?
-			{
-				return Ok(());
-			}
+				.map_err(Failure::invalid)?;
 			let acquisition = app
 				.custody
 				.prepare_room_invitation(&incoming, &witness, token, &selection, snapshot.revision, &intent)
 				.await
 				.map_err(peer_failure)?;
 			match acquisition.submit().await {
-				Ok(()) => return Ok(()),
+				Ok(()) => return accept(app, &arrival).await,
 				Err(rooms_glowcap::client::Error::WorkspaceConflict) => continue,
 				Err(error) => return Err(peer_failure(error)),
 			}
 		}
-		Err(Failure::conflict(
-			"the workspace changed throughout invitation acceptance",
-		))
+		Err(changing())
 	}
+}
+fn changing() -> Failure {
+	Failure::conflict("the workspace changed throughout invitation acceptance")
+}
+/// Take up the filed invitation `id` as its reader would. One that cannot be
+/// taken up stays filed for review, and so does one to another room that has
+/// the name of a room already held, so the operator chooses between the two.
+async fn accept(app: &Local, id: &str) -> Result<(), Failure> {
+	for _ in 0..4 {
+		let intent = app.workspace.snapshot().await.map_err(peer_failure)?.intent;
+		let mut filed = intent.invitations.as_slice().iter();
+		let Some(invitation) = filed.find(|held| held.id.text().as_str() == Some(id)) else {
+			return Ok(());
+		};
+		let (change, room) = app.workspace.prepare_invited_room(id).await.map_err(peer_failure)?;
+		let namesake = |row: &workspace::Conversation| {
+			matches!(row, workspace::Conversation::Room(held)
+				if held.directory == invitation.directory && held.name.text() == invitation.label.text())
+		};
+		if room == invitation.id && intent.conversations.as_slice().iter().any(namesake) {
+			return Ok(());
+		}
+		match change.submit().await {
+			Ok(()) => return Ok(()),
+			Err(rooms_glowcap::client::Error::WorkspaceConflict) => continue,
+			Err(error) => return Err(peer_failure(error)),
+		}
+	}
+	Err(changing())
 }
 
 /// The terminal journal can pause at a gap. A separate, bounded observer still

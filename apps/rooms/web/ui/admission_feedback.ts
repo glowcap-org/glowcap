@@ -6,7 +6,7 @@ import { dirId } from "./directory.ts";
 import type { PageProjection, State } from "./store/projection.ts";
 import type { RoomDestination } from "./joining.ts";
 import type { RoomPolicy } from "./room_policy.ts";
-import type { JoinNicknameIntent } from "./controller/session.ts";
+import type { JoinName } from "./controller/session.ts";
 
 /** Refusals one page keeps, oldest dropped first. */
 const MAX_ACTION_REFUSALS = 512;
@@ -15,7 +15,7 @@ const MAX_ACTION_REFUSALS = 512;
  * nickname, and with the access of a room it creates. */
 export interface AskedJoin {
 	readonly destination: RoomDestination;
-	readonly nick: JoinNicknameIntent;
+	readonly nick: JoinName;
 }
 
 /** A room to make under the access chosen for it, from the sidebar's field. */

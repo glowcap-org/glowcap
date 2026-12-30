@@ -70,6 +70,7 @@ async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 							source: custody::FieldKey::new(field, field),
 						},
 						worker: Worker::Running(membership),
+						seated: None,
 					},
 				);
 			}
@@ -122,6 +123,7 @@ fn a_replaced_address_takes_its_failure_with_it() {
 		Entry {
 			origin: Origin::directory(&before.directories.as_slice()[0]).unwrap(),
 			worker: Worker::Refused(Error::closed("the old address is gone")),
+			seated: None,
 		},
 	);
 	let told = |intent: &workspace::Intent| {
@@ -134,6 +136,27 @@ fn a_replaced_address_takes_its_failure_with_it() {
 	assert!(told(&after).failures.is_empty(), "the new address hears nothing of it");
 	assert!(!memberships.outrun(&before, &before, &failed));
 	assert!(memberships.outrun(&before, &after, &failed));
+}
+
+/// Reconciliation makes way until the entry is due, so a refusal kept here
+/// would have it ask again without end.
+#[tokio::test]
+async fn a_refused_worker_makes_way_and_the_seat_before_it_stays() {
+	rooms_testing::local_set::run(async {
+		let budget = Rc::new(supervision::Budget::default());
+		let seated = supervision::spawn(&Platform, &budget, "d".into(), None, |mut signals| async move {
+			let _ = signals.stopping.changed().await;
+			Ok(())
+		});
+		let mut entry = Entry {
+			origin: Origin::directory(&directory_reached_through(1).directories.as_slice()[0]).unwrap(),
+			worker: Worker::Refused(Error::closed("the way in was refused")),
+			seated: Some(seated),
+		};
+		entry.make_way().await.unwrap();
+		assert!(entry.is_due() && entry.holds_seat());
+	})
+	.await;
 }
 
 /// Reconciliation reports a worker it could not close on every pass. The
@@ -159,6 +182,7 @@ async fn a_worker_that_failed_to_close_is_still_reported_once_its_address_is_rep
 			Entry {
 				origin: Origin::directory(&before.directories.as_slice()[0]).unwrap(),
 				worker: Worker::Running(membership),
+				seated: None,
 			},
 		);
 		let mut report = MembershipReport::default();

@@ -87,6 +87,7 @@ export const accessChangeRefused = (name: string, why: string): string => couldn
 export const connectionChoiceRefused = (why: string): string => couldnt("save your direct-message choice", why);
 export const homeDirectoryRefused = (why: string): string => couldnt("change your home directory", why);
 export const leaveRefused = (name: string, why: string): string => couldnt(`leave ${name}`, why);
+export const watchRefused = (name: string, why: string): string => couldnt(`go back to watching ${name}`, why);
 export const closeDmRefused = (name: string, why: string): string => couldnt(`close your messages with ${name}`, why);
 export const invitationTakeRefused = (room: string, why: string): string =>
 	couldnt(`accept the invitation to ${room}`, why);

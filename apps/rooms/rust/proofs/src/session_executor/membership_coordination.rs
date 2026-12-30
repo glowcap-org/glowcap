@@ -1,6 +1,5 @@
 //! Shared source sequencing and field aliases survive aggregate reconciliation.
 use super::*;
-use rooms_application::failure::FailureCode;
 use rooms_glowcap::client::workspace::Workspace;
 
 pub(super) async fn run(
@@ -74,11 +73,10 @@ pub(super) async fn run(
 	assigned.directories.as_mut_slice()[0].assigned_nick =
 		Some(rooms_application::fields::Text::new("assigned".into()).unwrap());
 	owner.replace_workspace(&assigned).await.unwrap();
+	// A person given another name hears the room under the old one until the
+	// next seat is theirs.
 	for callback in &callbacks {
-		assert!(
-			host.send(callback, "notify", &[]).await.is_err(),
-			"assignment fences old room callbacks before reconciliation"
-		);
+		host.send(callback, "notify", &[]).await.unwrap();
 	}
 	let report = memberships
 		.reconcile(owner, &assigned, "ocapn://member.id", &mut entropy, |_| {
@@ -100,6 +98,12 @@ pub(super) async fn run(
 		prior + 4,
 		"each room subscribes once with the assigned identity"
 	);
+	for callback in &callbacks {
+		assert!(
+			host.send(callback, "notify", &[]).await.is_err(),
+			"the seat taken over from is heard no more"
+		);
+	}
 	let directory_access = owner
 		.restore_custody(&[requests::coordinate(custody::Role::DirectoryAccess, 1)])
 		.await
@@ -120,10 +124,7 @@ pub(super) async fn run(
 	reregistered.directories.as_mut_slice()[0].name = Some(registration.key.retag());
 	owner.replace_workspace(&reregistered).await.unwrap();
 	for callback in &callbacks {
-		assert!(
-			host.send(callback, "notify", &[]).await.is_err(),
-			"registration replacement fences the old seat even when its nickname is unchanged"
-		);
+		host.send(callback, "notify", &[]).await.unwrap();
 	}
 	let report = memberships
 		.reconcile(owner, &reregistered, "ocapn://member.id", &mut entropy, |_| {
@@ -141,6 +142,12 @@ pub(super) async fn run(
 	);
 	assert_eq!(report.ready, 2);
 	assert_eq!(joins.get(), prior + 6);
+	for callback in &callbacks {
+		assert!(
+			host.send(callback, "notify", &[]).await.is_err(),
+			"a new registration takes a new seat, even under the same nickname"
+		);
+	}
 	let installed = workspace.snapshot().await.unwrap().intent;
 	callbacks = room_callbacks(owner, &installed).await;
 	let mut departed = installed;
@@ -161,7 +168,7 @@ pub(super) async fn run(
 	host.send(&callbacks[1], "notify", &[]).await.unwrap();
 	assert_eq!(
 		received.get(),
-		5,
+		9,
 		"one cancellation cannot retire a sibling observation"
 	);
 	memberships.close().await.unwrap();
@@ -227,8 +234,8 @@ async fn registration_precedes_seat(
 	);
 	assert_eq!(report.ready, 1);
 	assert_eq!(joins.get(), prior + 1, "the room joins once, under the registration");
-	// A name given back leaves nothing to join with, and the refusal says so
-	// and stands until the person chooses another.
+	// A name given back leaves its room watched, on a new seat that carries no
+	// name, until the person chooses another.
 	let mut nameless = workspace.snapshot().await.unwrap().intent;
 	let directory = &mut nameless.directories.as_mut_slice()[0];
 	(directory.name, directory.assigned_nick) = (None, None);
@@ -243,28 +250,15 @@ async fn registration_precedes_seat(
 	for _ in 0..2 {
 		let report = rooms
 			.reconcile(owner, &nameless, "ocapn://member.id", &mut entropy, |_| {
-				Box::new(|_| panic!("a room with no name to join under hears nothing"))
+				Box::new(|_| Ok(Argument::Void))
 			})
 			.await;
-		assert_eq!(report.ready, 0);
-		let [(managed::MembershipTarget::Room(_), failure)] = report.failures.as_slice() else {
-			panic!("a nameless join was not refused once: {:?}", report.failures)
-		};
-		assert!(
-			matches!(
-				failure,
-				rooms_runtime::Error::Coded {
-					code: FailureCode::NickNeeded,
-					..
-				}
-			),
-			"{failure:?}"
-		);
-		assert!(failure.standing_retry().is_some());
-		assert_eq!(joins.get(), prior + 1);
-		let left = workspace.snapshot().await.unwrap().intent;
-		assert_eq!(seats(&left), [false, false], "a room the session left names no seat");
-		assert_eq!(entrances(&left), entrances(&nameless), "and keeps its way back in");
+		assert!(report.failures.is_empty(), "nameless: {:?}", report.failures);
+		assert_eq!(report.ready, 1);
+		assert_eq!(joins.get(), prior + 2, "the room is entered once with no name");
+		let watched = workspace.snapshot().await.unwrap().intent;
+		assert_eq!(seats(&watched), [false, true]);
+		assert_eq!(entrances(&watched), entrances(&nameless), "and keeps its way back in");
 	}
 	let mut renamed = workspace.snapshot().await.unwrap().intent;
 	let directory = &mut renamed.directories.as_mut_slice()[0];
@@ -278,7 +272,7 @@ async fn registration_precedes_seat(
 		})
 		.await;
 	assert!(report.failures.is_empty(), "renamed: {:?}", report.failures);
-	assert_eq!(joins.get(), prior + 2, "a chosen name joins the room by itself");
+	assert_eq!(joins.get(), prior + 3, "a chosen name joins the room by itself");
 	rooms.close().await.unwrap();
 	let mut restored = workspace.snapshot().await.unwrap().intent;
 	let directory = &mut restored.directories.as_mut_slice()[0];

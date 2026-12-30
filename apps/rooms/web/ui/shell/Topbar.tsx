@@ -29,7 +29,7 @@ import {
 	titleMembersHere,
 	titleNoRoomYet,
 } from "../../../lib/text/conversation.ts";
-import { awayOf, awayWords, type Conv, type DmConv, membersHere } from "../conversation.ts";
+import { awayOf, awayWords, type Conv, type DmConv, peopleHere } from "../conversation.ts";
 import type { DirId } from "../directory.ts";
 import { DirectAvatar } from "../Avatar.tsx";
 import { Icon } from "../icons.tsx";
@@ -43,7 +43,7 @@ import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOpenModal } from "../modal.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomPlace, useRoomsState } from "../hooks.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { directoryName, roomCalled } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
@@ -136,9 +136,9 @@ function TopbarPane(
 	const roster = useRoomsState((state) =>
 		conv?.type === "room" ? state.members.get(conv.key) ?? NO_MEMBERS : NO_MEMBERS
 	);
-	const memberCount = membersHere(roster);
+	const memberCount = conv?.type === "room" ? peopleHere(conv, roster) : 0;
 	// A room that has not said who is in it has no count yet.
-	const counted = roster.size > 0;
+	const counted = roster.size > 0 || memberCount > 0;
 	const away = useRoomsState((state) =>
 		conv?.type === "dm" ? awayOf(awayWords(state.convs, state.members), conv.dir, conv.id) : null
 	);
@@ -154,6 +154,7 @@ function TopbarPane(
 			</span>
 		</span>
 	);
+	const place = useRoomPlace(conv);
 	if (ops) {
 		return (
 			<header className="topbar ops-bar">
@@ -296,9 +297,10 @@ function TopbarPane(
 			    to the reader, which is why it is the only one drawn in a header.
 			    Not on a phone, where the header holds a back mark, a name, and two
 			    controls already. The other two levels are reachable there, from the
-			    foot of the rail and from a directory's card. */
+			    foot of the rail and from a directory's card. Somebody watching is
+			    on no roster to say it on. */
 			}
-			{isRoom && (
+			{isRoom && place !== "watching" && (
 				<GoesWithPage value>
 					<StandingMenu
 						// Each room's own, so a refusal or a reason typed for one is

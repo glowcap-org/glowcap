@@ -52,7 +52,6 @@ import { DraftSpeechButton } from "../composer/DraftSpeechButton.tsx";
 import { useComposerFit } from "../composer/fit.tsx";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
-import { DirectReconnect, useDirectAttempt } from "./DirectReconnectPlaces.tsx";
 
 export function Composer(
 	{
@@ -196,8 +195,6 @@ export function Composer(
 	// button's job.
 	const coarse = useCoarsePointer();
 	const join = useComposerReconnect(conv, canInteract, field);
-	const direct = useDirectAttempt(conv);
-	const refused = direct.why || join.why;
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
@@ -302,13 +299,12 @@ export function Composer(
 		} else send();
 	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
-	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
+	const unavailable = join.why || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
 	// An empty field gives its row up, and its send, while there is nothing to
 	// write here. A connection Rooms restores by itself keeps both, so a drop
 	// moves nothing.
-	const folded = !enabled && !interrupts && draft === "" &&
-		(join.closed || direct.offered);
+	const folded = !enabled && !interrupts && draft === "" && join.closed;
 	useComposerFit({ field, band: bar, draft, enabled, placeholder });
 
 	return (
@@ -578,25 +574,20 @@ export function Composer(
 							{unavailable}
 						</Said>
 						<div className="composer-sessions" ref={setSessions} />
-						{join.press ?? (
-							<DirectReconnect
-								conv={conv}
-								send={folded ? null : (
-									<IconButton
-										id={id("sendBtn")}
-										icon={emptiesLine ? "close" : "send"}
-										label={emptiesLine ? composerTakeBack : composerSend}
-										size={mobile ? "large" : "normal"}
-										variant={canSend ? "solid" : "outline"}
-										tone={emptiesLine ? "danger" : canSend ? "accent" : "neutral"}
-										shape="circle"
-										type="submit"
-										disabled={!enabled || !canSend || sendWaits || draftFailure?.conflict}
-										onPointerDown={(e) => e.preventDefault()}
-									/>
-								)}
+						{join.press ?? (folded ? null : (
+							<IconButton
+								id={id("sendBtn")}
+								icon={emptiesLine ? "close" : "send"}
+								label={emptiesLine ? composerTakeBack : composerSend}
+								size={mobile ? "large" : "normal"}
+								variant={canSend ? "solid" : "outline"}
+								tone={emptiesLine ? "danger" : canSend ? "accent" : "neutral"}
+								shape="circle"
+								type="submit"
+								disabled={!enabled || !canSend || sendWaits || draftFailure?.conflict}
+								onPointerDown={(e) => e.preventDefault()}
 							/>
-						)}
+						))}
 					</div>
 				</form>
 				{sessions != null && beside != null && createPortal(beside, sessions)}

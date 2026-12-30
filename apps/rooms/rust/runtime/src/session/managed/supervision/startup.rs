@@ -202,14 +202,20 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							// other memberships start meanwhile.
 							drop(sent);
 							use rooms_application::failure::FailureCode;
-							self.ready.send_replace(Some(Err(Error::coded(
-								match target {
-									Target::Room { .. } => FailureCode::JoinUncertain,
-									Target::Directory { .. } => FailureCode::RegistrationUncertain,
-									Target::Direct => FailureCode::DirectUncertain,
-								},
-								"the membership admission's outcome is unknown",
-							))));
+							// The page offers Reconnect for a direct conversation whose
+							// opening is unknown, whatever its peer answered.
+							let refused = answered.filter(|_| !matches!(target, Target::Direct));
+							let waits = refused.is_some() || matches!(target, Target::Direct);
+							self.ready.send_replace(Some(Err(refused.unwrap_or_else(|| {
+								Error::coded(
+									match target {
+										Target::Room { .. } => FailureCode::JoinUncertain,
+										Target::Directory { .. } => FailureCode::RegistrationUncertain,
+										Target::Direct => FailureCode::DirectUncertain,
+									},
+									"the membership admission's outcome is unknown",
+								)
+							}))));
 							drop(permit);
 							// A room or a directory answers a join asked again on
 							// this connection with the seat the first one made, so
@@ -218,7 +224,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 							// back the same, and opening a direct conversation
 							// again could open a second one, so only the person's
 							// retry asks those again.
-							let asked = if answered || matches!(target, Target::Direct) {
+							let asked = if waits {
 								self.retry_wait().await?
 							} else {
 								self.ask_again().await?
@@ -269,8 +275,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 								)
 								.map_err(|_| Error::invalid("Invalid membership result"))?;
 								if let Some((profile, _)) = lifetime.as_ref().and_then(|owner| owner.profile.as_ref()) {
-									profile.participant.set(
-										membership.kind == rooms_application::room::policy::MembershipKind::Participant,
+									profile.posts.set(
+										membership.kind == rooms_application::room::policy::MembershipKind::Participant
+											&& !source.room_nick()?.is_empty(),
 									);
 								}
 								source
@@ -321,7 +328,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		}
 		drop(sent);
 		drop(permit);
-		self.live = true;
+		self.live.set(true);
 		if !self.apply_preferences(operation, None).await? {
 			return Ok(());
 		}
@@ -335,7 +342,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 				workspace.owner_snapshot(&self.writer.root()?).await
 			};
 			match snapshot {
-				Ok(snapshot) if !self.selected.matches(&snapshot.intent) => return Ok(()),
+				Ok(snapshot) if !self.selected.matches(&snapshot.intent) => {
+					return Ok(());
+				}
 				Ok(snapshot) => {
 					if !self.apply_preferences(operation, Some(snapshot)).await? {
 						return Ok(());

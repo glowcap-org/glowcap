@@ -11,7 +11,7 @@ use crate::{
 	failure::FailureCode,
 	room::{
 		carries::Carries,
-		inbox::nick_refusal,
+		inbox::requested_nick,
 		policy::{MembershipKind, RoomPolicy},
 	},
 	server::{directory::Directory, links::Authority},
@@ -29,7 +29,8 @@ pub struct Subscribed<C, R> {
 impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Seat `connection` in the room `entrance` names. `seat` and `subject_facet` are
 	/// the adapter's freshly minted tokens for this membership. A refusal
-	/// gives them back with the inbox. `claimant` names the durable identity
+	/// gives them back with the inbox. An empty `nick` seats a reader the room
+	/// counts and does not name. `claimant` names the durable identity
 	/// a connection proved, if it proved one: two connections that proved the
 	/// same one are one peer.
 	#[allow(clippy::too_many_arguments)]
@@ -57,9 +58,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				_ => Refusal::coded(FailureCode::NoSuchRoom, "this room entrance is no longer offered"),
 			}));
 		}
-		if let Some(invalid) = nick_refusal(nick) {
-			return Err(refuse(invalid.into()));
-		}
+		let nick = match requested_nick(nick) {
+			Ok(nick) => nick,
+			Err(invalid) => return Err(refuse(invalid.into())),
+		};
 		if let Err(refusal) = self.not_being_forgotten(&entrance.room) {
 			return Err(refuse(refusal));
 		}
@@ -127,7 +129,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		&mut self,
 		connection: C,
 		entrance: &Entrance,
-		nick: &str,
+		nick: Option<&str>,
 		inbox: R,
 		voucher: Option<[u8; super::super::directory::NAME_VOUCHER_BYTES]>,
 		seat: R,
@@ -143,42 +145,45 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return Err(refuse(closed()));
 		};
 		let same_claimant = |a: C, b: C| a == b || claimant(a).is_some_and(|proved| claimant(b) == Some(proved));
-		// A voucher is spent only where a holder stands in the way, and once.
-		let mut entitlement: Option<bool> = None;
-		let mut entitled = |directory: &mut Directory<C, R>| -> bool {
-			*entitlement.get_or_insert_with(|| voucher.is_some_and(|voucher| directory.redeem_voucher(nick, &voucher)))
-		};
-		let previous = room.member_named(nick);
+		let previous = nick.and_then(|nick| room.member_named(nick));
 		let previous_author = previous
-			.filter(|member| member.nick == nick)
+			.filter(|member| member.nick.as_deref() == nick)
 			.map(|member| member.author);
 		let previous_spelling = previous
-			.filter(|member| member.nick != nick)
-			.map(|member| member.nick.clone());
+			.filter(|member| member.nick.as_deref() != nick)
+			.and_then(|member| member.nick.clone());
 		let previous = previous.map(|member| (member.key, member.connection));
-		if let Some((_, holder)) = previous
-			&& holder != connection
-			&& !same_claimant(holder, connection)
-			&& !entitled(directory)
-		{
-			return Err(refuse(Refusal::coded(
-				FailureCode::NickTaken,
-				format!("name \"{nick}\" is already claimed"),
-			)));
-		}
-		// The room is not the only holder of a name: someone who left this
-		// room but stayed connected still answers to theirs for direct
-		// messages, so granting it here would put one name on two people.
-		if directory.registered_by_another(connection, nick, same_claimant) && !entitled(directory) {
-			return Err(refuse(Refusal::coded(
-				FailureCode::NickTaken,
-				format!("name \"{nick}\" is held for direct messages by a member who is still connected"),
-			)));
+		if let Some(nick) = nick {
+			// A voucher is spent only where a holder stands in the way, and once.
+			let mut entitlement: Option<bool> = None;
+			let mut entitled = |directory: &mut Directory<C, R>| -> bool {
+				*entitlement
+					.get_or_insert_with(|| voucher.is_some_and(|voucher| directory.redeem_voucher(nick, &voucher)))
+			};
+			if let Some((_, holder)) = previous
+				&& holder != connection
+				&& !same_claimant(holder, connection)
+				&& !entitled(directory)
+			{
+				return Err(refuse(Refusal::coded(
+					FailureCode::NickTaken,
+					format!("name \"{nick}\" is already claimed"),
+				)));
+			}
+			// The room is not the only holder of a name: someone who left this
+			// room but stayed connected still answers to theirs for direct
+			// messages, so granting it here would put one name on two people.
+			if directory.registered_by_another(connection, nick, same_claimant) && !entitled(directory) {
+				return Err(refuse(Refusal::coded(
+					FailureCode::NickTaken,
+					format!("name \"{nick}\" is held for direct messages by a member who is still connected"),
+				)));
+			}
 		}
 		let already = room
 			.member_of(connection)
 			.map(|member| (member.key, member.nick.clone()));
-		let count_before = room.members.len();
+		let (count_before, watching_before) = (room.members.len(), room.watching());
 		let replacing = previous.filter(|(_, holder)| *holder != connection).map(|(key, _)| key);
 		let Some(names) = room.roster_for(connection, nick, replacing) else {
 			return Err(refuse(Refusal::coded(
@@ -219,7 +224,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return Err(refuse(closed()));
 		};
 		let proved = claimant(connection).map(|designator| authority.proved_peer(designator));
-		let author = crate::room::author::Author::seated(room.entry_id.as_str(), proved, nick, key.0);
+		let author =
+			crate::room::author::Author::seated(room.entry_id.as_str(), proved, nick.unwrap_or_default(), key.0);
 		// Count the admitted seat before retiring a seat it replaces. The same
 		// proved author therefore never crosses zero during this transaction.
 		room.authors.seat(author);
@@ -238,7 +244,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		room.members.push(Member {
 			key,
 			author,
-			nick: nick.into(),
+			nick: nick.map(String::from),
 			inbox: inbox.clone(),
 			connection,
 			kind: entrance.kind,
@@ -249,15 +255,25 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			files,
 		});
 		effects.presence.push(connection);
-		let count = room.members.len();
+		let (count, watching) = (room.members.len(), room.watching());
 		let listed = room.policy.is_listed();
 		// Complete room metadata precedes the occupancy that marks arrival.
 		// Visibility alone cannot distinguish open and moderated rooms.
 		effects.tell(connection, inbox.clone(), Notice::Carries(Carries::EVERYTHING));
 		effects.tell(connection, inbox.clone(), Notice::PolicyChanged(room.policy));
 		effects.tell(connection, inbox.clone(), Notice::Listed(listed));
-		self.returning_name(&entrance.room, nick, &mut effects);
-		if let Some((_, old_nick)) = already.filter(|(_, old)| !crate::room::inbox::same_nick(old, nick)) {
+		if watching == watching_before {
+			effects.tell(connection, inbox.clone(), Notice::Watching(watching));
+		} else {
+			self.broadcast(&entrance.room, &mut effects, Notice::Watching(watching), None);
+		}
+		if let Some(nick) = nick {
+			self.returning_name(&entrance.room, nick, &mut effects);
+		}
+		let left = already
+			.and_then(|(_, old)| old)
+			.filter(|old| !nick.is_some_and(|nick| crate::room::inbox::same_nick(old, nick)));
+		if let Some(old_nick) = left {
 			self.broadcast(
 				&entrance.room,
 				&mut effects,
@@ -265,13 +281,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				None,
 			);
 		}
-		let announce = previous.is_none() || previous_spelling.is_some();
+		let arrived = nick.filter(|_| previous.is_none() || previous_spelling.is_some());
 		if let Some(spelling) = previous_spelling {
 			// Roster keys preserve display spelling. A replacement can publish
 			// its own profile only after readers know its current key.
 			self.broadcast(&entrance.room, &mut effects, Notice::Forgotten(spelling), None);
 		}
-		if announce {
+		if let Some(nick) = arrived {
 			self.broadcast(
 				&entrance.room,
 				&mut effects,
@@ -303,16 +319,17 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let room = &self.rooms[&entrance.room];
 		effects.tell(connection, inbox.clone(), Notice::Roster(names));
 		self.offline_roster(&entrance.room, connection, inbox.clone(), &mut effects);
-		for member in room
+		for (nick, member) in room
 			.members
 			.iter()
 			.filter(|member| !member.away.is_empty() && member.key != key)
+			.filter_map(|member| Some((member.nick.as_ref()?, member)))
 		{
 			effects.tell(
 				connection,
 				inbox.clone(),
 				Notice::Away {
-					nick: member.nick.clone(),
+					nick: nick.clone(),
 					why: member.away.clone(),
 				},
 			);
@@ -320,7 +337,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let mut profiles = room
 			.members
 			.iter()
-			.filter_map(|m| m.profile.as_ref().map(|p| (&m.nick, p)))
+			.filter_map(|m| m.nick.as_ref().zip(m.profile.as_ref()))
 			.peekable();
 		while let Some((name, first)) = profiles.next() {
 			let notice = if profiles.peek().is_none() {

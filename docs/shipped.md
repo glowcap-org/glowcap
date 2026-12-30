@@ -336,7 +336,7 @@ so a peer with no listening socket can still reply and take part in a handoff.
   [sequence changes within each membership](../apps/tasks/README.md#try-every-binding), and generated Rust and
   TypeScript callers are qualified against it ([coverage](../test/interface/authoring/README.md#tasks-qualification)).
   This is the first [interface generation slice](planning/interface-definitions.md), not a general interface compiler.
-- The [Rooms application](../apps/rooms/) runs browser and terminal peers with durable sessions stored through Loam ([session guide](rooms/session.md)). Members join rooms
+- The [Rooms application](../apps/rooms/) runs browser and terminal peers with durable sessions stored through Loam ([session guide](rooms/session.md)). Members join rooms, or watch open and moderated ones without a name,
   and exchange direct messages and files over WebRTC, the Noise-sealed relay, iroh, and TCP. A session process started with
   `--dial-transports=webrtc` and a WebRTC member reach each other directly, signaling through a room they share.
   Directories can list each other's rooms, IRC works in both directions, and

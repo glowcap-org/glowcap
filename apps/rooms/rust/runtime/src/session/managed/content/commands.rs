@@ -26,8 +26,8 @@ use rooms_glowcap::client::{Deadline, Tasks};
 use std::{num::NonZeroU64, rc::Rc};
 
 /// A remote member can see a join before the worker has adopted its returned
-/// seat. Only the exact worker's held admission for the current room inbox
-/// can make an otherwise unselected post wait. An arbitrary held receipt,
+/// seat, or while a seat that cannot post is being replaced. Only the exact
+/// worker's held admission for the join under way can make such a post wait. An arbitrary held receipt,
 /// another conversation, or a failed membership cannot.
 pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: custody::References>(
 	owner: &State<P>,
@@ -41,10 +41,10 @@ pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: cust
 	let Some(room) = request.args().next().and_then(|id| intent.room(id)) else {
 		return false;
 	};
-	if room.seat.is_some() || !room.requests_membership() {
+	if room.posts() || !room.requests_membership() {
 		return false;
 	}
-	let (Some(inbox), Some(entrance)) = (room.inbox, room.entrance()) else {
+	let (Some(inbox), Some(entrance)) = (room.entering, room.entrance()) else {
 		return false;
 	};
 	receipts.as_slice().iter().any(|receipt| {

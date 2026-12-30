@@ -248,7 +248,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 						</div>
 						{removal != null
 							? <p className="hint" id="sessionGrantRemoval">{refusalText(new LocalRefusal(removal))}</p>
-							: <TextLine guidance={!ended}>{ended ? text.endedSaid : text.removeRowSaid}</TextLine>}
+							: <TextLine guidance>{ended ? text.endedSaid : text.removeRowSaid}</TextLine>}
 					</>
 				)}
 		</li>

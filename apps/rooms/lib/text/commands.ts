@@ -17,6 +17,8 @@ export const notARoomEntryLink = "This isn’t a room entry link. Ask someone in
 export function thatLinkDidNotOpen(why: string): string {
 	return `That link didn’t open a room: ${why}`;
 }
+/** Why `/watch` did nothing. */
+export const cannotWatchHere = "Only an open or moderated room you have joined can be watched instead.";
 /** Why `/invite` found nothing to hand over: the conversation is not a room
  * this session holds a row for. */
 export const noRoomToHandOver = "There is no room here to hand over.";

@@ -7,13 +7,13 @@
 
 import { useState } from "react";
 import { Avatar, PresenceAvatar } from "./Avatar.tsx";
-import { JOIN_ADDRESS_SHAPE, JOIN_DEFAULT_NICK, JOIN_DEFAULT_ROOM } from "./joining.ts";
+import { JOIN_ADDRESS_SHAPE, JOIN_DEFAULT_ROOM } from "./joining.ts";
 import { Button } from "./Button.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { Field } from "./Field.tsx";
 import { WorkingAction } from "./WorkingAction.tsx";
 import { avatarLabel } from "../../lib/text/controls.ts";
-import { joinChooseDirectory } from "../../lib/text/join.ts";
+import { joinAccessLabel, joinChooseDirectory } from "../../lib/text/join.ts";
 import { JoinField, JoinPrefix } from "./cards/JoinField.tsx";
 import { CopyButton, CopyField } from "./Copy.tsx";
 import { Icon, type IconName, paths } from "./icons.tsx";
@@ -344,7 +344,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="Join field"
-				note="A prefix that looks like a preview and is the control: the directory mark opens held locators, the hash becomes a lock when the room is private, and a picture of you will one day set one."
+				note="A prefix that looks like a preview and is the control: the directory mark opens held locators, the hash becomes a lock when the room is private, and your picture stands by your name."
 			>
 				<div className="kitchen-stack" data-dir="home">
 					<JoinField>
@@ -354,16 +354,16 @@ export function KitchenSink() {
 						<input readOnly placeholder={JOIN_ADDRESS_SHAPE} />
 					</JoinField>
 					<JoinField>
-						<JoinPrefix label="Make this room private, so only people you hand it to can reach it">
+						<JoinPrefix label={joinAccessLabel("open", "moderated")}>
 							<span className="join-hash" aria-hidden="true">#</span>
 						</JoinPrefix>
 						<input readOnly placeholder={JOIN_DEFAULT_ROOM} />
 					</JoinField>
 					<JoinField>
 						<JoinPrefix label={avatarLabel}>
-							<Avatar name={JOIN_DEFAULT_NICK} />
+							<Avatar name="Alice" />
 						</JoinPrefix>
-						<input readOnly placeholder={JOIN_DEFAULT_NICK} />
+						<input readOnly value="Alice" />
 					</JoinField>
 				</div>
 			</Sample>

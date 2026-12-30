@@ -128,6 +128,14 @@ pub fn proved_key(proved: &str) -> &str {
 	}
 }
 
+/// The Host key the far end of `session` proved, or none when its connection
+/// proves none.
+pub fn proved_host(session: &glowcap::Session) -> glowcap::Result<Option<String>> {
+	let identity = session.partner_identity()?;
+	let proved = identity.durable_identity_authenticated() && !identity.designator.is_empty();
+	Ok(proved.then(|| proved_key(&identity.designator).to_owned()))
+}
+
 /// Compose the identity-first location a Rooms host may advertise from every
 /// listener it holds. Key-proving listeners whose designator is the host key
 /// establish the identity. Baseline listeners remain weak fallbacks. One
@@ -275,6 +283,14 @@ pub fn same_publication(saved: &str, current: &str) -> Result<bool> {
 	Ok(left == right && a.locator.designator == b.locator.designator && a.swissnum == b.swissnum)
 }
 
+/// Whether two links name one server.
+pub fn same_server(left: &str, right: &str) -> Result<bool> {
+	let (Some(left), Some(right)) = (Address::capability(left)?, Address::capability(right)?) else {
+		return Ok(false);
+	};
+	Ok(left.authority == right.authority)
+}
+
 fn identity_key(locator: &Locator) -> Option<&str> {
 	if locator.transport == TRANSPORT_ID || ROUTE_ORDER.contains(&locator.transport.as_str()) {
 		host_key(locator)
@@ -316,6 +332,16 @@ mod tests {
 		let sealed = format!("ocapn://{key}{}.noise-relay/s/YQ", "f".repeat(64));
 		assert!(!same(&sealed, &id));
 		assert!(!same(&sealed, &sealed.replace("ff", "ee")));
+	}
+
+	#[test]
+	fn links_name_one_server_by_its_proven_key() {
+		let key = "a".repeat(64);
+		let link = format!("ocapn://{key}.iroh/s/YQ");
+		let same = |right: &str| super::same_server(&link, right).unwrap();
+		assert!(same(&format!("ocapn://{key}.id/s/Yg?via=ocapn%3A%2F%2Fone.tcp")));
+		assert!(!same(&link.replace(&key, &"b".repeat(64))));
+		assert!(!same("not a link"));
 	}
 
 	#[test]

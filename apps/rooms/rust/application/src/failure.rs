@@ -81,6 +81,7 @@ codes! {
 	DeliveryUncertain => ("delivery-uncertain", "message", AfterStateChange, "Nobody can say yet whether this reached them.", Some("Wait for the conversation to catch up before sending it again.")),
 	NotRegistered => ("not-registered", "directory-registration", AfterRequestChange, "You haven't picked a name here yet.", None),
 	JoinUncertain => ("join-uncertain", "membership", AfterStateChange, "Nobody can say whether you joined this room.", Some("Choose Retry joining to join it again.")),
+	AnswerUnreadable => ("answer-unreadable", "server", AfterStateChange, "This server answered in a way this version of Rooms can't read.", Some("Update both to the same version, then try again.")),
 	RegistrationUncertain => ("registration-uncertain", "directory-registration", AfterStateChange, "Nobody can say whether this directory registered your name.", Some("Choose Retry connection to register it again.")),
 	DirectUncertain => ("direct-uncertain", "direct-conversation", AfterStateChange, "Nobody can say whether this direct conversation opened.", Some("Choose Reconnect to open it again.")),
 	NotRoomMember => ("not-room-member", "membership", AfterRequestChange, "You're no longer in that room.", Some("Join it again to keep talking.")),

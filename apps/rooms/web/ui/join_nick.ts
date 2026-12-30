@@ -3,7 +3,7 @@
 
 import type { Conv, Standing } from "./conversation.ts";
 import type { DirId, DirView } from "./directory.ts";
-import type { JoinNicknameIntent } from "./controller/session.ts";
+import type { JoinName, JoinNicknameIntent } from "./controller/session.ts";
 import { type NicknameAvailability, nicknameAvailability, type OwnNick } from "./application.ts";
 
 export interface JoinNickTarget {
@@ -14,62 +14,6 @@ export interface JoinNickTarget {
 	 * directory. */
 	readonly link: string | null;
 	readonly room: string;
-}
-
-interface JoinNickAnswer {
-	/** The available name drawn in an empty field. */
-	readonly placeholder: string;
-	/** The exact name pressing Join will request. */
-	readonly request: string;
-	/** What the live evidence can prove about that exact request. */
-	readonly availability: NicknameAvailability;
-}
-
-interface JoinNickRefusal {
-	/** A newer replacement for the implicit offer this answer is reconciling. */
-	readonly suggestion: string;
-}
-
-/** Reconcile the field's intent with the live naming evidence.
- *
- * An empty field accepts the offered name. If that name is already known to
- * be occupied, its next available spelling becomes both the placeholder and
- * the request. An explicit name remains the reader's choice and is never
- * silently replaced. Presentation, validation, and submission consume this
- * one answer so an empty field cannot display one identity and submit another. */
-export function answerJoinNick(
-	nick: string,
-	offeredNick: string,
-	target: JoinNickTarget | null,
-	ownNick: OwnNick | null,
-	registeredNames: Iterable<string> | null,
-	conversations: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>,
-	refusal: JoinNickRefusal | null = null,
-): JoinNickAnswer {
-	const names = registeredNames === null ? null : [...registeredNames];
-	const offeredAvailability = joinNickAvailability(
-		offeredNick,
-		target,
-		ownNick,
-		names,
-		conversations,
-		members,
-	);
-	let placeholder = offeredAvailability.kind === "taken" ? offeredAvailability.suggestion : offeredNick;
-	// A refusal is newer authority than an offer made without enough live
-	// evidence. Empty means the reader accepted the offer, so advance that offer
-	// without pretending they explicitly typed the replacement. An explicit
-	// field remains untouched and requires an explicit choice.
-	if (nick === "" && refusal !== null) placeholder = refusal.suggestion;
-	const request = nick === "" ? placeholder : nick;
-	return {
-		placeholder,
-		request,
-		availability: request === offeredNick
-			? offeredAvailability
-			: joinNickAvailability(request, target, ownNick, names, conversations, members),
-	};
 }
 
 /** What this tab can prove about a requested room nickname now.
@@ -114,14 +58,19 @@ export function heldNickname(dir: DirView): JoinNicknameIntent {
 		: { kind: "exact", name: dir.requestedNick };
 }
 
-/** The nickname choice `nick` makes on `dir`. Accepting the offered name of a
- * directory that already knows the reader by it leaves their choice as it is.
- * Any new choice registers again, which replaces their seat in every room. */
-export function nicknameChoice(dir: DirView | undefined, nick: JoinNicknameIntent): JoinNicknameIntent {
-	return dir != null && dir.nick !== "" && nick.kind === "automatic" &&
-			(nick.base === dir.nick || nick.base === dir.requestedNick)
+/** The nickname choice `name` makes on `dir`. Asking for no name, or for the
+ * one it already knows the reader by, leaves their choice as it is. Any new
+ * choice registers again, which replaces their seat in every room. */
+export function nicknameChoice(dir: DirView | undefined, name: JoinName): JoinNicknameIntent {
+	if (name.kind === "none") return dir == null ? { kind: "exact", name: "" } : heldNickname(dir);
+	return dir != null && name.kind === "exact" && name.name !== "" && name.name === heldName(dir)
 		? heldNickname(dir)
-		: nick;
+		: name;
+}
+
+/** The name `dir` knows this reader by, granted or still pending, or "". */
+export function heldName(dir: DirView | undefined): string {
+	return dir == null ? "" : dir.nick || dir.requestedNick;
 }
 
 /** This tab's own name on a directory, granted or still pending. */

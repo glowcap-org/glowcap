@@ -230,11 +230,7 @@ impl State {
 		}
 		let id = self.next;
 		self.next += 1;
-		let claimant = session
-			.partner_identity()
-			.ok()
-			.filter(|identity| identity.durable_identity_authenticated() && !identity.designator.is_empty())
-			.map(|identity| rooms_glowcap::routes::proved_key(&identity.designator).to_owned());
+		let claimant = rooms_glowcap::routes::proved_host(&session).ok().flatten();
 		let mut entropy = [0u8; 16];
 		if let Err(cause) = rooms_platform::entropy::fill(&mut entropy) {
 			// A connection id an operator can still act on; the failure is
@@ -554,8 +550,8 @@ impl State {
 			.rooms
 			.live()
 			.flat_map(|room| room.members)
-			.find(|member| member.connection == connection)
-			.map(|member| member.nick.to_owned())
+			.filter(|member| member.connection == connection)
+			.find_map(|member| member.nick.map(String::from))
 			.or_else(|| {
 				self.irc
 					.core

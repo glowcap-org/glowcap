@@ -1,6 +1,5 @@
 // The phone page `notices_proof.ts` drives: the shipped sidebar over the join
 // card it asks through, as the page draws them while the list is up.
-import { useMemo } from "react";
 import { MemoryRouter } from "react-router";
 import { createRoot } from "react-dom/client";
 import { fixture } from "../support/managed_controller.ts";
@@ -17,7 +16,7 @@ import { Toasts } from "../../web/ui/Toast.tsx";
 import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
-import { directoryDestinationContext, resolveJoin } from "../../web/ui/joining.ts";
+import { JoinFormProvider } from "../../web/ui/join_form.tsx";
 import * as store from "../../web/ui/store.ts";
 
 export interface PhonePage {
@@ -76,7 +75,7 @@ if (lands) {
 	};
 }
 store.openDir(projection, f.id, f.route);
-if (lands) store.patchDir(projection, f.id, { session: "connected" });
+store.patchDir(projection, f.id, { nick: "ada", session: "connected" });
 const held = store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby" });
 store.setRoomMembership(projection, held.key, { state: "joined" });
 store.deliver(projection, held.key, {
@@ -120,6 +119,7 @@ new MutationObserver((changes) => {
 	}
 }).observe(document, { subtree: true, attributeFilter: ["inert"], attributeOldValue: true });
 const browser = fakeHandle<RoomsBrowserController>({
+	controllerSelection: f.page.controllerSelection,
 	editJoin: (edit) => store.editJoin(projection, edit),
 	showRail: (shown) => store.showRail(projection, shown),
 	showJoinCard: () => store.showJoinCard(projection),
@@ -143,27 +143,16 @@ const controller = {
 
 function Page() {
 	const state = useRoomsState((held) => held);
-	const at = (address: string) => controller.directoryId(address);
-	const context = useMemo(
-		() => directoryDestinationContext({ id: f.id, address: controller.dirAddress(f.id) }, null, at),
-		[],
-	);
-	const answers = store.answers(projection);
-	const resolved = resolveJoin(answers, state.dirs, context, at);
 	const listed = store.railShown(state);
 	return (
-		<>
+		<JoinFormProvider shown={!(lands && state.activeKey !== null)}>
 			<div id="rail">
 				<Sidebar
 					canInteract
-					cardUp
 					dirs={state.dirs}
 					homeDirectory={state.homeDirectory}
-					directoryContext={context}
 					activeKey={state.activeKey}
 					acting={f.id}
-					join={answers}
-					joinResolution={resolved}
 					railShown={listed}
 					mobile={state.mobile}
 					standing=""
@@ -173,19 +162,11 @@ function Page() {
 			</div>
 			<SurfaceScope hidden={state.mobile && listed} returnTo="roomsRailToggle">
 				<div id="work" style={state.mobile && listed ? { visibility: "hidden" } : undefined}>
-					{!(lands && state.activeKey !== null) && (
-						<JoinCard
-							canInteract
-							answers={answers}
-							resolved={resolved}
-							dirs={state.dirs}
-							directoryContext={context}
-						/>
-					)}
+					{!(lands && state.activeKey !== null) && <JoinCard canInteract />}
 				</div>
 			</SurfaceScope>
 			<Toasts toasts={state.toasts} />
-		</>
+		</JoinFormProvider>
 	);
 }
 Object.assign(globalThis, { phone });

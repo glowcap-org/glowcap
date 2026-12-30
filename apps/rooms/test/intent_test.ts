@@ -21,11 +21,13 @@
 /// <reference lib="dom" />
 
 import { assert, assertEquals } from "./assert.ts";
+import type { RoomConv } from "../web/ui/conversation.ts";
 
 const { initializeApplication } = await import("./support/application.ts");
 await initializeApplication();
 const intent = await import("../web/ui/intent.ts");
 const joining = await import("../web/ui/joining.ts");
+const { policyForRoomPreset } = await import("../web/ui/room_policy.ts");
 const joinNick = await import("../web/ui/join_nick.ts");
 // Asserted against the catalog rather than against a string spelled here: what
 // these prove is which lead the card reaches for, and a needle copied out of
@@ -167,50 +169,25 @@ Deno.test("paired room fields follow the draft destination across multiple direc
 	);
 });
 
-Deno.test("an empty nickname means the granted name on the aimed connected directory", () => {
-	const away = dirId(AWAY);
-	const directory = (
-		id: import("../web/ui/directory.ts").DirId,
-		nick: string,
-		session: import("../web/ui/directory.ts").SessionPhase,
-	) => ({ id, nick, session }) as import("../web/ui/directory.ts").DirView;
-	const dirs = new Map([
-		[HOME, directory(HOME, "home-name", "connected")],
-		[away, directory(away, "away-name", "connected")],
-	]);
-	const resolve = (address: string) => address === AWAY ? away : null;
-	assert(
-		joining.suggestedJoinNick("", dirs, HOME_CONTEXT, resolve) === "home-name",
-		"an empty home join did not reuse the name home actually granted",
+Deno.test("a name choice is replaced only by a name the directory does not know its reader by", () => {
+	const directory = (nick: string, requestedNick: string) =>
+		({ nick, requestedNick, requestedAllocation: "automatic" }) as import("../web/ui/directory.ts").DirView;
+	const held = { kind: "automatic", base: "ada" } as const;
+	const exact = (name: string) => ({ kind: "exact", name }) as const;
+	const none = { kind: "none" } as const;
+	const granted = directory("ada-2", "ada");
+	assertEquals(joinNick.nicknameChoice(granted, none), held, "watching changed the name");
+	assertEquals(joinNick.nicknameChoice(granted, exact("ada-2")), held, "the granted name registered again");
+	assertEquals(joinNick.nicknameChoice(granted, exact("ada")), exact("ada"), "a typed name was swapped for another");
+	assertEquals(
+		joinNick.nicknameChoice(directory("", "ada"), exact("ada")),
+		held,
+		"a pending name was asked for twice",
 	);
-	const attached = joining.directoryDestinationContext(null, AWAY, resolve);
-	assert(
-		joining.suggestedJoinNick("", dirs, attached, resolve) === "away-name",
-		"an attached session's empty address ignored its connected default directory",
-	);
-	assert(
-		joining.suggestedJoinNick(AWAY, dirs, HOME_CONTEXT, resolve) === "away-name",
-		"a join aimed elsewhere reused the wrong directory's name",
-	);
-	const offered = joining.suggestedJoinNick(AWAY, dirs, HOME_CONTEXT, resolve);
-	const empty = joinNick.answerJoinNick("", offered, null, null, null, new Map(), new Map());
-	assert(empty.request === empty.placeholder, "an empty submission did not request its placeholder");
-	const chosen = joinNick.answerJoinNick("chosen-name", offered, null, null, null, new Map(), new Map());
-	assert(chosen.request === "chosen-name", "an explicit nickname lost to the directory's suggestion");
-	dirs.set(away, directory(away, "stale-name", "reconnecting"));
-	assert(
-		joining.suggestedJoinNick(AWAY, dirs, HOME_CONTEXT, resolve) === joining.JOIN_DEFAULT_NICK,
-		"a disconnected directory's stale grant was offered as current",
-	);
-	dirs.set(away, { ...directory(away, "", "disconnected"), requestedNick: "chosen-there" });
-	assert(
-		joining.suggestedJoinNick(AWAY, dirs, HOME_CONTEXT, resolve) === "chosen-there",
-		"a disconnected directory lost the name chosen there",
-	);
-	assert(
-		joining.suggestedJoinNick("ocapn://new.iroh", dirs, HOME_CONTEXT, () => null) === joining.JOIN_DEFAULT_NICK,
-		"an unreached directory lost the guest fallback",
-	);
+	assertEquals(joinNick.nicknameChoice(undefined, none), exact(""), "a new directory was given a name");
+	for (const [dir, name] of [[granted, "ada-2"], [directory("", "ada"), "ada"], [directory("", ""), ""]] as const) {
+		assertEquals(joinNick.heldName(dir), name);
+	}
 });
 
 Deno.test("room nickname availability uses only live registration or exact roster evidence", () => {
@@ -317,45 +294,6 @@ Deno.test("room nickname availability uses only live registration or exact roste
 	);
 });
 
-Deno.test("an occupied default nickname advances the placeholder and empty request together", () => {
-	const target = { directory: HOME, link: null, room: "general" };
-	const answer = joinNick.answerJoinNick(
-		"",
-		joining.JOIN_DEFAULT_NICK,
-		target,
-		null,
-		["guest", "guest-2"],
-		new Map(),
-		new Map(),
-	);
-	assert(answer.placeholder === "guest-3", "the empty field did not offer the first available guest name");
-	assert(answer.request === "guest-3", "the empty field submitted a different name than it displayed");
-	assert(answer.availability.kind === "unknown", "an unobserved room was called available");
-	const afterRefusal = joinNick.answerJoinNick(
-		"",
-		joining.JOIN_DEFAULT_NICK,
-		target,
-		null,
-		null,
-		new Map(),
-		new Map(),
-		{ suggestion: "guest-2" },
-	);
-	assert(afterRefusal.placeholder === "guest-2", "a refused default did not advance the empty placeholder");
-	assert(afterRefusal.request === "guest-2", "the next empty submission ignored the refused default's suggestion");
-	const explicit = joinNick.answerJoinNick(
-		"guest",
-		joining.JOIN_DEFAULT_NICK,
-		target,
-		null,
-		null,
-		new Map(),
-		new Map(),
-		{ suggestion: "guest-2" },
-	);
-	assert(explicit.request === "guest", "a refusal silently replaced an explicitly typed nickname");
-});
-
 Deno.test("a lock is never offered from a past visit", () => {
 	// A private room is minted for good on submit, so a lock remembered from
 	// last week would mint one nobody asked for.
@@ -435,15 +373,105 @@ Deno.test("a room link pasted into the join card is a link, not a directory", ()
 	assert(!lead.includes(text.joinLeadPlain), "a room link was offered the lead for a room the reader might create");
 });
 
-Deno.test("a private room cannot impersonate a live room label in the join UI", () => {
-	assert(
-		joining.privateRoomNameRefusal("Network-Channel", ["network-channel"]) !== null,
-		"a case-variant private room could reuse a live publication label",
-	);
-	assert(
-		joining.privateRoomNameRefusal("quiet-room", ["network-channel"]) === null,
-		"an unrelated private room name was refused",
-	);
+Deno.test("a live room keeps its own access, whatever its case and whichever access was chosen", () => {
+	const lists = (room: string, offers: "participant" | "observer" | null) =>
+		new Map([[HOME, {
+			id: HOME,
+			session: "connected",
+			liveRooms: new Map([[room, { name: room, offers }]]),
+		}]]) as unknown as Dirs;
+	const resolved = (name: string, roomPreset: "open" | "moderated" | "private", dirs: Dirs) => {
+		const { standing, fixed, act, watches } = joining.resolveJoin(
+			card({ source: "press" }, {}, { room: name, roomPreset }),
+			{ convs: new Map(), dirs },
+			HOME_CONTEXT,
+			at,
+		);
+		return { standing, fixed, act, watches };
+	};
+	for (const roomPreset of ["open", "moderated", "private"] as const) {
+		// An empty field names the default room, which fixes its access as a typed name does.
+		assertEquals(resolved("", roomPreset, lists("general", "participant")), {
+			standing: "open",
+			fixed: true,
+			act: "join",
+			watches: true,
+		});
+		assertEquals(resolved("Plans", roomPreset, lists("plans", "observer")), {
+			standing: "moderated",
+			fixed: true,
+			act: "join",
+			watches: true,
+		});
+		assertEquals(resolved("quiet", roomPreset, lists("plans", "observer")), {
+			standing: roomPreset,
+			fixed: false,
+			act: "create",
+			watches: false,
+		});
+	}
+});
+
+Deno.test("a room this tab already has opens from the card, and only a watched one still offers to join", () => {
+	const holding = (seat: { watching: boolean } | null, room: Record<string, unknown> = {}) => {
+		const conv = {
+			type: "room",
+			key: "held",
+			id: "plans",
+			dir: HOME,
+			held: false,
+			publicationId: "plans-id",
+			policy: policyForRoomPreset("moderated"),
+			membership: seat == null ? { state: "unavailable", issue: "" } : { state: "joined", seat },
+			...room,
+		} as unknown as RoomConv;
+		return { convs: new Map([[conv.key, conv]]), dirs: new Map() as Dirs };
+	};
+	const resolved = (name: string, state: ReturnType<typeof holding>, address = "") => {
+		const { standing, fixed, act, watches, held } = joining.resolveJoin(
+			card({ source: "press" }, {}, { room: name, roomPreset: "private", address }),
+			state,
+			HOME_CONTEXT,
+			(typed) => typed === OTHER_DOOR ? HOME : at(typed),
+		);
+		return { standing, fixed, act, watches, held: held?.key };
+	};
+	const OTHER_DOOR = `${HOME}?by=relay`;
+	const open = { standing: "moderated", fixed: true, act: "open", watches: false, held: "held" };
+	assertEquals(resolved("PLANS", holding({ watching: false })), open);
+	assertEquals(resolved("plans", holding(null)), open);
+	assertEquals(resolved("plans", holding({ watching: true })), { ...open, act: "join", watches: true });
+	assertEquals(resolved("other", holding({ watching: false })).held, undefined);
+	// The live list gives a room another id than the one it was looked up by.
+	const relisted = {
+		...holding({ watching: false }, { publicationId: "looked-up" }),
+		dirs: new Map([[dirId(HOME), {
+			session: "connected",
+			liveRooms: new Map([["plans", { id: "listed", name: "plans", offers: "observer" }]]),
+		}]]) as unknown as Dirs,
+	};
+	assertEquals(resolved("plans", relisted), open);
+	// Opening it needs no connection to its directory.
+	const lost = {
+		...holding({ watching: true }),
+		dirs: new Map([[dirId(HOME), { session: "disconnected" }]]) as unknown as Dirs,
+	};
+	assertEquals(resolved("plans", lost), open);
+	// Another address for its directory asks to reach it that way instead.
+	const reached = {
+		...holding({ watching: false }),
+		dirs: new Map([[dirId(HOME), {
+			session: "connected",
+			address: HOME,
+			liveRooms: new Map(),
+		}]]) as unknown as Dirs,
+	};
+	assertEquals(resolved("plans", reached, HOME), open);
+	assertEquals(resolved("plans", reached, OTHER_DOOR).act, "create");
+	// A private room goes by its exact label.
+	const secret = holding({ watching: false }, { held: true, policy: policyForRoomPreset("private") });
+	assertEquals(resolved("plans", secret), { ...open, standing: "private" });
+	assertEquals(resolved("Plans", secret).held, undefined);
 });
 
 Deno.test("the card says what it is for once, and only an address gets to say it", () => {
@@ -505,7 +533,12 @@ function drawn(
 	const dirs = new Map(
 		held.map(([id, session], slot) => [id, { id, session, slot, liveRooms: new Map() }]),
 	) as unknown as Dirs;
-	const { act } = joining.resolveJoin(card({ source: "press" }, {}, { address }), dirs, context, at);
+	const { act } = joining.resolveJoin(
+		card({ source: "press" }, {}, { address }),
+		{ convs: new Map(), dirs },
+		context,
+		at,
+	);
 	const aimed = joining.joinNickTarget(address, "", context, at)?.directory ?? null;
 	return { act, mark: joining.joinMark(act, aimed, dirs, context) };
 }

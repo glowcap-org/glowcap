@@ -63,6 +63,7 @@ mod tests {
 			stopping,
 			retrying,
 			finished,
+			live: Default::default(),
 		};
 		let (answer, reply) = oneshot::channel();
 		let mut pending: Pending = Box::pin(async move { reply.await.unwrap() });

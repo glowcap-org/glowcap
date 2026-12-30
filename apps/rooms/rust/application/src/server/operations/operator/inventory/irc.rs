@@ -5,7 +5,8 @@ use crate::server::operations::faces::StewardshipRow;
 pub struct Member<C> {
 	pub id: u64,
 	pub connection: C,
-	pub nick: String,
+	/// None for a member who watches.
+	pub nick: Option<String>,
 	pub state: String,
 }
 pub struct Face<C> {
@@ -32,7 +33,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				}),
 				Category::Rooms => {
 					let mut parts = alloc::vec![id.as_str(), name.as_str(), "irc", bridge.origin.as_str()];
-					parts.extend(bridge.members.iter().map(|member| member.nick.as_str()));
+					parts.extend(bridge.members.iter().filter_map(|member| member.nick.as_deref()));
 					out.push(Source {
 						key: room_key('2', name, id),
 						text: search_text(&parts),
@@ -51,7 +52,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 								.take(MAX_MEMBERS_PER_ROOM)
 								.map(|member| {
 									(
-										member.nick.clone(),
+										member.nick.clone().unwrap_or_default(),
 										self.session_id(member.connection).unwrap_or("").into(),
 										member.state.clone(),
 									)

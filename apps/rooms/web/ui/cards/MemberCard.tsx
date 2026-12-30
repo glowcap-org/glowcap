@@ -13,48 +13,25 @@
 // that a name is granted per directory and you may hold several, is a fact
 // about names rather than about whose card this is.
 
-import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
-import { useCommitments, useLeavePage } from "../commitment.tsx";
-import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
-import { MemberProfileEditor } from "./MemberProfileEditor.tsx";
-import { memo, useMemo, useRef, useState } from "react";
-import type { DirId, DirView } from "../directory.ts";
-import type { MemberRef } from "../member_ref.ts";
-import type { Standing } from "../conversation.ts";
-import { useConversationMembers, useRoomsState, useSessionPermission } from "../hooks.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { directoryName } from "../text.ts";
+import { memo, Suspense, useMemo, useRef } from "react";
+import { memberAway, memberCardPart, memberHereNow, memberOffline } from "../../../lib/text/conversation.ts";
 import { Surface } from "../async_action.ts";
-import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
-import { type MemberIdentity, memberIdentity } from "../member_identity.ts";
-import { ModalHead } from "../ModalHead.tsx";
-import { Button } from "../Button.tsx";
 import { PresenceAvatar, type PresenceState } from "../Avatar.tsx";
-import { dmSaid } from "./DirectoryFacts.tsx";
-import {
-	factThisIs,
-	memberAMember,
-	memberAway,
-	memberCanMessage,
-	memberDirectMessages,
-	memberGrantedBy,
-	memberHereNow,
-	memberManageBridgeIdentity,
-	memberMessageDirectly,
-	memberNoDirectoryNamed,
-	memberNoDirectoryNamedYou,
-	memberNoNameYet,
-	memberNotReachable,
-	memberOf,
-	memberProfileLabels,
-	memberProfileText,
-	memberYou,
-	memberYourNames,
-} from "../../../lib/text/conversation.ts";
-import { memberNetwork, memberPresence } from "../../../lib/text/conversation.ts";
-import { memberOffline } from "../../../lib/text/conversation.ts";
+import { arriving, loadMemberBody } from "../chunks.ts";
+import { useCloseForm } from "../commitment.tsx";
+import { useRoomsBrowser } from "../controller/browser.ts";
+import type { Standing } from "../conversation.ts";
+import type { DirId, DirView } from "../directory.ts";
+import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { useConversationMembers, useRoomsState } from "../hooks.ts";
+import { LoadingSurface } from "../Loading.tsx";
+import { type MemberIdentity, memberIdentity } from "../member_identity.ts";
+import type { MemberRef } from "../member_ref.ts";
+import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
 import { ModalCard } from "../ModalCard.tsx";
+import { ModalHead } from "../ModalHead.tsx";
+import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
+import { directoryName } from "../text.ts";
 
 /** Everything the card paints, gathered while the member is still on screen.
  *
@@ -62,7 +39,7 @@ import { ModalCard } from "../ModalCard.tsx";
  * holds its own: a member who leaves as the card closes would otherwise rewrite
  * it on the way out, and the reverse transition would play over facts that were
  * never true together. */
-interface MemberView {
+export interface MemberView {
 	/** The roster key every act here names. */
 	key: string;
 	name: string;
@@ -175,6 +152,8 @@ function presenceOf(view: MemberView): { state: PresenceState; said: string } {
 		: { state: "away", said: memberAway(view.standing.away) };
 }
 
+const MemberBody = arriving(loadMemberBody, (module) => module.MemberBody);
+
 function MemberDialog(
 	{ open, onExited, view, canInteract }: {
 		open: boolean;
@@ -184,26 +163,11 @@ function MemberDialog(
 	},
 ) {
 	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const commitments = useCommitments();
-	const leaveCard = (proceed: () => void) => commitments.request(proceed, { only: [INTRODUCTION_GROUP] });
-	const leavePage = useLeavePage("everything");
-	const requestClose = () => leaveCard(() => browser.aboutMember(null));
+	const requestClose = useCloseForm(INTRODUCTION_GROUP, () => browser.aboutMember(null));
 	useModalDialog(dialog, requestClose, close, open, onExited);
 	const presence = presenceOf(view);
-	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile.workspace[0]);
-	// A form being written stays up while the room is out of reach, and a save
-	// tried then says why it could not.
-	const [writing, setWriting] = useState(false);
-	const offered = useRef({ member: view.key, room: view.profileEditorRoom });
-	if (view.profileEditorRoom !== null) offered.current = { member: view.key, room: view.profileEditorRoom };
-	const writingRoom = writing && offered.current.member === view.key && offered.current.room?.name === view.room
-		? offered.current.room
-		: null;
-	const editorRoom = writingRoom ?? (canEditProfile ? view.profileEditorRoom : null);
-	const profile = view.room === null ? undefined : view.standing.profile;
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="membercardTitle">
 			<ModalCard className="membercard">
@@ -225,165 +189,11 @@ function MemberDialog(
 						onClose={requestClose}
 					/>
 
-					{
-						/* One well for what is known, the way the directory card holds its
-									    locator and facts together: this is all one answer to "who is
-									    this", and splitting it would make the reader decide which half
-									    they came for. */
-					}
-					<div className="group well">
-						<dl className="dirfacts">
-							<dt>{factThisIs}</dt>
-							<dd id="membercardIs">
-								{view.you ? memberYou : view.room === null ? memberAMember : memberOf(view.room)}
-							</dd>
-							{
-								/* Who granted this name, which is one fact and gets one row.
-											    A name and the directory behind it are not two answers: the
-											    name exists because that directory granted it, for the
-											    length of a connection, and takes it back when the
-											    connection ends. Saying it as a name row and a "where" row
-											    had the card answer "this directory" twice on the ordinary
-											    page that holds one.
-
-											    The directory is a door rather than a label: pressing it
-											    opens that directory's conversation. The reader holds one
-											    name per directory and somebody else is only ever read
-											    through one, so the reader's arm is a list and theirs is a
-											    single door. */
-							}
-							{view.you
-								? (
-									<>
-										<dt>{memberYourNames}</dt>
-										<dd id="membercardName">
-											{view.grants.length === 0
-												? memberNoNameYet
-												: (
-													<ul className="membercard-grants">
-														{view.grants.map((grant, at) => (
-															<li key={grant.id}>
-																{grant.nick} on{" "}
-																<Button
-																	id={at === 0 ? "membercardDirectory" : undefined}
-																	className="membercard-door"
-																	variant="link"
-																	onClick={() =>
-																		leavePage(() =>
-																			browser.showDirectory(grant.id)
-																		)}
-																>
-																	{grant.where}
-																</Button>
-															</li>
-														))}
-													</ul>
-												)}
-										</dd>
-									</>
-								)
-								: (
-									<>
-										<dt>{memberGrantedBy}</dt>
-										<dd id="membercardName">
-											{view.dir === null ? memberNoDirectoryNamed : (
-												<Button
-													id="membercardDirectory"
-													className="membercard-door"
-													variant="link"
-													onClick={() => leavePage(() => browser.showDirectory(view.dir!.id))}
-												>
-													{view.dirName}
-												</Button>
-											)}
-										</dd>
-									</>
-								)}
-							{profile && (
-								<>
-									<dt>{memberProfileText.card}</dt>
-									<dd className="member-introduction">
-										{profile.kind && <span>{memberProfileLabels[profile.kind]}</span>}
-										{profile.about && <span dir="auto">{profile.about}</span>}
-									</dd>
-								</>
-							)}
-							<dt>{memberPresence}</dt>
-							<dd id="membercardHere">{presence.said}</dd>
-							{view.said !== "" && (
-								<>
-									<dt>{memberNetwork}</dt>
-									<dd id="membercardNetwork">{view.said}</dd>
-								</>
-							)}
-							<dt>{memberDirectMessages}</dt>
-							{
-								/* Two different questions wear this one label, and which one is
-								    asked depends on whose card it is. Whether others can reach
-								    the reader is the directory card's question, so it is asked
-								    there and only read here: that answer knows about a name
-								    never granted and a directory that is not connected, and a
-								    second copy of it here would eventually tell somebody they
-								    are reachable while nothing could arrive. Whether the reader
-								    can reach this person is its own question and is answered
-								    here. */
-							}
-							<dd id="membercardReach">
-								{view.you
-									? view.dir === null ? memberNoDirectoryNamedYou : dmSaid(view.dir)
-									: view.reachable
-									? memberCanMessage(view.name)
-									: memberNotReachable}
-							</dd>
-						</dl>
-					</div>
-
-					{
-						/* What the reader can do about this person, in a well of its own so
-									    an act never sits among the facts it acts on. The reader's own
-									    card offers the identity they hold. Anybody else's offers the
-									    line the roster's own button offers, said in words here because
-									    a card has room for the sentence a glyph cannot carry. */
-					}
-					{editorRoom !== null && (
-						<MemberProfileEditor
-							key={editorRoom.key}
-							room={editorRoom.name}
-							profile={profile}
-							onWriting={setWriting}
-							onSave={(kind, about) => session.setRoomProfile(editorRoom.key, kind, about)}
-						/>
-					)}
-					{canInteract && (view.you
-						? view.standing.seat !== undefined && (
-							<div className="actions">
-								<Button
-									id="membercardBridge"
-									variant="quiet"
-									onClick={() =>
-										leaveCard(() => {
-											browser.aboutMember(null);
-											browser.aboutConversation("bridge");
-										})}
-								>
-									{memberManageBridgeIdentity(view.bridgeBadge ?? "bridge")}
-								</Button>
-							</div>
-						)
-						: view.reachable && (
-							<div className="actions">
-								<Button
-									id="membercardMessage"
-									onClick={() =>
-										leavePage(() => {
-											browser.aboutMember(null);
-											session.startDm(view.key);
-										})}
-								>
-									{memberMessageDirectly(view.name)}
-								</Button>
-							</div>
-						))}
+					<ErrorBoundary part={memberCardPart}>
+						<Suspense fallback={<LoadingSurface what={memberCardPart} layout="pane" />}>
+							<MemberBody view={view} presence={presence.said} canInteract={canInteract} />
+						</Suspense>
+					</ErrorBoundary>
 				</div>
 			</ModalCard>
 		</dialog>

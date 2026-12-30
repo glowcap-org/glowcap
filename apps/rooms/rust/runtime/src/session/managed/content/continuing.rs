@@ -12,7 +12,7 @@ pub(super) fn private(input: Invocation<'_>) -> bool {
 	input.verb == "continue-workspace"
 }
 
-/// The session installs a row's callback and retires a lost route under the
+/// The session installs a row's callback and retires a lost or ended route under the
 /// grant that started the row. Every command that starts a supervised row
 /// requires `InteractWorkspace`, so that right, and not `ManageCustody` or
 /// `ReplaceWorkspace`, admits the session's follow-up write. The candidate is
@@ -27,11 +27,12 @@ pub(super) fn acquisition_requirement() -> Result<Requirement> {
 /// `InteractWorkspace`, and the session follows each with one of these:
 ///
 /// - Installing a callback: one import of a direct, directory, or room inbox,
-///   which becomes exactly one row's inbox, releasing at most the inbox it
-///   replaces. `startDirect` and an accepted introduction install a direct
+///   which becomes exactly one row's callback, releasing at most the one it
+///   replaces. A room's is the callback of its join under way. `startDirect` and an accepted introduction install a direct
 ///   inbox, `joinDirectory` a directory inbox, and `joinRoom` a room inbox.
 /// - Retiring a lost connection: no import and no release, with each changed
-///   row cleared by its `retire_connection`.
+///   row cleared by its `retire_connection`, or by `put_out` where the room
+///   ended the seat it holds or was joining for.
 ///
 /// An exact replay of a committed write changes nothing and is admitted.
 /// Anything else, such as a draft, a standing, or another role's import,
@@ -52,7 +53,7 @@ pub(super) fn admits(
 	}
 }
 
-/// Whether `next` is `current` with one row's inbox replaced by `import`.
+/// Whether `next` is `current` with one row's callback replaced by `import`.
 fn installs(
 	current: &workspace::Intent,
 	next: &workspace::Intent,
@@ -83,10 +84,10 @@ fn installs(
 			.zip(current.conversations.as_slice())
 			.find_map(|pair| match pair {
 				(workspace::Conversation::Room(row), workspace::Conversation::Room(was))
-					if row.inbox.map(|key| Coordinate::new(import.role, key)) == Some(import) =>
+					if row.entering.map(|key| Coordinate::new(import.role, key)) == Some(import) =>
 				{
-					row.inbox = was.inbox;
-					Some(was.inbox.map(|key| Coordinate::new(import.role, key)))
+					row.entering = was.entering;
+					Some(was.entering.map(|key| Coordinate::new(import.role, key)))
 				}
 				_ => None,
 			}),
@@ -121,7 +122,15 @@ fn retires(current: &workspace::Intent, next: &workspace::Intent) -> bool {
 		if row != after {
 			match row {
 				workspace::Conversation::Direct(row) => row.retire_connection(),
-				workspace::Conversation::Room(row) => row.retire_connection(),
+				workspace::Conversation::Room(row) => {
+					let ended = matches!(after, workspace::Conversation::Room(after)
+						if after.reconnect == workspace::Reconnect::Manual);
+					if ended && (row.seat.is_some() || row.entering.is_some()) {
+						row.put_out();
+					} else {
+						row.retire_connection();
+					}
+				}
 			}
 		}
 	}

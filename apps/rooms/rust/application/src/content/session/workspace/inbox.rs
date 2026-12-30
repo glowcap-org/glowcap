@@ -64,6 +64,8 @@ impl InboxSelection {
 			allocation: row.nick_allocation,
 		})
 	}
+	/// The callback `row` hears its room through, or the one its first join
+	/// waits on.
 	pub fn room(row: &Room, intent: &Intent) -> Option<Self> {
 		if !row.requests_membership() || !row.has_entrance() {
 			return None;
@@ -71,13 +73,13 @@ impl InboxSelection {
 		Some(Self::Room {
 			id: row.id.clone(),
 			directory: row.directory.clone(),
-			nickname: RoomNickname::select(intent, &row.directory)?,
+			nickname: RoomNickname::select(intent, row)?,
 			access: row.access,
 			accepted: row.accepted,
 			public_entry: row.public_entry.clone(),
 			publication: row.publication.clone(),
 			source: row.source?,
-			inbox: row.inbox?,
+			inbox: row.inbox.or(row.entering)?,
 		})
 	}
 	pub fn source(&self) -> FieldKey<custody::SessionAccess> {
@@ -159,6 +161,9 @@ impl InboxSelection {
 					&& row.nick == *nick
 					&& row.nick_allocation == *allocation
 			}),
+			// A held seat is heard for as long as the row keeps its callback,
+			// whatever the row asks for next: replacing the seat replaces the
+			// callback with it. A join under way serves only what it asked for.
 			Self::Room {
 				id,
 				directory,
@@ -170,10 +175,17 @@ impl InboxSelection {
 				source,
 				inbox,
 			} => intent.conversations.as_slice().iter().any(|row| {
-				matches!(row, Conversation::Room(row) if row.id == *id && row.requests_membership() && row.directory == *directory
-					&& row.stands_through(*access, *accepted, public_entry.as_ref()) && row.publication == *publication
-					&& row.source == Some(*source) && row.inbox == Some(*inbox)
-					&& nickname.matches(intent, directory))
+				matches!(row, Conversation::Room(row) if row.id == *id
+					&& row.directory == *directory
+					&& row.source == Some(*source)
+					&& row.requests_membership()
+					&& (row.inbox == Some(*inbox)
+						|| (row.entering == Some(*inbox)
+							&& row.access == *access
+							&& row.accepted == *accepted
+							&& row.public_entry == *public_entry
+							&& row.publication == *publication
+							&& nickname.matches(intent, row))))
 			}),
 		}
 	}

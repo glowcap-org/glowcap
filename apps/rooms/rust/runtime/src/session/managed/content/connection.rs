@@ -78,8 +78,37 @@ pub(super) fn invoke<P: Tasks + Deadline + Clone + 'static>(
 	}
 	Ok(Argument::Void)
 }
-/// The live session a direct route's capability is exported on, in this Host
-/// or in a dependent session, or none for a local or stale reference.
+/// Whether two references arrive over one live session. A local reference and a
+/// stale one both have none, so two of either pass, and the caller has to read
+/// one of them to learn that it is not stale.
+pub(in crate::session::managed) fn same_exporter(
+	host: &glowcap::Host,
+	call: &mut Call<'_>,
+	left: &Ref,
+	right: &Ref,
+) -> Result<bool> {
+	Ok(match (exporter(host, call, left)?, exporter(host, call, right)?) {
+		(Some(left), Some(right)) => left.same_session(&right),
+		(None, None) => true,
+		_ => false,
+	})
+}
+/// Whether two references arrive from one server: over one live session, or over
+/// two whose Hosts proved the same key. A reference with no live session arrives
+/// from nowhere this can prove.
+pub(super) fn same_host(host: &glowcap::Host, call: &mut Call<'_>, left: &Ref, right: &Ref) -> Result<bool> {
+	let (Some(left), Some(right)) = (exporter(host, call, left)?, exporter(host, call, right)?) else {
+		return Ok(false);
+	};
+	if left.same_session(&right) {
+		return Ok(true);
+	}
+	let proved = rooms_glowcap::routes::proved_host(&left)?;
+	Ok(proved.is_some() && proved == rooms_glowcap::routes::proved_host(&right)?)
+}
+/// The live session a capability is exported on, in this Host, in a dependent
+/// session, or behind a read facade this session made, or none for a local or
+/// stale reference.
 pub(in crate::session::managed) fn exporter(
 	host: &glowcap::Host,
 	call: &mut Call<'_>,
@@ -87,6 +116,6 @@ pub(in crate::session::managed) fn exporter(
 ) -> Result<Option<glowcap::Session>> {
 	match host.reference_session(facet)? {
 		Some(session) => Ok(Some(session.borrowed())),
-		None => call.live_dependent_exporter(facet),
+		None => call.facet_exporter(facet),
 	}
 }

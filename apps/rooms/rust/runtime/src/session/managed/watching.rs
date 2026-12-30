@@ -262,6 +262,7 @@ where
 			// outcome.
 			let mut retried = false;
 			for id in self.refresh.retries.take() {
+				self.discovery.retry(&id);
 				retried |= self.memberships.retry(&id);
 			}
 			// Report known losses before waiting on restoration. Otherwise an

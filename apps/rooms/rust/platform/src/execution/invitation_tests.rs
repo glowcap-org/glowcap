@@ -189,6 +189,7 @@ async fn scenario() {
 						"participant".into(),
 						Argument::Void,
 						Argument::Void,
+						"room".into(),
 					]))
 				}
 				_ => Err("unexpected room verb".into()),

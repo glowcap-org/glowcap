@@ -6,16 +6,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		if !row.requests_membership() || !row.has_entrance() {
 			return Err(Error::stale("room has no held entrance"));
 		}
-		let nickname = workspace::RoomNickname::select(intent, &row.directory)
+		let nickname = workspace::RoomNickname::select(intent, row)
 			.ok_or_else(|| Error::stale("room has no directory nickname"))?;
-		if nickname.text().text().as_str() == Some("") {
-			// No room seats a member with no name, so the join waits for the
-			// person to choose one instead of being asked and refused.
-			return Err(Error::coded(
-				rooms_application::failure::FailureCode::NickNeeded,
-				"the directory holds no nickname to join its rooms with",
-			));
-		}
 		self.realization_source(Selection::Room {
 			id: row.id.clone(),
 			directory: row.directory.clone(),
@@ -24,10 +16,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 			accepted: row.accepted,
 			public_entry: row.public_entry.clone(),
 			publication: row.publication.clone(),
-			seat: row.seat,
-			subject: row.subject,
-			files: row.files,
-			inbox: row.inbox,
+			inbox: row.entering,
 			source: row
 				.source
 				.ok_or_else(|| Error::stale("room has no initiating session source"))?,
@@ -36,7 +25,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 	}
 }
 impl<P: Deadline + Clone> Source<P> {
-	pub(super) fn room_nick(&self) -> Result<&str> {
+	pub(in crate::session::managed) fn room_nick(&self) -> Result<&str> {
 		let Selection::Room { nickname, .. } = &self.selection else {
 			return Err(Error::invalid("room nickname requires a room selection"));
 		};
@@ -65,7 +54,8 @@ impl<P: Deadline + Clone> Source<P> {
 			));
 		}
 		let mut snapshot = self.snapshot().await?;
-		if original.get(1).map(String::as_str) != Some(self.room_nick()?) {
+		let nick = self.room_nick()?;
+		if original.get(1).map(String::as_str) != Some(nick) {
 			return Err(Error::stale("room nickname intent changed during subscription"));
 		}
 		let row = snapshot
@@ -118,9 +108,17 @@ impl<P: Deadline + Clone> Source<P> {
 		let mut releases: Vec<_> = selected
 			.iter()
 			.filter_map(|(_, destination, old)| old.filter(|old| Some(*old) != *destination))
+			.chain(
+				row.inbox
+					.map(|key| custody::Coordinate::new(custody::Role::RoomInbox, key)),
+			)
 			.collect();
 		row.seat = Some(destination.seat);
 		row.seat_kind = Some(acquired.kind);
+		row.watching = nick.is_empty();
+		row.reconnect = row.reconnect.granted(row.watching);
+		row.identity = Some(acquired.identity);
+		row.inbox = row.entering.take();
 		row.subject = destination.subject;
 		row.files = destination.files;
 		releases.retain(|old| !snapshot.intent.coordinates().any(|field| field == *old));

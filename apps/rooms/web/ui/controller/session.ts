@@ -52,6 +52,9 @@ export type JoinOutcome =
 export type JoinNicknameIntent =
 	| { readonly kind: "exact"; readonly name: string }
 	| { readonly kind: "automatic"; readonly base: string };
+/** The name an act goes by in a directory. With none, the directory keeps the
+ * one it has for its reader, and a room is entered to watch it. */
+export type JoinName = JoinNicknameIntent | { readonly kind: "none" };
 
 interface RoomsDirectoryController {
 	// Each verb below settles when its work does and never rejects; its
@@ -89,7 +92,7 @@ interface RoomsDirectoryController {
 	 * reaches through a Rooms server first asks the page for one when it has
 	 * none, and then answers as nothing happened: the ask is the answer, and
 	 * the act picks up after the reload a chosen server takes. */
-	join(destination: RoomDestination, nick: JoinNicknameIntent, options?: ReachOptions): Promise<JoinOutcome>;
+	join(destination: RoomDestination, nick: JoinName, options?: ReachOptions): Promise<JoinOutcome>;
 	/** Ask again for a refused join, exactly as it was asked. Settles to whether
 	 * it landed, having said why when it was refused. */
 	retryJoin(join: RefusedJoin): Promise<boolean>;
@@ -97,7 +100,7 @@ interface RoomsDirectoryController {
 	 * listing before asking which room. An empty address names this page's own.
 	 * Answers the refusal, or the empty string when the directory is reached
 	 * or the page is asking for a server. */
-	reachDirectory(address: string, nick: JoinNicknameIntent, options?: ReachOptions): Promise<string>;
+	reachDirectory(address: string, nick: JoinName, options?: ReachOptions): Promise<string>;
 }
 
 export interface RoomsConversationController {
@@ -173,6 +176,9 @@ export interface RoomsRoomController {
 	/** Explicitly recover a room whose exact authority retired. A public room
 	 * retries by name. A held room supplies a current exact link. */
 	recoverRoom(key: string, link?: string): Promise<string>;
+	/** Stop taking part in a room and go on watching it. Answers the refusal, or
+	 * the empty string. */
+	watchRoom(key: string): Promise<string>;
 	/** Ask a member out. Resolves with the refusal, or "" once asked. */
 	askRoomMemberOut(key: string, name: string): Promise<string>;
 }

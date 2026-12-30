@@ -49,8 +49,8 @@ pub fn snapshot<C: Copy + Ord, R: Clone>(
 			room.name.into(),
 			format!("{place}, {} here", room.members.len()),
 		);
-		for member in &room.members {
-			row("occupant", String::from(member.nick), format!("in {}", room.name));
+		for nick in room.members.iter().filter_map(|member| member.nick) {
+			row("occupant", nick.into(), format!("in {}", room.name));
 		}
 	}
 	for bridge in view.irc {
@@ -60,8 +60,12 @@ pub fn snapshot<C: Copy + Ord, R: Clone>(
 			name.clone(),
 			format!("listed IRC bridge, {} Rooms readers", bridge.members.len()),
 		);
-		for member in &bridge.members {
-			row("occupant", member.nick.clone(), format!("in {name}, {}", member.state));
+		for (nick, member) in bridge
+			.members
+			.iter()
+			.filter_map(|member| Some((member.nick.clone()?, member)))
+		{
+			row("occupant", nick, format!("in {name}, {}", member.state));
 		}
 		row("link", name.clone(), "listed, durable publication active".into());
 	}

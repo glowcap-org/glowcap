@@ -19,7 +19,8 @@ export function isRoomMembershipKind(value: unknown): value is RoomMembershipKin
  * what the room is about. `files` is the authority to stage files against the
  * room's storage and publish them, which `attach` and `postFiles` go to. A
  * room that cannot hold bytes answers null there, and a client that holds
- * nothing draws no attach control. */
+ * nothing draws no attach control. Last comes the room's
+ * `managedRoomIdentity`, which this client has no use for. */
 interface RoomMembershipAnswer {
 	readonly seat: Ref;
 	readonly kind: RoomMembershipKind;
@@ -35,8 +36,9 @@ interface RoomMembershipAnswer {
 export function readMembershipAnswer(session: Session, answer: Argument): RoomMembershipAnswer {
 	const facet = (value: unknown): value is Ref | null => value === null || value instanceof Ref;
 	if (
-		!Array.isArray(answer) || answer.length !== 4 || !(answer[0] instanceof Ref) ||
-		!isRoomMembershipKind(answer[1]) || !facet(answer[2]) || !facet(answer[3])
+		!Array.isArray(answer) || answer.length !== 5 || !(answer[0] instanceof Ref) ||
+		!isRoomMembershipKind(answer[1]) || !facet(answer[2]) || !facet(answer[3]) ||
+		typeof answer[4] !== "string" || answer[4] === ""
 	) {
 		throwAfterReleasingCapabilities(
 			session,

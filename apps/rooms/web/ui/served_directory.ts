@@ -102,7 +102,7 @@ export async function openServedDirectory(
 ): Promise<void> {
 	if (served == null || managed.current?.intent.directories.length !== 0) return;
 	page.projection.set({ openingDirectory: true });
-	const reason = await session.reachDirectory("", { kind: "exact", name: "" });
+	const reason = await session.reachDirectory("", { kind: "none" });
 	page.projection.set({ openingDirectory: false });
 	if (reason !== "") report(managedText.roomsConnection, reason);
 }

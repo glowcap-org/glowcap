@@ -139,7 +139,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 			.text()
 			.as_str()
 			.ok_or_else(|| loam::refusal("invalid directory nickname"))?;
-		if !nick.is_empty() && !rooms_application::room::inbox::valid_nick(nick) {
+		if rooms_application::room::inbox::requested_nick(nick).is_err() {
 			return Err(loam::refusal("invalid directory nickname"));
 		}
 		// At most one bounded candidate is cloned. AcquisitionRequest serializes

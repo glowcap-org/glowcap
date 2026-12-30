@@ -27,6 +27,9 @@ struct Upstream {
 	/// How many coming joins answer with an unknown outcome.
 	break_joins: Cell<usize>,
 	refuse_joins: Cell<usize>,
+	/// How many coming joins are granted in an answer without the room's
+	/// identity, as another version of Rooms gives.
+	shorten_joins: Cell<usize>,
 	/// Whether the next profile change is lost after it reached the room.
 	break_profile: Cell<bool>,
 	profile_refusals: Cell<usize>,
@@ -116,6 +119,12 @@ impl Content for Upstream {
 				self.refuse_joins.set(count.as_i64().unwrap().try_into().unwrap());
 				Ok(Argument::Void)
 			}
+			"shorten-next-joins" => {
+				let [count] = input.args else { panic!("one join count") };
+				self.shorten_joins.set(count.as_i64().unwrap().try_into().unwrap());
+				Ok(Argument::Void)
+			}
+			"leave-count" => Ok((self.retirements.get() as i64).into()),
 			"leave" => {
 				assert_eq!(
 					input.payload,
@@ -146,7 +155,7 @@ impl Content for Upstream {
 				let [nick, inbox] = input.args else {
 					panic!("exact subscription inputs")
 				};
-				assert!(nick.as_str().is_some_and(rooms_application::room::inbox::valid_nick));
+				assert!(rooms_application::room::inbox::requested_nick(nick.as_str().unwrap()).is_ok());
 				*self.nickname.borrow_mut() = nick.as_str().unwrap().into();
 				let inbox = Ref::try_from(inbox).unwrap();
 				if input.field_count == 3 {
@@ -168,7 +177,7 @@ impl Content for Upstream {
 						"no-such-room: that room publication is no longer current",
 					));
 				}
-				Ok(Argument::List(vec![
+				let mut answer = vec![
 					call.disclose(0, false)?,
 					if self.options & 16 != 0 {
 						"observer"
@@ -186,7 +195,13 @@ impl Content for Upstream {
 					} else {
 						Argument::Void
 					},
-				]))
+				];
+				if let Some(left) = self.shorten_joins.get().checked_sub(1) {
+					self.shorten_joins.set(left);
+				} else {
+					answer.push("room".into());
+				}
+				Ok(Argument::List(answer))
 			}
 			"register" => {
 				assert_eq!(input.payload, b"entrance");
@@ -261,6 +276,8 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			"standing-refusals",
 			"break-next-joins",
 			"refuse-next-joins",
+			"shorten-next-joins",
+			"leave-count",
 			"break-next-profile",
 			"profile-refusals",
 		]
@@ -305,6 +322,7 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			standing_refusals: Cell::new(0),
 			break_joins: Cell::new(0),
 			refuse_joins: Cell::new(0),
+			shorten_joins: Cell::new(0),
 			break_profile: Cell::new(false),
 			profile_refusals: Cell::new(0),
 		}),

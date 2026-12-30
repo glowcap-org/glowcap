@@ -96,7 +96,7 @@ pub fn apply<R: References>(
 	let args: Vec<_> = request.args().collect();
 	match (request.route(), args.as_slice()) {
 		(Route::Workspace(Command::ChooseDirectoryNickname), [id, nick, allocation]) => {
-			if !nick.is_empty() && !crate::room::inbox::valid_nick(nick) {
+			if crate::room::inbox::requested_nick(nick).is_err() {
 				return Err(Refusal::Arguments);
 			}
 			let allocation =

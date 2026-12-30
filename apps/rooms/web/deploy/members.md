@@ -120,7 +120,9 @@ glowcap apps rooms deployment bots session --dir "$PWD" scout -- status
 glowcap apps rooms deployment bots session --dir "$PWD" scout -- invitations --directory DIRECTORY_ID --mode auto
 ```
 
-The inviter can now run `/invite scout` in a private room and watch for scout in the member list. The session accepts the incoming room access even with its operator's browser closed. If the session already holds a room with the offered name, it leaves the new offer for review. Distinct private rooms can have the same name. The session can have one automatic directory at a time. Omit `--mode` to inspect it, or set `--mode review` to review future invitations yourself.
+The inviter can now run `/invite scout` in a private room and watch for scout in the member list. The session accepts the incoming room access even with its operator's browser closed.
+
+An invitation to a room the session already holds becomes its way into that room. If the session holds a different room with the offered name, it leaves the new offer for review. Distinct private rooms can have the same name. The session can have one automatic directory at a time. Omit `--mode` to inspect it, or set `--mode review` to review future invitations yourself.
 
 #### Review an invitation yourself
 

@@ -6,11 +6,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicRoomImport {
+	/// The conversation it becomes, or the one already held for this room.
 	pub id: workspace::Id,
 	pub directory: workspace::Id,
 	pub name: Text<32, true>,
 	pub publication: Text<128, true>,
 	pub source: custody::FieldKey<custody::SessionAccess>,
+	/// How it is entered: to watch, or under a name.
+	pub reconnect: workspace::Reconnect,
 }
 impl PublicRoomImport {
 	pub fn into_room(self, access: custody::FieldKey<custody::DirectoryAccess>) -> workspace::Room {
@@ -21,18 +24,21 @@ impl PublicRoomImport {
 			name: self.name,
 			source: Some(self.source),
 			inbox: None,
+			entering: None,
 			access: None,
 			accepted: None,
 			public_entry: Some(workspace::PublicEntry { access }),
 			publication: Some(self.publication),
+			identity: None,
 			seat: None,
 			seat_kind: None,
+			watching: false,
 			subject: None,
 			files: None,
 			lines: List::default(),
 			moderator: None,
 			control: None,
-			reconnect: workspace::Reconnect::Requested,
+			reconnect: self.reconnect,
 			profile: Default::default(),
 			audience: Default::default(),
 			standing: None,

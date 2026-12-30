@@ -223,21 +223,12 @@ async fn run_case(role: &str) {
 					)
 					.await
 					.unwrap();
-				if selected_role == custody::Role::RoomAccess {
-					assert!(
-						host.send(&source, "retire-room-authority", &args(inbox.reference(), &token))
-							.await
-							.is_err(),
-						"replacement entrance fences its old callback"
-					);
-				} else {
-					assert_eq!(
-						host.send(&source, "retire-room-authority", &args(inbox.reference(), &token))
-							.await
-							.unwrap(),
-						Argument::Void
-					);
-				}
+				assert_eq!(
+					host.send(&source, "retire-room-authority", &args(inbox.reference(), &token))
+						.await
+						.unwrap(),
+					Argument::Void
+				);
 				assert_eq!(
 					Workspace::local(host.clone(), platform.clone(), root.clone())
 						.snapshot()

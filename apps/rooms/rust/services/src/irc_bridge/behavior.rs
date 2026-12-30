@@ -115,7 +115,14 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 		match verb {
 			protocol_data::CALLED => Ok(state.room.name().into()),
 			protocol_data::PRIVATE => Ok("listed".into()),
-			protocol_data::ROOM_POLICY => Ok(Argument::List(vec!["listed".into(), "open".into(), "open".into()])),
+			protocol_data::MANAGED_ROOM_IDENTITY => Ok(state.room.publication_id().into()),
+			protocol_data::MEMBERSHIP_KIND => Ok(state.seat_kind().as_str().into()),
+			protocol_data::ROOM_POLICY => Ok(Argument::List(
+				rooms_application::room::policy::RoomPolicy::Open
+					.modes()
+					.map(Argument::from)
+					.into(),
+			)),
 			protocol_data::SUBSCRIBE => {
 				let [Argument::String(nick), Argument::Reference(inbox)] = args else {
 					return Err("subscribe needs one name and inbox capability".into());
@@ -129,10 +136,15 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 					.spawn(membership(shared.clone(), id, generation))
 					.map_err(|e| e.to_string())?;
 				let kind = state.seat_kind();
-				let note = if state.writable {
-					format!("messages are relayed to {} as <{nick}>", state.room.channel())
-				} else {
+				let note = if !state.writable {
 					format!("IRC messages from {} are read-only here", state.room.channel())
+				} else if nick.is_empty() {
+					format!(
+						"messages from members with a name are relayed to {}",
+						state.room.channel()
+					)
+				} else {
+					format!("messages are relayed to {} as <{nick}>", state.room.channel())
 				};
 				let line_bytes = state.room.line_bytes();
 				let effects = state
@@ -157,6 +169,7 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 					kind.as_str().into(),
 					Argument::Void,
 					Argument::Void,
+					state.room.publication_id().into(),
 				]))
 			}
 			_ => Err(format!("IRC bridge room has no method {verb}")),
@@ -170,6 +183,11 @@ fn membership(shared: Shared, id: u64, generation: u64) -> impl FnMut(Option<&st
 		let mut state = shared.borrow_mut();
 		let (_, session) = state.caller()?;
 		if state.seats.get(&id).is_none_or(|seat| seat.generation != generation) {
+			// The seat that replaced this one stays, as an ordinary room's does.
+			if verb == protocol_data::LEAVE {
+				empty(verb, args)?;
+				return Ok(Argument::Void);
+			}
 			return Err("not-room-member: this IRC bridge membership has ended".into());
 		}
 		if let Some(shape) = Asked::shape(verb) {

@@ -396,14 +396,15 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 										pending: None,
 									},
 									Err(error) => {
-										if let Some(retirement) = &work.retirement {
-											retirement.unknown(error.clone());
-										}
 										writer.report(id, &error);
-										Phase::Settling {
-											outcome: Settlement::unknown(&error),
-											pending: None,
-										}
+										let outcome = match &work.retirement {
+											Some(retirement) => {
+												retirement.give_back(&value);
+												Settlement::unreadable(&error)
+											}
+											None => Settlement::unknown(&error),
+										};
+										Phase::Settling { outcome, pending: None }
 									}
 								}
 							}
@@ -429,7 +430,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 							}
 							EffectResult::Unknown(error) => {
 								if let Some(retirement) = &work.retirement {
-									retirement.unknown(error.clone());
+									// A peer that answered with a refusal returned no
+									// seat or name to give up.
+									if crate::Error::answered_by_peer(&error) {
+										retirement.absent();
+									} else {
+										retirement.unknown(error.clone());
+									}
 								}
 								writer.report(id, &error);
 								Phase::Settling {

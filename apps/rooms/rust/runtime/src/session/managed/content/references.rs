@@ -106,6 +106,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			| "archive-issuer-reader"
 			| "operations-reader"
 			| "trace-snapshot"
+			| reads::ARRIVES_BESIDE
 			| "room-identity-reader" => reads::references(input, &metadata)?,
 			"observe-archive-connection" => archive_connection::references(&metadata)?,
 			"observe-direct-connection" => connection::references(input, &metadata)?,

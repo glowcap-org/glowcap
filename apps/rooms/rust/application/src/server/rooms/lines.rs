@@ -128,7 +128,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		subject: &Subject,
 		authority: &Authority,
 	) -> Result<Option<Option<Authority>>, Refusal> {
-		self.require_participant(room, membership)?;
+		self.require_speaker(room, membership)?;
 		let held = self
 			.rooms
 			.get(room)

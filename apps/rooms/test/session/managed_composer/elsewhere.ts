@@ -39,11 +39,11 @@ function twoRooms() {
 				showRoster: () => ran.push(["showRoster"]),
 				aboutConversation: () => ran.push(["aboutConversation"]),
 				aboutDirectory: (dir) => ran.push(["aboutDirectory", String(dir)]),
+				reachFor: () => ran.push(["reachFor"]),
 			},
 			f.session,
 			managedRoomActions(f.page, f.session),
 			(id, name) => Promise.resolve(void ran.push(["join", id, name])),
-			() => Promise.resolve(),
 			(peer, id) => {
 				ran.push(["dm", id, peer]);
 				return Promise.resolve("");
@@ -177,8 +177,8 @@ for (
 		using f = twoRooms();
 		const { projection, unsavedForms } = f.page;
 		f.session.current!.intent.conversations.push(
-			heldRoom({ id: "garden", name: "garden", access: "held" }),
-			heldRoom({ id: "orchard", name: "orchard", access: "held" }),
+			heldRoom({ id: "garden", name: "garden", access: "held", reconnect: "requested" }),
+			heldRoom({ id: "orchard", name: "orchard", access: "held", reconnect: "requested" }),
 		);
 		const moved: string[] = [];
 		Object.assign(f.session, {
@@ -190,11 +190,12 @@ for (
 				},
 			},
 		});
+		f.session.actions.retryMembership = () => Promise.resolve();
 		const openings = new ManagedOpenings(f.session);
 		openings.keepsPage = () => keepsTyped(f.page);
 		Object.assign(f.session, { openings });
 		const { pick, enterByLink } = roomEntries(projection, f.session);
-		const browser = { setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {} };
+		const browser = { setTheme() {}, showRoster() {}, aboutConversation() {}, aboutDirectory() {}, reachFor() {} };
 		const rooms = managedRoomActions(f.page, f.session);
 		f.commanding((conv, keepsPage) =>
 			managedCommandPowers(
@@ -204,7 +205,6 @@ for (
 				f.session,
 				rooms,
 				pick,
-				() => Promise.resolve(),
 				() => Promise.resolve(""),
 				enterByLink,
 				keepsPage,

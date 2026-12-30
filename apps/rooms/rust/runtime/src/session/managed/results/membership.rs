@@ -22,6 +22,7 @@ pub(super) fn read(value: &Argument) -> Result<Settlement> {
 		seat: key(),
 		subject: seat.subject.as_ref().map(|_| key()),
 		files: seat.files.as_ref().map(|_| key()),
+		identity: seat.identity,
 	};
 	let fields = coordinates(&row)
 		.into_iter()

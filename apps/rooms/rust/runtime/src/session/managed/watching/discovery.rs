@@ -104,6 +104,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 			asked(&then) != asked(&now)
 		})
 	}
+	/// The person's retry for directory `id`: a refused start is dropped, so the
+	/// next reconciliation dials it again.
+	pub(super) fn retry(&mut self, id: &str) {
+		if matches!(self.0.get(id), Some(Entry::Failed { .. })) {
+			self.0.remove(id);
+		}
+	}
 	/// Only an explicit outer retry reopens a standing startup refusal. The
 	/// next reconciliation finds the slot vacant and dials the address again.
 	pub(super) fn retry_failed(&mut self) {

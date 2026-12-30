@@ -5,7 +5,6 @@ export type JoinError = {
 	text: string;
 	forNick?: string;
 	forTarget?: string | null;
-	implicitFor?: string;
 	suggestion?: string;
 	/** Whether it answers a press to connect. It stands only while the card
 	 * still has a directory to connect. */

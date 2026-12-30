@@ -246,7 +246,7 @@ impl Dispatch {
 					let Selection::Room(id, _) = &self.selection else {
 						return Err(Refusal);
 					};
-					if Self::room(intent, id)?.inbox != Some(*key) {
+					if Self::room(intent, id)?.entering != Some(*key) {
 						return Err(Refusal);
 					}
 					(custody::Role::RoomInbox, key.retag())

@@ -18,7 +18,7 @@ pub(in crate::server) fn subscribe_publication(
 		return Err("subscribePublication needs a publication, nickname and inbox capability".into());
 	};
 	if !rooms_application::fields::Text::<128, true>::accepts_utf16(publication.encode_utf16())
-		|| !rooms_application::room::inbox::valid_nick(nick)
+		|| rooms_application::room::inbox::requested_nick(nick).is_err()
 	{
 		return Err("invalid public membership selection".into());
 	}

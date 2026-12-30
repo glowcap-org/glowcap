@@ -1,30 +1,24 @@
 // Room use, control and receipt occurrences stay in separately typed fields.
-import { conversationById } from "./conversation_lookup.ts";
 import { invariant } from "../../../../lib/invariant.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import * as store from "../../store.ts";
-import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
-import { joinStop } from "../../conversation.ts";
+import { joinJoinRoom, nameToJoin, nameToPost } from "../../../../lib/text/join.ts";
+import { joinRefusal } from "../../conversation.ts";
 import { dirId } from "../../directory.ts";
 import { roomCalled } from "../../text.ts";
 import { named } from "./naming.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { outcome } from "./outcome.ts";
-import { coordinate, fieldKey, type RoomIntent, type WorkspaceSnapshot } from "./model.ts";
+import { coordinate, fieldKey } from "./model.ts";
 import type { BridgeForm } from "../../../../lib/bridge/form.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { setRoomMentions } from "./mentions.ts";
-import { listedRoom } from "./named_room.ts";
+import { asking, goInto, heldRoom as held } from "./going_in.ts";
 
 export function managedRoomActions(page: RoomsPageContext, session: ManagedRoomsSession): RoomsRoomController {
 	const projection = page.projection;
-	const held = (snapshot: WorkspaceSnapshot | null, id: string | undefined): RoomIntent => {
-		const row = conversationById(snapshot, id);
-		if (row?.kind !== "room") throw new LocalRefusal("room-gone");
-		return row;
-	};
 	const room = (key: string) => {
 		const view = store.getConv(projection, key);
 		return held(session.current, view?.type === "room" ? view.persistId : undefined);
@@ -47,22 +41,6 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 		const row = held(snapshot, selected.id);
 		if (property === "moderator") delete row.moderator;
 		else row.control = null;
-		await session.actions.replace(snapshot);
-	}
-	/** Enter `selected` through its directory's one open listing of its name,
-	 * in place of the entrance its row holds. */
-	async function rejoinByName(selected: RoomIntent): Promise<void> {
-		const entry = await listedRoom(session, selected.directory, selected.name);
-		if (entry?.offers == null) throw new LocalRefusal("needs-invitation");
-		const snapshot = await session.candidateBeforeSending();
-		const row = held(snapshot, selected.id);
-		const directory = snapshot.intent.directories.find((held) => held.id === row.directory);
-		if (directory == null) throw new LocalRefusal("directory-gone");
-		row.access = null;
-		delete row.accepted;
-		row.publicEntry = { access: directory.access };
-		row.publication = entry.id;
-		row.reconnect = "requested";
 		await session.actions.replace(snapshot);
 	}
 	return {
@@ -157,42 +135,32 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 				const view = store.getConv(projection, key);
 				const seen = view?.type === "room" ? view : null;
 				const called = roomCalled(selected.name, seen?.held === true);
+				const joined = seen?.membership.state === "joined";
+				// A room asked for only to watch it is tried again the same way.
+				const watches = !uri && !joined && selected.reconnect === "watching";
 				const asks = {
-					lead: nameToJoin(called),
+					lead: joined ? nameToPost(called) : nameToJoin(called),
 					act: joinJoinRoom,
-					stopped: seen == null ? undefined : joinStop(seen),
+					stopped: seen == null ? undefined : joinRefusal(seen),
 				};
-				if (!await named(projection, session, dirId(selected.directory), asks)) {
+				if (!watches && !await named(projection, session, dirId(selected.directory), asks)) {
 					throw new LocalRefusal("name-needed");
 				}
-				if ((uri == null || uri === "") && seen != null && joinStop(seen) != null) {
-					// A spent invitation admits nobody again. Its row is entered
-					// through the directory's listing of the name, or refused
-					// with why that listing cannot be joined. Any other join that
-					// stopped waits for this press, which retries that one room's
-					// membership whatever its row holds.
-					if (store.roomInvitationEnded(seen)) await rejoinByName(selected);
-					else await session.actions.retryMembership(selected.id);
-					return;
-				}
+				if (!uri) return await goInto(projection, session, selected.id, watches);
 				const snapshot = await session.candidateBeforeSending();
 				const row = held(snapshot, selected.id);
-				if (uri != null && uri !== "") {
-					const access = fieldKey();
-					row.access = access;
-					row.reconnect = "requested";
-					delete row.accepted;
-					delete row.publicEntry;
-					delete row.publication;
-					await session.actions.replace(snapshot, [], [{
-						coordinate: { role: "roomAccess", key: access },
-						uri,
-					}]);
-				} else {
-					row.reconnect = "requested";
-					await session.actions.replace(snapshot);
-				}
+				const access = fieldKey();
+				row.access = access;
+				row.reconnect = asking(row, false);
+				delete row.accepted;
+				delete row.publicEntry;
+				delete row.publication;
+				await session.actions.replace(snapshot, [], [{
+					coordinate: { role: "roomAccess", key: access },
+					uri,
+				}]);
 			}),
+		watchRoom: (key) => outcome(() => goInto(projection, session, room(key).id, true)),
 		askRoomMemberOut: (key, name) => outcome(() => session.actions.run("kickRoomMember", [room(key).id, name])),
 	};
 }

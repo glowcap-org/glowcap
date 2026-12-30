@@ -327,12 +327,14 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 	/// now. When the connection holds no identity for the network, it takes the
 	/// one its proved `member` last chose, else one under the Rooms name.
 	/// An enabled seat is linking from the start, because Rooms only is what a
-	/// member who disconnected is.
-	pub fn seat_reader(&mut self, key: &str, connection: C, nick: &str, incarnation: u64, member: Option<&str>) {
+	/// member who disconnected is. A reader who cannot speak holds no seat on
+	/// the network.
+	pub fn seat_reader(&mut self, key: &str, connection: C, incarnation: u64, member: Option<&str>) {
 		let Some(bridge) = self.bridges.get(key) else { return };
-		if bridge.room.membership_kind(connection) != Ok(crate::room::policy::MembershipKind::Participant)
-			|| self.seat(key, connection).is_some()
-		{
+		let Ok(nick) = bridge.room.speaker(connection) else {
+			return;
+		};
+		if self.seat(key, connection).is_some() {
 			return;
 		}
 		let network = bridge.network.clone();

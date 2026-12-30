@@ -13,13 +13,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 	fn left(&self, row: &workspace::Room) -> bool {
 		row.seat.is_some()
 			&& row.id.text().as_str().is_some_and(|id| {
-				!matches!(
-					self.entries.get(&MembershipTarget::Room(id.into())),
-					Some(Entry {
-						worker: Worker::Running(_),
-						..
-					})
-				)
+				!self
+					.entries
+					.get(&MembershipTarget::Room(id.into()))
+					.is_some_and(Entry::holds_seat)
 			})
 	}
 	/// The rooms of `intent` whose seat is over.

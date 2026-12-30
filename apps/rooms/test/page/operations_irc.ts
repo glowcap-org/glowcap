@@ -110,6 +110,8 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	});
 	await namedRoomRow(tab, "deadnet/#nowhere", true).waitFor({ timeout: 10_000 })
 		.catch(() => fail("Open on the bridged row did not stand the reader in the room"));
+	// Opening it watches. Only a member who joined has an IRC identity.
+	await tab.click("#roomReconnect");
 	await tab.click("#roomAbout");
 	const about = (await tab.textContent("#convcardAboutPanel")) ?? "";
 	if (!about.includes("Bridged via 127.0.0.1:1")) {
@@ -166,7 +168,12 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await tab.waitForSelector("#convcardUnbridgeHint").catch(() =>
 		fail("a held IRC gateway capability exposed no room-level unbridge operation")
 	);
+	await tab.click("#convcardAboutTab");
+	await tab.click("#convcardWatch", { timeout: 10_000 })
+		.catch(() => fail("a joined IRC room did not offer to watch it instead"));
+	await tab.waitForSelector("#convcardWatch", { state: "detached" });
 	await tab.click("#convcardClose");
+	await tab.click("#roomReconnect");
 	const ownBridge = tab.locator('#members li[data-network="rooms-failed"]');
 	await ownBridge.waitFor({ timeout: 10_000 }).catch(() =>
 		fail("the member list did not distinguish the reader's failed IRC link")
@@ -301,6 +308,7 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await replacement.getByRole("button", { name: "Part channel" }).waitFor();
 	await replacement.getByRole("button", { name: "Keep channel" }).click();
 	await replacement.getByRole("button", { name: "Open room" }).click();
+	await tab.click("#roomReconnect");
 	await tab.waitForFunction(
 		() => document.querySelector<HTMLTextAreaElement>("#line")?.disabled === false,
 		undefined,
@@ -351,6 +359,7 @@ async function stopsLinking(tab: Page): Promise<void> {
 	const channel = connection.locator('.irc-channel-list li:has-text("#quiet")');
 	await channel.getByRole("button", { name: "Open room" }).click();
 	await tab.waitForFunction(() => decodeURIComponent(location.pathname) === "/room/hushnet/#quiet");
+	await tab.click("#roomReconnect");
 	await tab.click("#roomAbout");
 	await tab.click("#convcardBridgeTab");
 	// The link that began with the join takes nothing away when it stops, so it

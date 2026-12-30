@@ -92,6 +92,9 @@ pub struct Facts<T> {
 	pub subject: Option<Box<Subject<T>>>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub line_bytes: Option<u64>,
+	/// How many members watch the room.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub watching: Option<u16>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub listed: Option<bool>,
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -189,6 +192,7 @@ pub fn facts<A: ArgumentView>(args: &[A]) -> Option<Facts<&str>> {
 	let mut facts = Facts {
 		subject: None,
 		line_bytes: None,
+		watching: None,
 		listed: None,
 		bridge: None,
 		carries: None,
@@ -205,6 +209,9 @@ pub fn facts<A: ArgumentView>(args: &[A]) -> Option<Facts<&str>> {
 			facts.subject = Some(Box::new(Subject::new(args.get(3)?.text()?, link).ok()?));
 		}
 		crate::protocol_data::LINE_BYTES => facts.line_bytes = Some(LineId::read(args.get(3)?)?.get()),
+		crate::protocol_data::WATCHING => {
+			facts.watching = Some(args.get(3)?.integer().and_then(|count| count.try_into().ok())?)
+		}
 		crate::protocol_data::LISTED => facts.listed = Some(true),
 		crate::protocol_data::UNLISTED => facts.listed = Some(false),
 		"bridge" => {
@@ -297,6 +304,7 @@ impl<T> Facts<T> {
 		Facts {
 			subject: self.subject.map(|subject| Box::new((*subject).map(&mut f))),
 			line_bytes: self.line_bytes,
+			watching: self.watching,
 			listed: self.listed,
 			bridge: self.bridge.map(|b| {
 				Box::new(Bridge {

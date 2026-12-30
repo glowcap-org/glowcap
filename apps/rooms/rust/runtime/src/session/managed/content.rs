@@ -157,6 +157,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			| "archive-issuer-reader"
 			| "operations-reader"
 			| "trace-snapshot"
+			| reads::ARRIVES_BESIDE
 			| "room-identity-reader" => reads::requirement(input),
 			"sendFiles" | "refileLine" => {
 				uploads::Request::read(input.verb, input.args)?;
@@ -298,9 +299,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			rooms_application::archive::protocol::NARROW => Requirement::new(&[Permission::ReadArchive.key()], &[]),
 			protocol::PUBLICATION_DESCRIBE => Requirement::new(&[Permission::UseOperations.key()], &[]),
 			protocol::HISTORY => Requirement::new(&[Permission::History.key()], &[]),
-			// A seat's identity answers travel through the room identity reader,
-			// whose facade forwards to the seat the session holds in the room.
-			protocol::MANAGED_ROOM_IDENTITY | protocol::ROOM_IDENTITY => Requirement::new(
+			// The answers the room identity reader discloses. Its facade forwards
+			// to the seat or the live way in this session holds.
+			protocol::MANAGED_ROOM_IDENTITY | protocol::ROOM_IDENTITY | protocol::MEMBERSHIP_KIND => Requirement::new(
 				&[Permission::ManageCustody.key(), Permission::ReplaceWorkspace.key()],
 				&[],
 			),
@@ -529,6 +530,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				| "archive-issuer-reader"
 				| "operations-reader"
 				| "trace-snapshot"
+				| reads::ARRIVES_BESIDE
 				| "room-identity-reader"
 		) {
 			if input.verb == "trace-snapshot" {
@@ -536,6 +538,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			}
 			if input.verb == "direct-route" {
 				return reads::direct_route(&owner.writer.host, call, input);
+			}
+			if input.verb == "room-identity-reader" {
+				return reads::room_identity(call, input);
+			}
+			if input.verb == reads::ARRIVES_BESIDE {
+				return reads::arrives_beside(&owner.writer.host, call, input);
 			}
 			return reads::invoke(call, input);
 		}

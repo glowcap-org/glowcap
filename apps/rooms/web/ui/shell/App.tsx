@@ -7,10 +7,9 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 // different answer from `state.mobile`.
 
 import * as store from "../store.ts";
-import { relayAway } from "../store/projection.ts";
 import { roomIssue } from "../conversation.ts";
 import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
-import { failureSummary } from "../../../lib/text/failure.ts";
+import { failureSaid } from "../../../lib/text/failure.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import {
 	cannotSendBridgeReadOnly,
@@ -23,13 +22,13 @@ import {
 	cannotSendReadOnly,
 	cannotSendReadOnlySeat,
 	cannotSendRegistrationEnded,
+	cannotSendWatching,
 } from "../../../lib/text/conversation.ts";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomPlace, useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
 import { useVisualViewport } from "./viewport.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { RailToggle } from "./RailToggle.tsx";
@@ -59,7 +58,7 @@ import { dirMarkIn, type LiveRooms } from "../directory.ts";
 import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface, OneWait } from "../Loading.tsx";
-import { directoryDestinationContext, resolveJoin } from "../joining.ts";
+import { JoinFormProvider } from "../join_form.tsx";
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
 import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
@@ -125,7 +124,6 @@ export function App() {
 	const state = useRoomsState(useShallow(store.appShellState));
 	const conv = useRoomsState(store.activeConvOf);
 	const projection = useRoomsProjection();
-	const session = useRoomsSession();
 	// Where the address stands: on /ops the content cell shows the operations
 	// surface instead of the conversation, and the rest of the shell stays
 	// exactly what it was.
@@ -133,26 +131,6 @@ export function App() {
 	const ops = opsAddressOf(path);
 	const mobile = state.mobile;
 	const controller = useRoomsController();
-	const serverAway = useRoomsState(({ relay }) => relayAway(relay));
-	const directoryContext = useMemo(
-		() =>
-			directoryDestinationContext(
-				state.homeDirectory == null
-					? null
-					: { id: state.homeDirectory, address: session.dirAddress(state.homeDirectory) },
-				state.server?.directory ?? null,
-				session.directoryId,
-				serverAway,
-			),
-		// The home address this asks the session for lives on the live session, not
-		// in the store, so React cannot see it move and no dependency can name
-		// it. `state.dirs` and `controller.kind` are what move when the
-		// session's directory list does, which makes them the signal; they are
-		// listed because they are the invalidation key, not because the body
-		// reads them.
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what moves the session's own directory list
-		[state.homeDirectory, state.server, serverAway, state.dirs, controller.kind],
-	);
 	const returns = state.returns;
 	// What is half-written here, which belongs to this conversation and not to the
 	// page: switching rooms leaves it behind and coming back finds it again.
@@ -311,33 +289,6 @@ export function App() {
 	// may each have granted an `alice`, and they are two people.
 	const nick = activeDir?.nick ?? "";
 	const place = useRoomPlace(conv);
-	// What the join card would show, resolved once here from the act the reader
-	// arrived by rather than read as fields. The rail's room panel is a second
-	// view of the same card while the card is up, so both are given the one
-	// answer instead of each reaching for the state behind it.
-	//
-	// Held across renders that cannot have changed it, because resolving builds
-	// a fresh object and the rail is memoised on its props: recomputed every
-	// render, the answer would be a new identity on every composer keystroke
-	// and would redraw the whole rail with them.
-	//
-	// The fields go in one at a time rather than as the whole `state`, because
-	// the dependency list below is the claim that nothing else can move the
-	// answer. Passing `state` made that a claim about another function's body,
-	// kept true by a comment; `answers` already declares what it reads in its
-	// own signature, so handing it exactly that makes the compiler the one
-	// holding the two in step. Widening what `answers` reads fails here
-	// instead of quietly returning a held answer.
-	const { homeDirectory, reaching, edits, remembered } = state;
-	const joining = useMemo(
-		() => store.answers(projection, { homeDirectory, reaching, edits, remembered }, directoryContext),
-		[projection, homeDirectory, reaching, edits, remembered, directoryContext],
-	);
-	const joinResolution = useMemo(
-		() => resolveJoin(joining, state.dirs, directoryContext, session.directoryId),
-		[joining, state.dirs, directoryContext, session],
-	);
-
 	const target = state.opening.get(null)?.target;
 	const openingHere = conv?.type === "dm" && (state.opening.has(conv.key) ||
 		target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
@@ -390,7 +341,7 @@ export function App() {
 		: conv?.type === "dm" && conv.line.state === "closed"
 		? cannotSendDmClosed
 		: conv?.type === "dm" && conv.line.state === "uncertain"
-		? failureSummary(DIRECT_UNCERTAIN)
+		? failureSaid(DIRECT_UNCERTAIN)
 		: directRegistrationChanged
 		? cannotSendRegistrationEnded
 		: conv?.type === "directory" && activeDir != null && activeDir.session !== "connected" &&
@@ -402,6 +353,8 @@ export function App() {
 		// it is said in the bridge's terms: no invitation would change it.
 		: conv?.type === "room" && place === "reads"
 		? (conv.bridge === undefined ? cannotSendReadOnlySeat : cannotSendBridgeReadOnly(conv.bridge.badge))
+		: conv?.type === "room" && place === "watching"
+		? cannotSendWatching
 		: conv?.type === "room" && place === "unlinked"
 		? cannotSendOffBridge(roomBridgeName(conv.bridge))
 		: conv?.type !== "room" || place === "posts"
@@ -422,26 +375,23 @@ export function App() {
 		>
 			<DocumentTitle where={where} />
 			<RailToggle shown={railShown} mobile={mobile} onToggle={toggleRail} />
-			<div className="sidebar-slot">
-				<Sidebar
-					canInteract={canInteract}
-					cardUp={conv === null && !ops.on}
-					dirs={state.dirs}
-					homeDirectory={state.homeDirectory}
-					directoryContext={directoryContext}
-					activeKey={ops.on ? null : state.activeKey}
-					acting={acting?.id ?? null}
-					join={joining}
-					joinResolution={joinResolution}
-					railShown={railShown}
-					mobile={mobile}
-					standing={state.standing}
-					invites={state.invites}
-					settingsOpen={state.settingsOpen}
-				/>
-			</div>
-			{
-				/* The colour the chat side is drawn in, which is the colour the rail
+			<JoinFormProvider shown={conv === null && !ops.on}>
+				<div className="sidebar-slot">
+					<Sidebar
+						canInteract={canInteract}
+						dirs={state.dirs}
+						homeDirectory={state.homeDirectory}
+						activeKey={ops.on ? null : state.activeKey}
+						acting={acting?.id ?? null}
+						railShown={railShown}
+						mobile={mobile}
+						standing={state.standing}
+						invites={state.invites}
+						settingsOpen={state.settingsOpen}
+					/>
+				</div>
+				{
+					/* The colour the chat side is drawn in, which is the colour the rail
 				   row that opened it wears. Read through the same `dirWhere` that row
 				   reads, so the two cannot come to disagree rather than merely
 				   agreeing: a reader picks a row and the conversation arrives
@@ -457,107 +407,108 @@ export function App() {
 				   the same "unknown" the join card wears when it is aimed at an
 				   address this tab does not hold. Saying so rather than saying
 				   nothing is what lets the bar keep its stripe on the way in. */
-			}
-			<SurfaceScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
-				<div
-					className="workarea"
-					data-dir={ops.on || conv === null
-						? "unknown"
-						: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
-					inert={mobile && state.listScreen ? true : undefined}
-					onFocusCapture={(event) => {
-						if (event.currentTarget.contains(event.target)) workareaHadFocus.current = true;
-					}}
-					onBlurCapture={(event) => {
-						if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) {
-							workareaHadFocus.current = false;
-						}
-					}}
-				>
-					<Topbar
-						canInteract={canInteract}
-						conv={conv}
-						ops={ops.on}
-						online={directOnline}
-						mobile={mobile}
-						railShown={railShown}
-						rosterShown={rosterShown}
-						onToggleRoster={toggleRoster}
-						settingsOpen={state.settingsOpen}
-						standing={roomStanding}
-						follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
-						aboutConv={state.aboutConv}
-						aboutDir={state.aboutDir !== null}
-					/>
-					{(conv !== null || ops.on) && <SessionPausedNotice />}
-					<SessionLinkNotice />
-					<SessionEffectNotice />
-					<ServerAsk />
-					<NameAsk />
+				}
+				<SurfaceScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
 					<div
-						className={noMembers ? "content no-members" : "content"}
-						id="content"
-						data-roster-motion={rosterMotion || undefined}
-						onTransitionEnd={(event) => {
-							if (
-								event.target === event.currentTarget && event.propertyName === "grid-template-columns"
-							) {
-								setRosterPress(null);
+						className="workarea"
+						data-dir={ops.on || conv === null
+							? "unknown"
+							: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
+						inert={mobile && state.listScreen ? true : undefined}
+						onFocusCapture={(event) => {
+							if (event.currentTarget.contains(event.target)) workareaHadFocus.current = true;
+						}}
+						onBlurCapture={(event) => {
+							if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) {
+								workareaHadFocus.current = false;
 							}
 						}}
 					>
-						<GoesWithPage value>
-							{ops.on
-								? (
-									<ErrorBoundary part="operations" over={path}>
-										<OneWait at={path}>
-											<Suspense
-												fallback={<LoadingSurface what={operationsLoadingNoun} layout="page" />}
-											>
-												<OpsMain segment={ops.segment} page={ops.page} />
-											</Suspense>
-										</OneWait>
-									</ErrorBoundary>
-								)
-								: (
-									<>
-										<Stream
-											canInteract={canInteract}
-											conv={conv}
-											nick={nick}
-											liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
-											reachable={dmablePeers}
-											join={joining}
-											joinResolution={joinResolution}
-											dirs={state.dirs}
-											directoryContext={directoryContext}
-											composerEnabled={canInteract && conv !== null && !openingHere &&
-												(conv.type === "directory" ||
-													(conv.type === "room"
-														? place === "posts"
-														: !directRegistrationChanged && conv.line.state === "live"))}
-											composerPhase={activeDir?.session ?? "disconnected"}
-											composerAvailability={composerAvailability}
-											ignored={state.ignored}
-											mobile={mobile}
-										/>
-										<ErrorBoundary part="member list" over={conv?.key}>
-											<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
-												<Members
-													canInteract={canInteract}
-													conv={room}
-													nick={nick}
-													dmablePeers={dmablePeers}
-													shown={!noMembers && rosterShown}
-												/>
-											</div>
+						<Topbar
+							canInteract={canInteract}
+							conv={conv}
+							ops={ops.on}
+							online={directOnline}
+							mobile={mobile}
+							railShown={railShown}
+							rosterShown={rosterShown}
+							onToggleRoster={toggleRoster}
+							settingsOpen={state.settingsOpen}
+							standing={roomStanding}
+							follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
+							aboutConv={state.aboutConv}
+							aboutDir={state.aboutDir !== null}
+						/>
+						{(conv !== null || ops.on) && <SessionPausedNotice />}
+						<SessionLinkNotice />
+						<SessionEffectNotice />
+						<ServerAsk />
+						<NameAsk />
+						<div
+							className={noMembers ? "content no-members" : "content"}
+							id="content"
+							data-roster-motion={rosterMotion || undefined}
+							onTransitionEnd={(event) => {
+								if (
+									event.target === event.currentTarget &&
+									event.propertyName === "grid-template-columns"
+								) {
+									setRosterPress(null);
+								}
+							}}
+						>
+							<GoesWithPage value>
+								{ops.on
+									? (
+										<ErrorBoundary part="operations" over={path}>
+											<OneWait at={path}>
+												<Suspense
+													fallback={
+														<LoadingSurface what={operationsLoadingNoun} layout="page" />
+													}
+												>
+													<OpsMain segment={ops.segment} page={ops.page} />
+												</Suspense>
+											</OneWait>
 										</ErrorBoundary>
-									</>
-								)}
-						</GoesWithPage>
+									)
+									: (
+										<>
+											<Stream
+												canInteract={canInteract}
+												conv={conv}
+												nick={nick}
+												liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
+												reachable={dmablePeers}
+												composerEnabled={canInteract && conv !== null && !openingHere &&
+													(conv.type === "directory" ||
+														(conv.type === "room"
+															? place === "posts"
+															: !directRegistrationChanged &&
+																conv.line.state === "live"))}
+												composerPhase={activeDir?.session ?? "disconnected"}
+												composerAvailability={composerAvailability}
+												ignored={state.ignored}
+												mobile={mobile}
+											/>
+											<ErrorBoundary part="member list" over={conv?.key}>
+												<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
+													<Members
+														canInteract={canInteract}
+														conv={room}
+														nick={nick}
+														dmablePeers={dmablePeers}
+														shown={!noMembers && rosterShown}
+													/>
+												</div>
+											</ErrorBoundary>
+										</>
+									)}
+							</GoesWithPage>
+						</div>
 					</div>
-				</div>
-			</SurfaceScope>
+				</SurfaceScope>
+			</JoinFormProvider>
 			<div
 				id="cover"
 				aria-hidden="true"

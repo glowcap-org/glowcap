@@ -79,7 +79,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// post. A name is the poster's own random word, so it finds its line
 	/// across a reconnect.
 	pub fn repeated(&mut self, connection: C, asked: Asked<'_>) -> Result<Option<Effects<C, R>>, Refusal> {
-		let from = self.speaker(connection)?.nick.clone();
+		let from = String::from(self.speaker(connection)?);
 		let Some(named) = asked.operation.and_then(|operation| {
 			let posts = self.named.get(&fold(&from))?;
 			posts.iter().find(|named| named.operation == operation)
@@ -108,7 +108,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// Admit one new post without changing either side. A caller asks
 	/// `repeated` first.
 	pub fn prepare_post(&mut self, connection: C, asked: Asked<'_>) -> Result<Post<C>, Refusal> {
-		let from = self.speaker(connection)?.nick.clone();
+		let from = String::from(self.speaker(connection)?);
 		let line = self.reserve_line()?;
 		if let Some(operation) = asked.operation {
 			let posts = self.names_of(&from);
@@ -137,7 +137,12 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	fn names_of(&mut self, poster: &str) -> &mut VecDeque<Named> {
 		let poster = fold(poster);
 		if self.named.len() >= VIEWER_LIMIT && !self.named.contains_key(&poster) {
-			let seated: BTreeSet<_> = self.members.values().map(|member| fold(&member.nick)).collect();
+			let seated: BTreeSet<_> = self
+				.members
+				.values()
+				.filter_map(|member| member.nick.as_deref())
+				.map(fold)
+				.collect();
 			self.named.retain(|poster, _| seated.contains(poster));
 		}
 		self.named.entry(poster).or_default()

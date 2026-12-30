@@ -1,6 +1,6 @@
 // Each accepted read owns one conversation index until the next acceptance.
 // Candidate snapshots remain mutable, so their lookups are never cached.
-import type { ConversationIntent, WorkspaceSnapshot } from "./model.ts";
+import type { ConversationIntent, DirectoryIntent, WorkspaceSnapshot } from "./model.ts";
 
 const accepted = new WeakMap<readonly ConversationIntent[], ReadonlyMap<string, ConversationIntent>>();
 
@@ -26,4 +26,12 @@ export function conversationById(
 	const rows = snapshot.intent.conversations;
 	const byId = accepted.get(rows);
 	return byId == null ? rows.find((row) => row.id === id) : byId.get(id);
+}
+
+/** The row of the directory `id` in this snapshot. */
+export function directoryById(
+	snapshot: WorkspaceSnapshot | null | undefined,
+	id: string | undefined,
+): DirectoryIntent | undefined {
+	return snapshot?.intent.directories.find((row) => row.id === id);
 }

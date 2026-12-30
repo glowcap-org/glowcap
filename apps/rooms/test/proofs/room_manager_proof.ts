@@ -195,7 +195,7 @@ try {
 	await tab.click(".wordmark-link");
 	await tab.waitForSelector("#joinForm", { state: "visible", timeout: 30_000 });
 	await tab.fill("#room", "workshop");
-	await tab.waitForSelector("#joinPrivate:disabled", { timeout: 30_000 })
+	await tab.waitForSelector("#joinPrivate[aria-disabled=true]", { timeout: 30_000 })
 		.catch(() => fail("the join card did not recognize the managed room's live access"));
 	const knownRoomLabel = (await tab.textContent('label[for="room"]'))?.trim();
 	if (knownRoomLabel !== "Moderated room") {

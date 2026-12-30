@@ -29,6 +29,7 @@ export const DIRECT_NOT_ACCEPTED = "direct-not-accepted";
 export const DELIVERY_UNCERTAIN = "delivery-uncertain";
 export const NOT_REGISTERED = "not-registered";
 export const JOIN_UNCERTAIN = "join-uncertain";
+export const ANSWER_UNREADABLE = "answer-unreadable";
 export const REGISTRATION_UNCERTAIN = "registration-uncertain";
 export const DIRECT_UNCERTAIN = "direct-uncertain";
 export const NOT_ROOM_MEMBER = "not-room-member";
@@ -288,6 +289,13 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "Nobody can say whether you joined this room.",
 		action: "Choose Retry joining to join it again.",
+	},
+	"answer-unreadable": {
+		subject: "server",
+		retry: "after-state-change",
+		reach: false,
+		summary: "This server answered in a way this version of Rooms can't read.",
+		action: "Update both to the same version, then try again.",
 	},
 	"registration-uncertain": {
 		subject: "directory-registration",

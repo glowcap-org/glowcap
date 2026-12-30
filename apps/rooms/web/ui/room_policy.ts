@@ -1,7 +1,8 @@
 // Room access controls render Rust policy values. Their cycle is a UI choice.
 import { invariant } from "../../lib/invariant.ts";
 import { applicationModule } from "./application.ts";
-import { isRoomPolicy, type RoomPolicy, type RoomPreset } from "../../lib/room/policy.ts";
+import type { RoomConv } from "./conversation.ts";
+import { isRoomPolicy, type RoomPolicy, type RoomPreset, roomPreset } from "../../lib/room/policy.ts";
 export type { RoomPolicy, RoomPreset } from "../../lib/room/policy.ts";
 export { nextRoomPreset, roomIsListed, roomPreset, standingOffered } from "../../lib/room/policy.ts";
 
@@ -23,4 +24,11 @@ export const privateRoomPolicy = (): RoomPolicy => policyForRoomPreset("private"
 export function occupancyPolicy(policy: RoomPolicy, listed: boolean): RoomPolicy {
 	if (!listed) return privateRoomPolicy();
 	return policy.visibility === "listed" ? policy : openRoomPolicy();
+}
+
+/** Whether a member can go on watching `room` without taking part. Only a room
+ * whose name anybody may enter can be watched, as on the join card. */
+export function canWatchInstead(room: RoomConv): boolean {
+	return room.membership.state === "joined" && !room.membership.seat?.watching && room.policyHeard &&
+		roomPreset(room.policy) !== "private";
 }

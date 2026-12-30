@@ -211,7 +211,7 @@ async fn run_case(options: u8) {
 				};
 				room.moderator = None;
 				enter(room, options, 1);
-				room.inbox = Some(key());
+				room.entering = Some(key());
 				owner.replace_workspace(&intent).await.unwrap();
 				let terms = policy
 					.value_for_kind(
@@ -235,7 +235,7 @@ async fn run_case(options: u8) {
 					panic!("room")
 				};
 				enter(room, options, 2);
-				room.inbox = None;
+				room.entering = None;
 				owner.replace_workspace(&intent).await.unwrap();
 				let replacement = serde_json::to_string(&intent).unwrap();
 				mutate(
@@ -457,7 +457,7 @@ async fn run_case(options: u8) {
 					panic!("room")
 				};
 				enter(room, options, 1);
-				room.inbox = Some(key());
+				room.entering = Some(key());
 				owner.replace_workspace(&intent).await.unwrap();
 				let (root_args, root_canonical) = command(&host, &root, "joined-root", 1).await;
 				mutate(&host, &root, "command", &root_args).await.unwrap();

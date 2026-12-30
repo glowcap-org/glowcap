@@ -39,7 +39,7 @@ for (const operation of ["create", "join"]) {
 			const [outcome] = await Promise.allSettled([
 				operation === "create"
 					? session.actions.createRoom("directory", "garden", OPEN_ROOM_POLICY)
-					: session.actions.publicRoom("directory", "garden", "publication"),
+					: session.actions.publicRoom("directory", "garden", "publication", "requested"),
 			]);
 			assert(outcome.status === "rejected", "exhaustion must refuse");
 			assert(outcome.reason instanceof LocalRefusal, "exhaustion must be actionable");

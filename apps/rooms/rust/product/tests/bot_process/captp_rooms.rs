@@ -221,15 +221,12 @@ fn a_collaborator_joins_one_listed_room_in_one_turn_and_reuses_its_seat() {
 			.any(|row| row["name"] == "absent-listing")
 	);
 
-	let other_entrance = action("join", json!({"room":[super::captp::ROOM]}), &[]);
-	assert_eq!(turn(&world, &[other_entrance]), "exit=1");
+	// The room this turn is in came by a link, and its listing is the same room.
+	let listed_too = action("join", json!({"room":[super::captp::ROOM]}), &[]);
+	assert_eq!(turn(&world, &[listed_too]), "exit=0");
 	let original = output(&world, 0);
-	assert!(
-		original["error"]["message"]
-			.as_str()
-			.is_some_and(|text| text.contains("another entrance")),
-		"{original}"
-	);
+	assert_eq!(original["status"], "joined", "{original}");
+	assert_eq!(original["conversation"], world.fixture.room_id(0), "{original}");
 	world.stopped(bot);
 	// A second, live caller cannot claim the saved seat is ready after the grant
 	// that established its callback has been paused.
@@ -340,13 +337,20 @@ fn an_operator_selected_directory_accepts_an_invite_on_a_collaborators_dm_withou
 			.then_some(())
 	});
 	offer(sender, "second-independent-invitation", &offered, &dm);
-	eventually("the second same-name offer retained for review", || {
+	eventually("the second offer of the held room taken up in its own row", || {
+		let events = session_rig::pending_events(bot_state);
+		let offers = events.iter().filter(|row| row["event"]["notice"]["label"] == room);
+		if offers.count() < 2 {
+			return None;
+		}
 		let status = call(bot_state, "status", json!({}));
 		let workspace = &status["workspace"];
-		workspace["invitations"]
-			.as_array()?
-			.iter()
-			.find(|r| r["label"] == room)?;
+		if workspace["invitations"]
+			.as_array()
+			.is_some_and(|filed| !filed.is_empty())
+		{
+			return None;
+		}
 		let rows = workspace["conversations"].as_array()?;
 		let seated: Vec<_> = rows.iter().filter(|r| r["name"] == room).collect();
 		assert_eq!(seated.len(), 1);

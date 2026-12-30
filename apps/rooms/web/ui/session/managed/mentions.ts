@@ -6,10 +6,7 @@ import * as store from "../../store.ts";
 
 function selection(projection: store.PageProjection, key: string, names: readonly string[]) {
 	const room = store.getConv(projection, key);
-	if (
-		room?.type !== "room" || room.membershipKind !== "participant" ||
-		(names.length && room.membership.state !== "joined")
-	) {
+	if (room?.type !== "room" || (names.length && store.roomPlace(projection.get(), room) !== "posts")) {
 		throw new LocalRefusal("mentions-room");
 	}
 	if (!names.length) return { room, canonical: [] };

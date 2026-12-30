@@ -228,7 +228,7 @@ fn invoke_checked(call: &mut Call<'_>, input: Invocation<'_>, source: Option<&Re
 		let imports: Vec<_> = entries.iter().map(|entry| entry.coordinate).collect();
 		if !continuing::admits(&record.intent, intent, &imports, releases) {
 			return Err(refuse(
-				"a private continuation installs one inbox or retires a lost connection",
+				"a private continuation installs one inbox or retires a lost or ended connection",
 			));
 		}
 	}

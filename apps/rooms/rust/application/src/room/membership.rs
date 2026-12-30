@@ -41,9 +41,12 @@ impl core::fmt::Display for Error {
 	}
 }
 impl core::error::Error for Error {}
+/// Which room answered, as its `managedRoomIdentity`.
+pub type Identity = crate::fields::Text<128, true>;
 /// What `subscribe` answers: the seat every membership verb goes to, which
-/// kind of seat it is, and two facets the room hands over or withholds. A
-/// facet withheld is a null in its slot, and a client that holds nothing
+/// kind of seat it is, two facets the room hands over or withholds, and which
+/// room it is, so a later way into the same room is known for one. A facet
+/// withheld is a null in its slot, and a client that holds nothing
 /// there draws no control for it: the subject authority for a participant in
 /// a room that lets members set one, and the files facet, which `attach`
 /// and `postFiles` go to, for a room that can hold the bytes at all.
@@ -52,9 +55,10 @@ pub struct Seat<C> {
 	pub kind: MembershipKind,
 	pub subject: Option<C>,
 	pub files: Option<C>,
+	pub identity: Identity,
 }
 pub fn read_answer<A: AttachmentArgument>(args: &[A]) -> Result<Seat<A::Capability>, Error> {
-	if args.len() != 4 {
+	if args.len() != 5 {
 		return Err(Error::Answer);
 	}
 	let reference = args[0].capability().ok_or(Error::Answer)?;
@@ -71,6 +75,10 @@ pub fn read_answer<A: AttachmentArgument>(args: &[A]) -> Result<Seat<A::Capabili
 		kind,
 		subject: facet(2)?,
 		files: facet(3)?,
+		identity: args[4]
+			.text()
+			.and_then(|identity| Identity::new(identity.into()))
+			.ok_or(Error::Answer)?,
 	})
 }
 pub struct Membership<C> {

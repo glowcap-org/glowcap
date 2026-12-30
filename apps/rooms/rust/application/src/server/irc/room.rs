@@ -19,7 +19,7 @@ use crate::{
 	failure::FailureCode,
 	fields::{Nullable, Text},
 	room::{
-		inbox::{MAX_NICK, nick_refusal},
+		inbox::{InvalidNick, MAX_NICK, requested_nick},
 		message::LineId,
 		policy::MembershipKind,
 		subject::Subject,
@@ -41,7 +41,9 @@ pub use crate::room::membership::MAX_AWAY;
 
 #[derive(Debug)]
 struct Member<R> {
-	nick: String,
+	/// Who the room shows this member as. A member without one watches the
+	/// channel and is only counted.
+	nick: Option<String>,
 	inbox: R,
 	away: String,
 	kind: MembershipKind,
@@ -158,22 +160,26 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	pub fn relay(&mut self) -> &mut Relay {
 		&mut self.relay
 	}
-	pub fn members(&self) -> impl Iterator<Item = (C, &str)> {
-		self.members.iter().map(|(c, m)| (*c, m.nick.as_str()))
+	/// Every member, and the name each is shown under if they have one.
+	pub fn members(&self) -> impl Iterator<Item = (C, Option<&str>)> {
+		self.members.iter().map(|(c, m)| (*c, m.nick.as_deref()))
 	}
 	pub fn is_member(&self, connection: C) -> bool {
 		self.members.contains_key(&connection)
 	}
 	pub fn member_nick(&self, connection: C) -> Option<&str> {
-		self.members.get(&connection).map(|m| m.nick.as_str())
+		self.members.get(&connection)?.nick.as_deref()
 	}
 	/// The connection carrying the member called `nick`.
 	pub fn member_by_nick(&self, nick: &str) -> Option<C> {
 		let folded = fold(nick);
 		self.members
 			.iter()
-			.find(|(_, member)| fold(&member.nick) == folded)
+			.find(|(_, member)| member.nick.as_deref().is_some_and(|nick| fold(nick) == folded))
 			.map(|(c, _)| *c)
+	}
+	fn watching(&self) -> usize {
+		self.members.values().filter(|member| member.nick.is_none()).count()
 	}
 	fn count(&self) -> usize {
 		self.irc.len() + self.members.len()
@@ -192,7 +198,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	}
 	fn visible_nicks(&self) -> Vec<String> {
 		let mut names = self.irc.sorted_names();
-		names.extend(self.members.values().map(|m| m.nick.clone()));
+		names.extend(self.members.values().filter_map(|m| m.nick.clone()));
 		names.sort();
 		names
 	}
@@ -225,39 +231,33 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			},
 		);
 		for (seated, member) in &self.members {
-			if let Some(view) = seat_view(*seated) {
-				self.tell_all(
-					effects,
-					Notice::Seat {
-						nick: member.nick.clone(),
-						view,
-					},
-				);
+			if let Some((nick, view)) = member.nick.clone().zip(seat_view(*seated)) {
+				self.tell_all(effects, Notice::Seat { nick, view });
 			}
 		}
 	}
-	/// Check admission before an adapter replaces an existing membership.
-	pub fn admit_reader(&self, connection: C, nick: &str) -> Result<(), Refusal> {
-		if let Some(invalid) = nick_refusal(nick) {
-			return Err(invalid.into());
-		}
-		if let Some(reserved) = prefix_refusal(nick) {
-			return Err(Refusal::plain(reserved));
+	/// Check admission before an adapter replaces an existing membership, and
+	/// answer the name it is admitted under. An empty `nick` asks for none.
+	pub fn admit_reader<'a>(&self, connection: C, nick: &'a str) -> Result<Option<&'a str>, Refusal> {
+		let nick = requested_nick(nick)?;
+		if let Some(reserved) = nick.and_then(prefix_refusal) {
+			return Err(Refusal::coded(FailureCode::NickNotAllowed, reserved));
 		}
 		if !self.members.contains_key(&connection) && self.members.len() >= VIEWER_LIMIT {
-			return Err(Refusal::plain(format!(
-				"this IRC bridge already has {VIEWER_LIMIT} Rooms readers"
-			)));
+			return Err(Refusal::coded(
+				FailureCode::RoomFull,
+				format!("this IRC bridge already has {VIEWER_LIMIT} Rooms readers"),
+			));
 		}
-		let folded = fold(nick);
-		if self
-			.members
-			.iter()
-			.any(|(held, member)| *held != connection && fold(&member.nick) == folded)
+		if let Some(nick) = nick
+			&& self.member_by_nick(nick).is_some_and(|held| held != connection)
 		{
-			return Err(Refusal::plain(format!("the name \"{nick}\" is already here")));
+			return Err(Refusal::coded(
+				FailureCode::NickTaken,
+				format!("the name \"{nick}\" is already here"),
+			));
 		}
-		Ok(())
+		Ok(nick)
 	}
 	pub fn membership_kind(&self, connection: C) -> Result<MembershipKind, Refusal> {
 		self.members
@@ -265,12 +265,12 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			.map(|m| m.kind)
 			.ok_or_else(|| Refusal::coded(FailureCode::NotRoomMember, "this IRC bridge membership has ended"))
 	}
-	/// The member who may say something every member hears: a participant.
-	/// An observer seat watches and is refused.
-	fn speaker(&mut self, connection: C) -> Result<&mut Member<R>, Refusal> {
+	/// The name of a member who may say something every member hears. An
+	/// observer and one with no name only watch, so both are refused.
+	pub fn speaker(&self, connection: C) -> Result<&str, Refusal> {
 		let member = self
 			.members
-			.get_mut(&connection)
+			.get(&connection)
 			.ok_or_else(|| Refusal::coded(FailureCode::NotRoomMember, "this IRC bridge membership has ended"))?;
 		if member.kind != MembershipKind::Participant {
 			return Err(Refusal::coded(
@@ -278,7 +278,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 				"this observer membership cannot speak in the IRC bridge",
 			));
 		}
-		Ok(member)
+		member.nick.as_deref().ok_or_else(|| InvalidNick::Empty.into())
 	}
 	fn reserve_line(&mut self) -> Result<LineId, Refusal> {
 		let line =
@@ -292,13 +292,12 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 				"an away reason may be at most {MAX_AWAY} characters"
 			)));
 		}
-		let member = self.speaker(connection)?;
+		let nick = self.speaker(connection)?.into();
 		let mut effects = Effects::said();
-		if member.away == why {
+		let Some(member) = self.members.get_mut(&connection).filter(|member| member.away != why) else {
 			return Ok(effects);
-		}
+		};
 		member.away = why.into();
-		let nick = member.nick.clone();
 		self.tell_all(&mut effects, Notice::Away { nick, why: why.into() });
 		Ok(effects)
 	}
@@ -324,13 +323,14 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		effects.presence.push(connection);
 		effects.relay.extend(self.relay.set_readers(self.members.len()));
 		if announce {
-			self.tell_all(
-				&mut effects,
-				Notice::Leave {
-					said: format!("{} left ({} here)", member.nick, self.count()),
-					nick: member.nick,
+			let notice = match member.nick {
+				Some(nick) => Notice::Leave {
+					said: format!("{nick} left ({} here)", self.count()),
+					nick,
 				},
-			);
+				None => Notice::Watching(self.watching()),
+			};
+			self.tell_all(&mut effects, notice);
 		}
 		effects.count_changed = true;
 		effects
@@ -344,11 +344,11 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// One member's projection changed: every member hears the row anew.
 	pub fn seat_changed(&self, connection: C, view: View) -> Effects<C, R> {
 		let mut effects = Effects::default();
-		if let Some(member) = self.members.get(&connection) {
+		if let Some(nick) = self.member_nick(connection) {
 			self.tell_all(
 				&mut effects,
 				Notice::Seat {
-					nick: member.nick.clone(),
+					nick: nick.into(),
 					view,
 				},
 			);

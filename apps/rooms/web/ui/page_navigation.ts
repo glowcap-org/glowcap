@@ -20,7 +20,7 @@ export function showRoom(
 	dir: DirId,
 	name: string,
 ): boolean {
-	const existing = store.existingRoom(page.projection, dir, name);
+	const existing = store.existingRoom(page.projection.get(), dir, name);
 	if (existing == null && store.requestedDirNick(page.projection, dir) === "") return false;
 	session.pickRoom(dir, name, existing?.key);
 	return true;

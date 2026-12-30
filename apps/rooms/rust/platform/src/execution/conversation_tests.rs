@@ -171,6 +171,7 @@ async fn scenario() {
 				"participant".into(),
 				Argument::Void,
 				member.clone().into(),
+				"room".into(),
 			]))
 		})
 		.unwrap();

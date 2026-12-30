@@ -56,6 +56,7 @@ pub(in crate::session::managed) fn registration<P: Tasks + Deadline + Clone + 's
 			("operations-reader", Retry::ReadOnly),
 			("trace-snapshot", Retry::ReadOnly),
 			("room-identity-reader", Retry::ReadOnly),
+			(super::reads::ARRIVES_BESIDE, Retry::ReadOnly),
 			("workspace-history-reader", Retry::ReadOnly),
 			("history-reader", Retry::ReadOnly),
 			("bridge-form-reader", Retry::ReadOnly),
@@ -184,7 +185,7 @@ pub(in crate::session::managed) fn inspection() -> Registration {
 				let workspace::Conversation::Room(room) = row else {
 					return false;
 				};
-				room.seat.is_some() || room.control.is_some() || room.reconnect == workspace::Reconnect::Requested
+				room.requests_membership() || room.control.is_some()
 			});
 			Ok(if held { "held" } else { "clear" }.into())
 		}

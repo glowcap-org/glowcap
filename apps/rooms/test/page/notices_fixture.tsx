@@ -186,6 +186,7 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	dirAddress: () => "directory",
 	createRoomLink: () => answered(ask()),
 	setManagedRoomPolicy: () => answered(ask()),
+	watchRoom: () => answered(ask()),
 	askRoomMemberOut: () => answered(ask()),
 	shareArchiveHistory: () => answered(ask()),
 	readOpsBundle: () => Promise.resolve(""),
@@ -228,6 +229,10 @@ function Surface({ shown }: { shown: boolean }) {
 
 const directory = dirId("directory");
 store.openDir(projection, directory, "directory");
+store.patchDir(projection, directory, {
+	session: "connected",
+	dmablePeers: new Map([["cy", { name: "cy", registrationId: "registration" }]]),
+});
 const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
 const direct = store.restoreDm(projection, directory, "cy", "registration", "cy", false)!;
 const other = store.restoreDm(projection, directory, "bo", "other", "bo", false)!;

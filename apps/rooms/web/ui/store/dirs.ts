@@ -4,7 +4,7 @@
 // and a connection's health all belong to one directory, and each verb here
 // names the directory it acts on.
 
-import type { DirId, DirView } from "../directory.ts";
+import { type DirId, type DirView, liveRoomKey } from "../directory.ts";
 import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publications.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";
@@ -86,10 +86,6 @@ export function forgetDir(projection: PageProjection, dir: DirId): void {
 export function isSelf(projection: PageProjection, dir: DirId, name: string): boolean {
 	const nick = projection.get().dirs.get(dir)?.nick ?? "";
 	return nick !== "" && sameName(name, nick);
-}
-
-function liveRoomKey(name: string): string {
-	return name.toLowerCase();
 }
 
 /** Where one exact bridged publication's channel lives, or null for every

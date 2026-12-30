@@ -43,6 +43,7 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
+import { joinOpenRoom } from "../../lib/text/join.ts";
 import { memberProfileText } from "../../lib/text/conversation.ts";
 import { holdingsOpenRoomControls } from "../../lib/text/session_settings.ts";
 
@@ -463,7 +464,7 @@ try {
 		value: (document.querySelector("#nick") as HTMLInputElement | null)?.value,
 		placeholder: (document.querySelector("#nick") as HTMLInputElement | null)?.placeholder,
 	}));
-	if (gatedAs.value !== "" || gatedAs.placeholder !== "guest") {
+	if (gatedAs.value !== "" || gatedAs.placeholder !== "") {
 		fail(`a stale remembered nickname displaced the directory's current offer: ${JSON.stringify(gatedAs)}`);
 	}
 	// And it says so once, in the line where a card explains itself, rather
@@ -537,7 +538,7 @@ try {
 	await establishLocalSession(tab);
 	await tab.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
 	await tab.fill("#room", NICK_CHOICE);
-	await tab.waitForSelector("#joinPrivate:disabled", { timeout: 30_000 })
+	await tab.waitForSelector("#joinPrivate[aria-disabled=true]", { timeout: 30_000 })
 		.catch(() => fail("the joining tab did not receive the holder's live room listing"));
 	await tab.fill("#nick", "bob");
 	await tab.locator('#joinNickSuggestion:has-text("bob-2")').waitFor({ timeout: 30_000 })
@@ -574,58 +575,55 @@ try {
 	await tab.locator('#members li:has-text("bob-2")').waitFor({ timeout: 30_000 })
 		.catch(() => fail("the room did not grant the nickname the reader explicitly chose"));
 
-	// Once this tab holds the exact room, its live roster is sufficient to warn
-	// before another submit. It still does not claim that a directory listing or
-	// an unrelated room knows this answer.
+	// Once this tab is in the room, its name is settled there and the card only
+	// opens it.
 	await tab.goto(`http://127.0.0.1:${httpPort}/join`);
 	await establishLocalSession(tab);
 	await tab.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
 	await tab.fill("#room", NICK_CHOICE);
-	await tab.waitForSelector("#joinPrivate:disabled", { timeout: 30_000 })
+	await tab.waitForSelector("#joinPrivate[aria-disabled=true]", { timeout: 30_000 })
 		.catch(() => fail("the reloaded tab did not recognize its held room as live"));
-	await tab.fill("#nick", "bob");
-	await tab.locator('#joinNickSuggestion:has-text("bob-3")').waitFor({ timeout: 30_000 })
-		.catch(() => fail("the held room's live roster did not skip bob-2 and offer bob-3"));
+	await tab.locator("#joinBtn").getByText(joinOpenRoom, { exact: true }).waitFor({ timeout: 30_000 })
+		.catch(() => fail("the card did not offer to open the room this tab is in"));
+	if (await tab.locator("#nick").isEditable()) fail("a room already joined asked for a name again");
 	await holder.close();
 	await holderContext.close();
 
-	// ── An empty nickname is the displayed grant ─────────────────────────
-	// This directory most recently granted the explicitly chosen `bob-2` above.
-	// Success spends that exact override: the next form must already be empty,
-	// while its placeholder names the live grant. Submitting the optional answer
-	// must request that offer rather than silently falling back to another identity.
+	// ── A room can be watched without a name ─────────────────────────────
+	// The name the directory granted stands in the field, so joining keeps it.
+	// Clearing it leaves only watching, which adds nobody to the roster.
 	await tab.goto(`http://127.0.0.1:${httpPort}/join`);
 	await establishLocalSession(tab);
 	await tab.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
-	if (await tab.inputValue("#nick") !== "") {
-		fail("a successful join left its exact nickname override prefilled for the next room");
+	await tab.waitForFunction(
+		() => (document.querySelector("#nick") as HTMLInputElement | null)?.value === "bob-2",
+		undefined,
+		{ timeout: 30_000 },
+	).catch(async () =>
+		fail(`the card offered ${JSON.stringify(await tab.inputValue("#nick"))}, not the granted name`)
+	);
+	const watcherContext = await browser.newContext();
+	const watcher = await watcherContext.newPage();
+	watch(watcher, "watcher");
+	await watcher.goto(`http://127.0.0.1:${httpPort}/room/${NICK_CHOICE}`);
+	await establishLocalSession(watcher);
+	await watcher.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
+	await watcher.locator(".join-acts[data-ways=watch] #watchBtn:enabled").click();
+	const watchedRoster = watcher.locator('#members li:has-text("bob-2")');
+	await watchedRoster.waitFor({ timeout: 60_000 })
+		.catch(() => fail("a room watched without a name did not show who is in it"));
+	if (await watcher.locator("#members li").count() !== 1) {
+		fail(`watching put somebody on the roster: ${await watcher.locator("#members").textContent()}`);
 	}
-	// The placeholder promises the grant of the directory the empty field aims
-	// at, and promises the guest offer while that directory is unreached. The
-	// boot screen comes down before the reloaded page reconnects, so the promise
-	// is read once the foot says the directory is connected.
-	await tab.waitForSelector("#dot.connected", { timeout: 30_000 })
-		.catch(() => fail("the reloaded page never reconnected to its directory"));
-	const promisedNick = await tab.getAttribute("#nick", "placeholder");
-	if (promisedNick !== "bob-2") {
-		fail(`the empty nickname field promised ${JSON.stringify(promisedNick)}, not the granted name`);
-	}
-	await tab.fill("#room", "nick-promise");
-	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
-		.catch(() => fail("joining with the nickname field empty never opened the room"));
-	await tab.locator("#members li", { hasText: promisedNick ?? "" }).waitFor({ timeout: 30_000 })
-		.catch(async () =>
-			fail(
-				`the room did not grant the nickname promised by the empty field: ${
-					JSON.stringify({
-						promisedNick,
-						roster: await tab.locator("#members").textContent().catch(() => null),
-						title: await tab.title(),
-					})
-				}`,
-			)
-		);
+	await watcher.locator("#roomReconnect:enabled").click();
+	await watcher.fill("#nameAskNick", "cy");
+	await watcher.click("#nameAskTake");
+	await watcher.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+		.catch(() => fail("a watcher who chose a name did not join the room"));
+	await watcher.locator('#members li:has-text("cy")').waitFor({ timeout: 30_000 })
+		.catch(() => fail("a watcher who joined is not on the roster"));
+	await watcher.close();
+	await watcherContext.close();
 
 	// ── An address nothing answers ───────────────────────────────────────
 	await tab.goto(`http://127.0.0.1:${httpPort}/nowhere/at/all`);
@@ -639,8 +637,7 @@ try {
 			"named, opening writes it, back and forward walk it with the view, following one " +
 			"never moves the rail, a private room's key stays out of it, a gate reflects what " +
 			"it gates rather than what was used last, nickname collisions remain explicit choices, " +
-			"an empty nickname uses its displayed " +
-			"directory grant, and an address nothing answers folds back to the front",
+			"a room can be watched without a name and joined with one, and an address nothing answers folds back to the front",
 	);
 } finally {
 	clearTimeout(deadline);

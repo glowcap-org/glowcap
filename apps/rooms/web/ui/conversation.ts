@@ -193,6 +193,17 @@ export function membersHere(members: ReadonlyMap<string, Standing>): number {
 	return here;
 }
 
+/** The members who watch `room`, whom it counts and never lists.
+ * The count belongs to the membership that heard it, as a roster does. */
+export function watchingHere(room: RoomConv): number {
+	return room.membership.state === "joined" ? room.watching ?? 0 : 0;
+}
+
+/** Everyone in `room`: the `members` its roster names, and those it only counts. */
+export function peopleHere(room: RoomConv, members: ReadonlyMap<string, Standing>): number {
+	return membersHere(members) + watchingHere(room);
+}
+
 /** The roster a reader was last shown, and the room it was for. */
 export type RosterShown = { key: string | null; names: ReadonlySet<string> };
 
@@ -256,13 +267,22 @@ export function awayOf(
 
 /** The workspace coordinate of one joined seat. A new seat is a new object, so
  * what was read under the last one is not taken for this one's. */
-export type RoomSeat = { readonly key: string };
+export type RoomSeat = {
+	readonly key: string;
+	/** Whether it was taken to watch, off the room's roster. */
+	readonly watching: boolean;
+};
 
 /** Whether this tab is in a room. `setRoomMembership` moves it. */
 export type RoomMembership =
 	/** Rooms is going into it by itself, now or once its directory answers. */
 	| { readonly state: "joining" }
-	| { readonly state: "joined"; readonly seat?: RoomSeat }
+	| {
+		readonly state: "joined";
+		readonly seat?: RoomSeat;
+		/** Why the join this watcher asked for was refused. They still watch. */
+		readonly refused?: { readonly issue: string; readonly code: string };
+	}
 	| {
 		readonly state: "unavailable";
 		/** Why, in words for the reader, or "" when nothing said. */
@@ -286,6 +306,8 @@ export type Conv =
 		threadPublicationsRevision?: number;
 		publicationId?: string;
 		lineBytes?: number;
+		/** See `watchingHere`. */
+		watching?: number;
 		/** What the room says it is about. Absent when it has none. */
 		subject?: Subject;
 		/** What the bridge behind this room calls its own, when one said so: the
@@ -355,9 +377,18 @@ export function roomSeat({ membership }: RoomConv): RoomSeat | undefined {
 export function roomIssue({ membership }: RoomConv): string {
 	return membership.state === "unavailable" ? membership.issue : "";
 }
+/** Why the last join of `room` was refused to someone who still watches it. */
+export function watcherRefused({ membership }: RoomConv): string {
+	return membership.state === "joined" ? membership.refused?.issue ?? "" : "";
+}
 /** The code that ended the join of `room` until its reader acts. */
 export function joinStop({ membership }: RoomConv): string | undefined {
 	return membership.state === "unavailable" ? membership.stopped : undefined;
+}
+/** The code the last join of `room` was refused with, whether that left its
+ * reader outside or still watching. */
+export function joinRefusal(room: RoomConv): string | undefined {
+	return room.membership.state === "joined" ? room.membership.refused?.code : joinStop(room);
 }
 export type DirectoryConv = Extract<Conv, { type: "directory" }>;
 /** A room or a direct line: the conversations a workspace can name. */

@@ -4,7 +4,7 @@ import type { ConversationOpening } from "./openings.ts";
 import { mayHaveCommitted, ResultExpired } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { ConversationIntent } from "./model.ts";
-import type { DirId } from "../../directory.ts";
+import { type DirId, dirId, type DirView } from "../../directory.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
 import {
 	dropRefusedJoin,
@@ -14,10 +14,12 @@ import {
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { asksPrivate } from "../../joining.ts";
+import { roomPublication } from "../../store.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { ROOM_EXISTS, roomsErrorIn } from "../../../../lib/error_codes.ts";
+import { directoryById } from "./conversation_lookup.ts";
 
 /** Make the room `name` and open it. A failure says how far it got: one whose
  * making may have gone through, and one that was made and did not open, are
@@ -71,9 +73,9 @@ export function fileRefused(
 
 /** The conversation this session holds its own entrance to under `name`, or
  * null. A created or imported entrance names exact held authority, so opening
- * it asks its directory nothing, and public discovery cannot replace it.
- * Public memberships match their exact publication instead, rather than
- * following a reused display name. */
+ * it asks its directory nothing. Anybody may list a public room under the same
+ * name, and it never stands in for the one held. Public memberships match their
+ * exact publication instead, rather than following a reused display name. */
 export function savedRoom(session: ManagedRoomsSession, id: DirId, name: string): string | null {
 	const saved = (session.current?.intent.conversations ?? []).filter((row) =>
 		row.kind === "room" && row.directory === id && row.name === name &&
@@ -81,6 +83,16 @@ export function savedRoom(session: ManagedRoomsSession, id: DirId, name: string)
 	);
 	if (saved.length > 1) throw new LocalRefusal("several-saved");
 	return saved[0]?.id ?? null;
+}
+
+/** Whether the held `row` may be a room that another listing names: it came in
+ * by a link or an invitation, which name no listing, or by a listing of
+ * somebody else's room. Only then is a join by name worth asking about. */
+function mayBeListed(dirs: ReadonlyMap<DirId, DirView>, row: ConversationIntent): boolean {
+	if (row.kind !== "room") return false;
+	if (row.publication == null) return true;
+	const listed = roomPublication(dirs.get(dirId(row.directory)), row.publication);
+	return listed == null || listed.kind === "foreign";
 }
 
 /** The one room its directory lists under `name`, or undefined. The listing is
@@ -109,33 +121,53 @@ export async function listedRoom(
  * once a room is selected: one given up on the way throws what aborted it, so a
  * caller never takes it for a join that landed.
  *
- * A directory can list a room another one holds. `peered` says whether a held
- * conversation may have come in that way, and `already` hears of the conversation that
- * is in the listed room under another name, which opens in place of a second. */
+ * A directory can list a room another one holds. `standing` opens the
+ * conversation that is the listed room, whatever name it is held under, in place
+ * of a second. */
 export async function enterNamedRoom(
+	projection: PageProjection,
 	session: ManagedRoomsSession,
 	id: DirId,
 	name: string,
 	policy: RoomPolicy,
 	opening: ConversationOpening,
-	{ peered, already }: { peered: (row: ConversationIntent) => boolean; already: (id: string) => void },
+	{ watch, named, standing }: {
+		/** Enter a listed room to watch it, which takes no name. */
+		watch: boolean;
+		/** Asks for the name that joining or making a room takes. Null makes no
+		 * room. */
+		named: (() => Promise<void>) | null;
+		/** Open a room this session already holds. `elsewhere` when the listing
+		 * asked for is not the one it came in by. */
+		standing: (id: string, elsewhere: boolean) => Promise<void>;
+	},
 ): Promise<void> {
 	const signal = opening.signal;
-	const selected = (id: string) => opening.select(id);
-	// New public selections read through held directory authority. A delayed
-	// discovery projection cannot establish absence or select a publication.
-	const original = session.current?.intent.directories.find((row) => row.id === id);
+	const directory = () => directoryById(session.current, id);
+	const refused = () => watch && session.actions.registrationFailure(id) != null;
 	// Naming a room is the first act on a directory this tab holds, so the
 	// field is offered while the directory is still connecting or, after a
 	// reload, reconnecting. A read through a session that is still opening
-	// answers broken, so wait for the registration `reach` waits for.
-	if (original != null && original.nick !== "") await session.directoryRegistered(original, signal);
+	// answers broken, so wait for the registration `reach` waits for. A name the
+	// directory refused keeps nobody from watching.
+	const registered = async () => {
+		const row = directory();
+		if (row == null || row.nick === "" || refused()) return;
+		await session.directoryRegistered(row, signal).catch((error) => {
+			if (!refused()) throw error;
+		});
+	};
+	if (!watch) await named?.();
+	await registered();
 	signal.throwIfAborted();
+	// New public selections read through held directory authority. A delayed
+	// discovery projection cannot establish absence or select a publication.
+	const original = directory();
 	const read = async () => {
 		const listed = await listedRoom(session, id, name, signal);
 		const snapshot = await session.readBeforeSending();
 		signal.throwIfAborted();
-		const current = snapshot.intent.directories.find((row) => row.id === id);
+		const current = directoryById(snapshot, id);
 		if (original == null || current?.access !== original.access || current.source !== original.source) {
 			throw new LocalRefusal("directory-changed");
 		}
@@ -143,6 +175,11 @@ export async function enterNamedRoom(
 	};
 	let found = await read();
 	if (found.listed == null) {
+		if (named == null) throw new LocalRefusal("room-not-made");
+		if (watch) {
+			await named();
+			await registered();
+		}
 		try {
 			return await openNewRoom(session, id, name, policy, opening);
 		} catch (error) {
@@ -159,14 +196,14 @@ export async function enterNamedRoom(
 	const held = snapshot.intent.conversations.find((row) =>
 		row.kind === "room" && row.directory === id && row.publication === listed.id
 	);
-	if (held != null) return await selected(held.id);
+	if (held != null) return await standing(held.id, false);
 	if (listed.offers == null) throw new LocalRefusal("needs-invitation");
-	if (listed.kind === "foreign" || snapshot.intent.conversations.some(peered)) {
-		const standing = await session.request((workspace) => workspace.standingInListed(id, listed.id));
-		if (standing != null) {
-			await selected(standing);
-			return already(standing);
-		}
+	const { dirs } = projection.get();
+	if (listed.kind === "foreign" || snapshot.intent.conversations.some((row) => mayBeListed(dirs, row))) {
+		const same = await session.request((workspace) => workspace.standingInListed(id, listed.id));
+		if (same != null) return await standing(same, true);
 	}
-	await selected(await session.actions.publicRoom(id, listed.name, listed.id, opening));
+	await opening.select(
+		await session.actions.publicRoom(id, listed.name, listed.id, watch ? "watching" : "requested", opening),
+	);
 }

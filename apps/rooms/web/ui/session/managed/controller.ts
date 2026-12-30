@@ -1,10 +1,9 @@
 // Presentation gestures act through one managed viewer and its exact receipts.
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
-import type { RoomsBrowserController } from "../../controller/browser.ts";
 import { heldNickname, nicknameChoice } from "../../join_nick.ts";
-import type { JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
+import type { JoinName, JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
@@ -57,13 +56,14 @@ import { gaveUp } from "./openings.ts";
 import { managedRoomActions } from "./rooms.ts";
 import { managedWorkspaceActions } from "./workspace.ts";
 import { managedOperations } from "./operations.ts";
-import { managedCommandPowers } from "./commands.ts";
+import { type CommandBrowser, managedCommandPowers } from "./commands.ts";
 import { coordinate } from "./model.ts";
 import type { ManagedHistory } from "./history.ts";
 import { managedArchiveReading } from "./archive_shares.ts";
 import { notRegisteredForDirect } from "../../../../lib/text/commands.ts";
 import { nameAskAccept, nameAskMessage, nameToAccept, nameToMessage } from "../../../../lib/text/join.ts";
 import { openingNamed } from "./naming.ts";
+import { directoryAnswered, registeredAfter } from "./directory_waits.ts";
 import { directDirectoryUnavailable, directNoRegistration } from "../../../../lib/text/conversation.ts";
 import {
 	serverAskAfterDirect,
@@ -82,7 +82,7 @@ import { TYPING_SOURCE } from "./typing.ts";
 type Resume = (() => string) | null;
 
 /** The nickname a join typed, or none when the page offered it. */
-const exactNick = (nick: JoinNicknameIntent): string | undefined =>
+const exactNick = (nick: JoinName): string | undefined =>
 	nick.kind === "exact" && nick.name !== "" ? nick.name : undefined;
 
 /** What a refused reach needed a Rooms server for: a blank address carries
@@ -90,22 +90,9 @@ const exactNick = (nick: JoinNicknameIntent): string | undefined =>
  * this browser cannot open on its own. */
 const serverNeedOf = (view: FailureView): string => view.detail === serverNeedHome ? serverNeedHome : serverNeedAddress;
 
-/** Wait for the registration of directory `id` once its row is committed. The
- * row is the one the commit left in the session, so no read waits for a link. */
-async function registeredAfter(
-	after: Pick<ManagedRoomsSession, "current" | "directoryRegistered">,
-	id: DirId,
-	signal: AbortSignal | undefined,
-): Promise<void> {
-	const selected = after.current?.intent.directories.find((row) => row.id === id);
-	if (signal?.aborted) return;
-	if (selected == null) throw new LocalRefusal("directory-gone");
-	await after.directoryRegistered(selected, signal);
-}
-
 export function createManagedController(
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
+	browser: CommandBrowser,
 	session: ManagedRoomsSession,
 	files: AttachedSessionFiles<PresentedFile>,
 	history: ManagedHistory,
@@ -315,7 +302,6 @@ export function createManagedController(
 				session,
 				roomActions,
 				pick,
-				select,
 				openDm,
 				enterByLink,
 				keepsPage,
@@ -335,9 +321,12 @@ export function createManagedController(
 			: roomAddress(name, { directory: dirAddressOf(id) });
 	async function reach(
 		address: string,
-		asked: JoinNicknameIntent,
+		asked: JoinName,
 		home: boolean,
 		signal?: AbortSignal,
+		/** Whether reaching it is the whole act. A room's own entering asks
+		 * the directory for the room, and says what that comes to. */
+		alone = false,
 	): Promise<DirId> {
 		const { id, route } = destinationOf(address);
 		if (id == null) {
@@ -348,7 +337,7 @@ export function createManagedController(
 			throw new LocalRefusal("not-directory");
 		}
 		const nick = nicknameChoice(projection.get().dirs.get(id), asked);
-		const row = session.current?.intent.directories.find((row) => row.id === id);
+		const row = directoryById(session.current, id);
 		if (row == null) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
 		else {
 			// A typed address re-routes a held directory when it is not the route
@@ -360,22 +349,23 @@ export function createManagedController(
 				!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
 			if (signal?.aborted) return id;
 			if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
-			else await goBy(id, nick);
+			else if (asked.kind !== "none") await goBy(id, nick);
 		}
 		if (signal?.aborted) return id;
 		store.openDir(projection, id, route);
-		const nameless = nick.kind === "exact" && nick.name === "";
+		const nameless = asked.kind === "none" || (nick.kind === "exact" && nick.name === "");
 		if (!nameless && !signal?.aborted) await registeredAfter(session, id, signal);
+		else if (alone && !signal?.aborted) await directoryAnswered(projection, session, id, signal);
 		// A directory already held takes home once it answers. One acquired just
 		// now took it then.
-		const held = session.current?.intent.directories.find((row) => row.id === id);
+		const held = directoryById(session.current, id);
 		if (home && held?.home === false && !signal?.aborted) await run("chooseHomeDirectory", id);
 		return id;
 	}
 	/** Go by `asked` in directory `id`, which this session holds. */
 	async function goBy(id: DirId, asked: JoinNicknameIntent): Promise<void> {
 		const [name, allocation] = asked.kind === "exact" ? [asked.name, "exact"] : [asked.base, "automatic"];
-		const row = session.current?.intent.directories.find((held) => held.id === id);
+		const row = directoryById(session.current, id);
 		if (row?.nick !== name || row.nickAllocation !== allocation) {
 			await run("chooseDirectoryNickname", id, name, allocation);
 		}
@@ -485,7 +475,7 @@ export function createManagedController(
 						store.remember(projection, {
 							room: plan.room,
 							address: plan.address,
-							nick: nick.kind === "exact" ? nick.name : nick.base,
+							...(nick.kind !== "none" && { nick: nick.kind === "exact" ? nick.name : nick.base }),
 						});
 					}
 					return { ok: true };
@@ -525,7 +515,8 @@ export function createManagedController(
 			// A nickname the reader changed since is the one they go by there.
 			const now = nickHeld(projection, at);
 			const held = projection.get().dirs.get(at);
-			const nick = held == null || now === "" || now === join.heldNick ? asked.nick : heldNickname(held);
+			const same = asked.nick.kind === "none" || held == null || now === "" || now === join.heldNick;
+			const nick = same ? asked.nick : heldNickname(held);
 			const moved = destination.address === "" && destinationOf("").id !== at;
 			const outcome = await controller.join(
 				moved ? { ...destination, address: dirAddressOf(at) } : destination,
@@ -542,7 +533,7 @@ export function createManagedController(
 			const resume = () => joinAddress({ address: address || undefined, nick: exactNick(nick) });
 			try {
 				const id = await session.openings.run(
-					(opening) => reach(address, nick, home, opening.signal),
+					(opening) => reach(address, nick, home, opening.signal, true),
 					null,
 					signal,
 				);
@@ -577,7 +568,7 @@ export function createManagedController(
 			return session.openings.run(
 				async (opening) => {
 					await openingNamed(projection, session, dir, messageAs(peer), opening);
-					const directory = session.current?.intent.directories.find((held) => held.id === dir);
+					const directory = directoryById(session.current, dir);
 					if (directory == null) return directDirectoryUnavailable;
 					await session.directoryRegistered(directory, opening.signal);
 					opening.signal.throwIfAborted();

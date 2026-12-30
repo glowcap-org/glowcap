@@ -88,7 +88,7 @@ export function ShareControl({ control }: { control: DescribedControl }) {
 	);
 	return (
 		<>
-			<TextLine guidance={pending == null}>{pending == null ? text.shareControlSaid : narrowerPending}</TextLine>
+			<TextLine guidance>{pending == null ? text.shareControlSaid : narrowerPending}</TextLine>
 			<div className="question">
 				<p className="group-label">{text.powersShare}</p>
 				<div className="permission-picks">

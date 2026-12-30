@@ -155,6 +155,15 @@ pub const Scope = struct {
         return front;
     }
 
+    /// The target behind a read facade `owner` made, or null for any other
+    /// capability. It stays borrowed from the facade.
+    pub fn targetOf(owner: *h.Attachment, facade: driver.Capability) ?driver.Capability {
+        const actor = owner.host.localActorFor(facade) orelse return null;
+        const endpoint = owner.host.vat.stateAs(driver.Hosting(Endpoint), actor.local) orelse return null;
+        const scope = endpoint.inner.scope;
+        return if (scope.owner == owner) scope.cache[endpoint.inner.index].target else null;
+    }
+
     fn retain(self: *Scope) void {
         std.debug.assert(self.references != std.math.maxInt(usize));
         self.references += 1;

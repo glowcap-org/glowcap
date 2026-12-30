@@ -62,6 +62,32 @@ impl RoomsManagedWorkspace {
 		})();
 		acquire(self, input)
 	}
+	/// Take a held room invitation up. Resolves to the prepared acquisition and
+	/// the id of the conversation it opens, which is the room's own when the
+	/// session already holds it.
+	#[wasm_bindgen(js_name = prepareInvitedRoom)]
+	pub fn prepare_invited_room(&self, invitation: js_sys::JsString) -> js_sys::Promise {
+		let invitation = match scalar(invitation, 512) {
+			Ok(invitation) => invitation,
+			Err(error) => return rejected(error),
+		};
+		let workspace = self.workspace.clone();
+		let driver = self.driver.clone();
+		self.driver.submit(custody::MAX_AUTHORITY_BYTES, move |_| async move {
+			let (acquisition, room) = workspace
+				.prepare_invited_room(&invitation)
+				.await
+				.map_err(RuntimeError::from)?;
+			let room = room
+				.text()
+				.as_str()
+				.map(JsValue::from)
+				.ok_or_else(|| RuntimeError::invalid("The invited room has an unreadable id"))?;
+			let bytes = acquisition.retained_bytes();
+			let acquisition = driver.hold(acquisition, bytes)?;
+			Ok(js_sys::Array::of2(&RoomsManagedAcquisition { driver, acquisition }.into(), &room).into())
+		})
+	}
 	/// Pasted recipes are transient input. Acquisition saves actual fetched
 	/// capabilities and intent together, after checking the original held source.
 	#[wasm_bindgen(js_name = prepareAcquisition)]

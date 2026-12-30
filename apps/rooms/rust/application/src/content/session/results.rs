@@ -124,4 +124,5 @@ pub struct Membership {
 	pub seat: FieldKey<RoomSeat>,
 	pub subject: Option<FieldKey<RoomSubject>>,
 	pub files: Option<FieldKey<RoomFiles>>,
+	pub identity: crate::room::membership::Identity,
 }

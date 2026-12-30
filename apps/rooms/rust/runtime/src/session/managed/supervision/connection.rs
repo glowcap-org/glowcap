@@ -1,4 +1,5 @@
-//! A lost exporter retires only its exact connection-lived custody selections.
+//! A worker's leased fields leave its row when the exporter is lost or the room
+//! puts the member out. Only the exact fields it leased go.
 use super::*;
 
 impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
@@ -42,7 +43,16 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			.iter()
 			.any(|row| matches!(row, workspace::Conversation::Direct(row) if row.id == *id && !row.closed)))
 	}
-	pub(super) async fn expire_connection_lease(&mut self) -> Result<()> {
+	/// Give up what this worker leased in the row, when it has to. A refused
+	/// write leaves the reason for the next cleanup.
+	pub(super) async fn expire(&mut self) -> Result<()> {
+		if let Some(expiry) = self.expiry {
+			self.expire_lease(expiry).await?;
+			self.expiry = None;
+		}
+		Ok(())
+	}
+	async fn expire_lease(&mut self, expiry: Expiry) -> Result<()> {
 		let Some(lease) = self.lease else { return Ok(()) };
 		self.recovery.recover();
 		loop {
@@ -72,13 +82,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					}
 				}
 				Lease::Room(seat) => {
+					let workspace::InboxSelection::Room { inbox, .. } = &self.selected else {
+						return Ok(());
+					};
 					for row in snapshot.intent.conversations.as_mut_slice() {
-						if let workspace::Conversation::Room(row) = row
-							&& row.seat == Some(seat)
-						{
-							row.retire_connection();
-							changed = true;
+						let workspace::Conversation::Room(row) = row else {
+							continue;
+						};
+						let held = row.seat == Some(seat);
+						match expiry {
+							Expiry::ConnectionLost if held => row.retire_connection(),
+							// The room can end a seat before the row has saved it.
+							Expiry::PutOut if held || row.entering == Some(*inbox) => row.put_out(),
+							_ => continue,
 						}
+						changed = true;
 					}
 				}
 			}

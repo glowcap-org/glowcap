@@ -50,6 +50,10 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- In Rooms, you can now watch an open or moderated room without a display name. Leave the name blank on the join card and press **Watch room**, or press a listed room in the sidebar. You see its messages and who is in it. Members see how many people are watching, not who. Update the Rooms server, the session service and the page together.
+- In a Rooms room you are watching, **Join** in the message box lets you take part. To go back to watching, press **Watch instead** on the room's card or type `/watch`. Releasing your name leaves you watching the rooms you were in. A refused join does too, and you still watch after you reconnect or the session restarts.
+- The Rooms join card asks for a name only to join a private room, take part in one, or make a new one, and it no longer calls you `guest` when the name is blank. For a room you are already in, it offers **Open room**.
+- A closed direct message in Rooms offers **Reconnect** in the message box only, which also says when its directory or the other person is away.
 - A Rooms session no longer rewrites its whole saved record on every change. Sending a direct message writes about a third as much to disk.
 - **Breaking:** sharing a Rooms session from a browser now creates an access you can pause or revoke, with the permissions you choose. In **Settings**, under **Session**, press **Share…**. The link keeps working after you reload the page. Links made with **Share this session** gave full access and could not be revoked, so they stop working when the updated page opens the workspace. Attach those devices again with a new link. Accesses you created under **Session access** keep their links.
 - **Breaking:** ticking rows on the Rooms Operator page replaces **Forget matching rooms**, and `operatorPreviewForgetRooms` and `operatorForgetMatchingRooms` are gone. `operatorRetireChosen` takes the chosen rows. `operatorSnapshot` and `operatorRetireMatching` take a filter such as `references:membership` where they took a reference kind. Update the Rooms server, the session service and the page together.
@@ -182,6 +186,7 @@ Releases before 0.1.10 are in the
 - WebRTC peer creation tells callers when all build slots are busy (`PeerBuildLimit` in Zig, `GLOWCAP_ERR_WOULD_BLOCK` in C). Retry later. Freeing a slot does not signal readiness. A build that times out returns `SignalTimeout` or `GLOWCAP_ERR_TIMEOUT`.
 - TypeScript: `openWebSocketChannel` is exported from `@glowcap/runtime` alone. `@glowcap/runtime/transport` no longer exports it, so import it from the package root.
 - TypeScript: `listen` in `@glowcap/relay` leaves the relay URL to the library, which already refused a malformed one. The refusal's text is now the library's.
+- **Breaking (C):** `glowcap_loam_call_live_dependent_exporter` is now `glowcap_loam_call_facet_exporter`. It also answers for a read facade the call's own attachment made, with the session its target arrives on, so a resource can tell which server a disclosed reference leads to. Rename your calls. In Rust, `Call::live_dependent_exporter` is `Call::facet_exporter`.
 
 ### Removed
 
@@ -201,8 +206,12 @@ Releases before 0.1.10 are in the
 - A Rooms join that cannot go on says why and stops waiting.
 - In Rooms, a room you are out of offers **Join** when nothing failed, and **Retry** only after a join that did. A room Rooms is going back into by itself says it is joining. The sidebar, the message box and the room's card always say the same thing.
 - A direct message whose start Rooms could not confirm says so, and no longer looks open while its message box is closed.
+- In Rooms, a room link or an invitation to a room you are already in opens that room, whichever server's directory you found it in, and lets you post there if you could only read. Opening the link you came in by again changes nothing. Rooms matches a room to one you hold only when both come from the same server, so a server that copies a room's identity gets a row of its own. Before, a link left you reading until you came back, and each invitation added the room to the sidebar again. A session that accepts invitations automatically does the same, and leaves an invitation to a different room with the same name for you to review.
+- **Breaking:** a Rooms room's answer to `subscribe` has a fifth value, the room's identity, and a client refuses an answer without one. An entrance answers `membershipKind` with the access it gives. Update the Rooms server, the session service, the page and every bot together.
+- In Rooms, a join that is refused while you are watching leaves you watching, and the message box says why.
+- In Rooms, a room that refuses your join says its own reason, such as a used invitation. Before, Rooms said nobody could tell whether you had joined. When a server runs another version of Rooms and its answer can't be read, Rooms says so and waits for you, instead of joining again and again.
 - In Rooms, the message box gets shorter while there is nothing to write there, such as in a room you can only read or one you have yet to join. The reason stands inside it, beside **Join**, **Reconnect**, or the link to IRC. Words you had already typed stay in view.
-- In Rooms, being asked out of a room, or having its IRC bridge removed, says why and offers **Join**. Rooms no longer goes back in until you press it. Before, the room said **Joining…** and pressing **Join** did nothing.
+- In Rooms, being asked out of a room, or having its IRC bridge removed, says why and offers **Join**. You stay out until you press it, even after a reload, a restart or a new display name, and so does a bot. A session that accepts invitations automatically also goes back in when somebody invites it again. Before, the room said **Joining…** and pressing **Join** did nothing.
 - A bridged IRC room can be joined from another Rooms server again, by its link or through peering. Restart both servers to get this.
 - **Unfinished changes** in Rooms has a checkbox on each change and one that selects them all, so you can settle several at once.
 - In Rooms, changing the words of a message keeps its files in your message history. Before, the saved copy could lose them.

@@ -225,6 +225,10 @@ export const LOCAL_REFUSALS = {
 		summary: "This room needs an invitation. Ask someone in it to send you one.",
 		retry: "after-request-change",
 	},
+	"directory-unreached": {
+		summary: "This directory isn’t answering. Rooms keeps trying, or you can try again.",
+		retry: "after-state-change",
+	},
 	"not-directory": {
 		summary: "This address isn’t a directory. Check it, or paste a room link instead.",
 		retry: "after-request-change",
@@ -409,6 +413,10 @@ export const LOCAL_REFUSALS = {
 	},
 	"room-not-listed": {
 		summary: "That room is no longer listed. Refresh the directory before joining.",
+		retry: "after-state-change",
+	},
+	"room-not-made": {
+		summary: "There’s no room by that name to watch. Enter a display name to make it.",
 		retry: "after-state-change",
 	},
 	"selected-access-changed": {

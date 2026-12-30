@@ -4,8 +4,8 @@ use glowcap::Argument;
 use rooms_application::room::{
 	authority::{LINK, MANAGED_IDENTITY},
 	membership::SUBSCRIBE,
-	policy::MembershipKind,
-	queries::{CALLED, POLICY, PRIVATE},
+	policy::{MembershipKind, RoomPolicy},
+	queries::{CALLED, OFFERS, POLICY, PRIVATE},
 };
 
 pub(super) fn publish(shared: &Shared, publication: &Rc<Publication>) -> Result<(), String> {
@@ -93,8 +93,9 @@ pub(in crate::server) fn call(
 	match verb {
 		CALLED => Ok(bridge.room.name().into()),
 		PRIVATE => Ok("listed".into()),
-		POLICY => Ok(Argument::List(vec!["listed".into(), "open".into(), "open".into()])),
+		POLICY => Ok(Argument::List(RoomPolicy::Open.modes().map(Argument::from).into())),
 		MANAGED_IDENTITY => Ok(state.authority.bridge_identity(&publication.id).into()),
+		OFFERS => Ok(kind.as_str().into()),
 		LINK => {
 			super::super::rooms::may_tell_link(kind)?;
 			state
@@ -142,11 +143,12 @@ fn subscribe(
 	let effects = core
 		.borrow_mut()
 		.subscribe_reader(&publication.key, connection, nick, inbox.clone(), kind)?;
-	members::replace(&mut state, publication, &seat);
+	let speaks = members::speaks(&state, publication, connection).is_ok();
+	members::replace(&mut state, publication, &seat, speaks);
 	let enabled = {
 		let mut core = core.borrow_mut();
-		core.seat_reader(&publication.key, connection, nick, seat.id, state.claimant(connection));
-		kind == MembershipKind::Participant
+		core.seat_reader(&publication.key, connection, seat.id, state.claimant(connection));
+		speaks
 			&& core
 				.bridge(&publication.key)
 				.and_then(|bridge| core.identity(connection, &bridge.network))
@@ -166,5 +168,6 @@ fn subscribe(
 		kind.as_str().into(),
 		Argument::Void,
 		Argument::Void,
+		state.authority.bridge_identity(&publication.id).into(),
 	]))
 }

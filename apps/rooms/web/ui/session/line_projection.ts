@@ -128,6 +128,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 		// log: a statement with no words is exactly the line that is.
 		if (event.facts?.subject != null) store.setSubject(this.#page.projection, key, event.facts.subject);
 		if (event.facts?.lineBytes != null) store.setLineBytes(this.#page.projection, key, event.facts.lineBytes);
+		if (event.facts?.watching != null) store.setWatching(this.#page.projection, key, event.facts.watching);
 		if (event.facts?.bridge != null) store.setBridgeFacts(this.#page.projection, key, event.facts.bridge);
 		if (event.facts?.carries != null) {
 			// A room states what it carries on the new inbox before sending

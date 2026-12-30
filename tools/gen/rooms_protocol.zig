@@ -141,6 +141,7 @@ pub const Token = enum {
     leave,
     subject,
     line_bytes,
+    watching,
     carries,
     listed,
     unlisted,
@@ -240,6 +241,7 @@ pub const Token = enum {
             .leave => "leave",
             .subject => "subject",
             .line_bytes => "line-bytes",
+            .watching => "watching",
             .carries => "carries",
             .listed => "listed",
             .unlisted => "unlisted",
@@ -387,6 +389,7 @@ const subscribe_answer_fields = [_]Field{
     .{ .name = "kind", .ty = .text, .values = .membership_kinds },
     .{ .name = "subject", .ty = .reference, .nullable = true },
     .{ .name = "files", .ty = .reference, .nullable = true },
+    .{ .name = "identity", .ty = .text },
 };
 
 const line_trailing = [_]Field{.{ .name = "id", .ty = .natural }};

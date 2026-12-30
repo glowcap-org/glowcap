@@ -4,6 +4,7 @@ import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { editLine } from "./edit.ts";
 import type { Conv } from "../../conversation.ts";
+import { canWatchInstead } from "../../room_policy.ts";
 import { withdrawLine } from "./withdraw.ts";
 import * as store from "../../store.ts";
 import { type AskedJoin, joinLanded } from "../../admission_feedback.ts";
@@ -11,18 +12,23 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import { sayAlreadyIn } from "./entering.ts";
+import { openJoined } from "./going_in.ts";
 import { openingNamed } from "./naming.ts";
+import { named } from "../../intent.ts";
 import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
 import { managedSessionText } from "../../../../lib/text/managed_session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { type ConversationOpening, gaveUp } from "./openings.ts";
-import type { CommandPowers } from "../../commands.ts";
+import { commandGrants, type CommandPowers } from "../../commands.ts";
 import { type DirId, liveRoomCounts } from "../../directory.ts";
 import { convCalled, directoryName, roomCalled } from "../../text.ts";
 import { roomBearer } from "../bearer.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
-import { askedRoom, JOIN_DEFAULT_NICK, roomLinkDestination } from "../../joining.ts";
+import { heldNickname } from "../../join_nick.ts";
+import { dirAddress } from "../../page_bootstrap.ts";
+import { askedRoom, roomLinkDestination } from "../../joining.ts";
 import {
+	cannotWatchHere,
 	inviteWithoutTheRoom,
 	kickWithoutModerator,
 	leaveKeepsUnsent,
@@ -58,17 +64,21 @@ async function unlessUnregistered(who: string, work: () => Promise<void>): Promi
 	}
 	return null;
 }
+/** What a command does to the page itself. */
+export type CommandBrowser = Pick<
+	RoomsBrowserController,
+	"setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory" | "reachFor"
+>;
 /** What commands typed in `conv` act with. A command can wait behind a send
  * while the reader opens another conversation, so each acts on the one it was
  * typed in and never on the one on screen. */
 export function managedCommandPowers(
 	conv: Conv,
 	page: RoomsPageContext,
-	browser: Pick<RoomsBrowserController, "setTheme" | "showRoster" | "aboutConversation" | "aboutDirectory">,
+	browser: CommandBrowser,
 	session: ManagedRoomsSession,
 	rooms: RoomsRoomController,
-	pick: (id: DirId, name: string, keepsPage?: () => boolean) => Promise<void>,
-	select: (id: string) => Promise<void>,
+	pick: (id: DirId, name: string, asked: AskedJoin, keepsPage?: () => boolean) => Promise<void>,
 	openDm: (peer: string, directory: DirId, keepsPage?: () => boolean) => Promise<string>,
 	enterByLink: (asked: AskedJoin, home: boolean, opening: ConversationOpening) => Promise<DirId>,
 	/** Whether the page stays where it is once a conversation this opens is
@@ -134,29 +144,44 @@ export function managedCommandPowers(
 		joinRoom: async (name) => {
 			const id = directory();
 			if (id == null) return notOnADirectory;
-			await pick(id, name, keepsPage);
+			const dirs = projection.get().dirs;
+			const held = dirs.get(id);
+			const nick = held == null ? { kind: "exact", name: "" } as const : heldNickname(held);
+			await pick(id, name, { destination: { address: dirAddress(dirs, id), room: name }, nick }, keepsPage);
 			return null;
 		},
 		joinLink: async (link, name) => {
 			try {
 				const destination = roomLinkDestination(link, name);
 				if (destination == null) throw new LocalRefusal("not-room-entry");
+				const { directory: id, label } = destination;
 				const held = await enteredBy(link);
-				if (held != null) {
-					joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
-					if (keepsPage?.() !== true) await select(held);
-					sayAlreadyIn(projection, held);
+				const directories = () => session.current?.intent.directories ?? [];
+				const nickOn = (at: DirId | undefined) => directories().find((row) => row.id === at)?.nick || "";
+				// A directory this session has not joined has no name to ask about
+				// here, so the join card asks for one with the link filled in.
+				if (held == null && directories().every((row) => row.id !== id) && nickOn(directory()) === "") {
+					if (!attending()) throw new LocalRefusal("name-needed");
+					browser.reachFor({
+						source: "press",
+						address: named(link),
+						...(name !== "" && { room: named(name) }),
+					});
 					return null;
 				}
-				const { directory: id, label } = destination;
 				await session.openings.run(
 					async (opening) => {
+						if (held != null) {
+							const already = await openJoined(projection, session, held, opening);
+							joinLanded(projection, id, askedRoom({ address: link, room: name }));
+							if (already) sayAlreadyIn(projection, held);
+							return;
+						}
 						const asks = { lead: nameToJoin(label || managedSessionText.sharedRoom), act: joinJoinRoom };
 						await openingNamed(projection, session, id, asks, opening);
 						// Read after the question, whose answer names the reader here.
-						const rows = session.current?.intent.directories ?? [];
-						const row = rows.find((row) => row.id === id);
-						const nick = row?.nick || rows.find((row) => row.id === directory())?.nick || JOIN_DEFAULT_NICK;
+						const row = directories().find((row) => row.id === id);
+						const nick = nickOn(id) || nickOn(directory());
 						const asked: AskedJoin = {
 							destination: { address: link, room: name },
 							nick: row?.nickAllocation === "exact"
@@ -188,6 +213,12 @@ export function managedCommandPowers(
 				() => browser.aboutConversation("about", true),
 				() => session.actions.run("leaveConversation", [row.persistId]),
 			);
+		},
+		watchHere: async () => {
+			const row = active();
+			if (row?.type !== "room" || !canWatchInstead(row)) return cannotWatchHere;
+			const refusal = await rooms.watchRoom(row.key);
+			return refusal === "" ? null : refusal;
 		},
 		directMessage: async (who) => {
 			const id = directory();
@@ -296,10 +327,7 @@ export function managedCommandPowers(
 			const row = active();
 			return row?.type === "room" ? store.standingFor(projection, row.key) : "";
 		},
-		granted: () => {
-			const row = active();
-			return row?.type === "room" ? row.grants : new Set();
-		},
+		granted: () => commandGrants(active()),
 		liveRooms: () => liveRoomCounts(projection.get().dirs.get(conv.dir)?.liveRooms ?? new Map()),
 		roster: (key) => {
 			const row = key == null ? active() : store.getConv(projection, key);

@@ -85,7 +85,7 @@ impl RoomsManagedWorkspace {
 		let input = (|| {
 			let id = scalar(id, 1024)?;
 			let nick = scalar(nick, 32)?;
-			if !nick.is_empty() && !rooms_application::room::inbox::valid_nick(&nick) {
+			if rooms_application::room::inbox::requested_nick(&nick).is_err() {
 				return Err(RuntimeError::invalid("Invalid directory nickname"));
 			}
 			let route = scalar(route, glowcap::loam::ReferenceRequest::MAX_URI_BYTES)?;

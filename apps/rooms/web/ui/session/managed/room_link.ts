@@ -6,6 +6,7 @@ import type { JoinNicknameIntent } from "../../controller/session.ts";
 import { applicationModule } from "../../application.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { type Coordinate, type FieldKey, fieldKey, type WorkspaceSnapshot } from "./model.ts";
+import { directoryById } from "./conversation_lookup.ts";
 
 /** Stage the room `uri` named `name` under `directory` in `snapshot`, which
  * the caller then acquires. Returns the new conversation's id, the field
@@ -23,7 +24,7 @@ export function stageRoomLink(
 	const imports: { coordinate: Coordinate; uri: string }[] = [];
 	const nick = selection.nick.kind === "exact" ? selection.nick.name : selection.nick.base;
 	const nickAllocation = selection.nick.kind === "exact" ? "exact" : "automatic";
-	const row = snapshot.intent.directories.find((row) => row.id === directory);
+	const row = directoryById(snapshot, directory);
 	if (row == null) {
 		const directoryAccess = fieldKey();
 		imports.push({

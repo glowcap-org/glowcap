@@ -116,7 +116,7 @@ pub fn run() {
 		callback.matches(&revoked),
 		"the installed callback belongs to the surviving seat"
 	);
-	for field in ["access", "source", "inbox", "seat"] {
+	for field in ["source", "inbox", "seat"] {
 		let mut replaced = serde_json::to_value(&revoked).unwrap();
 		replaced["conversations"][0][field] = if field == "seat" {
 			json!(null)

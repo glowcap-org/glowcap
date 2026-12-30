@@ -60,7 +60,7 @@ async function asksForName(tab: Page): Promise<void> {
 		return name;
 	};
 	const name = await releaseName();
-	// The rooms were left with the name, so each offers Join, then and on a page
+	// The rooms stay open to watch, so each offers Join, then and on a page
 	// opened again, and never a message box whose posts would be refused.
 	const press = tab.locator("#roomReconnect:enabled").getByText(composerJoin, { exact: true });
 	const offersJoin = async (when: string) => {
@@ -112,7 +112,7 @@ async function asksForName(tab: Page): Promise<void> {
 	const text = "Here with a name again";
 	await say(tab, text);
 	await waitForPostedLine(tab, text);
-	// The name brings them back to the rooms they left with the last one.
+	// The name joins them again to the rooms they had joined under the last one.
 	await namedRoomRow(tab, "registration-proof").click();
 	await activeComposer(tab).waitFor();
 }

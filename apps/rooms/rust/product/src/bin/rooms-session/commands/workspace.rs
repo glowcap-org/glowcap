@@ -229,12 +229,15 @@ pub async fn join(options: &Options) -> Result<Value, Failure> {
 					name: field(json!(name))?,
 					source: Some(field(source.clone())?),
 					inbox: None,
+					entering: None,
 					access: Some(field(access.clone())?),
 					accepted: None,
 					public_entry: None,
 					publication: None,
+					identity: None,
 					seat: None,
 					seat_kind: None,
+					watching: false,
 					subject: None,
 					files: None,
 					lines: List::default(),
@@ -286,8 +289,10 @@ async fn join_listed_room(options: &Options, directory: &Value, listing: &Value)
 	let directory = id_text(directory)?;
 	let publication = id_text(listing)?;
 	let mut id = super::operation()?;
-	let selection =
-		json!({"id":id,"directory":directory,"name":listing["name"],"publication":publication,"source":fresh()?});
+	let selection = json!({
+		"id":id, "directory":directory, "name":listing["name"], "publication":publication, "source":fresh()?,
+		"reconnect":workspace::Reconnect::Requested,
+	});
 	at_current(options, async |status, base| {
 		if let Some(joined) = rows(&status["workspace"], "conversations")?
 			.iter()

@@ -42,6 +42,7 @@ pub const TYPING: &str = "typing";
 pub const LEAVE: &str = "leave";
 pub const SUBJECT: &str = "subject";
 pub const LINE_BYTES: &str = "line-bytes";
+pub const WATCHING: &str = "watching";
 pub const CARRIES: &str = "carries";
 pub const LISTED: &str = "listed";
 pub const UNLISTED: &str = "unlisted";
