@@ -138,16 +138,16 @@ pub fn nearestMemoryRetry(self: *const HostRuntime) ?i64 {
 /// write is pending, because the window refused it and its writable event
 /// drains the queue. After the resident's closed edge no event comes, so the
 /// queue is offered once more, and a session still pressured closes the wire
-/// with `error.ConnectionLost`. A failed offer closes the wire with its own
-/// failure. Closing the wire answers false, so the caller finds `wire.closed`
+/// with `error.ConnectionLost`. A failed offer ends the wire's writes
+/// (`carrier.closeWireForFailedWrite`). Closing the wire answers false, so the caller finds `wire.closed`
 /// set and holds nothing. The listing decision that follows a wait latches
 /// the session's relief (`placeHeld`).
 pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
     if (!wire.session.outboundPressured()) return false;
     if (wire.link.pending == null or wire.link.resident_closed or wire.link.write_failed) {
         Internal.writeOutbound(self, wire) catch |err| {
-            Internal.closeWire(self, wire, err);
-            return false;
+            carrier.closeWireForFailedWrite(self, wire, err);
+            if (wire.closed) return false;
         };
         if (!wire.session.outboundPressured()) return false;
     }

@@ -263,3 +263,23 @@ test "a runtime ends the session whose input stays refused for as long as its Ho
     try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
     try std.testing.expectEqual(@as(?anyerror, error.OutOfMemory), rig.observed.close_failure);
 }
+
+test "a runtime forgets a refusal no session waits on, so the next step takes new work" {
+    const allocator = std.testing.allocator;
+    const Host = driver.core.Host;
+    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+    const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
+    var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
+    const rig = try Rig.build(allocator, .{
+        .fetches = 1,
+        .memory = &memory,
+        .runtime_allocator = std.testing.failing_allocator,
+        .clock_step_ns = std.time.ns_per_us,
+    });
+    defer rig.destroy();
+    // One request larger than the limit is refused, and its caller has gone.
+    try std.testing.expectError(error.OutOfMemory, memory.allocator().alloc(u8, 2 << 30));
+    try std.testing.expect(rig.runtime.core.memoryStanding().refusing);
+    _ = try rig.stepQuiet();
+    try std.testing.expect(!rig.runtime.core.memoryStanding().refusing);
+}

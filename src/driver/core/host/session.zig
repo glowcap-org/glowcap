@@ -258,7 +258,11 @@ pub const HostSession = struct {
             self.traceOutboundFrame(&frame);
             return frame;
         };
-        if (try channel.takeWire(self.host.allocator)) |wire| return wire;
+        const handshake = channel.takeWire(self.host.allocator) catch |err| {
+            host_memory.holdForRoom(self);
+            return err;
+        };
+        if (handshake) |wire| return wire;
         if (!channel.isOpen()) return null;
         const gpa = self.host.allocator;
         const frame_len = self.served.port.peer.nextEncodedLen() orelse return null;

@@ -231,7 +231,9 @@ pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 /// transport holds is more exact than `cause` and takes its place.
 pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
     if (wire.closed) return;
-    const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (cause) |err| .fromError(err) else null;
+    // A lost write is the wire's failure when its transport kept no report.
+    const lost: ?anyerror = cause orelse if (wire.link.write_failed) error.ConnectionLost else null;
+    const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (lost) |err| .fromError(err) else null;
     closeWireAs(self, wire, closeVerdict(wire, if (failure == null) .ended else .write_failed), failure);
 }
 
@@ -253,11 +255,13 @@ pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) vo
 /// failure. So a write the transport lost leaves the wire open to read to the
 /// end of its partner's stream, within the time a close has
 /// (`armEndOfStreamDeadline`). The read that reaches the end, fails, or feeds
-/// the partner's abort closes the wire, and the transport still holds the
-/// write's failure for that close. Any other failed write closes the wire now.
+/// the partner's abort closes the wire, and that close reports the lost
+/// write (`closeWire`). Any other failed write closes the wire now.
 pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed or wire.link.write_failed) return;
-    if (err != error.ConnectionLost or wire.link.resident_closed) return closeWire(self, wire, err);
+    // A stream that ended with nothing held has no more to read.
+    const read_out = wire.link.resident_closed and !wire.link.read_deferred and wire.link.parked.items.len == 0;
+    if (err != error.ConnectionLost or read_out) return closeWire(self, wire, err);
     wire.link.write_failed = true;
     armEndOfStreamDeadline(self, wire);
 }

@@ -239,6 +239,7 @@ INPUTS = (
     "test/driver/core_host/memory_turn_test.zig",
     "test/driver/dial_plan_test.zig",
     "test/driver/host_runtime_step/close_pressure_test.zig",
+    "test/driver/host_runtime_step/sweep_edges_test.zig",
     "test/driver/served_budget_test.zig",
     "test/driver/session_fault_test.zig",
     "test/engine/bootstrap_test.zig",
