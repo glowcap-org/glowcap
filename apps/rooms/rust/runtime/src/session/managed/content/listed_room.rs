@@ -30,6 +30,11 @@ impl<'a> Join<'a> {
 		{
 			return Err(refuse("the selected directory access is no longer held"));
 		}
+		if let Some(id) = self.room.id.text().as_str()
+			&& intent.room(id).is_some()
+		{
+			return Ok(Some(id.into()));
+		}
 		for row in intent.conversations.as_slice() {
 			if let workspace::Conversation::Room(room) = row
 				&& room.directory == self.room.directory

@@ -31,8 +31,8 @@ pub(super) fn acquisition_requirement() -> Result<Requirement> {
 ///   replaces. A room's is the callback of its join under way. `startDirect` and an accepted introduction install a direct
 ///   inbox, `joinDirectory` a directory inbox, and `joinRoom` a room inbox.
 /// - Retiring a lost connection: no import and no release, with each changed
-///   row cleared by its `retire_connection`, or by `put_out` for a held seat
-///   the room ended.
+///   row cleared by its `retire_connection`, or by `put_out` where the room
+///   ended the seat it holds or was joining for.
 ///
 /// An exact replay of a committed write changes nothing and is admitted.
 /// Anything else, such as a draft, a standing, or another role's import,
@@ -125,7 +125,7 @@ fn retires(current: &workspace::Intent, next: &workspace::Intent) -> bool {
 				workspace::Conversation::Room(row) => {
 					let ended = matches!(after, workspace::Conversation::Room(after)
 						if after.reconnect == workspace::Reconnect::Manual);
-					if ended && row.seat.is_some() {
+					if ended && (row.seat.is_some() || row.entering.is_some()) {
 						row.put_out();
 					} else {
 						row.retire_connection();

@@ -168,10 +168,11 @@ impl Room {
 		}
 	}
 
-	/// The room ended the held seat, so nothing asks to be in it again until
-	/// the person does.
+	/// The room ended the seat held here, or the one it had just granted, so
+	/// nothing asks to be in it again until the person does.
 	pub fn put_out(&mut self) {
 		self.retire_connection();
+		self.entering = None;
 		self.reconnect = Reconnect::Manual;
 	}
 	/// Whether the room's word that it ended the membership heard through
@@ -263,6 +264,11 @@ impl Room {
 			&& self.public_entry.is_none()
 			&& self.posts();
 		self.seat.is_some() && (link_dropped || link_taken)
+	}
+	/// The seat held on the room's roster and the inbox it is heard through. A
+	/// row that watches holds a seat too, which is not one of these.
+	pub fn on_roster(&self) -> Option<(FieldKey<custody::RoomInbox>, FieldKey<custody::RoomSeat>)> {
+		self.inbox.zip(self.seat).filter(|_| !self.watching)
 	}
 	/// Whether the seat held here lets its holder post: the room allows it,
 	/// and the seat has a name to post under.

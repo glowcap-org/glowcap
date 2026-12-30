@@ -83,10 +83,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			None
 		};
 		let held_elsewhere = standing.is_some();
-		let id = match standing {
-			Some(held) => keep::text(&held)?,
-			None => self.enter_listing(directory, listing).await?,
-		};
+		let id = self.enter_listing(directory, listing, standing).await?;
 		let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(25);
 		let mut pause = std::time::Duration::from_millis(100);
 		loop {
@@ -100,7 +97,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 					"the joined conversation no longer holds the requested publication".into(),
 				));
 			}
-			if let (Some(inbox), Some(seat)) = (room.inbox, room.seat)
+			if let Some((inbox, seat)) = room.on_roster()
 				&& self
 					.settled(self.workspace.room_membership_ready(inbox, seat).await)
 					.await?
@@ -118,19 +115,24 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		}
 	}
 
-	/// Hold `listing` as a conversation of its own and ask to be in it.
+	/// Ask to be in the room `listing` names, through the conversation `held`
+	/// for it or as one of its own.
 	async fn enter_listing(
 		&self,
 		directory: &workspace::Directory,
 		listing: &rooms_application::directory::RoomInfo,
+		held: Option<workspace::Id>,
 	) -> Result<String, Error> {
 		let source = keep::fresh()?;
-		let id = workspace::Id::new(
-			format!("listed:{}:{}", source.slot(), source.generation())
-				.as_str()
-				.into(),
-		)
-		.ok_or(Error::Malformed("invalid public conversation identity"))?;
+		let id = match held {
+			Some(held) => held,
+			None => workspace::Id::new(
+				format!("listed:{}:{}", source.slot(), source.generation())
+					.as_str()
+					.into(),
+			)
+			.ok_or(Error::Malformed("invalid public conversation identity"))?,
+		};
 		let room = PublicRoomImport {
 			id,
 			directory: directory.id.clone(),

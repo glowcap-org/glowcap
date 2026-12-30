@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicRoomImport {
+	/// The conversation it becomes, or the one already held for this room.
 	pub id: workspace::Id,
 	pub directory: workspace::Id,
 	pub name: Text<32, true>,

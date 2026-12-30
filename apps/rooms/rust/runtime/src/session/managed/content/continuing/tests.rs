@@ -114,9 +114,17 @@ fn a_seat_the_room_ended_stops_asking() {
 	room(&mut out).reconnect = workspace::Reconnect::Manual;
 	let mut unseated = current;
 	room(&mut unseated).retire_connection();
+	room(&mut unseated).entering = None;
 	assert!(
 		!admits(&unseated, &out, &[], &[]),
 		"a room nobody sits in was not ended"
+	);
+	room(&mut unseated).entering = Some(typed(20));
+	let mut ended = unseated.clone();
+	room(&mut ended).put_out();
+	assert!(
+		admits(&unseated, &ended, &[], &[]),
+		"a seat can end before its row has saved it"
 	);
 }
 

@@ -82,16 +82,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					}
 				}
 				Lease::Room(seat) => {
+					let workspace::InboxSelection::Room { inbox, .. } = &self.selected else {
+						return Ok(());
+					};
 					for row in snapshot.intent.conversations.as_mut_slice() {
-						if let workspace::Conversation::Room(row) = row
-							&& row.seat == Some(seat)
-						{
-							match expiry {
-								Expiry::ConnectionLost => row.retire_connection(),
-								Expiry::PutOut => row.put_out(),
-							}
-							changed = true;
+						let workspace::Conversation::Room(row) = row else {
+							continue;
+						};
+						let held = row.seat == Some(seat);
+						match expiry {
+							Expiry::ConnectionLost if held => row.retire_connection(),
+							// The room can end a seat before the row has saved it.
+							Expiry::PutOut if held || row.entering == Some(*inbox) => row.put_out(),
+							_ => continue,
 						}
+						changed = true;
 					}
 				}
 			}

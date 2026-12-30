@@ -82,7 +82,7 @@ pub(super) async fn run() {
 							"files":requests::coordinate(custody::Role::RoomFiles, 4).key,
 							"inbox":requests::coordinate(custody::Role::RoomInbox, 4).key,
 							"lines":[{"id":2,"handle":requests::coordinate(custody::Role::Line, 4).key}],
-							"reconnect":"requested", "standing":"room standing", "draft":"room draft"
+							"watching":witness, "reconnect":if witness { "joining" } else { "requested" }, "standing":"room standing", "draft":"room draft"
 						}).to_string()).unwrap()).unwrap();
 						if witness {
 							intent.conversations.try_push(serde_json::from_str(&serde_json::json!({
@@ -120,7 +120,11 @@ pub(super) async fn run() {
 						assert_eq!(room.source, Some(key::<custody::SessionAccess>()));
 						assert_eq!(room.draft.text().as_str(), Some("room draft"));
 						assert_eq!(room.standing.as_ref().unwrap().text().as_str(), Some("room standing"));
-						assert_eq!(room.reconnect, Reconnect::Requested);
+						assert_eq!(
+							room.reconnect,
+							if witness { Reconnect::Watching } else { Reconnect::Requested },
+							"a join the last Host left unanswered goes back to watching"
+						);
 						for role in [custody::Role::RoomSeat, custody::Role::RoomSubject, custody::Role::RoomFiles,
 							custody::Role::RoomInbox, custody::Role::Line] {
 							assert!(opened.session().restore_custody(&[requests::coordinate(role, 4)]).await.is_err(), "previous room lifetime is retired: {role:?}");

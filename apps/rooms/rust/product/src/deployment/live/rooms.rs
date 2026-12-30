@@ -155,7 +155,7 @@ async fn seated(w: &Space, name: &str, mut snapshot: Snapshot) -> Result<Snapsho
 					"This member was asked to leave {name} and stays out until it joins again."
 				)));
 			}
-			if let (Some(inbox), Some(seat)) = (row.inbox, row.seat)
+			if let Some((inbox, seat)) = row.on_roster()
 				&& w.room_membership_ready(inbox, seat).await?
 			{
 				return Ok(snapshot);
@@ -198,7 +198,7 @@ async fn ensure_entrance(w: &Space, name: &str, snap: Snapshot) -> Result<()> {
 	current.access = Some(access);
 	current.accepted = None;
 	current.public_entry = None;
-	current.reconnect = workspace::Reconnect::Requested;
+	current.ask_in();
 	cmd.prepare_result_acquisition(snap.revision, &[field], &[], &snap.intent)?
 		.submit()
 		.await?;
@@ -403,9 +403,9 @@ fn seat_index(intent: &Intent) -> Result<BTreeMap<String, Seat>> {
 		index
 			.entry(name.to_owned())
 			.and_modify(|s| *s = Seat::Ambiguous)
-			.or_insert_with(|| match (row.inbox, row.seat) {
-				(Some(inbox), Some(seat)) => Seat::Held(inbox, seat),
-				_ => Seat::Pending,
+			.or_insert_with(|| match row.on_roster() {
+				Some((inbox, seat)) => Seat::Held(inbox, seat),
+				None => Seat::Pending,
 			});
 	}
 	Ok(index)
