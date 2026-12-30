@@ -612,14 +612,23 @@ test "an allocation that finds no free block joins at most `join_most` kept bloc
 }
 
 test "a large block that grows past the recent peak moves while the empty pools beside it go back" {
-    // The page allocator moves a mapping that cannot grow where it is, and
-    // unmaps where it was.
-    // A system that moves no mapping has nothing to show here.
-    const probe = try std.heap.page_allocator.alloc(u8, 1 << 20);
-    const moved = std.heap.page_allocator.remap(probe, 8 << 20);
-    std.heap.page_allocator.free(moved orelse probe);
-    if (moved == null) return error.SkipZigTest;
-    const heap = try Heap.create(std.heap.page_allocator, .one_thread);
+    // Force relocation even on systems whose page allocator cannot move
+    // a mapping. Retire the old pool before the heap repairs its links.
+    const Moving = struct {
+        fn remap(_: *anyopaque, old: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) ?[*]u8 {
+            const child = std.testing.allocator;
+            const bytes = child.rawAlloc(len, alignment, ra) orelse return null;
+            const kept = @min(old.len, len);
+            @memcpy(bytes[0..kept], old[0..kept]);
+            child.rawFree(old, alignment, ra);
+            return bytes;
+        }
+    };
+    var child = std.testing.allocator;
+    var vtable = child.vtable.*;
+    vtable.remap = Moving.remap;
+    child.vtable = &vtable;
+    const heap = try Heap.create(child, .one_thread);
     defer heap.destroy();
     const allocator = heap.allocator();
     var grown = try allocator.alloc(u8, 1 << 20);
