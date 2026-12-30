@@ -1,0 +1,7 @@
+# Advisories on this lockfile that do not reach glowcap. OpenSSF Scorecard
+# reads this file, and each entry names one advisory, so any other still
+# raises an alert. Remove an entry when the lockfile drops the crate.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "Reports that chrono is unmaintained, not a vulnerability. iroh's netwatch reaches it through wmi for Windows targets only, and glowcap does not build for Windows."
