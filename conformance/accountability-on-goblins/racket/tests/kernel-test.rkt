@@ -18,8 +18,7 @@
 ;;      and contain matching counts.
 ;;   8. Auditable: verify-episode returns #t.
 ;;
-;; Run via: bash reference/implementations/accountability-on-goblins/stack/run.sh test
-;; (which invokes raco test tests/kernel-test.rkt inside the container).
+;; Run by hand, as ../../README.md shows.
 
 (require rackunit
          racket/file
@@ -28,10 +27,8 @@
          (prefix-in ep: "../episode.rkt")
          (prefix-in tlog: "../log.rkt"))
 
-;; raco test cds into tests/, so a cwd-relative .data/ would land on the
-;; read-only source mount. Honor GOBLINS_DATA_DIR (set by run.sh / the test
-;; container) to pin the writable data path; fall back to cwd-relative
-;; for standalone invocations.
+;; raco test runs in tests/, so .data/ lands there unless GOBLINS_DATA_DIR
+;; names another directory.
 (define D
   (let ([override (getenv "GOBLINS_DATA_DIR")])
     (cond

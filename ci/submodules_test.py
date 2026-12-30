@@ -121,6 +121,13 @@ class SubmodulesTest(unittest.TestCase):
                             self.assertEqual(transfer["with"]["name"], "submodules")
                         continue
                     if "python3 ci/submodules.py checkout" not in runs:
+                        # The container's post-create hook clones whatever the job did not check out.
+                        for item in steps:
+                            action = item.get("uses", "")
+                            starts = action == "./.github/actions/start" or (
+                                action == "./.github/actions/image" and item.get("with", {}).get("start")
+                            )
+                            self.assertFalse(starts, "a job checks out the submodules before it starts the container")
                         continue
                     takers += 1
                     at = runs.index("python3 ci/submodules.py checkout")

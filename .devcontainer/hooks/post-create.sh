@@ -150,6 +150,6 @@ shellcheck --external-sources --source-path=SCRIPTDIR \
 # inventory so a checked-out dependency never becomes a lint input.
 (
     cd "${repo}"
-    git ls-files -z -- '*.sh' ':!.devcontainer/*' | xargs -0 -r shellcheck --severity=warning --
+    git ls-files -z -- '*.sh' .agents/hooks/pre-commit .agents/skills/work/bin/glowcap-integrate ':!.devcontainer/*' | xargs -0 -r shellcheck --severity=warning --
 )
 bash "${dir}/image/verify-toolchains.sh"

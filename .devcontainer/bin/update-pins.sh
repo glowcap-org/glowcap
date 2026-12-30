@@ -149,7 +149,7 @@ run_bump() {
             return 1
         fi
         pinned="${!var}"
-        latest="$(glowcap_pins_latest_version "${dep}")"
+        latest="$(glowcap_pins_latest_version "${dep}")" || latest=""
         if [[ -z "${latest}" ]]; then
             echo "update-pins: ${dep}: upstream query failed" >&2
             return 2

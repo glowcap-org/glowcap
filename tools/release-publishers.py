@@ -415,7 +415,10 @@ def register_crates(context, verdict):
     owner, name = context.owner_and_name()
     crate = context.facts["crate"]
     page = f"https://crates.io/crates/{crate}/settings/new-trusted-publisher"
-    say("crates-io", f"publish the first version of {crate} with your own token, then add a trusted publisher")
+    say("crates-io", f"a trusted publisher binds to a published crate, so publish {crate} with your own token first")
+    if not confirm("Is the first version published?"):
+        return False
+    say("crates-io", "add a trusted publisher:")
     for label, value in (
         ("Repository owner", owner),
         ("Repository name", name),

@@ -9,6 +9,7 @@ source "${dir}/lib/launcher.sh"
 
 bash "${dir}/test/zig-cache-version.sh"
 bash "${dir}/test/fetch-retry.sh"
+bash "${dir}/test/pin-download.sh"
 bash "${dir}/test/playwright.sh"
 
 # These tests build checkouts of their own and configure them. Run inside a

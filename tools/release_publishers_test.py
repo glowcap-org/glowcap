@@ -448,7 +448,8 @@ class CratesTest(unittest.TestCase):
     def test_a_missing_crate_is_incomplete_and_names_the_publisher_form(self):
         world = World()
         world.crate = 404
-        result = run(world, "crates-io", answers=["n"], tty=True)
+        self.assertEqual(run(world, "crates-io", answers=["n"], tty=True).opened, [], "the form needs the crate")
+        result = run(world, "crates-io", answers=["y", "n"], tty=True)
         self.assertEqual((result.code, world.writes()), (1, []))
         self.assertRegex(result.lines("crates-io")[0], "incomplete: glowcap is not on crates.io")
         self.assertEqual(result.opened, ["https://crates.io/crates/glowcap/settings/new-trusted-publisher"])
