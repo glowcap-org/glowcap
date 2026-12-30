@@ -7,7 +7,7 @@
 // the projection rewrites a conversation object only when something actually
 // moved and a needless rewrite re-renders a roster.
 
-import { joinStop, type RoomConv, type RoomMembership } from "../conversation.ts";
+import { joinRefusal, type RoomConv, type RoomMembership } from "../conversation.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { getConv, put } from "./convs.ts";
 import type { DirView } from "../directory.ts";
@@ -66,7 +66,7 @@ export function roomWay(place: RoomPlace): RoomWay | null {
  * only a new invitation or link can bring it back. The membership report
  * marks it so (`membershipStatus`). */
 export function roomInvitationEnded(conv: RoomConv): boolean {
-	return joinStop(conv) === INVITATION_ENDED;
+	return joinRefusal(conv) === INVITATION_ENDED;
 }
 /** Whether a room whose invitation was spent can be entered by name instead:
  * its directory lists a room of that name that anyone may join. Only the

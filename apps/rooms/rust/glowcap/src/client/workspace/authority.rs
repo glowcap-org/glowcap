@@ -143,6 +143,10 @@ impl<D: Deadline + Clone> Workspace<D> {
 		let reader = self.held_reader(entrance).await?;
 		let identity = self.identity_through(&reader).await?;
 		self.identify(&mut intent, |_, _| true).await;
+		// A capability handed over live has no link to come back by.
+		// tolerant: a session that may not read its own links takes this one as
+		// a way in for the present connection, which never costs it a link.
+		let link = self.custody_recipe(entrance).await.ok().flatten();
 		let mut standing = None;
 		for (index, room) in rooms(&intent).filter(|(_, room)| room.identity.as_ref() == Some(&identity)) {
 			// Any server can claim another's identity, so the invitation has to
@@ -155,25 +159,33 @@ impl<D: Deadline + Clone> Workspace<D> {
 				},
 			};
 			if self.room_identity_reader(entrance, Some(beside)).await?.is_some() {
-				let way = workspace::WayIn {
-					access,
-					offers: self.offered_through(&reader).await?,
-					link: false,
+				// The link the row already goes in by is no other way in, and
+				// taking it again would end the seat it gave.
+				let way = if link.is_some() && self.held_link(room).await == link {
+					None
+				} else {
+					let way = workspace::WayIn {
+						access,
+						offers: self.offered_through(&reader).await?,
+						link: link.is_some(),
+					};
+					Some((way, self.still_offered(room).await))
 				};
-				standing = Some((index, way, self.still_offered(room).await));
+				standing = Some((index, way));
 				break;
 			}
 		}
 		intent.invitations.remove(at);
-		let standing = standing.and_then(
-			|(index, way, held)| match &mut intent.conversations.as_mut_slice()[index] {
-				workspace::Conversation::Room(room) => {
-					room.enter_through(way, held);
-					Some(room.id.clone())
+		let standing = standing.and_then(|(index, way)| match &mut intent.conversations.as_mut_slice()[index] {
+			workspace::Conversation::Room(room) => {
+				match way {
+					Some((way, held)) => room.enter_through(way, held),
+					None => room.ask_in(),
 				}
-				workspace::Conversation::Direct(_) => None,
-			},
-		);
+				Some(room.id.clone())
+			}
+			workspace::Conversation::Direct(_) => None,
+		});
 		let room = match standing {
 			Some(room) => room,
 			None => {
@@ -227,19 +239,29 @@ impl<D: Deadline + Clone> Workspace<D> {
 	}
 	/// Record which room each row `among` picks is, where the row does not say
 	/// yet. A row learns it with its first seat, so one whose join has not
-	/// landed asks its own way in.
+	/// landed asks its own way in. They are asked together, so the wait is one
+	/// server's and not the sum of every one that does not answer.
 	async fn identify(&self, intent: &mut Intent, among: impl Fn(usize, &workspace::Room) -> bool) {
-		for (index, row) in intent.conversations.as_mut_slice().iter_mut().enumerate() {
-			if let workspace::Conversation::Room(room) = row
-				&& room.identity.is_none()
-				&& among(index, room)
-				&& let Some(way) = self.own_way_in(room).await
-			{
+		let rows = intent.conversations.as_mut_slice().iter_mut().enumerate();
+		let unnamed = rows.filter_map(|(index, row)| match row {
+			workspace::Conversation::Room(room) if room.identity.is_none() && among(index, room) => Some(room),
+			_ => None,
+		});
+		futures_util::future::join_all(unnamed.map(|room| async move {
+			if let Some(way) = self.own_way_in(room).await {
 				// tolerant: a way in that does not say which room it opens
 				// cannot match another one, so its row stays its own.
 				room.identity = self.identity_through(&way).await.ok();
 			}
-		}
+		}))
+		.await;
+	}
+	/// The link the row goes in by, or none when it goes in another way.
+	async fn held_link(&self, room: &workspace::Room) -> Option<String> {
+		let access = custody::Coordinate::new(custody::Role::RoomAccess, room.access?);
+		// tolerant: a link the session cannot read compares as another one, and
+		// the row then takes the better of the two.
+		self.custody_recipe(access).await.ok().flatten()
 	}
 	/// What the row's own way in still offers. The seat it gave says so while
 	/// one is held, and otherwise the way in is asked.

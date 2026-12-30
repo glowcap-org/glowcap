@@ -278,8 +278,8 @@ impl Room {
 	/// Take `way`, another way into the room this row already is, and ask to be
 	/// in it. `held` is what the row's own way in still offers, or none when it
 	/// no longer opens. The row keeps its own way in unless the other offers
-	/// more, or offers as much and is a link, which an invitation's single use
-	/// is not.
+	/// more, or offers as much and is a link. The newer link wins, because a
+	/// seat outlives the revoking of the link that gave it.
 	pub fn enter_through(&mut self, way: WayIn, held: Option<MembershipKind>) {
 		self.ask_in();
 		let WayIn { access, offers, link } = way;
@@ -301,8 +301,8 @@ pub struct WayIn {
 	pub access: FieldKey<custody::RoomAccess>,
 	/// The seat it offers.
 	pub offers: MembershipKind,
-	/// Whether it is a link, which opens until it is revoked. An invitation
-	/// opens once.
+	/// Whether it is a link, which opens until it is revoked. A room handed
+	/// over live opens only while the connection it came on lasts.
 	pub link: bool,
 }
 
@@ -383,11 +383,7 @@ mod tests {
 		reading.seat_kind = Some(MembershipKind::Observer);
 		reading.reconnect = Reconnect::Watching;
 		reading.enter_through(way(reads, false), Some(reads));
-		assert_eq!(
-			reading.access,
-			Some(key(2)),
-			"one more invitation to read gives nothing new"
-		);
+		assert_eq!(reading.access, Some(key(2)), "one more way to read gives nothing new");
 		reading.enter_through(way(reads, false), None);
 		assert_eq!(
 			reading.access,

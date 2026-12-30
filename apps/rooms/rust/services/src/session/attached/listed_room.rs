@@ -109,7 +109,9 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 				return Ok(id);
 			}
 			if !room.requests_membership() {
-				return Err(Error::Input("the session stopped joining this room".into()));
+				return Err(Error::Input(
+					"this session left the room or was asked to leave it, so its operator has to join it again".into(),
+				));
 			}
 			if tokio::time::Instant::now() >= deadline {
 				return Err(Error::Input("the session has requested membership but the room has not confirmed a seat; retrying the same listing reuses the request".into()));

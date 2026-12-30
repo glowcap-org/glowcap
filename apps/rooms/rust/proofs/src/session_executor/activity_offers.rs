@@ -7,6 +7,16 @@ use rooms_application::{
 };
 use rooms_glowcap::client::workspace::Workspace;
 
+const IDENTITY: &str = "manager-identity";
+/// Every way into the one room these offers are for.
+fn one_room(verb: Option<&str>, _: &[Argument]) -> std::result::Result<Argument, String> {
+	Ok(match verb {
+		Some("managedRoomIdentity") => IDENTITY.into(),
+		Some("membershipKind") => "participant".into(),
+		_ => Argument::Void,
+	})
+}
+
 pub(super) async fn run(host: &Host, exporter: &Host, owner: &managed::Session<Platform>, source: &Ref, inbox: &Ref) {
 	let workspace = Workspace::local(host.clone(), Platform::default(), source.clone());
 	let original = workspace.snapshot().await.unwrap();
@@ -34,9 +44,11 @@ pub(super) async fn run(host: &Host, exporter: &Host, owner: &managed::Session<P
 			})
 		})
 		.unwrap();
-	exporter
-		.publish("offered-room", || Box::new(|_, _| Ok(Argument::Void)))
-		.unwrap();
+	for publication in ["offered-room", "held-room"] {
+		exporter.publish(publication, || Box::new(one_room)).unwrap();
+	}
+	let held_uri = glowcap::format_sturdyref(&locator, b"held-room", glowcap::CaptpVersion::V1_0).unwrap();
+	let held = host.enliven(&held_uri).await.unwrap();
 	for (index, (archive, hand, publication)) in [
 		(true, false, "offered-archive"),
 		(false, false, "offered-room"),
@@ -62,7 +74,7 @@ pub(super) async fn run(host: &Host, exporter: &Host, owner: &managed::Session<P
 				.await
 				.unwrap();
 		} else if hand {
-			let room = exporter.spawn(|_, _| Ok(Argument::Void)).unwrap();
+			let room = exporter.spawn(one_room).unwrap();
 			exporter
 				.send(
 					inbox,
@@ -220,6 +232,26 @@ pub(super) async fn run(host: &Host, exporter: &Host, owner: &managed::Session<P
 		if archive {
 			let retained = workspace.archive_reader(destination, false).await.unwrap();
 			host.send(&retained, "read", &[]).await.unwrap();
+		} else {
+			// The room is held already, by a seat that posts and an older link.
+			// Its row takes the newer link up, so it can come back by it, and
+			// keeps its own over a room handed over live.
+			let link = requests::coordinate(custody::Role::RoomAccess, 110 + index as u64);
+			let seat = requests::coordinate(custody::Role::RoomSeat, 110 + index as u64);
+			owner.import(link, held.clone(), Some(held_uri.clone())).await.unwrap();
+			owner.import(seat, held.clone(), None).await.unwrap();
+			let row = serde_json::json!({"kind":"room", "id":"held", "directory":"directory", "name":"garden", "access":link.key, "control":null, "seat":seat.key, "seatKind":"participant", "identity":IDENTITY, "reconnect":"requested", "standing":null, "draft":""});
+			let mut standing = intent.clone();
+			let row = serde_json::from_str(&row.to_string()).unwrap();
+			standing.conversations.try_push(row).ok().unwrap();
+			owner.replace_workspace(&standing).await.unwrap();
+			let (change, opened) = workspace.prepare_invited_room("room-arrival").await.unwrap();
+			change.submit().await.unwrap();
+			assert_eq!(opened.text().as_str(), Some("held"));
+			let taken = workspace.snapshot().await.unwrap().intent;
+			assert!(taken.invitations.is_empty());
+			let expected = if hand { link } else { destination };
+			assert_eq!(taken.room("held").unwrap().access, Some(expected.key.retag()));
 		}
 		owner.replace_workspace(&original.intent).await.unwrap();
 		assert!(
@@ -229,4 +261,5 @@ pub(super) async fn run(host: &Host, exporter: &Host, owner: &managed::Session<P
 	}
 	assert!(exporter.unpublish("offered-archive").unwrap());
 	assert!(exporter.unpublish("offered-room").unwrap());
+	assert!(exporter.unpublish("held-room").unwrap());
 }

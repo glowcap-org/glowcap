@@ -298,9 +298,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			rooms_application::archive::protocol::NARROW => Requirement::new(&[Permission::ReadArchive.key()], &[]),
 			protocol::PUBLICATION_DESCRIBE => Requirement::new(&[Permission::UseOperations.key()], &[]),
 			protocol::HISTORY => Requirement::new(&[Permission::History.key()], &[]),
-			// A seat's identity answers travel through the room identity reader,
-			// whose facade forwards to the seat the session holds in the room.
-			protocol::MANAGED_ROOM_IDENTITY | protocol::ROOM_IDENTITY => Requirement::new(
+			// The answers the room identity reader discloses. Its facade forwards
+			// to the seat or the live way in this session holds.
+			protocol::MANAGED_ROOM_IDENTITY | protocol::ROOM_IDENTITY | protocol::MEMBERSHIP_KIND => Requirement::new(
 				&[Permission::ManageCustody.key(), Permission::ReplaceWorkspace.key()],
 				&[],
 			),

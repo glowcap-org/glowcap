@@ -30,7 +30,7 @@ tokio = { version = "=1.54.1", default-features = false, features = ["rt", "macr
 url = { version = "=2.5.9", default-features = false }
 # dep tokio-tungstenite: WebSockets between the Rooms server and its clients.
 tokio-tungstenite = { version = "=0.30.0", default-features = false }
-# dep futures-util: Stream and sink helpers for WebSockets.
+# dep futures-util: Stream and sink helpers for WebSockets, and waiting on several calls at once.
 futures-util = { version = "=0.3.34", default-features = false }
 # dep tokio-rustls: TLS for the Rooms server and its bootstrap client.
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }

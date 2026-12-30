@@ -385,6 +385,11 @@ export function watcherRefused({ membership }: RoomConv): string {
 export function joinStop({ membership }: RoomConv): string | undefined {
 	return membership.state === "unavailable" ? membership.stopped : undefined;
 }
+/** The code the last join of `room` was refused with, whether that left its
+ * reader outside or still watching. */
+export function joinRefusal(room: RoomConv): string | undefined {
+	return room.membership.state === "joined" ? room.membership.refused?.code : joinStop(room);
+}
 export type DirectoryConv = Extract<Conv, { type: "directory" }>;
 /** A room or a direct line: the conversations a workspace can name. */
 export type SessionConv = RoomConv | DmConv;

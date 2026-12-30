@@ -340,13 +340,20 @@ fn an_operator_selected_directory_accepts_an_invite_on_a_collaborators_dm_withou
 			.then_some(())
 	});
 	offer(sender, "second-independent-invitation", &offered, &dm);
-	eventually("the second same-name offer retained for review", || {
+	eventually("the second offer of the held room taken up in its own row", || {
+		let events = session_rig::pending_events(bot_state);
+		let offers = events.iter().filter(|row| row["event"]["notice"]["label"] == room);
+		if offers.count() < 2 {
+			return None;
+		}
 		let status = call(bot_state, "status", json!({}));
 		let workspace = &status["workspace"];
-		workspace["invitations"]
-			.as_array()?
-			.iter()
-			.find(|r| r["label"] == room)?;
+		if workspace["invitations"]
+			.as_array()
+			.is_some_and(|filed| !filed.is_empty())
+		{
+			return None;
+		}
 		let rows = workspace["conversations"].as_array()?;
 		let seated: Vec<_> = rows.iter().filter(|r| r["name"] == room).collect();
 		assert_eq!(seated.len(), 1);

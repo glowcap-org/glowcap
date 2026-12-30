@@ -71,6 +71,12 @@ const cases: {
 		membership: { state: "unavailable", issue: "Spent.", stopped: INVITATION_ENDED },
 		does: ["replace requested listing"],
 	},
+	{
+		what: "so does one its reader still watches",
+		row: { seat, watching: true, reconnect: "joining" },
+		membership: { state: "joined", refused: { issue: "Spent.", code: INVITATION_ENDED } },
+		does: ["replace joining listing"],
+	},
 ];
 for (const { what, row, membership, watching, does } of cases) {
 	Deno.test(`going into a held room: ${what}`, async () => {

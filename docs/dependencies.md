@@ -141,7 +141,7 @@ Declared in [`apps/rooms/rust/Cargo.toml`](../apps/rooms/rust/Cargo.toml). The c
 - **tokio**: The async runtime for the Rooms server, sessions and services.
 - **url**: Parses links in messages and link previews.
 - **tokio-tungstenite**: WebSockets between the Rooms server and its clients.
-- **futures-util**: Stream and sink helpers for WebSockets.
+- **futures-util**: Stream and sink helpers for WebSockets, and waiting on several calls at once.
 - **tokio-rustls**: TLS for the Rooms server and its bootstrap client.
 - **bytes**: Byte buffers for WebSocket frames.
 - **wasm-bindgen**: Rooms' browser build.
