@@ -56,6 +56,16 @@ export type ProbeOutcome =
 	| { readonly kind: "said"; readonly said: ServerProbe }
 	| { readonly kind: "refused"; readonly why: string };
 
+/** Why a finished read named no directory, or null when the server answered. A
+ * server that answers and hosts no directory is `elsewhere`, a plain fact. */
+export function readTrouble(
+	read: ProbeOutcome | undefined,
+): Exclude<ProbeOutcome, { said: ServerProbe }> | ServerTrouble | null {
+	if (read == null) return null;
+	if (read.kind === "refused") return read;
+	return read.said.kind === "answers" || read.said.kind === "elsewhere" ? null : read.said;
+}
+
 /** A finished test and the address it tested. */
 export interface Tested {
 	readonly base: string;

@@ -41,13 +41,10 @@ import {
 } from "../../../lib/text/settings_panels.ts";
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import { CopyField } from "../Copy.tsx";
-import { useFocusAfter } from "../focus_after.ts";
-import { Refusal } from "../Refusal.tsx";
+import { useFocusHeir } from "../focus_heir.ts";
 import { serverName } from "../server_name.ts";
-import { type ProbeOutcome, probeOutcome, type ServerProbe } from "../server_probe.ts";
+import { readTrouble, type ServerProbe } from "../server_probe.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { Button } from "../Button.tsx";
-import { partTryAgain } from "../../../lib/text/page.ts";
 import { readServedDirectory } from "../served_directory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { relayAway, type RelayReach } from "../store/projection.ts";
@@ -72,21 +69,6 @@ function phase(
 	return { tone: "warn", said: serverNotConnected };
 }
 
-/** The server ended a read without naming its directory. Asking again keeps the
- * button until the directory takes its place. */
-function DirectoryUnread() {
-	const projection = useRoomsProjection();
-	const again = useAsyncAction(() => readServedDirectory(projection));
-	const button = useFocusAfter("serverManage");
-	return (
-		<Refusal kind="warning" said={serverDirectoryUnread} next={again.why === "" ? undefined : again.why}>
-			<Button ref={button} variant="quiet" busy={again.busy} onClick={() => void again.run()}>
-				{partTryAgain}
-			</Button>
-		</Refusal>
-	);
-}
-
 export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	// The server is fixed for this page's life: choosing another reloads it.
 	const server = useRoomsState((state) => state.server);
@@ -98,39 +80,41 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	const openModalFrom = useOpenModal();
 	const away = relayAway(relay);
 	const base = server?.base;
-	// While registration is closed, check what the browser can read. A probe
-	// that failed outright says so where the card says the server is away.
-	const [probed, setProbed] = useState<ProbeOutcome | null>(null);
+	// While registration is closed, ask the server again: what it last said may
+	// be from before.
+	const [asked, setAsked] = useState(false);
 	useEffect(() => {
-		setProbed(null);
+		setAsked(false);
 		if (!away || base == null) return;
 		let current = true;
-		void probeOutcome(base).then((outcome) => {
-			if (current) setProbed(outcome);
+		void readServedDirectory(projection).then(() => {
+			if (current) setAsked(true);
 		});
 		return () => {
 			current = false;
 		};
-	}, [away, base]);
-	const cause = probed?.kind === "said" ? probed.said : null;
-	// The probe's own reason is the better one, so the general one is said
-	// only when the probe is slow to answer.
-	const slow = useProgress(away && probed == null, PRESENTATION.connection);
-	const awaySaid = away && (probed != null || slow);
-	// A server that answers, or that serves no directory, can still be a relay
-	// that turned this browser away, which Rooms retries by itself.
-	const trouble = away && cause != null && cause.kind !== "answers" && cause.kind !== "elsewhere" ? cause : null;
-	const check = useAsyncAction(async () => {
-		if (base == null) return;
-		const outcome = await probeOutcome(base);
-		setProbed(outcome);
-		if (outcome.kind === "said" && outcome.said.kind === "answers") await readServedDirectory(projection);
-	});
+	}, [away, base, projection]);
+	const check = useAsyncAction(() => readServedDirectory(projection));
+	const fresh = away && !asked ? undefined : server?.read;
+	const trouble = readTrouble(fresh);
+	const cause = fresh?.kind === "said" ? fresh.said : null;
+	// The server's own reason is the better one, so the general one is said
+	// only when the server is slow to answer.
+	const slow = useProgress(away && !asked, PRESENTATION.connection);
+	const troubled = away ? asked || slow : directory == null && trouble != null;
+	// Trouble that clears takes its buttons along.
+	const heir = useFocusHeir<string>((id) => document.getElementById(id));
 	const said = relay == null ? null : phase(relay, cause);
 	return (
 		<>
 			<h3 className="well-title overline" id="serverLegend">{reachServerTitle}</h3>
-			<div className="group well" id="serverCard" role="group" aria-labelledby="serverLegend">
+			<div
+				className="group well"
+				id="serverCard"
+				role="group"
+				aria-labelledby="serverLegend"
+				{...heir.from("serverManage")}
+			>
 				<div className="launch">
 					<span className="launch-mark" aria-hidden="true">
 						<Icon name="directory" size={18} />
@@ -158,13 +142,10 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 						</dd>
 						<dt>{serverFactDirectory}</dt>
 						<dd>
-							{directory == null && server.directoryRead === "answered"
+							{directory == null && cause?.kind === "elsewhere"
 								? <span className="dirfact-why">{serverNoDirectory}</span>
-								: directory == null && server.directoryRead === "failed"
-								// While the server is away, the reason and the retry stand below.
-								? away
-									? <span className="dirfact-why">{serverDirectoryUnread}</span>
-									: <DirectoryUnread />
+								: directory == null && trouble != null
+								? <span className="dirfact-why">{serverDirectoryUnread}</span>
 								: (
 									<>
 										<CopyField
@@ -178,19 +159,21 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 						</dd>
 					</dl>
 				)}
-				{awaySaid && server != null && (
+				{troubled && server != null && (
 					<ServerTrouble
-						id="relayAway"
+						id="serverTrouble"
 						base={server.base}
-						trouble={trouble != null
-							? troubleSaid(trouble)
-							: probed?.kind === "refused"
-							? { said: probed.why }
-							: {
+						// A server that answers, or that serves no directory, can still be a
+						// relay that turned this browser away, which Rooms retries by itself.
+						trouble={trouble == null
+							? {
 								said: settingsRelayAway(serverName(server.base)),
 								next: cause?.kind === "elsewhere" ? settingsRelayAwayCheck : undefined,
-							}}
-						retry={{ busy: check.busy, run: () => void check.run(), next: "serverManage" }}
+							}
+							: "why" in trouble
+							? { said: trouble.why }
+							: troubleSaid(trouble)}
+						retry={{ busy: check.busy, run: () => void check.run() }}
 					/>
 				)}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (

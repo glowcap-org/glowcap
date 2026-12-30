@@ -21,9 +21,10 @@ export function useFocusHeir<Key>(heir: (key: Key) => HTMLElement | null): {
 		held.current = null;
 		heir(key)?.focus();
 	});
-	// A control taken off the page is not one its reader left.
+	// A control taken off the page is not one its reader left, and neither is
+	// the control a reader keeps while they are in another window or tab.
 	const onBlur = (event: FocusEvent) => {
-		if (event.target.isConnected) held.current = null;
+		if (event.target.isConnected && document.activeElement !== event.target) held.current = null;
 	};
 	return {
 		from: (key) => ({

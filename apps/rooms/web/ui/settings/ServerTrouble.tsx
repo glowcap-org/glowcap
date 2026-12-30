@@ -12,7 +12,6 @@ import {
 	type ServerTroubleSaid,
 	serverUnreachable,
 } from "../../../lib/text/settings.ts";
-import { useFocusAfter } from "../focus_after.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { Button, ButtonLink } from "../Button.tsx";
 import { Refusal } from "../Refusal.tsx";
@@ -40,24 +39,22 @@ export function troubleSaid(trouble: Trouble): ServerTroubleSaid {
 }
 
 /** `retry` is the act that asks the server again, where no control beside
- * this one does. When its answer clears the trouble, focus left on this block
- * goes to `next`, the id of the control that stays. */
+ * this one does. */
 export function ServerTrouble(
 	{ id, base, trouble, retry }: {
 		id: string;
 		base: string;
 		trouble: ServerTroubleSaid;
-		retry?: { readonly busy: boolean; readonly run: () => void; readonly next: string };
+		retry?: { readonly busy: boolean; readonly run: () => void };
 	},
 ) {
 	const { said, next, open } = trouble;
-	const again = useFocusAfter(retry?.next);
 	return (
 		<Refusal id={id} kind="warning" said={said} next={next}>
 			{(retry != null || open != null) && (
 				<>
 					{retry != null && (
-						<Button ref={again} variant="quiet" busy={retry.busy} onClick={retry.run}>
+						<Button variant="quiet" busy={retry.busy} onClick={retry.run}>
 							{partTryAgain}
 						</Button>
 					)}

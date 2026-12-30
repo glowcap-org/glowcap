@@ -39,7 +39,7 @@ export const serverRedirected: ServerTroubleSaid = {
 export const serverHidden = (origin: string): ServerTroubleSaid => ({
 	said: "The server answered, but this page can’t read the answer.",
 	next:
-		`Open it, sign in if it asks, then come back here. If that doesn’t help, either the server doesn’t allow ${origin}, or this browser isn’t sending it your login.`,
+		`Open it, sign in if it asks, then come back here. If that doesn’t help, the server may not allow ${origin}, or this browser may not be sending it your login.`,
 	open: serverOpen,
 });
 export const serverUnreachable: ServerTroubleSaid = {

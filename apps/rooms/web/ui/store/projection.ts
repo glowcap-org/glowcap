@@ -16,6 +16,7 @@
 
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import type { Interaction } from "../ops/deployment/interaction.ts";
+import type { ProbeOutcome } from "../server_probe.ts";
 import type { UseView } from "../session/managed/model.ts";
 import { permitted } from "../session/managed/permission.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
@@ -56,9 +57,9 @@ export interface RoomsServerView {
 	/** The directory it hosts, which a blank address names. It is read when the
 	 * page opens and again when the server is first reached. */
 	readonly directory: string | null;
-	/** How the last read of the directory ended. A server that answered with no
-	 * directory hosts none. Missing until a read has ended. */
-	readonly directoryRead?: "answered" | "failed";
+	/** What the server last said to this page, or why it said nothing. Missing
+	 * until a read has ended. */
+	readonly read?: ProbeOutcome;
 }
 
 /** A conversation's unsent composer: what is typed, and what is attached.

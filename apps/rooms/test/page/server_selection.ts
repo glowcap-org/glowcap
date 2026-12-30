@@ -17,7 +17,7 @@ export async function proveServerConnection(browser: Browser, httpPort: number):
 			.catch(() => fail("a refused relay kept this browser's session from opening"));
 		await open.click("#settingsBtn");
 		await open.click("#connectionTab");
-		const said = await open.waitForSelector("#relayAway .said-clamp", { timeout: 30_000 })
+		const said = await open.waitForSelector("#serverTrouble .said-clamp", { timeout: 30_000 })
 			.catch(() => fail("Settings did not say that a refused relay leaves this browser unreachable"));
 		if ((await said.textContent()) !== settingsRelayAway(`127.0.0.1:${httpPort}`)) {
 			fail(
@@ -56,11 +56,11 @@ export async function proveServerConnection(browser: Browser, httpPort: number):
 		// The card and Test report that the browser couldn't read the reply.
 		const refusal = serverHidden(`http://127.0.0.1:${httpPort}`).said;
 		await open.waitForFunction(
-			(text) => document.querySelector("#relayAway")?.textContent?.includes(text) ?? false,
+			(text) => document.querySelector("#serverTrouble")?.textContent?.includes(text) ?? false,
 			refusal,
 			{ timeout: 30_000 },
 		).catch(async () =>
-			fail(`the card did not name the refusal: ${JSON.stringify(await open.textContent("#relayAway"))}`)
+			fail(`the card did not name the refusal: ${JSON.stringify(await open.textContent("#serverTrouble"))}`)
 		);
 		if ((await open.textContent("#serverConnection")) !== serverNotConnected) {
 			fail(`the card's chip said ${JSON.stringify(await open.textContent("#serverConnection"))}`);

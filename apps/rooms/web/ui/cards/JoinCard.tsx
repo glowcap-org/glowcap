@@ -23,6 +23,7 @@ import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hook
 import { useCardHeight } from "../card_height.ts";
 import { useSuggest } from "../Suggest.tsx";
 import { Avatar } from "../Avatar.tsx";
+import { readTrouble } from "../server_probe.ts";
 import { Button } from "../Button.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { useTextArrival } from "../text_arrival.ts";
@@ -65,6 +66,7 @@ import {
 	joinLinkLabel,
 	joinNeedsAddress,
 	joinNeedsAddressNoDirectory,
+	joinNeedsAddressServerAsked,
 	joinNeedsAddressServerQuiet,
 	joinNeedsName,
 	joinNickAside,
@@ -187,7 +189,9 @@ export const JoinCard = memo(function JoinCard() {
 					field: "address",
 					text: server == null
 						? joinNeedsAddress
-						: server.directoryRead === "answered"
+						: server.read == null
+						? joinNeedsAddressServerAsked
+						: readTrouble(server.read) == null
 						? joinNeedsAddressNoDirectory
 						: joinNeedsAddressServerQuiet,
 				};
