@@ -124,11 +124,8 @@ holds against a peer that means harm. Steps 1, 7 and 8 measure that.
 
 ## What is built
 
-Both guarantees hold for the parts below, with two gaps that decide the
-order of [what is left](#what-is-left). The memory guarantee is weakest
-on sealed sessions, which are the ordinary path. And the limit counts the
-Host alone, while on a machine with many connections the runtime's
-buffers outside it are the larger share.
+Both guarantees hold for the parts below. [The limits guide](../limits.md)
+is the page for someone using them.
 
 **Memory.**
 
@@ -143,6 +140,14 @@ buffers outside it are the larger share.
 - When calls stay held for as long as the Host's memory patience, the
   Host ends the one session that holds the most. A long patience keeps
   every session and serves calls late. A short one ends a session sooner.
+- A new session is refused from the soft limit, and a sealed session
+  keeps room of its own for one record, so a shortage ends neither.
+- The limit covers the runtime's buffers as well as the Host. A store's
+  record cache has its own fixed size outside it, on the store's thread.
+- The limit can be a share of the machine or its container, turned into
+  bytes once.
+- A Host and a store each report where they stand against their limits.
+- Sessions that wait for room take turns.
 
 **Storage.**
 
@@ -150,8 +155,11 @@ buffers outside it are the larger share.
   hard limit under it.
 - A full store refuses adds and still reads, deletes, revokes and
   collects, because each of those has room the others cannot use.
-- A hosted store that was told to collect starts a collection when a
-  write is refused for room.
+- A store with a size collects on its own, from near its soft limit or
+  after a write refused for room. A refusal for room has its own code in
+  C and each binding.
+- A content's reference list takes an append that keeps a declared
+  number of entries and drops the oldest in the same commit.
 - A store's records in memory are bounded. The record cache has a fixed
   size and drops its oldest records, which are read again on demand.
 
@@ -161,118 +169,41 @@ buffers outside it are the larger share.
 ## What is left
 
 glowcap is a library. An application gives it two numbers, one for memory
-and one for each store, and glowcap does the rest. Whatever an application
-would otherwise write itself to stay within those numbers is a step here.
-Each step is proved by a Zig test, through C and each binding, and by a
-program in `examples/`. An application's own behavior is never the proof.
+and one for each store, and glowcap does the rest. Each step is proved by
+a Zig test, through C and each binding, and by a program in `examples/`.
+An application's own behavior is never the proof. The steps are in
+priority order and land on one pull request, except the Rooms settings
+pages, which are a Rooms feature of their own.
 
-The steps are in priority order, in four groups. Step 1 lands with what
-is built, and each later step is its own pull request.
-
-### First: trust what is built
-
-1. **The whole protocol under every limit, with an untrusted peer.** A
-   test runs calls, promises and handoffs under every limit from too
-   small to roomy, sealed and unsealed, as the session-opening test does
-   now. A second peer sends whatever it likes. The test asserts that the
-   limit is never passed, that no session ends except by memory
-   patience, that a session's calls run in the order sent, and that a
-   quiet peer under its floor is still served. Defects in this code have
-   been found by reading it. This test finds them by running it, so
-   nothing else is built until it passes.
-
-### Second: make the memory guarantee true where it is used
-
-2. **Sealed sessions under pressure.** A sealed record cannot be sorted
-   until it is opened, and once opened it cannot be handed back. So a
-   held sealed session keeps its opened record, and the rest of the read
-   that carried it, in the room above the hard limit that releases need.
-   A few flooding sealed sessions fill that room, and the next one is
-   ended. Taking a sealed session's output also ends it when the limit
-   refuses. The step gives a sealed session room of its own to hold one
-   record, counted when the session opens, and makes the take allocate
-   before the frame leaves its queue.
-3. **One limit covers all the memory glowcap takes.** The Host's count
-   leaves out the runtime's buffers and each store's record cache. The
-   runtime keeps buffers for every connection that are larger than what
-   a quiet session holds, so on a machine with many connections the
-   limit covers the smaller share. The step puts them under the same
-   limit. A session's own limits can each be larger than the Host's
-   whole limit today. Under a Host limit they are held to what it
-   allows.
-4. **New sessions are new work.** Opening a session is not held at the
-   soft limit today, and is refused only when it would pass the hard
-   limit. So a rush of new sessions uses the room kept for work already
-   started. The step refuses a new session from the soft limit, before
-   any call of an open session is made to wait.
-5. **Every netlayer carries the stop.** A Host that stops reading slows
-   its sender only if nothing between them takes bytes without bound. The
-   step checks each netlayer and the relay for a buffer that grows while
-   its reader is stopped, bounds any it finds, and proves each with a
-   test that stops a reader and watches the sender stall.
-6. **Waiting sessions take turns.** Sessions that wait for room are woken
-   in the same order each time, so under lasting pressure the first ones
-   take the room. The step starts each wake where the last one stopped.
-
-### Third: show what it is worth
-
-7. **What the limit costs.** A bench runs the same calls on a Host with
-   no limit, with a roomy limit, and held at its soft limit, and the same
-   writes on a store with room and at its soft limit. A roomy limit has
-   to cost nothing a bench can see. The build's performance check holds
-   the result.
-8. **How many sessions, at what cost.** The session-scaling bench runs
-   under several limits, and a container with 64 MB of memory and a
-   512 MB disk runs an example while one peer floods it and a quiet peer
-   makes a small call each second. A second run fills the disk. The
-   results give, for each limit, how many sessions fit, how late a held
-   call is served at each memory patience, and how many sessions are
-   refused or ended. The same table says how much memory 500,000
-   sessions need. It is recorded beside the tests.
-
-### Fourth: make it easy to use
-
-9. **A store collects on its own.** A store collects today only when its
-   embedder asks, or, once its embedder has told it to collect, after a
-   write is refused. The step makes a store with a size collect from its
-   soft limit, so room comes back before any write is refused and the
-   application asks for nothing.
-10. **A refused write says why and what frees room.** The store returns
-    one error for a write refused for room, for limits given out of order
-    and for a removal that does not fit. The C interface reports it with
-    the code it uses for failed storage, so a caller cannot tell a full
-    store from a broken one. The step gives a refusal for room its own
-    code in C and each binding, and makes it say whether to wait for a
-    collection or to delete.
-11. **The limit can be a share of the machine.** glowcap reads how much
-    memory the machine or its container allows and turns a share into
-    bytes once, when the Host starts. The runtime and each binding offer
-    it. The limits inside a Host stay byte counts, because the room
-    between them is what one call needs and does not grow with the
-    machine.
-12. **glowcap reports where it stands.** An application can read the
-    bytes counted and the limit today, and nothing else. The step adds
-    whether the Host is refusing new work, how many sessions have calls
-    held, and how many sessions it has refused or ended for memory. For a
-    store it adds the bytes used, the limits, whether adds are refused
-    and whether a collection is running. These are values to read, and
-    glowcap logs nothing.
-13. **An example and a guide.** A program in `examples/` sets one memory
-    number and one store size and does nothing else about pressure. A
-    guide page explains the settings above and what each refusal means.
-14. **A record that keeps a window.** A log that grows without end is the
-    ordinary way a store fills, and collection cannot help because every
-    entry is still referred to. A content's reference list takes an
-    append that keeps a declared number of entries and drops the oldest
-    in the same commit, in Zig, C and Rust. What is left is an example,
-    the rule as a law, and a window over a content graph's pages.
-    A record outside a window is never dropped. That is how an
-    application says which records matter more, and glowcap deletes
-    nothing an application still refers to on its own decision.
-15. **Rooms uses it.** Rooms sets the two numbers, moves its history,
-    inboxes and direct-message lines onto windowed records, and shows the
-    reason a refusal carries. It adds no pressure handling of its own.
-    Anything it still has to write is a gap in an earlier step.
+1. **Run it where memory and disk are short.** A container with 64 MB
+   of memory and a 512 MB disk runs an example while one peer floods it
+   and a quiet peer makes a small call each second. A second run fills
+   the disk. The results say how late a held call is served at each
+   memory patience and how many sessions are refused or ended, and they
+   are recorded beside the session counts in the limits guide.
+2. **What a store's limit costs.** The bench that holds the Host's cost
+   also runs the same writes on a store with room and on one refused at
+   its soft limit.
+3. **The rules as laws.** Four rules are deterministic and are proved for
+   every input: a release seat charges nothing until it is queued, waiting
+   sessions take turns, when a store's own collection is due, and what a
+   windowed append leaves.
+4. **Every netlayer carries the stop.** The browser and relay queues that
+   close on overflow and the blocking in-process pipe still take bytes
+   without bound, and one test must stop a reader and watch its sender
+   stall end to end.
+5. **Windows where applications keep logs.** A window over a content
+   graph's pages, which is where a large log lives, and an example. A
+   record outside a window is never dropped. That is how an application
+   says which records matter more.
+6. **A store can grow while it runs.** A store's size is set when its
+   engine opens. An engine verb raises it live, and shrinking below what
+   is used is refused.
+7. **Rooms uses it.** Each Rooms service limits its Host to a share of
+   its container at start. What is left is a start setting for each
+   service's ceiling, settings pages that move the limits under it while
+   the service runs and show where it stands, moving the oldest-first
+   lists onto windows, and showing the reason a refusal carries.
 
 A session holds nothing the Host could give back on its own. A quiet
 session holds about 8 KB. After 240 calls that want no answer it holds the
@@ -284,8 +215,8 @@ both are built.
 ## How the built parts work
 
 - A Host can be given its limit byte-fed or inside the runtime that owns
-  sockets. The runtime's own buffers are outside the count, and so is a
-  frame once C has handed it out.
+  sockets. The runtime's own buffers are in the count. A frame C has
+  handed out is not.
 - From the soft limit the Host sorts each frame by what it does before it
   copies anything. A frame that starts work is held and costs one decode on
   the stack each time it is fed. A held frame the Host keeps bytes of, in
@@ -380,10 +311,6 @@ both are built.
   none of them able to finish, until a session ends.
 - A session can have one frame read as started work after the Host began
   refusing: the one it was gathering when the Host last had room.
-- Sessions that wait for room are all woken when the limit stops
-  refusing, each one visited, in the same order each time. Under lasting pressure the
-  sessions first in that order take the room.
-
 **Storage.**
 
 - An LMDB reader that holds an old snapshot keeps freed pages from reuse,
@@ -410,9 +337,8 @@ both are built.
   call that deletes a resource can carry its other writes into the room
   kept for removals, as far as the halfway point every declared removal
   stops at.
-- A hosted store that was told to collect starts a cycle when a write to
-  it is refused for room, whichever attachment made the write. A store its embedder drives directly collects when the embedder
-  asks.
+- A store its embedder drives directly, with no attachment, collects when
+  the embedder asks.
 - A refused add starts no cycle when nothing since the last one began
   could have left a record unreachable: no commit, and no reader or
   retention let go. The store cannot tell more than that, so a full store
