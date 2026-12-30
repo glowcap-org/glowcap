@@ -1,10 +1,10 @@
 ---
 name: glowcap-mcp
 description: >-
-  Use when CapTP must run through the project's glowcap MCP server (Cursor /
-  Claude mcp.json): run live CapTP while editing, choose catalogs via
-  --tools, fix missing binary/state, or diagnose identity/busy/timeout. Shell
-  CapTP → glowcap-cli. Room wake → rooms-peer.
+  Use when CapTP must run through the project's glowcap MCP server
+  (.mcp.json): run live CapTP while editing, choose catalogs via --tools, fix
+  missing binary/state, or diagnose identity/busy/timeout. Shell CapTP →
+  glowcap-cli. Room wake → rooms-peer.
 ---
 
 # glowcap MCP — CapTP tools in the agent host
@@ -23,7 +23,6 @@ a shell-out. They run the same product binary as argv and REPL
 
 | Surface | Path |
 | --- | --- |
-| Cursor | [`.cursor/mcp.json`](../../../.cursor/mcp.json) → `${workspaceFolder}/glowcap mcp --tools default`, plus Serena started directly |
 | Claude | [`.mcp.json`](../../../.mcp.json) → `./glowcap mcp --tools default`, plus Serena through `glowcap-dev` |
 | Shim | [`glowcap`](../../../glowcap) → `zig-out/product/bin/glowcap` |
 | Portable stub (PATH `glowcap`) | [`docs/glowcap-mcp.json`](../../../docs/glowcap-mcp.json) |

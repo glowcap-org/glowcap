@@ -66,12 +66,6 @@ opencode_sha256() {
         "14416c34a8b777a9f4f1631eb17b6c4d075c0c7b9a715d45eb7782217437af19"
 }
 
-cursor_agent_sha256() {
-    glowcap_pick_by_arch cursor_agent_sha256 \
-        "af67770ce88e20bd9271acf9f72f2b734aa8a1b4d2d3b557691358ced1c46343" \
-        "9a0046ecf1269b3f58e2254ac2329f2694e40c6ecc1829434597f0bf8bf37c3c"
-}
-
 uv_sha256() {
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) echo "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9" ;;

@@ -1,6 +1,5 @@
 ---
 description: "Product CapTP waits: every dial and settle in cli/, examples, and CLI tests names a finite budget."
-globs: cli/**/*.zig, examples/zig/**, test/cli/**
 paths:
   - "cli/**/*.zig"
   - "examples/zig/**"

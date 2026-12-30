@@ -95,7 +95,7 @@ glowcap_pins_require_hex64() {
 #   manual - a generation move; bump prints the procedure instead of editing
 # ---------------------------------------------------------------------------
 
-GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base claude-agent-acp zig zls bend rust rustup-init deno node npm bun playwright uv python serena ruff mypy claude codex cursor-agent opencode pi devcontainer-cli racket goblins"
+GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base claude-agent-acp zig zls bend rust rustup-init deno node npm bun playwright uv python serena ruff mypy claude codex opencode pi devcontainer-cli racket goblins"
 
 glowcap_pins_dep_var() {
     case "$1" in
@@ -120,7 +120,6 @@ glowcap_pins_dep_var() {
         mypy) echo MYPY_VERSION ;;
         claude) echo CLAUDE_CODE_VERSION ;;
         codex) echo CODEX_VERSION ;;
-        cursor-agent) echo CURSOR_AGENT_VERSION ;;
         opencode) echo OPENCODE_VERSION ;;
         pi) echo PI_VERSION ;;
         devcontainer-cli) echo DEVCONTAINER_CLI_VERSION ;;
@@ -135,7 +134,7 @@ glowcap_pins_dep_var() {
 
 glowcap_pins_dep_class() {
     case "$1" in
-        zls | npm | uv | serena | claude | codex | cursor-agent | opencode | pi | devcontainer-cli) echo safe ;;
+        zls | npm | uv | serena | claude | codex | opencode | pi | devcontainer-cli) echo safe ;;
         racket | goblins) echo manual ;;
         *) echo gated ;;
     esac
@@ -157,7 +156,7 @@ glowcap_pins_dep_gate() {
         python) echo "rebuild (Serena installs against it, so its requires-python bounds the pin), then zig build ocapn-conformance" ;;
         ruff | mypy) echo "rebuild, then zig build python-check bindings-fmt-check site-python-examples-check" ;;
         racket | goblins) echo "zig build check-external" ;;
-        claude | codex | opencode | cursor-agent | pi) echo "${agent_check}" ;;
+        claude | codex | opencode | pi) echo "${agent_check}" ;;
         *) echo "rebuild + post-create.sh (verify-toolchains)" ;;
     esac
 }
@@ -169,7 +168,7 @@ glowcap_pins_dep_gate() {
 # on the next explicit ensure or a cold first use.
 glowcap_pins_dep_requires_devcontainer_rebuild() {
     case "$1" in
-        distroless | rooms-bot-base | claude-agent-acp | bend | claude | codex | opencode | cursor-agent | pi) return 1 ;;
+        distroless | rooms-bot-base | claude-agent-acp | bend | claude | codex | opencode | pi) return 1 ;;
         *) return 0 ;;
     esac
 }
@@ -243,11 +242,6 @@ glowcap_pins_query_version() {
         claude) glowcap_pins_npm_latest @anthropic-ai/claude-code ;;
         codex) glowcap_pins_npm_latest @openai/codex ;;
         pi) glowcap_pins_npm_latest @earendil-works/pi-coding-agent ;;
-        # Cursor publishes no version index for the agent CLI. Its own install
-        # script is the release channel: it hardcodes the current build into
-        # the download URL, so read the build out of the URL.
-        cursor-agent) glowcap_pins_fetch https://cursor.com/install \
-            | sed -n 's|^.*downloads\.cursor\.com/lab/\([^/]*\)/.*$|\1|p' | sort -u ;;
         opencode) glowcap_pins_github_latest_tag sst/opencode | sed 's/^v//' ;;
         devcontainer-cli) glowcap_pins_npm_latest @devcontainers/cli ;;
         racket) glowcap_pins_fetch https://download.racket-lang.org/all-versions.html \
@@ -258,23 +252,27 @@ glowcap_pins_query_version() {
     esac
 }
 
-# Release metadata is input, not shell source. Reject missing JSON fields,
-# multiple results, prereleases on stable channels, and shell metacharacters
-# before either the report or a staged pins.sh can consume them.
-glowcap_pins_latest_version() {
-    local dep="$1" version pattern
-    version="$(glowcap_pins_query_version "${dep}")" || return 1
+# A version is input, not shell source. Reject missing JSON fields, multiple
+# results, prereleases on stable channels, and shell metacharacters before
+# either the report or a staged pins.sh can consume them.
+glowcap_pins_require_version() {
+    local dep="$1" version="$2" pattern
     case "${dep}" in
         debian | distroless | rooms-bot-base) pattern='^sha256:[0-9a-f]{64}$' ;;
         zls | goblins) pattern='^[0-9a-f]{40}$' ;;
         racket) pattern='^[0-9]+\.[0-9]+(\.[0-9]+)?$' ;;
-        cursor-agent) pattern='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]+$' ;;
         *) pattern='^[0-9]+\.[0-9]+\.[0-9]+$' ;;
     esac
     if ! [[ "${version}" =~ ${pattern} ]]; then
-        printf 'update-pins: %s: invalid upstream version: %q\n' "${dep}" "${version}" >&2
+        printf 'update-pins: %s: invalid version: %q\n' "${dep}" "${version}" >&2
         return 1
     fi
+}
+
+glowcap_pins_latest_version() {
+    local version
+    version="$(glowcap_pins_query_version "$1")" || return 1
+    glowcap_pins_require_version "$1" "${version}" || return 1
     printf '%s\n' "${version}"
 }
 

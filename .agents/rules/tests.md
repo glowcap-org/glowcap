@@ -1,6 +1,5 @@
 ---
 description: "Test taxonomy, vocabulary, and conformance discipline."
-globs: test/**, interop/**, conformance/**/*.zig, bindings/proofs/**
 paths:
   - "test/**"
   - "interop/**"

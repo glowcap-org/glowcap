@@ -25,14 +25,11 @@
     "BUN_INSTALL_CACHE_DIR": "/home/vscode/.cache/glowcap/tool/bun/install",
     "CARGO_HOME": "/home/vscode/.cache/glowcap/cargo",
     "CARGO_TERM_COLOR": "always",
-    // Claude Code and the Cursor agent CLI each pick their state directory from
-    // an environment variable, so a bind alone does not share their login.
-    // Both are pointed at their host bind below. Claude Code otherwise keeps
-    // ~/.claude.json outside the bound directory, in the container's writable
-    // layer, and every new container starts unrecognized.
+    // Claude Code picks its state directory from an environment variable, so a
+    // bind alone does not share its login. Left unset, it keeps ~/.claude.json
+    // outside the bound directory, in the container's writable layer, and every
+    // new container starts unrecognized.
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
-    "CURSOR_CONFIG_DIR": "/home/vscode/.cursor",
-    "CURSOR_DATA_DIR": "/home/vscode/.cursor",
     "DENO_DIR": "/home/vscode/.cache/glowcap/tool/deno",
     "npm_config_cache": "/home/vscode/.cache/glowcap/tool/npm",
     "PIP_CACHE_DIR": "/home/vscode/.cache/glowcap/tool/pip",
@@ -50,8 +47,6 @@
     "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind",
     "source=${localEnv:HOME}/.codex,target=/home/vscode/.codex,type=bind",
     "source=${localEnv:HOME}/.pi,target=/home/vscode/.pi,type=bind",
-    "source=${localEnv:HOME}/.cursor,target=/home/vscode/.cursor,type=bind",
-    "source=${localEnv:HOME}/.config/cursor,target=/home/vscode/.config/cursor,type=bind",
     "source=${localEnv:HOME}/.config/gh,target=/home/vscode/.config/gh,type=bind",
     "source=${localEnv:HOME}/.config/opencode,target=/home/vscode/.config/opencode,type=bind",
     "source=${localEnv:HOME}/.local/share/opencode,target=/home/vscode/.local/share/opencode,type=bind",

@@ -1,11 +1,9 @@
 ---
 description: "The scaffolding is a public API whose consumers are agents. Keeping claims true, the scaffolding gate, the budget, and landing a lesson. Load before changing anything under .agents/, AGENTS.md, overlays, hooks, or skills."
-globs: AGENTS.md, .agents/**, .claude/**, .cursor/**, .codex/**, .pi/**
 paths:
   - "AGENTS.md"
   - ".agents/**"
   - ".claude/**"
-  - ".cursor/**"
   - ".codex/**"
   - ".pi/**"
 ---
@@ -18,22 +16,22 @@ its ownership, scope, and failure behavior as precise as a product interface.
 - **Claims stay true.** When a path, command, or convention changes, update or
   remove its claims in the same diff ([doc-drift](doc-drift.md)).
 - **Edit canonical files only** (`AGENTS.md`, `.agents/**`). Never write through
-  the `CLAUDE.md` or `.cursor/rules/*.mdc` symlinks, because an in-place edit
-  turns them into regular files and the overlay dies.
+  the `CLAUDE.md` symlink, because an in-place edit turns it into a regular
+  file and the overlay dies.
 - **Gates.** Static scaffolding answers to `zig build source-check`.
   Executable devcontainer, worktree, and hook behavior answers to
   `zig build infrastructure-check`. `tools/check/source_check.zig` and its
   modules are the inventory of what is checked, so read them before assuming a
   claim is unchecked.
-- **Routing.** A rule is resident (`alwaysApply: true`) only when nearly every
-  session needs it. Otherwise it is scoped by `globs:` plus a matching quoted
-  `paths:` list, or it is a skill. Procedures, inventories, and reference data
+- **Routing.** A rule with no `paths:` list is resident, and only a rule
+  nearly every session needs should be. Otherwise `paths:` names the files it
+  governs, or it is a skill. Procedures, inventories, and reference data
   are skills or check tables, never rules.
 
 ## The budget
 
 Every resident line is paid by every session, and `source-check` caps the
-resident set (`AGENTS.md` plus every `alwaysApply: true` rule) at
+resident set (`AGENTS.md` plus every rule without `paths:`) at
 <!-- value ../../tools/check/source_check/agents_catalog.zig resident_budget_bytes -->18,000<!-- /value --> bytes. Each concern has one owner, and
 other surfaces link to it. Additions displace or compress existing prose. Write
 directives with their precondition and reason, and cut persuasion, repetition,
@@ -71,6 +69,5 @@ Before deleting a check, list its forbid needles and ask what now refuses each
 one. A forbid with no replacement becomes a row under
 `tools/check/source_check/bans/` in the same change, proved by a plant inside
 the file the row scopes.
-A new rule or skill needs frontmatter, the `.cursor/rules/<name>.mdc` symlink
-for a rule, and `zig build gen-agent-index`. `source-check` names what is
-missing.
+A new rule or skill needs frontmatter and `zig build gen-agent-index`.
+`source-check` names what is missing.

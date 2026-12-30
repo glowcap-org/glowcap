@@ -227,10 +227,9 @@ glowcap mcp --tools default
 # catalogs: default | full | readonly; discover tools via MCP tools/list
 ```
 
-This repository connects CapTP MCP to Cursor and Claude through the root
+This repository connects CapTP MCP to Claude through the root
 [`glowcap`](../glowcap) shim, which runs `./glowcap mcp --tools default` and
-prepares the product on first use. The configuration lives in
-`.cursor/mcp.json` and `.mcp.json`.
+prepares the product on first use. The configuration lives in `.mcp.json`.
 
 - Messages over stdio are newline-delimited JSON-RPC.
 - Tool results match the command line's `--json` output, including

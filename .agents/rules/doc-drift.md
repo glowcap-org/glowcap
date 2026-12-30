@@ -1,10 +1,8 @@
 ---
 description: "Doc kinds, audiences and headers, and claims that match current code or are removed."
-globs: **/*.md, site/content/**, .cursor/*.json, .claude/*.json, .mcp.json, .pi/mcp.json, .codex/config.toml, .serena/*.yml
 paths:
   - "**/*.md"
   - "site/content/**"
-  - ".cursor/*.json"
   - ".claude/*.json"
   - ".mcp.json"
   - ".pi/mcp.json"

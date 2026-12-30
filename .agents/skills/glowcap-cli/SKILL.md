@@ -41,7 +41,7 @@ restage the product ([`docs/cli.md`](../../../docs/cli.md)). The gates are
 | --- | --- | --- |
 | One answered (or fire-and-forget) act | **argv** | `ocapn call\|tell\|fetch\|probe …` |
 | CapTP lab (learn / poke a session) | **REPL** | `repl` or `repl <locator>` or `ocapn dial --repl` |
-| CapTP tools inside Cursor/Claude (edit loop) | **MCP** | [glowcap-mcp](../glowcap-mcp/SKILL.md) (project `mcp.json`) |
+| CapTP tools inside Claude (edit loop) | **MCP** | [glowcap-mcp](../glowcap-mcp/SKILL.md) (project `mcp.json`) |
 | Durable room presence / wake | **rooms-peer** | [rooms-peer](../rooms-peer/SKILL.md) |
 | Something else to dial you | **listen** | `ocapn listen …` (background it in argv) |
 | Deterministic CapTP simulation / NDJSON timeline | **griddle** | `glowcap griddle run --scenario … --seed …` |
@@ -55,7 +55,7 @@ restage the product ([`docs/cli.md`](../../../docs/cli.md)). The gates are
 | `repl` / `dial --repl` | Process-local open session. The `repl` locator is optional: dial or listen inside, and omit the locator once a session is open |
 | argv `listen` | Blocks and accepts until Ctrl-C, or for one partner with `--once` or `--publish` |
 | REPL / MCP `listen` | Binds and returns the locator at once, accepts on a background thread, and `close` stops it |
-| MCP tools (Cursor/Claude) | One MCP process retains the peer; `close` ends it — [glowcap-mcp](../glowcap-mcp/SKILL.md) |
+| MCP tools (Claude) | One MCP process retains the peer; `close` ends it — [glowcap-mcp](../glowcap-mcp/SKILL.md) |
 
 Rules for a `listen` session:
 

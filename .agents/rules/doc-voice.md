@@ -1,6 +1,5 @@
 ---
 description: "Documentation voice: first-read docs, doc comments, and example narration read as speech, not notation."
-globs: **/*.md, site/content/**, apps/**/*.ts, apps/**/*.tsx, examples/**
 paths:
   - "**/*.md"
   - "site/content/**"

@@ -83,8 +83,6 @@ require_literal "${dockerfile}" "UV_TOOL_DIR=${UV_TOOL_DIR}" "Dockerfile UV_TOOL
 require_literal "${dockerfile}" "UV_TOOL_BIN_DIR=${UV_TOOL_BIN_DIR}" "Dockerfile UV_TOOL_BIN_DIR"
 require_literal "${dockerfile}" "UV_PYTHON_INSTALL_DIR=${UV_PYTHON_INSTALL_DIR}" "Dockerfile UV_PYTHON_INSTALL_DIR"
 require_literal "${dockerfile}" "CLAUDE_CONFIG_DIR=${CLAUDE_STATE_DIR}" "Dockerfile CLAUDE_CONFIG_DIR"
-require_literal "${dockerfile}" "CURSOR_CONFIG_DIR=${CURSOR_STATE_DIR}" "Dockerfile CURSOR_CONFIG_DIR"
-require_literal "${dockerfile}" "CURSOR_DATA_DIR=${CURSOR_STATE_DIR}" "Dockerfile CURSOR_DATA_DIR"
 
 require_literal "${devcontainer_json}" "\"CARGO_HOME\": \"${CARGO_HOME_RUNTIME}\"" "devcontainer.json CARGO_HOME (runtime)"
 require_literal "${devcontainer_json}" "\"PLTUSERHOME\": \"${PLTUSERHOME}\"" "devcontainer.json PLTUSERHOME"
@@ -96,8 +94,6 @@ require_literal "${devcontainer_json}" "\"UV_CACHE_DIR\": \"${UV_CACHE_DIR}\"" "
 require_literal "${devcontainer_json}" "\"npm_config_cache\": \"${NPM_CACHE_DIR}\"" "devcontainer.json npm_config_cache"
 require_literal "${devcontainer_json}" "\"PIP_CACHE_DIR\": \"${PIP_CACHE_DIR}\"" "devcontainer.json PIP_CACHE_DIR"
 require_literal "${devcontainer_json}" "\"CLAUDE_CONFIG_DIR\": \"${CLAUDE_STATE_DIR}\"" "devcontainer.json CLAUDE_CONFIG_DIR"
-require_literal "${devcontainer_json}" "\"CURSOR_CONFIG_DIR\": \"${CURSOR_STATE_DIR}\"" "devcontainer.json CURSOR_CONFIG_DIR"
-require_literal "${devcontainer_json}" "\"CURSOR_DATA_DIR\": \"${CURSOR_STATE_DIR}\"" "devcontainer.json CURSOR_DATA_DIR"
 require_literal "${devcontainer_json}" '"zls.enable": true' "devcontainer.json enables the installed ZLS"
 
 require_literal "${dockerfile}" "npm_config_cache=${NPM_CACHE_DIR}" "Dockerfile npm_config_cache"
@@ -153,15 +149,12 @@ if [[ "${actual_host_mounts}" -ne "${expected_host_mounts}" ]]; then
     exit 1
 fi
 
-# Two of the agent CLIs pick their state directory from the environment rather
-# than writing to a fixed path, so a mount alone does not share their settings
-# and the variable alone does not reach the host. The rows above name every path
-# the host reaches; each variable has to land on one of them. Setting either
-# side without the other looks tidy and still forgets state on the next
-# rebuild, which is how Claude Code came to keep ~/.claude.json in the
-# container's own writable layer beside a mounted ~/.claude. The Cursor agent
-# CLI's Linux token file does not follow CURSOR_CONFIG_DIR, so that directory
-# is required here on its own.
+# Claude Code picks its state directory from the environment rather than
+# writing to a fixed path, so a mount alone does not share its settings and the
+# variable alone does not reach the host. The variable has to land on one of
+# the rows above. Setting either side without the other looks tidy and still
+# forgets state on the next rebuild, which is how ~/.claude.json came to live
+# in the container's own writable layer beside a mounted ~/.claude.
 require_shared_target() {
     local label="$1" wanted="$2" host_target
     while IFS=: read -r _ host_target; do
@@ -171,10 +164,6 @@ require_shared_target() {
     return 1
 }
 require_shared_target CLAUDE_CONFIG_DIR "${CLAUDE_STATE_DIR}"
-require_shared_target CURSOR_CONFIG_DIR "${CURSOR_STATE_DIR}"
-require_shared_target CURSOR_DATA_DIR "${CURSOR_STATE_DIR}"
-require_shared_target CURSOR_AUTH_DIR "${CURSOR_AUTH_DIR}"
-require_literal "${dockerfile}" "${CURSOR_AUTH_DIR}" "Dockerfile Cursor Linux auth directory"
 
 require_literal "${compose_file}" "working_dir: /workspaces/glowcap" "docker-compose.yml workspace path"
 require_literal "${dir}/../.agents/skills/work/bin/glowcap-dev" 'GLOWCAP_DEV_WORKDIR:-/workspaces/glowcap' "glowcap-dev workspace path"

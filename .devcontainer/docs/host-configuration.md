@@ -1,6 +1,6 @@
 # Host configuration in the devcontainer
 
-VS Code and Cursor automatically reuse two parts of the host:
+VS Code automatically reuses two parts of the host:
 
 - Git identity and HTTPS credentials from the host Git configuration.
 - SSH credentials through the forwarded `SSH_AUTH_SOCK`.
@@ -15,8 +15,6 @@ directories into every worktree:
 | Tool | Host path | Purpose |
 | --- | --- | --- |
 | Claude Code | `~/.claude` | Login, account, skills, memory, and sessions |
-| Cursor agent CLI | `~/.cursor` | Settings, session history, and Darwin login tokens |
-| Cursor agent CLI | `~/.config/cursor` | Login tokens on Linux |
 | GitHub CLI | `~/.config/gh` | `gh` authentication and configuration |
 | opencode | `~/.local/share/opencode` | Login and user data |
 | opencode | `~/.config/opencode` | Providers and default model |
@@ -52,24 +50,16 @@ Serena's per-clone memories remain under the workspace's `.serena/` directory,
 which the workspace bind already carries.
 
 A bind mount shares a login only if the tool writes it inside the bound
-directory, and two of these tools choose that directory from the environment.
-`devcontainer.json` therefore sets `CLAUDE_CONFIG_DIR` and the Cursor agent's
-`CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR` to the container-side mount targets.
-Claude Code keeps credentials in `~/.claude` but its account and onboarding
-state in the loose file `~/.claude.json`, which cannot be bind-mounted and
-would reset on every rebuild. Pointing the variable at the directory moves the
-file inside it. On Linux the Cursor agent CLI splits state too: settings go
-under `CURSOR_CONFIG_DIR`, while access and refresh tokens go to
-`~/.config/cursor/auth.json`, so that directory is a separate host bind.
-`test/env-sync.sh` holds each variable against its mount, and holds the Linux
-token directory in the same inventory.
+directory. Claude Code keeps credentials in `~/.claude` but its account and
+onboarding state in the loose file `~/.claude.json`, which cannot be
+bind-mounted and would reset on every rebuild. `devcontainer.json` therefore
+sets `CLAUDE_CONFIG_DIR` to the container-side mount target, which moves the
+file inside it. `test/env-sync.sh` holds the variable against its mount.
 
 When a container first opens, `initialize.sh` copies a host `~/.claude.json`
 into `~/.claude/` if the shared copy is not there yet, so an existing host
 login carries over. After that the worktrees share that copy and a host Claude
-Code keeps its own. A Darwin host keeps Cursor tokens at
-`~/.cursor/auth.json`, and the Linux container reads `~/.config/cursor`, so
-`initialize.sh` copies that file the same way when the Linux store is empty.
+Code keeps its own.
 
 ## Common login problems
 
@@ -79,11 +69,9 @@ keep its token in a desktop keyring instead of `~/.config/gh/hosts.yml`. Run
 file-backed login is then shared by every worktree.
 
 Claude Code credentials live in `~/.claude/.credentials.json`, opencode uses
-`~/.local/share/opencode/auth.json`, Codex uses `~/.codex/auth.json`, Pi uses
-`~/.pi/agent/auth.json`, and the Cursor agent CLI on Linux keeps tokens in
-`~/.config/cursor/auth.json` (or takes `CURSOR_API_KEY` from the environment). Their host binds include each file. The
-`gh` binary comes from the image, each agent CLI installs on first use, and the
-[README](../README.md) covers signing in to Cursor from a container with no browser.
+`~/.local/share/opencode/auth.json`, Codex uses `~/.codex/auth.json`, and Pi
+uses `~/.pi/agent/auth.json`. Their host binds include each file. The `gh`
+binary comes from the image, and each agent CLI installs on first use.
 
 GPG signing is not forwarded. Install `gnupg2` and forward the GPG agent socket
 if you need signed commits. Personal shell dotfiles belong in the editor's

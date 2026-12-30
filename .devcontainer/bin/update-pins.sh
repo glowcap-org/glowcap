@@ -4,7 +4,9 @@
 #   update-pins.sh [check]         report every pin against upstream, and
 #                                  submodule drift; writes nothing
 #   update-pins.sh bump <dep>...   rewrite pins.sh, checksums.sh, and every
-#                                  file restating one of those pins
+#                                  file restating one of those pins;
+#                                  <dep>=<version> takes that version instead
+#                                  of the newest, to let a release age
 #   update-pins.sh bump --safe     bump every dep outside the build graph,
 #                                  the ones a rebuild alone proves
 #
@@ -130,7 +132,7 @@ run_check() {
 # ---------------------------------------------------------------------------
 
 run_bump() {
-    local dep var pinned latest class lean changed="" gates="" rebuild=""
+    local dep var pinned latest class lean wanted changed="" gates="" rebuild=""
     # The staged paths stay global: the EXIT trap fires after this function's
     # locals are gone, and a moved file is a harmless rm -f no-op.
     staged_pins="$(mktemp -t glowcap-pins-XXXXXX)"
@@ -141,7 +143,8 @@ run_bump() {
     cp "${dir}/pins.sh" "${staged_pins}"
     cp "${dir}/checksums.sh" "${staged_sums}"
 
-    for dep in "$@"; do
+    for wanted in "$@"; do
+        dep="${wanted%%=*}"
         var="$(glowcap_pins_dep_var "${dep}")"
         class="$(glowcap_pins_dep_class "${dep}")"
         if [[ "${class}" == manual ]]; then
@@ -149,7 +152,12 @@ run_bump() {
             return 1
         fi
         pinned="${!var}"
-        latest="$(glowcap_pins_latest_version "${dep}")" || latest=""
+        if [[ "${wanted}" == *=* ]]; then
+            latest="${wanted#*=}"
+            glowcap_pins_require_version "${dep}" "${latest}" || return 2
+        else
+            latest="$(glowcap_pins_latest_version "${dep}")" || latest=""
+        fi
         if [[ -z "${latest}" ]]; then
             echo "update-pins: ${dep}: upstream query failed" >&2
             return 2
@@ -247,7 +255,7 @@ case "${1:-check}" in
             done
             run_bump "${safe_deps[@]}"
         else
-            for dep in "$@"; do glowcap_pins_dep_var "${dep}" >/dev/null || exit 2; done
+            for dep in "$@"; do glowcap_pins_dep_var "${dep%%=*}" >/dev/null || exit 2; done
             run_bump "$@"
         fi
         ;;

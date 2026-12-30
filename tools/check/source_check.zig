@@ -197,7 +197,6 @@ pub fn check(
     try scaffolding.expectSymlink(io, gpa, root, &violations, "CLAUDE.md", "AGENTS.md");
     try scaffolding.expectSymlink(io, gpa, root, &violations, ".claude/rules", "../.agents/rules");
     try scaffolding.expectSymlink(io, gpa, root, &violations, ".claude/skills", "../.agents/skills");
-    try scaffolding.expectSymlink(io, gpa, root, &violations, ".cursor/skills", "../.agents/skills");
     try scaffolding.expectAbsent(io, gpa, root, &violations, ".codex/skills", "Codex loads .agents/skills directly");
     // The shared UI core. A tool that writes through one of these turns it
     // into a regular file and the brand forks silently; see checkUiCore for

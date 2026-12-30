@@ -1,6 +1,5 @@
 ---
 description: "Project values: explicit systems design, polished library surface, no hidden costs."
-alwaysApply: true
 ---
 
 # glowcap — Project Values

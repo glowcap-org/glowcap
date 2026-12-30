@@ -10,18 +10,13 @@ Each harness reads these files through its own overlay. Edit the canonical
 files ([agent-scaffolding](rules/agent-scaffolding.md)), never a symlink:
 
 - `.claude/rules` is one directory symlink to `.agents/rules`.
-- `.cursor/rules/<name>.mdc` is one symlink per rule because Cursor discovers
-  rules by `.mdc` file.
-- A rule is resident (`alwaysApply: true`) or scoped. A scoped rule names its
-  files twice, as Cursor's `globs:` and as Claude's quoted `paths:` list,
-  because Claude ignores `globs:` and would otherwise load the rule into every
-  session. `source-check` holds the two lists equal.
-- `.claude/skills` and `.cursor/skills` are directory symlinks to
-  `.agents/skills`. Codex reads `AGENTS.md` and `.agents/skills` directly.
-- `.claude/settings.json` and `.cursor/hooks.json` run the edit hooks under
-  `hooks/`. `.mcp.json`, `.pi/mcp.json`, and `.codex/config.toml` start Serena
-  through `glowcap-dev`, and `.cursor/mcp.json` starts it directly. `.mcp.json`
-  and `.cursor/mcp.json` also start the glowcap MCP server from `./glowcap`.
+- A rule with a `paths:` list loads when a session touches those files. A rule
+  without one is resident: it loads into every session.
+- `.claude/skills` is a directory symlink to `.agents/skills`. Codex reads
+  `AGENTS.md` and `.agents/skills` directly.
+- `.claude/settings.json` runs the edit hook under `hooks/`. `.mcp.json`,
+  `.pi/mcp.json`, and `.codex/config.toml` start Serena through `glowcap-dev`,
+  and `.mcp.json` also starts the glowcap MCP server from `./glowcap`.
 
 `zig build source-check` holds this topology: symlink shape, hook and MCP
 wiring, frontmatter, the index, and links.
@@ -55,7 +50,7 @@ wiring, frontmatter, the index, and links.
 | [doc-writing](skills/doc-writing/SKILL.md) | Use when drafting a doc, tightening one, or sweeping prose for voice: any Markdown or site page, README, guide, plan, or agent doc. |
 | [file-budget](skills/file-budget/SKILL.md) | Use when source-check reports a file over the line limit, or when a change would push a first-party source over it. |
 | [glowcap-cli](skills/glowcap-cli/SKILL.md) | Use when CapTP needs to happen live from the shell (locator, call/fetch/tell, listen, REPL, --json, dial/handshake failures, identity dirs). |
-| [glowcap-mcp](skills/glowcap-mcp/SKILL.md) | Use when CapTP must run through the project's glowcap MCP server (Cursor / Claude mcp.json): run live CapTP while editing, choose catalogs via --tools, fix missing binary/state, or diagnose identity/busy/timeout. |
+| [glowcap-mcp](skills/glowcap-mcp/SKILL.md) | Use when CapTP must run through the project's glowcap MCP server (.mcp.json): run live CapTP while editing, choose catalogs via --tools, fix missing binary/state, or diagnose identity/busy/timeout. |
 | [memory-ledger](skills/memory-ledger/SKILL.md) | Use when adding, deleting, moving, or renaming an allocation or copy on the wire path, or a symbol a ledger entry names: the inventory of every named cost and the declaration that owns its derivation. |
 | [profiling](skills/profiling/SKILL.md) | Use when a path is slow, a performance claim needs attribution, or a change should pay for itself: profile a bench's marked phases under callgrind, rank self cost, change the top of the list, then measure. |
 | [rooms-peer](skills/rooms-peer/SKILL.md) | Participate in glowcap Rooms as one durable peer: join multiple rooms, receive every room and direct message, reply privately or publicly, and keep listening, as a person or as a bot you answer for. |

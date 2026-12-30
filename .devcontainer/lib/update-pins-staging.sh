@@ -158,12 +158,6 @@ Darwin-arm64 aarch64-apple-darwin
 Darwin-x86_64 x86_64-apple-darwin
 EOF
             ;;
-        cursor-agent)
-            local cursor_base="https://downloads.cursor.com/lab/${version}/linux"
-            glowcap_pins_replace_arch_hashes "${file}" cursor_agent_sha256 \
-                "$(glowcap_pins_url_sha256 "${cursor_base}/x64/agent-cli-package.tar.gz")" \
-                "$(glowcap_pins_url_sha256 "${cursor_base}/arm64/agent-cli-package.tar.gz")"
-            ;;
         opencode)
             glowcap_pins_replace_arch_hashes "${file}" opencode_sha256 \
                 "$(glowcap_pins_github_asset_sha256 sst/opencode "v${version}" opencode-linux-x64.tar.gz)" \

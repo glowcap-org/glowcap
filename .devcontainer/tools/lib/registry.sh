@@ -7,7 +7,7 @@
 # Sourced by bin/tools.sh, tools/wrapper.sh, and the tests after lib/mod.sh
 # has loaded (pins included).
 #
-# tool | PATH names (comma-separated, "-" for none) | pins.sh version variable
+# tool | PATH name ("-" for none) | pins.sh version variable
 #      | update-pins dep | selection policy (default seed)
 #
 #   seed      harnesses. A cold invocation installs the checkout's seed;
@@ -23,7 +23,6 @@ glowcap_tools_registry_rows() {
         "claude|claude|CLAUDE_CODE_VERSION|claude|seed" \
         "codex|codex|CODEX_VERSION|codex|seed" \
         "opencode|opencode|OPENCODE_VERSION|opencode|seed" \
-        "cursor-agent|agent,cursor-agent|CURSOR_AGENT_VERSION|cursor-agent|seed" \
         "pi|pi|PI_VERSION|pi|seed" \
         "playwright|-|PLAYWRIGHT_VERSION|playwright|pinned" \
         "bend|-|BEND_REQUIREMENT|bend|pinned"
@@ -47,15 +46,14 @@ glowcap_tools_all() {
 }
 
 # The identifier form of a tool name: the prefix drivers and the lifecycle
-# use for hook functions. Bash names cannot carry hyphens, so cursor-agent's
-# hooks are glowcap_tools_cursor_agent_* while the tool key, the cache path,
-# and the PATH names keep the upstream spelling.
+# use for hook functions. Bash names cannot carry hyphens, while the tool key,
+# the cache path, and the PATH names keep the upstream spelling.
 glowcap_tools_ident() {
     printf '%s\n' "$(printf '%s' "$1" | tr '-' '_')"
 }
 
 glowcap_tools_path_names() {
-    glowcap_tools_registry_rows | cut -d'|' -f2 | tr ',' '\n' | grep -v '^-$' || true
+    glowcap_tools_registry_rows | cut -d'|' -f2 | grep -v '^-$' || true
 }
 
 # The selection policy of one tool: seed or pinned.
@@ -75,10 +73,10 @@ glowcap_tools_dep() {
 
 # Map an invoked command name to its tool. Unknown names are a usage error.
 glowcap_tools_for_name() {
-    local name="$1" row names
+    local name="$1" row path_name
     while IFS= read -r row; do
-        names="${row#*|}"; names="${names%%|*}"
-        if [[ ",${names}," == *",${name},"* ]]; then
+        path_name="${row#*|}"; path_name="${path_name%%|*}"
+        if [[ "${path_name}" == "${name}" ]]; then
             printf '%s\n' "${row%%|*}"
             return 0
         fi
@@ -94,12 +92,7 @@ glowcap_tools_seed() {
     printf '%s\n' "${!var}"
 }
 
-# Every name one tool answers to, one per line.
-glowcap_tools_names_for() {
-    local aliases
-    aliases="$(glowcap_tools_registry_row "$1" | cut -d'|' -f2)" || return 1
-    if [[ "${aliases}" == "-" ]]; then
-        return 0
-    fi
-    printf '%s\n' "${aliases}" | tr ',' '\n'
+# The PATH name one tool answers to, or nothing when it has none.
+glowcap_tools_path_name() {
+    glowcap_tools_registry_row "$1" | cut -d'|' -f2 | grep -v '^-$' || true
 }

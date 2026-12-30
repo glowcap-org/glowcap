@@ -26,8 +26,6 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     ZIG_GLOBAL_CACHE_DIR=/home/vscode/.cache/glowcap/tool/zig/0.17.1 \
     PLTUSERHOME=/opt/glowcap-racket-userhome \
     CLAUDE_CONFIG_DIR=/home/vscode/.claude \
-    CURSOR_CONFIG_DIR=/home/vscode/.cursor \
-    CURSOR_DATA_DIR=/home/vscode/.cursor \
     PATH=/home/vscode/.cache/glowcap/cargo/bin:/usr/local/cargo/bin:/usr/local/bin:${PATH}
 
 # `ripgrep` is a floor for the agent CLIs this container installs. Every one of
@@ -72,10 +70,8 @@ RUN groupadd --gid 1000 vscode \
      /home/vscode/.codex \
      /home/vscode/.config \
      /home/vscode/.config/agents \
-     /home/vscode/.config/cursor \
      /home/vscode/.config/gh \
      /home/vscode/.config/opencode \
-     /home/vscode/.cursor \
      /home/vscode/.local/share \
      /home/vscode/.local/share/opencode \
      /home/vscode/.local/state \

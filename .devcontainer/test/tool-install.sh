@@ -129,7 +129,7 @@ PROOF
         fail "'${tool}' has no cold install proof"
         continue
     fi
-    for name in $(glowcap_tools_names_for "${tool}"); do
+    for name in $(glowcap_tools_path_name "${tool}"); do
         if ! out="$(run_name "${name}" --version 2>"${scratch}/err-${name}")"; then
             fail "'${tool}' via '${name}': cold install or exec failed: $(tail -3 "${scratch}/err-${name}")"
             continue

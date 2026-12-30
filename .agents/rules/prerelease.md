@@ -1,6 +1,5 @@
 ---
 description: "Published alpha contracts may change cleanly. Explain breaking changes and required user action instead of preserving compatibility by default."
-alwaysApply: true
 ---
 
 # glowcap — Prerelease Posture
