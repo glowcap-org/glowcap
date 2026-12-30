@@ -44,8 +44,11 @@ pub fn main(init: std.process.Init) !void {
     const path: [:0]const u8 = std.mem.span(args[1]);
     try std.Io.Dir.cwd().createDirPath(init.io, path);
 
-    // The first number. The Host counts what it allocates under it.
-    var memory = glowcap.foundation.pressure.Allocator.counting(init.gpa);
+    // The first number. The Host counts what it allocates under it, from a
+    // heap of its own that returns what the Host frees.
+    const heap: *glowcap.foundation.pressure.Heap = try .create(init.gpa);
+    defer heap.destroy();
+    var memory = glowcap.foundation.pressure.Allocator.counting(heap.allocator());
     var durable_seed: [32]u8 = undefined;
     try init.io.randomSecure(&durable_seed);
     var session_root: [32]u8 = undefined;

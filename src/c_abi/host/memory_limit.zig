@@ -5,11 +5,14 @@
 //! refused input waits before a session is ended, set the floor each session
 //! keeps, and pass the Host the clock it measures that wait on. A Host with no limit set
 //! only counts (`pressure.Allocator.counting`). The Host's C-side arenas and what a
-//! call takes from its caller are outside the count.
+//! call takes from its caller are outside the count. What is counted comes
+//! from a heap the Host owns (`pressure.Heap`), so memory a session frees is
+//! used again or returned.
 //!
 //! The count belongs to the thread that drives the Host. A frame handed out
 //! through C is freed on any thread, and after the Host is released, so it
-//! leaves the count as it is handed out (`Frame.disownFrom`).
+//! leaves the count as it is handed out (`Frame.disownFrom`) and is lent
+//! from the heap, which lasts until the last such frame is freed.
 
 const shared = @import("c_abi_shared");
 const machine_memory = @import("net_machine_memory");

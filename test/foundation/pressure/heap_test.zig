@@ -1,0 +1,239 @@
+//! `foundation.pressure.Heap`: one owner's heap over pools from a child
+//! allocator. What it holds is what it took from the child, memory one size
+//! frees serves another, and an empty pool goes back.
+
+const std = @import("std");
+const foundation = @import("glowcap").foundation;
+
+const Heap = foundation.pressure.Heap;
+const pool_unit = foundation.pressure.heap_pool_unit;
+const expect = std.testing.expect;
+const expectEqual = std.testing.expectEqual;
+
+test "the heap passes the standard allocator contract" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    try std.heap.testAllocator(heap.allocator());
+    try std.heap.testAllocatorAligned(heap.allocator());
+    try std.heap.testAllocatorLargeAlignment(heap.allocator());
+    try std.heap.testAllocatorAlignedShrink(heap.allocator());
+}
+
+test "a heap with nothing allocated holds at most its spare pool, and trim returns that" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    try expectEqual(0, heap.held);
+    const one = try allocator.alloc(u8, 100);
+    try expectEqual(pool_unit, heap.held);
+    allocator.free(one);
+    try expectEqual(pool_unit, heap.held);
+    heap.trim();
+    try expectEqual(0, heap.held);
+}
+
+test "memory freed at one size serves another size from the same pool" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    // Fill most of one pool with small blocks.
+    var small: [200]?[]u8 = @splat(null);
+    for (&small) |*slot| slot.* = try allocator.alloc(u8, 256);
+    try expectEqual(pool_unit, heap.held);
+    for (small) |slot| allocator.free(slot.?);
+    // One block as large as all of them together fits where they were.
+    const large = try allocator.alloc(u8, 200 * 256);
+    try expectEqual(pool_unit, heap.held);
+    allocator.free(large);
+}
+
+test "a block larger than a pool takes a pool of its own and returns it when freed" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const keep = try allocator.alloc(u8, 64);
+    defer allocator.free(keep);
+    const large = try allocator.alloc(u8, 5 * pool_unit);
+    try expect(heap.held >= 6 * pool_unit and heap.held < 6 * pool_unit + 8192);
+    allocator.free(large);
+    try expectEqual(pool_unit, heap.held);
+}
+
+test "a large block grows and shrinks through the child and keeps its bytes" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    var table = try allocator.alloc(u8, 3 * pool_unit);
+    for (table, 0..) |*byte, index| byte.* = @truncate(index);
+    table = try allocator.realloc(table, 40 * pool_unit);
+    try expect(heap.held >= 40 * pool_unit and heap.held < 41 * pool_unit);
+    for (table[0 .. 3 * pool_unit], 0..) |byte, index| try expectEqual(@as(u8, @truncate(index)), byte);
+    table = try allocator.realloc(table, 2 * pool_unit);
+    try expect(heap.held < 3 * pool_unit);
+    table = try allocator.realloc(table, 100);
+    try expectEqual(pool_unit, heap.held);
+    for (table, 0..) |byte, index| try expectEqual(@as(u8, @truncate(index)), byte);
+    allocator.free(table);
+}
+
+test "a block grows in place into the free memory after it" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    var block = try allocator.alloc(u8, 1000);
+    @memset(block, 0x5a);
+    try expect(allocator.resize(block, 9000));
+    block = block.ptr[0..9000];
+    for (block[0..1000]) |byte| try expectEqual(0x5a, byte);
+    const fence = try allocator.alloc(u8, 16);
+    defer allocator.free(fence);
+    try expect(allocator.resize(block, 100));
+    allocator.free(block.ptr[0..100]);
+}
+
+test "what the heap holds stays near what is live through sessions that come and go" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    var prng = std.Random.DefaultPrng.init(0x6865_6170);
+    const random = prng.random();
+    var most_held: usize = 0;
+    var most_live: usize = 0;
+    // Each round stands for a session: it allocates blocks of one size
+    // class and a table that doubles, then frees all of it, and the next
+    // round uses a different size.
+    for (0..48) |round| {
+        const size = @as(usize, 24) << @intCast(round % 9);
+        var blocks: std.ArrayList([]u8) = .empty;
+        defer blocks.deinit(std.testing.allocator);
+        var table = try allocator.alloc(u8, 64);
+        var live: usize = table.len;
+        while (live < 2 * 1024 * 1024) {
+            const block = try allocator.alloc(u8, size + random.uintLessThan(usize, size / 4 + 1));
+            try blocks.append(std.testing.allocator, block);
+            live += block.len;
+            if (blocks.items.len * 16 > table.len) {
+                const wider = try allocator.alloc(u8, table.len * 2);
+                live += wider.len - table.len;
+                allocator.free(table);
+                table = wider;
+            }
+        }
+        most_live = @max(most_live, live);
+        most_held = @max(most_held, heap.held);
+        allocator.free(table);
+        for (blocks.items) |block| allocator.free(block);
+        try expect(heap.held <= pool_unit);
+    }
+    // Headers and the last pool's unused end are all the heap holds beyond
+    // what was asked for. The smallest blocks here are 24 bytes, which a
+    // 16-byte header makes half as large again.
+    try expect(most_held < most_live + most_live / 2);
+}
+
+test "blocks never overlap and every pool returns through a random run" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    var prng = std.Random.DefaultPrng.init(0x7069_6e65);
+    const random = prng.random();
+    const Live = struct { memory: []u8, alignment: std.mem.Alignment, mark: u8 };
+    var live: [256]?Live = @splat(null);
+    for (0..40_000) |step| {
+        const slot = &live[random.uintLessThan(usize, live.len)];
+        if (slot.*) |held| {
+            for (held.memory) |byte| try expectEqual(held.mark, byte);
+            if (random.boolean()) {
+                const len = 1 + random.uintLessThan(usize, 2 * held.memory.len + 1);
+                if (allocator.rawResize(held.memory, held.alignment, len, @returnAddress())) {
+                    const resized = held.memory.ptr[0..len];
+                    @memset(resized, held.mark);
+                    slot.* = .{ .memory = resized, .alignment = held.alignment, .mark = held.mark };
+                    continue;
+                }
+            }
+            allocator.rawFree(held.memory, held.alignment, @returnAddress());
+            slot.* = null;
+            continue;
+        }
+        const len: usize = switch (random.uintLessThan(u8, 20)) {
+            0 => 1 + random.uintLessThan(usize, 3 * pool_unit),
+            1...5 => 1 + random.uintLessThan(usize, 8192),
+            else => 1 + random.uintLessThan(usize, 300),
+        };
+        const alignment: std.mem.Alignment = @fromBackingInt(@intCast(random.uintLessThan(u4, 13)));
+        const pointer = allocator.rawAlloc(len, alignment, @returnAddress()) orelse return error.OutOfMemory;
+        try expect(alignment.check(@intFromPtr(pointer)));
+        if (step % 512 == 0) try expect(heap.intact());
+        const mark: u8 = @truncate(step);
+        @memset(pointer[0..len], mark);
+        slot.* = .{ .memory = pointer[0..len], .alignment = alignment, .mark = mark };
+    }
+    for (&live) |*slot| if (slot.*) |held| {
+        for (held.memory) |byte| try expectEqual(held.mark, byte);
+        allocator.rawFree(held.memory, held.alignment, @returnAddress());
+    };
+    try expect(heap.held <= pool_unit);
+    heap.trim();
+    try expectEqual(0, heap.held);
+}
+
+test "a lent block is freed on another thread and the owner takes it back" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    var lent: [64][]u8 = undefined;
+    for (&lent) |*block| block.* = try allocator.alloc(u8, 900);
+    const holder = Heap.lend(allocator);
+    for (lent[1..]) |_| _ = Heap.lend(allocator);
+    const thread = try std.Thread.spawn(.{}, struct {
+        fn run(frees: std.mem.Allocator, blocks: []const []u8) void {
+            for (blocks) |block| frees.free(block);
+        }
+    }.run, .{ holder, &lent });
+    thread.join();
+    // The owner's next call takes every block back, and the pool empties.
+    allocator.free(try allocator.alloc(u8, 16));
+    try expectEqual(pool_unit, heap.held);
+}
+
+test "four threads free lent blocks while the owner allocates, and none is lost" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const each = 2000;
+    var lent: [4][each][]u8 = undefined;
+    var holders: [4]std.mem.Allocator = undefined;
+    for (&lent, 0..) |*quarter, thread| for (quarter, 0..) |*block, index| {
+        block.* = try allocator.alloc(u8, 24 + (index * 37 + thread) % 700);
+        holders[thread] = Heap.lend(allocator);
+    };
+    var threads: [4]std.Thread = undefined;
+    for (&threads, 0..) |*thread, index| thread.* = try std.Thread.spawn(.{}, struct {
+        fn run(frees: std.mem.Allocator, blocks: []const []u8) void {
+            for (blocks) |block| frees.free(block);
+        }
+    }.run, .{ holders[index], &lent[index] });
+    // The owner allocates and frees while the blocks come back.
+    for (0..20_000) |step| allocator.free(try allocator.alloc(u8, 16 + step % 900));
+    for (threads) |thread| thread.join();
+    allocator.free(try allocator.alloc(u8, 16));
+    try expect(heap.intact());
+    try expectEqual(pool_unit, heap.held);
+}
+
+test "a lent block outlasts its owner, and freeing the last one returns the heap" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    const allocator = heap.allocator();
+    const block = try allocator.alloc(u8, 5000);
+    @memset(block, 0x33);
+    const holder = Heap.lend(allocator);
+    heap.destroy();
+    for (block) |byte| try expectEqual(0x33, byte);
+    holder.free(block);
+}
+
+test "lending from an allocator that is no heap changes nothing" {
+    const same = Heap.lend(std.testing.allocator);
+    try expectEqual(std.testing.allocator.vtable, same.vtable);
+}

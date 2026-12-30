@@ -9,15 +9,19 @@
 //! limit, up to the limit nothing passes, and the owner marks that work with
 //! `beginFreeing`.
 //!
-//! The count is the bytes asked for. A child allocator that rounds a request
-//! up to a size class uses more than the count, and memory the owner takes
-//! from any other allocator is not counted.
+//! The count is the bytes asked for. What the owner's process pays for them
+//! is the child allocator's to decide, and a child that keeps freed memory
+//! where its owner cannot use it again pays far more than the count. `Heap`
+//! is the child made for this: it serves one owner, reuses what that owner
+//! frees, and returns what it does not need. Memory the owner takes from
+//! any other allocator is not counted.
 //!
 //! The limit and its allocator belong to one thread. A block that must be
 //! freed on another thread, or after the limit is gone, leaves the count
 //! first (`Allocator.disown`).
 
 const std = @import("std");
+const heap = @import("heap.zig");
 const limiter = @import("limiter.zig");
 
 const Alignment = std.mem.Alignment;
@@ -89,7 +93,7 @@ pub const Allocator = struct {
     pub fn disown(self: *Allocator, held: std.mem.Allocator, bytes: usize) ?std.mem.Allocator {
         if (held.vtable != &vtable or @intFromPtr(held.ptr) != @intFromPtr(self)) return null;
         self.limiter.release(bytes);
-        return self.child;
+        return heap.Heap.lend(self.child);
     }
 
     /// Bytes allocated now.

@@ -93,42 +93,51 @@ the Host ended or refused, at several memory patiences.
 
 The same three roles ran as separate processes with the server in a
 container that has 64 MB of memory, on a machine with 20 processors. Four
-partners flooded it for 30 seconds while a quiet partner made a call every
-250 ms. The Host's limit was a share of the container, and every process
-allocated from the C library.
+partners flooded it for 37 seconds while a quiet partner made a call every
+250 ms. The Host's limit was a share of the container, and the Host
+allocated from a heap of its own.
 
 | Share | Memory patience | Quiet calls answered | Slowest quiet call | Sessions ended | Sessions refused | Most the container held |
 | --- | --- | --- | --- | --- | --- | --- |
-| 25% | 2 s | 99 | 1 ms | 11 | 88 | 25 MB |
-| 50% | 250 ms | 105 | 0.8 s | 67 | 27 | 56 MB |
-| 50% | 2 s | 75 | 3.8 s | 11 | 6 | 49 MB |
-| 50% | 8 s | 35 | 8.0 s | 2 | 1 | 41 MB |
-| 60% | 2 s | 68 | 3.8 s | 9 | 3 | 54 MB |
+| 25% | 2 s | 122 | 2.0 s | 17 | 134 | 24 MB |
+| 50% | 250 ms | 145 | 0.5 s | 81 | 41 | 46 MB |
+| 50% | 2 s | 94 | 3.8 s | 14 | 6 | 43 MB |
+| 50% | 8 s | 67 | 8.0 s | 3 | 34 | 43 MB |
+| 60% | 2 s | 102 | 3.5 s | 14 | 7 | 50 MB |
+| 75% | 2 s | 44 | 3.8 s | 13 | 6 | 64 MB |
 
 Half of the quiet calls were answered within a millisecond in every run,
 and the slowest waited between one and two memory patiences. A short
 patience ends more sessions and serves the quiet partner sooner. A long
 one ends few sessions and makes the quiet partner wait. At a 75% share the
-kernel ended the server, so leave the rest of the process and the kernel
-more than a quarter of the container.
+container was full, so leave the rest of the process and the kernel more
+than a quarter of the container.
 
 ## The allocator under a limit
 
-The Host counts the bytes its sessions ask for. A process stays near that
-count only when the allocator beneath reuses what a session frees. The C
-library's allocator does: the container held about one and a half times
-the limit. Zig's `std.heap.smp_allocator` keeps freed memory in one list
-for each processor and a busy thread moves between the lists, so the next
-session does not take what the last one gave back. The same run with that
-allocator held three and a half times the limit, grew with every session
-the Host ended, and was ended by the kernel at a 50% share. Held to one
-processor it stayed at 9.2 MB under an 8 MiB limit.
+The Host counts the bytes its sessions ask for. What the process pays for
+them is up to the allocator beneath, and an allocator shared by many
+threads can keep freed memory where the next session does not find it.
+With Zig's `std.heap.smp_allocator` beneath the Host, the same run held
+three and a half times the limit, grew with every session the Host ended,
+and was ended by the kernel at a 50% share.
 
-A Zig program that limits a Host gives it `std.heap.c_allocator` or
-another allocator that reuses freed memory. A Host made through the C
-header without a context gets `std.heap.smp_allocator`, so a program
-that limits one makes it with `glowcap_host_new_in` and a context
-that carries its own allocator.
+So a limited Host allocates from a heap of its own, `pressure.Heap`. One
+Host owns it and uses it on one thread. Memory a session frees serves the
+next allocation of any size, and what the Host no longer needs goes back
+to the operating system. In the runs above the heap held between 1.09 and
+1.15 times the Host's count, and a call on it took within two percent of
+a call on `std.heap.smp_allocator`.
+
+A Host made through the C header has one unless its context carries an
+allocator of the caller's own, which the Host then uses exactly as it was
+passed. A Zig program makes the heap and counts over it:
+
+```zig
+const heap: *pressure.Heap = try .create(gpa);
+defer heap.destroy();
+var memory: pressure.Allocator = .counting(heap.allocator());
+```
 
 `Host.memoryStanding` and its form in each binding report whether the Host
 refuses new work, how many sessions wait, and how many sessions it has

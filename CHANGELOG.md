@@ -13,6 +13,7 @@ Releases before 0.1.10 are in the
 
 ### Added
 
+- `foundation.pressure.Heap` is a heap for one owner on one thread: memory the owner frees serves its next allocation of any size, and what it no longer needs goes back to the operating system. Every Host made through the C header allocates from one unless its context carries the caller's own allocator, so a process stays near the bytes its Host counts. Before, a C Host allocated from `std.heap.smp_allocator`, and a limited Host on a machine with many processors held several times its limit. A Zig program that limits a Host makes the heap and counts over it (`pressure.Allocator.counting(heap.allocator())`).
 - A Rooms page hosted elsewhere can [use a server behind a browser login](apps/rooms/web/deploy/README.md#a-relay-behind-a-browser-login). Update the server, list the page in `GLOWCAP_RELAY_ALLOW_ORIGINS` unless it is the published one, then sign in at the server’s address in the same browser. **Test** and the **Connection** tab now say why a server can’t be used, such as a sign-in, an error status or no answer, and link to it where that helps.
 - A Loam endpoint that shares access can [withdraw the durable names it issued](docs/loam/access.md#deriving-and-recovering-a-shared-facet) with `retire-names`. The access and its control stay with whoever holds them.
 - The blocking `inproc` pipe holds 64 KiB and makes its writer wait for the reader past that, as a socket's send buffer does, and a write to a pipe whose reader closed fails. Before, it took every byte written however far behind its reader was.

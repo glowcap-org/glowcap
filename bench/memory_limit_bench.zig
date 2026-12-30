@@ -1,7 +1,8 @@
 //! Run `zig build bench-memory-limit` to measure what a Host's memory limit
 //! costs. One partner calls an echo on the measured Host, which is built
-//! three ways: with no counting, counting with no limit, and counting under
-//! a limit it is far from. A fourth row is the cost of one call the Host
+//! four ways: with no counting, counting with no limit, counting under a
+//! limit it is far from, and under that limit on a heap of its own
+//! (`pressure.Heap`). A further row is the cost of one call the Host
 //! holds at its soft limit, which is a refused feed that records nothing.
 //! A store row is one commit with room and one refused at its soft limit.
 //! The last rows open sessions under each of several limits until the Host
@@ -34,7 +35,7 @@ const gate_held_ceiling_ns: f64 = 600;
 const gate_store_refused_ratio_ceiling: f64 = 1.5;
 const gate_batches = 5;
 
-const Mode = enum { uncounted, counted, limited };
+const Mode = enum { uncounted, counted, limited, heap };
 
 const Echo = struct {
     pub fn handle(_: *@This(), _: *driver.HostTurn, _: ?[]const u8, _: driver.Args) !driver.Value {
@@ -67,6 +68,8 @@ fn options() Host.Options {
 /// The measured Host, one partner Host, and the echo the partner imported.
 const Pair = struct {
     memory: Allocator,
+    /// The Host's own heap, for the row that allocates from one.
+    heap: ?*glowcap.foundation.pressure.Heap = null,
     measured: Host,
     partner: Host,
     session: *HostSession,
@@ -74,13 +77,15 @@ const Pair = struct {
     echo: u64,
 
     fn open(self: *Pair, gpa: std.mem.Allocator, mode: Mode) !void {
-        self.memory = .counting(gpa);
+        self.heap = if (mode == .heap) try .create(gpa) else null;
+        errdefer if (self.heap) |heap| heap.destroy();
+        self.memory = .counting(if (self.heap) |heap| heap.allocator() else gpa);
         self.measured = switch (mode) {
             .uncounted => try Host.init(gpa, @splat(0x51), @splat(0x52), options()),
-            .counted, .limited => try Host.initLimited(&self.memory, @splat(0x51), @splat(0x52), options()),
+            .counted, .limited, .heap => try Host.initLimited(&self.memory, @splat(0x51), @splat(0x52), options()),
         };
         errdefer self.measured.deinit();
-        if (mode == .limited) try self.measured.setMemoryLimit(1 << 30);
+        if (mode != .uncounted and mode != .counted) try self.measured.setMemoryLimit(1 << 30);
         try self.measured.ensureAdvertisedLocator("tcp");
         self.partner = try Host.init(gpa, @splat(0x61), @splat(0x62), options());
         errdefer self.partner.deinit();
@@ -102,6 +107,7 @@ const Pair = struct {
     fn close(self: *Pair) void {
         self.partner.deinit();
         self.measured.deinit();
+        if (self.heap) |heap| heap.destroy();
     }
 
     /// Move frames both ways until neither side has any.
@@ -211,7 +217,7 @@ fn measureSessions(gpa: std.mem.Allocator, limit: u64, most: usize) !void {
             refused = true;
             break;
         };
-        var pair: Pair = .{ .memory = undefined, .measured = undefined, .partner = undefined, .session = session, .served = served, .echo = 0 };
+        var pair: Pair = .{ .memory = undefined, .heap = null, .measured = undefined, .partner = undefined, .session = session, .served = served, .echo = 0 };
         // A Host at its soft limit holds the frames that finish this open.
         pair.shuttleBetween(&measured, partner) catch |err| {
             if (err != error.OutOfMemory) return err;
@@ -238,7 +244,7 @@ pub fn main(init: std.process.Init) !void {
         if (std.mem.eql(u8, arg, "--gate")) gate = true;
     }
     const count: usize = if (smoke) 64 else 20_000;
-    var best: [3]f64 = @splat(std.math.floatMax(f64));
+    var best: [std.enums.values(Mode).len]f64 = @splat(std.math.floatMax(f64));
     var held = std.math.floatMax(f64);
     var store: store_limit.Cost = .{ .room_ns = std.math.floatMax(f64), .refused_ns = std.math.floatMax(f64) };
     for (0..if (gate) gate_batches else 1) |_| {

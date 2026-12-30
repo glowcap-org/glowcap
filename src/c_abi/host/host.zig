@@ -96,7 +96,7 @@ pub fn hostNewIn(
         shared.setLastError("host: features must be a GLOWCAP_FEATURE_* bitmask", .{});
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     };
-    const inst = alloc.create(Instance) catch |err| return errToCode(err);
+    const inst = instance.allocate(alloc, diagnostics) catch |err| return errToCode(err);
     var opts = Host.Options.init(thread_policy, frame_cap);
     opts.verify_partner = verify_partner != 0;
     opts.codec = codec_id;
@@ -115,19 +115,8 @@ pub fn hostNewIn(
     var session_root = seed_nn[crypto.seed_bytes..session_root_len].*;
     defer std.crypto.secureZero(u8, &session_root);
     opts.capability_id_issuer = capability_ids.issuer(identity_seed);
-    // The core keeps the address of the memory limit, so the limit is in
-    // place before the core is built over it.
-    inst.* = .{
-        .core = undefined,
-        .memory = .counting(alloc),
-        .allocator = alloc,
-        .diagnostics = diagnostics,
-        .arg_scratch = std.heap.ArenaAllocator.init(alloc),
-        .turn_scratch = std.heap.ArenaAllocator.init(alloc),
-        .completion_scratch = std.heap.ArenaAllocator.init(alloc),
-    };
     inst.core = Host.initLimited(&inst.memory, identity_seed, session_root, opts) catch |err| {
-        alloc.destroy(inst);
+        instance.discard(inst);
         return errToCode(err);
     };
     if (diagnostics != null) inst.core.vat.told_failure_observer = &inst.told_failures;

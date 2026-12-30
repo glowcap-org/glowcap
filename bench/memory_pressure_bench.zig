@@ -11,9 +11,9 @@
 //! session floor is how much a session may hold and still be read while the
 //! Host refuses new work.
 //!
-//! Every role allocates from the C library. The Host counts the bytes its
-//! sessions ask for, and a process stays near that count only when its
-//! allocator reuses what a session frees.
+//! The Host allocates from a heap of its own (`pressure.Heap`), which uses
+//! again what a session frees and returns what the Host no longer needs. So
+//! the process stays near the bytes the Host counts.
 //!
 //! With no role it runs all three in this process over loopback. The roles
 //! run apart for a server in a small container, whose partners join its
@@ -33,6 +33,7 @@ const nowNs = @import("support/clock.zig").nowNs;
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
 const Allocator = glowcap.foundation.pressure.Allocator;
+const Heap = glowcap.foundation.pressure.Heap;
 
 const flood_payload_bytes = 1024;
 /// A settle budget long enough that a held call is timed and not abandoned.
@@ -74,13 +75,14 @@ fn deadline(io: std.Io, seconds: u32) i128 {
 }
 
 /// Serve every session until the time is up, and print what the limit cost.
-fn serve(io: std.Io, server: *driver.Server, memory: *Allocator, settings: Settings) anyerror!void {
+fn serve(io: std.Io, server: *driver.Server, memory: *Allocator, heap: *const Heap, settings: Settings) anyerror!void {
     var sessions: std.ArrayList(*driver.Session) = .empty;
     defer {
         for (sessions.items) |session| session.deinit();
-        sessions.deinit(std.heap.c_allocator);
+        sessions.deinit(std.heap.smp_allocator);
     }
     var most: u64 = 0;
+    var most_held: u64 = 0;
     var accept_failures: u64 = 0;
     var closed: u64 = 0;
     var opened: u64 = 0;
@@ -89,13 +91,14 @@ fn serve(io: std.Io, server: *driver.Server, memory: *Allocator, settings: Setti
         // The accept wait steps the whole Host, so it serves every session.
         if (try server.waitAcceptable(10)) {
             if (server.accept()) |session| {
-                try sessions.append(std.heap.c_allocator, session);
+                try sessions.append(std.heap.smp_allocator, session);
                 opened += 1;
                 // tolerant: a session the Host already ended is counted by the Host.
                 session.attend() catch {};
             } else |_| accept_failures += 1;
         }
         most = @max(most, memory.allocated());
+        most_held = @max(most_held, heap.held);
         // A session that has ended holds its memory until its owner lets go.
         var index: usize = 0;
         while (index < sessions.items.len) {
@@ -111,8 +114,8 @@ fn serve(io: std.Io, server: *driver.Server, memory: *Allocator, settings: Setti
     }
     const standing = server.runtime.core.memoryStanding();
     const limits = standing.limits orelse return error.MemoryLimitMissing;
-    std.debug.print("memory_pressure serve limit_bytes={d} soft_bytes={d} patience_ms={d} floor_bytes={d} most_allocated={d} sessions_opened={d} sessions_closed={d} sessions_refused={d} sessions_ended={d} accepts_failed={d}\n", .{
-        limits.limit, limits.soft, settings.patience_ms,             settings.floor_bytes,           most,
+    std.debug.print("memory_pressure serve limit_bytes={d} soft_bytes={d} patience_ms={d} floor_bytes={d} most_allocated={d} most_held={d} sessions_opened={d} sessions_closed={d} sessions_refused={d} sessions_ended={d} accepts_failed={d}\n", .{
+        limits.limit, limits.soft, settings.patience_ms,             settings.floor_bytes,           most,            most_held,
         opened,       closed,      standing.counts.sessions_refused, standing.counts.sessions_ended, accept_failures,
     });
 }
@@ -212,7 +215,7 @@ fn quiet(io: std.Io, gpa: std.mem.Allocator, to: model.PeerLocator, settings: Se
 fn listen(io: std.Io, memory: *Allocator, settings: Settings) !*driver.Server {
     var options = session_options;
     options.memory = memory;
-    const server = try driver.listen(std.heap.c_allocator, io, .{ .symbols = &.{.noise_tcp} }, model.transport.noise_tcp, .{ .designator = settings.bind }, .{ .keyed = try driver.drawSessionSecret(io) }, options);
+    const server = try driver.listen(std.heap.smp_allocator, io, .{ .symbols = &.{.noise_tcp} }, model.transport.noise_tcp, .{ .designator = settings.bind }, .{ .keyed = try driver.drawSessionSecret(io) }, options);
     errdefer server.deinit();
     const bytes = settings.memory_bytes orelse driver.machineMemoryShare(settings.memory_share) orelse return error.MachineMemoryUnknown;
     server.runtime.enterDriver();
@@ -255,14 +258,16 @@ fn together(io: std.Io, gpa: std.mem.Allocator, base: Settings, patiences: []con
     for (patiences) |patience_ms| {
         var settings = base;
         settings.patience_ms = patience_ms;
-        var memory = Allocator.counting(std.heap.c_allocator);
+        const heap: *Heap = try .create(gpa);
+        defer heap.destroy();
+        var memory = Allocator.counting(heap.allocator());
         const server = try listen(io, &memory, settings);
         defer server.deinit();
         const to = try model.clonePeerLocator(gpa, try server.advertisedLocator());
         defer model.freePeerLocator(gpa, to);
         var partners = settings;
         partners.seconds -|= 1;
-        var serving = try io.concurrent(serve, .{ io, server, &memory, settings });
+        var serving = try io.concurrent(serve, .{ io, server, &memory, heap, settings });
         var flooding = try io.concurrent(flood, .{ io, gpa, to, partners.seconds });
         const timed = quiet(io, gpa, to, partners);
         const flooded = flooding.await(io);
@@ -274,7 +279,7 @@ fn together(io: std.Io, gpa: std.mem.Allocator, base: Settings, patiences: []con
 }
 
 pub fn main(init: std.process.Init) !void {
-    const gpa = std.heap.c_allocator;
+    const gpa = std.heap.smp_allocator;
     var threaded = std.Io.Threaded.init(gpa, .{});
     defer threaded.deinit();
     const io = threaded.io();
@@ -289,13 +294,15 @@ pub fn main(init: std.process.Init) !void {
     }
     try parse(&args, &settings);
     if (std.mem.eql(u8, role, "serve")) {
-        var memory = Allocator.counting(gpa);
+        const heap: *Heap = try .create(gpa);
+        defer heap.destroy();
+        var memory = Allocator.counting(heap.allocator());
         const server = try listen(io, &memory, settings);
         defer server.deinit();
         const uri = try model.uri.writePeer(gpa, try server.advertisedLocator());
         defer gpa.free(uri);
         std.debug.print("memory_pressure locator={s}\n", .{uri});
-        return serve(io, server, &memory, settings);
+        return serve(io, server, &memory, heap, settings);
     }
     const to = try model.uri.parsePeer(gpa, settings.to orelse return error.MissingLocator);
     defer model.freePeerLocator(gpa, to);

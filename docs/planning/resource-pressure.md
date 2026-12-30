@@ -117,8 +117,8 @@ a release behind a held call waits with it, and memory patience is what
 ends that wait.
 
 The limit is worth having only if it costs little when there is room and
-holds against a peer that means harm. The performance check and step 1
-measure that.
+holds against a peer that means harm. The performance check and the
+container run in the limits guide measure that.
 
 ## What is built
 
@@ -192,30 +192,16 @@ An application's own behavior is never the proof. The steps are in
 priority order and land on one pull request, except the Rooms settings
 pages, which are a Rooms feature of their own.
 
-1. **The C header's own allocator gives memory back.** The 64 MB
-   container run is in the limits guide: the Host keeps its count under
-   its limit, and how much more the process holds is the allocator's
-   doing. The C header gives a Host made without a context
-   `std.heap.smp_allocator` (`library_allocator`), which held three and
-   a half times the limit, so every binding and each Rooms service
-   holds several times its share on a machine with many processors.
-
-   The archives link no C library today. Two ways close it: the archives
-   take `malloc` and `free` from the process that loads them, or each
-   binding passes its runtime's allocator in a context. The first is one
-   change for every binding and makes the archives need a C library.
-   The container run then repeats through the C header at the shares
-   Rooms uses.
-2. **Fill the disk.** A container with a 512 MB disk runs a store until
+1. **Fill the disk.** A container with a 512 MB disk runs a store until
    the disk is full, and the limits guide records what a write is told.
-3. **A page that can make its sender wait.** A browser gives a page no
+2. **A page that can make its sender wait.** A browser gives a page no
    way to stop a WebSocket or a data channel, so a page that stops
    reading ends its connection at 1 MiB where every other netlayer makes
    the sender wait. Slowing that sender needs the relay and data channel
    netlayers to carry how much the page will take. The small container
    run says whether a page reaches that bound in practice, which decides
    whether this is built.
-4. **Rooms uses it.** Each Rooms service limits its Host to a share of
+3. **Rooms uses it.** Each Rooms service limits its Host to a share of
    its container at start. Rooms keeps its lists inside the pages of one
    content graph and trims them itself, so they need no move. A Rooms
    test fills a session's store and then makes twice the changes the
@@ -224,13 +210,13 @@ pages, which are a Rooms feature of their own.
    move the limits under it while the service runs, show where it
    stands, and show the reason a refusal carries.
 
-5. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
+4. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
    its address space. No proof runs a tab to that limit.
-6. **The browser store's size policy moves to Zig.** When the store reads
+5. **The browser store's size policy moves to Zig.** When the store reads
    its origin's quota again is decided in the Rust binding. It moves with
    the rest of the browser store's driver, which is
    [its own roadmap item](../roadmap.md#what-starts-next).
-7. **A partner that is writing hears why it was ended.** The Host sends
+6. **A partner that is writing hears why it was ended.** The Host sends
    a session it ends an abort that names the reason, and then closes the
    connection. A connection closed with input still unread is reset, and
    a reset drops the abort before a busy partner reads it, so
