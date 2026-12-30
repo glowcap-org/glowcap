@@ -225,6 +225,8 @@ pub const Lmdb = struct {
     /// nothing. Copied record leases stay valid, and an active worker
     /// refuses `error.Busy`. Nothing reserves memory for the new size. The
     /// next successful write saves it in LMDB's metadata.
+    /// On success, notify the attached Store with `capacityChanged`
+    /// so a blocked collection can retry on the next drive.
     pub fn resize(self: *Lmdb, map_bytes: usize) !void {
         try self.admission.beginMaintenance();
         defer self.admission.endMaintenance();

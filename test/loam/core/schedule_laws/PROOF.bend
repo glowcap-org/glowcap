@@ -2,15 +2,37 @@ import Base
 import ./LAWS.bend as L
 import ./HOLDER_PROOF.bend as Holder
 
-def L.a_refused_smallest_step_waits_for_a_commit(refused, running, pressed, orphan, grown): {==}
+def L.a_smallest_step_waits_without_new_room(refused, running, pressed, orphan, grown): {==}
+
+def L.new_room_wakes_a_blocked_cycle(refused, pressed, orphan, grown): {==}
 
 def L.a_failed_step_waits_for_the_store_to_move(running, pressed, orphan, grown): {==}
 
 def L.a_commit_ends_every_wait(wait, refused, pressed, orphan, grown):
   match wait:
     case L.Nothing{}: {==}
-    case L.Commit{}: {==}
+    case L.Room{_}: {==}
     case L.Write{}: {==}
+
+law no_trace:
+  for +committed: Bool
+  for +changed: Bool
+  for +pressed: Bool
+  {L.due(L.Write{}, committed, changed, False{}, pressed, False{}, False{}) == False{} : Bool}
+
+def no_trace(committed, changed, pressed):
+  match committed:
+    case True{}:
+      match pressed:
+        case True{}: {==}
+        case False{}: {==}
+    case False{}:
+      match changed:
+        case True{}:
+          match pressed:
+            case True{}: {==}
+            case False{}: {==}
+        case False{}: {==}
 
 def L.a_full_store_in_use_does_not_trace_again(wait, committed, refused, pressed):
   match wait:
@@ -18,26 +40,8 @@ def L.a_full_store_in_use_does_not_trace_again(wait, committed, refused, pressed
       match pressed:
         case True{}: {==}
         case False{}: {==}
-    case L.Commit{}:
-      match committed:
-        case True{}:
-          match pressed:
-            case True{}: {==}
-            case False{}: {==}
-        case False{}: {==}
-    case L.Write{}:
-      match committed:
-        case True{}:
-          match pressed:
-            case True{}: {==}
-            case False{}: {==}
-        case False{}:
-          match refused:
-            case True{}:
-              match pressed:
-                case True{}: {==}
-                case False{}: {==}
-            case False{}: {==}
+    case L.Room{changed}: no_trace(committed, changed, pressed)
+    case L.Write{}: no_trace(committed, refused, pressed)
 
 def L.pressure_with_a_possible_orphan_is_due(committed, refused, running, grown):
   match running:
@@ -55,7 +59,7 @@ def L.growth_is_due(committed, refused, running, pressed, orphan):
             case False{}: {==}
         case False{}: {==}
 
-def L.the_smallest_step_waits_for_a_commit(odd, work): {==}
+def L.the_smallest_step_waits_for_room(odd, work): {==}
 
 law room_for_the_half:
   for +half: Nat

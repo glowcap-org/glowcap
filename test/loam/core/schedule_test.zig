@@ -36,7 +36,7 @@ const Model = struct {
             .refused_write => {
                 self.now.refused_for_room += 1;
                 // A refused write gave a refused smallest step no room.
-                if (self.plan.waits == .commit and self.plan.failed.revision == self.now.revision) try std.testing.expect(!self.plan.due(self.now));
+                if (self.plan.waits == .room and self.plan.failed.revision == self.now.revision) try std.testing.expect(!self.plan.due(self.now));
                 // It ends the wait of a step that failed for another cause.
                 if (self.plan.waits == .write) try std.testing.expectEqual(dueWithoutWaits(self.plan, self.now), self.plan.due(self.now));
             },
@@ -74,7 +74,14 @@ const Model = struct {
                         const retried = event == .step_refused and step > 1;
                         // Only a step that can be made smaller is tried
                         // again with nothing moved.
-                        if (!retried) try std.testing.expect(!self.plan.due(self.now));
+                        if (!retried) {
+                            try std.testing.expect(!self.plan.due(self.now));
+                            // Across every blocked history, more room
+                            // can only lift a wait caused by capacity.
+                            var resized = self.now;
+                            resized.capacity_changed = true;
+                            try std.testing.expectEqual(event == .step_refused, self.plan.due(resized));
+                        }
                         if (retried) try std.testing.expectEqual(step / 2, self.plan.nextStep(self.now));
                     },
                     else => unreachable,

@@ -287,12 +287,37 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     var put: u64 = 0;
     for (kv.writes.items) |row| put += row.key.len + row.value.len;
     try kv.commit();
+
+    // Between worker retirement and Host delivery only the receipt
+    // knows the new floor. Replay this batch against a worker ledger.
+    const ticket = owner.store_batch.?.ticket;
+    const receipt = owner.store_result.?.committed;
+    var worker: c.embedding.Store.Size = .{ .written = put };
+    _ = try worker.report(100, max);
+    _ = try worker.admit(ticket, .adds, receipt.metadata);
+    worker.finish(.{ .committed = receipt });
+    _ = try worker.report(0, max);
+    try std.testing.expectEqual(receipt.metadata.record_bytes, worker.standing().?.used);
+
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_size(store, &used, &soft, &limit, &refused));
     try std.testing.expect(put != 0);
     try std.testing.expectEqual(100 + put, used);
     try std.testing.expectEqual(@as(u64, max), limit);
     try std.testing.expect(soft < limit);
+
+    // Even over capacity a larger reserve can let collection proceed.
+    for ([_]u64{ 1024, 4096, 65536 }) |cap| {
+        _ = try worker.report(3 * cap, cap);
+        worker.written = cap / 8;
+        try std.testing.expectError(error.StorageCapacity, worker.admit(ticket, .collects, receipt.metadata));
+        worker.finish(.{ .unchanged = error.StorageCapacity });
+        try std.testing.expect(try worker.report(3 * cap, 2 * cap));
+        try std.testing.expect(!try worker.report(3 * cap, 2 * cap));
+        worker.written = cap / 8;
+        _ = try worker.admit(ticket, .collects, receipt.metadata);
+        worker.finish(.{ .unchanged = error.StorageCapacity });
+    }
 
     // At the soft limit an add is refused by its plan, before its
     // transaction commits, and its abort settles as the refusal for room.

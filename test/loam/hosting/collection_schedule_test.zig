@@ -38,6 +38,18 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     // A refused write gave the smallest step no room, so it is not tried again.
     try refuseWrite(owner, store);
     try std.testing.expect(!owner.hasPendingWork());
+    // An engine can grow without a metadata commit. Each signal earns
+    // one bounded retry, even between dispatch and delivery of a failure.
+    store.capacityChanged();
+    for (0..2) |attempt| {
+        try std.testing.expect(owner.hasPendingWork());
+        try owner.advance();
+        const retry = (try owner.nextWrite()).?;
+        try std.testing.expectEqual(@as(usize, 1), retry.collection.?.work_limit);
+        if (attempt == 0) store.capacityChanged();
+        try std.testing.expectError(error.StorageCapacity, owner.completeWrite(retry.ticket, .{ .unchanged = error.StorageCapacity }));
+    }
+    try std.testing.expect(!owner.hasPendingWork());
     // Another attachment's commit can have made the room.
     const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
     defer sibling.destroy() catch unreachable;

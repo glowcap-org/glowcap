@@ -123,8 +123,8 @@ pub fn glowcap_loam_store_report_size(raw: ?*c.GlowcapLoamStore, used_bytes: u64
     shared.lastErrorClear();
     const owner = owners.store(raw) catch |err| return refusal.code(err);
     if (owner.backend_owned) return refusal.code(error.BackendOwned);
-    // The storage holds at least the records the store has committed to it.
-    owner.size.report(@max(used_bytes, owner.value.metadata.record_bytes), max_bytes) catch |err| return refusal.code(err);
+    const more_room = owner.size.report(used_bytes, max_bytes) catch |err| return refusal.code(err);
+    if (more_room) owner.value.capacityChanged();
     return shared.GLOWCAP_OK;
 }
 pub fn glowcap_loam_store_finish(raw: ?*c.GlowcapLoamStore, recovery: u32, outcome: u32) callconv(.c) i32 {

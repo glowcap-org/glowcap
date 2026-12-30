@@ -234,6 +234,8 @@ pub const Sqlite = struct {
     /// engine's page count refuses `error.InvalidLimits`, and both change
     /// nothing. An open transaction refuses `error.Busy`. The new capacity
     /// lasts until close, and the next open names its own.
+    /// On success, notify the attached Store with `capacityChanged`
+    /// so a blocked collection can retry on the next drive.
     pub fn resize(self: *Sqlite, capacity_bytes: usize) !void {
         try self.admission.beginMaintenance();
         defer self.admission.endMaintenance();

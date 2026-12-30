@@ -6,6 +6,13 @@ const SIZED: &str = "glowcap-loam-size-proof";
 
 #[wasm_bindgen]
 pub async fn size() -> Result<(), JsValue> {
+	// The first metadata put throws synchronously. The quota refusal
+	// must survive the callback error and release the claim for retry.
+	assert!(
+		Store::open(SIZED, [8; 16], true, &[SCHEMA], Limits::default())
+			.await
+			.is_err_and(|error| error.code() == glowcap::loam::FULL)
+	);
 	let mut store = Store::open(SIZED, [8; 16], true, &[SCHEMA], Limits::default())
 		.await
 		.map_err(message)?;

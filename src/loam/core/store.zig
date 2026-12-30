@@ -44,6 +44,9 @@ pub const Store = struct {
     /// refused for room. Whoever schedules collection for this store reads
     /// it, whichever attachment made the write.
     refused_for_room: u64 = 0,
+    // A storage worker may resize while the Host owns the schedule. No
+    // data travels with the wake. The engine checks capacity on every try.
+    capacity_changed: std.atomic.Value(bool) = .init(false),
     /// The engine's last answer to a write said the store is near its soft
     /// limit: a commit reported it, or the write was refused for room.
     near_full: bool = false,
@@ -68,48 +71,8 @@ pub const Store = struct {
     phase: Phase = .idle,
 
     pub const Phase = enum { idle, staging, prepared, writing, uncertain };
-    pub const Limits = struct {
-        records: records.Limits = .{},
-        cache_slots: usize = 64,
-        /// Records a walk may start reading before it needs them. Each holds a
-        /// cache slot and its record's bytes until demand pins it, so the
-        /// slots and budget must cover demand plus this depth.
-        read_ahead: usize = 8,
-        max_leases: usize = 128,
-        resident_bytes: usize = 4 * 1024 * 1024,
-        max_changes: usize = 64,
-        staging_bytes: usize = 4 * 1024 * 1024,
-        max_retentions: usize = 128,
-        max_collection_roots: usize = 4096,
-
-        /// The most roots the batch that begins a trace can capture: every
-        /// retention, and every cached record with its strong edges. A
-        /// `max_collection_roots` below this can refuse that batch.
-        pub fn captureRoots(limits: Limits) error{InvalidLimits}!usize {
-            const edges = std.math.add(usize, limits.records.max_edges, 1) catch return error.InvalidLimits;
-            const cached = std.math.mul(usize, limits.cache_slots, edges) catch return error.InvalidLimits;
-            return std.math.add(usize, limits.max_retentions, cached) catch error.InvalidLimits;
-        }
-
-        /// These limits with a work list that takes the batch that begins a
-        /// trace and `window` more roots for readers that arrive while the
-        /// trace runs. The list grows only as it is used.
-        pub fn withCollectionWindow(limits: Limits, window: usize) error{InvalidLimits}!Limits {
-            var sized = limits;
-            sized.max_collection_roots = std.math.add(usize, try limits.captureRoots(), window) catch return error.InvalidLimits;
-            return sized;
-        }
-    };
-
-    /// Validate a Store configuration without opening or claiming a backend.
-    pub fn validateConfiguration(schemas: []const records.Schema, limits: Limits) !void {
-        if (limits.max_changes == 0 or schemas.len == 0) return error.InvalidLimits;
-        for (schemas, 0..) |schema, i| {
-            if (schema.version == 0) return error.UnsupportedSchema;
-            for (schemas[0..i]) |prior| if (prior.id == schema.id and prior.version == schema.version) return error.DuplicateSchema;
-        }
-        try residency.Cache.validateLimits(limits.cache_slots, limits.max_leases, limits.resident_bytes, limits.records);
-    }
+    pub const Limits = @import("limits.zig").Limits;
+    pub const validateConfiguration = @import("limits.zig").validateConfiguration;
 
     /// Schemas are borrowed until deinit. Metadata comes from an exclusively
     /// claimed backend, and the store continues the sequence that metadata
@@ -498,6 +461,12 @@ pub const Store = struct {
         self.discard();
     }
 
+    /// After a successful resize or observed increase in room, a blocked
+    /// collector may try one more step on the next drive.
+    pub fn capacityChanged(self: *Store) void {
+        self.capacity_changed.store(true, .monotonic);
+    }
+
     /// What a collection schedule reads.
     pub fn facts(self: *const Store) Schedule.Facts {
         const phase = self.metadata.collection.phase;
@@ -505,6 +474,7 @@ pub const Store = struct {
             .revision = self.metadata.revision,
             .record_bytes = self.metadata.record_bytes,
             .refused_for_room = self.refused_for_room,
+            .capacity_changed = self.capacity_changed.load(.monotonic),
             .near_full = self.near_full,
             .could_orphan = self.could_orphan,
             .running = phase != .idle,
@@ -581,6 +551,9 @@ pub const Store = struct {
             self.releaseCollector();
             return err;
         };
+        // Spend the wake before dispatch. New room reported while the
+        // worker runs must survive even if this attempt fails.
+        self.capacity_changed.store(false, .monotonic);
         self.collection_work = .{
             .roots = if (work.tracking and (self.metadata.collection.phase == .idle or self.metadata.collection.tracing())) work.roots.items else &.{},
             .work_limit = work_limit,

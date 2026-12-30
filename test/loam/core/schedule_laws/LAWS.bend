@@ -6,7 +6,7 @@ import Base
 # What a failed step waits for before it is tried again.
 type Wait is Data:
   Nothing{}
-  Commit{}
+  Room{changed: Bool}
   Write{}
 
 def either(+a: Bool, b: Bool) -> Bool:
@@ -29,7 +29,7 @@ def no(+a: Bool) -> Bool:
 def held(+wait: Wait, committed: Bool, refused: Bool) -> Bool:
   match wait:
     case Nothing{}: False{}
-    case Commit{}: no(committed)
+    case Room{changed}: both(no(committed), no(changed))
     case Write{}: both(no(committed), no(refused))
 
 # `running`: a cycle is under way.
@@ -48,15 +48,22 @@ def unless(+held: Bool, wanted: Bool) -> Bool:
 def due(wait: Wait, committed: Bool, refused: Bool, running: Bool, pressed: Bool, orphan: Bool, grown: Bool) -> Bool:
   unless(held(wait, committed, refused), wanted(running, pressed, orphan, grown))
 
-# A refused smallest step is not tried again until the store commits,
-# whatever else is true, so a schedule never spins on a full store.
-law a_refused_smallest_step_waits_for_a_commit:
+# Failed writes alone never buy another try. A capacity signal since
+# dispatch can wake the collector even before any write can commit.
+law a_smallest_step_waits_without_new_room:
   for +refused: Bool
   for +running: Bool
   for +pressed: Bool
   for +orphan: Bool
   for +grown: Bool
-  {due(Commit{}, False{}, refused, running, pressed, orphan, grown) == False{} : Bool}
+  {due(Room{False{}}, False{}, refused, running, pressed, orphan, grown) == False{} : Bool}
+
+law new_room_wakes_a_blocked_cycle:
+  for +refused: Bool
+  for +pressed: Bool
+  for +orphan: Bool
+  for +grown: Bool
+  {due(Room{True{}}, False{}, refused, True{}, pressed, orphan, grown) == True{} : Bool}
 
 # A step that failed for another cause waits for a commit or a refused write.
 law a_failed_step_waits_for_the_store_to_move:
@@ -103,7 +110,7 @@ law growth_is_due:
   {due(Nothing{}, committed, refused, running, pressed, orphan, True{}) == True{} : Bool}
 
 # Work is the new positive limit less one. A refused step is twice its
-# half plus a bit. Only the smallest step waits for a commit.
+# half plus a bit. Only the smallest step waits for room.
 def bit(+odd: Bool) -> Nat:
   match odd:
     case True{}: 1n
@@ -117,13 +124,13 @@ type Retry is Data:
 
 def refused_for_room(+half: Nat, odd: Bool, work: Nat) -> Retry:
   match half:
-    case 0n: Next{1n, Commit{}}
+    case 0n: Next{1n, Room{False{}}}
     case 1n+rest: Next{1n+Nat.min(work, rest), Nothing{}}
 
-law the_smallest_step_waits_for_a_commit:
+law the_smallest_step_waits_for_room:
   for +odd: Bool
   for +work: Nat
-  {refused_for_room(0n, odd, work) == Next{1n, Commit{}} : Retry}
+  {refused_for_room(0n, odd, work) == Next{1n, Room{False{}}} : Retry}
 
 # A larger step is tried again at once at a strictly smaller size that is
 # never zero, so the halving ends at the smallest step.

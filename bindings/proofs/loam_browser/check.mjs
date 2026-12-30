@@ -40,11 +40,11 @@ try {
 			const binding = await import("/loam_browser_proof.js");
 			await binding.default();
 			globalThis.binding = binding;
-			globalThis.refuseLoamWrite = () => {
+			globalThis.refuseLoamWrite = (name = "glowcap-loam-browser-proof", at = 3) => {
 				const original = IDBObjectStore.prototype.put;
 				let writes = 0;
 				IDBObjectStore.prototype.put = function (...args) {
-					if (this.transaction.db.name === "glowcap-loam-browser-proof" && ++writes === 3) {
+					if (this.transaction.db.name === name && ++writes === at) {
 						IDBObjectStore.prototype.put = original;
 						throw new DOMException("injected mutation quota refusal", "QuotaExceededError");
 					}
@@ -186,7 +186,12 @@ try {
 	await bounded(() => page.evaluate(() => binding.record_bound()));
 	await bounded(() => page.evaluate(() => binding.empty_store()));
 	await bounded(() => page.evaluate(() => binding.deletion()));
-	await bounded(() => page.evaluate(() => binding.size()));
+	await bounded(() =>
+		page.evaluate(async () => {
+			refuseLoamWrite("glowcap-loam-size-proof", 1);
+			await binding.size();
+		})
+	);
 	console.log(await bounded(() => page.evaluate(() => binding.collection())));
 	const counts = await bounded(() =>
 		page.evaluate(async () => {

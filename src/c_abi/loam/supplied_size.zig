@@ -18,6 +18,9 @@ pub const SuppliedSize = @This();
 guard: std.atomic.Mutex = .unlocked,
 /// Null until the embedding reports a size. A store with none has no limit.
 account: ?core.size.Account = null,
+/// The worker can have a confirmed receipt while the Host still has the
+/// previous metadata. An origin estimate cannot undo that receipt.
+record_bytes: u64 = 0,
 /// The key and value bytes the write being evaluated has put.
 written: u64 = 0,
 /// Even an unmetered plan must finish before accepting its first report.
@@ -32,9 +35,11 @@ fn lock(self: *SuppliedSize) void {
 /// takes them and refuses adds until it has freed enough. Limits out of
 /// order refuse `error.InvalidLimits`, and a collection that has borrowed
 /// more than they give one refuses `error.Busy`. Neither changes anything.
-pub fn report(self: *SuppliedSize, used_bytes: u64, max_bytes: u64) error{ InvalidLimits, Busy }!void {
+/// Returns whether the storage has more room for a collection step.
+pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64) error{ InvalidLimits, Busy }!bool {
     self.lock();
     defer self.guard.unlock();
+    const used_bytes = @max(measured, self.record_bytes);
     if (self.state == .planned) return error.Busy;
     const limits: core.size.Limits = .under(max_bytes);
     // A store over its limits has room above what it holds and above what
@@ -42,13 +47,15 @@ pub fn report(self: *SuppliedSize, used_bytes: u64, max_bytes: u64) error{ Inval
     // keeps every such sum one the account can count.
     if (used_bytes > most_bytes or max_bytes > most_bytes) return error.InvalidLimits;
     if (self.account) |*account| {
+        const before = account.collectionRoom();
         try account.resize(limits);
         account.observe(used_bytes);
-        return;
+        return account.collectionRoom() > before;
     }
     var account: core.size.Account = try .init(limits);
     account.observe(used_bytes);
     self.account = account;
+    return true;
 }
 
 /// Where the store stands, or null before the first report.
@@ -86,12 +93,17 @@ pub fn outcomeFor(self: *const SuppliedSize, outcome: u32) u32 {
 /// recovery keeps the proposal for the next read of the receipt.
 pub fn finish(self: *SuppliedSize, result: core.Outcome) void {
     self.written = 0;
-    if (result != .unknown) self.resolve(result == .committed);
+    switch (result) {
+        .committed => |receipt| self.resolve(.{ .committed = receipt }),
+        .unchanged => self.resolve(.unchanged),
+        .unknown => {},
+    }
 }
 
-pub fn resolve(self: *SuppliedSize, committed: bool) void {
+pub fn resolve(self: *SuppliedSize, resolution: core.Resolution) void {
     self.lock();
     defer self.guard.unlock();
     self.state = .evaluating;
-    if (self.account) |*account| account.settle(committed);
+    if (resolution == .committed) self.record_bytes = resolution.committed.metadata.record_bytes;
+    if (self.account) |*account| account.settle(resolution == .committed);
 }

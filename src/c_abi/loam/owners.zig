@@ -63,7 +63,7 @@ pub const Store = struct {
         const owner = try gpa.create(Store);
         errdefer gpa.destroy(owner);
         const value = try core.Store.init(gpa, metadata, declarations, try coreLimits(limits));
-        owner.* = .{ .allocator = gpa, .value = value, .schemas = declarations, .limits = limits };
+        owner.* = .{ .allocator = gpa, .value = value, .schemas = declarations, .limits = limits, .size = .{ .record_bytes = metadata.record_bytes } };
         return owner;
     }
     pub fn destroy(self: *Store) !void {
