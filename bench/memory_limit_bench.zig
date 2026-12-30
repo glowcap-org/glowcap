@@ -3,15 +3,19 @@
 //! three ways: with no counting, counting with no limit, and counting under
 //! a limit it is far from. A fourth row is the cost of one call the Host
 //! holds at its soft limit, which is a refused feed that records nothing.
+//! A store row is one commit with room and one refused at its soft limit.
 //! The last rows open sessions under each of several limits until the Host
 //! refuses one, and print how many fit, the bytes each holds, and the limit
 //! that many sessions need.
 //! `--gate` (run by `perf-check`) holds the limited call to
 //! `gate_limited_ratio_ceiling` times the uncounted one and the held feed
-//! to `gate_held_ceiling_ns`. `--smoke` runs small counts.
+//! to `gate_held_ceiling_ns`, and the refused commit to
+//! `gate_store_refused_ratio_ceiling` times one with room. `--smoke` runs
+//! small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
 const nowNs = @import("support/clock.zig").nowNs;
+const store_limit = @import("store_limit.zig");
 
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
@@ -25,6 +29,9 @@ const Allocator = glowcap.foundation.pressure.Allocator;
 /// only a structural regression crosses the ceiling.
 const gate_limited_ratio_ceiling: f64 = 1.5;
 const gate_held_ceiling_ns: f64 = 600;
+/// A commit refused for room does the work of one with room and then stops,
+/// so it may cost no more than this many times as much.
+const gate_store_refused_ratio_ceiling: f64 = 1.5;
 const gate_batches = 5;
 
 const Mode = enum { uncounted, counted, limited };
@@ -233,19 +240,25 @@ pub fn main(init: std.process.Init) !void {
     const count: usize = if (smoke) 64 else 20_000;
     var best: [3]f64 = @splat(std.math.floatMax(f64));
     var held = std.math.floatMax(f64);
+    var store: store_limit.Cost = .{ .room_ns = std.math.floatMax(f64), .refused_ns = std.math.floatMax(f64) };
     for (0..if (gate) gate_batches else 1) |_| {
+        const cost = try store_limit.measure(io, gpa, count);
+        store = .{ .room_ns = @min(store.room_ns, cost.room_ns), .refused_ns = @min(store.refused_ns, cost.refused_ns) };
         inline for (comptime std.enums.values(Mode), 0..) |mode, index| best[index] = @min(best[index], try measureCall(io, gpa, mode, count));
         held = @min(held, try measureHeld(io, gpa, count));
     }
     inline for (comptime std.enums.values(Mode), 0..) |mode, index| std.debug.print("memory_limit call_{s}_ns={d:.1}\n", .{ @tagName(mode), best[index] });
     std.debug.print("memory_limit held_feed_ns={d:.1}\n", .{held});
+    std.debug.print("store_limit commit_room_ns={d:.1} commit_refused_ns={d:.1}\n", .{ store.room_ns, store.refused_ns });
     if (!gate) {
         const limits: []const u64 = if (smoke) &.{16 << 20} else &.{ 16 << 20, 64 << 20, 256 << 20 };
         for (limits) |limit| try measureSessions(gpa, limit, if (smoke) 64 else 200_000);
         return;
     }
     const ratio = best[2] / best[0];
-    const failed = ratio > gate_limited_ratio_ceiling or held > gate_held_ceiling_ns;
+    const store_ratio = store.refused_ns / store.room_ns;
+    std.debug.print("perf_gate {s} store_limit refused_ratio={d:.2} ceiling={d:.2} (bench/store_limit.zig)\n", .{ if (store_ratio > gate_store_refused_ratio_ceiling) "FAIL" else "ok", store_ratio, gate_store_refused_ratio_ceiling });
+    const failed = ratio > gate_limited_ratio_ceiling or held > gate_held_ceiling_ns or store_ratio > gate_store_refused_ratio_ceiling;
     std.debug.print("perf_gate {s} memory_limit ratio={d:.2} ceiling={d:.2} held_ns={d:.1} ceiling_ns={d:.1} (bench/memory_limit_bench.zig)\n", .{ if (failed) "FAIL" else "ok", ratio, gate_limited_ratio_ceiling, held, gate_held_ceiling_ns });
     if (failed) std.process.exit(1);
 }
