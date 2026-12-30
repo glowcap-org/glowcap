@@ -480,6 +480,7 @@ pub const Session = struct {
     pub const inboundAnswer = inspect.inboundAnswer;
     pub const inboundAnswerNamed = inspect.inboundAnswerNamed;
     pub const inboundAnswerSlot = inspect.inboundAnswerSlot;
+    pub const hasDeferredAnswerWork = inspect.hasDeferredAnswerWork;
     pub const hasInboundAnswer = inspect.hasInboundAnswer;
     pub const hasInboundAnswerNamed = inspect.hasInboundAnswerNamed;
     pub const inboundAnswerRowId = inspect.inboundAnswerRowId;

@@ -104,7 +104,7 @@ export abstract class HostLimits extends HostLifecycle {
 	 * to process releases. Near the limit, new calls wait while earlier
 	 * releases and answers get through. If a read or sealed write still
 	 * needs memory after the wait, the Host can close one session. It weighs
-	 * the memory each holds and how much output stayed queued. */
+	 * memory held, stalled output and the work a close would interrupt. */
 	setMemoryLimit(limitBytes: number | null): void {
 		if (limitBytes != null && (!Number.isSafeInteger(limitBytes) || limitBytes <= 0)) {
 			throw new GlowcapError(INVALID_ARGUMENT, "a memory limit is a positive safe integer, or null for none");

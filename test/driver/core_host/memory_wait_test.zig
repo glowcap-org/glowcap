@@ -281,7 +281,7 @@ test "input the Host holds itself keeps its wait when another session is ended" 
         // The kept call still waits, with nothing fed, so its wait starts
         // over and the Host goes on measuring it.
         try std.testing.expect(server.progressMemory(1_000 + patience_ms) > 0);
-        try std.testing.expect(server.memory_state.waits);
+        try std.testing.expect(server.memory_state.wait != .idle);
         try server.setMemoryLimits(fixture.roomy);
         try fixture.drainResuming(&server, kept.b);
     }

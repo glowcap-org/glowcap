@@ -607,7 +607,7 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
 /// Free a retired shell and its Peer. No behavior runs here, and none may name
 /// the session afterwards.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
-    if (self.memory_state.ended == session) self.memory_state.ended = null;
+    self.memory_state.recovery.released(session);
     // The allocation the limit refused may be one this session waited for,
     // which nobody will ask for again. Another that waits asks again at its
     // next offer.

@@ -499,8 +499,9 @@ one patience, that ending a session leaves no wait due, and that held input
 always has a time to be offered again.
 
 The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
-check both maxima, the original output left after any sequence of drains and refills,
-and why a session holding half the largest share or less cannot displace it.
+check how much output remains after any sequence of drains and refills.
+They prove that choosing a quiet session leaves the required margin in
+the estimate and neither preference can displace a session twice its size.
 The same book proves that checking the floor in parts admits exactly the
 sessions that fit when counted in full.
 

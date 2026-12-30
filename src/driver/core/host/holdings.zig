@@ -1,8 +1,9 @@
 //! What one Host session holds. Admission counts the partner's share.
 //! Selection estimates what closing the session can free and gives
-//! extra weight to encoded output that has survived a full wait.
+//! extra weight to stalled output or to preserving pending operations.
 
 const std = @import("std");
+const Refusal = @import("foundation").pressure.Allocator.Refusal;
 const HostSession = @import("../host.zig").HostSession;
 
 /// The partner's share outside the Peer, including an unfinished write.
@@ -51,32 +52,94 @@ const Largest = struct {
     }
 };
 
-/// The largest holding wins unless output left in the FIFO through the
-/// whole wait covers the refusal. Count those bytes a second time. A new
-/// winner must therefore hold more than half as much as the largest.
-/// A tie goes to the largest holding, as does a lack of evidence.
+/// A reconnect can immediately fill the room a close just made. Give
+/// priority to relief until a full patience has passed since room was
+/// first observed after release, with no earlier refusal observed.
+/// Only the existing progress clock samples this. It schedules no wake.
+pub const Recovery = union(enum) {
+    ready,
+    closing: *const HostSession,
+    waiting,
+    clear_since: i64,
+
+    pub fn released(self: *Recovery, session: *const HostSession) void {
+        if (self.* == .closing and self.closing == session) self.* = .waiting;
+    }
+
+    pub fn observe(self: *Recovery, now: i64, patience: u32, refusing: bool) void {
+        switch (self.*) {
+            .ready, .closing => {},
+            .waiting => if (!refusing) {
+                self.* = .{ .clear_since = now };
+            },
+            .clear_since => |since| {
+                if (now -| since >= patience) {
+                    self.* = .ready;
+                } else if (refusing) {
+                    self.* = .waiting;
+                }
+            },
+        }
+    }
+};
+
+/// Rank while the Host already walks the sessions to retire waits.
+/// One measurement per session, three candidates, no second search.
 pub const Selection = struct {
-    needed: u64,
+    needed: u64 = 0,
+    reserve: u64 = 0,
+    urgent: bool = false,
     largest: Largest = .{},
     retained: Largest = .{},
+    quiet: Largest = .{},
+
+    pub fn init(refusal: Refusal, floor: u32, recovering: bool) Selection {
+        return .{
+            .needed = refusal.bytes,
+            .reserve = @max(refusal.bytes, floor),
+            .urgent = refusal.hard or recovering,
+        };
+    }
 
     pub fn consider(self: *Selection, session: *HostSession, live: bool) void {
         if (self.needed == 0) return;
         const held = sessionHeldBytes(session);
         self.largest.consider(session, held);
+        if (self.urgent or !live) return;
         const old = session.undrained_bytes;
-        if (live and old >= self.needed) {
+        if (old >= self.needed) {
             // The prefix is already part of the Peer's outbound charge.
             std.debug.assert(old <= held);
             self.retained.consider(session, @as(u64, held) +| old);
+            return;
         }
+        // A gap can only grow as we visit more sessions. Check the
+        // candidate's work only while it can still change the result.
+        if (held <= self.quiet.bytes or self.largest.bytes - held >= self.needed) return;
+        if (held -| self.needed < self.reserve or !quietSession(session)) return;
+        self.quiet = .{ .session = session, .bytes = held };
     }
 
     pub fn winner(self: *const Selection) ?*HostSession {
         const largest = self.largest.session orelse return null;
-        // A closing session gives its memory back at release. Wait for
-        // it even when a smaller live session has retained output.
         if (!largest.canServeInput()) return null;
-        return if (self.retained.bytes > self.largest.bytes) self.retained.session else largest;
+        if (self.retained.bytes > self.largest.bytes) return self.retained.session;
+        // Spare pending operations only at a cost below one shortage.
+        // Both alternatives must hold more than half the largest share.
+        if (self.quiet.session) |quiet| {
+            if (self.largest.bytes - self.quiet.bytes < self.needed and
+                largest.sessionOpen() and largest.pendingOperations() != 0) return quiet;
+        }
+        return largest;
     }
 };
+
+/// Local evidence only. The partner can still have work we cannot see.
+fn quietSession(session: *const HostSession) bool {
+    const peer = session.served.port.peer;
+    if (!session.flow.owns_peer or !session.sessionOpen() or session.pendingOperations() != 0 or
+        session.promise_head != 0 or session.room.held() or !session.room.wait.isIdle()) return false;
+    if (peer.hasEvent() or peer.queuedOutboundBytes() != 0 or peer.session_state.hasDeferredAnswerWork()) return false;
+    if (session.sealed) |channel| if (channel.hasStagedInbound()) return false;
+    return session.transport_held_bytes == 0 and session.transport_input_bytes == 0 and !session.feed_tail.isActive();
+}

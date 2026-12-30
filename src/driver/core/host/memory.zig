@@ -5,8 +5,8 @@
 //! `pressure.Allocator`. This owner sizes its limits against the largest
 //! frame a session may send, says when the limit refuses new work, and wakes
 //! the sessions whose held input waited for it. When input stays refused it
-//! selects a session by its holdings and output drain. `session/stream_feed.zig` sorts
-//! each frame under the limit.
+//! weighs relief against disrupting ongoing work. `session/stream_feed.zig`
+//! sorts each frame under the limit.
 
 const std = @import("std");
 const foundation = @import("foundation");
@@ -194,7 +194,8 @@ pub inline fn markRefused(session: *host_mod.HostSession, cause: host_mod.HostSe
     }
     if (!session.canServeInput()) return;
     session.room.wait = session.room.wait.after(.{ .refused = cause });
-    session.host.memory_state.waits = true;
+    const state = &session.host.memory_state;
+    if (state.wait == .idle) state.wait = .pending;
 }
 
 fn hold(session: *host_mod.HostSession) void {
@@ -268,10 +269,13 @@ pub fn holdForRoom(session: *host_mod.HostSession) void {
 /// while another wait is measured joins the next one, so it may wait up to
 /// twice that long. A wait ends when a frame of its session is read, when
 /// the session ends, or when a wait runs out and the Host has room, and
-/// every wait starts over when the Host ends a session. With nothing
-/// refused this reads two flags. When a wait begins and each time one runs
+/// every wait starts over when the Host ends a session. Between waits
+/// this also observes recovery. When a wait begins and each time one runs
 /// out it visits the sessions to mark waits and sample output.
 pub fn progressMemory(host: *Host, now_ms: i64) i64 {
+    const state = &host.memory_state;
+    if (state.recovery != .ready and state.recovery != .closing)
+        state.recovery.observe(now_ms, host.opts.memory_patience_ms, refusing(host) != null);
     const offer_ms = offerWaitMs(host, now_ms);
     const end_ms = endWaitMs(host, now_ms);
     if (offer_ms < 0 or end_ms < 0) return @max(offer_ms, end_ms);
@@ -281,15 +285,16 @@ pub fn progressMemory(host: *Host, now_ms: i64) i64 {
 /// How long until a wait for memory runs out: `-1` when none is measured,
 /// and zero when the drain that ends a session is due.
 fn endWaitMs(host: *Host, now_ms: i64) i64 {
-    if (!host.memory_state.waits) {
+    const state = &host.memory_state;
+    if (state.wait == .idle) {
         // No session waits for an allocation the limit refused.
         if (host.memory) |memory| memory.forgetUnmet();
         return -1;
     }
-    if (host.memory_state.end != .no) return 0;
+    if (host.memory_state.ending()) return 0;
     if (patienceDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
     const still = refusing(host) != null;
-    const starting = host.memory_state.wait_since_ms == null;
+    const starting = state.wait == .pending;
     // A drained tail holds only spare capacity between reads. A callback
     // may still be inside a read, with room reserved for its suffix.
     const reclaim = still and !host.withinCallback();
@@ -325,14 +330,17 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
             if (relieved) stopWait(session.*) else measureWait(session.*);
         }
     }
-    host.memory_state.waits = held or (waits and !relieved);
-    host.memory_state.wait_since_ms = if (waits and !relieved and !due) now_ms else null;
-    if (relieved) return if (held) 0 else -1;
+    if (relieved or !waits) {
+        state.wait = if (held) .pending else .idle;
+        return if (relieved and held) 0 else -1;
+    }
     if (due) {
-        host.memory_state.end = .due;
+        state.wait = .due;
         return 0;
     }
-    return if (waits) host.opts.memory_patience_ms else -1;
+    state.wait = .measuring;
+    state.wait_since_ms = now_ms;
+    return host.opts.memory_patience_ms;
 }
 
 fn stopWait(session: *host_mod.HostSession) void {
@@ -349,8 +357,9 @@ fn measureWait(session: *host_mod.HostSession) void {
 /// clock. It follows `Options.memory_patience_ms` as it is set now, so a
 /// change applies to input that is already waiting.
 fn patienceDueMs(host: *const Host) ?i64 {
-    const since_ms = host.memory_state.wait_since_ms orelse return null;
-    return since_ms +| host.opts.memory_patience_ms;
+    const state = &host.memory_state;
+    if (state.wait != .measuring) return null;
+    return state.wait_since_ms +| host.opts.memory_patience_ms;
 }
 
 /// End one session when a session's input stayed
@@ -365,24 +374,25 @@ fn patienceDueMs(host: *const Host) ?i64 {
 /// is ended before that release, and every session's wait starts over.
 /// Top-level, at an action drain.
 pub fn endSessionIfDue(host: *Host) void {
-    if (host.memory_state.end == .no) return;
+    if (!host.memory_state.ending()) return;
     // Input the Host holds is offered once more first, so no session is
     // ended for input that can be read by now. When a session takes the
     // offer, the next drain ends a session if a wait remains.
-    if (host.memory_state.held != 0 and host.memory_state.end == .due and refusing(host) != null) {
+    if (host.memory_state.held != 0 and host.memory_state.wait == .due and refusing(host) != null) {
         host.memory_state.offer = .due;
         if (offerHeld(host)) {
-            host.memory_state.end = .offered;
+            host.memory_state.wait = .offered;
             return;
         }
     }
     // An action still queued may be an offer its embedder has not made. A
     // dial is none: it waits for the same memory, so it ends no wait.
     if (!host_action.onlyDialsQueued(host)) return;
-    host.memory_state.end = .no;
-    host.memory_state.wait_since_ms = null;
-    const memory = if (host.memory_state.ended == null) host.memory else null;
-    var selection: holdings.Selection = .{ .needed = if (memory) |limit| limit.refusalBytes() else 0 };
+    const memory = if (host.memory_state.recovery == .closing) null else host.memory;
+    var selection = if (memory) |limit|
+        holdings.Selection.init(limit.refusal(), host.opts.memory_session_floor_bytes, host.memory_state.recovery != .ready)
+    else
+        holdings.Selection{};
     // Input the Host holds itself still waits when this ends, and
     // `progressMemory` starts its next wait.
     var holds_work = false;
@@ -396,17 +406,17 @@ pub fn endSessionIfDue(host: *Host) void {
         const live = s.canServeInput();
         const wait = s.room.wait;
         still_waits = still_waits or (live and wait.isDue());
+        selection.consider(s, live);
         s.room.wait = wait.after(.restarted);
         later_waits = later_waits or (live and !s.room.wait.isIdle());
         holds_work = holds_work or (live and s.room.held());
-        selection.consider(s, live);
         s.undrained_bytes = 0;
     }
-    host.memory_state.waits = holds_work or later_waits;
+    host.memory_state.wait = if (holds_work or later_waits) .pending else .idle;
     if (!still_waits) return;
     const session = selection.winner() orelse return;
     const limit = memory orelse return;
-    host.memory_state.ended = session;
+    host.memory_state.recovery = .{ .closing = session };
     host.memory_state.counts.sessions_ended +%= 1;
     const waited = waitsForRoom(session);
     {
@@ -439,23 +449,18 @@ pub const State = struct {
     /// The table row where the next offer of held input starts, so
     /// they take turns (`wakeHeld`).
     turn: u32 = 0,
-    /// A session's input is refused for memory, so `progressMemory` has a
-    /// wait to measure.
-    waits: bool = false,
-    /// The time, on the embedder's clock, at which the wait `progressMemory`
-    /// is measuring began. Null until that clock is read after a refusal.
-    wait_since_ms: ?i64 = null,
-    /// A session's input stayed refused for memory for as long as the Host
-    /// waits (`Options.memory_patience_ms`), so the next action drain ends
-    /// one session (`endSessionIfDue`). That drain
-    /// offers input the Host holds once more first, and the drain after it
-    /// ends the session.
-    end: enum(u8) { no, due, offered } = .no,
-    /// The session ended to give memory back, until its release returns
-    /// what it held (`sessions.freeSessionShell`).
-    ended: ?*const host_mod.HostSession = null,
+    /// Only a measuring wait reads the clock. On expiry the action drain
+    /// gets one last offer before it may close a session.
+    wait: enum { idle, pending, measuring, due, offered } = .idle,
+    wait_since_ms: i64 = 0,
+    /// Whether a previous close has given lasting relief.
+    recovery: holdings.Recovery = .ready,
     /// What the limit has cost since the Host began (`standing`).
     counts: Counts = .{},
+
+    pub fn ending(self: *const State) bool {
+        return self.wait == .due or self.wait == .offered;
+    }
 };
 
 /// What a Host's memory limit has cost since the Host began.
@@ -599,7 +604,7 @@ fn offerWaitMs(host: *Host, now_ms: i64) i64 {
 /// which reads `now_ms`. An offer or a session's end that is due waits only
 /// for an action drain, so its time is now.
 pub fn dueMs(host: *const Host, now_ms: i64) ?i64 {
-    if (host.memory_state.end != .no) return now_ms;
+    if (host.memory_state.ending()) return now_ms;
     const offer_ms: ?i64 = switch (host.memory_state.offer) {
         .untimed => null,
         .due => now_ms,

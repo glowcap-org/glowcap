@@ -118,12 +118,21 @@ pub const Allocator = struct {
         return self.inUse() >= self.limiter.marks.soft or self.unmet != 0;
     }
 
-    /// Bytes to get below soft, or the largest outstanding allocation if
-    /// greater. Releasing that much need not free a pool or a big enough block.
-    pub fn refusalBytes(self: *const Allocator) u64 {
+    pub const Refusal = struct {
+        /// Bytes to get below soft or meet the largest outstanding allocation,
+        /// whichever is greater. Placement can still fail after a release.
+        bytes: u64,
+        /// Started work has no room or a refused allocation still waits.
+        hard: bool,
+    };
+
+    pub fn refusal(self: *const Allocator) Refusal {
         const used = self.inUse();
-        const soft = self.limiter.marks.soft;
-        return @max(self.unmet, if (used >= soft) (used - soft) +| 1 else 0);
+        const marks = self.limiter.marks;
+        return .{
+            .bytes = @max(self.unmet, if (used >= marks.soft) (used - marks.soft) +| 1 else 0),
+            .hard = self.unmet != 0 or used >= marks.hard,
+        };
     }
 
     /// Forget the allocation the hard limit refused. The owner calls

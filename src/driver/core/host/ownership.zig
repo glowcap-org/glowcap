@@ -74,8 +74,8 @@ pub fn init(
 /// would pass the hard limit fails the work that asked. Memory an operation
 /// takes from its caller's allocator is not counted, and neither is an
 /// adopted peer, which keeps its embedder's. When a session's input stays
-/// refused, the Host chooses one session to close by memory held and
-/// how much output stayed queued throughout the wait.
+/// refused, the Host chooses one session to close by memory held, stalled
+/// output and the work a close would interrupt.
 pub fn initLimited(
     memory: *foundation.pressure.Allocator,
     seed: [crypto.seed_bytes]u8,

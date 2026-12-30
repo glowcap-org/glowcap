@@ -65,30 +65,56 @@ to release that session before closing another. A call already accepted
 cannot be replayed, so running out of memory during that call can end
 its own session immediately.
 
-Which session closes? Suppose one holds 10 MiB and another holds 8 MiB.
-The first is busy, but its output keeps moving. The second has 3 MiB of
-the same output still queued after the whole wait. If the Host needs
-2 MiB, it closes the second session. If it needs 4 MiB, it picks the first.
-
-The Host starts by returning unused buffers from drained streams. If
-that makes room, both sessions stay open. Otherwise it counts what each
-session holds. Output that sat in the queue through the entire wait counts
-a second time only when those bytes alone cover the shortage. The extra
-weight must put the session ahead of the largest holding to change the
-choice. The Host ignores this extra weight if it couldn't
-allocate the buffer to seal a write.
-
-Only bytes the transport has yet to take count as old output. A slow
-network, a busy embedder and a partner that stopped reading can look
-the same. The Host keeps no score across waits or reconnects. It also
-can't predict which heap pools a release will empty, so a shortage can
-last through more than one wait.
-
 A shorter interval gives other sessions a chance sooner, at the cost of
 more disconnects. The **session floor** lets a small session keep making
 calls while the Host refuses new work. It applies to the tables and
 output the session keeps for its partner. The call still needs room
 under the hard limit.
+
+### Which session closes?
+
+The Host returns spare stream buffers first. If that makes room, nobody
+disconnects. Otherwise it measures how much each session holds. The largest
+is the default choice. At the hard limit, or while a failed allocation
+still waits, the Host sticks with that choice.
+
+Suppose one session holds 10 MiB and another holds 8 MiB. The first keeps
+sending. The second still has 3 MiB of the same output in its queue after
+the whole wait. If the Host needs 2 MiB, it picks the second session.
+If it needs 4 MiB, it picks the first.
+
+The Host counts old output twice if it covers the shortage. The weighted
+score has to beat the largest holding outright. If the Host couldn't
+allocate a write buffer, it ignores that session's stalled output.
+A slow network and a partner that stopped reading can look alike.
+
+If the largest session has unfinished operations, a close can break
+promises. When stalled output hasn't decided the choice, the Host looks
+for a quieter session that would free nearly as much. For example, if it
+needs 20 MiB, it can close a quiet session holding 97 MiB to spare a busy
+one holding 100 MiB. Giving up 20 MiB or more would cost too much.
+
+A quiet session here has no pending Host operations, queued messages,
+held reads or writes, or deferred answer work visible to the Host.
+It can still hold answers the partner hasn't released.
+
+The quiet session must cover the shortage and leave at least as much
+again, or its session floor if larger. That margin is an estimate.
+The Host can't see the partner's own work or predict which heap pools
+will empty.
+
+### After a disconnect
+
+A partner can reconnect and fetch an object again while the Host
+still lacks room for all its calls. The new session faces the same
+limits. If the Host holds a frame, let it retry when memory frees up.
+If the previous connection broke after a call went out, check its
+outcome before attempting it again.
+
+If memory runs short again soon after a close, the Host favors the
+largest holding. It resumes weighing pending work and old output once
+it has seen room after release and a full patience interval has passed
+without another observed refusal. It keeps no history about who reconnected.
 
 ### How many sessions fit
 

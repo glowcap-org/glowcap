@@ -315,11 +315,9 @@ the partner releases them or the session ends.
   end a session up to two of that timer's intervals later.
 - The Host counts each session's tables, queues and buffers. It leaves out
   shared rows, replies the application holds and an adopted Peer's own
-  storage. It counts output that stayed queued for a whole wait twice
-  if that output covers the bytes needed to get below the soft limit
-  and the largest allocation still refused. A weighted score must beat
-  the largest holding outright. Equal scores within either group keep
-  the first session visited.
+  storage. [Session selection](../limits.md#which-session-closes)
+  weighs stalled output and unfinished work. A hard refusal or a quick
+  return to pressure gives priority to the largest holding.
 - Work a handler allocates past the room a frame and its reply get fails
   at the hard limit and ends its own session, so an embedder sizes the
   room for its handlers.

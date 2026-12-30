@@ -523,8 +523,8 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    glowcap_host_memory_progress is given while there is not.
 
    When memory patience expires for input or for a sealed write, the Host
-   chooses one session to close by memory held and output left queued
-   throughout the wait. That can be another session.
+   chooses one session to close by memory held, stalled output and pending
+   work. That can be another session.
    The Host reports OutOfMemory on the ended session. Release it on CLOSE
    so the Host can recover its memory before ending another session.
    A byte-fed embedder must call glowcap_host_memory_progress to run this clock.

@@ -214,8 +214,8 @@ class _PublicationMixin(HostMixinBase):
         The limit must cover current use and leave room to process releases.
         Near the limit, new calls wait while earlier releases and answers get
         through. If a read or sealed write still needs memory after the wait,
-        the Host can close one session. It weighs the memory each holds and
-        how much output stayed queued.
+        the Host can close one session. It weighs memory held, stalled
+        output and the work a close would interrupt.
         """
         limit = 0 if limit_bytes is None else _c_uint("limit_bytes", limit_bytes, ctypes.c_uint64, minimum=1)
         _check_host(_host.glowcap_host_set_memory_limit(self.raw, limit))

@@ -68,7 +68,7 @@ pub const Options = struct {
     /// Host holds at its soft limit stays on its wire and is fed again each
     /// `memory_retry_ms`. When it stays refused through the Host's
     /// `memory_patience_ms`, the Host chooses one session to close by
-    /// memory held and output left queued. Null sets no limit.
+    /// memory held, stalled output and pending work. Null sets no limit.
     memory: ?*foundation.pressure.Allocator = null,
     /// The floor of the one read-staging buffer shared by every wire
     /// whose resident copies rather than lends its received bytes.

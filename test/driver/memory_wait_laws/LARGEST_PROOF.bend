@@ -100,3 +100,28 @@ def L.checking_the_floor_in_parts_preserves_admission(first, rest, floor):
     case 0n 1n+_: {==}
     case 1n+_ 0n: {==}
     case 1n+i 1n+n: L.checking_the_floor_in_parts_preserves_admission(i, rest, n)
+
+law reserve_after_subtraction:
+  for +held: Nat
+  for +need: Nat
+  for +extra: Nat
+  {Nat.is_le(1n+extra, Nat.sub(held, need)) == Nat.is_le(Nat.add(need, 1n+extra), held) : Bool}
+
+def reserve_after_subtraction(held, need, extra):
+  match held need:
+    case 0n 0n: {==}
+    case 0n 1n+_: {==}
+    case 1n+_ 0n: {==}
+    case 1n+h 1n+n: reserve_after_subtraction(h, n, extra)
+
+def L.quiet_relief_pays_for_the_shortage_and_reserve(held, gap, need, extra):
+  Equal.cong(Bool, Bool, b => Bool.and(Nat.is_lt(gap, need), b),
+    Nat.is_le(1n+extra, Nat.sub(held, need)), Nat.is_le(Nat.add(need, 1n+extra), held),
+    reserve_after_subtraction(held, need, extra))
+
+def L.a_quiet_session_at_half_or_less_never_wins(held, more, need, extra):
+  match held need:
+    case 0n 0n: never_both(Nat.is_lt(more, 0n))
+    case 0n 1n+n: never_both(Nat.is_lt(more, 1n+n))
+    case 1n+_ 0n: {==}
+    case 1n+h 1n+n: L.a_quiet_session_at_half_or_less_never_wins(h, more, n, extra)

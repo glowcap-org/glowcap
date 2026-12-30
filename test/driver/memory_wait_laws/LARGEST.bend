@@ -105,3 +105,23 @@ law checking_the_floor_in_parts_preserves_admission:
   for +rest: Nat
   for +floor: Nat
   {Bool.and(Nat.is_le(first, floor), Nat.is_le(rest, Nat.sub(floor, first))) == Nat.is_le(Nat.add(first, rest), floor) : Bool}
+
+# A quiet session must leave a reserve after covering the shortage. The
+# Host sets the reserve to max(need, floor), so it is always positive.
+def spare(held: Nat, gap: Nat, +need: Nat, reserve: Nat) -> Bool:
+  Bool.and(Nat.is_lt(gap, need), Nat.is_le(reserve, Nat.sub(held, need)))
+
+law quiet_relief_pays_for_the_shortage_and_reserve:
+  for +held: Nat
+  for +gap: Nat
+  for +need: Nat
+  for +extra: Nat
+  {spare(held, gap, need, 1n+extra) == Bool.and(Nat.is_lt(gap, need), Nat.is_le(Nat.add(need, 1n+extra), held)) : Bool}
+
+# If the largest leads by at least the quiet holding, it cannot lose to it.
+law a_quiet_session_at_half_or_less_never_wins:
+  for +held: Nat
+  for +more: Nat
+  for +need: Nat
+  for +extra: Nat
+  {spare(held, Nat.add(held, more), need, 1n+extra) == False{} : Bool}

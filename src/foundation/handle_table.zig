@@ -77,7 +77,6 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
         /// An owner's free chain, most recently freed first, so a churning
         /// index space stays compact.
         free_head: Index = none,
-        free_len: u32 = 0,
         len: u32 = 0,
 
         pub const empty: Self = .{};
@@ -138,7 +137,6 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
                 if (row.generation == 0) return value;
                 row.next_free = self.free_head;
                 self.free_head = index(handle);
-                self.free_len += 1;
             }
             return value;
         }
@@ -230,7 +228,7 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
         /// Whether every index is spent, the precondition `mint` asserts.
         pub fn full(self: *const Self) bool {
             comptime std.debug.assert(role == .owner);
-            return self.free_len == 0 and self.rows.items.len >= row_limit;
+            return self.free_head == none and self.rows.items.len >= row_limit;
         }
 
         /// Mint a handle for `value` on the most recently freed row, or on a
@@ -242,7 +240,6 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
                 const at = self.free_head;
                 const row = &self.rows.items[at];
                 self.free_head = row.next_free;
-                self.free_len -= 1;
                 row.next_free = none;
                 row.value = value;
                 self.len += 1;

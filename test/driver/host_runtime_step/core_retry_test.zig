@@ -249,7 +249,9 @@ test "every terminal setter retires the deadline, and none re-arms it" {
         closeTailFailed(runtime, error.OutOfMemory);
         _ = try expectArmed(runtime);
         // A wait on refused input is measured only while operational.
+        runtime.core.memory_state.wait = .measuring;
         runtime.core.memory_state.wait_since_ms = 1;
+        try std.testing.expect(runtime.core.memoryDueMs(1) != null);
         switch (which) {
             0 => runtime.noteTerminalFailure(error.ProviderInternal),
             1 => HostRuntime.testing.noteTerminalFailureChain(runtime, .init(error.ProviderInternal)),
@@ -257,7 +259,7 @@ test "every terminal setter retires the deadline, and none re-arms it" {
         }
         try std.testing.expect(runtime.terminal_failure != null);
         try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_retry_due_ms);
-        try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_state.wait_since_ms);
+        try std.testing.expectEqual(@as(?i64, null), runtime.core.memoryDueMs(1));
         closeTailFailed(runtime, error.OutOfMemory);
         try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_retry_due_ms);
     }

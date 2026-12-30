@@ -239,6 +239,7 @@ INPUTS = (
     "src/ocapn/session/held_bytes.zig",
     "src/ocapn/session/import_release_outbox.zig",
     "src/ocapn/session/import_table.zig",
+    "src/ocapn/session/inspect.zig",
     "src/ocapn/session/listen_claims.zig",
     "src/ocapn/session/protocol.zig",
     "src/ocapn/session/references/positions.zig",
