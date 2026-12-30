@@ -98,6 +98,10 @@ pub(super) fn retire(state: &mut State, publication: &Publication, connection: u
 		return;
 	};
 	seat.end();
+	publication
+		.invitations
+		.borrow_mut()
+		.retain(|invitation| invitation.minter != connection);
 	retire_speaker(state, publication, &seat);
 	let effects = state
 		.irc

@@ -29,6 +29,10 @@ impl Admission {
 			}
 		}
 	}
+	/// Whether it has let its one person in.
+	pub fn is_spent(&self) -> bool {
+		self.admitted
+	}
 	pub fn is_open(&self) -> bool {
 		self.winning_receipt.is_some() && !self.admitted
 	}

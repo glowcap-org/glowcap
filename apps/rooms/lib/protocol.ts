@@ -389,8 +389,8 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
  * `webrtc`, `keyed-relay`, `noise-relay`) the handshake has verified the
  * partner holds the key its designator names, so a locator naming a different
  * designator is refused `not-your-locator`. On an unkeyed transport nothing
- * checks it, so the directory repeats a claim it cannot vouch for and everyone
- * it introduces will dial what the registrant asked. The transport a member
+ * checks it, so the directory repeats a claim it cannot vouch for until a
+ * member who proves that key registers and takes it. The transport a member
  * reaches the directory over is not the one others reach the member over. A
  * browser peer arrives over relayed TCP while being reachable at a webrtc or
  * noise-relay designator. So this is not a property of the member's own

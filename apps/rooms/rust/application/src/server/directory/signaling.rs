@@ -226,8 +226,9 @@ impl<C: Copy + Ord, R: Clone> Exchanges<C, R> {
 			reason,
 		})
 	}
-	/// Exchanges aimed at registrations that left: their originators are
-	/// live third parties mid-dial, told rather than left to a timeout.
+	/// Exchanges aimed at registrations that left or lost their Host key. Their
+	/// originators are live third parties mid-dial, told rather than left to a
+	/// timeout.
 	pub fn drop_targeting(&mut self, keys: &[String]) -> Vec<Dropped<C, R>> {
 		let ids: Vec<String> = self
 			.rows
@@ -236,7 +237,7 @@ impl<C: Copy + Ord, R: Clone> Exchanges<C, R> {
 			.map(|(id, _)| id.clone())
 			.collect();
 		ids.iter()
-			.filter_map(|id| self.drop(id, Some("the member is no longer registered".into())))
+			.filter_map(|id| self.drop(id, Some("the member's registration changed".into())))
 			.collect()
 	}
 	/// Exchanges a closing connection originated. Nobody is left to tell.

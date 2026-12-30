@@ -2,9 +2,21 @@
 use super::*;
 use glowcap::{Argument, current_session};
 use rooms_application::{
+	failure::FailureCode,
 	room::{invitation::CLAIM, policy::MembershipKind},
 	server::{invitation::Admission, rooms::MAX_ROOM_INVITATIONS},
 };
+
+/// One invitation the bridge holds. Its references only borrow it, so taking
+/// it out of the bridge ends them all.
+pub(super) struct Invitation {
+	pub(super) minter: u64,
+	admission: Rc<RefCell<Admission>>,
+}
+
+pub(super) fn ended() -> String {
+	FailureCode::InvitationEnded.line("this room invitation has ended")
+}
 
 pub(super) fn mint(
 	shared: &Shared,
@@ -18,16 +30,21 @@ pub(super) fn mint(
 		_ => None,
 	}
 	.ok_or("mintInvitation takes one observer or participant membership kind")?;
-	if publication.invitations.borrow().len() >= MAX_ROOM_INVITATIONS {
-		return Err(format!(
-			"this IRC bridge already holds {MAX_ROOM_INVITATIONS} live invitations"
-		));
+	{
+		// The person a spent invitation let in keeps their seat without it.
+		let mut held = publication.invitations.borrow_mut();
+		held.retain(|invitation| !invitation.admission.borrow().is_spent());
+		if held.len() >= MAX_ROOM_INVITATIONS {
+			return Err(format!(
+				"this IRC bridge already holds {MAX_ROOM_INVITATIONS} unused invitations"
+			));
+		}
 	}
 	let session = current_session()
 		.map_err(|e| e.to_string())?
 		.ok_or("an invitation needs a calling session")?;
 	let admission = Rc::new(RefCell::new(Admission::default()));
-	let (shared, held, claim) = (shared.clone(), publication.clone(), admission.clone());
+	let (shared, held, claim) = (shared.clone(), publication.clone(), Rc::downgrade(&admission));
 	let capability = session
 		.spawn(move |verb, args| {
 			if !held.active.get() || shared.borrow().irc.stopping {
@@ -48,7 +65,7 @@ pub(super) fn mint(
 				state.ingress(caller)?;
 				state.admit_work(caller, rooms_application::admission::Class::Read, 1)?;
 			}
-			claim.borrow_mut().claim(receipt)?;
+			claim.upgrade().ok_or_else(ended)?.borrow_mut().claim(receipt)?;
 			session
 				.spawn(rooms::gated_entrance(
 					shared.clone(),
@@ -60,6 +77,9 @@ pub(super) fn mint(
 				.map_err(|e| e.to_string())
 		})
 		.map_err(|e| e.to_string())?;
-	publication.invitations.borrow_mut().push(admission);
+	publication
+		.invitations
+		.borrow_mut()
+		.push(Invitation { minter, admission });
 	Ok(Argument::Reference(capability))
 }

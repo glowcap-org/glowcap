@@ -64,6 +64,22 @@ fn an_exchange_routes_between_its_two_ends_only() {
 }
 
 #[test]
+fn a_dial_ends_when_its_target_loses_the_key_it_named() {
+	let mut dir = Dir::default();
+	signaling_pair(&mut dir);
+	dir.offer_signaling(2, "b-signaling").expect("offers");
+	dir.signal_offer(1, "db", "reply", 0).expect("offers");
+	let mut owner = request("Carol", "c-inbox");
+	owner.host_key = Some("db".into());
+	owner.claimant = Some("db".into());
+	let effects = dir.register(3, owner, id(3)).expect("a proved key registers");
+	assert_eq!(effects.dropped.len(), 1);
+	assert_eq!(effects.dropped[0].originator, 1);
+	assert_eq!(dir.signal_answer(2, "x0"), Ok(None));
+	assert_eq!(dir.signal_candidate(1, "x0"), None);
+}
+
+#[test]
 fn only_the_answering_member_declines_and_the_originator_hears_why() {
 	let mut dir = Dir::default();
 	signaling_pair(&mut dir);
@@ -191,7 +207,7 @@ fn a_registration_leaving_drops_the_exchanges_aimed_at_it() {
 	assert_eq!(effects.dropped[0].originator, 1);
 	assert_eq!(
 		effects.dropped[0].reason.as_deref(),
-		Some("the member is no longer registered")
+		Some("the member's registration changed")
 	);
 	dir.offer_signaling(2, "b-signaling-2").expect("offers");
 	dir.signal_offer(1, "db", "reply-2", 0).expect("offers");

@@ -48,7 +48,7 @@ pub(super) struct Publication {
 	steward: RefCell<Option<String>>,
 	authority: RefCell<BridgeAuthority>,
 	seats: RefCell<BTreeMap<u64, Rc<members::Seat>>>,
-	invitations: RefCell<Vec<Rc<RefCell<rooms_application::server::invitation::Admission>>>>,
+	invitations: RefCell<Vec<invitation::Invitation>>,
 }
 #[derive(Default)]
 pub(super) struct Runtime {

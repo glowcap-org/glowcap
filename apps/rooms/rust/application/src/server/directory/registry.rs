@@ -90,7 +90,8 @@ pub struct Face<C> {
 
 pub(super) struct Withdrawn<C, R> {
 	pub effects: Effects<C, R>,
-	/// Folded nicks whose registrations left, for the exchanges aimed at them.
+	/// Folded nicks whose registrations left or lost their Host key, for the
+	/// exchanges aimed at them.
 	pub withdrawn_keys: Vec<String>,
 }
 
@@ -256,10 +257,13 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 				));
 			}
 		}
-		// First writer holds a Host key while its connection stands: accepting
-		// a second claim would route every bring-up aimed at the holder into
-		// the claimant's inbox, and name the claimant's offers as the holder.
+		// One registration holds a Host key: accepting a second claim would
+		// route every bring-up aimed at the holder into the claimant's inbox,
+		// and name the claimant's offers as the holder. A connection that
+		// proved the key takes it from one that only claimed it. Between two
+		// that proved nothing, the first keeps it while its connection stands.
 		if let Some(designator) = &request.host_key
+			&& request.claimant.as_ref() != Some(designator)
 			&& let Some(holder) = self.by_host_key.get(designator).and_then(|held| self.rows.get(held))
 		{
 			let own_name = fold(&holder.nick) == key;
@@ -331,8 +335,12 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 		if let Some(claimant) = &row.claimant {
 			insert_index(&mut self.by_claimant, claimant.clone(), key.clone());
 		}
-		if let Some(designator) = request.host_key {
-			self.by_host_key.insert(designator, key.clone());
+		if let Some(designator) = request.host_key
+			&& let Some(unproved) = self.by_host_key.insert(designator, key.clone())
+			&& let Some(row) = self.rows.get_mut(&unproved)
+		{
+			row.host_key = None;
+			withdrawn.withdrawn_keys.push(unproved);
 		}
 		self.rows.insert(key, row);
 		withdrawn.effects.tell(
