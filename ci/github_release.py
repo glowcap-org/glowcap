@@ -48,9 +48,9 @@ gh, GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID in the environment:
   verify-tag TAG          requires the signed tag to name the pushed version and
                           target the exact checkout and workflow commit.
   published TAG           is publish.yml's contract: the signed annotated tag
-                          names a commit that passed full validation on main,
-                          and its public release holds every asset. Writes
-                          version, tag, and commit to GITHUB_OUTPUT.
+                          names the exact checkout and workflow commit, which
+                          passed full validation on main, and its public release
+                          holds every asset. Writes version to GITHUB_OUTPUT.
 
 Every refusal exits 1 with a `github-release:` message and leaves prepared
 files for inspection. ci/github_release_test.py drives each mode against
@@ -502,9 +502,17 @@ def signed_commit(repository, tag):
     return commit
 
 
-def published(repository, tag):
-    """The signed tag's commit passed full validation on main and its release is public and complete."""
+def workflow_commit(repository, tag):
+    """The signed tag's commit, which this workflow run must have started from and checked out."""
     commit = signed_commit(repository, tag)
+    checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, timeout=30).strip()
+    require(commit == checkout == os.environ.get("GITHUB_SHA"), f"signed tag {tag} must target the workflow checkout")
+    return commit
+
+
+def published(repository, tag):
+    """The workflow's signed commit passed full validation on main and its release is public and complete."""
+    commit = workflow_commit(repository, tag)
     subprocess.run([sys.executable, "ci/require_main_check.py", commit], check=True, timeout=180)
     release = api(repository, f"releases/tags/{tag}")
     require(release["draft"] is False and release["tag_name"] == tag, "release is a draft")
@@ -593,16 +601,11 @@ def main(argv=None):
         print(f"Version {version}" + (" of the newest release" if args.newest else " stated by the tree"))
         return
     if args.mode == "verify-tag":
-        commit = signed_commit(repository, tag)
-        checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, timeout=30).strip()
-        require(
-            commit == checkout == os.environ.get("GITHUB_SHA"), f"signed tag {tag} must target the workflow checkout"
-        )
-        print(f"Verified signed tag {tag} at {commit}")
+        print(f"Verified signed tag {tag} at {workflow_commit(repository, tag)}")
         return
     if args.mode == "published":
         commit = published(repository, tag)
-        write_output(version=tag[1:], tag=tag, commit=commit)
+        write_output(version=tag[1:])
         print(f"Verified the public release {tag} at {commit} on checked main")
         return
     run_id = os.environ.get("GITHUB_RUN_ID", "")

@@ -3,12 +3,13 @@
 # maintainer dispatches it again to finish a publication an outage interrupted:
 # every registry step skips a version its registry already holds. The tag is
 # the ref the run was dispatched at, so the scripts that judge a release come
-# from the same tag as this file. The contract job checks out the tag,
-# requires the tree to state the tag's version, and
-# proves the signed commit passed full validation on main with a public and
-# complete release. Each registry job checks out that commit, authenticates
-# with the run's OIDC token through the registry's trusted-publisher binding
-# (this filename plus the job's environment), and uploads. A second job that
+# from the same tag as this file. Every job checks out the commit the run was
+# dispatched at. The contract job requires the tree to state the tag's version
+# and proves that commit is the one the signed tag names, that it passed full
+# validation on main, and that its release is public and complete. Each
+# registry job then authenticates with the run's OIDC token through the
+# registry's trusted-publisher binding (this filename plus the job's
+# environment) and uploads. A second job that
 # holds no credential then installs the published version in a fresh consumer
 # that downloads the release's C archive. The Racket catalog offers no OIDC
 # binding, so its job points the catalog entry at the release's binding
@@ -39,11 +40,9 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.released.outputs.version }}
-      commit: ${{ steps.released.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.ref }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins
@@ -80,7 +79,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins
@@ -130,7 +128,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -159,7 +156,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins
@@ -191,7 +187,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/rust
@@ -220,7 +215,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/rust
@@ -245,7 +239,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/rust
@@ -266,7 +259,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins
@@ -291,7 +283,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins
@@ -325,7 +316,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins
@@ -364,7 +354,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.commit }}
           persist-credentials: false
 
       - uses: ./.github/actions/pins

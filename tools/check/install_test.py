@@ -34,6 +34,7 @@ TARGET = (
     + {"Linux": "linux", "Darwin": "macos"}[platform.system()]
 )
 ARCHIVE = f"glowcap-v{VERSION}-{TARGET}.tar.gz"
+NEXT_PAGES = {"/releases.json": "/releases.json?page=2", "/interrupted.json": "/interrupted.json?page=2"}
 
 
 def product_archive():
@@ -68,8 +69,8 @@ class QuietHandler(SimpleHTTPRequestHandler):
                 raise
 
     def end_headers(self):
-        if self.path in ("/releases.json", "/interrupted.json"):
-            self.send_header("Link", f'<{self.path}?page=2>; rel="next"')
+        if next_page := NEXT_PAGES.get(self.path):
+            self.send_header("Link", f'<{next_page}>; rel="next"')
         super().end_headers()
 
 
