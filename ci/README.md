@@ -113,10 +113,11 @@ A deadline holds on the slowest machine that runs it: a hosted runner compiles
 cold, an order of magnitude slower than a warm workstation. Tests that use
 more than half their deadline warn, locally too.
 
-While the image is prepared, one Linux job checks out the pinned submodules
-and fills the Zig package cache on a miss. The groups then restore the same
-sources even when their Cargo or Deno dependencies differ. Each runner still
-checks the submodule pins and asks Zig to fetch any missing packages.
+While the image is prepared, one Linux job checks out the pinned submodules,
+hands them to the run's other jobs, and fills the Zig package cache on a miss.
+The groups then start from the same sources even when their Cargo or Deno
+dependencies differ. Each runner still checks the submodule pins and asks Zig
+to fetch any missing packages.
 
 Every Linux group runs in the same immutable toolchain image, which the
 [image workflow](../.github/workflows/devcontainer-image.yml) resolves or
@@ -135,9 +136,10 @@ changes, so product checks never wait for agent downloads. That workflow and
 Pages can start a locally built image by its immutable ID. Only a job that
 hands an unpublished image to another runner writes an archive.
 
-The conformance submodules are pinned commits on other forges. A job checks them
-out from a cache named by those pins, so it clones only when a pin moves. A
-clone that fails waits and tries twice more.
+The conformance submodules are pinned commits on other forges. One job checks
+them out from a cache named by those pins, and clones when a pin moves or the
+cache was evicted. A clone that fails waits and tries twice more. The other jobs
+take the submodules from that job, so a forge that is down cannot fail them.
 
 The Bend proofs run when their sources, build steps, devcontainer or CI
 wiring change, and on nightly and requested checks. The test guide gives the
