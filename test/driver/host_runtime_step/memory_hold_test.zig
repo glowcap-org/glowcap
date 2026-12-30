@@ -136,12 +136,16 @@ test "a runtime under a memory limit holds calls on their wire at the soft limit
         // The Host is at its soft limit, so each call waits on its wire.
         const band = roomy.hard - roomy.soft;
         const held = memory.allocated();
+        const session_held = Host.sessionHeldBytes(rig.session);
         try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
         rig.resident.offer(rig.packets.items);
         for (0..3) |_| _ = try rig.step();
         try std.testing.expect(wire.memory_retry_due_ms != null);
         try std.testing.expect(!wire.closed);
         try std.testing.expectEqual(held, memory.allocated());
+        // The wire kept the read buffer, and the session is counted with it.
+        try std.testing.expect(wire.link.parked.capacity != 0);
+        try std.testing.expectEqual(session_held + wire.link.parked.capacity, Host.sessionHeldBytes(rig.session));
         try std.testing.expectEqual(@as(usize, 0), rig.resident.written.items.len);
         // A limit that stays asks once per interval and keeps the wire.
         rig.clock.advanceMs(driver.memory_retry_ms);
@@ -171,6 +175,7 @@ test "input a wire holds for memory leaves the buffer its transport lent" {
 
     const band = roomy.hard - roomy.soft;
     const held = memory.allocated();
+    const session_held = Host.sessionHeldBytes(rig.session);
     try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
     rig.resident.offer(rig.packets.items);
     const lent = rig.resident.inbound.len;
@@ -181,6 +186,10 @@ test "input a wire holds for memory leaves the buffer its transport lent" {
     try std.testing.expect(wire.memory_retry_due_ms != null);
     try std.testing.expect(wire.link.parked.items.len != 0);
     try std.testing.expectEqual(lent - 1, rig.resident.inbound.len);
+    // Every byte the wait added to the Host's count is counted for the
+    // session that waits, so a Host that must end one finds it.
+    try std.testing.expect(memory.allocated() > held);
+    try std.testing.expectEqual(memory.allocated() - held, Host.sessionHeldBytes(rig.session) - session_held);
 
     try rig.runtime.core.setMemoryLimits(roomy);
     for (0..8) |_| {
@@ -188,6 +197,7 @@ test "input a wire holds for memory leaves the buffer its transport lent" {
         _ = try rig.step();
     }
     try rig.expectAnswersInOrder();
+    try std.testing.expectEqual(@as(u32, 0), rig.session.transport_input_bytes);
 }
 
 test "a wire held at the memory limit closes at the end of stream deadline once its partner has gone" {

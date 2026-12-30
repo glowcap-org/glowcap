@@ -27,6 +27,7 @@ fn expectHeld(rig: *Rig) !void {
     try std.testing.expect(!wire.closed);
     try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
     try std.testing.expect(wire.link.parked.items.len != 0);
+    try std.testing.expectEqual(wire.link.parked.capacity, rig.session.transport_input_bytes);
     const parked = wire.link.parked.items.len;
     const queued = rig.queued();
     for (0..5) |_| {

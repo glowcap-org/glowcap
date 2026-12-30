@@ -76,12 +76,12 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
                     return closeWireForRefusedFeed(self, wire, err);
                 },
             };
-            rl.dropParked(self.allocator, rl.parked.items.len);
+            wire.dropParked(self.allocator, rl.parked.items.len);
         },
         .message => {
             var packets = rl.parkedPackets();
             var consumed: usize = 0;
-            defer rl.dropParked(self.allocator, consumed);
+            defer wire.dropParked(self.allocator, consumed);
             while (!heldForPressure(self, wire) and !wire.closed) {
                 const packet = packets.next() orelse break;
                 self.core.feedTransportPacket(wire.session, packet) catch |err| switch (err) {

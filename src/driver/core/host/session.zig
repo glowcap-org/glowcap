@@ -48,7 +48,7 @@ pub const HostSession = struct {
     /// a partner's signed claim.
     transport: []const u8,
     /// The dial target follows the transport in the same allocation.
-    identity_len: usize,
+    identity_len: u32,
     /// The adapter reports a u32 count of unwritten frames. They are the
     /// newest takes, so only a longer suffix than this includes owed output.
     unowed_taken: u32 = 0,
@@ -56,6 +56,10 @@ pub const HostSession = struct {
     /// Host's allocator while its transport cannot take them. The adapter
     /// keeps this, and `host/memory.zig` counts it for the session.
     transport_held_bytes: u32 = 0,
+    /// The bytes of input the adapter holds for this session under the
+    /// Host's allocator until the Host can read them. The adapter keeps
+    /// this, and `host/memory.zig` counts it as input the session holds.
+    transport_input_bytes: u32 = 0,
     /// Head of the unsettled promises this session must break on release.
     /// Promise ids start at one and remain stable across table growth.
     promise_head: u64 = 0,

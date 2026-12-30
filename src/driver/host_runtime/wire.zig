@@ -62,6 +62,30 @@ pub const Wire = struct {
         return self.carrier_closed;
     }
 
+    /// `Link.park`, with the session told what the wire now holds for it.
+    pub fn park(wire: *Wire, allocator: std.mem.Allocator, chunk: []const u8) (std.mem.Allocator.Error || error{ConnectionLost})!void {
+        defer wire.chargeInput();
+        return wire.link.park(allocator, wire.session.wire_framing, chunk);
+    }
+
+    /// `Link.adoptChunk`, with the session told what the wire now holds.
+    pub fn adoptChunk(wire: *Wire, allocator: std.mem.Allocator, buffer: []u8, len: usize) void {
+        wire.link.adoptChunk(allocator, wire.session.wire_framing, buffer, len);
+        wire.chargeInput();
+    }
+
+    /// `Link.dropParked`, with the session told what the wire now holds.
+    pub fn dropParked(wire: *Wire, allocator: std.mem.Allocator, bytes: usize) void {
+        wire.link.dropParked(allocator, bytes);
+        wire.chargeInput();
+    }
+
+    /// The Host counts the buffer of parked input for the session, so the
+    /// session that holds the most is found with its input.
+    fn chargeInput(wire: *Wire) void {
+        wire.session.transport_input_bytes = std.math.lossyCast(u32, wire.link.parked.capacity);
+    }
+
     /// The wire's connection on its resident, with the outbound frame the
     /// resident's window refused and the inbound records parked while the
     /// session is unattended.

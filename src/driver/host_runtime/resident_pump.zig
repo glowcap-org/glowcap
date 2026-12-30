@@ -309,7 +309,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
                         // the wire's own buffer and the lent one goes back.
                         // With no memory for that, the wire keeps the loan.
                         // tolerant: the loan holds the same bytes.
-                        if (wire.attended) rl.park(self.allocator, wire.session.wire_framing, chunk) catch {
+                        if (wire.attended) wire.park(self.allocator, chunk) catch {
                             held = true;
                         } else held = true;
                         rl.read_deferred = true;
@@ -334,7 +334,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
         const chunk = scratch[0..@intCast(got)];
         const was_open = wire.session.served.port.peer.sessionIsOpen();
         if (try feedChunk(self, wire, chunk) == .held) {
-            rl.adoptChunk(self.allocator, framing, self.resident_read_scratch, chunk.len);
+            wire.adoptChunk(self.allocator, self.resident_read_scratch, chunk.len);
             self.resident_read_scratch = &.{};
         }
         total += chunk.len;
@@ -443,7 +443,7 @@ const Fed = enum {
 /// the wire, because the bytes after it would land on a stream with a hole.
 fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !Fed {
     if (!wire.attended) {
-        wire.link.park(self.allocator, wire.session.wire_framing, chunk) catch |err| {
+        wire.park(self.allocator, chunk) catch |err| {
             if (!held_input.holdForMemory(self, wire, err)) return err;
             wire.session.bufferRefused(.read_buffer);
             return .held;

@@ -507,7 +507,8 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .dialed => |designator| designator.len,
         .accepted => 0,
     };
-    const identity_len = std.math.add(usize, transport.len, designator_len) catch return error.OutOfMemory;
+    // A length no allocation holds is refused as one.
+    const identity_len = std.math.cast(u32, std.math.add(usize, transport.len, designator_len) catch return error.OutOfMemory) orelse return error.OutOfMemory;
     const identity = try self.allocator.alloc(u8, identity_len);
     errdefer self.allocator.free(identity);
     @memcpy(identity[0..transport.len], transport);
@@ -518,7 +519,7 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .session_seed = session_seed,
         .served = Served.over(self.allocator, peer),
         .transport = identity[0..transport.len],
-        .identity_len = identity.len,
+        .identity_len = identity_len,
         .flow = .{ .dialed = spec == .dialed },
         .wire_framing = profile.wire_framing,
     };

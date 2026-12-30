@@ -143,12 +143,13 @@ fn sessionKeptBytes(session: *const host_mod.HostSession) usize {
 }
 
 /// The heap bytes `session` holds, summed now: what it keeps for its
-/// partner, the input it holds, and a sealed channel's records. Rows the
+/// partner, the input it and its transport hold, and a sealed channel's
+/// records. Rows the
 /// Host's own tables keep for several sessions belong to none of them and
 /// are left out.
 pub fn sessionHeldBytes(session: *const host_mod.HostSession) usize {
     const sealed_bytes = if (session.sealed) |channel| channel.heldBytes() else 0;
-    return sessionKeptBytes(session) + session.feed_tail.buf.len + sealed_bytes;
+    return sessionKeptBytes(session) + session.feed_tail.buf.len + session.transport_input_bytes + sealed_bytes;
 }
 
 /// Whether `session` keeps no more than its floor, so its new calls are
