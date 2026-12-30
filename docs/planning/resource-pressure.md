@@ -207,9 +207,10 @@ pages, which are a Rooms feature of their own.
    whether this is built.
 3. **Rooms uses it.** Each Rooms service limits its Host to a share of
    its container at start. Rooms keeps its lists inside the pages of one
-   content graph and trims them itself, so they need no move. What is
-   left is a proof that a session whose store is full still trims, a
-   start setting for each service's ceiling, and settings pages that
+   content graph and trims them itself, so they need no move. A Rooms
+   test fills a session's store and then makes twice the changes the
+   session keeps, each in the full store. What is left is a start
+   setting for each service's ceiling, and settings pages that
    move the limits under it while the service runs, show where it
    stands, and show the reason a refusal carries.
 

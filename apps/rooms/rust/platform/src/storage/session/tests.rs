@@ -366,6 +366,18 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 			(COLLECTION_GROWTH_BYTES..full + limits().record_bytes as u64).contains(&remaining),
 			"{remaining} of {full} bytes"
 		);
+		// The store was full for every one of those changes, and still is.
+		let Err(refused) = collected.create_resource(
+			&rooms_glowcap::policy::descriptor().unwrap(),
+			schemas()[0],
+			rooms_application::content::session::KIND,
+			&[0; 4096],
+			0,
+		) else {
+			panic!("the store took a new resource");
+		};
+		assert_eq!(refused.code(), loam::UNCHANGED);
+		assert!(refused.message().unwrap().contains("StorageCapacity"));
 		collected.close().unwrap();
 		drop(prepared);
 		// A startup collection that fails is told, and the session opens on
