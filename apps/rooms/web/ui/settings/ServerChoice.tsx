@@ -21,11 +21,10 @@ import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { Input } from "../Input.tsx";
-import { chooseServer, chosenServer, serverBase } from "../server_choice.ts";
+import { chooseServer, chosenServer, ownServer, serverBase } from "../server_choice.ts";
 import { probeOutcome, type Tested, testShown } from "../server_probe.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { pageBase, servedByRooms } from "../page_base.ts";
 import { useChangeGroup } from "../commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { ServerTrouble } from "./ServerTrouble.tsx";
@@ -66,13 +65,14 @@ export function ServerChoice(
 		if (framed) field.current?.focus();
 	}, [framed]);
 	const [why, setWhy] = useState("");
-	const [served] = useState(servedByRooms);
+	const [own] = useState(ownServer);
 	const [tested, setTested] = useState<Tested | null>(null);
 	const [testing, setTesting] = useState(false);
 	const read = serverBase(typed);
-	const changed = "base" in read ? read.base !== saved : true;
+	// The page's own server is what no choice means, typed or left blank.
+	const changed = "base" in read ? (read.base === own ? null : read.base) !== saved : true;
 	// What a blank address tests is the server this page came from.
-	const testBase = "base" in read ? read.base ?? (served ? pageBase().href : null) : null;
+	const testBase = "base" in read ? read.base ?? own : null;
 	const test = async () => {
 		if (testBase == null) {
 			setWhy(settingsServerRefused);
@@ -121,7 +121,7 @@ export function ServerChoice(
 				<Field
 					id="serverAddress"
 					label={serverAddressName}
-					hint={settingsServerHint(served)}
+					hint={settingsServerHint(own != null)}
 					said={why !== "" ? why : shown.why}
 				>
 					{(wiring) => (
@@ -132,7 +132,7 @@ export function ServerChoice(
 							value={typed}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
-							placeholder={served ? pageBase().href : settingsServerExample}
+							placeholder={own ?? settingsServerExample}
 							onChange={(event) => {
 								setTyped(event.currentTarget.value);
 								setWhy("");

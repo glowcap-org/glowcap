@@ -75,9 +75,8 @@ export const serverChangeLead = `${serverModel} Saving reloads this window, so t
 export const serverAddressRow = "Server address";
 export const serverManageAct = "Manage…";
 export const serverManage = "Manage server";
-export const serverSavedName = "Saved address";
 export const serverChangeAct = "Change…";
-export const serverRemoveAct = "Remove…";
+export const serverRemoveAct = "Remove saved address…";
 export const serverRemoveConfirm = "Remove the saved address?";
 /** What removing the chosen server leaves: the page's own server, or none. */
 export const serverRemoveSaid = (served: boolean) =>
