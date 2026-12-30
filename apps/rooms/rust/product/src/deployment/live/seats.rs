@@ -66,7 +66,7 @@ fn selected(intent: &Intent, only: Option<FieldKey<RoomSeat>>) -> Result<Vec<&wo
 			if seen.insert((key.slot(), key.generation())) {
 				rooms.push(room.as_ref());
 			}
-		} else if room.reconnect == workspace::Reconnect::Requested {
+		} else if room.requests_membership() {
 			return Err("A room is still reconnecting. Wait for membership to settle before removal.".into());
 		}
 	}

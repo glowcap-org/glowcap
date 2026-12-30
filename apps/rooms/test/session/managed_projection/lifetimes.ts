@@ -2,7 +2,7 @@
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
-import { roomIssue, type Standing } from "../../../web/ui/conversation.ts";
+import { roomIssue, type RoomSeat, type Standing } from "../../../web/ui/conversation.ts";
 import { dirId } from "../../../web/ui/directory.ts";
 import { direct, fixture, room } from "./fixture.ts";
 import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/admission_feedback.ts";
@@ -317,11 +317,20 @@ Deno.test("a replacement callback waits for its own seat without discarding reta
 	}
 });
 
-for (const [caughtUp, seat] of [[true, "new-seat"], [false, "new-seat"], [true, "old-seat"]] as const) {
-	const [stays, membership] = seat === "new-seat" ? ["stays", "joined"] : ["goes", "unavailable"];
-	Deno.test(`a roster ahead of a snapshot holding the ${seat} ${stays}, caught up: ${caughtUp}`, () => {
+for (
+	const [caughtUp, seat, reconnect, stays, membership] of [
+		[true, "new-seat", "manual", "stays", "joined"],
+		[false, "new-seat", "manual", "stays", "joined"],
+		[true, "old-seat", "manual", "goes", "unavailable"],
+		// Joining a watched room, and watching a joined one, change the seat in place.
+		[true, "old-seat", "requested", "stays", "joining"],
+		[false, "old-seat", "watching", "stays", "joining"],
+	] as const
+) {
+	Deno.test(`a roster ahead of a snapshot holding the ${seat} ${stays}, ${reconnect}, caught up: ${caughtUp}`, () => {
 		const row = room();
 		assert(row.kind === "room", "room fixture");
+		row.reconnect = reconnect;
 		row.seat = "old-seat";
 		row.inbox = "old-inbox";
 		const f = fixture(row);
@@ -529,7 +538,7 @@ Deno.test("a room with no seat is on its way in only while its row asks for that
 	}
 });
 
-Deno.test("a reader is out of a room, reads it, is off its network, or posts in it", () => {
+Deno.test("a reader is out of a room, watches it, reads it, is off its network, or posts in it", () => {
 	const f = fixture();
 	try {
 		const { projection } = f.page;
@@ -548,9 +557,10 @@ Deno.test("a reader is out of a room, reads it, is off its network, or posts in 
 			place({}),
 			place({}, "rooms"),
 			place({ membershipKind: "observer" }, "rooms"),
+			place({ membership: { state: "joined", seat: { watching: true } as RoomSeat } }, "rooms"),
 			place({ membership: { state: "joining" } }),
 			place({ membership: { state: "unavailable", issue: "" }, membershipKind: "observer" }),
-		], ["posts", "unlinked", "reads", "joining", "join"]);
+		], ["posts", "unlinked", "reads", "watching", "joining", "join"]);
 	} finally {
 		f.close();
 	}

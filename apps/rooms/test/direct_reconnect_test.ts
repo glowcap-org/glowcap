@@ -1,12 +1,8 @@
-// A closed direct line offers its reconnect in two places: the banner at the
-// top of the conversation and the composer's send slot. Its code is a chunk of
-// its own, so neither draws the press until that loads, and the composer's
-// send stands meanwhile. Both read one attempt, so a press in either shows as
-// waiting in both, and a refusal says why in both: the banner and the
-// composer's status line. A room's join pressed in the composer's send slot
-// stays there, busy, until the join has run.
+// A direct line that has ended offers its reconnect in the composer's send slot,
+// which says why there is no press or why the last one was refused. A room's join
+// pressed in that slot stays there, busy, until the join has run.
 import "./support/match_media.ts";
-import { createElement as h, isValidElement } from "react";
+import { createElement as h, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
 import { fakeHandle } from "./support/managed_link.ts";
@@ -17,7 +13,6 @@ import type { RoomsBrowserController } from "../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../web/ui/controller/session.ts";
 import type { DmConv } from "../web/ui/conversation.ts";
 import { dirId, type SessionPhase } from "../web/ui/directory.ts";
-import type { DirectAttempt } from "../web/ui/panes/DirectReconnectPlaces.tsx";
 
 const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { put } = await import("../web/ui/store/convs.ts");
@@ -25,10 +20,7 @@ const { openDir, patchDir, setDmable } = await import("../web/ui/store/dirs.ts")
 const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 const { RoomsBrowserProvider } = await import("../web/ui/controller/browser.ts");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
-const { DirectReconnect, useDirectAttempt } = await import(
-	"../web/ui/panes/DirectReconnectPlaces.tsx"
-);
-const { loadDirectReconnect } = await import("../web/ui/chunks.ts");
+const { useComposerReconnect } = await import("../web/ui/panes/ComposerReconnect.tsx");
 
 const home = dirId("127.0.0.1:1");
 const peer = registrationId(1);
@@ -43,9 +35,8 @@ const conv: DmConv = {
 };
 const refusal = "The directory did not answer.";
 
-/** The banner, the composer's send slot, and its status line over one page,
- * with the composer's press held where the test reads it once the chunk is
- * in. */
+/** The composer's send slot and its reason over one page, with the press held
+ * where the test reads it. */
 function page(session: RoomsSessionController) {
 	let direct = conv;
 	const projection = new PageProjection();
@@ -57,18 +48,10 @@ function page(session: RoomsSessionController) {
 	projection.api.getInitialState = projection.api.getState;
 	put(projection, direct);
 	const held: { press: (() => void) | null } = { press: null };
-	const send = h("button", { id: "sendBtn", type: "submit" });
-	let chunk: Awaited<ReturnType<typeof loadDirectReconnect>> | null = null;
-	// What the composer's slot draws once the chunk is in, read for its press.
-	function Press() {
-		const attempt = useDirectAttempt(direct);
-		const control = chunk == null ? null : chunk.DirectReconnectView({ conv: direct, attempt, send: null });
-		if (isValidElement<{ attempt: DirectAttempt }>(control)) held.press = control.props.attempt.reconnect;
-		return null;
-	}
-	// The composer's status line.
-	function Status() {
-		return h("p", { id: "status" }, useDirectAttempt(direct).why);
+	function Slot() {
+		const slot: { press: ReactNode; why: string } = useComposerReconnect(direct, true, { current: null });
+		held.press = isValidElement<{ onPress: () => void }>(slot.press) ? slot.press.props.onPress : null;
+		return h("div", null, slot.press, h("p", null, slot.why));
 	}
 	const draw = (): string => {
 		const current = projection.get().convs.get(conv.key);
@@ -84,19 +67,11 @@ function page(session: RoomsSessionController) {
 					h(
 						RoomsSessionProvider,
 						{ value: session },
-						h(DirectReconnect, { conv: direct }),
-						h(DirectReconnect, { conv: direct, send }),
-						h(Status),
-						h(Press),
+						h(Slot),
 					),
 				),
 			),
 		);
-	};
-	const load = async () => {
-		chunk = await loadDirectReconnect();
-		// The places' own loads settle on the turn after this one.
-		await new Promise((resolve) => setTimeout(resolve, 0));
 	};
 	const setLine = (line: DmConv["line"]) => {
 		const current = projection.get().convs.get(direct.key);
@@ -105,10 +80,10 @@ function page(session: RoomsSessionController) {
 		put(projection, direct);
 	};
 	const setDirectory = (session: SessionPhase) => patchDir(projection, home, { session });
-	return { draw, load, held, setLine, setDirectory, close: () => projection.dispose() };
+	return { draw, held, setLine, setDirectory, close: () => projection.dispose() };
 }
 
-Deno.test("a reconnect pressed in the composer waits in the banner too, and its refusal is said in both", async () => {
+Deno.test("a reconnect waits where it was pressed, says why it was refused, and is offered again", async () => {
 	let settle: (said: string) => void = () => {};
 	const session = fakeHandle<RoomsSessionController>({
 		recoverDm: () =>
@@ -118,19 +93,10 @@ Deno.test("a reconnect pressed in the composer waits in the banner too, and its 
 	});
 	const shown = page(session);
 	try {
-		const loading = shown.draw();
-		assert(!loading.includes("dmReconnect"), `nothing is drawn before the chunk loads: ${loading}`);
-		assert(loading.includes('id="sendBtn"'), "and the send stands in its slot meanwhile");
-		await shown.load();
-		const before = shown.draw();
-		assert(!before.includes('id="sendBtn"'), "the press takes the send's place");
-		assertEquals(pressState(before, "dmReconnect"), "offered", "the banner offers the press");
-		assertEquals(pressState(before, "dmReconnectSend"), "offered", "and so does the composer");
+		assertEquals(pressState(shown.draw(), "dmReconnect"), "offered");
 		assert(shown.held.press != null, "the composer's slot holds the press");
 		shown.held.press();
-		const waiting = shown.draw();
-		assertEquals(pressState(waiting, "dmReconnectSend"), "busy", "the press waits where it was made");
-		assertEquals(pressState(waiting, "dmReconnect"), "busy", "and in the banner, which was not pressed");
+		assertEquals(pressState(shown.draw(), "dmReconnect"), "busy", "the press waits");
 		shown.setDirectory("reconnecting");
 		assertEquals(pressState(shown.draw(), "dmReconnect"), "busy", "a press waits for its directory to come back");
 		shown.setDirectory("connected");
@@ -138,19 +104,16 @@ Deno.test("a reconnect pressed in the composer waits in the banner too, and its 
 		await Promise.resolve();
 		await Promise.resolve();
 		const refused = shown.draw();
-		assertEquals(refused.split(refusal).length, 3, `the refusal is said in both places: ${refused}`);
-		assertEquals(pressState(refused, "dmReconnect"), "offered", "and both offer the press again");
-		assertEquals(pressState(refused, "dmReconnectSend"), "offered", refused);
+		assert(refused.includes(refusal), refused);
+		assertEquals(pressState(refused, "dmReconnect"), "offered", "and the press is offered again");
 	} finally {
 		shown.close();
 	}
 });
 
-Deno.test("a closed line whose directory dropped says so, and not that the person has gone", async () => {
+Deno.test("a closed line whose directory dropped says so, and not that the person has gone", () => {
 	const shown = page(fakeHandle<RoomsSessionController>({}));
 	try {
-		shown.draw();
-		await shown.load();
 		shown.setDirectory("reconnecting");
 		const away = shown.draw();
 		assert(!away.includes("dmReconnect"), `a dropped directory still offered the press: ${away}`);
@@ -167,20 +130,18 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 	const shown = page(fakeHandle<RoomsSessionController>({ recoverDm: () => replies.shift()!.promise }));
 	try {
 		shown.draw();
-		await shown.load();
-		shown.draw();
 		assert(shown.held.press != null, "the closed line offers its reconnect");
 		shown.held.press();
 		shown.setLine({ state: "live" });
 		shown.setLine({ state: "closed" });
 		const closed = shown.draw();
-		assertEquals(pressState(closed, "dmReconnectSend"), "offered", "the new closing can be reconnected");
+		assertEquals(pressState(closed, "dmReconnect"), "offered", "the new closing can be reconnected");
 		shown.held.press();
 		first.resolve(refusal);
 		await Promise.resolve();
 		await Promise.resolve();
 		const pending = shown.draw();
-		assert(pressState(pending, "dmReconnectSend") === "busy" && !pending.includes(refusal), pending);
+		assert(pressState(pending, "dmReconnect") === "busy" && !pending.includes(refusal), pending);
 		second.resolve("");
 	} finally {
 		shown.close();
@@ -188,7 +149,7 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 });
 
 Deno.test("a room's join pressed in the composer stays there, busy, until the join has run", async () => {
-	const { followStartedJoin, joinPressShown, JoinPress } = await import("../web/ui/panes/ComposerReconnect.tsx");
+	const { ComposerPress, followStartedJoin, joinPressShown } = await import("../web/ui/panes/ComposerReconnect.tsx");
 	const { composerJoining } = await import("../lib/text/controls.ts");
 	// A join this composer did not start waits for its progress to show.
 	assert(!joinPressShown(true, false, false), "a join started elsewhere does not flash a press");
@@ -213,7 +174,14 @@ Deno.test("a room's join pressed in the composer stays there, busy, until the jo
 	assertEquals(followStartedJoin(pressed, "#general", false, true, "ended"), null, "a joined room drops the press");
 	const press = (busy: boolean, disabled: boolean) =>
 		renderToStaticMarkup(
-			h(JoinPress, { busy, disabled, field: { current: null }, onPress: () => {}, children: composerJoining }),
+			h(ComposerPress, {
+				id: "roomReconnect",
+				busy,
+				disabled,
+				field: { current: null },
+				onPress: () => {},
+				children: composerJoining,
+			}),
 		);
 	const waiting = press(true, false);
 	assertEquals(attributes(waiting, "roomReconnect").get("type"), "button", waiting);

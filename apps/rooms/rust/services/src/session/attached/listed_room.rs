@@ -95,6 +95,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			name: listing.name.clone(),
 			publication: listing.id.clone(),
 			source,
+			reconnect: workspace::Reconnect::Requested,
 		};
 		let id = self
 			.settled(self.workspace.join_listed_room(room, directory.access).await)

@@ -210,7 +210,9 @@ impl Dispatch {
 					},
 				)
 			}
-			(Route::Workspace(Command::JoinRoom), [room, nick, callback]) if crate::room::inbox::valid_nick(nick) => {
+			(Route::Workspace(Command::JoinRoom), [room, nick, callback])
+				if crate::room::inbox::requested_nick(nick).is_ok() =>
+			{
 				argument = Some(ArgumentTarget::Inbox(
 					serde_json::from_str(callback).map_err(|_| Refusal)?,
 				));

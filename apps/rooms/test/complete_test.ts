@@ -266,7 +266,7 @@ Deno.test("a bridge's roster attribution never leaks into a mention", () => {
 });
 
 Deno.test("a command that keeps room members offers only other addressable, online members", () => {
-	const room = { type: "room", dir: "d" } as Conv;
+	const room = { type: "room", dir: "d", membership: { state: "joining" } } as Conv;
 	const online = { online: true, away: "" };
 	const members = new Map([
 		["Ada", online],
@@ -287,7 +287,7 @@ Deno.test("ordinary mentions find a room member by name or their local introduct
 		["rowan", { online: true, away: "", profile: { kind: "bot" as const, about: "Researches forests" } }],
 		["forest", { online: true, away: "" }],
 	]);
-	const room = { type: "room", dir: "d" } as Conv;
+	const room = { type: "room", dir: "d", membership: { state: "joining" } } as Conv;
 	const rows = (draft: string, conv: Conv = room) =>
 		composerCandidates(triggerAt(draft, draft.length), null, conv, draft, new Set(["rowan"]), "ada", members, []);
 	const choices = rows("Ask @forest");

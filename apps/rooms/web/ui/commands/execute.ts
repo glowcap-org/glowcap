@@ -99,6 +99,8 @@ export function applyCommandPlan(
 			return committed(powers.joinLink(text, plan.extra ?? ""));
 		case "leave":
 			return committed(powers.leaveHere());
+		case "watchRoom":
+			return committed(powers.watchHere());
 		case "directMessage":
 			return committed(powers.directMessage(text));
 		case "showMentions":

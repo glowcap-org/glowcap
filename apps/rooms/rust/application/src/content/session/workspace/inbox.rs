@@ -71,7 +71,7 @@ impl InboxSelection {
 		Some(Self::Room {
 			id: row.id.clone(),
 			directory: row.directory.clone(),
-			nickname: RoomNickname::select(intent, &row.directory)?,
+			nickname: RoomNickname::select(intent, row)?,
 			access: row.access,
 			accepted: row.accepted,
 			public_entry: row.public_entry.clone(),
@@ -160,21 +160,54 @@ impl InboxSelection {
 					&& row.nick_allocation == *allocation
 			}),
 			Self::Room {
-				id,
-				directory,
 				nickname,
+				inbox,
 				access,
 				accepted,
 				public_entry,
-				publication,
-				source,
-				inbox,
-			} => intent.conversations.as_slice().iter().any(|row| {
-				matches!(row, Conversation::Room(row) if row.id == *id && row.requests_membership() && row.directory == *directory
-					&& row.stands_through(*access, *accepted, public_entry.as_ref()) && row.publication == *publication
-					&& row.source == Some(*source) && row.inbox == Some(*inbox)
-					&& nickname.matches(intent, directory))
+				..
+			} => self.standing_room(intent).is_some_and(|row| {
+				row.inbox == Some(*inbox)
+					&& row.stands_through(*access, *accepted, public_entry.as_ref())
+					&& nickname.matches(intent, row)
 			}),
 		}
+	}
+	/// The row of this room while it still asks to be in, whatever name, way in
+	/// or inbox it now has.
+	fn standing_room<'a>(&self, intent: &'a Intent) -> Option<&'a Room> {
+		let Self::Room {
+			id,
+			directory,
+			publication,
+			source,
+			..
+		} = self
+		else {
+			return None;
+		};
+		intent.conversations.as_slice().iter().find_map(|row| match row {
+			Conversation::Room(row)
+				if row.id == *id
+					&& row.requests_membership()
+					&& row.directory == *directory
+					&& row.publication == *publication
+					&& row.source == Some(*source) =>
+			{
+				Some(&**row)
+			}
+			_ => None,
+		})
+	}
+	/// Whether another seat in the same room is to take over from this one, as
+	/// when the person starts or stops watching, or takes a link that lets them
+	/// post. The room keeps this seat until
+	/// then, so the last person in it cannot close it by changing how they are
+	/// there.
+	pub fn awaits_successor(&self, intent: &Intent) -> bool {
+		self.standing_room(intent).is_some_and(|row| {
+			RoomNickname::directory(intent, &row.directory)
+				.is_some_and(|directory| RoomNickname::settled(row, directory))
+		})
 	}
 }

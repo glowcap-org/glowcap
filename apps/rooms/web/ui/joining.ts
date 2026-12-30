@@ -8,9 +8,12 @@
 
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import * as z from "zod/mini";
-import { type DirId, dirId, dirMarkIn, type DirView, liveRoomNames } from "./directory.ts";
+import { type DirId, dirId, dirMarkIn, type DirView, liveRoomNamed, liveRoomNames } from "./directory.ts";
 import type { JoinNickTarget } from "./join_nick.ts";
 import type { RefusedJoin } from "./admission_feedback.ts";
+import { type RoomConv, roomSeat } from "./conversation.ts";
+import { existingRoom } from "./store/convs.ts";
+import type { State } from "./store/projection.ts";
 import { refusedRoomLink } from "../../lib/text/admission.ts";
 import { directoryName } from "./text.ts";
 import { noDirectoryName } from "../../lib/text/directory.ts";
@@ -20,6 +23,7 @@ import {
 	policyForRoomPreset,
 	type RoomPolicy,
 	type RoomPreset,
+	roomPreset,
 	standingOffered,
 } from "./room_policy.ts";
 import {
@@ -28,7 +32,6 @@ import {
 	joinLeadNamedRoom,
 	joinLeadPlain,
 	joinLeadPressedRoom,
-	joinPrivateRoomTaken,
 } from "../../lib/text/join.ts";
 import {
 	type Act,
@@ -44,7 +47,6 @@ import {
 } from "./intent.ts";
 
 export const JOIN_DEFAULT_ROOM = "general";
-export const JOIN_DEFAULT_NICK = "guest";
 /** Shape of an address, used when this page's own address is not known yet. */
 export const JOIN_ADDRESS_SHAPE = "ocapn://designator.transport";
 
@@ -79,14 +81,6 @@ export function directoryDestinationContext(
  * card cannot disagree about what a paste is. */
 export function looksLikeRoomLink(value: string): boolean {
 	return askedJoin(value)?.kind === "link";
-}
-
-export function privateRoomNameRefusal(name: string, liveNames: Iterable<string>): string | null {
-	const key = name.toLowerCase();
-	for (const live of liveNames) {
-		if (live.toLowerCase() === key) return joinPrivateRoomTaken(name);
-	}
-	return null;
 }
 
 /** What `/join` does with its argument: take up a room link, or enter a room
@@ -327,26 +321,6 @@ export function joinRoomOffers(
 	return target == null ? [] : liveRoomNames(dirs.get(target)?.liveRooms ?? new Map());
 }
 
-/** The nickname an empty join field means for the directory it is aimed at.
- * A connected directory supplies its granted name, and any other held one the
- * name chosen there. A directory with neither gets the application's guest
- * offer. Presentation and submission share this answer. */
-export function suggestedJoinNick(
-	address: string,
-	dirs: ReadonlyMap<DirId, DirView>,
-	context: DirectoryDestinationContext,
-	directoryOf: (address: string) => DirId | null,
-): string {
-	const typed = address.trim();
-	// An attached session may not call any directory `home`, while still having
-	// a default directory whose address the empty field means. That directory is
-	// the destination authority in both cases; `home` is the fallback only for a
-	// session without a separately identified default.
-	const target = typed === "" ? context.defaultDirectory?.id ?? context.home : directoryOf(typed);
-	const directory = target == null ? undefined : dirs.get(target);
-	return (directory?.session === "connected" && directory.nick) || directory?.requestedNick || JOIN_DEFAULT_NICK;
-}
-
 /** The room identity a join draft names, if its directory can be resolved. */
 export function joinNickTarget(
 	address: string,
@@ -405,8 +379,8 @@ function addressAnswer(
 	);
 }
 
-/** What pressing the card's one button does. */
-type JoinAct = "connect" | "create" | "join";
+/** What pressing the card's first button does. */
+export type JoinAct = "connect" | "create" | "join" | "open";
 
 /** What the world says about what the reader asked for.
  *
@@ -420,6 +394,9 @@ export interface JoinResolution {
 	/** The standing to show: the room's own where one answers, the reader's own
 	 * where none does. */
 	readonly standing: RoomPreset;
+	/** The room this tab already holds under the name, which pressing opens. One
+	 * that is only watched can still be joined. */
+	readonly held: RoomConv | null;
 	/** Whether that standing is the room's own rather than a choice. Both the
 	 * card and the rail draw one control for one question, so the answer is
 	 * here rather than spelled at each of them, where the two would drift. An
@@ -428,6 +405,10 @@ export interface JoinResolution {
 	 * claim an authority nothing exercised. */
 	readonly fixed: boolean;
 	readonly act: JoinAct;
+	/** Whether the room can be watched, which takes no name. A room its directory
+	 * lists has to admit whoever asks. One asked for on the way to its directory
+	 * is taken at its word until the directory answers. */
+	readonly watches: boolean;
 }
 
 /** Only a reached directory has a listing that a name can be absent from. */
@@ -437,7 +418,7 @@ function reached(view: DirView | undefined): boolean {
 
 export function resolveJoin(
 	answers: JoinAnswers,
-	dirs: ReadonlyMap<DirId, DirView>,
+	{ convs, dirs }: Readonly<Pick<State, "convs" | "dirs">>,
 	context: DirectoryDestinationContext,
 	directoryOf: (address: string) => DirId | null,
 ): JoinResolution {
@@ -449,28 +430,47 @@ export function resolveJoin(
 	// A pasted room link carries its own way in. No directory listing decides
 	// anything about it, so neither phase nor standing is in question.
 	if (typedRoomLink(answers.address.value, answers.room.value) !== null) {
-		return { standing: intended, fixed: false, act: "join" };
+		return { standing: intended, held: null, fixed: false, act: "join", watches: false };
 	}
 	// A room can be named straight away on this server's own directory, which
 	// the join connects on its way, unless the server is away, and on a home
 	// still on its way. Any other directory is connected first, because a room
 	// asked of it would only wait.
-	if (!reached(view)) {
-		const opens = dir == null
+	const listed = reached(view);
+	const enters = listed ||
+		(dir == null
 			? typed === ""
 			: dir === context.served?.id
 			? !context.serverAway
-			: dir === context.home && view?.session !== "disconnected";
-		return { standing: intended, fixed: false, act: opens ? "join" : "connect" };
+			: dir === context.home && view?.session !== "disconnected");
+	// An empty field names the default room.
+	const named = wanted || JOIN_DEFAULT_ROOM;
+	// Another address for a directory this tab holds asks to reach it that way,
+	// which opening a room would not do.
+	const rerouted = typed !== "" && view != null && typed !== view.address;
+	const held = dir == null || rerouted ? null : existingRoom(convs, dir, named);
+	if (held != null) {
+		// Opening it asks its directory nothing. Joining one that is watched does.
+		const watched = enters && roomSeat(held)?.watching === true;
+		return {
+			standing: roomPreset(held.policy),
+			held,
+			fixed: true,
+			act: watched ? "join" : "open",
+			watches: watched,
+		};
 	}
-	const existing = wanted === ""
-		? undefined
-		: [...(view?.liveRooms.values() ?? [])].find((live) => live.name === wanted);
+	if (!enters) return { standing: intended, held, fixed: false, act: "connect", watches: false };
+	if (!listed) {
+		return { standing: intended, held, fixed: false, act: "join", watches: intended !== "private" };
+	}
+	const existing = liveRoomNamed(view, named);
 	return {
 		standing: existing === undefined ? intended : standingOffered(existing.offers),
+		held,
 		fixed: existing !== undefined,
-		// An empty field is not an offer to make anything.
 		act: existing !== undefined || wanted === "" ? "join" : "create",
+		watches: existing?.offers != null,
 	};
 }
 

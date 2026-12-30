@@ -146,7 +146,7 @@ impl Content for Upstream {
 				let [nick, inbox] = input.args else {
 					panic!("exact subscription inputs")
 				};
-				assert!(nick.as_str().is_some_and(rooms_application::room::inbox::valid_nick));
+				assert!(rooms_application::room::inbox::requested_nick(nick.as_str().unwrap()).is_ok());
 				*self.nickname.borrow_mut() = nick.as_str().unwrap().into();
 				let inbox = Ref::try_from(inbox).unwrap();
 				if input.field_count == 3 {

@@ -7,7 +7,7 @@
 
 /** The directory view, which takes commands instead of chat. */
 export const conversationDirectory =
-	"Rooms you join show up in the list. Commands you type here act on this directory, and their results stay in this view.";
+	"Rooms you join or watch show up in the list. Commands you type here act on this directory, and their results stay in this view.";
 
 /** How far back the messages go, where "unasked" means no earlier history was asked for yet. */
 type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
@@ -15,13 +15,13 @@ type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
 export function conversationBeginning(earlier: EarlierHistory): string {
 	switch (earlier) {
 		case "loading":
-			return "You’re seeing messages from when you joined. Checking for saved ones. ";
+			return "You’re seeing messages from when you arrived. Checking for saved ones. ";
 		case "shown":
 			return "This conversation includes your saved messages. ";
 		case "unavailable":
 			return "Rooms couldn’t read your saved messages. ";
 		default:
-			return "You’re seeing messages from when you joined. ";
+			return "You’re seeing messages from when you arrived. ";
 	}
 }
 
@@ -30,9 +30,9 @@ export function conversationBeginning(earlier: EarlierHistory): string {
 export const conversationPrivateRoom =
 	"This room is private. It’s not listed and typing the name won’t get you in. Everyone here was sent a link, and /invite makes another to pass on.";
 
-export const conversationPublicRoom = "Anyone who knows the name can join. Your name here is just a display name.";
+export const conversationPublicRoom = "Anyone who knows the name can join. Names here are only display names.";
 export const conversationModeratedRoom =
-	"Anyone who knows the name can watch, and an invitation lets somebody post. Your name here is just a display name.";
+	"Anyone who knows the name can watch, and an invitation lets somebody post. Names here are only display names.";
 
 export const conversationJoiningRoom = "Joining this room. Its access policy and messages will appear when you arrive.";
 /** A room still to be joined whose directory is not answering. */
@@ -47,10 +47,9 @@ export const conversationPendingDirect =
 	"Not open yet. Your first message asks the server to introduce you. If the name changed hands since, it won’t go through.";
 
 export function conversationClosedDirect(nick: string): string {
-	return `The connection to ${nick} ended. Saved messages and your draft remain here. Reconnect checks that the name still belongs to the same person.`;
+	return `This conversation with ${nick} isn’t connected. Saved messages and your draft remain here. Reconnect checks that the name still belongs to the same person.`;
 }
 
-export const directReconnectPart = "reconnect";
 export const directNoRegistration = "This conversation has no directory entry to reconnect to.";
 export const directDirectoryUnavailable = "The directory for this conversation is no longer held.";
 
@@ -85,6 +84,7 @@ export function presenceTitle(state: string, reason?: string): string {
 export const convBodyPart = "conversation details";
 /** The same part of a directory's card. */
 export const directoryCardPart = "directory details";
+export const memberCardPart = "member details";
 
 export const factLineNotOpen = "Not open yet";
 export const factLineClosed = "Closed";
@@ -190,6 +190,8 @@ export const cannotSendRegistrationEnded =
 	"This name is no longer held. Start a new conversation with whoever has it now.";
 /** A read-only seat. It is in the room, unlike a reader who is out of it. */
 export const cannotSendReadOnlySeat = "You can read this room but not post. An invitation lets you post.";
+/** In the room and off its roster. */
+export const cannotSendWatching = "You’re watching this room. Join to take part.";
 /** A read-only seat on a bridged room. The bridge runs one way, so the seat
  * cannot post. It speaks in the bridge's terms because no invitation would
  * change that. */
@@ -265,12 +267,11 @@ export const rosterWaiting = "Waiting for the room roster.";
 export const rosterDirectoryAway = "The roster arrives when this room’s directory is connected.";
 // "Here" is the word this app uses for presence, on the topbar and under a
 // name in the sidebar. "Seen" would read as a read receipt. When everybody
-// known is here there is no second number to give.
-export function rosterHere(online: number): string {
-	return `${online} here`;
-}
-export function rosterHereOf(online: number, known: number): string {
-	return `${online} of ${known} here`;
+// known is here there is no second number to give. Watchers are
+// counted in both numbers and are on no row, so the line says how many.
+export function rosterHere(here: number, known: number, watching: number): string {
+	if (watching === 0) return here === known ? `${here} here` : `${here} of ${known} here`;
+	return here === known ? `${here} here, ${watching} watching` : `${here} of ${known} here, ${watching} watching`;
 }
 
 /** Where you are, on the foot and on a member's row. */

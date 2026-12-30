@@ -61,7 +61,7 @@ pub fn message<'a>(
 	if !withdrawn {
 		super::records::bounded(input.text, crate::room::line::MAX_LINE_BYTES, true)?;
 	}
-	if input.kind == ConversationKind::Room && !input.nick.is_empty() && !crate::room::inbox::valid_nick(input.nick) {
+	if input.kind == ConversationKind::Room && crate::room::inbox::requested_nick(input.nick).is_err() {
 		return Err(Error::Record);
 	}
 	if !withdrawn && files.len() > crate::room::line::MAX_MESSAGE_FILES {

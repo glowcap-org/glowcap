@@ -62,6 +62,8 @@ export interface CommandPowers {
 	joinLink(link: string, label: string): CommandResult<string | null>;
 	/** Leave the conversation the command was typed in. */
 	leaveHere(): CommandResult<string | null>;
+	/** Stop taking part in this room and go on watching it. */
+	watchHere(): CommandResult<string | null>;
 	/** Open a direct line to a member. `null` when the line was opened. A
 	 * sentence when this tab does not hold an introduction to them. */
 	directMessage(who: string): CommandResult<string | null>;

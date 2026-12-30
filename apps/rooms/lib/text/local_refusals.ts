@@ -411,6 +411,10 @@ export const LOCAL_REFUSALS = {
 		summary: "That room is no longer listed. Refresh the directory before joining.",
 		retry: "after-state-change",
 	},
+	"room-not-made": {
+		summary: "There’s no room by that name to watch. Enter a display name to make it.",
+		retry: "after-state-change",
+	},
 	"selected-access-changed": {
 		summary: "The access selected for this change has changed. Review it, then try again.",
 		retry: "after-state-change",

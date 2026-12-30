@@ -30,6 +30,7 @@ mod receipts;
 mod recorded;
 mod support;
 mod threads;
+mod watching;
 
 #[test]
 fn every_subscription_delivers_complete_policy_before_arrival() {
@@ -78,8 +79,9 @@ fn opening_and_entering_seat_members_and_announce_the_room() {
 	assert_eq!(heard[0], &Notice::Carries(Carries::EVERYTHING));
 	assert_eq!(heard[1], &Notice::PolicyChanged(RoomPolicy::Open));
 	assert_eq!(heard[2], &Notice::Listed(true));
-	assert!(matches!(heard[3], Notice::Join { nick, count: 1 } if nick == "Alice"));
-	assert_eq!(heard[4], &Notice::Roster(vec!["Alice".into()]));
+	assert_eq!(heard[3], &Notice::Watching(0));
+	assert!(matches!(heard[4], Notice::Join { nick, count: 1 } if nick == "Alice"));
+	assert_eq!(heard[5], &Notice::Roster(vec!["Alice".into()]));
 	assert!(
 		matches!(&seated.effects.events[0], Event::Room { kind: RoomChange::Opened, entry } if entry.count.as_ref().unwrap().get() == 1)
 	);

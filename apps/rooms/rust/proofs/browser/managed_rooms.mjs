@@ -418,6 +418,7 @@ export async function managedRooms({ location, moduleUrl = "/rooms_contract_proo
 				name,
 				publication: publication.id,
 				source: key(),
+				reconnect: "requested",
 			}),
 		);
 		held.push(accept);

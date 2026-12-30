@@ -59,6 +59,9 @@ export const accessModeratedSaid = "Anyone with the name can come and watch. Onl
 export const accessPrivateSaid = "The name gets nobody in. A room link or an invitation still does.";
 export const accessOpenSaid = "Anyone with the name can come in and post.";
 export const accessTitle = "Room access";
+/** Stops taking part in a room without leaving it. **Join** undoes it. */
+export const watchInstead = "Watch instead";
+export const watchInsteadBusy = "Switching…";
 /** The change that takes a room to each access, before the press and while the
  * directory is asked. */
 export const accessToOpen = "Open to everyone";

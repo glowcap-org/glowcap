@@ -218,7 +218,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		let selection = workspace::InboxSelection::Room {
 			id: row.id.clone(),
 			directory: row.directory.clone(),
-			nickname: workspace::RoomNickname::from_directory(directory),
+			nickname: workspace::RoomNickname::of(row, directory),
 			access: row.access,
 			accepted: row.accepted,
 			public_entry: row.public_entry.clone(),
@@ -554,7 +554,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 				self.workspace.owner_snapshot(&self.writer.root()?).await
 			};
 			match read {
-				Ok(snapshot) => return Ok(self.selected.matches(&snapshot.intent)),
+				Ok(snapshot) => {
+					return Ok(self.selected.matches(&snapshot.intent)
+						|| (self.live && self.selected.awaits_successor(&snapshot.intent)));
+				}
 				Err(failure) => {
 					if !self.read_failed(failure.into()).await? {
 						return Ok(false);

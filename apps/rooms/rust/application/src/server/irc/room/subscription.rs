@@ -1,6 +1,6 @@
 //! Reader replacement commits before effects run, preserving feed demand.
 use super::*;
-use crate::room::carries::Carries;
+use crate::room::{carries::Carries, policy::RoomPolicy};
 
 impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// Seat one reader. `seat_view` is the gateway's projection of each
@@ -16,13 +16,14 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		line_bytes: u64,
 		seat_view: &dyn Fn(C) -> Option<View>,
 	) -> Result<Effects<C, R>, Refusal> {
-		self.admit_reader(connection, nick)?;
+		let nick = self.admit_reader(connection, nick)?;
+		let watching_before = self.watching();
 		let mut effects = Effects::default();
 		effects.presence.push(connection);
 		let old = self.members.insert(
 			connection,
 			Member {
-				nick: nick.into(),
+				nick: nick.map(String::from),
 				inbox,
 				away: String::new(),
 				kind,
@@ -30,28 +31,40 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		);
 		if let Some(old) = old {
 			effects.releases.push((connection, old.inbox));
-			if old.nick != nick || old.kind != kind {
+			if let Some(left) = old
+				.nick
+				.filter(|old_nick| Some(old_nick.as_str()) != nick || old.kind != kind)
+			{
 				self.tell_all(
 					&mut effects,
 					Notice::Leave {
-						said: format!("{} changed membership", old.nick),
-						nick: old.nick,
+						said: format!("{left} changed membership"),
+						nick: left,
 					},
 				);
 			}
 		}
 		effects.relay.extend(self.relay.set_readers(self.members.len()));
-		self.tell_all(
-			&mut effects,
-			Notice::Join {
-				said: format!("{nick} joined ({} here)", self.count()),
-				nick: nick.into(),
-			},
-		);
+		if let Some(nick) = nick {
+			self.tell_all(
+				&mut effects,
+				Notice::Join {
+					said: format!("{nick} joined ({} here)", self.count()),
+					nick: nick.into(),
+				},
+			);
+		}
+		let watching = Notice::Watching(self.watching());
+		if self.watching() == watching_before {
+			self.tell_one(&mut effects, connection, watching);
+		} else {
+			self.tell_all(&mut effects, watching);
+		}
 		// What the room carries goes ahead of the roster a client returns on,
 		// so its surface is shaped before anybody can type into it. IRC keeps
 		// no link previews and relays no typing, whichever way the bridge runs.
 		self.tell_one(&mut effects, connection, Notice::Carries(Carries::NOTHING));
+		self.tell_one(&mut effects, connection, Notice::Policy(RoomPolicy::Open));
 		self.tell_one(
 			&mut effects,
 			connection,
@@ -82,15 +95,8 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			if member.kind != MembershipKind::Participant {
 				continue;
 			}
-			if let Some(view) = seat_view(*seated) {
-				self.tell_one(
-					&mut effects,
-					connection,
-					Notice::Seat {
-						nick: member.nick.clone(),
-						view,
-					},
-				);
+			if let Some((nick, view)) = member.nick.clone().zip(seat_view(*seated)) {
+				self.tell_one(&mut effects, connection, Notice::Seat { nick, view });
 			}
 		}
 		if !self.subject.is_empty() {
@@ -104,14 +110,18 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			);
 		}
 		for (seated, member) in &self.members {
-			if member.away.is_empty() || *seated == connection {
+			let Some(nick) = member
+				.nick
+				.clone()
+				.filter(|_| !member.away.is_empty() && *seated != connection)
+			else {
 				continue;
-			}
+			};
 			self.tell_one(
 				&mut effects,
 				connection,
 				Notice::Away {
-					nick: member.nick.clone(),
+					nick,
 					why: member.away.clone(),
 				},
 			);

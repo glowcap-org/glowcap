@@ -26,7 +26,7 @@ import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import { convByPersistId, deliver, roomPublication, sysItem } from "../../store.ts";
 import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom } from "./named_room.ts";
+import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom, takePart } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -37,9 +37,15 @@ export function sayAlreadyIn(projection: PageProjection, id: string): void {
 }
 
 export function roomEntries(projection: PageProjection, session: ManagedRoomsSession) {
-	async function pick(id: DirId, name: string, keepsPage?: () => boolean): Promise<void> {
+	/** Open the room `name`, to watch it unless `asked` joins it. */
+	async function pick(
+		id: DirId,
+		name: string,
+		asked: AskedJoin | null = null,
+		keepsPage?: () => boolean,
+	): Promise<void> {
 		await session.openings.run(
-			(opening) => namedRoom(id, name, policyForRoomPreset("open"), opening, null),
+			(opening) => namedRoom(id, name, policyForRoomPreset("open"), opening, asked),
 			{ kind: "room", directory: id, name },
 			undefined,
 			keepsPage,
@@ -78,10 +84,15 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		opening: ConversationOpening,
 		asked: RefusedJoin["asked"],
 	): Promise<void> {
+		// A room picked by its name alone is opened to watch, and made when
+		// nobody has.
+		const watchOnly = asked != null && "destination" in asked && asked.nick.kind === "none";
+		const watch = asked == null || watchOnly;
 		// A room this session holds its own entrance to asks its directory
 		// nothing, so no wait holds it.
 		const saved = savedRoom(session, id, name);
 		if (saved != null) {
+			if (!watch) await takePart(session, saved, "requested");
 			await opening.select(saved);
 			return joinLanded(projection, id, name);
 		}
@@ -92,8 +103,9 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 			asked,
 			async () => {
 				const asks = { lead: nameToJoin(roomCalled(name, false)), act: joinJoinRoom };
-				await openingNamed(projection, session, id, asks, opening);
 				await enterNamedRoom(session, id, name, policy, opening, {
+					watch,
+					named: watchOnly ? null : () => openingNamed(projection, session, id, asks, opening),
 					peered: (row) => {
 						if (row.kind !== "room" || row.publication == null) return false;
 						const listed = roomPublication(

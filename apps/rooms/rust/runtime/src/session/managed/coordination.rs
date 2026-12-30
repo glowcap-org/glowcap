@@ -8,9 +8,14 @@ use glowcap::Argument;
 use rooms_application::content::session::{custody, workspace};
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::collections::BTreeMap;
+mod entry;
+mod rows;
 mod seats;
 #[cfg(test)]
 pub(super) mod tests;
+
+use entry::{Entry, Worker};
+use rows::{Desired, Origin};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MembershipTarget {
@@ -104,84 +109,6 @@ pub struct MembershipReport {
 pub(super) fn stands(failure: &crate::Error) -> bool {
 	failure.standing_retry().is_some()
 }
-/// One nickname copy per directory, bounded by 32 UTF-16 units and the directory
-/// capacity. It outlives the borrowed snapshot so user edits can retire a worker.
-/// Assigned nicknames remain output and cannot invalidate this request identity.
-#[derive(PartialEq, Eq)]
-enum Origin {
-	Direct {
-		directory: workspace::Id,
-		peer: workspace::Id,
-		access: Option<custody::FieldKey<custody::DirectAccess>>,
-		introduction: Option<workspace::Introduction>,
-		source: custody::FieldKey<custody::SessionAccess>,
-	},
-	Directory {
-		access: custody::FieldKey<custody::DirectoryAccess>,
-		source: custody::FieldKey<custody::SessionAccess>,
-		nick: rooms_application::fields::Text<32>,
-		allocation: rooms_application::directory::registration::NicknameAllocation,
-	},
-	Room {
-		directory: workspace::Id,
-		nickname: workspace::RoomNickname,
-		access: Option<custody::FieldKey<custody::RoomAccess>>,
-		accepted: Option<custody::FieldKey<custody::AcceptedAccess>>,
-		public_entry: Option<workspace::PublicEntry>,
-		publication: Option<rooms_application::fields::Text<128, true>>,
-		source: custody::FieldKey<custody::SessionAccess>,
-	},
-}
-impl Origin {
-	fn direct(row: &workspace::Direct) -> Option<Self> {
-		if row.closed {
-			return None;
-		}
-		Some(Self::Direct {
-			directory: row.directory.clone(),
-			peer: row.peer.clone(),
-			access: row.access,
-			introduction: row.introduction.clone(),
-			source: row.source?,
-		})
-	}
-	fn directory(row: &workspace::Directory) -> Option<Self> {
-		if !row.registers() {
-			return None;
-		}
-		Some(Self::Directory {
-			access: row.access,
-			source: row.source?,
-			nick: row.nick.clone(),
-			allocation: row.nick_allocation,
-		})
-	}
-	fn room(row: &workspace::Room, directory: &workspace::Directory) -> Option<Self> {
-		if !row.requests_membership() {
-			return None;
-		}
-		Some(Self::Room {
-			directory: row.directory.clone(),
-			nickname: workspace::RoomNickname::from_directory(directory),
-			access: row.access,
-			accepted: row.accepted,
-			public_entry: row.public_entry.clone(),
-			publication: row.publication.clone(),
-			source: row.source?,
-		})
-	}
-}
-/// One saved row's worker. A start refused for a reason that stands is kept as
-/// the refusal, so no recovery wake dials the address again.
-struct Entry<P: Tasks> {
-	origin: Origin,
-	worker: Worker<P>,
-}
-enum Worker<P: Tasks> {
-	Refused(crate::Error),
-	Running(Membership<P>),
-}
-
 /// One bounded registry of scalar row identity and membership handles. It
 /// retains neither snapshots nor upstream capabilities. Startup is awaited in
 /// order so rows sharing one initiating endpoint do not claim the same mutation
@@ -206,81 +133,14 @@ impl<P: Tasks> Memberships<P> {
 		}
 	}
 }
-enum Desired<'a> {
-	Direct(&'a workspace::Direct),
-	Directory(&'a workspace::Directory),
-	Room(&'a workspace::Room, &'a workspace::Directory),
-}
-impl Desired<'_> {
-	fn origin(&self) -> Result<Origin> {
-		match self {
-			Self::Direct(row) => Origin::direct(row),
-			Self::Directory(row) => Origin::directory(row),
-			Self::Room(row, directory) => Origin::room(row, directory),
-		}
-		.ok_or_else(|| Error::invalid("membership row has no bounded origin"))
-	}
-	fn matches(&self, origin: &Origin) -> bool {
-		match (self, origin) {
-			(
-				Self::Direct(row),
-				Origin::Direct {
-					directory,
-					peer,
-					access,
-					introduction,
-					source,
-				},
-			) => {
-				row.directory == *directory
-					&& row.peer == *peer
-					&& (introduction.is_some() || row.access == *access)
-					&& row.introduction == *introduction
-					&& row.source == Some(*source)
-			}
-			(
-				Self::Directory(row),
-				Origin::Directory {
-					access,
-					source,
-					nick,
-					allocation,
-				},
-			) => {
-				row.access == *access
-					&& row.source == Some(*source)
-					&& row.nick == *nick
-					&& row.nick_allocation == *allocation
-			}
-			(
-				Self::Room(row, current_directory),
-				Origin::Room {
-					directory,
-					nickname,
-					access,
-					accepted,
-					public_entry,
-					publication,
-					source,
-				},
-			) => {
-				row.directory == *directory
-					&& nickname.matches_directory(current_directory)
-					&& row.stands_through(*access, *accepted, public_entry.as_ref())
-					&& row.publication == *publication
-					&& row.source == Some(*source)
-			}
-			_ => false,
-		}
-	}
-}
 impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 	/// Only an explicit outer retry opens a new attempt window for retained
 	/// failed workers and refused starts. Workspace wakes and recovery timers
 	/// cannot renew it.
 	pub(super) fn retry_failed(&mut self) {
 		self.entries.retain(|_, entry| match &entry.worker {
-			Worker::Refused(_) => false,
+			Worker::Due => true,
+			Worker::Refused(_) => entry.vacate(),
 			Worker::Running(membership) => {
 				if membership.retirement_status().is_none() && matches!(membership.status(), Some(Err(_))) {
 					membership.retry();
@@ -309,12 +169,15 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 		target.is_none_or(|target| self.retry_target(&target))
 	}
 	fn retry_target(&mut self, target: &MembershipTarget) -> bool {
-		let Some(entry) = self.entries.get(target) else {
+		let Some(entry) = self.entries.get_mut(target) else {
 			return false;
 		};
 		match &entry.worker {
+			Worker::Due => true,
 			Worker::Refused(_) => {
-				self.entries.remove(target);
+				if !entry.vacate() {
+					self.entries.remove(target);
+				}
 				true
 			}
 			Worker::Running(membership) => {
@@ -349,6 +212,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 				continue;
 			}
 			let membership = match &entry.worker {
+				Worker::Due => continue,
 				Worker::Refused(failure) => {
 					report.failures.push((target.clone(), failure.clone()));
 					continue;
@@ -388,7 +252,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 				&& row.requests_membership()
 				&& row.source.is_some()
 				&& let Some(directory) = workspace::RoomNickname::directory(intent, &row.directory)
-				&& workspace::RoomNickname::settled(directory)
 				&& let Some(id) = row.id.text().as_str()
 			{
 				desired.insert((Kind::Room, id), Desired::Room(row, directory));
@@ -426,7 +289,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 				.iter()
 				.find(|(target, entry)| {
 					!report.failures.iter().any(|(failed, _)| failed == *target)
-						&& desired.get(&target.key()).is_none_or(|row| !row.matches(&entry.origin))
+						&& desired.get(&target.key()).is_none_or(|row| !row.keeps(entry))
 				})
 				.map(|(target, _)| target.clone());
 			let Some(target) = obsolete else { break };
@@ -437,18 +300,23 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 					.push((target, Error::closed("membership left the registry before retirement")));
 				continue;
 			};
-			if let Worker::Running(membership) = &mut entry.worker
-				&& let Err(error) = membership.close().await
-			{
-				report.failures.push((target, error));
-				continue;
+			let succeeded = desired
+				.get(&target.key())
+				.is_some_and(|row| row.succeeds(&entry.origin));
+			let retired = if succeeded {
+				entry.make_way().await
+			} else {
+				entry.close().await
+			};
+			match retired {
+				Ok(()) if entry.holds_seat() => {}
+				Ok(()) => {
+					self.entries.remove(&target);
+				}
+				Err(error) => report.failures.push((target, error)),
 			}
-			self.entries.remove(&target);
 		}
-		self.entries.retain(|_, entry| match &entry.worker {
-			Worker::Refused(_) => true,
-			Worker::Running(membership) => membership.is_active(),
-		});
+		self.entries.retain(|_, entry| entry.stands());
 		// A seat is over once its worker is gone. Clearing it changes the rows
 		// a new worker checks itself against, so they are taken as they stand.
 		let left = self.left_rooms(intent);
@@ -472,7 +340,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 			if report.failures.iter().any(|(failed, _)| failed == &target) {
 				continue;
 			}
-			if let std::collections::btree_map::Entry::Vacant(entry) = self.entries.entry(target.clone()) {
+			if self.entries.get(&target).is_none_or(Entry::is_due) {
+				if !row.settled() {
+					continue;
+				}
 				let origin = match row.origin() {
 					Ok(origin) => origin,
 					Err(error) => {
@@ -519,26 +390,28 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 							.await
 					}
 				};
-				match membership {
-					Ok(membership) => {
-						entry.insert(Entry {
-							origin,
-							worker: Worker::Running(membership),
-						});
-					}
+				let (worker, failure) = match membership {
+					Ok(membership) => (Worker::Running(membership), None),
+					Err(error) if stands(&error) => (Worker::Refused(error.clone()), Some(error)),
 					Err(error) => {
-						if stands(&error) {
-							entry.insert(Entry {
-								origin,
-								worker: Worker::Refused(error.clone()),
-							});
-						}
 						report.failures.push((target, error));
 						continue;
 					}
+				};
+				let seated = self.entries.remove(&target).and_then(|entry| entry.seated);
+				self.entries.insert(target.clone(), Entry { origin, worker, seated });
+				if let Some(error) = failure {
+					report.failures.push((target, error));
+					continue;
 				}
 			}
 			self.readiness(&target, &mut report).await;
+			if let Some(entry) = self.entries.get_mut(&target)
+				&& entry.is_ready()
+				&& let Err(error) = entry.close_seated().await
+			{
+				report.failures.push((target, error));
+			}
 		}
 		report
 	}
@@ -551,6 +424,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 			return;
 		};
 		let membership = match &entry.worker {
+			Worker::Due => return,
 			Worker::Refused(failure) => {
 				report.failures.push((target.clone(), failure.clone()));
 				return;
@@ -586,17 +460,13 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 	pub async fn close(&mut self) -> Result<()> {
 		let mut result: Result<()> = Ok(());
 		for (target, entry) in &mut self.entries {
-			let Worker::Running(membership) = &mut entry.worker else {
-				continue;
-			};
-			let closed = membership.close().await;
+			let closed = entry.close().await;
 			crate::cleanup::retain(
 				&mut result,
 				closed.map_err(|error| error.with_context(format!("closing {target:?} membership"))),
 			);
 		}
-		self.entries
-			.retain(|_, entry| matches!(&entry.worker, Worker::Running(membership) if membership.is_active()));
+		self.entries.retain(|_, entry| entry.stands() && entry.holds_seat());
 		result
 	}
 }

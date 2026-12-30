@@ -42,6 +42,7 @@ effect_ops! {
 	JoinRoom,
 	JoinLink,
 	Leave,
+	WatchRoom,
 	DirectMessage,
 	Members,
 	ShowMentions,
@@ -274,6 +275,11 @@ pub fn interpret(name: Name, rest: &DocumentText, context: &Context<'_>) -> Plan
 				}
 			}
 			Leave => open_conversation_act(context, name, &text, EffectOp::Leave, "There is nothing open to leave.")?,
+			Watch => {
+				nothing_after(&text, name)?;
+				room(context, "Only a room can be watched.")?;
+				effect(EffectOp::WatchRoom, "".into())
+			}
 			Clear => open_conversation_act(context, name, &text, EffectOp::Clear, "There is nothing open to clear.")?,
 			Details => open_conversation_act(context, name, &text, EffectOp::Details, "Open a conversation first.")?,
 			Mentions => mentions(context, &text)?,
@@ -464,6 +470,7 @@ mod tests {
 		for name in [
 			Name::Help,
 			Name::Leave,
+			Name::Watch,
 			Name::Clear,
 			Name::Members,
 			Name::Details,

@@ -112,6 +112,7 @@ export const COMMAND_EFFECT_OPS = [
 	"joinRoom",
 	"joinLink",
 	"leave",
+	"watchRoom",
 	"directMessage",
 	"members",
 	"showMentions",

@@ -70,6 +70,7 @@ async fn explicit_retry_does_not_restart_ready_pending_or_retiring_workers() {
 							source: custody::FieldKey::new(field, field),
 						},
 						worker: Worker::Running(membership),
+						seated: None,
 					},
 				);
 			}
@@ -122,6 +123,7 @@ fn a_replaced_address_takes_its_failure_with_it() {
 		Entry {
 			origin: Origin::directory(&before.directories.as_slice()[0]).unwrap(),
 			worker: Worker::Refused(Error::closed("the old address is gone")),
+			seated: None,
 		},
 	);
 	let told = |intent: &workspace::Intent| {
@@ -159,6 +161,7 @@ async fn a_worker_that_failed_to_close_is_still_reported_once_its_address_is_rep
 			Entry {
 				origin: Origin::directory(&before.directories.as_slice()[0]).unwrap(),
 				worker: Worker::Running(membership),
+				seated: None,
 			},
 		);
 		let mut report = MembershipReport::default();

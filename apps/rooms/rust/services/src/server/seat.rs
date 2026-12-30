@@ -179,7 +179,7 @@ pub(super) fn seat(
 				let (Some(kind), 1) = (text(0).and_then(MembershipKind::parse), args.len()) else {
 					return Err("mintInvitation takes one observer or participant membership kind".into());
 				};
-				state.rooms.require_participant(&room, membership).map_err(refusal)?;
+				state.rooms.require_speaker(&room, membership).map_err(refusal)?;
 				state.admit_work(connection, rooms_application::admission::Class::Create, 1)?;
 				let key = state.rooms.mint_invitation(&room, membership, kind).map_err(refusal)?;
 				let invitation = session

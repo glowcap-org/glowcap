@@ -31,19 +31,16 @@ import { useRoomsSession } from "../controller/session.ts";
 import { implied, named } from "../intent.ts";
 import {
 	destinationName,
-	type DirectoryDestinationContext,
-	type JoinAnswers,
 	joinMark,
 	joinNickTarget,
 	joinRefusalTarget,
-	type JoinResolution,
 	joinRoomOffers,
-	privateRoomNameRefusal,
 	submittedRoomDestination,
 } from "../joining.ts";
-import { policyForRoomPreset } from "../room_policy.ts";
+import { useJoinPlace } from "../join_form.tsx";
+import { policyForRoomPreset, type RoomPreset, roomPreset, standingOffered } from "../room_policy.ts";
 import { CAUGHT_UP, type Invitation } from "../conversation.ts";
-import { type DirId, dirId, type DirView, liveRoomNames } from "../directory.ts";
+import { type DirId, dirId, type DirView, liveRoomNamed, liveRoomNames } from "../directory.ts";
 import { DirectMessages } from "../sidebar/dms.tsx";
 import { JoinRefusal } from "../sidebar/JoinRefusal.tsx";
 import { YourRooms } from "../sidebar/rooms.tsx";
@@ -62,19 +59,15 @@ import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { landsHere } from "../lands_here.ts";
 import { standsIn } from "../ops/address.ts";
 import { pagePath } from "../page_base.ts";
-import { emptyDirs, leavingDrops, leavingDropsOn } from "../store.ts";
+import { emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../store.ts";
 
 function SidebarPane(
 	{
 		canInteract,
-		cardUp,
 		dirs,
 		homeDirectory,
-		directoryContext,
 		activeKey,
 		acting,
-		join,
-		joinResolution,
 		railShown,
 		mobile,
 		standing,
@@ -82,26 +75,14 @@ function SidebarPane(
 		settingsOpen,
 	}: {
 		canInteract: boolean;
-		/** The join card is the workarea: no conversation open and nothing
-		 * else standing in the content cell. App owns what that cell shows,
-		 * so App says. */
-		cardUp: boolean;
 		/** Every directory this tab holds, in the order it opened them. */
 		dirs: ReadonlyMap<DirId, DirView>;
 		homeDirectory: DirId | null;
-		directoryContext: DirectoryDestinationContext;
 		activeKey: string | null;
 		/** The directory the page is acting on, from the store's one answer: the
 		 * one the open conversation is on, or the first this tab holds while the
 		 * join card is up. Null before any has been reached. */
 		acting: DirId | null;
-		/** The join card's answers. While the card is the workarea the rail's
-		 * room field is a second view of the same form rather than a form of
-		 * its own, so it reads the one resolved answer rather than the state
-		 * behind it. */
-		join: JoinAnswers;
-		/** The card and linked rail field consume one resolution owned by App. */
-		joinResolution: JoinResolution;
 		railShown: boolean;
 		mobile: boolean;
 		/** Where this reader stands everywhere, which the foot both shows and
@@ -181,22 +162,20 @@ function SidebarPane(
 	// on a directory has one reading: the next room named here goes there. That
 	// is the same reading `showRoom` files as an implied address when a room it
 	// cannot open puts the card up, so the two surfaces still agree.
-	// Whether the join card is the workarea, which is when this rail's field
-	// is a second view of it. Not re-derived from the selection: with /ops
-	// standing in the cell nothing is selected and the card is still not up.
-	const linked = cardUp;
-	const typed = linked ? join.address.value : here;
-	const landing = linked
-		? joinNickTarget(typed, join.room.value, directoryContext, rooms.directoryId)?.directory
-		: here || null;
+	const { destinations, form } = useJoinPlace();
+	const join = form?.answers;
+	const typed = join?.address.value ?? here;
+	const landing = join == null
+		? here || null
+		: joinNickTarget(typed, join.room.value, destinations, rooms.directoryId)?.directory ?? null;
 	const aimed = {
 		name: destinationName(
 			typed,
-			linked ? rooms.directoryId(typed.trim()) : here,
-			directoryContext,
+			join == null ? here : rooms.directoryId(typed.trim()),
+			destinations,
 			homeDirectoryName,
 		),
-		mark: joinMark(linked ? joinResolution.act : "join", landing ?? null, dirs, directoryContext),
+		mark: joinMark(form?.resolved.act ?? "join", landing, dirs, destinations),
 	};
 	/** Leave a conversation from its row. One that would drop something typed
 	 * opens its card, which asks first. */
@@ -209,16 +188,16 @@ function SidebarPane(
 		});
 	};
 	// A card behind the phone's list says nothing, so the list speaks for it.
-	const onCard = linked && !(mobile && railShown)
+	const onCard = form != null && !(mobile && railShown)
 		? joinRefusalTarget(
 			submittedRoomDestination(
-				join.address.value,
-				join.room.value,
-				join.room.from,
-				joinResolution.fixed,
-				join.roomPreset.value,
+				form.answers.address.value,
+				form.answers.room.value,
+				form.answers.room.from,
+				form.resolved.fixed,
+				form.answers.roomPreset.value,
 			),
-			directoryContext,
+			destinations,
 			rooms.directoryId,
 		)
 		: null;
@@ -245,9 +224,13 @@ function SidebarPane(
 	// somewhere else would open a different room. Direct-line names are the
 	// other field's, and they subscribe there so a join does not rebuild this
 	// list.
-	const roomOffers = linked
-		? joinRoomOffers(join.address.value, join.room.value, dirs, directoryContext, rooms.directoryId)
-		: liveRoomNames(dirs.get(here)?.liveRooms ?? new Map());
+	const roomOffers = join == null
+		? liveRoomNames(dirs.get(here)?.liveRooms ?? new Map())
+		: joinRoomOffers(join.address.value, join.room.value, dirs, destinations, rooms.directoryId);
+	const roomHeld = (name: string) => existingRoom(convs, here, name);
+	// A room already there is picked by its name, and so is an open one.
+	const picksRoom = (name: string, preset: RoomPreset) =>
+		preset === "open" || roomHeld(name) != null || liveRoomNamed(dirs.get(here), name) !== undefined;
 	// The one field that names a room, whatever this tab holds. Where the room
 	// lands is stated on the field rather than decided by where the field sits,
 	// so the destination can change without leaving the rail.
@@ -265,32 +248,37 @@ function SidebarPane(
 		offers: roomOffers,
 		sigil: "#",
 		onOpen: opener("newRoom"),
-		refusal: (name, preset) => preset === "private" ? privateRoomNameRefusal(name, roomOffers) : null,
+		standingOf: (name) => {
+			const held = roomHeld(name);
+			if (held != null) return roomPreset(held.policy);
+			const live = liveRoomNamed(dirs.get(here), name);
+			return live && standingOffered(live.offers);
+		},
 		onSubmit: (name, preset) => {
 			void browser.showActiveConversation(
-				preset === "open"
-					? rooms.pickRoom(here, name)
+				picksRoom(name, preset)
+					? rooms.pickRoom(here, name, roomHeld(name)?.key)
 					: rooms.openManagedRoom(here, name, policyForRoomPreset(preset)),
 			);
 		},
-		shown: (name, preset) => {
-			const conv = activeKey === null ? undefined : convs.get(activeKey);
-			return preset === "open" && conv?.type === "room" && !conv.held && conv.dir === here && conv.id === name &&
-				standsIn(conv.key, activeKey);
+		shown: (name) => {
+			const held = roomHeld(name);
+			return held != null && standsIn(held.key, activeKey);
 		},
 		// With the join card on screen, this field and that form name one room:
 		// one draft, one lock, and Enter submits the form itself, so the address
 		// and name the reader filled in over there are honored rather than
 		// silently dropped. The form's id is a pinned selector, and
 		// `requestSubmit` is the platform's own way to submit it.
-		link: linked
+		link: form != null
 			? {
 				form: "#joinForm",
-				value: join.room.value,
+				watch: "#watchBtn[type=submit]",
+				value: form.answers.room.value,
 				// The standing the card resolved, not the raw draft: one question
 				// cannot have two answers because it is asked in two places.
-				roomPreset: joinResolution.standing,
-				accessFixed: joinResolution.fixed,
+				roomPreset: form.resolved.standing,
+				accessFixed: form.resolved.fixed,
 				onValue: (value: string) => browser.editJoin({ room: value }),
 				onRoomPreset: (roomPreset) => browser.editJoin({ roomPreset }),
 			}
@@ -306,13 +294,13 @@ function SidebarPane(
 		// A pick is an edit and files no act, so it leaves every other answer
 		// standing. An act would supersede the one the reader is
 		// answering and take the room name in this very field with it.
-		picks: linked
+		picks: join != null
 			? (close: () => void) => (
 				<DirectoryPicks
 					className="where-picks"
 					address={join.address.value}
 					dirs={dirs}
-					context={directoryContext}
+					context={destinations}
 					onPick={(address) => {
 						browser.editJoin({ address });
 						close();
@@ -336,16 +324,18 @@ function SidebarPane(
 		// pressed "change directory" is going to type one, and arriving in front
 		// of a card with the caret nowhere asks them to find the field the press
 		// was about.
-		onElsewhere: linked ? undefined : (name: string) =>
-			leavePage(() =>
-				typeAnotherAddress(() =>
-					browser.reachFor({
-						source: "press",
-						room: named(name),
-						address: implied(rooms.dirAddress(here)),
-					})
-				)
-			),
+		onElsewhere: join != null
+			? undefined
+			: (name: string) =>
+				leavePage(() =>
+					typeAnotherAddress(() =>
+						browser.reachFor({
+							source: "press",
+							room: named(name),
+							address: implied(rooms.dirAddress(here)),
+						})
+					)
+				),
 		// Stated whether or not this tab holds more than one directory. A room row
 		// stays quiet about its directory while there is only one, because there
 		// is nothing to tell apart; this panel is the one moment the answer is
@@ -484,6 +474,4 @@ function SidebarPane(
 }
 
 // Memoised: see `useRoomsState`. Composer keystrokes change none of these props.
-// The join card's answers do change per keystroke, but only while the card is
-// on screen, where the rail's linked field has to redraw anyway.
 export const Sidebar = memo(SidebarPane);

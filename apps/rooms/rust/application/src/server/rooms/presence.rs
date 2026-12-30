@@ -27,13 +27,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 					"this room membership has ended",
 				)
 			})?;
-		Ok(room.members.iter().map(|member| {
+		Ok(room.members.iter().filter_map(|member| {
 			let profile = member.profile.as_deref();
-			crate::room::profile::Entry {
-				name: member.nick.as_str(),
+			Some(crate::room::profile::Entry {
+				name: member.nick.as_deref()?,
 				member_kind: profile.map_or(crate::room::profile::MemberKind::Undeclared, |profile| profile.kind),
 				about: profile.map_or("", |profile| profile.about()),
-			}
+			})
 		}))
 	}
 
@@ -92,12 +92,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		room.authors.leave(member.author);
 		let publications_changed = room.threads.release(member.author);
 		effects.presence.push(member.connection);
-		let count = room.members.len();
+		let (count, watching) = (room.members.len(), room.watching());
 		let listed = room.policy.is_listed();
 		// The bounded display copy survives the independently owned notice. An
 		// empty room closes immediately and needs no retained offline name.
 		let evicted = if how == Departure::Disconnected && count != 0 {
-			room.remember_offline(member.nick.clone())
+			member.nick.clone().and_then(|nick| room.remember_offline(nick))
 		} else {
 			None
 		};
@@ -119,31 +119,21 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if publications_changed {
 			self.broadcast(key, &mut effects, Notice::ThreadPublicationsChanged, None);
 		}
-		let notice = match how {
-			Departure::Left | Departure::Ended => Notice::Leave {
-				nick: member.nick,
-				count,
-			},
-			Departure::Disconnected => Notice::Offline {
-				names: Arc::from([member.nick]),
-				count,
-			},
-			Departure::Continued | Departure::Replaced => {
-				// A continuing nickname receives no leave/join pair. Retire this
-				// exact seat’s introduction before the replacement can publish.
-				if member.profile.is_some() {
-					self.broadcast(
-						key,
-						&mut effects,
-						Notice::Profile {
-							nick: member.nick,
-							profile: None,
-						},
-						None,
-					);
-				}
-				return effects;
+		if matches!(how, Departure::Continued | Departure::Replaced) {
+			// A continuing nickname receives no leave/join pair. Retire this
+			// exact seat’s introduction before the replacement can publish.
+			if let Some(nick) = member.nick.filter(|_| member.profile.is_some()) {
+				self.broadcast(key, &mut effects, Notice::Profile { nick, profile: None }, None);
 			}
+			return effects;
+		}
+		let notice = match member.nick {
+			None => Notice::Watching(watching),
+			Some(nick) if how == Departure::Disconnected => Notice::Offline {
+				names: Arc::from([nick]),
+				count,
+			},
+			Some(nick) => Notice::Leave { nick, count },
 		};
 		if let Some(nick) = evicted {
 			self.broadcast(key, &mut effects, Notice::Forgotten(nick), None);
@@ -287,16 +277,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.rooms
 			.get(key)
 			.ok_or_else(|| super::Refusal::plain("that room is not occupied"))?;
-		let member = room
+		let (member, nick) = room
 			.member_named(nick)
+			.and_then(|member| Some((member, member.nick.clone()?)))
 			.ok_or_else(|| super::Refusal::plain(alloc::format!("nobody here answers to \"{nick}\"")))?;
-		let (membership, connection, inbox, nick, name) = (
-			member.key,
-			member.connection,
-			member.inbox.clone(),
-			member.nick.clone(),
-			room.name.clone(),
-		);
+		let (membership, connection, inbox, name) =
+			(member.key, member.connection, member.inbox.clone(), room.name.clone());
 		let mut effects = Effects::default();
 		self.broadcast(
 			key,

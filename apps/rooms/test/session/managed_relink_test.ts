@@ -52,7 +52,7 @@ const KINDS: [string, string, (session: ReturnType<typeof viewer>) => Promise<un
 	],
 	["a workspace acquisition", "prepareAcquisition", (s) => s.actions.replace(snapshot())],
 	["a configuration import", "prepareConfigurationImport", (s) => s.actions.importState("{}")],
-	["a public room", "preparePublicRoom", (s) => s.actions.publicRoom("d", "room", "publication")],
+	["a public room", "preparePublicRoom", (s) => s.actions.publicRoom("d", "room", "publication", "requested")],
 ];
 
 /** A page with an acquisition begun over a link that breaks. `submit` answers
@@ -257,7 +257,7 @@ Deno.test("a cancelled room opening whose cleanup loses the link twice cleans up
 	await session.start();
 	const opening = new ConversationOpening(session);
 	cancel.opening = opening;
-	const gesture = session.actions.publicRoom("d", "room", "publication", opening).then(
+	const gesture = session.actions.publicRoom("d", "room", "publication", "requested", opening).then(
 		() => null,
 		(error: unknown) => error,
 	);

@@ -186,6 +186,7 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	dirAddress: () => "directory",
 	createRoomLink: () => answered(ask()),
 	setManagedRoomPolicy: () => answered(ask()),
+	watchRoom: () => answered(ask()),
 	askRoomMemberOut: () => answered(ask()),
 	shareArchiveHistory: () => answered(ask()),
 	readOpsBundle: () => Promise.resolve(""),

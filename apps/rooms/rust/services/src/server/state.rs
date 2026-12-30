@@ -554,8 +554,8 @@ impl State {
 			.rooms
 			.live()
 			.flat_map(|room| room.members)
-			.find(|member| member.connection == connection)
-			.map(|member| member.nick.to_owned())
+			.filter(|member| member.connection == connection)
+			.find_map(|member| member.nick.map(String::from))
 			.or_else(|| {
 				self.irc
 					.core

@@ -315,6 +315,7 @@ pub(super) async fn perform(root: &Path, w: &Space, desired: &Room, observation:
 								name: serde_json::from_value(json!(name))?,
 								publication: publication.clone(),
 								source: key()?,
+								reconnect: workspace::Reconnect::Requested,
 							},
 							d.access,
 						)

@@ -118,11 +118,15 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 				MembershipTarget::Room(_) => match read_with_author("notify", &values).map_err(|e| e.to_string())? {
 					(inbox::Notice::Line(line), room_author) => {
 						// The callback's installed nickname is the one its room seat
-						// answers to, and a changed name replaces the callback.
-						let own = origin.installed().and_then(|(selection, _)| match selection {
-							InboxSelection::Room { nickname, .. } => nickname.text().text().as_str(),
-							_ => None,
-						});
+						// answers to, and a changed name replaces the callback. A
+						// watcher is nobody a line can mention.
+						let own = origin
+							.installed()
+							.and_then(|(selection, _)| match selection {
+								InboxSelection::Room { nickname, .. } => nickname.text().text().as_str(),
+								_ => None,
+							})
+							.filter(|nick| !nick.is_empty());
 						mentions = Mentions::of_line(line.from, line.text, own);
 						// A thread's lines are recorded like any other, with their place,
 						// so a replay files each one where it belongs.

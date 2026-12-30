@@ -176,7 +176,7 @@ export function SessionIssueModal(
 					<div className="group well">
 						<Said kind="success">{text.committedIssue}</Said>
 						{link != null && <CopyField text={link} label={text.copyAccess} />}
-						<TextLine guidance={link != null}>
+						<TextLine guidance>
 							{link != null ? text.copyAccessOnce : text.issueLinkPending}
 						</TextLine>
 						{link != null && publishesHere(source) && <TextLine guidance>{text.issuedHere}</TextLine>}

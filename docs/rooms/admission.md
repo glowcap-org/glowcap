@@ -202,6 +202,8 @@ Data queues and cleanup are separate:
   witness.
 
 The roster changes as soon as the room sees a departure, disconnect, or join.
+It lists the members who joined with a display name. The room only counts the
+people who are watching, and sends that count to everyone in it.
 A room can let the browser summarize its presence notices in one line.
 A pause of
 <!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_WINDOW_MS milliseconds -->5 seconds<!-- /value -->

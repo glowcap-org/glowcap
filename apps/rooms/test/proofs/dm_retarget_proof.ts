@@ -23,6 +23,7 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { directOpened } from "../page/harness.ts";
+import { directPeerUnavailable } from "../../lib/text/direct_reconnect.ts";
 import { fail } from "../support/fail.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
@@ -103,11 +104,9 @@ try {
 	await zoe.page.click("#dmList li .dm-open");
 	const closedComposer = await zoe.page.evaluate(() => ({
 		disabled: (document.getElementById("line") as HTMLTextAreaElement | null)?.disabled ?? null,
-		// Said under the field rather than inside it, because a draft the reader
-		// had already typed covers a placeholder and this has to be readable then.
 		said: document.getElementById("composerAvailability")?.textContent?.trim() ?? "",
 	}));
-	if (closedComposer.disabled !== true || !closedComposer.said.toLowerCase().includes("closed")) {
+	if (closedComposer.disabled !== true || closedComposer.said !== directPeerUnavailable) {
 		fail(`the old conversation composer remained actionable: ${JSON.stringify(closedComposer)}`);
 	}
 

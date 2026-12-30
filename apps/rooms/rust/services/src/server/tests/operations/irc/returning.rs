@@ -58,7 +58,11 @@ async fn a_reloaded_page_keeps_the_irc_identity_its_member_chose() {
 
 		let session = connect().await.unwrap();
 		irc.bridge(&session, &running.capabilities[0].swiss).await;
+		// The seat a watcher joins from is let go once the new one is held,
+		// which leaves that one in the room.
+		let watched = arrive(&session, "").await;
 		let seat = arrive(&session, "alice").await;
+		session.send(&watched, "leave", &[]).await.unwrap();
 		submit(&session, &seat, "link", r#"{"nick":"bob"}"#).await;
 		let named = [
 			"sent once".into(),

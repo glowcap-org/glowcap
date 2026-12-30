@@ -50,6 +50,10 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- In Rooms, you can now watch an open or moderated room without a display name. Leave the name blank on the join card and press **Watch room**, or press a listed room in the sidebar. You see its messages and who is in it. Members see how many people are watching, not who. Update the Rooms server, the session service and the page together.
+- In a Rooms room you are watching, **Join** in the message box lets you take part. To go back to watching, press **Watch instead** on the room's card or type `/watch`. Releasing your name leaves you watching the rooms you were in.
+- The Rooms join card asks for a name only to join a private room, take part in one, or make a new one, and it no longer calls you `guest` when the name is blank. For a room you are already in, it offers **Open room**.
+- A closed direct message in Rooms offers **Reconnect** in the message box only, which also says when its directory or the other person is away.
 - A Rooms session no longer rewrites its whole saved record on every change. Sending a direct message writes about a third as much to disk.
 - **Breaking:** sharing a Rooms session from a browser now creates an access you can pause or revoke, with the permissions you choose. In **Settings**, under **Session**, press **Share…**. The link keeps working after you reload the page. Links made with **Share this session** gave full access and could not be revoked, so they stop working when the updated page opens the workspace. Attach those devices again with a new link. Accesses you created under **Session access** keep their links.
 - **Breaking:** ticking rows on the Rooms Operator page replaces **Forget matching rooms**, and `operatorPreviewForgetRooms` and `operatorForgetMatchingRooms` are gone. `operatorRetireChosen` takes the chosen rows. `operatorSnapshot` and `operatorRetireMatching` take a filter such as `references:membership` where they took a reference kind. Update the Rooms server, the session service and the page together.
@@ -201,6 +205,7 @@ Releases before 0.1.10 are in the
 - A Rooms join that cannot go on says why and stops waiting.
 - In Rooms, a room you are out of offers **Join** when nothing failed, and **Retry** only after a join that did. A room Rooms is going back into by itself says it is joining. The sidebar, the message box and the room's card always say the same thing.
 - A direct message whose start Rooms could not confirm says so, and no longer looks open while its message box is closed.
+- In Rooms, a room link or an invitation to a room you are already in opens that room, and lets you post there if you could only read. Before, a link left you reading until you came back, and each invitation added the room to the sidebar again.
 - In Rooms, the message box gets shorter while there is nothing to write there, such as in a room you can only read or one you have yet to join. The reason stands inside it, beside **Join**, **Reconnect**, or the link to IRC. Words you had already typed stay in view.
 - In Rooms, being asked out of a room, or having its IRC bridge removed, says why and offers **Join**. Rooms no longer goes back in until you press it. Before, the room said **Joining…** and pressing **Join** did nothing.
 - A bridged IRC room can be joined from another Rooms server again, by its link or through peering. Restart both servers to get this.

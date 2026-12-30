@@ -6,16 +6,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		if !row.requests_membership() || !row.has_entrance() {
 			return Err(Error::stale("room has no held entrance"));
 		}
-		let nickname = workspace::RoomNickname::select(intent, &row.directory)
+		let nickname = workspace::RoomNickname::select(intent, row)
 			.ok_or_else(|| Error::stale("room has no directory nickname"))?;
-		if nickname.text().text().as_str() == Some("") {
-			// No room seats a member with no name, so the join waits for the
-			// person to choose one instead of being asked and refused.
-			return Err(Error::coded(
-				rooms_application::failure::FailureCode::NickNeeded,
-				"the directory holds no nickname to join its rooms with",
-			));
-		}
 		self.realization_source(Selection::Room {
 			id: row.id.clone(),
 			directory: row.directory.clone(),

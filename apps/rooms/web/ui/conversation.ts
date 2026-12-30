@@ -193,6 +193,17 @@ export function membersHere(members: ReadonlyMap<string, Standing>): number {
 	return here;
 }
 
+/** The members who watch `room`, whom it counts and never lists.
+ * The count belongs to the membership that heard it, as a roster does. */
+export function watchingHere(room: RoomConv): number {
+	return room.membership.state === "joined" ? room.watching ?? 0 : 0;
+}
+
+/** Everyone in `room`: the `members` its roster names, and those it only counts. */
+export function peopleHere(room: RoomConv, members: ReadonlyMap<string, Standing>): number {
+	return membersHere(members) + watchingHere(room);
+}
+
 /** The roster a reader was last shown, and the room it was for. */
 export type RosterShown = { key: string | null; names: ReadonlySet<string> };
 
@@ -256,7 +267,11 @@ export function awayOf(
 
 /** The workspace coordinate of one joined seat. A new seat is a new object, so
  * what was read under the last one is not taken for this one's. */
-export type RoomSeat = { readonly key: string };
+export type RoomSeat = {
+	readonly key: string;
+	/** Whether it was taken to watch, off the room's roster. */
+	readonly watching: boolean;
+};
 
 /** Whether this tab is in a room. `setRoomMembership` moves it. */
 export type RoomMembership =
@@ -286,6 +301,8 @@ export type Conv =
 		threadPublicationsRevision?: number;
 		publicationId?: string;
 		lineBytes?: number;
+		/** See `watchingHere`. */
+		watching?: number;
 		/** What the room says it is about. Absent when it has none. */
 		subject?: Subject;
 		/** What the bridge behind this room calls its own, when one said so: the

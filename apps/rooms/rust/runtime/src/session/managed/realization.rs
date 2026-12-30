@@ -143,7 +143,7 @@ impl Selection {
 				matches!(row, workspace::Conversation::Room(row) if row.id == *id && row.directory == *directory
 					&& row.requests_membership() && row.stands_through(*access, *accepted, public_entry.as_ref()) && row.publication == *publication
 					&& row.seat == *seat && row.subject == *subject && row.files == *files && row.inbox == *inbox && row.source == Some(*source)
-					&& nickname.matches(intent, directory))
+					&& nickname.matches(intent, row))
 			}),
 		}
 	}

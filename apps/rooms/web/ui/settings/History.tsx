@@ -115,7 +115,7 @@ export function HistorySettings(
 						)}
 					</div>
 				)}
-				<TextLine id="historyWhere" guidance={!(keepHistory && archiveLost(archiveTarget))}>
+				<TextLine id="historyWhere" guidance>
 					{historySaid(keepHistory, archiveTarget)}
 				</TextLine>
 				{erasing && canConfigure && (

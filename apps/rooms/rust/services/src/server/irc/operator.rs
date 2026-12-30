@@ -27,7 +27,7 @@ pub(in crate::server) fn faces(state: &State) -> Result<Vec<Face<u64>>, String> 
 					Some(Member {
 						id: member.id,
 						connection,
-						nick: nick.into(),
+						nick: nick.map(String::from),
 						state: core
 							.view(&publication.key, connection)
 							.map_or_else(|| "observer".into(), |view| view.phase.wire().into()),

@@ -8,6 +8,7 @@ export const quietCommandPowers: CommandPowers = {
 	joinRoom: () => notOnADirectory,
 	joinLink: () => null,
 	leaveHere: () => null,
+	watchHere: () => null,
 	directMessage: () => notOnADirectory,
 	you: () => "",
 	setRoomAudience: (_key, names) => Promise.resolve(names),

@@ -4,7 +4,7 @@
 // introduction that opened it. The page reaches these through `store.ts`.
 
 import type { Conv, DirectoryConv, DmConv, RoomConv, SessionConv } from "../conversation.ts";
-import type { DirId, DirView } from "../directory.ts";
+import { type DirId, type DirView, liveRoomKey } from "../directory.ts";
 import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../room_policy.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { isSelf } from "./dirs.ts";
@@ -62,24 +62,28 @@ export function getConv(
 	return key === null ? null : s.convs.get(key) ?? null;
 }
 
-/** The listed room this tab already holds for `dir` and `name`.
+/** The room this tab already holds under `name` in `dir`, or null.
  *
- * A name-key and a publication-key are two spellings of the same listed room.
- * Preferring the publication identity keeps a bridge from becoming a second join. Private rooms
- * are not found by label: two of them may share one, and only the key tells
- * them apart. */
+ * A listed room is found whatever the name's case. Its publication id cannot
+ * say whether the directory's live row is the same room: a room looked up by
+ * name and the same room listed live have different ones. A private room goes
+ * by its exact label, and only when no other private room here shares it. */
 export function existingRoom(
-	projection: PageProjection,
+	convs: State["convs"],
 	dir: DirId,
 	name: string,
 ): RoomConv | null {
-	const want = name.toLowerCase();
-	let found: RoomConv | null = null;
-	for (const conv of projection.get().convs.values()) {
-		if (conv.type !== "room" || conv.dir !== dir || conv.held || conv.id.toLowerCase() !== want) continue;
-		if (found == null || conv.publicationId != null) found = conv;
+	let listed: RoomConv | null = null;
+	const labeled: RoomConv[] = [];
+	for (const conv of convs.values()) {
+		if (conv.type !== "room" || conv.dir !== dir) continue;
+		if (conv.held) {
+			if (conv.id === name) labeled.push(conv);
+		} else if (liveRoomKey(conv.id) === liveRoomKey(name)) {
+			if (listed == null || conv.publicationId != null) listed = conv;
+		}
 	}
-	return found;
+	return listed ?? (labeled.length === 1 ? labeled[0] : null);
 }
 
 /** The conversation whose durable id is `persistId`, or null. Session commands

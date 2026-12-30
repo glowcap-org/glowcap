@@ -7,7 +7,7 @@ import { joinRefusalKeys } from "../admission_feedback.ts";
 import { Said } from "../Said.tsx";
 import { busyPress, PRESENTATION, useProgress } from "../presentation.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
-import { type Invitation, membersHere, type RoomConv } from "../conversation.ts";
+import { type Invitation, peopleHere, type RoomConv } from "../conversation.ts";
 import { type RoomWay, roomWay } from "../store/rooms.ts";
 import { useConversationMembers, useRoomPlace } from "../hooks.ts";
 import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
@@ -210,7 +210,7 @@ export function RoomRow(
 	const place = useRoomPlace(conv);
 	const way = place == null ? null : roomWay(place);
 	const waiting = cooldown > 0 && way != null;
-	const people = membersHere(useConversationMembers(conv.key));
+	const people = peopleHere(conv, useConversationMembers(conv.key));
 	// How the directory serving this room is doing, and empty while it is
 	// connected. A room you cannot reach is a fact about this row, so it is said
 	// here rather than once for a page that may be holding rooms on a directory

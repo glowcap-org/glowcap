@@ -176,11 +176,17 @@ export class ManagedActions {
 			signal,
 		);
 	}
-	publicRoom(directory: string, name: string, publication: string, opening?: ConversationOpening): Promise<string> {
+	publicRoom(
+		directory: string,
+		name: string,
+		publication: string,
+		reconnect: "watching" | "requested",
+		opening?: ConversationOpening,
+	): Promise<string> {
 		return this.#share(
 			"room",
-			JSON.stringify(["publicRoom", directory, name, publication]),
-			() => this.#publicRoom(directory, name, publication, opening),
+			JSON.stringify(["publicRoom", directory, name, publication, reconnect]),
+			() => this.#publicRoom(directory, name, publication, reconnect, opening),
 			opening?.signal,
 		);
 	}
@@ -188,15 +194,16 @@ export class ManagedActions {
 		directory: string,
 		name: string,
 		publication: string,
+		reconnect: "watching" | "requested",
 		opening?: ConversationOpening,
 	): Promise<string> {
 		const signal = opening?.signal;
-		const acquisition = JSON.stringify(["publicRoom", directory, publication]);
+		const acquisition = JSON.stringify(["publicRoom", directory, publication, reconnect]);
 		if (await this.#held.recoveredIfAborted(acquisition)) {
-			return this.#publicRoom(directory, name, publication, opening);
+			return this.#publicRoom(directory, name, publication, reconnect, opening);
 		}
 		const id = this.#held.held(acquisition)?.result ?? crypto.randomUUID();
-		const selection = JSON.stringify({ id, directory, name, publication, source: fieldKey() });
+		const selection = JSON.stringify({ id, directory, name, publication, reconnect, source: fieldKey() });
 		const accepted = this.#session.current;
 		const initial = await this.#session.candidateBeforeSending();
 		const original = (accepted ?? initial).intent.directories.find((row) => row.id === directory);
@@ -225,7 +232,7 @@ export class ManagedActions {
 						return request;
 					},
 					{
-						intent: JSON.stringify([directory, publication, name]),
+						intent: JSON.stringify([directory, publication, name, reconnect]),
 						result: id,
 						signal,
 						completed: opening == null ? undefined : () => opening.acquired(id),
@@ -411,27 +418,22 @@ export class ManagedActions {
 	async #acceptInvitation(id: string): Promise<string> {
 		const offered = this.#session.current?.intent.invitations.find((row) => row.id === id);
 		if (offered?.authority.role === "roomAccess") {
-			const snapshot = await this.#session.candidateBeforeSending();
-			const invitation = snapshot.intent.invitations.find((row) => row.id === id);
-			if (invitation?.authority.role !== "roomAccess") {
-				throw new LocalRefusal("invitation-changed");
-			}
-			// A resumed session and its browser adopt the same retained arrival once.
-			const room = id.startsWith("arrival:") ? id : crypto.randomUUID();
-			snapshot.intent.conversations.push({
-				kind: "room",
-				id: room,
-				directory: invitation.directory,
-				name: invitation.label,
-				access: invitation.authority.key,
-				source: invitation.source,
-				control: null,
-				reconnect: "requested",
-				standing: null,
-				draft: "",
+			// The session answers which room this is, because an invitation to a
+			// room it already holds opens that room.
+			const acquisition = `invited-room:${id}`;
+			let opened: string | null = null;
+			await this.#held.acquire(managedText.changingSession, acquisition, async (workspace) => {
+				const [request, room] = await workspace.prepareInvitedRoom(id);
+				opened = room;
+				return request;
+			}, {
+				completed: () => {
+					this.#entered.set(acquisition, opened);
+					return Promise.resolve();
+				},
 			});
-			snapshot.intent.invitations = snapshot.intent.invitations.filter((row) => row.id !== id);
-			await this.replace(snapshot);
+			const room = this.#enteredBy(acquisition);
+			if (room == null) throw new LocalRefusal("invitation-changed");
 			return room;
 		}
 		const operation = crypto.randomUUID();

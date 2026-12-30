@@ -102,12 +102,14 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 		.unwrap();
 	let heard = tells(&effects, 1);
 	assert!(matches!(heard[0], Notice::Join { .. }));
+	assert_eq!(heard[1], &Notice::Watching(0));
 	// IRC keeps no link previews and relays no typing, and a client returns
 	// from joining on the roster, so this arrives before it.
-	assert_eq!(heard[1], &Notice::Carries(Carries::NOTHING));
-	assert!(matches!(heard[2], Notice::LineBytes { bytes: 400, .. }));
-	assert!(matches!(heard[3], Notice::Bridge { .. }));
-	assert!(matches!(heard[4], Notice::Roster { .. }));
+	assert_eq!(heard[2], &Notice::Carries(Carries::NOTHING));
+	assert_eq!(heard[3], &Notice::Policy(crate::room::policy::RoomPolicy::Open));
+	assert!(matches!(heard[4], Notice::LineBytes { bytes: 400, .. }));
+	assert!(matches!(heard[5], Notice::Bridge { .. }));
+	assert!(matches!(heard[6], Notice::Roster { .. }));
 	assert!(effects.count_changed);
 	// The feed joins, and the channel's names arrive as irc/ members.
 	room.relay().connected();
@@ -332,11 +334,48 @@ fn an_observer_cannot_say_it_is_away_in_a_bridge_room() {
 }
 
 #[test]
+fn a_reader_with_no_name_hears_the_channel_and_is_only_counted() {
+	let mut room = room();
+	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "", 400, &no_view)
+		.unwrap();
+	let effects = room
+		.subscribe(2, "", "other", MembershipKind::Participant, "", 400, &no_view)
+		.unwrap();
+	for connection in [1, 2] {
+		assert!(tells(&effects, connection).contains(&&Notice::Watching(1)));
+	}
+	assert!(
+		tells(&effects, 2)
+			.iter()
+			.any(|notice| matches!(notice, Notice::Roster { names, .. } if names == &["reader"]))
+	);
+	assert_eq!(room.speaker(2).unwrap_err().code, Some(FailureCode::NickNeeded));
+	assert_eq!(
+		room.prepare_post(2, said("hi")).unwrap_err().code,
+		Some(FailureCode::NickNeeded)
+	);
+	// A name puts the watcher on the list, and giving it back takes them off.
+	let effects = room
+		.subscribe(2, "bob", "other", MembershipKind::Participant, "", 400, &no_view)
+		.unwrap();
+	assert!(tells(&effects, 1).contains(&&Notice::Watching(0)));
+	assert!(room.speaker(2).is_ok());
+	let effects = room
+		.subscribe(2, "", "other", MembershipKind::Participant, "", 400, &no_view)
+		.unwrap();
+	assert!(
+		tells(&effects, 1)
+			.iter()
+			.any(|notice| matches!(notice, Notice::Leave { nick, .. } if nick == "bob"))
+	);
+	assert!(tells(&effects, 1).contains(&&Notice::Watching(1)));
+}
+
+#[test]
 fn a_bridge_room_codes_a_refused_name_as_the_directory_does() {
 	let room = room();
 	for (nick, code) in [
 		("room", FailureCode::NickNotAllowed),
-		("", FailureCode::NickNeeded),
 		("Eve\u{202e}", FailureCode::NickNotAllowed),
 		(&*"n".repeat(crate::room::inbox::MAX_NICK + 1), FailureCode::NickTooLong),
 	] {

@@ -1,9 +1,9 @@
-// Choosing the name one directory knows its reader by. An empty field takes the
-// name it offers, as the join card's does.
+// Choosing the name one directory knows its reader by. An empty field asks again
+// for the name they had, when there was one.
 
 import { useEffect, useRef, useState } from "react";
 import { avatarLabel } from "../../../lib/text/controls.ts";
-import { joinNickHint, joinNickLabel, nameAskStop } from "../../../lib/text/join.ts";
+import { joinNickHint, joinNickLabel, nameAskNeeded, nameAskStop } from "../../../lib/text/join.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { Avatar } from "../Avatar.tsx";
 import { JoinField, JoinPrefix } from "../cards/JoinField.tsx";
@@ -12,7 +12,6 @@ import { useRoomsSession } from "../controller/session.ts";
 import { Field } from "../Field.tsx";
 import { identifierField } from "../field.ts";
 import { useRoomsState } from "../hooks.ts";
-import { JOIN_DEFAULT_NICK } from "../joining.ts";
 import { MAX_NICK, nickRefusal } from "../limits.ts";
 import { NAME_ASK_GROUP } from "../settings/change_groups.ts";
 import type { NameAsk } from "../store/projection.ts";
@@ -25,15 +24,15 @@ export function NameForm({ ask }: { ask: NameAsk }) {
 	const [first] = useState(ask.why === "" ? "" : requested);
 	const [nick, setNick] = useState(first);
 	const [refused, setRefused] = useState(ask.why);
-	const offered = requested === "" ? JOIN_DEFAULT_NICK : requested;
 	const field = useRef<HTMLInputElement>(null);
 	useEffect(() => field.current?.focus(), []);
 	const take = useAsyncAction(async (signal) => {
 		setRefused("");
+		if (nick === "" && requested === "") return nameAskNeeded;
 		const why = (nick === "" ? null : nickRefusal(nick)) ??
 			await session.takeName(
 				ask.directory,
-				nick === "" ? { kind: "automatic", base: offered } : { kind: "exact", name: nick },
+				nick === "" ? { kind: "automatic", base: requested } : { kind: "exact", name: nick },
 				signal,
 			);
 		if (why === "" && !signal.aborted) ask.named();
@@ -57,12 +56,12 @@ export function NameForm({ ask }: { ask: NameAsk }) {
 				{(wiring) => (
 					<JoinField invalid={wiring.invalid}>
 						<JoinPrefix label={avatarLabel}>
-							<Avatar name={nick || offered} />
+							<Avatar name={nick || requested} />
 						</JoinPrefix>
 						<input
 							ref={field}
 							id={wiring.id}
-							placeholder={offered}
+							placeholder={requested}
 							enterKeyHint="go"
 							{...identifierField}
 							autoComplete="nickname"

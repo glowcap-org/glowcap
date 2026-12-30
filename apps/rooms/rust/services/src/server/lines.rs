@@ -84,10 +84,7 @@ pub(super) fn subject(
 		state.ingress(connection)?;
 		// An ended membership is refused before the writer's seat is reserved
 		// or the message charged.
-		state
-			.rooms
-			.require_participant(&room, membership)
-			.map_err(seat::refusal)?;
+		state.rooms.require_speaker(&room, membership).map_err(seat::refusal)?;
 		// The writer's seat comes before the charge, so a full writer refuses
 		// with the allowance intact. The charge comes before any answer, and
 		// an unchanged subject is one, so the seat is taken whether or not

@@ -4,7 +4,7 @@ import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import { heldNickname, nicknameChoice } from "../../join_nick.ts";
-import type { JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
+import type { JoinName, JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
@@ -82,7 +82,7 @@ import { TYPING_SOURCE } from "./typing.ts";
 type Resume = (() => string) | null;
 
 /** The nickname a join typed, or none when the page offered it. */
-const exactNick = (nick: JoinNicknameIntent): string | undefined =>
+const exactNick = (nick: JoinName): string | undefined =>
 	nick.kind === "exact" && nick.name !== "" ? nick.name : undefined;
 
 /** What a refused reach needed a Rooms server for: a blank address carries
@@ -335,7 +335,7 @@ export function createManagedController(
 			: roomAddress(name, { directory: dirAddressOf(id) });
 	async function reach(
 		address: string,
-		asked: JoinNicknameIntent,
+		asked: JoinName,
 		home: boolean,
 		signal?: AbortSignal,
 	): Promise<DirId> {
@@ -360,11 +360,11 @@ export function createManagedController(
 				!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
 			if (signal?.aborted) return id;
 			if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
-			else await goBy(id, nick);
+			else if (asked.kind !== "none") await goBy(id, nick);
 		}
 		if (signal?.aborted) return id;
 		store.openDir(projection, id, route);
-		const nameless = nick.kind === "exact" && nick.name === "";
+		const nameless = asked.kind === "none" || (nick.kind === "exact" && nick.name === "");
 		if (!nameless && !signal?.aborted) await registeredAfter(session, id, signal);
 		// A directory already held takes home once it answers. One acquired just
 		// now took it then.
@@ -485,7 +485,7 @@ export function createManagedController(
 						store.remember(projection, {
 							room: plan.room,
 							address: plan.address,
-							nick: nick.kind === "exact" ? nick.name : nick.base,
+							...(nick.kind !== "none" && { nick: nick.kind === "exact" ? nick.name : nick.base }),
 						});
 					}
 					return { ok: true };
@@ -525,7 +525,8 @@ export function createManagedController(
 			// A nickname the reader changed since is the one they go by there.
 			const now = nickHeld(projection, at);
 			const held = projection.get().dirs.get(at);
-			const nick = held == null || now === "" || now === join.heldNick ? asked.nick : heldNickname(held);
+			const same = asked.nick.kind === "none" || held == null || now === "" || now === join.heldNick;
+			const nick = same ? asked.nick : heldNickname(held);
 			const moved = destination.address === "" && destinationOf("").id !== at;
 			const outcome = await controller.join(
 				moved ? { ...destination, address: dirAddressOf(at) } : destination,

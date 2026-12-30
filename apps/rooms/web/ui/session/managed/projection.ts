@@ -94,7 +94,7 @@ export class ManagedProjection {
 	 * is the reader's to ask. */
 	#withoutSeat(conversation: RoomConv, row: RoomIntent, reason: string): void {
 		const stopped = joinStop(conversation) != null;
-		const asked = row.reconnect === "requested";
+		const asked = row.reconnect !== "manual";
 		if (stopped && asked) return;
 		const issue = reason || (stopped ? "" : roomIssue(conversation));
 		store.setRoomMembership(
@@ -103,6 +103,14 @@ export class ManagedProjection {
 			asked ? { state: "joining" } : { state: "unavailable", issue },
 		);
 	}
+	/** Whether the seat this session takes in `conversation` is off its roster. */
+	#watches(conversation: SessionConv): boolean {
+		const intent = this.#session.current?.intent;
+		const row = conversationById(this.#session.current, conversation.persistId);
+		return row?.kind === "room" &&
+			(row.reconnect === "watching" ||
+				intent?.directories.find((held) => held.id === row.directory)?.nick === "");
+	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
 		const current = store.getConv(projection, conversation.key);
@@ -110,7 +118,7 @@ export class ManagedProjection {
 		const seat = this.#identities.get(conversation.persistId)?.seat;
 		store.setRoomMembership(projection, conversation.key, {
 			state: "joined",
-			seat: seat == null ? undefined : { key: seat },
+			seat: seat == null ? undefined : { key: seat, watching: this.#watches(conversation) },
 		});
 		// It may have landed from another tab, where nothing here was asked.
 		joinLanded(projection, conversation.dir, current.id);
@@ -328,8 +336,10 @@ export class ManagedProjection {
 				const ended = (row.seat == null || replaced) && conversation.membership.state === "joined";
 				if (ended) {
 					// The next seat may have sent its roster ahead of this snapshot,
-					// and it sends one roster only.
-					const keep = seated ? this.#rosters.hold(conversation.key) : undefined;
+					// and it sends one roster only. The last seat holds the room until
+					// the next one lands, so the row may still name it here.
+					const followed = seated || (row.seat != null && row.reconnect !== "manual");
+					const keep = followed ? this.#rosters.hold(conversation.key) : undefined;
 					this.#withoutSeat(conversation, row, managedText.membershipEnded);
 					this.#rosters.forget(conversation.key);
 					this.#files.markLost(managedText.membershipEnded, conversation.dir);

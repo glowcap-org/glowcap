@@ -73,6 +73,26 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	}
 	let mut record = records::decode(input)?;
 	if let Some(id) = join.existing(&record.intent)? {
+		// A watched room is joined in place. One its reader left stays left.
+		let watched = record
+			.intent
+			.conversations
+			.as_mut_slice()
+			.iter_mut()
+			.find_map(|row| match row {
+				workspace::Conversation::Room(room)
+					if room.id.text().as_str() == Some(&*id) && room.reconnect == workspace::Reconnect::Watching =>
+				{
+					Some(room)
+				}
+				_ => None,
+			});
+		if let Some(room) = watched
+			&& room.reconnect != join.room.reconnect
+		{
+			room.reconnect = join.room.reconnect;
+			records::replace(call, input, &mut record)?;
+		}
 		return Ok(id.into());
 	}
 	let coordinate = custody::Coordinate::new(custody::Role::SessionAccess, join.room.source);

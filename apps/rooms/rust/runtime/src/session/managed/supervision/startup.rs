@@ -335,7 +335,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 				workspace.owner_snapshot(&self.writer.root()?).await
 			};
 			match snapshot {
-				Ok(snapshot) if !self.selected.matches(&snapshot.intent) => return Ok(()),
+				Ok(snapshot) if !self.selected.matches(&snapshot.intent) => {
+					// The registry closes this worker once its successor sits.
+					if !self.selected.awaits_successor(&snapshot.intent) {
+						return Ok(());
+					}
+				}
 				Ok(snapshot) => {
 					if !self.apply_preferences(operation, Some(snapshot)).await? {
 						return Ok(());

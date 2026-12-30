@@ -7,11 +7,12 @@ import { SurfaceScope } from "../Menu.tsx";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import { type RoomConv, roomSeat, type SessionConv } from "../conversation.ts";
+import { canWatchInstead } from "../room_policy.ts";
 import { memberIdentity } from "../member_identity.ts";
 import type { DirView } from "../directory.ts";
-import { useConversationMembers, useRoomsState } from "../hooks.ts";
+import { useConversationMembers, useRoomPlace, useRoomsState } from "../hooks.ts";
 import { leavingDrops } from "../store.ts";
-import { closeDmRefused, leaveRefused } from "../../../lib/text/controls.ts";
+import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { Confirm } from "../Confirm.tsx";
@@ -38,6 +39,8 @@ import {
 	leaveRoomAsk,
 	leaveRoomCommit,
 	leaveRoomSay,
+	watchInstead,
+	watchInsteadBusy,
 } from "../../../lib/text/conversation_card.ts";
 import { directoryLeaveKeep, leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
 import { roomAboutTab, roomBridgeName, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
@@ -141,6 +144,7 @@ function RoomCardBody(
 ) {
 	const session = useRoomsSession();
 	const roster = useConversationMembers(conv.key);
+	const place = useRoomPlace(conv);
 	const held = conv.grants.has("steward");
 	const roomAvailable = conv.membership.state === "joined";
 	const canModerate = (held && roomAvailable) || administeredBridge !== null;
@@ -195,23 +199,25 @@ function RoomCardBody(
 			)}
 			<Panel tab={ABOUT_TAB} pane={pane} tabbed={tabbed} onShow={setChosen}>
 				<ConvFacts conv={conv} dir={dir} directory={directory} bridgeOrigin={bridgeOrigin} />
-				<div className="group well">
-					<div className="dircard-standing">
-						<span>{memberStanding}</span>
-						<StandingMenu
-							id="convcardStanding"
-							card="conversation-standing"
-							own={conv.standing}
-							effective={standing}
-							follows={follows}
-							about={named}
-							up
-							onSay={(said) => session.setRoomStanding(conv.key, said)}
-							pending={conv.standingPending}
-							disabled={!canInteract}
-						/>
+				{place !== "watching" && (
+					<div className="group well">
+						<div className="dircard-standing">
+							<span>{memberStanding}</span>
+							<StandingMenu
+								id="convcardStanding"
+								card="conversation-standing"
+								own={conv.standing}
+								effective={standing}
+								follows={follows}
+								about={named}
+								up
+								onSay={(said) => session.setRoomStanding(conv.key, said)}
+								pending={conv.standingPending}
+								disabled={!canInteract}
+							/>
+						</div>
 					</div>
-				</div>
+				)}
 				{canInteract && <RoomArchiveHistory conv={conv} you={dir?.nick ?? ""} />}
 				{canInteract && (
 					<LeaveControls
@@ -267,6 +273,10 @@ function LeaveControls(
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
 	const drops = useRoomsState((state) => leavingDrops(state, conv.key));
+	const watching = useAsyncAction(
+		() => session.watchRoom(conv.key),
+		useLateRefusal((why) => watchRefused(roomCalled(conv.id, false), why)),
+	);
 	const leaving = useAsyncAction(
 		() => session.endConv(),
 		useLateRefusal((why) =>
@@ -303,11 +313,25 @@ function LeaveControls(
 			</>
 		)
 		: (
-			<div className="actions">
-				<Button id="convcardLeaveAsk" variant="quiet" onClick={() => setAsking(true)}>
-					{leaveAsk(conv)}…
-				</Button>
-			</div>
+			<>
+				<div className="actions">
+					{conv.type === "room" && canWatchInstead(conv) && (
+						<Button
+							id="convcardWatch"
+							variant="quiet"
+							busy={watching.busy}
+							busyLabel={watchInsteadBusy}
+							onClick={() => void watching.run()}
+						>
+							{watchInstead}
+						</Button>
+					)}
+					<Button id="convcardLeaveAsk" variant="quiet" onClick={() => setAsking(true)}>
+						{leaveAsk(conv)}…
+					</Button>
+				</div>
+				{watching.why !== "" && <Said id="convcardWatchWhy" kind="failure">{watching.why}</Said>}
+			</>
 		);
 }
 

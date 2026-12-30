@@ -2,7 +2,6 @@
 use super::*;
 use glowcap::{Argument, current_session};
 use rooms_application::{
-	failure::FailureCode,
 	room::{invitation::CLAIM, policy::MembershipKind},
 	server::{invitation::Admission, rooms::MAX_ROOM_INVITATIONS},
 };
@@ -10,12 +9,10 @@ use rooms_application::{
 pub(super) fn mint(
 	shared: &Shared,
 	publication: &Rc<Publication>,
-	minter: MembershipKind,
+	minter: u64,
 	args: &[Argument],
 ) -> Result<Argument, String> {
-	if minter != MembershipKind::Participant {
-		return Err(FailureCode::ReadOnlyMembership.line("an observer membership cannot invite"));
-	}
+	members::speaks(&shared.borrow(), publication, minter)?;
 	let kind = match args {
 		[Argument::String(kind)] => MembershipKind::parse(kind),
 		_ => None,

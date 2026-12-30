@@ -102,7 +102,7 @@ async fn inspect() {
 	let selected = workspace::InboxSelection::Room {
 		id: room.id.clone(),
 		directory: room.directory.clone(),
-		nickname: workspace::RoomNickname::select(&intent, &room.directory).unwrap(),
+		nickname: workspace::RoomNickname::select(&intent, room).unwrap(),
 		access: room.access,
 		accepted: room.accepted,
 		public_entry: room.public_entry.clone(),

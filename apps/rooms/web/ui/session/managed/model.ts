@@ -67,7 +67,7 @@ export interface RoomIntent {
 	moderator?: FieldKey;
 	control: FieldKey | null;
 	lines?: PostedLine[];
-	reconnect: "manual" | "requested";
+	reconnect: "manual" | "watching" | "requested";
 	profile?: MemberProfile;
 	standing: string | null;
 	draft: string;

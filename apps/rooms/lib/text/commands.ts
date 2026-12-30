@@ -19,6 +19,7 @@ export function thatLinkDidNotOpen(why: string): string {
 }
 /** Why `/invite` found nothing to hand over: the conversation is not a room
  * this session holds a row for. */
+export const cannotWatchHere = "Only an open or moderated room you have joined can be watched instead.";
 export const noRoomToHandOver = "There is no room here to hand over.";
 /** Why `/invite` could not hand this room over: the member holds a seat in
  * it, not the room itself. A listed room says the way in instead. */

@@ -98,7 +98,13 @@ for (const owner of ["acquisition", "creation"] as const) {
 				const outcome = Promise.allSettled([session.openings.run(
 					async (opening) => {
 						const id = owner === "acquisition"
-							? await session.actions.publicRoom("directory", "late-room", "publication", opening)
+							? await session.actions.publicRoom(
+								"directory",
+								"late-room",
+								"publication",
+								"requested",
+								opening,
+							)
 							: await session.actions.createRoom("directory", "late-room", OPEN_ROOM_POLICY, opening);
 						await opening.select(id);
 					},

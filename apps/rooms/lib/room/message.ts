@@ -27,7 +27,7 @@ import {
 } from "../limits.ts";
 import { MemberProfileSchema, type Presence } from "./presence.ts";
 import { type Subject, subject, SubjectSchema } from "./subject.ts";
-import { nonemptyText, positiveSafeInteger } from "../schema.ts";
+import { nonemptyText, nonnegativeSafeInteger, positiveSafeInteger } from "../schema.ts";
 import {
 	AWAY,
 	CARRIES,
@@ -42,6 +42,7 @@ import {
 	type RoomFeature,
 	SUBJECT,
 	UNLISTED,
+	WATCHING,
 	WITHDRAWN,
 } from "../protocol.ts";
 import { BRIDGE, SEAT } from "../protocol_irc.ts";
@@ -144,6 +145,8 @@ const RoomFactsSchema = z.strictObject({
 	subject: z.optional(SubjectSchema),
 	/** See `readLineBytes`. */
 	lineBytes: z.optional(positiveSafeInteger),
+	/** See `readWatching`. How many members watch, off the roster. */
+	watching: z.optional(nonnegativeSafeInteger),
 	/** See `readListed`. Whether this occupancy is a name on the directory. */
 	listed: z.optional(z.boolean()),
 	/** See `readBridge`. What the bridge behind this room calls itself. */
@@ -162,11 +165,13 @@ export type RoomFacts = z.infer<typeof RoomFactsSchema>;
 export function readRoomFacts(args: Argument[]): RoomFacts | undefined {
 	const subject = readSubject(args);
 	const lineBytes = readLineBytes(args);
+	const watching = readWatching(args);
 	const listed = readListed(args);
 	const bridge = readBridge(args);
 	const carries = readCarries(args);
 	if (
-		subject === undefined && lineBytes === undefined && listed === undefined && bridge === undefined &&
+		subject === undefined && lineBytes === undefined && watching === undefined && listed === undefined &&
+		bridge === undefined &&
 		carries === undefined
 	) {
 		return undefined;
@@ -174,6 +179,7 @@ export function readRoomFacts(args: Argument[]): RoomFacts | undefined {
 	return {
 		...(subject === undefined ? {} : { subject }),
 		...(lineBytes === undefined ? {} : { lineBytes }),
+		...(watching === undefined ? {} : { watching }),
 		...(listed === undefined ? {} : { listed }),
 		...(bridge === undefined ? {} : { bridge }),
 		...(carries === undefined ? {} : { carries }),
@@ -344,6 +350,15 @@ export function readLineBytes(args: Argument[]): number | undefined {
 	// Anything else is malformed, and the right reading of that is that the
 	// room said nothing.
 	return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : undefined;
+}
+
+/** How many members watch the room off its roster, as
+ * `notify("room", "", "watching", n)`. The roster lists only the named, so
+ * this is all a room says of the rest. */
+function readWatching(args: Argument[]): number | undefined {
+	if (args[2] !== WATCHING) return undefined;
+	const count = typeof args[3] === "bigint" ? Number(args[3]) : args[3];
+	return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
 }
 
 /** What the room says it is about, if it says anything, as

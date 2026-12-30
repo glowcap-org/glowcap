@@ -60,7 +60,7 @@ Deno.test("a cancelled uncertain room admission recovers and leaves its exact me
 	try {
 		const [outcome] = await Promise.allSettled([
 			session.openings.run(
-				(opening) => session.actions.publicRoom("dir", "garden", "publication", opening),
+				(opening) => session.actions.publicRoom("dir", "garden", "publication", "requested", opening),
 				null,
 				cancel.signal,
 			),
@@ -72,7 +72,7 @@ Deno.test("a cancelled uncertain room admission recovers and leaves its exact me
 			"local-acquisition-unknown",
 		);
 		cancel.abort();
-		const fresh = await session.actions.publicRoom("dir", "garden", "publication");
+		const fresh = await session.actions.publicRoom("dir", "garden", "publication", "requested");
 		assertEquals([prepared, submitted, departed.length], [2, 3, 1]);
 		assert(fresh !== departed[0], "recovery cannot hand a departed conversation to a fresh join");
 		assertEquals(current.intent.conversations.map((row) => row.id), [fresh]);
@@ -255,8 +255,8 @@ Deno.test("repeated public room acquisition shares one admitted request", async 
 	});
 	try {
 		const ids = await Promise.all([
-			session.actions.publicRoom("directory", "garden", "exact-publication"),
-			session.actions.publicRoom("directory", "garden", "exact-publication"),
+			session.actions.publicRoom("directory", "garden", "exact-publication", "requested"),
+			session.actions.publicRoom("directory", "garden", "exact-publication", "requested"),
 		]);
 		assertEquals(ids[0], ids[1]);
 		assertEquals(current.intent.conversations.length, 1);
@@ -473,9 +473,9 @@ Deno.test("lost public-room acquisition reply retries the exact request and conv
 			});
 		},
 	});
-	await Promise.allSettled([session.actions.publicRoom("dir", "garden", "publication")]);
+	await Promise.allSettled([session.actions.publicRoom("dir", "garden", "publication", "requested")]);
 	assertEquals(session.actions.recoverable.length, 1);
-	const id = await session.actions.publicRoom("dir", "garden", "publication");
+	const id = await session.actions.publicRoom("dir", "garden", "publication", "requested");
 	assertEquals([prepared, submitted, id], [1, 2, adopted]);
 	assertEquals(session.actions.pending, []);
 	await session.close();

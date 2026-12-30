@@ -11,6 +11,8 @@ pub struct PublicRoomImport {
 	pub name: Text<32, true>,
 	pub publication: Text<128, true>,
 	pub source: custody::FieldKey<custody::SessionAccess>,
+	/// How it is entered: to watch, or under a name.
+	pub reconnect: workspace::Reconnect,
 }
 impl PublicRoomImport {
 	pub fn into_room(self, access: custody::FieldKey<custody::DirectoryAccess>) -> workspace::Room {
@@ -32,7 +34,7 @@ impl PublicRoomImport {
 			lines: List::default(),
 			moderator: None,
 			control: None,
-			reconnect: workspace::Reconnect::Requested,
+			reconnect: self.reconnect,
 			profile: Default::default(),
 			audience: Default::default(),
 			standing: None,

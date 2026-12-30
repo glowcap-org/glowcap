@@ -1,6 +1,7 @@
 //! What one live seat may ask of its room. The capability identifies the
 //! membership. No nickname or calling connection authorizes an act, and an
-//! observer seat may watch but not speak.
+//! observer seat may watch but not speak. Neither may a seat with no name,
+//! because every word in a room is somebody's.
 use super::{
 	Effects, HISTORY_ANSWERED, InvitationKey, LineKey, MAX_AWAY, MAX_ROOM_INVITATIONS, MembershipKey, Refusal, RoomKey,
 	Rooms, UploadKey,
@@ -47,11 +48,12 @@ fn seated<'a, C: Copy + PartialEq, R>(
 		.and_then(|room| room.member(membership))
 		.ok_or_else(ended)
 }
-fn participant<'a, C: Copy + PartialEq, R>(
+/// The member who may speak, and the name they speak under.
+fn speaker<'a, C: Copy + PartialEq, R>(
 	rooms: &'a Members<C, R>,
 	room: &RoomKey,
 	membership: MembershipKey,
-) -> Result<&'a super::state::Member<C, R>, Refusal> {
+) -> Result<(&'a super::state::Member<C, R>, &'a str), Refusal> {
 	let member = seated(rooms, room, membership)?;
 	if member.kind != MembershipKind::Participant {
 		return Err(Refusal::coded(
@@ -59,14 +61,17 @@ fn participant<'a, C: Copy + PartialEq, R>(
 			"this observer membership cannot speak in the room",
 		));
 	}
-	Ok(member)
+	match member.nick.as_deref() {
+		Some(nick) => Ok((member, nick)),
+		None => Err(crate::room::inbox::InvalidNick::Empty.into()),
+	}
 }
 
 impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Cheap authority admission before adapters spend an operation budget or
 	/// mint actors. Capability possession still selects the exact membership.
-	pub fn require_participant(&self, room: &RoomKey, membership: MembershipKey) -> Result<(), Refusal> {
-		participant(&self.rooms, room, membership).map(|_| ())
+	pub fn require_speaker(&self, room: &RoomKey, membership: MembershipKey) -> Result<(), Refusal> {
+		speaker(&self.rooms, room, membership).map(|_| ())
 	}
 	pub fn membership_kind(&self, room: &RoomKey, membership: MembershipKey) -> Result<MembershipKind, Refusal> {
 		Ok(seated(&self.rooms, room, membership)?.kind)
@@ -126,12 +131,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		now: u64,
 		delivery: Option<super::Delivery<C>>,
 	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
-		let member = participant(&self.rooms, room, membership)?;
+		let (member, nick) = speaker(&self.rooms, room, membership)?;
 		if text.len() > MAX_LINE_BYTES {
 			return Err(Refusal::plain(format!("a line may be at most {MAX_LINE_BYTES} bytes")));
 		}
 		self.admit_place(room, &carried)?;
-		let nick = member.nick.clone();
+		let nick = nick.into();
 		let receipt = delivery
 			.filter(|d| d.caller == member.connection)
 			.map(|d| super::receipts::Retained {
@@ -156,14 +161,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		delivery: Option<super::Delivery<C>>,
 	) -> Result<(LineKey, super::Mutation<C, R>), Refusal> {
 		self.file_time(monotonic_ms)?;
-		let member = participant(&self.rooms, room, membership)?;
+		let (member, nick) = speaker(&self.rooms, room, membership)?;
 		self.admit_place(room, &carried)?;
 		if caption.len() > MAX_LINE_BYTES {
 			return Err(Refusal::plain(format!(
 				"a caption may be at most {MAX_LINE_BYTES} bytes"
 			)));
 		}
-		let nick = member.nick.clone();
+		let nick = nick.into();
 		let receipt = delivery
 			.filter(|d| d.caller == member.connection)
 			.map(|d| super::receipts::Retained {
@@ -325,7 +330,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		monotonic_ms: u64,
 	) -> Result<UploadKey, Refusal> {
 		self.file_time(monotonic_ms)?;
-		let member = participant(&self.rooms, room, membership)?;
+		let (member, _) = speaker(&self.rooms, room, membership)?;
 		let uploader = member.connection;
 		let upload = self.files.attach(&member.files, description).map_err(Refusal::plain)?;
 		let key = UploadKey(self.next_id());
@@ -353,7 +358,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		on: bool,
 		now: u64,
 	) -> Result<bool, Refusal> {
-		let until = participant(&self.rooms, room, membership)?.typing_until.get();
+		let until = speaker(&self.rooms, room, membership)?.0.typing_until.get();
 		Ok(if on {
 			until <= now.saturating_add(TYPING_CLEAR_MS - TYPING_REPEAT_MS)
 		} else {
@@ -370,7 +375,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if !self.typing_needed(room, membership, on, now)? {
 			return Ok(Effects::said());
 		}
-		let member = participant(&self.rooms, room, membership)?;
+		let (member, nick) = speaker(&self.rooms, room, membership)?;
 		member
 			.typing_until
 			.set(if on { now.saturating_add(TYPING_CLEAR_MS) } else { 0 });
@@ -378,10 +383,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		self.broadcast(
 			room,
 			&mut effects,
-			Notice::Typing {
-				nick: member.nick.clone(),
-				on,
-			},
+			Notice::Typing { nick: nick.into(), on },
 			Some(member.connection),
 		);
 		Ok(effects)
@@ -409,7 +411,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		membership: MembershipKey,
 		profile: &crate::room::profile::MemberProfile,
 	) -> Result<bool, Refusal> {
-		let member = participant(&self.rooms, room, membership)?;
+		let (member, _) = speaker(&self.rooms, room, membership)?;
 		Ok(member.profile.as_deref() != (!profile.is_empty()).then_some(profile))
 	}
 
@@ -421,10 +423,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	) -> Result<Effects<C, R>, Refusal> {
 		let mut effects = Effects::said();
 		if self.profile_needed(room, membership, &profile)? {
+			let nick = speaker(&self.rooms, room, membership)?.1.into();
 			let member = live(&mut self.rooms, room)?.member_mut(membership).ok_or_else(ended)?;
 			member.profile = (!profile.is_empty()).then(|| alloc::sync::Arc::new(profile));
 			let notice = Notice::Profile {
-				nick: member.nick.clone(),
+				nick,
 				profile: member.profile.clone(),
 			};
 			self.broadcast(room, &mut effects, notice, None);
@@ -433,14 +436,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 
 	pub fn away_needed(&self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<bool, Refusal> {
-		let member = participant(&self.rooms, room, membership)?;
+		let (member, _) = speaker(&self.rooms, room, membership)?;
 		if why.encode_utf16().count() > MAX_AWAY {
 			return Err(Refusal::plain("away reason exceeds its limit"));
 		}
 		Ok(member.away != why)
 	}
 	pub fn away(&mut self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<Effects<C, R>, Refusal> {
-		participant(&self.rooms, room, membership)?;
+		let nick = String::from(speaker(&self.rooms, room, membership)?.1);
 		if why.encode_utf16().count() > MAX_AWAY {
 			return Err(Refusal::plain(format!(
 				"an away reason may be at most {MAX_AWAY} characters"
@@ -452,7 +455,6 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return Ok(Effects::default());
 		}
 		member.away = why.into();
-		let nick = member.nick.clone();
 		let mut effects = Effects::default();
 		self.broadcast(room, &mut effects, Notice::Away { nick, why: why.into() }, None);
 		Ok(effects)
@@ -480,7 +482,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		membership: MembershipKey,
 		kind: MembershipKind,
 	) -> Result<InvitationKey, Refusal> {
-		let member = participant(&self.rooms, room, membership)?;
+		let (member, _) = speaker(&self.rooms, room, membership)?;
 		let minter = member.connection;
 		let held = &self.rooms[room];
 		if held.invitations.len() >= MAX_ROOM_INVITATIONS {

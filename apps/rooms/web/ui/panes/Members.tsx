@@ -1,7 +1,7 @@
 // Who is in the room. On a wide screen this is the right-hand column. On a phone
 // it is a sheet that slides up over the conversation. Both are this component.
 //
-// The header's count button reads the same members, through `membersHere`, so
+// The header's count button counts the same people, through `peopleHere`, so
 // the number on the button and the list behind it cannot disagree.
 
 import { useLeavePage } from "../commitment.tsx";
@@ -15,6 +15,7 @@ import {
 	type RoomConv,
 	type RosterShown,
 	type Standing,
+	watchingHere,
 } from "../conversation.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused } from "../hooks.ts";
 import { arrive, fillIn } from "../motion.ts";
@@ -35,7 +36,6 @@ import {
 	presenceOnline,
 	rosterDirectoryAway,
 	rosterHere,
-	rosterHereOf,
 	rosterJoinARoom,
 	rosterManageIdentity,
 	rosterMessageDirectly,
@@ -238,16 +238,15 @@ function MembersPane(
 	// what would fill it rather than reporting a wait that is not happening. Once
 	// there is a room, this line already says when the list is empty, so no
 	// placeholder row under it says the same thing a second time.
+	const watching = conv == null ? 0 : watchingHere(conv);
 	const summary = !conv
 		// A paused link is answered with no session, so it has no room and never
 		// will while it is paused: telling this reader to join one names an act
 		// that is closed to them, and the invitation reads as an explanation.
 		? paused ? nothingWhilePaused : rosterJoinARoom
-		: roster.rows.length === 0
+		: roster.rows.length + watching === 0
 		? away ? rosterDirectoryAway : rosterWaiting
-		: roster.online === roster.rows.length
-		? rosterHere(roster.online)
-		: rosterHereOf(roster.online, roster.rows.length);
+		: rosterHere(roster.online + watching, roster.rows.length + watching, watching);
 	const copy = useTextArrival<HTMLParagraphElement>(summary);
 	return (
 		<aside className="members" id="memberPane" aria-label={membersTitle}>

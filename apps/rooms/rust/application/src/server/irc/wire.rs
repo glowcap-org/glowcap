@@ -5,8 +5,9 @@ use super::seat::{self, View};
 use crate::room::{
 	DataEncoder,
 	carries::{self, Carried, Carries},
-	inbox::{AUTHORITY_CHANGED, ENDED, ROOM},
+	inbox::{AUTHORITY_CHANGED, ENDED, POLICY_CHANGED, ROOM},
 	message::LineId,
+	policy::RoomPolicy,
 	subject::Subject,
 	tail,
 };
@@ -30,6 +31,9 @@ pub enum Notice {
 		said: String,
 		names: Vec<String>,
 	},
+	/// How many members watch, told to an arrival and to
+	/// everyone when it changes.
+	Watching(usize),
 	Join {
 		said: String,
 		nick: String,
@@ -54,6 +58,8 @@ pub enum Notice {
 	/// back, and never files, previews, or typing, which IRC has no way to
 	/// carry. Told first at arrival, ahead of the roster a client returns on.
 	Carries(Carries),
+	/// Who may enter and speak, told to an arrival. A bridged room is open.
+	Policy(RoomPolicy),
 	/// The longest line IRC carries from here, said at arrival.
 	LineBytes {
 		said: String,
@@ -98,7 +104,12 @@ impl Notice {
 			}
 			Self::Subject { subject, changed } => subject.said(*changed),
 			Self::Ended(reason) => reason.clone(),
-			Self::Carries(_) | Self::Bridge { .. } | Self::Seat { .. } | Self::AuthorityChanged { .. } => String::new(),
+			Self::Watching(_)
+			| Self::Carries(_)
+			| Self::Policy(_)
+			| Self::Bridge { .. }
+			| Self::Seat { .. }
+			| Self::AuthorityChanged { .. } => String::new(),
 		}
 	}
 }
@@ -139,6 +150,12 @@ pub fn arguments<E: DataEncoder>(notice: &Notice, e: &mut E) -> Vec<E::Value> {
 				out.push(e.text(name.clone()));
 			}
 		}
+		Notice::Watching(count) => {
+			out.push(e.text(ROOM.into()));
+			out.push(e.text(String::new()));
+			out.push(e.text(crate::protocol_data::WATCHING.into()));
+			out.push(e.integer(*count as u64));
+		}
 		Notice::Join { nick, .. } | Notice::Leave { nick, .. } => {
 			out.push(e.text(ROOM.into()));
 			out.push(e.text(said));
@@ -173,6 +190,14 @@ pub fn arguments<E: DataEncoder>(notice: &Notice, e: &mut E) -> Vec<E::Value> {
 			out.push(e.text(carries::TAG.into()));
 			for word in carries.words() {
 				out.push(e.text(word));
+			}
+		}
+		Notice::Policy(policy) => {
+			out.push(e.text(ROOM.into()));
+			out.push(e.text(String::new()));
+			out.push(e.text(POLICY_CHANGED.into()));
+			for mode in policy.modes() {
+				out.push(e.text(mode.into()));
 			}
 		}
 		Notice::LineBytes { bytes, .. } => {

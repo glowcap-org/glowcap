@@ -5,7 +5,7 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import * as store from "../../store.ts";
-import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
+import { joinJoinRoom, nameToJoin, nameToPost } from "../../../../lib/text/join.ts";
 import { joinStop } from "../../conversation.ts";
 import { dirId } from "../../directory.ts";
 import { roomCalled } from "../../text.ts";
@@ -16,7 +16,7 @@ import { coordinate, fieldKey, type RoomIntent, type WorkspaceSnapshot } from ".
 import type { BridgeForm } from "../../../../lib/bridge/form.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { setRoomMentions } from "./mentions.ts";
-import { listedRoom } from "./named_room.ts";
+import { listedRoom, takePart } from "./named_room.ts";
 
 export function managedRoomActions(page: RoomsPageContext, session: ManagedRoomsSession): RoomsRoomController {
 	const projection = page.projection;
@@ -157,15 +157,24 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 				const view = store.getConv(projection, key);
 				const seen = view?.type === "room" ? view : null;
 				const called = roomCalled(selected.name, seen?.held === true);
+				const wants = uri != null && uri !== "";
+				const watching = seen != null && store.roomPlace(projection.get(), seen) === "watching";
+				// A room asked for only to watch it is tried again the same way.
+				const watches = selected.reconnect === "watching" && !watching && !wants;
 				const asks = {
-					lead: nameToJoin(called),
+					lead: watching ? nameToPost(called) : nameToJoin(called),
 					act: joinJoinRoom,
 					stopped: seen == null ? undefined : joinStop(seen),
 				};
-				if (!await named(projection, session, dirId(selected.directory), asks)) {
+				if (!watches && !await named(projection, session, dirId(selected.directory), asks)) {
 					throw new LocalRefusal("name-needed");
 				}
-				if ((uri == null || uri === "") && seen != null && joinStop(seen) != null) {
+				if (watching) {
+					// The session enters a joined room again under each new name.
+					await takePart(session, selected.id, "requested");
+					return;
+				}
+				if (!wants && seen != null && joinStop(seen) != null) {
 					// A spent invitation admits nobody again. Its row is entered
 					// through the directory's listing of the name, or refused
 					// with why that listing cannot be joined. Any other join that
@@ -177,7 +186,7 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 				}
 				const snapshot = await session.candidateBeforeSending();
 				const row = held(snapshot, selected.id);
-				if (uri != null && uri !== "") {
+				if (wants) {
 					const access = fieldKey();
 					row.access = access;
 					row.reconnect = "requested";
@@ -189,10 +198,11 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 						uri,
 					}]);
 				} else {
-					row.reconnect = "requested";
+					if (!watches) row.reconnect = "requested";
 					await session.actions.replace(snapshot);
 				}
 			}),
+		watchRoom: (key) => outcome(() => takePart(session, room(key).id, "watching")),
 		askRoomMemberOut: (key, name) => outcome(() => session.actions.run("kickRoomMember", [room(key).id, name])),
 	};
 }

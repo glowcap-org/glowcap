@@ -5,7 +5,7 @@
 // stands it before its lines as the log's `lead`. The sentences are
 // `lib/text/conversation.ts`.
 
-import type { Conv } from "../conversation.ts";
+import { type Conv, endedLine } from "../conversation.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../icons.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
@@ -25,7 +25,6 @@ import {
 	conversationPublicRoom,
 	conversationRoomDirectoryAway,
 } from "../../../lib/text/conversation.ts";
-import { DirectReconnect } from "./DirectReconnectPlaces.tsx";
 import { TextLine } from "../TextLine.tsx";
 
 function introBody(conv: Conv, place: RoomPlace | null): string {
@@ -38,18 +37,15 @@ function introBody(conv: Conv, place: RoomPlace | null): string {
 		return beginning +
 			(roomPreset(conv.policy) === "moderated" ? conversationModeratedRoom : conversationPublicRoom);
 	}
-	if (conv.line.state === "closed") return conversationClosedDirect(conv.id);
+	if (endedLine(conv) != null) return conversationClosedDirect(conv.id);
 	return conv.line.state === "live" ? conversationLiveDirect : conversationPendingDirect;
 }
 
-/** The welcome card: the conversation's mark and name, how far back its
- * messages go, and the way to reconnect a direct line. */
+/** The welcome card: the conversation's mark and name, and how far
+ * back its messages go. */
 export function ConvIntro({ conv }: { conv: Conv }) {
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
 	const place = useRoomPlace(conv);
-	const body = introBody(conv, place);
-	const pending = place === "joining" || place === "away" ||
-		(conv.type === "dm" && conv.line.state !== "live");
 	return (
 		<div className="conv-intro" data-motion="reflow">
 			{
@@ -74,8 +70,7 @@ export function ConvIntro({ conv }: { conv: Conv }) {
 				{conv.type === "dm" && <Avatar name={conv.id} />}
 				{conv.type === "directory" ? directoryName(conv.dir, homeDirectory) : conv.id}
 			</h2>
-			<TextLine className="" guidance={!pending}>{body}</TextLine>
-			{conv.type === "dm" && <DirectReconnect key={conv.key} conv={conv} />}
+			<TextLine className="" guidance>{introBody(conv, place)}</TextLine>
 		</div>
 	);
 }

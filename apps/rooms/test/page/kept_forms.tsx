@@ -37,7 +37,7 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 			persistId: "porch",
 			policy: OPEN_ROOM_POLICY,
 		});
-		store.setRoomMembership(projection, key, { state: "joined", seat: { key: "porch" } });
+		store.setRoomMembership(projection, key, { state: "joined", seat: { key: "porch", watching: false } });
 		const conv = projection.get().convs.get(key);
 		if (conv?.type !== "room") throw new Error("the porch is a room");
 		const carries = { ...conv.carries, profiles: true } as typeof conv.carries;
@@ -88,7 +88,7 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 			persistId: "attic",
 			policy: OPEN_ROOM_POLICY,
 		});
-		store.setRoomMembership(projection, key, { state: "joined", seat: { key: "attic" } });
+		store.setRoomMembership(projection, key, { state: "joined", seat: { key: "attic", watching: false } });
 		projection.set({ activeKey: key });
 		store.showAboutConv(projection, "about", true);
 		return () => {
@@ -262,7 +262,9 @@ export function AskedInThread({ projection, directory, ask }: {
 		store.setRoomMembership(
 			projection,
 			key,
-			seated ? { state: "joined", seat: { key: "workshop" } } : { state: "unavailable", issue: "" },
+			seated
+				? { state: "joined", seat: { key: "workshop", watching: false } }
+				: { state: "unavailable", issue: "" },
 		);
 		const conv = projection.get().convs.get(key);
 		if (conv?.type !== "room") throw new Error("the workshop is a room");

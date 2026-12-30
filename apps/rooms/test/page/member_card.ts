@@ -36,6 +36,8 @@ function agrees(card: { pip: string; here: string }, when: string): void {
 }
 
 async function readCard(tab: Page) {
+	// What the card says loads the first time one opens.
+	await tab.waitForSelector("#membercardHere", { timeout: 10_000 });
 	return await tab.evaluate(() => {
 		const chip = document.querySelector("#membercardTitle .avatar-presence");
 		const dot = chip?.querySelector(".presence-pip")?.getBoundingClientRect();

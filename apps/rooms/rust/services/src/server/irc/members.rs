@@ -130,13 +130,26 @@ fn retire_speaker(state: &mut State, publication: &Publication, seat: &Seat) {
 		identity.member.stop();
 	}
 }
+/// Whether the room lets this member speak, or its reason why not.
+pub(super) fn speaks(state: &State, publication: &Publication, connection: u64) -> Result<(), String> {
+	state
+		.irc
+		.core
+		.borrow()
+		.bridge(&publication.key)
+		.ok_or_else(retired)?
+		.room
+		.speaker(connection)
+		.map(|_| ())
+		.map_err(|e| e.reason())
+}
 /// Replace only capability custody when speaking authority continues. Reader
 /// replacement has already committed synchronously in the portable room.
-pub(super) fn replace(state: &mut State, publication: &Rc<Publication>, seat: &Rc<Seat>) {
+pub(super) fn replace(state: &mut State, publication: &Rc<Publication>, seat: &Rc<Seat>, speaks: bool) {
 	let old = publication.seats.borrow_mut().insert(seat.connection, seat.clone());
 	let Some(old) = old else { return };
 	old.end();
-	if old.kind == MembershipKind::Participant && seat.kind == MembershipKind::Participant {
+	if speaks {
 		if let Some(lease) = old.channel.borrow_mut().take() {
 			*seat.channel.borrow_mut() = Some(lease.clone());
 			watch_lease(state, publication.clone(), seat.clone(), lease);
@@ -395,7 +408,12 @@ pub(super) fn behavior(
 		if super::super::operations::carries_capability(args) {
 			return Err(format!("IRC membership {verb} does not take capabilities"));
 		}
-		valid(&shared.borrow(), &publication, &seat)?;
+		let held = valid(&shared.borrow(), &publication, &seat);
+		// The seat that replaced this one stays, as an ordinary room's does.
+		if held.is_err() && verb == LEAVE && args.is_empty() {
+			return Ok(Argument::Void);
+		}
+		held?;
 		// A post and a bridge form are answered later, so each charges itself
 		// once it has its seat.
 		let posting = Asked::shape(verb);
@@ -423,7 +441,7 @@ pub(super) fn behavior(
 			return say(&shared, &publication, &seat, shape, args);
 		}
 		match verb {
-			rooms_application::room::invitation::MINT => invitation::mint(&shared, &publication, seat.kind, args),
+			rooms_application::room::invitation::MINT => invitation::mint(&shared, &publication, seat.connection, args),
 			KIND if args.is_empty() => Ok(seat.kind.as_str().into()),
 			// A seat says which room it is in, as an ordinary room's does.
 			MANAGED_IDENTITY if args.is_empty() => {
@@ -458,10 +476,7 @@ pub(super) fn behavior(
 				Ok(Argument::Void)
 			}
 			bridge::SUBMIT => {
-				if seat.kind != MembershipKind::Participant {
-					return Err(rooms_application::failure::FailureCode::ReadOnlyMembership
-						.line("an observer has no IRC identity to change"));
-				}
+				speaks(&shared.borrow(), &publication, seat.connection)?;
 				let [Argument::String(action), Argument::String(raw)] = args else {
 					return Err("submitBridgeForm needs an action and its answers".into());
 				};

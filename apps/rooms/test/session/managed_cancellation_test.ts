@@ -60,6 +60,7 @@ for (const timing of ["before failure", "after failure"] as const) {
 				"dir",
 				"garden",
 				"publication",
+				"requested",
 				new ConversationOpening(session, () => {}, cancel.signal),
 			)]);
 			await submitted.promise;

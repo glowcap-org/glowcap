@@ -16,11 +16,9 @@ import { setDraft } from "../../web/ui/store/drafts.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { Stream } from "../../web/ui/panes/Stream.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
-import type { DirectoryDestinationContext, JoinAnswers, JoinResolution } from "../../web/ui/joining.ts";
 import { blocksOf } from "../../web/ui/log_blocks.ts";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import { following } from "../../web/ui/live/sample.ts";
-import { fakeHandle } from "../support/managed_link.ts";
 import { assert, assertEquals } from "../assert.ts";
 import {
 	at,
@@ -210,10 +208,6 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 			...settings,
 			conv: room,
 			nick: "bo",
-			join: fakeHandle<JoinAnswers>({}),
-			joinResolution: fakeHandle<JoinResolution>({}),
-			dirs: new Map(),
-			directoryContext: fakeHandle<DirectoryDestinationContext>({}),
 		}),
 		at("bo"),
 	);

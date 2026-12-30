@@ -153,7 +153,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					}
 				};
 				if !self.selected.matches(&snapshot.intent) {
-					return Ok(false);
+					return Ok(self.selected.awaits_successor(&snapshot.intent));
 				}
 				let Some(Lease::Room(seat)) = self.lease else {
 					return Ok(false);

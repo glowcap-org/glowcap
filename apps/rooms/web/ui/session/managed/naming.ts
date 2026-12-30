@@ -1,7 +1,8 @@
 // The name a directory knows its reader by, asked for where an act needs it. A
-// directory admits nobody to a room or a direct message without one, and the
-// name can be missing long after the directory was joined: given back, or
-// refused. So the act waits here while the page asks, and goes on by itself.
+// directory admits nobody to a direct message without one, and a room lets them
+// watch and not post. The name can be missing long after the directory was
+// joined: given back, or refused. So the act waits here while the page asks, and
+// goes on by itself.
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { failureSaid } from "../../../../lib/text/failure.ts";
 import type { DirId } from "../../directory.ts";

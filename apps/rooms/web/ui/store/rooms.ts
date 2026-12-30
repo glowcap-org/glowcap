@@ -20,6 +20,8 @@ import { INVITATION_ENDED, NO_SUCH_ROOM, NOT_ROOM_MEMBER, ROOM_RETIRED } from ".
  * something about it reads this one answer. In the room:
  * - `posts`: able to post.
  * - `reads`: with a read-only seat.
+ * - `watching`: off its roster, because they asked only to watch or have no
+ *   name in its directory, until they join.
  * - `unlinked`: in a bridged room without being on the network behind it, so
  *   they read it, and the bridge takes no line from them.
  *
@@ -31,7 +33,7 @@ import { INVITATION_ENDED, NO_SUCH_ROOM, NOT_ROOM_MEMBER, ROOM_RETIRED } from ".
  * - `join`: nothing failed, or the room put them out. They choose a name, or go in.
  * - `retry`: the last join failed, and the same one can be tried again.
  * - `access`: they need a new link or invitation. */
-export type RoomPlace = "posts" | "reads" | "unlinked" | RoomWay;
+export type RoomPlace = "posts" | "reads" | "watching" | "unlinked" | RoomWay;
 /** A place outside the room, which is also the way back in. */
 export type RoomWay = "joining" | "away" | "join" | "retry" | "access";
 
@@ -41,6 +43,7 @@ export function roomPlace(state: Pick<State, "dirs" | "members">, room: RoomConv
 		case "joining":
 			return dir?.session === "disconnected" ? "away" : "joining";
 		case "joined":
+			if (room.membership.seat?.watching) return "watching";
 			if (room.membershipKind === "observer") return "reads";
 			return state.members.get(room.key)?.get(dir?.nick ?? "")?.seat?.state === "rooms" ? "unlinked" : "posts";
 		case "unavailable": {
@@ -56,7 +59,7 @@ export function roomPlace(state: Pick<State, "dirs" | "members">, room: RoomConv
 }
 /** `place` when it is outside the room, or null inside it. */
 export function roomWay(place: RoomPlace): RoomWay | null {
-	return place === "posts" || place === "reads" || place === "unlinked" ? null : place;
+	return place === "posts" || place === "reads" || place === "watching" || place === "unlinked" ? null : place;
 }
 
 /** Whether `conv`'s join was refused because its invitation was spent, so

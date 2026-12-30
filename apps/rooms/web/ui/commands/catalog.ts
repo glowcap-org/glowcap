@@ -3,6 +3,7 @@ import { invariant } from "../../../lib/invariant.ts";
 import * as z from "zod/mini";
 import { applicationModule } from "../application.ts";
 import type { Conv } from "../conversation.ts";
+import { canWatchInstead } from "../room_policy.ts";
 import type { Command, CommandHere } from "./types.ts";
 import { runCommand } from "./execute.ts";
 
@@ -41,6 +42,13 @@ export function known(): readonly Command[] {
 
 export function hereOf(conv: Conv | null): CommandHere {
 	return conv?.type === "room" ? "room" : conv?.type === "directory" ? "directory" : "direct";
+}
+
+/** What `conv` lets its reader do by a command: what they hold in the room, and
+ * watching it instead where that is open to them. */
+export function commandGrants(conv: Conv | null): ReadonlySet<string> {
+	if (conv?.type !== "room") return new Set();
+	return canWatchInstead(conv) ? new Set(conv.grants).add("watch") : conv.grants;
 }
 
 /** Filter displayed affordances. Possession is validated by the Rust executor. */

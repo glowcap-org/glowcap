@@ -186,6 +186,46 @@
 .join-fields[inert] {
 	opacity: .55;
 }
+/* The two ways in share the line, and one alone takes all of it. The other
+   keeps its place at no width, so it arrives by making room. */
+.join-acts {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	column-gap: var(--gap-row);
+}
+.join-acts[data-ways="act"] {
+	grid-template-columns: 1fr 0fr;
+	column-gap: 0;
+}
+.join-acts[data-ways="watch"] {
+	grid-template-columns: 0fr 1fr;
+	column-gap: 0;
+}
+.join-act {
+	min-width: 0;
+}
+.join-act[inert] {
+	overflow: hidden;
+	opacity: 0;
+	visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.join-acts {
+		transition:
+			grid-template-columns var(--motion-travel) var(--ease-travel),
+			column-gap var(--motion-travel) var(--ease-travel);
+	}
+	.join-act {
+		transition:
+			opacity var(--motion-state) ease,
+			visibility 0s;
+	}
+	.join-act[inert] {
+		transition:
+			opacity var(--motion-state) ease,
+			visibility 0s var(--motion-state);
+	}
+}
 /* One box around a prefix and the text, so the three questions share a
    silhouette: a mark that looks like a preview, then the name it belongs to.
    The box is the field. The input inside has none of its own chrome. */

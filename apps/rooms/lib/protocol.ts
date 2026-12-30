@@ -191,7 +191,7 @@ export { EDITED, HISTORY, WITHDRAWN } from "./protocol_data.ts";
  * receiving connection, so retaining a file does not require downloading it
  * again. A client that predates this skips the tag and keeps showing the
  * files it already had, which is stale but never wrong. */
-export { LINE_BYTES, REFILED, SUBJECT } from "./protocol_data.ts";
+export { LINE_BYTES, REFILED, SUBJECT, WATCHING } from "./protocol_data.ts";
 export {
 	AWAY,
 	CARRIES,
@@ -316,9 +316,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 
 // What rides after a room line's display text, at the third argument. This is
 // the full set the `LINE` tag above points at. It documents no single
-// declaration, so it is a standing note.
-//
-// A subscriber that does not know a tag skips it. The room can say more over
+// declaration, so it is a standing note. A subscriber that does not know a tag skips it. The room can say more over
 // time without every client being rebuilt, and a client meeting a tag it
 // cannot interpret still draws the line.
 //
@@ -337,6 +335,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //   `"away"`, nick, reason  that member has stepped away (empty reason: back)
 //   `"subject"`, text, link? what the room is about (empty: taken down)
 //   `"line-bytes"`, n       the longest line this room will carry
+//   `"watching"`, n         how many members watch, on arrival and when it changes
 //
 // After its files, a line carries up to five tagged values, in this order. A reader takes the ones it knows and draws the line
 // either way.

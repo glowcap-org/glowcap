@@ -67,7 +67,8 @@ pub struct LiveRoom<'a, C> {
 
 pub struct LiveMember<'a, C> {
 	pub membership: MembershipKey,
-	pub nick: &'a str,
+	/// None for a member who watches.
+	pub nick: Option<&'a str>,
 	pub connection: C,
 	/// Why the member has stepped away. Empty while they are here.
 	pub away: &'a str,
@@ -247,7 +248,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				.iter()
 				.map(|member| LiveMember {
 					membership: member.key,
-					nick: &member.nick,
+					nick: member.nick.as_deref(),
 					connection: member.connection,
 					away: &member.away,
 				})
@@ -330,7 +331,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		self.rooms
 			.get(key)
 			.and_then(|room| room.member_of(connection))
-			.map(|member| member.nick.as_str())
+			.and_then(|member| member.nick.as_deref())
 	}
 	/// The live listed room under a public name.
 	pub fn public_key_of(&self, name: &str) -> Option<RoomKey> {

@@ -45,6 +45,13 @@ export function setLineBytes(projection: PageProjection, key: string, lineBytes:
 	put(projection, { ...conv, lineBytes });
 }
 
+/** How many members watch a room off its roster. See `readWatching`. */
+export function setWatching(projection: PageProjection, key: string, watching: number): void {
+	const conv = getConv(projection, key);
+	if (conv?.type !== "room" || conv.watching === watching) return;
+	put(projection, { ...conv, watching });
+}
+
 // Keep the comparison exhaustive as bridge facts evolve.
 const BRIDGE_FIELD_SET: Record<keyof BridgeFacts, true> = {
 	prefix: true,

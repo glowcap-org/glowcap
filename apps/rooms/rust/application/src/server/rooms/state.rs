@@ -96,7 +96,9 @@ key!(InvitationKey, "One invitation minted into a room generation.");
 pub(super) struct Member<C, R> {
 	pub key: MembershipKey,
 	pub author: crate::room::author::Author,
-	pub nick: String,
+	/// Who the room shows this member as. A member without one watches the room
+	/// and is only counted.
+	pub nick: Option<String>,
 	pub inbox: R,
 	pub connection: C,
 	pub kind: MembershipKind,
@@ -194,9 +196,16 @@ impl<C: Copy + PartialEq, R> Room<C, R> {
 	}
 	pub fn member_named(&self, nick: &str) -> Option<&Member<C, R>> {
 		let key = crate::room::inbox::nick_key(nick);
-		self.members
-			.iter()
-			.find(|member| crate::room::inbox::nick_key(&member.nick) == key)
+		self.members.iter().find(|member| {
+			member
+				.nick
+				.as_deref()
+				.is_some_and(|nick| crate::room::inbox::nick_key(nick) == key)
+		})
+	}
+	/// How many members watch.
+	pub fn watching(&self) -> usize {
+		self.members.iter().filter(|member| member.nick.is_none()).count()
 	}
 	pub fn member(&self, key: super::MembershipKey) -> Option<&Member<C, R>> {
 		self.members.iter().find(|member| member.key == key)
@@ -224,17 +233,19 @@ impl<C: Copy + PartialEq, R> Room<C, R> {
 	pub fn roster_for(
 		&self,
 		connection: C,
-		nick: &str,
+		nick: Option<&str>,
 		replacing: Option<super::MembershipKey>,
 	) -> Option<Vec<String>> {
-		let mut names: Vec<String> = self
+		let others = self
 			.members
 			.iter()
-			.filter(|member| member.connection != connection && Some(member.key) != replacing)
-			.map(|member| member.nick.clone())
+			.filter(|member| member.connection != connection && Some(member.key) != replacing);
+		let seats = others.clone().count() + 1;
+		let names: Vec<String> = others
+			.filter_map(|member| member.nick.clone())
+			.chain(nick.map(String::from))
 			.collect();
-		names.push(nick.into());
-		if names.len() > MAX_ROOM_MEMBERS || roster_said(&names).len() > MAX_LINE_BYTES {
+		if seats > MAX_ROOM_MEMBERS || roster_said(&names).len() > MAX_LINE_BYTES {
 			return None;
 		}
 		Some(names)
@@ -254,9 +265,12 @@ pub(crate) fn roster_count(count: usize) -> SafeInteger {
 /// Who is present, said to the one reader who just arrived. A sentence,
 /// because it is read rather than parsed: the names travel beside it.
 pub fn roster_said(names: &[String]) -> String {
-	let Some((last, rest)) = names.split_last().filter(|(_, rest)| !rest.is_empty()) else {
-		return "Nobody else is in the room.".into();
+	let Some((last, rest)) = names.split_last() else {
+		return "Nobody in the room has a name.".into();
 	};
+	if rest.is_empty() {
+		return alloc::format!("{last} is in the room.");
+	}
 	let mut said = rest.join(", ");
 	said.push_str(" and ");
 	said.push_str(last);

@@ -11,7 +11,7 @@ import type { DirId } from "../../web/ui/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { SurfaceScope } from "../../web/ui/Menu.tsx";
-import { useDirectAttempt } from "../../web/ui/panes/DirectReconnectPlaces.tsx";
+import { useDirectAttempt } from "../../web/ui/panes/direct_attempt.ts";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import * as store from "../../web/ui/store.ts";
@@ -67,7 +67,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 			.key;
 	});
 	const reseat = (seat: string) => {
-		store.setRoomMembership(projection, key, { state: "joined", seat: { key: seat } });
+		store.setRoomMembership(projection, key, { state: "joined", seat: { key: seat, watching: false } });
 		const held = { network: "libera", state: "rooms", nick: "ada", badge: "IRC", said: "" } as const;
 		const here = new Map([["ada", { online: true, away: "", seat: held }]]);
 		projection.set({ members: new Map(projection.get().members).set(key, here) });

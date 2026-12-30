@@ -51,6 +51,16 @@ pub fn valid_nick(nick: &str) -> bool {
 	nick_refusal(nick).is_none()
 }
 
+/// The name a subscription asks for. An empty one asks for none, and its
+/// member watches the room without appearing in it.
+pub fn requested_nick(nick: &str) -> Result<Option<&str>, InvalidNick> {
+	match nick_refusal(nick) {
+		None => Ok(Some(nick)),
+		Some(InvalidNick::Empty) => Ok(None),
+		Some(invalid) => Err(invalid),
+	}
+}
+
 /// The form Rooms compares nicknames in. Two names with one lowercase form
 /// are one name, so the directory registers it once and a room seats it
 /// once.

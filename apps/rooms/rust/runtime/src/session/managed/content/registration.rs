@@ -184,7 +184,7 @@ pub(in crate::session::managed) fn inspection() -> Registration {
 				let workspace::Conversation::Room(room) = row else {
 					return false;
 				};
-				room.seat.is_some() || room.control.is_some() || room.reconnect == workspace::Reconnect::Requested
+				room.requests_membership() || room.control.is_some()
 			});
 			Ok(if held { "held" } else { "clear" }.into())
 		}

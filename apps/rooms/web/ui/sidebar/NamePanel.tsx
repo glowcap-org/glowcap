@@ -17,8 +17,9 @@ import { IconButton } from "../IconButton.tsx";
 import { Button } from "../Button.tsx";
 import { Said } from "../Said.tsx";
 import { JoinPrefix } from "../cards/JoinField.tsx";
+import { JOIN_DEFAULT_ROOM } from "../joining.ts";
 import { nextRoomPreset, type RoomPreset } from "../room_policy.ts";
-import { joinAccessLabel, roomAccessFixedLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
+import { joinAccessFixedLabel, joinAccessLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
 import { useLeavePage, useUnsavedForm } from "../commitment.tsx";
 
@@ -51,9 +52,9 @@ export interface AddField {
 	 * line, which is private by being between two people. */
 	canChooseAccess?: boolean;
 	onOpen: (open: boolean) => void;
-	/** Why this name cannot be used, or null. Asked before the panel closes, so
-	 * a refused name stays in the field with its reason above it. */
-	refusal?: (value: string, preset: RoomPreset) => string | null;
+	/** The access of the room that already answers to this name, which is not the
+	 * reader's to choose. Undefined while the name is free. */
+	standingOf?: (value: string) => RoomPreset | undefined;
 	onSubmit: (value: string, preset: RoomPreset) => void;
 	/** Whether this names what the page already shows, so opening it moves
 	 * nothing and nothing is asked first. */
@@ -74,13 +75,15 @@ export interface AddField {
 		 * submits it and the panel that stays open for it cannot come to
 		 * disagree about which form that is. */
 		form: string;
+		/** Its button that watches a room, as a selector, which matches only while
+		 * the room can be. */
+		watch: string;
 		value: string;
 		roomPreset: RoomPreset;
 		/** Whether that standing is the room's own rather than a choice: set for
-		 * a name a directory already answers to, and while no listing has
-		 * arrived to say either way. The control still shows the standing, so a
-		 * reader can see what they would be walking into. */
-		accessFixed?: boolean;
+		 * a name a directory already answers to. The control still shows the
+		 * standing, so a reader can see what they would be walking into. */
+		accessFixed: boolean;
 		onValue: (value: string) => void;
 		onRoomPreset: (preset: RoomPreset) => void;
 	};
@@ -159,7 +162,7 @@ export function NamePanel(
 		canAdd,
 		canChooseAccess,
 		onOpen,
-		refusal,
+		standingOf,
 		onSubmit,
 		link,
 		onElsewhere,
@@ -181,7 +184,9 @@ export function NamePanel(
 	// Linked, the field is a second view of the join card's answers; alone, it
 	// keeps its own ephemeral state, which closing still empties.
 	const value = link?.value ?? localValue;
-	const roomPreset = link?.roomPreset ?? localRoomPreset;
+	const standing = link == null ? standingOf?.(value) : undefined;
+	const roomPreset = link?.roomPreset ?? standing ?? localRoomPreset;
+	const accessFixed = link?.accessFixed ?? standing !== undefined;
 	const [refused, setRefused] = useState("");
 	// A refusal answers the name and access it was given, so changing either
 	// takes it down.
@@ -306,10 +311,10 @@ export function NamePanel(
 					<JoinPrefix
 						className="newroom-private"
 						size="small"
-						label={link?.accessFixed === true
-							? roomAccessFixedLabel(roomPreset)
+						label={accessFixed
+							? joinAccessFixedLabel(roomPreset, value || JOIN_DEFAULT_ROOM)
 							: joinAccessLabel(roomPreset, nextRoomPreset(roomPreset))}
-						disabled={link?.accessFixed === true}
+						disabled={accessFixed}
 						onMouseDown={(event) => event.preventDefault()}
 						onClick={() => {
 							setRoomPreset(nextRoomPreset(roomPreset));
@@ -399,18 +404,16 @@ export function NamePanel(
 						// reason on it and this field is still the same field;
 						// a join that lands opens a conversation, and that is
 						// what puts the panel away.
-						document.querySelector<HTMLFormElement>(link.form)?.requestSubmit();
+						// A room it offers to watch is watched, as this panel does
+						// alone.
+						const form = document.querySelector<HTMLFormElement>(link.form);
+						form?.requestSubmit(form.querySelector<HTMLElement>(link.watch));
 						return;
 					}
 					const named = value;
 					if (!named) return;
 					if (named.length > max) {
 						setRefused(tooLong(noun, max, "characters"));
-						return;
-					}
-					const why = refusal?.(named, roomPreset);
-					if (why != null) {
-						setRefused(why);
 						return;
 					}
 					const field = e.currentTarget;

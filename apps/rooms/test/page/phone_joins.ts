@@ -3,7 +3,7 @@
 import type { Browser } from "playwright";
 import type { PhonePage } from "./phone_join_fixture.tsx";
 import { dismissJoinRefusal, refusedRoomLink, roomRefused } from "../../lib/text/admission.ts";
-import { joinCreateRoom, joinCreating, joinTitleCreate, joinTitleJoin } from "../../lib/text/join.ts";
+import { joinCreateRoom, joinCreating, joinTitleCreate, joinTitleJoinOrWatch } from "../../lib/text/join.ts";
 import { rowLeave } from "../../lib/text/conversation.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
@@ -137,11 +137,13 @@ export async function phoneJoins(browser: Browser, url: string, errors: string[]
 	await name.pressSequentially("annex", { delay: 20 });
 	await desk.waitForTimeout(600);
 	const flashed = await title.getAttribute("data-said");
-	if (flashed !== null) fail(`typing the name of a listed room changed the title: ${flashed}`);
+	if (flashed !== `|${joinTitleJoinOrWatch}`) {
+		fail(`typing the name of a listed room did not change the title once: ${flashed}`);
+	}
 	await name.fill("plans");
 	const button = desk.locator("#joinBtn");
 	await button.filter({ hasText: joinCreateRoom }).waitFor();
-	if (await title.textContent() !== joinTitleJoin) fail("the title did not wait for the name to be whole");
+	if (await title.textContent() !== joinTitleJoinOrWatch) fail("the title did not wait for the name to be whole");
 	await title.filter({ hasText: joinTitleCreate }).waitFor();
 	await name.press("Enter");
 	await desk.evaluate(() => document.querySelector<HTMLFormElement>("#joinForm")?.requestSubmit());

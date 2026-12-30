@@ -160,7 +160,12 @@ impl Conversation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Reconnect {
+	/// Out of the room until its reader acts.
 	Manual,
+	/// In the room to watch it, off its roster, whatever name the reader has in
+	/// its directory.
+	Watching,
+	/// In the room under the reader's name in its directory, when they have one.
 	Requested,
 }
 /// How other people's direct lines reach this member: the preference the

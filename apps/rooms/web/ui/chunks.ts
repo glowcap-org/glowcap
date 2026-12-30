@@ -137,6 +137,9 @@ export function loadConvBody(): Promise<typeof import("./cards/ConvBody.tsx")> {
 /** The directory card's body, which loads inside its open dialog. */
 export const loadDirectoryBody = kept(() => import("./cards/DirectoryBody.tsx"));
 
+/** The member card's body, which loads inside its open dialog. */
+export const loadMemberBody = kept(() => import("./cards/MemberBody.tsx"));
+
 /** What reads the operator's lists, which waits for a session that holds an
  * operator link to read one. A download that did not arrive is refused in
  * the page's words, and the next read asks for it again. */
@@ -170,9 +173,6 @@ export const loadSessionChips = kept(() => import("./live/SessionChips.tsx"));
 
 /** The list of a direct line's sessions, once its reader opens it. */
 export const loadDirectSessions = kept(() => import("./live/DirectConversationSessions.tsx"));
-
-/** A direct line's reconnect, for the two places that offer it. */
-export const loadDirectReconnect = kept(() => import("./panes/DirectReconnect.tsx"));
 
 /** The form that writes an introduction, once its reader asks to edit it. */
 export const loadIntroductionForm = kept(() => import("./cards/IntroductionForm.tsx"));

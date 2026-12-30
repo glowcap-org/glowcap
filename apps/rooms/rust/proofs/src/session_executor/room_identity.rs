@@ -162,17 +162,17 @@ pub(super) async fn run() {
 			assert_eq!(kept.len(), 2, "a link to another room was folded away");
 			assert_eq!(kept[1].name.text().as_str(), Some("garden"), "the imported room did not take its name");
 			drop((same_room, other_room));
-			let wrong_role = workspace.room_management_identity(access).await.unwrap_err().to_string();
-			assert!(wrong_role.contains("requires a room seat"), "the client took room access as a seat: {wrong_role}");
+			let listing = requests::coordinate(custody::Role::DirectoryAccess, 1);
+			let wrong_role = workspace.room_author(listing).await.is_err();
+			assert!(wrong_role, "the session took directory access as a room");
 			let runtime_role = host
-				.send(&source, "room-identity-reader", &[serde_json::to_string(&access).unwrap().into()])
+				.send(&source, "room-identity-reader", &[serde_json::to_string(&listing).unwrap().into()])
 				.await
 				.unwrap_err()
 				.to_string();
 			// The runtime refuses the coordinate before the facade exists, and
-			// that stage answers with the refusal code alone. The client's own
-			// role check above is the sentence a person reads.
-			assert!(runtime_role.contains("ApplicationRefused"), "the runtime took room access as a seat: {runtime_role}");
+			// that stage answers with the refusal code alone.
+			assert!(runtime_role.contains("ApplicationRefused"), "the runtime took directory access as a room: {runtime_role}");
 			// A manager link taken with no seat and no entrance in the same
 			// acquisition has nothing to prove the link against.
 			let mut unseated = original.clone();
@@ -223,7 +223,7 @@ async fn assert_not_held(workspace: &Workspace<Platform>, seat: custody::Coordin
 		let text = outcome.as_ref().err().map(ToString::to_string);
 		assert!(
 			text.as_deref()
-				.is_some_and(|text| text.ends_with("the session does not hold that room seat")),
+				.is_some_and(|text| text.ends_with("the session does not hold that room")),
 			"the {read} of an unselected seat read as {outcome:?}"
 		);
 	}

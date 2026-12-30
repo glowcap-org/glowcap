@@ -34,13 +34,13 @@ const NAMED_CHUNKS = [
 	"Deployment-",
 	"Diagnostics-",
 	"LiveOpened-",
-	"DirectReconnect-",
 	"DirectConversationSessions-",
 	"LiveLine-",
 	"Holdings-",
 	"Session-",
 	"ConvBody-",
 	"DirectoryBody-",
+	"MemberBody-",
 	"HelpPanel-",
 ] as const;
 
@@ -205,10 +205,8 @@ for (const compiler of ["configured", "deno"] as const) {
 					"the returning session graph includes the conversation card's body before a card opens",
 				);
 			}
-			if ([...returning].some((name) => name.startsWith("DirectoryBody-"))) {
-				throw new Error(
-					"the returning session graph includes the directory card's body before that card opens",
-				);
+			if ([...returning].some((name) => name.startsWith("DirectoryBody-") || name.startsWith("MemberBody-"))) {
+				throw new Error("the returning session graph includes a card's body before that card opens");
 			}
 			if ([...returning].some((name) => name.startsWith("DirectConversationSessions-"))) {
 				throw new Error("the returning session graph includes direct turn recovery before opening a DM");

@@ -75,7 +75,7 @@ pub(super) fn selected_history(call: &mut Call<'_>, input: Invocation<'_>, local
 }
 pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 	if input.verb == "room-identity-reader" {
-		rooms::coordinate(input.args)?;
+		rooms::identified(input.args)?;
 		return Requirement::new(
 			&[Permission::ManageCustody.key(), Permission::ReplaceWorkspace.key()],
 			&[],
@@ -151,7 +151,12 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 		};
 		selected
 	} else if matches!(input.verb, "room-identity-reader" | "room-author-reader") {
-		let Some(selected) = rooms::selection(input.args, &record.intent)? else {
+		let selected = if input.verb == "room-identity-reader" {
+			rooms::identified_selection(input.args, &record.intent)?
+		} else {
+			rooms::selection(input.args, &record.intent)?
+		};
+		let Some(selected) = selected else {
 			return Ok(Vec::new());
 		};
 		selected

@@ -5,18 +5,17 @@
 // An invitation opens the room it becomes, as every other press that opens a
 // conversation does.
 import "../support/match_media.ts";
-import { createElement as h } from "react";
+import { createElement as h, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "../assert.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { pressState } from "../support/markup.ts";
 import { DIRECT_UNCERTAIN } from "../../lib/failure_data.ts";
-import { failureSaid, failureSummary } from "../../lib/text/failure.ts";
+import { failureSaid } from "../../lib/text/failure.ts";
 import { directReconnect } from "../../lib/text/direct_reconnect.ts";
 import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
-import { DirectReconnectView } from "../../web/ui/panes/DirectReconnect.tsx";
-import { useDirectAttempt } from "../../web/ui/panes/DirectReconnectPlaces.tsx";
+import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
@@ -52,16 +51,14 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 		assert(conv?.type === "dm", "the direct conversation stays shown");
 		return conv;
 	};
-	// The banner over the page's own attempt, with its press held where the
-	// test reads it.
+	// The composer's send slot, with its press held where the test reads it.
 	let press = () => {};
-	function Banner() {
-		const conv = line();
-		const attempt = useDirectAttempt(conv);
-		press = attempt.reconnect;
-		return DirectReconnectView({ conv, attempt });
+	function Slot() {
+		const slot: { press: ReactNode } = useComposerReconnect(line(), true, { current: null });
+		if (isValidElement<{ onPress: () => void }>(slot.press)) press = slot.press.props.onPress;
+		return slot.press;
 	}
-	const banner = () =>
+	const drawn = () =>
 		renderToStaticMarkup(
 			h(
 				RoomsProjectionProvider,
@@ -69,17 +66,17 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 				h(
 					RoomsBrowserProvider,
 					{ value: fakeHandle<RoomsBrowserController>({}) },
-					h(RoomsSessionProvider, { value: f.controller }, h(Banner)),
+					h(RoomsSessionProvider, { value: f.controller }, h(Slot)),
 				),
 			),
 		);
 	const report = membershipStatus(f.page.projection, () => {});
 	try {
-		assertEquals(banner(), "", "a live line offers nothing");
+		assertEquals(drawn(), "", "a live line offers nothing");
 		report(uncertain);
 		assertEquals(line().line.state, "uncertain");
-		const shown = banner();
-		assert(shown.includes(failureSaid(DIRECT_UNCERTAIN)), shown);
+		const shown = drawn();
+		assert(failureSaid(DIRECT_UNCERTAIN).includes(directReconnect), "the failure names the press");
 		assertEquals(pressState(shown, "dmReconnect"), "offered", shown);
 		press();
 		// The press settles within this turn's microtasks.
@@ -87,21 +84,20 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 		assertEquals(retried, ["dm-bob"]);
 		// The accepted retry holds the press busy until the report changes, so
 		// a second press sends nothing.
-		assertEquals(pressState(banner(), "dmReconnect"), "busy");
+		assertEquals(pressState(drawn(), "dmReconnect"), "busy");
 		press();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		assertEquals(retried, ["dm-bob"]);
 		// The retry under way leaves the report, and the line with it.
 		report({ failures: [] });
 		assertEquals(line().line, { state: "live" });
-		assertEquals(banner(), "");
+		assertEquals(drawn(), "");
 		// A retry that ends unknown again offers the press again.
 		report(uncertain);
-		assertEquals(pressState(banner(), "dmReconnect"), "offered");
-		// A viewer who may not reconnect reads what happened and no step to take.
+		assertEquals(pressState(drawn(), "dmReconnect"), "offered");
+		// A viewer who may not reconnect is offered no press.
 		f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: [] } } });
-		const watched = banner();
-		assert(watched.includes(failureSummary(DIRECT_UNCERTAIN)) && !watched.includes(directReconnect), watched);
+		assertEquals(drawn(), "");
 	} finally {
 		f.close();
 	}
