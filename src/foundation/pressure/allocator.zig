@@ -202,7 +202,9 @@ pub const Allocator = struct {
         return false;
     }
 
-    /// `bytes` were allocated, so a refusal no larger is no longer unmet.
+    /// A block of `bytes` was made, so a refusal no larger is no longer
+    /// unmet. A block that grew counts whole: its owner asks for the whole
+    /// block when the growth is refused, and that is the refusal it ends.
     fn met(self: *Allocator, bytes: usize) void {
         if (self.unmet != 0 and bytes >= self.unmet) self.unmet = 0;
     }
@@ -234,7 +236,7 @@ pub const Allocator = struct {
         const growth = new - old;
         if (!self.take(growth)) return false;
         if (self.child.rawResize(memory, alignment, new_len, return_address)) {
-            self.met(growth);
+            self.met(new);
             return true;
         }
         self.limiter.release(growth);
@@ -256,7 +258,7 @@ pub const Allocator = struct {
             self.limiter.release(growth);
             return null;
         };
-        self.met(growth);
+        self.met(new);
         return moved;
     }
 

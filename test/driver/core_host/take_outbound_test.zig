@@ -56,6 +56,9 @@ test "a take with no memory to seal its frame keeps the frame and the session" {
     try std.testing.expect(failing.induced);
     try std.testing.expect(pair.a.sessionOpen());
     try std.testing.expectEqual(queued, pair.a.served.queuedOutboundBytes());
+    // No limit refused it, so no room is waited for and the taker has the
+    // failure to act on.
+    try std.testing.expect(!pair.a.room.awaits_room);
     // The same frame is taken once there is memory, and its partner reads it.
     var taken = (try pair.a.takeStreamOutbound()).?;
     defer taken.payload.deinit();

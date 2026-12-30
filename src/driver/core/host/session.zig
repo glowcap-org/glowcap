@@ -259,7 +259,7 @@ pub const HostSession = struct {
             return frame;
         };
         const handshake = channel.takeWire(self.host.allocator) catch |err| {
-            host_memory.holdForRoom(self);
+            host_memory.holdOutboundForRoom(self);
             return err;
         };
         if (handshake) |wire| return wire;
@@ -274,7 +274,7 @@ pub const HostSession = struct {
             const freeing = host_memory.freeingWhileRefusing(self.host);
             defer freeing.end();
             break :storage gpa.alloc(u8, wire_len) catch {
-                host_memory.holdForRoom(self);
+                host_memory.holdOutboundForRoom(self);
                 return error.OutOfMemory;
             };
         };

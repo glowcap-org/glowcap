@@ -262,6 +262,23 @@ test "an allocation a heap has no place for is unmet until one as large is made"
     freeing.end();
 }
 
+test "a block that grows to the size refused ends the refusal" {
+    var buffer: [64 * 1024]u8 = undefined;
+    var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+    var memory: Allocator = try .init(fixed.allocator(), .{ .soft = 40 * 1024, .hard = 48 * 1024, .limit = 64 * 1024 });
+    const allocator = memory.allocator();
+    const other = try allocator.alloc(u8, 30 * 1024);
+    var block = try allocator.alloc(u8, 4 * 1024);
+    // The growth is refused, and so is the whole block asked for in its place.
+    try expectError(error.OutOfMemory, allocator.realloc(block, 20 * 1024));
+    try std.testing.expect(memory.refusesNew());
+    allocator.free(other);
+    try std.testing.expect(memory.refusesNew());
+    block = allocator.remap(block, 20 * 1024) orelse return error.TestUnexpectedResult;
+    try std.testing.expect(!memory.refusesNew());
+    allocator.free(block);
+}
+
 test "the soft limit is measured against the pools a heap has in use, and no limit goes under them" {
     const heap: *foundation.pressure.Heap = try .create(std.testing.allocator, .one_thread);
     defer heap.destroy();

@@ -631,9 +631,11 @@ test "a large block that grows past the recent peak moves while the empty pools 
     allocator.free(grown);
 }
 
-test "a lent block is claimed once" {
-    var word: usize = 0;
-    try expect(Heap.Sharing.one_thread.claim(&word, 1));
-    try expect(!Heap.Sharing.one_thread.claim(&word, 1));
-    try expectEqual(@as(usize, 1), word);
+test "a lent block is claimed once, on one thread and across threads" {
+    for ([_]Heap.Sharing{ .one_thread, across_threads }) |sharing| {
+        var word: usize = 0;
+        try expect(sharing.claim(&word, 1));
+        try expect(!sharing.claim(&word, 1));
+        try expectEqual(@as(usize, 1), word);
+    }
 }

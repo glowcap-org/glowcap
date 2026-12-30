@@ -200,6 +200,13 @@ pub fn holdForRoom(session: *host_mod.HostSession) void {
     refused(session);
 }
 
+/// `holdForRoom`, for queued output the Host had no memory to give its
+/// wire form. An allocator that fails under no limit has no room to wait
+/// for, so that session is not held and the taker sees the failure.
+pub fn holdOutboundForRoom(session: *host_mod.HostSession) void {
+    if (refusing(session.host) != null) holdForRoom(session);
+}
+
 /// Give the Host the time, on the embedder's monotonic clock, and return
 /// how many milliseconds may pass before the next call: `-1` when nothing
 /// waits, and zero when an action drain is due now. An embedder calls this

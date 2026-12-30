@@ -69,14 +69,15 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
     }
 }
 
-/// The session's next queued frame, or null when it has none or the Host has
-/// no memory to give it its wire form. That frame stays queued, and the Host
-/// hands the session its flush once there is room (`Host.wakeHeld`), so a
-/// shortage of memory fails no write.
+/// The session's next queued frame, or null when it has none or the Host's
+/// limit has no memory to give it its wire form. That frame stays queued,
+/// and the Host hands the session its flush once there is room
+/// (`Host.wakeHeld`), so the limit fails no write. An allocator that fails
+/// under no limit has no room to wait for, and its failure is returned.
 fn takeQueued(wire: *Wire) !?driver_core.HostSession.TransportOutbound {
-    return wire.session.takeTransportOutbound() catch |err| switch (err) {
-        error.OutOfMemory => null,
-        else => err,
+    return wire.session.takeTransportOutbound() catch |err| {
+        if (err == error.OutOfMemory and wire.session.room.awaits_room) return null;
+        return err;
     };
 }
 

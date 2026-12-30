@@ -10,7 +10,7 @@
 //! free neighbors, so memory one size gave back serves any other size, and a
 //! pool with nothing left in it goes back to the child once the heap holds
 //! more than its recent peak and `Heap.keep_least`. That peak falls by a
-//! pool each `Heap.peak_frees` frees, so use that rises and falls costs no
+//! pool each `Heap.peak_frees` frees of a small block, so use that rises and falls costs no
 //! pool, and use that fell for good gives its pools back as frees go by.
 //! An owner that knows use fell for good says so (`Heap.settle`), and
 //! `Heap.trim` gives every empty pool back at once. A block too large
@@ -40,8 +40,8 @@
 //! length its holder says, and agrees with the blocks on both sides of it. A
 //! free list entry and a pool agree with their neighbors before they are
 //! unlinked. A heap that fails a check stops the process, because a heap
-//! that went on would hand out memory that is still in use. A caller that
-//! frees a block twice, or with the wrong length, stops it the same way.
+//! that went on would hand out memory that is still in use. So does a free
+//! of a block whose header says it is free, or has another length.
 //!
 //! The heap has no lock. Its owner allocates and frees on one thread. A
 //! block that must be freed on another thread, or after the owner is done,
@@ -84,7 +84,8 @@ const unit = layout.unit;
 pub const Heap = struct {
     /// The empty pools a heap keeps whatever it has in use.
     pub const keep_least: usize = 16 * pool_len;
-    /// The frees after which the heap's recent peak falls by a pool.
+    /// The frees of a small block after which the heap's recent peak falls
+    /// by a pool.
     pub const peak_frees: usize = 4096;
     /// The most kept blocks an allocation joins before the heap takes a
     /// pool for it, which bounds the time one allocation takes.
@@ -108,7 +109,7 @@ pub const Heap = struct {
     kept: lists.Kept = .{},
     free_blocks: lists.Free = .{},
     /// The most the pools in use held of late. It falls by a pool each
-    /// `peak_frees` frees, so a heap whose use rises and falls keeps its
+    /// `peak_frees` frees of a small block, so a heap whose use rises and falls keeps its
     /// pools and one whose use fell for good gives them back.
     peak: usize = 0,
     frees: usize = 0,
