@@ -80,3 +80,41 @@ test "a large block the heap refuses costs it no empty pool" {
     try std.testing.expectEqual(2 * pool_unit, heap.held);
     try std.testing.expectEqual(pool_unit, heap.empty_bytes);
 }
+
+// A large block's pool is what the allocator under the heap takes from the
+// system for it. Each child's rounding is written here as that allocator
+// does it, and the heap's size is held to it.
+test "a large block's pool is the size its child takes from the system" {
+    const under = foundation.pressure.heap_large_len_under;
+    var prng: std.Random.DefaultPrng = .init(0x1a46e);
+    const random = prng.random();
+    for (0..20_000) |_| {
+        const offset = 16 * (1 + random.uintLessThan(usize, 8));
+        const size = 16 * (1 + (random.uintLessThan(usize, 1 << 22) >> random.uintLessThan(u5, 12)));
+        // The system's page allocator maps whole pages.
+        for ([_]usize{ 4 << 10, 16 << 10, 64 << 10 }) |page| {
+            const len = under(.pages, page, offset, size).?;
+            try expect(len >= pool_unit and len >= offset + size and len % page == 0);
+            try expect(len == pool_unit or len - page < offset + size);
+        }
+        // The wasm allocator adds a word and takes a power of two of 64 KiB.
+        const len = under(.doubled_pages, 64 << 10, offset, size).?;
+        const word = 4;
+        const pages = (len + (64 << 10) + (word - 1)) / (64 << 10);
+        try expect(len >= offset + size and std.math.isPowerOfTwo(pages));
+        try expect(pages * (64 << 10) - len == 16);
+        try expect(pages == 1 or (pages / 2) * (64 << 10) < offset + size + 16);
+    }
+    try expect(under(.pages, 4 << 10, 32, std.math.maxInt(usize) / 2) == null);
+    try expect(under(.doubled_pages, 64 << 10, 32, std.math.maxInt(usize) / 2) == null);
+}
+
+test "a heap counts what a large block takes from its child in whole pages" {
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const large = try allocator.alloc(u8, pool_unit + 100);
+    defer allocator.free(large);
+    try std.testing.expectEqual(0, heap.held % std.heap.pageSize());
+    try std.testing.expectEqual(foundation.pressure.heap_cost(pool_unit + 100, .of(u8)), heap.held);
+}

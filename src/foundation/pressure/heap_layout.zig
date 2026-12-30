@@ -8,14 +8,23 @@ const std = @import("std");
 pub const unit: usize = 16;
 /// The alignment of a pool of small blocks, and with `child_slack` its size.
 pub const pool_unit: usize = 64 * 1024;
-/// The wasm allocator keeps a word of its own in each allocation and rounds
-/// the sum up to whole 64 KiB pages, so a pool asks for one unit less there
-/// and fills its pages.
-pub const child_slack: usize = if (builtin.target.cpu.arch.isWasm()) unit else 0;
+/// How the allocator under the heap rounds what a pool asks of it.
+pub const Child = enum {
+    /// To whole pages of the system.
+    pages,
+    /// To a power of two of 64 KiB pages, after a word of its own in each
+    /// allocation. The wasm allocator does. A pool asks for one unit less
+    /// there and fills its pages.
+    doubled_pages,
+
+    pub fn slack(self: Child) usize {
+        return if (self == .doubled_pages) unit else 0;
+    }
+};
+pub const child: Child = if (builtin.target.cpu.arch.isWasm()) .doubled_pages else .pages;
+pub const child_slack: usize = child.slack();
 /// The size of a pool of small blocks, and the least pool.
 pub const pool_len: usize = pool_unit - child_slack;
-/// The multiple a large block's pool is a size of.
-pub const large_unit: usize = 4096;
 /// Freed blocks below this size are kept unjoined, listed by size.
 pub const kept_limit: usize = 4096;
 /// Sizes below this have one class for each `unit`.
@@ -172,10 +181,25 @@ pub fn largeOffset(alignment: usize) usize {
     return std.mem.alignForward(usize, Pool.header + Block.header, alignment);
 }
 
-/// The pool size that holds a large block of `size` bytes at `offset`.
+/// The pool size that holds a large block of `size` bytes at `offset`: what
+/// the allocator under the heap takes from the system for it, so the heap
+/// counts every byte it holds.
 pub fn largeLen(offset: usize, size: usize) ?usize {
-    const need = std.math.add(usize, offset, size + child_slack + (large_unit - 1)) catch return null;
-    return @max(pool_unit, std.mem.alignBackward(usize, need, large_unit)) - child_slack;
+    return largeLenUnder(child, std.heap.pageSize(), offset, size);
+}
+
+/// `largeLen` under a child that rounds as `under` does, to pages of
+/// `page` bytes.
+pub fn largeLenUnder(under: Child, page: usize, offset: usize, size: usize) ?usize {
+    const slack = under.slack();
+    const asked = std.math.add(usize, offset, std.math.add(usize, size, slack) catch return null) catch return null;
+    // What rounds up below may double what is asked, and must not wrap.
+    if (asked > std.math.maxInt(usize) / 4) return null;
+    const taken = switch (under) {
+        .pages => std.mem.alignForward(usize, @max(pool_unit, asked), page),
+        .doubled_pages => pool_unit * std.math.ceilPowerOfTwoAssert(usize, std.math.divCeil(usize, asked, pool_unit) catch unreachable),
+    };
+    return taken - slack;
 }
 
 /// The size to search the free lists for, for a block of `size` bytes at
