@@ -130,12 +130,12 @@ pub const Kept = struct {
     /// Where `pick` looks first.
     from: usize = 0,
 
-    /// A kept block, of the size `pick` last took from while it has one.
+    /// Take a kept block, staying with the last size while it has one.
     pub fn pick(self: *Kept) ?*Block {
         if (self.count == 0) return null;
         while (self.sizes[self.from / 64] >> @intCast(self.from % 64) == 0) self.from = (self.from / 64 + 1) % self.sizes.len * 64;
         self.from += @ctz(self.sizes[self.from / 64] >> @intCast(self.from % 64));
-        return self.bins[self.from] orelse corrupt();
+        return self.take(self.from * unit) orelse corrupt();
     }
 
     /// Keep a freed block for the next allocation of its size.
@@ -150,26 +150,41 @@ pub const Kept = struct {
         self.count += 1;
     }
 
-    /// Take a kept block off its list, after checking that the list agrees.
+    /// Serve an exact size from the head. Check the requested size and both
+    /// links before changing the list, including when joining a kept block.
+    pub fn take(self: *Kept, size: usize) ?*Block {
+        const head = &self.bins[size / unit];
+        const block = head.* orelse return null;
+        if (block.tagged_size != size | Block.kept_bit or block.links().prev != null) corrupt();
+        const next = block.links().next;
+        if (next) |following| {
+            if (following.links().prev != block) corrupt();
+            following.links().prev = null;
+        } else self.sizes[size / unit / 64] &= ~(@as(u64, 1) << @intCast(size / unit % 64));
+        head.* = next;
+        block.tagged_size = size;
+        self.count -= 1;
+        return block;
+    }
+
+    /// Strip or grow across a kept block at any position in its list.
     pub fn unkeep(self: *Kept, block: *Block) void {
         const tagged = block.tagged_size;
         if (tagged & Block.flags != Block.kept_bit or tagged >= kept_limit) corrupt();
+        const size = tagged & ~Block.kept_bit;
         const links = block.links().*;
+        const prev = links.prev orelse {
+            if (self.bins[size / unit] != block) corrupt();
+            _ = self.take(size);
+            return;
+        };
+        if (prev.links().next != block) corrupt();
         if (links.next) |next| {
             if (next.links().prev != block) corrupt();
-            next.links().prev = links.prev;
+            next.links().prev = prev;
         }
-        if (links.prev) |prev| {
-            if (prev.links().next != block) corrupt();
-            prev.links().next = links.next;
-        } else {
-            const head = &self.bins[tagged / unit];
-            if (head.* != block) corrupt();
-            head.* = links.next;
-            const size = tagged & ~Block.kept_bit;
-            if (links.next == null) self.sizes[size / unit / 64] &= ~(@as(u64, 1) << @intCast(size / unit % 64));
-        }
-        block.tagged_size = tagged & ~Block.kept_bit;
+        prev.links().next = links.next;
+        block.tagged_size = size;
         self.count -= 1;
     }
 };

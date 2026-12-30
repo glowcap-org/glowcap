@@ -373,7 +373,6 @@ pub const Heap = struct {
         var left = most;
         while (left != 0) : (left -= 1) {
             const block = self.kept.pick() orelse return;
-            self.kept.unkeep(block);
             self.free_blocks.release(block);
         }
     }
@@ -557,8 +556,7 @@ pub const Heap = struct {
         const size = sizeFor(len) orelse return null;
         const aligned_to = alignment.toByteUnits();
         if (size < kept_limit and aligned_to <= unit) {
-            if (self.kept.bins[size / unit]) |kept_block| {
-                self.kept.unkeep(kept_block);
+            if (self.kept.take(size)) |kept_block| {
                 self.use(kept_block);
                 return kept_block.bytes();
             }
