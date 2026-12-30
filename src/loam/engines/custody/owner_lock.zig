@@ -21,6 +21,14 @@ pub const Held = struct {
         return @intCast(@min(bytes, std.math.maxInt(usize)));
     }
 
+    /// The bytes the file `name` in the directory has on its disk, or zero
+    /// for a file that is not there.
+    pub fn fileBytes(self: *const Held, name: [*:0]const u8) usize {
+        var bytes: u64 = 0;
+        if (loam_owner_lock_file_bytes(self.directory, name, &bytes) != 0) return 0;
+        return @intCast(@min(bytes, std.math.maxInt(usize)));
+    }
+
     /// Release the lock and close both descriptors. A refused unlock is
     /// reported after the descriptors are closed, so nothing stays held, and
     /// a later release finds nothing to close. An engine whose close reported
@@ -54,6 +62,7 @@ pub fn acquire(path: [:0]const u8, canonical: *[std.Io.Dir.max_path_bytes:0]u8) 
 
 extern "c" fn loam_owner_lock_canonical_path(path: [*:0]const u8, result: [*]u8, capacity: usize) c_int;
 extern "c" fn loam_owner_lock_room(directory: c_int, bytes: *u64) c_int;
+extern "c" fn loam_owner_lock_file_bytes(directory: c_int, name: [*:0]const u8, bytes: *u64) c_int;
 extern "c" fn loam_owner_lock_directory(path: [*:0]const u8) c_int;
 extern "c" fn loam_owner_lock_acquire(directory: c_int) c_int;
 extern "c" fn loam_owner_lock_release(fd: c_int) c_int;

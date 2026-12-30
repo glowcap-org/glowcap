@@ -136,8 +136,7 @@ so use that rises and falls takes nothing from the operating system, and
 it gives them back as later frees go by and when a session ends.
 
 Over this heap the Host counts what each block
-takes in it, and the heap holds no more than the hard limit, or the limit
-above it while the Host frees. So the limit bounds what the process pays
+costs in it, and the heap holds no more than the limit. So the limit bounds what the process pays
 for the Host, even against a partner that leaves one small block in every
 pool to keep the pools from going back. The heap refuses the pool that
 would pass the limit, and work that fits in the pools it holds goes on.
@@ -199,10 +198,13 @@ again once the deletes had made room
 (`zig build bench-loam -- --disk-fill=<directory>`).
 
 A store held to its disk has no room past the disk, so a delete or a
-collection step the disk cannot take is refused the same way.
+collection step the disk cannot take is refused the same way. A store that
+holds more than seven eighths of its disk has no room for a collection step
+until deletes bring it under.
 
 SQLite writes its log before its file, so a SQLite store takes no add while
-its disk has less than 4 MiB free. The room is read before the write, so a
+its disk has less than 4 MiB free, and it refuses a write larger than its
+log and half the room the disk has left. The room is read before the write, so a
 commit can still meet a full disk when something else fills it in between,
 when an LMDB reader holds pages the file would have used again, or when one
 SQLite commit logs more than 4 MiB. That
@@ -219,7 +221,10 @@ The size can change while the store runs. `resize` on a Zig engine,
 `glowcap_loam_sqlite_resize` and its siblings in C, and `Store::resize` in
 Rust set it larger or smaller. A size below what the store holds is refused
 and changes nothing. The refusal names its cause and the least size the
-store takes, which for a disk store is its file's size until it is compacted.
+store takes.
+
+A disk store's least size follows its file, which shrinks only when it is
+compacted.
 `leastCapacity` on a Zig engine, `glowcap_loam_sqlite_least_capacity` and its
 siblings, and `Store::least_capacity` read that size. A Host's least memory
 limit is `Host.leastMemoryLimit`, the third number `glowcap_host_memory`

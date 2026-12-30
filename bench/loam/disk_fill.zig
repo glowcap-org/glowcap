@@ -11,6 +11,8 @@ const schemas = [_]core.Schema{.{ .id = 1, .version = 1, .max_payload = payload_
 const payload: [payload_bytes]u8 = @splat('d');
 /// Records each commit adds.
 const batch = 64;
+/// Commits that write records again once the store is full.
+const rewrite_rounds = 64;
 
 /// What a commit was told. An error held as a value, since one returned
 /// through an error union would be the call's own failure.
@@ -69,6 +71,22 @@ fn Fill(comptime Db: type) type {
             return told;
         }
 
+        /// Write the last `count` records again in one commit. Each takes a
+        /// new page and frees the one it had, which the engine cannot use
+        /// again until a later commit.
+        fn rewrite(self: *Self, ids: *std.ArrayList(Written), count: usize) !Told {
+            try self.store.begin();
+            const last = ids.items[ids.items.len - count ..];
+            for (last) |written| {
+                try self.store.putCopying(.{ .id = written.id, .revision = 0, .schema = 1, .payload = &payload, .edges = &.{} }, written.revision);
+            }
+            const told = try self.finish();
+            if (told == .taken) for (last) |*written| {
+                written.revision = self.store.metadata.revision;
+            };
+            return told;
+        }
+
         /// Read one record from the engine.
         fn read(self: *Self, id: core.ObjectId) !void {
             const lease = switch (try self.store.acquire(id)) {
@@ -104,8 +122,8 @@ pub fn run(comptime engine: Engine, init: std.process.Init, report: *std.ArrayLi
         .cache_slots = 2,
         .max_leases = 2,
         .resident_bytes = 4 * payload_bytes,
-        .max_changes = batch,
-        .staging_bytes = 2 * batch * payload_bytes,
+        .max_changes = 1 << 17,
+        .staging_bytes = 1 << 30,
         .max_retentions = 8,
         .max_collection_roots = 8,
     }) };
@@ -125,6 +143,21 @@ pub fn run(comptime engine: Engine, init: std.process.Init, report: *std.ArrayLi
     // The store still reads what it took.
     try fill.read(ids.items[0].id);
     const again = try fill.add(&ids, gpa);
+    // Rewrites grow the file though the store holds no more. Each is taken
+    // or refused whole, and none may leave the engine unsure.
+    // One commit that writes every record again is more than the disk has
+    // room for, and is refused whole.
+    const whole = try fill.rewrite(&ids, ids.items.len);
+    try reporting.emit(gpa, report, "disk_fill rewrite_all={s}\n", .{whole.name()});
+    var rewrites: usize = 0;
+    var rewrites_refused: usize = 0;
+    for (0..rewrite_rounds) |_| {
+        if (ids.items.len < 8 * batch) break;
+        switch (try fill.rewrite(&ids, 8 * batch)) {
+            .taken => rewrites += 1,
+            .refused => rewrites_refused += 1,
+        }
+    }
     // Enough deletes to bring the store back under the size adds stop at.
     var dropped: Told = .taken;
     for (0..64) |_| {
@@ -132,7 +165,7 @@ pub fn run(comptime engine: Engine, init: std.process.Init, report: *std.ArrayLi
         dropped = try fill.drop(&ids, batch);
     }
     const after = try fill.add(&ids, gpa);
-    try reporting.emit(gpa, report, "disk_fill reads=ok add_again={s} delete={s} add_after_delete={s}\n", .{
-        again.name(), dropped.name(), after.name(),
+    try reporting.emit(gpa, report, "disk_fill reads=ok add_again={s} rewrites_taken={d} rewrites_refused={d} delete={s} add_after_delete={s}\n", .{
+        again.name(), rewrites, rewrites_refused, dropped.name(), after.name(),
     });
 }

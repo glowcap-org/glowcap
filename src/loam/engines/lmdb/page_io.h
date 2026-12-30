@@ -30,6 +30,16 @@ size_t loam_lmdb_held_bytes(MDB_txn *txn) {
     return (held + txn->mt_loose_count) * txn->mt_env->me_psize;
 }
 
+/* Hold the environment to `pages` pages in place of its map's. LMDB refuses
+ * an allocation that would pass them with MDB_MAP_FULL, before it writes a
+ * page, and still reuses the pages it has free. The writer calls this between
+ * its transactions with no fewer pages than the file has, so the one reader
+ * of the figure outside a write, a transaction's check that the file has not
+ * outgrown it, answers the same either side of the store. */
+void loam_lmdb_hold_pages(MDB_env *env, size_t pages) {
+    __atomic_store_n(&env->me_maxpg, pages, __ATOMIC_RELAXED);
+}
+
 static void *loam_lmdb_load(MDB_env *env, size_t length, off_t offset) {
     void *pages = mmap(NULL, length, PROT_READ | PROT_WRITE,
                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

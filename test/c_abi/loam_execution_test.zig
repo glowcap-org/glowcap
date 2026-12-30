@@ -265,6 +265,10 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     var refused: u64 = 0;
     const max = 1 << 20;
     try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, 0));
+    // A figure the account could not add to another is refused.
+    const huge = std.math.maxInt(u64) / 4 + 1;
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, huge, 1 << 20));
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, huge));
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max));
 
     // A commit counts the bytes it put above what the embedding reported.

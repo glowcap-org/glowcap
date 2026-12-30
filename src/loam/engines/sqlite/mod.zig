@@ -11,6 +11,7 @@ const custody = @import("loam_custody");
 /// The database inside the store directory. Its `-wal` and `-shm` siblings
 /// are SQLite's, and `loam-owner.lock` is the owner lock.
 pub const file_name = "loam.sqlite";
+const log_name = file_name ++ "-wal";
 /// `PRAGMA application_id`, the bytes "LOAM", so a foreign tool can tell the
 /// file is a Loam store.
 pub const application_id: i64 = 0x4C4F414D;
@@ -39,6 +40,8 @@ pub const Sqlite = struct {
     capacity_limit_bytes: usize,
     size: core.size.Account,
     disk: custody.DiskBound = .{},
+    /// The bytes one transaction may write, read before each (`followDisk`).
+    write_room: usize = 0,
     reader_limit: u32,
     writer: Writer,
     readers: [max_readers_limit]Reader,
@@ -302,28 +305,31 @@ pub const Sqlite = struct {
         try self.admission.checkOpen();
         try self.followDisk();
         try self.writer.beginTransaction();
-        return .{ .owner = self };
+        return .{ .owner = self, .room = self.write_room };
     }
 
     /// Hold the store to the smaller of its capacity and what its disk can
-    /// hold: the file's size plus the room the disk has left past a whole
-    /// log. A commit writes the log first, so a disk without room for one
-    /// takes no add, and the store is held to what it holds. One `fstatvfs`
-    /// a write, and the file's page count only when the disk has less room
-    /// than the capacity could ask of it.
+    /// hold: the file's size on the disk plus the room the disk has left past
+    /// a whole log. A commit writes the log first, so a disk without room for
+    /// one takes no add, and the store is held to what it holds. Pages still
+    /// in the log reach the file at a checkpoint, so the file is measured on
+    /// the disk and not by its page count. One `fstatvfs` and two `fstatat`
+    /// a write.
+    ///
+    /// The log holds every page a transaction writes until a checkpoint
+    /// copies them to the file, so the disk pays for a write twice at its
+    /// peak. A transaction may write the bytes the log already has on the
+    /// disk and half the room past them (`write_room`), and one that would
+    /// write more is refused before SQLite meets a full disk, whose outcome
+    /// it could not tell.
     fn followDisk(self: *Sqlite) !void {
         const free = self.lock.room();
         const room = free -| log_bytes;
+        self.write_room = self.lock.fileBytes(log_name) +| room / 2;
         const given = self.capacity_limit_bytes;
         const used: usize = @intCast(@min(self.size.used(), given));
-        // The file holds at least what the account counts, so a disk with
-        // room past that for the whole capacity needs no page count.
-        const file_bytes = if (free < log_bytes)
-            @max(used, page_bytes)
-        else if (used +| room < given)
-            (try self.statistics()).file_bytes
-        else
-            given;
+        const on_disk = self.lock.fileBytes(file_name);
+        const file_bytes = @max(if (free < log_bytes) used else on_disk - on_disk % page_bytes, page_bytes);
         const capacity = self.disk.capacity(given, file_bytes, room, page_bytes) orelse return;
         // The size is a page at least, so its limits are in order.
         self.size.follow(sizeLimits(capacity), self.disk.bound) catch unreachable;
@@ -351,6 +357,8 @@ pub const Sqlite = struct {
 
     pub const WriteTransaction = struct {
         owner: *Sqlite,
+        /// The bytes this transaction may still write (`followDisk`).
+        room: usize,
         state: State = .active,
         const State = union(enum) { active, finished: core.backend.Commit, aborted };
 
@@ -369,11 +377,21 @@ pub const Sqlite = struct {
         /// A refused put applied nothing and ends the transaction.
         pub fn put(self: *WriteTransaction, key: []const u8, value: []const u8) !void {
             if (self.state != .active) return error.Closed;
+            try self.abortOnError(self.spend(key.len + value.len));
             try self.abortOnError(self.owner.writer.put(key, value));
+        }
+
+        /// Count a change of `bytes` against the transaction's room: its
+        /// bytes and the two pages of the tree it rewrites at least.
+        fn spend(self: *WriteTransaction, bytes: usize) error{StorageCapacity}!void {
+            const cost = bytes +| 2 * page_bytes;
+            if (cost > self.room) return error.StorageCapacity;
+            self.room -= cost;
         }
 
         pub fn remove(self: *WriteTransaction, key: []const u8) !void {
             if (self.state != .active) return error.Closed;
+            try self.abortOnError(self.spend(key.len));
             try self.abortOnError(self.owner.writer.remove(key));
         }
 
