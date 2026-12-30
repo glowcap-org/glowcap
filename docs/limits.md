@@ -163,10 +163,14 @@ allocator of the caller's own, which the Host then uses exactly as it was
 passed. A Zig program makes the heap and counts over it:
 
 ```zig
-const heap: *pressure.Heap = try .create(gpa);
+const heap: *pressure.Heap = try .create(gpa, driver.heap_across_threads);
 defer heap.destroy();
 var memory: pressure.Allocator = .counting(heap.allocator());
 ```
+
+`driver.heap_across_threads` lets a frame the Host lent be freed on any
+thread. A program that frees every frame on the Host's thread passes
+`.one_thread`.
 
 `Host.memoryStanding` and its form in each binding report whether the Host
 refuses new work, how many sessions wait, and how many sessions it has
@@ -181,23 +185,30 @@ and collection run in.
 
 | What happens | What the program sees | What to do |
 | --- | --- | --- |
-| A write that adds data is refused | `error.StorageCapacity` in Zig, `GLOWCAP_LOAM_ERR_FULL` in C. The store is unchanged. | Delete records, or wait for collection and write again. |
+| A write that adds data is refused | `error.StorageCapacity` in Zig. In C, a call on a resource returns `GLOWCAP_LOAM_ERR_FULL`, and an engine's own commit returns `GLOWCAP_LOAM_ERR_UNCHANGED` with that cause as its last error. The store is unchanged. | Delete records, or wait for collection and write again. |
 | A delete or a revoke on a full store | It commits. | Nothing. |
 
 A disk engine also holds the store to its disk. Before each write it reads
 the room the disk has left, and a store whose size is larger than its file
 plus that room takes the smaller figure as its size. So a store larger than
-its disk refuses adds the same way, before a commit meets a full disk, and
-`Store.size` reports the size in force. On each disk engine a store of 2 GB
-on a 512 MB disk refused adds once it held three quarters of the disk, kept
-reading, committed deletes, and took adds again once the deletes had made
-room (`zig build bench-loam -- --disk-fill=<directory>`).
+its disk refuses adds the same way, before a commit meets a full disk. On
+each disk engine a store of 2 GB on a 512 MB disk refused adds once it held
+three quarters of the disk, kept reading, committed deletes, and took adds
+again once the deletes had made room
+(`zig build bench-loam -- --disk-fill=<directory>`).
+
+SQLite writes its log before its file, so a SQLite store takes no add while
+its disk has less than 4 MiB free. The room is read before the write, so a
+commit can still meet a full disk when something else fills it in between,
+or when an LMDB reader holds pages the file would have used again. That
+write's [outcome is unknown](loam/store.md#when-a-writes-outcome-is-unknown)
+and the store recovers as it does from any other.
 
 A store collects on its own when its engine reports it near full, and again
 when a write is refused. The storage worker the program already drives runs
 the steps. `Store.size` in Zig, `glowcap_loam_store_size` in C and
 `Store::size` in Rust report the bytes used, the size from which adds are
-refused, and the number of writes refused.
+refused, and the number of writes refused, as the last commit left them.
 
 The size can change while the store runs. `resize` on a Zig engine,
 `glowcap_loam_sqlite_resize` and its siblings in C, and `Store::resize` in

@@ -220,7 +220,7 @@ pub const Lmdb = struct {
         const stat = try self.statistics();
         if (map_bytes > std.math.maxInt(std.c.off_t) or map_bytes % stat.page_bytes != 0) return error.InvalidLimits;
         if (map_bytes < leastFor(stat)) return error.CapacityBelowUse;
-        if (map_bytes == stat.map_bytes) return;
+        if (map_bytes == stat.map_bytes and map_bytes == self.capacity_limit_bytes) return;
         const limits = sizeLimits(map_bytes, stat.page_bytes);
         try self.size.takes(limits);
         try check(c.mdb_env_set_mapsize(self.env, map_bytes));
@@ -325,8 +325,8 @@ pub const Lmdb = struct {
     /// One `fstatvfs` a write, beside statistics LMDB answers from memory.
     fn followDisk(self: *Lmdb) !void {
         const stat = try self.statistics();
-        const capacity = self.disk.capacity(self.capacity_limit_bytes, leastFor(stat), try self.lock.room(), stat.page_bytes) orelse return;
-        // The size is at least the smallest a store opens with, so its limits are in order.
+        const capacity = self.disk.capacity(self.capacity_limit_bytes, stat.high_water_bytes, self.lock.room(), stat.page_bytes) orelse return;
+        // The file holds its two header pages at least, so the limits are in order.
         self.size.follow(sizeLimits(capacity, stat.page_bytes)) catch unreachable;
     }
 

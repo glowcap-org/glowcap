@@ -24,7 +24,7 @@ pub const Volatile = struct {
     pub const Limits = core.size.Limits;
 
     /// A store that holds at most `max_bytes`, under `Limits.under`. A size
-    /// too small to divide refuses `error.StorageCapacity`.
+    /// too small to divide refuses `error.InvalidLimits`.
     pub fn init(allocator: std.mem.Allocator, id: core.StoreId, max_bytes: usize) !Volatile {
         var result: Volatile = .{ .allocator = allocator, .metadata = .{ .store = id }, .size = try .init(.under(max_bytes)) };
         errdefer result.deinit();

@@ -213,6 +213,10 @@ A refused commit fails with `error.StorageCapacity` and changes nothing. So a
 store that adds have filled still revokes, deletes and collects, and it
 takes adds again once it holds less than three quarters.
 
+An engine with a file also reads the room its disk has left before each
+write. While the file plus that room is less than the size you gave, that
+smaller figure is the size these fractions are of.
+
 Loam decides the kind from the record count, the record bytes and the names
 before and after the commit, so
 a caller declares nothing for a delete or a smaller replacement. A record
@@ -233,7 +237,9 @@ also keep a few pages outside every limit, because a delete needs pages to
 run.
 
 A store whose records are driven through the C work interface over your own
-key-value storage has no engine, so its size is yours to bound.
+key-value storage has no engine to measure it. Give it your measure with
+`glowcap_loam_store_report_size`, and it refuses adds and keeps room the
+same way.
 
 ## What a commit costs
 

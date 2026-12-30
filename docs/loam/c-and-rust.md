@@ -99,8 +99,8 @@ never `WOULD_BLOCK`.
    - A write that adds is refused with `GLOWCAP_LOAM_ERR_FULL` from about
      three quarters of the capacity and changes nothing, because the rest is
      kept for the work that frees room
-     ([When a store fills](store.md#when-a-store-fills)). Close and reopen with
-     a larger size to make room.
+     ([When a store fills](store.md#when-a-store-fills)). The engine's
+     `resize` call gives it a larger size while it runs.
    - Creating refuses an existing store, and opening refuses a missing or
      mismatched one. One process holds the store at a time.
 2. Define a policy and create the resource.

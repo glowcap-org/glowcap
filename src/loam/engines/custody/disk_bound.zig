@@ -9,7 +9,7 @@ pub const DiskBound = struct {
 
     /// The size to hold the store to before a write, or null to leave its
     /// limits as they are. `given` is the size the engine was opened or
-    /// resized with, `file_bytes` what its file holds on disk, and `room`
+    /// resized with, `file_bytes` the bytes of it the disk already holds, and `room`
     /// the bytes the disk can still take, in whole units of `unit`. A disk
     /// with room for the given size gives that size back once.
     pub fn capacity(self: *DiskBound, given: usize, file_bytes: usize, room: usize, unit: usize) ?usize {

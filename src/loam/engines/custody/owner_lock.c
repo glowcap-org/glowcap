@@ -27,6 +27,8 @@ int loam_owner_lock_canonical_path(const char *path, char *result, size_t capaci
 int loam_owner_lock_room(int directory, uint64_t *bytes) {
     struct statvfs stat;
     if (fstatvfs(directory, &stat) < 0) return -1;
+    /* A filesystem that reports no blocks at all does not say what it has. */
+    if (stat.f_blocks == 0) return -1;
     *bytes = (uint64_t)stat.f_bavail * (uint64_t)stat.f_frsize;
     return 0;
 }

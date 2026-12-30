@@ -232,7 +232,7 @@ pub const Sqlite = struct {
         const current = try self.statistics();
         if (capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
         if (capacity_bytes < leastFor(current)) return error.CapacityBelowUse;
-        if (capacity_bytes == current.capacity_bytes) return;
+        if (capacity_bytes == current.capacity_bytes and capacity_bytes == self.capacity_limit_bytes) return;
         const limits = sizeLimits(capacity_bytes);
         try self.size.takes(limits);
         try setCapacity(self.writer.db, capacity_bytes);
@@ -306,17 +306,26 @@ pub const Sqlite = struct {
     }
 
     /// Hold the store to the smaller of its capacity and what its disk can
-    /// hold: the file's size plus the room the disk has left, less a log's
-    /// worth. One `fstatvfs` a write, and the file's page count only when
-    /// the disk has less room than the capacity could ask of it.
+    /// hold: the file's size plus the room the disk has left past a whole
+    /// log. A commit writes the log first, so a disk without room for one
+    /// takes no add, and the store is held to what it holds. One `fstatvfs`
+    /// a write, and the file's page count only when the disk has less room
+    /// than the capacity could ask of it.
     fn followDisk(self: *Sqlite) !void {
-        const room = (try self.lock.room()) -| log_bytes;
+        const free = self.lock.room();
+        const room = free -| log_bytes;
         const given = self.capacity_limit_bytes;
+        const used: usize = @intCast(@min(self.size.used(), given));
         // The file holds at least what the account counts, so a disk with
         // room past that for the whole capacity needs no page count.
-        const file_bytes = if (self.size.used() +| room < given) leastFor(try self.statistics()) else given;
+        const file_bytes = if (free < log_bytes)
+            @max(used, page_bytes)
+        else if (used +| room < given)
+            (try self.statistics()).file_bytes
+        else
+            given;
         const capacity = self.disk.capacity(given, file_bytes, room, page_bytes) orelse return;
-        // The size is at least the smallest a store opens with, so its limits are in order.
+        // The size is a page at least, so its limits are in order.
         self.size.follow(sizeLimits(capacity)) catch unreachable;
     }
 

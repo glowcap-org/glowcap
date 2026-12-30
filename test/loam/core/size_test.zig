@@ -197,3 +197,16 @@ test "a resize waits for a collection that has borrowed more than the new limits
     try account.resize(tighter);
     try std.testing.expectEqual(tighter, account.limits);
 }
+
+test "limits that change while a store is held past its hard limit give it no more room" {
+    var account = try size.Account.init(.under(1000));
+    account.observe(900);
+    const ceiling = account.limiter.marks.remove_limit;
+    var max_bytes: u64 = 992;
+    while (max_bytes > 960) : (max_bytes -= 8) {
+        try account.follow(.under(max_bytes));
+        try std.testing.expect(account.limiter.marks.remove_limit <= ceiling);
+        // A delete that takes pages grows the store as far as it may.
+        try account.admit(.shrinks, account.limiter.marks.remove_limit - 1);
+    }
+}

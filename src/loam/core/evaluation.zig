@@ -241,8 +241,6 @@ fn verifyEdge(self: *Evaluation, kv: anytype, target: records.ObjectId, introduc
 
 const EdgeSet = std.bit_set.Static(records.Limits.max_edges_bound);
 
-/// Walk the previous targets in order. One wrap covers an insertion or
-/// rotation. On a second wrap, index the old record while it is borrowed.
 /// The bytes of a record that count when the store asks whether a batch left
 /// it more to hold. The revision in a record is the store's own, so a batch
 /// that writes a record again as it was holds no more at any revision. A
@@ -252,6 +250,8 @@ fn counted(view: records.View, len: usize, schemas: []const records.Schema) !u64
     return len - std.fmt.count("{d}", .{view.revision});
 }
 
+/// Walk the previous targets in order. One wrap covers an insertion or
+/// rotation. On a second wrap, index the old record while it is borrowed.
 fn introducedEdges(old: records.View, new: records.View) EdgeSet {
     if (std.mem.eql(u8, old.edge_bytes, new.edge_bytes)) return .empty;
     var introduced: EdgeSet = .empty;

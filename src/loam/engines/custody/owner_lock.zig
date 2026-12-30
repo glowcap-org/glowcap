@@ -10,19 +10,21 @@ pub const Held = struct {
     directory: c_int,
     lock: c_int,
 
+    /// The bytes the directory's filesystem can still take. An engine holds
+    /// its store to its file plus this, so a store larger than its disk
+    /// refuses an add before a commit meets a full disk. A filesystem that
+    /// does not say what room it has holds no store: the answer is the
+    /// most a size can be.
+    pub fn room(self: *const Held) usize {
+        var bytes: u64 = 0;
+        if (loam_owner_lock_room(self.directory, &bytes) != 0) return std.math.maxInt(usize);
+        return @intCast(@min(bytes, std.math.maxInt(usize)));
+    }
+
     /// Release the lock and close both descriptors. A refused unlock is
     /// reported after the descriptors are closed, so nothing stays held, and
     /// a later release finds nothing to close. An engine whose close reported
     /// the refusal can retry close without touching a reused descriptor.
-    /// The bytes the directory's filesystem can still take. An engine holds
-    /// its store to its file plus this, so a store larger than its disk
-    /// refuses an add before a commit meets a full disk.
-    pub fn room(self: *const Held) !usize {
-        var bytes: u64 = 0;
-        if (loam_owner_lock_room(self.directory, &bytes) != 0) return error.StorageFailure;
-        return @intCast(@min(bytes, std.math.maxInt(usize)));
-    }
-
     pub fn release(self: *Held) !void {
         if (self.lock < 0) return;
         const rc = loam_owner_lock_release(self.lock);

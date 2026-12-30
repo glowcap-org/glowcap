@@ -135,8 +135,14 @@ pub const Account = struct {
     /// before it asks. Limits `takes` refuses change nothing.
     pub fn resize(self: *Account, limits: Limits) error{ InvalidLimits, Busy }!void {
         try self.takes(limits);
+        // A store already held past its hard limit keeps the room it was
+        // given there, measured from where it stood then. So limits that
+        // change often give it no more room each time.
+        const lifted = self.limiter.marks.remove_limit - self.limits.removal;
+        const kept = self.limiter.kept;
+        const from = if (lifted == 0) kept else @min(kept, self.limits.hard + lifted);
         self.limits = limits;
-        self.hold(self.limiter.kept);
+        self.holdFrom(kept, from);
     }
 
     /// Hold the store to `limits` when they differ from the ones it has,
@@ -163,11 +169,18 @@ pub const Account = struct {
     /// Count `kept` bytes under the limits. Bytes past the hard limit move
     /// the removal limit and the collection's room up by as much.
     fn hold(self: *Account, kept: u64) void {
+        self.holdFrom(kept, kept);
+    }
+
+    /// `hold`, for a store that went past its hard limit when it kept
+    /// `from` bytes. Its room is measured from there, and the removal limit
+    /// is never left below what the store keeps.
+    fn holdFrom(self: *Account, kept: u64, from: u64) void {
         // The limits were checked when they were set.
         var marks = self.limits.marks() catch unreachable;
-        const over = kept -| marks.hard;
-        marks.remove_limit += over;
-        marks.capacity += over;
+        const over = @max(from -| marks.hard, kept -| marks.remove_limit);
+        marks.remove_limit +|= over;
+        marks.capacity +|= over;
         // The marks hold `kept` and leave the collection's room as it was.
         self.limiter.recount(marks, kept) catch unreachable;
     }

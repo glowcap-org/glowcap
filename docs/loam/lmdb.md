@@ -123,7 +123,9 @@ refuses a size below the pages the file has used with
 Compact first to shrink further.
 
 It also refuses a size larger than the OS allows for a file. Loam never changes
-the limit on its own.
+the limit on its own. While the disk has less room than the limit could ask
+of it, Loam refuses adds from the pages the file has used plus that room
+([When a store fills](store.md#when-a-store-fills)).
 
 ## Shrinking the file
 
