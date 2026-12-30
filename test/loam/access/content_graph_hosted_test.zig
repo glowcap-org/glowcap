@@ -150,9 +150,9 @@ test "loam managed content graph confirms pages receipt and one content stamp to
     try std.testing.expectEqual(changed, try stamp(&store, &backend, seeded.resource));
     try std.testing.expectEqual(committed.next_sequence, (try history.history(&store, &backend, seeded.data.owner)).next_sequence);
 
-    // A window over the pages: dropping the oldest page for each one
-    // written is a removal when the batch leaves no more record bytes, and
-    // dropping pages alone is always one, so a full store still takes it.
+    // A window over the pages: a replacement that ends with no more pages
+    // is a removal when the batch leaves no more record bytes, which the
+    // store counts, and dropping pages alone is always one.
     var slid: h.Answer = .{};
     try host.mutate(host.use, 2, "slide", &.{}, &slid);
     const slide = try host.untilWrite(&backend);

@@ -274,8 +274,8 @@ pub const Delta = struct {
         return true;
     }
 
-    /// The graph comes out with no more pages than it had. A window that
-    /// drops a page for each one it adds is one.
+    /// The graph comes out with no more pages than it had. The store
+    /// counts whether its commit leaves more record bytes.
     pub fn keepsNoMore(self: Delta) bool {
         return self.pages.len <= self.prepared.snapshot.pages.len;
     }

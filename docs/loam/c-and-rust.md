@@ -320,7 +320,9 @@ and written pages:
 - A log keeps a window by leaving its oldest pages out of the list. A
   replacement that only drops pages is a removal, and one that ends with no
   more pages is a removal when its commit leaves the store no more record
-  bytes. A store that has reached its size limit still accepts both.
+  bytes, as trimming a page's payload does. A store that has reached its
+  size limit still accepts both. A dropped page's bytes are free once the
+  store collects, so a full log drops first and appends after.
 
 Handles and the setter's copies follow the rules in
 [`content_graph.rs`](../../bindings/rust/src/loam/content_graph.rs). Loam

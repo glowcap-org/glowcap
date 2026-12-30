@@ -208,10 +208,12 @@ pages, which are a Rooms feature of their own.
    in `examples/` that fills a small store and keeps appending, and a
    Rust test of the same.
 4. **Rooms uses it.** Each Rooms service limits its Host to a share of
-   its container at start. What is left is a start setting for each
-   service's ceiling, settings pages that move the limits under it while
-   the service runs and show where it stands, moving the oldest-first
-   lists onto windows, and showing the reason a refusal carries.
+   its container at start. Rooms keeps its lists inside the pages of one
+   content graph and trims them itself, so they need no move. What is
+   left is a proof that a session whose store is full still trims, a
+   start setting for each service's ceiling, and settings pages that
+   move the limits under it while the service runs, show where it
+   stands, and show the reason a refusal carries.
 
 A session holds nothing the Host could give back on its own. A quiet
 session holds about 8 KB. After 240 calls that want no answer it holds the
