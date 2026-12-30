@@ -229,6 +229,10 @@ function Surface({ shown }: { shown: boolean }) {
 
 const directory = dirId("directory");
 store.openDir(projection, directory, "directory");
+store.patchDir(projection, directory, {
+	session: "connected",
+	dmablePeers: new Map([["cy", { name: "cy", registrationId: "registration" }]]),
+});
 const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
 const direct = store.restoreDm(projection, directory, "cy", "registration", "cy", false)!;
 const other = store.restoreDm(projection, directory, "bo", "other", "bo", false)!;
