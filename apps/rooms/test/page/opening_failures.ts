@@ -3,6 +3,8 @@ import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
 import { sessionDidNotOpen } from "../../lib/text/session.ts";
 import { withSessionOffer } from "../../web/ui/session_offer.ts";
+import { establishLocalSession } from "../support/session_setup.ts";
+import { watchAttachHandoff } from "./attach_handoff.ts";
 
 export async function proveUnavailablePage(browser: Browser, httpPort: number): Promise<void> {
 	const invite = "ocapn://127.0.0.1%3A1111.tcp/s/d29ya3NwYWNl";
@@ -166,4 +168,53 @@ export async function proveSessionOpenFailure(browser: Browser, httpPort: number
 			.catch(() => fail("the failed-open action did not return to session setup"));
 		await refused.close();
 	}
+}
+
+/** The Wasm peer can lose a race with the server building its asset. Hold
+ * that asset down past the slow-start mark: the opening screen must carry
+ * the newest real failure, keep the half-built interface covered, and then
+ * recover by itself when the same URL starts serving the module. This also
+ * proves that a rejected Rust application load is not cached forever. */
+export async function proveSlowRuntimeRecovers(browser: Browser, httpPort: number): Promise<void> {
+	const delayed = await browser.newContext();
+	const recovering = await delayed.newPage();
+	let rebuilding = true;
+	let attempts = 0;
+	let hostRequests = 0;
+	recovering.on("request", (request) => {
+		if (new URL(request.url()).pathname === "/glowcap_host.wasm") hostRequests++;
+	});
+	await recovering.route(/\/rooms-[a-f0-9]{64}\.wasm$/, async (route) => {
+		attempts++;
+		if (rebuilding) {
+			await route.fulfill({
+				status: 503,
+				contentType: "text/plain",
+				body: "rooms: application Wasm is still building\n",
+			});
+			return;
+		}
+		await route.continue();
+	});
+	await recovering.goto(`http://127.0.0.1:${httpPort}/`);
+	await recovering.waitForSelector(".boot-why", { state: "visible", timeout: 15_000 })
+		.catch(() => fail("a slow Wasm runtime left the opening screen saying only that it was opening"));
+	const why = (await recovering.locator(".boot-why").textContent())?.trim() ?? "";
+	if (why === "") fail("the slow-runtime detail hid the failure it was retrying");
+	if (await recovering.locator("#joinBtn").isVisible()) {
+		fail("the join interface appeared before its Wasm runtime existed");
+	}
+
+	rebuilding = false;
+	await recovering.waitForSelector("#sessionSetup", { timeout: 20_000 })
+		.catch(() => fail("the page did not recover after its Wasm runtime became available"));
+	await recovering.waitForSelector("#boot", { state: "detached", timeout: 60_000 })
+		.catch(() => fail("the recovered runtime left the opening screen over the page"));
+	if (hostRequests !== 0) fail("session setup opened a TS Host before selecting a live controller");
+	const checkHandoff = await watchAttachHandoff(recovering);
+	await establishLocalSession(recovering);
+	await checkHandoff();
+	await recovering.waitForSelector("#joinBtn", { timeout: 20_000 });
+	if (attempts < 2) fail("the page never retried the unavailable Wasm runtime");
+	await delayed.close();
 }

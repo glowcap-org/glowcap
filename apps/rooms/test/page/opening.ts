@@ -21,13 +21,8 @@ import { helpAboutCredit } from "../../lib/text/help_panels.ts";
 import { busyToggleKeepsKeyboard } from "./busy_keyboard.ts";
 import * as linked from "./linked.ts";
 import { proveLockupSurvivesHandoff, proveOpeningWithoutGpu, withoutOpeningGpu } from "./opening_mark.ts";
-import { proveConversationArrival, proveOpeningWithoutMotion } from "./opening_motion.ts";
-import { watchAttachHandoff } from "./attach_handoff.ts";
-import { proveSessionOpenFailure, proveUnavailablePage } from "./opening_failures.ts";
-import { proveServerConnection, proveServerOffers } from "./server_selection.ts";
-import { proveStaticServerSetup } from "./static_server_setup.ts";
-import { establishTestSession, proveSessionOffer } from "./session_establishment.ts";
-import * as settingsForms from "./settings_forms.ts";
+import { proveConversationArrival } from "./opening_motion.ts";
+import { establishTestSession } from "./session_establishment.ts";
 
 /** Every part the catalog shows turning: the element, then the mark on it that turns. */
 const TURNING_PARTS: readonly (readonly [selector: string, mark: string])[] = [
@@ -144,64 +139,6 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	}
 	if (frames.wait === 0) {
 		fail("nothing was on screen while the page was opening; the reader waits on a blank");
-	}
-
-	await proveOpeningWithoutMotion(browser, httpPort);
-
-	await proveUnavailablePage(browser, httpPort);
-	await proveServerConnection(browser, httpPort);
-	await proveSessionOffer(browser, httpPort);
-	await proveStaticServerSetup(browser, httpPort);
-	await proveServerOffers(browser, httpPort);
-	await proveSessionOpenFailure(browser, httpPort);
-
-	// The Wasm peer can lose a race with the server building its asset. Hold
-	// that asset down past the slow-start mark: the opening screen must carry
-	// the newest real failure, keep the half-built interface covered, and then
-	// recover by itself when the same URL starts serving the module. This also
-	// proves that a rejected Rust application load is not cached forever.
-	{
-		const delayed = await browser.newContext();
-		const recovering = await delayed.newPage();
-		let rebuilding = true;
-		let attempts = 0;
-		let hostRequests = 0;
-		recovering.on("request", (request) => {
-			if (new URL(request.url()).pathname === "/glowcap_host.wasm") hostRequests++;
-		});
-		await recovering.route(/\/rooms-[a-f0-9]{64}\.wasm$/, async (route) => {
-			attempts++;
-			if (rebuilding) {
-				await route.fulfill({
-					status: 503,
-					contentType: "text/plain",
-					body: "rooms: application Wasm is still building\n",
-				});
-				return;
-			}
-			await route.continue();
-		});
-		await recovering.goto(`http://127.0.0.1:${httpPort}/`);
-		await recovering.waitForSelector(".boot-why", { state: "visible", timeout: 15_000 })
-			.catch(() => fail("a slow Wasm runtime left the opening screen saying only that it was opening"));
-		const why = (await recovering.locator(".boot-why").textContent())?.trim() ?? "";
-		if (why === "") fail("the slow-runtime detail hid the failure it was retrying");
-		if (await recovering.locator("#joinBtn").isVisible()) {
-			fail("the join interface appeared before its Wasm runtime existed");
-		}
-
-		rebuilding = false;
-		await recovering.waitForSelector("#sessionSetup", { timeout: 20_000 })
-			.catch(() => fail("the page did not recover after its Wasm runtime became available"));
-		await recovering.waitForSelector("#boot", { state: "detached", timeout: 60_000 })
-			.catch(() => fail("the recovered runtime left the opening screen over the page"));
-		if (hostRequests !== 0) fail("session setup opened a TS Host before selecting a live controller");
-		const checkHandoff = await watchAttachHandoff(recovering);
-		await establishLocalSession(recovering);
-		await checkHandoff();
-		await recovering.waitForSelector("#joinBtn", { timeout: 20_000 });
-		if (attempts < 2) fail("the page never retried the unavailable Wasm runtime");
-		await delayed.close();
 	}
 
 	// The dialog opens on Session. Connection owns locators and connection paths.
@@ -584,7 +521,6 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 		}
 		await relayTab.close();
 	}
-	await settingsForms.run(browser, httpPort);
 
 	await linked.run(tab);
 
