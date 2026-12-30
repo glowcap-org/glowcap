@@ -196,7 +196,7 @@ export function RoomRow(
 	// open, and pressing it brings the wait there.
 	const target = { directory: conv.dir, room: conv.id };
 	const cooldown = useActionCooldown(feedback, target);
-	const waiting = cooldown > 0 && conv.membership !== "joined";
+	const waiting = cooldown > 0 && conv.membership.state !== "joined";
 	const people = membersHere(useConversationMembers(conv.key));
 	// How the directory serving this room is doing, and empty while it is
 	// connected. A room you cannot reach is a fact about this row, so it is said
@@ -229,7 +229,7 @@ export function RoomRow(
 	// The count is free to show because nothing sorts by it. Sorting by it would
 	// let a stranger joining anywhere walk the rows out from under the pointer.
 	// That is a property of the ordering, not of the number.
-	const membership = conv.membership === "joined" || (conv.membership === "joining" && !joiningNow)
+	const membership = conv.membership.state === "joined" || (conv.membership.state === "joining" && !joiningNow)
 		? ""
 		: joiningNow
 		? rowJoining
@@ -244,7 +244,7 @@ export function RoomRow(
 		(unread > 0 ? ", " + unread + " unread" : people > 0 ? ", " + people + " in the room" : membership) + unwell;
 	return (
 		<li
-			className={classNames(here && "here", conv.held && "held", `membership-${conv.membership}`)}
+			className={classNames(here && "here", conv.held && "held", `membership-${conv.membership.state}`)}
 			data-dir={where.mark}
 		>
 			<button
@@ -268,7 +268,7 @@ export function RoomRow(
 							<RollingCount count={people} of={conv.key} />
 						</span>
 					)
-					: conv.membership !== "joined" && (conv.membership !== "joining" || joining)
+					: conv.membership.state !== "joined" && (conv.membership.state !== "joining" || joining)
 					? (
 						<span className="rcount" data-arrival="fade">
 							{joiningNow ? rowJoiningStatus : rowRetryStatus}
@@ -301,7 +301,7 @@ export function RoomRow(
 					{standing !== "" && <span className="rwhere-how">{standing}</span>}
 				</Button>
 			)}
-			{conv.membership !== "joined" && <ActionFeedback action={feedback} target={target} />}
+			{conv.membership.state !== "joined" && <ActionFeedback action={feedback} target={target} />}
 			{canInteract && (
 				<RowClose
 					title={railLeave}

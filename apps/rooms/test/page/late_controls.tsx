@@ -387,7 +387,7 @@ function BridgeRead({ ask }: { ask: () => Promise<void> }) {
 		<RoomsSessionProvider value={session}>
 			<button type="button" id="seatMoves" onClick={() => setSeat((held) => held + 1)}>Move</button>
 			<BridgeIdentityForm
-				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined })}
+				conv={fakeHandle<RoomConv>({ key: "irc", membership: { state: "joined" } })}
 				identity={{ mark: "ROOMS", network: "rooms" }}
 				connected
 				stateKey={String(seat)}

@@ -23,10 +23,10 @@ import {
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { useJoinWait } from "../ActionFeedback.tsx";
 import { Button } from "../Button.tsx";
-import type { Conv } from "../conversation.ts";
+import { type Conv, roomIssue } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useOffBridge, useRoomsState } from "../hooks.ts";
+import { useRoomPlace, useRoomsState } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomJoiningNow, roomJoinStopped, roomReturning } from "../store/rooms.ts";
 import { PHASE_SAID } from "../text.ts";
@@ -85,14 +85,14 @@ export function useComposerReconnect(
 	const [started, setStarted] = useState<StartedJoin | null>(null);
 	const [refusal, setRefusal] = useState<{ room: string; why: string } | null>(null);
 	const room = conv?.type === "room" ? conv : null;
-	const offBridge = useOffBridge(conv, nick);
+	const place = useRoomPlace(conv);
 	const wait = useJoinWait(room?.dir ?? "", room?.id ?? "");
 	const dirs = useRoomsState((state) => state.dirs);
 	const joiningNow = room != null && roomJoiningNow(room, dirs);
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
 	const startedHere = started != null && started.room === room?.key;
-	const joined = room?.membership === "joined";
-	const issue = room?.membershipIssue ?? "";
+	const joined = room != null && place !== "out";
+	const issue = room == null ? "" : roomIssue(room);
 	const shown = useRef<string | null>(null);
 	const surface = useRef(true);
 	surface.current = useContext(SurfaceShown);
@@ -111,7 +111,7 @@ export function useComposerReconnect(
 		if (next !== started) setStarted(next);
 		if (joined || (refusal != null && refusal.room !== room?.key)) setRefusal(null);
 	}, [started, refusal, room?.key, joiningNow, joined, issue]);
-	if (room != null && offBridge && canInteract) {
+	if (room != null && place === "unlinked" && canInteract) {
 		const press = (
 			<JoinPress
 				busy={false}
@@ -125,13 +125,13 @@ export function useComposerReconnect(
 		return { press, why: "", wait: null, waits: true };
 	}
 	if (
-		room == null || room.membership === "joined" || !canInteract ||
+		room == null || joined || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
 	) {
 		return { press: null, why: "", wait: null, waits: false };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
-	const directoryAway = room.membership === "joining" && !joiningNow;
+	const directoryAway = room.membership.state === "joining" && !joiningNow;
 	// A join that stopped is retried as it stands, so a private room entered by
 	// invitation needs no link restored first.
 	const restore = !roomJoinStopped(room) && room.held && room.linkToken == null;

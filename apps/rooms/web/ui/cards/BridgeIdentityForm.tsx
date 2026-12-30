@@ -14,7 +14,7 @@ import { useCallback } from "react";
 import { useAnswer } from "../answer.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { BridgeFormView } from "./BridgeFormView.tsx";
-import type { RoomConv } from "../conversation.ts";
+import { type RoomConv, roomSeat } from "../conversation.ts";
 import type { MemberIdentity } from "../member_identity.ts";
 import { ReadRefused } from "../ReadRefused.tsx";
 
@@ -58,7 +58,7 @@ export function BridgeIdentityForm(
 			</div>
 			<BridgeFormView
 				form={form}
-				seat={conv.seat?.key}
+				seat={roomSeat(conv)?.key}
 				idPrefix="convcardBridge"
 				group="bridge-identity"
 				connected={connected}

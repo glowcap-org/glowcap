@@ -1,6 +1,7 @@
 // Supervisor reports are snapshots. Only a new failure is a journal event.
 import * as store from "../../store.ts";
 import type { PageProjection } from "../../store/projection.ts";
+import { joinStop } from "../../conversation.ts";
 import { dirId } from "../../directory.ts";
 import { managedSessionText as text } from "../../../../lib/text/managed_session.ts";
 import {
@@ -100,11 +101,16 @@ export function membershipStatus(
 					if (room.type !== "room") continue;
 					const over = refusedBy == null
 						? failure.target.kind === "room" && room.persistId === failure.target.id
-						: room.dir === refusedBy && room.reconnect === "requested" && room.membership !== "joined";
+						: room.dir === refusedBy && room.reconnect === "requested" &&
+							room.membership.state !== "joined";
 					if (!over) continue;
 					nextStopped.add(room.key);
 					const said = code == null ? refusalText(error) : failureSaid(code);
-					store.stopRoomJoin(projection, room.key, code ?? "", said);
+					store.setRoomMembership(projection, room.key, {
+						state: "unavailable",
+						issue: said,
+						stopped: code ?? "",
+					});
 				}
 			}
 			if (failure.target.kind === "direct" && code === DIRECT_UNCERTAIN) {
@@ -142,8 +148,8 @@ export function membershipStatus(
 		previous = current;
 		for (const key of stopped) {
 			const room = store.getConv(projection, key);
-			const waits = room?.type === "room" && room.joinStopped != null;
-			if (waits && !nextStopped.has(key)) store.setRoomMembership(projection, key, "joining");
+			const waits = room?.type === "room" && joinStop(room) != null;
+			if (waits && !nextStopped.has(key)) store.setRoomMembership(projection, key, { state: "joining" });
 		}
 		stopped = nextStopped;
 		for (const key of unopened) {

@@ -17,7 +17,7 @@ for (const echoFirst of [true, false]) {
 		store.openDir(page.projection, directory, "directory");
 		store.patchDir(page.projection, directory, { nick: "ada" });
 		const room = store.ensureRoom(page.projection, directory, "garden", { persistId: "conversation" });
-		store.setRoomMembership(page.projection, room.key, "joined", "");
+		store.setRoomMembership(page.projection, room.key, { state: "joined" });
 		let released = 0;
 		const files = new AttachedSessionFiles({
 			fetchAttachment: () => Promise.resolve(new Uint8Array()),
@@ -195,7 +195,7 @@ for (const archived of [false, true]) {
 		const directory = dirId("directory");
 		store.openDir(page.projection, directory, "directory");
 		const room = store.ensureRoom(page.projection, directory, "garden", { persistId: "conversation" });
-		store.setRoomMembership(page.projection, room.key, "joined", "");
+		store.setRoomMembership(page.projection, room.key, { state: "joined" });
 		const original = store.chatItem(page.projection, "ada", "original", true, "sending", undefined, 1);
 		store.deliver(page.projection, room.key, { ...original, awaitingReceipt: true, operation: "op" });
 		const history = { source: "archive", generation: "original", id: "7" };
@@ -222,12 +222,12 @@ for (const confirmed of [false, true]) {
 		const directory = dirId("directory");
 		store.openDir(page.projection, directory, "directory");
 		const room = store.ensureRoom(page.projection, directory, "garden", { persistId: "conversation" });
-		store.setRoomMembership(page.projection, room.key, "joined", "");
+		store.setRoomMembership(page.projection, room.key, { state: "joined" });
 		const original = store.chatItem(page.projection, "ada", "sent", true, "sending");
 		store.deliver(page.projection, room.key, original);
 		try {
 			if (confirmed) store.confirmSentLine(page.projection, room.key, original.id, { id: 7, held: true });
-			store.setRoomMembership(page.projection, room.key, "unavailable", "ended");
+			store.setRoomMembership(page.projection, room.key, { state: "unavailable", issue: "ended" });
 			store.confirmSentLine(page.projection, room.key, original.id, { id: 7, held: true });
 			const line = store.historyOf(page.projection, room.key).find((row) => row.kind === "chat")!;
 			assertEquals([line.lineId, line.held, line.state], [undefined, false, undefined]);
@@ -244,7 +244,7 @@ for (const committedFirst of [false, true]) {
 		store.openDir(page.projection, directory, "directory");
 		store.patchDir(page.projection, directory, { nick: "ada" });
 		const room = store.ensureRoom(page.projection, directory, "garden", { persistId: "conversation" });
-		store.setRoomMembership(page.projection, room.key, "joined", "");
+		store.setRoomMembership(page.projection, room.key, { state: "joined" });
 		const projection = new AttachedLineProjection(() => room.key, null, page);
 		const originals = ["first", "second"].map((operation) => {
 			const line = store.chatItem(page.projection, "ada", "same", true, "sending");
@@ -295,7 +295,7 @@ for (const released of [false, true]) {
 		store.openDir(page.projection, directory, "directory");
 		store.patchDir(page.projection, directory, { nick: "ada" });
 		const room = store.ensureRoom(page.projection, directory, "garden", { persistId: "conversation" });
-		store.setRoomMembership(page.projection, room.key, "joined", "");
+		store.setRoomMembership(page.projection, room.key, { state: "joined" });
 		const projection = new AttachedLineProjection(() => room.key, null, page);
 		const original = store.chatItem(page.projection, "ada", "words", true, "sending");
 		store.deliver(page.projection, room.key, { ...original, operation: "first", awaitingReceipt: true });

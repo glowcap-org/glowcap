@@ -192,6 +192,7 @@ Releases before 0.1.10 are in the
 ### Fixed
 
 - You can post in a bridged IRC room from the Rooms page again, and linking or disconnecting your IRC identity no longer reports a failure and an unfinished change when it worked. Restart the Rooms server to get both. Sending one of your last eight messages again does not post it twice.
+- In a Rooms room you hold only a read-only seat in, the message box says you can read but not post, and that an invitation lets you. Before, the box was open and every message was refused.
 - In a bridged room where you are disconnected from IRC, the message box says you can read but not post. Its button opens the form that links you.
 - Rooms keeps the IRC nickname you choose when you reload the page. The server remembers it with your IRC login until it restarts or its connection to that network is closed, and disconnecting from IRC forgets the login. Before, a reload linked you again under your Rooms name.
 - The IRC form says why a change was refused, such as a nickname already in use, and keeps saying it until you change something. A badge beside its title shows whether you are linked. You can stop a link that is taking too long, and the IRC identity you had comes back.

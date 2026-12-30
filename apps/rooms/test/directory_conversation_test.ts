@@ -133,7 +133,7 @@ Deno.test("a room waiting on a directory that is not connected is not joining", 
 	const away = dirId("away-dir");
 	store.openDir(projection, away, "away-dir");
 	const room = store.ensureRoom(projection, away, "garden", { persistId: "garden" });
-	assert(room.membership === "joining", "a new room was not joining");
+	assert(room.membership.state === "joining", "a new room was not joining");
 	assert(store.roomJoiningNow(room, projection.get().dirs), "a room on a reachable directory was not joining");
 	store.patchDir(projection, away, { session: "disconnected" });
 	assert(

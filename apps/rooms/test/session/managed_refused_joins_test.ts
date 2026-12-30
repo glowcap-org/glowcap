@@ -621,7 +621,7 @@ Deno.test("a room that joined says nothing of its directory's wait, which goes o
 		));
 	};
 	assert(row().includes(retryCountdown(60)), "the wait is said on the room opened");
-	store.setRoomMembership(projection, second.key, "joined", "");
+	store.setRoomMembership(projection, second.key, { state: "joined" });
 	assert(!row().includes(retryCountdown(60)), "and not once it has joined");
 	update({ failures: [] });
 	assertEquals(projection.get().actionRefusals.size, 0, "the wait went with the join that met it");

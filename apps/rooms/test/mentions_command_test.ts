@@ -54,7 +54,7 @@ Deno.test("/mentions reports privately and changes only the named room selection
 Deno.test("a partial or newly offline mention selection cannot overwrite the saved mentions", async () => {
 	const projection = new PageProjection();
 	const row = ensureRoom(projection, dirId("local"), "room", { persistId: "room" });
-	setRoomMembership(projection, row.key, "joined");
+	setRoomMembership(projection, row.key, { state: "joined" });
 	const roster = (online: boolean) =>
 		projection.set({
 			members: new Map([[row.key, new Map([["Ana", { online: true, away: "" }], ["Bo", { online, away: "" }]])]]),
@@ -85,7 +85,7 @@ Deno.test("a partial or newly offline mention selection cannot overwrite the sav
 		}),
 		"mentions-offline",
 	);
-	setRoomMembership(projection, row.key, "unavailable");
+	setRoomMembership(projection, row.key, { state: "unavailable", issue: "" });
 	await refused(setRoomMentions(projection, row.key, ["Ana"], write), "mentions-room");
 	await setRoomMentions(projection, row.key, [], write);
 	if (JSON.stringify(written) !== JSON.stringify([["Ana"], []])) fail("a refusal partly replaced the old mentions");

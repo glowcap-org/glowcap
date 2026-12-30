@@ -87,15 +87,18 @@ export class ManagedProjection {
 		store.forgetConv(this.#page.projection, key);
 	}
 	#endMembership(conversation: SessionConv, reason: string): void {
-		store.setRoomMembership(this.#page.projection, conversation.key, "unavailable", reason);
+		store.setRoomMembership(this.#page.projection, conversation.key, { state: "unavailable", issue: reason });
 		this.#rosters.forget(conversation.key);
 	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
 		const current = store.getConv(projection, conversation.key);
-		if (current?.type !== "room" || current.membership === "joined") return;
+		if (current?.type !== "room" || current.membership.state === "joined") return;
 		const seat = this.#identities.get(conversation.persistId)?.seat;
-		store.setRoomMembership(projection, conversation.key, "joined", "", seat);
+		store.setRoomMembership(projection, conversation.key, {
+			state: "joined",
+			seat: seat == null ? undefined : { key: seat },
+		});
 		// It may have landed from another tab, where nothing here was asked.
 		joinLanded(projection, conversation.dir, current.id);
 		const own = store.dirNick(projection, conversation.dir);
@@ -310,7 +313,7 @@ export class ManagedProjection {
 				// Callback replacement can precede seat adoption. Retained seat
 				// authority does not make that replacement membership ready.
 				const seated = row.seat != null && row.seat !== endedSeat;
-				if ((row.seat == null || replaced) && conversation.membership === "joined") {
+				if ((row.seat == null || replaced) && conversation.membership.state === "joined") {
 					// The next seat may have sent its roster ahead of this snapshot,
 					// and it sends one roster only.
 					const keep = seated ? this.#rosters.hold(conversation.key) : undefined;
@@ -577,7 +580,7 @@ export class ManagedProjection {
 	 * presented as joined, is the join evidence itself. */
 	#hasUnjoinedSeat(conversation: SessionConv): boolean {
 		const row = conversationById(this.#session.current, conversation.persistId);
-		return conversation.type === "room" && conversation.membership !== "joined" &&
+		return conversation.type === "room" && conversation.membership.state !== "joined" &&
 			row?.kind === "room" && row.seat != null && row.seat !== this.#identities.get(row.id)?.endedSeat;
 	}
 	/** The workspace still holds this line's handle, so the line it arrived

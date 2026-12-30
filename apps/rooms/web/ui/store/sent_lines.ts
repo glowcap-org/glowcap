@@ -49,7 +49,7 @@ export function confirmSentLine(
 	if (original?.kind !== "chat") return;
 	const conversation = projection.get().convs.get(key);
 	// An ended notice can retire membership before the next workspace snapshot.
-	const liveId = conversation?.type === "room" && conversation.membership !== "joined" ? undefined : receipt.id;
+	const liveId = conversation?.type === "room" && conversation.membership.state !== "joined" ? undefined : receipt.id;
 	const echo = receipt.history != null
 		? lineByCoordinate(history, receipt.history)
 		: liveId == null

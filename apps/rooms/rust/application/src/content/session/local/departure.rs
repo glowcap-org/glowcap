@@ -8,7 +8,6 @@ use crate::{
 	},
 	session::commands::Command,
 };
-use alloc::vec::Vec;
 
 pub(super) fn release<R: References>(
 	intent: &Intent,
@@ -111,24 +110,6 @@ pub fn retire_membership<R: References>(
 		);
 	}
 	if retired { Ok(()) } else { Err(Refusal::Missing) }
-}
-/// End every seat in the rooms of `directory`, whose nickname changed. A seat
-/// answers to the name it was taken under, so it ends with the name. A row that
-/// kept one would show its room as joined until another seat replaced it, and
-/// with no name to join under none ever does. Each row keeps its entrance, its
-/// choice to rejoin, and the lines its member can still edit and withdraw.
-pub(super) fn retire_seats<R: References>(intent: &mut Intent, custody: &mut Custody<R>, directory: &Id) {
-	for at in 0..intent.conversations.as_slice().len() {
-		let row = &mut intent.conversations.as_mut_slice()[at];
-		if row.directory() != directory {
-			continue;
-		}
-		let held: Vec<_> = row.coordinates().collect();
-		// A direct line has no seat in a room.
-		let Conversation::Room(room) = row else { continue };
-		room.retire_seat();
-		release(intent, custody, held);
-	}
 }
 /// Retire all aliases of the exact publication lease in the admitted candidate.
 /// The receipt keeps its own occurrence. Independent room custody survives.

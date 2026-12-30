@@ -6,7 +6,7 @@
 import { SurfaceScope } from "../Menu.tsx";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
-import type { RoomConv, SessionConv } from "../conversation.ts";
+import { type RoomConv, roomSeat, type SessionConv } from "../conversation.ts";
 import { memberIdentity } from "../member_identity.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
@@ -142,11 +142,12 @@ function RoomCardBody(
 	const session = useRoomsSession();
 	const roster = useConversationMembers(conv.key);
 	const held = conv.grants.has("steward");
-	const roomAvailable = conv.membership === "joined";
+	const roomAvailable = conv.membership.state === "joined";
 	const canModerate = (held && roomAvailable) || administeredBridge !== null;
+	const joined = roomSeat(conv);
 	// The roster can arrive before the workspace installs the seat that
 	// authorizes a form read.
-	const seated = canInteract && conv.seat != null && dir != null ? roster.get(dir.nick) : undefined;
+	const seated = canInteract && joined != null && dir != null ? roster.get(dir.nick) : undefined;
 	const bridgeOrigin = bridgedOrigin(dir ?? undefined, conv.publicationId);
 	const publication = roomPublication(dir ?? undefined, conv.publicationId);
 	const authoritySource = conv.publicationId === undefined ? "local" : publication?.kind ?? "unknown";
@@ -159,7 +160,7 @@ function RoomCardBody(
 		lastSeat.current = {
 			key: conv.key,
 			seat,
-			stateKey: `${conv.seat?.key}\u0000${seat?.state}\u0000${seat?.nick}`,
+			stateKey: `${joined?.key}\u0000${seat?.state}\u0000${seat?.nick}`,
 		};
 	}
 	const ownSeat = seated !== undefined || (canInteract && chosen === "bridge" && lastSeat.current?.key === conv.key)

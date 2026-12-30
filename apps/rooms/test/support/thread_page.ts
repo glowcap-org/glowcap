@@ -41,7 +41,7 @@ export const room = ((): RoomConv => {
 	try {
 		return {
 			...ensureRoom(projection, home, "general", { persistId: "general" }),
-			membership: "joined",
+			membership: { state: "joined" },
 			membershipKind: "participant",
 		};
 	} finally {

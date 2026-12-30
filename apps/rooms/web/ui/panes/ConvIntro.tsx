@@ -32,7 +32,7 @@ import { TextLine } from "../TextLine.tsx";
 function introBody(conv: Conv, dirs: ReadonlyMap<DirId, DirView>): string {
 	if (conv.type === "directory") return conversationDirectory;
 	if (conv.type === "room") {
-		if (conv.membership === "joining") {
+		if (conv.membership.state === "joining") {
 			return roomJoiningNow(conv, dirs) ? conversationJoiningRoom : conversationRoomDirectoryAway;
 		}
 		const beginning = conversationBeginning(conv.earlierHistory);
@@ -50,7 +50,7 @@ export function ConvIntro({ conv }: { conv: Conv }) {
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
 	const dirs = useRoomsState((state) => state.dirs);
 	const body = introBody(conv, dirs);
-	const pending = (conv.type === "room" && conv.membership === "joining") ||
+	const pending = (conv.type === "room" && conv.membership.state === "joining") ||
 		(conv.type === "dm" && conv.line !== "live");
 	return (
 		<div className="conv-intro" data-motion="reflow">

@@ -143,7 +143,7 @@ export function ConvFacts(
 							</>
 						)}
 						{/* A room this session is out of says nothing of who is in it. */}
-						{conv.membership !== "unavailable" && (
+						{conv.membership.state !== "unavailable" && (
 							<>
 								<dt>{factMembersHere}</dt>
 								<dd>{roster.size === 0 ? factPending : factPeopleHere(membersHere(roster))}</dd>
@@ -160,7 +160,7 @@ export function ConvFacts(
 						    missing here, for a seated participant: an ordinary room says
 						    nothing, and an observer's seat already says what it cannot do. */
 						}
-						{conv.membership === "joined" && conv.membershipKind === "participant" &&
+						{conv.membership.state === "joined" && conv.membershipKind === "participant" &&
 							(!conversationTakesFiles(conv) || !conversationCarries(conv, "previews") ||
 								!conversationCarries(conv, "typing")) &&
 							(

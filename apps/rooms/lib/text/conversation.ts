@@ -182,8 +182,9 @@ export const cannotSendReadOnly = "This session link is read-only. To send messa
 export const cannotSendDmClosed = "This direct message is closed.";
 export const cannotSendRegistrationEnded =
 	"This name is no longer held. Start a new conversation with whoever has it now.";
-export const cannotSendObserver = "You’re here as an observer. An invitation lets you post.";
-/** An observer seat on a bridged room. The bridge runs one way, so the seat
+/** A read-only seat. It is in the room, unlike a reader who is out of it. */
+export const cannotSendReadOnlySeat = "You can read this room but not post. An invitation lets you post.";
+/** A read-only seat on a bridged room. The bridge runs one way, so the seat
  * cannot post. It speaks in the bridge's terms because no invitation would
  * change that. */
 export function cannotSendBridgeReadOnly(badge: string): string {

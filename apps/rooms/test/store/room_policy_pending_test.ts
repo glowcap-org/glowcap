@@ -40,7 +40,7 @@ Deno.test("a stated policy ends the wait", () => {
 
 Deno.test("an unavailable room ends the wait", () => {
 	const { projection, key } = restored("#gone");
-	store.setRoomMembership(projection, key, "unavailable", "The room is gone.");
+	store.setRoomMembership(projection, key, { state: "unavailable", issue: "The room is gone." });
 	assertEquals(store.roomPolicyPending(projection.get(), "#gone"), false);
 });
 

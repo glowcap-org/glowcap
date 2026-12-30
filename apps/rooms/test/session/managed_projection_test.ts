@@ -79,7 +79,7 @@ Deno.test("managed occupancy changes visibility and keeps the independent seat l
 			entry: "open",
 			speaking: "open",
 		});
-		store.setRoomMembership(f.page.projection, before.key, "joined");
+		store.setRoomMembership(f.page.projection, before.key, { state: "joined" });
 		f.projection.activity({
 			cursor: "1",
 			gap: false,
@@ -92,7 +92,7 @@ Deno.test("managed occupancy changes visibility and keeps the independent seat l
 		const after = f.selected();
 		assert(after.type === "room", "room projection");
 		assertEquals(after.policy, { visibility: "secret", entry: "invite-only", speaking: "moderated" });
-		assertEquals(after.membership, "joined");
+		assertEquals(after.membership.state, "joined");
 		assertEquals(after.key, before.key);
 		assertEquals(row.seat, "seat");
 	} finally {
@@ -147,7 +147,7 @@ Deno.test("managed connection loss retires live grants while preserving the conv
 	const f = fixture(original);
 	try {
 		const before = f.selected();
-		store.setRoomMembership(f.page.projection, before.key, "joined");
+		store.setRoomMembership(f.page.projection, before.key, { state: "joined" });
 		store.deliver(f.page.projection, before.key, store.chatItem(f.page.projection, "bo", "kept history", false));
 		f.stage("kept draft");
 		delete original.seat;
@@ -156,7 +156,7 @@ Deno.test("managed connection loss retires live grants while preserving the conv
 		f.apply();
 		const after = f.selected();
 		assert(after.type === "room", "room remains selected");
-		assertEquals(after.membership, "unavailable");
+		assertEquals(after.membership.state, "unavailable");
 		assertEquals(after.key, before.key);
 		assertEquals(after.linkToken, "entrance-one");
 		assertEquals(after.reconnect, "requested");
@@ -250,14 +250,14 @@ Deno.test("a joined room carries the kind of seat its saved row holds", () => {
 	try {
 		const watching = f.selected();
 		assert(watching.type === "room", "managed projection contract");
-		assertEquals([watching.membership, watching.membershipKind], ["joined", "observer"]);
+		assertEquals([watching.membership.state, watching.membershipKind], ["joined", "observer"]);
 		row.inbox = "next-inbox";
 		row.seat = "next-seat";
 		row.seatKind = "participant";
 		f.apply();
 		const invited = f.selected();
 		assert(invited.type === "room", "managed projection contract");
-		assertEquals([invited.membership, invited.membershipKind], ["joined", "participant"]);
+		assertEquals([invited.membership.state, invited.membershipKind], ["joined", "participant"]);
 	} finally {
 		f.close();
 	}

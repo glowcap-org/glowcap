@@ -133,7 +133,7 @@ export const MemberCard = memo(function MemberCard(
 			bridgeBadge: conv?.type === "room" ? conv.bridge?.badge ?? null : null,
 			standing,
 			you,
-			profileEditorRoom: you && conv?.type === "room" && conv.membership === "joined" &&
+			profileEditorRoom: you && conv?.type === "room" && conv.membership.state === "joined" &&
 					conv.membershipKind === "participant" && conv.carries?.profiles && standing.online
 				? { key: conv.key, name: conv.id }
 				: null,

@@ -2,6 +2,7 @@
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
+import { roomIssue, type Standing } from "../../../web/ui/conversation.ts";
 import { dirId } from "../../../web/ui/directory.ts";
 import { direct, fixture, room } from "./fixture.ts";
 import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/admission_feedback.ts";
@@ -142,7 +143,7 @@ Deno.test("saving a public room entrance preserves its identity through worker r
 	const f = fixture(row);
 	try {
 		const before = f.selected();
-		store.setRoomMembership(f.page.projection, before.key, "joined");
+		store.setRoomMembership(f.page.projection, before.key, { state: "joined" });
 		store.deliver(f.page.projection, before.key, store.sysItem(f.page.projection, "kept line"));
 		f.stage("kept draft");
 		f.page.projection.set({ aboutConv: true });
@@ -251,13 +252,13 @@ Deno.test("room traffic cannot enable the composer before the accepted seat, and
 			},
 		}, false);
 		assertEquals(
-			(f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership === "joined",
+			(f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state === "joined",
 			false,
 		);
 		f.apply();
 		row.seat = "accepted-seat";
 		f.apply();
-		assertEquals((f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership, "joined");
+		assertEquals((f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state, "joined");
 		f.projection.activity({
 			cursor: "ended",
 			event: {
@@ -267,11 +268,14 @@ Deno.test("room traffic cannot enable the composer before the accepted seat, and
 			},
 		}, false);
 		f.apply();
-		assertEquals((f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership, "unavailable");
+		assertEquals(
+			(f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state,
+			"unavailable",
+		);
 		row.inbox = "replacement-inbox";
 		row.seat = "replacement-seat";
 		f.apply();
-		assertEquals((f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership, "joined");
+		assertEquals((f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state, "joined");
 	} finally {
 		f.close();
 	}
@@ -286,7 +290,7 @@ Deno.test("a replacement callback waits for its own seat without discarding reta
 		const membership = () => {
 			const current = f.selected();
 			assert(current.type === "room", "room remains selected");
-			return current.membership;
+			return current.membership.state;
 		};
 		assertEquals(membership(), "joined");
 		row.inbox = "replacement-inbox";
@@ -341,7 +345,7 @@ for (const [caughtUp, seat] of [[true, "new-seat"], [false, "new-seat"], [true, 
 			f.projection.activity({ cursor: "2" }, false);
 			const joined = f.selected();
 			assert(joined.type === "room", "room remains selected");
-			assertEquals(joined.membership, membership);
+			assertEquals(joined.membership.state, membership);
 			const names = [...f.page.projection.get().members.get(joined.key)?.keys() ?? []];
 			assertEquals(names, stays === "stays" ? ["bo", "cy"] : []);
 		} finally {
@@ -369,8 +373,8 @@ Deno.test("an ended room membership empties its roster and says why", () => {
 		}, false);
 		const ended = f.selected();
 		assert(ended.type === "room", "room remains selected");
-		assertEquals(ended.membership, "unavailable");
-		assertEquals(ended.membershipIssue, "An operator removed this room.");
+		assertEquals(ended.membership.state, "unavailable");
+		assertEquals(roomIssue(ended), "An operator removed this room.");
 		assertEquals(f.page.projection.get().members.has(key), false);
 	} finally {
 		f.close();
@@ -489,3 +493,30 @@ for (const left of ["room", "directory", "cancelled room"] as const) {
 		}
 	});
 }
+
+Deno.test("a reader is out of a room, reads it, is off its network, or posts in it", () => {
+	const f = fixture();
+	try {
+		const { projection } = f.page;
+		const held = f.selected();
+		assert(held.type === "room", "managed projection contract");
+		const you = store.dirNick(projection, held.dir);
+		const place = (room: Partial<typeof held>, seat?: "rooms") =>
+			store.roomPlace({
+				dirs: projection.get().dirs,
+				members: new Map([[
+					held.key,
+					new Map([[you, { online: true, seat: seat && { state: seat } } as Standing]]),
+				]]),
+			}, { ...held, membership: { state: "joined" }, membershipKind: "participant", ...room });
+		assertEquals([
+			place({}),
+			place({}, "rooms"),
+			place({ membershipKind: "observer" }, "rooms"),
+			place({ membership: { state: "joining" } }),
+			place({ membership: { state: "unavailable", issue: "" }, membershipKind: "observer" }),
+		], ["posts", "unlinked", "reads", "out", "out"]);
+	} finally {
+		f.close();
+	}
+});

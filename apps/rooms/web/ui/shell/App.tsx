@@ -15,16 +15,16 @@ import {
 	cannotSendJoining,
 	cannotSendNotInPrivateRoom,
 	cannotSendNotInRoom,
-	cannotSendObserver,
 	cannotSendOffBridge,
 	cannotSendPaused,
 	cannotSendReadOnly,
+	cannotSendReadOnlySeat,
 	cannotSendRegistrationEnded,
 } from "../../../lib/text/conversation.ts";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useOffBridge, useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomPlace, useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useVisualViewport } from "./viewport.ts";
@@ -307,7 +307,7 @@ export function App() {
 	// by the directory the conversation is in and by no other. Two directories
 	// may each have granted an `alice`, and they are two people.
 	const nick = activeDir?.nick ?? "";
-	const offBridge = useOffBridge(conv, nick);
+	const place = useRoomPlace(conv);
 	// What the join card would show, resolved once here from the act the reader
 	// arrived by rather than read as fields. The rail's room panel is a second
 	// view of the same card while the card is up, so both are given the one
@@ -393,17 +393,17 @@ export function App() {
 		? activeDir.statusText
 		: conv?.type === "directory"
 		? ""
-		// An observer seat on a bridged room is the bridge running one way, so
+		// A read-only seat on a bridged room is the bridge running one way, so
 		// it is said in the bridge's terms: no invitation would change it.
-		: conv?.type === "room" && conv.membership === "joined" && conv.membershipKind === "observer"
-		? (conv.bridge === undefined ? cannotSendObserver : cannotSendBridgeReadOnly(conv.bridge.badge))
-		: conv?.type === "room" && offBridge
+		: conv?.type === "room" && place === "reads"
+		? (conv.bridge === undefined ? cannotSendReadOnlySeat : cannotSendBridgeReadOnly(conv.bridge.badge))
+		: conv?.type === "room" && place === "unlinked"
 		? cannotSendOffBridge(roomBridgeName(conv.bridge))
-		: conv?.type !== "room" || conv.membership === "joined"
+		: conv?.type !== "room" || place === "posts"
 		? ""
-		: conv.membership === "unavailable"
-		? conv.membershipIssue !== ""
-			? conv.membershipIssue
+		: conv.membership.state === "unavailable"
+		? conv.membership.issue !== ""
+			? conv.membership.issue
 			: conv.held && conv.linkToken == null
 			? cannotSendNotInPrivateRoom
 			: cannotSendNotInRoom
@@ -533,10 +533,9 @@ export function App() {
 											dirs={state.dirs}
 											directoryContext={directoryContext}
 											composerEnabled={canInteract && conv !== null && !openingHere &&
-												!offBridge &&
 												(conv.type === "directory" ||
 													(conv.type === "room"
-														? conv.membership === "joined"
+														? place === "posts"
 														: !directRegistrationChanged && conv.line === "live"))}
 											composerPhase={activeDir?.session ?? "disconnected"}
 											composerAvailability={composerAvailability}

@@ -7,7 +7,7 @@ import { refusalText } from "../../../lib/text/failure.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import type { ChatItem } from "../conversation.ts";
-import { useConversationMembers, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { type MarkdownNode, readRichText } from "../markdown.ts";
 import { MenuRow } from "../Menu.tsx";
 import { useOpenModal } from "../modal.ts";
@@ -37,6 +37,7 @@ export function RoomLineActions({ convKey, item, trigger, close }: {
 	close: () => void;
 }) {
 	const room = useRoomsState((state) => state.convs.get(convKey));
+	const place = useRoomPlace(room ?? null);
 	const members = useConversationMembers(convKey);
 	const maySet = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomAudience.workspace[0]);
 	const session = useRoomsSession();
@@ -61,7 +62,7 @@ export function RoomLineActions({ convKey, item, trigger, close }: {
 		);
 	}
 	if (
-		!maySet || room.membership !== "joined" || room.membershipKind !== "participant" || item.state !== undefined ||
+		!maySet || place !== "posts" || item.state !== undefined ||
 		item.pendingEdit || item.withdrawn || item.withdrawal || !item.text.includes("@")
 	) return null;
 	const keys = namedMentions(item.text);

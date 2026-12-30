@@ -6,7 +6,7 @@ import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
 import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/settings/CapabilitySetModel.tsx";
-import type { Conv, DmConv, RoomConv } from "../../web/ui/conversation.ts";
+import { type Conv, type DmConv, type RoomConv, roomSeat } from "../../web/ui/conversation.ts";
 import type { DirId } from "../../web/ui/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
@@ -67,7 +67,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 			.key;
 	});
 	const reseat = (seat: string) => {
-		store.setRoomMembership(projection, key, "joined", "", seat);
+		store.setRoomMembership(projection, key, { state: "joined", seat: { key: seat } });
 		const held = { network: "libera", state: "rooms", nick: "ada", badge: "IRC", said: "" } as const;
 		const here = new Map([["ada", { online: true, away: "", seat: held }]]);
 		projection.set({ members: new Map(projection.get().members).set(key, here) });
@@ -78,7 +78,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 	const seated = useRef(false);
 	const [open, setOpen] = useState(true);
 	if (!open) return <p id="seatedClosed">closed</p>;
-	if (conv?.seat == null && !seated.current) return null;
+	if (conv == null || roomSeat(conv) == null && !seated.current) return null;
 	seated.current = true;
 	return (
 		<MemoryRouter>
@@ -89,7 +89,8 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 						<button
 							type="button"
 							id="seatEnd"
-							onClick={() => store.setRoomMembership(projection, key, "unavailable", "ended")}
+							onClick={() =>
+								store.setRoomMembership(projection, key, { state: "unavailable", issue: "ended" })}
 						>
 							End
 						</button>
@@ -173,7 +174,7 @@ export function Rejoin({ projection, directory, direct, at }: {
 			persistId: "annex",
 			policy: OPEN_ROOM_POLICY,
 		});
-		const room: RoomConv = { ...annex, membership: "unavailable" };
+		const room: RoomConv = { ...annex, membership: { state: "unavailable", issue: "" } };
 		store.put(projection, room);
 		return room;
 	});
@@ -228,7 +229,7 @@ export function RoomCard({ projection, directory }: { projection: PageProjection
 export function managedRoom(projection: PageProjection, directory: DirId): RoomConv {
 	return {
 		...store.ensureRoom(projection, directory, "atrium", { persistId: "atrium", policy: OPEN_ROOM_POLICY }),
-		membership: "joined",
+		membership: { state: "joined" },
 		managerToken: "manager-token",
 		grants: new Set(["steward"]),
 	};

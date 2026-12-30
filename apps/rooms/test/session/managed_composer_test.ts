@@ -479,8 +479,8 @@ Deno.test("a delayed send receipt cannot name a replacement membership's line be
 		await tick();
 		const original = store.historyOf(f.page.projection, f.first.key).find((row) => row.kind === "chat");
 		assert(original != null, "the post is shown");
-		store.setRoomMembership(f.page.projection, f.first.key, "unavailable", "ended");
-		store.setRoomMembership(f.page.projection, f.first.key, "joined", "");
+		store.setRoomMembership(f.page.projection, f.first.key, { state: "unavailable", issue: "ended" });
+		store.setRoomMembership(f.page.projection, f.first.key, { state: "joined" });
 		const newer = store.chatItem(f.page.projection, "ada", "new membership's post", true);
 		store.deliver(f.page.projection, f.first.key, { ...newer, lineId: 7, held: true });
 		f.completion.resolve();

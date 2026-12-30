@@ -254,6 +254,24 @@ export function awayOf(
 	return words.get(dir)?.get(name.toLowerCase()) ?? null;
 }
 
+/** The workspace coordinate of one joined seat. A new seat is a new object, so
+ * what was read under the last one is not taken for this one's. */
+export type RoomSeat = { readonly key: string };
+
+/** Whether this tab is in a room. `setRoomMembership` moves it. */
+export type RoomMembership =
+	/** Rooms is going into it, now or once its directory answers. */
+	| { readonly state: "joining" }
+	| { readonly state: "joined"; readonly seat?: RoomSeat }
+	| {
+		readonly state: "unavailable";
+		/** Why, in words for the reader, or "" when nothing said. */
+		readonly issue: string;
+		/** Set when the join ended for a reason no wait clears, so its reader
+		 * acts next: the failure's code, or "" for one without a code. */
+		readonly stopped?: string;
+	};
+
 /** One conversation this tab can show. The saved workspace says `kind: "direct"`
  * for the same row this union calls `type: "dm"`. A directory conversation is
  * this tab's view of a held directory, not a workspace row, and has no
@@ -264,13 +282,7 @@ export type Conv =
 		/** The workspace row's id. Session commands name this. */
 		persistId: string;
 		audience?: readonly string[];
-		membership: "joining" | "joined" | "unavailable";
-		membershipIssue: string;
-		/** Set while the join ended for a reason no wait clears, so its reader
-		 * acts next: the failure's code, or "" for one without a code. */
-		joinStopped?: string;
-		/** The workspace coordinate stays with this exact joined seat. */
-		seat?: { readonly key: string };
+		membership: RoomMembership;
 		threadPublicationsRevision?: number;
 		publicationId?: string;
 		lineBytes?: number;
@@ -328,6 +340,19 @@ export type Conv =
 type DmLine = "introducing" | "live" | "closed";
 export type RoomConv = Extract<Conv, { type: "room" }>;
 export type DmConv = Extract<Conv, { type: "dm" }>;
+
+/** The seat this tab holds in `room`, if any. */
+export function roomSeat({ membership }: RoomConv): RoomSeat | undefined {
+	return membership.state === "joined" ? membership.seat : undefined;
+}
+/** Why this tab is out of `room`, or "" when nothing said. */
+export function roomIssue({ membership }: RoomConv): string {
+	return membership.state === "unavailable" ? membership.issue : "";
+}
+/** The code that ended the join of `room` until its reader acts. */
+export function joinStop({ membership }: RoomConv): string | undefined {
+	return membership.state === "unavailable" ? membership.stopped : undefined;
+}
 export type DirectoryConv = Extract<Conv, { type: "directory" }>;
 /** A room or a direct line: the conversations a workspace can name. */
 export type SessionConv = RoomConv | DmConv;

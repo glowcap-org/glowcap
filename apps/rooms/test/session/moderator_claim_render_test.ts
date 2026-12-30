@@ -10,6 +10,7 @@ import { MemoryRouter } from "react-router";
 import { assert } from "../assert.ts";
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
+import type { RoomMembership } from "../../web/ui/conversation.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
 import { roomModeratorIssue } from "../../lib/text/room_authority.ts";
@@ -25,10 +26,8 @@ const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomCapabilities } = await import("../../web/ui/cards/RoomCapabilities.tsx");
 
-type Membership = "joining" | "joined" | "unavailable";
-
 function claimButton(
-	membership: Membership,
+	state: RoomMembership["state"],
 	available: boolean,
 	facts: { manager: boolean; moderator: boolean },
 ): string | null {
@@ -42,7 +41,7 @@ function claimButton(
 	// one row fact, and the manager token from the held control.
 	const conv = {
 		...room,
-		membership,
+		membership: state === "unavailable" ? { state, issue: "" } : { state },
 		grants,
 		...(facts.manager ? { managerToken: "manager-token" } : {}),
 		...(facts.moderator ? { stewardToken: "moderator-token" } : {}),

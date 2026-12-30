@@ -156,8 +156,9 @@ impl Room {
 		self.retire_seat();
 		self.lines = Default::default();
 	}
-	/// Clear the seat and what it carried. The lines posted from it stay,
-	/// because the server changes a line for whoever holds it, seated or not.
+	/// Clear the seat this session gave up and what came with it. The lines
+	/// posted from it stay, because the server changes a line for whoever
+	/// holds it, seated or not.
 	pub fn retire_seat(&mut self) {
 		self.seat = None;
 		self.seat_kind = None;

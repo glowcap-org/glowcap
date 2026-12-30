@@ -8,6 +8,7 @@ use glowcap::Argument;
 use rooms_application::content::session::{custody, workspace};
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::collections::BTreeMap;
+mod seats;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -448,7 +449,20 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 			Worker::Refused(_) => true,
 			Worker::Running(membership) => membership.is_active(),
 		});
-		for ((kind, id), row) in desired {
+		// A seat is over once its worker is gone. Clearing it changes the rows
+		// a new worker checks itself against, so they are taken as they stand.
+		let left = self.left_rooms(intent);
+		let mut cleared = None;
+		if !left.is_empty() {
+			match self.clear_left_seats(session).await {
+				Ok(intent) => cleared = Some(intent),
+				Err(error) => report
+					.failures
+					.extend(left.into_iter().map(|target| (target, error.clone()))),
+			}
+		}
+		let intent = cleared.as_ref().unwrap_or(intent);
+		for ((kind, id), row) in self.desired(intent) {
 			let target = match kind {
 				Kind::Discovery => unreachable!("discovery has an independent observation owner"),
 				Kind::Directory => MembershipTarget::Directory(id.into()),

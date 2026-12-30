@@ -8,6 +8,8 @@ import {
 	listedRoomsOn,
 	NO_MEMBERS,
 	type PageProjection,
+	type RoomPlace,
+	roomPlace,
 	type RoomsServerView,
 	serverOrAsk,
 	type State,
@@ -85,14 +87,9 @@ export function useConversationMembers(key: string | null): ReadonlyMap<string, 
 	return useRoomsState((state) => key == null ? NO_MEMBERS : state.members.get(key) ?? NO_MEMBERS);
 }
 
-/** Whether the reader sits in this bridged room without being on the network
- * behind it. They read what is said there, and the bridge takes no line from
- * them. */
-export function useOffBridge(conv: Conv | null, nick: string): boolean {
-	return useRoomsState((state) =>
-		conv?.type === "room" && conv.membership === "joined" && conv.membershipKind === "participant" &&
-		state.members.get(conv.key)?.get(nick)?.seat?.state === "rooms"
-	);
+/** Where the reader stands in this room, or null for any other conversation. */
+export function useRoomPlace(conv: Conv | null): RoomPlace | null {
+	return useRoomsState((state) => conv?.type === "room" ? roomPlace(state, conv) : null);
 }
 
 // One list per distinct query, shared by every caller. Built lazily and never

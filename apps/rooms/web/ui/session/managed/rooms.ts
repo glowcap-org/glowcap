@@ -6,6 +6,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import * as store from "../../store.ts";
 import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
+import { joinStop } from "../../conversation.ts";
 import { dirId } from "../../directory.ts";
 import { roomCalled } from "../../text.ts";
 import { named } from "./naming.ts";
@@ -156,7 +157,11 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 				const view = store.getConv(projection, key);
 				const seen = view?.type === "room" ? view : null;
 				const called = roomCalled(selected.name, seen?.held === true);
-				const asks = { lead: nameToJoin(called), act: joinJoinRoom, stopped: seen?.joinStopped };
+				const asks = {
+					lead: nameToJoin(called),
+					act: joinJoinRoom,
+					stopped: seen == null ? undefined : joinStop(seen),
+				};
 				if (!await named(projection, session, dirId(selected.directory), asks)) {
 					throw new LocalRefusal("name-needed");
 				}

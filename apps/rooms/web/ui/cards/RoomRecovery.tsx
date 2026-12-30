@@ -26,7 +26,7 @@ import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import type { RoomConv } from "../conversation.ts";
+import { type RoomConv, roomIssue } from "../conversation.ts";
 import { roomInvitationEnded, roomJoiningNow, roomJoinStopped, spentInvitationListed } from "../store/rooms.ts";
 import { useRoomsState } from "../hooks.ts";
 import { PHASE_SAID } from "../text.ts";
@@ -41,7 +41,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	// spent takes a new link. One waiting on a directory that is away has
 	// nothing to press until it is back.
 	const joining = useRoomsState((state) => roomJoiningNow(conv, state.dirs));
-	const away = conv.membership === "joining" && !joining;
+	const away = conv.membership.state === "joining" && !joining;
 	const stopped = roomJoinStopped(conv);
 	const nameless = useRoomsState((state) => (state.dirs.get(conv.dir)?.nick ?? "") === "");
 	const spent = roomInvitationEnded(conv);
@@ -84,7 +84,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 					{byName
 						? recoverySpentListed
 						: waiting
-						? conv.membershipIssue
+						? roomIssue(conv)
 						: conv.held
 						? conv.linkToken == null ? recoveryPrivateNeedsLink : recoveryPrivateRetry
 						: conv.reconnect != null
