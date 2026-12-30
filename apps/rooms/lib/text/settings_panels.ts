@@ -70,10 +70,10 @@ export const serverNoDirectory = "None";
 export const serverDirectoryUnread = "The server hasn’t said which directory it serves.";
 export const serverChange = "Change server";
 export const serverChangeLead = `${serverModel} Saving reloads this window, so test the address first.`;
-export const serverThis = "This server";
+export const serverAddressRow = "Server address";
 export const serverChangeAct = "Change…";
 export const serverRemoveAct = "Remove…";
-export const serverRemoveConfirm = "Remove this server?";
+export const serverRemoveConfirm = "Remove this server address?";
 /** What removing the chosen server leaves: the page's own server, or none. */
 export const serverRemoveSaid = (served: boolean) =>
 	served
@@ -92,7 +92,7 @@ export const settingsHomeNone = "None";
 export const settingsHomeHint = "A room you join without a directory address opens here.";
 export const settingsHomeAway =
 	"Your home directory isn’t connected. Rooms keeps trying, and a room you join without an address waits for it.";
-export const settingsHomeServerName = "This server’s directory";
+export const settingsHomeServerName = "Your Rooms server’s directory";
 export const settingsHomeUseServer = "Make it home";
 export const settingsHomeOption = (name: string, away: boolean): string => away ? `${name} (not connected)` : name;
 export const settingsHomeHintEmpty =

@@ -18,6 +18,7 @@ import { useOpenModal } from "../modal.ts";
 import { serverAddressName } from "../../../lib/text/settings.ts";
 import {
 	reachServerTitle,
+	serverAddressRow,
 	serverBlockedByBrowser,
 	serverChange,
 	serverChangeAct,
@@ -37,7 +38,6 @@ import {
 	serverRemoveConfirm,
 	serverRemoveKeep,
 	serverRemoveSaid,
-	serverThis,
 	settingsCopyDirectory,
 	settingsCopyServer,
 	settingsRelayAway,
@@ -203,7 +203,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 					)}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (
 					<EntryActs>
-						<EntryRow name={serverThis}>
+						<EntryRow name={serverAddressRow}>
 							<Button
 								id="serverChange"
 								variant="quiet"
