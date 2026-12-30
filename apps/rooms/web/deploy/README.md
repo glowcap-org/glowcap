@@ -162,8 +162,12 @@ elsewhere:
 ### A relay behind a browser login
 
 Open Rooms at the server's public address and sign in there. The page and its requests then use the same origin and
-browser session. A Rooms page hosted elsewhere reads anonymously, so give readers the server's own page link for a
-deployment that requires sign-in. Set the public address and list its page first as shown in [Host it publicly](#host-it-publicly).
+browser session. Set the public address and list its page first as shown in [Host it publicly](#host-it-publicly).
+
+A Rooms page hosted elsewhere can use the same login once you list it in `GLOWCAP_RELAY_ALLOW_ORIGINS`. Sign in at the
+server's address in the same browser first. This works when the login is kept in a cookie and the browser sends it from
+that page. Browsers treat subdomains of one domain as the same site, so `https://example.org` can use
+`https://rooms.example.org`. A page on an unrelated domain also needs the browser to allow third-party cookies.
 
 When the shared session or a member's session opens a DM to a browser, it dials the browser's advertised relay. Behind a browser
 login, the session needs a private path to that same relay. In your deployment configuration directory, create

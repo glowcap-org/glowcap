@@ -32,6 +32,7 @@ import { refusalText } from "../../../lib/text/failure.ts";
 import { pageBase, servedByRooms } from "../page_base.ts";
 import { useChangeGroup } from "../commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
+import { ServerSignIn } from "./ServerSignIn.tsx";
 
 export type RequestServerSave = (save: () => void) => void;
 
@@ -182,6 +183,7 @@ export function ServerChoice(
 						: serverReplyTimedOut}
 				</Said>
 			)}
+			{result?.kind === "unavailable" && testBase != null && <ServerSignIn base={testBase} />}
 			<div className="actions" data-fill>
 				{/* One act leads at a time: Save takes the lead once there is a tested change to save. */}
 				<Button

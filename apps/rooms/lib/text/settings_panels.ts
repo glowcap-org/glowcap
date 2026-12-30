@@ -73,9 +73,8 @@ export const serverNoDirectory = "None";
 export const serverDirectoryUnread = "The server hasn’t said which directory it serves.";
 export const serverChange = "Change server";
 export const serverChangeLead = `${serverModel} Saving reloads this window, so test the address first.`;
-export const serverChangeName = "Another server";
+export const serverManageName = "Manage";
 export const serverChangeAct = "Change…";
-export const serverRemoveName = "Remove from this browser";
 export const serverRemoveAct = "Remove…";
 export const serverRemoveConfirm = "Remove this server?";
 /** What removing the chosen server leaves: the page's own server, or none. */

@@ -13,6 +13,7 @@ Releases before 0.1.10 are in the
 
 ### Added
 
+- A Rooms page hosted elsewhere can [use a server behind a browser login](apps/rooms/web/deploy/README.md#a-relay-behind-a-browser-login). Update the server, list the page in `GLOWCAP_RELAY_ALLOW_ORIGINS`, then sign in at the server’s address in the same browser. **Test** and the **Connection** tab link there when they can’t read a reply.
 - A Loam endpoint that shares access can [withdraw the durable names it issued](docs/loam/access.md#deriving-and-recovering-a-shared-facet) with `retire-names`. The access and its control stay with whoever holds them.
 - A Rooms deployment can [choose room members](apps/rooms/web/deploy/configure.md) by session key, project or harness. The command line and Deployment page show who would join. Update the controller, directory and web app together for the `rooms.review.v2` report.
 - Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot). Omit a managed bot to plan removal or use `configure --unmanage KEY` to keep it. Existing projects stay unmanaged until you adopt them with `configure --adopt KEY`.

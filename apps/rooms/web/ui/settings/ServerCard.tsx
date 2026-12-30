@@ -10,7 +10,7 @@
 // is the next thing it needs.
 
 import { useEffect, useState } from "react";
-import { EntryAct, EntryActs } from "../EntryAct.tsx";
+import { EntryActs, EntryRow } from "../EntryAct.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { Icon } from "../icons.tsx";
@@ -23,13 +23,13 @@ import {
 	serverChange,
 	serverChangeAct,
 	serverChangeLead,
-	serverChangeName,
 	serverChosenHere,
 	serverConnected,
 	serverConnecting,
 	serverDirectoryUnread,
 	serverFactDirectory,
 	serverFromPage,
+	serverManageName,
 	serverNoDirectory,
 	serverNone,
 	serverNoneTitle,
@@ -38,7 +38,6 @@ import {
 	serverRemoveCommit,
 	serverRemoveConfirm,
 	serverRemoveKeep,
-	serverRemoveName,
 	serverRemoveSaid,
 	settingsCopyDirectory,
 	settingsCopyServer,
@@ -65,6 +64,7 @@ import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { arriving, loadServerChoice } from "../chunks.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
+import { ServerSignIn } from "./ServerSignIn.tsx";
 
 // A page with no server draws the form as part of the tab, which waits for it.
 const ServerChoice = arriving(loadServerChoice, (module) => module.ServerChoice);
@@ -189,46 +189,50 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 							: settingsRelayAway(serverName(server.base))}
 					</Said>
 				)}
+				{awaySaid && server != null && cause?.kind === "unavailable" && <ServerSignIn base={server.base} />}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (
 					<EntryActs>
-						<EntryAct
-							name={serverChangeName}
-							id="serverChange"
-							act={serverChangeAct}
-							onClick={(event) => openModalFrom(event.currentTarget, () => setChanging(true))}
-						/>
-						{/* Only a server this browser chose can be removed. The one a page came from is the page's own. */}
-						{server.chosen && (removeRefused != null
-							? (
-								<li className="entry">
-									<Confirm
-										label={serverRemoveConfirm}
-										say={serverRemoveSaid(servedByRooms())}
-										keep={serverRemoveKeep}
-										commit={serverRemoveCommit}
-										keepId="serverRemoveKeep"
-										commitId="serverRemoveCommit"
-										onKeep={() => setRemoveRefused(null)}
-										onCommit={() =>
-											requestReload(() => {
-												const refused = chooseServer(null);
-												if (refused == null) reloadNow();
-												else setRemoveRefused(refusalText(refused));
-											})}
-									/>
-									{removeRefused !== "" && (
-										<Said id="serverRemoveRefused" kind="failure">{removeRefused}</Said>
-									)}
-								</li>
-							)
-							: (
-								<EntryAct
-									name={serverRemoveName}
+						<EntryRow name={serverManageName}>
+							<Button
+								id="serverChange"
+								variant="quiet"
+								onClick={(event) => openModalFrom(event.currentTarget, () => setChanging(true))}
+							>
+								{serverChangeAct}
+							</Button>
+							{/* Only a server this browser chose can be removed. The one a page came from is the page's own. */}
+							{server.chosen && removeRefused == null && (
+								<Button
 									id="serverRemove"
-									act={serverRemoveAct}
+									variant="quiet"
 									onClick={() => setRemoveRefused("")}
+								>
+									{serverRemoveAct}
+								</Button>
+							)}
+						</EntryRow>
+						{server.chosen && removeRefused != null && (
+							<li className="entry">
+								<Confirm
+									label={serverRemoveConfirm}
+									say={serverRemoveSaid(servedByRooms())}
+									keep={serverRemoveKeep}
+									commit={serverRemoveCommit}
+									keepId="serverRemoveKeep"
+									commitId="serverRemoveCommit"
+									onKeep={() => setRemoveRefused(null)}
+									onCommit={() =>
+										requestReload(() => {
+											const refused = chooseServer(null);
+											if (refused == null) reloadNow();
+											else setRemoveRefused(refusalText(refused));
+										})}
 								/>
-							))}
+								{removeRefused !== "" && (
+									<Said id="serverRemoveRefused" kind="failure">{removeRefused}</Said>
+								)}
+							</li>
+						)}
 					</EntryActs>
 				)}
 			</div>

@@ -21,7 +21,8 @@ export const settingsServerRefused =
  * the secret name inside it. */
 export const capabilityUriLabel = "Link";
 export const serverReplyUnavailable = (origin: string) =>
-	`Couldn’t read the server’s reply. If it requires sign-in, open the server address directly. For a public server, check that it allows ${origin}.`;
+	`Couldn’t read the server’s reply. If it requires sign-in, sign in there, then try again. For a public server, check that it allows ${origin}.`;
+export const serverSignIn = "Open server to sign in";
 export const serverReplyTimedOut = "The server check timed out. Try again.";
 export const serverTestBlocked = (permission: "prompt" | "denied") => `${browserBlocks(permission)}, then test again.`;
 export const serverAddressName = "Address";

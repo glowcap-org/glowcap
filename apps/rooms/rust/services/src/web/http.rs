@@ -334,13 +334,19 @@ async fn resource(request: Request<Incoming>, environment: &Environment) -> Repl
 	}
 }
 
-/// Let a page origin the operator listed read this reply from its own page.
+/// Let a page origin the operator listed read this reply from its own page,
+/// with the login a gateway in front of this server gave the browser.
 fn for_listed_origin<B>(mut reply: Reply, environment: &Environment, request: &Request<B>) -> Reply {
 	reply
 		.headers_mut()
 		.insert("vary", hyper::header::HeaderValue::from_static("origin"));
 	if let Some(origin) = environment.relay.listed_origin(request) {
-		reply.headers_mut().insert("access-control-allow-origin", origin);
+		let headers = reply.headers_mut();
+		headers.insert("access-control-allow-origin", origin);
+		headers.insert(
+			"access-control-allow-credentials",
+			hyper::header::HeaderValue::from_static("true"),
+		);
 	}
 	reply
 }

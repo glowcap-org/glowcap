@@ -1,5 +1,6 @@
-//! HTTP reads from the selected Rooms server. The browser sends credentials
-//! on that server's own page. An independently hosted page reads anonymously.
+//! HTTP reads from the selected Rooms server. The browser sends its login on
+//! that server's own page. A page hosted elsewhere reads anonymously first and
+//! sends the login only to a server that did not let it read.
 use js_sys::{JsString, Promise, futures::JsFuture};
 use serde::Serialize;
 use wasm_bindgen::{JsCast, prelude::*};
@@ -13,11 +14,22 @@ extern "C" {
 	fn fetch(input: &str, options: &RequestInit) -> Result<Promise, JsValue>;
 }
 
+/// Read `address`, with the browser's login when the anonymous read fails. A
+/// sign-in gateway answers with a redirect the page cannot follow, which looks
+/// like any other failed fetch. A server that answers
+/// the first read is never sent a cookie.
 pub(crate) async fn get(address: &str, signal: &AbortSignal) -> Result<Response, JsValue> {
+	match read(address, signal, RequestCredentials::SameOrigin).await {
+		Err(_unreadable) if !signal.aborted() => read(address, signal, RequestCredentials::Include).await,
+		reply => reply,
+	}
+}
+
+async fn read(address: &str, signal: &AbortSignal, credentials: RequestCredentials) -> Result<Response, JsValue> {
 	let options = RequestInit::new();
 	options.set_signal(Some(signal));
 	options.set_mode(RequestMode::Cors);
-	options.set_credentials(RequestCredentials::SameOrigin);
+	options.set_credentials(credentials);
 	options.set_redirect(RequestRedirect::Error);
 	options.set_cache(RequestCache::NoStore);
 	JsFuture::from(fetch(address, &options)?).await?.dyn_into::<Response>()
