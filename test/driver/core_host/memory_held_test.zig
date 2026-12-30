@@ -416,7 +416,7 @@ test "memory selection spares pending work only when another close leaves room t
     for (std.enums.values(Relief)) |mode| try expectRelief(mode);
 }
 
-const Relief = enum { enough, gap, floor, hard, retry, early, refill };
+const Relief = enum { enough, gap, floor, hard, retry, early, refill, falling, even, raised };
 
 fn expectRelief(mode: Relief) !void {
     const allocator = std.testing.allocator;
@@ -440,8 +440,11 @@ fn expectRelief(mode: Relief) !void {
     try retainAnswers(&second, &server, b);
     // Both peers retain answers. Only the first has an unresolved fetch
     // from the Host. Its request has already left the output queue.
-    _ = try server.fetch(busy, "pending");
-    try answerUnread(&server, busy);
+    _ = try a.pair.a.served.publish(&first.vat, "pending", harness.Widget, .{});
+    var result = harness.CapturedRef{};
+    try server.vowOn(try server.fetch(busy, "pending"), .{ .ctx = &result, .func = harness.CapturedRef.record });
+    try std.testing.expect(try harness.shuttle(a.pair));
+    while (try server.nextAction()) |_| {}
     try std.testing.expect(busy.pendingOperations() != 0 and quiet.pendingOperations() == 0);
     const held = Host.sessionHeldBytes(quiet);
     const gap = Host.sessionHeldBytes(busy) - held;
@@ -456,10 +459,12 @@ fn expectRelief(mode: Relief) !void {
         try std.testing.expectError(error.OutOfMemory, limit.allocator().alloc(u8, 1));
         limit.allocator().free(fill);
     }
-    try expireWait(&server, busy, 0);
+    busy.bufferRefused(.read_buffer);
+    try std.testing.expectEqual(patience_ms, server.progressMemory(0));
+    try expireWait(&server, 0);
     const spare = switch (mode) {
         .gap, .floor, .hard => false,
-        .enough, .retry, .early, .refill => true,
+        .enough, .retry, .early, .refill, .falling, .even, .raised => true,
     };
     try std.testing.expectEqual(spare, quiet.sessionClosed());
     try std.testing.expectEqual(!spare, busy.sessionClosed());
@@ -493,11 +498,32 @@ fn expectRelief(mode: Relief) !void {
     try server.setMemoryLimits(fixture.roomy);
     try retainAnswers(&second, &server, restored);
     try std.testing.expectEqual(held, Host.sessionHeldBytes(restored.pair.b));
-    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated() - (need - 1)));
-    const again = 2 * patience_ms - @as(i64, @intFromBool(mode == .early));
-    try expireWait(&server, busy, again);
-    try std.testing.expectEqual(mode == .enough, restored.pair.b.sessionClosed());
-    try std.testing.expectEqual(mode != .enough, busy.sessionClosed());
+    const soft = limit.allocated() - (need - 1);
+    try server.setMemoryLimits(fixture.refusingFrom(if (mode == .raised) soft - need else soft));
+    const again = 2 * patience_ms - @as(i64, @intFromBool(mode != .enough));
+    // Under renewed pressure, giving back exactly the difference between
+    // the two sessions leaves no gain. One byte more should save the fetch.
+    const drop = switch (mode) {
+        .falling => gap + 1,
+        .even => gap,
+        else => 0,
+    };
+    const returning = try limit.allocator().alloc(u8, drop);
+    busy.bufferRefused(.read_buffer);
+    const wait = server.progressMemory(again);
+    limit.allocator().free(returning);
+    try std.testing.expectEqual(patience_ms, wait);
+    if (mode == .raised) try server.setMemoryLimits(fixture.refusingFrom(soft));
+    try expireWait(&server, again);
+    const saved = mode == .enough or mode == .falling;
+    try std.testing.expectEqual(saved, restored.pair.b.sessionClosed());
+    try std.testing.expectEqual(saved, busy.sessionOpen());
+    if (saved) {
+        try server.releaseSession(restored.pair.b);
+        try std.testing.expect(!limit.refusesNew());
+        try harness.shuttleUntilQuiet(&.{a.pair});
+        _ = try result.require();
+    }
 }
 
 fn retainAnswers(client: *Host, server: *Host, opened: widget_pair.Opened) !void {
@@ -507,9 +533,7 @@ fn retainAnswers(client: *Host, server: *Host, opened: widget_pair.Opened) !void
     }
 }
 
-fn expireWait(server: *Host, session: *driver.core.HostSession, now: i64) !void {
-    session.bufferRefused(.read_buffer);
-    try std.testing.expectEqual(patience_ms, server.progressMemory(now));
+fn expireWait(server: *Host, now: i64) !void {
     try std.testing.expectEqual(0, server.progressMemory(now + patience_ms));
     while (try server.nextAction()) |_| {}
 }

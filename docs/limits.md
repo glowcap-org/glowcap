@@ -111,10 +111,16 @@ limits. If the Host holds a frame, let it retry when memory frees up.
 If the previous connection broke after a call went out, check its
 outcome before attempting it again.
 
-If memory runs short again soon after a close, the Host favors the
-largest holding. It resumes weighing pending work and old output once
-it has seen room after release and a full patience interval has passed
-without another observed refusal. It keeps no history about who reconnected.
+Suppose the Host is short again a second later. Closing the 97 MiB
+session instead of the 100 MiB one would give up 3 MiB. This time
+the Host will make that trade only if memory use has already fallen
+by more than 3 MiB during the new wait. Raising the limit doesn't count.
+If use is flat or rising, the largest session closes.
+
+The Host resumes weighing stalled output and drops this extra condition
+once it has seen room after release and a full patience interval has
+passed without another observed refusal. It keeps no history about who
+reconnected.
 
 ### How many sessions fit
 

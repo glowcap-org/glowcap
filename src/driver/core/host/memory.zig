@@ -340,6 +340,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     }
     state.wait = .measuring;
     state.wait_since_ms = now_ms;
+    if (state.recovery == .waiting) state.recovery.waiting = host.memory.?.inUse();
     return host.opts.memory_patience_ms;
 }
 
@@ -390,7 +391,7 @@ pub fn endSessionIfDue(host: *Host) void {
     if (!host_action.onlyDialsQueued(host)) return;
     const memory = if (host.memory_state.recovery == .closing) null else host.memory;
     var selection = if (memory) |limit|
-        holdings.Selection.init(limit.refusal(), host.opts.memory_session_floor_bytes, host.memory_state.recovery != .ready)
+        holdings.Selection.init(limit.refusal(), host.opts.memory_session_floor_bytes, host.memory_state.recovery)
     else
         holdings.Selection{};
     // Input the Host holds itself still waits when this ends, and

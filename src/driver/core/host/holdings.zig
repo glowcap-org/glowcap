@@ -52,18 +52,19 @@ const Largest = struct {
     }
 };
 
-/// A reconnect can immediately fill the room a close just made. Give
-/// priority to relief until a full patience has passed since room was
-/// first observed after release, with no earlier refusal observed.
-/// Only the existing progress clock samples this. It schedules no wake.
+/// After a close the Host watches for a full patience with room to spare.
+/// If pressure returns sooner, measure how much use falls during the
+/// next wait. Both samples use existing events, with no wake of their own.
 pub const Recovery = union(enum) {
     ready,
     closing: *const HostSession,
-    waiting,
+    /// Bytes in use when this wait began. Until measured, zero gives
+    /// no credit for progress, even if the limit changes.
+    waiting: u64,
     clear_since: i64,
 
     pub fn released(self: *Recovery, session: *const HostSession) void {
-        if (self.* == .closing and self.closing == session) self.* = .waiting;
+        if (self.* == .closing and self.closing == session) self.* = .{ .waiting = 0 };
     }
 
     pub fn observe(self: *Recovery, now: i64, patience: u32, refusing: bool) void {
@@ -76,7 +77,7 @@ pub const Recovery = union(enum) {
                 if (now -| since >= patience) {
                     self.* = .ready;
                 } else if (refusing) {
-                    self.* = .waiting;
+                    self.* = .{ .waiting = 0 };
                 }
             },
         }
@@ -88,16 +89,26 @@ pub const Recovery = union(enum) {
 pub const Selection = struct {
     needed: u64 = 0,
     reserve: u64 = 0,
-    urgent: bool = false,
+    gap_limit: u64 = 0,
+    weigh_output: bool = false,
     largest: Largest = .{},
     retained: Largest = .{},
     quiet: Largest = .{},
 
-    pub fn init(refusal: Refusal, floor: u32, recovering: bool) Selection {
+    pub fn init(refusal: Refusal, floor: u32, recovery: Recovery) Selection {
+        // On a quick return to pressure, a smaller close must cost less
+        // than the room already won back during this wait. Increasing the
+        // soft limit alone cannot buy that preference.
+        const gap_limit = if (refusal.hard) 0 else switch (recovery) {
+            .ready => refusal.bytes,
+            .waiting => |start| @min(refusal.bytes, start -| refusal.used),
+            .clear_since, .closing => 0,
+        };
         return .{
             .needed = refusal.bytes,
             .reserve = @max(refusal.bytes, floor),
-            .urgent = refusal.hard or recovering,
+            .gap_limit = gap_limit,
+            .weigh_output = recovery == .ready,
         };
     }
 
@@ -105,9 +116,9 @@ pub const Selection = struct {
         if (self.needed == 0) return;
         const held = sessionHeldBytes(session);
         self.largest.consider(session, held);
-        if (self.urgent or !live) return;
+        if (self.gap_limit == 0 or !live) return;
         const old = session.undrained_bytes;
-        if (old >= self.needed) {
+        if (self.weigh_output and old >= self.needed) {
             // The prefix is already part of the Peer's outbound charge.
             std.debug.assert(old <= held);
             self.retained.consider(session, @as(u64, held) +| old);
@@ -115,7 +126,7 @@ pub const Selection = struct {
         }
         // A gap can only grow as we visit more sessions. Check the
         // candidate's work only while it can still change the result.
-        if (held <= self.quiet.bytes or self.largest.bytes - held >= self.needed) return;
+        if (held <= self.quiet.bytes or self.largest.bytes - held >= self.gap_limit) return;
         if (held -| self.needed < self.reserve or !quietSession(session)) return;
         self.quiet = .{ .session = session, .bytes = held };
     }
@@ -127,7 +138,7 @@ pub const Selection = struct {
         // Spare pending operations only at a cost below one shortage.
         // Both alternatives must hold more than half the largest share.
         if (self.quiet.session) |quiet| {
-            if (self.largest.bytes - self.quiet.bytes < self.needed and
+            if (self.largest.bytes - self.quiet.bytes < self.gap_limit and
                 largest.sessionOpen() and largest.pendingOperations() != 0) return quiet;
         }
         return largest;

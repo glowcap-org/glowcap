@@ -502,6 +502,8 @@ The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
 check how much output remains after any sequence of drains and refills.
 They prove that choosing a quiet session leaves the required margin in
 the estimate and neither preference can displace a session twice its size.
+On a quick return to pressure, the smaller close must give up fewer bytes
+than the Host has already recovered during this wait.
 The same book proves that checking the floor in parts admits exactly the
 sessions that fit when counted in full.
 

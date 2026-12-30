@@ -125,3 +125,31 @@ def L.a_quiet_session_at_half_or_less_never_wins(held, more, need, extra):
     case 0n 1n+n: never_both(Nat.is_lt(more, 1n+n))
     case 1n+_ 0n: {==}
     case 1n+h 1n+n: L.a_quiet_session_at_half_or_less_never_wins(h, more, n, extra)
+
+def no_drop(b: Bool) -> {False{} == Bool.and(b, False{}) : Bool}:
+  match b:
+    case True{}: {==}
+    case False{}: {==}
+
+def below_both(gap: Nat, a: Nat, b: Nat) ->
+    {Nat.is_lt(gap, Nat.min(a, b)) == Bool.and(Nat.is_lt(gap, a), Nat.is_lt(gap, b)) : Bool}:
+  match gap a b:
+    case 0n 0n 0n: {==}
+    case 0n 0n 1n+_: {==}
+    case 0n 1n+_ 0n: {==}
+    case 0n 1n+_ 1n+_: {==}
+    case 1n+_ 0n _: {==}
+    case 1n+g 1n+x 0n: no_drop(Nat.is_lt(g, x))
+    case 1n+g 1n+x 1n+y: below_both(g, x, y)
+
+def L.a_smaller_close_preserves_a_net_drop(start, now, need, gap):
+  match start now:
+    case 1n+s 1n+n: L.a_smaller_close_preserves_a_net_drop(s, n, need, gap)
+    case 0n 1n+_:
+      match need gap:
+        case 0n 0n: {==}
+        case 0n 1n+_: {==}
+        case 1n+_ 0n: {==}
+        case 1n+a 1n+b: no_drop(Nat.is_lt(b, a))
+    case 0n 0n: below_both(gap, need, 0n)
+    case 1n+s 0n: below_both(gap, need, 1n+s)

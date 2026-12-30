@@ -119,6 +119,8 @@ pub const Allocator = struct {
     }
 
     pub const Refusal = struct {
+        /// The same in-use reading that determined the shortage.
+        used: u64,
         /// Bytes to get below soft or meet the largest outstanding allocation,
         /// whichever is greater. Placement can still fail after a release.
         bytes: u64,
@@ -130,6 +132,7 @@ pub const Allocator = struct {
         const used = self.inUse();
         const marks = self.limiter.marks;
         return .{
+            .used = used,
             .bytes = @max(self.unmet, if (used >= marks.soft) (used - marks.soft) +| 1 else 0),
             .hard = self.unmet != 0 or used >= marks.hard,
         };

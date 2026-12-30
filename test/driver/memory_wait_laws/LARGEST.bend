@@ -125,3 +125,15 @@ law a_quiet_session_at_half_or_less_never_wins:
   for +need: Nat
   for +extra: Nat
   {spare(held, Nat.add(held, more), need, 1n+extra) == False{} : Bool}
+
+# During recovery, forgo less than both the remaining shortage and
+# the bytes won back in this wait. A larger limit cannot earn progress.
+def returning(start: Nat, now: Nat, need: Nat, gap: Nat) -> Bool:
+  Nat.is_lt(gap, Nat.min(need, Nat.sub(start, now)))
+
+law a_smaller_close_preserves_a_net_drop:
+  for +start: Nat
+  for +now: Nat
+  for +need: Nat
+  for +gap: Nat
+  {returning(start, now, need, gap) == Bool.and(Nat.is_lt(gap, need), Nat.is_lt(Nat.add(now, gap), start)) : Bool}
