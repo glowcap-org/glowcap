@@ -9,7 +9,7 @@ import { busyPress, PRESENTATION, useProgress } from "../presentation.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { type Invitation, peopleHere, type RoomConv } from "../conversation.ts";
 import { type RoomWay, roomWay } from "../store/rooms.ts";
-import { useConversationMembers, useRoomPlace } from "../hooks.ts";
+import { useConversationMembers, useRoomPlace, useSessionPermission } from "../hooks.ts";
 import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useLeavePage } from "../commitment.tsx";
@@ -173,7 +173,7 @@ const ROW_SAID: Record<Exclude<RoomWay, "away">, string> = {
  * The badge is unread, for the same reason: a head-count is somebody else's
  * activity, and nothing on this list should move or change because of it. */
 export function RoomRow(
-	{ conv, unread, here, where, home, phase, bridgedFrom, canInteract, onPick, onLeave, onAbout }: {
+	{ conv, unread, here, where, home, phase, bridgedFrom, onPick, onLeave, onAbout }: {
 		conv: RoomConv;
 		/** Where a bridged room's channel lives, or null for every other room:
 		 * a fact about the row, said in words and in its label. The bridge's own
@@ -191,12 +191,12 @@ export function RoomRow(
 		 * room is on even where the drawn line has nothing worth naming. */
 		home: DirId | null;
 		phase: SessionPhase;
-		canInteract: boolean;
 		onPick: (conv: RoomConv) => void;
 		onLeave: (key: string) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const directory = where.name;
 	const leaving = useAsyncAction(
 		async () => await onLeave(conv.key),
@@ -335,14 +335,14 @@ export function RoomRow(
  * label names the directory it arrived on and it wears that directory's
  * color. */
 export function InviteRow(
-	{ invite, where, canInteract, onTake, onDrop }: {
+	{ invite, where, onTake, onDrop }: {
 		invite: Invitation;
 		where: DirWhere;
-		canInteract: boolean;
 		onTake: (id: string) => Promise<string>;
 		onDrop: (id: string) => Promise<string>;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	// The row says one refusal at a time: the last act's.
 	const take = useAsyncAction(() => {
 		drop.clear();
@@ -400,18 +400,18 @@ export function InviteRow(
  * here. While the directory has a standing to report, the line says that and
  * opens the directory, as the same line does on every other row. */
 export function EmptyDirRow(
-	{ dir, home, mark, here, canInteract, onJoinOn, onLeave, onAbout }: {
+	{ dir, home, mark, here, onJoinOn, onLeave, onAbout }: {
 		dir: DirView;
 		home: DirId | null;
 		mark: string | undefined;
 		/** Whether this directory is the one on the page. */
 		here: boolean;
-		canInteract: boolean;
 		onJoinOn: (dir: DirId) => void;
 		onLeave: (dir: DirId) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const name = directoryName(dir.id, home);
 	const progress = useProgress(
 		dir.session === "connecting" || dir.session === "reconnecting",

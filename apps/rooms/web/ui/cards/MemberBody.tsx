@@ -33,12 +33,12 @@ import { dmSaid } from "./DirectoryFacts.tsx";
 import type { MemberView } from "./MemberCard.tsx";
 import { MemberProfileEditor } from "./MemberProfileEditor.tsx";
 
-export function MemberBody({ view, presence, canInteract }: {
+export function MemberBody({ view, presence }: {
 	view: MemberView;
 	/** How this person is, in the words the mark beside their name draws. */
 	presence: string;
-	canInteract: boolean;
 }) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const commitments = useCommitments();

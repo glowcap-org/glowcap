@@ -14,6 +14,7 @@
 // components to the page's instance, and the session projection drives it from the CapTP side
 // without importing a single view.
 
+import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import type { Interaction } from "../ops/deployment/interaction.ts";
 import type { UseView } from "../session/managed/model.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
@@ -567,6 +568,14 @@ export function appShellState({
 	| "layers"
 > {
 	return state;
+}
+
+/** Whether the link this page holds the session by allows `permission`. */
+export function sessionPermits(
+	{ managedAccess: access }: Pick<State, "managedAccess">,
+	permission: RoomsPermission,
+): boolean {
+	return access.status === "active" && access.effective?.permissions.includes(permission) === true;
 }
 
 /** The conversation on screen. Identity is preserved when history is replaced. */

@@ -50,6 +50,7 @@ Deno.test("the rail foot reads the health of the directory granting its displaye
 	store.openDir(view, foreign, "foreign-route");
 	store.openDir(view, home, "home-route");
 	store.patchDir(view, home, { nick: "ada", session: "connected" });
+	view.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 	store.patchDir(view, foreign, { nick: "bo", session: "reconnecting" });
 	const render = () =>
 		renderToStaticMarkup(createElement(
@@ -61,7 +62,7 @@ Deno.test("the rail foot reads the health of the directory granting its displaye
 				createElement(
 					RoomsProjectionProvider,
 					{ value: view },
-					createElement(Foot, { dirs: view.get().dirs, home, standing: "", canInteract: true }),
+					createElement(Foot, { dirs: view.get().dirs, home, standing: "" }),
 				),
 			),
 		));

@@ -17,7 +17,6 @@ export interface ConversationPublications {
 }
 
 export interface ConversationSettings {
-	readonly canInteract: boolean;
 	readonly nick: string;
 	readonly liveRooms: LiveRooms;
 	readonly reachable: ReadonlySet<string>;

@@ -10,7 +10,7 @@ import { type RoomConv, roomSeat, type SessionConv } from "../conversation.ts";
 import { canWatchInstead } from "../room_policy.ts";
 import { memberIdentity } from "../member_identity.ts";
 import type { DirView } from "../directory.ts";
-import { useConversationMembers, useRoomPlace, useRoomsState } from "../hooks.ts";
+import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { leavingDrops } from "../store.ts";
 import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
@@ -125,7 +125,6 @@ interface CardProps {
 	setAsking: (asking: boolean) => void;
 	initialPane: ConversationPane;
 	administeredBridge: AdministeredBridge | null;
-	canInteract: boolean;
 }
 
 function RoomCardBody(
@@ -140,9 +139,9 @@ function RoomCardBody(
 		setAsking,
 		initialPane,
 		administeredBridge,
-		canInteract,
 	}: CardProps & { conv: RoomConv },
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const session = useRoomsSession();
 	const roster = useConversationMembers(conv.key);
 	const place = useRoomPlace(conv);
@@ -342,7 +341,8 @@ export function ConvBody(
 		request: number;
 	},
 ) {
-	const { conv, dir, directory, asking, setAsking, canInteract } = card;
+	const canInteract = useSessionPermission("interactWorkspace");
+	const { conv, dir, directory, asking, setAsking } = card;
 	return conv.type === "room" ? <RoomCardBody key={`${conv.key}:${request}`} {...card} conv={conv} /> : (
 		<>
 			<ConvFacts conv={conv} dir={dir} directory={directory} />

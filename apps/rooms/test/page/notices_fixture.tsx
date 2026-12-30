@@ -132,6 +132,7 @@ export interface NoticesPage {
 }
 
 const projection = new PageProjection();
+projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 let formReads = 0;
 const identity: BridgeForm = {
 	scope: "libera",
@@ -253,12 +254,11 @@ function Rows() {
 				where={where}
 				home={null}
 				phase="connected"
-				canInteract
 				onPick={() => {}}
 				onLeave={() => (leave = Promise.withResolvers<void>()).promise}
 				onAbout={() => {}}
 			/>
-			<InviteRow invite={invite} where={where} canInteract onTake={answer} onDrop={answer} />
+			<InviteRow invite={invite} where={where} onTake={answer} onDrop={answer} />
 		</ul>
 	);
 }

@@ -163,7 +163,6 @@ function divEnd(html: string, at: number): number {
 }
 
 const composer = h(Composer, {
-	canInteract: true,
 	conv: room,
 	nick: "bo",
 	liveRooms: new Map(),

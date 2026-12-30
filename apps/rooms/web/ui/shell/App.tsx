@@ -348,7 +348,6 @@ export function App() {
 			<JoinFormProvider shown={conv === null && !ops.on}>
 				<div className="sidebar-slot">
 					<Sidebar
-						canInteract={canInteract}
 						dirs={state.dirs}
 						homeDirectory={state.homeDirectory}
 						activeKey={ops.on ? null : state.activeKey}
@@ -394,7 +393,6 @@ export function App() {
 						}}
 					>
 						<Topbar
-							canInteract={canInteract}
 							conv={conv}
 							ops={ops.on}
 							online={directOnline}
@@ -441,7 +439,6 @@ export function App() {
 									: (
 										<>
 											<Stream
-												canInteract={canInteract}
 												conv={conv}
 												nick={nick}
 												liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
@@ -460,7 +457,6 @@ export function App() {
 											<ErrorBoundary part="member list" over={conv?.key}>
 												<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
 													<Members
-														canInteract={canInteract}
 														conv={room}
 														nick={nick}
 														dmablePeers={dmablePeers}
@@ -497,11 +493,10 @@ export function App() {
 				theme={state.theme}
 				notifyOn={state.notifyOn}
 			/>
-			<DirectoryCard canInteract={canInteract} />
-			<MemberCard canInteract={canInteract} />
+			<DirectoryCard />
+			<MemberCard />
 			<ErrorDetail />
 			<ConvCard
-				canInteract={canInteract}
 				conv={conv?.type === "directory" ? null : conv}
 				archiveShares={conv == null || conv.type === "directory"
 					? []

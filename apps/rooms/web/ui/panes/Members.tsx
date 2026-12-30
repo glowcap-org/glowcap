@@ -17,7 +17,7 @@ import {
 	type Standing,
 	watchingHere,
 } from "../conversation.ts";
-import { useConversationMembers, useRoomsState, useSessionPaused } from "../hooks.ts";
+import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
 import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
@@ -79,7 +79,7 @@ export function rosterOf(members: ReadonlyMap<string, Standing>, you: string): R
 }
 
 function MemberRowView(
-	{ conv, bridge, name, standing, you, reachable, canInteract }: {
+	{ conv, bridge, name, standing, you, reachable }: {
 		/** The room this roster belongs to, which the member card needs to say
 		 * where its reading came from. */
 		conv: string;
@@ -90,9 +90,9 @@ function MemberRowView(
 		standing: Standing;
 		you: boolean;
 		reachable: boolean;
-		canInteract: boolean;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	// Presence is worn by the member's own chip: the pip over its corner is a
 	// filled dot when online and a hollow ring when offline, and it names the
 	// state for a screen reader. The button beside it, when there is one,
@@ -205,11 +205,10 @@ function MemberRowView(
 }
 
 function MembersPane(
-	{ conv, nick, dmablePeers, canInteract, shown }: {
+	{ conv, nick, dmablePeers, shown }: {
 		conv: RoomConv | null;
 		nick: string;
 		dmablePeers: ReadonlySet<string>;
-		canInteract: boolean;
 		shown: boolean;
 	},
 ) {
@@ -264,7 +263,6 @@ function MembersPane(
 								standing={standing}
 								you={name === nick}
 								reachable={dmablePeers.has(name.toLowerCase())}
-								canInteract={canInteract}
 							/>
 						))}
 				</ul>

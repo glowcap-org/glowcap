@@ -19,7 +19,7 @@ import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
 import { identifierField } from "../field.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { type JoinName, useRoomsSession } from "../controller/session.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { useCardHeight } from "../card_height.ts";
 import { useSuggest } from "../Suggest.tsx";
 import { Avatar } from "../Avatar.tsx";
@@ -103,9 +103,8 @@ function nickTargetKey(target: ReturnType<typeof joinNickTarget>): string | null
 	return target === null ? null : JSON.stringify([target.directory, target.link, target.room.toLowerCase()]);
 }
 
-export const JoinCard = memo(function JoinCard(
-	{ canInteract }: { canInteract: boolean },
-) {
+export const JoinCard = memo(function JoinCard() {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const server = useRoomsState((state) => state.server);
@@ -594,7 +593,6 @@ export const JoinCard = memo(function JoinCard(
 						act={act}
 						ways={ways}
 						running={!joining ? null : watching ? "watch" : "act"}
-						canInteract={canInteract}
 						nameTaken={nickAvailability.kind === "taken"}
 						held={held}
 						waiting={cooldown > 0}

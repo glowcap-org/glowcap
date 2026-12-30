@@ -44,7 +44,7 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOpenModal } from "../modal.ts";
 import { useLayerOpen } from "../use_layer.ts";
-import { useRoomPlace, useRoomsState } from "../hooks.ts";
+import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { directoryName, roomCalled } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
@@ -93,7 +93,6 @@ function OpsPlace({ held }: { held: boolean }) {
 
 function TopbarPane(
 	{
-		canInteract,
 		conv,
 		ops,
 		online,
@@ -104,7 +103,6 @@ function TopbarPane(
 		standing,
 		follows,
 	}: {
-		canInteract: boolean;
 		conv: Conv | null;
 		/** Standing on /ops: the bar keeps its shell controls and wears the
 		 * operations title, with the panes beside it. */
@@ -121,6 +119,7 @@ function TopbarPane(
 		follows: string;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const openModalFrom = useOpenModal();
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();

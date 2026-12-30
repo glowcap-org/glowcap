@@ -217,7 +217,6 @@ export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 				agentCommands={commands}
 				scope="-session"
 				beside={<ThreadStatus {...drawn} />}
-				canInteract={settings.canInteract}
 				conv={conv}
 				nick={settings.nick}
 				liveRooms={settings.liveRooms}

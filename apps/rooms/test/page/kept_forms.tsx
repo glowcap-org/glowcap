@@ -45,7 +45,7 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 			members: new Map(members).set(key, new Map([["ada", { online: true, away: "" }]])),
 			managedAccess: {
 				status: "active",
-				effective: { permissions: ["replaceWorkspace"] },
+				effective: { permissions: ["interactWorkspace", "replaceWorkspace"] },
 			} as typeof managedAccess,
 		});
 		store.openLayer(projection, { kind: "member", about: { conv: key, name: "ada" } });
@@ -69,7 +69,7 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 		<CommitmentProvider unsavedForms={forms}>
 			<button type="button" id="introducedElsewhere" onClick={elsewhere}>Elsewhere</button>
 			<div id="ownCard">
-				<MemberCard canInteract />
+				<MemberCard />
 			</div>
 			<CommitmentPrompt />
 		</CommitmentProvider>
@@ -103,7 +103,6 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 			<ManagedSessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
 					<ConvCard
-						canInteract
 						conv={conv?.type === "room" ? conv : null}
 						archiveShares={[]}
 						administeredBridge={null}

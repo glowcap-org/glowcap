@@ -35,6 +35,7 @@ export interface PhonePage {
 }
 
 const f = fixture();
+f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 const { projection } = f.page;
 const session = f.session;
 const kind = new URLSearchParams(location.search).get("kind");
@@ -148,7 +149,6 @@ function Page() {
 		<JoinFormProvider shown={!(lands && state.activeKey !== null)}>
 			<div id="rail">
 				<Sidebar
-					canInteract
 					dirs={state.dirs}
 					homeDirectory={state.homeDirectory}
 					activeKey={state.activeKey}
@@ -161,7 +161,7 @@ function Page() {
 			</div>
 			<SurfaceScope hidden={state.mobile && listed} returnTo="roomsRailToggle">
 				<div id="work" style={state.mobile && listed ? { visibility: "hidden" } : undefined}>
-					{!(lands && state.activeKey !== null) && <JoinCard canInteract />}
+					{!(lands && state.activeKey !== null) && <JoinCard />}
 				</div>
 			</SurfaceScope>
 			<Toasts toasts={state.toasts} />

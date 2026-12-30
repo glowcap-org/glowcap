@@ -86,7 +86,6 @@ const viewer = fakeHandle<ManagedRoomsSession>({
 const settings: ConversationSettings = {
 	publications: null,
 	publishSessions: () => {},
-	canInteract: true,
 	nick: "ann",
 	liveRooms: new Map(),
 	reachable: new Set(),
@@ -430,7 +429,6 @@ Deno.test("typing is the main stream's, so a room session's composer names no on
 	const typing = (html: string) => /<div id="typing[^"]*" class="typing show"[^>]*>([^<]*)</.exec(html)?.[1] ?? "";
 	const main = onPage(
 		h(Composer, {
-			canInteract: true,
 			conv: room,
 			nick: "ann",
 			liveRooms: settings.liveRooms,

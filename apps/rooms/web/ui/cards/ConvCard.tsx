@@ -35,7 +35,6 @@ import { ModalCard } from "../ModalCard.tsx";
 
 /** What the card is given about its conversation, and what the reader asked of it. */
 interface ConversationCard {
-	canInteract: boolean;
 	archiveShares: readonly ArchiveShareView[];
 	dir: DirView | null;
 	homeDirectory: DirId | null;
@@ -48,7 +47,6 @@ interface ConversationCard {
 
 export const ConvCard = memo(function ConvCard(
 	{
-		canInteract,
 		conv,
 		archiveShares,
 		dir,
@@ -76,7 +74,6 @@ export const ConvCard = memo(function ConvCard(
 			follows,
 			online,
 			administeredBridge,
-			canInteract,
 		},
 	);
 	const away = useRoomsState((state) =>
@@ -132,7 +129,6 @@ function ConvDialog(
 		away,
 		layer,
 		administeredBridge,
-		canInteract,
 		load,
 		again,
 	}: ConversationCard & {
@@ -194,7 +190,6 @@ function ConvDialog(
 							initialPane={layer.pane}
 							request={layer.request}
 							administeredBridge={administeredBridge}
-							canInteract={canInteract}
 						/>
 					</GoesWithPage>
 				</div>

@@ -12,6 +12,7 @@ import {
 	roomPlace,
 	type RoomsServerView,
 	serverOrAsk,
+	sessionPermits,
 	type State,
 } from "./store.ts";
 import { serverAskFor } from "../../lib/text/session.ts";
@@ -66,11 +67,10 @@ export function useRoomsState<T>(selector: (state: Readonly<State>) => T): T {
 export function useSessionPaused(): boolean {
 	return useRoomsState((state) => state.managedAccess.status !== "active");
 }
+/** Whether this session's link allows `permission`. A control asks here
+ * itself, and the session refuses the act whatever the page draws. */
 export function useSessionPermission(permission: RoomsPermission): boolean {
-	return useRoomsState((state) =>
-		state.managedAccess.status === "active" &&
-		state.managedAccess.effective?.permissions.includes(permission) === true
-	);
+	return useRoomsState((state) => sessionPermits(state, permission));
 }
 
 /** The listed rooms this tab holds on `conv`'s directory, by name: what

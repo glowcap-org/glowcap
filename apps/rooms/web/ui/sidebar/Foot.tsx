@@ -11,6 +11,7 @@ import { pressRefused } from "../../../lib/text/controls.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
+import { useSessionPermission } from "../hooks.ts";
 import { directoryName, footState } from "../text.ts";
 import { Avatar } from "../Avatar.tsx";
 import { StandingMenu } from "../Standing.tsx";
@@ -41,13 +42,13 @@ import {
  * A reader can then see that this name belongs to one of the directories on
  * screen rather than to the page. */
 export function Foot(
-	{ dirs, home, standing, canInteract }: {
+	{ dirs, home, standing }: {
 		dirs: ReadonlyMap<DirId, DirView>;
 		home: DirId | null;
 		standing: string;
-		canInteract: boolean;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const rooms = useRoomsSession();
 	const [releasing, setReleasing] = useState<ReadonlySet<DirId>>(new Set());

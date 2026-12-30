@@ -67,9 +67,7 @@ export interface MemberView {
 	pageStanding: string;
 }
 
-export const MemberCard = memo(function MemberCard(
-	{ canInteract }: { canInteract: boolean },
-) {
+export const MemberCard = memo(function MemberCard() {
 	const { layer, open, held, onExited } = useLayer("member");
 	const about = layer?.about ?? null;
 	// Each of these is one stable reference out of the store. Building the view
@@ -124,7 +122,7 @@ export const MemberCard = memo(function MemberCard(
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={open}>
-			<MemberDialog open={open} onExited={onExited} view={shown} canInteract={canInteract} />
+			<MemberDialog open={open} onExited={onExited} view={shown} />
 		</Surface>
 	);
 });
@@ -152,11 +150,10 @@ function presenceOf(view: MemberView): { state: PresenceState; said: string } {
 const MemberBody = arriving(loadMemberBody, (module) => module.MemberBody);
 
 function MemberDialog(
-	{ open, onExited, view, canInteract }: {
+	{ open, onExited, view }: {
 		open: boolean;
 		onExited: () => void;
 		view: MemberView;
-		canInteract: boolean;
 	},
 ) {
 	const browser = useRoomsBrowser();
@@ -188,7 +185,7 @@ function MemberDialog(
 
 					<ErrorBoundary part={memberCardPart}>
 						<Suspense fallback={<LoadingSurface what={memberCardPart} layout="pane" />}>
-							<MemberBody view={view} presence={presence.said} canInteract={canInteract} />
+							<MemberBody view={view} presence={presence.said} />
 						</Suspense>
 					</ErrorBoundary>
 				</div>

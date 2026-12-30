@@ -55,7 +55,7 @@ import { MAX_ROOM } from "../limits.ts";
 import { Foot } from "../sidebar/Foot.tsx";
 import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { landsHere } from "../lands_here.ts";
 import { standsIn } from "../ops/address.ts";
 import { pagePath } from "../page_base.ts";
@@ -63,7 +63,6 @@ import { emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../store.
 
 function SidebarPane(
 	{
-		canInteract,
 		dirs,
 		homeDirectory,
 		activeKey,
@@ -73,7 +72,6 @@ function SidebarPane(
 		standing,
 		invites,
 	}: {
-		canInteract: boolean;
 		/** Every directory this tab holds, in the order it opened them. */
 		dirs: ReadonlyMap<DirId, DirView>;
 		homeDirectory: DirId | null;
@@ -91,6 +89,7 @@ function SidebarPane(
 		invites: readonly Invitation[];
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const convs = useRoomsState((state) => state.convs);
 	const unreads = useRoomsState((state) => state.unreads);
 	/** Directories this tab holds with nothing open, which get a row of their
@@ -399,7 +398,6 @@ function SidebarPane(
 						)}
 					>
 						<YourRooms
-							canInteract={canInteract}
 							convs={convs}
 							unreads={unreads}
 							dirs={dirs}
@@ -438,7 +436,6 @@ function SidebarPane(
 						<JoinRefusal onCard={onCard} />
 					</RailSection>
 					<DirectMessages
-						canInteract={canInteract}
 						roomPanel={roomField}
 						convs={convs}
 						unreads={unreads}
@@ -460,7 +457,6 @@ function SidebarPane(
 					/>
 				</div>
 				<Foot
-					canInteract={canInteract}
 					dirs={dirs}
 					home={homeDirectory}
 					standing={standing}

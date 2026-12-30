@@ -22,7 +22,7 @@ import {
 	composerSend,
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
-import { useCoarsePointer, useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
+import { useCoarsePointer, useDismissOnClickOutside, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { draftKey, NO_DRAFT, standsOver } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
@@ -55,7 +55,6 @@ import { useComposerReconnect } from "./ComposerReconnect.tsx";
 
 export function Composer(
 	{
-		canInteract,
 		conv,
 		nick,
 		liveRooms,
@@ -70,7 +69,6 @@ export function Composer(
 		scope = "",
 		beside,
 	}: {
-		canInteract: boolean;
 		conv: Conv | null;
 		nick: string;
 		liveRooms: LiveRooms;
@@ -104,6 +102,7 @@ export function Composer(
 		beside?: ReactNode;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	const session = useRoomsSession();
@@ -194,7 +193,7 @@ export function Composer(
 	// device there is no Shift, so Return inserts a newline and sending is the
 	// button's job.
 	const coarse = useCoarsePointer();
-	const join = useComposerReconnect(conv, canInteract, field);
+	const join = useComposerReconnect(conv, field);
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going

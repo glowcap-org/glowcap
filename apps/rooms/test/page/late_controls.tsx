@@ -148,7 +148,6 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 			layer={{ kind: "conversation", pane: "capabilities", leaving: false, request: 0 }}
 		>
 			<ConvCard
-				canInteract
 				conv={conv}
 				archiveShares={[]}
 				dir={dir}
@@ -433,13 +432,12 @@ export function LateControls({ shown, projection, direct, ask }: {
 	const controls: Record<LateControl, () => React.ReactNode> = {
 		directory: () => (
 			<Opened projection={projection} layer={{ kind: "directory", dir: direct.dir, leaving: false }}>
-				<DirectoryCard canInteract />
+				<DirectoryCard />
 			</Opened>
 		),
 		room: () => <Room projection={projection} dir={dirs.get(direct.dir) ?? null} />,
 		direct: () => (
 			<DirectMessages
-				canInteract
 				roomPanel={{ id: "newRoom", open: false, onOpen: nothing }}
 				convs={new Map([[direct.key, direct]])}
 				unreads={new Map()}

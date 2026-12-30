@@ -108,7 +108,6 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 							initialPane="bridge"
 							request={0}
 							administeredBridge={null}
-							canInteract
 						/>
 					</div>
 					<CommitmentPrompt />
@@ -151,7 +150,6 @@ export function DirectCard({ projection, directory, peers }: {
 						initialPane="about"
 						request={0}
 						administeredBridge={null}
-						canInteract
 					/>
 				</div>
 			</CommitmentProvider>
@@ -188,7 +186,7 @@ export function Rejoin({ projection, directory, direct, at }: {
 }
 
 function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAreaElement | null> }) {
-	const { press, why } = useComposerReconnect(conv, true, field);
+	const { press, why } = useComposerReconnect(conv, field);
 	return (
 		<div id="rejoin">
 			{press}
@@ -259,7 +257,6 @@ function Card({ projection, directory }: { projection: PageProjection; directory
 				initialPane="capabilities"
 				request={0}
 				administeredBridge={null}
-				canInteract
 			/>
 		</div>
 	);

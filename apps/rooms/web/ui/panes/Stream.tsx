@@ -20,7 +20,7 @@ import { JumpToLatest } from "../JumpToLatest.tsx";
 import { CopyButton } from "../Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../icons.tsx";
-import { useRoomsState, useSessionPaused } from "../hooks.ts";
+import { useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../motion.ts";
 import { type Left, useEndScroll } from "../end_scroll.ts";
@@ -33,7 +33,6 @@ import { type ConversationPublications, ConversationSettingsContext } from "./co
 
 export function Stream(
 	{
-		canInteract,
 		conv,
 		nick,
 		liveRooms,
@@ -44,7 +43,6 @@ export function Stream(
 		ignored,
 		mobile,
 	}: {
-		canInteract: boolean;
 		conv: Conv | null;
 		nick: string;
 		liveRooms: LiveRooms;
@@ -59,6 +57,7 @@ export function Stream(
 		mobile: boolean;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const accessBlocked = useSessionPaused();
 	const session = useRoomsSession();
@@ -67,7 +66,6 @@ export function Stream(
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
 	const [publications, publishSessions] = useState<ConversationPublications | null>(null);
 	const settings = useMemo(() => ({
-		canInteract,
 		nick,
 		liveRooms,
 		reachable,
@@ -81,7 +79,6 @@ export function Stream(
 		publications,
 		publishSessions,
 	}), [
-		canInteract,
 		nick,
 		liveRooms,
 		reachable,
@@ -293,11 +290,7 @@ export function Stream(
 						</LogRowContext.Provider>
 					</ErrorBoundary>
 					{conv === null && accessBlocked && <SessionPausedNotice card />}
-					{conv === null && !accessBlocked && (
-						<JoinCard
-							canInteract={canInteract}
-						/>
-					)}
+					{conv === null && !accessBlocked && <JoinCard />}
 				</div>
 				<div className="scroll-foot">
 					<JumpToLatest
@@ -309,7 +302,6 @@ export function Stream(
 						onJump={scroll.acts.toEnd}
 					/>
 					<Composer
-						canInteract={canInteract}
 						conv={conv}
 						nick={nick}
 						liveRooms={liveRooms}

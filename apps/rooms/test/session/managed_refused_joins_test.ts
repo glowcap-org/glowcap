@@ -613,7 +613,6 @@ Deno.test("a room that joined says nothing of its directory's wait, which goes o
 				home: null,
 				phase: "connected",
 				bridgedFrom: null,
-				canInteract: false,
 				onPick: () => {},
 				onLeave: () => Promise.resolve(),
 				onAbout: () => {},

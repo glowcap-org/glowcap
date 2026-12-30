@@ -30,9 +30,7 @@ import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
 /** Stays mounted through the close transition so the card can leave the way
  * it arrived. The open/closed decision still belongs out here: the dialog
  * hook keys on that boolean, not on its own mount. */
-export const DirectoryCard = memo(function DirectoryCard(
-	{ canInteract }: { canInteract: boolean },
-) {
+export const DirectoryCard = memo(function DirectoryCard() {
 	const { layer, open, held, onExited } = useLayer("directory");
 	const dirs = useRoomsState((state) => state.dirs);
 	const standing = useRoomsState((state) => state.standing);
@@ -62,7 +60,6 @@ export const DirectoryCard = memo(function DirectoryCard(
 			mark: dirMarkIn(dir.id, homeDirectory, dirs),
 			standing,
 			homeDirectory,
-			canInteract,
 		},
 	);
 	if (!held || shown === null) return null;
@@ -81,7 +78,7 @@ export const DirectoryCard = memo(function DirectoryCard(
 const DirectoryBody = arriving(loadDirectoryBody, (module) => module.DirectoryBody);
 
 function DirectoryDialog(
-	{ open, onExited, dir, rooms, lines, mark, standing, homeDirectory, canInteract, askingLeave }: {
+	{ open, onExited, dir, rooms, lines, mark, standing, homeDirectory, askingLeave }: {
 		open: boolean;
 		onExited: () => void;
 		dir: DirView;
@@ -90,7 +87,6 @@ function DirectoryDialog(
 		mark: string | undefined;
 		standing: string;
 		homeDirectory: DirId | null;
-		canInteract: boolean;
 		askingLeave: boolean;
 	},
 ) {
@@ -140,7 +136,6 @@ function DirectoryDialog(
 								rooms={rooms}
 								lines={lines}
 								standing={standing}
-								canInteract={canInteract}
 								open={open}
 								askingLeave={askingLeave}
 							/>

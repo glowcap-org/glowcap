@@ -20,7 +20,7 @@ import { Button } from "../Button.tsx";
 import { type Conv, roomIssue, watcherRefused } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomPlace } from "../hooks.ts";
+import { useRoomPlace, useSessionPermission } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomWay } from "../store/rooms.ts";
 import { ROOM_PRESS } from "../text.ts";
@@ -73,9 +73,9 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * here. One that Rooms is taking back by itself is not closed. */
 export function useComposerReconnect(
 	conv: Conv | null,
-	canInteract: boolean,
 	field: RefObject<HTMLElement | null>,
 ): { press: ReactNode; why: string; wait: ReactNode; closed: boolean } {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const [recovering, setRecovering] = useState<ReadonlySet<string>>(() => new Set());
