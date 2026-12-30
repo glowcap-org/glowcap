@@ -460,6 +460,7 @@ test "a wire whose write fails closes at its partner's stream end" {
     while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
     try std.testing.expect(wire.closed);
     try std.testing.expect(rig.session.served.abortReason() == null);
+    try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
 }
 
 test "a wire whose write fails and whose partner stays silent closes at the transport close deadline" {
@@ -477,4 +478,5 @@ test "a wire whose write fails and whose partner stays silent closes at the tran
     var rounds: usize = 0;
     while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
     try std.testing.expect(wire.closed);
+    try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
 }

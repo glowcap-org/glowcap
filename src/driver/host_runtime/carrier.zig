@@ -11,6 +11,7 @@ const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
 const Internal = runtime.Internal;
+const actions = @import("actions.zig");
 const pending_state = @import("pending.zig");
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 const Wire = HostRuntime.Wire;
@@ -72,12 +73,13 @@ pub fn boundRetainedCloses(self: *HostRuntime) void {
 
 /// Close an open wire whose wait reached its deadline: the end of its
 /// partner's stream (`armEndOfStreamDeadline`), or an ended session's CLOSE
-/// that memory held back (`boundRetainedCloses`). The cause is `error.CloseTimedOut`, behind any failure the
+/// that memory held back (`boundRetainedCloses`). The cause is the write the
+/// wire lost, or else `error.CloseTimedOut`, behind any failure the
 /// transport itself holds, and output that did not leave is its consequence.
 /// The wait spent the time a close has, so a carrier that does not close at
 /// once is ended.
 fn expireOpenWire(self: *HostRuntime, wire: *Wire) void {
-    var failure: OperationFailure = .fromError(error.CloseTimedOut);
+    var failure: OperationFailure = .fromError(lostWriteOr(wire, error.CloseTimedOut));
     if (takeWireFailure(self, wire)) |held| {
         failure = held;
         failure.note(error.CloseTimedOut);
@@ -231,8 +233,7 @@ pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 /// transport holds is more exact than `cause` and takes its place.
 pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
     if (wire.closed) return;
-    // A lost write is the wire's failure when its transport kept no report.
-    const lost: ?anyerror = cause orelse if (wire.link.write_failed) error.ConnectionLost else null;
+    const lost: ?anyerror = if (wire.link.write_failed) error.ConnectionLost else cause;
     const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (lost) |err| .fromError(err) else null;
     closeWireAs(self, wire, closeVerdict(wire, if (failure == null) .ended else .write_failed), failure);
 }
@@ -247,7 +248,13 @@ pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) vo
     if (wire.closed) return;
     const verdict = closeVerdict(wire, .read_failed);
     if (verdict.end == .clean) return endWire(self, wire, @errorName(err));
-    closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(err));
+    closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(lostWriteOr(wire, err)));
+}
+
+/// The cause a close reports when its transport kept no report: the write
+/// the wire lost, which came first, or else `err`.
+fn lostWriteOr(wire: *const Wire, err: anyerror) anyerror {
+    return if (wire.link.write_failed) error.ConnectionLost else err;
 }
 
 /// End `wire`'s writes because one failed with `err`. A partner that ends a
@@ -262,6 +269,10 @@ pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) v
     if (err != error.ConnectionLost) return closeWire(self, wire, err);
     wire.link.write_failed = true;
     armEndOfStreamDeadline(self, wire);
+    // The queue can reach no one, and a session at its waterline would
+    // refuse the read this wire stays open for.
+    actions.dropQueued(wire) catch |failed| return closeWire(self, wire, failed);
+    Internal.listHeldInput(self, wire);
 }
 
 /// Close `wire` because its owner lets it go: the session handle was

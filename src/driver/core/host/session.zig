@@ -511,6 +511,12 @@ pub const HostSession = struct {
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
 
+    /// This session's input was refused for memory before the Host saw it,
+    /// so its wait for room starts as a refused feed's does.
+    pub fn refusedForMemory(self: *HostSession) void {
+        host_memory.refused(self);
+    }
+
     /// Whether held input can still reach the application. The Host shell may
     /// remain active long enough to flush a closed Peer's abort.
     pub fn canServeInput(self: *const HostSession) bool {

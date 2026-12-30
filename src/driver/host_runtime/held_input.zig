@@ -113,6 +113,9 @@ pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
     if (err != error.OutOfMemory or wire.closed or !wire.session.canServeInput()) return false;
     if (wire.link.resident_closed) carrier.armEndOfStreamDeadline(self, wire);
     wire.memory_retry_due_ms = self.nowMs() +| host_runtime.memory_retry_ms;
+    // The runtime's own buffer was refused before the core saw a byte, and
+    // the session waits for room as one whose feed was refused does.
+    wire.session.refusedForMemory();
     return true;
 }
 
@@ -338,16 +341,17 @@ fn movable(wire: *const Wire) bool {
 }
 
 /// Whether only the memory retry can move `wire`: a read is all it still
-/// holds, its session has no frame to offer the window and has work the
-/// Host's drain must run first (`HostSession.owesDrive`), and that drain waits
-/// for the retry. This is the wait of a stream's end that met a memory
+/// holds, and its session either has no frame to offer the window and work
+/// the Host's drain must run first (`HostSession.owesDrive`), with that drain
+/// waiting for the retry, or has a frame the Host had no memory to give its
+/// wire form, which the Host hands back once there is room. This is the wait of a stream's end that met a memory
 /// shortage (`pump.finishAtEndOfStream`). The park ends at the retry's
 /// deadline or the wire's own close deadline, whichever comes first
 /// (`step.pendingDeadline`).
 fn awaitsMemoryRetry(self: *const HostRuntime, wire: *const Wire) bool {
-    return self.core.memory_retry_due_ms != null and wire.link.read_deferred and
-        wire.link.parked.items.len == 0 and !wire.session.owesInput() and
-        !wire.session.served.hasOutbound() and wire.session.owesDrive();
+    if (!wire.link.read_deferred or wire.link.parked.items.len != 0 or wire.session.owesInput()) return false;
+    if (wire.session.room.awaits_room) return true;
+    return self.core.memory_retry_due_ms != null and !wire.session.served.hasOutbound() and wire.session.owesDrive();
 }
 
 /// Whether an unattended wire still owes the read of its stream's end: a read
