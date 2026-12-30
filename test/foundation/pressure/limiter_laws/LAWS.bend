@@ -62,3 +62,53 @@ law new_work_within_the_band_fits_from_below_the_soft_limit:
   for +bytes: Nat
   for +slack: Nat
   {fits(Nat.add(1n+Nat.add(kept, gap), Nat.add(bytes, slack)), kept, bytes) == True{} : Bool}
+
+# A recount replaces the kept measure, leaving the loan alone. Changing
+# the marks is the same check with the current measure.
+def can_recount(+kept: Nat, +loan: Nat, +removal: Nat, +reserve: Nat) -> Bool:
+  Bool.and(reaches(kept, removal), reaches(loan, reserve))
+
+law both_measures_must_fit:
+  for +kept: Nat
+  for +loan: Nat
+  for +a: Nat
+  for +b: Nat
+  {can_recount(kept, loan, Nat.add(kept, a), Nat.add(loan, b)) == True{} : Bool}
+
+law unused_collection_room_cannot_cover_kept_bytes:
+  for +removal: Nat
+  for +excess: Nat
+  for +loan: Nat
+  for +reserve: Nat
+  {can_recount(1n+Nat.add(removal, excess), loan, removal, reserve) == False{} : Bool}
+
+law unused_kept_room_cannot_hide_a_loan:
+  for +kept: Nat
+  for +extra: Nat
+  for +reserve: Nat
+  for +excess: Nat
+  {can_recount(kept, 1n+Nat.add(reserve, excess), Nat.add(kept, extra), reserve) == False{} : Bool}
+
+# For a positive request the owner's additional ceiling and the purpose's
+# ceiling must both fit. Only acceptance can change the count.
+def under(+kept: Nat, +more: Nat, cap: Nat, purpose: Nat) -> Bool:
+  Bool.and(fits(cap, kept, 1n+more), fits(purpose, kept, 1n+more))
+
+law both_ceilings_allow_the_request:
+  for +kept: Nat
+  for +more: Nat
+  for +a: Nat
+  for +b: Nat
+  {under(kept, more, Nat.add(Nat.add(kept, 1n+more), a), Nat.add(Nat.add(kept, 1n+more), b)) == True{} : Bool}
+
+law a_higher_cap_never_overrides_the_purpose:
+  for +kept: Nat
+  for +more: Nat
+  for +extra: Nat
+  {under(kept, more, Nat.add(Nat.add(kept, 1n+more), extra), Nat.add(kept, more)) == False{} : Bool}
+
+law a_lower_cap_holds_even_when_the_purpose_has_room:
+  for +kept: Nat
+  for +more: Nat
+  for +purpose: Nat
+  {under(kept, more, Nat.add(kept, more), purpose) == False{} : Bool}

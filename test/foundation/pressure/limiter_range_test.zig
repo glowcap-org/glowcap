@@ -91,6 +91,20 @@ fn sweepCalls(all_marks: []const Marks, from: Limiter, model: Model, calls: *u64
             try expectEqual(wide.admit(purpose, bytes), limiter.admit(purpose, bytes));
             try wide.agrees(limiter);
         }
+        // A caller can narrow any purpose. Its cap is checked first,
+        // including when the purpose would have refused for another cause.
+        for (values) |cap| for (purposes) |purpose| {
+            var limited = from;
+            var expected = model;
+            const answer: Answer = if (bytes > cap)
+                .never
+            else if (bytes != 0 and model.kept + bytes > cap)
+                .{ .wait = @intCast(model.kept + bytes - cap) }
+            else
+                expected.admit(purpose, bytes);
+            try expectEqual(answer, limited.admitUnder(purpose, bytes, cap));
+            try expected.agrees(limited);
+        };
         var limiter = from;
         var wide = model;
         try expectEqual(wide.admitCollecting(bytes), limiter.admitCollecting(bytes));
@@ -114,6 +128,21 @@ fn sweepCalls(all_marks: []const Marks, from: Limiter, model: Model, calls: *u64
     }
 
     for (all_marks) |marks| {
+        // Recount can replace the kept measure, but never a loan. On
+        // refusal neither the new measure nor the marks become visible.
+        for (values) |kept| {
+            var next = from;
+            var expected = model;
+            expected.kept = kept;
+            if (expected.setMarks(marks)) {
+                try next.recount(marks, kept);
+                try expected.agrees(next);
+            } else {
+                const why = if (kept > marks.remove_limit) error.KeptAboveRemoveLimit else error.MarksBelowUse;
+                try std.testing.expectError(why, next.recount(marks, kept));
+                try model.agrees(next);
+            }
+        }
         var limiter = from;
         var wide = model;
         const taken = wide.setMarks(marks);

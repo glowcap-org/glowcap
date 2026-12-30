@@ -194,16 +194,14 @@ def mark(freeing: Bool, hard: Nat, limit: Nat) -> Nat:
     case True{}: limit
     case False{}: hard
 
-# Whether an allocation is made: the count has room under the mark in force,
-# and the heap has a place.
-def made(bytes: Nat, place: Bool, memory: Memory) -> Bool:
-  match memory:
-    case Memory{_, hard, limit, count, _, _, freeing}:
-      Bool.and(Nat.is_le(Nat.add(count, bytes), mark(freeing, hard, limit)), place)
-
 def counted(bytes: Nat, memory: Memory) -> Bool:
   match memory:
     case Memory{_, hard, limit, count, _, _, freeing}: Nat.is_le(Nat.add(count, bytes), mark(freeing, hard, limit))
+
+# Whether an allocation is made: the count has room under the mark in force,
+# and the heap has a place.
+def made(bytes: Nat, place: Bool, memory: Memory) -> Bool:
+  Bool.and(counted(bytes, memory), place)
 
 def unmet(memory: Memory) -> Nat:
   match memory:
@@ -422,3 +420,22 @@ law a_large_refusal_outlasts_a_small_one:
     still_waits([Release{15n, 0n}, Alloc{2n, False{}, 0n}, Alloc{2n, True{}, 0n}], 8n,
       run([Alloc{8n, True{}, 0n}], Memory{10n, 20n, 30n, 15n, 0n, 0n, False{}}))] ==
    [True{}, True{}, False{}, True{}] : List<&2, Bool>}
+
+# A failed child operation cannot change the charge, even if a hard
+# limit would have allowed every byte it asked for.
+def charged(memory: Memory) -> Nat:
+  match memory:
+    case Memory{_, _, _, count, _, _, _}: count
+
+law an_allocation_without_a_place_charges_nothing:
+  for +memory: Memory
+  for +bytes: Nat
+  for +now: Nat
+  {charged(step(Alloc{bytes, False{}, now}, memory)) == charged(memory) : Nat}
+
+law a_growth_without_a_place_keeps_the_old_charge:
+  for +memory: Memory
+  for +adds: Nat
+  for +whole: Nat
+  for +now: Nat
+  {charged(step(Grow{adds, whole, False{}, now}, memory)) == charged(memory) : Nat}

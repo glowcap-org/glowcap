@@ -105,27 +105,30 @@ pub const Limiter = struct {
     pub fn admit(self: *Limiter, purpose: Purpose, bytes: u64) Answer {
         // New work waits on the soft limit before its size is looked at.
         if (purpose == .new and self.refusing()) return .{ .wait = self.kept - (self.marks.soft - 1) };
-        // A request for nothing counts nothing and otherwise always fits.
+        return count(&self.kept, bytes, purpose.ceiling(self.marks));
+    }
+
+    // Subtract before comparing so even a request near the word limit
+    // cannot wrap. A zero request fits below a lowered ceiling too.
+    fn fits(used: u64, bytes: u64, ceiling: u64) Answer {
         if (bytes == 0) return .yes;
-        const ceiling = purpose.ceiling(self.marks);
         if (bytes > ceiling) return .never;
-        const over = self.kept -| (ceiling - bytes);
-        if (over != 0) return .{ .wait = over };
-        self.kept += bytes;
-        return .yes;
+        const over = used -| (ceiling - bytes);
+        return if (over != 0) .{ .wait = over } else .yes;
+    }
+
+    fn count(used: *u64, bytes: u64, ceiling: u64) Answer {
+        const answer = fits(used.*, bytes, ceiling);
+        if (answer == .yes) used.* += bytes;
+        return answer;
     }
 
     /// `admit` for work its owner allows less room than its purpose has:
     /// kept bytes stay at or under `ceiling`. More bytes than `ceiling` are
     /// `never`, and bytes that do not fit under it now are `wait`.
     pub fn admitUnder(self: *Limiter, purpose: Purpose, bytes: u64, ceiling: u64) Answer {
-        // A request for nothing fits under any ceiling, as in `admit`.
-        if (bytes != 0) {
-            if (bytes > ceiling) return .never;
-            const over = self.kept -| (ceiling - bytes);
-            if (over != 0) return .{ .wait = over };
-        }
-        return self.admit(purpose, bytes);
+        const answer = fits(self.kept, bytes, ceiling);
+        return if (answer == .yes) self.admit(purpose, bytes) else answer;
     }
 
     /// Take `marks` and count `kept` bytes as the owner measured them, when
@@ -162,12 +165,7 @@ pub const Limiter = struct {
     /// kept bytes a collection moves, the owner releases only those it
     /// freed.
     pub fn admitCollecting(self: *Limiter, bytes: u64) Answer {
-        const room = self.marks.collectionRoom();
-        if (bytes > room) return .never;
-        const over = self.collecting -| (room - bytes);
-        if (over != 0) return .{ .wait = over };
-        self.collecting += bytes;
-        return .yes;
+        return count(&self.collecting, bytes, self.marks.collectionRoom());
     }
 
     /// Give back `bytes` a collection borrowed.
@@ -183,9 +181,6 @@ pub const Limiter = struct {
     /// A `hard` lowered below kept bytes that are not garbage leaves
     /// removals only the room above those bytes, as `recount` says.
     pub fn setMarks(self: *Limiter, marks: Marks) error{MarksBelowUse}!void {
-        std.debug.assert(marks.ordered());
-        if (self.kept > marks.remove_limit) return error.MarksBelowUse;
-        if (self.collecting > marks.collectionRoom()) return error.MarksBelowUse;
-        self.marks = marks;
+        self.recount(marks, self.kept) catch return error.MarksBelowUse;
     }
 };

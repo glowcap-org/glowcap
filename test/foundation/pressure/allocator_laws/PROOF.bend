@@ -616,3 +616,34 @@ def L.a_history_with_no_refusal_leaves_nothing_waiting(steps, memory, none, all)
         all)
 
 def L.a_large_refusal_outlasts_a_small_one(): {==}
+
+law no_allocation:
+  for +room: Bool
+  for +bytes: Nat
+  for +now: Nat
+  for +memory: L.Memory
+  {L.charged(L.allocate(Bool.and(room, False{}), bytes, now, memory)) == L.charged(memory) : Nat}
+
+def no_allocation(room, bytes, now, memory):
+  match room memory:
+    case True{} L.Memory{_, _, _, _, _, _, _}: {==}
+    case False{} L.Memory{_, _, _, _, _, _, _}: {==}
+
+def L.an_allocation_without_a_place_charges_nothing(memory, bytes, now):
+  no_allocation(L.counted(bytes, memory), bytes, now, memory)
+
+law no_growth:
+  for +room: Bool
+  for +adds: Nat
+  for +whole: Nat
+  for +now: Nat
+  for +memory: L.Memory
+  {L.charged(L.grow(Bool.and(room, False{}), room, adds, whole, now, memory)) == L.charged(memory) : Nat}
+
+def no_growth(room, adds, whole, now, memory):
+  match room memory:
+    case True{} L.Memory{_, _, _, _, _, _, _}: {==}
+    case False{} L.Memory{_, _, _, _, _, _, _}: {==}
+
+def L.a_growth_without_a_place_keeps_the_old_charge(memory, adds, whole, now):
+  no_growth(L.counted(adds, memory), adds, whole, now, memory)

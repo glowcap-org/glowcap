@@ -98,3 +98,41 @@ def L.new_work_within_the_band_fits_from_below_the_soft_limit(kept, gap, bytes, 
   match kept:
     case 0n: under(bytes, gap, slack)
     case 1n+rest: L.new_work_within_the_band_fits_from_below_the_soft_limit(rest, gap, bytes, slack)
+
+def L.both_measures_must_fit(kept, loan, a, b):
+  %Equal.sym(Bool, L.reaches(kept, Nat.add(kept, a)), True{}, within(kept, a)) :
+    {Bool.and(_, L.reaches(loan, Nat.add(loan, b))) == True{} : Bool}
+  within(loan, b)
+
+def L.unused_collection_room_cannot_cover_kept_bytes(removal, excess, loan, reserve):
+  %Equal.sym(Bool, L.reaches(1n+Nat.add(removal, excess), removal), False{}, short(removal, excess)) :
+    {Bool.and(_, L.reaches(loan, reserve)) == False{} : Bool}
+  {==}
+
+def L.unused_kept_room_cannot_hide_a_loan(kept, extra, reserve, excess):
+  %Equal.sym(Bool, L.reaches(kept, Nat.add(kept, extra)), True{}, within(kept, extra)) :
+    {Bool.and(_, L.reaches(1n+Nat.add(reserve, excess), reserve)) == False{} : Bool}
+  short(reserve, excess)
+
+def L.both_ceilings_allow_the_request(kept, more, a, b):
+  L.both_measures_must_fit(Nat.add(kept, 1n+more), Nat.add(kept, 1n+more), a, b)
+
+law one_short:
+  for +kept: Nat
+  for +more: Nat
+  {L.fits(Nat.add(kept, more), kept, 1n+more) == False{} : Bool}
+
+def one_short(kept, more):
+  match kept:
+    case 0n: above(more)
+    case 1n+k: one_short(k, more)
+
+def L.a_higher_cap_never_overrides_the_purpose(kept, more, extra):
+  %Equal.sym(Bool, L.fits(Nat.add(Nat.add(kept, 1n+more), extra), kept, 1n+more), True{}, within(Nat.add(kept, 1n+more), extra)) :
+    {Bool.and(_, L.fits(Nat.add(kept, more), kept, 1n+more)) == False{} : Bool}
+  one_short(kept, more)
+
+def L.a_lower_cap_holds_even_when_the_purpose_has_room(kept, more, purpose):
+  %Equal.sym(Bool, L.fits(Nat.add(kept, more), kept, 1n+more), False{}, one_short(kept, more)) :
+    {Bool.and(_, L.fits(purpose, kept, 1n+more)) == False{} : Bool}
+  {==}

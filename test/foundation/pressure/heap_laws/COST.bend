@@ -308,3 +308,29 @@ law each_band_is_reached:
 law three_blocks_that_fit_exactly_can_take_two_pools:
   {[Nat.add(Nat.add(cost(example(), 3n), cost(example(), 3n)), cost(example(), 3n)), room_of(example()),
     place([3n, 3n, 3n], Nil{}, example()), band(example(), 3n, 3n)] == [12n, 12n, 26n, 39n] : List<&2, Nat>}
+
+# smallReachPast searches for a whole block behind a lead that can
+# stand on its own. The alignment and payload are whole units. The
+# least lead need not be, as on a machine with 32-bit pointers.
+def aligned_reach(payload: Nat, alignment: Nat, least: Nat, grain: Nat) -> Nat:
+  Nat.add(Nat.add(payload, alignment), round_up(least, grain))
+
+law a_split_can_leave_a_whole_lead:
+  for +payload: Nat
+  for +alignment: Nat
+  for +least: Nat
+  for +grain: Nat
+  {Nat.is_le(Nat.add(Nat.add(payload, alignment), least), aligned_reach(payload, alignment, least, grain)) == True{} : Bool}
+
+law lead_rounding_costs_less_than_one_unit:
+  for +payload: Nat
+  for +alignment: Nat
+  for +least: Nat
+  for +grain: Nat
+  {Nat.is_le(aligned_reach(payload, alignment, least, grain), Nat.add(Nat.add(payload, alignment), Nat.add(least, grain))) == True{} : Bool}
+
+# The 32-bit layout needs two units for a 24-byte lead at every payload.
+law the_short_header_still_takes_two_units_of_lead:
+  for +payload: Nat
+  for +alignment: Nat
+  {aligned_reach(payload, alignment, 24n, 15n) == Nat.add(Nat.add(payload, alignment), 32n) : Nat}

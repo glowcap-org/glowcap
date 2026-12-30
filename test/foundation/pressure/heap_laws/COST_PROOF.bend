@@ -912,3 +912,13 @@ def C.the_band_never_drops_as_the_frame_cap_grows(layout, frame, extra, head):
 def C.each_band_is_reached(): {==}
 
 def C.three_blocks_that_fit_exactly_can_take_two_pools(): {==}
+
+def C.a_split_can_leave_a_whole_lead(payload, alignment, least, grain):
+  O.both_grow(Nat.add(payload, alignment), least, Nat.add(payload, alignment), C.round_up(least, grain),
+    O.same(Nat.add(payload, alignment)), C.rounding_up_loses_nothing(grain, least))
+
+def C.lead_rounding_costs_less_than_one_unit(payload, alignment, least, grain):
+  O.both_grow(Nat.add(payload, alignment), C.round_up(least, grain), Nat.add(payload, alignment), Nat.add(least, grain),
+    O.same(Nat.add(payload, alignment)), C.rounding_up_adds_less_than_one_width(grain, least))
+
+def C.the_short_header_still_takes_two_units_of_lead(payload, alignment): {==}
