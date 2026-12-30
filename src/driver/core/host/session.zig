@@ -83,7 +83,14 @@ pub const HostSession = struct {
     /// Host transport profile at mint time. Storing it here keeps the wire path
     /// allocation-free and lookup-free, including route-bundle dials
     /// after their selected concrete path has been opened.
-    wire_framing: model.transport.WireFraming,
+    wire: packed struct {
+        framing: model.transport.WireFraming,
+        /// The partial frame started before the Host refused new work.
+        front_started: bool = false,
+        /// Its next frame was held as new work. Offer it again when the
+        /// limit stops refusing or the session is under its floor.
+        front_held: bool = false,
+    },
     /// Partner session key this shell is indexed under in `Host.partner_by_side`,
     /// set in `indexPartnerKey` (before apply writes `partnerSessionKey`).
     /// Lets `unindexSession` stay O(1) without scanning the map.
@@ -105,23 +112,16 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
-    /// What the Host's memory limit has decided about this session's input.
+    /// The Host owes a flush for each direction it holds. A single flush
+    /// offers both, but a successful read or write clears only its own.
     room: packed struct(u8) {
-        /// The tail holds only the front of one frame, and the limit
-        /// refused nothing at a time the session fed or resumed it, so the
-        /// frame is started work when it is whole (`stream_feed.zig`).
-        front_started: bool = false,
-        /// The next frame of the stream was read as new work and held, and
-        /// the Host keeps bytes of it. It is not read again until the limit
-        /// stops refusing or the session is under its floor.
-        front_held: bool = false,
-        /// Input the Host holds was refused for memory, and the wake hands
-        /// out this session's flush when it is offered again
-        /// (`host/memory.zig`, `heldCanResume`).
-        awaits_room: bool = false,
-        /// What memory has refused this session, and for how long
-        /// (`host/memory.zig`, `progressMemory`).
+        input: bool = false,
+        output: bool = false,
         wait: Wait = .idle,
+
+        pub fn held(self: @This()) bool {
+            return self.input or self.output;
+        }
     } = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
@@ -381,7 +381,7 @@ pub const HostSession = struct {
     const hasCompleteStreamInput = held_input.hasCompleteStreamInput;
 
     pub fn takeTransportOutbound(self: *HostSession) HostError!?TransportOutbound {
-        return switch (self.wire_framing) {
+        return switch (self.wire.framing) {
             .byte_stream => self.takeStreamOutbound(),
             .message => if (try self.takeOutbound()) |payload|
                 TransportOutbound{ .payload = payload }
@@ -519,7 +519,7 @@ pub const HostSession = struct {
     }
 
     pub fn canResumeStreamInput(self: *const HostSession) bool {
-        return self.wire_framing == .byte_stream and self.canServeInput();
+        return self.wire.framing == .byte_stream and self.canServeInput();
     }
 };
 

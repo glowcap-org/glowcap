@@ -133,7 +133,7 @@ pub fn feedStream(self: *Host, session: *HostSession, bytes: []const u8) !void {
 /// Message-framed packets are exactly one bare codec frame. The transport
 /// profile, not the binding or adapter language, owns that distinction.
 pub fn feedTransportPacket(self: *Host, session: *HostSession, packet: []const u8) !void {
-    return host_memory.noting(session, switch (session.wire_framing) {
+    return host_memory.noting(session, switch (session.wire.framing) {
         .byte_stream => feedStream(self, session, packet),
         .message => feedMessagePacket(self, session, packet),
     });

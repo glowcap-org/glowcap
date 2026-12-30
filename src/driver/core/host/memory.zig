@@ -163,11 +163,19 @@ pub fn underFloor(session: *const host_mod.HostSession) bool {
     return floor != 0 and sessionKeptBytes(session) <= floor;
 }
 
+/// Change the patience of current and future waits without resetting their clock.
+pub fn setPatience(host: *Host, ms: u32) error{ ReenteredHost, WrongThread, HostClosing, InvalidMemoryPatience }!void {
+    try admission.admitConfigurationMutation(host);
+    try Host.Options.validateMemoryPatience(ms);
+    host.opts.memory_patience_ms = ms;
+}
+
 /// Set the floor each session keeps under the memory limit
 /// (`Options.memory_session_floor_bytes`). Input the Host holds is offered
 /// again at the next action drain, because a higher floor may let it be
 /// read.
-pub fn setSessionFloor(host: *Host, floor_bytes: u32) void {
+pub fn setSessionFloor(host: *Host, floor_bytes: u32) error{ ReenteredHost, WrongThread, HostClosing }!void {
+    try admission.admitConfigurationMutation(host);
     host.opts.memory_session_floor_bytes = floor_bytes;
     if (host.memory_state.held) host.memory_state.offer = .due;
 }
@@ -205,12 +213,13 @@ pub fn bufferRefused(session: *host_mod.HostSession, buffer: host_mod.HostSessio
 /// Whether `session` waits for memory, so an allocation the limit refused
 /// may be its own.
 pub fn waitsForRoom(session: *const host_mod.HostSession) bool {
-    return session.room.awaits_room or !session.room.wait.isIdle();
+    return session.room.held() or !session.room.wait.isIdle();
 }
 
 /// The buffer `bufferRefused` waited for was made, or nothing needs it any
 /// longer, so its wait is over.
 pub fn bufferMade(session: *host_mod.HostSession, buffer: host_mod.HostSession.Wait.Cause) void {
+    if (buffer == .write_buffer) session.room.output = false;
     session.room.wait = session.room.wait.after(.{ .ended = buffer });
 }
 
@@ -219,7 +228,7 @@ pub fn bufferMade(session: *host_mod.HostSession, buffer: host_mod.HostSession.W
 /// there is room (`wakeHeld`), and the refusal starts a wait as a refused
 /// feed does.
 pub fn holdForRoom(session: *host_mod.HostSession) void {
-    session.room.awaits_room = true;
+    session.room.input = true;
     session.host.memory_state.held = true;
     refused(session);
 }
@@ -229,7 +238,7 @@ pub fn holdForRoom(session: *host_mod.HostSession) void {
 /// for, so that session is not held and the taker sees the failure.
 pub fn holdOutboundForRoom(session: *host_mod.HostSession) void {
     if (refusing(session.host) == null) return;
-    session.room.awaits_room = true;
+    session.room.output = true;
     session.host.memory_state.held = true;
     bufferRefused(session, .write_buffer);
 }
@@ -283,7 +292,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         // A session that has ended waits for nothing.
         const live = session.*.canServeInput();
         if (!still or !live) wait.* = wait.after(.stopped);
-        held = held or (live and session.*.room.awaits_room);
+        held = held or (live and session.*.room.held());
         if (wait.isDue()) {
             host.memory_state.end = .due;
         } else if (!wait.isIdle()) waits = true;
@@ -343,7 +352,7 @@ pub fn endLargestIfDue(host: *Host) void {
     var most: usize = 0;
     // Input the Host holds itself still waits when this ends, and
     // `progressMemory` starts its next wait.
-    var holds_input = false;
+    var holds_work = false;
     // The wait that ran out ended if the last offer read its input.
     var still_waits = false;
     // Input refused during that wait keeps its place in the next one.
@@ -354,7 +363,7 @@ pub fn endLargestIfDue(host: *Host) void {
         still_waits = still_waits or (wait.isDue() and session.*.canServeInput());
         session.*.room.wait = wait.after(.restarted);
         later_waits = later_waits or (!session.*.room.wait.isIdle() and session.*.canServeInput());
-        holds_input = holds_input or (session.*.room.awaits_room and session.*.canServeInput());
+        holds_work = holds_work or (session.*.room.held() and session.*.canServeInput());
         if (refuses == null or host.memory_state.ended != null) continue;
         const held = sessionHeldBytes(session.*);
         if (largest == null or held > most) {
@@ -362,7 +371,7 @@ pub fn endLargestIfDue(host: *Host) void {
             most = held;
         }
     }
-    host.memory_state.waits = holds_input or later_waits;
+    host.memory_state.waits = holds_work or later_waits;
     if (!still_waits) return;
     const memory = refuses orelse return;
     const session = largest orelse return;
@@ -508,16 +517,17 @@ fn offerHeld(host: *Host) bool {
         while (sessions.next()) |session| : (index += 1) {
             if ((index >= start) != (pass == .from_start)) continue;
             const room = &session.*.room;
-            if (!room.awaits_room) continue;
+            if (!room.held()) continue;
             // Queued output is taken whatever the input behind it waits for.
             // A frame that would be held again is refused again here, with
             // no flush to say so.
-            if (stream_feed.frontStaysHeld(session.*) and !session.*.served.hasOutbound()) {
+            if (!room.output and stream_feed.frontStaysHeld(session.*) and !session.*.served.hasOutbound()) {
                 host.memory_state.held = true;
                 refused(session.*);
                 continue;
             }
-            room.awaits_room = false;
+            room.input = false;
+            room.output = false;
             host_pump.scheduleFeedResume(host, session.*);
             if (first_offered == null) first_offered = index;
         }

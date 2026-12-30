@@ -68,7 +68,7 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
 /// under no limit has no room to wait for, and its failure is returned.
 fn takeQueued(wire: *Wire) !?driver_core.HostSession.TransportOutbound {
     return wire.session.takeTransportOutbound() catch |err| {
-        if (err == error.OutOfMemory and wire.session.room.awaits_room) return null;
+        if (err == error.OutOfMemory and wire.session.room.output) return null;
         return err;
     };
 }

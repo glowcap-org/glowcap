@@ -222,7 +222,7 @@ test "a wire held at the memory limit closes at the end of stream deadline once 
         const band = roomy.hard - roomy.soft;
         const held = memory.allocated();
         // The Host waits on refused input longer than on an ended stream.
-        rig.runtime.core.opts.memory_patience_ms = 4 * driver.transport_close_ms;
+        try rig.runtime.core.setMemoryPatience(4 * driver.transport_close_ms);
         try rig.runtime.core.setMemoryLimits(.{ .soft = 1, .hard = held + band, .limit = held + 2 * band });
         rig.resident.offer(rig.packets.items);
         for (0..3) |_| _ = try rig.step();
@@ -326,7 +326,7 @@ fn endsAfterPatience(queue: enum { nothing_queued, dial_queued }) !void {
     const band = roomy.hard - roomy.soft;
     const held = memory.allocated();
     const patience_ms = 4 * driver.memory_retry_ms;
-    rig.runtime.core.opts.memory_patience_ms = patience_ms;
+    try rig.runtime.core.setMemoryPatience(patience_ms);
     try rig.runtime.core.setMemoryLimits(.{ .soft = 1, .hard = held + band, .limit = held + 2 * band });
     rig.resident.offer(rig.packets.items);
     for (0..3) |_| _ = try rig.step();

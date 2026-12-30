@@ -324,7 +324,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     while (true) {
         if (holdRead(self, wire)) return total;
         if (!try reserveScratch(self, wire)) return total;
-        const framing = wire.session.wire_framing;
+        const framing = wire.session.wire.framing;
         const scratch = self.resident_read_scratch[Wire.Link.chunkOffset(framing)..][0..self.resident_read_bytes];
         const got = resident.tryRead(rl.conn, scratch);
         if (got == net.multiplexed_resident.would_block) return wouldBlock(wire, total);

@@ -145,7 +145,7 @@ pub fn adoptResidentConn(
     const profile = try session.host.transportProfile(session.transport);
     // A resident that lends its received bytes is never read into scratch.
     const lends = self.residents.items[resident_index].resident.vtable.borrowed_read != null;
-    const read_buf_len: usize = if (lends) 0 else switch (session.wire_framing) {
+    const read_buf_len: usize = if (lends) 0 else switch (session.wire.framing) {
         .byte_stream => self.opts.wire_buffer_bytes,
         .message => @max(
             self.opts.wire_buffer_bytes,

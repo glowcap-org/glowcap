@@ -229,7 +229,9 @@ walks one schedule through every short history of commits, refusals and
 step outcomes. A second file is for which attachment runs the schedule. Bend
 proves that the attachment an embedder asked stops what it asked for, that
 no other attachment's stop or close ends it, and that a stopped attachment
-starts no collection for a store near full.
+starts no collection for a store near full. A busy stop keeps the holder
+until the store is idle. A retry after a handoff must fit the new budget,
+even when the previous collector tried a larger step.
 [Schedule laws](loam/core/schedule_laws/LAWS.bend)
 
 ### Loam pages held back
@@ -496,7 +498,9 @@ ends no other, that a frame read ends the waits for input and its buffer and
 leaves output waiting, and that a cause which stays refused runs out
 whatever else happens to its session. It proves that no wait runs out within
 one patience, that ending a session leaves no wait due, and that held input
-always has a time to be offered again. Zig holds every step of the Host's
+always has a time to be offered again. The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
+check that each comparison preserves the largest byte count, including
+a closing session whose memory has yet to come back. Zig holds every step of the Host's
 wait to the laws, drives a sealed frame through a refused buffer, and checks
 that a runtime never reports memory work due that its next step cannot run.
 [Memory wait laws](driver/memory_wait_laws/LAWS.bend)

@@ -3,11 +3,12 @@
 //! ends or hurries another. `Wait.after` is the only step a wait takes, and
 //! the wait laws prove it (`test/driver/memory_wait_laws/LAWS.bend`).
 
-/// The three marks in five bits, since a session's shell has no byte to
-/// spare: the input's, then three times the read buffer's, then nine times
-/// the write buffer's.
-pub const Wait = packed struct(u5) {
-    code: u5 = 0,
+/// Each cause owns two bits. The two remaining bits of the session's
+/// room byte say which directions the Host must offer again.
+pub const Wait = packed struct(u6) {
+    input: Mark = .none,
+    read_buffer: Mark = .none,
+    write_buffer: Mark = .none,
 
     pub const idle: Wait = .{};
 
@@ -22,7 +23,7 @@ pub const Wait = packed struct(u5) {
     };
 
     /// How long one cause has been refused, in patience boundaries.
-    pub const Mark = enum {
+    pub const Mark = enum(u2) {
         /// It is not refused.
         none,
         /// It was refused, and no boundary has passed since.
@@ -30,16 +31,6 @@ pub const Wait = packed struct(u5) {
         /// It was still refused at a boundary. The Host may end a session for
         /// it at the next one.
         through,
-
-        const digits = [_]Mark{ .none, .since, .through };
-
-        fn digit(self: Mark) u5 {
-            return switch (self) {
-                .none => 0,
-                .since => 1,
-                .through => 2,
-            };
-        }
 
         /// The mark of `cause` once `event` has happened.
         pub fn after(self: Mark, cause: Cause, event: Event) Mark {
@@ -72,35 +63,27 @@ pub const Wait = packed struct(u5) {
         stopped,
     };
 
-    pub fn of(input: Mark, read_buffer: Mark, write_buffer: Mark) Wait {
-        return .{ .code = input.digit() + 3 * read_buffer.digit() + 9 * write_buffer.digit() };
-    }
-
     pub fn mark(self: Wait, cause: Cause) Mark {
-        return Mark.digits[
-            switch (cause) {
-                .input => self.code % 3,
-                .read_buffer => self.code / 3 % 3,
-                .write_buffer => self.code / 9,
-            }
-        ];
+        return switch (cause) {
+            .input => self.input,
+            .read_buffer => self.read_buffer,
+            .write_buffer => self.write_buffer,
+        };
     }
 
     pub fn after(self: Wait, event: Event) Wait {
-        return .of(
-            self.mark(.input).after(.input, event),
-            self.mark(.read_buffer).after(.read_buffer, event),
-            self.mark(.write_buffer).after(.write_buffer, event),
-        );
+        return .{
+            .input = self.input.after(.input, event),
+            .read_buffer = self.read_buffer.after(.read_buffer, event),
+            .write_buffer = self.write_buffer.after(.write_buffer, event),
+        };
     }
 
-    /// Whether nothing of this session's is refused.
     pub fn isIdle(self: Wait) bool {
-        return self.code == 0;
+        return self == idle;
     }
 
-    /// Whether a cause has outlasted a patience.
     pub fn isDue(self: Wait) bool {
-        return self.mark(.input) == .through or self.mark(.read_buffer) == .through or self.mark(.write_buffer) == .through;
+        return self.input == .through or self.read_buffer == .through or self.write_buffer == .through;
     }
 };

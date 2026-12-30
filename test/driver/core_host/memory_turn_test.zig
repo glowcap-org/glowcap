@@ -28,7 +28,7 @@ fn options() Host.Options {
 /// Mark `waiting` as holding input for memory, drain, and return the
 /// sessions in the order the Host offered them.
 fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.PeerHandle) ![]const engine.PeerHandle {
-    for (waiting) |session| session.room.awaits_room = true;
+    for (waiting) |session| session.room.input = true;
     server.memory_state.held = true;
     var offered: usize = 0;
     while (try server.nextAction()) |action| switch (action) {
@@ -38,7 +38,7 @@ fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.Pee
         },
         else => {},
     };
-    for (waiting) |session| try std.testing.expect(!session.room.awaits_room);
+    for (waiting) |session| try std.testing.expect(!session.room.input);
     return order[0..offered];
 }
 

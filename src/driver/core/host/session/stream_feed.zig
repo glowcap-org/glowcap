@@ -139,7 +139,7 @@ fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorte
     // A frame was read, so no input of this session waits for memory. A
     // frame refused behind it is marked by its own refusal.
     session.room.wait = session.room.wait.after(.frame_read);
-    session.room.awaits_room = false;
+    session.room.input = false;
 }
 
 /// Whether the next frame of the stream was held as new work and the limit
@@ -149,7 +149,7 @@ fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorte
 /// soon as it fits under the hard limit.
 /// A closed session's frames are refused by the ordinary path.
 pub fn frontStaysHeld(session: *const HostSession) bool {
-    if (!session.room.front_held or session.served.port.peer.sessionIsClosed() or host_memory.underFloor(session)) return false;
+    if (!session.wire.front_held or session.served.port.peer.sessionIsClosed() or host_memory.underFloor(session)) return false;
     const memory = host_memory.refusing(session.host) orelse return false;
     const limits = memory.limitsNow() orelse return false;
     return !roomForNew(session, memory, limits, 0);
@@ -167,7 +167,7 @@ fn roomForNew(session: *const HostSession, memory: *const foundation.pressure.Al
 /// kept none of its bytes. A refusal that kept nothing recorded nothing, so
 /// the caller may feed anything next.
 pub fn forgetBorrowedFront(session: *HostSession) void {
-    if (!session.feed_tail.isActive()) session.room.front_held = false;
+    if (!session.feed_tail.isActive()) session.wire.front_held = false;
 }
 
 /// Whether `bytes` are the front of one frame that is not whole yet.
@@ -246,8 +246,8 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
     switch (completed) {
         .waiting => {
             // No whole frame is kept, so none is held.
-            session.room.front_held = false;
-            if (room) session.room.front_started = true;
+            session.wire.front_held = false;
+            if (room) session.wire.front_started = true;
         },
         .frame => |frame| {
             const held = tail.bytes();
@@ -261,7 +261,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             // room is kept for the bytes behind the frame. A Host that
             // refuses new work keeps none of the tail's capacity otherwise.
             const frees = if (keeps) 0 else tail.buf.len -| tailRetain(session);
-            const sorted = sortBody(session, frame.body, session.room.front_started or room, frees, .{ .keeps = if (keeps) behind else 0 }) catch |err| {
+            const sorted = sortBody(session, frame.body, session.wire.front_started or room, frees, .{ .keeps = if (keeps) behind else 0 }) catch |err| {
                 tail.truncate(mark);
                 return err;
             };
@@ -277,7 +277,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
                 try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict);
             }
             tail.consume(gpa, tail.len, if (keeps) behind else tailRetain(session));
-            session.room.front_started = false;
+            session.wire.front_started = false;
             try driveCommitted(session);
             return feedBorrowed(gpa, session, bytes[frame.used..], was_open, true, if (keeps) 0 else tail.buf.len);
         },
@@ -291,7 +291,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             // was before these bytes were kept behind it.
             const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false, room, null);
             tail.consume(gpa, parsed.consumed, steady_feed_tail_bytes);
-            session.room.front_started = room and (parsed.cut or isCutFrame(session, tail.bytes()));
+            session.wire.front_started = room and (parsed.cut or isCutFrame(session, tail.bytes()));
             if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
         },
     }
@@ -320,7 +320,7 @@ fn feedBorrowed(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8
         if (!committed and parsed.consumed == 0) return err;
         return error.StreamTailOutOfMemory;
     };
-    session.room.front_started = cut and room;
+    session.wire.front_started = cut and room;
     // Room kept for a longer suffix than the one that stayed goes back.
     if (kept_room) tail.releaseUnused(gpa);
     if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
@@ -420,10 +420,10 @@ fn dispatchBody(session: *HostSession, body: []const u8, started: bool, lender: 
 fn sortBody(session: *HostSession, body: []const u8, started: bool, frees: ?usize, behind: Behind) !struct { shape: foundation.FrameShape, verdict: Sorted } {
     const peer = session.served.port.peer;
     const shape = engine.frameShape(peer.inboundCodec()) orelse return refuse(peer, error.MalformedFrame);
-    session.room.front_held = false;
+    session.wire.front_held = false;
     const verdict = try sortUnderLimit(session, .{ .bytes = body, .shape = shape }, started, frees, behind);
     if (verdict == .held) {
-        session.room.front_held = true;
+        session.wire.front_held = true;
         return error.OutOfMemory;
     }
     return .{ .shape = shape, .verdict = verdict };
