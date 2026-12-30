@@ -16,6 +16,7 @@ const engine = @import("engine");
 const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const host_pump = @import("../pump.zig");
+const frame_room = @import("../frame_room.zig");
 const host_memory = @import("../memory.zig");
 
 const Host = host_mod.Host;
@@ -74,7 +75,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 /// gives the frame's gathered bytes back before it drives passes how many
 /// as `frees`. The frame is then read only when its copy and a reply as
 /// large as a frame fit under the hard limit with those bytes gone
-/// (`host_memory.servingFits`). Otherwise it refuses `error.OutOfMemory`
+/// (`frame_room.servingFits`). Otherwise it refuses `error.OutOfMemory`
 /// with nothing recorded, as a failed copy does, so the call waits and
 /// does not end its session by starting. A frame served from bytes the
 /// Host keeps behind a pause has no such check, because those bytes stay.
@@ -123,7 +124,7 @@ fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, star
     };
     if (!begun and !host_memory.underFloor(session)) return .held;
     if (behind.reserves or (begun and frees == null)) return .serve;
-    if (host_memory.servingFits(memory, cap, frame.bytes.len, frees orelse 0)) return .serve;
+    if (frame_room.servingFits(memory, cap, frame.bytes.len, frees orelse 0)) return .serve;
     if (begun) return error.OutOfMemory;
     return .held;
 }
@@ -344,7 +345,7 @@ fn needsRoomBehind(session: *const HostSession, behind: usize) bool {
     if (behind == 0) return false;
     const memory = session.host.memory orelse return false;
     const limits = memory.limitsNow() orelse return false;
-    const band = host_memory.memoryBandFor(session.served.port.peer.limits().max_frame_bytes);
+    const band = frame_room.memoryBandFor(session.served.port.peer.limits().max_frame_bytes);
     // The hard limit holds the pools a heap has in use, not the bytes in them.
     return memory.inUse() +| band +| behind > limits.hard;
 }
@@ -361,7 +362,7 @@ fn keepRoom(gpa: std.mem.Allocator, session: *HostSession, sorted: Sorted, body_
     // place that fit the copy. Check both remaining blocks before dispatch.
     if (sorted == .gives_room_back) return;
     const cap = session.served.port.peer.limits().max_frame_bytes;
-    if (!host_memory.servingFits(session.host.memory.?, cap, body_len, 0)) return error.OutOfMemory;
+    if (!frame_room.servingFits(session.host.memory.?, cap, body_len, 0)) return error.OutOfMemory;
 }
 
 /// Delimit and dispatch complete outer Syrup byte strings from `bytes`. Each

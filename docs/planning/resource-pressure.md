@@ -381,10 +381,10 @@ the partner releases them or the session ends.
   One opened over its hard limit keeps room to delete above what it held
   then, which can reach past its size, where the engine refuses.
 - A collection step refused for room is tried again at half the size,
-  and each try starts the cycle over. The smallest step is tried again
-  only after a commit to the store, from any attachment. A store that
-  only grew does not try again until then, because the hosted policy does
-  not see the engine's limits.
+  and each try starts the cycle over. A commit, an engine resize or
+  a report of more available storage lets the smallest step retry once.
+  The collector spends that signal before dispatch so one that arrives
+  while a step is in flight still counts.
 - A Rooms member session that left a registration, an open direct
   conversation or a room seat writes its saved pages again at its next
   start. Those are new records, so the session does not open on a store
@@ -409,11 +409,12 @@ the partner releases them or the session ends.
   `src/foundation/pressure/`. Their tests and laws are in
   `test/foundation/pressure/`.
 - Where the Host sorts a frame before reading it: `src/driver/core/host/session/stream_feed.zig`.
-- The limits and wait live in `src/driver/core/host/memory.zig`. The floor and session selection share `src/driver/core/host/holdings.zig`.
+- `src/driver/core/host/frame_room.zig` sizes the memory bands.
+  `src/driver/core/host/memory.zig` owns the wait. The floor and session selection share `src/driver/core/host/holdings.zig`.
 - Host settings and the session count: `src/driver/core/host/configuration.zig`.
 - Session limits: `src/ocapn/session/limits.zig`.
 - The record cache: `src/loam/core/residency.zig`.
-- Store limits: `Limits` in `src/loam/core/store.zig`.
+- Store limits live in `src/loam/core/limits.zig`.
 - Collection and its bounds: `docs/loam/collection.md` describes them.
 - The store's capacity boundary: `docs/boundaries.md` and
   `docs/threat-model.md`.

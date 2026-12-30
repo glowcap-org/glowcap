@@ -203,6 +203,25 @@ law a_cause_that_stays_refused_runs_out:
   for +after: List<&2, Standing>
   {follow_all(standing(before, cause, Measured{} <> standing(after, cause, Nil{})), follow(mark, cause, Refused{cause}), cause) == Through{} : Mark}
 
+# A clock reading can find room while the deadline is still ahead,
+# or after it has already asked the drain for a decision.
+def observed(+refusing: Bool, +expired: Bool, mark: Mark) -> Mark:
+  match refusing expired:
+    case False{} _: Clear{}
+    case True{} _: mark
+
+law continuous_refusal_keeps_the_mark_until_the_decision:
+  for +mark: Mark
+  for +expired: Bool
+  {observed(True{}, expired, mark) == mark : Mark}
+
+law relief_breaks_the_wait_at_any_clock_reading:
+  for +mark: Mark
+  for +expired: Bool
+  for +events: List<&2, Within>
+  for +cause: Cause
+  {out(follow_all(within(events), observed(False{}, expired, mark), cause)) == False{} : Bool}
+
 # No session is ended for a wait younger than a patience.
 law no_wait_runs_out_within_a_patience:
   for +events: List<&2, Within>
@@ -310,6 +329,8 @@ type Ending is Data:
   EndOwed{}
   EndOffered{}
   Writing{}
+  Delivered{}
+  WriterTurn{}
 
 type Drained is Data:
   Kept{ending: Ending}
@@ -337,10 +358,10 @@ def settle(quiet: Bool, ending: Ending) -> Drained:
     case False{}: Kept{ending}
 
 # A sealed write runs after the embedder has collected its batch. Peeking
-# leaves the boundary in place. Taking it allows a decision next turn.
+# leaves the boundary in place. Delivery starts an untimed writer turn.
 def writer(+quiet: Bool, +take: Bool) -> Drained:
   match quiet take:
-    case True{} True{}: Kept{EndOffered{}}
+    case True{} True{}: Kept{Delivered{}}
     case _ _: Kept{Writing{}}
 
 # One drain. `takes` says a session took the offer of its held input.
@@ -351,6 +372,8 @@ def drain(ending: Ending, takes: Bool, queue: List<&2, Queued>) -> Drained:
     case EndOwed{} False{}: settle(only_dials(queue), EndOwed{})
     case EndOffered{} _: settle(only_dials(queue), EndOffered{})
     case Writing{} _: writer(only_dials(queue), True{})
+    case Delivered{} _: Kept{Delivered{}}
+    case WriterTurn{} _: Kept{WriterTurn{}}
 
 def drain_again(drained: Drained, takes: Bool, queue: List<&2, Queued>) -> Drained:
   match drained:
@@ -369,7 +392,31 @@ law peeking_never_consumes_a_write_boundary:
 law a_final_write_gets_one_turn_past_dials:
   for +count: Nat
   for +takes: Bool
-  {drain(Writing{}, takes, dials(count)) == Kept{EndOffered{}} : Drained}
+  {drain(Writing{}, takes, dials(count)) == Kept{Delivered{}} : Drained}
+
+# Neither a competing drain nor the writer's failure to run can
+# change the deadline. Only a clock reading can spend this turn.
+def writer_time(+ending: Ending, +elapsed: Bool) -> Ending:
+  match ending elapsed:
+    case Delivered{} _: WriterTurn{}
+    case WriterTurn{} True{}: EndOffered{}
+    case _ _: ending
+
+law delivery_delay_cannot_spend_the_writers_turn:
+  for +elapsed: Bool
+  for +takes: Bool
+  for +queue: List<&2, Queued>
+  {drain(writer_time(Delivered{}, elapsed), takes, queue) == Kept{WriterTurn{}} : Drained}
+
+law a_drain_cannot_spend_the_writers_turn:
+  for +takes: Bool
+  for +queue: List<&2, Queued>
+  {drain(writer_time(WriterTurn{}, False{}), takes, queue) == Kept{WriterTurn{}} : Drained}
+
+law a_missing_writer_cannot_block_an_ending:
+  for +takes: Bool
+  for +count: Nat
+  {drain(writer_time(WriterTurn{}, True{}), takes, dials(count)) == EndedOne{} : Drained}
 
 # An ending owed for input is made by the second drain when nothing but dials is
 # queued, however many, and whether or not held input took its offer.

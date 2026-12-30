@@ -322,7 +322,8 @@ typedef struct GlowcapSessionLimitOptions {
    the typed failure code in result and the reason in message/message_len.
    RESUME ends the batch and carries no payload. Run the actions
    already taken and yield to the scheduler before draining again.
-   A final FLUSH can retry a sealed write before a pressure close.
+   After RESUME the next memory clock reading starts one final retry
+   interval for a sealed writer before a pressure close.
    Every popped byte view and
    value's sub-structure are host-owned and valid until the NEXT
    glowcap_host_next_action call, which frees them. Unused fields are zeroed. */
@@ -513,9 +514,10 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    its session is under its floor (glowcap_host_set_memory_session_floor). The
    feed returns GLOWCAP_ERR_INTERNAL with no last-abort and takes nothing: wait
    GLOWCAP_HOST_MEMORY_RETRY_MS and feed the same bytes again. A partner's
-   releases and abort are still read, and so are answers to calls this Host
-   made while they fit below the room kept for work that frees memory. A
-   session's frames keep their order, so one behind a held call waits with it.
+   releases and abort may use the reserve. Even these can wait for enough
+   space to open a sealed record. Answers to calls this Host made may use
+   the space below the reserve. Frames stay in order, so a frame behind a
+   held call waits with it.
    Work that would pass the limit fails as it does when the allocator has no
    memory.
 

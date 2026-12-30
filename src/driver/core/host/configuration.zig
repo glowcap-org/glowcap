@@ -14,6 +14,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const capability = @import("../capability.zig");
 const admission = @import("admission.zig");
+const frame_room = @import("frame_room.zig");
 const host_memory = @import("memory.zig");
 const served = @import("../served.zig");
 const vocab = @import("../vocab.zig");
@@ -206,7 +207,7 @@ pub fn setSessionLimits(
     };
     if (self.memory) |memory| {
         const cap = host_memory.largestFrameCap(self, next.limits.max_frame_bytes);
-        if (!host_memory.roomFits(memory.limitsNow(), cap)) return error.InvalidMemoryLimit;
+        if (!frame_room.roomFits(memory.limitsNow(), cap)) return error.InvalidMemoryLimit;
     }
     self.opts = next;
 }

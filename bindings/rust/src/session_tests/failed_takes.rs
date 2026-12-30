@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::session_end::Short;
 use super::support::*;
-use crate::{HostOptions, PendingWork};
+use crate::{Argument, HostOptions, PendingWork};
 
 /// A Host reachable by its sealed designator, and the count of allocations it
 /// has left.
@@ -50,6 +50,45 @@ async fn starved_pass(session: &Session, left: &AtomicUsize) -> bool {
 	.await;
 	left.store(usize::MAX, Ordering::Relaxed);
 	pass.is_err()
+}
+
+/// A drain can reach the deadline before the next periodic retry. The
+/// writer is asleep inside its current pass when the final FLUSH arrives.
+#[tokio::test(start_paused = true)]
+async fn the_final_flush_wakes_a_sealed_writer_before_closing() {
+	LocalSet::new()
+		.run_until(async {
+			let (client, _, left) = sealed_host();
+			let (server, locator, _) = sealed_host();
+			server.publish("sink", || Box::new(|_, _| Ok(Argument::Void))).unwrap();
+			let (near, far) = tokio::io::duplex(1 << 16);
+			let (dialed, accepted) = tokio::join!(
+				Session::dial_over(&client, &locator, near, Some(Duration::from_secs(5))),
+				accept(&server, &locator, far)
+			);
+			let (dialed, accepted) = (dialed.unwrap(), accepted.unwrap());
+			let sink = dialed.fetch("sink").await.unwrap();
+			tokio::time::sleep(Duration::from_secs(1)).await;
+			dialed.tell(&sink, "last", &[]).unwrap();
+			super::memory_wait::limit_to_current_use(&client);
+			client.set_memory_patience(Duration::from_millis(10)).unwrap();
+			assert!(starved_pass(&dialed, &left).await);
+			let shared = client.shared();
+			shared.drive().await;
+			assert_eq!(client.memory_standing().unwrap().sessions_held, 1);
+			tokio::time::advance(Duration::from_millis(11)).await;
+			shared.drive().await;
+			shared.drive().await;
+			let after = client.memory_standing().unwrap();
+			assert_eq!(after.sessions_ended, 0, "{after:?}");
+			assert_eq!(after.sessions_held, 0, "{after:?}");
+			client.set_memory_limit(None).unwrap();
+			dialed.fetch("sink").await.unwrap();
+			drop(accepted);
+			client.close(PendingWork::Cancel).await.unwrap();
+			server.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
 }
 
 /// A frame the Host had no memory to seal stays queued, and the session

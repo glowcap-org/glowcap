@@ -59,9 +59,19 @@ test "a wait that ran out as room came back ends no one when the Host refuses ag
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
         try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
         try std.testing.expectEqual(patience_ms, server.progressMemory(20_000));
-        // A shorter setting applies to the wait already being measured.
+        // Observing room breaks continuous refusal even if the caller
+        // still holds the same frame. Exercise both sides of expiry.
         try server.setMemoryPatience(10);
-        try std.testing.expectEqual(4, server.progressMemory(20_006));
+        var now: i64 = 20_000;
+        for ([_]i64{ 1, 9, 10, 11 }) |elapsed| {
+            try std.testing.expectEqual(@max(0, 10 - elapsed), server.progressMemory(now + elapsed));
+            try server.setMemoryLimits(fixture.roomy);
+            now += elapsed;
+            try std.testing.expectEqual(-1, server.progressMemory(now));
+            try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+            try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+            try std.testing.expectEqual(10, server.progressMemory(now));
+        }
         while (try server.nextAction()) |_| {}
         try std.testing.expect(opened.pair.b.sessionOpen() and !quiet.sessionClosed());
 
@@ -289,10 +299,13 @@ test "input the Host holds itself keeps its wait when another session is ended" 
 }
 
 test "a sealed frame the Host had no memory to seal ends its wait when it leaves" {
-    for ([_]bool{ false, true }) |already_offered| try expectLastWrite(already_offered);
+    for ([_]bool{ false, true }) |already_offered| {
+        try expectLastWrite(already_offered, true);
+        try expectLastWrite(already_offered, false);
+    }
 }
 
-fn expectLastWrite(already_offered: bool) !void {
+fn expectLastWrite(already_offered: bool, runs: bool) !void {
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0xd5);
     const seed_b: [32]u8 = @splat(0xd6);
@@ -320,6 +333,10 @@ fn expectLastWrite(already_offered: bool) !void {
         for (0..2) |_| try std.testing.expectError(error.OutOfMemory, kept.b.takeOutbound());
         try std.testing.expect(kept.b.room.output and kept.b.room.wait == Wait{ .write_buffer = .since });
         try std.testing.expect(server.progressMemory(1_000) > 0);
+        // The first clock reading can free the receive scratch. Keep
+        // the writer short even after that reclaim.
+        const remaining = limit.allocated();
+        try limit.setLimits(.{ .soft = 1, .hard = remaining + 1, .limit = remaining + 2 });
         // A refusal after the wait was measured leaves it measured, so a
         // frame that never fits runs the patience out.
         const measured = kept.b.room.wait;
@@ -338,11 +355,15 @@ fn expectLastWrite(already_offered: bool) !void {
         // scheduling boundary before running any of the offered writes.
         try limit.setLimits(.{ .soft = 1, .hard = full + fixture.band, .limit = full + 2 * fixture.band });
         try std.testing.expectEqual(0, server.progressMemory(1_000 + patience_ms));
+        const interval: i64 = driver.core.memory_retry_ms;
+        const sent = 1_000 + patience_ms + (if (already_offered) interval else 0);
         var offered = false;
         while (true) {
             const next = try server.peekAction() orelse return error.MissingWriteBoundary;
             if (next == .resume_work) {
-                // Peeking must not spend the boundary.
+                // Delivery can take a full interval. A peek, even across
+                // a clock reading, cannot spend the writer's turn.
+                try std.testing.expectEqual(0, server.progressMemory(sent));
                 try std.testing.expect((try server.peekAction()).? == .resume_work);
                 try std.testing.expect((try server.nextAction()).? == .resume_work);
                 break;
@@ -358,6 +379,23 @@ fn expectLastWrite(already_offered: bool) !void {
             }
         }
         try std.testing.expect(offered and kept.b.sessionOpen());
+        // Another drain can run before the scheduled writer, even
+        // after the embedder yielded. A pop alone proves no retry.
+        for (0..3) |_| {
+            try std.testing.expect(try server.nextAction() == null);
+            try std.testing.expect(kept.b.sessionOpen());
+        }
+        try std.testing.expectEqual(sent, server.memoryDueMs(sent).?);
+        try std.testing.expectEqual(interval, server.progressMemory(sent));
+        try std.testing.expectEqual(sent + interval, server.memoryDueMs(sent).?);
+        try std.testing.expectEqual(1, server.progressMemory(sent + interval - 1));
+        if (!runs) {
+            // A missing writer cannot keep the session alive forever.
+            try std.testing.expectEqual(0, server.progressMemory(sent + interval));
+            while (try server.nextAction()) |_| {}
+            try std.testing.expectEqual(1, server.memoryStanding().counts.sessions_ended);
+            return;
+        }
         var left: usize = 0;
         while (try kept.b.takeOutbound()) |taken| : (left += 1) {
             var frame = taken;
@@ -368,9 +406,9 @@ fn expectLastWrite(already_offered: bool) !void {
         try std.testing.expectEqual(0, server.memoryStanding().sessions_held);
 
         // Nothing waits, so the patience that would have run out ends no one.
-        _ = server.progressMemory(1_000 + patience_ms);
+        _ = server.progressMemory(sent + interval);
         while (try server.nextAction()) |_| {}
-        _ = server.progressMemory(1_001 + patience_ms);
+        _ = server.progressMemory(sent + interval + 1);
         while (try server.nextAction()) |_| {}
         // The offer the refusal asked for finds no frame, and starts no wait.
         for (2..5) |patiences| {

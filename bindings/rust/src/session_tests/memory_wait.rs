@@ -17,6 +17,12 @@ async fn connected_without_room() -> (Host, Host, Ending) {
 	server.publish(LAST, || Box::new(|_, _| Ok("here".into()))).unwrap();
 	client.publish("inbox", || Box::new(|_, _| Ok(Argument::Void))).unwrap();
 	let ending = connect_ending(&client, &server, LAST).await;
+	limit_to_current_use(&server);
+	server.set_memory_patience(PATIENCE).unwrap();
+	(server, client, ending)
+}
+
+pub(super) fn limit_to_current_use(server: &Host) {
 	let mut low = server.memory_allocated().unwrap();
 	let mut high = low + (1 << 30);
 	while low < high {
@@ -27,8 +33,6 @@ async fn connected_without_room() -> (Host, Host, Ending) {
 		}
 	}
 	server.set_memory_limit(core::num::NonZeroU64::new(low)).unwrap();
-	server.set_memory_patience(PATIENCE).unwrap();
-	(server, client, ending)
 }
 
 fn assert_ended_for_memory(ended: crate::Result<()>) {

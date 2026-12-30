@@ -435,7 +435,13 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<()> {
 /// queued and the pass should ask again. Any other failure ends the session.
 /// Nothing was written, so this side lets go of a transport that did not fail.
 async fn failed_take(shared: &Rc<SessionShared>, refused: Error) -> Result<()> {
-	match refusal(shared, refused).await? {
+	let outbound = &shared.pump()?.outbound;
+	let failure = tokio::select! {
+		biased;
+		result = refusal(shared, refused) => result?,
+		() = outbound.wanted.notified() => None,
+	};
+	match failure {
 		Some(failure) => {
 			shared.close_transport();
 			Err(failure)

@@ -222,6 +222,16 @@ def a_young_cause_stays_young(events, as, cause):
         case Yet{} L.Reads{}: a_young_cause_stays_young(more, Not{}, L.Reads{})
         case Yet{} L.Writes{}: a_young_cause_stays_young(more, Not{}, L.Writes{})
 
+def L.continuous_refusal_keeps_the_mark_until_the_decision(mark, expired):
+  match expired:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.relief_breaks_the_wait_at_any_clock_reading(mark, expired, events, cause):
+  match expired:
+    case True{}: a_young_cause_stays_young(events, Not{}, cause)
+    case False{}: a_young_cause_stays_young(events, Not{}, cause)
+
 def L.no_wait_runs_out_within_a_patience(events, cause):
   a_young_cause_stays_young(events, Not{}, cause)
 
@@ -331,9 +341,21 @@ def L.a_final_write_gets_one_turn_past_dials(count, takes):
     case 0n: {==}
     case 1n+n: L.a_final_write_gets_one_turn_past_dials(n, takes)
 
+def L.delivery_delay_cannot_spend_the_writers_turn(elapsed, takes, queue):
+  match elapsed:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.a_drain_cannot_spend_the_writers_turn(takes, queue): {==}
+
+def L.a_missing_writer_cannot_block_an_ending(takes, count):
+  dials_settle_an_ending(count, L.EndOffered{})
+
 def L.no_session_ends_ahead_of_a_queued_effect(ending, takes, count, rest):
   match ending takes:
     case L.NoEnding{} _: {==}
+    case L.Delivered{} _: {==}
+    case L.WriterTurn{} _: {==}
     case L.EndOwed{} True{}: {==}
     case L.EndOwed{} False{}: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOwed{})
     case L.EndOffered{} _: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOffered{})

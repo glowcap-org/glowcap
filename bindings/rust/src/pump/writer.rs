@@ -28,7 +28,7 @@ enum Phase {
 pub(crate) struct Outbound {
 	phase: Cell<Phase>,
 	// Holds a permit, so a request made before the writer parks is kept.
-	wanted: Notify,
+	pub(super) wanted: Notify,
 	// Signaled after every pass and when the writer exits.
 	progress: Notify,
 	// Signaled when a CLOSE arrives while the writer runs.
@@ -223,6 +223,11 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 				Err(shared.missed_close_deadline("the partner did not read the session's close before its deadline"))
 			}
 		};
+		// A FLUSH can wake a pass waiting for memory. That wake may
+		// consume the permit, but callers still own the following pass.
+		if outbound.requested.get() > outbound.started.get() {
+			outbound.wanted.notify_one();
+		}
 		outbound.finished.set(outbound.started.get());
 		outbound.progress.notify_waiters();
 		match drained {

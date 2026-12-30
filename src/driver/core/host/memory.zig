@@ -10,8 +10,7 @@
 
 const std = @import("std");
 const foundation = @import("foundation");
-const model = @import("model");
-const engine = @import("engine");
+const frame_room = @import("frame_room.zig");
 
 const host_mod = @import("../host.zig");
 const admission = @import("admission.zig");
@@ -23,76 +22,6 @@ const stream_feed = @import("session/stream_feed.zig");
 
 const Host = host_mod.Host;
 const Allocator = foundation.pressure.Allocator;
-
-/// Use the same layout as ownedFrameFromView. The word shape includes
-/// any padding a byte frame can omit.
-fn copyLen(bytes: usize) usize {
-    const events = engine.events;
-    return foundation.Frame.headedBlockLen(events.Head, model.view.Argument, events.headViewsFor(bytes), bytes, .word) catch std.math.maxInt(usize);
-}
-
-/// The least room a memory limit keeps between its soft and hard limits, and
-/// again above its hard limit, for a Host whose frames are at most
-/// `max_frame_bytes`. A frame that starts just under the soft limit is
-/// gathered in the session's tail and then copied behind its head and
-/// argument views, and both must fit below the hard limit. The tail's
-/// bytes go before the frame is served, so a reply as large as a frame then
-/// fits where they were (`servingFits`). A release read at the hard limit
-/// is copied the same way above it. What a handler allocates beyond its
-/// reply comes on top, so an embedder sizes the room for its own handlers.
-///
-/// The room is what a `pressure.Heap` takes from the system to hold those
-/// blocks in pools none of them shares with anything else: one pool when
-/// both frames and the head fit in it, a pool for each when they do not,
-/// and for a frame too large for a pool, the pool it has to itself.
-pub fn memoryBandFor(max_frame_bytes: usize) u64 {
-    const pool = foundation.pressure.heap_pool_unit;
-    const head = engine.events.inbound_head_budget_bytes + engine.events.head_views_cap * model.view.argument_view_budget_bytes;
-    const frame: u64 = foundation.pressure.heap_cost(max_frame_bytes, .of(usize));
-    // Gathering the frame and serving it can place the head separately
-    // or in the copy. On wasm one extra byte can double a large pool.
-    const together = 2 *| foundation.pressure.heap_sure_room(max_frame_bytes) +| foundation.pressure.heap_sure_room(head);
-    const copy = copyLen(max_frame_bytes);
-    const pair = foundation.pressure.heap_sure_room(max_frame_bytes) +| foundation.pressure.heap_sure_room(copy);
-    if (@max(together, pair) <= foundation.pressure.heap_pool_room) return pool;
-    const each = @max(frame, pool);
-    return each +| @max(each +| pool, foundation.pressure.heap_cost(copy, .of(usize)));
-}
-
-/// The room a Host needs under its hard limit to copy a frame of
-/// `frame_bytes` and hold that copy beside a reply as large as a frame.
-pub fn servingRoomFor(max_frame_bytes: usize, frame_bytes: usize) u64 {
-    const cost = foundation.pressure.heap_cost;
-    return memoryBandFor(max_frame_bytes) -| cost(copyLen(max_frame_bytes), .of(usize)) +| cost(copyLen(frame_bytes), .of(usize));
-}
-
-/// Whether a Host that holds what `memory` counts can copy a frame of
-/// `frame_bytes` and then, with `frees` bytes given back, hold that copy
-/// beside a reply as large as a frame without passing its hard limit, and
-/// has a place for the reply once the copy has its own.
-pub fn servingFits(memory: *const Allocator, max_frame_bytes: usize, frame_bytes: usize, frees: usize) bool {
-    const limits = memory.limitsNow() orelse return true;
-    if ((memory.allocated() -| frees) +| servingRoomFor(max_frame_bytes, frame_bytes) > limits.hard) return false;
-    return memory.placesBoth(copyLen(frame_bytes), max_frame_bytes);
-}
-
-/// The limits for a Host that may never allocate more than `limit` bytes,
-/// with the least room `memoryBandFor` allows above the hard limit and
-/// between the soft and hard limits. A `limit` too small to leave any soft
-/// limit refuses `error.InvalidMemoryLimit`.
-pub fn memoryLimitsUnder(limit: u64, max_frame_bytes: usize) error{InvalidMemoryLimit}!Allocator.Limits {
-    const room = memoryBandFor(max_frame_bytes);
-    if (limit <= 2 *| room) return error.InvalidMemoryLimit;
-    return .{ .soft = limit - 2 * room, .hard = limit - room, .limit = limit };
-}
-
-/// Whether `limits` keep the room this frame cap needs in both places. No
-/// limits have room for any frame cap.
-pub fn roomFits(limits: ?Allocator.Limits, max_frame_bytes: usize) bool {
-    const set = limits orelse return true;
-    const room = memoryBandFor(max_frame_bytes);
-    return set.hard -| set.soft >= room and set.limit -| set.hard >= room;
-}
 
 /// The largest frame any open session may send, or `configured` when that is
 /// larger. A session keeps its cap when the Host's changes.
@@ -108,7 +37,7 @@ pub fn largestFrameCap(self: *const Host, configured: usize) usize {
 /// session needs. Null for a Host that counts nothing.
 pub fn leastMemoryLimit(self: *const Host) ?u64 {
     const memory = self.memory orelse return null;
-    const room = memoryBandFor(largestFrameCap(self, self.opts.limits.max_frame_bytes));
+    const room = frame_room.memoryBandFor(largestFrameCap(self, self.opts.limits.max_frame_bytes));
     return @max(memory.inUse(), 2 *| room +| 1);
 }
 
@@ -126,7 +55,7 @@ pub fn setMemoryLimit(self: *Host, limit: ?u64) SetError!void {
     try admission.admitConfigurationMutation(self);
     const memory = self.memory orelse return error.MemoryNotCounted;
     const cap = largestFrameCap(self, self.opts.limits.max_frame_bytes);
-    return apply(memory, if (limit) |bytes| try memoryLimitsUnder(bytes, cap) else null);
+    return apply(memory, if (limit) |bytes| try frame_room.memoryLimitsUnder(bytes, cap) else null);
 }
 
 /// Set each limit of this Host's memory limit, for an embedder that sizes
@@ -138,7 +67,7 @@ pub fn setMemoryLimit(self: *Host, limit: ?u64) SetError!void {
 pub fn setMemoryLimits(self: *Host, limits: Allocator.Limits) SetError!void {
     try admission.admitConfigurationMutation(self);
     const memory = self.memory orelse return error.MemoryNotCounted;
-    if (!roomFits(limits, largestFrameCap(self, self.opts.limits.max_frame_bytes))) return error.InvalidMemoryLimit;
+    if (!frame_room.roomFits(limits, largestFrameCap(self, self.opts.limits.max_frame_bytes))) return error.InvalidMemoryLimit;
     return apply(memory, limits);
 }
 
@@ -221,6 +150,10 @@ pub fn cancelRetry(session: *host_mod.HostSession) void {
 /// its retry even when this read succeeded.
 pub fn frameRead(session: *host_mod.HostSession) void {
     session.room.wait = session.room.wait.after(.frame_read);
+    cancelInputRetry(session);
+}
+
+fn cancelInputRetry(session: *host_mod.HostSession) void {
     if (!session.room.input) return;
     if (!session.room.output) return cancelRetry(session);
     session.room.input = false;
@@ -268,7 +201,7 @@ pub fn holdForRoom(session: *host_mod.HostSession) void {
 /// A wait is measured from the first call after it began. Input refused
 /// while another wait is measured joins the next one, so it may wait up to
 /// twice that long. A wait ends when a frame of its session is read, when
-/// the session ends, or when a wait runs out and the Host has room, and
+/// the session ends, or when the clock observes room, and
 /// every wait starts over when the Host ends a session. Between waits
 /// this also observes recovery. When a wait begins and each time one runs
 /// out it visits the sessions to mark waits and sample output.
@@ -291,9 +224,22 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         if (host.memory) |memory| memory.forgetUnmet();
         return -1;
     }
-    if (host.memory_state.ending()) return 0;
-    if (patienceDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
+    // Room observed even between deadlines breaks continuous refusal.
+    // Clear every mark before a later refusal can inherit this deadline.
     const still = refusing(host) != null;
+    if (still) {
+        if (state.ending()) return 0;
+        if (state.wait == .writer_sent) {
+            // Time spent delivering the batch is not a writer turn.
+            state.wait = .writing;
+            state.wait_since_ms = now_ms;
+        }
+        if (decisionDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
+        if (state.wait == .writing) {
+            state.wait = .offered;
+            return 0;
+        }
+    }
     const starting = state.wait == .pending;
     // A drained tail holds only spare capacity between reads. A callback
     // may still be inside a read, with room reserved for its suffix.
@@ -307,9 +253,11 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     while (sessions.next()) |session| {
         const s = session.*;
         const tail = &s.feed_tail;
-        if (reclaim and !relieved and tail.buf.len != 0 and !tail.isActive()) {
-            tail.deinit(host.allocator);
-            relieved = refusing(host) == null;
+        if (reclaim and !relieved) {
+            const spare = tail.buf.len != 0 and !tail.isActive();
+            if (spare) tail.deinit(host.allocator);
+            const trimmed = if (s.sealed) |channel| channel.trimInbound(host.allocator) else false;
+            if (spare or trimmed) relieved = refusing(host) == null;
         }
         const live = s.canServeInput();
         held = held or (live and s.room.held());
@@ -336,10 +284,14 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     }
     if (relieved or !waits) {
         state.wait = if (held) .pending else .idle;
-        return if (relieved and held) 0 else -1;
+        return if (held and (relieved or !still)) 0 else -1;
     }
     if (due) {
-        state.wait = if (write_due) .write_due else .due;
+        if (write_due) {
+            // Offer every due writer one last, shared retry interval.
+            state.wait = .flushing;
+            if (state.held != 0) state.offer = .due;
+        } else state.wait = .due;
         return 0;
     }
     state.wait = .measuring;
@@ -358,13 +310,15 @@ fn measureWait(session: *host_mod.HostSession) void {
     session.undrained_bytes = holdings.queuedOutput(session);
 }
 
-/// The time at which the wait being measured runs out, on the embedder's
-/// clock. It follows `Options.memory_patience_ms` as it is set now, so a
-/// change applies to input that is already waiting.
-fn patienceDueMs(host: *const Host) ?i64 {
+/// Patience changes apply while measuring. Once the Host offers
+/// a final write, its deadline cannot move.
+fn decisionDueMs(host: *const Host) ?i64 {
     const state = &host.memory_state;
-    if (state.wait != .measuring) return null;
-    return state.wait_since_ms +| host.opts.memory_patience_ms;
+    return switch (state.wait) {
+        .measuring => state.wait_since_ms +| host.opts.memory_patience_ms,
+        .writing => state.wait_since_ms +| vocab.memory_retry_ms,
+        else => null,
+    };
 }
 
 /// Prepare the next action. A batch-oriented embedder can take all its
@@ -373,23 +327,19 @@ fn patienceDueMs(host: *const Host) ?i64 {
 pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
     const state = &host.memory_state;
     if (!state.ending()) return false;
-    if (state.wait == .due or state.wait == .write_due) {
-        // A writer may already have its FLUSH. An input offer that
-        // queued nothing is still owed after older actions make room.
-        if (state.wait == .write_due) state.wait = .flushing;
-        if (state.held != 0 and refusing(host) != null) {
-            state.offer = .due;
-            if (offerHeld(host)) {
-                if (state.wait == .due) state.wait = .offered;
-                return false;
-            }
+    // Let older effects make room before the final offer. A dial
+    // waits on the same memory. No held-set walk per queued action.
+    if (!host_action.onlyDialsQueued(host)) return false;
+    if (state.wait == .due and state.held != 0 and refusing(host) != null) {
+        state.offer = .due;
+        if (offerHeld(host)) {
+            state.wait = .offered;
+            return false;
         }
     }
-    // A dial waits for the same memory. Other queued actions may still
-    // give it back, so let them leave before deciding.
-    if (!host_action.onlyDialsQueued(host)) return false;
     if (state.wait == .flushing) {
-        if (take) state.wait = .offered;
+        if (offerHeld(host)) return false;
+        if (take) state.wait = .writer_sent;
         return true;
     }
     endSessionIfDue(host);
@@ -400,8 +350,8 @@ pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
 /// refused (`progressMemory`) and the limit still refuses. The measure is taken
 /// here and nowhere else, one pass over each session's tables, so no
 /// allocation pays for it. The session ends as one that ran out of memory:
-/// its partner hears a resource-exhausted abort, sent from the room kept for
-/// work that frees memory, and its embedder reads the cause. It retires
+/// the Host tries to send a resource-exhausted abort from the room kept
+/// for work that frees memory. Its embedder reads the cause. It retires
 /// here, outside that room and ahead of the sessions the pump would serve
 /// first, so its CLOSE never waits behind work that is short of memory.
 /// What it held comes back as its embedder releases it, so no other session
@@ -439,6 +389,11 @@ fn endSessionIfDue(host: *Host) void {
     host.memory_state.recovery = .{ .closing = session };
     host.memory_state.counts.sessions_ended +%= 1;
     const waited = waitsForRoom(session);
+    // Selection is final and this action drain owns the input. Give
+    // its storage back before allocating the last outbound frame.
+    cancelInputRetry(session);
+    session.feed_tail.deinit(host.allocator);
+    if (session.sealed) |channel| channel.discardInbound(host.allocator);
     {
         const freeing = limit.beginFreeing();
         defer freeing.end();
@@ -469,9 +424,8 @@ pub const State = struct {
     /// The table row where the next offer of held input starts, so
     /// they take turns (`wakeHeld`).
     turn: u32 = 0,
-    /// Only a measuring wait reads the clock. On expiry the action drain
-    /// gets one last offer before it may close a session.
-    wait: enum { idle, pending, measuring, due, write_due, flushing, offered } = .idle,
+    /// The clock bounds both the original wait and the last writer turn.
+    wait: enum { idle, pending, measuring, due, flushing, writer_sent, writing, offered } = .idle,
     wait_since_ms: i64 = 0,
     /// Whether a previous close has given lasting relief.
     recovery: holdings.Recovery = .ready,
@@ -480,8 +434,8 @@ pub const State = struct {
 
     pub fn ending(self: *const State) bool {
         return switch (self.wait) {
-            .idle, .pending, .measuring => false,
-            .due, .write_due, .flushing, .offered => true,
+            .idle, .pending, .measuring, .writer_sent, .writing => false,
+            .due, .flushing, .offered => true,
         };
     }
 };
@@ -627,12 +581,12 @@ fn offerWaitMs(host: *Host, now_ms: i64) i64 {
 /// which reads `now_ms`. An offer or a session's end that is due waits only
 /// for an action drain, so its time is now.
 pub fn dueMs(host: *const Host, now_ms: i64) ?i64 {
-    if (host.memory_state.ending()) return now_ms;
+    if (host.memory_state.ending() or host.memory_state.wait == .writer_sent) return now_ms;
     const offer_ms: ?i64 = switch (host.memory_state.offer) {
         .untimed => null,
         .due => now_ms,
         .at => |due_ms| due_ms,
     };
-    const patience_ms = patienceDueMs(host) orelse return offer_ms;
+    const patience_ms = decisionDueMs(host) orelse return offer_ms;
     return @min(patience_ms, offer_ms orelse patience_ms);
 }

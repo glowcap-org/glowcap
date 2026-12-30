@@ -3,6 +3,7 @@ type: static
 description: The two numbers that keep a glowcap program inside its memory and its disk, and what each refusal means.
 audience: human
 sources:
+  - resource: /src/driver/core/host/frame_room.zig
   - resource: /src/driver/core/host/memory.zig
   - resource: /src/driver/core/host/holdings.zig
   - resource: /src/net/machine_memory.zig
@@ -43,20 +44,23 @@ In WebAssembly the share is of the module's address space.
 | TypeScript | `Host.setMemoryLimit` | `machineMemoryShare` | `Host.leastMemoryLimit` |
 | Racket | `host-set-memory-limit!` | `machine-memory-share` | `host-least-memory-limit` |
 
-The number covers what the Host and its sessions allocate. A store's record
-cache has its own fixed size, and your own allocations are yours, so choose a
-share that leaves room for both.
+The limit covers protocol state, session queues and the buffers a driver
+allocates through the Host. Leave room for the store's record cache, your
+application and the binding. In particular, the C wrapper allocates its own
+space to translate arguments and replies. A large nested reply can need
+both representations at once.
 
 Near its limit a Host stops reading calls that start new work. The sender's
 bytes wait in the transport. If the session resumes, the Host reads them in
 order. A release, an answer or an abort already at the front of a session's
-stream can still free memory.
+stream can still free memory. On a sealed connection even a release
+can wait if other sessions hold the space needed to open its record.
 
 | What happens | What the program sees | What to do |
 | --- | --- | --- |
 | A call waits for memory | Nothing. The call is served late. | Nothing. |
 | A new session is refused | The open fails for memory and may be tried again. | Try again later. |
-| A session is ended | It closes with an `OutOfMemory` abort, and the others carry on. A partner whose own write fails first still reads the abort. | Reconnect. |
+| A session is ended | The local cause is `OutOfMemory`. If the Host cannot send the abort, the partner sees a disconnect. | Reconnect and check the outcome of outstanding calls. |
 
 When a read or a sealed write runs out of room, the Host gives it time
 to finish. If it still cannot proceed after a full interval of **memory
@@ -66,8 +70,10 @@ cannot be replayed, so running out of memory during that call can end
 its own session immediately.
 
 If you collect actions in batches, run the batch and yield to your
-writers when you see `RESUME`. A final `FLUSH` gives a writer a turn
-to retry a sealed frame before the Host decides whether to close.
+writers when you see `RESUME`. After a final `FLUSH`, the first clock
+reading after you take `RESUME` starts one retry interval for the writer
+to seal the frame. Draining the queue again cannot shorten it. If the
+Host observes room at any point, a new refusal starts a fresh wait.
 
 A shorter interval gives other sessions a chance sooner, at the cost of
 more disconnects. The **session floor** lets a small session keep making

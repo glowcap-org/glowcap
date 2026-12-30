@@ -514,7 +514,9 @@ impl HostShared {
 			self.note_close_activity();
 			drained?;
 			if yielded {
-				tokio::task::coop::consume_budget().await;
+				// A FLUSH may have just woken a writer. A cooperative
+				// budget check can complete without giving it a turn.
+				tokio::task::yield_now().await;
 			}
 		}
 	}
