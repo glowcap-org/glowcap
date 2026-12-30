@@ -206,6 +206,16 @@ To move a deployment's configuration, copy its operator override and any `sessio
 `reset`. Relative paths in the override resolve from the configuration directory, so review them. Keep the originals
 until the deployment is healthy. The CLI does not discover or copy configuration from other directories.
 
+## Memory
+
+Each Rooms service limits the memory its connections use to a share of what
+its machine or container has. The server takes a quarter, the session service
+15 percent, and the archive and the IRC gateway a tenth each. Near its limit a
+service makes senders wait and refuses new connections until memory comes
+back, and it keeps running. A service whose share is too small for one message
+refuses to start. A system that does not report its memory
+gets no limit.
+
 ## Upgrade
 
 To let tabs finish loading during the switch, [keep the previous browser files](#keep-the-previous-browser-files)

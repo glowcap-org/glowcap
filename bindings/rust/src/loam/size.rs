@@ -1,5 +1,5 @@
 //! Where a Store stands against its size limit.
-use super::{Store, check, ffi};
+use super::{Attachment, Store, check, ffi};
 use crate::Result;
 
 /// The bytes a store held against its size limit at its last commit
@@ -40,5 +40,21 @@ impl Store {
 			limit,
 			writes_refused,
 		}))
+	}
+}
+
+impl Attachment {
+	/// Wait until this attachment owes its store no work: nothing is with the
+	/// engine and no collection step is due. A store refused for room collects
+	/// on its own, and this waits for that collection to finish.
+	pub async fn settled(&self) -> Result<()> {
+		let owner = self.inner()?;
+		loop {
+			owner.join_progress().await;
+			if !owner.pending()? {
+				return Ok(());
+			}
+			owner.drive().await?;
+		}
 	}
 }

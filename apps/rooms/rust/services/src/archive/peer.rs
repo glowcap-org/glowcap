@@ -32,6 +32,7 @@ pub async fn run(
 	// the existing standalone archive, independent of the full Rooms fleet.
 	let host =
 		Host::from_seed_with_options(*identity.seed(), rooms_glowcap::host_options()).map_err(|e| e.to_string())?;
+	rooms_glowcap::limit_memory(&host, rooms_glowcap::Service::Archive).map_err(|e| e.to_string())?;
 	serve(
 		&config.transport,
 		&host,

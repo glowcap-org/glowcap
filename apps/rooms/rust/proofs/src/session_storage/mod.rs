@@ -117,6 +117,9 @@ async fn exercise(store: &Store, resource: Resource, writing: bool) {
 			);
 			let old = client.send(&root, "read", &[Argument::Integer(1)]).await.unwrap();
 			assert_eq!(Ref::try_from(&old).unwrap(), control);
+			// A refusal for room starts the store's own collection. It finishes
+			// here so the next physical write is the mutation the probe masks.
+			attachment.settled().await.unwrap();
 		}
 		#[cfg(not(target_arch = "wasm32"))]
 		client.send(&root, "mutate", &replacement).await.unwrap();

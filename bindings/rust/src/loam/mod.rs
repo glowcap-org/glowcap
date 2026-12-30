@@ -480,7 +480,6 @@ impl AttachmentInner {
 		self.callbacks.borrow_mut().take();
 		Ok(())
 	}
-	#[cfg(not(target_arch = "wasm32"))]
 	pub(crate) fn pending(&self) -> Result<bool> {
 		if self.driving.get() || self.raw.get().is_null() {
 			return Ok(false);

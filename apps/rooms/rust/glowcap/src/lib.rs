@@ -26,6 +26,42 @@ pub fn host_options() -> glowcap::HostOptions {
 	}
 }
 
+/// A Rooms service that owns a process and its Host. Each runs alone in its
+/// process, so each takes its own share of the machine or container.
+#[derive(Clone, Copy, Debug)]
+pub enum Service {
+	Server,
+	Session,
+	Archive,
+	Irc,
+}
+
+impl Service {
+	/// The hundredths of the machine's memory this service's Host may hold.
+	/// The shares sum to sixty, so every service on one machine leaves room
+	/// for the stores' caches and what the services allocate themselves.
+	const fn memory_percent(self) -> u32 {
+		match self {
+			Self::Server => 25,
+			Self::Session => 15,
+			Self::Archive => 10,
+			Self::Irc => 10,
+		}
+	}
+}
+
+/// Limit `host` to its service's share of the machine or container, and
+/// return the bytes. `None` means the system does not say how much memory it
+/// has, and the Host runs without a limit. A share too small for the Host is
+/// the Host's refusal, returned as it is.
+pub fn limit_memory(host: &glowcap::Host, service: Service) -> glowcap::Result<Option<u64>> {
+	let Some(bytes) = glowcap::machine_memory_share(service.memory_percent())? else {
+		return Ok(None);
+	};
+	host.set_memory_limit(core::num::NonZeroU64::new(bytes))?;
+	Ok(Some(bytes))
+}
+
 /// A view keeps custody with the binding's original delivered argument. Only
 /// an admitted attachment clones its capability guard. No numeric lookup exists.
 #[derive(Clone, Copy)]
