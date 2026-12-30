@@ -20,7 +20,7 @@ A nickname, public room registration and reconnect order are not durable authori
 
 Reusable or one-shot entrances mint live memberships. The directory publishes only the entrance selected by the room manager.
 
-A durable steward is explicitly granted and taken after validation against a non-authority room identity. A separately minted operator capability can inventory, give and revoke server-owned stewardship. Revocation rotates the durable generation and live behavior checks it on every call.
+A durable steward is explicitly granted and taken after validation against a non-authority room identity. Any member can read that identity, so the link must also reach the server the room is on: over the same live session, or over another whose Host proves the same key. A separately minted operator capability can inventory, give and revoke server-owned stewardship. Revocation rotates the durable generation and live behavior checks it on every call.
 
 Rooms are addressable units that directories can pass through ordinary handoff. Directory-local nicknames remain local claims. IRC adapters operate at the application edge rather than importing IRC server federation into CapTP.
 
