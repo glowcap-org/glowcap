@@ -36,7 +36,8 @@ impl<P: Tasks> Entry<P> {
 		self.seated.is_some()
 	}
 	/// Clear the worker for its successor. A seated one keeps its seat until
-	/// then. One that never sat is closed, and an earlier seat stays.
+	/// then. One that never sat is closed, or its refusal dropped, and an
+	/// earlier seat stays.
 	pub(super) async fn make_way(&mut self) -> Result<()> {
 		if self.is_seated() {
 			self.close_seated().await?;
@@ -57,8 +58,8 @@ impl<P: Tasks> Entry<P> {
 	async fn close_worker(&mut self) -> Result<()> {
 		if let Worker::Running(membership) = &mut self.worker {
 			membership.close().await?;
-			self.worker = Worker::Due;
 		}
+		self.worker = Worker::Due;
 		Ok(())
 	}
 	/// A failed close keeps its worker here, and the other is closed anyway.
