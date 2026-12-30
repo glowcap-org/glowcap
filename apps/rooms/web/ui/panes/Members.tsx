@@ -17,13 +17,14 @@ import {
 	type Standing,
 	watchingHere,
 } from "../conversation.ts";
-import { useConversationMembers, useRoomsState, useSessionPaused } from "../hooks.ts";
+import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
 import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { memberDetail, memberIdentity } from "../member_identity.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useOpenModal } from "../modal.ts";
+import type { State } from "../store/projection.ts";
 import { IconButton } from "../IconButton.tsx";
 import { PresenceAvatar } from "../Avatar.tsx";
 import {
@@ -79,7 +80,7 @@ export function rosterOf(members: ReadonlyMap<string, Standing>, you: string): R
 }
 
 function MemberRowView(
-	{ conv, bridge, name, standing, you, reachable, canInteract }: {
+	{ conv, bridge, name, standing, you, reachable }: {
 		/** The room this roster belongs to, which the member card needs to say
 		 * where its reading came from. */
 		conv: string;
@@ -90,9 +91,9 @@ function MemberRowView(
 		standing: Standing;
 		you: boolean;
 		reachable: boolean;
-		canInteract: boolean;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	// Presence is worn by the member's own chip: the pip over its corner is a
 	// filled dot when online and a hollow ring when offline, and it names the
 	// state for a screen reader. The button beside it, when there is one,
@@ -205,14 +206,17 @@ function MemberRowView(
 }
 
 function MembersPane(
-	{ conv, nick, dmablePeers, canInteract, shown }: {
+	{ conv, shown }: {
 		conv: RoomConv | null;
-		nick: string;
-		dmablePeers: ReadonlySet<string>;
-		canInteract: boolean;
 		shown: boolean;
 	},
 ) {
+	// Each fact of the directory by itself, so a room listed there or a line
+	// counted elsewhere does not redraw the roster.
+	const directory = (state: Readonly<State>) => conv == null ? undefined : state.dirs.get(conv.dir);
+	const nick = useRoomsState((state) => directory(state)?.nick ?? "");
+	const away = useRoomsState((state) => directory(state)?.session === "disconnected");
+	const dmable = useRoomsState((state) => directory(state)?.dmablePeers);
 	const members = useConversationMembers(conv?.key ?? null);
 	const roster = useMemo(() => rosterOf(members, nick), [members, nick]);
 	const list = useRef<HTMLUListElement>(null);
@@ -233,7 +237,6 @@ function MembersPane(
 		}
 	}, [conv?.key, roster, shown]);
 	const paused = useSessionPaused();
-	const away = useRoomsState((state) => conv != null && state.dirs.get(conv.dir)?.session === "disconnected");
 	// Before the first join there is no room to have a roster, so the pane says
 	// what would fill it rather than reporting a wait that is not happening. Once
 	// there is a room, this line already says when the list is empty, so no
@@ -263,8 +266,7 @@ function MembersPane(
 								name={name}
 								standing={standing}
 								you={name === nick}
-								reachable={dmablePeers.has(name.toLowerCase())}
-								canInteract={canInteract}
+								reachable={dmable?.has(name.toLowerCase()) === true}
 							/>
 						))}
 				</ul>

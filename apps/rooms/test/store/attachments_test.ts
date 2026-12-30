@@ -345,12 +345,13 @@ Deno.test("error detail stacks without discarding the modal that opened it", () 
 	const projection = new store.PageProjection();
 	const directory = dirId("stacked-directory");
 	store.openDir(projection, directory, "stacked-directory-route");
-	store.showAboutDir(projection, directory);
-	store.showErrorDetail(projection, { title: "What went wrong", text: "the complete refusal" });
-	assert(projection.get().aboutDir === directory, "opening error detail discarded its underlying directory card");
-	assert(projection.get().errorDetail?.text === "the complete refusal", "the error detail did not open");
-	store.closeErrorDetail(projection);
-	assert(projection.get().aboutDir === directory, "closing error detail did not return to its underlying card");
+	store.openLayer(projection, { kind: "directory", dir: directory, leaving: false });
+	store.openLayer(projection, { kind: "error", title: "What went wrong", text: "the complete refusal" });
+	const drawn = (kind: "directory" | "error") => store.inFront(projection.get().layers, kind);
+	assert(drawn("directory"), "opening error detail discarded its underlying directory card");
+	assert(drawn("error"), "the error detail did not open");
+	store.closeLayer(projection, "error");
+	assert(drawn("directory") && !drawn("error"), "closing error detail did not return to its underlying card");
 });
 
 Deno.test("a direct row relays the rooms' word on who is away", () => {

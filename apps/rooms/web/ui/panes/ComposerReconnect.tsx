@@ -11,6 +11,7 @@
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
 import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useFocusHandOn } from "../focus_hand_on.ts";
 import { actionRefusal, SurfaceShown } from "../async_action.ts";
 import { composerJoinRefused, composerLink } from "../../../lib/text/controls.ts";
 import { directReconnect, directReconnecting } from "../../../lib/text/direct_reconnect.ts";
@@ -20,7 +21,7 @@ import { Button } from "../Button.tsx";
 import { type Conv, roomIssue, watcherRefused } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomPlace } from "../hooks.ts";
+import { useRoomPlace, useSessionPermission } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomWay } from "../store/rooms.ts";
 import { ROOM_PRESS } from "../text.ts";
@@ -73,9 +74,9 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * here. One that Rooms is taking back by itself is not closed. */
 export function useComposerReconnect(
 	conv: Conv | null,
-	canInteract: boolean,
 	field: RefObject<HTMLElement | null>,
 ): { press: ReactNode; why: string; wait: ReactNode; closed: boolean } {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const [recovering, setRecovering] = useState<ReadonlySet<string>>(() => new Set());
@@ -212,12 +213,7 @@ export function ComposerPress(
 	},
 ) {
 	const button = useRef<HTMLButtonElement>(null);
-	useLayoutEffect(() => {
-		const element = button.current;
-		return () => {
-			if (element != null && document.activeElement === element) field.current?.focus({ preventScroll: true });
-		};
-	}, [field]);
+	useFocusHandOn(button, field);
 	return (
 		<Button
 			ref={button}

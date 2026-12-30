@@ -39,7 +39,6 @@
  * acts that are not.
  */
 
-import { useMemo } from "react";
 import type React from "react";
 import type { Engine } from "../engine/engine.ts";
 import { authoredPins } from "../engine/event-helpers.ts";
@@ -128,11 +127,8 @@ export function UnpinAllButton(
 	// Subscribe so the inert state tracks the document: pinning the
 	// first node has to wake the button, and the sweep has to put it
 	// back to sleep.
-	const version = useDocVersion(engine);
-	const pinned = useMemo(
-		() => authoredPins(engine.doc).size,
-		[engine, version],
-	);
+	useDocVersion(engine);
+	const pinned = authoredPins(engine.doc).size;
 	return (
 		<ToolCommandButton
 			mode={mode}
@@ -165,13 +161,12 @@ export function UndoAllButton(
 	// Whether any step is left to walk back, so it goes inert once the
 	// reader reaches the beginning, where `DiscardAllButton` is still
 	// live, because the history it would throw away is still there.
-	const version = useDocVersion(engine);
-	const steps = useMemo(() => engine.canUndo, [engine, version]);
+	useDocVersion(engine);
 	return (
 		<ToolCommandButton
 			mode={mode}
 			label="Undo all"
-			ready={steps}
+			ready={engine.canUndo}
 			whenReady="Take every step back, as far as the history goes. Redo walks forward again."
 			whenInert="You are at the beginning of the history."
 			onRun={() => undoAllWithSelection(engine, dispatchSelection)}
@@ -201,13 +196,12 @@ export function DiscardAllButton(
 	// `UndoAllButton` asks. At the beginning of the history there is
 	// nothing left to undo and there is still a history, and this is the
 	// command that gets rid of one.
-	const version = useDocVersion(engine);
-	const anyHistory = useMemo(() => engine.hasHistory, [engine, version]);
+	useDocVersion(engine);
 	return (
 		<ToolCommandButton
 			mode={mode}
 			label="Discard all"
-			ready={anyHistory}
+			ready={engine.hasHistory}
 			whenReady="Go back to the document this was built from, and clear the history. This cannot be undone."
 			whenInert="There is no history to discard."
 			confirm={DISCARD_CONFIRM}

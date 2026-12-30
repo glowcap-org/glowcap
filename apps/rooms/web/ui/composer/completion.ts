@@ -13,12 +13,12 @@ import {
 	triggerAt,
 } from "../complete.ts";
 import type { Conv } from "../conversation.ts";
-import type { LiveRooms } from "../directory.ts";
+import type { DirView } from "../directory.ts";
 import { useConversationMembers, useListedRoomsOn } from "../hooks.ts";
 import type { ComposerState } from "../panes/composer_state.ts";
 
 export function useComposerCompletion(
-	{ conv, draft, state, enabled, reachable, nick, liveRooms, agentCommands }: {
+	{ conv, draft, state, enabled, dir, agentCommands }: {
 		conv: Conv | null;
 		draft: string;
 		/** Where the caret is, whether the field holds it, and which token Escape
@@ -26,9 +26,10 @@ export function useComposerCompletion(
 		state: Pick<ComposerState, "focused" | "caret" | "dismissedAt">;
 		/** Whether the field can be typed in at all. */
 		enabled: boolean;
-		reachable: ReadonlySet<string>;
-		nick: string;
-		liveRooms: LiveRooms;
+		/** The conversation's directory: who the reader is there, its rooms, and
+		 * the people a direct message can reach, whom a command that brings
+		 * somebody in (`/invite`, `/msg`) completes against. */
+		dir: DirView | null;
 		/** The commands of the agent the field writes to in its session, or
 		 * null for the conversation's own field. A room command's argument
 		 * completes only in that one. */
@@ -40,7 +41,7 @@ export function useComposerCompletion(
 	const { focused, caret, dismissedAt } = state;
 	const argument = agentCommands == null ? commandArgTrigger(draft, caret) : null;
 	const trigger = focused && enabled ? argument ?? triggerAt(draft, caret) : null;
-	const rooms = roomSource(trigger, draft, liveRooms, linkable);
+	const rooms = roomSource(trigger, draft, dir?.liveRooms ?? new Map(), linkable);
 	return {
 		trigger,
 		candidates: composerCandidates(
@@ -48,8 +49,8 @@ export function useComposerCompletion(
 			dismissedAt,
 			conv,
 			draft,
-			reachable,
-			nick,
+			dir?.dmablePeers.keys() ?? [],
+			dir?.nick ?? "",
 			members,
 			rooms,
 			agentCommands,

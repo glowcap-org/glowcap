@@ -12,14 +12,13 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { type DmMode, dmMode } from "../dm_transport.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { useServerGate, useSessionPermission } from "../hooks.ts";
+import { useRoomsState, useServerGate, useSessionPermission } from "../hooks.ts";
 import { SettingsHead } from "./SettingsHead.tsx";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useModalDialog } from "../modal.ts";
+import { useLayer } from "../use_layer.ts";
 import { type TabFace, Tabs } from "../Tabs.tsx";
-import { anyOpsHeld, type OpsHeld } from "../ops/capabilities.ts";
-import type { DirView } from "../directory.ts";
-import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
-import type { ArchiveTargetView } from "../archive_model.ts";
+import { anyOpsHeld } from "../ops/capabilities.ts";
+import type { RoomsSettingsTab } from "../../../lib/view_state.ts";
 import { arriving, loadSettingsConnection, loadSettingsHoldings, loadSettingsSession } from "../chunks.ts";
 import type { HomeChoosing } from "./Connection.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -36,51 +35,21 @@ const Holdings = arriving(loadSettingsHoldings, (module) => module.Holdings);
 const ConnectionSettings = arriving(loadSettingsConnection, (module) => module.ConnectionSettings);
 const SessionSettings = arriving(loadSettingsSession, (module) => module.SessionSettings);
 
-interface SettingsProps {
-	open: boolean;
-	theme: Theme;
-	notifyOn: boolean;
-	/** The directory this page came from, while this tab still holds it. Null
-	 * before it has answered and after it has been given back, when Settings
-	 * still knows the locator and has no session to open a card about. */
-	dir: DirView | null;
-	/** Which operations capabilities this tab holds, which draws the Operations control in the head. */
-	opsHeld: OpsHeld;
-	/** Whether the selected archive keeps message history. */
-	keepHistory: boolean;
-	/** Where member-owned history is written. */
-	archiveTarget: ArchiveTargetView;
-	/** Which panel to show when this dialog mounts. */
-	tab: RoomsSettingsTab;
-	/** Keep the tree while another native dialog has the top layer. */
-	retain?: boolean;
-}
-
-export const Settings = memo(function Settings(
-	{ open, retain = false, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }: SettingsProps,
-) {
-	const { held, onExited } = useHeldModal(open, retain);
+export const Settings = memo(function Settings() {
+	const { open, retain, held, onExited } = useLayer("settings");
 	if (!held) return null;
 	return (
 		<Surface shown={open}>
-			<SettingsDialog
-				open={open}
-				retain={retain}
-				onExited={onExited}
-				theme={theme}
-				notifyOn={notifyOn}
-				dir={dir}
-				opsHeld={opsHeld}
-				keepHistory={keepHistory}
-				archiveTarget={archiveTarget}
-				tab={tab}
-			/>
+			<SettingsDialog open={open} retain={retain} onExited={onExited} />
 		</Surface>
 	);
 });
 
 function SettingsDialog(
-	{ open, retain, onExited, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }: SettingsProps & {
+	{ open, retain, onExited }: {
+		open: boolean;
+		/** Keep the tree while another native dialog has the top layer. */
+		retain: boolean;
 		onExited: () => void;
 	},
 ) {
@@ -109,6 +78,8 @@ function SettingsDialog(
 			panelId: "connectionPanel",
 		},
 	];
+	const tab = useRoomsState((state) => state.settingsTab);
+	const operates = useRoomsState((state) => anyOpsHeld(state.opsHeld));
 	const [pane, setPane] = useState(tab);
 	// Holdings leaves the bar with the permission it needs. The dialog then stays
 	// on Session, so the permission coming back moves nobody.
@@ -170,12 +141,12 @@ function SettingsDialog(
 		}, { only: [BOT_LINK_GROUP, SERVER_ADDRESS_GROUP] });
 	};
 	const requestClose = () => {
-		commitments.request(() => browser.closeSettings());
+		commitments.request(() => browser.closeLayer("settings"));
 	};
 	requestCloseRef.current = requestClose;
 	const save = async (next: DmMode) => {
 		if (next === savedDm) {
-			browser.closeSettings();
+			browser.closeLayer("settings");
 			return;
 		}
 		// Reaching this browser through the relay needs a Rooms server to relay.
@@ -207,11 +178,9 @@ function SettingsDialog(
 					<SettingsHead
 						titleId={titleId}
 						title={settingsTitle}
-						theme={theme}
-						notifyOn={notifyOn}
 						helpOpen={false}
 						named={open}
-						onOpenOps={anyOpsHeld(opsHeld)
+						onOpenOps={operates
 							? () => commitments.request(() => browser.openOperations(), { leaving: "everything" })
 							: undefined}
 						closeId={open ? "settingsClose" : undefined}
@@ -235,7 +204,7 @@ function SettingsDialog(
 								<Suspense
 									fallback={<LoadingSurface what={settingsSessionTab} layout="pane" now />}
 								>
-									<SessionSettings keepHistory={keepHistory} archiveTarget={archiveTarget} />
+									<SessionSettings />
 								</Suspense>
 							</ErrorBoundary>
 						</div>
@@ -250,7 +219,7 @@ function SettingsDialog(
 								<Suspense
 									fallback={<LoadingSurface what={settingsHoldingsTab} layout="pane" now />}
 								>
-									<Holdings archiveTarget={archiveTarget} />
+									<Holdings />
 								</Suspense>
 							</ErrorBoundary>
 						</div>
@@ -266,7 +235,6 @@ function SettingsDialog(
 									fallback={<LoadingSurface what={settingsConnectionTab} layout="pane" now />}
 								>
 									<ConnectionSettings
-										dir={dir}
 										home={{ why: home.why, busy: homeBusy, choose: chooseHome }}
 										dm={{
 											chosen: dm,

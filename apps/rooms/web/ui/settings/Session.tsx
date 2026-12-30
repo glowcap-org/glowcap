@@ -11,7 +11,6 @@
 // reachable here, so the unfinished-changes list is offered while it has rows.
 
 import { useState } from "react";
-import type { ArchiveTargetView } from "../archive_model.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { Button } from "../Button.tsx";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
@@ -51,9 +50,9 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { sessionChangesName } from "../../../lib/text/session_places.ts";
 
-export function SessionSettings(
-	{ keepHistory, archiveTarget }: { keepHistory: boolean; archiveTarget: ArchiveTargetView },
-) {
+export function SessionSettings() {
+	const keepHistory = useRoomsState((state) => state.keepHistory);
+	const archiveTarget = useRoomsState((state) => state.archiveTarget);
 	const openModalFrom = useOpenModal();
 	const canInteract = useSessionPermission("interactWorkspace");
 	const canReplace = useSessionPermission("replaceWorkspace");

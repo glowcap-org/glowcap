@@ -339,6 +339,7 @@ export function Overview(
 			onSetView,
 			hoverTRef,
 			onCycleAllVisibility,
+			surface,
 		],
 	);
 
@@ -404,7 +405,7 @@ export function Overview(
 				);
 			});
 		},
-		[clock.duration, maxWidth, panMaxT, onSetView, endDrag],
+		[clock.duration, maxWidth, panMaxT, onSetView],
 	);
 
 	const handleHoverMove = useCallback(

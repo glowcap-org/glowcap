@@ -8,7 +8,16 @@
 // repaints. It aborts its run and drops the answer, unless it named somewhere
 // to say a late refusal: then the act runs on and its refusal goes there.
 
-import { createContext, createElement, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
+import {
+	createContext,
+	createElement,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useReducer,
+	useRef,
+	useState,
+} from "react";
 import { refusalText } from "../../lib/text/failure.ts";
 
 /** Settle one UI action into the controller convention: an empty string is
@@ -145,11 +154,16 @@ export function useAsyncAction<A extends unknown[]>(
 ): ActionRun<A> {
 	const surface = useContext(SurfaceShown);
 	const [, redraw] = useReducer((turn: number) => turn + 1, 0);
-	const latest = useMemo(() => ({ work, late, shown: true }), []);
-	latest.work = work;
-	latest.late = late;
-	latest.shown = surface && shown;
-	const action = useMemo(() => new ActionRun(() => latest.work, redraw, () => latest.late, () => latest.shown), []);
+	const latest = useRef({ work, late, shown: true });
+	latest.current = { work, late, shown: surface && shown };
+	const [action] = useState(() =>
+		new ActionRun(
+			() => latest.current.work,
+			redraw,
+			() => latest.current.late,
+			() => latest.current.shown,
+		)
+	);
 	useEffect(() => {
 		action.reopen();
 		return () => action.close();

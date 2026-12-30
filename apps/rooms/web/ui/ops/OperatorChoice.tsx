@@ -6,7 +6,7 @@
 // that leaves. The act then takes each row by its own name, never by a rule that
 // could match a row the reader did not see.
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import {
 	operatorChoiceDropped,
 	operatorChoiceLoading,
@@ -99,7 +99,8 @@ export function useOperatorChoice(state: RoomsOperatorState) {
 	/** The filter its reader last asked for, which the rows may still be on
 	 * their way to answering. */
 	const filter = narrowing.asked?.filter ?? state.filter;
-	useEffect(() => rest.stop, [state.search, filter]);
+	const { stop } = rest;
+	useEffect(() => stop, [stop, state.search, filter]);
 
 	/** Whether `category` ticks its rows at all. One row has its own act, unless
 	 * it is what is left of rows that were ticked together. */
@@ -201,15 +202,16 @@ export function OperatorChoiceBar(
 	const [question, setQuestion] = useState<{ asked: string; rows: readonly ListRow[] } | null>(null);
 	const [unread, setUnread] = useState("");
 	const confirming = scopeReady && question?.asked === asked && !run.running;
-	const put = () => {
-		run.clear();
+	const { clear } = run;
+	const put = useCallback(() => {
+		clear();
 		setQuestion(null);
 		setUnread("");
-	};
+	}, [clear]);
 	// These run before the question is put, so rows that changed as they were
 	// read again do not take it away.
 	useEffect(() => setQuestion(null), [asked, scopeReady]);
-	useEffect(put, [search, filter]);
+	useEffect(put, [put, search, filter]);
 	const again = useReading<number>((before, why) => {
 		setUnread(why || (count < before ? operatorChoiceDropped : ""));
 		if (why === "" && scopeReady && count > 0) setQuestion({ asked, rows: chosen });

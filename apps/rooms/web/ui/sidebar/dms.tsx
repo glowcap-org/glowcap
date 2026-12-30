@@ -29,7 +29,7 @@ import {
 import { rowOpeningStatus, rowStopOpening } from "../../../lib/text/conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState, useSessionPaused } from "../hooks.ts";
+import { useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { MAX_NICK } from "../limits.ts";
@@ -50,7 +50,7 @@ import type { AddField } from "./NamePanel.tsx";
 type JoinPanel = Pick<AddField, "id" | "open" | "onOpen">;
 
 function DmRow(
-	{ conv, unread, peer, where, home, phase, here, stopOpening, canInteract, onOpen, onClose, onAbout }: {
+	{ conv, unread, peer, where, home, phase, here, stopOpening, onOpen, onClose, onAbout }: {
 		conv: DmConv;
 		unread: Unread;
 		/** Whether the person at the other end is still on its directory. */
@@ -74,12 +74,12 @@ function DmRow(
 		here: boolean;
 		/** Stops the new conversation this row waits on, while one is under way. */
 		stopOpening: (() => void) | null;
-		canInteract: boolean;
 		onOpen: (key: string) => void;
 		onClose: (conv: DmConv) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	// Presence writes the members map and not the conversation, so each row
 	// reads its own peer's word and a join elsewhere redraws no other row.
 	const away = useRoomsState((state) => awayOf(awayWords(state.convs, state.members), conv.dir, conv.id));
@@ -217,7 +217,7 @@ function DmRow(
  * else to it: what is left is still by name, in the order it has always been
  * in. */
 function DmRows(
-	{ convs, unreads, activeKey, inARoom, dirs, home, canInteract, roomPanel, shows, onOpen, onClose, onAbout }: {
+	{ convs, unreads, activeKey, inARoom, dirs, home, roomPanel, shows, onOpen, onClose, onAbout }: {
 		convs: ReadonlyMap<string, Conv>;
 		unreads: ReadonlyMap<string, Unread>;
 		activeKey: string | null;
@@ -230,7 +230,6 @@ function DmRows(
 		 * merged set of reachable names would say the wrong one is online. */
 		dirs: ReadonlyMap<DirId, DirView>;
 		home: DirId | null;
-		canInteract: boolean;
 		roomPanel: JoinPanel;
 		/** Whether the reader is looking at this row. The same question the
 		 * rooms list is asked, so one answer covers the whole rail. */
@@ -240,6 +239,7 @@ function DmRows(
 		onAbout: (dir: DirId) => void;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const paused = useSessionPaused();
 	const unreadOf = (key: string) => unreads.get(key) ?? CAUGHT_UP;
 	const rows = [...convs.values()]
@@ -307,7 +307,6 @@ function DmRows(
 			phase={dirs.get(conv.dir)?.session ?? "disconnected"}
 			here={conv.key === activeKey}
 			stopOpening={conv === drawn && conv.line.state !== "live" ? browser.cancelConversationOpening : null}
-			canInteract={canInteract}
 			onOpen={onOpen}
 			onClose={onClose}
 			onAbout={onAbout}
@@ -382,7 +381,6 @@ function dmNameOffersFor(
  * not on the rail shell: a join in one room should not rebuild the rooms list. */
 export function DirectMessages(
 	{
-		canInteract,
 		roomPanel,
 		convs,
 		unreads,
@@ -398,7 +396,6 @@ export function DirectMessages(
 		onClose,
 		onAbout,
 	}: {
-		canInteract: boolean;
 		roomPanel: JoinPanel;
 		convs: ReadonlyMap<string, Conv>;
 		unreads: ReadonlyMap<string, Unread>;
@@ -415,6 +412,7 @@ export function DirectMessages(
 		onAbout: (dir: DirId) => void;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const offers = useRoomsState(useShallow((state) => dmNameOffersFor(convs, dirs, state.members)));
 	return (
 		<RailSection
@@ -436,7 +434,6 @@ export function DirectMessages(
 			}}
 		>
 			<DmRows
-				canInteract={canInteract}
 				roomPanel={roomPanel}
 				convs={convs}
 				unreads={unreads}

@@ -51,6 +51,7 @@ function useNoticed(now: boolean): { shown: boolean; already: boolean } {
 		if (wait == null) return;
 		wait.since.current = since;
 		return () => {
+			// oxlint-disable-next-line react/exhaustive-deps -- the wait is a value both surfaces write, not a node
 			wait.since.current = null;
 		};
 	}, [wait, since]);

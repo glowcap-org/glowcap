@@ -6,7 +6,7 @@ import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
 import { type Item, NO_HISTORY, roomSeat } from "../../conversation.ts";
 import { noSubscription, useRoomsState } from "../../hooks.ts";
-import { type ConversationPublications, ConversationSettingsContext } from "../../panes/conversation_settings.ts";
+import { ConversationColumnContext, type ConversationPublications } from "../../panes/conversation_column.ts";
 import { useFollowed, useManagedSessionOrNull } from "../../session/managed/context.tsx";
 import { conversationById } from "../../session/managed/conversation_lookup.ts";
 import type { Wanted } from "../../session/managed/following.ts";
@@ -95,7 +95,7 @@ type OpenPublication = (selected: PublishedSelection, opener: HTMLElement) => vo
 
 export default function PublishedWithin({ turn, onOpen }: { turn: Wanted; onOpen: OpenPublication }) {
 	const place = useLivePlace();
-	const publications = useContext(ConversationSettingsContext)?.publications;
+	const publications = useContext(ConversationColumnContext)?.publications;
 	const publication = publishedSession(publications, place, turn);
 	if (place?.line == null || place.conv == null || publication == null) return null;
 	return (

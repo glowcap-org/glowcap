@@ -49,7 +49,7 @@ function page(session: RoomsSessionController) {
 	put(projection, direct);
 	const held: { press: (() => void) | null } = { press: null };
 	function Slot() {
-		const slot: { press: ReactNode; why: string } = useComposerReconnect(direct, true, { current: null });
+		const slot: { press: ReactNode; why: string } = useComposerReconnect(direct, { current: null });
 		held.press = isValidElement<{ onPress: () => void }>(slot.press) ? slot.press.props.onPress : null;
 		return h("div", null, slot.press, h("p", null, slot.why));
 	}

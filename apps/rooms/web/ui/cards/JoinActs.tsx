@@ -25,6 +25,7 @@ import {
 	joinWatchRoom,
 } from "../../../lib/text/join.ts";
 import type { JoinAct } from "../joining.ts";
+import { useSessionPermission } from "../hooks.ts";
 import { WorkingAction } from "../WorkingAction.tsx";
 
 /** The form field a press on Watch sends. */
@@ -37,13 +38,12 @@ const ACTS: Record<JoinAct, { readonly label: string; readonly busy: string; rea
 	open: { label: joinOpenRoom, busy: joinOpening, stop: joinStopOpening },
 };
 
-export function JoinActs({ act, ways, running, canInteract, nameTaken, held, waiting, leading, onStop }: {
+export function JoinActs({ act, ways, running, nameTaken, held, waiting, leading, onStop }: {
 	act: JoinAct;
 	/** Which of the two the card offers. */
 	ways: "act" | "watch" | "both";
 	/** The one under way. */
 	running: "act" | "watch" | null;
-	canInteract: boolean;
 	nameTaken: boolean;
 	/** The room is already in this tab. */
 	held: boolean;
@@ -53,6 +53,7 @@ export function JoinActs({ act, ways, running, canInteract, nameTaken, held, wai
 	leading: Ref<HTMLButtonElement>;
 	onStop: () => void;
 }) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const { label, busy, stop } = ACTS[act];
 	const acts = ways !== "watch";
 	const watches = ways !== "act";

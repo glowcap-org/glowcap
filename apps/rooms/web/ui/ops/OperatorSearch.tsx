@@ -12,7 +12,7 @@
 // arrive out of order are dropped by comparing what was asked with what is in
 // force.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
 	operatorSearchAll,
 	operatorSearching,
@@ -52,6 +52,7 @@ export function OperatorSearch(
 	const [typed, setTyped] = useState(search);
 	const [why, setWhy] = useState("");
 	const scan = useReading<string>((_, refused) => setWhy(refused));
+	const { stop } = scan;
 	const busy = scan.asked != null;
 	const settled = typed === search && !busy && why === "";
 	// Before the paint, so no frame offers a sweep of rows the box no longer names.
@@ -72,19 +73,20 @@ export function OperatorSearch(
 	// something the rows do not answer.
 	useEffect(() => {
 		if (selection === asked.current.selection && search === asked.current.search) return;
-		scan.stop();
+		stop();
 		setWhy("");
 		asked.current = { selection, search };
 		setTyped(search);
-	}, [selection, search]);
+	}, [stop, selection, search]);
 	useEffect(() => {
 		if (search === asked.current.search) setWhy("");
 	}, [lists, search]);
+	const submitSettled = useEffectEvent(() => {
+		if (typed !== asked.current.search) submit(typed);
+	});
 	useEffect(() => {
 		if (sweeping || held || typed === asked.current.search) return;
-		const timer = setTimeout(() => {
-			if (typed !== asked.current.search) submit(typed);
-		}, settleMs);
+		const timer = setTimeout(() => submitSettled(), settleMs);
 		return () => clearTimeout(timer);
 	}, [sweeping, held, typed, selection, session]);
 

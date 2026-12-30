@@ -15,14 +15,14 @@ import type { PeeringState, RoomsOperatorState, TracePublishState } from "../ops
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { ToastKind, ToastNotice } from "../toast.ts";
-import type { MemberRef } from "../member_ref.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { presentedKind } from "../media.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 import type { OpenOrigin } from "../session/managed/open.ts";
 import { type HelpTab, type NameAsk, type PageProjection, type RoomsServerView, type State } from "./projection.ts";
-import { forgetConv, getConv, nextStandingKey } from "./convs.ts";
+import { activeConv, forgetConv, getConv, nextStandingKey, offScreen } from "./convs.ts";
 import { markRead } from "./items.ts";
+import { closeLayer, type ConversationPane, openLayer } from "./layers.ts";
 
 /** How many notices the stack will hold. Past this one is dropped so a looping
  * failure cannot bury the page. */
@@ -114,35 +114,6 @@ export function dirNick(projection: PageProjection, dir: DirId): string {
 export function requestedDirNick(projection: PageProjection, dir: DirId): string {
 	return projection.get().dirs.get(dir)?.requestedNick ?? "";
 }
-/** Open or close the card describing one directory.
- *
- * `askingLeave` opens it already asking to give the directory back: the title's
- * mark uses that so the question lives in this card rather than in a second
- * dialog over it. Closing, or opening without asking, clears the flag. */
-export function showAboutDir(projection: PageProjection, dir: DirId | null, askingLeave = false): void {
-	projection.set({
-		aboutDir: dir,
-		aboutDirLeave: dir !== null && askingLeave,
-		errorDetail: null,
-	});
-}
-
-/** Open or close the card describing one person.
- *
- * This does not close the directory card, because the two stand together on
- * purpose: a person's card names the directory that granted their name, that
- * name is a door, and a reader who goes through it has to be able to come back.
- * Everything else that takes the layer still closes this, the same as it closes
- * the others. */
-export function showAboutMember(projection: PageProjection, about: MemberRef | null): void {
-	projection.set({ aboutMember: about, errorDetail: null });
-}
-
-/** Open the card that holds the rest of a long refusal. */
-export function showErrorDetail(projection: PageProjection, detail: { title: string; text: string }): void {
-	projection.set({ errorDetail: detail });
-}
-
 /** Keep that opening this browser's saved session failed with `error`, when
  * it arose from this browser's own saved session and its code says this
  * version can't read what is saved. A session attached elsewhere that can't
@@ -153,42 +124,28 @@ export function noteSessionOpenFailure(projection: PageProjection, error: unknow
 	}
 }
 
-/** Put the error card away. */
-export function closeErrorDetail(projection: PageProjection): void {
-	if (projection.get().errorDetail !== null) projection.set({ errorDetail: null });
-}
-
 /** Open the card about the conversation on screen. Nothing happens with none.
- * A directory conversation opens its directory card from the title chip, not
- * this conversation card.
+ * A directory's own conversation opens the directory's card.
  *
- * `askingLeave` opens it already asking to leave: the title's mark uses that
+ * `leaving` opens it already asking to leave: the title's mark uses that
  * so the question lives in this card rather than acting from the header. The
  * about pane is the one that holds Leave, so asking always opens there. */
-export function showAboutConv(
+export function openConversationCard(
 	projection: PageProjection,
-	pane: "about" | "bridge" | "capabilities" = "about",
-	askingLeave = false,
+	pane: ConversationPane = "about",
+	leaving = false,
 ): void {
-	const state = projection.get();
-	if (state.activeKey === null) return;
-	if (getConv(projection, state.activeKey, state)?.type === "directory") return;
-	projection.set({
-		aboutConv: true,
-		aboutConvPane: askingLeave ? "about" : pane,
-		aboutConvRequest: state.aboutConvRequest + 1,
-		aboutConvLeave: askingLeave,
-		errorDetail: null,
-		aboutDir: null,
-		aboutDirLeave: false,
-		aboutMember: null,
-	});
-}
-
-/** Put the conversation card away. */
-export function closeAboutConv(projection: PageProjection): void {
-	const state = projection.get();
-	if (state.aboutConv || state.aboutConvLeave) projection.set({ aboutConv: false, aboutConvLeave: false });
+	const conv = activeConv(projection);
+	if (conv == null) return;
+	openLayer(
+		projection,
+		conv.type === "directory" ? { kind: "directory", dir: conv.dir, leaving } : {
+			kind: "conversation",
+			pane: leaving ? "about" : pane,
+			leaving,
+			request: projection.nextCardRequest(),
+		},
+	);
 }
 
 /** End the directory view without leaving the directory.
@@ -201,8 +158,7 @@ export function dismissDirectoryView(projection: PageProjection, key: string): v
 	const wasReading = projection.get().activeKey === key;
 	forgetConv(projection, key);
 	if (!wasReading) return;
-	closeAboutConv(projection);
-	showAboutDir(projection, null);
+	closeLayer(projection, "directory");
 	const next = nextStandingKey(projection.get().convs);
 	if (next === undefined) showJoinCard(projection);
 	else switchTo(projection, next);
@@ -216,57 +172,21 @@ export function setNotify(projection: PageProjection, notifyOn: boolean): void {
 	projection.set({ notifyOn });
 }
 
-export function openSettings(projection: PageProjection): void {
-	projection.set({
-		settingsOpen: true,
-		helpOpen: false,
-		aboutDir: null,
-		aboutDirLeave: false,
-		aboutMember: null,
-		errorDetail: null,
-		aboutConv: false,
-		aboutConvLeave: false,
-	});
-}
-
 /** Which Settings panel is selected, remembered on this device so the dialog
  * reopens where the reader was. */
 export function setSettingsTab(projection: PageProjection, settingsTab: State["settingsTab"]): void {
 	projection.set({ settingsTab });
 }
 
-export function closeSettings(projection: PageProjection): void {
-	const state = projection.get();
-	if (state.settingsOpen || state.helpOpen) {
-		projection.set({
-			settingsOpen: false,
-			helpOpen: false,
-			aboutDir: null,
-			aboutDirLeave: false,
-			aboutMember: null,
-			errorDetail: null,
-			aboutConv: false,
-			aboutConvLeave: false,
-		});
-	}
-}
-
 /** Open Help over whatever is on screen, on `tab` or the one it stood on. */
 export function openHelp(projection: PageProjection, tab?: HelpTab): void {
-	projection.set(tab === undefined ? { helpOpen: true } : { helpOpen: true, helpTab: tab });
+	if (tab !== undefined) setHelpTab(projection, tab);
+	openLayer(projection, { kind: "help" });
 }
 
 /** Which Help tab the reader stood on last, so Help reopens where they were. */
 export function setHelpTab(projection: PageProjection, helpTab: HelpTab): void {
 	projection.set({ helpTab });
-}
-
-/** Close Help and nothing else. Settings was never closed beneath it, only
- * held back while Help was the top layer, so a reader who came from Settings
- * is back in Settings and a reader who came from the composer is back in the
- * room. */
-export function closeHelp(projection: PageProjection): void {
-	projection.set({ helpOpen: false });
 }
 
 /** Which operations pane the reader stood on last, remembered on this
@@ -456,7 +376,7 @@ export function switchTo(projection: PageProjection, key: string): void {
  * conversation column standing empty, so this is the selection half of
  * `showJoinCard` for a caller that must not move the chrome. */
 export function clearConv(projection: PageProjection): void {
-	projection.set({ activeKey: null, aboutConv: false, aboutConvLeave: false });
+	projection.set(offScreen(projection.get()));
 }
 
 /** Back to the state the page opens in: the join card up, with nothing selected

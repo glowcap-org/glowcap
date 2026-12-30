@@ -99,6 +99,7 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	const controller = fakeHandle<RoomsSessionController>({
 		recoverRoom: managedRoomActions(page, session).recoverRoom,
 	});
+	page.projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 	page.projection.api.getInitialState = page.projection.api.getState;
 	const current = () => {
 		const conv = store.getConv(page.projection, room.key);
@@ -126,7 +127,7 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	const press = () => {
 		const slot: { press: ReactNode; closed: boolean } = { press: null, closed: false };
 		function Slot() {
-			const join = useComposerReconnect(current(), true, { current: null });
+			const join = useComposerReconnect(current(), { current: null });
 			slot.press = join.press;
 			slot.closed = join.closed;
 			return h("div", null, join.press, join.wait);

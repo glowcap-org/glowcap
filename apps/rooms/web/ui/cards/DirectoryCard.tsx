@@ -10,13 +10,14 @@
 
 import { memo, Suspense, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { DirId, DirView } from "../directory.ts";
+import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { arriving, loadDirectoryBody } from "../chunks.ts";
 import { directoryCardPart } from "../../../lib/text/conversation.ts";
 import { directoryName } from "../text.ts";
-import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
+import { useLast, useModalDialog } from "../modal.ts";
+import { useLayer } from "../use_layer.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { LoadingSurface } from "../Loading.tsx";
@@ -29,17 +30,12 @@ import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
 /** Stays mounted through the close transition so the card can leave the way
  * it arrived. The open/closed decision still belongs out here: the dialog
  * hook keys on that boolean, not on its own mount. */
-export const DirectoryCard = memo(function DirectoryCard(
-	{ dir, mark, standing, homeDirectory, canInteract, askingLeave, onLayer }: {
-		dir: DirView | null;
-		mark: string | undefined;
-		standing: string;
-		homeDirectory: DirId | null;
-		canInteract: boolean;
-		askingLeave: boolean;
-		onLayer: (held: boolean) => void;
-	},
-) {
+export const DirectoryCard = memo(function DirectoryCard() {
+	const { layer, open, held, onExited } = useLayer("directory");
+	const dirs = useRoomsState((state) => state.dirs);
+	const standing = useRoomsState((state) => state.standing);
+	const homeDirectory = useRoomsState((state) => state.homeDirectory);
+	const dir = layer == null ? null : dirs.get(layer.dir) ?? null;
 	const occupancy = useRoomsState(
 		useShallow((state) => {
 			if (dir == null) return { rooms: 0, lines: 0 };
@@ -61,21 +57,19 @@ export const DirectoryCard = memo(function DirectoryCard(
 			dir,
 			rooms: occupancy.rooms,
 			lines: occupancy.lines,
-			mark,
+			mark: dirMarkIn(dir.id, homeDirectory, dirs),
 			standing,
 			homeDirectory,
-			canInteract,
 		},
 	);
-	const { held, onExited } = useHeldModal(dir !== null, false, onLayer);
 	if (!held || shown === null) return null;
 	return (
-		<Surface shown={dir !== null}>
+		<Surface shown={open}>
 			<DirectoryDialog
-				open={dir !== null}
+				open={open}
 				onExited={onExited}
 				{...shown}
-				askingLeave={askingLeave}
+				askingLeave={layer?.leaving === true}
 			/>
 		</Surface>
 	);
@@ -84,7 +78,7 @@ export const DirectoryCard = memo(function DirectoryCard(
 const DirectoryBody = arriving(loadDirectoryBody, (module) => module.DirectoryBody);
 
 function DirectoryDialog(
-	{ open, onExited, dir, rooms, lines, mark, standing, homeDirectory, canInteract, askingLeave }: {
+	{ open, onExited, dir, rooms, lines, mark, standing, homeDirectory, askingLeave }: {
 		open: boolean;
 		onExited: () => void;
 		dir: DirView;
@@ -93,7 +87,6 @@ function DirectoryDialog(
 		mark: string | undefined;
 		standing: string;
 		homeDirectory: DirId | null;
-		canInteract: boolean;
 		askingLeave: boolean;
 	},
 ) {
@@ -103,7 +96,7 @@ function DirectoryDialog(
 	// The hook owns the whole modal lifecycle (showing, Escape, the backdrop
 	// press, and where focus lands) so this component never opens a dialog by
 	// hand and never has a second way to close one.
-	const requestClose = useCloseForm(DIRECTORY_STANDING, () => browser.aboutDirectory(null));
+	const requestClose = useCloseForm(DIRECTORY_STANDING, () => browser.closeLayer("directory"));
 	useModalDialog(dialog, requestClose, close, open, onExited);
 	const name = directoryName(dir.id, homeDirectory);
 	return (
@@ -143,7 +136,6 @@ function DirectoryDialog(
 								rooms={rooms}
 								lines={lines}
 								standing={standing}
-								canInteract={canInteract}
 								open={open}
 								askingLeave={askingLeave}
 							/>

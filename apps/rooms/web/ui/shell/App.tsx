@@ -1,4 +1,3 @@
-import { PRESENTATION, useProgress } from "../presentation.ts";
 // The whole page, and the only place that decides what each layout is showing.
 //
 // Every class on the containers below is derived here from the store, in one
@@ -7,27 +6,10 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 // different answer from `state.mobile`.
 
 import * as store from "../store.ts";
-import { roomIssue } from "../conversation.ts";
-import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
-import { failureSaid } from "../../../lib/text/failure.ts";
-import { openingDirect } from "../../../lib/text/managed_session.ts";
-import {
-	cannotSendBridgeReadOnly,
-	cannotSendDmClosed,
-	cannotSendJoining,
-	cannotSendNotInPrivateRoom,
-	cannotSendNotInRoom,
-	cannotSendOffBridge,
-	cannotSendPaused,
-	cannotSendReadOnly,
-	cannotSendReadOnlySeat,
-	cannotSendRegistrationEnded,
-	cannotSendWatching,
-} from "../../../lib/text/conversation.ts";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useRoomPlace, useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useVisualViewport } from "./viewport.ts";
 import { Sidebar } from "./Sidebar.tsx";
@@ -52,77 +34,36 @@ import { ConvCard } from "../cards/ConvCard.tsx";
 import { ErrorDetail } from "../panes/ErrorDetail.tsx";
 import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../Toast.tsx";
-import type { AdministeredBridge } from "../ops/capabilities.ts";
-import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-import { dirMarkIn, type LiveRooms } from "../directory.ts";
-import { directoryName, dirWhere, roomCalled } from "../text.ts";
+import { dirWhere } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface, OneWait } from "../Loading.tsx";
 import { JoinFormProvider } from "../join_form.tsx";
-import { roomBridgeName } from "../../../lib/text/room_authority.ts";
-import { brandRoomsTitle } from "../../../lib/text/page.ts";
-import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
-
-/** How long the "New messages" rule stays up once you have arrived. Long enough
- * to see where you left off, short enough not to become furniture. */
-const UNREAD_RULE_MS = 1500;
-
-/** The four modal layers this shell hosts. Each card reports whether its
- * dialog is still held, animating out, after its content closed, and the
- * block rule below refuses Settings while any layer stands instead of it. */
-type ShellLayer = "help" | "dir" | "conv" | "member";
-type ShellLayerAction = { layer: ShellLayer; held: boolean };
-type ShellLayerState = Readonly<Record<ShellLayer, boolean>>;
-const noLayerHeld: ShellLayerState = { help: false, dir: false, conv: false, member: false };
-
-function shellLayerReducer(state: ShellLayerState, action: ShellLayerAction): ShellLayerState {
-	return { ...state, [action.layer]: action.held };
-}
-
-// Shared empties, so a directory this tab does not hold yet draws as one with
-// nothing in it rather than making every reader below handle null.
-const EMPTY_PEERS: ReadonlySet<string> = new Set();
-const EMPTY_ROOMS: LiveRooms = new Map();
+import { DocumentTheme, DocumentTitle, ReadOnArrival } from "./page_effects.tsx";
+import { operationsLoadingNoun } from "../../../lib/text/settings.ts";
 
 const OpsMain = arriving(loadOpsPage, (module) => module.OpsMain);
 
-/** The bridge lease this room is, when the reader holds the gateway that owns
- * it: what the room's moderation surface needs to retire it. */
-function administeredBridgeFor(
-	gateway: BridgeGateway | null,
-	publicationId: string | undefined,
-): AdministeredBridge | null {
-	// An empty publication id is "no room yet" on a lease, not an identity, so it
-	// must never match a room that also has none.
-	if (gateway == null || publicationId == null || publicationId === "") return null;
-	for (const connection of gateway.connections) {
-		for (const lease of connection.leases) {
-			if (lease.publicationId === publicationId) {
-				return { connectionId: connection.id, leaseId: lease.id };
-			}
-		}
-	}
-	return null;
-}
-
-/** Unread total for the window title. Subscribes here so a line in another room
- * does not rebuild the shell. */
-function DocumentTitle({ where }: { where: string }) {
-	const unread = useRoomsState(store.unreadTotal);
-	useEffect(() => {
-		document.title = (unread > 0 ? "(" + unread + ") " : "") +
-			(where ? where + " · " : "") + brandRoomsTitle;
-	}, [unread, where]);
-	return null;
-}
-
 export function App() {
 	useVisualViewport();
-	// Drafts, last-sent recall, typing flags, room rosters, and the conversation
-	// map subscribe where they are drawn. Including them here rebuilds Settings
-	// and overlays for a peer's keystroke, a join, or a line in another room.
-	const state = useRoomsState(useShallow(store.appShellState));
+	// Only what the layout itself turns on. Everything drawn reads its own part of
+	// the store, so a peer's keystroke, a join, or a line in another room rebuilds
+	// nothing here.
+	const state = useRoomsState(useShallow((all) => ({
+		mobile: all.mobile,
+		listScreen: all.listScreen,
+		railOpen: all.railOpen,
+		rosterOpen: all.rosterOpen,
+		rosterSheet: all.rosterSheet,
+		activeKey: all.activeKey,
+	})));
 	const conv = useRoomsState(store.activeConvOf);
+	// The colour the chat side is drawn in, which is the colour the rail row that
+	// opened it wears. With nothing open there is no directory to name, which is
+	// the same "unknown" the join card wears when it is aimed at an address this
+	// tab does not hold, and it lets the bar keep its stripe on the way in.
+	const mark = useRoomsState((all) =>
+		conv === null ? "unknown" : dirWhere(conv.dir, all.homeDirectory, all.dirs).mark
+	);
 	const projection = useRoomsProjection();
 	// Where the address stands: on /ops the content cell shows the operations
 	// surface instead of the conversation, and the rest of the shell stays
@@ -131,9 +72,6 @@ export function App() {
 	const ops = opsAddressOf(path);
 	const mobile = state.mobile;
 	const controller = useRoomsController();
-	const returns = state.returns;
-	// What is half-written here, which belongs to this conversation and not to the
-	// page: switching rooms leaves it behind and coming back finds it again.
 	// Each layout reads its own field, so neither has to be told what the other
 	// did and crossing between them needs no repair.
 	const railShown = store.railShown(state);
@@ -164,50 +102,6 @@ export function App() {
 	useLayoutEffect(() => {
 		if (mobile && state.rosterSheet && !rosterSheet) store.closeRosterSheet(projection);
 	}, [mobile, projection, rosterSheet, state.rosterSheet]);
-
-	// The remembered theme, stamped where the stylesheet reads it. page.html
-	// stamps the same value before the first paint, so a cold load does not flash
-	// the other palette on its way here.
-	useEffect(() => {
-		document.documentElement.dataset.theme = state.theme;
-		// The phone paints its own chrome around this page, and it takes the
-		// colour from here. Read it back off the token the page paints with
-		// rather than naming a colour twice: a palette that moves takes the
-		// browser's bar with it, and the two cannot drift apart.
-		const tint = document.querySelector('meta[name="theme-color"]');
-		if (tint !== null) {
-			const paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
-			if (paper !== "") tint.setAttribute("content", paper);
-		}
-	}, [state.theme]);
-
-	const where = ops.on
-		? operationsTitle
-		: conv
-		? (conv.type === "dm"
-			? "@" + conv.id
-			: conv.type === "directory"
-			? directoryName(conv.dir, state.homeDirectory)
-			: roomCalled(conv.id, conv.held))
-		: "";
-
-	// Coming back to the tab catches you up on the conversation you left open.
-	useEffect(() => {
-		if (returns === 0 || state.activeKey === null) return;
-		store.markRead(projection, state.activeKey);
-	}, [projection, returns, state.activeKey]);
-
-	// The rule retires a moment after you arrive, however you arrived. This is its
-	// own effect because arriving and coming back are different events: folding
-	// the two together behind the return counter meant a tab that was never put
-	// in the background never retired a rule at all, and it stayed up for the
-	// life of the tab.
-	useEffect(() => {
-		const key = state.activeKey;
-		if (key === null) return;
-		const done = setTimeout(() => store.clearUnreadRule(projection, key), UNREAD_RULE_MS);
-		return () => clearTimeout(done);
-	}, [projection, returns, state.activeKey]);
 
 	// Native dialogs own their Escape lifecycle. This chain covers the two
 	// responsive layers that are part of the application layout rather than
@@ -241,71 +135,10 @@ export function App() {
 		workareaHadFocus.current = false;
 	}, [mobile, state.listScreen]);
 
-	const [layersHeld, dispatchLayer] = useReducer(shellLayerReducer, noLayerHeld);
-	const onHelpLayer = useCallback((held: boolean) => dispatchLayer({ layer: "help", held }), []);
-	const onDirLayer = useCallback((held: boolean) => dispatchLayer({ layer: "dir", held }), []);
-	const onMemberLayer = useCallback((held: boolean) => dispatchLayer({ layer: "member", held }), []);
-	const onConvLayer = useCallback((held: boolean) => dispatchLayer({ layer: "conv", held }), []);
-	// A layer that stands *instead of* Settings blocks it in the same commit
-	// that opens it, and the held state keeps it blocked while that layer
-	// animates out. Waiting for a child layout effect alone briefly leaves two
-	// modal dialogs open, which gives the browser two competing focus traps.
-	//
-	// The error card is not one of those. It is opened from a refusal inside
-	// whichever layer the reader is already in, and it closes back onto that
-	// refusal. Closing the layer under it would put that layer back into the
-	// top layer *after* the card it opened from, so Settings would come back
-	// standing over its own open manager card. Nested dialogs need no such
-	// dance: the browser already makes everything under the topmost one inert.
-	const settingsBlocked = state.helpOpen || layersHeld.help || state.aboutDir !== null || layersHeld.dir ||
-		state.aboutConv || layersHeld.conv || state.aboutMember !== null || layersHeld.member;
-	// The directory this page came from: Settings still names its address, and
-	// a button there opens the same card a room caption would. Null when this
-	// tab does not hold that session, before it has answered, or after Leave.
-	const onDir = state.homeDirectory === null ? null : state.dirs.get(state.homeDirectory) ?? null;
-
-	// Everything a directory says belongs to one directory, so the page reads it
-	// from the one the open conversation is on. The join card, with nothing open,
-	// reads the home directory.
-	const acting = store.directoryHere(conv, state);
-	const roomStanding = conv?.type === "room"
-		? conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing
-		: "";
-	const activeDir = conv === null ? acting : state.dirs.get(conv.dir) ?? null;
-	const peerRegistrations = activeDir?.dmablePeers;
-	const dmablePeers = useMemo(
-		() => peerRegistrations == null ? EMPTY_PEERS : new Set(peerRegistrations.keys()),
-		[peerRegistrations],
-	);
-	const currentDirectRegistration = conv?.type === "dm"
-		? activeDir?.dmablePeers.get(conv.id.toLowerCase()) ?? null
-		: null;
-	const directOnline = conv?.type === "dm" &&
-		currentDirectRegistration?.registrationId === conv.peerRegistrationId;
-	const directRegistrationChanged = conv?.type === "dm" && currentDirectRegistration != null &&
-		currentDirectRegistration.registrationId !== conv.peerRegistrationId;
-	// The name is the directory's grant, so "am I this line's author" is answered
-	// by the directory the conversation is in and by no other. Two directories
-	// may each have granted an `alice`, and they are two people.
-	const nick = activeDir?.nick ?? "";
-	const place = useRoomPlace(conv);
-	const target = state.opening.get(null)?.target;
-	const openingHere = conv?.type === "dm" && (state.opening.has(conv.key) ||
-		target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
-	const openingProgress = useProgress(openingHere, PRESENTATION.busy, conv?.key);
-	const joiningProgress = useProgress(
-		place === "joining",
-		PRESENTATION.connection,
-		conv?.key,
-	);
 	// Leave persists `none` and reloads. That write can notify this tree before
 	// the document unloads. Every hook above has already run, so drawing nothing
 	// is not a crash card and not a change in hook order. The cover is already up.
 	if (controller.kind === "none") return null;
-	const permissions = state.managedAccess.status === "active"
-		? state.managedAccess.effective?.permissions
-		: undefined;
-	const canInteract = permissions?.includes("interactWorkspace") === true;
 
 	const appClass = ["app"];
 	if (!state.railOpen) appClass.push("rooms-hidden");
@@ -324,44 +157,6 @@ export function App() {
 	// `members-open` above drives.
 	const noMembers = ops.on || conv?.type === "dm" || conv?.type === "directory" ||
 		(!mobile && !state.rosterOpen);
-	// A direct line still being opened has no route yet, so only its own
-	// composer waits; every other conversation stays open to write in.
-	const composerAvailability = permissions?.includes("observeWorkspace") !== true
-		// Paused is not read-only, so this does not say read-only. Nor does it
-		// repeat the bar standing above it: that one carries the state and the
-		// reason it was given, and this one says what this control cannot do. Two
-		// surfaces saying one sentence reads as the page saying it twice, rather
-		// than as each answering for what it owns.
-		? cannotSendPaused
-		// A closed line being reconnected stays closed until the wait is worth saying.
-		: openingHere && (openingProgress || conv.line.state !== "closed")
-		? openingProgress ? openingDirect(conv.id) : ""
-		: !canInteract
-		? cannotSendReadOnly
-		: conv?.type === "dm" && conv.line.state === "closed"
-		? cannotSendDmClosed
-		: conv?.type === "dm" && conv.line.state === "uncertain"
-		? failureSaid(DIRECT_UNCERTAIN)
-		: directRegistrationChanged
-		? cannotSendRegistrationEnded
-		: conv?.type === "directory" && activeDir != null && activeDir.session !== "connected" &&
-				activeDir.statusText !== ""
-		? activeDir.statusText
-		: conv?.type === "directory"
-		? ""
-		// A read-only seat on a bridged room is the bridge running one way, so
-		// it is said in the bridge's terms: no invitation would change it.
-		: conv?.type === "room" && place === "reads"
-		? (conv.bridge === undefined ? cannotSendReadOnlySeat : cannotSendBridgeReadOnly(conv.bridge.badge))
-		: conv?.type === "room" && place === "watching"
-		? cannotSendWatching
-		: conv?.type === "room" && place === "unlinked"
-		? cannotSendOffBridge(roomBridgeName(conv.bridge))
-		: conv?.type !== "room" || place === "posts"
-		? ""
-		: place === "joining" || place === "away"
-		? (joiningProgress ? cannotSendJoining : "")
-		: roomIssue(conv) || (conv.held && place === "access" ? cannotSendNotInPrivateRoom : cannotSendNotInRoom);
 
 	return (
 		<div
@@ -373,47 +168,21 @@ export function App() {
 				}
 			}}
 		>
-			<DocumentTitle where={where} />
+			<DocumentTitle ops={ops.on} />
+			<DocumentTheme />
+			<ReadOnArrival />
 			<RailToggle shown={railShown} mobile={mobile} onToggle={toggleRail} />
 			<JoinFormProvider shown={conv === null && !ops.on}>
 				<div className="sidebar-slot">
 					<Sidebar
-						canInteract={canInteract}
-						dirs={state.dirs}
-						homeDirectory={state.homeDirectory}
 						activeKey={ops.on ? null : state.activeKey}
-						acting={acting?.id ?? null}
 						railShown={railShown}
-						mobile={mobile}
-						standing={state.standing}
-						invites={state.invites}
-						settingsOpen={state.settingsOpen}
 					/>
 				</div>
-				{
-					/* The colour the chat side is drawn in, which is the colour the rail
-				   row that opened it wears. Read through the same `dirWhere` that row
-				   reads, so the two cannot come to disagree rather than merely
-				   agreeing: a reader picks a row and the conversation arrives
-				   in the colour they just pressed.
-
-				   A direct line is included, because the rail marks one exactly as it
-				   marks a room. What the colour answers is which directory a thing
-				   is on, and a direct line is on one. Undefined whenever the rail is
-				   showing no colours at all, so the chat side never draws a
-				   distinction a reader cannot also see beside it.
-
-				   With no conversation open there is no directory to name, which is
-				   the same "unknown" the join card wears when it is aimed at an
-				   address this tab does not hold. Saying so rather than saying
-				   nothing is what lets the bar keep its stripe on the way in. */
-				}
 				<SurfaceScope hidden={mobile && state.listScreen} returnTo="roomsRailToggle">
 					<div
 						className="workarea"
-						data-dir={ops.on || conv === null
-							? "unknown"
-							: dirWhere(conv.dir, state.homeDirectory, state.dirs).mark}
+						data-dir={ops.on ? "unknown" : mark}
 						inert={mobile && state.listScreen ? true : undefined}
 						onFocusCapture={(event) => {
 							if (event.currentTarget.contains(event.target)) workareaHadFocus.current = true;
@@ -425,19 +194,11 @@ export function App() {
 						}}
 					>
 						<Topbar
-							canInteract={canInteract}
 							conv={conv}
 							ops={ops.on}
-							online={directOnline}
-							mobile={mobile}
 							railShown={railShown}
 							rosterShown={rosterShown}
 							onToggleRoster={toggleRoster}
-							settingsOpen={state.settingsOpen}
-							standing={roomStanding}
-							follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
-							aboutConv={state.aboutConv}
-							aboutDir={state.aboutDir !== null}
 						/>
 						{(conv !== null || ops.on) && <SessionPausedNotice />}
 						<SessionLinkNotice />
@@ -474,32 +235,10 @@ export function App() {
 									)
 									: (
 										<>
-											<Stream
-												canInteract={canInteract}
-												conv={conv}
-												nick={nick}
-												liveRooms={acting?.liveRooms ?? EMPTY_ROOMS}
-												reachable={dmablePeers}
-												composerEnabled={canInteract && conv !== null && !openingHere &&
-													(conv.type === "directory" ||
-														(conv.type === "room"
-															? place === "posts"
-															: !directRegistrationChanged &&
-																conv.line.state === "live"))}
-												composerPhase={activeDir?.session ?? "disconnected"}
-												composerAvailability={composerAvailability}
-												ignored={state.ignored}
-												mobile={mobile}
-											/>
+											<Stream conv={conv} />
 											<ErrorBoundary part="member list" over={conv?.key}>
 												<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
-													<Members
-														canInteract={canInteract}
-														conv={room}
-														nick={nick}
-														dmablePeers={dmablePeers}
-														shown={!noMembers && rosterShown}
-													/>
+													<Members conv={room} shown={!noMembers && rosterShown} />
 												</div>
 											</ErrorBoundary>
 										</>
@@ -518,65 +257,14 @@ export function App() {
 					else if (state.listScreen) store.showRail(projection, false);
 				}}
 			/>
-			<Settings
-				open={state.settingsOpen && !settingsBlocked}
-				retain={state.settingsOpen}
-				theme={state.theme}
-				notifyOn={state.notifyOn}
-				dir={onDir}
-				opsHeld={state.opsHeld}
-				keepHistory={state.keepHistory}
-				archiveTarget={state.archiveTarget}
-				tab={state.settingsTab}
-			/>
-			<Help
-				open={state.helpOpen}
-				theme={state.theme}
-				notifyOn={state.notifyOn}
-				onLayer={onHelpLayer}
-			/>
-			<DirectoryCard
-				canInteract={canInteract}
-				dir={state.aboutDir === null ? null : state.dirs.get(state.aboutDir) ?? null}
-				mark={state.aboutDir === null ? undefined : dirMarkIn(state.aboutDir, state.homeDirectory, state.dirs)}
-				standing={state.standing}
-				homeDirectory={state.homeDirectory}
-				askingLeave={state.aboutDirLeave}
-				onLayer={onDirLayer}
-			/>
-			<MemberCard
-				canInteract={canInteract}
-				about={state.aboutMember}
-				onLayer={onMemberLayer}
-			/>
-			<ErrorDetail
-				title={state.errorDetail?.title ?? null}
-				text={state.errorDetail?.text ?? null}
-			/>
-			<ConvCard
-				canInteract={canInteract}
-				conv={state.aboutConv && conv != null && conv.type !== "directory" ? conv : null}
-				archiveShares={conv == null || conv.type === "directory"
-					? []
-					: state.archiveShares.filter((share) => share.conversationKey === conv.key)}
-				initialPane={state.aboutConvPane}
-				request={state.aboutConvRequest}
-				administeredBridge={conv?.type === "room" && conv.dir === state.opsDirs.irc
-					? administeredBridgeFor(state.irc, conv.publicationId)
-					: null}
-				dir={conv === null ? null : state.dirs.get(conv.dir) ?? null}
-				homeDirectory={state.homeDirectory}
-				mark={conv === null ? undefined : dirMarkIn(conv.dir, state.homeDirectory, state.dirs)}
-				standing={roomStanding}
-				follows={conv === null ? "" : directoryName(conv.dir, state.homeDirectory)}
-				online={directOnline}
-				open={state.aboutConv && conv?.type !== "directory" && state.aboutDir === null && !layersHeld.dir}
-				retain={state.aboutConv}
-				askingLeave={state.aboutConvLeave}
-				onLayer={onConvLayer}
-			/>
+			<Settings />
+			<Help />
+			<DirectoryCard />
+			<MemberCard />
+			<ErrorDetail />
+			<ConvCard />
 			<Viewer />
-			<Toasts toasts={state.toasts} />
+			<Toasts />
 		</div>
 	);
 }

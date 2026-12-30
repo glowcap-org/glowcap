@@ -5,7 +5,8 @@
 // region's own, so each region places it and this draws it. Pressing it
 // hides it, so the keyboard that pressed it moves to the stream it brought to
 // its end, as a typing field's does when it goes (`TerminalOpened.tsx`).
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useRef } from "react";
+import { useFocusHandOn } from "./focus_hand_on.ts";
 
 export function JumpToLatest(
 	{ id, label, name, show, stream, onJump }: {
@@ -21,14 +22,7 @@ export function JumpToLatest(
 	},
 ) {
 	const button = useRef<HTMLButtonElement>(null);
-	useLayoutEffect(() => {
-		if (!show) return;
-		const element = button.current;
-		return () => {
-			if (element == null || element !== document.activeElement) return;
-			stream.current?.focus({ preventScroll: true });
-		};
-	}, [show, stream]);
+	useFocusHandOn(button, stream, show);
 	return (
 		<button
 			ref={button}

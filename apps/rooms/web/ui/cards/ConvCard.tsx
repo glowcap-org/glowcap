@@ -12,87 +12,43 @@
 // already asked. `/invite` and `/join` stay commands: they are destinations and offers, not
 // facts about this conversation.
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
-import type { AdministeredBridge } from "../ops/capabilities.ts";
 import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
-import type { DirId, DirView } from "../directory.ts";
+import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
+import { activeConvOf } from "../store/projection.ts";
+import { peerHere } from "../store/writing.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Surface } from "../async_action.ts";
-import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
+import { useLast, useModalDialog } from "../modal.ts";
+import type { LayerOf } from "../store/layers.ts";
+import { useLayer } from "../use_layer.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { DirectAvatar } from "../Avatar.tsx";
 import { convCalled, directoryName } from "../text.ts";
-import type { ArchiveShareView } from "../archive_model.ts";
 import { GoesWithPage, useCommitments } from "../commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
 import { ModalCard } from "../ModalCard.tsx";
 
-/** What the card is given about its conversation, and what the reader asked of it. */
-interface ConversationCard {
-	canInteract: boolean;
-	archiveShares: readonly ArchiveShareView[];
-	dir: DirView | null;
-	homeDirectory: DirId | null;
-	mark: string | undefined;
-	standing: string;
-	follows: string;
-	online: boolean;
-	open: boolean;
-	initialPane: "about" | "bridge" | "capabilities";
-	request: number;
-	administeredBridge: AdministeredBridge | null;
-	askingLeave: boolean;
-}
-
-export const ConvCard = memo(function ConvCard(
-	{
-		canInteract,
-		conv,
-		archiveShares,
-		dir,
-		homeDirectory,
-		mark,
-		standing,
-		follows,
-		online,
-		open,
-		initialPane,
-		request,
-		administeredBridge,
-		retain = false,
-		askingLeave,
-		onLayer,
-	}: ConversationCard & {
-		conv: SessionConv | null;
-		retain?: boolean;
-		onLayer: (held: boolean) => void;
-	},
-) {
-	const shown = useLast(
-		conv === null ? null : {
-			conv,
-			archiveShares,
-			dir,
-			homeDirectory,
-			mark,
-			standing,
-			follows,
-			online,
-			initialPane,
-			request,
-			administeredBridge,
-			canInteract,
-		},
+export const ConvCard = memo(function ConvCard() {
+	const { layer, open, retain, held, onExited } = useLayer("conversation");
+	const onScreen = useRoomsState(activeConvOf);
+	const conv = onScreen?.type === "directory" ? null : onScreen;
+	const homeDirectory = useRoomsState((state) => state.homeDirectory);
+	const dir = useRoomsState((state) => conv === null ? null : state.dirs.get(conv.dir) ?? null);
+	const mark = useRoomsState((state) =>
+		conv === null ? undefined : dirMarkIn(conv.dir, state.homeDirectory, state.dirs)
 	);
+	const online = useRoomsState((state) => conv?.type === "dm" && peerHere(state, conv));
+	// The card leaves the way it stood, so what it showed is kept until it is gone.
+	const shown = useLast(layer === null || conv === null ? null : { layer, conv, dir, homeDirectory, mark, online });
 	const away = useRoomsState((state) =>
 		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
 	);
 	const { load, again } = useConvBody(open);
-	const { held, onExited } = useHeldModal(open, retain, onLayer);
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={open}>
@@ -102,7 +58,6 @@ export const ConvCard = memo(function ConvCard(
 				onExited={onExited}
 				{...shown}
 				away={away}
-				askingLeave={askingLeave}
 				load={load}
 				again={again}
 			/>
@@ -133,24 +88,23 @@ function ConvDialog(
 		retain,
 		onExited,
 		conv,
-		archiveShares,
 		dir,
 		homeDirectory,
 		mark,
-		standing,
-		follows,
 		online,
 		away,
-		initialPane,
-		request,
-		administeredBridge,
-		canInteract,
-		askingLeave,
+		layer,
 		load,
 		again,
-	}: ConversationCard & {
+	}: {
+		dir: DirView | null;
+		homeDirectory: DirId | null;
+		mark: string | undefined;
+		online: boolean;
 		load: BodyLoad;
 		again: () => void;
+		layer: LayerOf<"conversation">;
+		open: boolean;
 		retain: boolean;
 		onExited: () => void;
 		conv: SessionConv;
@@ -163,12 +117,13 @@ function ConvDialog(
 	const dialog = useRef<HTMLDialogElement>(null);
 	// The conversation asked about leaving, because the browser's Back can put
 	// another one on the card.
-	const [askedOf, setAskedOf] = useState(askingLeave ? conv.key : null);
+	const [askedOf, setAskedOf] = useState(layer.leaving ? conv.key : null);
 	const setAsking = (asked: boolean) => setAskedOf(asked ? conv.key : null);
 	// Each request to open the card says whether it asks. Staying answers it, so
 	// a card that comes back from behind another does not ask again.
-	useEffect(() => setAsking(askingLeave), [request]);
-	const requestClose = () => commitments.request(() => browser.closeAboutConversation());
+	const opened = useEffectEvent((leaving: boolean) => setAsking(leaving));
+	useEffect(() => opened(layer.leaving), [layer]);
+	const requestClose = () => commitments.request(() => browser.closeLayer("conversation"));
 	useModalDialog(dialog, requestClose, close, open, onExited, retain);
 	const directory = dir === null ? homeDirectoryName : directoryName(dir.id, homeDirectory);
 	const named = convCalled(conv);
@@ -194,18 +149,13 @@ function ConvDialog(
 							load={load}
 							again={again}
 							conv={conv}
-							archiveShares={archiveShares}
 							dir={dir}
 							directory={directory}
 							named={named}
-							standing={standing}
-							follows={follows}
 							asking={askedOf === conv.key}
 							setAsking={setAsking}
-							initialPane={initialPane}
-							request={request}
-							administeredBridge={administeredBridge}
-							canInteract={canInteract}
+							initialPane={layer.pane}
+							request={layer.request}
 						/>
 					</GoesWithPage>
 				</div>

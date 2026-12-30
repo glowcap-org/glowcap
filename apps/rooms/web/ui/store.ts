@@ -3,12 +3,13 @@
 import type { BridgeFacts, RoomConv } from "./conversation.ts";
 import type { DirId } from "./directory.ts";
 import type { RoomCarries } from "../../lib/room/message.ts";
-import { NO_MEMBERS, NO_TYPERS, type PageProjection } from "./store/projection.ts";
+import { NO_MEMBERS, NO_TYPERS, type PageProjection, type State } from "./store/projection.ts";
 import type { RoomMemberState } from "../../lib/room/presence.ts";
 import { isSubjectEmpty, type Subject } from "../../lib/room/subject.ts";
 import { getConv, put } from "./store/convs.ts";
 export * from "./store/projection.ts";
 export * from "./store/chrome.ts";
+export * from "./store/layers.ts";
 export * from "./store/drafts.ts";
 export * from "./store/unsent.ts";
 export * from "./store/archive.ts";
@@ -119,12 +120,8 @@ export function lastSentFor(projection: PageProjection, key: string | null): str
 
 /** Where this reader stands in one room: the room's own word, or the
  * directory's, or theirs. */
-
-export function standingFor(projection: PageProjection, key: string): string {
-	const s = projection.get();
-	const conv = getConv(projection, key, s);
-	if (conv?.type !== "room") return s.standing;
-	return conv.standing ?? s.dirs.get(conv.dir)?.standing ?? s.standing;
+export function standingFor(state: Pick<State, "dirs" | "standing">, conv: RoomConv): string {
+	return conv.standing ?? state.dirs.get(conv.dir)?.standing ?? state.standing;
 }
 
 /** Where this reader stands on one directory, for a room it has not spoken for

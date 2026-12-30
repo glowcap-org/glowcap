@@ -39,8 +39,8 @@ import {
 } from "../joining.ts";
 import { useJoinPlace } from "../join_form.tsx";
 import { policyForRoomPreset, type RoomPreset, roomPreset, standingOffered } from "../room_policy.ts";
-import { CAUGHT_UP, type Invitation } from "../conversation.ts";
-import { type DirId, dirId, type DirView, liveRoomNamed, liveRoomNames } from "../directory.ts";
+import { CAUGHT_UP } from "../conversation.ts";
+import { type DirId, dirId, liveRoomNamed, liveRoomNames } from "../directory.ts";
 import { DirectMessages } from "../sidebar/dms.tsx";
 import { JoinRefusal } from "../sidebar/JoinRefusal.tsx";
 import { YourRooms } from "../sidebar/rooms.tsx";
@@ -55,44 +55,29 @@ import { MAX_ROOM } from "../limits.ts";
 import { Foot } from "../sidebar/Foot.tsx";
 import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { landsHere } from "../lands_here.ts";
 import { standsIn } from "../ops/address.ts";
 import { pagePath } from "../page_base.ts";
-import { emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../store.ts";
+import { actingDir, emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../store.ts";
 
 function SidebarPane(
 	{
-		canInteract,
-		dirs,
-		homeDirectory,
 		activeKey,
-		acting,
 		railShown,
-		mobile,
-		standing,
-		invites,
-		settingsOpen,
 	}: {
-		canInteract: boolean;
-		/** Every directory this tab holds, in the order it opened them. */
-		dirs: ReadonlyMap<DirId, DirView>;
-		homeDirectory: DirId | null;
+		/** The conversation on the page, or null for none and on Operations. */
 		activeKey: string | null;
-		/** The directory the page is acting on, from the store's one answer: the
-		 * one the open conversation is on, or the first this tab holds while the
-		 * join card is up. Null before any has been reached. */
-		acting: DirId | null;
 		railShown: boolean;
-		mobile: boolean;
-		/** Where this reader stands everywhere, which the foot both shows and
-		 * sets. */
-		standing: string;
-		/** Rooms somebody handed this tab and it has not answered yet. */
-		invites: readonly Invitation[];
-		settingsOpen: boolean;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
+	/** Every directory this tab holds, in the order it opened them. */
+	const dirs = useRoomsState((state) => state.dirs);
+	const homeDirectory = useRoomsState((state) => state.homeDirectory);
+	const mobile = useRoomsState((state) => state.mobile);
+	/** Rooms somebody handed this tab and it has not answered yet. */
+	const invites = useRoomsState((state) => state.invites);
 	const convs = useRoomsState((state) => state.convs);
 	const unreads = useRoomsState((state) => state.unreads);
 	/** Directories this tab holds with nothing open, which get a row of their
@@ -105,6 +90,7 @@ function SidebarPane(
 	// acting on, which the store answers once for everything that asks. Reaching
 	// a room on a directory this tab has not opened is the join card's job, and
 	// the card is where the address lives.
+	const acting = useRoomsState((state) => actingDir(state)?.id);
 	const here = acting ?? dirId("");
 	// At most one "+" field is open, which is the rail's rule to keep rather than
 	// each section's, so it is one value here instead of a flag in each.
@@ -381,7 +367,6 @@ function SidebarPane(
 					<SettingsButton
 						id={railShown ? "settingsBtn" : undefined}
 						mobile={mobile}
-						settingsOpen={settingsOpen}
 					/>
 				</div>
 				<div className="sidebar-body" ref={railBody}>
@@ -402,7 +387,6 @@ function SidebarPane(
 						)}
 					>
 						<YourRooms
-							canInteract={canInteract}
 							convs={convs}
 							unreads={unreads}
 							dirs={dirs}
@@ -441,7 +425,6 @@ function SidebarPane(
 						<JoinRefusal onCard={onCard} />
 					</RailSection>
 					<DirectMessages
-						canInteract={canInteract}
 						roomPanel={roomField}
 						convs={convs}
 						unreads={unreads}
@@ -462,12 +445,7 @@ function SidebarPane(
 						onAbout={about}
 					/>
 				</div>
-				<Foot
-					canInteract={canInteract}
-					dirs={dirs}
-					home={homeDirectory}
-					standing={standing}
-				/>
+				<Foot dirs={dirs} home={homeDirectory} />
 			</nav>
 		</SurfaceScope>
 	);

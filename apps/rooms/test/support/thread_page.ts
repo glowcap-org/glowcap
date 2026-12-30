@@ -23,8 +23,9 @@ import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, wholeSample as fixtureSample, withHead } from "../../web/ui/live/sample.ts";
-import { type ConversationSettings, ConversationSettingsContext } from "../../web/ui/panes/conversation_settings.ts";
+import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import { openDir, patchDir } from "../../web/ui/store/dirs.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
@@ -104,20 +105,11 @@ export const HISTORY: readonly Item[] = [
 	line(49, "ann", "", { place: inThread, act: act("answer", '{"entry":8,"answer":{"choice":0,"text":""}}') }),
 ];
 
-export const settings: ConversationSettings = {
+export const column: ConversationColumn = {
 	publications: null,
 	publishSessions: () => {},
-	canInteract: true,
-	nick: "ann",
-	liveRooms: new Map(),
-	reachable: new Set(),
-	composerEnabled: true,
-	composerPhase: "connected",
-	composerAvailability: "",
-	ignored: new Set(),
 	Log,
 	Composer,
-	mobile: false,
 };
 
 export function kindOf(word: string): LiveKind {
@@ -138,6 +130,8 @@ export function onPage(
 	prepare: (projection: PageProjection) => void = () => {},
 ): string {
 	const projection = new PageProjection();
+	openDir(projection, home, "127.0.0.1:1");
+	patchDir(projection, home, { nick: "ann", session: "connected" });
 	projection.set({
 		convs: new Map<string, Conv>([[room.key, room], [direct.key, direct]]),
 		histories: new Map([[place?.conv ?? room.key, history]]),
@@ -160,8 +154,8 @@ export function onPage(
 						RoomsSessionProvider,
 						{ value: fakeHandle<RoomsSessionController>(session) },
 						h(
-							ConversationSettingsContext.Provider,
-							{ value: settings },
+							ConversationColumnContext.Provider,
+							{ value: column },
 							h(
 								ManagedSessionProvider,
 								{ value: viewer },

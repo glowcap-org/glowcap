@@ -4,7 +4,8 @@
   "minimumDependencyAge": "P7D",
   "tasks": {
     "check": "deno task static && deno task test",
-    "static": "deno fmt --check && deno lint && deno check lib clients demos irc test tools web rust/proofs/browser",
+    "static": "deno fmt --check && deno lint && deno task lint:hooks && deno check lib clients demos irc test tools web rust/proofs/browser",
+    "lint:hooks": "oxlint --config ../oxlint.json --report-unused-disable-directives --deny-warnings web test",
     "test": "deno test -A web/dev_test.ts web/dev_process_test.ts"
   },
   "nodeModulesDir": "auto",
@@ -65,6 +66,8 @@
     "@vitejs/plugin-react": "npm:@vitejs/plugin-react@6.3.1",
     // dep @deno/vite-plugin: Lets Vite resolve Deno imports.
     "@deno/vite-plugin": "npm:@deno/vite-plugin@2.0.4",
+    // dep oxlint: Checks that each React hook lists the values it reads.
+    "oxlint": "npm:oxlint@1.99.0",
     // dep @std/assert: Test assertions.
     "@std/assert": "jsr:@std/assert@1.0.19",
     // dep playwright: Drives the browser tests.

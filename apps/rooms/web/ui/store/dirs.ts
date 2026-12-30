@@ -9,6 +9,7 @@ import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publicati
 import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";
 import type { PageProjection } from "./projection.ts";
+import { layerOf, layersAfter } from "./layers.ts";
 
 /** Replace one directory's view, leaving every other directory alone. A patch
  * that changes no field writes nothing, so a snapshot that restates what the
@@ -74,7 +75,10 @@ export function forgetDir(projection: PageProjection, dir: DirId): void {
 	if (!current.has(dir)) return;
 	const dirs = new Map(current);
 	dirs.delete(dir);
-	projection.set(state.aboutDir === dir ? { dirs, aboutDir: null, aboutDirLeave: false } : { dirs });
+	const layers = layerOf(state.layers, "directory")?.dir === dir
+		? layersAfter(state.layers, { act: "close", kind: "directory" })
+		: state.layers;
+	projection.set({ dirs, layers });
 }
 
 /** Whether `name` is the name this directory granted this tab.

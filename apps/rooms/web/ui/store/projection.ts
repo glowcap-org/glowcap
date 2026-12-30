@@ -14,8 +14,10 @@
 // components to the page's instance, and the session projection drives it from the CapTP side
 // without importing a single view.
 
+import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import type { Interaction } from "../ops/deployment/interaction.ts";
 import type { UseView } from "../session/managed/model.ts";
+import { permitted } from "../session/managed/permission.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
 import type { Act, Edits, Remembered } from "../intent.ts";
 import type { DraftPreview } from "../link_preview.ts";
@@ -28,7 +30,7 @@ import type { DirId, DirView } from "../directory.ts";
 import type { OpsHeld, PeeringState, RoomsOperatorState, TracePublishState, TroubleRow } from "../ops/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import type { MemberRef } from "../member_ref.ts";
+import { type Layers, NO_LAYERS } from "./layers.ts";
 import type { ToastNotice } from "../toast.ts";
 
 // CSS cannot read this number, so the stylesheets' layout queries repeat it, and
@@ -266,12 +268,10 @@ export interface State {
 	rosterOpen: boolean;
 	/** Narrow layout: is the roster sheet up? */
 	rosterSheet: boolean;
-	/** Is the Settings dialog open? */
-	settingsOpen: boolean;
+	/** Settings, Help and the cards standing over the page. */
+	layers: Layers;
 	/** Which Settings panel to show when the dialog mounts. */
 	settingsTab: RoomsSettingsTab;
-	/** Is the Help dialog open, over Settings or anything else? */
-	helpOpen: boolean;
 	/** The Help tab on screen, kept across closings the way `settingsTab` is,
 	 * and set outright by a control that opens Help on a tab. */
 	helpTab: HelpTab;
@@ -347,29 +347,10 @@ export interface State {
 	 * capability, or null while it holds none. A local tab owns the publisher.
 	 * A shared session projects the durable one. This is only what to draw. */
 	trace: TracePublishState | null;
-	/** The directory whose card is open, or null. */
-	aboutDir: DirId | null;
-	/** Whether that card opened already asking to leave the directory. */
-	aboutDirLeave: boolean;
-	/** The person whose card is open, or null. */
-	aboutMember: MemberRef | null;
-	/** The rest of a long refusal, while its card is up. */
-	errorDetail: { title: string; text: string } | null;
 	/** Whether opening this browser's saved session found it in a form this
 	 * version can't read. Only deleting this browser's data clears it, and that
 	 * reloads the page. */
 	savedSessionUnreadable: boolean;
-	/** Whether the card about the conversation on screen is up. */
-	aboutConv: boolean;
-	/** Whether that card opened already asking to leave the conversation. */
-	aboutConvLeave: boolean;
-	/** Which room-specific surface asked to open that card. Ordinary title and
-	 * /details routes use About. The reader's roster row opens the bridge
-	 * identity tab directly. */
-	aboutConvPane: "about" | "bridge" | "capabilities";
-	/** Changes for every request to open the conversation card, including a
-	 * repeated request for the same pane while its retained dialog still exists. */
-	aboutConvRequest: number;
 	/** The posted file being viewed full-screen, named by the line that carries
 	 * it rather than copied out of it. The viewer draws from the line, so
 	 * bytes that arrive while it is open reach it without a second copy of the
@@ -413,8 +394,7 @@ export function initialState(): State {
 		...DEFAULT_ROOMS_VIEW_STATE,
 		listScreen: false,
 		rosterSheet: false,
-		settingsOpen: false,
-		helpOpen: false,
+		layers: NO_LAYERS,
 		helpTab: "about",
 		keepHistory: true,
 		archiveTarget: { kind: "owned", status: "idle", error: "" },
@@ -438,15 +418,7 @@ export function initialState(): State {
 		listeners: null,
 		peering: null,
 		trace: null,
-		aboutDir: null,
-		aboutDirLeave: false,
-		aboutMember: null,
-		errorDetail: null,
 		savedSessionUnreadable: false,
-		aboutConv: false,
-		aboutConvLeave: false,
-		aboutConvPane: "about",
-		aboutConvRequest: 0,
 		viewing: null,
 	};
 }
@@ -458,6 +430,7 @@ export class PageProjection {
 	readonly #abort = new AbortController();
 	#nextItemId = 0;
 	#nextToastId = 1;
+	#cardRequests = 0;
 	#introductions = 0;
 	#lettingGo: ((key: string, gone: readonly Item[]) => void) | null = null;
 
@@ -548,47 +521,23 @@ export class PageProjection {
 		return this.#nextToastId++;
 	}
 
+	/** Differs each time the conversation card is asked for. */
+	nextCardRequest(): number {
+		return ++this.#cardRequests;
+	}
+
 	nextIntroduction(): number {
 		this.#introductions += 1;
 		return this.#introductions;
 	}
 }
 
-/** Projection the page shell reads. Drafts, last-sent recall, typing flags,
- * rosters, history, unread, the join form, and the conversation map stay out so a keystroke,
- * a join, or a line does not rebuild Settings, overlays, and directory cards. */
-export function appShellState({
-	actionRefusals: _actionRefusals,
-	refusedJoins: _refusedJoins,
-	waitingSends: _waitingSends,
-	drafts: _drafts,
-	lastSent: _lastSent,
-	typers: _typers,
-	members: _members,
-	histories: _histories,
-	unreads: _unreads,
-	convs: _convs,
-	reaching: _reaching,
-	edits: _edits,
-	remembered: _remembered,
-	...state
-}: State): Omit<
-	State,
-	| "actionRefusals"
-	| "refusedJoins"
-	| "waitingSends"
-	| "drafts"
-	| "lastSent"
-	| "typers"
-	| "members"
-	| "histories"
-	| "unreads"
-	| "convs"
-	| "reaching"
-	| "edits"
-	| "remembered"
-> {
-	return state;
+/** Whether the link this page holds the session by allows `permission`. */
+export function sessionPermits(
+	{ managedAccess: access }: Pick<State, "managedAccess">,
+	permission: RoomsPermission,
+): boolean {
+	return permitted(access, permission);
 }
 
 /** The conversation on screen. Identity is preserved when history is replaced. */

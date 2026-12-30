@@ -61,9 +61,6 @@ function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, strin
 						null,
 						h(Members, {
 							conv,
-							nick: "reader",
-							dmablePeers: new Set<string>(),
-							canInteract: false,
 							shown: true,
 						}),
 					),

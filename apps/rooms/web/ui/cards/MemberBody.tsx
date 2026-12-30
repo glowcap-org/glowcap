@@ -33,12 +33,12 @@ import { dmSaid } from "./DirectoryFacts.tsx";
 import type { MemberView } from "./MemberCard.tsx";
 import { MemberProfileEditor } from "./MemberProfileEditor.tsx";
 
-export function MemberBody({ view, presence, canInteract }: {
+export function MemberBody({ view, presence }: {
 	view: MemberView;
 	/** How this person is, in the words the mark beside their name draws. */
 	presence: string;
-	canInteract: boolean;
 }) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const commitments = useCommitments();
@@ -187,10 +187,9 @@ export function MemberBody({ view, presence, canInteract }: {
 							id="membercardBridge"
 							variant="quiet"
 							onClick={() =>
-								commitments.request(() => {
-									browser.aboutMember(null);
-									browser.aboutConversation("bridge");
-								}, { only: [INTRODUCTION_GROUP] })}
+								commitments.request(() => browser.aboutConversation("bridge"), {
+									only: [INTRODUCTION_GROUP],
+								})}
 						>
 							{memberManageBridgeIdentity(view.bridgeBadge ?? "bridge")}
 						</Button>
@@ -202,7 +201,7 @@ export function MemberBody({ view, presence, canInteract }: {
 							id="membercardMessage"
 							onClick={() =>
 								leavePage(() => {
-									browser.aboutMember(null);
+									browser.closeLayer("member");
 									session.startDm(view.key);
 								})}
 						>

@@ -24,7 +24,16 @@
  * mounts (only one WebGL context per canvas, ever).
  */
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import { Application, UPDATE_PRIORITY } from "pixi.js";
 import { RegionRegistry } from "./RegionRegistry.ts";
 import { themedColors } from "./palette.ts";
@@ -85,6 +94,7 @@ export function UnifiedCanvas(
 		if (canvas) canvas.style.cursor = next;
 	}, []);
 
+	const openingBackground = useEffectEvent(() => themedColors(theme).canvas);
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
@@ -100,7 +110,7 @@ export function UnifiedCanvas(
 			const dpr = globalThis.devicePixelRatio || 1;
 			const ready = app.init({
 				canvas,
-				background: themedColors(theme).canvas,
+				background: openingBackground(),
 				antialias: true,
 				autoDensity: true,
 				resolution: dpr,
@@ -154,8 +164,8 @@ export function UnifiedCanvas(
 		return () => {
 			cancelled = true;
 		};
-		// Empty deps: init runs once. Theme updates land via the effect below.
-	}, []);
+		// Init runs once. Theme updates land via the effect below.
+	}, [setCursor]);
 
 	useEffect(() => {
 		const app = ctxValue?.app;

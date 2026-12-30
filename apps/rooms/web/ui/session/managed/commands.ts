@@ -90,10 +90,7 @@ export function managedCommandPowers(
 	const onScreen = () => projection.get().activeKey === conv.key;
 	/** The reader is here with no card, Settings or Help open. One opened while a command waited
 	 * may hold something typed, and the command would take its place. */
-	const attending = () => {
-		const { aboutConv, aboutDir, aboutMember, settingsOpen, helpOpen } = projection.get();
-		return onScreen() && !aboutConv && aboutDir == null && aboutMember == null && !settingsOpen && !helpOpen;
-	};
+	const attending = () => onScreen() && projection.get().layers.open.length === 0;
 	const directory = () => active()?.dir;
 	/** Whether leaving moves the page over something typed on it. */
 	const pageDrops = () => onScreen() && page.unsavedForms.onPage;
@@ -290,7 +287,7 @@ export function managedCommandPowers(
 			if (row?.type !== "room") return noRoomToModerate;
 			const refusal = await rooms.stewardRoom(row.key, link);
 			if (refusal !== "") return refusal;
-			const held = await roomBearer(session, row, "steward");
+			const held = await roomBearer(session, row.persistId, "steward");
 			powers.say(held == null ? moderatorLinkTaken(row.id) : moderatorLinkLine(row.id, held), row.key);
 			return null;
 		},
@@ -305,7 +302,7 @@ export function managedCommandPowers(
 			// not whether the row holds access. Minting is the room manager's, and
 			// only for the room it is typed in. Anyone else holds a seat, or the
 			// handed room, and the card says the same.
-			let link = await roomBearer(session, target, "link");
+			let link = await roomBearer(session, target.persistId, "link");
 			if (link == null) {
 				if (target !== here) return linkNotHeldFor(target.id);
 				if (target.managerToken == null) {
@@ -313,7 +310,7 @@ export function managedCommandPowers(
 				}
 				const refusal = await rooms.createRoomLink(target.key);
 				if (refusal !== "") return refusal;
-				link = await roomBearer(session, target, "link");
+				link = await roomBearer(session, target.persistId, "link");
 				if (link == null) return roomLinkNoneHint;
 			}
 			powers.say(roomLinkLine(target.id, link), here.key);
@@ -325,7 +322,7 @@ export function managedCommandPowers(
 		},
 		standingHere: () => {
 			const row = active();
-			return row?.type === "room" ? store.standingFor(projection, row.key) : "";
+			return row?.type === "room" ? store.standingFor(projection.get(), row) : "";
 		},
 		granted: () => commandGrants(active()),
 		liveRooms: () => liveRoomCounts(projection.get().dirs.get(conv.dir)?.liveRooms ?? new Map()),

@@ -14,7 +14,7 @@
     "test": "deno test -A --parallel",
     "fmt": "deno fmt",
     "fmt:check": "deno fmt --check",
-    "lint": "deno lint",
+    "lint": "deno lint && oxlint --config ../oxlint.json --report-unused-disable-directives --deny-warnings src",
     "stress-tests": "deno run -A test-data/make-stress-tests.ts"
   },
   "nodeModulesDir": "auto",
@@ -60,6 +60,8 @@
     "@glowcap/iroh/internal": "../../bindings/ts/web/browser_iroh_stub.ts",
     "@glowcap/webrtc": "../../bindings/ts/webrtc/mod.ts",
     "@glowcap/webrtc/channel": "../../bindings/ts/webrtc/channel.ts",
+    // dep oxlint: Checks that each React hook lists the values it reads.
+    "oxlint": "npm:oxlint@1.99.0",
     // dep @std/assert: Test assertions.
     "@std/assert": "jsr:@std/assert@1.0.19",
     // The one place this scope's Playwright version is written, for every

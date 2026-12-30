@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import type { DirView } from "../directory.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { leavingDropsOn } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { leaveRefused } from "../../../lib/text/controls.ts";
@@ -53,16 +53,16 @@ function whatGoes(rooms: number, lines: number): string {
 	return directoryThisCloses(said.join(directoryAnd));
 }
 
-export function DirectoryBody({ dir, name, rooms, lines, standing, canInteract, open, askingLeave }: {
+export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingLeave }: {
 	dir: DirView;
 	name: string;
 	rooms: number;
 	lines: number;
 	standing: string;
-	canInteract: boolean;
 	open: boolean;
 	askingLeave: boolean;
 }) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	// Asked before it is done, and asked in this card rather than in one over it:

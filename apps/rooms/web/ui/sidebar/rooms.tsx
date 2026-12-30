@@ -35,7 +35,6 @@ import { railReachingDirectory, railRoomsAppearHere } from "../../../lib/text/ra
  * row happens to sit, and pressing them opens that directory. */
 export function YourRooms(
 	{
-		canInteract,
 		convs,
 		unreads,
 		dirs,
@@ -52,7 +51,6 @@ export function YourRooms(
 		onTake,
 		onDrop,
 	}: {
-		canInteract: boolean;
 		convs: ReadonlyMap<string, Conv>;
 		unreads: ReadonlyMap<string, Unread>;
 		dirs: ReadonlyMap<DirId, DirView>;
@@ -106,7 +104,6 @@ export function YourRooms(
 			{held.map((invite) => (
 				<InviteRow
 					key={invite.id}
-					canInteract={canInteract}
 					invite={invite}
 					where={dirWhere(invite.dir, home, dirs)}
 					onTake={onTake}
@@ -116,7 +113,6 @@ export function YourRooms(
 			{open.map((conv) => (
 				<RoomRow
 					key={conv.key}
-					canInteract={canInteract}
 					conv={conv}
 					unread={unreadCount(unreadOf(conv.key))}
 					here={activeKey === conv.key}
@@ -140,7 +136,6 @@ export function YourRooms(
 			{bare.map((dir) => (
 				<EmptyDirRow
 					key={dir.id}
-					canInteract={canInteract}
 					dir={dir}
 					home={home}
 					mark={dirMarkIn(dir.id, home, dirs)}

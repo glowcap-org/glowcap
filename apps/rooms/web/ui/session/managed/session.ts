@@ -39,10 +39,10 @@ import {
 	type ConfirmedWorkspace,
 	type DirectoryIntent,
 	type ObservationView,
-	permitted,
 	type UseView,
 	type WorkspaceSnapshot,
 } from "./model.ts";
+import { permitted } from "./permission.ts";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import { accessAnswers as text, savedControlSource } from "../../../../lib/text/access_answers.ts";
 import { TrackedJobs } from "./tracked_jobs.ts";

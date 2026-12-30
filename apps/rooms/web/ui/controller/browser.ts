@@ -15,6 +15,7 @@ import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
 import type { ToastKind } from "../toast.ts";
 import type { DraftKey } from "../store/convs.ts";
+import type { ConversationPane, LayerKind } from "../store/layers.ts";
 
 /** Keeping these outside the session controller prevents an attached view from
  * borrowing browser behavior from the local session implementation. */
@@ -22,24 +23,22 @@ export interface RoomsBrowserController {
 	showRail(shown: boolean): void;
 	reachFor(act: Reach): void;
 	showJoinCard(): void;
-	aboutDirectory(dir: DirId | null, askingLeave?: boolean): void;
+	aboutDirectory(dir: DirId, askingLeave?: boolean): void;
 	showDirectory(dir: DirId): void;
-	aboutMember(about: MemberRef | null): void;
-	aboutConversation(pane?: "about" | "bridge" | "capabilities", askingLeave?: boolean): void;
-	closeAboutConversation(): void;
+	aboutMember(about: MemberRef): void;
+	aboutConversation(pane?: ConversationPane, askingLeave?: boolean): void;
 	showError(detail: { title: string; text: string }): void;
-	closeError(): void;
+	/** Put Settings, Help or a card away. */
+	closeLayer(kind: LayerKind): void;
 	toast(kind: ToastKind, text: string): void;
 	showRoster(shown: boolean): void;
 	toggleNotify(): Promise<string | null>;
 	openSettings(): void;
-	closeSettings(): void;
 	setSettingsTab(tab: RoomsSettingsTab): void;
 	setTheme(theme: Theme): void;
 	/** Open Help, on the tab a control asked for when it names one. */
 	openHelp(tab?: HelpTab): void;
 	setHelpTab(tab: HelpTab): void;
-	closeHelp(): void;
 	openOperations(): void;
 	/** Acknowledge a conversation after its selection settles, while this arrival
 	 * remains current. A selection that settles to false opened nothing, so the

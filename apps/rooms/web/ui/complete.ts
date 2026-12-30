@@ -82,7 +82,7 @@ export function nickSource(
 	conv: Conv | null,
 	targets: Command["targets"],
 	draft: string,
-	reachable: ReadonlySet<string>,
+	reachable: Iterable<string>,
 	you: string,
 	members: ReadonlyMap<string, Standing>,
 ): readonly string[] {
@@ -366,7 +366,7 @@ export function composerCandidates(
 	dismissedAt: number | null,
 	conv: Conv | null,
 	draft: string,
-	reachable: ReadonlySet<string>,
+	reachable: Iterable<string>,
 	you: string,
 	members: ReadonlyMap<string, Standing>,
 	/** What a `#` or a room argument completes against: `roomSource`'s answer. */

@@ -9,7 +9,6 @@ import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
 import { MemberCard } from "../../web/ui/cards/MemberCard.tsx";
 import { CommitmentPrompt, CommitmentProvider } from "../../web/ui/commitment.tsx";
 import type { DirId } from "../../web/ui/directory.ts";
-import { useRoomsState } from "../../web/ui/hooks.ts";
 import { Request, RequestAsker, RequestCall } from "../../web/ui/live/transcript/Request.tsx";
 import { LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
@@ -29,7 +28,6 @@ import type { RoomsManagedFollow, RoomsManagedWorkspace } from "../../../../zig-
 /** The reader's own card, opened from a room that carries introductions. */
 export function OwnCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
 	const [forms] = useState(() => new UnsavedForms());
-	const about = useRoomsState((state) => state.aboutMember);
 	useEffect(() => {
 		const { managedAccess, members } = projection.get();
 		store.patchDir(projection, directory, { nick: "ada" });
@@ -46,12 +44,15 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 			members: new Map(members).set(key, new Map([["ada", { online: true, away: "" }]])),
 			managedAccess: {
 				status: "active",
-				effective: { permissions: ["replaceWorkspace"] },
+				effective: { permissions: ["interactWorkspace", "replaceWorkspace"] },
 			} as typeof managedAccess,
-			aboutMember: { conv: key, name: "ada" },
 		});
-		return () => projection.set({ managedAccess, aboutMember: null });
-	}, []);
+		store.openLayer(projection, { kind: "member", about: { conv: key, name: "ada" } });
+		return () => {
+			store.closeLayer(projection, "member");
+			projection.set({ managedAccess });
+		};
+	}, [projection, directory]);
 	/** The introduction changes from another of the reader's pages. */
 	const elsewhere = () => {
 		const { members } = projection.get();
@@ -67,7 +68,7 @@ export function OwnCard({ projection, directory }: { projection: PageProjection;
 		<CommitmentProvider unsavedForms={forms}>
 			<button type="button" id="introducedElsewhere" onClick={elsewhere}>Elsewhere</button>
 			<div id="ownCard">
-				<MemberCard about={about} canInteract onLayer={() => {}} />
+				<MemberCard />
 			</div>
 			<CommitmentPrompt />
 		</CommitmentProvider>
@@ -80,8 +81,6 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 	const [session] = useState(() =>
 		fakeHandle<ManagedRoomsSession>({ permits: () => true, current: null, subscribe: () => () => {} })
 	);
-	const state = useRoomsState((held) => held);
-	const conv = store.activeConv(projection);
 	useEffect(() => {
 		const { activeKey } = projection.get();
 		const { key } = store.ensureRoom(projection, directory, "attic", {
@@ -90,33 +89,17 @@ export function LeaveCard({ projection, directory }: { projection: PageProjectio
 		});
 		store.setRoomMembership(projection, key, { state: "joined", seat: { key: "attic", watching: false } });
 		projection.set({ activeKey: key });
-		store.showAboutConv(projection, "about", true);
+		store.openConversationCard(projection, "about", true);
 		return () => {
-			store.closeAboutConv(projection);
+			store.closeLayer(projection, "conversation");
 			projection.set({ activeKey });
 		};
-	}, []);
+	}, [projection, directory]);
 	return (
 		<MemoryRouter>
 			<ManagedSessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
-					<ConvCard
-						canInteract
-						conv={state.aboutConv && conv?.type === "room" ? conv : null}
-						archiveShares={[]}
-						initialPane={state.aboutConvPane}
-						request={state.aboutConvRequest}
-						administeredBridge={null}
-						dir={state.dirs.get(directory) ?? null}
-						homeDirectory={null}
-						mark={undefined}
-						standing=""
-						follows="you"
-						online
-						open={state.aboutConv}
-						askingLeave={state.aboutConvLeave}
-						onLayer={() => {}}
-					/>
+					<ConvCard />
 				</CommitmentProvider>
 			</ManagedSessionProvider>
 		</MemoryRouter>
@@ -215,7 +198,7 @@ export function OpenedTurn({ ask, nested }: { ask: () => Promise<void>; nested: 
 	const [open, setOpen] = useState(true);
 	const [turns] = useState(() => followedTurn(ask));
 	const [session] = useState(() => fakeHandle<ManagedRoomsSession>({ following: turns.following }));
-	useEffect(() => nested ? turns.following.want(asked) : undefined, []);
+	useEffect(() => nested ? turns.following.want(asked) : undefined, [turns, nested]);
 	return (
 		<ManagedSessionProvider value={session}>
 			<CommitmentProvider unsavedForms={forms}>
@@ -257,7 +240,7 @@ export function AskedInThread({ projection, directory, ask }: {
 			} as typeof managedAccess,
 		});
 		return () => projection.set({ managedAccess });
-	}, []);
+	}, [projection]);
 	useEffect(() => {
 		store.setRoomMembership(
 			projection,
@@ -269,7 +252,7 @@ export function AskedInThread({ projection, directory, ask }: {
 		const conv = projection.get().convs.get(key);
 		if (conv?.type !== "room") throw new Error("the workshop is a room");
 		projection.set({ convs: new Map(projection.get().convs).set(key, { ...conv, membershipKind: "participant" }) });
-	}, [seated]);
+	}, [projection, key, seated]);
 	const place = {
 		poster: "builder",
 		room: "workshop",

@@ -54,7 +54,7 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 	// The composer's send slot, with its press held where the test reads it.
 	let press = () => {};
 	function Slot() {
-		const slot: { press: ReactNode } = useComposerReconnect(line(), true, { current: null });
+		const slot: { press: ReactNode } = useComposerReconnect(line(), { current: null });
 		if (isValidElement<{ onPress: () => void }>(slot.press)) press = slot.press.props.onPress;
 		return slot.press;
 	}

@@ -31,11 +31,13 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 	// The room a retry is opening takes a row of its own while it is joined.
 	// This one stays to show the retry running.
 	const [retrying, setRetrying] = useState<RefusedJoin | null>(null);
-	const latest = useMemo(() => {
-		const shown = onCard === null ? null : refusedJoinKey(onCard.directory, onCard.room);
-		return standingRefusedJoins({ refusedJoins: refused, convs: conversations })
-			.findLast((join) => refusedJoinKey(join.directory, join.room) !== shown);
-	}, [refused, conversations, onCard?.directory, onCard?.room]);
+	const shown = onCard === null ? null : refusedJoinKey(onCard.directory, onCard.room);
+	const latest = useMemo(
+		() =>
+			standingRefusedJoins({ refusedJoins: refused, convs: conversations })
+				.findLast((join) => refusedJoinKey(join.directory, join.room) !== shown),
+		[refused, conversations, shown],
+	);
 	const entry = retrying ?? latest;
 	// The row takes its focused control with it, so the keyboard moves on to the
 	// next refusal, or to the control that starts another join.

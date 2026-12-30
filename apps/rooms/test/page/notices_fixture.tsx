@@ -11,7 +11,7 @@ import { loadApplication } from "../../web/ui/application.ts";
 import { useAsyncAction } from "../../web/ui/async_action.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
+import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { useLateRefusal, useSayLate } from "../../web/ui/late_refusal.ts";
 import { SurfaceScope } from "../../web/ui/Menu.tsx";
 import { ModalProvider } from "../../web/ui/modal.ts";
@@ -117,10 +117,8 @@ export interface NoticesPage {
 	retried(opened: boolean): void;
 	/** How many times the card left its room. */
 	left: number;
-	/** How many times the card was put away for another page. */
-	closed: number;
-	/** The tab Settings opens on. */
-	settingsTab(): string;
+	/** The tab Settings is open on, or null while it is closed. */
+	settingsTab(): string | null;
 	/** What the message's own controls asked for. */
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
@@ -132,6 +130,7 @@ export interface NoticesPage {
 }
 
 const projection = new PageProjection();
+projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 let formReads = 0;
 const identity: BridgeForm = {
 	scope: "libera",
@@ -200,13 +199,12 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 });
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
 	toast: (kind, text) => toast(projection, kind, text),
-	showError: (detail) => store.showErrorDetail(projection, detail),
-	closeError: () => store.closeErrorDetail(projection),
-	closeAboutConversation: () => void page.closed++,
-	aboutMember: (about) => store.showAboutMember(projection, about),
-	showDirectory: () => store.showAboutMember(projection, null),
+	showError: (detail) => store.openLayer(projection, { kind: "error", ...detail }),
+	closeLayer: (kind) => store.closeLayer(projection, kind),
+	aboutMember: (about) => store.openLayer(projection, { kind: "member", about }),
+	showDirectory: () => store.closeLayers(projection),
 	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
-	openSettings: () => store.openSettings(projection),
+	openSettings: () => store.openLayer(projection, { kind: "settings" }),
 	cancelConversationOpening: () => {
 		page.stopped++;
 		page.openDirect(null);
@@ -251,12 +249,11 @@ function Rows() {
 				where={where}
 				home={null}
 				phase="connected"
-				canInteract
 				onPick={() => {}}
 				onLeave={() => (leave = Promise.withResolvers<void>()).promise}
 				onAbout={() => {}}
 			/>
-			<InviteRow invite={invite} where={where} canInteract onTake={answer} onDrop={answer} />
+			<InviteRow invite={invite} where={where} onTake={answer} onDrop={answer} />
 		</ul>
 	);
 }
@@ -270,7 +267,7 @@ function Acts() {
 			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} disabled={false} />
 			<RoomArchiveHistory conv={room} you="ada" />
 			<div id="direct">
-				<DmArchiveHistory conv={direct} shares={[]} />
+				<DmArchiveHistory conv={direct} />
 			</div>
 		</>
 	);
@@ -335,7 +332,6 @@ function Page() {
 		returned: null,
 	});
 	const [forms] = useState(() => new UnsavedForms());
-	const detail = useRoomsState((held) => held.errorDetail);
 	show = (patch) => flushSync(() => setView((held) => ({ ...held, ...patch })));
 	return (
 		<>
@@ -396,8 +392,8 @@ function Page() {
 			<ul>
 				<JoinRefusal onCard={null} />
 			</ul>
-			<ErrorDetail title={detail?.title ?? null} text={detail?.text ?? null} />
-			<Toasts toasts={useRoomsState((held) => held.toasts)} />
+			<ErrorDetail />
+			<Toasts />
 		</>
 	);
 }
@@ -449,8 +445,10 @@ const page: NoticesPage = {
 		),
 	retried: (opened) => retry.resolve(opened),
 	left: 0,
-	closed: 0,
-	settingsTab: () => projection.get().settingsTab,
+	settingsTab: () => {
+		const { layers, settingsTab } = projection.get();
+		return store.layerOf(layers, "settings") == null ? null : settingsTab;
+	},
 	pressed: [],
 	shows: 0,
 	openDirect: (peer, on = directory) =>

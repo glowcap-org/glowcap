@@ -115,11 +115,11 @@ const SessionChip = memo(function SessionChip(
 	const waitingTurn = asks ? showing?.asking ?? null : null;
 	const answering = useMemo(
 		() => waitingTurn == null ? null : selectedFrom(waitingTurn, showing?.threadChildren),
-		[waitingTurn, showing?.threadChildren?.generation, showing?.threadChildren?.token],
+		[waitingTurn, showing?.threadChildren],
 	);
 	const openingSession = useMemo(
 		() => wanted == null ? null : word === undefined ? selectedFrom(wanted, session.turnChildren) : wanted,
-		[wanted, word, session.turnChildren?.generation, session.turnChildren?.token],
+		[wanted, word, session.turnChildren],
 	);
 	const answeringTurn = showing?.thread?.turns.at(-1) ?? null;
 	const holdsControl = showing?.thread?.control != null;

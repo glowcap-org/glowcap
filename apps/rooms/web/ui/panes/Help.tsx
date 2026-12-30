@@ -9,9 +9,9 @@
 // one answering.
 
 import { memo, Suspense, useRef, useState } from "react";
-import type { Theme } from "../../../lib/view_state.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useModalDialog } from "../modal.ts";
+import { useLayer } from "../use_layer.ts";
 import { arriving, loadHelpPanel, loadKitchen } from "../chunks.ts";
 import { DeferredSurface, LoadingSurface } from "../Loading.tsx";
 import { SettingsHead } from "../settings/SettingsHead.tsx";
@@ -39,24 +39,15 @@ const tabs: readonly TabFace<HelpTab>[] = [
 	{ id: "glossary", domId: "helpGlossaryTab", label: helpTabGlossary, panelId: "helpGlossaryPanel" },
 ];
 
-export const Help = memo(function Help(
-	{ open, theme, notifyOn, onLayer }: {
-		open: boolean;
-		theme: Theme;
-		notifyOn: boolean;
-		onLayer: (held: boolean) => void;
-	},
-) {
-	const { held, onExited } = useHeldModal(open, false, onLayer);
+export const Help = memo(function Help() {
+	const { open, held, onExited } = useLayer("help");
 	if (!held) return null;
-	return <HelpDialog open={open} theme={theme} notifyOn={notifyOn} onExited={onExited} />;
+	return <HelpDialog open={open} onExited={onExited} />;
 });
 
 function HelpDialog(
-	{ open, theme, notifyOn, onExited }: {
+	{ open, onExited }: {
 		open: boolean;
-		theme: Theme;
-		notifyOn: boolean;
 		onExited: () => void;
 	},
 ) {
@@ -65,7 +56,7 @@ function HelpDialog(
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [sink, setSink] = useState(false);
-	useModalDialog(dialog, () => browser.closeHelp(), close, open, onExited);
+	useModalDialog(dialog, () => browser.closeLayer("help"), close, open, onExited);
 	// The store is the one authority on the tab, so a control that opens Help
 	// on one and the tab bar itself cannot disagree.
 	const pane = useRoomsState((state) => state.helpTab);
@@ -85,13 +76,11 @@ function HelpDialog(
 					<SettingsHead
 						titleId={titleId}
 						title={helpTitle}
-						theme={theme}
-						notifyOn={notifyOn}
 						helpOpen
 						named={open}
 						closeId={open ? "helpClose" : undefined}
 						closeRef={close}
-						onClose={() => browser.closeHelp()}
+						onClose={() => browser.closeLayer("help")}
 					>
 						{!sink && (
 							<Tabs

@@ -1,0 +1,7 @@
+{
+  // Deno's linter reads every other rule. This is the one it lacks: an effect
+  // or a memo that reads a value it does not list keeps an old copy of it.
+  "plugins": ["react"],
+  "categories": { "correctness": "off" },
+  "rules": { "react/exhaustive-deps": "error" }
+}

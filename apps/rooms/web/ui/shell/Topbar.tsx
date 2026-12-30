@@ -43,8 +43,11 @@ import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOpenModal } from "../modal.ts";
-import { useRoomPlace, useRoomsState } from "../hooks.ts";
+import { useLayerOpen } from "../use_layer.ts";
+import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { standingFor } from "../store.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
+import { peerHere } from "../store/writing.ts";
 import { directoryName, roomCalled } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 
@@ -92,46 +95,29 @@ function OpsPlace({ held }: { held: boolean }) {
 
 function TopbarPane(
 	{
-		canInteract,
 		conv,
 		ops,
-		online,
-		mobile,
 		railShown,
 		rosterShown,
 		onToggleRoster,
-		settingsOpen,
-		standing,
-		follows,
-		aboutConv,
-		aboutDir,
 	}: {
-		canInteract: boolean;
 		conv: Conv | null;
 		/** Standing on /ops: the bar keeps its shell controls and wears the
 		 * operations title, with the panes beside it. */
 		ops: boolean;
-		online: boolean;
-		mobile: boolean;
 		railShown: boolean;
 		rosterShown: boolean;
 		onToggleRoster: () => void;
-		settingsOpen: boolean;
-		/** Where the reader stands in this room, whichever level is answering. */
-		standing: string;
-		/** What this room follows while it has no word of its own, named for a
-		 * reader: the directory it is on. */
-		follows: string;
-		/** Whether the card about this conversation is up. */
-		aboutConv: boolean;
-		/** Whether the card about this directory is up. */
-		aboutDir: boolean;
 	},
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const openModalFrom = useOpenModal();
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
+	const mobile = useRoomsState((state) => state.mobile);
+	const online = useRoomsState((state) => conv?.type === "dm" && peerHere(state, conv));
+	const standing = useRoomsState((state) => conv?.type === "room" ? standingFor(state, conv) : "");
 	const opsHeld = useRoomsState((state) => state.opsHeld);
 	const roster = useRoomsState((state) =>
 		conv?.type === "room" ? state.members.get(conv.key) ?? NO_MEMBERS : NO_MEMBERS
@@ -149,12 +135,12 @@ function TopbarPane(
 				<SettingsButton
 					id={railShown ? undefined : "settingsBtn"}
 					mobile={mobile}
-					settingsOpen={settingsOpen}
 				/>
 			</span>
 		</span>
 	);
 	const place = useRoomPlace(conv);
+	const aboutOpen = useLayerOpen(conv?.type === "directory" ? "directory" : "conversation");
 	if (ops) {
 		return (
 			<header className="topbar ops-bar">
@@ -197,7 +183,6 @@ function TopbarPane(
 		: conv?.type === "dm"
 		? <DirectAvatar conv={conv} online={online} away={away} />
 		: null;
-	const aboutOpen = isDirectory ? aboutDir : aboutConv;
 	const aboutControls = isDirectory ? "dircardTitle" : "convcardTitle";
 	const about = conv === null
 		? undefined
@@ -309,7 +294,7 @@ function TopbarPane(
 						id="roomStanding"
 						own={conv.standing}
 						effective={standing}
-						follows={follows}
+						follows={directoryName(conv.dir, homeDirectory)}
 						about={roomCalled(conv.id, conv.held)}
 						onSay={(said) => session.setRoomStanding(conv.key, said)}
 						pending={conv.standingPending}

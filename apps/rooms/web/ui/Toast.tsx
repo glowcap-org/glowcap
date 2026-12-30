@@ -24,7 +24,7 @@ import { Icon, type IconName } from "./icons.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "./toast.ts";
 import { useRoomsBrowser } from "./controller/browser.ts";
-import { useRoomsProjection } from "./hooks.ts";
+import { useRoomsProjection, useRoomsState } from "./hooks.ts";
 import { useOpenModal, useTopModalLayer } from "./modal.ts";
 import { errorDetailTitle, needsErrorDetail } from "../../lib/text/failure.ts";
 import { noticesLabel, toastDismiss, toastShow } from "../../lib/text/controls.ts";
@@ -118,7 +118,8 @@ function moveInto(parent: Element, host: HTMLElement): void {
 	else parent.append(host);
 }
 
-export const Toasts = memo(function Toasts({ toasts }: { toasts: readonly ToastNotice[] }) {
+export const Toasts = memo(function Toasts() {
+	const toasts = useRoomsState((state) => state.toasts);
 	const projection = useRoomsProjection();
 	const modal = useTopModalLayer();
 	// The raise each leaving notice is leaving from. One raised again on its way

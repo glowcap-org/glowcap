@@ -35,7 +35,7 @@ import type { DmMode } from "../dm_transport.ts";
 import { Button } from "../Button.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { useCommitments } from "../commitment.tsx";
-import { dirId, type DirView } from "../directory.ts";
+import { dirId } from "../directory.ts";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { Field } from "../Field.tsx";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
@@ -55,8 +55,6 @@ const DM_CHOICES: readonly { value: DmMode; label: string; said: string }[] = [
 ];
 
 interface ConnectionSettingsProps {
-	/** The directory this page came from, while this tab still holds it. */
-	dir: DirView | null;
 	/** The home choice the dialog runs, with which press asked for it. */
 	home: {
 		why: string;
@@ -75,7 +73,7 @@ interface ConnectionSettingsProps {
 	};
 }
 
-export function ConnectionSettings({ dir, home, dm }: ConnectionSettingsProps) {
+export function ConnectionSettings({ home, dm }: ConnectionSettingsProps) {
 	const dirs = useRoomsState((state) => state.dirs);
 	const session = useRoomsSession();
 	const browser = useRoomsBrowser();
@@ -84,7 +82,9 @@ export function ConnectionSettings({ dir, home, dm }: ConnectionSettingsProps) {
 	const relay = useRoomsState((state) => state.relay);
 	const hasServer = useRoomsState((state) => state.server != null);
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
-	const homeAway = homeDirectory !== null && dirs.get(homeDirectory)?.session === "disconnected";
+	/** The home directory while this tab holds it. */
+	const dir = homeDirectory === null ? undefined : dirs.get(homeDirectory);
+	const homeAway = dir?.session === "disconnected";
 	// The directory this page's server hosts, offered as home when home is
 	// somewhere else: after a server is reset, the one press that moves home to
 	// the directory that answers.
@@ -133,7 +133,7 @@ export function ConnectionSettings({ dir, home, dm }: ConnectionSettingsProps) {
 							)}
 						</Field>
 						{homeAway && <Said id="homeAway" kind="warning">{settingsHomeAway}</Said>}
-						{(dir !== null || servedHome !== null) && (
+						{(dir != null || servedHome !== null) && (
 							<EntryActs>
 								{servedHome !== null && (
 									<EntryAct
@@ -148,7 +148,7 @@ export function ConnectionSettings({ dir, home, dm }: ConnectionSettingsProps) {
 										onClick={() => home.choose(servedHome, "served")}
 									/>
 								)}
-								{dir !== null && (
+								{dir != null && (
 									<EntryAct
 										name={settingsHomeAbout}
 										id="settingsAboutDir"

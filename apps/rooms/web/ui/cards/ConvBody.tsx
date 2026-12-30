@@ -5,13 +5,15 @@
 
 import { SurfaceScope } from "../Menu.tsx";
 import { Fragment, type ReactNode, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
+import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
 import { type RoomConv, roomSeat, type SessionConv } from "../conversation.ts";
 import { canWatchInstead } from "../room_policy.ts";
 import { memberIdentity } from "../member_identity.ts";
 import type { DirView } from "../directory.ts";
-import { useConversationMembers, useRoomPlace, useRoomsState } from "../hooks.ts";
-import { leavingDrops } from "../store.ts";
+import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { leavingDrops, standingFor } from "../store.ts";
 import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -25,9 +27,9 @@ import { BridgeIdentityForm } from "./BridgeIdentityForm.tsx";
 import { roomCalled } from "../text.ts";
 import { Said } from "../Said.tsx";
 import { type TabFace, Tabs } from "../Tabs.tsx";
-import type { ArchiveShareView } from "../archive_model.ts";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
 import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
+import type { ConversationPane } from "../store/layers.ts";
 import { useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { onOperations } from "../ops/address.ts";
 import { useAsyncAction } from "../async_action.ts";
@@ -118,13 +120,28 @@ interface CardProps {
 	dir: DirView | null;
 	directory: string;
 	named: string;
-	standing: string;
-	follows: string;
 	asking: boolean;
 	setAsking: (asking: boolean) => void;
-	initialPane: "about" | "bridge" | "capabilities";
-	administeredBridge: AdministeredBridge | null;
-	canInteract: boolean;
+	initialPane: ConversationPane;
+}
+
+/** The bridge lease this room is, when the reader holds the gateway that owns
+ * it: what the room's moderation surface needs to retire it. */
+function administeredBridgeFor(
+	gateway: BridgeGateway | null,
+	publicationId: string | undefined,
+): AdministeredBridge | null {
+	// An empty publication id is "no room yet" on a lease, not an identity, so it
+	// must never match a room that also has none.
+	if (gateway == null || publicationId == null || publicationId === "") return null;
+	for (const connection of gateway.connections) {
+		for (const lease of connection.leases) {
+			if (lease.publicationId === publicationId) {
+				return { connectionId: connection.id, leaseId: lease.id };
+			}
+		}
+	}
+	return null;
 }
 
 function RoomCardBody(
@@ -133,18 +150,21 @@ function RoomCardBody(
 		dir,
 		directory,
 		named,
-		standing,
-		follows,
 		asking,
 		setAsking,
 		initialPane,
-		administeredBridge,
-		canInteract,
 	}: CardProps & { conv: RoomConv },
 ) {
+	const canInteract = useSessionPermission("interactWorkspace");
 	const session = useRoomsSession();
 	const roster = useConversationMembers(conv.key);
 	const place = useRoomPlace(conv);
+	const standing = useRoomsState((state) => standingFor(state, conv));
+	const administeredBridge = useRoomsState(
+		useShallow((state) =>
+			conv.dir === state.opsDirs.irc ? administeredBridgeFor(state.irc, conv.publicationId) : null
+		),
+	);
 	const held = conv.grants.has("steward");
 	const roomAvailable = conv.membership.state === "joined";
 	const canModerate = (held && roomAvailable) || administeredBridge !== null;
@@ -208,7 +228,7 @@ function RoomCardBody(
 								card="conversation-standing"
 								own={conv.standing}
 								effective={standing}
-								follows={follows}
+								follows={directory}
 								about={named}
 								up
 								onSay={(said) => session.setRoomStanding(conv.key, said)}
@@ -336,18 +356,16 @@ function LeaveControls(
 }
 
 export function ConvBody(
-	{ archiveShares, request, ...card }: CardProps & {
-		archiveShares: readonly ArchiveShareView[];
-		request: number;
-	},
+	{ request, ...card }: CardProps & { request: number },
 ) {
-	const { conv, dir, directory, asking, setAsking, canInteract } = card;
+	const canInteract = useSessionPermission("interactWorkspace");
+	const { conv, dir, directory, asking, setAsking } = card;
 	return conv.type === "room" ? <RoomCardBody key={`${conv.key}:${request}`} {...card} conv={conv} /> : (
 		<>
 			<ConvFacts conv={conv} dir={dir} directory={directory} />
 			{canInteract && (
 				<Fragment key={conv.key}>
-					{conv.type === "dm" && <DmArchiveHistory conv={conv} shares={archiveShares} />}
+					{conv.type === "dm" && <DmArchiveHistory conv={conv} />}
 					<LeaveControls conv={conv} asking={asking} setAsking={setAsking} />
 				</Fragment>
 			)}

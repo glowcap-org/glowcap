@@ -143,10 +143,10 @@ for (
 		await tick();
 		f.submit(text);
 		await tick();
-		if (card === "conversation") store.showAboutConv(projection);
-		else if (card === "Settings") store.openSettings(projection);
-		else if (card === "Help") projection.set({ helpOpen: true });
-		else projection.set({ aboutMember: { key: f.first.key, name: "bob" } as never });
+		if (card === "conversation") store.openConversationCard(projection);
+		else if (card === "Settings") store.openLayer(projection, { kind: "settings" });
+		else if (card === "Help") store.openLayer(projection, { kind: "help" });
+		else store.openLayer(projection, { kind: "member", about: { conv: f.first.key, name: "bob" } });
 		f.completion.reject(new Error("refused"));
 		await settled();
 		assertEquals(f.ran, []);

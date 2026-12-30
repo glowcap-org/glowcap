@@ -33,7 +33,7 @@ import { Confirm } from "../Confirm.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { useBotBearer } from "../session_fact.ts";
+import { useBotBearer } from "./bot_link.ts";
 import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";

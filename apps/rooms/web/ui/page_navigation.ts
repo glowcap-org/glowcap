@@ -3,7 +3,6 @@ import * as store from "./store.ts";
 import { actAddress } from "./page_bootstrap.ts";
 import type { RoomsPageContext } from "./page.ts";
 import type { DirId } from "./directory.ts";
-import type { MemberRef } from "./member_ref.ts";
 import type { Reach } from "./intent.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
 import { notificationsBlocked, notificationsUnsupported } from "../../lib/text/attached.ts";
@@ -35,10 +34,6 @@ export function reachFor(page: RoomsPageContext, act: Reach): void {
 	store.showJoinFor(page.projection, { ...act, address: act.address && actAddress(page, act.address) });
 }
 
-export function aboutDirectory(page: RoomsPageContext, dir: DirId | null, askingLeave = false): void {
-	store.showAboutDir(page.projection, dir, askingLeave);
-}
-
 /** Put a directory on the page, as an address does. Settings and the cards that
  * are not the open conversation's stay open over it. */
 export function selectDirectory(page: RoomsPageContext, dir: DirId): void {
@@ -47,21 +42,15 @@ export function selectDirectory(page: RoomsPageContext, dir: DirId): void {
 	page.managedSession?.openings.dismiss();
 	const conv = store.ensureDirectory(projection, dir);
 	store.switchTo(projection, conv.key);
-	store.closeAboutConv(projection);
+	store.closeLayer(projection, "conversation");
 }
 
-/** Go to a directory from a control, which may sit on one of those. */
+/** Go to a directory from a control, which may sit on any of them. */
 export function showDirectory(page: RoomsPageContext, dir: DirId): void {
 	const projection = page.projection;
 	if (!projection.get().dirs.has(dir)) return;
 	selectDirectory(page, dir);
-	store.showAboutDir(projection, null);
-	store.showAboutMember(projection, null);
-	store.closeSettings(projection);
-}
-
-export function aboutMember(page: RoomsPageContext, about: MemberRef | null): void {
-	store.showAboutMember(page.projection, about);
+	store.closeLayers(projection);
 }
 
 export async function toggleNotify(page: RoomsPageContext): Promise<string | null> {

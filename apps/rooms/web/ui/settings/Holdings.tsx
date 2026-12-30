@@ -9,11 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
-import type { ArchiveTargetView } from "../archive_model.ts";
 import { useRoomsBrowser, useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { useRoomsState } from "../hooks.ts";
+import { useLayerOpen } from "../use_layer.ts";
 import type { RoomConv } from "../conversation.ts";
 import { onOperations } from "../ops/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
@@ -73,7 +73,8 @@ export function SessionLinkHolding({ shared }: { shared: AttachedRoomsController
 	);
 }
 
-export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }) {
+export function Holdings() {
+	const archiveTarget = useRoomsState((state) => state.archiveTarget);
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();
 	const session = useRoomsSession();
@@ -95,7 +96,7 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 		};
 	}, []);
 	const active = useRoomsState((state) => state.activeKey);
-	const settingsOpen = useRoomsState((state) => state.settingsOpen);
+	const settingsOpen = useLayerOpen("settings");
 	const settingsRef = useRef(settingsOpen);
 	settingsRef.current = settingsOpen;
 	const activeRef = useRef(active);
@@ -115,7 +116,7 @@ export function Holdings({ archiveTarget }: { archiveTarget: ArchiveTargetView }
 		void session.openConv(room.key).then(() => {
 			if (!mounted.current || !settingsRef.current || activeRef.current !== room.key) return;
 			commitments.request(() => {
-				browser.closeSettings();
+				browser.closeLayer("settings");
 				browser.aboutConversation("capabilities");
 			});
 		}, (cause) => {

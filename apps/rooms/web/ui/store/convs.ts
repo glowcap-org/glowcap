@@ -8,6 +8,7 @@ import { type DirId, type DirView, liveRoomKey } from "../directory.ts";
 import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../room_policy.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { isSelf } from "./dirs.ts";
+import { layersAfter } from "./layers.ts";
 
 // ── Conversations ─────────────────────────────────────────────────────────
 /** One view per held directory. Recreated when shown. Never a workspace row. */
@@ -106,14 +107,11 @@ export function activeConv(projection: PageProjection): Conv | null {
 /** The directory a reader means by "here": the one the open conversation is on,
  * or their home directory when none is open. A tab without a home directory
  * takes the first it holds. */
-export function directoryHere(conv: Conv | null, s: Readonly<Pick<State, "dirs" | "homeDirectory">>): DirView | null {
+export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs" | "homeDirectory">>): DirView | null {
+	const conv = s.activeKey === null ? null : s.convs.get(s.activeKey);
 	const open = conv == null ? null : s.dirs.get(conv.dir);
 	const home = s.homeDirectory == null ? null : s.dirs.get(s.homeDirectory);
 	return open ?? home ?? s.dirs.values().next().value ?? null;
-}
-
-export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs" | "homeDirectory">>): DirView | null {
-	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s);
 }
 
 /** Put a conversation into the map, replacing whatever was there.
@@ -267,7 +265,10 @@ export function forgetConv(projection: PageProjection, key: string): void {
 	const unreads = new Map(state.unreads);
 	unreads.delete(key);
 	const gone = { convs, drafts, lastSent, typers, members, histories, unreads };
-	if (state.activeKey === key) {
-		projection.set({ ...gone, activeKey: null, aboutConv: false, aboutConvLeave: false });
-	} else projection.set(gone);
+	projection.set(state.activeKey === key ? { ...gone, ...offScreen(state) } : gone);
+}
+
+/** No conversation on screen, and no card left up about the one that was. */
+export function offScreen(state: Readonly<State>): Pick<State, "activeKey" | "layers"> {
+	return { activeKey: null, layers: layersAfter(state.layers, { act: "close", kind: "conversation" }) };
 }

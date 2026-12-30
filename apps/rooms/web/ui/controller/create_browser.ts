@@ -70,33 +70,23 @@ export function createRoomsBrowserController(
 			page.managedSession?.openings.dismiss();
 			store.showJoinCard(projection);
 		}),
-		aboutDirectory: (dir, askingLeave) => net.aboutDirectory(page, dir, askingLeave),
+		aboutDirectory: (dir, leaving = false) => store.openLayer(projection, { kind: "directory", dir, leaving }),
 		showDirectory: backToRooms((dir) => net.showDirectory(page, dir)),
-		aboutMember: (about) => net.aboutMember(page, about),
-		aboutConversation: (pane, askingLeave) => {
-			const conv = store.activeConv(projection);
-			if (conv?.type === "directory") {
-				net.aboutDirectory(page, conv.dir, askingLeave);
-				return;
-			}
-			store.showAboutConv(projection, pane, askingLeave);
-		},
-		closeAboutConversation: () => store.closeAboutConv(projection),
-		showError: (detail) => store.showErrorDetail(projection, detail),
-		closeError: () => store.closeErrorDetail(projection),
+		aboutMember: (about) => store.openLayer(projection, { kind: "member", about }),
+		aboutConversation: (pane, askingLeave) => store.openConversationCard(projection, pane, askingLeave),
+		showError: (detail) => store.openLayer(projection, { kind: "error", ...detail }),
+		closeLayer: (kind) => store.closeLayer(projection, kind),
 		toast: (kind, text) => store.toast(projection, kind, text),
 		showRoster: (shown) => store.showRoster(projection, shown),
 		toggleNotify: () => net.toggleNotify(page),
-		openSettings: () => store.openSettings(projection),
-		closeSettings: () => store.closeSettings(projection),
+		openSettings: () => store.openLayer(projection, { kind: "settings" }),
 		setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
 		setTheme: (theme) => store.setTheme(projection, theme),
 		openHelp: (tab) => store.openHelp(projection, tab),
 		setHelpTab: (tab) => store.setHelpTab(projection, tab),
-		closeHelp: () => store.closeHelp(projection),
 		openOperations: () => {
 			page.managedSession?.openings.dismiss();
-			store.closeSettings(projection);
+			store.closeLayers(projection);
 			navigate("/ops");
 		},
 		showActiveConversation: async (selection) => {

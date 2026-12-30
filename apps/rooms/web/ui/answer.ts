@@ -33,7 +33,8 @@ interface Heard<T> {
 /** The answer to `ask`, asked when it is drawn. Another `ask` is another
  * question, so nothing the last one said is shown under it. Another `version`
  * is the same question over something that changed, so its answer stands until
- * the new one lands. A null `ask` has nobody to put it to. */
+ * the new one lands. A null `ask` has nobody to put it to. `refusing` is
+ * one function for as long as the question stands. */
 export function useAnswer<T>(
 	ask: (() => Promise<T>) | null,
 	version = "",
@@ -56,7 +57,7 @@ export function useAnswer<T>(
 		return () => {
 			current = false;
 		};
-	}, [ask, turn]);
+	}, [ask, turn, refusing]);
 	const held = heard?.ask === ask ? heard : null;
 	return {
 		value: held?.value,
