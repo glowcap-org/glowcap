@@ -353,9 +353,10 @@ pub const Lmdb = struct {
         const stat = try statisticsOf(env);
         const on_disk = lock.fileBytes(file_name);
         const file_bytes = @max(stat.high_water_bytes, on_disk - on_disk % stat.page_bytes);
-        const capacity = disk.capacity(given, file_bytes, lock.room(), stat.page_bytes) orelse return null;
-        c.loam_lmdb_hold_pages(env, capacity / stat.page_bytes);
-        return .{ .capacity = capacity, .page_bytes = stat.page_bytes };
+        const held = disk.capacity(given, file_bytes, lock.room(), stat.page_bytes) orelse return null;
+        c.loam_lmdb_hold_pages(env, held.bytes / stat.page_bytes);
+        disk.taken(held);
+        return .{ .capacity = held.bytes, .page_bytes = stat.page_bytes };
     }
 
     pub const ReadTransaction = struct {

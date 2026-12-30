@@ -313,13 +313,20 @@ test "loam engine holds a store to its disk only while the disk has less room th
         try std.testing.expect(!db.disk.bound);
         try std.testing.expect(db.sizeAccount().limits.limit <= given.limit);
     }
-    var bound: @TypeOf(db.disk) = .{};
+    const Bound = @TypeOf(db.disk);
+    var bound: Bound = .{};
     const mib = 1024 * 1024;
-    try std.testing.expectEqual(@as(?usize, null), bound.capacity(64 * mib, 8 * mib, 64 * mib, 4096));
+    try std.testing.expectEqual(@as(?Bound.Held, null), bound.capacity(64 * mib, 8 * mib, 64 * mib, 4096));
     // The file plus the disk's room in whole pages is less than the size.
-    try std.testing.expectEqual(@as(?usize, 8 * mib + 4096), bound.capacity(64 * mib, 8 * mib, 4096 + 100, 4096));
-    try std.testing.expectEqual(@as(?usize, 8 * mib), bound.capacity(64 * mib, 8 * mib, 0, 4096));
-    // Room again: the given size comes back once, then nothing changes.
-    try std.testing.expectEqual(@as(?usize, 64 * mib), bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096));
-    try std.testing.expectEqual(@as(?usize, null), bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096));
+    const short = bound.capacity(64 * mib, 8 * mib, 4096 + 100, 4096).?;
+    try std.testing.expectEqual(Bound.Held{ .bytes = 8 * mib + 4096, .bound = true }, short);
+    bound.taken(short);
+    try std.testing.expectEqual(@as(usize, 8 * mib), bound.capacity(64 * mib, 8 * mib, 0, 4096).?.bytes);
+    // Room again: the given size comes back. An engine that could not take
+    // it is answered the same, and one that took it is left as it is.
+    const roomy = bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096).?;
+    try std.testing.expectEqual(Bound.Held{ .bytes = 64 * mib, .bound = false }, roomy);
+    try std.testing.expectEqual(roomy, bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096).?);
+    bound.taken(roomy);
+    try std.testing.expectEqual(@as(?Bound.Held, null), bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096));
 }

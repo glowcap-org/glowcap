@@ -332,14 +332,15 @@ pub const Sqlite = struct {
         self.write_room = writeRoom(free, log, restarted);
         const on_disk = self.lock.fileBytes(file_name);
         const file_bytes = @max(on_disk - on_disk % page_bytes, page_bytes);
-        const capacity = self.disk.capacity(self.capacity_limit_bytes, file_bytes, free -| log_bytes, page_bytes) orelse return;
+        const held = self.disk.capacity(self.capacity_limit_bytes, file_bytes, free -| log_bytes, page_bytes) orelse return;
         // SQLite refuses the statement that would grow the file past these
         // pages, so a write that shrinks the store on balance cannot leave
         // the log a page the disk has no place for. One pragma a write while
         // the disk holds the store, and none otherwise.
-        try setCapacity(self.writer.db, capacity);
+        try setCapacity(self.writer.db, held.bytes);
+        self.disk.taken(held);
         // The size is a page at least, so its limits are in order.
-        self.size.follow(sizeLimits(capacity), if (self.disk.bound) capacity else null) catch unreachable;
+        self.size.follow(sizeLimits(held.bytes), if (held.bound) held.bytes else null) catch unreachable;
     }
 
     /// The bytes one transaction may write on a disk with `free` bytes left
@@ -555,10 +556,23 @@ fn sizeLimits(capacity_bytes: usize) core.size.Limits {
     return .underReserving(capacity_bytes, reserve_pages * page_bytes);
 }
 
-/// What a change of `bytes` writes at least: its bytes and the two pages of
-/// the tree it rewrites.
-fn writeCost(bytes: usize) usize {
-    return bytes +| 2 * page_bytes;
+/// The largest row SQLite keeps whole on a page of its tree, by the rule
+/// of its file format for a table like this one. A larger row continues on
+/// pages of its own.
+const row_inline_most = (page_bytes - 12) * 64 / 255 - 23;
+
+/// The most SQLite adds to a row's bytes for its header: a length and a
+/// type for each of the two columns, nine bytes each at most.
+const row_header_most = 3 * 9;
+
+/// The most a change of `bytes` adds to the log: a frame for each of the
+/// two pages of the tree it rewrites, and for each page a row too large for
+/// the tree continues on. Such a page gives four bytes to the link to the
+/// next, and a frame is a page behind a header of twenty four.
+pub fn writeCost(bytes: usize) usize {
+    const row = bytes +| row_header_most;
+    const continued = if (row <= row_inline_most) 0 else row / (page_bytes - 4) + 1;
+    return (continued +| 2) *| (page_bytes + 24);
 }
 
 /// Hold the file to `capacity_bytes`, rounded down to whole pages. SQLite

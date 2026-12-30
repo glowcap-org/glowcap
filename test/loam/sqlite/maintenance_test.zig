@@ -103,6 +103,26 @@ test "loam SQLite engine truncates a log a large write grew back to its named si
     try std.testing.expect(restarted.size <= sqlite.log_bytes);
 }
 
+// The engine refuses a write whose cost is more than the disk has room for,
+// so a cost under what SQLite writes would let a write meet a full disk.
+test "loam SQLite engine counts no less for a write than the write adds to the log" {
+    const log_name = sqlite.file_name ++ "-wal";
+    for ([_]usize{ 1, 960, 980, 1000, 1100, 3000, 5000, 100_000, 3 * mebibyte, sqlite.log_bytes + mebibyte }) |len| {
+        var tmp = try fixture.Temp.init();
+        defer tmp.deinit();
+        var db = try create(tmp.path, 16 * mebibyte);
+        defer db.close() catch unreachable;
+        const value = try std.testing.allocator.alloc(u8, len);
+        defer std.testing.allocator.free(value);
+        @memset(value, 0x2b);
+        const before = (try tmp.dir.dir.statFile(std.testing.io, log_name, .{})).size;
+        try putOne(&db, "value", value);
+        const after = (try tmp.dir.dir.statFile(std.testing.io, log_name, .{})).size;
+        try std.testing.expect(after > before);
+        try std.testing.expect(after - before <= sqlite.writeCost("value".len + len));
+    }
+}
+
 test "loam SQLite engine refuses maintenance while a transaction is open and admits it after" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
