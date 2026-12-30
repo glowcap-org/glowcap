@@ -174,12 +174,14 @@ law a_history_of_resizes_comes_back_to_zero:
 #
 # Whether the heap has a place for an allocation, and how much its pools hold
 # after a step, are given with the step. So the laws hold for every heap. A
-# step that grows a block is an allocation of the bytes it adds.
+# step that grows a block counts the bytes it adds and leaves a block of
+# `whole` bytes, and it is the whole block a refusal waits for.
 type Memory is Data:
   Memory{soft: Nat, hard: Nat, limit: Nat, count: Nat, above: Nat, unmet: Nat, freeing: Bool}
 
 type Step is Data:
   Alloc{bytes: Nat, place: Bool, above: Nat}
+  Grow{adds: Nat, whole: Nat, place: Bool, above: Nat}
   Release{bytes: Nat, above: Nat}
   Freeing{on: Bool}
   Marks{soft: Nat, hard: Nat, limit: Nat}
@@ -225,9 +227,19 @@ def allocate(is_made: Bool, +bytes: Nat, now: Nat, memory: Memory) -> Memory:
     case False{} Memory{soft, hard, limit, count, above, was, +on}:
       Memory{soft, hard, limit, count, above, after_refused(on, bytes, was), on}
 
+# A block grows by `adds` bytes to `whole`. Made, it ends the wait of a
+# refusal no larger than the whole block. Refused, the bytes it adds are unmet.
+def grow(is_made: Bool, +adds: Nat, +whole: Nat, now: Nat, memory: Memory) -> Memory:
+  match is_made memory:
+    case True{} Memory{soft, hard, limit, count, _, +was, on}:
+      Memory{soft, hard, limit, Nat.add(count, adds), now, after_made(Nat.is_le(was, whole), was), on}
+    case False{} Memory{soft, hard, limit, count, above, was, +on}:
+      Memory{soft, hard, limit, count, above, after_refused(on, adds, was), on}
+
 def step(change: Step, +memory: Memory) -> Memory:
   match change memory:
     case Alloc{+bytes, place, now} _: allocate(made(bytes, place, memory), bytes, now, memory)
+    case Grow{+adds, +whole, place, now} _: grow(made(adds, place, memory), adds, whole, now, memory)
     case Release{bytes, now} Memory{soft, hard, limit, count, _, was, on}:
       Memory{soft, hard, limit, Nat.sub(count, bytes), now, was, on}
     case Freeing{now} Memory{soft, hard, limit, count, above, was, _}:
@@ -251,10 +263,12 @@ def refuses_new(memory: Memory) -> Bool:
     case Memory{soft, _, _, count, above, was, _}: Bool.or(Nat.is_le(soft, Nat.add(count, above)), some(was))
 
 # Whether a step ends the wait of a refused allocation of these bytes: one at
-# least as large is made, or the owner forgets it.
+# least as large is made, a block grows to be as large, or the owner forgets
+# it.
 def ends_wait(change: Step, bytes: Nat, memory: Memory) -> Bool:
   match change:
     case Alloc{+asked, place, _}: Bool.and(made(asked, place, memory), Nat.is_le(bytes, asked))
+    case Grow{adds, whole, place, _}: Bool.and(made(adds, place, memory), Nat.is_le(bytes, whole))
     case Release{_, _}: False{}
     case Freeing{_}: False{}
     case Marks{_, _, _}: False{}
@@ -299,6 +313,19 @@ law an_allocation_as_large_ends_the_wait:
   for waiting: {unmet(memory) == was : Nat}
   for is_made: {made(Nat.add(was, extra), place, memory) == True{} : Bool}
   {unmet(step(Alloc{Nat.add(was, extra), place, now}, memory)) == 0n : Nat}
+
+# A block that grows to the size refused ends the wait, though it takes fewer
+# bytes than the allocation that was refused in its place.
+law a_block_grown_as_large_ends_the_wait:
+  for +was: Nat
+  for +extra: Nat
+  for +adds: Nat
+  for +place: Bool
+  for +now: Nat
+  for +memory: Memory
+  for waiting: {unmet(memory) == was : Nat}
+  for is_made: {made(adds, place, memory) == True{} : Bool}
+  {unmet(step(Grow{adds, Nat.add(was, extra), place, now}, memory)) == 0n : Nat}
 
 law forgetting_ends_the_wait:
   for +memory: Memory
@@ -360,6 +387,8 @@ def makes_all(steps: List<&2, Step>, +memory: Memory) -> Bool:
     case Nil{}: True{}
     case Alloc{+bytes, +place, now} <> rest:
       Bool.and(made(bytes, place, memory), makes_all(rest, step(Alloc{bytes, place, now}, memory)))
+    case Grow{+adds, +whole, +place, now} <> rest:
+      Bool.and(made(adds, place, memory), makes_all(rest, step(Grow{adds, whole, place, now}, memory)))
     case Release{bytes, now} <> rest: makes_all(rest, step(Release{bytes, now}, memory))
     case Freeing{on} <> rest: makes_all(rest, step(Freeing{on}, memory))
     case Marks{soft, hard, limit} <> rest: makes_all(rest, step(Marks{soft, hard, limit}, memory))

@@ -306,6 +306,23 @@ def allocating_keeps_a_wait(is_made, asked, now, memory, bytes, waits, goes_on):
       a_made_allocation_keeps_a_larger_wait(Nat.is_le(was, asked), was, asked, bytes, {==}, waits, goes_on)
     case False{} L.Memory{_, _, _, _, _, +was, +on}: a_refused_allocation_keeps_a_wait(on, bytes, asked, was, waits)
 
+law growing_keeps_a_wait:
+  for +is_made: Bool
+  for +adds: Nat
+  for +whole: Nat
+  for +now: Nat
+  for +memory: L.Memory
+  for +bytes: Nat
+  for +waits: {Nat.is_le(1n+bytes, L.unmet(memory)) == True{} : Bool}
+  for +goes_on: {Bool.not(Bool.and(is_made, Nat.is_le(1n+bytes, whole))) == True{} : Bool}
+  {Nat.is_le(1n+bytes, L.unmet(L.grow(is_made, adds, whole, now, memory))) == True{} : Bool}
+
+def growing_keeps_a_wait(is_made, adds, whole, now, memory, bytes, waits, goes_on):
+  match is_made memory:
+    case True{} L.Memory{_, _, _, _, _, +was, _}:
+      a_made_allocation_keeps_a_larger_wait(Nat.is_le(was, whole), was, whole, bytes, {==}, waits, goes_on)
+    case False{} L.Memory{_, _, _, _, _, +was, +on}: a_refused_allocation_keeps_a_wait(on, bytes, adds, was, waits)
+
 law a_step_keeps_a_wait:
   for +change: L.Step
   for +memory: L.Memory
@@ -318,6 +335,8 @@ def a_step_keeps_a_wait(change, memory, bytes, waits, goes_on):
   match change memory:
     case L.Alloc{+asked, +place, +now} +whole:
       allocating_keeps_a_wait(L.made(asked, place, whole), asked, now, whole, bytes, waits, goes_on)
+    case L.Grow{+adds, +grown, +place, +now} +whole:
+      growing_keeps_a_wait(L.made(adds, place, whole), adds, grown, now, whole, bytes, waits, goes_on)
     case L.Release{_, _} L.Memory{_, _, _, _, _, _, _}: waits
     case L.Freeing{_} L.Memory{_, _, _, _, _, _, _}: waits
     case L.Marks{_, _, _} L.Memory{_, _, _, _, _, _, _}: waits
@@ -420,6 +439,32 @@ def L.a_smaller_allocation_does_not_end_the_wait(bytes, gap, place, now, memory,
 def L.an_allocation_as_large_ends_the_wait(was, extra, place, now, memory, waiting, is_made):
   made_leaves_of(was, Nat.add(was, extra), place, now, memory, True{}, waiting, is_made, O.more_is_more(was, extra))
 
+law grown_leaves:
+  for +memory: L.Memory
+  for +adds: Nat
+  for +whole: Nat
+  for +now: Nat
+  {L.unmet(L.grow(True{}, adds, whole, now, memory)) ==
+    L.after_made(Nat.is_le(L.unmet(memory), whole), L.unmet(memory)) : Nat}
+
+def grown_leaves(memory, adds, whole, now):
+  match memory:
+    case L.Memory{_, _, _, _, _, _, _}: {==}
+
+def L.a_block_grown_as_large_ends_the_wait(was, extra, adds, place, now, memory, waiting, is_made):
+  Equal.trans(Nat, L.unmet(L.grow(L.made(adds, place, memory), adds, Nat.add(was, extra), now, memory)),
+    L.unmet(L.grow(True{}, adds, Nat.add(was, extra), now, memory)), L.after_made(True{}, was),
+    Equal.cong(Bool, Nat, x => L.unmet(L.grow(x, adds, Nat.add(was, extra), now, memory)), L.made(adds, place, memory),
+      True{}, is_made),
+    Equal.trans(Nat, L.unmet(L.grow(True{}, adds, Nat.add(was, extra), now, memory)),
+      L.after_made(Nat.is_le(L.unmet(memory), Nat.add(was, extra)), L.unmet(memory)), L.after_made(True{}, was),
+      grown_leaves(memory, adds, Nat.add(was, extra), now),
+      Equal.trans(Nat, L.after_made(Nat.is_le(L.unmet(memory), Nat.add(was, extra)), L.unmet(memory)),
+        L.after_made(Nat.is_le(was, Nat.add(was, extra)), was), L.after_made(True{}, was),
+        Equal.cong(Nat, Nat, x => L.after_made(Nat.is_le(x, Nat.add(was, extra)), x), L.unmet(memory), was, waiting),
+        Equal.cong(Bool, Nat, x => L.after_made(x, was), Nat.is_le(was, Nat.add(was, extra)), True{},
+          O.more_is_more(was, extra)))))
+
 def L.forgetting_ends_the_wait(memory):
   match memory:
     case L.Memory{_, _, _, _, _, _, _}: {==}
@@ -449,10 +494,28 @@ def allocating_to_free_leaves_no_more(is_made, asked, now, memory, frees):
     case False{} L.Memory{_, _, _, _, _, +was, False{}}:
       O.not_both(Nat.is_le(Nat.max(asked, was), was), True{}, frees)
 
+law growing_to_free_leaves_no_more:
+  for +is_made: Bool
+  for +adds: Nat
+  for +whole: Nat
+  for +now: Nat
+  for +memory: L.Memory
+  for +frees: {L.freeing(memory) == True{} : Bool}
+  {Nat.is_le(L.unmet(L.grow(is_made, adds, whole, now, memory)), L.unmet(memory)) == True{} : Bool}
+
+def growing_to_free_leaves_no_more(is_made, adds, whole, now, memory, frees):
+  match is_made memory:
+    case True{} L.Memory{_, _, _, _, _, +was, _}: made_leaves_no_more(Nat.is_le(was, whole), was)
+    case False{} L.Memory{_, _, _, _, _, +was, True{}}: O.same(was)
+    case False{} L.Memory{_, _, _, _, _, +was, False{}}:
+      O.not_both(Nat.is_le(Nat.max(adds, was), was), True{}, frees)
+
 def L.work_that_frees_never_starts_a_wait(change, memory, frees):
   match change memory:
     case L.Alloc{+asked, +place, +now} +whole:
       allocating_to_free_leaves_no_more(L.made(asked, place, whole), asked, now, whole, frees)
+    case L.Grow{+adds, +grown, +place, +now} +whole:
+      growing_to_free_leaves_no_more(L.made(adds, place, whole), adds, grown, now, whole, frees)
     case L.Release{_, _} L.Memory{_, _, _, _, _, +was, _}: O.same(was)
     case L.Freeing{_} L.Memory{_, _, _, _, _, +was, _}: O.same(was)
     case L.Marks{_, _, _} L.Memory{_, _, _, _, _, +was, _}: O.same(was)
@@ -499,6 +562,23 @@ def made_from_nothing_leaves_nothing(is_made, asked, now, memory, none, all):
       Equal.cong(Bool, Nat, x => Bool.pick(Nat, x, 0n, L.unmet(L.allocate(False{}, asked, now, whole))), False{}, True{},
         all)
 
+law grown_from_nothing_leaves_nothing:
+  for +is_made: Bool
+  for +adds: Nat
+  for +whole: Nat
+  for +now: Nat
+  for +memory: L.Memory
+  for +none: {L.unmet(memory) == 0n : Nat}
+  for +all: {is_made == True{} : Bool}
+  {L.unmet(L.grow(is_made, adds, whole, now, memory)) == 0n : Nat}
+
+def grown_from_nothing_leaves_nothing(is_made, adds, whole, now, memory, none, all):
+  match is_made memory:
+    case True{} L.Memory{_, _, _, _, _, +was, _}: nothing_stays_nothing(Nat.is_le(was, whole), was, none)
+    case False{} +state:
+      Equal.cong(Bool, Nat, x => Bool.pick(Nat, x, 0n, L.unmet(L.grow(False{}, adds, whole, now, state))), False{}, True{},
+        all)
+
 def L.a_history_with_no_refusal_leaves_nothing_waiting(steps, memory, none, all):
   match steps memory:
     case Nil{} _: none
@@ -508,6 +588,14 @@ def L.a_history_with_no_refusal_leaves_nothing_waiting(steps, memory, none, all)
       +both : {Bool.and(here, L.makes_all(rest, next)) == True{} : Bool} = all
       L.a_history_with_no_refusal_leaves_nothing_waiting(rest, next,
         made_from_nothing_leaves_nothing(here, bytes, now, whole, none, O.first_of_both(here, L.makes_all(rest, next), both)),
+        O.second_of_both(here, L.makes_all(rest, next), both))
+    case L.Grow{+adds, +grown, +place, +now} <> +rest +whole:
+      +here = L.made(adds, place, whole)
+      +next = L.grow(here, adds, grown, now, whole)
+      +both : {Bool.and(here, L.makes_all(rest, next)) == True{} : Bool} = all
+      L.a_history_with_no_refusal_leaves_nothing_waiting(rest, next,
+        grown_from_nothing_leaves_nothing(here, adds, grown, now, whole, none,
+          O.first_of_both(here, L.makes_all(rest, next), both)),
         O.second_of_both(here, L.makes_all(rest, next), both))
     case L.Release{+bytes, +now} <> +rest L.Memory{+soft, +hard, +limit, +count, +above, +was, +on}:
       L.a_history_with_no_refusal_leaves_nothing_waiting(rest,
