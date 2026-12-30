@@ -304,3 +304,29 @@ test "a store at its least size always has room for the next delete" {
         freed_before = most;
     }
 }
+
+test "a volatile store reports the first size that fits and a refused resize changes nothing" {
+    const Volatile = @import("glowcap").loam.Volatile;
+    var engine = try Volatile.init(std.testing.allocator, @import("fixture.zig").id, 8192);
+    defer engine.deinit();
+    _ = try engine.open();
+    // Each direct transaction changes the measure before the account sees
+    // it. A refused resize must not publish even that pending change.
+    const payload: [32]u8 = @splat(0);
+    for (0..payload.len) |len| {
+        var txn = try engine.beginWrite();
+        try txn.put("row", payload[0..len]);
+        _ = try txn.commit();
+        const original = engine.size;
+        try std.testing.expectError(error.InvalidLimits, engine.setLimits(.{ .soft = 6000, .hard = 5000, .removal = 7000, .limit = 8192 }));
+        try std.testing.expectEqualDeep(original, engine.size);
+
+        // Cross two full rounding periods. Check admission itself in both
+        // directions, independently of the inverse formula.
+        const least = engine.leastCapacity();
+        try std.testing.expectError(error.CapacityBelowUse, engine.resize(least - 1));
+        try engine.resize(least);
+        try std.testing.expectEqual(engine.storedBytes(), engine.size.used());
+        try engine.resize(8192);
+    }
+}

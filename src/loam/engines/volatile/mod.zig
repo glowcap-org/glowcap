@@ -57,18 +57,19 @@ pub const Volatile = struct {
     /// nothing.
     pub fn setLimits(self: *Volatile, limits: Limits) error{ InvalidLimits, CapacityBelowUse, Busy }!void {
         if (limits.removal < self.stored) return error.CapacityBelowUse;
-        self.size.observe(self.stored);
-        try self.size.resize(limits);
+        var next = self.size;
+        next.observe(self.stored);
+        try next.resize(limits);
+        self.size = next;
     }
 
     /// The least size `resize` takes now: the smallest whose removal limit
     /// holds the rows.
     pub fn leastCapacity(self: *const Volatile) usize {
-        // A removal limit is fifteen sixteenths of a size, rounded up, so
-        // the first size that holds the rows is at most two bytes past this.
-        var least = self.stored +| self.stored / 15;
-        while (Limits.under(least).removal < self.stored) least += 1;
-        return @intCast(least);
+        // Each complete group of 15 usable bytes needs one byte of
+        // collection reserve before the next group starts.
+        const used = self.storedBytes();
+        return used +| (used -| 1) / 15;
     }
 
     /// Set the most the store holds, larger or smaller: `setLimits` with
