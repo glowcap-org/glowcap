@@ -14,24 +14,47 @@ const netlayer = @import("../../netlayer.zig");
 const Io = std.Io;
 const Buffers = netlayer.Buffers;
 
+/// The bytes one pipe holds before its writer waits for the reader, as a
+/// socket's send buffer makes a sender wait.
+pub const pipe_bytes: usize = 64 * 1024;
+
 /// A one-directional in-process byte FIFO. One endpoint writes, the other
-/// reads. A read blocks until bytes arrive or the writer closes.
+/// reads. A read blocks until bytes arrive or the writer closes. A write
+/// blocks while the pipe holds `pipe_bytes`, until the reader takes some or
+/// goes away, so a reader that stops reading stops its writer.
 pub const Channel = struct {
     allocator: std.mem.Allocator,
     io: Io,
     mutex: Io.Mutex = .init,
     not_empty: Io.Condition = .init,
+    not_full: Io.Condition = .init,
     data: std.ArrayList(u8) = .empty,
     pos: usize = 0,
     closed: bool = false,
+    /// The reading endpoint closed, so nothing written will be read.
+    abandoned: bool = false,
 
     fn write(self: *Channel, bytes: []const u8) (std.mem.Allocator.Error || error{Closed})!void {
-        if (bytes.len == 0) return;
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
-        if (self.closed) return error.Closed;
-        try self.data.appendSlice(self.allocator, bytes);
-        self.not_empty.signal(self.io);
+        var rest = bytes;
+        while (rest.len != 0) {
+            while (self.data.items.len - self.pos >= pipe_bytes and !self.closed and !self.abandoned)
+                self.not_full.waitUncancelable(self.io, &self.mutex);
+            if (self.closed or self.abandoned) return error.Closed;
+            const taken = @min(rest.len, pipe_bytes - (self.data.items.len - self.pos));
+            try self.data.appendSlice(self.allocator, rest[0..taken]);
+            rest = rest[taken..];
+            self.not_empty.signal(self.io);
+        }
+    }
+
+    /// The reader is gone. A writer waiting for room is refused.
+    fn abandon(self: *Channel) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.abandoned = true;
+        self.not_full.broadcast(self.io);
     }
 
     fn read(self: *Channel, dest: []u8) usize {
@@ -47,7 +70,15 @@ pub const Channel = struct {
         if (self.pos == self.data.items.len) {
             self.data.clearRetainingCapacity();
             self.pos = 0;
+        } else if (self.pos >= pipe_bytes) {
+            // A reader that never catches up would otherwise leave the read
+            // bytes at the front for as long as the pipe lives.
+            const unread = self.data.items.len - self.pos;
+            @memmove(self.data.items[0..unread], self.data.items[self.pos..]);
+            self.data.shrinkRetainingCapacity(unread);
+            self.pos = 0;
         }
+        self.not_full.signal(self.io);
         return n;
     }
 
@@ -56,6 +87,7 @@ pub const Channel = struct {
         defer self.mutex.unlock(self.io);
         self.closed = true;
         self.not_empty.broadcast(self.io);
+        self.not_full.broadcast(self.io);
     }
 
     pub fn deinit(self: *Channel) void {
@@ -118,10 +150,12 @@ const ChannelSource = struct {
 
 const Context = struct {
     duplex: *Duplex,
+    read_chan: *Channel,
     write_chan: *Channel,
 
     pub fn closeStream(self: Context) void {
         self.write_chan.close();
+        self.read_chan.abandon();
         self.duplex.release();
     }
 
@@ -145,7 +179,7 @@ pub fn endpointCreate(
         .{ .chan = read_chan },
         .{ .chan = write_chan },
         bufs,
-        .{ .duplex = duplex, .write_chan = write_chan },
+        .{ .duplex = duplex, .read_chan = read_chan, .write_chan = write_chan },
     );
 }
 

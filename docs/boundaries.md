@@ -276,6 +276,11 @@ signaling. Remote peers need an authenticated signaling service.
 - **A browser opens no listening socket.** It needs a relay or WebRTC signaling.
   An iroh gateway can read traffic and vouch for the peer, while `noise-relay`
   seals the stream end to end ([relay trust](https://glowcap.org/relay/)).
+- **A page cannot make its sender wait.** A browser hands a page every
+  WebSocket and data channel message as it arrives, with no way to refuse
+  one. glowcap holds up to 1 MiB or 256 unread messages for a connection
+  and ends the connection past that. A Host outside a browser stops
+  reading instead, and its sender waits.
 - **STUN does not cover every network.** Symmetric NATs and strict firewalls may
   require TURN. Rooms needs a configured credential issuer, and Zig WebRTC
   applications own refresh. Standalone sessions must configure their relay or

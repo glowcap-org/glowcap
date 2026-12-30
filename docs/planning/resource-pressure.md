@@ -120,7 +120,8 @@ a release behind a held call waits with it, and memory patience is what
 ends that wait.
 
 The limit is worth having only if it costs little when there is room and
-holds against a peer that means harm. Steps 1, 7 and 8 measure that.
+holds against a peer that means harm. The performance check and step 1
+measure that.
 
 ## What is built
 
@@ -148,6 +149,8 @@ is the page for someone using them.
   bytes once.
 - A Host and a store each report where they stand against their limits.
 - Sessions that wait for room take turns.
+- The blocking in-process pipe makes its writer wait when its reader
+  stops, as a socket does.
 - The rules that are deterministic are proved for every input: what a
   release seat charges, the turns waiting sessions take, when a store's
   own collection is due, and what a windowed append leaves.
@@ -187,10 +190,13 @@ pages, which are a Rooms feature of their own.
    the disk. The results say how late a held call is served at each
    memory patience and how many sessions are refused or ended, and they
    are recorded beside the session counts in the limits guide.
-2. **Every netlayer carries the stop.** The browser and relay queues that
-   close on overflow and the blocking in-process pipe still take bytes
-   without bound, and one test must stop a reader and watch its sender
-   stall end to end.
+2. **A page that can make its sender wait.** A browser gives a page no
+   way to stop a WebSocket or a data channel, so a page that stops
+   reading ends its connection at 1 MiB where every other netlayer makes
+   the sender wait. Slowing that sender needs the relay and data channel
+   netlayers to carry how much the page will take. The small container
+   run says whether a page reaches that bound in practice, which decides
+   whether this is built.
 3. **Windows where applications keep logs.** A window over a content
    graph's pages, which is where a large log lives, and an example. A
    record outside a window is never dropped. That is how an application

@@ -433,3 +433,61 @@ fn dialAgainstCloseDirect(network: *inproc.Network, allocator: std.mem.Allocator
     }, .{ .read = &read_buf, .write = &write_buf }, .inherit);
     conn.deinit();
 }
+
+const flood_frames = 1024;
+const flood_frame_bytes = 1024;
+
+fn floodFrames(stream: *inproc.InprocFrameStream, sent: *std.atomic.Value(usize)) anyerror!void {
+    const frame: [flood_frame_bytes]u8 = @splat('x');
+    for (0..flood_frames) |_| {
+        try stream.writeFrame(&frame);
+        _ = sent.fetchAdd(1, .release);
+    }
+}
+
+fn sentFor(sent: *const std.atomic.Value(usize)) usize {
+    return sent.load(.acquire);
+}
+
+test "inproc netlayer: a reader that stops reading stops its sender, and reading again lets it finish" {
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var network = inproc.Network.init(allocator, io);
+    defer network.deinit();
+    const listener = try network.bindFrame(allocator, "stalled");
+    defer std.testing.expect(listener.close() == null) catch unreachable;
+
+    var dial_read: [256]u8 = undefined;
+    var dial_write: [256]u8 = undefined;
+    var sender = try network.connectFrameStream("stalled", .syrup, frame_cap, &dial_read, &dial_write);
+    defer sender.deinit();
+    var accept_read: [256]u8 = undefined;
+    var accept_write: [256]u8 = undefined;
+    var reader = try listener.acceptFrameStream(allocator, .syrup, frame_cap, &accept_read, &accept_write);
+    defer reader.deinit();
+
+    // The sender has a megabyte to send and the reader takes none of it.
+    var sent: std.atomic.Value(usize) = .init(0);
+    var flood = try io.concurrent(floodFrames, .{ &sender, &sent });
+    // The sender stalls with a small part sent: what the pipe holds, and
+    // never the whole flood however long the reader stays away.
+    var last: usize = 0;
+    var quiet: usize = 0;
+    while (quiet < 25) {
+        try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(2), .real);
+        const now = sentFor(&sent);
+        quiet = if (now == last) quiet + 1 else 0;
+        last = now;
+    }
+    try std.testing.expect(last != 0 and last < flood_frames / 4);
+
+    // Reading lets the sender finish, with every frame arriving in order.
+    for (0..flood_frames) |_| {
+        var frame = try reader.readFrame();
+        defer frame.deinit();
+    }
+    try flood.await(io);
+    try std.testing.expectEqual(@as(usize, flood_frames), sentFor(&sent));
+}
