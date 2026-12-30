@@ -64,3 +64,10 @@ def L.replacement_reprices_only_the_owned_charge(prior, unrelated, replacement):
 
 def L.storing_a_resolution_excludes_its_charge_from_the_waterline(resolution, unrelated):
   L.replacement_reprices_only_the_owned_charge(resolution, unrelated, 0n)
+
+def L.calls_in_flight_never_saturate_the_queue(limit, bytes, calls, seats):
+  match calls:
+    case 0n: {==}
+    case 1n+rest: L.calls_in_flight_never_saturate_the_queue(limit, bytes, rest, 1n+seats)
+
+def L.a_reserved_release_is_queued_at_any_occupancy_and_charged_once(bytes, seats, charge): {==}

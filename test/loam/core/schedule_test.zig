@@ -119,3 +119,17 @@ test "a collection schedule refuses limits it cannot keep" {
     try std.testing.expectError(error.InvalidLimits, Schedule.init(0, 0, 1, now));
     try std.testing.expectError(error.InvalidLimits, Schedule.init(0, 1, 0, now));
 }
+
+test "a store near full traces once until a record could be unreachable" {
+    var now: Schedule.Facts = .{ .revision = 1, .record_bytes = 8, .refused_for_room = 0, .near_full = true, .could_orphan = 3, .running = false, .traces = true };
+    var plan = Schedule.forRoom(work, now);
+    try std.testing.expect(plan.due(now));
+    plan.began(now, plan.nextStep(now));
+    now.revision += 1;
+    plan.finishedStep(now);
+    // Still near full and refusing writes, with every record in use.
+    now.refused_for_room += 1;
+    try std.testing.expect(!plan.due(now));
+    now.could_orphan += 1;
+    try std.testing.expect(plan.due(now));
+}

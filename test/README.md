@@ -218,6 +218,17 @@ to a reused slot. Zig exercises both profiles and
 a detached settlement after position reuse.
 [Answer laws](session/answer_laws/LAWS.bend)
 
+### Loam collection schedule
+
+A store's scheduled collection is due from a few facts about the store.
+Bend proves that a refused smallest step waits for a commit, that a step
+failed for another cause waits for the store to move, that a commit ends
+every wait, that a full store with every record in use does not trace again,
+and that a refused step is halved to a smaller step that is never zero. Zig
+walks one schedule through every short history of commits, refusals and
+step outcomes.
+[Schedule laws](loam/core/schedule_laws/LAWS.bend)
+
 ### Loam reference window
 
 A windowed append adds one reference and drops what the window no longer
@@ -398,7 +409,9 @@ The pairing tests exercise the handshake.
 
 Ordinary producers need space below the waterline. A staged carrier's replacement
 can finish at the waterline if its own charge fits. Repricing accounts for the
-new carrier and preserves unrelated charges. Zig runs admission and drain
+new carrier and preserves unrelated charges. The release seats that calls in
+flight reserve charge nothing, so they never close the queue, and a release
+is charged once when it is queued. Zig runs admission and drain
 across both profiles. [Waterline laws](engine/peer/waterline_laws/LAWS.bend)
 
 ### Queue capacity and reference releases
@@ -430,6 +443,12 @@ For a fixed queue, splitting a turn budget leaves the same work pending.
 Retrying an exhausted epoch leaves that work queued. The Zig tests exercise
 both drive paths and observe the turns that actually commit.
 [Turn budget laws](driver/turn_budget_laws/LAWS.bend)
+
+Sessions that wait for memory are offered room in one pass that starts at
+the turn. Bend proves that the pass offers every session once, and that the
+session offered first is the last one the next pass offers. Zig reads the
+order of four sessions from the Host's flush actions.
+[Memory turn laws](driver/memory_turn_laws/LAWS.bend)
 
 ### Driver dial plans
 

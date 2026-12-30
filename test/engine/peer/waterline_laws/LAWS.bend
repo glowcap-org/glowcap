@@ -48,3 +48,48 @@ law storing_a_resolution_excludes_its_charge_from_the_waterline:
   for +resolution: Nat
   for +unrelated: Nat
   {replace_charge(Nat.add(resolution, unrelated), resolution, 0n) == unrelated : Nat}
+
+# A call in flight holds the queue seat of the release its caller may ask
+# for later. The queue is the bytes it holds and the seats it has promised.
+type Queue is Data:
+  Held{bytes: Nat, seats: Nat}
+
+def reserve_release(queue: Queue) -> Queue:
+  match queue:
+    case Held{bytes, seats}: Held{bytes, 1n+seats}
+
+def reserve_releases(+calls: Nat, queue: Queue) -> Queue:
+  match calls:
+    case 0n: queue
+    case 1n+rest: reserve_releases(rest, reserve_release(queue))
+
+def open(limit: Nat, queue: Queue) -> Bool:
+  match queue:
+    case Held{bytes, seats}: Nat.is_lt(bytes, limit)
+
+# However many calls are in flight, their reserved seats leave the queue as
+# open as it was, so the input that answers them is still read.
+law calls_in_flight_never_saturate_the_queue:
+  for +limit: Nat
+  for +bytes: Nat
+  for +calls: Nat
+  for +seats: Nat
+  {open(limit, reserve_releases(calls, Held{bytes, seats})) == Nat.is_lt(bytes, limit) : Bool}
+
+type Queued is Data:
+  Taken{queue: Queue}
+  NoSeat{}
+
+# A release is the end of accepted work. It is queued on its seat at any
+# occupancy and is charged then.
+def queue_release(+queue: Queue, charge: Nat) -> Queued:
+  match queue:
+    case Held{bytes, 0n}: NoSeat{}
+    case Held{bytes, 1n+rest}: Taken{Held{Nat.add(charge, bytes), rest}}
+
+law a_reserved_release_is_queued_at_any_occupancy_and_charged_once:
+  for +bytes: Nat
+  for +seats: Nat
+  for +charge: Nat
+  {queue_release(reserve_release(Held{bytes, seats}), charge) ==
+   Taken{Held{Nat.add(charge, bytes), seats}} : Queued}

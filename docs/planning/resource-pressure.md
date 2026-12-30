@@ -148,6 +148,9 @@ is the page for someone using them.
   bytes once.
 - A Host and a store each report where they stand against their limits.
 - Sessions that wait for room take turns.
+- The rules that are deterministic are proved for every input: what a
+  release seat charges, the turns waiting sessions take, when a store's
+  own collection is due, and what a windowed append leaves.
 - The build's performance check holds what the limits cost: a call under
   a roomy limit against one with none, a held feed, and a store commit
   refused for room against one with room.
@@ -184,21 +187,18 @@ pages, which are a Rooms feature of their own.
    the disk. The results say how late a held call is served at each
    memory patience and how many sessions are refused or ended, and they
    are recorded beside the session counts in the limits guide.
-2. **The rules as laws.** Three rules are deterministic and are proved
-   for every input: a release seat charges nothing until it is queued,
-   waiting sessions take turns, and when a store's own collection is due.
-3. **Every netlayer carries the stop.** The browser and relay queues that
+2. **Every netlayer carries the stop.** The browser and relay queues that
    close on overflow and the blocking in-process pipe still take bytes
    without bound, and one test must stop a reader and watch its sender
    stall end to end.
-4. **Windows where applications keep logs.** A window over a content
+3. **Windows where applications keep logs.** A window over a content
    graph's pages, which is where a large log lives, and an example. A
    record outside a window is never dropped. That is how an application
    says which records matter more.
-5. **A store can grow while it runs.** A store's size is set when its
+4. **A store can grow while it runs.** A store's size is set when its
    engine opens. An engine verb raises it live, and shrinking below what
    is used is refused.
-6. **Rooms uses it.** Each Rooms service limits its Host to a share of
+5. **Rooms uses it.** Each Rooms service limits its Host to a share of
    its container at start. What is left is a start setting for each
    service's ceiling, settings pages that move the limits under it while
    the service runs and show where it stands, moving the oldest-first
