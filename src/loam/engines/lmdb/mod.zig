@@ -351,9 +351,9 @@ pub const Lmdb = struct {
     /// or null when the disk leaves the store's limits as they are.
     fn holdToDisk(env: *c.Env, lock: *const custody.owner_lock.Held, disk: *custody.DiskBound, given: usize) !?struct { capacity: usize, page_bytes: usize } {
         const stat = try statisticsOf(env);
-        const on_disk = lock.fileBytes(file_name);
+        const on_disk = try lock.fileBytes(file_name) orelse return error.StorageFailure;
         const file_bytes = @max(stat.high_water_bytes, on_disk - on_disk % stat.page_bytes);
-        const held = disk.capacity(given, file_bytes, lock.room(), stat.page_bytes) orelse return null;
+        const held = disk.capacity(given, file_bytes, try lock.room(), stat.page_bytes) orelse return null;
         c.loam_lmdb_hold_pages(env, held.bytes / stat.page_bytes);
         disk.taken(held);
         return .{ .capacity = held.bytes, .page_bytes = stat.page_bytes };

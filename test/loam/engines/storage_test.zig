@@ -298,7 +298,20 @@ test "loam engine holds a store to its disk only while the disk has less room th
     // The disk under the test directory has room for the fixture's size.
     try std.testing.expect(!db.disk.bound);
     const given = db.sizeAccount().limits;
-    const room = db.lock.room();
+    try std.testing.expectEqual(null, try db.lock.fileBytes("absent"));
+    try std.testing.expectError(error.StorageFailure, db.lock.fileBytes("."));
+    const room = try db.lock.room();
+    {
+        // A failed measurement leaves the writer available for retry.
+        const directory = db.lock.directory;
+        db.lock.directory = -1;
+        defer db.lock.directory = directory;
+        try std.testing.expectError(error.StorageFailure, db.lock.room());
+        try std.testing.expectError(error.StorageFailure, db.lock.fileBytes("absent"));
+        try std.testing.expectError(error.StorageFailure, db.beginWrite());
+    }
+    var probe = try db.beginWrite();
+    probe.abort();
     if (room < 1 << 43) {
         // A size the disk cannot hold: the next write takes the disk's.
         const page = 64 * 1024;

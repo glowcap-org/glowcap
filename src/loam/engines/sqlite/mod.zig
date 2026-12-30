@@ -323,15 +323,15 @@ pub const Sqlite = struct {
     /// could not tell. When that room is under a whole log, the log is
     /// restarted first so the bytes it has on the disk serve the write.
     fn followDisk(self: *Sqlite) !void {
-        var free = self.lock.room();
-        const log = self.lock.fileBytes(log_name);
+        var free = try self.lock.room();
+        const log = try self.lock.fileBytes(log_name) orelse 0;
         var restarted = false;
         if (log != 0 and writeRoom(free, log, false) < log_bytes) {
             restarted = self.restartLog();
-            free = self.lock.room();
+            free = try self.lock.room();
         }
         self.write_room = writeRoom(free, log, restarted);
-        const on_disk = self.lock.fileBytes(file_name);
+        const on_disk = try self.lock.fileBytes(file_name) orelse return error.StorageFailure;
         const file_bytes = @max(on_disk - on_disk % page_bytes, page_bytes);
         const held = self.disk.capacity(self.capacity_limit_bytes, file_bytes, free -| log_bytes, page_bytes) orelse return;
         // SQLite refuses the statement that would grow the file past these
