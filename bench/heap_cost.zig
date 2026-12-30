@@ -3,19 +3,21 @@
 //! how far what the heap holds can pass what its owner asked for.
 const std = @import("std");
 const glowcap = @import("glowcap");
+const profile = @import("support/profile.zig");
 const nowNs = @import("support/clock.zig").nowNs;
 
 const Heap = glowcap.foundation.pressure.Heap;
 
 /// Nanoseconds to allocate and free one block, as a session does it: every
 /// block of the session allocated, then every one freed in another order.
-pub fn churn(io: std.Io, gpa: std.mem.Allocator, allocator: std.mem.Allocator, count: usize) !f64 {
+pub fn churn(io: std.Io, gpa: std.mem.Allocator, allocator: std.mem.Allocator, count: usize, phase: [*:0]const u8) !f64 {
     const blocks = try gpa.alloc([]u8, count);
     defer gpa.free(blocks);
     const rounds = 8;
     // A stride with no factor in common with the count visits every block.
     var stride: usize = 7919;
     while (std.math.gcd(stride, count) != 1) stride += 2;
+    profile.begin();
     const start = nowNs(io);
     for (0..rounds) |_| {
         for (blocks, 0..) |*block, index| {
@@ -24,7 +26,9 @@ pub fn churn(io: std.Io, gpa: std.mem.Allocator, allocator: std.mem.Allocator, c
         }
         for (0..count) |index| allocator.free(blocks[(index * stride) % count]);
     }
-    return @as(f64, @floatFromInt(nowNs(io) - start)) / @as(f64, @floatFromInt(rounds * count));
+    const elapsed = nowNs(io) - start;
+    profile.end(phase);
+    return @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(rounds * count));
 }
 
 pub const Squeeze = struct {

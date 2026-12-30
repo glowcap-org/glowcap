@@ -184,6 +184,7 @@ zig build profile-dispatch-scaling   # Profile bench-dispatch-scaling under call
 zig build profile-promise-projection # Profile bench-promise-projection under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-vow-close          # Profile bench-vow-close under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-stream-drain       # Profile bench-stream-drain under callgrind: self cost per file and function for each marked phase (needs valgrind)
+zig build profile-memory-limit       # Profile bench-memory-limit under callgrind: self cost per file and function for each marked phase (needs valgrind)
 zig build profile-transports         # Profile bench-transports under callgrind: self cost per file and function for each marked phase, taking bench-transports' filters after -- (needs cargo + valgrind)
 zig build profile-report-test        # Unit-test the callgrind part reader behind the profile-* reports; part of check
 zig build bench-ab-test              # Unit-test the row reader behind bench-ab; part of check
