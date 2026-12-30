@@ -133,6 +133,7 @@ pub fn register(ctx: Context) Registered {
         .optimize = optimize,
     });
     tests_mod.addImport("glowcap", lib_mod);
+    tests_mod.addImport("net_machine_memory", host_mods[layerIndex("net_machine_memory")]);
     frame_identity.addFixtures(b, tests_mod, target, optimize);
     // The C ABI layers are not on the public `glowcap` namespace (a Zig
     // consumer has no use for them), so their test suites import the layer

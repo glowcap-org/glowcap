@@ -248,3 +248,20 @@ test "a share of the machine's memory is bytes a Host takes as its limit" {
     try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, cd.glowcap_host_machine_memory_share(101, &half));
     try std.testing.expectEqual(c.GLOWCAP_ERR_NULL_POINTER, cd.glowcap_host_machine_memory_share(50, null));
 }
+
+test "machine memory takes the tightest limit on the process's cgroup path" {
+    const limit = @import("net_machine_memory").linuxLimit;
+    const fixture = struct {
+        fn read(path: [:0]const u8) ?u64 {
+            if (std.mem.eql(u8, path, "/sys/fs/cgroup/services/memory.max")) return 256;
+            if (std.mem.eql(u8, path, "/sys/fs/cgroup/services/app/memory.max")) return 64;
+            if (std.mem.eql(u8, path, "/sys/fs/cgroup/memory/legacy/memory.limit_in_bytes")) return 128;
+            return null;
+        }
+    };
+    try std.testing.expectEqual(@as(?u64, 256), limit(1024, "0::/services/worker", fixture.read));
+    try std.testing.expectEqual(@as(?u64, 64), limit(1024, "0::/services/app", fixture.read));
+    try std.testing.expectEqual(@as(?u64, 32), limit(32, "0::/services/app", fixture.read));
+    try std.testing.expectEqual(@as(?u64, 128), limit(null, "2:cpu,memory:/legacy/child\n0::/", fixture.read));
+    try std.testing.expectEqual(@as(?u64, null), limit(null, "0::/../services", fixture.read));
+}

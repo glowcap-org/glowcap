@@ -28,8 +28,10 @@ to a full store by retiring old log entries.
 
 Set it once, when the Host starts. It is a byte count, and
 `machineMemoryShare` turns a share of the machine into bytes. On Linux the
-share is of the container's limit when that is smaller than the machine. In
-WebAssembly it is of the module's address space.
+Host uses the smaller of physical memory and the limits it can read for
+the process and its ancestors under `/sys/fs/cgroup`. If the service hides
+those files or mounts them elsewhere, set the byte limit explicitly.
+In WebAssembly the share is of the module's address space.
 
 | Language | Set the limit | A share of the machine | Smallest limit |
 | --- | --- | --- | --- |
@@ -204,6 +206,9 @@ when a write is refused. The storage worker the program already drives runs
 the steps. `Store.size` in Zig, `glowcap_loam_store_size` in C and
 `Store::size` in Rust report the bytes used, the size from which adds are
 refused, and the number of writes refused, as the last commit left them.
+While collection borrows space from its reserve, both the used bytes and
+the reported threshold include that loan. Comparing the two tells you
+whether an add can start. A large batch can still run out of space.
 
 The size can change while the store runs. `resize` on a Zig engine,
 `glowcap_loam_sqlite_resize` and its siblings in C, and `Store::resize` in

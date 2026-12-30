@@ -522,19 +522,17 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    once there is room, and each GLOWCAP_HOST_MEMORY_RETRY_MS on the clock
    glowcap_host_memory_progress is given while there is not.
 
-   When a session's input stays refused this way for as long as the Host's memory
-   patience (glowcap_host_set_memory_patience), with none of its frames read, an
-   action drain ends the session that holds the most memory, which may be
-   another session. A byte-fed embedder that never calls
-   glowcap_host_memory_progress has no session ended this way. It closes with an OutOfMemory last-abort, and the rest carry
-   on. No other session is ended this way until the ended one is released, so
-   release it on its CLOSE.
+   When memory patience expires for input or for a sealed write, the Host
+   ends the session holding the most memory. That can be another session.
+   The Host reports OutOfMemory on the ended session. Release it on CLOSE
+   so the Host can recover its memory before ending another session.
+   A byte-fed embedder must call glowcap_host_memory_progress to run this clock.
 
-   The count covers what the Host's protocol state and its sessions allocate.
-   It leaves out the Host handle, the values and scratch a call converts for its
-   caller, behavior and trace storage on the C side, a driver loop's buffers,
-   and a frame once a take has handed it out. Call from the thread
-   that drives the Host. A Host a driver loop has taken sets it the same way. */
+   The count covers protocol state, sessions and the runtime buffers a driver
+   loop allocates through the Host. It excludes the Host handle, C wrapper
+   storage, behavior and trace storage on the C side, and frames handed to
+   the caller. Call from the thread that drives the Host, including when a
+   driver loop has taken the Host. */
 int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
 /* Read into *out_bytes the bytes that percent hundredths of this machine's
    memory is. On Linux a control group limit smaller than the machine counts in
@@ -547,15 +545,13 @@ int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
    GLOWCAP_ERR_INVALID_ARGUMENT, and GLOWCAP_ERR_NOT_FOUND means this system
    does not say how much memory it allows. It needs no Host. */
 int32_t glowcap_host_machine_memory_share(uint32_t percent, uint64_t *out_bytes);
-/* Set how long a session's input may stay refused for memory before the Host
-   ends the session that holds the most, in milliseconds. The default is
-   GLOWCAP_HOST_TRANSPORT_CLOSE_MS. A long wait keeps every session and serves
-   calls late. A short one ends a session sooner, so the others are served
-   sooner. Zero is refused with GLOWCAP_ERR_INVALID_ARGUMENT.
+/* Set how long input or a sealed write may wait for memory before the Host
+   ends the session holding the most memory. The default in milliseconds is
+   GLOWCAP_HOST_TRANSPORT_CLOSE_MS. Zero returns GLOWCAP_ERR_INVALID_ARGUMENT.
 
-   A change applies to input that already waits, so a byte-fed embedder calls
-   glowcap_host_memory_progress after making one. It applies only under a memory
-   limit. A Host a driver loop has taken sets it the same way. */
+   The new patience applies to current waits. A byte-fed embedder calls
+   glowcap_host_memory_progress after changing it. A driver loop does that
+   for the Host it has taken. */
 int32_t glowcap_host_set_memory_patience(GlowcapHost *host, uint32_t patience_ms);
 /* Set how many bytes a session may hold and still have its new calls read while
    the Host refuses new work for memory. Such a call is read when it and a reply
@@ -568,23 +564,18 @@ int32_t glowcap_host_set_memory_patience(GlowcapHost *host, uint32_t patience_ms
    applies only under a memory limit. A Host a driver loop has taken sets it the
    same way. */
 int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_bytes);
-/* Give the Host the embedder's monotonic time, so it can measure how long input
-   has stayed refused for memory and when to offer again the input it holds. *out_wait_ms receives how long may pass before
-   the next call: -1 when nothing waits, and zero when an action drain is due
-   now. Call it after each action drain, after a feed or resume the Host refuses for
-   memory, and again within the wait it returns, whether or not there is input
-   to feed.
+/* Give the Host the embedder's monotonic time. *out_wait_ms receives the
+   delay until the next call, -1 when nothing waits and zero when an action
+   drain is due now. Call after an action drain, after a feed or resume the
+   Host refuses for memory, and within the returned delay even without input.
 
-   The Host ends a session once some session's input has stayed refused at least
-   as long as its memory patience. Input refused while a wait is measured joins the
-   next one, so it may wait up to twice as long. A wait ends when a frame of its
-   session is read, when the session ends, or when a wait runs out and the Host
-   has room. Every wait starts over when the Host ends a session.
+   Reading a frame ends its input wait. Making a sealed write buffer ends
+   its output wait. A session can owe both. A new wait joins the next round,
+   so it may last up to twice the patience. Before ending a session the Host
+   retries the work it holds. If the old waits clear, no session needs to end.
 
-   Before it ends a session the Host offers the input it holds once more. It ends
-   none if no input that waited that long is still refused. With nothing refused the call reads two
-   flags. A driver loop makes this call for a Host it
-   has taken, where it returns GLOWCAP_ERR_INVALID_ARGUMENT. */
+   A driver loop makes this call for a Host it has taken. Calling it directly
+   on that Host returns GLOWCAP_ERR_INVALID_ARGUMENT. */
 int32_t glowcap_host_memory_progress(GlowcapHost *host, int64_t now_ms, int64_t *out_wait_ms);
 /* Read where this Host stands against its memory limit. *out_refusing is 1
    while the Host holds calls that start new work and refuses new sessions.
