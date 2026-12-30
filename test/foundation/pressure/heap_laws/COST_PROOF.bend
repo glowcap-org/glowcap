@@ -922,3 +922,11 @@ def C.lead_rounding_costs_less_than_one_unit(payload, alignment, least, grain):
     O.same(Nat.add(payload, alignment)), C.rounding_up_adds_less_than_one_width(grain, least))
 
 def C.the_short_header_still_takes_two_units_of_lead(payload, alignment): {==}
+
+def C.the_band_also_holds_the_copy_rounded_with_its_head(each, pool, copy):
+  O.both_grow(each, copy, each, Nat.max(Nat.add(each, pool), copy), O.same(each),
+    O.second_is_no_more_than_the_larger(Nat.add(each, pool), copy))
+
+def C.the_copy_budget_preserves_the_room_for_a_separate_head(each, pool, copy):
+  O.both_grow(each, Nat.add(each, pool), each, Nat.max(Nat.add(each, pool), copy), O.same(each),
+    O.first_is_no_more_than_the_larger(Nat.add(each, pool), copy))

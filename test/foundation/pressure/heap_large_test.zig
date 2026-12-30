@@ -27,10 +27,10 @@ test "a large block grows and shrinks through the child and keeps its bytes" {
     var table = try allocator.alloc(u8, 3 * pool_unit);
     for (table, 0..) |*byte, index| byte.* = @truncate(index);
     table = try allocator.realloc(table, 40 * pool_unit);
-    try expect(heap.held >= 40 * pool_unit and heap.held < 41 * pool_unit);
+    try expectEqual(foundation.pressure.heap_cost(table.len, .of(u8)), heap.held);
     for (table[0 .. 3 * pool_unit], 0..) |byte, index| try expectEqual(@as(u8, @truncate(index)), byte);
     table = try allocator.realloc(table, 2 * pool_unit);
-    try expect(heap.held < 3 * pool_unit);
+    try expectEqual(foundation.pressure.heap_cost(table.len, .of(u8)), heap.held);
     table = try allocator.realloc(table, 100);
     try expectEqual(pool_unit, heap.held);
     for (table, 0..) |byte, index| try expectEqual(@as(u8, @truncate(index)), byte);

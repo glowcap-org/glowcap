@@ -97,3 +97,21 @@ test "a block changed in place costs what one allocated at its new length costs"
     try expect(allocator.rawResize(block[0..16], wide, 64, @returnAddress()));
     allocator.rawFree(block[0..64], wide, @returnAddress());
 }
+
+test "a placement probe leaves an unsplittable tail available to the same request" {
+    const heap = try Heap.create(std.testing.allocator, .one_thread);
+    defer heap.destroy();
+    heap.ceiling = pool_unit;
+    const allocator = heap.allocator();
+    const header = foundation.pressure.HeapBlock.header;
+    const reply = try allocator.alloc(u8, 4096);
+    // Leave 1056 bytes after the pin. The last 16 cannot stand alone.
+    const pin = try allocator.alloc(u8, foundation.pressure.heap_pool_room - 3 * header - reply.len - 1056);
+    defer allocator.free(pin);
+    allocator.free(reply);
+    try expect(Heap.placesBoth(allocator, 1040, 4096));
+    const first = try allocator.alloc(u8, 1040);
+    defer allocator.free(first);
+    const second = try allocator.alloc(u8, 4096);
+    defer allocator.free(second);
+}

@@ -103,8 +103,8 @@ const Behind = struct {
     /// Kept by an earlier frame of the same call. It is no use of the
     /// Host's yet, so no frame is held as new work for it.
     kept: usize = 0,
-    /// Kept for this frame once it is sorted, so it must fit with it.
-    keeps: usize = 0,
+    /// Check placement only after keepRoom reserves a separate suffix.
+    reserves: bool = false,
 };
 
 /// Sort one frame under the limit and allocate nothing (`recvUnderLimit`
@@ -121,14 +121,11 @@ fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, star
         .answer => true,
         .request => started,
     };
-    const needs = frame.bytes.len +| behind.keeps;
-    if (begun) {
-        const gives = frees orelse return .serve;
-        if (!host_memory.servingFits(memory, cap, needs, gives)) return error.OutOfMemory;
-    } else if (!host_memory.underFloor(session) or !host_memory.servingFits(memory, cap, needs, frees orelse 0)) {
-        return .held;
-    }
-    return .serve;
+    if (!begun and !host_memory.underFloor(session)) return .held;
+    if (behind.reserves or (begun and frees == null)) return .serve;
+    if (host_memory.servingFits(memory, cap, frame.bytes.len, frees orelse 0)) return .serve;
+    if (begun) return error.OutOfMemory;
+    return .held;
 }
 
 /// Apply a frame the limit sorted as one to read.
@@ -250,8 +247,6 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             if (room) session.wire.front_started = true;
         },
         .frame => |frame| {
-            const held = tail.bytes();
-            const offset = @intFromPtr(frame.body.ptr) -% @intFromPtr(held.ptr);
             const behind = bytes.len - frame.used;
             const keeps = needsRoomBehind(session, behind);
             // The frame's own allocation is the one refusal here that leaves
@@ -261,22 +256,28 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             // room is kept for the bytes behind the frame. A Host that
             // refuses new work keeps none of the tail's capacity otherwise.
             const frees = if (keeps) 0 else tail.buf.len -| tailRetain(session);
-            const sorted = sortBody(session, frame.body, session.wire.front_started or room, frees, .{ .keeps = if (keeps) behind else 0 }) catch |err| {
+            const sorted = sortBody(session, frame.body, session.wire.front_started or room, frees, .{ .reserves = keeps }) catch |err| {
                 tail.truncate(mark);
                 return err;
             };
+            // A larger suffix gets its own buffer. Moving the live prefix
+            // would invalidate frame.body and a failed admission could
+            // leave a few prefix bytes pinning the entire reservation.
+            var spare: foundation.Spill = .{};
             {
-                // A refusal here gives back the room it kept.
                 errdefer {
                     tail.truncate(mark);
-                    if (keeps) tail.releaseUnused(gpa);
+                    spare.deinit(gpa);
                 }
-                if (keeps) try keepRoom(gpa, session, sorted.verdict, behind);
-                // Growing the tail moves a body that lies in it.
-                const body = if (offset < held.len) tail.bytes()[offset..][0..frame.body.len] else frame.body;
-                try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict);
+                if (keeps) try keepRoom(gpa, session, sorted.verdict, frame.body.len, behind, &spare);
+                try applySorted(session, .{ .bytes = frame.body, .shape = sorted.shape }, sorted.verdict);
             }
-            tail.consume(gpa, tail.len, if (keeps) behind else tailRetain(session));
+            if (spare.buf.len != 0) {
+                tail.deinit(gpa);
+                tail.* = spare;
+            } else {
+                tail.consume(gpa, tail.len, if (keeps) tail.buf.len else tailRetain(session));
+            }
             session.wire.front_started = false;
             try driveCommitted(session);
             return feedBorrowed(gpa, session, bytes[frame.used..], was_open, true, if (keeps) 0 else tail.buf.len);
@@ -353,10 +354,15 @@ fn needsRoomBehind(session: *const HostSession, behind: usize) bool {
 /// sorted and before it is applied, a refusal takes nothing and the caller
 /// feeds the same bytes again. Behind a frame that gives memory back the
 /// room comes from above the hard limit, so a release is read at any level.
-fn keepRoom(gpa: std.mem.Allocator, session: *HostSession, sorted: Sorted, behind: usize) std.mem.Allocator.Error!void {
+fn keepRoom(gpa: std.mem.Allocator, session: *HostSession, sorted: Sorted, body_len: usize, behind: usize, reserve: *foundation.Spill) std.mem.Allocator.Error!void {
     const freeing: foundation.pressure.Allocator.Freeing = if (sorted == .gives_room_back) host_memory.freeingWhileRefusing(session.host) else .none;
     defer freeing.end();
-    try session.feed_tail.ensureUnusedCapacityPrecise(gpa, behind);
+    if (behind > session.feed_tail.buf.len) try reserve.ensureUnusedCapacityPrecise(gpa, behind);
+    // The suffix has its own pool rounding and may have taken the only
+    // place that fit the copy. Check both remaining blocks before dispatch.
+    if (sorted == .gives_room_back) return;
+    const cap = session.served.port.peer.limits().max_frame_bytes;
+    if (!host_memory.servingFits(session.host.memory.?, cap, body_len, 0)) return error.OutOfMemory;
 }
 
 /// Delimit and dispatch complete outer Syrup byte strings from `bytes`. Each
@@ -406,9 +412,9 @@ fn dispatchBody(session: *HostSession, body: []const u8, started: bool, lender: 
     // Lent bytes give nothing back.
     const sorted = try sortBody(session, body, started, 0, .{
         .kept = session.feed_tail.buf.len -| lent.idle_capacity,
-        .keeps = if (keeps) behind else 0,
+        .reserves = keeps,
     });
-    if (keeps) try keepRoom(lent.gpa, session, sorted.verdict, behind);
+    if (keeps) try keepRoom(lent.gpa, session, sorted.verdict, body.len, behind, &session.feed_tail);
     try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict);
     return driveCommitted(session);
 }

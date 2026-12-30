@@ -237,7 +237,8 @@ pub const Heap = struct {
     pub fn placesBoth(held: std.mem.Allocator, first: usize, second: usize) bool {
         if (held.vtable != &vtable) return true;
         const trial = held.rawAlloc(first, .of(usize), @returnAddress()) orelse return false;
-        defer held.rawFree(trial[0..first], .of(usize), @returnAddress());
+        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        defer self.freeBlock(Block.from(trial), first, .probe);
         return places(held, second);
     }
 
@@ -279,7 +280,7 @@ pub const Heap = struct {
             const given_back = Block.lent_bit | Block.free_bit;
             if (returned_block.tagged() & (given_back | Block.kept_bit) != given_back) corrupt();
             returned_block.tagged_size &= ~given_back;
-            self.freeBlock(returned_block, null);
+            self.freeBlock(returned_block, null, .release);
         }
     }
 
@@ -379,10 +380,10 @@ pub const Heap = struct {
 
     /// Free a small block of `pool` that passed `smallPool`. A pool whose
     /// last block in use is freed is empty.
-    fn freeSmall(self: *Heap, pool: *Pool, block: *Block) void {
+    inline fn freeSmall(self: *Heap, pool: *Pool, block: *Block, cache: bool) void {
         if (pool.live == 0) corrupt();
         pool.live -= 1;
-        if (block.tagged_size < kept_limit) self.kept.keep(block) else self.free_blocks.release(block);
+        if (cache and block.tagged_size < kept_limit) self.kept.keep(block) else self.free_blocks.release(block);
         if (pool.live == 0) {
             self.empty_bytes += pool_unit;
             self.listEmpty(pool);
@@ -467,9 +468,13 @@ pub const Heap = struct {
 
     /// Free a block its holder gave back, of `len` bytes when the holder
     /// said, after the checks `smallPool` and the large pool's make.
-    fn freeBlock(self: *Heap, block: *Block, len: ?usize) void {
+    fn freeBlock(self: *Heap, block: *Block, len: ?usize, comptime mode: enum { release, probe }) void {
         if (block.isLarge()) return self.returnPool(self.unlink(large.poolOf(self, block, len) orelse corrupt()));
-        self.freeSmall(self.smallPool(block, len) orelse corrupt(), block);
+        const pool = self.smallPool(block, len) orelse corrupt();
+        // An unsplittable tail can put a trial block in a larger cache
+        // bin. Leave it searchable or the first real allocation may take
+        // the only block that could serve the second.
+        self.freeSmall(pool, block, mode == .release or block.size() == sizeFor(len.?).?);
     }
 
     /// The pool of a small block in use, or null when the block is not one
@@ -517,7 +522,7 @@ pub const Heap = struct {
             break :had emptied;
         } else taken: {
             if (pool_unit > self.ceiling -| self.held) return false;
-            const memory = self.child.rawAlloc(pool_len, layout.pool_alignment, @returnAddress()) orelse return false;
+            const memory = self.child.rawAlloc(pool_len, layout.poolAlignment(self.child, pool_unit).?, @returnAddress()) orelse return false;
             self.held += pool_unit;
             self.empty_bytes += pool_unit;
             const fresh: *Pool = @ptrCast(@alignCast(memory));
@@ -540,12 +545,12 @@ pub const Heap = struct {
         pool.tag = 0;
         self.held -= pool_unit;
         const memory: [*]u8 = @ptrCast(pool);
-        self.child.rawFree(memory[0..pool_len], layout.pool_alignment, @returnAddress());
+        self.child.rawFree(memory[0..pool_len], layout.poolAlignment(self.child, pool_unit).?, @returnAddress());
     }
 
     fn returnPool(self: *Heap, pool: *Pool) void {
         const memory = pool.memory();
-        const alignment: Alignment = .fromByteUnits(layout.child.alignmentFor(pool.alignment).?);
+        const alignment = layout.poolAlignment(self.child, pool.alignment).?;
         pool.tag = 0;
         self.held -= layout.child.charge(memory.len);
         self.child.rawFree(memory, alignment, @returnAddress());
@@ -637,6 +642,6 @@ pub const Heap = struct {
     fn free(context: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
         const self: *Heap = @ptrCast(@alignCast(context));
         const block = Block.from(memory.ptr);
-        self.freeBlock(block, memory.len);
+        self.freeBlock(block, memory.len, .release);
     }
 };

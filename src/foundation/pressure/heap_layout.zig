@@ -6,7 +6,7 @@ const std = @import("std");
 
 /// The alignment every block has, and the unit of every block size.
 pub const unit: usize = 16;
-/// The alignment of a pool of small blocks, and with `child_slack` its size.
+/// The alignment and charge of a pool of small blocks.
 pub const pool_unit: usize = 64 * 1024;
 /// How the allocator under the heap rounds what a pool asks of it.
 pub const Child = enum {
@@ -43,8 +43,15 @@ pub const child: Child = if (builtin.target.cpu.arch.isWasm()) .doubled_pages el
 pub const child_slack: usize = child.slack();
 /// The size of a pool of small blocks, and the least pool.
 pub const pool_len: usize = pool_unit - child_slack;
-/// What the child is asked to align a pool of small blocks to.
-pub const pool_alignment: std.mem.Alignment = .fromByteUnits(child.alignmentFor(pool_unit).?);
+
+/// Pool sizes follow the target budget. Only Zig's wasm allocator promises
+/// page alignment for a shorter, unit-aligned request. Other allocators on
+/// that target, including fixed buffers, need the full alignment.
+pub fn poolAlignment(allocator: std.mem.Allocator, alignment: usize) ?std.mem.Alignment {
+    const policy: Child = if (builtin.target.cpu.arch.isWasm() and allocator.vtable == std.heap.wasm_allocator.vtable) .doubled_pages else .pages;
+    return .fromByteUnits(policy.alignmentFor(alignment) orelse return null);
+}
+
 /// Freed blocks below this size are kept unjoined, listed by size.
 pub const kept_limit: usize = 4096;
 /// Sizes below this have one class for each `unit`.

@@ -334,3 +334,22 @@ law the_short_header_still_takes_two_units_of_lead:
   for +payload: Nat
   for +alignment: Nat
   {aligned_reach(payload, alignment, 24n, 15n) == Nat.add(Nat.add(payload, alignment), 32n) : Nat}
+
+# Outside the one-pool case, each is at least a pool and includes any
+# rounding of the reply. The owned copy includes its head before rounding.
+# A page allocator that doubles a pool can make it cost more than a bare
+# frame and a separate pool for the head.
+def separate_band(+each: Nat, pool: Nat, copy: Nat) -> Nat:
+  Nat.add(each, Nat.max(Nat.add(each, pool), copy))
+
+law the_band_also_holds_the_copy_rounded_with_its_head:
+  for +each: Nat
+  for +pool: Nat
+  for +copy: Nat
+  {Nat.is_le(Nat.add(each, copy), separate_band(each, pool, copy)) == True{} : Bool}
+
+law the_copy_budget_preserves_the_room_for_a_separate_head:
+  for +each: Nat
+  for +pool: Nat
+  for +copy: Nat
+  {Nat.is_le(Nat.add(each, Nat.add(each, pool)), separate_band(each, pool, copy)) == True{} : Bool}

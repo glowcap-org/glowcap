@@ -236,8 +236,19 @@ test "a call from a session under its floor waits whole when the bytes behind it
         try std.testing.expectEqual(held, limit.allocated());
         try std.testing.expect(opened.pair.b.sessionOpen());
 
-        // Fed alone, the first call is read.
-        try server.feedBytes(opened.pair.b, chunk.items[0..first]);
+        // A prefix from an earlier read stays put when reserving a
+        // larger suffix leaves too little room to serve the call.
+        const session = opened.pair.b;
+        try chunk.appendNTimes(allocator, 0, 1024);
+        const prefix = chunk.items[0 .. first - first_body];
+        try server.feedBytes(session, prefix);
+        const before = limit.allocated();
+        try std.testing.expectError(error.OutOfMemory, server.feedBytes(session, chunk.items[prefix.len..]));
+        try std.testing.expectEqualSlices(u8, prefix, session.feed_tail.bytes());
+        try std.testing.expectEqual(before, limit.allocated());
+
+        // Fed alone, the rest of the first call is read.
+        try server.feedBytes(session, chunk.items[prefix.len..first]);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(opened.pair.b.sessionOpen());
         try std.testing.expect(opened.pair.b.served.queuedOutboundBytes() != 0 or (try opened.pair.b.takeOutbound()) != null);

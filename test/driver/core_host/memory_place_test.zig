@@ -34,6 +34,14 @@ test "a Host whose heap has one place does not serve a frame that needs two" {
     try std.testing.expect(memory.allocated() + Host.servingRoomFor(cap, cap) <= hard);
     try std.testing.expect(memory.places(cap));
     try std.testing.expect(!Host.servingFits(&memory, cap, cap, 0));
+    // Two bare frames fit. The owned inbound copy includes the parse
+    // and its views, which push the first allocation onto another page.
+    const pair = heap.held + 2 * one;
+    try memory.setLimits(.{ .soft = 1, .hard = pair, .limit = pair + Host.memoryBandFor(cap) });
+    const events = glowcap.ocapn.engine.events;
+    const headed = try glowcap.foundation.Frame.headedBlockLen(events.Head, glowcap.ocapn.model.view.Argument, events.headViewsFor(cap), cap, .word);
+    try std.testing.expectEqual(pressure.heap_cost(headed, .of(usize)) == one, Host.servingFits(&memory, cap, cap, 0));
+    try memory.setLimits(.{ .soft = 1, .hard = hard, .limit = hard + Host.memoryBandFor(cap) });
     const copy = try allocator.alloc(u8, cap);
     defer allocator.free(copy);
     try std.testing.expectError(error.OutOfMemory, allocator.alloc(u8, cap));
