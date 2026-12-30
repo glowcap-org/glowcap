@@ -9,6 +9,27 @@ const std = @import("std");
 const loam = @import("glowcap").loam;
 const f = @import("fixture.zig");
 
+test "loam checksums agree with the standard CRC for every byte in each column and every tail" {
+    try std.testing.expectEqual(0xcbf43926, loam.records.checksum("123456789"));
+    const hash = std.hash.Crc32.hash;
+    var bytes: [1031]u8 = @splat(0);
+    for (0..4) |i| {
+        for (0..256) |byte| {
+            bytes[i] = @intCast(byte);
+            try std.testing.expectEqual(hash(bytes[0..4]), loam.records.checksum(bytes[0..4]));
+        }
+        bytes[i] = 0;
+    }
+    var random = std.Random.DefaultPrng.init(0xc32);
+    random.random().bytes(&bytes);
+    for (0..4) |offset| {
+        for (offset..bytes.len + 1) |end| {
+            const body = bytes[offset..end];
+            try std.testing.expectEqual(hash(body), loam.records.checksum(body));
+        }
+    }
+}
+
 test "loam records round trip bounded edges and reject every truncated envelope" {
     const id: f.core.ObjectId = .{ .store = f.id, .incarnation = 1, .sequence = 9 };
     var record = f.record(id, "payload past the identity field");

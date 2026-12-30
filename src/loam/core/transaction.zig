@@ -51,13 +51,13 @@ pub const Metadata = struct {
         std.mem.writeInt(u128, bytes[store_offset..][0..@sizeOf(u128)], @backingInt(self.store), .big);
         inline for (scalars, 0..) |name, i| std.mem.writeInt(u64, bytes[scalars_offset + i * @sizeOf(u64) ..][0..@sizeOf(u64)], @field(self, name), .big);
         bytes[collection_offset..checksum_offset].* = self.collection.encode();
-        std.mem.writeInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], std.hash.Crc32.hash(bytes[0..checksum_offset]), .big);
+        std.mem.writeInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], records.checksum(bytes[0..checksum_offset]), .big);
         return bytes;
     }
 
     pub fn decode(bytes: []const u8) !Metadata {
         if (bytes.len != encoded_size or !std.mem.eql(u8, bytes[0..magic.len], magic)) return error.Corrupt;
-        if (std.hash.Crc32.hash(bytes[0..checksum_offset]) != std.mem.readInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], .big)) return error.Corrupt;
+        if (records.checksum(bytes[0..checksum_offset]) != std.mem.readInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], .big)) return error.Corrupt;
         var result: Metadata = .{
             .store = @fromBackingInt(std.mem.readInt(u128, bytes[store_offset..][0..@sizeOf(u128)], .big)),
             .collection = try collection.Progress.decode(bytes[collection_offset..][0..collection.Progress.encoded_size]),

@@ -135,7 +135,7 @@ pub const Record = struct {
         const result = try allocator.alloc(u8, length + 4);
         errdefer allocator.free(result);
         try syrup.render.renderRecordInto(result[0..length], write, .{self});
-        std.mem.writeInt(u32, result[length..][0..4], std.hash.Crc32.hash(result[0..length]), .big);
+        std.mem.writeInt(u32, result[length..][0..4], checksum(result[0..length]), .big);
         return result;
     }
 
@@ -186,7 +186,7 @@ pub const View = struct {
         if (bytes.len > limits.max_record_bytes) return error.RecordTooLarge;
         if (bytes.len < 4) return error.Corrupt;
         const body = bytes[0 .. bytes.len - 4];
-        if (std.hash.Crc32.hash(body) != std.mem.readInt(u32, bytes[bytes.len - 4 ..][0..4], .big)) return error.Corrupt;
+        if (checksum(body) != std.mem.readInt(u32, bytes[bytes.len - 4 ..][0..4], .big)) return error.Corrupt;
         return parse(body, limits, schemas) catch |err| switch (err) {
             error.UnsupportedSchema => error.UnsupportedSchema,
             error.RecordTooLarge => error.RecordTooLarge,
@@ -259,3 +259,36 @@ pub fn findSchema(schemas: []const Schema, id: u64, version: u32) Error!Schema {
     for (schemas) |schema| if (schema.id == id and schema.version == version) return schema;
     return error.UnsupportedSchema;
 }
+
+/// CRC-32/ISO-HDLC for Loam records and metadata. Process four bytes
+/// together so their table reads can overlap. The final zero to three
+/// bytes use the same one-byte column.
+pub fn checksum(bytes: []const u8) u32 {
+    var crc: u32 = 0xffffffff;
+    var rest = bytes;
+    while (rest.len >= 4) : (rest = rest[4..]) {
+        const word = std.mem.readInt(u32, rest[0..4], .little) ^ crc;
+        crc = columns[3][@as(u8, @truncate(word))] ^
+            columns[2][@as(u8, @truncate(word >> 8))] ^
+            columns[1][@as(u8, @truncate(word >> 16))] ^
+            columns[0][word >> 24];
+    }
+    for (rest) |byte| crc = columns[0][@as(u8, @truncate(crc ^ byte))] ^ (crc >> 8);
+    return ~crc;
+}
+
+// Column n gives one byte's contribution when n more bytes follow.
+// XOR with the all-zero checksum cancels the initial and final masks.
+const columns = blk: {
+    @setEvalBranchQuota(100_000);
+    var table: [4][256]u32 = undefined;
+    for (&table, 1..) |*column, len| {
+        var bytes: [4]u8 = @splat(0);
+        const zero = std.hash.Crc32.hash(bytes[0..len]);
+        for (column, 0..) |*value, byte| {
+            bytes[0] = @intCast(byte);
+            value.* = std.hash.Crc32.hash(bytes[0..len]) ^ zero;
+        }
+    }
+    break :blk table;
+};
