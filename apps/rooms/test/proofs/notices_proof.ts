@@ -315,9 +315,9 @@ try {
 	await page.click("#convcardAboutTab");
 	await page.locator("#card").getByRole("button", { name: archiveDoorOpen }).click();
 	await page.getByRole("button", { name: archiveChoosePeer }).click();
-	if (await page.evaluate(() => notices.closed) !== 0) fail("the way to Settings closed a card still at work");
+	if (await page.evaluate(() => notices.settingsTab()) != null) fail("Settings opened over a card still at work");
 	await refuseActs();
-	await page.waitForFunction(() => notices.closed === 1);
+	await page.waitForFunction(() => notices.settingsTab() != null);
 	const tab = await page.evaluate(() => notices.settingsTab());
 	if (tab !== "session") fail(`the way to an archive peer opened Settings on ${tab}`);
 	// The card goes with a dialog still open on it, and its notice stays.

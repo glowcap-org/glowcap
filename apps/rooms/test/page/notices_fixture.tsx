@@ -117,10 +117,8 @@ export interface NoticesPage {
 	retried(opened: boolean): void;
 	/** How many times the card left its room. */
 	left: number;
-	/** How many times the card was put away for another page. */
-	closed: number;
-	/** The tab Settings opens on. */
-	settingsTab(): string;
+	/** The tab Settings is open on, or null while it is closed. */
+	settingsTab(): string | null;
 	/** What the message's own controls asked for. */
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
@@ -202,10 +200,7 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
 	toast: (kind, text) => toast(projection, kind, text),
 	showError: (detail) => store.openLayer(projection, { kind: "error", ...detail }),
-	closeLayer: (kind) => {
-		if (kind === "conversation") page.closed++;
-		store.closeLayer(projection, kind);
-	},
+	closeLayer: (kind) => store.closeLayer(projection, kind),
 	aboutMember: (about) => store.openLayer(projection, { kind: "member", about }),
 	showDirectory: () => store.closeLayers(projection),
 	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
@@ -450,8 +445,10 @@ const page: NoticesPage = {
 		),
 	retried: (opened) => retry.resolve(opened),
 	left: 0,
-	closed: 0,
-	settingsTab: () => projection.get().settingsTab,
+	settingsTab: () => {
+		const { layers, settingsTab } = projection.get();
+		return store.layerOf(layers, "settings") == null ? null : settingsTab;
+	},
 	pressed: [],
 	shows: 0,
 	openDirect: (peer, on = directory) =>
