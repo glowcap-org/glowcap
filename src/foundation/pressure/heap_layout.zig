@@ -60,17 +60,22 @@ pub const Block = extern struct {
 
     pub const Links = extern struct { next: ?*Block, prev: ?*Block };
 
-    /// The size and flags. Only the heap's owner writes them.
+    /// The size and flags. The heap's owner writes them, but for one bit:
+    /// the holder of a lent block sets `free_bit` when it gives the block
+    /// back, on its own thread. So the owner reads a block beside one it is
+    /// working on through this load, which costs what a plain read does.
     pub fn tagged(self: *const Block) usize {
-        return self.tagged_size;
+        return @atomicLoad(usize, &self.tagged_size, .monotonic);
     }
 
     pub fn size(self: *const Block) usize {
         return self.tagged() & ~flags;
     }
 
+    /// Whether the block is on the free lists. A lent block its holder gave
+    /// back is marked free and lent until the owner takes it back.
     pub fn isFree(self: *const Block) bool {
-        return self.tagged() & free_bit != 0;
+        return self.tagged() & (free_bit | lent_bit) == free_bit;
     }
 
     pub fn isLarge(self: *const Block) bool {

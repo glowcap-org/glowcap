@@ -75,8 +75,9 @@ pub const Allocator = struct {
     /// A limit with nothing allocated. A soft limit of zero, one that is not
     /// below the hard limit, or a hard limit above `limit` is refused.
     pub fn init(child: std.mem.Allocator, limits: Limits) error{MarksOutOfOrder}!Allocator {
+        const marks = try limits.marks();
         heap.Heap.setCeiling(child, std.math.cast(usize, limits.hard) orelse std.math.maxInt(usize));
-        return .{ .limiter = .init(try limits.marks()), .child = child };
+        return .{ .limiter = .init(marks), .child = child };
     }
 
     /// An allocator that counts and refuses nothing, until `setLimits` gives

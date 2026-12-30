@@ -2,9 +2,9 @@
 //! know.
 //!
 //! `Heap` takes whole pools from a child allocator and serves every
-//! allocation from inside them. `held` is every byte the heap has taken from
-//! its child and not returned, so it is what the owner's process pays for
-//! this heap.
+//! allocation from inside them. `held` is every byte of pools the heap has
+//! taken from its child and not returned, so with the heap's own few
+//! kilobytes it is what the owner's process pays for this heap.
 //!
 //! A small block comes from a 64 KiB pool. A block that is freed joins its
 //! free neighbors, so memory one size gave back serves any other size, and a
@@ -246,12 +246,15 @@ pub const Heap = struct {
     fn freeLent(context: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
         const self: *Heap = @ptrCast(@alignCast(context));
         const block = Block.from(memory.ptr);
-        // The holder reads its block's header and writes none of it, so the
-        // owner reads the blocks beside a lent one with no thread writing
-        // them. The owner clears the bit when it takes the block back.
-        const tagged = block.tagged_size;
+        const tagged = block.tagged();
         if (tagged & (Block.lent_bit | Block.free_bit) != Block.lent_bit) corrupt();
-        if (tagged & Block.large_bit == 0 and !holds(tagged & ~Block.flags, memory.len)) corrupt();
+        if (tagged & Block.large_bit == 0) {
+            if (!holds(tagged & ~Block.flags, memory.len)) corrupt();
+        } else if (!large.spans(@ptrCast(@alignCast(block.before orelse corrupt())), block, memory.len)) corrupt();
+        // The one bit of the header a holder writes marks the block given
+        // back. A holder that frees it twice finds the bit set and stops
+        // here, before the list or the count of holders is touched.
+        if (!self.sharing.claim(&block.tagged_size, Block.free_bit)) corrupt();
         self.sharing.push(&self.shared.returned, block);
         if (self.sharing.sub(&self.shared.holders) == 0) self.finish();
     }
@@ -261,10 +264,10 @@ pub const Heap = struct {
         var block = self.sharing.take(&self.shared.returned);
         while (block) |returned_block| {
             block = returned_block.links().next;
-            // A block its holder freed twice is in the list twice, and the
-            // second time it is no longer lent.
-            if (returned_block.tagged_size & Block.lent_bit == 0) corrupt();
-            returned_block.tagged_size &= ~Block.lent_bit;
+            // Its holder marked it free, and no one else has freed it.
+            const given_back = Block.lent_bit | Block.free_bit;
+            if (returned_block.tagged() & (given_back | Block.kept_bit) != given_back) corrupt();
+            returned_block.tagged_size &= ~given_back;
             self.freeBlock(returned_block, null);
         }
     }
@@ -287,10 +290,13 @@ pub const Heap = struct {
         }
     }
 
-    /// Return empty pools until `bytes` more fit under the ceiling.
-    pub fn makeRoom(self: *Heap, bytes: usize) void {
+    /// Return empty pools until `bytes` more fit under the ceiling, and say
+    /// whether they do. None is returned for a request that cannot fit.
+    pub fn makeRoom(self: *Heap, bytes: usize) bool {
         self.takeBack();
+        if (bytes > self.ceiling -| (self.held - self.empty_bytes)) return false;
         while (bytes > self.ceiling -| self.held and self.returnEmpty()) {}
+        return bytes <= self.ceiling -| self.held;
     }
 
     fn returnEmpty(self: *Heap) bool {
@@ -430,10 +436,11 @@ pub const Heap = struct {
                 if (block.isFree()) {
                     if (before) |earlier| if (earlier.isFree()) return false;
                     free_blocks += 1;
-                } else if (block.tagged_size & Block.kept_bit == 0) live += 1;
+                } else if (block.tagged() & Block.kept_bit == 0) live += 1;
                 before = block;
             }
             if (live != held_pool.live) return false;
+            if (live == 0 and held_pool.listed != 1) return false;
             if (live == 0) empty_bytes += pool_len;
             if (block.before != before or @intFromPtr(block) + Block.header != @intFromPtr(held_pool) + pool_len) return false;
         }
@@ -459,9 +466,9 @@ pub const Heap = struct {
     /// this heap would free: its pool is not this heap's, it is free or
     /// lent, it is not `len` bytes, or it disagrees with a block beside it.
     fn smallPool(self: *const Heap, block: *Block, len: ?usize) ?*Pool {
-        const pool: *Pool = @ptrFromInt(@intFromPtr(block) & ~(pool_unit - 1));
+        const pool = poolOf(block);
         if (pool.tag != self.tagOf(pool)) return null;
-        const size = block.tagged_size;
+        const size = block.tagged();
         if (size & Block.flags != 0 or size > largest_small) return null;
         if (len) |said| if (!holds(size, said)) return null;
         const first = @intFromPtr(pool.first());
@@ -570,7 +577,7 @@ pub const Heap = struct {
                 self.free_blocks.insert(lead);
             }
         }
-        // The block after a block the lists gave is in use, so what is cut
+        // The block after a block the lists gave is not free, so what is cut
         // off has no neighbor to join.
         if (cut(block, size)) |rest| self.free_blocks.insert(rest);
         self.use(block);
@@ -590,7 +597,7 @@ pub const Heap = struct {
             var reach = block.size();
             var past = block.after();
             while (reach < size) : (past = past.after()) {
-                if (past.tagged_size & (Block.free_bit | Block.kept_bit) == 0 or past.size() == 0) return false;
+                if ((!past.isFree() and past.tagged() & Block.kept_bit == 0) or past.size() == 0) return false;
                 reach += Block.header + past.size();
             }
             var next = block.after();

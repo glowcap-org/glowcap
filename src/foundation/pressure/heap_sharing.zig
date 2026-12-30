@@ -18,9 +18,12 @@ pub const Sharing = struct {
     add: *const fn (count: *usize) void,
     /// Take one from `count` and return what is left.
     sub: *const fn (count: *usize) usize,
+    /// Set `bit` in `word` and return whether it was clear, so that of two
+    /// holders that give one block back, one is told it was second.
+    claim: *const fn (word: *usize, bit: usize) bool,
 
     /// The words of a heap whose lent blocks are freed on its own thread.
-    pub const one_thread: Sharing = .{ .push = pushPlain, .take = takePlain, .add = addPlain, .sub = subPlain };
+    pub const one_thread: Sharing = .{ .push = pushPlain, .take = takePlain, .add = addPlain, .sub = subPlain, .claim = claimPlain };
 
     fn pushPlain(head: *?*Block, block: *Block) void {
         block.links().next = head.*;
@@ -39,5 +42,10 @@ pub const Sharing = struct {
     fn subPlain(count: *usize) usize {
         count.* -= 1;
         return count.*;
+    }
+
+    fn claimPlain(word: *usize, bit: usize) bool {
+        defer word.* |= bit;
+        return word.* & bit == 0;
     }
 };

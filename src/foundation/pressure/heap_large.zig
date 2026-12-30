@@ -15,8 +15,6 @@ const Pool = layout.Pool;
 const corrupt = layout.corrupt;
 const largeLen = layout.largeLen;
 const largeOffset = layout.largeOffset;
-const largest_small = layout.largest_small;
-const searchSize = layout.searchSize;
 const sizeFor = layout.sizeFor;
 const unit = layout.unit;
 
@@ -30,17 +28,29 @@ pub fn poolOf(heap: *const Heap, block: *Block, len: ?usize) ?*Pool {
     if (pool.tag != heap.tagOf(pool) or !heap.listsPool(pool)) return null;
     const offset = @intFromPtr(block) + Block.header -% @intFromPtr(pool);
     if (offset +% block.size() != pool.len) return null;
-    if (len) |said| if (largeLen(offset, sizeFor(said) orelse return null) != pool.len) return null;
+    if (len) |said| if (!spans(pool, block, said)) return null;
     return pool;
+}
+
+/// Whether a large block's pool is the size a block of `len` bytes has.
+/// It reads the block's own pool and nothing the owner writes while the
+/// block is lent, so a holder asks it on any thread.
+pub fn spans(pool: *const Pool, block: *const Block, len: usize) bool {
+    const offset = @intFromPtr(block) + Block.header -% @intFromPtr(pool);
+    return largeLen(offset, sizeFor(len) orelse return false) == pool.len;
 }
 
 pub fn alloc(heap: *Heap, size: usize, aligned_to: usize) ?[*]u8 {
     const alignment = @max(unit, aligned_to);
     const offset = largeOffset(alignment);
     const len = largeLen(offset, size) orelse return null;
-    heap.makeRoom(len);
-    if (len > heap.ceiling -| heap.held) return null;
-    const memory = heap.child.rawAlloc(len, .fromByteUnits(alignment), @returnAddress()) orelse return null;
+    if (!heap.makeRoom(len)) return null;
+    const memory = heap.child.rawAlloc(len, .fromByteUnits(alignment), @returnAddress()) orelse again: {
+        // The child may have only what the heap's empty pools hold.
+        if (heap.empty_bytes == 0) return null;
+        heap.trim();
+        break :again heap.child.rawAlloc(len, .fromByteUnits(alignment), @returnAddress()) orelse return null;
+    };
     heap.held += len;
     heap.rose();
     const pool: *Pool = @ptrCast(@alignCast(memory));
@@ -61,22 +71,22 @@ fn place(pool: *Pool, offset: usize) [*]u8 {
 /// allocated again: the child refused, or the block is now small.
 pub fn resize(heap: *Heap, block: *Block, held: usize, size: usize, may_move: bool) ?[*]u8 {
     const pool = poolOf(heap, block, held) orelse corrupt();
-    if (searchSize(size) <= largest_small) return null;
+    if (layout.smallReach(size, pool.alignment) != null) return null;
     const offset = @intFromPtr(block) + Block.header - @intFromPtr(pool);
     const len = largeLen(offset, size) orelse return null;
     if (len == pool.len) return block.bytes();
-    if (len > pool.len) heap.makeRoom(len - pool.len);
-    if (len > pool.len and len - pool.len > heap.ceiling -| heap.held) return null;
+    if (len > pool.len and !heap.makeRoom(len - pool.len)) return null;
     const old = pool.memory();
     const alignment: Alignment = .fromByteUnits(pool.alignment);
     const moved: *Pool = if (may_move)
         @ptrCast(@alignCast(heap.child.rawRemap(old, alignment, len, @returnAddress()) orelse return null))
     else if (heap.child.rawResize(old, alignment, len, @returnAddress())) pool else return null;
     heap.held = heap.held - old.len + len;
-    heap.rose();
     moved.len = len;
     moved.tag = heap.tagOf(moved);
     if (moved.prev) |prev| prev.next = moved else heap.pools = moved;
     if (moved.next) |next| next.prev = moved;
+    // The pools beside it name where it is now, so one of them can go.
+    heap.rose();
     return place(moved, offset);
 }

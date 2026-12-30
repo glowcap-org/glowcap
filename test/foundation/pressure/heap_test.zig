@@ -264,10 +264,8 @@ test "a block freed twice is refused, whether its pool is in use or spare" {
     try expect(heap.owns(kept));
     allocator.free(kept);
     try expect(!heap.owns(kept));
-    // Its header now holds the whole pool, and that length is refused too.
-    const whole: *const usize = @ptrFromInt(@intFromPtr(kept.ptr) - @sizeOf(usize));
-    try expect(whole.* > 100);
-    try expect(!heap.owns(kept.ptr[0..whole.*]));
+    // Its header says the heap keeps it, and no length makes it the caller's.
+    try expect(!heap.owns(kept.ptr[0..112]));
 }
 
 test "a block whose header was written over is refused" {
@@ -608,4 +606,34 @@ test "an allocation that finds no free block joins at most `join_most` kept bloc
     }
     try expectEqual(kept - Heap.join_most, heap.kept.count);
     try expect(heap.intact());
+}
+
+test "a large block that grows past the recent peak moves while the empty pools beside it go back" {
+    // The page allocator moves a mapping that cannot grow where it is, and
+    // unmaps where it was.
+    const heap = try Heap.create(std.heap.page_allocator, .one_thread);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    var grown = try allocator.alloc(u8, 1 << 20);
+    var burst: [80][]u8 = undefined;
+    for (&burst) |*block| block.* = try allocator.alloc(u8, 30_000);
+    // The pool taken next after the large block is listed beside it. It
+    // empties last here, so it is the first to go back.
+    const beside = @intFromPtr(burst[0].ptr) & ~(pool_unit - 1);
+    for (burst) |block| if (@intFromPtr(block.ptr) & ~(pool_unit - 1) != beside) allocator.free(block);
+    for (burst) |block| if (@intFromPtr(block.ptr) & ~(pool_unit - 1) == beside) allocator.free(block);
+    const empty = heap.empty_bytes;
+    const was = grown.ptr;
+    grown = allocator.remap(grown, 8 << 20) orelse return error.TestUnexpectedResult;
+    try expect(grown.ptr != was);
+    try expect(heap.empty_bytes < empty);
+    try expect(heap.intact());
+    allocator.free(grown);
+}
+
+test "a lent block is claimed once" {
+    var word: usize = 0;
+    try expect(Heap.Sharing.one_thread.claim(&word, 1));
+    try expect(!Heap.Sharing.one_thread.claim(&word, 1));
+    try expectEqual(@as(usize, 1), word);
 }

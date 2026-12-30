@@ -4,7 +4,7 @@ const foundation = @import("foundation");
 const Block = foundation.pressure.HeapBlock;
 
 /// A lent block is freed on any thread while the heap's owner allocates.
-pub const across_threads: foundation.pressure.Heap.Sharing = .{ .push = push, .take = take, .add = add, .sub = sub };
+pub const across_threads: foundation.pressure.Heap.Sharing = .{ .push = push, .take = take, .add = add, .sub = sub, .claim = claim };
 
 fn push(head: *?*Block, block: *Block) void {
     var first = @atomicLoad(?*Block, head, .monotonic);
@@ -27,4 +27,8 @@ fn add(count: *usize) void {
 
 fn sub(count: *usize) usize {
     return @atomicRmw(usize, count, .Sub, 1, .acq_rel) - 1;
+}
+
+fn claim(word: *usize, bit: usize) bool {
+    return @atomicRmw(usize, word, .Or, bit, .acq_rel) & bit == 0;
 }

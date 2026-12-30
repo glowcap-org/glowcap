@@ -102,8 +102,7 @@ pub const Free = struct {
         return rest;
     }
 
-    /// Free a small block, joined to its free neighbors. Its pool has a
-    /// block in use, so the pool stays.
+    /// Free a small block, joined to its free neighbors.
     pub fn release(self: *Free, block_in: *Block) void {
         var block = block_in;
         const next = block.after();
@@ -131,7 +130,7 @@ pub const Kept = struct {
     /// Where `pick` looks first.
     from: usize = 0,
 
-    /// A kept block, taken in turn from each size that has one.
+    /// A kept block, of the size `pick` last took from while it has one.
     pub fn pick(self: *Kept) ?*Block {
         if (self.count == 0) return null;
         while (self.sizes[self.from / 64] >> @intCast(self.from % 64) == 0) self.from = (self.from / 64 + 1) % self.sizes.len * 64;
