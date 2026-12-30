@@ -117,7 +117,7 @@ done
 printf "pkg-version:%s\n" "${pkg_version}"
 PROOF
         if ! out="$(run_name bash "${dir}/bin/tools.sh" exec playwright -- bash "${scratch}/pw-proof.sh" 2>"${scratch}/err-pw")"; then
-            fail "'playwright': exec-front browser proof failed: $(tail -3 "${scratch}/err-pw")"
+            fail "'playwright': exec-front browser proof failed: $(cat "${scratch}/err-pw")"
             continue
         fi
         if ! grep -Fxq "pkg-version:${seed}" <<< "${out}"; then
@@ -131,7 +131,7 @@ PROOF
     fi
     for name in $(glowcap_tools_path_name "${tool}"); do
         if ! out="$(run_name "${name}" --version 2>"${scratch}/err-${name}")"; then
-            fail "'${tool}' via '${name}': cold install or exec failed: $(tail -3 "${scratch}/err-${name}")"
+            fail "'${tool}' via '${name}': cold install or exec failed: $(cat "${scratch}/err-${name}")"
             continue
         fi
         if [[ "${out}" != *"${seed}"* ]]; then
