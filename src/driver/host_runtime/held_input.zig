@@ -117,7 +117,7 @@ pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
 }
 
 /// Whether `wire` waits for a memory retry that is not due.
-fn waitsForMemory(self: *const HostRuntime, wire: *const Wire) bool {
+pub fn waitsForMemory(self: *const HostRuntime, wire: *const Wire) bool {
     const due = wire.memory_retry_due_ms orelse return false;
     return self.nowMs() < due;
 }

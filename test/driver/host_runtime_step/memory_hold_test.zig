@@ -77,6 +77,44 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
     for (holds) |count| try std.testing.expect(count != 0);
 }
 
+test "readiness cannot postpone a refused loan's memory retry" {
+    const allocator = std.testing.allocator;
+    const Host = driver.core.Host;
+    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+    const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
+    var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
+    const rig = try Rig.build(allocator, .{
+        .fetches = 1,
+        .lending = true,
+        .memory = &memory,
+        .clock_step_ns = 0,
+    });
+    defer rig.destroy();
+    const wire = rig.wire();
+
+    // With no room to copy the refused loan, it stays in the resident.
+    const held = memory.allocated();
+    try memory.setLimits(.{ .soft = held - 1, .hard = held, .limit = held });
+    rig.resident.offer(rig.packets.items);
+    for (0..3) |_| _ = try rig.step();
+    try std.testing.expectEqual(@as(usize, 1), rig.resident.inbound.len);
+    try std.testing.expectEqual(@as(usize, 0), wire.link.parked.items.len);
+    const due = wire.memory_retry_due_ms orelse return error.MissingMemoryRetry;
+
+    // The resident can report that same chunk again, such as on a send
+    // completion. It still owns the loan and can wait until its retry.
+    rig.clock.advanceMs(1);
+    rig.resident.read_armed = true;
+    _ = try rig.step();
+    try std.testing.expectEqual(@as(?i64, due), wire.memory_retry_due_ms);
+    try std.testing.expectEqual(@as(usize, 1), rig.resident.inbound.len);
+
+    try rig.runtime.core.setMemoryLimits(roomy);
+    rig.clock.advanceMs(driver.memory_retry_ms - 1);
+    for (0..4) |_| _ = try rig.stepQuiet();
+    try rig.expectAnswersInOrder();
+}
+
 test "part of a handshake frame memory refused opens the session once memory is back" {
     const allocator = std.testing.allocator;
     var held: usize = 0;
