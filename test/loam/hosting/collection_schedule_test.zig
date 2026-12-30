@@ -209,6 +209,30 @@ test "the attachment an embedder asks runs the schedule, and only it stops or en
     try std.testing.expect(store.schedule == null);
 }
 
+test "a collection handoff retries the refused batch within the new work limit" {
+    for ([_]usize{ 1, 8, 256 }) |work| {
+        var fixture: f.Fixture = undefined;
+        try fixture.init(.{});
+        defer fixture.deinit();
+        const owner = fixture.attached;
+        const store = owner.store;
+        const asked = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+        defer asked.destroy() catch unreachable;
+        try refuseWrite(owner, store);
+        try owner.advance();
+        const batch = (try owner.nextWrite()).?;
+        const sent = batch.collection.?.work_limit;
+        try std.testing.expect(sent > 1);
+        try asked.collectAfter(0, 1, work);
+        try owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
+        try std.testing.expect(asked.hasPendingWork());
+        try asked.advance();
+        const retry = (try asked.nextWrite()).?;
+        try std.testing.expectEqual(@min(work, sent / 2), retry.collection.?.work_limit);
+        try asked.completeWrite(retry.ticket, fixture.data.backend.commit(retry));
+    }
+}
+
 test "a closing attachment starts no collection for the write it still finishes" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});

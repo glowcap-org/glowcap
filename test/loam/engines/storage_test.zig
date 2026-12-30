@@ -277,7 +277,7 @@ test "loam engine commit handles preserve their terminal outcome" {
         if (aborted) {
             try std.testing.expect(recovered == .unchanged);
         } else {
-            try std.testing.expectEqualDeep(outcome.committed.metadata, recovered.committed);
+            try std.testing.expectEqualDeep(outcome.committed.metadata, recovered.committed.metadata);
         }
     }
 }

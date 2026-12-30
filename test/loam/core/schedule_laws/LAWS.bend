@@ -102,8 +102,8 @@ law growth_is_due:
   for +orphan: Bool
   {due(Nothing{}, committed, refused, running, pressed, orphan, True{}) == True{} : Bool}
 
-# A step is twice its half plus a bit. A step refused for room is halved and
-# tried at once, and the smallest step waits for a commit.
+# Work is the new positive limit less one. A refused step is twice its
+# half plus a bit. Only the smallest step waits for a commit.
 def bit(+odd: Bool) -> Nat:
   match odd:
     case True{}: 1n
@@ -115,21 +115,40 @@ def step(+half: Nat, odd: Bool) -> Nat:
 type Retry is Data:
   Next{step: Nat, wait: Wait}
 
-def refused_for_room(+half: Nat, odd: Bool) -> Retry:
+def refused_for_room(+half: Nat, odd: Bool, work: Nat) -> Retry:
   match half:
     case 0n: Next{1n, Commit{}}
-    case 1n+rest: Next{1n+rest, Nothing{}}
+    case 1n+rest: Next{1n+Nat.min(work, rest), Nothing{}}
 
 law the_smallest_step_waits_for_a_commit:
   for +odd: Bool
-  {refused_for_room(0n, odd) == Next{1n, Commit{}} : Retry}
+  for +work: Nat
+  {refused_for_room(0n, odd, work) == Next{1n, Commit{}} : Retry}
 
 # A larger step is tried again at once at a strictly smaller size that is
 # never zero, so the halving ends at the smallest step.
 law a_larger_step_is_halved_and_tried_at_once:
   for +rest: Nat
   for +odd: Bool
-  {refused_for_room(1n+rest, odd) == Next{1n+rest, Nothing{}} : Retry}
+  for +extra: Nat
+  {refused_for_room(1n+rest, odd, Nat.add(rest, extra)) == Next{1n+rest, Nothing{}} : Retry}
+
+# The outgoing batch can predate the current work limit. Even if the new
+# limit is one, a larger refused batch still has a smaller retry.
+law a_handoff_to_one_step_still_retries:
+  for +rest: Nat
+  for +odd: Bool
+  {refused_for_room(1n+rest, odd, 0n) == Next{1n, Nothing{}} : Retry}
+
+def retry_steps(+retry: Retry) -> Nat:
+  match retry:
+    case Next{count, _}: count
+
+law a_retry_fits_the_new_budget:
+  for +half: Nat
+  for +odd: Bool
+  for +work: Nat
+  {Nat.is_le(retry_steps(refused_for_room(half, odd, work)), 1n+work) == True{} : Bool}
 
 law a_halved_step_is_smaller:
   for +rest: Nat

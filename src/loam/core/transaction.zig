@@ -80,7 +80,22 @@ pub const Metadata = struct {
     }
 };
 
-pub const Ticket = struct { store: StoreId, incarnation: u64, sequence: u64, revision: u64 };
+pub const Ticket = struct {
+    store: StoreId,
+    incarnation: u64,
+    sequence: u64,
+    revision: u64,
+
+    /// Check a receipt before installing any part of it. An older sequence
+    /// at the starting revision is the only evidence of an unchanged store.
+    pub fn confirmed(self: Ticket, current: *const Metadata) !bool {
+        if (current.store != self.store or current.incarnation != self.incarnation) return error.StaleWriter;
+        if (current.revision == self.revision and current.last_sequence < self.sequence) return false;
+        const committed_revision = std.math.add(u64, self.revision, 1) catch return error.RecoveryRequired;
+        if (current.revision == committed_revision and current.last_sequence == self.sequence) return true;
+        return error.RecoveryRequired;
+    }
+};
 pub const Mutation = struct {
     id: ObjectId,
     /// Null requires absence. A revision requires exactly that existing row.
@@ -153,15 +168,11 @@ pub const Batch = struct {
         return id.order(candidate.id);
     }
 
-    pub fn resolve(self: Batch, current: Metadata) !Resolution {
-        if (current.store != self.ticket.store or current.incarnation != self.ticket.incarnation) return error.StaleWriter;
-        if (current.revision == self.ticket.revision and current.last_sequence < self.ticket.sequence) return .unchanged;
-        const committed_revision = std.math.add(u64, self.ticket.revision, 1) catch return error.RecoveryRequired;
-        if (current.revision == committed_revision and current.last_sequence == self.ticket.sequence) return .{ .committed = current };
-        return error.RecoveryRequired;
+    pub fn resolve(self: *const Batch, receipt: Committed) !Resolution {
+        return if (try self.ticket.confirmed(&receipt.metadata)) .{ .committed = receipt } else .unchanged;
     }
 };
-pub const Resolution = union(enum) { committed: Metadata, unchanged };
+pub const Resolution = union(enum) { committed: Committed, unchanged };
 pub const Outcome = union(enum) { committed: Committed, unchanged: anyerror, unknown };
 /// A commit the engine made.
 pub const Committed = struct {

@@ -351,7 +351,10 @@ fn recoversAfterUnknownCommit(comptime f: type, engine: anytype) !void {
     _ = try (try store.beginWrite(ticket)).apply(&write);
     try expectEqual(core.backend.Commit.committed, try write.commit());
     try store.completeWrite(ticket, .unknown);
-    try store.resolve(ticket, try core.backend.recover(engine, try store.recoveryBatch()));
+    try store.resolve(ticket, try engine.recover(try store.recoveryBatch()));
+    const committed = store.size orelse return error.MissingRecoveredSize;
+    try std.testing.expect(committed.used > 0);
+    try expectEqual(committed.nearFull(), store.near_full);
     try expectEqual(meta.objects + 1, store.metadata.objects);
 
     try store.begin();
@@ -362,8 +365,9 @@ fn recoversAfterUnknownCommit(comptime f: type, engine: anytype) !void {
     _ = try (try store.beginWrite(ticket)).apply(&abandoned);
     abandoned.abort();
     try store.completeWrite(ticket, .unknown);
-    try store.resolve(ticket, try core.backend.recover(engine, try store.recoveryBatch()));
+    try store.resolve(ticket, try engine.recover(try store.recoveryBatch()));
     try expectEqual(meta.objects + 1, store.metadata.objects);
+    try std.testing.expectEqualDeep(committed, store.size.?);
 }
 
 fn refusesPastCapacity(comptime f: type, engine: anytype, capacity_bytes: usize) !void {

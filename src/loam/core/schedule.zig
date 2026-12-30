@@ -79,7 +79,9 @@ pub const Schedule = struct {
         traces: bool,
     };
 
-    pub const Cause = enum { room, other };
+    /// A capacity refusal carries the step the worker actually tried. An
+    /// embedder can replace an automatic schedule while that step is out.
+    pub const Cause = union(enum) { room: usize, other };
 
     /// The longest a near full store waits between cycles is two to this
     /// power events.
@@ -136,9 +138,9 @@ pub const Schedule = struct {
         // A cycle that never began traced nothing.
         if (!now.running) self.traced = null;
         switch (cause) {
-            .room => {
-                self.waitFor(if (self.step > 1) .nothing else .commit, now);
-                self.step = @max(1, self.step / 2);
+            .room => |attempted| {
+                self.waitFor(if (attempted > 1) .nothing else .commit, now);
+                self.step = @min(self.work, @max(1, attempted / 2));
             },
             .other => self.waitFor(.write, now),
         }

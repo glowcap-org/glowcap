@@ -175,6 +175,7 @@ pub fn resolve(owner: *h.Attachment, ticket: core.Ticket, resolution: core.Resol
     try owner.store.resolve(ticket, resolution);
     if (resolution == .committed) {
         publication.releaseRetirements(owner, .release_fenced);
+        collectForRoom(owner);
         try finish(owner, null);
     } else {
         publication.restoreRetirements(owner);
@@ -183,11 +184,11 @@ pub fn resolve(owner: *h.Attachment, ticket: core.Ticket, resolution: core.Resol
 }
 
 fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
-    if (owner.writing.?.batch.collection != null) {
+    if (owner.writing.?.batch.collection) |step| {
         owner.writing = null;
         const schedule = &owner.store.schedule.?;
         if (failure) |err| {
-            schedule.failedStep(owner.store.facts(), if (err == error.StorageCapacity) .room else .other);
+            schedule.failedStep(owner.store.facts(), if (err == error.StorageCapacity) .{ .room = step.work_limit } else .other);
             // A smaller step is tried at once, so this one's refusal is no
             // failure for the embedding to act on.
             const tried_smaller = owner.collection != .stopped and schedule.waits == .nothing;

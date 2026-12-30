@@ -148,7 +148,7 @@ pub const Sqlite = struct {
         }
         try self.writer.beginTransaction();
         errdefer if (!self.writer.rollBack()) self.admission.fence();
-        const resolution = try batch.resolve(try core.backend.metadata(&self.writer));
+        const resolution = try core.backend.recover(batch, &self.writer, .{ .used = try self.writer.usedPages() * page_bytes, .limits = self.size.limits });
         if (!self.writer.rollBack()) return error.ReopenRequired;
         // Observation may come from a complete but unsynced WAL frame. A full
         // checkpoint flushes the WAL and database before reporting durability.

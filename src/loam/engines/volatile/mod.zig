@@ -110,7 +110,9 @@ pub const Volatile = struct {
     }
 
     pub fn recover(self: *Volatile, batch: core.Batch) !core.Resolution {
-        return core.backend.recover(self, batch);
+        var txn = try self.beginRead();
+        defer txn.end();
+        return core.backend.recover(batch, &txn, .{ .used = self.stored, .limits = self.size.limits });
     }
 
     /// Read transactions are counted only by the engine's users, so any

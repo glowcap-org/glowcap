@@ -206,9 +206,8 @@ pub fn lookup(engine: anytype, request: names.Lookup) names.Result {
     return request.read(&txn) catch |err| .{ .failed = failure(err) };
 }
 
-/// The original commit worker must be joined before resolving absence.
-pub fn recover(engine: anytype, batch: transaction.Batch) !transaction.Resolution {
-    var txn = try engine.beginRead();
-    defer txn.end();
-    return batch.resolve(try metadata(&txn));
+/// Read the receipt and size from the same snapshot, after the original
+/// worker has stopped. A proposed write's size cannot establish what landed.
+pub fn recover(batch: transaction.Batch, txn: anytype, standing: ?size.Standing) !transaction.Resolution {
+    return batch.resolve(.{ .metadata = try metadata(txn), .size = standing });
 }

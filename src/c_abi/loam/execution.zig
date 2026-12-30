@@ -69,7 +69,7 @@ pub fn plan(size: *owners.Store.Size, request: work.Request, evaluation: ?*core.
             const next = try evaluation.?.advance(kv);
             break :blk .{ .write = .{ .committed = .{ .metadata = next, .size = try size.admit(evaluation.?.kind(), next) } } };
         },
-        .recover => |batch| .{ .recover = try batch.resolve(try core.backend.metadata(kv)) },
+        .recover => |batch| .{ .recover = try core.backend.recover(batch, kv, size.standing()) },
         .lookup => |lookup| .{ .lookup = try lookup.read(kv) },
         .read => |read| .{ .read = try core.backend.readRecord(kv, read) },
     };
@@ -93,7 +93,7 @@ pub fn startupPlan(owner: *owners.Store, recovery: bool, kv: *Kv) !void {
     if (owner.store_result != null) return error.Busy;
     if (recovery) {
         const batch = try owner.value.recoveryBatch();
-        owner.store_result = try batch.resolve(try core.backend.metadata(kv));
+        owner.store_result = try core.backend.recover(batch, kv, owner.size.standing());
         return;
     }
     if (owner.store_batch) |batch| {
@@ -123,8 +123,7 @@ fn evaluate(owner: *owners.Store, kv: *Kv) !void {
     kv.written = &owner.size.written;
     // Advance into a local first, because a suspended step must leave no result.
     const next = try owner.store_evaluation.?.advance(kv);
-    _ = try owner.size.admit(owner.store_evaluation.?.kind(), next);
-    owner.store_result = .{ .committed = next };
+    owner.store_result = .{ .committed = .{ .metadata = next, .size = try owner.size.admit(owner.store_evaluation.?.kind(), next) } };
 }
 pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
     if (owner.attachments != 0) return error.Busy;
@@ -147,7 +146,7 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
             // A recovery plan's result can sit here when the caller names the
             // wrong unit. It is not this write's, and it stays for its own finish.
             0 => switch (owner.store_result orelse return error.WorkerNotRetired) {
-                .committed => |metadata| .{ .committed = .{ .metadata = metadata, .size = owner.size.standing() } },
+                .committed => |committed| .{ .committed = committed },
                 .unchanged => return error.StaleCompletion,
             },
             1 => .{ .unchanged = error.WriteNotCommitted },

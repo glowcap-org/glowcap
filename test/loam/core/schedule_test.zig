@@ -70,7 +70,7 @@ const Model = struct {
                         // A cycle that was tracing starts over.
                         self.now.traces = true;
                         self.advancing = false;
-                        self.plan.failedStep(self.now, if (event == .step_refused) .room else .other);
+                        self.plan.failedStep(self.now, if (event == .step_refused) .{ .room = step } else .other);
                         const retried = event == .step_refused and step > 1;
                         // Only a step that can be made smaller is tried
                         // again with nothing moved.

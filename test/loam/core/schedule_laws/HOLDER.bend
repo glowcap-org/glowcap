@@ -41,12 +41,18 @@ def released(+mine: Bool, lane: Lane) -> Lane:
     case True{}: LaneFree{}
     case False{}: lane
 
-# `side` stops collecting, or closes.
-def stop(+lane: Lane, +side: Side) -> Lane:
+def retire(+lane: Lane, +side: Side) -> Lane:
   match lane:
     case LaneFree{}: LaneFree{}
     case LaneOwn{+runner}: released(same_side(runner, side), LaneOwn{runner})
     case LaneAsked{+runner}: released(same_side(runner, side), LaneAsked{runner})
+
+# Stop sends no further work. The holder stays until an advance finds
+# the store idle, including when another attachment owns the write.
+def stop(lane: Lane, side: Side, +idle: Bool) -> Lane:
+  match idle:
+    case False{}: lane
+    case True{}: retire(lane, side)
 
 # A write on `side` hears the store is near full. `stopped` says that side
 # was told to stop and has asked for no schedule since.
@@ -64,20 +70,20 @@ def room(+lane: Lane, side: Side, +stopped: Bool) -> Lane:
 law the_attachment_asked_stops_its_schedule:
   for +runner: Side
   for +side: Side
-  {stop(ask(LaneOwn{runner}, side), side) == LaneFree{} : Lane}
+  {stop(ask(LaneOwn{runner}, side), side, True{}) == LaneFree{} : Lane}
 
 law the_attachment_asked_stops_a_schedule_it_was_first_to_hold:
   for +side: Side
-  {stop(ask(LaneFree{}, side), side) == LaneFree{} : Lane}
+  {stop(ask(LaneFree{}, side), side, True{}) == LaneFree{} : Lane}
 
 # A stop or a close from any other attachment leaves the schedule running.
 law another_attachment_stops_no_asked_schedule:
   for +side: Side
-  {stop(LaneAsked{side}, across(side)) == LaneAsked{side} : Lane}
+  {stop(LaneAsked{side}, across(side), True{}) == LaneAsked{side} : Lane}
 
 law another_attachment_stops_no_own_schedule:
   for +side: Side
-  {stop(LaneOwn{side}, across(side)) == LaneOwn{side} : Lane}
+  {stop(LaneOwn{side}, across(side), True{}) == LaneOwn{side} : Lane}
 
 # One embedder schedule at a time: a second ask changes nothing.
 law a_second_ask_is_refused:
@@ -91,8 +97,17 @@ law a_second_ask_is_refused:
 law a_stopped_attachment_starts_none:
   for +lane: Lane
   for +side: Side
-  {room(stop(lane, side), side, True{}) == stop(lane, side) : Lane}
+  {room(stop(lane, side, True{}), side, True{}) == stop(lane, side, True{}) : Lane}
 
 law a_store_near_full_starts_its_own:
   for +side: Side
   {room(LaneFree{}, side, False{}) == LaneOwn{side} : Lane}
+
+law a_busy_stop_holds_the_lane:
+  for +lane: Lane
+  for +side: Side
+  {stop(lane, side, False{}) == lane : Lane}
+
+law a_stopped_holder_releases_on_the_first_idle_advance:
+  for +side: Side
+  {stop(stop(LaneAsked{side}, side, False{}), side, True{}) == LaneFree{} : Lane}

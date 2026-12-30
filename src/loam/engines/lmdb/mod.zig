@@ -297,7 +297,7 @@ pub const Lmdb = struct {
         // A failed sync can leave a complete receipt only in the OS cache.
         // Flush it successfully before upgrading observation to durability.
         try check(c.mdb_env_sync(self.env, 1));
-        const resolution = try batch.resolve(try core.backend.metadata(&kv));
+        const resolution = try core.backend.recover(batch, &kv, .{ .used = c.loam_lmdb_held_bytes(txn.?), .limits = self.size.limits });
         self.dbi = dbi;
         self.admission.recovered();
         return resolution;

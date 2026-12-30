@@ -48,3 +48,10 @@ def H.a_stopped_attachment_starts_none(lane, side):
             case H.Far{}: {==}
 
 def H.a_store_near_full_starts_its_own(side): {==}
+
+def H.a_busy_stop_holds_the_lane(lane, side): {==}
+
+def H.a_stopped_holder_releases_on_the_first_idle_advance(side):
+  match side:
+    case H.Near{}: {==}
+    case H.Far{}: {==}
