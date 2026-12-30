@@ -95,7 +95,7 @@ test "Loam C schema sizing reports complete bytes and refuses overflow without s
 test "Loam C staging sizing separates row families and resets refused output" {
     var bound: c.GlowcapLoamStagingBounds = undefined;
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_content_staging_size_bound(1, 0, &bound));
-    try std.testing.expectEqual(@as(usize, 4), bound.changes);
+    try std.testing.expectEqual(@as(usize, 5), bound.changes);
     const plain = bound;
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_content_staging_size_bound(1, 1, &bound));
     try std.testing.expectEqual(plain.changes + 2, bound.changes);

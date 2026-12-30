@@ -47,8 +47,11 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
         held = child;
         timings.add(r.elapsed(init.io, sample));
     }
-    // Each attenuation creates a descriptor and one retained batch.
-    if (self.store.metadata.objects - objects != 2 * count or self.writes - writes != count) return error.ControlCostMismatch;
+    // Each attenuation creates a descriptor and one retained batch, and a
+    // full history deletes the batch it pushes out.
+    const added = self.store.metadata.objects - objects;
+    const batches = g.loam.access.records.ChangeHistoryRecord.capacity;
+    if (added < count or added > count + @min(count, batches) or self.writes - writes != count) return error.ControlCostMismatch;
     if (self.reads - reads > count * (32 + 2 * @as(usize, depth) + count)) return error.ControlReadBudget;
     try memory.emit(init.gpa, report, "attenuate-control", self.items.len, depth);
     const latency = timings.summarize();
