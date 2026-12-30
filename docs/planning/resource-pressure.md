@@ -197,10 +197,12 @@ pages, which are a Rooms feature of their own.
    netlayers to carry how much the page will take. The small container
    run says whether a page reaches that bound in practice, which decides
    whether this is built.
-3. **Windows where applications keep logs.** A window over a content
-   graph's pages, which is where a large log lives, and an example. A
-   record outside a window is never dropped. That is how an application
-   says which records matter more.
+3. **An example of a windowed log.** A content graph is where a large
+   log lives, one page per stretch of lines. An application keeps a
+   window by leaving its oldest pages out of the list it replaces the
+   graph with, and a full store accepts that. What is left is a program
+   in `examples/` that fills a small store and keeps appending, and a
+   Rust test of the same.
 4. **A store can grow while it runs.** A store's size is set when its
    engine opens. An engine verb raises it live, and shrinking below what
    is used is refused.

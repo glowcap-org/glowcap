@@ -116,9 +116,14 @@ fn stage(context: *anyopaque, store: *loam.Store) !void {
     // removal when the batch leaves no more record bytes, which the store
     // counts, so neither a receipt nor a history of small cuts can fill the
     // room kept for removals.
-    if (value.creation == null and value.graph_delta == null and !(if (value.participants) |*participants| participants.changed() else false)) {
-        if (value.content_delta) |delta| {
-            if (delta.unlinks and value.mutation == null and value.resource_effect == null) try store.declareRemoval() else if (delta.smaller) try store.declareNetRemoval();
+    // A graph that only drops pages is declared the same way, and one that
+    // comes out with no more pages is a removal by the store's count.
+    if (value.creation == null and !(if (value.participants) |*participants| participants.changed() else false)) {
+        const plain = value.mutation == null and value.resource_effect == null;
+        if (value.graph_delta) |delta| {
+            if (try delta.unlinks() and plain) try store.declareRemoval() else if (delta.keepsNoMore()) try store.declareNetRemoval();
+        } else if (value.content_delta) |delta| {
+            if (delta.unlinks and plain) try store.declareRemoval() else if (delta.smaller) try store.declareNetRemoval();
         }
     }
 }

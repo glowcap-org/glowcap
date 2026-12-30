@@ -149,6 +149,32 @@ test "loam managed content graph confirms pages receipt and one content stamp to
     try std.testing.expectEqual(@as(usize, 1), app.invoked);
     try std.testing.expectEqual(changed, try stamp(&store, &backend, seeded.resource));
     try std.testing.expectEqual(committed.next_sequence, (try history.history(&store, &backend, seeded.data.owner)).next_sequence);
+
+    // A window over the pages: dropping the oldest page for each one
+    // written is a removal when the batch leaves no more record bytes, and
+    // dropping pages alone is always one, so a full store still takes it.
+    var slid: h.Answer = .{};
+    try host.mutate(host.use, 2, "slide", &.{}, &slid);
+    const slide = try host.untilWrite(&backend);
+    try std.testing.expect(slide.removal == .net);
+    try host.attached.completeWrite(slide.ticket, backend.commit(slide));
+    try host.drain(&backend);
+    try std.testing.expectEqual(@as(?bool, true), slid.changed);
+    try std.testing.expectEqual(@as(usize, 7), try links(&store, &backend, seeded.data.content));
+    var trimmed: h.Answer = .{};
+    try host.send(host.use, "trim", &.{.{ .integer = 4 }}, &trimmed);
+    const trim = try host.untilWrite(&backend);
+    try std.testing.expect(trim.removal == .declared);
+    try host.attached.completeWrite(trim.ticket, backend.commit(trim));
+    try host.drain(&backend);
+    try std.testing.expectEqual(@as(?bool, true), trimmed.changed);
+    try std.testing.expectEqual(@as(usize, 3), try links(&store, &backend, seeded.data.content));
+}
+
+fn links(store: *h.loam.core.Store, backend: anytype, content: h.loam.core.ObjectId) !usize {
+    const lease = try h.c.load(store, backend, content);
+    defer store.release(lease) catch unreachable;
+    return (try store.currentView(lease)).edge_count;
 }
 
 test "loam managed graph row-family bound admits exact capacity and refuses one fewer" {
