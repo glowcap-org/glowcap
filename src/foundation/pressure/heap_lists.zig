@@ -49,20 +49,11 @@ pub const Free = struct {
             if (pool.first() != block) corrupt();
         }
         const links = block.links().*;
-        if (links.next) |next| {
-            if (next.links().prev != block) corrupt();
-            next.links().prev = links.prev;
-        }
-        if (links.prev) |prev| {
-            if (prev.links().next != block) corrupt();
-            prev.links().next = links.next;
-        } else {
-            if (self.lists[class.first][class.second] != block) corrupt();
-            self.lists[class.first][class.second] = links.next;
-            if (links.next == null) {
-                self.second_level[class.first] &= ~(@as(u32, 1) << class.second);
-                if (self.second_level[class.first] == 0) self.first_level &= ~(@as(u32, 1) << @intCast(class.first));
-            }
+        const head = &self.lists[class.first][class.second];
+        unlink(head, block, links.prev);
+        if (head.* == null) {
+            self.second_level[class.first] &= ~(@as(u32, 1) << class.second);
+            if (self.second_level[class.first] == 0) self.first_level &= ~(@as(u32, 1) << @intCast(class.first));
         }
         block.tagged_size &= ~Block.free_bit;
     }
@@ -156,14 +147,7 @@ pub const Kept = struct {
         const head = &self.bins[size / unit];
         const block = head.* orelse return null;
         if (block.tagged_size != size | Block.kept_bit or block.links().prev != null) corrupt();
-        const next = block.links().next;
-        if (next) |following| {
-            if (following.links().prev != block) corrupt();
-            following.links().prev = null;
-        } else self.sizes[size / unit / 64] &= ~(@as(u64, 1) << @intCast(size / unit % 64));
-        head.* = next;
-        block.tagged_size = size;
-        self.count -= 1;
+        self.detach(block, size, null);
         return block;
     }
 
@@ -171,20 +155,27 @@ pub const Kept = struct {
     pub fn unkeep(self: *Kept, block: *Block) void {
         const tagged = block.tagged_size;
         if (tagged & Block.flags != Block.kept_bit or tagged >= kept_limit) corrupt();
-        const size = tagged & ~Block.kept_bit;
-        const links = block.links().*;
-        const prev = links.prev orelse {
-            if (self.bins[size / unit] != block) corrupt();
-            _ = self.take(size);
-            return;
-        };
-        if (prev.links().next != block) corrupt();
-        if (links.next) |next| {
-            if (next.links().prev != block) corrupt();
-            next.links().prev = prev;
-        }
-        prev.links().next = links.next;
+        self.detach(block, tagged & ~Block.kept_bit, block.links().prev);
+    }
+
+    inline fn detach(self: *Kept, block: *Block, size: usize, prev: ?*Block) void {
+        const head = &self.bins[size / unit];
+        unlink(head, block, prev);
+        if (head.* == null) self.sizes[size / unit / 64] &= ~(@as(u64, 1) << @intCast(size / unit % 64));
         block.tagged_size = size;
         self.count -= 1;
     }
 };
+
+/// Check both neighbors before either write. For a pop the caller already
+/// knows the head and passes a constant null predecessor.
+inline fn unlink(head: *?*Block, block: *Block, prev: ?*Block) void {
+    const slot = if (prev) |before| &before.links().next else head;
+    if (slot.* != block) corrupt();
+    const next = block.links().next;
+    if (next) |after| {
+        if (after.links().prev != block) corrupt();
+        after.links().prev = prev;
+    }
+    slot.* = next;
+}
