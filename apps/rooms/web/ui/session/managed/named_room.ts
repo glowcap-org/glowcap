@@ -4,7 +4,7 @@ import type { ConversationOpening } from "./openings.ts";
 import { mayHaveCommitted, ResultExpired } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { ConversationIntent } from "./model.ts";
-import { type DirId, dirId, type DirView, liveRoomNamed } from "../../directory.ts";
+import { type DirId, dirId, type DirView } from "../../directory.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
 import {
 	dropRefusedJoin,
@@ -14,7 +14,7 @@ import {
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { asksPrivate } from "../../joining.ts";
-import { convByPersistId, roomPublication } from "../../store.ts";
+import { roomPublication } from "../../store.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
@@ -73,23 +73,13 @@ export function fileRefused(
 
 /** The conversation this session holds its own entrance to under `name`, or
  * null. A created or imported entrance names exact held authority, so opening
- * it asks its directory nothing. Public memberships match their exact publication
- * instead, rather than following a reused display name, and a private room's
- * label gives way to a room the directory lists under it. */
-export function savedRoom(
-	projection: PageProjection,
-	session: ManagedRoomsSession,
-	id: DirId,
-	name: string,
-): string | null {
-	const listed = liveRoomNamed(projection.get().dirs.get(id), name) != null;
-	const hidden = (row: ConversationIntent) => {
-		const view = listed ? convByPersistId(projection, row.id) : null;
-		return view?.type === "room" && view.held;
-	};
+ * it asks its directory nothing. Anybody may list a public room under the same
+ * name, and it never stands in for the one held. Public memberships match their
+ * exact publication instead, rather than following a reused display name. */
+export function savedRoom(session: ManagedRoomsSession, id: DirId, name: string): string | null {
 	const saved = (session.current?.intent.conversations ?? []).filter((row) =>
 		row.kind === "room" && row.directory === id && row.name === name &&
-		row.publication == null && row.access != null && !hidden(row)
+		row.publication == null && row.access != null
 	);
 	if (saved.length > 1) throw new LocalRefusal("several-saved");
 	return saved[0]?.id ?? null;

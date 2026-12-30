@@ -93,7 +93,7 @@ Deno.test("a peered room already open is opened again, and a room listed at home
 	}
 });
 
-Deno.test("a private room's label gives way to a room its directory lists under it", async () => {
+Deno.test("a public room listed under a held private room's name never takes its place", async () => {
 	const { projection } = new RoomsPage();
 	const dir = dirId("dir");
 	const current = snapshot();
@@ -104,7 +104,7 @@ Deno.test("a private room's label gives way to a room its directory lists under 
 	const row = store.ensureRoom(projection, dir, "garden", { persistId: "first" });
 	store.setRoomPolicy(projection, row.key, { visibility: "secret", entry: "invite-only", speaking: "moderated" });
 	const found = () => [
-		savedRoom(projection, session, dir, "garden"),
+		savedRoom(session, dir, "garden"),
 		store.existingRoom(projection.get(), dir, "garden")?.persistId ?? null,
 	];
 	assertEquals(found(), ["first", "first"]);
@@ -117,7 +117,7 @@ Deno.test("a private room's label gives way to a room its directory lists under 
 		proof: "local",
 		offers: "participant",
 	});
-	assertEquals(found(), [null, null]);
+	assertEquals(found(), ["first", "first"]);
 });
 
 // Watching takes no name and makes no room, a room picked by its name alone is

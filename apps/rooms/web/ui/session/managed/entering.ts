@@ -99,7 +99,7 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		};
 		// A room this session holds its own entrance to asks its directory
 		// nothing, so no wait holds it.
-		const saved = savedRoom(projection, session, id, name);
+		const saved = savedRoom(session, id, name);
 		if (saved != null) {
 			await standing(saved, false);
 			return joinLanded(projection, id, name);

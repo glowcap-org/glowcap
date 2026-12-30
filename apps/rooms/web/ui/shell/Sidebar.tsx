@@ -227,7 +227,7 @@ function SidebarPane(
 	const roomOffers = join == null
 		? liveRoomNames(dirs.get(here)?.liveRooms ?? new Map())
 		: joinRoomOffers(join.address.value, join.room.value, dirs, destinations, rooms.directoryId);
-	const roomHeld = (name: string) => existingRoom({ convs, dirs }, here, name);
+	const roomHeld = (name: string) => existingRoom({ convs }, here, name);
 	// A room already there is picked by its name, and so is an open one.
 	const picksRoom = (name: string, preset: RoomPreset) =>
 		preset === "open" || roomHeld(name) != null || liveRoomNamed(dirs.get(here), name) !== undefined;

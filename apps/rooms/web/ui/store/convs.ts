@@ -4,7 +4,7 @@
 // introduction that opened it. The page reaches these through `store.ts`.
 
 import type { Conv, DirectoryConv, DmConv, RoomConv, SessionConv } from "../conversation.ts";
-import { type DirId, type DirView, liveRoomKey, liveRoomNamed } from "../directory.ts";
+import { type DirId, type DirView, liveRoomKey } from "../directory.ts";
 import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../room_policy.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { isSelf } from "./dirs.ts";
@@ -67,10 +67,10 @@ export function getConv(
  * A listed room is found whatever the name's case. Its publication id cannot
  * say whether the directory's live row is the same room: a room looked up by
  * name and the same room listed live have different ones. A private room goes
- * by its exact label, and only when no other private room here shares it and the
- * directory lists none under it. */
+ * by its exact label, and only when no other private room here shares it. A
+ * public room this tab does not hold never takes the name from it. */
 export function existingRoom(
-	{ convs, dirs }: Pick<State, "convs" | "dirs">,
+	{ convs }: Pick<State, "convs">,
 	dir: DirId,
 	name: string,
 ): RoomConv | null {
@@ -84,8 +84,7 @@ export function existingRoom(
 			if (listed == null || conv.publicationId != null) listed = conv;
 		}
 	}
-	if (listed != null || labeled.length !== 1) return listed;
-	return liveRoomNamed(dirs.get(dir), name) == null ? labeled[0] : null;
+	return listed ?? (labeled.length === 1 ? labeled[0] : null);
 }
 
 /** The conversation whose durable id is `persistId`, or null. Session commands
