@@ -17,7 +17,7 @@ function isOpenChangeState(status: string): status is OpenChangeState {
 	return Object.hasOwn(recoveryStatus, status);
 }
 
-type OpenChange = {
+export type OpenChange = {
 	readonly id: string;
 	readonly status: string;
 	readonly state: OpenChangeState;

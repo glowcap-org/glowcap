@@ -160,7 +160,7 @@ Deno.test("a line said now ends its author's typing, and a replayed one does not
 	const directory = dirId("typing-line");
 	store.openDir(page.projection, directory, "127.0.0.1:1");
 	const room = store.ensureRoom(page.projection, directory, "general", { persistId: "room-id" });
-	store.setRoomMembership(page.projection, room.key, "joined", "");
+	store.setRoomMembership(page.projection, room.key, { state: "joined" });
 	store.patchDir(page.projection, room.dir, { nick: "ada", session: "connected" });
 	const lines = new AttachedLineProjection(
 		(id) => store.convByPersistId(page.projection, id)?.key ?? null,

@@ -165,17 +165,17 @@ Deno.test("room history progress says what the membership actually learned", () 
 
 Deno.test("a saved room remains distinct from its live membership", () => {
 	const room = store.ensureRoom(projection, dirId("membership-directory"), "saved-room", { persistId: "saved-room" });
-	assert(room.membership === "joining", "a new room intent claimed a live membership");
-	store.setRoomMembership(projection, room.key, "joined");
+	assert(room.membership.state === "joining", "a new room intent claimed a live membership");
+	store.setRoomMembership(projection, room.key, { state: "joined" });
 	const joined = store.getConv(projection, room.key);
 	assert(
-		joined?.type === "room" && joined.membership === "joined",
+		joined?.type === "room" && joined.membership.state === "joined",
 		"join was lost",
 	);
-	store.setRoomMembership(projection, room.key, "unavailable");
+	store.setRoomMembership(projection, room.key, { state: "unavailable", issue: "" });
 	const unavailable = store.getConv(projection, room.key);
 	assert(
-		unavailable?.type === "room" && unavailable.membership === "unavailable",
+		unavailable?.type === "room" && unavailable.membership.state === "unavailable",
 		"a failed realization erased or stayed joined",
 	);
 	store.forgetConv(projection, room.key);

@@ -613,8 +613,7 @@ impl Scenario {
 					assert_eq!(
 						joins.get(),
 						match scenario {
-							Scenario::Workspace => 10,
-							Scenario::JoinRetry => 11,
+							Scenario::Workspace | Scenario::JoinRetry => 11,
 							Scenario::Stalled => 9,
 							_ => 1,
 						}

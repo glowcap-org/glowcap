@@ -5,7 +5,7 @@ import { Buffer } from "node:buffer";
 import { type Browser, chromium } from "playwright";
 import type { NoticesPage } from "../page/notices_fixture.tsx";
 import type { LateControl } from "../page/late_controls.tsx";
-import { coveredRefusals, putAwayRefusals } from "../page/covered_refusals.ts";
+import { coveredRefusals, putAwayRefusals, severalChanges } from "../page/covered_refusals.ts";
 import { keptForms } from "../page/kept_forms.ts";
 import { leftSaves } from "../page/left_saves.ts";
 import { noticeTiming, timePasses } from "../page/notice_timing.ts";
@@ -38,7 +38,7 @@ import {
 } from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import { peeringPublish, publishRefused } from "../../lib/text/peering.ts";
+import { publishRefused } from "../../lib/text/peering.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
 	memberProfileText,
@@ -373,7 +373,7 @@ try {
 	await password.and(page.locator(":enabled")).waitFor();
 	await typed("in the next seat,", "");
 	await password.fill("secret");
-	await page.locator("#seated").getByRole("button", { name: "Check" }).click();
+	await page.click("#convcardBridgeAct-cancel");
 	await typed("after another act,", "");
 	await refuseActs();
 	await show({ seated: false });
@@ -384,6 +384,7 @@ try {
 	await gone();
 	await coveredRefusals(page, show, gone);
 	await putAwayRefusals(page, show, gone);
+	await severalChanges(page, show);
 	// A member's own row says why they were not removed. Once the row goes, a
 	// notice does, and a member who comes back brings no old refusal.
 	for (const left of ["nothing", "row", "list"] as const) {
@@ -452,6 +453,7 @@ try {
 			| "accessName"
 			| "deployment"
 			| "recovery"
+			| "recoverySeveral"
 			| "search"
 			| "bridgeRead"
 			| "sweep"
@@ -474,7 +476,7 @@ try {
 			profileRefused("lobby", ""),
 		],
 		bridge: [[`text="Link to IRC"`], pressRefused("Link to IRC", "")],
-		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("library", "")],
+		peering: [["#peeringPublish"], publishRefused("library", "")],
 		accessRow: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		accessCard: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		share: [

@@ -19,7 +19,7 @@ function twoRooms() {
 	const other = dirId("other");
 	store.openDir(projection, other, "other");
 	const elsewhere = store.ensureRoom(projection, other, "elsewhere", { persistId: "elsewhere" });
-	store.setRoomMembership(projection, elsewhere.key, "joined", "");
+	store.setRoomMembership(projection, elsewhere.key, { state: "joined" });
 	const current = snapshot();
 	const subject = { subject: "subject" };
 	current.intent.conversations.push(

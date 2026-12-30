@@ -134,6 +134,9 @@ export function loadConvBody(): Promise<typeof import("./cards/ConvBody.tsx")> {
 	return import("./cards/ConvBody.tsx");
 }
 
+/** The directory card's body, which loads inside its open dialog. */
+export const loadDirectoryBody = kept(() => import("./cards/DirectoryBody.tsx"));
+
 /** What reads the operator's lists, which waits for a session that holds an
  * operator link to read one. A download that did not arrive is refused in
  * the page's words, and the next read asks for it again. */
@@ -151,6 +154,9 @@ export const loadLiveLine = kept(() => import("./live/LiveLine.tsx"));
 /** What Help's tabs say, which loads inside its open dialog. */
 export const loadHelpPanel = kept(() => import("./panes/HelpPanel.tsx"));
 
+/** The rows of the unfinished changes, which load inside their open card. */
+export const loadRecoveryList = kept(() => import("./panes/SessionRecoveryList.tsx"));
+
 export const loadKitchen = kept(() => import("./KitchenBundle.tsx"));
 
 export const loadListenersPane = kept(() => import("./ops/Listeners.tsx"));
@@ -167,6 +173,15 @@ export const loadDirectSessions = kept(() => import("./live/DirectConversationSe
 
 /** A direct line's reconnect, for the two places that offer it. */
 export const loadDirectReconnect = kept(() => import("./panes/DirectReconnect.tsx"));
+
+/** The form that writes an introduction, once its reader asks to edit it. */
+export const loadIntroductionForm = kept(() => import("./cards/IntroductionForm.tsx"));
+
+/** The form that chooses a name, for an act that needs one. */
+export const loadNameForm = kept(() => import("./panes/NameForm.tsx"));
+
+/** The form that chooses a Rooms server, in the dialog that asks for one. */
+export const loadServerChoice = kept(() => import("./settings/ServerChoice.tsx"));
 
 /** The opened view of a live object, with the kinds it draws. */
 export const loadLiveOpened = kept(() => import("./live/LiveOpened.tsx"));

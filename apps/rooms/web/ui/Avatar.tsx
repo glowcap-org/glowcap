@@ -60,7 +60,7 @@ export function PresenceAvatar(
 export function DirectAvatar(
 	{ conv, online, away }: { conv: Pick<DmConv, "id" | "line">; online: boolean; away: string | null },
 ) {
-	return conv.line !== "live"
+	return conv.line.state !== "live"
 		? <Avatar name={conv.id} />
 		: <PresenceAvatar name={conv.id} state={presenceState(online, away)} reason={away ?? undefined} />;
 }

@@ -7,7 +7,10 @@
 
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
+import { fakeHandle } from "../support/managed_link.ts";
 import type { ArchiveLine } from "../../lib/archive/record.ts";
+import type { Attachment } from "../../lib/attachment.ts";
+import type { FileSources } from "../../web/ui/session/attached_files.ts";
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";
 
 Object.defineProperty(globalThis, "localStorage", {
@@ -17,6 +20,7 @@ Object.defineProperty(globalThis, "localStorage", {
 
 const store = await import("../../web/ui/store.ts");
 const { reconcileSharedArchive } = await import("../../web/ui/session/shared_archive_projection.ts");
+const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { dirId } = await import("../../web/ui/directory.ts");
 
@@ -226,4 +230,45 @@ Deno.test("a shared account fetches its pictures once they stand in the log, and
 	reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: () => null });
 	assertEquals(opened, ["cat.png"]);
 	store.forgetConv(page.projection, conv.key);
+});
+
+Deno.test("a file the archive holds no bytes for keeps the source it arrived with", () => {
+	const page = new RoomsPage();
+	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	if (conv == null) throw new Error("the conversation was not restored");
+	const read: string[] = [];
+	const files = new AttachedSessionFiles(
+		fakeHandle<FileSources<Attachment>>({
+			fetchAttachment: ({ name }) => {
+				read.push(name);
+				return new Promise<never>(() => {});
+			},
+			releaseAttachment() {},
+		}),
+		page.projection,
+	);
+	const notes = { name: "notes.txt", mime: "text/plain", size: 1, width: 0, height: 0, blob: null };
+	const line = shared("files", 1, "", { attachments: [notes] });
+	const held = {
+		files: {
+			holdArchived: () => files.hold(fakeHandle<Attachment>({ name: notes.name, mime: notes.mime, size: 1 })),
+			adoptArchived: files.adoptArchived.bind(files),
+			release: files.release.bind(files),
+			open: files.open.bind(files),
+		},
+		source: () => {
+			throw new Error("the archive was asked for bytes it does not hold");
+		},
+	};
+	try {
+		reconcileSharedArchive(page, conv.key, [line], "alice", held);
+		reconcileSharedArchive(page, conv.key, [line], "alice", held);
+		const [view] = store.historyOf(page.projection, conv.key)
+			.flatMap((item) => item.kind === "chat" ? item.attachments ?? [] : []);
+		files.open(conv.key, view.id);
+		assertEquals(read, ["notes.txt"]);
+	} finally {
+		files.close();
+		store.forgetConv(page.projection, conv.key);
+	}
 });

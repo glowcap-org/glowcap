@@ -121,10 +121,8 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 							// rendered-state closure here can lag a very fast type-and-submit
 							// sequence by one React commit and publish the previous name.
 							const submitted = new FormData(event.currentTarget);
-							const sourceKey = String(submitted.get("source") ?? "");
-							const chosen = sources.find((row) => row.key === sourceKey) ?? null;
-							const as = String(submitted.get("name") ?? "");
-							if (chosen !== null) void publish.run(chosen, as);
+							const chosen = sources.find((row) => row.key === submitted.get("source"));
+							if (chosen != null) void publish.run(chosen, String(submitted.get("name") ?? ""));
 						}}
 					>
 						<Field id="peeringSource" label={opsPeeringRoomLabel}>
@@ -160,7 +158,6 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 								<Input
 									id={wiring.id}
 									name="name"
-									type="text"
 									enterKeyHint="go"
 									value={name}
 									busy={publish.busy}
@@ -182,9 +179,10 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 								id="peeringPublish"
 								type="submit"
 								busy={publish.busy}
+								busyLabel={peeringPublishingAction}
 								disabled={source === null}
 							>
-								{publish.busy ? peeringPublishingAction : peeringPublish}
+								{peeringPublish}
 							</Button>
 						</div>
 						{/* It stands while the list below shows the room live under that name. */}
@@ -233,7 +231,6 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 							{!asking && (
 								<Button
 									id={`peeringRevokeAsk-${row.id}`}
-									type="button"
 									variant="quiet"
 									busy={revoke.busy}
 									aria-label={peeringRevokeLabel(row.name)}

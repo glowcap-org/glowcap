@@ -72,6 +72,8 @@ export const composerEditingMessage = "Editing a message";
 export const composerJoining = "Joining…";
 export const composerRestoreAccess = "Restore access…";
 export const composerJoin = "Join";
+/** Opens the form that puts the reader on the network behind the room. */
+export const composerLink = (badge: string) => `Link to ${badge}…`;
 export const composerRetryJoining = "Retry joining";
 /** What did not happen, and why. */
 export const couldnt = (act: string, why: string) => `Rooms couldn’t ${act}. ${why}`;

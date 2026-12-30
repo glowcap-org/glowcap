@@ -105,6 +105,8 @@ Vite splits the code at the points where a reader is already waiting for somethi
   line's card.
 - The first line with live cards holds the place of each card while its code loads. The waiting cards and their live
   replacements use the same frame.
+- Forms a press opens load on that press: naming yourself in a directory, a member's introduction, and choosing a
+  server. The rows of **Unfinished changes** load when there are changes to list.
 - Help's parts catalog is the last chunk.
 - A chunk downloads when the reader opens the part it draws. Pointing at or focusing a control downloads nothing, and the
   part shows its loading state until the chunk arrives.
@@ -208,7 +210,7 @@ ellipsis opens a card rather than committing, and the commit button is at the fo
 
 Closing Settings with an unsaved form asks first, in a dialog over it (`CommitmentPrompt`). Changing tabs asks the same
 about a pasted bot link and a typed server address, because each field leaves with its tab. A card asks before
-it closes over a typed server address, a member's introduction, a bridge identity or an answer to an agent, whichever
+it closes over a typed server address, a name for a directory, a member's introduction, a bridge identity or an answer to an agent, whichever
 way it is left. An untouched form is never asked about.
 
 Leaving the page asks the same question over the forms that go with it. The surface says so once with `GoesWithPage`: the
@@ -470,7 +472,7 @@ answer (`test/session/managed_composer/unsent.ts`).
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. The session's receipt settles it. One that turns out to have arrived is not
 reported as refused. The room matches a plain message by the name of its first
-send, so **Send again** adds no second copy. One with files, and any direct message, has no such name. Its line says
+send, so **Send again** adds no second copy while the room remembers it. One with files, and any direct message, has no such name. Its line says
 that it may post twice, and keeps its words and files rather than return them to the composer
 (`test/session/managed_composer/in_doubt.ts`).
 

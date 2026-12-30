@@ -8,6 +8,8 @@ import {
 	listedRoomsOn,
 	NO_MEMBERS,
 	type PageProjection,
+	type RoomPlace,
+	roomPlace,
 	type RoomsServerView,
 	serverOrAsk,
 	type State,
@@ -83,6 +85,11 @@ export function useListedRoomsOn(conv: Conv | null): readonly string[] {
  * away word does not rebuild the shell. */
 export function useConversationMembers(key: string | null): ReadonlyMap<string, Standing> {
 	return useRoomsState((state) => key == null ? NO_MEMBERS : state.members.get(key) ?? NO_MEMBERS);
+}
+
+/** Where the reader stands in this room, or null for any other conversation. */
+export function useRoomPlace(conv: Conv | null): RoomPlace | null {
+	return useRoomsState((state) => conv?.type === "room" ? roomPlace(state, conv) : null);
 }
 
 // One list per distinct query, shared by every caller. Built lazily and never

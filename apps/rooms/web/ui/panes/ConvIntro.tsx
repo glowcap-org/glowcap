@@ -11,9 +11,8 @@ import { Icon } from "../icons.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { directoryName } from "../text.ts";
-import { useRoomsState } from "../hooks.ts";
-import { roomJoiningNow } from "../store/rooms.ts";
-import type { DirId, DirView } from "../directory.ts";
+import { useRoomPlace, useRoomsState } from "../hooks.ts";
+import type { RoomPlace } from "../store/rooms.ts";
 import {
 	conversationBeginning,
 	conversationClosedDirect,
@@ -29,29 +28,28 @@ import {
 import { DirectReconnect } from "./DirectReconnectPlaces.tsx";
 import { TextLine } from "../TextLine.tsx";
 
-function introBody(conv: Conv, dirs: ReadonlyMap<DirId, DirView>): string {
+function introBody(conv: Conv, place: RoomPlace | null): string {
 	if (conv.type === "directory") return conversationDirectory;
 	if (conv.type === "room") {
-		if (conv.membership === "joining") {
-			return roomJoiningNow(conv, dirs) ? conversationJoiningRoom : conversationRoomDirectoryAway;
-		}
+		if (place === "joining") return conversationJoiningRoom;
+		if (place === "away") return conversationRoomDirectoryAway;
 		const beginning = conversationBeginning(conv.earlierHistory);
 		if (conv.held) return beginning + conversationPrivateRoom;
 		return beginning +
 			(roomPreset(conv.policy) === "moderated" ? conversationModeratedRoom : conversationPublicRoom);
 	}
-	if (conv.line === "closed") return conversationClosedDirect(conv.id);
-	return conv.line === "live" ? conversationLiveDirect : conversationPendingDirect;
+	if (conv.line.state === "closed") return conversationClosedDirect(conv.id);
+	return conv.line.state === "live" ? conversationLiveDirect : conversationPendingDirect;
 }
 
 /** The welcome card: the conversation's mark and name, how far back its
  * messages go, and the way to reconnect a direct line. */
 export function ConvIntro({ conv }: { conv: Conv }) {
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
-	const dirs = useRoomsState((state) => state.dirs);
-	const body = introBody(conv, dirs);
-	const pending = (conv.type === "room" && conv.membership === "joining") ||
-		(conv.type === "dm" && conv.line !== "live");
+	const place = useRoomPlace(conv);
+	const body = introBody(conv, place);
+	const pending = place === "joining" || place === "away" ||
+		(conv.type === "dm" && conv.line.state !== "live");
 	return (
 		<div className="conv-intro" data-motion="reflow">
 			{

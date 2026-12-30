@@ -8,7 +8,7 @@
 /// <reference lib="dom" />
 
 import "./support/match_media.ts";
-import { assert } from "./assert.ts";
+import { assert, assertEquals } from "./assert.ts";
 
 const store = await import("../web/ui/store.ts");
 const { dirId } = await import("../web/ui/directory.ts");
@@ -133,13 +133,10 @@ Deno.test("a room waiting on a directory that is not connected is not joining", 
 	const away = dirId("away-dir");
 	store.openDir(projection, away, "away-dir");
 	const room = store.ensureRoom(projection, away, "garden", { persistId: "garden" });
-	assert(room.membership === "joining", "a new room was not joining");
-	assert(store.roomJoiningNow(room, projection.get().dirs), "a room on a reachable directory was not joining");
+	assert(room.membership.state === "joining", "a new room was not joining");
+	assertEquals(store.roomPlace(projection.get(), room), "joining");
 	store.patchDir(projection, away, { session: "disconnected" });
-	assert(
-		!store.roomJoiningNow(room, projection.get().dirs),
-		"a room on a lost directory still claimed to be joining",
-	);
+	assertEquals(store.roomPlace(projection.get(), room), "away");
 });
 
 Deno.test("leaving a room for the front page closes the card about it", () => {

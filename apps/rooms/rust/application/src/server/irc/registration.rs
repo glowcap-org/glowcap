@@ -154,10 +154,10 @@ impl Step {
 	fn sends(send: Vec<Vec<u8>>) -> Self {
 		Self { send, event: None }
 	}
-	fn failed(reason: impl Into<String>) -> Self {
+	fn failed(reason: String) -> Self {
 		Self {
 			send: Vec::new(),
-			event: Some(Event::Failed(reason.into())),
+			event: Some(Event::Failed(reason)),
 		}
 	}
 }
@@ -246,7 +246,10 @@ impl Registration {
 		let step = self.observe_inner(message);
 		match step {
 			Ok(step) => step,
-			Err(reason) => Step::failed(reason),
+			Err(reason) => Step::failed(match self.role {
+				Role::Feed => reason.to_string(),
+				Role::Member => reason.for_member(),
+			}),
 		}
 	}
 	fn observe_inner(&mut self, message: &Message) -> Result<Step, Invalid> {
@@ -559,6 +562,6 @@ mod tests {
 		registration.observe(&line(":Reader2!u@h NICK :Guest1"));
 		assert_eq!(registration.current(), "Guest1");
 		let step = registration.observe(&line(":s 433 * reader :in use"));
-		assert!(matches!(step.event, Some(Event::Failed(reason)) if reason.contains("already in use")));
+		assert!(matches!(step.event, Some(Event::Failed(reason)) if reason.starts_with("irc-nick-taken: ")));
 	}
 }

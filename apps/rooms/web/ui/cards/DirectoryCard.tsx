@@ -8,50 +8,23 @@
 // keeps this page's locators and opens that same conversation for the directory
 // that served the page.
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, Suspense, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
-import { leavingDropsOn } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { leaveRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal } from "../late_refusal.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { arriving, loadDirectoryBody } from "../chunks.ts";
+import { directoryCardPart } from "../../../lib/text/conversation.ts";
 import { directoryName } from "../text.ts";
 import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Button } from "../Button.tsx";
-import { WorkingAction } from "../WorkingAction.tsx";
-import { StandingMenu } from "../Standing.tsx";
-import { CopyField } from "../Copy.tsx";
+import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 import { Icon } from "../icons.tsx";
-import { DirectoryFacts } from "./DirectoryFacts.tsx";
-import { Said } from "../Said.tsx";
-import { Surface, useAsyncAction } from "../async_action.ts";
-import {
-	directoryAnd,
-	directoryDirectCount,
-	directoryGrantedNameNote,
-	directoryLeaveAsk,
-	directoryLeaveCommit,
-	directoryLeaveDoor,
-	directoryLeaveKeep,
-	directoryLeaveLabel,
-	directoryLeaveNameGoesBack,
-	directoryNothingOpen,
-	directoryRetry,
-	directoryRetrying,
-	directoryRetryStop,
-	directoryRoomsCount,
-	directoryThisCloses,
-	factCopyAddressFor,
-} from "../../../lib/text/conversation.ts";
-import { leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
+import { Surface } from "../async_action.ts";
 import { ModalCard } from "../ModalCard.tsx";
-import { useCloseForm, useCommitments, useConfirmedAct } from "../commitment.tsx";
-import { standsIn } from "../ops/address.ts";
-import { heldNickname } from "../join_nick.ts";
+import { useCloseForm } from "../commitment.tsx";
+import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
 
 /** Stays mounted through the close transition so the card can leave the way
  * it arrived. The open/closed decision still belongs out here: the dialog
@@ -108,18 +81,7 @@ export const DirectoryCard = memo(function DirectoryCard(
 	);
 });
 
-/** What leaving costs, in the things a reader would miss. Counted rather than
- * described, because "your conversations" is exactly the wording that makes
- * somebody press it and then find out what it meant. */
-function whatGoes(rooms: number, lines: number): string {
-	const said: string[] = [];
-	if (rooms > 0) said.push(directoryRoomsCount(rooms));
-	if (lines > 0) said.push(directoryDirectCount(lines));
-	if (said.length === 0) return directoryNothingOpen;
-	return directoryThisCloses(said.join(directoryAnd));
-}
-
-const STANDING_GROUP = "directory-standing";
+const DirectoryBody = arriving(loadDirectoryBody, (module) => module.DirectoryBody);
 
 function DirectoryDialog(
 	{ open, onExited, dir, rooms, lines, mark, standing, homeDirectory, canInteract, askingLeave }: {
@@ -136,38 +98,14 @@ function DirectoryDialog(
 	},
 ) {
 	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	// The hook owns the whole modal lifecycle (showing, Escape, the backdrop
 	// press, and where focus lands) so this component never opens a dialog by
 	// hand and never has a second way to close one.
-	const requestClose = useCloseForm(STANDING_GROUP, () => browser.aboutDirectory(null));
+	const requestClose = useCloseForm(DIRECTORY_STANDING, () => browser.aboutDirectory(null));
 	useModalDialog(dialog, requestClose, close, open, onExited);
-	// Asked before it is done, and asked in this card rather than in one over it:
-	// a dialog on top of a dialog is a shape neither the browser nor a screen
-	// reader handles well, and the question belongs to the thing being described
-	// anyway. The title's mark can open this card already asking; Stay and the
-	// card's own Leave control still own the local answer. Closing must not
-	// rewrite that answer, or the exit transition would drop the question.
-	const [asking, setAsking] = useState(askingLeave);
-	// Reaching a directory can wait on the network, so the reader can stop it.
-	const retry = useAsyncAction((signal) => session.reachDirectory(dir.address, heldNickname(dir), { signal }));
-	useEffect(() => {
-		if (askingLeave) setAsking(true);
-		else if (open) setAsking(false);
-	}, [askingLeave, open]);
 	const name = directoryName(dir.id, homeDirectory);
-	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
-	const commitments = useCommitments();
-	const confirmed = useConfirmedAct();
-	const onPage = useRoomsState(({ activeKey, convs }) =>
-		activeKey !== null && standsIn(activeKey, activeKey) && convs.get(activeKey)?.dir === dir.id
-	);
-	const leaving = useAsyncAction(
-		() => session.leaveDirectory(dir.id),
-		useLateRefusal((why) => leaveRefused(name, why)),
-	);
 	return (
 		// `modal` is the layer; its ::backdrop uses the same `--cover` paint as
 		// the phone's `#cover`. `modal-card` is the panel that rises in it. Naming
@@ -197,110 +135,20 @@ function DirectoryDialog(
 						onClose={requestClose}
 					/>
 
-					{
-						/* No label over the field: the heading above is the directory's name.
-								    What the directory is sits in one well: the locator, its facts,
-								    and the granted-name note are all one answer. */
-					}
-					<div className="group well">
-						<CopyField
-							id="dircardAddress"
-							text={dir.address}
-							label={factCopyAddressFor(name)}
-						/>
-						<DirectoryFacts dir={dir} rooms={rooms} />
-						<p className="hint guidance">{directoryGrantedNameNote}</p>
-					</div>
-					{
-						/* Where the reader stands on this one directory, in a well of its
-								    own: it is the card's one thing the reader can change, so it does
-								    not sit among the facts. Away is a thing you are on a server in
-								    IRC, in every channel on it at once, and this is that answer,
-								    one level in from the foot of the rail, which is about the reader
-								    everywhere. */
-					}
-					<div className="group well">
-						<div className="dircard-standing">
-							<span>{memberStanding}</span>
-							<StandingMenu
-								id="dircardStanding"
-								card={STANDING_GROUP}
-								own={dir.standing}
-								effective={dir.standing ?? standing}
-								follows="you"
-								about={name}
-								up
-								onSay={(said) => session.setDirStanding(dir.id, said)}
-								disabled={!canInteract}
+					<ErrorBoundary part={directoryCardPart}>
+						<Suspense fallback={<LoadingSurface what={directoryCardPart} layout="pane" />}>
+							<DirectoryBody
+								dir={dir}
+								name={name}
+								rooms={rooms}
+								lines={lines}
+								standing={standing}
+								canInteract={canInteract}
+								open={open}
+								askingLeave={askingLeave}
 							/>
-						</div>
-					</div>
-
-					{
-						/* Leaving asks first, in the card, with what goes counted rather
-									    than described: "your conversations" is exactly the wording
-									    that makes somebody press it and then find out what it meant.
-									    The title's close mark lands on this same question. */
-					}
-					{canInteract && (asking
-						? (
-							<Confirm
-								id="dircardLeaveSaid"
-								label={directoryLeaveLabel(name)}
-								say={`${directoryLeaveAsk(name)} ${
-									whatGoes(rooms, lines)
-								} ${directoryLeaveNameGoesBack}${drops ? ` ${leaveDropsUnsent}` : ""}`}
-								keep={directoryLeaveKeep}
-								commit={directoryLeaveCommit}
-								keepId="dircardLeaveStay"
-								commitId="dircardLeave"
-								busy={leaving.busy}
-								waiting={confirmed.waiting}
-								onKeep={() => {
-									confirmed.withdraw();
-									leaving.clear();
-									setAsking(false);
-									if (askingLeave) browser.aboutDirectory(dir.id);
-								}}
-								onCommit={() =>
-									commitments.request(
-										() => leaving.run(),
-										onPage
-											? { act: confirmed.act, leaving: "everything" }
-											: { act: confirmed.act, only: [STANDING_GROUP] },
-									)}
-							/>
-						)
-						: (
-							<div className="actions">
-								{(dir.session === "disconnected" || retry.busy) && (
-									<WorkingAction
-										id="dircardRetry"
-										busy={retry.busy}
-										busyLabel={directoryRetrying}
-										stopLabel={directoryRetryStop}
-										onStop={retry.cancel}
-										onClick={() => void retry.run()}
-									>
-										{directoryRetry}
-									</WorkingAction>
-								)}
-								<Button
-									id="dircardLeaveAsk"
-									variant="quiet"
-									disabled={retry.busy}
-									onClick={() => {
-										retry.clear();
-										setAsking(true);
-									}}
-								>
-									{directoryLeaveDoor}
-								</Button>
-							</div>
-						))}
-					{asking
-						? leaving.why !== "" && <Said id="dircardLeaveWhy" kind="failure">{leaving.why}</Said>
-						: retry.why !== "" && <Said kind="failure">{retry.why}</Said>}
+						</Suspense>
+					</ErrorBoundary>
 				</div>
 			</ModalCard>
 		</dialog>

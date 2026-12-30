@@ -1,8 +1,9 @@
 // What stands in the composer's send slot while the conversation cannot take a
-// line because its room is not joined: the join or its retry. It is the same
-// press the conversation offers elsewhere, so the slot says what the page
-// already says, where a reader who meant to write is looking. A closed direct
-// line's press stands there too (`DirectReconnectPlaces.tsx`).
+// line. Either its room is not joined, and the slot holds the join or its
+// retry, or the reader joined a bridged room without being on its network, and
+// the slot holds the link. Each is the press the conversation offers elsewhere,
+// put where a reader who meant to write is looking. A closed direct line's
+// press stands there too (`DirectReconnectPlaces.tsx`).
 //
 // A join the reader did not start stands there only once its progress shows,
 // so a join that ends at once does not flash a press. One they pressed here
@@ -11,27 +12,22 @@
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
 import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actionRefusal, SurfaceShown } from "../async_action.ts";
-import {
-	composerJoin,
-	composerJoining,
-	composerJoinRefused,
-	composerRestoreAccess,
-	composerRetryJoining,
-} from "../../../lib/text/controls.ts";
+import { composerJoinRefused, composerLink } from "../../../lib/text/controls.ts";
+import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { useJoinWait } from "../ActionFeedback.tsx";
 import { Button } from "../Button.tsx";
-import type { Conv } from "../conversation.ts";
+import { type Conv, roomIssue } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomPlace } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { roomJoiningNow, roomJoinUncertain } from "../store/rooms.ts";
-import { PHASE_SAID } from "../text.ts";
+import { roomWay } from "../store/rooms.ts";
+import { ROOM_PRESS } from "../text.ts";
 
 /** A join this composer's press asked for, keyed on its room, with why the room
- * was not joined when it was pressed, and whether the
- * join has been seen under way. Asking settles once the request is taken,
- * before the room is joined, so the join itself is what ends it. */
+ * was not joined when it was pressed, and whether the join has been seen under
+ * way. Asking settles once the request is taken, before the room is joined, so
+ * the join itself is what ends it. */
 export interface StartedJoin {
 	readonly room: string;
 	readonly issue: string;
@@ -65,27 +61,31 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * is the composer's field, which the keyboard moves to once a join pressed
  * here has joined the room. `why` is the refusal a press here met, which the
  * composer's status line says until another try or the join. A reader who has
- * gone to another conversation by then, or put a list over this one, hears it as a notice naming the room.
- * `wait` counts down a wait that holds the join, which bars the press. */
+ * gone to another conversation by then, or put a list over this one, hears it
+ * as a notice naming the room.
+ * `wait` counts down a wait that holds the join, which bars the press.
+ * `closed` says there is nothing to write here: the reader may only read, or
+ * the conversation is at a stop until they press, or runs the join they pressed
+ * here. One that Rooms is taking back by itself is not closed. */
 export function useComposerReconnect(
 	conv: Conv | null,
-	nick: string,
 	canInteract: boolean,
 	field: RefObject<HTMLElement | null>,
-): { press: ReactNode; why: string; wait: ReactNode } {
+): { press: ReactNode; why: string; wait: ReactNode; closed: boolean } {
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
 	const [recovering, setRecovering] = useState<ReadonlySet<string>>(() => new Set());
 	const [started, setStarted] = useState<StartedJoin | null>(null);
 	const [refusal, setRefusal] = useState<{ room: string; why: string } | null>(null);
 	const room = conv?.type === "room" ? conv : null;
+	const place = useRoomPlace(conv);
 	const wait = useJoinWait(room?.dir ?? "", room?.id ?? "");
-	const dirs = useRoomsState((state) => state.dirs);
-	const joiningNow = room != null && roomJoiningNow(room, dirs);
+	const way = place == null ? null : roomWay(place);
+	const joiningNow = way === "joining";
 	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
 	const startedHere = started != null && started.room === room?.key;
-	const joined = room?.membership === "joined";
-	const issue = room?.membershipIssue ?? "";
+	const joined = room != null && way == null;
+	const issue = room == null ? "" : roomIssue(room);
 	const shown = useRef<string | null>(null);
 	const surface = useRef(true);
 	surface.current = useContext(SurfaceShown);
@@ -104,18 +104,31 @@ export function useComposerReconnect(
 		if (next !== started) setStarted(next);
 		if (joined || (refusal != null && refusal.room !== room?.key)) setRefusal(null);
 	}, [started, refusal, room?.key, joiningNow, joined, issue]);
+	if (room != null && place === "unlinked" && canInteract) {
+		const press = (
+			<JoinPress
+				busy={false}
+				disabled={false}
+				field={field}
+				onPress={() => browser.aboutConversation("bridge")}
+			>
+				{composerLink(roomBridgeName(room.bridge))}
+			</JoinPress>
+		);
+		return { press, why: "", wait: null, closed: true };
+	}
+	// A moderator can let this reader post, and nothing here asks for it.
+	if (place === "reads") return { press: null, why: "", wait: null, closed: true };
 	if (
-		room == null || room.membership === "joined" || !canInteract ||
+		room == null || way == null || !canInteract ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
 	) {
-		return { press: null, why: "", wait: null };
+		return { press: null, why: "", wait: null, closed: false };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
-	const directoryAway = room.membership === "joining" && !joiningNow;
-	// A join whose outcome is unknown is retried as it stands, so a private
-	// room entered by invitation needs no link restored first.
-	const uncertain = roomJoinUncertain(room);
-	const restore = !uncertain && room.held && room.linkToken == null;
+	const directoryAway = way === "away";
+	// A new link is taken on the room card.
+	const restore = way === "access";
 	const recover = () => {
 		if (recovering.has(room.key)) return;
 		if (restore) {
@@ -135,29 +148,27 @@ export function useComposerReconnect(
 			if (!here || !surface.current) browser.toast("failure", composerJoinRefused(room.id, refused));
 		});
 	};
+	const pressedHere = recovering.has(room.key) || startedHere;
 	const press = (
 		<JoinPress
 			// The request is taken before the room's membership changes, so a
 			// join pressed here stays busy until the room joins. Waiting on a
 			// directory that is away is not in flight, so that press is disabled.
-			busy={!directoryAway && (recovering.has(room.key) || startedHere || joiningNow)}
+			busy={!directoryAway && (pressedHere || joiningNow)}
 			disabled={directoryAway}
 			waiting={!restore && wait.seconds > 0}
 			field={field}
 			onPress={recover}
 		>
-			{directoryAway
-				? PHASE_SAID.disconnected
-				: joiningNow
-				? composerJoining
-				: restore
-				? composerRestoreAccess
-				: nick === "" && !uncertain
-				? composerJoin
-				: composerRetryJoining}
+			{ROOM_PRESS[way]}
 		</JoinPress>
 	);
-	return { press, why: refusal?.room === room.key ? refusal.why : "", wait: restore ? null : wait.said };
+	return {
+		press,
+		why: refusal?.room === room.key ? refusal.why : "",
+		wait: restore ? null : wait.said,
+		closed: !directoryAway && (pressedHere || !joiningNow),
+	};
 }
 
 /** The press itself. A busy press keeps the keyboard, so when it goes with

@@ -153,12 +153,18 @@ impl Room {
 	/// carried, the inbox, and the lines posted through it. The entrance,
 	/// control, and reconnect choice stay.
 	pub fn retire_connection(&mut self) {
+		self.retire_seat();
+		self.lines = Default::default();
+	}
+	/// Clear the seat this session gave up and what came with it. The lines
+	/// posted from it stay, because the server changes a line for whoever
+	/// holds it, seated or not.
+	pub fn retire_seat(&mut self) {
 		self.seat = None;
 		self.seat_kind = None;
 		self.subject = None;
 		self.files = None;
 		self.inbox = None;
-		self.lines = Default::default();
 	}
 	/// The one coordinate through which this row is entered: its link, its
 	/// accepted visit, or its public entry. A row with no entrance or several

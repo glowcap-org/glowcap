@@ -57,7 +57,10 @@ codes! {
 	ReceiptsFull => ("receipts-full", "session", AfterStateChange, "This session is holding as many unfinished requests as it can.", Some("Try again once one of them finishes or is given up.")),
 	NoServer => ("no-server", "server", AfterStateChange, "This page has no Rooms server to reach through.", Some("Choose one in Settings, under Connection.")),
 	RequestTooLarge => ("request-too-large", "operation", AfterRequestChange, "This request exceeds its work allowance.", Some("Reduce the request before trying again.")),
-	NickTaken => ("nick-taken", "nickname", AfterRequestChange, "That name is taken in this room.", Some("Pick another.")),
+	NickTaken => ("nick-taken", "nickname", AfterRequestChange, "Somebody already has that name.", Some("Pick another.")),
+	IrcNickTaken => ("irc-nick-taken", "nickname", AfterRequestChange, "That nickname is in use on IRC right now.", Some("Pick another. One IRC account can be online under several nicknames.")),
+	IrcNickChanged => ("irc-nick-changed", "nickname", AfterRequestChange, "IRC gave you a different nickname than the one you chose.", Some("Pick another, or log in if that one is registered to you.")),
+	IrcLoginRefused => ("irc-login-refused", "nickname", AfterRequestChange, "IRC didn't accept that account and password.", Some("Check both, then try again.")),
 	NoSuchRoom => ("no-such-room", "room", AfterStateChange, "That room isn't open.", Some("If you followed a link, ask whoever sent it for a current one.")),
 	InvitationEnded => ("invitation-ended", "room", AfterStateChange, "This invitation was already used or has ended.", Some("Ask whoever invited you for a new one.")),
 	RoomExists => ("room-exists", "room", AfterRequestChange, "A room here already has that name.", Some("Go to that one, or pick a different name.")),
@@ -86,6 +89,7 @@ codes! {
 	WorkspaceAlreadyOpen => ("workspace-already-open", "workspace", AfterStateChange, "This workspace is already open in another tab.", Some("Close its other tab, then choose Resume workspace.")),
 	RoomRetired => ("room-retired", "room", Never, "That room is gone.", Some("A room with the same name now is a different room.")),
 	NickTooLong => ("nick-too-long", "nickname", AfterRequestChange, "That name is too long.", None),
+	NickNeeded => ("nick-needed", "nickname", AfterRequestChange, "You need a name here first.", Some("Choose one, then try again.")),
 	NickNotAllowed => ("nick-not-allowed", "nickname", AfterRequestChange, "That name isn't allowed.", Some("Pick another.")),
 	NotYourLocator => ("not-your-locator", "directory-registration", AfterRequestChange, "That address isn't yours.", Some("Rooms only accepts an address that belongs to this connection.")),
 	BadAttachment => ("bad-attachment", "message", AfterRequestChange, "That message wasn't posted.", Some("Remove the unsupported attachment data and try again.")),
@@ -189,6 +193,19 @@ impl<'a> Failure<'a> {
 	}
 }
 
+/// `reason` for a reader who sees it as written, such as a note in a room. A
+/// coded one becomes the code's own sentences, and any other stays as it is.
+pub fn said(reason: &str) -> String {
+	let Some(Failure { code, .. }) = Failure::parse(reason) else {
+		return reason.into();
+	};
+	let Definition { summary, action, .. } = code.definition();
+	match action {
+		Some(action) => format!("{summary} {action}"),
+		None => summary.into(),
+	}
+}
+
 impl fmt::Display for Failure<'_> {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		write!(f, "{}: {}", self.code.wire(), self.detail)
@@ -237,6 +254,15 @@ mod tests {
 				)
 			);
 		}
+	}
+
+	#[test]
+	fn a_reader_sees_a_coded_reason_as_its_sentences() {
+		assert_eq!(
+			said(&FailureCode::IrcLoginRefused.line("904")),
+			"IRC didn't accept that account and password. Check both, then try again."
+		);
+		assert_eq!(said("IRC server closed: bye"), "IRC server closed: bye");
 	}
 
 	#[test]

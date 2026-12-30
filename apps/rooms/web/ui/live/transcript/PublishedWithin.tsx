@@ -4,7 +4,7 @@ import { useContext, useMemo, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
-import { type Item, NO_HISTORY } from "../../conversation.ts";
+import { type Item, NO_HISTORY, roomSeat } from "../../conversation.ts";
 import { noSubscription, useRoomsState } from "../../hooks.ts";
 import { type ConversationPublications, ConversationSettingsContext } from "../../panes/conversation_settings.ts";
 import { useFollowed, useManagedSessionOrNull } from "../../session/managed/context.tsx";
@@ -37,7 +37,8 @@ export function usePublishedRoute(conversation: string): PublishedRoute | null {
 		if (session == null || conv == null || !session.permits("observeWorkspace")) return null;
 		const generation = session.link?.generation ?? 0;
 		if (conv.type === "room") {
-			return conv.seat == null ? null : JSON.stringify([generation, conv.persistId, conv.seat.key]);
+			const seat = roomSeat(conv);
+			return seat == null ? null : JSON.stringify([generation, conv.persistId, seat.key]);
 		}
 		if (conv.type !== "dm") return null;
 		const row = conversationById(session.current, conv.persistId);

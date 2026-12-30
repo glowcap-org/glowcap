@@ -70,7 +70,7 @@ if (busy) session.actions.directory = () => Promise.reject(new RoomsError("admis
 if (lands) {
 	session.navigation.selectAfterCommit = () => {
 		const conv = store.ensureRoom(projection, f.id, "plans", { persistId: "plans" });
-		store.setRoomMembership(projection, conv.key, "joined", "");
+		store.setRoomMembership(projection, conv.key, { state: "joined" });
 		store.switchTo(projection, conv.key);
 		return Promise.resolve();
 	};
@@ -78,7 +78,7 @@ if (lands) {
 store.openDir(projection, f.id, f.route);
 if (lands) store.patchDir(projection, f.id, { session: "connected" });
 const held = store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby" });
-store.setRoomMembership(projection, held.key, "joined", "");
+store.setRoomMembership(projection, held.key, { state: "joined" });
 store.deliver(projection, held.key, {
 	...store.chatItem(projection, "ada", "not sent", true, "failed"),
 	unsent: {

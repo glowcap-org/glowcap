@@ -2,6 +2,9 @@
 // link. Every way keeps the wait a directory asked for, files the join that
 // met it, and settles what was said of that join once it lands.
 import { type DirId, dirId } from "../../directory.ts";
+import { joinCreateRoom, joinJoinRoom, nameToCreate, nameToJoin } from "../../../../lib/text/join.ts";
+import { roomCalled } from "../../text.ts";
+import { openingNamed } from "./naming.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
 import { alreadyInRoom } from "../../../../lib/text/attached.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
@@ -50,7 +53,11 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 					name,
 					opening,
 					{ policy },
-					() => openNewRoom(session, id, name, policy, opening).catch(givenUp(id, name, policy, opening)),
+					async () => {
+						const asks = { lead: nameToCreate(name), act: joinCreateRoom };
+						await openingNamed(projection, session, id, asks, opening);
+						await openNewRoom(session, id, name, policy, opening).catch(givenUp(id, name, policy, opening));
+					},
 				),
 			{ kind: "room", directory: id, name },
 		);
@@ -83,8 +90,10 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 			name,
 			opening,
 			asked,
-			() =>
-				enterNamedRoom(session, id, name, policy, opening, {
+			async () => {
+				const asks = { lead: nameToJoin(roomCalled(name, false)), act: joinJoinRoom };
+				await openingNamed(projection, session, id, asks, opening);
+				await enterNamedRoom(session, id, name, policy, opening, {
 					peered: (row) => {
 						if (row.kind !== "room" || row.publication == null) return false;
 						const listed = roomPublication(
@@ -94,7 +103,8 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 						return listed == null || listed.kind === "foreign";
 					},
 					already: (held) => sayAlreadyIn(projection, held),
-				}).catch(givenUp(id, name, policy, opening)),
+				}).catch(givenUp(id, name, policy, opening));
+			},
 		);
 	}
 	/** Enter a room as its directory admits it: a wait it asked for is kept, and

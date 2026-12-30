@@ -9,6 +9,7 @@
 import { TextLine } from "../TextLine.tsx";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, type ButtonVariant } from "../Button.tsx";
+import { WorkingAction } from "../WorkingAction.tsx";
 import { Checkbox } from "../Checkbox.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Field } from "../Field.tsx";
@@ -161,11 +162,11 @@ export function BridgeFormView(
 	 * button stays live, so a press says what is missing instead of doing
 	 * nothing. */
 	const [stoppedAt, setStoppedAt] = useState<string | null>(null);
-	/** The secrets a refused send cleared after their reader typed them, until
-	 * they type again. */
+	/** The secrets a send cleared after their reader typed them, until it
+	 * succeeds or they type again. */
 	const [unkept, setUnkept] = useState<readonly string[]>([]);
 	const setAnswer = (id: string, value: string) => {
-		// A refusal answered the entries as they were.
+		// The last answer was about the entries as they were.
 		setWhy("");
 		setUnkept((cleared) => cleared.filter((secret) => secret !== id));
 		setStoppedAt(null);
@@ -185,6 +186,9 @@ export function BridgeFormView(
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const sayLate = useSayLate();
 	const request = useRef(0);
+	/** The send its reader stopped, whose refusal is what they asked for. */
+	const stopped = useRef(0);
+	const [stopping, setStopping] = useState(false);
 	useEffect(() => () => {
 		request.current += 1;
 	}, []);
@@ -196,7 +200,8 @@ export function BridgeFormView(
 	// fresh object carrying the same declaration is the same form, and the
 	// comparison runs only when the object changes, never per keystroke. An act
 	// in flight still answers here, since its own effect is often what moved the
-	// form.
+	// form. What a refused send said stays too, with the secrets it emptied: the
+	// bridge restoring the earlier identity is what declares the form again.
 	const seeded = useRef(form);
 	useEffect(() => {
 		const previous = seeded.current;
@@ -204,7 +209,6 @@ export function BridgeFormView(
 		seeded.current = form;
 		setConfirming(null);
 		setStoppedAt(null);
-		if (working === null) setWhy("");
 		const declared = declaredBridgeEntries(form);
 		if (!edited) return open(declared);
 		setHeld(declared);
@@ -242,6 +246,9 @@ export function BridgeFormView(
 		const submits = action.tone === "primary";
 		const sent = withoutBridgeSecrets(form, values);
 		setValues(sent);
+		const cleared = Object.keys(values).filter((id) => values[id] !== sent[id]);
+		const dropped = [...new Set([...unkept, ...cleared])];
+		setUnkept(dropped);
 		const asked = seeded.current;
 		if (submits) commit.begin();
 		setWorking(action.id);
@@ -249,15 +256,15 @@ export function BridgeFormView(
 		void Promise.resolve().then(() => onAct(action.id, submission.answers, submission.secrets))
 			.catch(refusalText)
 			.then((refused) => {
+				if (refused !== "" && stopped.current === own) return finishStopped(own);
 				sayLate(refused, (why) => pressRefused(action.label, why));
 				if (request.current !== own) return;
+				// It is answered, so there is nothing left to stop.
+				stopped.current = 0;
+				setStopping(false);
 				// A stacked secret field says it was emptied. A field in a row has
 				// no line of its own, so the form's line says it.
-				// A cleared secret stays so until its field is typed in or the
-				// entries are sent. The fields are held while this runs.
-				const cleared = Object.keys(values).filter((id) => values[id] !== sent[id]);
-				const dropped = refused !== "" ? [...new Set([...unkept, ...cleared])] : submits ? [] : unkept;
-				setUnkept(dropped);
+				if (refused === "") setUnkept(submits ? [] : unkept);
 				setWhy(
 					refused !== "" && dropped.length > 0 && layout === "row" ? `${refused} ${secretNotKept}` : refused,
 				);
@@ -270,9 +277,36 @@ export function BridgeFormView(
 				if (request.current === own) setWorking(null);
 			});
 	};
+	const finishStopped = (own: number) => {
+		if (request.current !== own) return;
+		request.current += 1;
+		setStopping(false);
+		setWorking(null);
+		commit.finish(true);
+	};
+	/** Stop the send under way, with the act the bridge declares for that. */
+	const stop = (action: BridgeAction) => {
+		const own = request.current;
+		stopped.current = own;
+		setStopping(true);
+		void Promise.resolve().then(() => onAct(action.id, {}, {}))
+			.catch(refusalText)
+			.then((refused) => {
+				if (stopped.current !== own) return;
+				if (refused === "") return finishStopped(own);
+				sayLate(refused, (why) => pressRefused(action.label, why));
+				if (request.current !== own) return;
+				stopped.current = 0;
+				setStopping(false);
+				setWhy(refused);
+			});
+	};
 
 	const primary = form.actions.find((action) => action.tone === "primary");
 	const submitting = working !== null && working === primary?.id;
+	// While the send runs, what stops it stands on its busy button rather than
+	// beside it.
+	const way = form.actions.find((action) => action.id === primary?.stop?.id);
 	// The declaration decides whether an act runs now or opens its second step;
 	// the tone only picks the button, so Enter on a confirmed primary confirms.
 	const press = (action: BridgeAction) => {
@@ -300,7 +334,7 @@ export function BridgeFormView(
 					off={off}
 					held={submitting}
 					wanted={wanted(leaf.id)}
-					unkept={unkept.includes(leaf.id)}
+					unkept={working === null && unkept.includes(leaf.id)}
 					onChange={(value) => setAnswer(leaf.id, value)}
 				/>
 			))}
@@ -315,7 +349,7 @@ export function BridgeFormView(
 			off={off}
 			held={submitting}
 			wanted={wanted(field.id)}
-			unkept={unkept.includes(field.id)}
+			unkept={working === null && unkept.includes(field.id)}
 			bare={layout === "row"}
 			onChange={(value) => setAnswer(field.id, value)}
 		/>
@@ -336,19 +370,35 @@ export function BridgeFormView(
 		)
 		: (
 			<div className="actions">
-				{form.actions.map((action) => (
-					<Button
-						key={action.id}
-						id={`${idPrefix}Act-${action.id}`}
-						type={action.tone === "primary" ? "submit" : "button"}
-						variant={action.tone as ButtonVariant}
-						busy={working === action.id}
-						disabled={off}
-						onClick={action.tone === "primary" ? undefined : () => press(action)}
-					>
-						{working === action.id ? action.busyLabel : action.label}
-					</Button>
-				))}
+				{form.actions.map((action) => {
+					if (submitting && action === way) return null;
+					const own = {
+						id: `${idPrefix}Act-${action.id}`,
+						busy: working === action.id,
+						disabled: off,
+						children: working === action.id ? action.busyLabel : action.label,
+					};
+					return action === primary && action.stop != null
+						? (
+							<WorkingAction
+								key={action.id}
+								{...own}
+								type="submit"
+								stopId={`${idPrefix}Stop`}
+								stopLabel={action.stop.label}
+								onStop={way == null || stopping ? undefined : () => stop(way)}
+							/>
+						)
+						: (
+							<Button
+								key={action.id}
+								{...own}
+								variant={action.tone as ButtonVariant}
+								type={action.tone === "primary" ? "submit" : "button"}
+								onClick={action.tone === "primary" ? undefined : () => press(action)}
+							/>
+						);
+				})}
 			</div>
 		);
 	// On a wide grid a reveal-less toggle is a footer control beside the action,

@@ -24,6 +24,8 @@ pub const FOREIGN_SAID: &str = "IRC only";
 
 pub const LINK_ACTION: &str = "link";
 pub const DISCONNECT_ACTION: &str = "disconnect";
+pub const CANCEL_ACTION: &str = "cancel";
+const CANCEL_LABEL: &str = "Cancel IRC link";
 const NICK_FIELD: &str = "nick";
 const REGISTERED_FIELD: &str = "registered";
 const ACCOUNT_FIELD: &str = "account";
@@ -117,12 +119,24 @@ fn commit(view: &View) -> &'static str {
 	}
 }
 
+/// What the server does with a password it is given.
+const PASSWORD_KEPT: &str = "This directory can remember it until it restarts. Disconnecting from IRC forgets it.";
+
 /// The form for this seat as it stands. `tls` decides whether the
 /// registered-account login is drawn: over an encrypted path the nick sits
 /// above a toggle that reveals an account and password. A cleartext
 /// connection cannot carry a password safely, so those fields are not
-/// drawn and `said` explains their absence.
-pub fn identity_form(view: &View, origin: &str, tls: bool) -> Result<Form, crate::bridge::Error> {
+/// drawn and `said` explains their absence. A member logged in to `account`
+/// finds the login filled in but for its password, because the form replaces
+/// the whole identity and one sent without it would log them out. `linking`
+/// says a link the member can still cancel is being made.
+pub fn identity_form(
+	view: &View,
+	linking: bool,
+	account: Option<&str>,
+	origin: &str,
+	tls: bool,
+) -> Result<Form, crate::bridge::Error> {
 	let mut fields = alloc::vec![Field::Leaf(Leaf::Text(TextField::new(
 		NICK_FIELD,
 		"IRC nick",
@@ -137,51 +151,50 @@ pub fn identity_form(view: &View, origin: &str, tls: bool) -> Result<Form, crate
 			REGISTERED_FIELD,
 			"Log in to a registered IRC account",
 			None,
-			false,
+			account.is_some(),
 			alloc::vec![
-				Leaf::Text(TextField::new(ACCOUNT_FIELD, "Account", true, TextOptions::default())?),
-				Leaf::Secret(SecretField::new(PASSWORD_FIELD, "Password", true, None)?),
+				Leaf::Text(TextField::new(
+					ACCOUNT_FIELD,
+					"Account",
+					true,
+					TextOptions {
+						value: account,
+						..Default::default()
+					},
+				)?),
+				Leaf::Secret(SecretField::new(PASSWORD_FIELD, "Password", true, Some(PASSWORD_KEPT))?),
 			],
 		)?));
 	}
-	let mut actions = alloc::vec![Action::new(
-		LINK_ACTION,
-		commit(view),
-		"Linking to IRC…",
-		Tone::Primary,
-		true,
-		None,
-	)?];
-	// Nothing to stop when nobody is on IRC, so the way out is absent rather
-	// than present and refused. Ending an established or standing link takes
-	// a member off IRC, so it asks first; cancelling a link still connecting
-	// has nothing to take away.
-	if view.phase != Phase::Rooms {
-		let confirm = if view.phase == Phase::Connecting {
-			None
-		} else {
-			Some(Confirm::new(
-				&format!(
-					"Disconnect from {}? You will leave it and stay Rooms only until you link again.",
-					view.network
-				),
-				"Stay linked",
-				&format!("Disconnect from {}", view.network),
-			)?)
-		};
+	let mut actions = alloc::vec::Vec::new();
+	// Nobody on IRC has a way out to take. Cancelling a link takes nothing
+	// away. Disconnecting ends one and forgets its login, so it asks first.
+	if linking {
+		actions.push(Action::new(
+			CANCEL_ACTION,
+			CANCEL_LABEL,
+			"Cancelling…",
+			Tone::Quiet,
+			false,
+			None,
+		)?);
+	} else if view.phase != Phase::Rooms {
+		let label = format!("Disconnect from {}", view.network);
+		let say = format!("{label}? You will leave it and stay Rooms only until you link again.");
 		actions.push(Action::new(
 			DISCONNECT_ACTION,
-			&if view.phase == Phase::Connecting {
-				"Cancel IRC link".into()
-			} else {
-				format!("Disconnect from {}", view.network)
-			},
+			&label,
 			"Disconnecting…",
 			Tone::Quiet,
 			true,
-			confirm,
+			Some(Confirm::new(&say, "Stay linked", &label)?),
 		)?);
 	}
+	// The committing action comes last, as in every row of actions.
+	actions.push(
+		Action::new(LINK_ACTION, commit(view), "Linking to IRC…", Tone::Primary, true, None)?
+			.stopped_by(CANCEL_ACTION, CANCEL_LABEL)?,
+	);
 	// One identity per network, shared by every channel on it: linking in
 	// one room links in all of them.
 	Form::new(
@@ -198,27 +211,6 @@ pub fn identity_form(view: &View, origin: &str, tls: bool) -> Result<Form, crate
 pub struct Identity {
 	pub nick: String,
 	pub sasl: Option<super::registration::SaslPlain>,
-}
-
-/// What the room answers a member who chose an identity.
-pub fn linked_said(network: &str, identity: &Identity) -> String {
-	match &identity.sasl {
-		None => format!("you now speak on IRC as <{}> across {network}", identity.nick),
-		Some(sasl) if sasl.account == identity.nick => {
-			format!(
-				"you now speak on IRC as <{}> across {network}, logged in",
-				identity.nick
-			)
-		}
-		Some(sasl) => format!(
-			"you now speak on IRC as <{}> across {network}, logged into {}",
-			identity.nick, sasl.account
-		),
-	}
-}
-
-pub fn disconnected_said(network: &str) -> String {
-	format!("you now appear only in Rooms across {network}")
 }
 
 /// Read one submitted identity form back: what makes a nick or a password
@@ -316,22 +308,32 @@ mod tests {
 	fn the_words_and_forms_follow_the_phase() {
 		assert_eq!(words(&view(Phase::Rooms)), ("ROOMS", "Rooms only".into()));
 		assert_eq!(words(&view(Phase::Linked)).1, "Rooms + libera as alice");
-		let sealed = identity_form(&view(Phase::Linked), "irc.example:6697", true).unwrap();
+		let sealed = identity_form(&view(Phase::Linked), false, None, "irc.example:6697", true).unwrap();
 		assert_eq!(sealed.fields.as_slice().len(), 2);
 		assert_eq!(sealed.actions().len(), 2);
-		assert!(sealed.actions()[1].confirm.is_some());
+		assert!(sealed.actions()[0].confirm.is_some());
+		assert_eq!(
+			sealed.actions()[1].id.as_str(),
+			LINK_ACTION,
+			"the committing action is last"
+		);
 		assert!(
 			sealed
 				.encode()
 				.unwrap()
 				.contains("The connection reaches irc.example:6697.")
 		);
-		let clear = identity_form(&view(Phase::Rooms), "", false).unwrap();
+		let clear = identity_form(&view(Phase::Rooms), false, None, "", false).unwrap();
 		assert_eq!(clear.fields.as_slice().len(), 1);
 		assert_eq!(clear.actions().len(), 1);
 		assert!(clear.encode().unwrap().contains("not offered here"));
-		let connecting = identity_form(&view(Phase::Connecting), "", true).unwrap();
-		assert!(connecting.actions()[1].confirm.is_none());
+		let connecting = identity_form(&view(Phase::Connecting), true, None, "", true).unwrap();
+		assert!(connecting.actions()[0].confirm.is_none());
+		let login = identity_form(&view(Phase::Linked), false, Some("acct"), "", true).unwrap();
+		let Field::Toggle(login) = &login.fields.as_slice()[1] else {
+			panic!("the login is a toggle");
+		};
+		assert!(login.on, "a logged-in member's form opened as if they were not");
 	}
 
 	#[test]
@@ -354,9 +356,5 @@ mod tests {
 		assert!(read_identity(&login, true).unwrap().sasl.is_some());
 		let bad = Answers::decode(r#"{"nick":"1bad"}"#).unwrap();
 		assert!(read_identity(&bad, true).is_err());
-		assert_eq!(
-			linked_said("libera", &read_identity(&login, true).unwrap()),
-			"you now speak on IRC as <alice> across libera, logged into acct"
-		);
 	}
 }

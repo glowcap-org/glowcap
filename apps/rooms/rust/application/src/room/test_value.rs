@@ -74,26 +74,6 @@ impl DataEncoder for ValueEncoder {
 		Value::Boolean(value)
 	}
 }
-impl ArgumentView for &Value {
-	fn boolean(&self) -> Option<bool> {
-		(**self).boolean()
-	}
-	fn is_null(&self) -> bool {
-		(**self).is_null()
-	}
-	fn text(&self) -> Option<&str> {
-		(**self).text()
-	}
-	fn integer(&self) -> Option<i128> {
-		(**self).integer()
-	}
-	fn float(&self) -> Option<f64> {
-		(**self).float()
-	}
-	fn contains_capability(&self) -> bool {
-		(**self).contains_capability()
-	}
-}
 impl ListArgument for Value {
 	fn list_len(&self) -> Option<usize> {
 		match self {

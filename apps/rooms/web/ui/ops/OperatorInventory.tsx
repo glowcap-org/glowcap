@@ -22,7 +22,7 @@ import { useOperatorActivity } from "./operator_activity.tsx";
 import { narrowed, OPERATOR_CATEGORIES, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
 import { type OperatorChoice, OperatorChoiceBar } from "./OperatorChoice.tsx";
 import { type ChoiceCategory, LIST_QUESTIONS } from "./operator_choice.ts";
-import { OperatorRows } from "./OperatorRow.tsx";
+import { MovingRows } from "../MovingRows.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
 import { Section } from "./Section.tsx";
 
@@ -58,7 +58,7 @@ export function OperatorInventory(
 	// last page takes Load more with it, so its reader stays at the list's end.
 	// The title takes focus from a list left empty. A control that leaves a
 	// row still here is that row's to answer for, as a question is.
-	const list = useRef<OperatorRows>(null);
+	const list = useRef<MovingRows>(null);
 	/** The rows of the list, without the lists some rows hold. */
 	const rows = () =>
 		[...list.current?.list.current?.querySelectorAll("li") ?? []].filter((row) =>
@@ -127,13 +127,13 @@ export function OperatorInventory(
 					</p>
 				)
 				: (
-					<OperatorRows
+					<MovingRows
 						ref={list}
 						data-ticks={choose?.choice.offered(choose.category) || undefined}
 						{...kept.each(placeOf)}
 					>
 						{children}
-					</OperatorRows>
+					</MovingRows>
 				)}
 			{state.next[category] == null
 				? null

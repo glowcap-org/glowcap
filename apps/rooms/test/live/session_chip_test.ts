@@ -255,7 +255,7 @@ Deno.test("a recovered direct turn offers Retry and stays openable after its que
 			key: "dm",
 			dir: dirId("127.0.0.1:1"),
 			peerRegistrationId: registrationId(7),
-			line: "live",
+			line: { state: "live" },
 		}]]),
 		managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } },
 	});

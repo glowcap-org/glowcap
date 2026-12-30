@@ -75,10 +75,9 @@ export const accessPrivate = "Private";
  * needs care: a name is not enough, and rejoining a public room by name can
  * land somewhere else. */
 export const recoveryPrivateNeedsLink = "This private room needs a current link. The name on its own won’t find it.";
-export const recoveryPrivateRetry = "Retry the saved link for this private room, or paste a current one.";
+export const recoveryPrivateSaved = "Join this private room with its saved link, or paste a current one.";
 export const recoveryLinkRevoked =
 	"The saved link was revoked. Rejoining by name may reach a different room that uses the name now.";
-export const recoveryPublicRetry = "Retry joining this public room by name.";
 /** A spent invitation whose room name the directory lists as open to join. */
 export const recoverySpentListed =
 	"This invitation was already used or has ended. A room with this name is listed, and rejoining by name joins that room. It may not be the one you were invited to.";
@@ -90,7 +89,5 @@ export const archiveChoosePeer = "Choose an archive peer";
 export const archivePeerAway = "Your archive peer makes this link, and it isn’t connected.";
 /** Restoring a room a saved session remembers. */
 export const roomRecoveryTitle = "Restore room access";
-export const recoveryRestoring = "Restoring room…";
-export const recoveryRetrySaved = "Retry saved link";
 export const recoveryUseCurrent = "Use current link";
 export const recoveryRejoinByName = "Rejoin by name";

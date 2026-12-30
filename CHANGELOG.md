@@ -191,6 +191,23 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- You can post in a bridged IRC room from the Rooms page again, and linking or disconnecting your IRC identity no longer reports a failure and an unfinished change when it worked. Restart the Rooms server to get both. Sending one of your last eight messages again does not post it twice.
+- In a Rooms room you hold only a read-only seat in, the message box says you can read but not post, and that an invitation lets you. Before, the box was open and every message was refused.
+- In a bridged room where you are disconnected from IRC, the message box says you can read but not post. Its button opens the form that links you.
+- Rooms keeps the IRC nickname you choose when you reload the page. The server remembers it with your IRC login until it restarts or its connection to that network is closed, and disconnecting from IRC forgets the login. Before, a reload linked you again under your Rooms name.
+- The IRC form says why a change was refused, such as a nickname already in use, and keeps saying it until you change something. A badge beside its title shows whether you are linked. You can stop a link that is taking too long, and the IRC identity you had comes back.
+- In Rooms, pressing **Join** without a name in that directory asks for one where you are, then joins. Creating a room, accepting an invitation, and opening a direct message ask the same way. Before, the join never finished.
+- Releasing your name in a Rooms directory leaves its rooms, and each one offers **Join**, also after you reload the page. Once you choose a name again, the rooms you were in join again. Before, a room went back to a message box whose every message failed, or stayed on **Joining…** after a reload.
+- A Rooms join that cannot go on says why and stops waiting.
+- In Rooms, a room you are out of offers **Join** when nothing failed, and **Retry** only after a join that did. A room Rooms is going back into by itself says it is joining. The sidebar, the message box and the room's card always say the same thing.
+- A direct message whose start Rooms could not confirm says so, and no longer looks open while its message box is closed.
+- In Rooms, the message box gets shorter while there is nothing to write there, such as in a room you can only read or one you have yet to join. The reason stands inside it, beside **Join**, **Reconnect**, or the link to IRC. Words you had already typed stay in view.
+- In Rooms, being asked out of a room, or having its IRC bridge removed, says why and offers **Join**. Rooms no longer goes back in until you press it. Before, the room said **Joining…** and pressing **Join** did nothing.
+- A bridged IRC room can be joined from another Rooms server again, by its link or through peering. Restart both servers to get this.
+- **Unfinished changes** in Rooms has a checkbox on each change and one that selects them all, so you can settle several at once.
+- In Rooms, changing the words of a message keeps its files in your message history. Before, the saved copy could lose them.
+- In Rooms, a message withdrawn or edited while its file was still being saved stays that way in your message history. Before, the saved copy could return to its first words.
+- Files in your saved Rooms history open after the link to your session is replaced.
 - Rooms opens the pictures and files in history someone shares with you. They were refused before, and a shared picture never finished loading.
 - **Breaking:** several people can join a Rooms room listed from another directory at once, including the person who listed it. Each joins the room’s own directory over their own connection. If you are already in that room, joining the listing opens the conversation you have. Before, a second person joining took the first one’s place. The Peering page reports a listing only once it works, and says so when this directory can’t reach the room’s. Update the servers and everyone’s Rooms sessions together, because an earlier session can’t join a listed room on an updated server.
 - In Rooms, **+** in the sidebar opens a room in your home directory when no conversation is open, such as on an Operations page. Before, it could name another directory you had joined and make a new room there.

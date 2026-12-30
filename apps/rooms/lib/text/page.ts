@@ -25,7 +25,7 @@ export function loadingWhat(what: string): string {
 	return `Loading ${what}`;
 }
 export const anotherAddress = "Another address…";
-export const secretPromise = "Sent once, cleared here immediately, and never remembered.";
+export const secretPromise = "Sent once and cleared from this form.";
 
 /** Leaving a form with unsaved changes. */
 export const unsavedLead = "Your unsaved changes will be lost.";

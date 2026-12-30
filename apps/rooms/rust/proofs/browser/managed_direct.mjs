@@ -185,7 +185,7 @@ export async function managedDirect(
 	if (!linked((await message("A direct refile through Loam")).notice.links)) {
 		throw new Error("a direct refile took the line's links");
 	}
-	const sentRecord = await senderArchived("A direct refile through Loam", "edited", 1);
+	const sentRecord = await senderArchived("A direct refile through Loam", "refiled", 1);
 	const sentBlob = await senderHistory.attachment(JSON.stringify(sentRecord), 0);
 	held.push(sentBlob);
 	if (new TextDecoder().decode(await sentBlob.read("0", sentBytes.length)) !== new TextDecoder().decode(sentBytes)) {

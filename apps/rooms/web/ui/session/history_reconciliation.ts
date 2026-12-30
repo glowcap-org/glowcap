@@ -60,15 +60,13 @@ export function reconcileAttachedHistory(
 		}
 		const exactAttachments = archivedAttachmentsMatch(current, record);
 		const adoptedDigests = exactAttachments ? null : adoptableArchiveDigests(current, record);
-		if (adoptedDigests != null) {
-			for (const [index, attachment] of (current.attachments ?? []).entries()) {
-				if (adoptedDigests.has(attachment.id)) {
-					held?.files.adoptArchived(key, attachment.id, record, index, held.source);
-				}
-			}
-			store.updateAttachments(page.projection, key, adoptedDigests);
-		}
 		const attachmentsChanged = !exactAttachments && adoptedDigests == null;
+		if (!attachmentsChanged) {
+			for (const [index, attachment] of (current.attachments ?? []).entries()) {
+				held?.files.adoptArchived(key, attachment.id, record, index, held.source);
+			}
+		}
+		if (adoptedDigests != null) store.updateAttachments(page.projection, key, adoptedDigests);
 		if (
 			!attachmentsChanged && current.mine === record.mine && archivedWordsMatch(current, record)
 		) continue;

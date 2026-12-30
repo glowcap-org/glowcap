@@ -110,6 +110,21 @@ export const NO_MEMBERS: ReadonlyMap<string, Standing> = new Map();
  * names for what the reader has been using. A control opens Help on one. */
 export type HelpTab = "about" | "writing" | "glossary";
 
+/** An act that waits for its reader to choose a name in one directory. */
+export interface NameAsk {
+	readonly directory: DirId;
+	/** What the act needs the name for. */
+	readonly lead: string;
+	/** The act, which its button is named for. */
+	readonly act: string;
+	/** What the directory said of the last name, or empty for none given. */
+	readonly why: string;
+	/** The name is taken, so the act goes on. */
+	named(): void;
+	/** The reader put the question away, so the act does not. */
+	dismissed(): void;
+}
+
 export interface State {
 	/** The conversation on screen, or null while the join card is up. */
 	activeKey: string | null;
@@ -308,6 +323,8 @@ export interface State {
 	 * reload a new server takes, or null to reload where the page stands.
 	 * `lead` is the ask's words for what the act needs a server for. */
 	serverAsk: { readonly resume: string | null; readonly lead: string } | null;
+	/** An act waiting for a name in the directory it is for. */
+	nameAsk: NameAsk | null;
 	/** Whether the page is joining its served directory as it opens, which is
 	 * the one time an empty session is waiting on a directory. */
 	openingDirectory: boolean;
@@ -414,6 +431,7 @@ export function initialState(): State {
 		trouble: [],
 		relay: null,
 		serverAsk: null,
+		nameAsk: null,
 		openingDirectory: false,
 		diagnostics: null,
 		opsHeld: { listeners: false, diagnostics: false, irc: false, operator: false, peering: false, trace: false },

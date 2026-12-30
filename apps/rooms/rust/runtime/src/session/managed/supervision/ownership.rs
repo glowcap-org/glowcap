@@ -120,14 +120,18 @@ impl<P: Tasks> Budget<P> {
 			.ok_or_else(|| glowcap::loam::refusal("the direct thread inbox is unavailable"))
 	}
 
-	pub(in crate::session::managed) fn room_ended(&self, inbox: custody::FieldKey<custody::RoomInbox>) {
+	/// The room put this membership out. `why` stands until the person asks to
+	/// go back in.
+	pub(in crate::session::managed) fn room_ended(&self, inbox: custody::FieldKey<custody::RoomInbox>, why: Error) {
 		let tasks = self.tasks.borrow();
-		if let Some(owner) = tasks
-			.values()
-			.filter_map(|worker| worker.retirement.as_ref())
-			.find(|owner| owner.room.is_some_and(|(callback, _)| callback == inbox))
-		{
-			owner.room_ended.set(true);
+		for worker in tasks.values() {
+			if let Some(owner) = &worker.retirement
+				&& owner.room.is_some_and(|(callback, _)| callback == inbox)
+			{
+				worker.ready.send_replace(Some(Err(why)));
+				owner.room_ended.notify_one();
+				return;
+			}
 		}
 	}
 
@@ -145,9 +149,6 @@ impl<P: Tasks> Budget<P> {
 		}) else {
 			return Ok(false);
 		};
-		if worker.retirement.as_ref().is_some_and(|owner| owner.room_ended.get()) {
-			return Err(Error::closed("the room ended this membership"));
-		}
 		if *worker.stop.borrow() || worker.ended.borrow().is_some() {
 			return Ok(false);
 		}

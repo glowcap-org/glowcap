@@ -7,7 +7,8 @@ import * as store from "../../store.ts";
 function selection(projection: store.PageProjection, key: string, names: readonly string[]) {
 	const room = store.getConv(projection, key);
 	if (
-		room?.type !== "room" || room.membershipKind !== "participant" || (names.length && room.membership !== "joined")
+		room?.type !== "room" || room.membershipKind !== "participant" ||
+		(names.length && room.membership.state !== "joined")
 	) {
 		throw new LocalRefusal("mentions-room");
 	}

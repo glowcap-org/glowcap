@@ -4,6 +4,9 @@ use crate::{room::carries::Carries, server::irc::protocol::parse_line};
 fn line(text: &str) -> Message {
 	parse_line(text).unwrap()
 }
+fn said(text: &str) -> Asked<'_> {
+	Asked { text, operation: None }
+}
 fn room() -> Room<u32, &'static str> {
 	Room::new("fixture", "#news", "gwbot", "pub-1", "127.0.0.1:1").unwrap()
 }
@@ -42,7 +45,7 @@ fn replacing_a_reader_preserves_feed_demand_and_releases_its_old_inbox() {
 			.iter()
 			.any(|notice| matches!(notice, Notice::Leave { nick, .. } if nick == "reader"))
 	);
-	assert!(room.prepare_post(1, "read only").is_err());
+	assert!(room.prepare_post(1, said("read only")).is_err());
 }
 
 #[test]
@@ -75,7 +78,7 @@ fn exhausted_line_identity_refuses_before_a_post_is_admitted() {
 	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "", 400, &no_view)
 		.unwrap();
 	room.next_line = 1_u64 << 53;
-	let refused = room.prepare_post(1, "never admitted").unwrap_err();
+	let refused = room.prepare_post(1, said("never admitted")).unwrap_err();
 	assert_eq!(refused.reason(), "IRC bridge line identifiers exhausted");
 }
 
@@ -131,7 +134,7 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 		)
 		.unwrap();
 	assert!(
-		matches!(&tells(&effects, 1)[0], Notice::Line { from, text, line: id } if from == "irc/alice" && text == "/me dances" && id.get() == 1)
+		matches!(&tells(&effects, 1)[0], Notice::Line { from, text, line: id, .. } if from == "irc/alice" && text == "/me dances" && id.get() == 1)
 	);
 	let effects = room
 		.observe(&line(":alice!u@h TOPIC #news :ship day"), &no_seat, &no_view)
@@ -167,13 +170,13 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 	assert!(effects.tells.is_empty());
 	let effects = room.observe(&line(":al!u@h QUIT :bye"), &no_seat, &no_view).unwrap();
 	assert!(matches!(&tells(&effects, 1)[0], Notice::Leave { nick, .. } if nick == "irc/al"));
-	let post = room.prepare_post(1, "hello").unwrap();
+	let post = room.prepare_post(1, said("hello")).unwrap();
 	assert_eq!(post.from, "reader");
 	let effects = room.commit_post(&post);
 	assert!(
-		matches!(&tells(&effects, 1)[0], Notice::Line { from, text, line: id } if from == "reader" && text == "hello" && id.get() == 2)
+		matches!(&tells(&effects, 1)[0], Notice::Line { from, text, line: id, .. } if from == "reader" && text == "hello" && id.get() == 2)
 	);
-	assert!(room.prepare_post(2, "x").is_err());
+	assert!(room.prepare_post(2, said("x")).is_err());
 	let effects = room.away(1, "lunch").unwrap();
 	assert!(matches!(&tells(&effects, 1)[0], Notice::Away { why, .. } if why == "lunch"));
 	let effects = room.retire(1, Some("parted"));
@@ -187,14 +190,14 @@ fn what_is_said_and_what_the_channel_does_leave_every_seat_as_it_was() {
 	let mut room = room();
 	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "note", 400, &no_view)
 		.unwrap();
-	let said = room
+	let heard = room
 		.observe(&line(":ada!u@h PRIVMSG #news :hello"), &no_seat, &no_view)
 		.unwrap();
-	assert_eq!(tells(&said, 1).len(), 1);
-	assert!(!said.inventory_changed);
+	assert_eq!(tells(&heard, 1).len(), 1);
+	assert!(!heard.inventory_changed);
 	assert!(!room.note_to(1, "seat news").inventory_changed);
 	assert!(!room.away(1, "lunch").unwrap().inventory_changed);
-	let post = room.prepare_post(1, "hello back").unwrap();
+	let post = room.prepare_post(1, said("hello back")).unwrap();
 	assert!(!room.commit_post(&post).inventory_changed);
 	let seated = |nick: &str| nick == "reader";
 	for heard in [
@@ -321,7 +324,7 @@ fn an_observer_cannot_say_it_is_away_in_a_bridge_room() {
 		assert_eq!(refused.code, Some(FailureCode::ReadOnlyMembership), "{why:?}");
 	}
 	assert_eq!(
-		room.prepare_post(1, "hi").unwrap_err().code,
+		room.prepare_post(1, said("hi")).unwrap_err().code,
 		Some(FailureCode::ReadOnlyMembership)
 	);
 	let effects = room.away(2, "lunch").unwrap();
@@ -333,10 +336,83 @@ fn a_bridge_room_codes_a_refused_name_as_the_directory_does() {
 	let room = room();
 	for (nick, code) in [
 		("room", FailureCode::NickNotAllowed),
-		("", FailureCode::NickNotAllowed),
+		("", FailureCode::NickNeeded),
 		("Eve\u{202e}", FailureCode::NickNotAllowed),
 		(&*"n".repeat(crate::room::inbox::MAX_NICK + 1), FailureCode::NickTooLong),
 	] {
 		assert_eq!(room.admit_reader(1, nick).unwrap_err().code, Some(code), "{nick:?}");
 	}
+}
+
+#[test]
+fn a_named_post_speaks_to_the_channel_once_and_names_its_line_to_its_poster_alone() {
+	let operation = "0123456789abcdef0123456789abcdef";
+	let named = |text| Asked {
+		text,
+		operation: Some(operation),
+	};
+	let mut room = room();
+	for (connection, nick) in [(1, "ada"), (2, "bob")] {
+		room.subscribe(
+			connection,
+			nick,
+			"inbox",
+			MembershipKind::Participant,
+			"note",
+			400,
+			&no_view,
+		)
+		.unwrap();
+	}
+	let failed = room.prepare_post(1, named("hello")).unwrap();
+	assert!(room.repeated(1, named("hello")).is_err(), "it may already be there");
+	room.abandon_post(failed.line);
+	assert!(room.repeated(1, named("hello")).unwrap().is_none());
+	let post = room.prepare_post(1, named("hello")).unwrap();
+	let effects = room.commit_post(&post);
+	let answers = |effects: &Effects<u32, &'static str>, connection| {
+		tells(effects, connection)
+			.into_iter()
+			.map(|notice| match notice {
+				Notice::Line { operation, line, .. } => (operation.clone(), line.get()),
+				other => panic!("{other:?}"),
+			})
+			.collect::<Vec<_>>()
+	};
+	let own = answers(&effects, 1);
+	assert_eq!(own[0].0.as_deref(), Some(operation));
+	assert_eq!(answers(&effects, 2), [(None, own[0].1)]);
+	// Other people's posts never push a name out, and nobody else holds it.
+	for at in 0..200 {
+		let operation = format!("{at:032x}");
+		let other = Asked {
+			text: "more",
+			operation: Some(&operation),
+		};
+		room.prepare_post(2, other).unwrap();
+	}
+	assert!(room.repeated(2, named("hello")).unwrap().is_none());
+	// It is found again from another connection under the same nick.
+	room.retire(1, None);
+	room.subscribe(1, "ada", "inbox", MembershipKind::Participant, "note", 400, &no_view)
+		.unwrap();
+	let again = room.repeated(1, named("hello")).unwrap().unwrap();
+	assert_eq!(answers(&again, 1), own);
+	assert!(answers(&again, 2).is_empty());
+	assert!(room.repeated(1, named("other words")).is_err());
+	// A name the channel may have heard outlasts the poster's settled ones.
+	fn ask(operation: &str) -> Asked<'_> {
+		Asked {
+			text: "again",
+			operation: Some(operation),
+		}
+	}
+	let uncertain = "f".repeat(32);
+	room.prepare_post(1, ask(&uncertain)).unwrap();
+	for at in 0..200 {
+		let operation = format!("{at:032x}");
+		let post = room.prepare_post(1, ask(&operation)).unwrap();
+		room.commit_post(&post);
+	}
+	assert!(room.repeated(1, ask(&uncertain)).is_err());
 }

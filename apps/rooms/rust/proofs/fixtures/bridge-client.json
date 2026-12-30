@@ -157,6 +157,24 @@
       "hasSecret": null
     },
     {
+      "name": "stop",
+      "raw": "{\"scope\":\"network\",\"title\":\"Identity\",\"said\":\"Rooms only\",\"fields\":[],\"actions\":[{\"id\":\"link\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"primary\",\"remembered\":true,\"stop\":{\"id\":\"disconnect\",\"label\":\"Stop\"}},{\"id\":\"disconnect\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"quiet\",\"remembered\":true},{\"id\":\"forget\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"danger\",\"remembered\":true,\"confirm\":{\"say\":\"End this identity?\",\"keep\":\"Keep\",\"commit\":\"End\"}}]}",
+      "accepted": true,
+      "hasSecret": false
+    },
+    {
+      "name": "null stop",
+      "raw": "{\"scope\":\"network\",\"title\":\"Identity\",\"said\":\"Rooms only\",\"fields\":[],\"actions\":[{\"id\":\"link\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"primary\",\"remembered\":true,\"stop\":null},{\"id\":\"disconnect\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"quiet\",\"remembered\":true},{\"id\":\"forget\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"danger\",\"remembered\":true,\"confirm\":{\"say\":\"End this identity?\",\"keep\":\"Keep\",\"commit\":\"End\"}}]}",
+      "accepted": false,
+      "hasSecret": null
+    },
+    {
+      "name": "extra stop",
+      "raw": "{\"scope\":\"network\",\"title\":\"Identity\",\"said\":\"Rooms only\",\"fields\":[],\"actions\":[{\"id\":\"link\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"primary\",\"remembered\":true,\"stop\":{\"id\":\"disconnect\",\"label\":\"Stop\",\"extra\":true}},{\"id\":\"disconnect\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"quiet\",\"remembered\":true},{\"id\":\"forget\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"danger\",\"remembered\":true,\"confirm\":{\"say\":\"End this identity?\",\"keep\":\"Keep\",\"commit\":\"End\"}}]}",
+      "accepted": false,
+      "hasSecret": null
+    },
+    {
       "name": "null confirm",
       "raw": "{\"scope\":\"network\",\"title\":\"Identity\",\"said\":\"Rooms only\",\"fields\":[{\"kind\":\"text\",\"id\":\"nick\",\"label\":\"Nick\",\"required\":true},{\"kind\":\"toggle\",\"id\":\"registered\",\"label\":\"Log in\",\"on\":false,\"reveals\":[{\"kind\":\"text\",\"id\":\"account\",\"label\":\"Account\",\"required\":true},{\"kind\":\"secret\",\"id\":\"password\",\"label\":\"Password\",\"required\":true}]}],\"actions\":[{\"id\":\"link\",\"label\":\"Link\",\"busyLabel\":\"Linking\",\"tone\":\"primary\",\"remembered\":true,\"confirm\":null}]}",
       "accepted": false,

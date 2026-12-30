@@ -12,6 +12,8 @@ import { Button } from "./Button.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { Field } from "./Field.tsx";
 import { WorkingAction } from "./WorkingAction.tsx";
+import { avatarLabel } from "../../lib/text/controls.ts";
+import { joinChooseDirectory } from "../../lib/text/join.ts";
 import { JoinField, JoinPrefix } from "./cards/JoinField.tsx";
 import { CopyButton, CopyField } from "./Copy.tsx";
 import { Icon, type IconName, paths } from "./icons.tsx";
@@ -346,7 +348,7 @@ export function KitchenSink() {
 			>
 				<div className="kitchen-stack" data-dir="home">
 					<JoinField>
-						<JoinPrefix className="join-prefix-dir" label="Choose one of your directories">
+						<JoinPrefix className="join-prefix-dir" label={joinChooseDirectory}>
 							<Icon name="directory" size={18} />
 						</JoinPrefix>
 						<input readOnly placeholder={JOIN_ADDRESS_SHAPE} />
@@ -358,7 +360,7 @@ export function KitchenSink() {
 						<input readOnly placeholder={JOIN_DEFAULT_ROOM} />
 					</JoinField>
 					<JoinField>
-						<JoinPrefix label="A picture of you. Choosing one is not offered yet.">
+						<JoinPrefix label={avatarLabel}>
 							<Avatar name={JOIN_DEFAULT_NICK} />
 						</JoinPrefix>
 						<input readOnly placeholder={JOIN_DEFAULT_NICK} />

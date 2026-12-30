@@ -18,19 +18,27 @@ import { directReconnectRefused } from "../../../lib/text/controls.ts";
 import { directReconnectPart } from "../../../lib/text/conversation.ts";
 import { arriving, loadDirectReconnect } from "../chunks.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsProjection } from "../hooks.ts";
+import { directPeer } from "../directory.ts";
+import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { toast } from "../store/chrome.ts";
 import { put } from "../store/convs.ts";
-import type { Conv } from "../conversation.ts";
+import { type Conv, endedLine } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { actionRefusal } from "../async_action.ts";
 import { useSayLate } from "../late_refusal.ts";
 
+/** What keeps a closed line from being reconnected now: its directory is not
+ * connected, or lists no such registration, or the reader may not press. */
+type DirectBar = "away" | "gone" | "permission" | null;
+
 /** One conversation's reconnect: whether it is under way, why the last one was
- * refused (empty when it was not), and the press. */
+ * refused (empty when it was not), what bars it, whether the press is offered,
+ * and the press. */
 export interface DirectAttempt {
 	readonly busy: boolean;
 	readonly why: string;
+	readonly bar: DirectBar;
+	readonly offered: boolean;
 	reconnect(): void;
 }
 
@@ -48,24 +56,39 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 	useLayoutEffect(() => {
 		shown.current = key;
 	}, [key]);
-	const attempt = conv?.type === "dm" ? conv.reconnectAttempt : undefined;
+	const dm = conv?.type === "dm" ? conv : null;
+	const ended = dm == null ? null : endedLine(dm);
+	const attempt = ended?.attempt ?? IDLE;
+	const permitted = useSessionPermission("interactWorkspace");
+	const reach = useRoomsState((state): DirectBar => {
+		const dir = dm == null ? undefined : state.dirs.get(dm.dir);
+		if (dm == null || dir?.session !== "connected") return "away";
+		return directPeer(dir, dm.id, dm.peerRegistrationId) === "here" ? null : "gone";
+	});
+	// An opening with an unknown outcome is retried as it stands, and a press
+	// under way waits for the directory, so neither needs the peer now.
+	const bar = (ended?.state === "uncertain" || attempt.busy ? null : reach) ?? (permitted ? null : "permission");
 	return {
-		...(attempt ?? IDLE),
+		...attempt,
+		bar,
+		offered: ended != null && bar == null,
 		reconnect: () => {
 			if (key == null) return;
 			const row = projection.get().convs.get(key);
-			const offered = row?.type === "dm" && (row.line === "closed" || row.openingUncertain === true);
-			if (!offered || row.reconnectAttempt?.busy) return;
+			const line = row?.type === "dm" ? endedLine(row) : null;
+			if (row?.type !== "dm" || line == null || line.attempt?.busy) return;
 			const pending = { busy: true, why: "" };
 			// A retried opening stays busy until the membership report changes,
 			// which clears the press (`membershipStatus`).
-			const retried = row.openingUncertain === true;
-			put(projection, { ...row, reconnectAttempt: pending });
+			const retried = line.state === "uncertain";
+			put(projection, { ...row, line: { ...line, attempt: pending } });
 			void actionRefusal(() => session.recoverDm(key)).then((why) => {
 				const current = projection.get().convs.get(key);
-				if (current?.type !== "dm" || current.reconnectAttempt !== pending) return;
-				if (retried && why === "") return;
-				put(projection, { ...current, reconnectAttempt: why === "" ? undefined : { busy: false, why } });
+				if (current?.type !== "dm") return;
+				const now = endedLine(current);
+				if (now?.attempt !== pending || (retried && why === "")) return;
+				const attempt = why === "" ? undefined : { busy: false, why };
+				put(projection, { ...current, line: { ...now, attempt } });
 				const said = (why: string) => directReconnectRefused(current.id, why);
 				if (why !== "" && shown.current !== key) toast(projection, "failure", said(why));
 				else sayLate(why, said);

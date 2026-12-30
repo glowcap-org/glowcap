@@ -142,7 +142,7 @@ for (const typed of [false, true]) {
 		try {
 			const row = [...projection.get().convs.values()].find((conv) => conv.type === "room");
 			assert(row != null, "the held room is shown");
-			store.setRoomMembership(projection, row.key, "joined", "");
+			store.setRoomMembership(projection, row.key, { state: "joined" });
 			store.switchTo(projection, row.key);
 			const line = store.chatItem(projection, "ada", "said earlier", true);
 			store.deliver(projection, row.key, { ...line, lineId: 7, held: true });

@@ -149,6 +149,7 @@ export const LOCAL_REFUSALS = {
 		retry: "never",
 	},
 	"conflict": { summary: managedSessionText.workspaceConflict, retry: "after-state-change" },
+	"name-needed": { summary: "Choose a name to join this room.", retry: "after-state-change" },
 	"room-gone": { summary: "This room is no longer in the session. Pick another from the sidebar.", retry: "never" },
 	"conversation-gone": {
 		summary: "This conversation is no longer in the session. Pick another from the sidebar.",

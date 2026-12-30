@@ -120,8 +120,9 @@ fn register_refuses_a_bad_name_or_an_unproved_locator() {
 	assert_eq!(refusal.reason(), "nick-too-long: a name may be at most 32 characters");
 	// A name that is not allowed is not called too long, here, when seated,
 	// or when an inbox is offered to it.
+	let nameless = dir.register(1, request("", "i"), id(1)).unwrap_err();
+	assert_eq!(nameless.reason(), "nick-needed: a name may not be empty");
 	for (nick, line) in [
-		("", "a name may not be empty"),
 		("room", "the name \"room\" is the room's own voice"),
 		(
 			"Eve\u{202e}",

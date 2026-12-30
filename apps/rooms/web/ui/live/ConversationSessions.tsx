@@ -4,7 +4,7 @@ import { arriving, loadDirectSessions } from "../chunks.ts";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
-import type { Conv } from "../conversation.ts";
+import { type Conv, roomSeat } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { noSubscription, useRoomsState } from "../hooks.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
@@ -29,7 +29,7 @@ function useStandingSessions(conversation: string) {
 		return row?.type === "room" ? row : null;
 	});
 	const id = room?.persistId;
-	const seat = room?.seat;
+	const seat = room == null ? undefined : roomSeat(room);
 	const revision = room?.threadPublicationsRevision;
 	const generationOf = () => managed?.link?.generation ?? 0;
 	const generation = useSyncExternalStore(managed?.subscribe ?? noSubscription, generationOf, generationOf);
@@ -64,7 +64,7 @@ function useStandingSessions(conversation: string) {
 	}, [managed, id, seat, generation, revision]);
 	// A room's sessions stand through a reconnect, until the new seat answers.
 	// A room this session is no longer in shows none.
-	if (id == null || managed == null || room?.membership === "unavailable") return undefined;
+	if (id == null || managed == null || room?.membership.state === "unavailable") return undefined;
 	return answered.get(managed)?.get(id);
 }
 

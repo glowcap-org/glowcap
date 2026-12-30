@@ -5,25 +5,24 @@ import {
 	recoveryLinkLabel,
 	recoveryLinkRevoked,
 	recoveryPrivateNeedsLink,
-	recoveryPrivateRetry,
-	recoveryPublicRetry,
+	recoveryPrivateSaved,
 	recoveryRejoinByName,
-	recoveryRestoring,
-	recoveryRetrySaved,
 	recoverySpentListed,
 	recoveryUseCurrent,
 	roomRecoveryTitle,
 } from "../../../lib/text/conversation_card.ts";
-import { composerJoinRefused, composerRetryJoining, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { conversationJoiningRoom, conversationRoomDirectoryAway } from "../../../lib/text/conversation.ts";
+import { composerJoinRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useJoinWait } from "../ActionFeedback.tsx";
 import { useFormSave } from "../form_save.ts";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import type { RoomConv } from "../conversation.ts";
-import { roomInvitationEnded, roomJoinUncertain, spentInvitationListed } from "../store/rooms.ts";
-import { useRoomsState } from "../hooks.ts";
+import { joinStop, type RoomConv, roomIssue } from "../conversation.ts";
+import { roomInvitationEnded, roomWay, spentInvitationListed } from "../store/rooms.ts";
+import { useRoomPlace, useRoomsState } from "../hooks.ts";
+import { ROOM_PRESS } from "../text.ts";
 import { useChangeGroup } from "../commitment.tsx";
 import { Said } from "../Said.tsx";
 import { Input } from "../Input.tsx";
@@ -31,16 +30,18 @@ import { Input } from "../Input.tsx";
 export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boolean }) {
 	const session = useRoomsSession();
 	const [link, setLink] = useState("");
-	// A row that asks to join is under way, unless its join waits for this
-	// card: one whose outcome is unknown is retried as it stands, and one whose
-	// invitation was spent takes a new link.
-	const uncertain = roomJoinUncertain(conv);
+	const place = useRoomPlace(conv);
+	const way = place == null ? null : roomWay(place);
+	const joining = way === "joining";
+	const away = way === "away";
 	const spent = roomInvitationEnded(conv);
 	// A spent invitation has one way on: by name when the directory lists the
 	// name as open to join, and by a new link otherwise.
 	const byName = useRoomsState((state) => spentInvitationListed(conv, state.dirs.get(conv.dir)));
 	const linked = spent ? !byName : conv.held;
-	const waiting = uncertain || spent;
+	// Going in without a new link. A link its reader had was revoked when no
+	// join stopped, so a public room is found by its name alone.
+	const named = byName || (!conv.held && way === "join" && joinStop(conv) == null);
 	const { save: recover, settling } = useFormSave(async () => {
 		const why = await session.recoverRoom(conv.key, linked ? link : undefined);
 		if (why === "") setLink("");
@@ -50,7 +51,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	// A link typed here is another way in, so a wait on the room holds the rest.
 	const wait = useJoinWait(conv.dir, conv.id);
 	const again = !linked || link.trim() === "";
-	const pending = recover.busy || (conv.reconnect === "requested" && !waiting);
+	const pending = recover.busy || joining;
 	useChangeGroup(`room-recovery:${conv.key}`, {
 		// A link typed before the room was listed is on no field to look at.
 		dirty: linked && link !== "",
@@ -74,13 +75,17 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 				<p className="hint">
 					{byName
 						? recoverySpentListed
-						: waiting
-						? conv.membershipIssue
-						: conv.held
-						? conv.linkToken == null ? recoveryPrivateNeedsLink : recoveryPrivateRetry
-						: conv.reconnect != null
+						: joining
+						? conversationJoiningRoom
+						: away
+						? conversationRoomDirectoryAway
+						: joinStop(conv) != null
+						? roomIssue(conv)
+						: !conv.held
 						? recoveryLinkRevoked
-						: recoveryPublicRetry}
+						: conv.linkToken == null
+						? recoveryPrivateNeedsLink
+						: recoveryPrivateSaved}
 				</p>
 				{linked && (
 					<Field id="convcardRecoveryLink" label={recoveryLinkLabel} said={said}>
@@ -108,18 +113,15 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 						type="submit"
 						busy={pending}
 						aria-disabled={again && wait.seconds > 0 || undefined}
-						disabled={blocked ||
-							(!uncertain && linked && (spent || conv.linkToken == null) && link.trim() === "")}
+						disabled={blocked || away || (again && way === "access" && !byName)}
 					>
 						{pending
-							? recoveryRestoring
-							: uncertain && link.trim() === ""
-							? composerRetryJoining
-							: linked
-							? link.trim() === "" && conv.linkToken != null && !spent
-								? recoveryRetrySaved
-								: recoveryUseCurrent
-							: recoveryRejoinByName}
+							? ROOM_PRESS.joining
+							: !again || (way === "access" && !byName)
+							? recoveryUseCurrent
+							: named
+							? recoveryRejoinByName
+							: ROOM_PRESS[way ?? "join"]}
 					</Button>
 				</div>
 				{again && !pending && wait.said}

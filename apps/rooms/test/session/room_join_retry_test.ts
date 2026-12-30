@@ -14,13 +14,12 @@ import { composerRestoreAccess, composerRetryJoining } from "../../lib/text/cont
 import { retryCountdown } from "../../lib/text/admission.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { rememberJoinRefusal } from "../../web/ui/admission_feedback.ts";
-import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../lib/failure_data.ts";
+import { INVITATION_ENDED, JOIN_UNCERTAIN, NICK_NEEDED, NICK_TAKEN, NO_SUCH_ROOM } from "../../lib/failure_data.ts";
 import { failureSaid, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import {
 	recoveryLinkRevoked,
 	recoveryPrivateNeedsLink,
 	recoveryRejoinByName,
-	recoveryRestoring,
 	recoverySpentListed,
 	recoveryUseCurrent,
 } from "../../lib/text/conversation_card.ts";
@@ -39,6 +38,7 @@ import { managedRoomActions } from "../../web/ui/session/managed/rooms.ts";
 import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
 import { RoomsPage } from "../../web/ui/page.ts";
 import * as store from "../../web/ui/store.ts";
+import { roomIssue } from "../../web/ui/conversation.ts";
 import { dirId } from "../../web/ui/directory.ts";
 import { privateRoomPolicy } from "../../web/ui/room_policy.ts";
 await initializeApplication();
@@ -48,6 +48,7 @@ const uncertain = {
 	failures: [{
 		target: { kind: "room", id: "general-id" },
 		reason,
+		stands: true,
 		failure: { status: -12, reason, code: JOIN_UNCERTAIN, detail: reason },
 	}],
 };
@@ -58,7 +59,9 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	const page = new RoomsPage();
 	const directory = dirId("directory");
 	store.openDir(page.projection, directory, "127.0.0.1:1");
-	const room = store.ensureRoom(page.projection, directory, "general", { persistId: "general-id" });
+	const room = store.ensureRoom(page.projection, directory, "general", {
+		persistId: "general-id",
+	});
 	const held = snapshot();
 	held.intent.conversations.push({
 		kind: "room",
@@ -121,16 +124,17 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 		);
 	/** The composer's send slot as the page shows it now. */
 	const press = () => {
-		const slot: { press: ReactNode } = { press: null };
+		const slot: { press: ReactNode; closed: boolean } = { press: null, closed: false };
 		function Slot() {
-			const join = useComposerReconnect(current(), "ada", true, { current: null });
+			const join = useComposerReconnect(current(), true, { current: null });
 			slot.press = join.press;
+			slot.closed = join.closed;
 			return h("div", null, join.press, join.wait);
 		}
 		const markup = render(h(Slot));
 		const shown = slot.press;
 		assert(isValidElement<{ onPress: () => void; busy: boolean }>(shown));
-		return { markup, props: shown.props };
+		return { markup, props: shown.props, closed: slot.closed };
 	};
 	const settled = async (count: number) => {
 		for (let turn = 0; turn < 8 && retried.length < count; turn++) {
@@ -141,7 +145,8 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 		page.projection.dispose();
 		await session.close();
 	};
-	return { page, room, session, retried, journal, report, current, render, press, settled, close };
+	const place = () => store.roomPlace(page.projection.get(), current());
+	return { page, room, session, retried, journal, report, current, place, render, press, settled, close };
 }
 
 Deno.test("a workspace outage keeps Retry joining until a fresh membership report arrives", async () => {
@@ -149,12 +154,12 @@ Deno.test("a workspace outage keeps Retry joining until a fresh membership repor
 	try {
 		opening.report(uncertain);
 		for (let i = 0; i < 2; i++) opening.report({ sourceFailure: "Workspace access is paused", failures: [] });
-		assertEquals(opening.current().membership, "unavailable");
+		assertEquals(opening.current().membership.state, "unavailable");
 		assert(opening.press().markup.includes(composerRetryJoining));
 		opening.report(uncertain);
 		assertEquals(opening.journal.length, 2, "the same failure is reported once across the gap");
 		opening.report({ failures: [] });
-		assertEquals(opening.current().membership, "joining");
+		assertEquals(opening.current().membership.state, "joining");
 	} finally {
 		await opening.close();
 	}
@@ -164,10 +169,11 @@ Deno.test("Retry joining after an unknown join outcome retries that room's join"
 	const opening = await opened(false);
 	try {
 		opening.report(uncertain);
-		assertEquals(opening.current().membership, "unavailable");
-		assertEquals(opening.current().membershipIssue, failureSaid(JOIN_UNCERTAIN));
+		assertEquals(opening.current().membership.state, "unavailable");
+		assertEquals(roomIssue(opening.current()), failureSaid(JOIN_UNCERTAIN));
 		assert(failureSaid(JOIN_UNCERTAIN).includes(composerRetryJoining), "the failure names the press");
-		const { markup, props } = opening.press();
+		const { markup, props, closed } = opening.press();
+		assert(closed, "the message box folds for a join its reader has to press");
 		assert(markup.includes(composerRetryJoining), markup);
 		assertEquals(props.busy, false, "a join that waits for the person is not under way");
 		props.onPress();
@@ -178,6 +184,18 @@ Deno.test("Retry joining after an unknown join outcome retries that room's join"
 		const card = opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
 		assert(card.includes(failureSaid(JOIN_UNCERTAIN)), card);
 		assert(!card.includes(recoveryLinkRevoked), card);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a seat lost with its connection keeps the message box while Rooms goes back in", async () => {
+	const opening = await opened(false);
+	try {
+		assertEquals(opening.place(), "joining");
+		opening.report(uncertain);
+		opening.report({ failures: [] });
+		assertEquals(opening.place(), "joining", "a cleared failure asks nothing of its reader");
 	} finally {
 		await opening.close();
 	}
@@ -235,15 +253,76 @@ Deno.test("a private room entered by invitation retries its unknown join", async
 		assert(card.includes(composerRetryJoining), card);
 		assert(!/id="convcardRecoverRoom"[^>]*disabled/.test(card), card);
 		assert(card.includes(failureSaid(JOIN_UNCERTAIN)), card);
-		// A room Rooms is going back into by itself asks nothing of its reader.
-		assert(!store.roomReturning(room), "an unknown join waits for its reader");
-		assert(
-			store.roomReturning({ ...room, membershipIssue: "", reconnect: "requested" }),
-			"a room on its way back asks nothing",
-		);
+		assertEquals(opening.place(), "retry", "an unknown join waits for its reader");
 		// The markup escapes the hint's apostrophe, so its first sentence stands
 		// for it.
 		assert(!card.includes(recoveryPrivateNeedsLink.split(".")[0]), card);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a join its directory stopped for want of a name says so and offers the join again", async () => {
+	const opening = await opened(false);
+	try {
+		opening.report({
+			failures: [{
+				target: { kind: "room", id: "general-id" },
+				reason: NICK_NEEDED,
+				stands: true,
+				failure: { status: -12, reason: NICK_NEEDED, code: NICK_NEEDED, detail: "" },
+			}],
+		});
+		const room = opening.current();
+		assertEquals(room.membership.state, "unavailable", "nothing is under way");
+		assertEquals(roomIssue(room), failureSaid(NICK_NEEDED));
+		assertEquals(opening.place(), "join", "a missing name is no failure to retry");
+		assertEquals(opening.press().props.busy, false, "nothing spins");
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a directory that refused its reader's name says so in its rooms, which offer the join again", async () => {
+	const opening = await opened(false);
+	try {
+		opening.report({
+			failures: [{
+				target: { kind: "directory", id: "directory" },
+				reason: NICK_TAKEN,
+				stands: true,
+				failure: { status: -12, reason: NICK_TAKEN, code: NICK_TAKEN, detail: "" },
+			}],
+		});
+		const room = opening.current();
+		assertEquals(room.membership.state, "unavailable", "nothing is under way");
+		assertEquals(roomIssue(room), failureSaid(NICK_TAKEN));
+		assertEquals(opening.press().props.busy, false, "nothing spins");
+		assertEquals(
+			opening.page.projection.get().dirs.get(room.dir)?.statusText,
+			failureSaid(NICK_TAKEN),
+			"the directory is not said to be out of reach",
+		);
+	} finally {
+		await opening.close();
+	}
+});
+
+Deno.test("a private room gone from where it was asks for a new link", async () => {
+	const opening = await opened(true);
+	try {
+		opening.report({
+			failures: [{
+				target: { kind: "room", id: "general-id" },
+				reason: NO_SUCH_ROOM,
+				stands: true,
+				failure: { status: -12, reason: NO_SUCH_ROOM, code: NO_SUCH_ROOM, detail: "" },
+			}],
+		});
+		assertEquals(opening.place(), "access", "joining again would find nothing");
+		const { markup, props } = opening.press();
+		assert(markup.includes(composerRestoreAccess), markup);
+		assertEquals(props.busy, false, "nothing spins");
 	} finally {
 		await opening.close();
 	}
@@ -256,13 +335,12 @@ Deno.test("a retry that ends unknown again offers the press again", async () => 
 		/** The composer's started join after the page takes a report. */
 		const follow = () => {
 			const room = opening.current();
-			const dirs = opening.page.projection.get().dirs;
 			started = followStartedJoin(
 				started,
 				room.key,
-				store.roomJoiningNow(room, dirs),
+				opening.place() === "joining",
 				false,
-				room.membershipIssue,
+				roomIssue(room),
 			);
 		};
 		for (const round of [1, 2]) {
@@ -274,10 +352,10 @@ Deno.test("a retry that ends unknown again offers the press again", async () => 
 			assertEquals(props.busy, false);
 			props.onPress();
 			await opening.settled(round);
-			started = { room: opening.room.key, issue: opening.current().membershipIssue, seen: false };
+			started = { room: opening.room.key, issue: roomIssue(opening.current()), seen: false };
 			// The session reports the retry under way as it begins.
 			opening.report({ failures: [] });
-			assertEquals(opening.current().membership, "joining");
+			assertEquals(opening.current().membership.state, "joining");
 			follow();
 			assertEquals(started, {
 				room: opening.room.key,
@@ -295,12 +373,12 @@ Deno.test("a join from an ended membership frees the press when its outcome is u
 	const opening = await opened(false);
 	try {
 		const { key } = opening.room;
-		store.setRoomMembership(opening.page.projection, key, "unavailable", "Membership ended");
-		const pressed: StartedJoin = { room: key, issue: opening.current().membershipIssue, seen: false };
+		store.setRoomMembership(opening.page.projection, key, { state: "unavailable", issue: "Membership ended" });
+		const pressed: StartedJoin = { room: key, issue: roomIssue(opening.current()), seen: false };
 		const follow = () => {
 			const room = opening.current();
-			const joining = store.roomJoiningNow(room, opening.page.projection.get().dirs);
-			return followStartedJoin(pressed, key, joining, false, room.membershipIssue);
+			const joining = opening.place() === "joining";
+			return followStartedJoin(pressed, key, joining, false, roomIssue(room));
 		};
 		assertEquals(follow(), pressed, "the join has not answered");
 		// The join ran and ended before the page read a report of it.
@@ -322,14 +400,15 @@ Deno.test("a retried join on a spent invitation says to ask for a new one", asyn
 			failures: [{
 				target: { kind: "room", id: "general-id" },
 				reason: spent,
+				stands: true,
 				failure: { status: -12, reason: spent, code: INVITATION_ENDED, detail: spent },
 			}],
 		});
 		const room = opening.current();
-		assertEquals(room.membership, "unavailable", "the join is not under way");
-		assertEquals(room.membershipIssue, failureSaid(INVITATION_ENDED));
+		assertEquals(room.membership.state, "unavailable", "the join is not under way");
+		assertEquals(roomIssue(room), failureSaid(INVITATION_ENDED));
 		assert(failureSaid(INVITATION_ENDED).includes("new one"), "the words say what to do next");
-		assert(!store.roomJoinUncertain(room), "the room offers no retry of a spent invitation");
+		assertEquals(opening.place(), "access", "the room offers no retry of a spent invitation");
 		// The composer offers Restore access, which opens the room card, and
 		// nothing waits.
 		const { markup, props } = opening.press();
@@ -339,13 +418,13 @@ Deno.test("a retried join on a spent invitation says to ask for a new one", asyn
 		const card = opening.render(h(RoomRecovery, { conv: room, blocked: false }));
 		assert(card.includes(failureSaid(INVITATION_ENDED)), card);
 		assert(!card.includes(recoveryPrivateNeedsLink.split(".")[0]), card);
-		assert(!card.includes(composerRetryJoining) && !card.includes(recoveryRestoring), card);
+		assert(!card.includes(composerRetryJoining), card);
 		assert(card.includes(recoveryUseCurrent), card);
 		assert(!attributes(card, "convcardRecoveryLink").has("disabled"), "the link field takes a new link");
 		assertEquals(pressState(card, "convcardRecoverRoom"), "disabled", "until a link is typed");
 		// The failure clearing leaves the room to its join again.
 		opening.report({ failures: [] });
-		assertEquals(opening.current().membership, "joining");
+		assertEquals(opening.current().membership.state, "joining");
 	} finally {
 		await opening.close();
 	}
@@ -381,6 +460,7 @@ Deno.test("a spent invitation has one way on: by name when the directory lists t
 			failures: [{
 				target: { kind: "room", id: "general-id" },
 				reason: spent,
+				stands: true,
 				failure: { status: -12, reason: spent, code: INVITATION_ENDED, detail: spent },
 			}],
 		});

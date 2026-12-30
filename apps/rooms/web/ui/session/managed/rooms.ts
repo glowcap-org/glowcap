@@ -5,6 +5,11 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import * as store from "../../store.ts";
+import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
+import { joinStop } from "../../conversation.ts";
+import { dirId } from "../../directory.ts";
+import { roomCalled } from "../../text.ts";
+import { named } from "./naming.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { outcome } from "./outcome.ts";
 import { coordinate, fieldKey, type RoomIntent, type WorkspaceSnapshot } from "./model.ts";
@@ -150,17 +155,24 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 			outcome(async () => {
 				const selected = room(key);
 				const view = store.getConv(projection, key);
-				if ((uri == null || uri === "") && view?.type === "room" && store.roomJoinUncertain(view)) {
-					// A join whose outcome is unknown waits for this press, which
-					// retries that one room's membership whatever its row holds.
-					await session.actions.retryMembership(selected.id);
-					return;
+				const seen = view?.type === "room" ? view : null;
+				const called = roomCalled(selected.name, seen?.held === true);
+				const asks = {
+					lead: nameToJoin(called),
+					act: joinJoinRoom,
+					stopped: seen == null ? undefined : joinStop(seen),
+				};
+				if (!await named(projection, session, dirId(selected.directory), asks)) {
+					throw new LocalRefusal("name-needed");
 				}
-				if ((uri == null || uri === "") && view?.type === "room" && store.roomInvitationEnded(view)) {
+				if ((uri == null || uri === "") && seen != null && joinStop(seen) != null) {
 					// A spent invitation admits nobody again. Its row is entered
 					// through the directory's listing of the name, or refused
-					// with why that listing cannot be joined.
-					await rejoinByName(selected);
+					// with why that listing cannot be joined. Any other join that
+					// stopped waits for this press, which retries that one room's
+					// membership whatever its row holds.
+					if (store.roomInvitationEnded(seen)) await rejoinByName(selected);
+					else await session.actions.retryMembership(selected.id);
 					return;
 				}
 				const snapshot = await session.candidateBeforeSending();

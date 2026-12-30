@@ -77,7 +77,7 @@ impl RoomsManagedApplication {
 						let output = match state {
 							Ok(state) => {
 								data!({"ready":state.ready,"failures":state.failures.iter().map(|(target,error)|
-							data!({"target":target_data(target),"reason":error.to_string(),"failure":crate::failure::project(error).value()})).collect::<Vec<_>>()})
+							data!({"target":target_data(target),"reason":error.to_string(),"stands":error.standing_retry().is_some(),"failure":crate::failure::project(error).value()})).collect::<Vec<_>>()})
 							}
 							Err(error) => data!({"ready":0,"failures":[],"sourceFailure":error.to_string(),"failure":crate::failure::project(&error).value()}),
 						};

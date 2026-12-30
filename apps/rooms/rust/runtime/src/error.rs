@@ -25,7 +25,7 @@ pub enum Error {
 	/// fact, and the detail says what this owner saw.
 	Coded {
 		code: rooms_application::failure::FailureCode,
-		detail: &'static str,
+		detail: Cow<'static, str>,
 	},
 	/// The request was understood but policy does not permit it.
 	Refused(Cow<'static, str>),
@@ -80,8 +80,11 @@ impl Error {
 	) -> Self {
 		Self::Admission { refusal, owner }
 	}
-	pub fn coded(code: rooms_application::failure::FailureCode, detail: &'static str) -> Self {
-		Self::Coded { code, detail }
+	pub fn coded(code: rooms_application::failure::FailureCode, detail: impl Into<Cow<'static, str>>) -> Self {
+		Self::Coded {
+			code,
+			detail: detail.into(),
+		}
 	}
 	pub fn refused(text: impl Into<Cow<'static, str>>) -> Self {
 		Self::Refused(text.into())

@@ -29,7 +29,7 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 	store.openDir(page.projection, directory, "directory");
 	const first = store.ensureRoom(page.projection, directory, "first", { persistId: "first" });
 	const second = store.ensureRoom(page.projection, directory, "second", { persistId: "second" });
-	store.setRoomMembership(page.projection, first.key, "joined", "");
+	store.setRoomMembership(page.projection, first.key, { state: "joined" });
 	store.switchTo(page.projection, first.key);
 	const completion = Promise.withResolvers<void>();
 	const drafts: [string, string][] = [];

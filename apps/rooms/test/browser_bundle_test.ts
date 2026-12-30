@@ -40,6 +40,7 @@ const NAMED_CHUNKS = [
 	"Holdings-",
 	"Session-",
 	"ConvBody-",
+	"DirectoryBody-",
 	"HelpPanel-",
 ] as const;
 
@@ -59,19 +60,19 @@ const MAX_SESSION_SETUP_BYTES = 8_000;
  * neither words another page owns nor a second download can ride along unseen. */
 const MAX_OPENED_GZIP_BYTES: Readonly<Record<string, { chunks: readonly string[]; gzip: number }>> = {
 	"Operations, listeners": { chunks: ["OpsPage-", "Listeners-"], gzip: 9_600 },
-	"Operations, IRC": { chunks: ["OpsPage-", "Gateway-"], gzip: 12_700 },
-	"Operations, peering": { chunks: ["OpsPage-", "Peering-"], gzip: 9_100 },
+	"Operations, IRC": { chunks: ["OpsPage-", "Gateway-"], gzip: 13_600 },
+	"Operations, peering": { chunks: ["OpsPage-", "Peering-"], gzip: 10_300 },
 	"Operations, trace": { chunks: ["OpsPage-", "Trace-"], gzip: 7_800 },
 	"Operations, diagnostics": { chunks: ["OpsPage-", "Diagnostics-", "Standing-"], gzip: 15_200 },
 	"Operations, operator": { chunks: ["OpsPage-", "Operator-", "Standing-", "operator_reader-"], gzip: 32_500 },
-	"Operations, deployment": { chunks: ["OpsPage-", "Deployment-"], gzip: 20_300 },
+	"Operations, deployment": { chunks: ["OpsPage-", "Deployment-"], gzip: 20_900 },
 	"Settings, session": { chunks: ["Session-"], gzip: 28_000 },
 	"Settings, holdings": { chunks: ["Holdings-"], gzip: 11_700 },
 	"Settings, connection": { chunks: ["Connection-"], gzip: 6_800 },
 	"Help": { chunks: ["HelpPanel-"], gzip: 3_200 },
 	"A conversation's card": { chunks: ["ConvBody-"], gzip: 17_600 },
 	"A line that links an object": { chunks: ["LiveLine-"], gzip: 15_900 },
-	"A linked object": { chunks: ["LiveLine-", "LiveOpened-"], gzip: 31_700 },
+	"A linked object": { chunks: ["LiveLine-", "LiveOpened-"], gzip: 31_800 },
 	"A direct line's sessions": { chunks: ["DirectConversationSessions-"], gzip: 17_800 },
 };
 
@@ -202,6 +203,11 @@ for (const compiler of ["configured", "deno"] as const) {
 			if ([...returning].some((name) => name.startsWith("ConvBody-"))) {
 				throw new Error(
 					"the returning session graph includes the conversation card's body before a card opens",
+				);
+			}
+			if ([...returning].some((name) => name.startsWith("DirectoryBody-"))) {
+				throw new Error(
+					"the returning session graph includes the directory card's body before that card opens",
 				);
 			}
 			if ([...returning].some((name) => name.startsWith("DirectConversationSessions-"))) {

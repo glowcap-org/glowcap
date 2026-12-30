@@ -3,10 +3,16 @@
 // reaches through a server the page has none of. The lead says why it is open
 // and what saving leads to, and the form is the one the card holds in place.
 
+import { Suspense } from "react";
+import { arriving, loadServerChoice } from "../chunks.ts";
+import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { useCloseForm } from "../commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
-import { type RequestServerSave, ServerChoice } from "./ServerChoice.tsx";
+import type { RequestServerSave } from "./ServerChoice.tsx";
+
+const ServerChoice = arriving(loadServerChoice, (module) => module.ServerChoice);
 
 export function ServerDialog(
 	{ title, titleId, lead, saveLabel, open, group = SERVER_ADDRESS_GROUP, onClose, onSaved, requestSave }: {
@@ -26,7 +32,17 @@ export function ServerDialog(
 	return (
 		<Submodal title={title} titleId={titleId} open={open} onClose={close}>
 			<p className="lead guidance">{lead}</p>
-			<ServerChoice framed group={group} saveLabel={saveLabel} onSaved={onSaved} requestSave={requestSave} />
+			<ErrorBoundary part={title}>
+				<Suspense fallback={<LoadingSurface what={title} layout="pane" />}>
+					<ServerChoice
+						framed
+						group={group}
+						saveLabel={saveLabel}
+						onSaved={onSaved}
+						requestSave={requestSave}
+					/>
+				</Suspense>
+			</ErrorBoundary>
 		</Submodal>
 	);
 }

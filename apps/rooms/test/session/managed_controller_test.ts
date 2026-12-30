@@ -18,7 +18,7 @@ for (const line of ["introducing", "live", "closed"] as const) {
 		store.openDir(f.page.projection, f.id, f.route);
 		const dm = {
 			...store.restoreDm(f.page.projection, f.id, "guest-2", "peer-registration", "saved", false)!,
-			line,
+			line: { state: line },
 		};
 		store.put(f.page.projection, dm);
 		try {

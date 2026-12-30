@@ -2,7 +2,7 @@
 use super::*;
 use glowcap::Argument;
 use rooms_application::room::{
-	authority::LINK,
+	authority::{LINK, MANAGED_IDENTITY},
 	membership::SUBSCRIBE,
 	policy::MembershipKind,
 	queries::{CALLED, POLICY, PRIVATE},
@@ -94,6 +94,7 @@ pub(in crate::server) fn call(
 		CALLED => Ok(bridge.room.name().into()),
 		PRIVATE => Ok("listed".into()),
 		POLICY => Ok(Argument::List(vec!["listed".into(), "open".into(), "open".into()])),
+		MANAGED_IDENTITY => Ok(state.authority.bridge_identity(&publication.id).into()),
 		LINK => {
 			super::super::rooms::may_tell_link(kind)?;
 			state
@@ -144,7 +145,7 @@ fn subscribe(
 	members::replace(&mut state, publication, &seat);
 	let enabled = {
 		let mut core = core.borrow_mut();
-		core.seat_reader(&publication.key, connection, nick, seat.id);
+		core.seat_reader(&publication.key, connection, nick, seat.id, state.claimant(connection));
 		kind == MembershipKind::Participant
 			&& core
 				.bridge(&publication.key)

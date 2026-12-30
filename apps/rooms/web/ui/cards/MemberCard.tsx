@@ -15,7 +15,8 @@
 
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
 import { useCommitments, useLeavePage } from "../commitment.tsx";
-import { INTRODUCTION_GROUP, MemberProfileEditor } from "./MemberProfileEditor.tsx";
+import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
+import { MemberProfileEditor } from "./MemberProfileEditor.tsx";
 import { memo, useMemo, useRef, useState } from "react";
 import type { DirId, DirView } from "../directory.ts";
 import type { MemberRef } from "../member_ref.ts";
@@ -132,7 +133,7 @@ export const MemberCard = memo(function MemberCard(
 			bridgeBadge: conv?.type === "room" ? conv.bridge?.badge ?? null : null,
 			standing,
 			you,
-			profileEditorRoom: you && conv?.type === "room" && conv.membership === "joined" &&
+			profileEditorRoom: you && conv?.type === "room" && conv.membership.state === "joined" &&
 					conv.membershipKind === "participant" && conv.carries?.profiles && standing.online
 				? { key: conv.key, name: conv.id }
 				: null,

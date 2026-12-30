@@ -16,26 +16,6 @@ pub(super) enum Arg {
 	Capability(Rc<Cell<usize>>),
 	List(Vec<Arg>),
 }
-impl ArgumentView for &Arg {
-	fn boolean(&self) -> Option<bool> {
-		Arg::boolean(self)
-	}
-	fn is_null(&self) -> bool {
-		Arg::is_null(self)
-	}
-	fn text(&self) -> Option<&str> {
-		Arg::text(self)
-	}
-	fn integer(&self) -> Option<i128> {
-		Arg::integer(self)
-	}
-	fn float(&self) -> Option<f64> {
-		Arg::float(self)
-	}
-	fn contains_capability(&self) -> bool {
-		Arg::contains_capability(self)
-	}
-}
 impl rooms_application::directory::Argument for &Arg {
 	fn list_len(&self) -> Option<usize> {
 		if let Arg::List(values) = self {

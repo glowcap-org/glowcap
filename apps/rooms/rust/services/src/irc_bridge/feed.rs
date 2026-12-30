@@ -163,11 +163,12 @@ pub(super) async fn run(
 		delay = (delay * 2).min(Duration::from_secs(30));
 	}
 	jobs.close();
+	let stopped = WriteError::unwritten("the IRC bridge stopped before delivery");
 	if let Some(post) = current {
-		post.finish(&shared, Err("the IRC bridge stopped before delivery".into()));
+		post.finish(&shared, Err(stopped.clone()));
 	}
 	while let Some(post) = jobs.recv().await {
-		post.finish(&shared, Err("the IRC bridge stopped before delivery".into()));
+		post.finish(&shared, Err(stopped.clone()));
 	}
 	result
 }
@@ -216,7 +217,7 @@ fn settle(shared: &Shared, current: &mut Option<Pending>, result: Result<(), Wri
 			if error.delivery == Delivery::Uncertain
 				&& let Some(pending) = current.take()
 			{
-				pending.finish(shared, Err(format!("IRC delivery is uncertain: {}", error.reason)));
+				pending.finish(shared, Err(error.clone()));
 			}
 			Err(error.reason)
 		}

@@ -4,6 +4,7 @@ use rooms_application::{
 	directory::{self, Shape, wire},
 	protocol_data,
 	room::ArgumentView,
+	server::irc::room::Asked,
 };
 use rooms_glowcap::{Arguments, Value};
 type Reply = Result<Argument, String>;
@@ -171,6 +172,27 @@ fn membership(shared: Shared, id: u64, generation: u64) -> impl FnMut(Option<&st
 		if state.seats.get(&id).is_none_or(|seat| seat.generation != generation) {
 			return Err("not-room-member: this IRC bridge membership has ended".into());
 		}
+		if let Some(shape) = Asked::shape(verb) {
+			if !state.writable {
+				return Err("this IRC bridge is read-only; posting outward has not been granted".into());
+			}
+			let values: Vec<_> = args.iter().map(Value).collect();
+			let asked = Asked::read(shape, &values).map_err(|e| e.reason())?;
+			if let Some(effects) = state.room.repeated(id, asked).map_err(|e| e.reason())? {
+				state.apply(effects);
+				return Ok(Argument::Void);
+			}
+			let post = state.room.prepare_post(id, asked).map_err(|e| e.reason())?;
+			let line = post.line;
+			let sent = state
+				.posts
+				.post(&session, post, state.room.channel(), state.room.line_bytes());
+			match sent {
+				Ok(_) => state.demand(),
+				Err(_) => state.room.abandon_post(line),
+			}
+			return sent;
+		}
 		match verb {
 			rooms_application::protocol_data::MEMBERSHIP_KIND => {
 				empty(verb, args)?;
@@ -188,20 +210,6 @@ fn membership(shared: Shared, id: u64, generation: u64) -> impl FnMut(Option<&st
 				let effects = state.room.away(id, why).map_err(|e| e.reason())?;
 				state.apply(effects);
 				Ok(Argument::Void)
-			}
-			protocol_data::POST => {
-				if !state.writable {
-					return Err("this IRC bridge is read-only; posting outward has not been granted".into());
-				}
-				let [Argument::String(text)] = args else {
-					return Err("an IRC bridge post needs exactly one text line".into());
-				};
-				let post = state.room.prepare_post(id, text).map_err(|e| e.reason())?;
-				let answer = state
-					.posts
-					.post(&session, post, state.room.channel(), state.room.line_bytes())?;
-				state.demand();
-				Ok(answer)
 			}
 			_ => Err(format!("IRC bridge membership has no method {verb}")),
 		}

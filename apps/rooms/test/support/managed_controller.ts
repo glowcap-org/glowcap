@@ -78,6 +78,7 @@ export function fixture(
 		},
 		onRelink: () => () => {},
 		actions: fakeHandle<ManagedActions>({
+			registrationFailure: () => undefined,
 			publicRoom: (...args: unknown[]) => {
 				calls.push(["publicRoom", ...args.slice(0, 3)]);
 				return Promise.resolve("room");

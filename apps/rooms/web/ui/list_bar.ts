@@ -1,7 +1,7 @@
 // The bar at the head of a list, which stays in reach while its rows scroll.
 
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { pace, still } from "../motion.ts";
+import { pace, still } from "./motion.ts";
 
 /** Open and close the bar to what it holds, so the rows under it move with it.
  * Mark it `data-stuck` while rows pass under it. The list around it has its
@@ -29,7 +29,7 @@ export function useListBar(): RefObject<HTMLDivElement | null> {
 				const { boundingClientRect, intersectionRect } = seen[seen.length - 1];
 				bar.toggleAttribute("data-stuck", boundingClientRect.top < intersectionRect.top);
 			},
-			{ root: bar.closest(".ops-main"), threshold: [0, 0.95, 1] },
+			{ threshold: [0, 0.95, 1] },
 		);
 		cut.observe(bar);
 		return () => {

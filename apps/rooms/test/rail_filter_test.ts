@@ -35,10 +35,9 @@ function room(id: string): RoomConv {
 		persistId: "room-" + id,
 		key: home + "/" + id,
 		dir: home,
-		membership: "joined",
+		membership: { state: "joined" },
 		membershipKind: "participant",
 		policy: { visibility: "listed", entry: "open", speaking: "open" },
-		membershipIssue: "",
 		earlierHistory: "unasked",
 		grants: new Set(),
 		standing: null,
@@ -56,7 +55,7 @@ function line(id: string): DmConv {
 		key: "dm:" + id,
 		dir: home,
 		peerRegistrationId: registrationId(id === "alice" ? 1 : 2),
-		line: "live",
+		line: { state: "live" },
 	};
 }
 

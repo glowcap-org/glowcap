@@ -205,7 +205,7 @@ fn observe_name(shared: &Shared, identity: &Rc<Identity>, nick: &str) -> Result<
 			return Ok(());
 		};
 		if let Some(reason) = rooms_application::server::irc::registration::rename_refusal(&claimed.irc_nick, nick) {
-			return Err(reason);
+			return Err(rooms_application::failure::FailureCode::IrcNickChanged.line(reason));
 		}
 		claimed.live_nick = nick.into();
 		let keys: Vec<_> = claimed.seats.iter().cloned().collect();
@@ -246,4 +246,4 @@ async fn join_all(shared: &Shared, connection: u64, network: &str, identity: Rc<
 	}
 }
 mod change;
-pub(super) use change::change;
+pub(super) use change::{Asked, change, stoppable};

@@ -1,6 +1,7 @@
 //! Admission includes queued and in-flight lines. Only proven unwritten lines
 //! retry on a new socket. An uncertain write is refused instead of duplicated.
 use super::{notice::Notice, state::Shared};
+use crate::irc::{Delivery, WriteError};
 use glowcap::{Argument, Resolver, Session};
 use rooms_application::server::irc::{protocol, room::Post};
 use std::sync::Arc;
@@ -11,7 +12,7 @@ pub(super) struct Handle {
 	jobs: mpsc::Sender<Pending>,
 }
 pub(super) struct Pending {
-	pub post: Post,
+	pub post: Post<u64>,
 	pub bytes: Vec<u8>,
 	answer: Resolver,
 	caller: Session,
@@ -34,7 +35,7 @@ impl Handle {
 	pub fn stop(&self) {
 		self.slots.close();
 	}
-	pub fn post(&self, session: &Session, post: Post, channel: &str, line_bytes: u64) -> Result<Argument, String> {
+	pub fn post(&self, session: &Session, post: Post<u64>, channel: &str, line_bytes: u64) -> Result<Argument, String> {
 		if post.text.len() as u64 > line_bytes {
 			return Err(format!("a bridged IRC line may be at most {line_bytes} bytes"));
 		}
@@ -61,15 +62,21 @@ impl Handle {
 	}
 }
 impl Pending {
-	pub fn finish(mut self, state: &Shared, result: Result<(), String>) {
-		if result.is_ok() {
-			let mut state = state.borrow_mut();
-			let effects = state.room.commit_post(&self.post);
-			state.apply(effects);
+	pub fn finish(mut self, state: &Shared, result: Result<(), WriteError>) {
+		match &result {
+			Ok(()) => {
+				let mut state = state.borrow_mut();
+				let effects = state.room.commit_post(&self.post);
+				state.apply(effects);
+			}
+			Err(error) if error.delivery == Delivery::NotWritten => {
+				state.borrow_mut().room.abandon_post(self.post.line);
+			}
+			Err(_) => {}
 		}
 		let delivered = match result {
 			Ok(()) => self.answer.fulfill_value(&Argument::Void),
-			Err(reason) => self.answer.break_with(&reason),
+			Err(error) => self.answer.break_with(&error.said()),
 		};
 		if let Err(error) = delivered
 			&& self.caller.is_open()

@@ -53,7 +53,7 @@ export async function proveSharedDirectoryRecovery(page: Page, port: number): Pr
 
 		await stopOwned(peer);
 		peer = null;
-		await namedRoomRow(page, "other-room", false, "membership-unavailable").waitFor({ timeout: 30_000 })
+		await namedRoomRow(page, "other-room", false, "membership-joining").waitFor({ timeout: 30_000 })
 			.catch(() => fail("an attached session did not expose a room whose directory restarted"));
 		peer = await restartStatefulServer(port, state);
 		await namedRoomRow(page, "other-room", false, "membership-joined").waitFor({ timeout: 60_000 })

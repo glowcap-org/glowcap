@@ -22,9 +22,13 @@ import type { ArchiveTargetView } from "../../archive_model.ts";
  * when its bytes are asked for, so nothing past this class holds one unparsed. */
 export class ArchiveSource {
 	readonly #reader: RoomsManagedArchive;
+	/** Whether the link this was opened over has been replaced. A file held
+	 * through it then takes its next reader from the next read of its line. */
+	readonly #ended: (() => boolean) | undefined;
 	#references = 1;
-	constructor(reader: RoomsManagedArchive) {
+	constructor(reader: RoomsManagedArchive, ended?: () => boolean) {
 		this.#reader = reader;
+		this.#ended = ended;
 	}
 	release(): void {
 		if (--this.#references === 0) this.#reader.free();
@@ -91,6 +95,7 @@ export class ArchiveSource {
 		return {
 			mime: record.attachments[index].mime,
 			durable: true,
+			ended: this.#ended,
 			fetch: (progress) =>
 				this.#reader.openAttachment(
 					JSON.stringify(archiveRecordDocument(record)),
@@ -310,8 +315,9 @@ export class ManagedHistory {
 				this.#source?.release();
 				this.#device?.release();
 				this.#device = null;
-				this.#source = new ArchiveSource(reader);
-				this.#device = device == null ? null : new ArchiveSource(device);
+				const ended = () => links !== this.#links;
+				this.#source = new ArchiveSource(reader, ended);
+				this.#device = device == null ? null : new ArchiveSource(device, ended);
 				this.#selection = selection;
 				this.#hydrated.clear();
 			}

@@ -245,7 +245,7 @@ mod tests {
 		let code = FailureCode::SessionStateUnreadable;
 		let stop = stopped(session::Error::Coded {
 			code,
-			detail: "other form",
+			detail: "other form".into(),
 		});
 		assert_eq!(stop.status, STATE_UNREADABLE);
 		let definition = code.definition();

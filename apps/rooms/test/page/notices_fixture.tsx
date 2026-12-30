@@ -98,6 +98,8 @@ export interface NoticesPage {
 	refuseActs(why: string): void;
 	/** Let every act the card asked for go through. */
 	landActs(): void;
+	/** Let only the last of them go through. */
+	landLastAct(): void;
 	/** Put another room under the card, as the browser's Back does. */
 	showOtherRoom(): void;
 	/** Ask for the join kept again and refuse it as before. */
@@ -130,6 +132,7 @@ export interface NoticesPage {
 }
 
 const projection = new PageProjection();
+let formReads = 0;
 const identity: BridgeForm = {
 	scope: "libera",
 	title: "Your identity",
@@ -139,8 +142,15 @@ const identity: BridgeForm = {
 		{ kind: "secret", id: "password", label: "Password", required: false },
 	],
 	actions: [
-		{ id: "link", label: "Link", busyLabel: "Linking", tone: "primary", remembered: true },
-		{ id: "check", label: "Check", busyLabel: "Checking", tone: "quiet", remembered: false },
+		{
+			id: "link",
+			label: "Link",
+			busyLabel: "Linking",
+			tone: "primary",
+			remembered: true,
+			stop: { id: "cancel", label: "Cancel link" },
+		},
+		{ id: "cancel", label: "Cancel link", busyLabel: "Cancelling", tone: "quiet", remembered: false },
 	],
 };
 let show: NoticesPage["show"] = () => {};
@@ -165,7 +175,8 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	clearRoomsState: () => answered(ask()),
 	importRoomsState: () => answered(ask()),
 	leaveDirectory: ask,
-	bridgeForm: () => Promise.resolve(structuredClone(identity)),
+	// A bridge says where the seat stands, so each read declares a new form.
+	bridgeForm: () => Promise.resolve({ ...structuredClone(identity), said: `Read ${++formReads} times.` }),
 	submitBridgeForm: () => answered(ask()),
 	operatorActivity: createOperatorActivity(),
 	runOperatorInventoryAction: (_selection, request) => request(),
@@ -409,6 +420,7 @@ const page: NoticesPage = {
 		for (const act of asked) act.resolve();
 		asked = [];
 	},
+	landLastAct: () => asked.pop()?.resolve(),
 	refuseRetry: () => {
 		page.keepJoin();
 		retry.resolve(false);

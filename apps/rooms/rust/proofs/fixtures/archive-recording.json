@@ -146,7 +146,7 @@
           "mine": true,
           "at": 123,
           "order": 1,
-          "state": "edited",
+          "state": "refiled",
           "attachments": [],
           "source": "source",
           "id": "1"

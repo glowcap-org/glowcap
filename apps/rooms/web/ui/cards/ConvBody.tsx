@@ -6,7 +6,8 @@
 import { SurfaceScope } from "../Menu.tsx";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
-import type { RoomConv, SessionConv } from "../conversation.ts";
+import { type RoomConv, roomSeat, type SessionConv } from "../conversation.ts";
+import { memberIdentity } from "../member_identity.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
 import { leavingDrops } from "../store.ts";
@@ -39,7 +40,7 @@ import {
 	leaveRoomSay,
 } from "../../../lib/text/conversation_card.ts";
 import { directoryLeaveKeep, leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
-import { roomAboutTab, roomBridgeDefault, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
+import { roomAboutTab, roomBridgeName, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
 
 function leaveAsk(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmAsk : leaveRoomAsk;
@@ -141,11 +142,12 @@ function RoomCardBody(
 	const session = useRoomsSession();
 	const roster = useConversationMembers(conv.key);
 	const held = conv.grants.has("steward");
-	const roomAvailable = conv.membership === "joined";
+	const roomAvailable = conv.membership.state === "joined";
 	const canModerate = (held && roomAvailable) || administeredBridge !== null;
+	const joined = roomSeat(conv);
 	// The roster can arrive before the workspace installs the seat that
 	// authorizes a form read.
-	const seated = canInteract && conv.seat != null && dir != null ? roster.get(dir.nick) : undefined;
+	const seated = canInteract && joined != null && dir != null ? roster.get(dir.nick) : undefined;
 	const bridgeOrigin = bridgedOrigin(dir ?? undefined, conv.publicationId);
 	const publication = roomPublication(dir ?? undefined, conv.publicationId);
 	const authoritySource = conv.publicationId === undefined ? "local" : publication?.kind ?? "unknown";
@@ -158,13 +160,13 @@ function RoomCardBody(
 		lastSeat.current = {
 			key: conv.key,
 			seat,
-			stateKey: `${conv.seat?.key}\u0000${seat?.state}\u0000${seat?.nick}`,
+			stateKey: `${joined?.key}\u0000${seat?.state}\u0000${seat?.nick}`,
 		};
 	}
 	const ownSeat = seated !== undefined || (canInteract && chosen === "bridge" && lastSeat.current?.key === conv.key)
 		? lastSeat.current?.seat
 		: undefined;
-	const bridge = ownSeat == null ? null : bridgeTab(conv.bridge?.badge ?? roomBridgeDefault);
+	const bridge = ownSeat == null ? null : bridgeTab(roomBridgeName(conv.bridge));
 	const tabs: TabFace<RoomPane>[] = [
 		ABOUT_TAB,
 		...(canInteract ? [CAPABILITIES_TAB] : []),
@@ -230,6 +232,11 @@ function RoomCardBody(
 					<BridgeIdentityForm
 						key={conv.key}
 						conv={conv}
+						identity={memberIdentity(
+							dir?.nick ?? "",
+							{ online: true, away: "", seat: ownSeat },
+							conv.bridge,
+						)}
 						connected={roomAvailable && seated !== undefined}
 						stateKey={lastSeat.current?.stateKey ?? ""}
 					/>

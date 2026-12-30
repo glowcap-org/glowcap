@@ -337,7 +337,7 @@ export async function markAssembled(): Promise<void> {
  * rearrange itself under a reader who has just arrived. */
 function rejoined(projection: PageProjection): boolean {
 	const conv = store.activeConv(projection);
-	return conv?.type !== "room" || conv.membership !== "joining";
+	return conv?.type !== "room" || conv.membership.state !== "joining";
 }
 
 /** Hold the screen until the open room has rejoined or had `REJOIN_WAIT_MS`

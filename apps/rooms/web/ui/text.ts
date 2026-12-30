@@ -42,6 +42,8 @@ import {
 	TRANSPORT_TCP,
 	TRANSPORT_WEBRTC,
 } from "@glowcap/abi";
+import { composerJoin, composerJoining, composerRestoreAccess, composerRetryJoining } from "../../lib/text/controls.ts";
+import type { RoomWay } from "./store/rooms.ts";
 import { BROWSER_OWN_DOORS } from "../../lib/doors.ts";
 
 /** How a directory's connection reads in words. The dot beside it carries the
@@ -60,6 +62,16 @@ export const PHASE_SAID: Record<SessionPhase, string> = {
 	connecting: phaseConnecting,
 	reconnecting: phaseReconnecting,
 	disconnected: phaseDisconnected,
+};
+
+/** What the press that gets a reader into a room says, wherever it stands. The
+ * two places with nothing to press say what they wait for. */
+export const ROOM_PRESS: Record<RoomWay, string> = {
+	joining: composerJoining,
+	away: phaseDisconnected,
+	join: composerJoin,
+	retry: composerRetryJoining,
+	access: composerRestoreAccess,
 };
 
 /** The same phase inside a sentence, where a capital would start a new one:

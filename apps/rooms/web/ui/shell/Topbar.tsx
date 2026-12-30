@@ -73,12 +73,12 @@ function titleOf(conv: Conv | null, home: DirId | null): { name: string; said: s
  * Noise-relay direct lines, so a live one is always encrypted peer to session. A
  * phone has no room for the full phrase. */
 function provenanceOf(conv: DmConv, online: boolean, narrow: boolean): string {
-	if (conv.line === "closed") return factLineClosed;
+	if (conv.line.state === "closed") return factLineClosed;
 	if (!online) return memberOffline;
 	// Not "Introducing…", which claims something is happening, and after an
 	// opening has failed nothing is. This says the state a reader can act on,
 	// and it stays true while the line is being opened.
-	if (conv.line !== "live") return factLineNotOpen;
+	if (conv.line.state !== "live") return factLineNotOpen;
 	return narrow ? titleDmEncrypted : titleDmEncryptedLong;
 }
 
@@ -271,7 +271,7 @@ function TopbarPane(
 			</h1>
 			<span
 				className={conv?.type === "dm"
-					? (online && conv.line !== "closed" ? "provenance show" : "provenance show offline")
+					? (online && conv.line.state !== "closed" ? "provenance show" : "provenance show offline")
 					: "provenance"}
 				id="provenance"
 				role="note"

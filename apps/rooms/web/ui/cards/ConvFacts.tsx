@@ -9,7 +9,13 @@
 
 import { useLeavePage } from "../commitment.tsx";
 import { TextLine } from "../TextLine.tsx";
-import { conversationCarries, conversationTakesFiles, membersHere, type SessionConv } from "../conversation.ts";
+import {
+	conversationCarries,
+	conversationTakesFiles,
+	type DmLine,
+	membersHere,
+	type SessionConv,
+} from "../conversation.ts";
 import type { DirView } from "../directory.ts";
 import { useConversationMembers } from "../hooks.ts";
 import { useDirectRoute, useRoomBearer } from "../session_fact.ts";
@@ -61,9 +67,9 @@ function roomKind(held: boolean, policy: RoomPolicy): string {
 	return roomPreset(policy) === "moderated" ? factModeratedRoom : factPublicRoom;
 }
 
-function lineSaid(line: "introducing" | "live" | "closed"): string {
-	if (line === "live") return factLineOpen;
-	if (line === "closed") return factLineClosed;
+function lineSaid({ state }: DmLine): string {
+	if (state === "live") return factLineOpen;
+	if (state === "closed") return factLineClosed;
 	return factLineNotOpen;
 }
 
@@ -85,7 +91,7 @@ export function ConvFacts(
 	const roomLink = useRoomBearer(asksLink ? conv : null, "link");
 	// An open line's path is read from its live session when the card opens,
 	// and the row says it is waiting rather than showing the saved choice.
-	const route = useDirectRoute(conv.type === "dm" && conv.line === "live" ? conv : null);
+	const route = useDirectRoute(conv.type === "dm" && conv.line.state === "live" ? conv : null);
 	// A held room shows its link, and the directory's address only once the
 	// session has answered that it keeps no text for one.
 	const showsLink = asksLink && !roomLink.none;
@@ -143,7 +149,7 @@ export function ConvFacts(
 							</>
 						)}
 						{/* A room this session is out of says nothing of who is in it. */}
-						{conv.membership !== "unavailable" && (
+						{conv.membership.state !== "unavailable" && (
 							<>
 								<dt>{factMembersHere}</dt>
 								<dd>{roster.size === 0 ? factPending : factPeopleHere(membersHere(roster))}</dd>
@@ -160,7 +166,7 @@ export function ConvFacts(
 						    missing here, for a seated participant: an ordinary room says
 						    nothing, and an observer's seat already says what it cannot do. */
 						}
-						{conv.membership === "joined" && conv.membershipKind === "participant" &&
+						{conv.membership.state === "joined" && conv.membershipKind === "participant" &&
 							(!conversationTakesFiles(conv) || !conversationCarries(conv, "previews") ||
 								!conversationCarries(conv, "typing")) &&
 							(
@@ -181,7 +187,7 @@ export function ConvFacts(
 					<>
 						<dt>{factLine}</dt>
 						<dd>{lineSaid(conv.line)}</dd>
-						{conv.line === "live" && !route.none && (
+						{conv.line.state === "live" && !route.none && (
 							<>
 								<dt>{factPath}</dt>
 								{route.value != null

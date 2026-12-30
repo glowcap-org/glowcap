@@ -37,7 +37,8 @@ type Observation = Pin<Box<dyn Future<Output = Result<Argument>>>>;
 pub(in crate::session::managed) struct Owner {
 	host: Host,
 	pub(super) profile: Option<(super::profile::Seat, crate::session::managed::InboxOrigin)>,
-	pub(super) room_ended: Cell<bool>,
+	/// Signaled when the room ends this membership by its own word.
+	pub(super) room_ended: Notify,
 	pub(super) room: Option<(
 		custody::FieldKey<custody::RoomInbox>,
 		custody::FieldKey<custody::RoomSeat>,
@@ -60,7 +61,7 @@ impl Owner {
 			direct_thread: RefCell::default(),
 			profile: None,
 			room: None,
-			room_ended: Cell::new(false),
+			room_ended: Notify::new(),
 			outcome: RefCell::new(Outcome::Unstarted),
 			closing: Cell::new(false),
 			observation: Mutex::new(None),

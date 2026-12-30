@@ -38,8 +38,8 @@
 	z-index: -1;
 	background: linear-gradient(to bottom, transparent 0, var(--page-foot) var(--log-fade-h));
 }
-/* One row for what the field has to say about itself: why it refuses, what the
-   draft is doing to the room's cap, what the keys do, and who else is typing.
+/* One row for what the field has to say about itself: what the draft is doing
+   to the room's cap, what the keys do, and who else is typing.
 
    It sits under the field, so nothing stands between the messages and the
    field they answer. It goes in the floor the band reserves, out of the flow,
@@ -53,9 +53,8 @@
 	bottom: calc(env(safe-area-inset-bottom) + 2px);
 	height: var(--composer-status-h);
 	/* A row, read left to right: what is standing, then what is passing. Side by
-	   side there is nothing to referee, and the reader keeps both: why the field
-	   is dead, and that somebody is answering (composer/status.tsx says why the
-	   lines never take turns).
+	   side there is nothing to referee, and the reader keeps both
+	   (composer/status.tsx).
 	   The row's own height is what the composer reserves, so laying its contents
 	   out in flow still never moves the field. */
 	display: flex;
@@ -67,7 +66,6 @@
 	padding-inline: 15px;
 }
 .typing,
-.composer-availability,
 .composer .hint {
 	/* Each shrinks before it clips, so a long standing line gives way to a short
 	   passing one rather than pushing it out of the row. */
@@ -80,12 +78,8 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	color: var(--ink-soft);
-	/* Furniture takes no presses. The availability line becomes a real control
-	   when its text is too long for the row, and takes them then. */
+	/* Furniture takes no presses. */
 	pointer-events: none;
-}
-.composer-availability.show {
-	pointer-events: auto;
 }
 /* A line with nothing to say leaves the row rather than holding a place in it.
    Stacked, an empty line cost nothing because the others were laid over it. In
@@ -93,18 +87,6 @@
    for no reason. */
 .composer .composer-status > .typing:empty {
 	display: none;
-}
-.composer .composer-availability {
-	display: flex;
-	align-items: center;
-	gap: var(--gap-tight);
-	font-size: var(--type-caption);
-	font-weight: 400;
-	color: var(--ink-soft);
-}
-/* The availability line is one line beside the send. */
-.composer-availability .said-clamp {
-	--clamp-lines: 1;
 }
 .typing {
 	font-size: var(--type-caption);
@@ -238,14 +220,13 @@
 }
 /* A field nobody can type in. Resting on the column is how this card says a
    message can be written here, so when one cannot be it stops resting: flat
-   paper, a softer edge, and a pointer that says so. It stays where it is and
-   keeps its controls, because the line that gives the reason sits directly
-   under it and because a band that vanished would move the whole conversation
-   up and back down again as access came and went.
+   paper, a softer edge, and a pointer that says so. It stays where it is,
+   because it holds the reason and because a band that vanished would move the
+   whole conversation up and back down again as access came and went.
 
    Receding by color would match the page's refused controls elsewhere. That
    way is not open here: the buttons inside this
-   card are refused controls and already carry the fade, and a second one on
+   card can be refused controls that already carry the fade, and a second one on
    their container multiplies through them into near invisibility. */
 .composer form:has(textarea:disabled) {
 	border-color: color-mix(in srgb, var(--rule) 60%, transparent);
@@ -254,7 +235,25 @@
 	cursor: not-allowed;
 }
 .composer-input {
+	display: grid;
+	grid-template-rows: minmax(0, 1fr);
 	width: 100%;
+	overflow: clip;
+	transition:
+		grid-template-rows var(--motion-travel) var(--ease-travel),
+		margin-bottom var(--motion-travel) var(--ease-travel);
+}
+/* With nothing to do but press, the empty field folds onto the row of controls
+   and takes the gap between them along. The field shows at once as it unfolds,
+   so it can take the keyboard from the press. */
+.composer-input[data-folded] {
+	grid-template-rows: minmax(0, 0fr);
+	margin-bottom: calc(-1 * var(--gap-line));
+	visibility: hidden;
+	transition:
+		grid-template-rows var(--motion-travel) var(--ease-travel),
+		margin-bottom var(--motion-travel) var(--ease-travel),
+		visibility 0s var(--motion-travel);
 }
 .draft-sync {
 	display: flex;
@@ -276,6 +275,25 @@
 .composer-actions {
 	justify-content: space-between;
 	width: 100%;
+	min-height: var(--control-h);
+}
+.composer-actions-left:empty {
+	display: none;
+}
+/* Why nobody can write here, on the edge the words of a message start from.
+   It is guidance rather than an alarm, so it takes that voice. */
+.composer .composer-availability:not(:empty) {
+	flex: 1;
+	min-width: 0;
+	padding-inline: 6px var(--gap-tight);
+	font-size: var(--type-ui);
+	font-weight: 400;
+	color: var(--ink-soft);
+	cursor: auto;
+}
+/* The reason takes the row's room, and the agents beside it their own width. */
+.composer-availability:not(:empty) + .composer-sessions {
+	flex: 0 1 auto;
 }
 .composer-actions-left {
 	gap: var(--gap-hair);

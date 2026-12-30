@@ -23,7 +23,8 @@ import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../ops/bun
 import { Switch } from "../Switch.tsx";
 import { Said } from "../Said.tsx";
 import { Textarea } from "../Textarea.tsx";
-import { CapabilityValueEditor, useCapabilitySetModel } from "./CapabilitySetModel.tsx";
+import { useCapabilitySetModel } from "./CapabilitySetModel.tsx";
+import { CapabilityValueEditor } from "./CapabilityValueEditor.tsx";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";

@@ -133,7 +133,10 @@ export const moderationBridgeAuthority = "Authority";
 export function moderationBridgeTitle(badge: string): string {
 	return `${badge} bridge`;
 }
-export const roomBridgeDefault = "Bridge";
+/** What a room's bridge is called, for one that gives no name of its own. */
+export function roomBridgeName(bridge: { readonly badge?: string } | null | undefined): string {
+	return bridge?.badge ?? "Bridge";
+}
 export const roomBridgeNoForm = "This bridge has nothing for you to set up right now.";
 export const roomBridgeAway = "You can set this up once you’re back in the room.";
 export const roomAboutTab = "About";

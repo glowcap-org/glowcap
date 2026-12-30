@@ -62,6 +62,8 @@ import { coordinate } from "./model.ts";
 import type { ManagedHistory } from "./history.ts";
 import { managedArchiveReading } from "./archive_shares.ts";
 import { notRegisteredForDirect } from "../../../../lib/text/commands.ts";
+import { nameAskAccept, nameAskMessage, nameToAccept, nameToMessage } from "../../../../lib/text/join.ts";
+import { openingNamed } from "./naming.ts";
 import { directDirectoryUnavailable, directNoRegistration } from "../../../../lib/text/conversation.ts";
 import {
 	serverAskAfterDirect,
@@ -269,6 +271,7 @@ export function createManagedController(
 		store.askServer(projection, resume(), serverAskFor(serverNeedDm));
 		return false;
 	};
+	const messageAs = (peer: string) => ({ lead: nameToMessage(peer), act: nameAskMessage });
 	// Opening a direct line by name, for a press and for `/msg` alike. Settles
 	// to whether it opened and what a failure says. Nothing is said once the page
 	// has asked for a Rooms server or the reader has gone elsewhere.
@@ -281,6 +284,7 @@ export function createManagedController(
 		if (!reachableForDm(resume)) return Promise.resolve({ opened: false, said: "" });
 		return session.openings.run(
 			async (opening) => {
+				await openingNamed(projection, session, at, messageAs(peer), opening);
 				const id = await session.actions.direct(at, peer, undefined, opening);
 				if (id != null) await opening.select(id);
 			},
@@ -344,8 +348,6 @@ export function createManagedController(
 			throw new LocalRefusal("not-directory");
 		}
 		const nick = nicknameChoice(projection.get().dirs.get(id), asked);
-		const name = nick.kind === "exact" ? nick.name : nick.base;
-		const allocation = nick.kind === "exact" ? "exact" : "automatic";
 		const row = session.current?.intent.directories.find((row) => row.id === id);
 		if (row == null) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
 		else {
@@ -358,18 +360,25 @@ export function createManagedController(
 				!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
 			if (signal?.aborted) return id;
 			if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
-			else if (row.nick !== name || row.nickAllocation !== allocation) {
-				await run("chooseDirectoryNickname", id, name, allocation);
-			}
+			else await goBy(id, nick);
 		}
 		if (signal?.aborted) return id;
 		store.openDir(projection, id, route);
-		if (name !== "" && !signal?.aborted) await registeredAfter(session, id, signal);
+		const nameless = nick.kind === "exact" && nick.name === "";
+		if (!nameless && !signal?.aborted) await registeredAfter(session, id, signal);
 		// A directory already held takes home once it answers. One acquired just
 		// now took it then.
 		const held = session.current?.intent.directories.find((row) => row.id === id);
 		if (home && held?.home === false && !signal?.aborted) await run("chooseHomeDirectory", id);
 		return id;
+	}
+	/** Go by `asked` in directory `id`, which this session holds. */
+	async function goBy(id: DirId, asked: JoinNicknameIntent): Promise<void> {
+		const [name, allocation] = asked.kind === "exact" ? [asked.name, "exact"] : [asked.base, "automatic"];
+		const row = session.current?.intent.directories.find((held) => held.id === id);
+		if (row?.nick !== name || row.nickAllocation !== allocation) {
+			await run("chooseDirectoryNickname", id, name, allocation);
+		}
 	}
 	const controller: RoomsSessionController = {
 		...composer,
@@ -381,7 +390,7 @@ export function createManagedController(
 			const row = key == null ? null : store.getConv(projection, key);
 			const resume = () => roomAddress(name, { directory: dirAddressOf(id) });
 			// A room still to be joined shows the wait its directory asked for.
-			if (row?.type === "room" && row.membership !== "joined") joinHeld(projection, row.dir, row.id);
+			if (row?.type === "room" && row.membership.state !== "joined") joinHeld(projection, row.dir, row.id);
 			return row != null && row.type !== "directory"
 				? shows(row.key, act(select(row.persistId), resume))
 				: enterRoom(pick(id, name), { directory: id, room: name, asked: null }, resume);
@@ -394,7 +403,14 @@ export function createManagedController(
 			),
 		acceptInvite: (id) =>
 			answered(
-				session.openings.run(async (opening) => opening.select(await session.actions.acceptInvitation(id))),
+				session.openings.run(async (opening) => {
+					const offered = session.current?.intent.invitations.find((row) => row.id === id);
+					if (offered != null) {
+						const asks = { lead: nameToAccept(offered.label), act: nameAskAccept };
+						await openingNamed(projection, session, dirId(offered.directory), asks, opening);
+					}
+					await opening.select(await session.actions.acceptInvitation(id));
+				}),
 			),
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
 		leaveRoom: (key) => {
@@ -421,6 +437,11 @@ export function createManagedController(
 			return answered(run("leaveConversation", row.persistId));
 		},
 		releaseNick: (id) => outcome(() => run("chooseDirectoryNickname", id, "", "exact")),
+		takeName: (id, asked, signal) =>
+			outcome(async () => {
+				await goBy(id, asked);
+				await registeredAfter(session, id, signal);
+			}),
 		chooseHomeDirectory: (id) =>
 			outcome(async () => {
 				const route = served()?.directory;
@@ -542,7 +563,7 @@ export function createManagedController(
 			}),
 		recoverDm: (key) => {
 			const row = store.getConv(projection, key);
-			if (row?.type === "dm" && row.openingUncertain === true) {
+			if (row?.type === "dm" && row.line.state === "uncertain") {
 				// An opening whose outcome is unknown is retried as it stands.
 				return session.actions.retryMembership(row.persistId).then(
 					() => "",
@@ -555,6 +576,7 @@ export function createManagedController(
 			if (!reachableForDm(resume)) return Promise.resolve("");
 			return session.openings.run(
 				async (opening) => {
+					await openingNamed(projection, session, dir, messageAs(peer), opening);
 					const directory = session.current?.intent.directories.find((held) => held.id === dir);
 					if (directory == null) return directDirectoryUnavailable;
 					await session.directoryRegistered(directory, opening.signal);

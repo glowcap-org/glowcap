@@ -18,7 +18,7 @@ import {
 	moderationUnbridgeHint,
 	moderationUnbridgeLabel,
 	moderationUnbridging,
-	roomBridgeDefault,
+	roomBridgeName,
 	roomKeepBridge,
 	roomKeepHere,
 	roomModerationTitle,
@@ -141,7 +141,7 @@ function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }
 		() => session.removeBridgeLease(bridge.connectionId, bridge.leaseId),
 		(why) => unbridgeRefused(conv.id, why),
 	);
-	const badge = conv.bridge?.badge ?? roomBridgeDefault;
+	const badge = roomBridgeName(conv.bridge);
 	return (
 		<>
 			<h3 className="well-title overline" id="convcardBridgeModerationTitle">

@@ -65,7 +65,7 @@ fn rank(record: &Record) -> u8 {
 			..
 		} => 2,
 		Body::Line {
-			state: LineState::Edited,
+			state: LineState::Edited | LineState::Refiled,
 			..
 		} => 1,
 		_ => 0,

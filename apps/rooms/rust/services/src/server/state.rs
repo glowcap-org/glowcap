@@ -270,6 +270,10 @@ impl State {
 			held.data_admitted = true;
 		}
 	}
+	/// The durable key this connection proved, when it proved one.
+	pub fn claimant(&self, connection: u64) -> Option<&str> {
+		self.connections.get(&connection)?.claimant.as_deref()
+	}
 	pub fn session(&self, connection: u64) -> Option<&Session> {
 		self.connections.get(&connection).map(|held| &held.session)
 	}

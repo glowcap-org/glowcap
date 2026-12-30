@@ -430,7 +430,7 @@ function SidebarPane(
 								// opens, since its history is what the reader came for, and a
 								// private room's name alone gets nobody in.
 								if (
-									!conv.held && conv.membership !== "joined" &&
+									!conv.held && conv.membership.state !== "joined" &&
 									dirs.get(conv.dir)?.session === "disconnected" &&
 									!(projection.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
 										false)

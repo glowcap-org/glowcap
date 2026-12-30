@@ -63,6 +63,15 @@ fn admit(owner: &SessionArchive, id: u64, files: Vec<File<HostPlatform>>) -> Rec
 	admit_to(owner, Destination::Device, id, files)
 }
 fn admit_to(owner: &SessionArchive, destination: Destination, id: u64, files: Vec<File<HostPlatform>>) -> Recording {
+	admit_as(owner, destination, id, ChangeKind::Said, files)
+}
+fn admit_as(
+	owner: &SessionArchive,
+	destination: Destination,
+	id: u64,
+	change: ChangeKind,
+	files: Vec<File<HostPlatform>>,
+) -> Recording {
 	owner
 		.record_message(
 			destination,
@@ -79,7 +88,7 @@ fn admit_to(owner: &SessionArchive, destination: Destination, id: u64, files: Ve
 				links: &Default::default(),
 				system: false,
 				line: LineId::new(id),
-				change: ChangeKind::Said,
+				change,
 				at: 123,
 				filing: &Default::default(),
 			},
@@ -111,6 +120,7 @@ pub(super) async fn run(runtime: Rc<Runtime>, client: &Client<HostPlatform>, hel
 	pressure(runtime.clone(), client, path, false).await;
 	pressure(runtime.clone(), client, path, true).await;
 	stalled_source_leaves_reads_flowing(runtime.clone(), client, path).await;
+	a_change_outlives_the_files_it_dropped(runtime.clone(), client, path).await;
 	aborted(runtime, client, path).await;
 	scoped_sources(client).await;
 }
@@ -176,6 +186,92 @@ async fn stalled_source_leaves_reads_flowing(runtime: Rc<Runtime>, client: &Clie
 	let report = owner.close().await.unwrap();
 	assert_eq!(report.refused, 0);
 	assert_eq!(report.metadata_only_recordings, 1);
+	assert_eq!(worker.await.unwrap(), report);
+	client.session().release(&root).unwrap();
+}
+
+/// A line its author withdrew, or refiled without its file, while the file was
+/// still arriving stays as they left it, and does not wait for the bytes. One
+/// whose words alone changed keeps its file, before the bytes land and after.
+async fn a_change_outlives_the_files_it_dropped(runtime: Rc<Runtime>, client: &Client<HostPlatform>, path: &Path) {
+	let answers = Rc::new(RefCell::new(Vec::<Resolver>::new()));
+	let pending = answers.clone();
+	let source_host = client.session().host();
+	let root = client
+		.session()
+		.spawn(move |_, _| {
+			pending
+				.borrow_mut()
+				.push(source_host.defer_turn().map_err(|e| e.to_string())?);
+			Ok(Argument::Void)
+		})
+		.unwrap();
+	let (owner, worker) = SessionArchive::new(
+		rooms_platform::HostPlatform,
+		runtime.clone(),
+		FileArchive::open(path.join("capture-changed"), Options::default())
+			.await
+			.unwrap(),
+	);
+	let history = history(&owner, &runtime);
+	let worker = tokio::task::spawn_local(worker.run());
+	for (id, change, state) in [
+		(811, ChangeKind::Withdrawn, LineState::Withdrawn),
+		(812, ChangeKind::Refiled, LineState::Refiled),
+	] {
+		let held = answers.borrow().len();
+		let first = admit(&owner, id, vec![file(client, &root, CHUNK_BYTES)]);
+		while answers.borrow().len() == held {
+			tokio::task::yield_now().await;
+		}
+		let changed = admit_as(&owner, Destination::Device, id, change, Vec::new());
+		changed.completion.wait().await.unwrap();
+		let landed = tokio::time::timeout(core::time::Duration::from_secs(2), first.completion.wait())
+			.await
+			.expect("a line that dropped its file does not wait for the bytes")
+			.unwrap();
+		assert_eq!(landed.files, FileRecording::NoFiles);
+		let kept = history.read_all(&Filter::default()).await.unwrap();
+		let states: Vec<_> = kept
+			.iter()
+			.filter(|kept| kept.record.coordinates().id.as_str() == Some(id.to_string().as_str()))
+			.filter_map(|kept| match kept.record.body() {
+				Body::Line { state, attachments, .. } => Some((*state, attachments.len())),
+				Body::Standing { .. } => None,
+			})
+			.collect();
+		assert_eq!(states, [(state, 0)]);
+	}
+	let held = answers.borrow().len();
+	let first = admit(&owner, 813, vec![file(client, &root, 1)]);
+	while answers.borrow().len() == held {
+		tokio::task::yield_now().await;
+	}
+	let edit = || admit_as(&owner, Destination::Device, 813, ChangeKind::Edited, Vec::new());
+	edit().completion.wait().await.unwrap();
+	let mut bytes = answers.borrow_mut().pop().unwrap();
+	bytes.fulfill(&Argument::Bytes(vec![9])).unwrap();
+	first.completion.wait().await.unwrap();
+	for _ in 0..2 {
+		let kept = history.read_all(&Filter::default()).await.unwrap();
+		let saved: Vec<_> = kept
+			.iter()
+			.filter(|kept| kept.record.coordinates().id.as_str() == Some("813"))
+			.filter_map(|kept| match kept.record.body() {
+				Body::Line { state, attachments, .. } => {
+					Some((*state, attachments.iter().filter(|file| file.blob().is_some()).count()))
+				}
+				Body::Standing { .. } => None,
+			})
+			.collect();
+		assert_eq!(saved, [(LineState::Edited, 1)]);
+		edit().completion.wait().await.unwrap();
+	}
+	for mut answer in answers.borrow_mut().drain(..) {
+		answer.break_with("the line dropped this file").unwrap();
+	}
+	let report = owner.close().await.unwrap();
+	assert_eq!(report.refused, 0);
 	assert_eq!(worker.await.unwrap(), report);
 	client.session().release(&root).unwrap();
 }

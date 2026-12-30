@@ -8,6 +8,9 @@ import { PRESENTATION, useProgress } from "../presentation.ts";
 
 import * as store from "../store.ts";
 import { relayAway } from "../store/projection.ts";
+import { roomIssue } from "../conversation.ts";
+import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
+import { failureSummary } from "../../../lib/text/failure.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import {
 	cannotSendBridgeReadOnly,
@@ -15,15 +18,16 @@ import {
 	cannotSendJoining,
 	cannotSendNotInPrivateRoom,
 	cannotSendNotInRoom,
-	cannotSendObserver,
+	cannotSendOffBridge,
 	cannotSendPaused,
 	cannotSendReadOnly,
+	cannotSendReadOnlySeat,
 	cannotSendRegistrationEnded,
 } from "../../../lib/text/conversation.ts";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomPlace, useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useVisualViewport } from "./viewport.ts";
@@ -32,6 +36,7 @@ import { RailToggle } from "./RailToggle.tsx";
 import { SurfaceScope } from "../Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
 import { SessionEffectNotice } from "../panes/SessionEffectNotice.tsx";
+import { NameAsk } from "../panes/NameAsk.tsx";
 import { ServerAsk } from "../panes/ServerAsk.tsx";
 import { SessionLinkNotice } from "../panes/SessionLinkNotice.tsx";
 import { SessionPausedNotice } from "../panes/SessionPausedNotice.tsx";
@@ -55,6 +60,7 @@ import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface, OneWait } from "../Loading.tsx";
 import { directoryDestinationContext, resolveJoin } from "../joining.ts";
+import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
 import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
 
@@ -304,6 +310,7 @@ export function App() {
 	// by the directory the conversation is in and by no other. Two directories
 	// may each have granted an `alice`, and they are two people.
 	const nick = activeDir?.nick ?? "";
+	const place = useRoomPlace(conv);
 	// What the join card would show, resolved once here from the act the reader
 	// arrived by rather than read as fields. The rail's room panel is a second
 	// view of the same card while the card is up, so both are given the one
@@ -336,7 +343,7 @@ export function App() {
 		target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
 	const openingProgress = useProgress(openingHere, PRESENTATION.busy, conv?.key);
 	const joiningProgress = useProgress(
-		conv?.type === "room" && store.roomJoiningNow(conv, state.dirs),
+		place === "joining",
 		PRESENTATION.connection,
 		conv?.key,
 	);
@@ -376,12 +383,14 @@ export function App() {
 		// than as each answering for what it owns.
 		? cannotSendPaused
 		// A closed line being reconnected stays closed until the wait is worth saying.
-		: openingHere && (openingProgress || conv.line !== "closed")
+		: openingHere && (openingProgress || conv.line.state !== "closed")
 		? openingProgress ? openingDirect(conv.id) : ""
 		: !canInteract
 		? cannotSendReadOnly
-		: conv?.type === "dm" && conv.line === "closed"
+		: conv?.type === "dm" && conv.line.state === "closed"
 		? cannotSendDmClosed
+		: conv?.type === "dm" && conv.line.state === "uncertain"
+		? failureSummary(DIRECT_UNCERTAIN)
 		: directRegistrationChanged
 		? cannotSendRegistrationEnded
 		: conv?.type === "directory" && activeDir != null && activeDir.session !== "connected" &&
@@ -389,21 +398,17 @@ export function App() {
 		? activeDir.statusText
 		: conv?.type === "directory"
 		? ""
-		// An observer seat on a bridged room is the bridge running one way, so
+		// A read-only seat on a bridged room is the bridge running one way, so
 		// it is said in the bridge's terms: no invitation would change it.
-		: conv?.type === "room" && conv.membership === "joined" && conv.membershipKind === "observer"
-		? (conv.bridge === undefined ? cannotSendObserver : cannotSendBridgeReadOnly(conv.bridge.badge))
-		: conv?.type !== "room" || conv.membership === "joined"
+		: conv?.type === "room" && place === "reads"
+		? (conv.bridge === undefined ? cannotSendReadOnlySeat : cannotSendBridgeReadOnly(conv.bridge.badge))
+		: conv?.type === "room" && place === "unlinked"
+		? cannotSendOffBridge(roomBridgeName(conv.bridge))
+		: conv?.type !== "room" || place === "posts"
 		? ""
-		: conv.membership === "unavailable"
-		? conv.membershipIssue !== ""
-			? conv.membershipIssue
-			: conv.held && conv.linkToken == null
-			? cannotSendNotInPrivateRoom
-			: cannotSendNotInRoom
-		: joiningProgress
-		? cannotSendJoining
-		: "";
+		: place === "joining" || place === "away"
+		? (joiningProgress ? cannotSendJoining : "")
+		: roomIssue(conv) || (conv.held && place === "access" ? cannotSendNotInPrivateRoom : cannotSendNotInRoom);
 
 	return (
 		<div
@@ -488,6 +493,7 @@ export function App() {
 					<SessionLinkNotice />
 					<SessionEffectNotice />
 					<ServerAsk />
+					<NameAsk />
 					<div
 						className={noMembers ? "content no-members" : "content"}
 						id="content"
@@ -528,8 +534,8 @@ export function App() {
 											composerEnabled={canInteract && conv !== null && !openingHere &&
 												(conv.type === "directory" ||
 													(conv.type === "room"
-														? conv.membership === "joined"
-														: !directRegistrationChanged && conv.line === "live"))}
+														? place === "posts"
+														: !directRegistrationChanged && conv.line.state === "live"))}
 											composerPhase={activeDir?.session ?? "disconnected"}
 											composerAvailability={composerAvailability}
 											ignored={state.ignored}

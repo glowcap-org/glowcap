@@ -89,12 +89,19 @@ export function SessionSetup(
 	const [choosing, setChoosing] = useState<ServerChoosing>(null);
 	const attachButton = useRef<HTMLButtonElement>(null);
 	const openModalFrom = useOpenModal();
+	/** Put the typed link in the page's address, so it outlasts a reload. */
+	const carryLink = () => {
+		if (link === "") return;
+		globalThis.history.replaceState(
+			globalThis.history.state,
+			"",
+			withSessionOffer(new URL(location.href), link),
+		);
+	};
 	const openSeparate = () => {
 		if (running.current != null) return;
-		const address = new URL(location.href);
-		if (link !== "") {
-			globalThis.history.replaceState(globalThis.history.state, "", withSessionOffer(address, link));
-		}
+		const address = location.href;
+		carryLink();
 		const refused = chooseWorkspace(null);
 		if (refused != null) {
 			if (link !== "") globalThis.history.replaceState(globalThis.history.state, "", address);
@@ -143,13 +150,7 @@ export function SessionSetup(
 	const held = browser.serverHeld();
 	const serverSaved = () => {
 		if (held) {
-			if (link !== "") {
-				globalThis.history.replaceState(
-					globalThis.history.state,
-					"",
-					withSessionOffer(new URL(location.href), link),
-				);
-			}
+			carryLink();
 			reloadNow();
 			return;
 		}

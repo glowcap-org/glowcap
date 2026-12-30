@@ -92,7 +92,7 @@ export function joinNickAvailability(
 	const room = target.link !== null
 		? undefined
 		: [...conversations.values()].find((candidate) =>
-			candidate.type === "room" && candidate.membership === "joined" &&
+			candidate.type === "room" && candidate.membership.state === "joined" &&
 			!candidate.held && candidate.dir === target.directory &&
 			candidate.id.toLowerCase() === target.room.toLowerCase()
 		);

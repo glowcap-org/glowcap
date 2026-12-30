@@ -34,6 +34,7 @@ import { type Conv, conversationTakesFiles } from "../conversation.ts";
 import type { LiveRooms, SessionPhase } from "../directory.ts";
 import { acceptCompletion, type Candidate, type ListedCommand, slashListsCommands } from "../complete.ts";
 import { useComposerCompletion } from "../composer/completion.ts";
+import { Said } from "../Said.tsx";
 import { lineCapSaid, PHASE_SAID, roomCalled } from "../text.ts";
 import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
 
@@ -194,9 +195,9 @@ export function Composer(
 	// device there is no Shift, so Return inserts a newline and sending is the
 	// button's job.
 	const coarse = useCoarsePointer();
-	const join = useComposerReconnect(conv, nick, canInteract, field);
-	const directWhy = useDirectAttempt(conv).why;
-	const refused = directWhy || join.why;
+	const join = useComposerReconnect(conv, canInteract, field);
+	const direct = useDirectAttempt(conv);
+	const refused = direct.why || join.why;
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
@@ -282,8 +283,8 @@ export function Composer(
 				: composerCommandLike)
 			: composerMessage);
 	// A placeholder names the addressee, and only while there is one to name. Why
-	// the field is unavailable is said once, on the line under it, which is where
-	// a standing condition belongs and the one place it can be read at all: a
+	// the field is unavailable is said once, on the row under it, where the tools
+	// it takes away stood, and the one place it can be read at all: a
 	// placeholder is hidden by whatever the reader had already typed, and a
 	// reason that disappears behind their own draft is a field that has gone
 	// quiet on them. The accessible name below carries it either way.
@@ -303,6 +304,11 @@ export function Composer(
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
 	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
+	// An empty field gives its row up, and its send, while there is nothing to
+	// write here. A connection Rooms restores by itself keeps both, so a drop
+	// moves nothing.
+	const folded = !enabled && !interrupts && draft === "" &&
+		(join.closed || direct.offered);
 	useComposerFit({ field, band: bar, draft, enabled, placeholder });
 
 	return (
@@ -327,7 +333,7 @@ export function Composer(
 						}}
 					/>
 				)}
-				{conv?.type === "room" && conv.membershipKind === "participant" &&
+				{conv?.type === "room" && conv.membershipKind === "participant" && !folded &&
 					canInteract && changing === undefined && thread == null &&
 					<SavedMentions key={conv.key} room={conv} focusDraft={() => field.current?.focus()} />}
 				<form
@@ -389,7 +395,7 @@ export function Composer(
 					/>
 					{join.wait}
 					<ActionFeedback action={sendKey} />
-					<div className="composer-input">
+					<div className="composer-input" data-folded={folded || undefined}>
 						<textarea
 							id={id("line")}
 							ref={field}
@@ -564,11 +570,18 @@ export function Composer(
 								<DraftSpeechButton key={draftSlot} text={draft} mobile={mobile} />
 							)}
 						</ComposerTools>
+						{
+							/* Where the tools stood, beside whatever there is to press.
+							   Mounted while empty, so a reason is announced as it lands. */
+						}
+						<Said id={id("composerAvailability")} className="composer-availability guidance" kind="warning">
+							{unavailable}
+						</Said>
 						<div className="composer-sessions" ref={setSessions} />
 						{join.press ?? (
 							<DirectReconnect
 								conv={conv}
-								send={
+								send={folded ? null : (
 									<IconButton
 										id={id("sendBtn")}
 										icon={emptiesLine ? "close" : "send"}
@@ -581,14 +594,14 @@ export function Composer(
 										disabled={!enabled || !canSend || sendWaits || draftFailure?.conflict}
 										onPointerDown={(e) => e.preventDefault()}
 									/>
-								}
+								)}
 							/>
 						)}
 					</div>
 				</form>
 				{sessions != null && beside != null && createPortal(beside, sessions)}
 				<ComposerStatus
-					unavailable={unavailable}
+					enabled={enabled}
 					capSaid={capSaid}
 					convKey={thread == null ? conv?.key ?? null : null}
 					nick={nick}

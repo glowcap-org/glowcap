@@ -273,6 +273,29 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 	assert!(!world.rooms.public_name_taken("empty"));
 }
 
+/// A line answers the connection it was posted over, so its poster can still
+/// change it from outside the room.
+#[test]
+fn a_poster_who_left_still_edits_and_withdraws() {
+	let mut world = World::new(true);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let alice = world.join(1, &entrance, "Alice").membership;
+	world.join(2, &entrance, "Bob");
+	let (line, _) = world.rooms.post(&entrance.room, alice, "hello", 5).unwrap();
+	world.rooms.leave(&entrance.room, alice).unwrap();
+	let args = [Value::Text("hi there".into())];
+	for (verb, args, kind) in [
+		("edit", args.as_slice(), ChangeKind::Edited),
+		("withdraw", &[], ChangeKind::Withdrawn),
+	] {
+		let changed = world.rooms.line_verb(1, line, verb, args, 0).unwrap();
+		assert_eq!(changed.effects.tells.len(), 1, "Bob hears it");
+		assert!(
+			matches!(&changed.effects.tells[0].notice, Notice::Line { marker: Some((said, _)), .. } if *said == kind)
+		);
+	}
+}
+
 #[test]
 fn lines_are_said_edited_and_withdrawn_with_history_kept() {
 	let mut world = World::new(true);

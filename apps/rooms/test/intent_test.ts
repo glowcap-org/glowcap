@@ -219,7 +219,7 @@ Deno.test("room nickname availability uses only live registration or exact roste
 		key: "home/general",
 		id: "general",
 		dir: HOME,
-		membership: "joined",
+		membership: { state: "joined" },
 		held: false,
 	} as import("../web/ui/conversation.ts").RoomConv;
 	const conversations = new Map([[room.key, room]]);

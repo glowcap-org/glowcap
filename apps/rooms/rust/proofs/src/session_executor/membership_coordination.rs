@@ -1,5 +1,6 @@
 //! Shared source sequencing and field aliases survive aggregate reconciliation.
 use super::*;
+use rooms_application::failure::FailureCode;
 use rooms_glowcap::client::workspace::Workspace;
 
 pub(super) async fn run(
@@ -226,12 +227,79 @@ async fn registration_precedes_seat(
 	);
 	assert_eq!(report.ready, 1);
 	assert_eq!(joins.get(), prior + 1, "the room joins once, under the registration");
+	// A name given back leaves nothing to join with, and the refusal says so
+	// and stands until the person chooses another.
+	let mut nameless = workspace.snapshot().await.unwrap().intent;
+	let directory = &mut nameless.directories.as_mut_slice()[0];
+	(directory.name, directory.assigned_nick) = (None, None);
+	directory.nick = rooms_application::fields::Text::new("".into()).unwrap();
+	owner.replace_workspace(&nameless).await.unwrap();
+	let nameless = workspace.snapshot().await.unwrap().intent;
+	assert_eq!(
+		seats(&nameless),
+		[false, true],
+		"giving up a name leaves no room by itself"
+	);
+	for _ in 0..2 {
+		let report = rooms
+			.reconcile(owner, &nameless, "ocapn://member.id", &mut entropy, |_| {
+				Box::new(|_| panic!("a room with no name to join under hears nothing"))
+			})
+			.await;
+		assert_eq!(report.ready, 0);
+		let [(managed::MembershipTarget::Room(_), failure)] = report.failures.as_slice() else {
+			panic!("a nameless join was not refused once: {:?}", report.failures)
+		};
+		assert!(
+			matches!(
+				failure,
+				rooms_runtime::Error::Coded {
+					code: FailureCode::NickNeeded,
+					..
+				}
+			),
+			"{failure:?}"
+		);
+		assert!(failure.standing_retry().is_some());
+		assert_eq!(joins.get(), prior + 1);
+		let left = workspace.snapshot().await.unwrap().intent;
+		assert_eq!(seats(&left), [false, false], "a room the session left names no seat");
+		assert_eq!(entrances(&left), entrances(&nameless), "and keeps its way back in");
+	}
+	let mut renamed = workspace.snapshot().await.unwrap().intent;
+	let directory = &mut renamed.directories.as_mut_slice()[0];
+	directory.nick = original.directories.as_slice()[0].nick.clone();
+	directory.name = Some(registration.key.retag());
+	owner.replace_workspace(&renamed).await.unwrap();
+	let renamed = workspace.snapshot().await.unwrap().intent;
+	let report = rooms
+		.reconcile(owner, &renamed, "ocapn://member.id", &mut entropy, |_| {
+			Box::new(|_| Ok(Argument::Void))
+		})
+		.await;
+	assert!(report.failures.is_empty(), "renamed: {:?}", report.failures);
+	assert_eq!(joins.get(), prior + 2, "a chosen name joins the room by itself");
 	rooms.close().await.unwrap();
 	let mut restored = workspace.snapshot().await.unwrap().intent;
 	let directory = &mut restored.directories.as_mut_slice()[0];
 	directory.source = original.directories.as_slice()[0].source;
 	directory.name = original.directories.as_slice()[0].name;
 	owner.replace_workspace(&restored).await.unwrap();
+}
+
+fn rooms(intent: &Intent) -> impl Iterator<Item = &session::workspace::Room> {
+	intent.conversations.as_slice().iter().map(|row| match row {
+		session::workspace::Conversation::Room(row) => &**row,
+		session::workspace::Conversation::Direct(_) => unreachable!("every row here is a room"),
+	})
+}
+fn seats(intent: &Intent) -> Vec<bool> {
+	rooms(intent).map(|row| row.seat.is_some()).collect()
+}
+fn entrances(intent: &Intent) -> Vec<impl PartialEq + core::fmt::Debug + use<>> {
+	rooms(intent)
+		.map(|row| (row.access, row.control, row.reconnect, row.lines.clone()))
+		.collect()
 }
 
 async fn room_callbacks(owner: &managed::Session<Platform>, intent: &Intent) -> Vec<Ref> {

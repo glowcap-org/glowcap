@@ -83,6 +83,8 @@ export function presenceTitle(state: string, reason?: string): string {
 
 /** The part of the conversation card that loads after its head. */
 export const convBodyPart = "conversation details";
+/** The same part of a directory's card. */
+export const directoryCardPart = "directory details";
 
 export const factLineNotOpen = "Not open yet";
 export const factLineClosed = "Closed";
@@ -146,7 +148,11 @@ export const rowStopOpening = (name: string): string => `Stop opening a direct m
 export function rowStopJoining(name: string): string {
 	return `Stop joining ${name}`;
 }
+/** What opening a room its reader is out of leads to, at the end of its row:
+ * the button's own verb (`ROOM_PRESS`), in one word. */
+export const rowJoinStatus = "join";
 export const rowRetryStatus = "retry";
+export const rowRestoreStatus = "restore";
 export function rowBridged(badge: string, from: string): string {
 	return `, a bridged ${badge} channel via ${from}`;
 }
@@ -182,12 +188,17 @@ export const cannotSendReadOnly = "This session link is read-only. To send messa
 export const cannotSendDmClosed = "This direct message is closed.";
 export const cannotSendRegistrationEnded =
 	"This name is no longer held. Start a new conversation with whoever has it now.";
-export const cannotSendObserver = "You’re here as an observer. An invitation lets you post.";
-/** An observer seat on a bridged room. The bridge runs one way, so the seat
+/** A read-only seat. It is in the room, unlike a reader who is out of it. */
+export const cannotSendReadOnlySeat = "You can read this room but not post. An invitation lets you post.";
+/** A read-only seat on a bridged room. The bridge runs one way, so the seat
  * cannot post. It speaks in the bridge's terms because no invitation would
  * change that. */
 export function cannotSendBridgeReadOnly(badge: string): string {
 	return `This room is read-only. What’s said on ${badge} shows here, and nothing typed here goes back.`;
+}
+/** A member of a bridged room who is not on the network behind it. */
+export function cannotSendOffBridge(badge: string): string {
+	return `You aren’t linked to ${badge}, so you can read this room but not post.`;
 }
 export const cannotSendNotInPrivateRoom = "You aren’t in this private room. Restore access with a current link.";
 export const cannotSendNotInRoom = "You aren’t in this room.";

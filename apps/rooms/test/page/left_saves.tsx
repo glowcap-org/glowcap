@@ -188,7 +188,10 @@ export function LeftSaves({ shown, room, ask }: {
 		),
 		recovery: () => (
 			<Card>
-				<RoomRecovery conv={{ ...room, held: true, membership: "unavailable" }} blocked={false} />
+				<RoomRecovery
+					conv={{ ...room, held: true, membership: { state: "unavailable", issue: "" } }}
+					blocked={false}
+				/>
 			</Card>
 		),
 		links: () => (

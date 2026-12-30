@@ -116,12 +116,6 @@ export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs"
  * Whether a room is held is what its policy says, so it is settled here rather
  * than by whoever wrote the room. Every writer comes through here. */
 export function put(projection: PageProjection, conv: Conv): void {
-	// Leaving a closing retires its press, even when another device restored the line.
-	if (
-		conv.type === "dm" && conv.line !== "closed" && conv.openingUncertain !== true && conv.reconnectAttempt != null
-	) {
-		conv = { ...conv, reconnectAttempt: undefined };
-	}
 	const settled = conv.type === "room" && conv.held !== (roomPreset(conv.policy) === "private")
 		? { ...conv, held: !conv.held }
 		: conv;
@@ -134,7 +128,6 @@ interface RoomIdentity {
 	/** The session row this room is drawn from. */
 	persistId: string;
 	publicationId?: string;
-	reconnect?: "manual" | "requested";
 	policy?: RoomPolicy;
 }
 
@@ -150,8 +143,7 @@ export function ensureRoom(projection: PageProjection, dir: DirId, name: string,
 		dir,
 		persistId: identity.persistId,
 		type: "room",
-		membership: "joining",
-		membershipIssue: "",
+		membership: { state: "joining" },
 		earlierHistory: "unasked",
 		grants: new Set(),
 		membershipKind: "participant",
@@ -160,7 +152,6 @@ export function ensureRoom(projection: PageProjection, dir: DirId, name: string,
 		standingPending: false,
 		held: false,
 		policyHeard: false,
-		...(identity.reconnect == null ? {} : { reconnect: identity.reconnect }),
 		...(identity.publicationId == null ? {} : { publicationId: identity.publicationId }),
 	};
 	put(projection, conv);
@@ -232,7 +223,7 @@ export function restoreDm(
 		persistId,
 		type: "dm",
 		peerRegistrationId,
-		line: closed ? "closed" : "introducing",
+		line: { state: closed ? "closed" : "introducing" },
 	};
 	put(projection, conv);
 	return conv;
