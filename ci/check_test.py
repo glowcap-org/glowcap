@@ -466,6 +466,9 @@ class GroupTest(unittest.TestCase):
             self.assertEqual(step(job, "Restore Linux Zig packages")["with"], source)
             self.assertTrue(step(job, "Fetch pinned Zig dependencies")["run"].endswith("ci/gates.py fetch --site"))
             self.assertNotIn(source["path"], step(job, "Restore dependency downloads")["with"]["path"])
+        self.assertEqual(
+            step(jobs(".github/workflows/pages.yml")["build"], "Restore Linux Zig packages")["with"], source
+        )
 
     def test_generated_lockfiles_cannot_change_the_download_key_at_save(self):
         build = jobs(GROUP)["build"]
