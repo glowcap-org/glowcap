@@ -151,14 +151,33 @@ test "a windowed append keeps its declared number of fields past the schema's ca
     defer host.host.releaseCapabilityTerminal(target);
     // The schema holds eight fields. Twenty appends into a window of three
     // after one fixed field never reach that, and never hold more than four.
+    // The appends alternate between two references, so a field dropped from
+    // anywhere but the front leaves a different list.
+    const other = try host.restore(&backend, data.control);
+    defer host.host.releaseCapabilityTerminal(other);
+    var before: [8]h.loam.core.ObjectId = undefined;
+    var held: usize = 0;
     for (0..20) |round| {
-        const call = try host.host.callCapability(a, pair.a, host.use, "keep", &.{ .{ .integer = 3 }, .{ .capability = target } }, 4096);
+        const call = try host.host.callCapability(a, pair.a, host.use, "keep", &.{ .{ .integer = 3 }, .{ .capability = if (round % 2 == 0) target else other } }, 4096);
         defer call.deinit();
         try finishCall(&host, &backend, pair, call);
         try std.testing.expect(call.result().ready.boolean);
         const lease = try h.c.load(&store, &backend, data.content);
         defer store.release(lease) catch unreachable;
-        try std.testing.expectEqual(@min(round + 2, 4), (try store.currentView(lease)).edge_count);
+        const view = try store.currentView(lease);
+        try std.testing.expectEqual(@min(round + 2, 4), view.edge_count);
+        var after: [8]h.loam.core.ObjectId = undefined;
+        var edges = view.edges();
+        var count: usize = 0;
+        while (edges.next()) |edge| : (count += 1) after[count] = edge.target;
+        if (held != 0) {
+            const dropped = held + 1 - count;
+            try std.testing.expectEqual(before[0], after[0]);
+            try std.testing.expectEqualSlices(h.loam.core.ObjectId, before[1 + dropped .. held], after[1 .. count - 1]);
+            if (count == 4) try std.testing.expect(!std.meta.eql(after[count - 1], after[count - 2]));
+        }
+        @memcpy(before[0..count], after[0..count]);
+        held = count;
     }
     const zero = try host.host.callCapability(a, pair.a, host.use, "keep", &.{ .{ .integer = 0 }, .{ .capability = target } }, 4096);
     defer zero.deinit();

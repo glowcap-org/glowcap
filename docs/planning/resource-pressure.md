@@ -184,10 +184,9 @@ pages, which are a Rooms feature of their own.
    the disk. The results say how late a held call is served at each
    memory patience and how many sessions are refused or ended, and they
    are recorded beside the session counts in the limits guide.
-2. **The rules as laws.** Four rules are deterministic and are proved for
-   every input: a release seat charges nothing until it is queued, waiting
-   sessions take turns, when a store's own collection is due, and what a
-   windowed append leaves.
+2. **The rules as laws.** Three rules are deterministic and are proved
+   for every input: a release seat charges nothing until it is queued,
+   waiting sessions take turns, and when a store's own collection is due.
 3. **Every netlayer carries the stop.** The browser and relay queues that
    close on overflow and the blocking in-process pipe still take bytes
    without bound, and one test must stop a reader and watch its sender

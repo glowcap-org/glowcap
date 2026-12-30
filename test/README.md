@@ -218,6 +218,16 @@ to a reused slot. Zig exercises both profiles and
 a detached settlement after position reuse.
 [Answer laws](session/answer_laws/LAWS.bend)
 
+### Loam reference window
+
+A windowed append adds one reference and drops what the window no longer
+keeps. Bend proves that an append with room drops nothing, that one past the
+window drops exactly the excess, that a window of nothing is refused, and
+that the fields left are the newest in their order. Zig appends two
+alternating references through a hosted content and compares each list
+with the one before it.
+[Reference window laws](loam/access/reference_window_laws/LAWS.bend)
+
 ### Loam call allocation
 
 Each positive allocation spends a request slot and at least one byte.
