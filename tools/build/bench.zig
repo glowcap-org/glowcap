@@ -69,6 +69,9 @@ pub fn register(
         /// The peer-scaling bench weighs live heap through the budget tests'
         /// `LiveBytesAllocator`, the one owner of that lens.
         needs_alloc_metrics: bool = false,
+        /// The memory-pressure bench allocates from the C library, whose
+        /// allocator reuses what a session frees.
+        links_libc: bool = false,
     }{
         .{ .step_name = "bench-floors", .description = "Measure each primitive alone: Ed25519, the Noise XK handshake and records, a frame copy, and a loopback round trip", .name = "floors-bench", .path = "bench/floors_bench.zig", .smoke_on_check = true },
         .{ .step_name = "bench-frame-view", .description = "Run frame/view benchmark", .name = "frame-view-bench", .path = "bench/frame_view_bench.zig" },
@@ -82,6 +85,7 @@ pub fn register(
         .{ .step_name = "bench-stream-drain", .description = "Measure the connection drain over a pipelined stream cut into chunks: ns per frame, aligned against 4 KiB and 64 KiB cuts, with the spill's peak buffer", .name = "stream-drain-bench", .path = "bench/stream_drain_bench.zig", .smoke_on_check = true, .profiled = true },
         .{ .step_name = "bench-outbound", .description = "Measure the outbound engine path (send/step/takeOutbound) and the op:gc-answers release storm", .name = "outbound-bench", .path = "bench/outbound_bench.zig", .gate_on_check = true, .profiled = true },
         .{ .step_name = "bench-memory-limit", .description = "Measure what a Host memory limit costs: one answered call uncounted, counted, and under a limit, one feed the Host holds at its soft limit, a store commit with room and one refused for room, and how many idle sessions fit under 16, 64 and 256 MiB", .name = "memory-limit-bench", .path = "bench/memory_limit_bench.zig", .gate_on_check = true },
+        .{ .step_name = "bench-memory-pressure", .description = "Flood a Host under a memory limit over loopback while a quiet partner makes timed calls, at several memory patiences: how late the quiet calls are served and how many sessions the Host ends or refuses", .name = "memory-pressure-bench", .path = "bench/memory_pressure_bench.zig", .smoke_on_check = true, .links_libc = true },
         .{ .step_name = "bench-peer-scaling", .description = "Measure per-session memory and live authenticated socket scale", .name = "peer-scaling-bench", .path = "bench/peer_scaling_bench.zig", .smoke_on_check = true, .live_smoke_on_runtime = true, .needs_alloc_metrics = true },
         .{ .step_name = "bench-snapshot", .description = "Measure vat snapshot/restore: O(objects), flat in object size, off by default", .name = "snapshot-bench", .path = "bench/snapshot_bench.zig", .smoke_on_check = true, .needs_persistent = true },
     };
@@ -108,6 +112,7 @@ pub fn register(
     for (benches) |bench| {
         const exe = glowcapExecutable(b, lib_mod, target, optimize, bench.name, bench.path);
         addTestSupport(b, exe.root_module, lib_mod, target, optimize);
+        if (bench.links_libc) exe.root_module.link_libc = true;
         if (bench.needs_persistent) {
             exe.root_module.addImport("loam_collections", host_mods[layerIndex("loam_collections")]);
         }
