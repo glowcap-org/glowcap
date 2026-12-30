@@ -154,8 +154,7 @@ function ArchiveNeedsPeer() {
 	return (
 		<>
 			{archiveNeedsPeer} {
-				/* Settings will not open over this card (`settingsBlocked` in App says
-			    why), so the card goes first, once it has asked about a draft. */
+				/* Opening Settings closes this card, so it asks about a draft first. */
 			}
 			<Button
 				variant="link"

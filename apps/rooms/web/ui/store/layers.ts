@@ -52,8 +52,8 @@ const CLOSES: Table = {
 	conversation: ["directory", "member"],
 };
 
-/** What each one waits behind until it has left the document, because two
- * dialogs changing places at once would each take the focus. */
+/** What each one waits behind until it has left the document, so the dialog
+ * leaving hands the focus back before the next one takes it. */
 const WAITS_BEHIND: Table = {
 	settings: OVER_SETTINGS,
 	conversation: ["directory"],

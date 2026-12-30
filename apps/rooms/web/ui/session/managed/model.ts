@@ -171,10 +171,6 @@ export interface UseView {
 	status: "active" | "paused" | "revoked" | "outOfScope";
 	effective?: { permissions: RoomsPermission[] };
 }
-/** Whether `access` is active and carries `permission`. */
-export function permitted(access: UseView, permission: RoomsPermission): boolean {
-	return access.status === "active" && access.effective?.permissions.includes(permission) === true;
-}
 export interface ObservationView {
 	cursor: Uint8Array;
 	source: UseView;

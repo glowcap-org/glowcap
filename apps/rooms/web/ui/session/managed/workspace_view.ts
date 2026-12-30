@@ -5,13 +5,8 @@ import { indexAcceptedConversations } from "./conversation_lookup.ts";
 import type { ManagedDrafts } from "./drafts.ts";
 import type { LinkClock } from "./link.ts";
 import type { RoomsManagedObservation } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import {
-	type ConfirmedWorkspace,
-	type ObservationView,
-	permitted,
-	type UseView,
-	type WorkspaceSnapshot,
-} from "./model.ts";
+import { type ConfirmedWorkspace, type ObservationView, type UseView, type WorkspaceSnapshot } from "./model.ts";
+import { permitted } from "./permission.ts";
 
 const MAX_AGE_MS = 30_000;
 const NO_ACCESS: UseView = Object.freeze({ status: "outOfScope" });

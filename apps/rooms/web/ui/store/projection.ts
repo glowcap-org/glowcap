@@ -17,6 +17,7 @@
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import type { Interaction } from "../ops/deployment/interaction.ts";
 import type { UseView } from "../session/managed/model.ts";
+import { permitted } from "../session/managed/permission.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
 import type { Act, Edits, Remembered } from "../intent.ts";
 import type { DraftPreview } from "../link_preview.ts";
@@ -536,7 +537,7 @@ export function sessionPermits(
 	{ managedAccess: access }: Pick<State, "managedAccess">,
 	permission: RoomsPermission,
 ): boolean {
-	return access.status === "active" && access.effective?.permissions.includes(permission) === true;
+	return permitted(access, permission);
 }
 
 /** The conversation on screen. Identity is preserved when history is replaced. */
