@@ -11,7 +11,7 @@
 # update-pins tracks them and env-sync checks their Dockerfile consumers.
 # dep Debian: The base image for the development container and the Rooms runtime.
 DEBIAN_BASE_TAG="trixie-slim"
-DEBIAN_BASE_DIGEST="sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+DEBIAN_BASE_DIGEST="sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
 
 # --- Production service images ---
 # dep Distroless: The minimal base for the Rooms server image.
@@ -48,12 +48,12 @@ RUSTUP_INIT_VERSION="1.29.4"
 
 # --- JavaScript / TypeScript ---
 # dep Deno: The TypeScript binding, Rooms' web client, ocapnviz and the browser tests.
-DENO_VERSION="2.9.9"
+DENO_VERSION="2.9.10"
 # dep Node and npm: Install the coding agents the container offers.
 NODE_VERSION="26.15.1"
 NPM_VERSION="12.2.3"
 # dep Bun: Runs the TypeScript binding's tests on a second JavaScript runtime.
-BUN_VERSION="1.4.5"
+BUN_VERSION="1.5.0"
 
 # --- Playwright (the browser proofs' Chromium) ---
 # This is the one place the version is written. The root deno.json resolves the
@@ -61,7 +61,7 @@ BUN_VERSION="1.4.5"
 # `zig build source-check` fails if the two ever disagree. The browser build
 # number (chromium-<rev>) is Playwright's to choose, so nothing here restates it.
 # dep Playwright: Drives Chromium for the browser tests.
-PLAYWRIGHT_VERSION="1.66.0"
+PLAYWRIGHT_VERSION="1.66.1"
 
 # --- Python (uv) / agent tools ---
 # dep uv: Installs Python and the Python projects' packages.

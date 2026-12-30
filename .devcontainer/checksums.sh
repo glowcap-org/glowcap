@@ -36,8 +36,8 @@ lean_sha256() {
 
 deno_sha256() {
     glowcap_pick_by_arch deno_sha256 \
-        "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909" \
-        "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1"
+        "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63" \
+        "1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c"
 }
 
 node_sha256() {
@@ -48,8 +48,8 @@ node_sha256() {
 
 bun_sha256() {
     glowcap_pick_by_arch bun_sha256 \
-        "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb" \
-        "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84"
+        "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e" \
+        "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
 }
 
 # Published beside each rustup-init binary as its .sha256 file, e.g.

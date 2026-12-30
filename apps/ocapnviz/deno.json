@@ -71,7 +71,7 @@
     // a range here would let the library drift off the browser on disk.
     // `zig build source-check` holds the two together.
     // dep playwright: Drives ocapnviz's browser scripts.
-    "playwright": "npm:playwright@1.66.0"
+    "playwright": "npm:playwright@1.66.1"
   },
   "lock": {
     "path": "./deno.lock",

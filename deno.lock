@@ -5,7 +5,7 @@
     "npm:@noble/curves@2.5.0": "2.5.0",
     "npm:@noble/hashes@2.5.0": "2.5.0",
     "npm:@noble/post-quantum@0.8.0": "0.8.0",
-    "npm:playwright@1.66.0": "1.66.0",
+    "npm:playwright@1.66.1": "1.66.1",
     "npm:zod@4.6.7": "4.6.7"
   },
   "npm": {
@@ -28,12 +28,12 @@
         "@noble/hashes"
       ]
     },
-    "playwright-core@1.66.0": {
-      "integrity": "sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==",
+    "playwright-core@1.66.1": {
+      "integrity": "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==",
       "bin": true
     },
-    "playwright@1.66.0": {
-      "integrity": "sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==",
+    "playwright@1.66.1": {
+      "integrity": "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==",
       "dependencies": [
         "playwright-core"
       ],
@@ -49,7 +49,7 @@
       "npm:@noble/curves@2.5.0",
       "npm:@noble/hashes@2.5.0",
       "npm:@noble/post-quantum@0.8.0",
-      "npm:playwright@1.66.0",
+      "npm:playwright@1.66.1",
       "npm:zod@4.6.7"
     ],
     "links": {
