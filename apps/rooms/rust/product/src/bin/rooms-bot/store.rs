@@ -210,6 +210,9 @@ impl Store {
 		if *self.status.bytes.borrow() == bytes {
 			return Ok(());
 		}
+		// A failed write may still have replaced the file, so nothing is known
+		// to be there until one succeeds.
+		self.status.bytes.take();
 		atomic::replace_held(&self.lease, name, [&bytes[..]], &self.status.held)?;
 		self.status.bytes.replace(bytes);
 		Ok(())
@@ -553,6 +556,23 @@ mod tests {
 		assert_eq!(written(&facts), first);
 		facts.queued = 1;
 		assert_ne!(written(&facts), first);
+	}
+
+	#[test]
+	fn a_status_is_written_again_after_a_write_that_failed() {
+		use crate::bot::status::Facts;
+		let dir = Scratch::create("bot-status-failed");
+		let store = Store::open(&dir).unwrap();
+		let file = store.root().join("status.json");
+		let (before, mut failing) = (Facts::default(), Facts::default());
+		failing.queued = 1;
+		store.publish_status("status.json", &before).unwrap();
+		std::fs::remove_file(&file).unwrap();
+		std::fs::create_dir(&file).unwrap();
+		assert!(store.publish_status("status.json", &failing).is_err());
+		std::fs::remove_dir(&file).unwrap();
+		store.publish_status("status.json", &before).unwrap();
+		assert!(file.is_file());
 	}
 
 	#[test]
