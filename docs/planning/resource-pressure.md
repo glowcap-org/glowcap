@@ -154,8 +154,8 @@ is the page for someone using them.
 - A store over storage its embedder supplies takes the same size limit
   once the embedder reports the bytes used and allowed. The Rust browser
   store reports its origin's quota.
-- A content graph that drops pages commits in a full store, so a log
-  kept in pages can keep a window.
+- A content graph that drops pages commits in a full store, and the
+  commit deletes the pages, so the store holds less at once.
 - The rules that are deterministic are proved for every input: what a
   release seat charges, the turns waiting sessions take, when a store's
   own collection is due, and what a windowed append leaves.
@@ -202,12 +202,16 @@ pages, which are a Rooms feature of their own.
    netlayers to carry how much the page will take. The small container
    run says whether a page reaches that bound in practice, which decides
    whether this is built.
-3. **An example of a windowed log.** A content graph is where a large
-   log lives, one page per stretch of lines. An application keeps a
-   window by leaving its oldest pages out of the list it replaces the
-   graph with, and a full store accepts that. What is left is a program
-   in `examples/` that fills a small store and keeps appending, and a
-   Rust test of the same.
+3. **A log that slides in a full store.** A content graph is where a
+   large log lives, one page per stretch of lines. A full store takes a
+   call that drops the oldest page, and a Rust test fills a store and
+   proves it. A call that writes a page and drops one is still refused
+   there. Each call adds a receipt and a history record of about 400
+   bytes together, and the ones those two windows push out stay as rows
+   until a collection. What is left is that both windows delete what
+   they push out in the same commit, as the graph does its pages, and
+   then a program in `examples/` that fills a small store and keeps
+   appending.
 4. **Rooms uses it.** Each Rooms service limits its Host to a share of
    its container at start. Rooms keeps its lists inside the pages of one
    content graph and trims them itself, so they need no move. What is

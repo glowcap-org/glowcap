@@ -39,7 +39,11 @@ fn seedFields(fixture: *f.Fixture, fields: bool) !Seed {
 }
 
 test "loam graph allocation bound covers observed cold copies and complete staged edges" {
-    var fixture = try f.Fixture.init(a);
+    // A replacement of every page stages each new page, each page it
+    // leaves out, and the root.
+    var limits = f.limits;
+    limits.max_changes = 13;
+    var fixture = try f.Fixture.initWith(a, limits);
     defer fixture.deinit();
     const data = try seedFields(&fixture, true);
     const bound = try graph.allocationBound(6, 13, 6);
@@ -58,7 +62,8 @@ test "loam graph allocation bound covers observed cold copies and complete stage
     try store.begin();
     defer if (store.phase == .staging) store.abort() catch unreachable;
     try delta.stage(store);
-    try std.testing.expectEqual(@as(usize, 7), store.count);
+    // Six fresh pages, the six they replace, and the root.
+    try std.testing.expectEqual(@as(usize, 13), store.count);
     try f.commit(store, &fixture.backend);
     try std.testing.expect(traffic.demand.bytes <= bound.bytes);
     try std.testing.expect(traffic.demand.allocations <= bound.allocations);
@@ -155,8 +160,9 @@ test "loam content graph streams cold pages and commits one complete replacement
     const delta = (try prepared.replacement("next root", &candidate)).?;
     try store.begin();
     try delta.stage(store);
-    // Only one fresh page plus its root; unchanged pages are not re-staged.
-    try std.testing.expectEqual(@as(usize, 2), store.count);
+    // One fresh page, the five pages left out, and the root. The kept page
+    // is not staged again.
+    try std.testing.expectEqual(@as(usize, 7), store.count);
     try f.commit(store, &fixture.backend);
     try std.testing.expectError(error.RevisionConflict, prepared.replacement("root", &keep));
     try store.release(root);

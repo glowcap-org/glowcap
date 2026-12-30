@@ -317,12 +317,13 @@ and written pages:
 - Index zero is the first capability field, never the resource link. Loam
   refuses tokens from another call, bad indices, and weak fields before it
   takes any capability.
-- A log keeps a window by leaving its oldest pages out of the list. A
+- A log keeps a window by leaving its oldest pages out of the list. The
+  commit deletes each page left out, so its bytes are free at once. A
   replacement that only drops pages is a removal, and one that ends with no
   more pages is a removal when its commit leaves the store no more record
-  bytes, as trimming a page's payload does. A store that has reached its
-  size limit still accepts both. A dropped page's bytes are free once the
-  store collects, so a full log drops first and appends after.
+  bytes. A store that has reached its size limit still accepts both.
+- A replacement stages one change for each page it writes, one for each page
+  it leaves out, and one for the root. `Limits.max_changes` covers all three.
 
 Handles and the setter's copies follow the rules in
 [`content_graph.rs`](../../bindings/rust/src/loam/content_graph.rs). Loam

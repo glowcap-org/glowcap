@@ -10,10 +10,14 @@ pub const Fixture = struct {
     store: core.Store,
 
     pub fn init(allocator: std.mem.Allocator) !Fixture {
+        return initWith(allocator, limits);
+    }
+
+    pub fn initWith(allocator: std.mem.Allocator, store_limits: core.Store.Limits) !Fixture {
         var backend = try loam.Volatile.init(allocator, id, 1024 * 1024);
         errdefer backend.deinit();
         const meta = try backend.open();
-        const store = try core.Store.init(allocator, meta, &schemas, limits);
+        const store = try core.Store.init(allocator, meta, &schemas, store_limits);
         return .{ .backend = backend, .store = store };
     }
 

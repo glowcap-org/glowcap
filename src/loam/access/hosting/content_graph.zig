@@ -259,7 +259,7 @@ pub const Delta = struct {
     pages: []const Replacement,
 
     /// The replacement only drops pages: it writes none and leaves no
-    /// payload longer. What it drops is freed by collection.
+    /// payload longer. `stage` deletes what it drops.
     pub fn unlinks(self: Delta) !bool {
         if (!self.keepsNoMore() or self.pages.len == self.prepared.snapshot.pages.len) return false;
         if (self.payload.len > self.prepared.root.payload.len) return false;
@@ -309,6 +309,15 @@ pub const Delta = struct {
                 },
             };
             link.* = .{ .target = id };
+        }
+        // A page the replacement leaves out goes in this commit. Only its
+        // graph's root links a page, so nothing is left pointing at it, and
+        // a log that drops a page for each one it writes holds no more.
+        for (prepared.snapshot.pages) |*page| {
+            const kept = for (self.pages) |candidate| {
+                if (selected(candidate) == page.handle()) break true;
+            } else false;
+            if (!kept) try store.remove(page.view.id, page.view.revision);
         }
         const root = prepared.root;
         try store.putCopying(.{ .id = root.id, .revision = 0, .schema = root.schema, .schema_version = root.schema_version, .rooted = root.rooted, .payload = self.payload, .edges = links }, root.revision);

@@ -28,6 +28,8 @@ mod unserved;
 #[cfg(feature = "tcp")]
 mod volatile;
 #[cfg(feature = "tcp")]
+mod window;
+#[cfg(feature = "tcp")]
 use crate::ListenerIdentity;
 #[cfg(feature = "tcp")]
 use crate::Result as HostResult;
