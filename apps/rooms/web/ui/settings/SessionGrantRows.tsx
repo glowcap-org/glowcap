@@ -187,7 +187,7 @@ export function RevokeRow({ running, locked, asking, setAsking, press, answer }:
 				: (
 					<>
 						<div className="entry-head" data-one-line>
-							<span className="entry-name">{text.revokeRow}</span>
+							<span className="entry-name">{text.thisAccess}</span>
 							<div className="actions">
 								<Button variant="quiet" disabled={locked} onClick={() => setAsking(true)}>
 									{text.revokeAsk}
@@ -231,7 +231,7 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 				: (
 					<>
 						<div className="entry-head" data-one-line>
-							<span className="entry-name">{ended ? text.removeRow : text.forgetManagement}</span>
+							<span className="entry-name">{ended ? text.thisAccess : text.yourManagement}</span>
 							<div className="actions">
 								<Button
 									key={ended ? "remove" : "ask"}

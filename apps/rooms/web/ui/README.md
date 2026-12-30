@@ -163,8 +163,9 @@ control.
 
 The actions a surface offers sit in an `actions` row at the end of the line they belong to, with the committing action
 last. Only a card's own footer spans the full width. A row holds at most two acts, which fit a card on any screen. A
-well that offers more gives each its own line with `EntryActs`: the subject, then its one act at the column's right
-edge. An act that answers a status, such as **Reconnect**, sits on the line that states it.
+well that offers more gives each subject its own line with `EntryActs`: the subject, then its acts at the column's right
+edge. The subject names a thing and the act is the verb: **This server**, then **Change…** and **Remove…**. An act that
+answers a status, such as **Reconnect**, sits on the line that states it.
 
 When one slot shows different actions by state, each gets its own `key`. Otherwise React reuses the element, and a click
 that changes the state runs its default action on the new one: a **Done** that becomes a submit button submits the form.

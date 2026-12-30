@@ -1,6 +1,7 @@
-// One line of a well that offers acts: what the line is about, then the act
-// that takes it, on the name's line at the column's right edge. A phone gives
-// the name its own line and puts the act under it (entries.css). Each subject
+// One line of a well that offers acts: what the line is about, named as a
+// thing, then the act that takes it, on the name's line at the column's right
+// edge. A phone gives the name its own line and puts the act under it
+// (entries.css). Each subject
 // is a line of its own inside `EntryActs`, so a well never wraps a row of
 // buttons into a ragged second row, and every such list is spaced the same
 // way. `EntryRow` holds the acts of one subject, and `EntryAct` is the usual

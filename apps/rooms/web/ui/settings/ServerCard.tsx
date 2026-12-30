@@ -28,7 +28,6 @@ import {
 	serverDirectoryUnread,
 	serverFactDirectory,
 	serverFromPage,
-	serverManageName,
 	serverNoDirectory,
 	serverNone,
 	serverNoneTitle,
@@ -38,6 +37,7 @@ import {
 	serverRemoveConfirm,
 	serverRemoveKeep,
 	serverRemoveSaid,
+	serverThis,
 	settingsCopyDirectory,
 	settingsCopyServer,
 	settingsRelayAway,
@@ -203,7 +203,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 					)}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (
 					<EntryActs>
-						<EntryRow name={serverManageName}>
+						<EntryRow name={serverThis}>
 							<Button
 								id="serverChange"
 								variant="quiet"
