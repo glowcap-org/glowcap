@@ -116,10 +116,17 @@ def changed_paths(event, cwd):
         # A push to dev validates everything main lacks. A run that failed or
         # was replaced by a newer push leaves its commits to the next run. Once
         # main has the commit, a rerun can no longer tell what it held.
-        return paths_between("refs/remotes/origin/main", "HEAD", cwd) or None
+        main = "refs/remotes/origin/main"
+        return None if holds(main, "HEAD", cwd) else paths_between(main, "HEAD", cwd)
     else:
         return None
     return paths_between(base, "HEAD", cwd)
+
+
+def holds(branch, commit, cwd):
+    """Whether the branch already has the commit. A branch Git cannot read holds nothing."""
+    command = ["git", "merge-base", "--is-ancestor", commit, branch]
+    return subprocess.run(command, cwd=cwd, capture_output=True, timeout=60).returncode == 0
 
 
 def paths_between(base, head, cwd):

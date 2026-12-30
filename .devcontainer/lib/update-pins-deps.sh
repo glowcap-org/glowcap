@@ -267,7 +267,6 @@ glowcap_pins_latest_version() {
     case "${dep}" in
         debian | distroless | rooms-bot-base) pattern='^sha256:[0-9a-f]{64}$' ;;
         zls | goblins) pattern='^[0-9a-f]{40}$' ;;
-        zig) pattern='^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+\+[0-9a-f]+)?$' ;;
         racket) pattern='^[0-9]+\.[0-9]+(\.[0-9]+)?$' ;;
         cursor-agent) pattern='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]+$' ;;
         *) pattern='^[0-9]+\.[0-9]+\.[0-9]+$' ;;

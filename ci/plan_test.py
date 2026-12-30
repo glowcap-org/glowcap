@@ -341,8 +341,11 @@ class PlanTest(unittest.TestCase):
             git("update-ref", "refs/remotes/origin/main", base)
             pushed = PLAN.changed_paths({"before": before}, root)
             self.assertEqual(pushed, paths, "a dev push covers what earlier unpromoted pushes changed")
-            git("update-ref", "refs/remotes/origin/main", "HEAD")
-            self.assertIsNone(PLAN.changed_paths({"before": before}, root), "a promoted push's rerun runs every phase")
+            later = git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "later")
+            for main in ("HEAD", later):
+                with self.subTest(main=main):
+                    git("update-ref", "refs/remotes/origin/main", main)
+                    self.assertIsNone(PLAN.changed_paths({"before": before}, root), "a promoted push runs every phase")
             stack = {"base": {"ref": "dev", "sha": base}, "position": 2, "size": 2}
             stacked = {"pull_request": {"base": {"sha": before}, "stack": stack}}
             self.assertEqual(PLAN.changed_paths(stacked, root), paths)
