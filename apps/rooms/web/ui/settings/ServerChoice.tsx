@@ -12,6 +12,7 @@ import {
 	serverAddressName,
 	serverTest,
 	serverTestAnswers,
+	serverTestAnswersKept,
 	settingsServerExample,
 	settingsServerHint,
 	settingsServerRefused,
@@ -27,7 +28,7 @@ import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { useChangeGroup } from "../commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
-import { ServerTrouble } from "./ServerTrouble.tsx";
+import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
 
 export type RequestServerSave = (save: () => void) => void;
 
@@ -53,8 +54,12 @@ export function ServerChoice(
 ) {
 	const [saved] = useState(chosenServer);
 	const [typed, setTyped] = useState(saved ?? "");
+	const [own] = useState(ownServer);
+	const read = serverBase(typed);
+	// The page's own server is what no choice means, typed or left blank.
+	const changed = "base" in read ? (read.base === own ? null : read.base) !== saved : true;
 	useChangeGroup(group, {
-		dirty: typed !== (saved ?? ""),
+		dirty: changed,
 		discard: () => {
 			setTyped(saved ?? "");
 			setWhy("");
@@ -65,12 +70,10 @@ export function ServerChoice(
 		if (framed) field.current?.focus();
 	}, [framed]);
 	const [why, setWhy] = useState("");
-	const [own] = useState(ownServer);
 	const [tested, setTested] = useState<Tested | null>(null);
-	const [testing, setTesting] = useState(false);
-	const read = serverBase(typed);
-	// The page's own server is what no choice means, typed or left blank.
-	const changed = "base" in read ? (read.base === own ? null : read.base) !== saved : true;
+	// The address under test. Typing another frees the button to test that one.
+	const [testing, setTesting] = useState<string | null>(null);
+	const latest = useRef(0);
 	// What a blank address tests is the server this page came from.
 	const testBase = "base" in read ? read.base ?? own : null;
 	const test = async () => {
@@ -78,18 +81,21 @@ export function ServerChoice(
 			setWhy(settingsServerRefused);
 			return;
 		}
-		setTesting(true);
+		const run = ++latest.current;
+		setTesting(testBase);
+		setTested(null);
 		setWhy("");
 		const outcome = await probeOutcome(testBase);
+		if (run !== latest.current) return;
 		setTested({ base: testBase, outcome });
-		setTesting(false);
+		setTesting(null);
 	};
 	// A result belongs to the address it tested, so typing past it clears it.
 	const shown = testShown(tested, testBase);
 	const result = shown.said;
-	// Only a server that answered is kept.
-	// Choosing none, on a page with no server of its own, has nothing to ask.
-	const proven = testBase == null || result?.kind === "answers";
+	// Only a server that answered is kept. Going without one is Remove's to ask.
+	const proven = result?.kind === "answers";
+	const busy = testing != null && testing === testBase;
 	const savable = "base" in read && changed && proven;
 	return (
 		<form
@@ -103,7 +109,7 @@ export function ServerChoice(
 				}
 				// Enter walks the same path the buttons show: test, then save.
 				if (!proven) {
-					if (!testing) void test();
+					if (!busy) void test();
 					return;
 				}
 				if (!changed) return;
@@ -157,7 +163,7 @@ export function ServerChoice(
 					size="large"
 					// The next step leads: Test until the change has answered.
 					variant={changed && !proven ? "primary" : "quiet"}
-					busy={testing}
+					busy={busy}
 					// Off only when there is nothing to test: a blank field on a page
 					// with no server. A refused address is tested so the test can say why.
 					disabled={"base" in read && testBase == null}
@@ -167,9 +173,9 @@ export function ServerChoice(
 				</Button>
 			</div>
 			{result?.kind === "answers"
-				? <Said id="serverTestSaid" kind="success">{serverTestAnswers}</Said>
+				? <Said id="serverTestSaid" kind="success">{changed ? serverTestAnswers : serverTestAnswersKept}</Said>
 				: result != null && testBase != null &&
-					<ServerTrouble id="serverTestSaid" base={testBase} trouble={result} />}
+					<ServerTrouble id="serverTestSaid" base={testBase} trouble={troubleSaid(result)} />}
 			<div className="actions" data-fill>
 				{/* One act leads at a time: Save takes the lead once there is a tested change to save. */}
 				<Button

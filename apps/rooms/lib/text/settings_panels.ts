@@ -22,6 +22,9 @@ export const serverOfferKeep = "Not now";
 export const serverOfferCommit = "Use this server";
 export const settingsRelayAway = (host: string) =>
 	`People can’t reach this browser through ${host} right now. Rooms keeps trying.`;
+/** Added when what answers there is no Rooms directory, which a wrong address
+ * and a server with no directory both look like. */
+export const settingsRelayAwayCheck = "If this doesn’t clear up, check the address.";
 
 /** How other people's direct lines reach this browser. Every route is
  * encrypted end to end, so the choice is about the path and who can start a
@@ -74,7 +77,7 @@ export const serverChangeLead = `${serverModel} Saving reloads this window, so t
  * remove the one this browser saved. */
 export const serverAddressRow = "Server address";
 export const serverManageAct = "Manage…";
-export const serverManage = "Manage server";
+export const serverManage = "Manage server address";
 export const serverChangeAct = "Change…";
 export const serverRemoveAct = "Remove saved address…";
 export const serverRemoveConfirm = "Remove the saved address?";

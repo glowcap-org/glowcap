@@ -19,6 +19,7 @@ import {
 import type { ManagedAccess } from "../session/managed/access.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { Button } from "../Button.tsx";
+import { Refusal } from "../Refusal.tsx";
 import { Said } from "../Said.tsx";
 import { Submodal } from "../Submodal.tsx";
 import { PermissionFields, permissionRefusal } from "./PermissionFields.tsx";
@@ -214,10 +215,9 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		>
 			<p className="lead guidance">{own ? text.ownEditLead : ended ? text.endedLead : text.editLead}</p>
 			{offers.failure != null && (
-				<div className="group">
-					<Said kind="failure">{offers.failure}</Said>
-					{offers.tryNow && (
-						<div className="actions">
+				<Refusal said={offers.failure}>
+					{offers.tryNow
+						? (
 							<Button
 								busy={running === "reach"}
 								disabled={busy}
@@ -225,9 +225,9 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 							>
 								{sessionTryNow}
 							</Button>
-						</div>
-					)}
-				</div>
+						)
+						: null}
+				</Refusal>
 			)}
 			{powerless && <Said kind="warning">{text.powerless}</Said>}
 			{!powerless && control.state.grant == null && powers.available && (

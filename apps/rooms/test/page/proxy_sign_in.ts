@@ -3,7 +3,7 @@
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
-import { serverRedirected, serverSignIn, serverTestAnswers } from "../../lib/text/settings.ts";
+import { serverHidden, serverOpen, serverTestAnswers } from "../../lib/text/settings.ts";
 
 export async function proveProxySignIn(browser: Browser, httpPort: number): Promise<void> {
 	const context = await browser.newContext();
@@ -58,16 +58,32 @@ export async function proveProxySignIn(browser: Browser, httpPort: number): Prom
 }
 
 /** The published page, whose origin a server lists by default, tests a server
- * on the same site that answers only a signed-in browser. The server's own
- * reply decides whether the page may read it with the login. */
+ * behind a login gateway. The gateway is a real HTTP server, because a reply
+ * Playwright makes up lists the page on its own and its redirect leads out to
+ * the network. */
 export async function proveSignInFromAnotherPage(browser: Browser, httpPort: number): Promise<void> {
+	const front = `http://127.0.0.1:${httpPort}`;
+	const hosted = "https://glowcap.org";
+	const cookie = "rooms_test_login=confirmed";
+	let cookiesSent = 0;
+	const gateway = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, (request) => {
+		const { pathname, search } = new URL(request.url);
+		if (request.headers.get("sec-fetch-mode") === "navigate") {
+			return new Response("Signed in", {
+				headers: { "set-cookie": `${cookie}; Path=/; Secure; HttpOnly; SameSite=None` },
+			});
+		}
+		if (pathname === "/login") return new Response("Sign in");
+		if (!request.headers.get("cookie")?.split("; ").includes(cookie)) {
+			return new Response(null, { status: 302, headers: { location: "/login" } });
+		}
+		cookiesSent += 1;
+		return fetch(`${front}${pathname}${search}`, { headers: { origin: request.headers.get("origin") ?? "" } });
+	});
+	const server = `http://localhost:${gateway.addr.port}/`;
 	const context = await browser.newContext();
 	try {
-		const front = `http://127.0.0.1:${httpPort}`;
-		const hosted = "https://glowcap.org";
-		const server = "https://signed-in.glowcap.org/";
-		const cookie = "rooms_test_login=confirmed";
-		let cookiesSent = 0;
+		await context.grantPermissions(["local-network-access"], { origin: hosted });
 		await context.route(`${hosted}/**`, async (route) => {
 			const { pathname, search } = new URL(route.request().url());
 			const response = await route.fetch({ url: `${front}${pathname}${search}` });
@@ -75,32 +91,17 @@ export async function proveSignInFromAnotherPage(browser: Browser, httpPort: num
 			const body = (await response.text()).replace("<head>", '<head><meta name="rooms-host" content="static" />');
 			await route.fulfill({ response, body });
 		});
-		await context.route(`${server}**`, async (route) => {
-			const request = route.request();
-			if (request.resourceType() === "document") {
-				return route.fulfill({
-					body: "Signed in",
-					headers: { "set-cookie": `${cookie}; Path=/; Secure; HttpOnly` },
-				});
-			}
-			const sent = (await request.allHeaders()).cookie?.split("; ").includes(cookie);
-			if (!sent) return route.fulfill({ status: 302, headers: { location: `${server}login` } });
-			cookiesSent += 1;
-			const { pathname, search } = new URL(request.url());
-			await route.fulfill({
-				response: await route.fetch({ url: `${front}${pathname}${search}`, headers: { origin: hosted } }),
-			});
-		});
 		const page = await context.newPage();
 		await page.goto(`${hosted}/`);
 		await page.click("#sessionServerChange", { timeout: 60_000 });
 		await page.fill("#serverAddress", server);
 		await page.click("#serverTest");
 		const said = page.locator("#serverTestSaid");
-		await said.getByText(serverRedirected.said).waitFor({ timeout: 15_000 });
+		await said.getByText(serverHidden(hosted).said).waitFor({ timeout: 15_000 })
+			.catch(async () => fail(`a server behind a login was not named as one: ${await said.textContent()}`));
 		const [signedIn] = await Promise.all([
 			context.waitForEvent("page"),
-			page.getByRole("link", { name: serverSignIn }).click(),
+			page.getByRole("link", { name: serverOpen }).click(),
 		]);
 		await signedIn.getByText("Signed in").waitFor({ timeout: 15_000 });
 		await page.click("#serverTest");
@@ -109,5 +110,6 @@ export async function proveSignInFromAnotherPage(browser: Browser, httpPort: num
 		if (cookiesSent === 0) fail("the server answered without the browser login");
 	} finally {
 		await context.close();
+		await gateway.shutdown();
 	}
 }

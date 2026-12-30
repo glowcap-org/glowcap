@@ -23,7 +23,8 @@ export async function locateRoomsServer(base: string): Promise<ServerLocatorRepl
  * this browser let nothing through. `blocked` stands between a page from the
  * public internet and a server on the person's own computer or network until
  * they allow it. `insecure` is an `http:` address on a page served over
- * `https:`. */
+ * `https:`, which a browser refuses unless the server is on this computer, or
+ * on the person's own network once they allow that. */
 export type ServerProbe =
 	| ServerLocatorReply
 	| { readonly kind: "blocked"; readonly permission: LocalNetworkRefusal }
@@ -44,9 +45,9 @@ export async function probeServer(
 	const target = new URL(base);
 	const permission = await blocked(target);
 	if (permission === "prompt" || permission === "denied") return { kind: "blocked", permission };
-	return page === "https:" && target.protocol === "http:" && addressSpace(target.hostname) === "public"
-		? { kind: "insecure" }
-		: reply;
+	const space = addressSpace(target.hostname);
+	const barred = space === "public" || (space === "local" && permission !== "granted");
+	return page === "https:" && target.protocol === "http:" && barred ? { kind: "insecure" } : reply;
 }
 
 /** What a probe leads to: what the server said, or the refusal text of a probe

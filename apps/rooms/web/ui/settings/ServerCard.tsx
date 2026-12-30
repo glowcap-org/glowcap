@@ -36,11 +36,13 @@ import {
 	settingsCopyDirectory,
 	settingsCopyServer,
 	settingsRelayAway,
+	settingsRelayAwayCheck,
 	settingsShareDirectory,
 } from "../../../lib/text/settings_panels.ts";
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import { CopyField } from "../Copy.tsx";
-import { Said } from "../Said.tsx";
+import { useFocusAfter } from "../focus_after.ts";
+import { Refusal } from "../Refusal.tsx";
 import { serverName } from "../server_name.ts";
 import { type ProbeOutcome, probeOutcome, type ServerProbe } from "../server_probe.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
@@ -54,7 +56,7 @@ import { useRequestReload } from "./request_reload.ts";
 import { arriving, loadServerChoice } from "../chunks.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
 import { ServerRemoval } from "./ServerRemoval.tsx";
-import { ServerTrouble } from "./ServerTrouble.tsx";
+import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
 
 // A page with no server draws the form as part of the tab, which waits for it.
 const ServerChoice = arriving(loadServerChoice, (module) => module.ServerChoice);
@@ -75,14 +77,13 @@ function phase(
 function DirectoryUnread() {
 	const projection = useRoomsProjection();
 	const again = useAsyncAction(() => readServedDirectory(projection));
+	const button = useFocusAfter("serverManage");
 	return (
-		<>
-			<span className="dirfact-why">{serverDirectoryUnread}</span>
-			<div className="actions">
-				<Button variant="quiet" busy={again.busy} onClick={() => void again.run()}>{partTryAgain}</Button>
-			</div>
-			{again.why !== "" && <Said kind="failure">{again.why}</Said>}
-		</>
+		<Refusal kind="warning" said={serverDirectoryUnread} next={again.why === "" ? undefined : again.why}>
+			<Button ref={button} variant="quiet" busy={again.busy} onClick={() => void again.run()}>
+				{partTryAgain}
+			</Button>
+		</Refusal>
 	);
 }
 
@@ -160,9 +161,10 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 							{directory == null && server.directoryRead === "answered"
 								? <span className="dirfact-why">{serverNoDirectory}</span>
 								: directory == null && server.directoryRead === "failed"
-								? trouble == null
-									? <DirectoryUnread />
-									: <span className="dirfact-why">{serverDirectoryUnread}</span>
+								// While the server is away, the reason and the retry stand below.
+								? away
+									? <span className="dirfact-why">{serverDirectoryUnread}</span>
+									: <DirectoryUnread />
 								: (
 									<>
 										<CopyField
@@ -176,20 +178,21 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 						</dd>
 					</dl>
 				)}
-				{trouble != null && server != null
-					? (
-						<ServerTrouble
-							id="relayAway"
-							base={server.base}
-							trouble={trouble}
-							retry={{ busy: check.busy, run: () => void check.run() }}
-						/>
-					)
-					: awaySaid && server != null && (
-						<Said id="relayAway" kind="warning">
-							{probed?.kind === "refused" ? probed.why : settingsRelayAway(serverName(server.base))}
-						</Said>
-					)}
+				{awaySaid && server != null && (
+					<ServerTrouble
+						id="relayAway"
+						base={server.base}
+						trouble={trouble != null
+							? troubleSaid(trouble)
+							: probed?.kind === "refused"
+							? { said: probed.why }
+							: {
+								said: settingsRelayAway(serverName(server.base)),
+								next: cause?.kind === "elsewhere" ? settingsRelayAwayCheck : undefined,
+							}}
+						retry={{ busy: check.busy, run: () => void check.run(), next: "serverManage" }}
+					/>
+				)}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (
 					<EntryActs>
 						<EntryAct

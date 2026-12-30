@@ -11,12 +11,12 @@ import { browserBlocks } from "./failure.ts";
 export const settingsServerHint = (served: boolean) =>
 	served
 		? "Paste another Rooms server’s address, or leave it blank to use the server this page came from."
-		: "As you would open it in a browser.";
+		: "The whole address, starting with https:// or http://.";
 export const settingsServerExample = "https://rooms.example/";
 /** The trouble row's source for a link's server offer the page could not read. */
 export const settingsServerOffer = "Server offer";
 export const settingsServerRefused =
-	"A Rooms server address starts with http:// or https://, ends with /, and has no ? or # in it.";
+	"Enter a whole address, starting with https:// or http://. If it has a path, end it with /, and leave out any ? or #.";
 /** What the link field takes: the whole link the server prints, not just
  * the secret name inside it. */
 export const capabilityUriLabel = "Link";
@@ -24,29 +24,34 @@ export const capabilityUriLabel = "Link";
  * `open` names the way to the server's own page, where that can help. */
 export interface ServerTroubleSaid {
 	readonly said: string;
-	readonly next: string;
+	readonly next?: string;
 	readonly open?: string;
 }
-const serverOpen = "Open server";
-export const serverSignIn = "Open server to sign in";
+export const serverOpen = "Open server";
 export const serverRedirected: ServerTroubleSaid = {
 	said: "This server wants you to sign in.",
-	next: "Sign in on its own page, then come back and try again. If no sign-in appears, check the address.",
-	open: serverSignIn,
+	next: "Open it, sign in there, then come back here. If no sign-in appears, check the address.",
+	open: serverOpen,
 };
+/** A browser says no more than this when a login gateway turns the read away,
+ * when the server does not list this page, and when the browser holds the login
+ * back from a page on another site. The person can only rule them out in turn. */
 export const serverHidden = (origin: string): ServerTroubleSaid => ({
 	said: "The server answered, but this page can’t read the answer.",
-	next: `Open the server to see what it says. If it works there, whoever runs it needs to allow ${origin}.`,
+	next:
+		`Open it, sign in if it asks, then come back here. If that doesn’t help, either the server doesn’t allow ${origin}, or this browser isn’t sending it your login.`,
 	open: serverOpen,
 });
-export const serverUnreachable = (host: string): ServerTroubleSaid => ({
-	said: `Nothing answered at ${host}.`,
-	next: "Check the address, your connection, and that the server is running.",
-});
-export const serverTimedOut = (host: string): ServerTroubleSaid => ({
-	said: `${host} took too long to answer.`,
-	next: "It may be starting or turned off. Try again in a moment.",
-});
+export const serverUnreachable: ServerTroubleSaid = {
+	said: "This page couldn’t reach the server.",
+	next:
+		"Check the address, your connection, and that the server is running. Opening it shows any problem with its certificate.",
+	open: serverOpen,
+};
+export const serverTimedOut: ServerTroubleSaid = {
+	said: "The server took too long to answer.",
+	next: "It may be starting or turned off. Give it a moment.",
+};
 export const serverRefused = (status: number): ServerTroubleSaid =>
 	status === 401 || status === 403
 		? {
@@ -57,7 +62,7 @@ export const serverRefused = (status: number): ServerTroubleSaid =>
 		: status >= 500
 		? {
 			said: `The server has a problem (${status}).`,
-			next: "It may still be starting. Try again in a moment.",
+			next: "It may still be starting. Give it a moment.",
 		}
 		: {
 			said: `The server answered with an error (${status}).`,
@@ -72,13 +77,12 @@ export const serverElsewhere: ServerTroubleSaid = {
 	said: "There’s no Rooms directory at this address.",
 	next: "Check the address.",
 };
-export const serverBlocked = (permission: "prompt" | "denied"): ServerTroubleSaid => {
-	const { said, next } = browserBlocks(permission);
-	return { said, next: `${next} try again.` };
-};
+export const serverBlocked: (permission: "prompt" | "denied") => ServerTroubleSaid = browserBlocks;
 export const serverAddressName = "Address";
 export const serverTest = "Test";
 export const serverTestAnswers = "It answers, and hosts a directory.";
+/** The same, for an address there is nothing to save about. */
+export const serverTestAnswersKept = "It answers. This is the address already in use.";
 export const operationsTitle = "Operations";
 export const settingsTitle = "Settings";
 export const operationsLoadingNoun = "operations";

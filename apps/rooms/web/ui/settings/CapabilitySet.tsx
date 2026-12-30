@@ -21,6 +21,7 @@ import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
 import { OPS_CATALOG } from "../ops/catalog.ts";
 import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
 import { Switch } from "../Switch.tsx";
+import { Refusal } from "../Refusal.tsx";
 import { Said } from "../Said.tsx";
 import { Textarea } from "../Textarea.tsx";
 import { useCapabilitySetModel } from "./CapabilitySetModel.tsx";
@@ -200,21 +201,18 @@ export function CapabilitySetForm() {
 					</Button>
 				</div>
 				{model.unread !== "" && (
-					<div className="capability-set-errors">
-						<Said id="opsCapabilitySetUnread" kind="failure">{model.unread}</Said>
-						<div className="actions">
-							<Button
-								id="opsCapabilitySetReread"
-								type="button"
-								variant="quiet"
-								busy={model.rereading}
-								disabled={model.busy}
-								onClick={model.reread}
-							>
-								{partTryAgain}
-							</Button>
-						</div>
-					</div>
+					<Refusal id="opsCapabilitySetUnread" said={model.unread}>
+						<Button
+							id="opsCapabilitySetReread"
+							type="button"
+							variant="quiet"
+							busy={model.rereading}
+							disabled={model.busy}
+							onClick={model.reread}
+						>
+							{partTryAgain}
+						</Button>
+					</Refusal>
 				)}
 				{model.notice === holdingsSetChanged
 					? <Said kind="warning">{model.notice}</Said>

@@ -28,25 +28,32 @@ impl From<JsValue> for Unread {
 	}
 }
 
-/// Read `address`, with the browser's login when the anonymous read fails. A
-/// server that answers the first read is never sent a cookie. Neither read
-/// follows a redirect, and the second one reports it.
+/// Read `address`, with the browser's login when the anonymous read fails or
+/// is refused for want of one. A server that answers the first read is never
+/// sent a cookie. Neither read follows a redirect. The second reports one the
+/// browser shows this page: a redirect from another origin that does not list
+/// the page fails like any other hidden reply.
 pub(crate) async fn get(address: &str, signal: &AbortSignal) -> Result<Response, Unread> {
 	let anonymous = Read {
 		mode: RequestMode::Cors,
 		credentials: RequestCredentials::SameOrigin,
 		redirect: RequestRedirect::Error,
 	};
-	match anonymous.send(address, signal).await {
-		Err(_unreadable) if !signal.aborted() => {}
+	let refused = match anonymous.send(address, signal).await {
+		Ok(reply) if matches!(reply.status(), 401 | 403) => Some(reply),
+		Err(_unreadable) if !signal.aborted() => None,
 		reply => return Ok(reply?),
-	}
+	};
 	let signed_in = Read {
 		credentials: RequestCredentials::Include,
 		redirect: RequestRedirect::Manual,
 		..anonymous
 	};
-	let response = signed_in.send(address, signal).await?;
+	let response = match (signed_in.send(address, signal).await, refused) {
+		// The refusal the page could read says more than a reply it can't.
+		(Err(_unreadable), Some(refused)) => return Ok(refused),
+		(reply, _) => reply?,
+	};
 	if response.type_() == ResponseType::Opaqueredirect {
 		return Err(Unread::Redirected);
 	}

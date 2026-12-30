@@ -12,13 +12,13 @@ import {
 	type ServerTroubleSaid,
 	serverUnreachable,
 } from "../../../lib/text/settings.ts";
+import { useFocusAfter } from "../focus_after.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { Button, ButtonLink } from "../Button.tsx";
 import { Refusal } from "../Refusal.tsx";
-import { serverName } from "../server_name.ts";
 import type { ServerTrouble as Trouble } from "../server_probe.ts";
 
-function words(trouble: Trouble, base: string): ServerTroubleSaid {
+export function troubleSaid(trouble: Trouble): ServerTroubleSaid {
 	switch (trouble.kind) {
 		case "redirected":
 			return serverRedirected;
@@ -27,9 +27,9 @@ function words(trouble: Trouble, base: string): ServerTroubleSaid {
 		case "refused":
 			return serverRefused(trouble.status);
 		case "unreachable":
-			return serverUnreachable(serverName(base));
+			return serverUnreachable;
 		case "timedOut":
-			return serverTimedOut(serverName(base));
+			return serverTimedOut;
 		case "blocked":
 			return serverBlocked(trouble.permission);
 		case "insecure":
@@ -40,22 +40,26 @@ function words(trouble: Trouble, base: string): ServerTroubleSaid {
 }
 
 /** `retry` is the act that asks the server again, where no control beside
- * this one does. */
+ * this one does. When its answer clears the trouble, focus left on this block
+ * goes to `next`, the id of the control that stays. */
 export function ServerTrouble(
 	{ id, base, trouble, retry }: {
 		id: string;
 		base: string;
-		trouble: Trouble;
-		retry?: { readonly busy: boolean; readonly run: () => void };
+		trouble: ServerTroubleSaid;
+		retry?: { readonly busy: boolean; readonly run: () => void; readonly next: string };
 	},
 ) {
-	const { said, next, open } = words(trouble, base);
+	const { said, next, open } = trouble;
+	const again = useFocusAfter(retry?.next);
 	return (
 		<Refusal id={id} kind="warning" said={said} next={next}>
 			{(retry != null || open != null) && (
 				<>
 					{retry != null && (
-						<Button variant="quiet" busy={retry.busy} onClick={retry.run}>{partTryAgain}</Button>
+						<Button ref={again} variant="quiet" busy={retry.busy} onClick={retry.run}>
+							{partTryAgain}
+						</Button>
 					)}
 					{open != null && <ButtonLink href={base}>{open}</ButtonLink>}
 				</>

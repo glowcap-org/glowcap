@@ -55,10 +55,12 @@ const joinAddressHintRequired =
  * server whose directory it could mean: the field is what the reader fills. */
 export const joinNeedsAddress =
 	"Paste a directory’s address. Blank means the Rooms server’s home directory, and this page has none.";
-/** The same, because the page's Rooms server has not answered with its own
- * directory: the server is what the reader waits on. */
-export const joinNeedsAddressServerQuiet = (host: string) =>
-	`Paste a directory’s address. The Rooms server at ${host} hasn’t answered, so there’s no home directory to use when it’s blank.`;
+/** The same, while the page's Rooms server has not named its directory. The
+ * server's card in Settings says why, and the hint links to it. */
+export const joinNeedsAddressServerQuiet = "Your Rooms server can’t be used yet. Settings says why, under Connection.";
+/** The same, for a server that answered and has none. */
+export const joinNeedsAddressNoDirectory = "Your Rooms server has no directory. Paste a directory’s address.";
+export const joinCheckServer = "Check your Rooms server";
 /** Typed text that is neither a directory's locator nor a room link. The
  * hint under the field says what to paste, so this only says what it is not. */
 export const joinNotAnAddress = "That isn’t a directory’s address or a room link.";

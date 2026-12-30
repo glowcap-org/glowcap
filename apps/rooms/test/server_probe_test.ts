@@ -28,7 +28,12 @@ Deno.test("the Rust locator tells apart why a server could not be read", async (
 		[{ anonymous: new Response("<title>Rooms</title>") }, { kind: "elsewhere" }, "anonymous"],
 		[{ anonymous: new Response("", { status: 404 }) }, { kind: "elsewhere" }, "anonymous"],
 		[{ anonymous: new Response("", { status: 503 }) }, { kind: "refused", status: 503 }, "anonymous"],
-		[{ anonymous: new Response("", { status: 403 }) }, { kind: "refused", status: 403 }, "anonymous"],
+		[{ anonymous: new Response("", { status: 403 }) }, { kind: "refused", status: 403 }, "anonymous signedIn"],
+		[
+			{ anonymous: new Response("", { status: 401 }), signedIn: new Response("ocapn://dir.iroh\n") },
+			answers,
+			"anonymous signedIn",
+		],
 		[{ signedIn: new Response("ocapn://dir.iroh\n") }, answers, "anonymous signedIn"],
 		[{ signedIn: redirect }, { kind: "redirected" }, "anonymous signedIn"],
 		[{ blind: new Response("") }, { kind: "hidden" }, "anonymous signedIn blind"],
@@ -94,6 +99,11 @@ Deno.test("a secure page names an insecure address only for a server the browser
 	assertEquals(await probe("https://rooms.example/", "https:"), "unreachable");
 	assertEquals(await probe("http://rooms.example/", "http:"), "unreachable");
 	assertEquals(await probe("http://127.0.0.1:8080/", "https:"), "unreachable");
+	// A browser with no local network permission to give refuses the network too.
+	const never = () => Promise.resolve<LocalNetworkPermission>(null);
+	assertEquals(await probe("http://192.168.1.4/", "https:"), "unreachable");
+	assertEquals((await probeServer("http://192.168.1.4/", unreachable, never, "https:")).kind, "insecure");
+	assertEquals((await probeServer("http://127.0.0.1:8080/", unreachable, never, "https:")).kind, "unreachable");
 });
 
 Deno.test("a timed-out server check still checks local-network permission", async () => {

@@ -64,6 +64,7 @@ import {
 	joinLeadReadOnly,
 	joinLinkLabel,
 	joinNeedsAddress,
+	joinNeedsAddressNoDirectory,
 	joinNeedsAddressServerQuiet,
 	joinNeedsName,
 	joinNickAside,
@@ -184,7 +185,11 @@ export const JoinCard = memo(function JoinCard() {
 				// fills, so the refusal stands on it rather than asking for a server.
 				return {
 					field: "address",
-					text: server == null ? joinNeedsAddress : joinNeedsAddressServerQuiet(new URL(server.base).host),
+					text: server == null
+						? joinNeedsAddress
+						: server.directoryRead === "answered"
+						? joinNeedsAddressNoDirectory
+						: joinNeedsAddressServerQuiet,
 				};
 			}
 			// What was typed is judged here, where it entered, before any act.

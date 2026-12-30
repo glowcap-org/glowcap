@@ -220,11 +220,11 @@ export const browserBlocks = (permission: "prompt" | "denied") =>
 	permission === "denied"
 		? {
 			said: "This browser blocks this page from reaching servers on your computer or network.",
-			next: "Allow local network access for this site in the browser’s site settings, then",
+			next: "Allow local network access for this site in the browser’s site settings.",
 		}
 		: {
 			said: "This browser asks before this page reaches a server on your computer or network.",
-			next: "Allow it when the browser asks, then",
+			next: "Allow it when the browser asks.",
 		};
 
 /** A reach through a server that did not get through: the page's Rooms
@@ -241,7 +241,7 @@ export const doorUnreachable = (subject: "directory" | "session", relayHost: str
  * the person's own computer or network. */
 export const doorBlocked = (permission: "prompt" | "denied", detail: string) => {
 	const { said, next } = browserBlocks(permission);
-	return `${said} ${next} connect again. (${detail})`;
+	return `${said} ${next} Then connect again. (${detail})`;
 };
 
 /** An unexplained failure to reach a directory while the relay answers. A
