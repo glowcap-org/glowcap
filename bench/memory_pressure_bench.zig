@@ -162,6 +162,8 @@ fn flood(io: std.Io, gpa: std.mem.Allocator, to: model.PeerLocator, seconds: u32
         if (session.abortReason() != null) told += 1;
     }
     std.debug.print("memory_pressure flood calls_sent={d} waits_for_room={d} sessions_opened={d} sessions_lost={d} sessions_told_why={d} opens_refused={d}\n", .{ sent, waits, opened, lost, told, refused });
+    // A session the Host ends for memory reads the abort that says so.
+    if (lost != 0 and told == 0) return error.EndedSessionNeverToldWhy;
 }
 
 /// Make one small call each interval and time it.

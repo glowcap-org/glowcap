@@ -89,6 +89,9 @@ pub const Wire = struct {
         /// its queue is offered once more closes instead of holding input
         /// (`heldForPressure`).
         resident_closed: bool = false,
+        /// The transport lost a write. The wire stays open to read what its
+        /// partner sent before that (`carrier.closeWireForFailedWrite`).
+        write_failed: bool = false,
 
         pub const PendingOut = struct {
             frame: foundation.Frame,

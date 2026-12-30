@@ -324,6 +324,13 @@ pub const Rig = struct {
     /// an `op:abort`. The partner's session projects one on a frame it cannot
     /// decode, as a dialer does on a hello it refuses.
     pub fn helloThenAbort(self: *Rig) ![]const u8 {
+        try self.partnerAborts(&self.opening);
+        return self.opening.items;
+    }
+
+    /// Append to `out` the `op:abort` the partner's session projects on a
+    /// frame it cannot decode.
+    pub fn partnerAborts(self: *Rig, out: *std.ArrayList(u8)) !void {
         var prefix_buf: [stream_framing.prefix_buffer_bytes]u8 = undefined;
         const prefix = stream_framing.renderPrefix(&prefix_buf, 1);
         var bad: [stream_framing.prefix_buffer_bytes + 1]u8 = undefined;
@@ -331,8 +338,7 @@ pub const Rig = struct {
         bad[prefix.len] = 0xff;
         // tolerant: the partner refuses the frame, and the abort it queues is what the test takes.
         self.partner.host.feedBytes(self.partner.session, bad[0 .. prefix.len + 1]) catch {};
-        try self.takeFrames(&self.opening);
-        return self.opening.items;
+        try self.takeFrames(out);
     }
 
     /// Park the first `parked` fetches on the unattended wire, then queue the

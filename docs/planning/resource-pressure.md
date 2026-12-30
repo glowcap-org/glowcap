@@ -216,15 +216,15 @@ pages, which are a Rooms feature of their own.
    its origin's quota again is decided in the Rust binding. It moves with
    the rest of the browser store's driver, which is
    [its own roadmap item](../roadmap.md#what-starts-next).
-6. **A partner that is writing hears why it was ended.** The Host sends
-   a session it ends an abort that names the reason, and then closes the
-   connection. A connection closed with input still unread is reset, and
-   a reset drops the abort before a busy partner reads it, so
-   `zig build bench-memory-pressure` counts no flooding session that was
-   told why. A stream transport's close ends its writes first and reads
-   to the end of its partner's stream, within the time a close has. This
-   is every abort to a busy partner, so it lands as its own change to the
-   transports.
+6. **The ending side closes without a reset.** The Host sends a session
+   it ends an abort that names the reason, and then closes the connection.
+   A connection closed with input still unread is reset. A glowcap partner
+   whose write fails still reads what arrived first, and Linux keeps those
+   bytes, so `zig build bench-memory-pressure` counts every ended session as
+   told why. A partner on a system that drops received bytes at a reset still
+   misses the abort. A stream transport's close ends its writes first and
+   reads to the end of its partner's stream, within the time a close has,
+   as its own change to the transports.
 
 A session holds nothing the Host could give back on its own. A quiet
 session holds about 8 KB. After 240 calls that want no answer it holds the

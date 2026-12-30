@@ -194,7 +194,7 @@ fn handleResidentEvent(
         return 0;
     }
     if (event.events & er.ev_writable != 0) {
-        Internal.writeOutbound(self, wire) catch |err| Internal.closeWire(self, wire, err);
+        Internal.writeOutbound(self, wire) catch |err| carrier.closeWireForFailedWrite(self, wire, err);
         if (wire.closed) return 0;
     }
     var own_fed: usize = 0;

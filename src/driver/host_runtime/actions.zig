@@ -36,6 +36,17 @@ pub fn writeOutbound(self: *HostRuntime, wire: *Wire) !void {
 
 fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
     const rl = &wire.link;
+    // A wire whose transport lost a write stays open only to read. Its queue
+    // can reach no one, and a session at its waterline would refuse that
+    // read, so the queue is dropped. The frame the lost write held stays, and
+    // the close counts it as output that did not leave.
+    if (rl.write_failed) {
+        while (try wire.session.takeTransportOutbound()) |outbound| {
+            var frame = outbound.payload;
+            frame.deinit();
+        }
+        return;
+    }
     const resident = self.residents.items[rl.index].resident;
     // One batch per drain: the resident sends what this drain staged at once.
     defer resident.flushWrites(rl.conn);
@@ -324,7 +335,7 @@ const Exec = struct {
         if (self.effect_mode == .cleanup_only) return;
         const wire = self.runtime.wires.get(peer_handle) orelse return;
         if (wire.closed) return;
-        writeOutbound(self.runtime, wire) catch |err| Internal.closeWire(self.runtime, wire, err);
+        writeOutbound(self.runtime, wire) catch |err| carrier.closeWireForFailedWrite(self.runtime, wire, err);
     }
 
     pub fn close(self: Exec, peer_handle: engine.PeerHandle) !void {

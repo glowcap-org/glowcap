@@ -426,3 +426,23 @@ test "a finish whose last frames meet a full window reports the output it could 
     try stepUntilClosed(rig);
     try std.testing.expectEqual(@as(?anyerror, error.QueuedOutputDiscarded), rig.observed.close_failure);
 }
+
+test "a wire whose write fails reads its partner's abort before it closes" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const wire = try rig.holdBehindRefusedWrite();
+    // The partner's abort arrives behind the read the full queue holds.
+    var abort: std.ArrayList(u8) = .empty;
+    defer abort.deinit(std.testing.allocator);
+    try rig.partnerAborts(&abort);
+    rig.resident.offer(&.{ rig.resident.inbound[0], abort.items });
+    rig.resident.write_fails = true;
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    // The lost write leaves the wire open for what its partner sent first.
+    try std.testing.expect(wire.link.write_failed);
+    var rounds: usize = 0;
+    while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
+    try std.testing.expect(wire.closed);
+    try std.testing.expect(rig.session.served.abortReason() != null);
+}

@@ -52,7 +52,7 @@ they give memory back.
 | --- | --- | --- |
 | A call waits for memory | Nothing. The call is served late. | Nothing. |
 | A new session is refused | The open fails for memory and may be tried again. | Try again later. |
-| A session is ended | It closes with an `OutOfMemory` abort, and the others carry on. | Reconnect. |
+| A session is ended | It closes with an `OutOfMemory` abort, and the others carry on. A partner whose own write fails first still reads the abort. | Reconnect. |
 
 A session is ended only when input has waited as long as the Host's memory
 patience, and the one ended is the one holding the most memory. A call also

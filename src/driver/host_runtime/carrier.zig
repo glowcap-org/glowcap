@@ -248,6 +248,20 @@ pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) vo
     closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(err));
 }
 
+/// End `wire`'s writes because one failed with `err`. A partner that ends a
+/// session says why before it closes, and those bytes arrive ahead of the
+/// failure. So a write the transport lost leaves the wire open to read to the
+/// end of its partner's stream, within the time a close has
+/// (`armEndOfStreamDeadline`). The read that reaches the end, fails, or feeds
+/// the partner's abort closes the wire, and the transport still holds the
+/// write's failure for that close. Any other failed write closes the wire now.
+pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) void {
+    if (wire.closed or wire.link.write_failed) return;
+    if (err != error.ConnectionLost or wire.link.resident_closed) return closeWire(self, wire, err);
+    wire.link.write_failed = true;
+    armEndOfStreamDeadline(self, wire);
+}
+
 /// Close `wire` because its owner lets it go: the session handle was
 /// released, or the runtime tears down. Letting go abandons what the session
 /// still held, except the output a finish promised (`TransportEnd.abandoned`).

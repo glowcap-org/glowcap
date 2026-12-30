@@ -144,7 +144,7 @@ pub fn nearestMemoryRetry(self: *const HostRuntime) ?i64 {
 /// the session's relief (`placeHeld`).
 pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
     if (!wire.session.outboundPressured()) return false;
-    if (wire.link.pending == null or wire.link.resident_closed) {
+    if (wire.link.pending == null or wire.link.resident_closed or wire.link.write_failed) {
         Internal.writeOutbound(self, wire) catch |err| {
             Internal.closeWire(self, wire, err);
             return false;
