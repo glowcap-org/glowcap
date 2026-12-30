@@ -157,6 +157,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			| "archive-issuer-reader"
 			| "operations-reader"
 			| "trace-snapshot"
+			| reads::ARRIVES_BESIDE
 			| "room-identity-reader" => reads::requirement(input),
 			"sendFiles" | "refileLine" => {
 				uploads::Request::read(input.verb, input.args)?;
@@ -529,6 +530,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				| "archive-issuer-reader"
 				| "operations-reader"
 				| "trace-snapshot"
+				| reads::ARRIVES_BESIDE
 				| "room-identity-reader"
 		) {
 			if input.verb == "trace-snapshot" {
@@ -538,7 +540,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				return reads::direct_route(&owner.writer.host, call, input);
 			}
 			if input.verb == "room-identity-reader" {
-				return reads::room_identity(&owner.writer.host, call, input);
+				return reads::room_identity(call, input);
+			}
+			if input.verb == reads::ARRIVES_BESIDE {
+				return reads::arrives_beside(&owner.writer.host, call, input);
 			}
 			return reads::invoke(call, input);
 		}

@@ -6,7 +6,7 @@ use glowcap::{
 	Argument, Ref, Result,
 	loam::{Call, Delivery, Invocation, ReadInterface, ReadMethod, ReferenceRequest, Requirement},
 };
-pub(super) use rooms::{invoke as room_identity, workspace_id};
+pub(super) use rooms::{ARRIVES_BESIDE, arrives_beside, invoke as room_identity, workspace_id};
 use rooms_application::{
 	archive::{blobs::admission, protocol},
 	content::{
@@ -74,8 +74,8 @@ pub(super) fn selected_history(call: &mut Call<'_>, input: Invocation<'_>, local
 	archive_reader(call, &target, files)
 }
 pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
-	if input.verb == "room-identity-reader" {
-		rooms::Identified::read(input.args)?;
+	if matches!(input.verb, "room-identity-reader" | ARRIVES_BESIDE) {
+		rooms::admits(input)?;
 		return Requirement::new(
 			&[Permission::ManageCustody.key(), Permission::ReplaceWorkspace.key()],
 			&[],
@@ -145,15 +145,15 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 	if input.verb == "export-configuration" {
 		return Ok(Vec::new());
 	}
-	if input.verb == "room-identity-reader" {
-		let asked = rooms::Identified::read(input.args)?;
-		let Some(selected) = asked.selected(&record.intent) else {
-			return Ok(Vec::new());
-		};
+	if matches!(input.verb, "room-identity-reader" | ARRIVES_BESIDE) {
+		let selected = rooms::selected(input, &record.intent)?;
 		if input.delivery == Delivery::Forwarding {
 			return Ok(Vec::new());
 		}
-		return selected.map(|coordinate| restore_page(record, coordinate)).collect();
+		return selected
+			.into_iter()
+			.map(|coordinate| restore_page(record, coordinate))
+			.collect();
 	}
 	let coordinate = if input.verb == "room-members-reader" {
 		let Some(selected) = rooms::members_selection(input.args, &record.intent)? else {

@@ -245,6 +245,24 @@ pub(super) async fn run(host: &Host, exporter: &Host, owner: &managed::Session<P
 			let row = serde_json::from_str(&row.to_string()).unwrap();
 			standing.conversations.try_push(row).ok().unwrap();
 			owner.replace_workspace(&standing).await.unwrap();
+			// The link the room is held by already changes nothing about it.
+			let again = requests::coordinate(custody::Role::RoomAccess, 120 + index as u64);
+			let staged = serde_json::json!({"kind":"room", "id":"staged", "directory":"elsewhere", "name":"garden", "access":again.key, "reconnect":"requested", "standing":null, "draft":""});
+			let mut pasted = standing.clone();
+			let staged = serde_json::from_str(&staged.to_string()).unwrap();
+			pasted.conversations.try_push(staged).ok().unwrap();
+			let mut imports = vec![rooms_glowcap::client::workspace::Import {
+				coordinate: again,
+				reference: held.clone(),
+				uri: Some(held_uri.clone()),
+			}];
+			workspace
+				.resolve_imported_rooms(&mut imports, &mut pasted)
+				.await
+				.unwrap();
+			assert!(imports.is_empty(), "a link the room is held by was imported again");
+			assert!(pasted.room("staged").is_none());
+			assert_eq!(pasted.room("held").unwrap().access, Some(link.key.retag()));
 			let (change, opened) = workspace.prepare_invited_room("room-arrival").await.unwrap();
 			change.submit().await.unwrap();
 			assert_eq!(opened.text().as_str(), Some("held"));
