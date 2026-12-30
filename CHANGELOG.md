@@ -196,6 +196,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- An idle Rooms bot no longer writes its status file to disk every few seconds. It writes the file when something in it changes.
 - A Rooms server gives a session key to the member who proves it. Before, a connection that proved nothing could claim another member's key first. That member was then refused as **That address isn't yours.** and direct connections meant for them went to the other connection. Restart the server to get this.
 - An invitation to a bridged IRC room ends when the member who made it leaves. In every room, an invitation that already let someone in no longer counts toward the 64 a room can hold.
 - You can post in a bridged IRC room from the Rooms page again, and linking or disconnecting your IRC identity no longer reports a failure and an unfinished change when it worked. Restart the Rooms server to get both. Sending one of your last eight messages again does not post it twice.

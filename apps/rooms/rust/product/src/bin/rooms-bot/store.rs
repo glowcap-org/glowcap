@@ -70,9 +70,17 @@ const MAX_LOG_LINE_BYTES: usize = 4096;
 /// The most a state document may hold, which every reader of one enforces.
 pub const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
 
+/// The status snapshot this running bot last published.
+#[derive(Default)]
+struct Status {
+	bytes: RefCell<Vec<u8>>,
+	/// The snapshot's locked file.
+	held: Cell<Option<File>>,
+}
+
 pub struct Store {
 	/// Drop the published snapshot before releasing the directory lease.
-	status: Cell<Option<File>>,
+	status: Status,
 	lease: Directory,
 	/// The inboxes of finished turns, by stem and turn, until the serving
 	/// loop takes them to remove after their writes in flight.
@@ -140,7 +148,7 @@ impl Store {
 		}
 		match Directory::open_within(path.clone(), LEASE, LEASE_WAIT) {
 			Ok(lease) => Ok(Self {
-				status: Cell::default(),
+				status: Status::default(),
 				lease,
 				removals: RefCell::default(),
 			}),
@@ -194,10 +202,16 @@ impl Store {
 	}
 
 	/// Publish a status snapshot whose inode stays locked as long as it is
-	/// this running bot's latest snapshot.
+	/// this running bot's latest snapshot. One that says what the last did is
+	/// not written again, since each write waits for the disk and an idle bot
+	/// publishes on every read of its session.
 	pub fn publish_status(&self, name: &str, facts: &super::status::Facts) -> Result<(), Error> {
 		let bytes = encode(name, facts, MAX_DOCUMENT_BYTES)?;
-		atomic::replace_held(&self.lease, name, [&bytes[..]], &self.status)?;
+		if *self.status.bytes.borrow() == bytes {
+			return Ok(());
+		}
+		atomic::replace_held(&self.lease, name, [&bytes[..]], &self.status.held)?;
+		self.status.bytes.replace(bytes);
 		Ok(())
 	}
 
@@ -522,6 +536,23 @@ mod tests {
 			"{kept}"
 		);
 		assert!(kept.len() < MAX_LOG_LINE_BYTES + 40);
+	}
+
+	#[test]
+	fn a_status_is_written_again_only_when_it_says_something_new() {
+		use crate::bot::status::Facts;
+		use std::os::unix::fs::MetadataExt;
+		let dir = Scratch::create("bot-status-unchanged");
+		let store = Store::open(&dir).unwrap();
+		let written = |facts: &Facts| {
+			store.publish_status("status.json", facts).unwrap();
+			std::fs::metadata(store.root().join("status.json")).unwrap().ino()
+		};
+		let mut facts = Facts::default();
+		let first = written(&facts);
+		assert_eq!(written(&facts), first);
+		facts.queued = 1;
+		assert_ne!(written(&facts), first);
 	}
 
 	#[test]
