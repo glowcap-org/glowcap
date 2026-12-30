@@ -12,6 +12,25 @@ const Resident = net.completion_resident.Resident(Platform, net.external_complet
 /// own WebSocket and TLS state sit between the resident and the platform.
 const RelayResident = net.completion_resident.Resident(admission.AdmissionBackend, net.external_completion.PlatformRefused(admission.AdmissionBackend));
 
+test "connection failure order identifies a lost send before readiness is drained" {
+    var resident = try Resident.init(std.testing.allocator, .{}, .{});
+    defer {
+        resident.closeAndDrain(2_000) catch unreachable;
+        resident.deinit();
+    }
+    const ops = resident.resident();
+    const id = try resident.adopt(100);
+    try std.testing.expectEqual(@as(isize, 5), ops.tryWrite(id, "bytes"));
+    Resident.Completions.startSend(&resident, id, resident.conns.getPtr(id).?);
+    const ud = resident.backend.pending_send.?.user_data;
+    resident.backend.pending_send = .{ .user_data = ud, .result = -1, .failure = error.BrokenPipe };
+    resident.pump();
+    const report = ops.takeFailure(id) orelse return error.FailureMissing;
+    try std.testing.expect(report.lost_send);
+    try std.testing.expect(report.phase == null);
+    try std.testing.expect(ops.takeFailure(id) == null);
+}
+
 test "connection failure order keeps a refused receive before an independent failed send" {
     var resident = try Resident.init(std.testing.allocator, .{}, .{});
     defer {

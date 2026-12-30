@@ -245,15 +245,16 @@ pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
 /// Close `wire` because a read of its transport failed with `err`. When the
 /// session ends clean all the same (`HostSession.transportVerdict`), the calls
 /// it was waiting on still break with the read's error. A partner abort
-/// settles the outstanding I/O. Otherwise a resident unable to send bytes it
-/// took reports that from its close (`settleCarrierClose`), and that failure
-/// is the session's.
+/// settles only the write it did not read. Independent failures still
+/// reach the close, including any reported during carrier teardown.
 pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed) return;
     // A wire that lost a write closes for that, whatever its read met since.
     const verdict = closeVerdict(wire, if (lostWrite(wire)) .write_failed else .read_failed);
     if (verdict.end == .clean) {
-        if (wire.session.served.partnerAbort() != null) _ = takeWireFailure(self, wire);
+        if (wire.session.served.partnerAbort() != null) {
+            if (takeWireFailure(self, wire)) |held| noteWireCloseFailure(wire, held);
+        }
         return endWire(self, wire, @errorName(err));
     }
     closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(lostWriteOr(wire, err)));
@@ -327,10 +328,10 @@ fn closeVerdict(wire: *const Wire, how: driver_core.TransportEnd) driver_core.Ho
 fn takeWireFailure(self: *HostRuntime, wire: *Wire) ?OperationFailure {
     const rl = &wire.link;
     const report = self.residents.items[rl.index].resident.takeFailure(rl.conn) orelse return null;
-    // A send may have failed before its readiness record reached us.
-    // The partner's abort settles that I/O regardless of event order.
-    // Failures of teardown itself still arrive at settleCarrierClose.
-    if (wire.session.served.partnerAbort() != null) return null;
+    // An abort explains a lost send, never a receive or cleanup failure.
+    // The carrier's phase takes precedence over a pending write signal.
+    const send = if (report.phase) |phase| phase == .transmit else report.lost_send or rl.write_failed;
+    if (send and report.chain.secondary_count == 0 and wire.session.served.partnerAbort() != null) return null;
     return OperationFailure.fromReport(report);
 }
 
