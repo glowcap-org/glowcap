@@ -88,7 +88,7 @@ pub const Heap = struct {
     /// by a pool.
     pub const peak_frees: usize = 4096;
     /// The most kept blocks an allocation joins before the heap takes a
-    /// pool for it, which bounds the time one allocation takes.
+    /// pool for it.
     pub const join_most: usize = 256;
 
     child: std.mem.Allocator,

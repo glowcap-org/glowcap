@@ -573,6 +573,9 @@ test "a heap keeps the pools of its recent peak, gives them back as frees go by,
     try expectEqual(peak, heap.held);
     for (blocks[0 .. blocks.len / 2]) |block| allocator.free(block);
     // Use that stays down gives the pools back, one each `peak_frees`.
+    const before = heap.peak;
+    for (0..Heap.peak_frees) |_| allocator.free(try allocator.alloc(u8, 1000));
+    try expectEqual(before - pool_unit, heap.peak);
     for (0..Heap.peak_frees * (peak / pool_unit)) |_| allocator.free(try allocator.alloc(u8, 1000));
     try expect(heap.held - Heap.holding(allocator).? <= Heap.keep_least);
     Heap.setCeiling(allocator, pool_unit);

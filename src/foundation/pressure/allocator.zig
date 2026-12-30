@@ -13,9 +13,9 @@
 //! decide, and a child that keeps freed memory where its owner cannot use it
 //! again pays far more than the count. `Heap` is the child made for this: it
 //! serves one owner, reuses what that owner frees, and returns what it does
-//! not need. Over a `Heap` the count is what each block takes in the heap,
-//! and the heap holds no more than the limit in force, so the limits bound
-//! what the process pays. New work is refused from the soft limit by the
+//! not need. Over a `Heap` the count is the heap's own cost of each block
+//! (`Heap.costOf`), and the heap holds no more than `limit`, so the limits
+//! bound what the process pays. New work is refused from the soft limit by the
 //! pools the heap has in use (`inUse`), and an allocation the heap has no
 //! place for is refused as one the hard limit refuses. Over any other
 //! allocator the count is the bytes asked for. Memory the owner takes from any other allocator is not
@@ -36,9 +36,9 @@ pub const Allocator = struct {
     child: std.mem.Allocator,
     /// Whether the work running now gives memory back (`beginFreeing`).
     freeing: bool = false,
-    /// The size of the allocation the hard limit last refused, until one
-    /// that large is allocated or the owner forgets it (`forgetUnmet`). Zero
-    /// for none.
+    /// The size of the largest allocation the hard limit refused, until one
+    /// that large is allocated, the limits change, or the owner forgets it
+    /// (`forgetUnmet`). Zero for none.
     unmet: usize = 0,
 
     /// A memory limit. New work is refused while `soft` bytes or more are
@@ -118,7 +118,7 @@ pub const Allocator = struct {
         return self.inUse() >= self.limiter.marks.soft or self.unmet != 0;
     }
 
-    /// Forget the allocation the hard limit last refused. The owner calls
+    /// Forget the allocation the hard limit refused. The owner calls
     /// this when no work waits for memory, so a request nobody will repeat
     /// refuses no new work.
     pub fn forgetUnmet(self: *Allocator) void {
@@ -179,11 +179,13 @@ pub const Allocator = struct {
 
     /// Change the limits, or remove them with null. A `limit` below what is
     /// allocated, or below what a child that is a `Heap` holds in use, is
-    /// refused and changes nothing.
+    /// refused and changes nothing. New limits forget an allocation the old
+    /// ones refused: work that still waits asks again and is judged by them.
     pub fn setLimits(self: *Allocator, limits: ?Limits) error{ MarksOutOfOrder, MarksBelowUse }!void {
         const marks = try (limits orelse Limits.unreached).marks();
         if (self.inUse() > marks.remove_limit) return error.MarksBelowUse;
         try self.limiter.setMarks(marks);
+        self.unmet = 0;
         self.holdTo(if (self.freeing) self.limiter.marks.remove_limit else self.limiter.marks.hard);
     }
 

@@ -97,7 +97,10 @@ test "limits are in order and never set below what is allocated" {
     try limit.setLimits(.{ .soft = 50, .hard = 90, .limit = 90 });
     try std.testing.expect(limit.refusesNew());
     try expectEqual(90, limit.limitsNow().?.hard);
-    // Null limits only count, and refuse nothing whatever is held.
+    // Null limits only count, and refuse nothing whatever is held or was
+    // refused.
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 60));
+    try std.testing.expect(limit.refusesNew());
     try limit.setLimits(null);
     try expectEqual(null, limit.limitsNow());
     try std.testing.expect(!limit.refusesNew());
