@@ -228,6 +228,31 @@ test "a wire held at the memory limit closes at the end of stream deadline once 
     }
 }
 
+test "a runtime never reports memory work due that its next step cannot run" {
+    const allocator = std.testing.allocator;
+    const Host = driver.core.Host;
+    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+    const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
+    var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
+    const rig = try Rig.build(allocator, .{ .fetches = 3, .memory = &memory, .clock_step_ns = std.time.ns_per_us });
+    defer rig.destroy();
+    const band = roomy.hard - roomy.soft;
+    const held = memory.allocated();
+    try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
+    rig.resident.offer(rig.packets.items);
+    for (0..3) |_| _ = try rig.step();
+    // The Host's offer is due while its drain waits for a retry time.
+    rig.runtime.core.memory_state.offer = .due;
+    rig.runtime.core.memory_retry_due_ms = rig.runtime.nowMs() + driver.memory_retry_ms;
+    const gated = rig.runtime.stepWaitMs();
+    try std.testing.expect(gated > 0 and gated <= driver.memory_retry_ms);
+    // Terminal cleanup runs no action drain, so the offer is not its work.
+    rig.runtime.core.memory_retry_due_ms = null;
+    try std.testing.expectEqual(@as(i32, 0), rig.runtime.stepWaitMs());
+    rig.runtime.noteTerminalFailure(error.Unexpected);
+    try std.testing.expect(rig.runtime.stepWaitMs() != 0);
+}
+
 test "a runtime ends the session whose input stays refused for as long as its Host is set to wait" {
     const allocator = std.testing.allocator;
     const Host = driver.core.Host;

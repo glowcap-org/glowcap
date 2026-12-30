@@ -115,10 +115,9 @@ pub const HostSession = struct {
         /// out this session's flush when it is offered again
         /// (`host/memory.zig`, `heldCanResume`).
         awaits_room: bool = false,
-        /// What of this session's memory has refused, and for how long
+        /// What memory has refused this session, and for how long
         /// (`host/memory.zig`, `progressMemory`).
         wait: Wait = .idle,
-        _: u2 = 0,
     } = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
@@ -251,10 +250,9 @@ pub const HostSession = struct {
             host_memory.holdOutboundForRoom(self);
             return err;
         };
-        if (handshake) |wire| {
-            host_memory.bufferMade(self);
-            return wire;
-        }
+        // From here the buffer was made, or nothing is left that needs one.
+        host_memory.bufferMade(self, .write_buffer);
+        if (handshake) |wire| return wire;
         if (!channel.isOpen()) return null;
         const gpa = self.host.allocator;
         const frame_len = self.served.port.peer.nextEncodedLen() orelse return null;
@@ -270,7 +268,6 @@ pub const HostSession = struct {
                 return error.OutOfMemory;
             };
         };
-        host_memory.bufferMade(self);
         var frame = self.takeEncoded().?;
         self.wakePressured();
         self.traceOutboundFrame(&frame);

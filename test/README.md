@@ -474,15 +474,16 @@ session offered first is the last one the next pass offers. Zig reads the
 order of four sessions from the Host's flush actions.
 [Memory turn laws](driver/memory_turn_laws/LAWS.bend)
 
-A session waits for memory when the Host's limit refuses its input, or a
-buffer the Host needs to move its bytes. Bend proves that a wait for a buffer
-ends when the buffer is made, however often it was refused first, that a
-frame read ends every wait, and that refused input still waits when a buffer
-is made. It proves that a wait refused again is not started over and runs
-out, that no wait runs out within one patience, and that held input always
-has a time to be offered again. Zig holds each step of the Host's wait to
-the table the laws prove, and drives a sealed frame through a refused
-buffer.
+A session waits for memory when the Host's limit refuses its input, the
+buffer its transport reads into, or the buffer for its next sealed frame.
+Each of the three is marked by itself. Bend proves that the end of one wait
+ends no other, that a frame read ends the waits for input and its buffer and
+leaves output waiting, and that a cause which stays refused runs out
+whatever else happens to its session. It proves that no wait runs out within
+one patience, that ending a session leaves no wait due, and that held input
+always has a time to be offered again. Zig holds every step of the Host's
+wait to the laws, drives a sealed frame through a refused buffer, and checks
+that a runtime never reports memory work due that its next step cannot run.
 [Memory wait laws](driver/memory_wait_laws/LAWS.bend)
 
 A write can be lost because the partner closed first, while the abort the

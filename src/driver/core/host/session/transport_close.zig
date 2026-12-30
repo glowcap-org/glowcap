@@ -194,6 +194,8 @@ pub fn dropQueuedOutput(session: *HostSession) void {
         frame.deinit();
     }
     if (owed) session.unowed_taken = 0;
+    // No output is left to need a buffer.
+    session.bufferMade(.write_buffer);
     // An empty queue relieved nothing, and a wake for it would hand the
     // session this drop again.
     if (dropped) session.wakePressured();

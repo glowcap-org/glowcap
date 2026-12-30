@@ -592,7 +592,10 @@ fn pendingDeadline(self: *const HostRuntime, now_ms: i64) ?i64 {
         }
         if (Internal.pendingOpenRunnable(self)) nearest = @min(nearest orelse now_ms, now_ms);
     }
-    const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, self.core.memoryDueMs(now_ms), self.resident_retry_due_ms, held_input.nearestMemoryRetry(self) };
+    // The Host's own memory work runs in an action drain, which waits for the
+    // drain's retry time when one is set, and never runs in terminal cleanup.
+    const memory_due: ?i64 = if (self.terminal_failure != null) null else if (self.core.memoryDueMs(now_ms)) |due| @max(due, self.core.memory_retry_due_ms orelse due) else null;
+    const clocks = [_]?i64{ self.nearest_carrier_close_ms, self.core.memory_retry_due_ms, memory_due, self.resident_retry_due_ms, held_input.nearestMemoryRetry(self) };
     for (clocks) |clock| if (clock) |deadline| {
         nearest = @min(nearest orelse deadline, deadline);
     };

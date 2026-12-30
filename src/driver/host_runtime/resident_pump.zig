@@ -345,20 +345,19 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
 /// Put the read scratch back in place when a wire kept the last one. Memory
 /// too short for it leaves the read in the resident for the retry.
 fn reserveScratch(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
-    // Another wire's read may have made the scratch this one waited for. An
-    // unattended wire still waits for the bytes it parks (`feedChunk`).
+    // Another wire's read may have made the scratch this one waited for.
     if (self.resident_read_scratch.len != 0) {
-        if (wire.attended) wire.session.bufferMade();
+        wire.session.bufferMade(.read_buffer);
         return true;
     }
     self.resident_read_scratch = self.allocator.alloc(u8, scratchBytes(self.resident_read_bytes)) catch |err| {
         if (!held_input.holdForMemory(self, wire, err)) return err;
         // The session waits for this buffer as it does for a refused feed.
-        wire.session.bufferRefused();
+        wire.session.bufferRefused(.read_buffer);
         wire.link.read_deferred = true;
         return false;
     };
-    if (wire.attended) wire.session.bufferMade();
+    wire.session.bufferMade(.read_buffer);
     return true;
 }
 
@@ -446,10 +445,10 @@ fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !Fed {
     if (!wire.attended) {
         wire.link.park(self.allocator, wire.session.wire_framing, chunk) catch |err| {
             if (!held_input.holdForMemory(self, wire, err)) return err;
-            wire.session.bufferRefused();
+            wire.session.bufferRefused(.read_buffer);
             return .held;
         };
-        wire.session.bufferMade();
+        wire.session.bufferMade(.read_buffer);
         return .taken;
     }
     self.core.feedTransportPacket(wire.session, chunk) catch |err| {

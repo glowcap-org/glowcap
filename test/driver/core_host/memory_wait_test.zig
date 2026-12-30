@@ -9,6 +9,7 @@ const harness = @import("harness.zig");
 const fixture = @import("memory_limit_fixture.zig");
 
 const driver = glowcap.driver;
+const Wait = driver.core.HostSession.Wait;
 const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
 const model = glowcap.ocapn.model;
@@ -309,7 +310,7 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
         try limit.setLimits(.{ .soft = 1, .hard = full + 1, .limit = full + 2 });
         // A second refusal of the same frame joins the wait the first began.
         for (0..2) |_| try std.testing.expectError(error.OutOfMemory, kept.b.takeOutbound());
-        try std.testing.expect(kept.b.room.awaits_room and kept.b.room.wait == .buffer_since);
+        try std.testing.expect(kept.b.room.awaits_room and kept.b.room.wait == Wait.of(.none, .none, .since));
         try std.testing.expect(server.progressMemory(1_000) > 0);
 
         // The Host still refuses new work, and the frame now fits and leaves.
@@ -321,13 +322,19 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
             frame.deinit();
         }
         try std.testing.expect(left != 0);
-        try std.testing.expectEqual(.idle, kept.b.room.wait);
+        try std.testing.expect(kept.b.room.wait.isIdle());
 
         // Nothing waits, so the patience that would have run out ends no one.
         _ = server.progressMemory(1_000 + patience_ms);
         while (try server.nextAction()) |_| {}
         _ = server.progressMemory(1_001 + patience_ms);
         while (try server.nextAction()) |_| {}
+        // The offer the refusal asked for finds no frame, and starts no wait.
+        for (2..5) |patiences| {
+            _ = server.progressMemory(1_000 + @as(i64, @intCast(patiences)) * patience_ms);
+            while (try server.nextAction()) |_| {}
+            try std.testing.expect(try kept.b.takeOutbound() == null);
+        }
         try std.testing.expect(kept.b.sessionOpen());
         try std.testing.expectEqual(@as(u64, 0), server.memoryStanding().counts.sessions_ended);
         try server.setMemoryLimits(fixture.roomy);
@@ -335,25 +342,42 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
     try std.testing.expectEqual(0, limit.allocated());
 }
 
-// Each step of a wait, held to the table the wait laws prove
+// Each cause of a wait takes the steps the wait laws prove, and a session's
+// wait is its three causes, each stepped by itself
 // (`test/driver/memory_wait_laws/LAWS.bend`).
 test "a session's wait takes the steps of the wait laws" {
-    const Wait = driver.core.HostSession.Wait;
-    const waits = [_]Wait{ .idle, .buffer_since, .buffer_through, .input_since, .input_through };
-    const input_refused = [_]Wait{ .input_since, .input_since, .input_through, .input_since, .input_through };
-    const buffer_refused = [_]Wait{ .buffer_since, .buffer_since, .buffer_through, .input_since, .input_through };
-    const buffer_made = [_]Wait{ .idle, .idle, .idle, .input_since, .input_through };
-    const measured = [_]Wait{ .idle, .buffer_through, .buffer_through, .input_through, .input_through };
-    const restarted = [_]Wait{ .idle, .buffer_since, .idle, .input_since, .idle };
-    const due = [_]bool{ false, false, true, false, true };
-    for (waits, input_refused, buffer_refused, buffer_made, measured, restarted, due) |wait, refused, again, made, later, after, is_due| {
-        try std.testing.expectEqual(refused, wait.inputRefused());
-        try std.testing.expectEqual(again, wait.bufferRefused());
-        try std.testing.expectEqual(made, wait.bufferMade());
-        try std.testing.expectEqual(later, wait.measured());
-        try std.testing.expectEqual(after, wait.restarted());
-        try std.testing.expectEqual(is_due, wait.isDue());
+    const Mark = Wait.Mark;
+    const marks = [_]Mark{ .none, .since, .through };
+    const causes = [_]Wait.Cause{ .input, .read_buffer, .write_buffer };
+    for (causes) |cause| {
+        for (causes) |other| {
+            // A refusal begins its own cause's wait and never starts one over.
+            const refused = [_]Mark{ if (other == cause) .since else .none, .since, .through };
+            for (marks, refused) |mark, next| try std.testing.expectEqual(next, mark.after(cause, .{ .refused = other }));
+            // An end is the end of its own cause and of no other.
+            for (marks) |mark| try std.testing.expectEqual(if (other == cause) .none else mark, mark.after(cause, .{ .ended = other }));
+        }
+        for (marks, [_]Mark{ .none, .through, .through }, [_]Mark{ .none, .since, .none }) |mark, measured, restarted| {
+            // A frame read takes the input and its read buffer, and output still waits.
+            try std.testing.expectEqual(if (cause == .write_buffer) mark else .none, mark.after(cause, .frame_read));
+            try std.testing.expectEqual(measured, mark.after(cause, .measured));
+            try std.testing.expectEqual(restarted, mark.after(cause, .restarted));
+            try std.testing.expectEqual(.none, mark.after(cause, .stopped));
+        }
     }
+    const events = [_]Wait.Event{ .{ .refused = .input }, .{ .refused = .read_buffer }, .{ .refused = .write_buffer }, .{ .ended = .input }, .{ .ended = .read_buffer }, .{ .ended = .write_buffer }, .frame_read, .measured, .restarted, .stopped };
+    for (marks) |input| for (marks) |read_buffer| for (marks) |write_buffer| {
+        const wait: Wait = .of(input, read_buffer, write_buffer);
+        try std.testing.expectEqual(input, wait.mark(.input));
+        try std.testing.expectEqual(read_buffer, wait.mark(.read_buffer));
+        try std.testing.expectEqual(write_buffer, wait.mark(.write_buffer));
+        try std.testing.expectEqual(input == .through or read_buffer == .through or write_buffer == .through, wait.isDue());
+        try std.testing.expectEqual(input == .none and read_buffer == .none and write_buffer == .none, wait.isIdle());
+        for (events) |event| {
+            const next = wait.after(event);
+            for (causes) |cause| try std.testing.expectEqual(wait.mark(cause).after(cause, event), next.mark(cause));
+        }
+    };
 }
 
 test "no session is ended when input the Host holds can be read as its wait runs out" {
