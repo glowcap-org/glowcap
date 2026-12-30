@@ -49,6 +49,7 @@ const frame = foundation.frame;
 pub const identity = @import("identity.zig");
 const identity_binding = identity;
 const records = @import("records.zig");
+const inbound = @import("inbound.zig");
 const handshake_block = @import("handshake.zig");
 const Handshake = handshake_block.Handshake;
 
@@ -75,12 +76,6 @@ pub const Seeds = struct {
     /// The hedged ML-DSA signature in this side's identity proof.
     proof: [identity.ml_dsa_rnd_bytes]u8,
 };
-
-/// Steady capacity of the record-plaintext scratch, and the retained capacity
-/// of the inbound staging after a drain, the byte-fed tier's steady-queue
-/// posture. A record larger than this grows the scratch for its own open, and
-/// the next record at or under it shrinks the scratch back.
-const steady_plain_bytes: usize = 4096;
 
 /// The ways the channel refuses beyond `sealed.noise.NoiseError`. Both
 /// are inbound-byte verdicts and both retire the channel.
@@ -121,7 +116,7 @@ pub const SealError = noise.NoiseError || SealedError || std.mem.Allocator.Error
 /// Cost derivation (the memory rule's ledger points here): the struct is
 /// under 320 bytes and exists only for sealed connections. The handshake's
 /// state, identity proof, and pending message live in one `Handshake` block
-/// the constructor allocates and `releaseHandshake` frees once the handshake
+/// the constructor allocates and `Handshake.release` frees once the handshake
 /// is over and its last message is taken, so a steady session carries none
 /// of it. The block is about 20 KB, most of it the pending message and one
 /// identity proof in the clear. Normal ingestion parses complete units directly from the owner's borrowed receive buffer and
@@ -298,10 +293,10 @@ pub const SealedChannel = struct {
         if (self.pending_plain_len != 0) return true;
         if (self.phase == .failed or !self.staged.isActive()) return false;
         const held = self.staged.bytes();
-        if (held.len < self.unitHeaderLen()) return false;
+        if (held.len < inbound.unitHeaderLen(self)) return false;
         // tolerant: an overflowing length is a unit `ingest` refuses, so a
         // resume has work and nothing is lost by saying so.
-        const unit_len = self.unitLen(held) catch return true;
+        const unit_len = inbound.unitLen(self, held) catch return true;
         return held.len >= unit_len;
     }
 
@@ -333,193 +328,10 @@ pub const SealedChannel = struct {
     /// caller bytes and leaves already-staged bytes retryable.
     pub fn ingest(self: *SealedChannel, gpa: std.mem.Allocator, bytes: []const u8) IngestError!Ingest {
         std.debug.assert(self.pending_plain_len == 0);
-        return self.ingestInner(gpa, bytes) catch |err| {
+        return inbound.ingest(self, gpa, bytes) catch |err| {
             if (err != error.OutOfMemory) self.fail();
             return err;
         };
-    }
-
-    fn ingestInner(self: *SealedChannel, gpa: std.mem.Allocator, bytes: []const u8) !Ingest {
-        if (self.phase == .failed) return .{ .consumed = 0, .event = .need_input };
-
-        var consumed: usize = 0;
-        if (self.staged.isActive()) {
-            const header_need = self.unitHeaderLen();
-            if (self.staged.len < header_need) {
-                const header_remaining = header_need - self.staged.len;
-                if (bytes.len < header_remaining) {
-                    try self.staged.ensureUnusedCapacityBounded(gpa, bytes.len, header_need);
-                    self.staged.absorbBytesAssumeCapacity(bytes);
-                    return .{ .consumed = bytes.len, .event = .need_input };
-                }
-            }
-
-            const unit_len = if (self.staged.len >= header_need)
-                try self.unitLen(self.staged.bytes())
-            else switch (self.phase) {
-                .failed => unreachable,
-                .handshake => header_need,
-                .open => blk: {
-                    var header: [noise.record_header_bytes]u8 = undefined;
-                    @memcpy(header[0..self.staged.len], self.staged.bytes());
-                    const from_input = header_need - self.staged.len;
-                    @memcpy(header[self.staged.len..header_need], bytes[0..from_input]);
-                    break :blk try self.unitLen(&header);
-                },
-            };
-            // A parked suffix may hold whole units beyond this one, so the
-            // staged prefix can already be at or past `unit_len`; saturate
-            // rather than assume the unit still needs caller bytes.
-            const take = @min(unit_len -| self.staged.len, bytes.len);
-
-            // A staged unit has already consumed bytes from an earlier call,
-            // but none from this one. Reserve every allocation the completed
-            // unit can need before committing this call's suffix, so OOM keeps
-            // the exact caller slice retryable.
-            try self.staged.ensureUnusedCapacityBounded(gpa, take, unit_len);
-            if (self.staged.len + take >= unit_len) {
-                try self.ensurePlainCapacityForUnitLen(gpa, unit_len);
-            }
-            self.staged.absorbBytesAssumeCapacity(bytes[0..take]);
-            consumed = take;
-            if (self.staged.len < unit_len)
-                return .{ .consumed = consumed, .event = .need_input };
-            const event = try self.consumeUnit(gpa, self.staged.bytes()[0..unit_len]);
-            self.staged.consume(gpa, unit_len, steady_plain_bytes);
-            return .{ .consumed = consumed, .event = event };
-        }
-
-        const header_need = self.unitHeaderLen();
-        if (bytes.len < header_need) {
-            try self.staged.absorbBytesPrecise(gpa, bytes);
-            return .{ .consumed = bytes.len, .event = .need_input };
-        }
-        const unit_len = try self.unitLen(bytes);
-        if (bytes.len < unit_len) {
-            try self.staged.absorbBytesPrecise(gpa, bytes);
-            return .{ .consumed = bytes.len, .event = .need_input };
-        }
-        return .{
-            .consumed = unit_len,
-            .event = try self.consumeUnit(gpa, bytes[0..unit_len]),
-        };
-    }
-
-    fn unitHeaderLen(self: *const SealedChannel) usize {
-        return switch (self.phase) {
-            .failed => 0,
-            .handshake => switch (self.handshake.?.state.stage) {
-                .message_one => msg1_wire_bytes,
-                .message_two => msg2_wire_bytes,
-                .message_three => msg3_wire_bytes,
-                .complete, .retired => unreachable,
-            },
-            .open => noise.record_header_bytes,
-        };
-    }
-
-    fn unitLen(self: *const SealedChannel, bytes: []const u8) SealedError!usize {
-        const header_len = self.unitHeaderLen();
-        std.debug.assert(bytes.len >= header_len);
-        return switch (self.phase) {
-            .failed => 0,
-            .handshake => header_len,
-            .open => std.math.add(
-                usize,
-                header_len,
-                noise.recordBodyLen(bytes[0..noise.record_header_bytes].*),
-            ) catch SealedError.InboundOverflow,
-        };
-    }
-
-    fn consumeUnit(self: *SealedChannel, gpa: std.mem.Allocator, unit: []const u8) !Event {
-        switch (self.phase) {
-            .failed => return .need_input,
-            .handshake => {
-                const hs = self.handshake.?;
-                const local = hs.identity.?;
-                const got = try hs.state.readMessage(unit, hs.proof[0..]);
-                switch (self.role) {
-                    .responder => switch (hs.state.stage) {
-                        .message_two => {
-                            // Answer message one at once; message two is the
-                            // only message this side writes.
-                            if (hs.pending_len != 0) return SealedError.HandshakeOutOfOrder;
-                            try hs.writeProved(.responder);
-                            std.debug.assert(hs.pending_len == msg2_wire_bytes);
-                            return .handshake;
-                        },
-                        .complete => {
-                            if (got.len != identity_proof_bytes) return SealedError.IdentityMismatch;
-                            self.remote_identity = try identity_binding.verifyHybridProof(
-                                &local.scratch,
-                                &hs.proof,
-                                .initiator,
-                                hs.state.payloadTranscript(),
-                                hs.state.remoteStatic() orelse return SealedError.IdentityMismatch,
-                                null,
-                            );
-                            hs.identity = null;
-                            return self.completeHandshake(gpa);
-                        },
-                        .message_one, .message_three, .retired => unreachable,
-                    },
-                    .initiator => {
-                        // Message two proves the exact responder name the
-                        // dial asked for. Only then answer with our own proof.
-                        std.debug.assert(hs.state.stage == .message_three);
-                        if (hs.pending_len != 0) return SealedError.HandshakeOutOfOrder;
-                        if (got.len != identity_proof_bytes) return SealedError.IdentityMismatch;
-                        _ = try identity_binding.verifyHybridProof(
-                            &local.scratch,
-                            &hs.proof,
-                            .responder,
-                            hs.state.payloadTranscript(),
-                            hs.state.remoteStatic() orelse return SealedError.IdentityMismatch,
-                            self.remote_identity,
-                        );
-                        try hs.writeProved(.initiator);
-                        std.debug.assert(hs.pending_len == msg3_wire_bytes);
-                        hs.identity = null;
-                        return self.completeHandshake(gpa);
-                    },
-                }
-            },
-            .open => |*keys| {
-                const header_len = noise.record_header_bytes;
-                const body_len = noise.recordBodyLen(unit[0..header_len].*);
-                const plain_len = body_len -| noise.tag_bytes;
-                // Reserve the plaintext scratch before touching cipher state,
-                // so an allocation failure leaves the record staged and
-                // retryable. The previous borrow ended before ingest.
-                std.debug.assert(self.plain_used == 0);
-                if (plain_len > self.plain.len) {
-                    self.plain = try gpa.realloc(self.plain, plain_len);
-                } else if (self.plain.len > steady_plain_bytes and plain_len <= steady_plain_bytes) {
-                    if (gpa.realloc(self.plain, steady_plain_bytes)) |shrunk| {
-                        self.plain = shrunk;
-                    } else |_| {
-                        // tolerant: the larger scratch stays valid, so the failed shrink loses only memory the next small record returns.
-                    }
-                }
-                // A refused open may still have written part of the
-                // plaintext, so the whole span counts as written.
-                self.plain_used = @intCast(plain_len);
-                const opened = try noise.openRecord(&keys.recv, unit[header_len..][0..body_len], self.plain[0..plain_len]);
-                self.pending_plain_len = @intCast(opened.len + 1);
-                return .{ .plaintext = opened };
-            },
-        }
-    }
-
-    fn ensurePlainCapacityForUnitLen(self: *SealedChannel, gpa: std.mem.Allocator, unit_len: usize) !void {
-        if (self.phase != .open) return;
-        const body_len = unit_len - noise.record_header_bytes;
-        const plain_len = body_len -| noise.tag_bytes;
-        if (plain_len > self.plain.len) {
-            std.debug.assert(self.plain_used == 0);
-            self.plain = try gpa.realloc(self.plain, plain_len);
-        }
     }
 
     /// Zero the plaintext a record wrote into the scratch and nothing past
@@ -546,27 +358,6 @@ pub const SealedChannel = struct {
         };
     }
 
-    /// Derive the transport ciphers. The answerer has nothing left to send,
-    /// so its handshake block is freed here. The dialer's still holds message
-    /// three, and `takeWire` frees it.
-    fn completeHandshake(self: *SealedChannel, gpa: std.mem.Allocator) !Event {
-        const hs = self.handshake.?;
-        var keys = try hs.state.split();
-        defer std.crypto.secureZero(u8, std.mem.asBytes(&keys));
-        self.phase = .{ .open = keys };
-        if (hs.pending_len == 0) self.releaseHandshake(gpa);
-        return .{ .completed = self.remote_identity.? };
-    }
-
-    /// Wipe and free the handshake block once the handshake is over and
-    /// nothing is pending.
-    fn releaseHandshake(self: *SealedChannel, gpa: std.mem.Allocator) void {
-        const hs = self.handshake.?;
-        std.debug.assert(self.phase != .handshake and hs.pending_len == 0);
-        hs.destroy(gpa);
-        self.handshake = null;
-    }
-
     /// Drain the pending handshake message as one owned wire frame the
     /// embedder writes verbatim, or null. Always drained before any sealed
     /// frame, keeping handshake bytes ahead of CapTP bytes.
@@ -575,7 +366,7 @@ pub const SealedChannel = struct {
         if (hs.pending_len == 0) return null;
         const storage = try gpa.dupe(u8, hs.pending[0..hs.pending_len]);
         hs.pending_len = 0;
-        if (self.phase != .handshake) self.releaseHandshake(gpa);
+        if (self.phase != .handshake) Handshake.release(&self.handshake, gpa);
         // A byte frame over byte-aligned storage cannot be shape-refused.
         return frame.Frame.initOwned(gpa, storage, .byte, .fromByteUnits(1)) catch unreachable;
     }

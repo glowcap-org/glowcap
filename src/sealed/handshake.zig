@@ -102,6 +102,15 @@ pub const Handshake = struct {
         self.pending_len = 0;
     }
 
+    /// Wipe and free the block in `slot` once the handshake is over and
+    /// its last message is taken, and leave the slot empty.
+    pub fn release(slot: *?*Handshake, gpa: std.mem.Allocator) void {
+        const self = slot.*.?;
+        std.debug.assert(self.pending_len == 0);
+        self.destroy(gpa);
+        slot.* = null;
+    }
+
     /// Wipe and free the block.
     pub fn destroy(self: *Handshake, gpa: std.mem.Allocator) void {
         self.wipe();
