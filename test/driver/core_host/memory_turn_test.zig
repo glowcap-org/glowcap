@@ -71,4 +71,9 @@ test "sessions that wait for memory are offered room in turn" {
     const two = try offer(&server, &.{ in_order[0], in_order[count - 1] }, &order);
     try std.testing.expectEqualSlices(engine.PeerHandle, &.{ first[count - 1], first[0] }, two);
     try std.testing.expectEqualSlices(engine.PeerHandle, &first, try offer(&server, &sessions, &order));
+
+    // The turn follows a table row. Removing the first session must not
+    // move the second one behind the rest, even when that row is empty.
+    try server.releaseSession(in_order[0]);
+    try std.testing.expectEqualSlices(engine.PeerHandle, first[1..], try offer(&server, in_order[1..], &order));
 }

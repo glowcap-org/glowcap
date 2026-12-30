@@ -148,6 +148,15 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
             return .{ .rows = self.rows.items };
         }
 
+        /// Walk once from a saved row, wrapping at the end. Save the
+        /// iterator's `at` after a value to resume past it even if that
+        /// value or an earlier one is removed between walks.
+        pub fn valueRanges(self: *const Self, start: usize) [2]ValueIterator {
+            const rows = self.rows.items;
+            const turn = @min(start, rows.len);
+            return .{ .{ .rows = rows, .at = turn }, .{ .rows = rows[0..turn] } };
+        }
+
         pub const ValueIterator = struct {
             rows: []Row,
             at: usize = 0,

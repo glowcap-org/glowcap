@@ -407,7 +407,7 @@ pub const State = struct {
         /// The next action drain offers it.
         due,
     } = .untimed,
-    /// Where the next offer of held input starts among the sessions, so
+    /// The table row where the next offer of held input starts, so
     /// they take turns (`wakeHeld`).
     turn: u32 = 0,
     /// A session's input is refused for memory, so `progressMemory` has a
@@ -509,13 +509,10 @@ fn offerHeld(host: *Host) bool {
     // Sessions are offered in turn, starting after the one offered first
     // last time, so the room that comes back does not always go to the
     // same session.
-    const start = host.memory_state.turn;
-    var first_offered: ?u32 = null;
-    for ([_]enum { from_start, before_start }{ .from_start, .before_start }) |pass| {
-        var index: u32 = 0;
-        var sessions = host.sessions.valueIterator();
-        while (sessions.next()) |session| : (index += 1) {
-            if ((index >= start) != (pass == .from_start)) continue;
+    var offered = false;
+    var ranges = host.sessions.valueRanges(host.memory_state.turn);
+    for (&ranges) |*sessions| {
+        while (sessions.next()) |session| {
             const room = &session.*.room;
             if (!room.held()) continue;
             // Queued output is taken whatever the input behind it waits for.
@@ -529,12 +526,11 @@ fn offerHeld(host: *Host) bool {
             room.input = false;
             room.output = false;
             host_pump.scheduleFeedResume(host, session.*);
-            if (first_offered == null) first_offered = index;
+            if (!offered) host.memory_state.turn = @intCast(sessions.at);
+            offered = true;
         }
     }
-    if (first_offered) |index| host.memory_state.turn = index +% 1;
-    if (host.memory_state.turn >= host.sessions.count()) host.memory_state.turn = 0;
-    return first_offered != null;
+    return offered;
 }
 
 /// Whether held input is offered again at the next action drain. The
