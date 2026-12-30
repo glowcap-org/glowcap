@@ -52,6 +52,28 @@ test "loam SQLite engine refuses a put past its page count, ends the transaction
     try std.testing.expectEqual(core.backend.Commit.committed, try retry.commit());
 }
 
+test "loam SQLite engine refuses a write past the room its disk has for one, and takes a smaller one" {
+    // A log the next write starts over is room. One it appends to still
+    // owes the file a copy of its pages.
+    try std.testing.expectEqual(@as(usize, 600), Sqlite.writeRoom(1000, 200, true));
+    try std.testing.expectEqual(@as(usize, 400), Sqlite.writeRoom(1000, 200, false));
+    try std.testing.expectEqual(@as(usize, 0), Sqlite.writeRoom(100, 200, false));
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try create(tmp.path);
+    defer db.close() catch unreachable;
+    var write = try db.beginWrite();
+    defer write.abort();
+    write.room = 3 * 4096;
+    try write.put("a", "one");
+    try std.testing.expectError(error.StorageCapacity, write.put("b", "two"));
+    try std.testing.expectError(error.Closed, write.commit());
+    var retry = try db.beginWrite();
+    defer retry.abort();
+    try retry.put("b", "two");
+    try std.testing.expectEqual(core.backend.Commit.committed, try retry.commit());
+}
+
 test "loam SQLite engine refuses a second writer at once and resumes when the first ends" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();

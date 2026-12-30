@@ -57,7 +57,7 @@ session's stream is still read, because it gives memory back.
 A session is ended only when input has waited as long as the Host's memory
 patience, and the one ended is the one holding the most memory. A call also
 waits when the rows it needs do not fit, as when a session's table of unread
-answers has to double, and the Host refuses new work until they do. Two
+answers has to double, and the Host opens no new session until they do. Two
 settings change the tradeoff:
 
 - **Memory patience** is how long input may wait before a session is ended.
@@ -132,8 +132,10 @@ and was ended by the kernel at a 50% share.
 So a limited Host allocates from a heap of its own, `pressure.Heap`. One
 Host owns it and uses it on one thread. Memory a session frees serves the
 next allocation of any size. The heap keeps the pools its recent peak used,
-so use that rises and falls takes nothing from the operating system, and
-it gives them back as later frees go by and when a session ends.
+so use that rises and falls within them takes nothing from the operating
+system, and it gives them back as later frees go by and when a session ends.
+A block larger than a pool comes from the operating system and goes back to
+it when freed.
 
 Over this heap the Host counts what each block
 costs in it, and the heap holds no more than the limit. So the limit bounds what the process pays
@@ -202,12 +204,12 @@ collection step the disk cannot take is refused the same way. A store that
 holds more than seven eighths of its disk has no room for a collection step
 until deletes bring it under.
 
-SQLite writes its log before its file, so a SQLite store takes no add while
-its disk has less than 4 MiB free, and it refuses a write larger than its
-log and half the room the disk has left. The room is read before the write, so a
-commit can still meet a full disk when something else fills it in between,
-when an LMDB reader holds pages the file would have used again, or when one
-SQLite commit logs more than 4 MiB. That
+SQLite writes its log before its file, and the disk pays for a write in
+both until the log is copied over. So a SQLite store refuses a write larger
+than half the room its disk has left, and on a disk with less than 4 MiB
+free it first copies its log to the file so the log's own bytes serve the
+write. The room is read before the write, so a commit can still meet a full
+disk when something else fills it in between. That
 write's [outcome is unknown](loam/store.md#when-a-writes-outcome-is-unknown)
 and the store recovers as it does from any other.
 

@@ -327,13 +327,18 @@ pub const Lmdb = struct {
     /// hold: the pages the file has used plus the room the disk has left.
     /// LMDB is held to the same pages, so a commit that would grow the file
     /// past the disk is refused before it writes, as one past the map is.
-    /// One `fstatvfs` a write, beside statistics LMDB answers from memory.
+    /// A write that failed can leave the file longer than its last page, and
+    /// the disk has already paid for that tail, so the file counts whole.
+    /// One `fstatvfs` and one `fstatat` a write, beside statistics LMDB
+    /// answers from memory.
     fn followDisk(self: *Lmdb) !void {
         const stat = try self.statistics();
-        const capacity = self.disk.capacity(self.capacity_limit_bytes, stat.high_water_bytes, self.lock.room(), stat.page_bytes) orelse return;
+        const on_disk = self.lock.fileBytes(file_name);
+        const file_bytes = @max(stat.high_water_bytes, on_disk - on_disk % stat.page_bytes);
+        const capacity = self.disk.capacity(self.capacity_limit_bytes, file_bytes, self.lock.room(), stat.page_bytes) orelse return;
         c.loam_lmdb_hold_pages(self.env, capacity / stat.page_bytes);
         // The file holds its two header pages at least, so the limits are in order.
-        self.size.follow(sizeLimits(capacity, stat.page_bytes), self.disk.bound) catch unreachable;
+        self.size.follow(sizeLimits(capacity, stat.page_bytes), if (self.disk.bound) capacity else null) catch unreachable;
     }
 
     pub const ReadTransaction = struct {

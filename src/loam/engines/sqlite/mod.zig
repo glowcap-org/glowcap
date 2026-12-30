@@ -310,29 +310,46 @@ pub const Sqlite = struct {
 
     /// Hold the store to the smaller of its capacity and what its disk can
     /// hold: the file's size on the disk plus the room the disk has left past
-    /// a whole log. A commit writes the log first, so a disk without room for
-    /// one takes no add, and the store is held to what it holds. Pages still
-    /// in the log reach the file at a checkpoint, so the file is measured on
-    /// the disk and not by its page count. One `fstatvfs` and two `fstatat`
-    /// a write.
+    /// a whole log. Pages still in the log reach the file at a checkpoint, so
+    /// the file is measured on the disk and not by its page count. One
+    /// `fstatvfs` and two `fstatat` a write.
     ///
-    /// The log holds every page a transaction writes until a checkpoint
-    /// copies them to the file, so the disk pays for a write twice at its
-    /// peak. A transaction may write the bytes the log already has on the
-    /// disk and half the room past them (`write_room`), and one that would
-    /// write more is refused before SQLite meets a full disk, whose outcome
-    /// it could not tell.
+    /// A transaction is held to `writeRoom` too, and one that would write
+    /// more is refused before SQLite meets a full disk, whose outcome it
+    /// could not tell. When that room is under a whole log, the log is
+    /// restarted first so the bytes it has on the disk serve the write.
     fn followDisk(self: *Sqlite) !void {
-        const free = self.lock.room();
-        const room = free -| log_bytes;
-        self.write_room = self.lock.fileBytes(log_name) +| room / 2;
-        const given = self.capacity_limit_bytes;
-        const used: usize = @intCast(@min(self.size.used(), given));
+        var free = self.lock.room();
+        const log = self.lock.fileBytes(log_name);
+        var restarted = false;
+        if (log != 0 and writeRoom(free, log, false) < log_bytes) {
+            restarted = self.restartLog();
+            free = self.lock.room();
+        }
+        self.write_room = writeRoom(free, log, restarted);
         const on_disk = self.lock.fileBytes(file_name);
-        const file_bytes = @max(if (free < log_bytes) used else on_disk - on_disk % page_bytes, page_bytes);
-        const capacity = self.disk.capacity(given, file_bytes, room, page_bytes) orelse return;
+        const file_bytes = @max(on_disk - on_disk % page_bytes, page_bytes);
+        const capacity = self.disk.capacity(self.capacity_limit_bytes, file_bytes, free -| log_bytes, page_bytes) orelse return;
         // The size is a page at least, so its limits are in order.
-        self.size.follow(sizeLimits(capacity), self.disk.bound) catch unreachable;
+        self.size.follow(sizeLimits(capacity), if (self.disk.bound) capacity else null) catch unreachable;
+    }
+
+    /// The bytes one transaction may write on a disk with `free` bytes left
+    /// and `log` bytes of log already on it. The log holds every page a
+    /// transaction writes until a checkpoint copies them to the file, so the
+    /// disk pays for a write twice at its peak. A log that was `restarted`
+    /// is written over from its start, so its bytes are room. One that was
+    /// not is appended to, and its pages still owe the file their copy.
+    pub fn writeRoom(free: usize, log: usize, restarted: bool) usize {
+        return if (restarted) (free +| log) / 2 else (free -| log) / 2;
+    }
+
+    /// Copy the whole log to the file so the next write starts it over, and
+    /// report whether it did. A reader still on the log stops it.
+    fn restartLog(self: *Sqlite) bool {
+        // tolerant: a checkpoint the disk or a reader stops leaves the log as it was, and the write is held to the smaller room.
+        const busy = connection.readInt(self.writer.db, "PRAGMA wal_checkpoint(RESTART)") catch return false;
+        return busy == 0;
     }
 
     pub const ReadTransaction = struct {

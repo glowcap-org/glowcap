@@ -173,16 +173,16 @@ test "limits out of order or below what the store holds are refused and change n
 
 test "an account follows new limits, and keeps the ones it has while a collection has borrowed past them" {
     var account = try holding(limits.removal);
-    try account.follow(limits, false);
+    try account.follow(limits, null);
     try std.testing.expectEqual(limits, account.limits);
     try account.admit(.collects, limits.limit);
     const tighter: size.Limits = .{ .soft = 100, .hard = 120, .removal = 150, .limit = 160 };
-    try account.follow(tighter, false);
+    try account.follow(tighter, null);
     try std.testing.expectEqual(limits, account.limits);
     account.endCollection();
-    try account.follow(tighter, false);
+    try account.follow(tighter, null);
     try std.testing.expectEqual(tighter, account.limits);
-    try std.testing.expectError(error.InvalidLimits, account.follow(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }, false));
+    try std.testing.expectError(error.InvalidLimits, account.follow(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }, null));
     try std.testing.expectEqual(tighter, account.limits);
 }
 
@@ -191,16 +191,26 @@ test "a store held to its disk has no room past the disk, and deletes have what 
     account.observe(900);
     // The disk has 20 bytes left, and a store past its hard limit is given
     // those and no more.
-    try account.follow(.under(920), true);
+    try account.follow(.under(920), 920);
     try std.testing.expectEqual(@as(u64, 920), account.limiter.marks.capacity);
     try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, 921));
     try std.testing.expectError(error.StorageCapacity, account.admit(.adds, 901));
     try account.admit(.shrinks, 920);
     try account.admit(.shrinks, 700);
     // Room came back, and the store's own limits return with it.
-    try account.follow(.under(1000), false);
+    try account.follow(.under(1000), null);
     try std.testing.expectEqual(size.Limits.under(1000), account.limits);
     try account.admit(.adds, 740);
+}
+
+test "a delete has the bytes an engine holds back past the limits, and no more" {
+    var account = try size.Account.init(.under(1000));
+    account.observe(900);
+    // The engine refuses past 920 bytes and keeps 32 of them out of the limits.
+    try account.follow(.under(888), 920);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.adds, 901));
+    try account.admit(.shrinks, 920);
+    try std.testing.expectError(error.StorageCapacity, account.admit(.shrinks, 921));
 }
 
 test "a disk that shrinks under a running collection holds the store at once" {
@@ -210,7 +220,7 @@ test "a disk that shrinks under a running collection holds the store at once" {
     const used = account.used();
     // The disk now holds the store and one byte more.
     const disk: size.Limits = .under(used + 1);
-    try account.follow(disk, true);
+    try account.follow(disk, used + 1);
     try std.testing.expectEqual(disk, account.limits);
     try std.testing.expectError(error.StorageCapacity, account.admit(.adds, used + 1));
     try std.testing.expectError(error.StorageCapacity, account.admit(.collects, used + 2));
@@ -237,7 +247,7 @@ test "limits that change while a store is held past its hard limit give it no mo
     const ceiling = account.limiter.marks.remove_limit;
     var max_bytes: u64 = 992;
     while (max_bytes > 960) : (max_bytes -= 8) {
-        try account.follow(.under(max_bytes), false);
+        try account.follow(.under(max_bytes), null);
         try std.testing.expect(account.limiter.marks.remove_limit <= ceiling);
         // A delete that takes pages grows the store as far as it may.
         try account.admit(.shrinks, account.limiter.marks.remove_limit - 1);

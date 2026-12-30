@@ -99,9 +99,11 @@ pub const Account = struct {
     /// pages a batch freed until its transaction ends, and bytes found freed
     /// at the next measure are that batch's.
     collected: bool = false,
-    /// The limit is one the store's medium cannot pass, as the room on its
-    /// disk is. A store past its hard limit then has room only up to it.
-    walled: bool = false,
+    /// The bytes the store's medium holds it to, as the room on its disk
+    /// does, or null for limits that are the store's own. A store past its
+    /// hard limit then has room only up to its limits, and a delete has what
+    /// the medium holds past them.
+    wall: ?u64 = null,
 
     pub fn init(limits: Limits) error{InvalidLimits}!Account {
         return .{ .limits = limits, .limiter = .init(try limits.marks()) };
@@ -141,28 +143,30 @@ pub const Account = struct {
         // A store already held past its hard limit keeps the room it was
         // given there, measured from where it stood then. So limits that
         // change often give it no more room each time.
-        const lifted = if (self.walled) 0 else self.limiter.marks.remove_limit - self.limits.removal;
+        const lifted = if (self.wall != null) 0 else self.limiter.marks.remove_limit - self.limits.removal;
         const kept = self.limiter.kept;
         const from = if (lifted == 0) kept else @min(kept, self.limits.hard + lifted);
         self.limits = limits;
-        self.walled = false;
+        self.wall = null;
         self.holdFrom(kept, from);
     }
 
     /// Hold the store to `limits` when they differ from the ones it has,
-    /// as a disk engine does before each write. `walled` limits are the
-    /// room its disk has left, and they hold at once, whatever a collection
-    /// has borrowed. Limits that are the store's own again are taken as
-    /// `resize` takes them, once a running collection's cycle allows.
-    pub fn follow(self: *Account, limits: Limits, walled: bool) error{InvalidLimits}!void {
-        if (walled == self.walled and std.meta.eql(limits, self.limits)) return;
-        if (!walled) return self.resize(limits) catch |err| switch (err) {
+    /// as a disk engine does before each write. Limits with a `wall` are
+    /// the room its disk has left, and they hold at once, whatever a
+    /// collection has borrowed. The wall is the bytes the engine itself
+    /// refuses to pass, no less than the limits' own. Limits that are the
+    /// store's own again are taken as `resize` takes them, once a running
+    /// collection's cycle allows.
+    pub fn follow(self: *Account, limits: Limits, wall: ?u64) error{InvalidLimits}!void {
+        if (std.meta.eql(wall, self.wall) and std.meta.eql(limits, self.limits)) return;
+        if (wall == null) return self.resize(limits) catch |err| switch (err) {
             error.Busy => {},
             error.InvalidLimits => error.InvalidLimits,
         };
         _ = try limits.marks();
         self.limits = limits;
-        self.walled = true;
+        self.wall = @max(wall.?, limits.limit);
         self.hold(self.limiter.kept);
     }
 
@@ -187,9 +191,9 @@ pub const Account = struct {
     fn holdFrom(self: *Account, kept: u64, from: u64) void {
         // The limits were checked when they were set.
         var marks = self.limits.marks() catch unreachable;
-        if (self.walled) {
+        if (self.wall) |wall| {
             // The marks hold `kept` and what the collection borrowed.
-            return self.limiter.recount(walledMarks(marks, kept, self.limiter.collecting), kept) catch unreachable;
+            return self.limiter.recount(walledMarks(marks, kept, self.limiter.collecting, wall), kept) catch unreachable;
         }
         const over = @max(from -| marks.hard, kept -| marks.remove_limit);
         marks.remove_limit +|= over;
@@ -201,12 +205,14 @@ pub const Account = struct {
     /// `marks` for a store that keeps `kept` bytes and whose limit its
     /// medium cannot pass. Past its hard limit the store has the room up to
     /// that limit for deletes, less what a collection has borrowed, and a
-    /// collection has no more. Nothing is given past the limit, so work that
-    /// would not fit is refused before the medium fails it.
-    fn walledMarks(marks: pressure.Marks, kept: u64, collecting: u64) pressure.Marks {
+    /// collection has no more. A delete also has the bytes the medium holds
+    /// back past the limits, up to `wall`, since those are kept for the
+    /// pages a delete needs and the medium refuses what does not fit.
+    fn walledMarks(marks: pressure.Marks, kept: u64, collecting: u64, wall: u64) pressure.Marks {
         var held = marks;
         const lifted = held.remove_limit +| (kept -| held.hard);
-        held.remove_limit = @max(@max(kept, 2), @min(lifted, held.capacity -| collecting));
+        const kept_back = @min(wall, kept +| (wall - marks.capacity));
+        held.remove_limit = @max(@max(kept, 2), @min(lifted, held.capacity -| collecting), kept_back);
         // A medium that shrank under a running collection holds what the
         // store already keeps, and gives no room past it.
         held.capacity = @max(held.capacity, held.remove_limit +| collecting);
@@ -268,7 +274,7 @@ pub const Account = struct {
         const left = self.limiter.collecting;
         self.limiter.releaseCollecting(left);
         const kept = self.limiter.kept + left;
-        if (self.walled) return self.hold(kept);
+        if (self.wall != null) return self.hold(kept);
         self.limiter.recount(self.limiter.marks, kept) catch self.hold(kept);
     }
 
@@ -284,7 +290,7 @@ pub const Account = struct {
         const kept = @min(bytes, self.limiter.kept);
         self.limiter.release(kept);
         self.limiter.releaseCollecting(bytes - kept);
-        if (self.walled) return self.hold(self.limiter.kept);
+        if (self.wall != null) return self.hold(self.limiter.kept);
         // Marks that `hold` moved stay until the store is under its hard
         // limit. Its own limits hold what it keeps then, and the
         // collection's room is the same size.
