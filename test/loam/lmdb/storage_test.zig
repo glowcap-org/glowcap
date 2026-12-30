@@ -157,6 +157,22 @@ test "a full LMDB map still deletes every record, across a reopen, and then take
     try std.testing.expect(again.count > 64);
 }
 
+test "an LMDB store resized to its least size still deletes every record" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * std.heap.pageSize() });
+    defer db.close() catch unreachable;
+    var store = try core.Store.init(std.testing.allocator, db.metadata, &Filled.schemas, Filled.limits());
+    defer store.deinit() catch unreachable;
+    var filled: Filled = .{};
+    try filled.fill(&store, &db, false);
+    try filled.fill(&store, &db, true);
+    // A store filled past the limit for adds shrinks to its least size.
+    try db.resize(try db.leastCapacity());
+    try filled.delete(&store, &db, filled.count);
+    try std.testing.expectEqual(@as(u64, 0), store.metadata.objects);
+}
+
 test "a rewrite of many pages that a full LMDB store refuses leaves room for the next delete" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
