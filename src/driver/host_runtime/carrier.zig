@@ -75,9 +75,14 @@ pub fn boundRetainedCloses(self: *HostRuntime) void {
 /// that memory held back (`boundRetainedCloses`). The cause is the write the
 /// wire lost, or else `error.CloseTimedOut`, behind any failure the
 /// transport itself holds, and output that did not leave is its consequence.
-/// The wait spent the time a close has, so a carrier that does not close at
-/// once is ended.
+/// A read that already committed the partner's abort supplied its verdict.
+/// In either case the carrier has spent its close time.
 fn expireOpenWire(self: *HostRuntime, wire: *Wire) void {
+    if (wire.session.served.partnerAbort() != null) {
+        closeWire(self, wire, null);
+        progressWireCarrierClose(self, wire);
+        return;
+    }
     var failure: OperationFailure = .fromError(lostWriteOr(wire, error.CloseTimedOut));
     if (takeWireFailure(self, wire)) |held| {
         failure = held;

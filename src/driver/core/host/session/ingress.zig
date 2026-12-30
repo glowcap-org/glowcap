@@ -176,13 +176,15 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
         /// Own the unread suffix, or retire the session when it cannot be
         /// owned: replaying ciphertext would advance the receive nonce twice.
         fn parkSuffix(s: @This(), consumed: usize) !void {
+            const suffix = s.bytes[consumed..];
+            if (suffix.len == 0) return;
             // The room kept for this goes back first, and the park takes it.
             s.host.allocator.free(s.park_room.*);
             s.park_room.* = &.{};
             const parked = parked: {
                 const freeing = host_memory.freeingWhileRefusing(s.host);
                 defer freeing.end();
-                break :parked s.channel.park(s.host.allocator, s.bytes[consumed..]);
+                break :parked s.channel.park(s.host.allocator, suffix);
             };
             parked catch |err| {
                 host_pump.retireSealedSession(s.host, s.c, err);
@@ -198,8 +200,8 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
             // is opened, and a Host without it refuses the whole chunk.
             var park_room: []u8 = &.{};
             defer gpa.free(park_room);
-            const to_park = s.channel.heldBytes() + s.bytes.len;
-            if (host_memory.mayRefuseWithin(s.host, to_park)) {
+            const to_park = s.channel.parkingBytes(s.bytes.len);
+            if (to_park != 0 and host_memory.mayRefuseWithin(s.host, to_park)) {
                 const freeing = host_memory.freeingWhileRefusing(s.host);
                 defer freeing.end();
                 park_room = try gpa.alloc(u8, to_park);

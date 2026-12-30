@@ -450,6 +450,37 @@ test "a wire whose write fails reads its partner's abort before it closes" {
     try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
 }
 
+test "under memory pressure an abort read before the close deadline stays clean when a retained drain delays close" {
+    const allocator = std.testing.allocator;
+    const rig = try Rig.build(allocator, .{ .fetches = 60, .clock_step_ns = 0 });
+    defer rig.destroy();
+    const wire = try rig.holdBehindRefusedWrite();
+    rig.resident.write_fails = true;
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.write_failed and !wire.closed);
+
+    // Keep the runtime's action drain parked past the carrier deadline.
+    const deadline = wire.carrier_close_deadline_ms orelse return error.MissingCloseDeadline;
+    rig.runtime.core.memory_retry_due_ms = deadline + driver.memory_retry_ms;
+    var abort: std.ArrayList(u8) = .empty;
+    defer abort.deinit(allocator);
+    try rig.partnerAborts(&abort);
+    const reads = [_][]const u8{abort.items};
+    rig.resident.offer(&reads);
+    for (0..max_rounds) |_| {
+        _ = try rig.step();
+        if (rig.session.served.partnerAbort() != null) break;
+    }
+    try std.testing.expect(rig.session.served.partnerAbort() != null);
+    try std.testing.expect(!wire.closed);
+
+    rig.clock.advanceMs(driver.transport_close_ms);
+    try stepUntilClosed(rig);
+    try std.testing.expect(wire.carrierClosed());
+    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+}
+
 test "a wire whose write fails closes at its partner's stream end" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
