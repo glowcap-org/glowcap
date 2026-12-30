@@ -90,7 +90,10 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			return Err(Refusal::plain("this message was already sent with other words"));
 		}
 		if !named.heard {
-			return Err(Refusal::plain("this message may already have reached IRC"));
+			return Err(Refusal::coded(
+				FailureCode::DeliveryUncertain,
+				"this message may already have reached IRC",
+			));
 		}
 		let again = Notice::Line {
 			from,

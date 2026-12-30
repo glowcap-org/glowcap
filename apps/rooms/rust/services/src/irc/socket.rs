@@ -1,6 +1,9 @@
 //! One bounded output owner, including the line being written.
 //! Control lines bypass pacing. They cannot interrupt a partially written line.
-use rooms_application::server::irc::protocol::{LINE_BYTES, parse_line};
+use rooms_application::{
+	failure::FailureCode,
+	server::irc::protocol::{LINE_BYTES, parse_line},
+};
 use std::{cell::Cell, fmt, rc::Rc, time::Duration};
 use tokio::{
 	io::{AsyncWrite, AsyncWriteExt},
@@ -35,7 +38,9 @@ impl WriteError {
 	pub fn said(&self) -> String {
 		match self.delivery {
 			Delivery::NotWritten => self.reason.clone(),
-			Delivery::Uncertain => format!("IRC delivery is uncertain: {}", self.reason),
+			Delivery::Uncertain => {
+				FailureCode::DeliveryUncertain.line(format_args!("IRC delivery is uncertain: {}", self.reason))
+			}
 		}
 	}
 }

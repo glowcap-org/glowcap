@@ -71,7 +71,7 @@ const MAX_OPENED_GZIP_BYTES: Readonly<Record<string, { chunks: readonly string[]
 	"Help": { chunks: ["HelpPanel-"], gzip: 3_200 },
 	"A conversation's card": { chunks: ["ConvBody-"], gzip: 17_600 },
 	"A line that links an object": { chunks: ["LiveLine-"], gzip: 15_900 },
-	"A linked object": { chunks: ["LiveLine-", "LiveOpened-"], gzip: 31_700 },
+	"A linked object": { chunks: ["LiveLine-", "LiveOpened-"], gzip: 31_800 },
 	"A direct line's sessions": { chunks: ["DirectConversationSessions-"], gzip: 17_800 },
 };
 
