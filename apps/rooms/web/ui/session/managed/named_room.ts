@@ -35,6 +35,9 @@ export async function openNewRoom(
 	try {
 		room = await session.actions.createRoom(id, name, policy, opening);
 	} catch (error) {
+		// The session cannot say how a refused creation ended, but this refusal
+		// can: each creation has its own key, so a taken name is another room's.
+		if (roomsErrorIn(error)?.code === ROOM_EXISTS) throw error;
 		if (error instanceof ResultExpired) throw new LocalRefusal("room-made", { cause: error });
 		if (mayHaveCommitted(error)) throw new LocalRefusal("room-unconfirmed", { cause: error });
 		throw error;

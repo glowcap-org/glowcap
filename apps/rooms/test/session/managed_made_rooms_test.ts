@@ -2,11 +2,11 @@
 /// <reference lib="dom" />
 import { assert, assertEquals } from "../assert.ts";
 import { fixture } from "../support/managed_controller.ts";
-import { timedOutOutcome } from "../support/managed_link.ts";
+import { nameTaken, timedOutOutcome } from "../support/managed_link.ts";
 import { viewer } from "../support/managed_viewer.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { ResultExpired, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
-import { ROOM_EXISTS, RoomsError, SESSION_REQUEST_TIMED_OUT, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
+import { RoomsError, SESSION_REQUEST_TIMED_OUT, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { roomMade, roomMayExist } from "../../lib/text/admission.ts";
 const { policyForRoomPreset, privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
@@ -113,7 +113,7 @@ for (const at of ["at once", "after its first answer was lost"] as const) {
 		const { projection } = f.page;
 		const { actions } = f.session;
 		projection.set({ mobile: false, railOpen: true });
-		const taken = () => Promise.reject(new RoomsError(ROOM_EXISTS, 'room "garden" already exists'));
+		const taken = () => Promise.reject(nameTaken("garden"));
 		const policy = policyForRoomPreset("moderated");
 		if (at === "at once") {
 			actions.createRoom = taken;

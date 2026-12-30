@@ -6,6 +6,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { deferred } from "../support/managed_viewer.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { fixture } from "../support/managed_controller.ts";
+import { nameTaken } from "../support/managed_link.ts";
 import { ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
@@ -434,7 +435,7 @@ Deno.test("managed name join enters the room another member opened between its r
 			proof: "local",
 			offers: "participant",
 		});
-		return Promise.reject(new RoomsError(ROOM_EXISTS, 'room "lobby" already exists'));
+		return Promise.reject(nameTaken("lobby"));
 	});
 	try {
 		const result = await f.controller.join({ address: "", room: "lobby" }, { kind: "exact", name: "ada" });
