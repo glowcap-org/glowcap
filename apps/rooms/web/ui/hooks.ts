@@ -1,23 +1,25 @@
 // React bindings for the page projection and browser media facts.
 
 import { invariant } from "../../lib/invariant.ts";
-import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { listedRoomsOn, NO_MEMBERS, type PageProjection, type RoomsServerView, type State } from "./store.ts";
+import {
+	listedRoomsOn,
+	NO_MEMBERS,
+	type PageProjection,
+	type RoomsServerView,
+	serverOrAsk,
+	type State,
+} from "./store.ts";
 import { serverAskFor } from "../../lib/text/session.ts";
 import type { RoomsPermission } from "../../lib/session_content_data.ts";
-import type { Conv, DmConv, RoomConv, Standing } from "./conversation.ts";
-import { archiveShareBearer, botBearer, roomBearer, type RoomBearerKind } from "./session/bearer.ts";
-import { directRoute } from "./session/direct_route.ts";
-import { useManagedSession } from "./session/managed/context.tsx";
-import { conversationById } from "./session/managed/conversation_lookup.ts";
-import { noteTrouble, serverOrAsk } from "./store.ts";
-import { type Followed, keyOf, type ManagedFollowing, type Wanted } from "./session/managed/following.ts";
-import { refusalText } from "../../lib/text/failure.ts";
+import type { Conv, Standing } from "./conversation.ts";
 
-const RoomsProjectionContext = createContext<PageProjection | null>(null);
+/** The subscription of a store that is absent or never changes. */
+export const noSubscription = () => () => {};
+
+export const RoomsProjectionContext = createContext<PageProjection | null>(null);
 
 /** The page's presentation, for as long as the page. Every tree the page
  * renders stands in it, including the screen that runs before any session
@@ -45,106 +47,6 @@ export function useServerGate(): (need: string, resume?: () => string | null) =>
 	);
 }
 
-/** The bearer string behind a room's authority token, read from the session
- * snapshot as the control draws. The token on the conversation is what moves
- * when the string does, so a control drawing from `conv` reads the current
- * string every time it draws. `undefined` while the read is on its way or
- * after it failed, and `null` once it answered that there is no string: the
- * session holds a live reference somebody handed it, or this view may not
- * share links (a control that says which asks `permits("shareCustody")`). */
-export function useRoomBearer(conv: RoomConv | null, kind: RoomBearerKind): string | null | undefined {
-	const session = useManagedSession();
-	const load = useCallback(() => conv == null ? Promise.resolve(null) : roomBearer(session, conv, kind), [
-		session,
-		conv?.persistId,
-		kind,
-	]);
-	const select = () => {
-		const row = conversationById(session.current, conv?.persistId);
-		return row?.kind === "room"
-			? kind === "link" ? row.access : kind === "manager" ? row.control : row.moderator
-			: null;
-	};
-	return useCustodyFact(load, select, managedText.capabilityExport);
-}
-
-/** The link behind a lasting archive share, read the same way. */
-export function useArchiveShareBearer(id: string): string | null | undefined {
-	const session = useManagedSession();
-	const load = useCallback(() => archiveShareBearer(session, id), [session, id]);
-	return useCustodyFact(
-		load,
-		() => session.current?.intent.archiveShares?.find((row) => row.id === id)?.access,
-		managedText.capabilityExport,
-	);
-}
-
-/** The operator link a saved bot row holds, read the same way. */
-export function useBotBearer(id: string): string | null | undefined {
-	const session = useManagedSession();
-	const load = useCallback(() => botBearer(session, id), [session, id]);
-	return useCustodyFact(
-		load,
-		() => session.current?.intent.bots?.find((row) => row.id === id)?.link,
-		managedText.capabilityExport,
-	);
-}
-
-/** The transport an open direct line runs over, read from the session its
- * installed route is exported on: null while no session carries the line, and
- * undefined while the read is in flight or failed. */
-export function useDirectRoute(conv: DmConv | null): string | null | undefined {
-	const session = useManagedSession();
-	const load = useCallback(() => conv == null ? Promise.resolve(null) : directRoute(session, conv), [
-		session,
-		conv?.persistId,
-	]);
-	const select = () => {
-		const row = conversationById(session.current, conv?.persistId);
-		return row?.kind === "direct" ? row.access : null;
-	};
-	return useCustodyFact(load, select, managedText.directRoute);
-}
-
-/** One fact behind a custody key, read when the key or the view's access
- * changes and reported as trouble under `title` when the read fails. */
-function useCustodyFact(
-	load: () => Promise<string | null>,
-	select: () => string | null | undefined,
-	title: string,
-): string | null | undefined {
-	const session = useManagedSession();
-	const projection = useRoomsProjection();
-	// A custody generation identifies an immutable occurrence. Unrelated workspace
-	// edits neither replace it nor invalidate its recipe. Admission changes still
-	// clear the view immediately and require a fresh authorized read.
-	const revision = useSyncExternalStore(
-		session.subscribe,
-		() => JSON.stringify([select(), session.access]),
-		() => "",
-	);
-	// A failed read stays unknown: `null` is the session's answer that no text
-	// exists, and a failure is no answer.
-	const [result, setResult] = useState<
-		{ load: typeof load; revision: string; value: string | null | undefined } | null
-	>(null);
-	useEffect(() => {
-		let current = true;
-		void load().then((value) => {
-			if (current) setResult({ load, revision, value });
-		}, (error) => {
-			if (current) {
-				setResult({ load, revision, value: undefined });
-				noteTrouble(projection, title, refusalText(error));
-			}
-		});
-		return () => {
-			current = false;
-		};
-	}, [load, revision, projection, title]);
-	return result?.load === load && result.revision === revision ? result.value : undefined;
-}
-
 /** Subscribe a component to the projection it renders. The selector result is
  * compared by identity, so aggregate selectors use Zustand's `useShallow` and
  * leaf selectors return the retained map, row, or primitive directly. */
@@ -158,12 +60,7 @@ export function useRoomsState<T>(selector: (state: Readonly<State>) => T): T {
  * surfaces are empty at once for one reason and each has to say which emptiness
  * this is rather than offer the act it usually suggests. They ask here so the
  * reading is made once.
- *
- * Which access applies is `effectiveRoomsSessionAccess`'s answer and not this
- * one's: a browser holding its own session is not under a link's access at all
- * and can never be paused, and an attached one that has not been answered yet
- * is not paused either. Deciding that here a second time is how the two drift
- * into disagreeing about the same browser. */
+ */
 export function useSessionPaused(): boolean {
 	return useRoomsState((state) => state.managedAccess.status !== "active");
 }
@@ -172,30 +69,6 @@ export function useSessionPermission(permission: RoomsPermission): boolean {
 		state.managedAccess.status === "active" &&
 		state.managedAccess.effective?.permissions.includes(permission) === true
 	);
-}
-
-function noWorkspaceSubscription(): () => void {
-	return () => {};
-}
-
-/** Whether this workspace can post a line into the named conversation. */
-export function useConversationPosting(key: string | undefined): boolean {
-	const page = useContext(RoomsProjectionContext);
-	const read = () => {
-		if (page == null || key == null) return false;
-		const { convs, managedAccess } = page.get();
-		if (
-			managedAccess.status !== "active" ||
-			managedAccess.effective?.permissions.includes("interactWorkspace") !== true
-		) {
-			return false;
-		}
-		const conv = convs.get(key);
-		return conv?.type === "room"
-			? conv.membership === "joined" && conv.membershipKind === "participant"
-			: conv?.type === "dm" && conv.line === "live";
-	};
-	return useSyncExternalStore(page?.api.subscribe ?? noWorkspaceSubscription, read, read);
 }
 
 /** The listed rooms this tab holds on `conv`'s directory, by name: what
@@ -314,33 +187,4 @@ export function bindNetwork(projection: PageProjection): () => void {
 		removeEventListener("online", online);
 		removeEventListener("offline", offline);
 	};
-}
-
-/** The live object `wanted` names, followed for as long as the caller is
- * mounted with it. Null is the absence of a wish, and answers null. */
-export function useFollowed(wanted: Wanted | null): Followed | null {
-	return useFollowedBy(useManagedSession().following, wanted);
-}
-
-/** The live object `wanted` names, followed through `following`, which a page
- * outside the managed workspace lacks: it follows nothing and answers null. */
-export function useFollowedBy(following: ManagedFollowing | null, wanted: Wanted | null): Followed | null {
-	// One wish holds still while its key does, whichever object carries it.
-	const key = wanted == null ? null : keyOf(wanted);
-	// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what the wish names, not the object
-	const stable = useMemo(() => wanted, [key]);
-	const read = () => stable == null || following == null ? null : following.read(stable);
-	return useSyncExternalStore(
-		useCallback((changed: () => void) => {
-			if (stable == null || following == null) return () => {};
-			const give = following.want(stable);
-			const unsubscribe = following.subscribe(stable, changed);
-			return () => {
-				unsubscribe();
-				give();
-			};
-		}, [following, stable]),
-		read,
-		read,
-	);
 }

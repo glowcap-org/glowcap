@@ -11,6 +11,8 @@ import { ROOM_SENDER } from "../../lib/protocol_data.ts";
 
 const store = await import("../../web/ui/store.ts");
 const { dirId } = await import("../../web/ui/directory.ts");
+const { directoryId } = await import("../../web/ui/application.ts");
+const { named } = await import("../../web/ui/intent.ts");
 await initializeApplication();
 
 const { fixture, room, direct } = await import("./managed_projection/fixture.ts");
@@ -239,6 +241,28 @@ Deno.test("managed authority changes preserve selection, history and a newer loc
 	}
 });
 
+Deno.test("a joined room carries the kind of seat its saved row holds", () => {
+	const row = room();
+	row.inbox = "inbox";
+	row.seat = "seat";
+	row.seatKind = "observer";
+	const f = fixture(row);
+	try {
+		const watching = f.selected();
+		assert(watching.type === "room", "managed projection contract");
+		assertEquals([watching.membership, watching.membershipKind], ["joined", "observer"]);
+		row.inbox = "next-inbox";
+		row.seat = "next-seat";
+		row.seatKind = "participant";
+		f.apply();
+		const invited = f.selected();
+		assert(invited.type === "room", "managed projection contract");
+		assertEquals([invited.membership, invited.membershipKind], ["joined", "participant"]);
+	} finally {
+		f.close();
+	}
+});
+
 Deno.test("managed direct route replacement cannot inherit the previous peer history", () => {
 	const f = fixture(direct());
 	try {
@@ -248,6 +272,35 @@ Deno.test("managed direct route replacement cannot inherit the previous peer his
 		f.apply();
 		assert(f.selected().key !== before.key, "managed projection contract");
 		assertEquals(store.historyOf(f.page.projection, f.selected().key), []);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("leaving a directory forgets the address the join form offered for it", () => {
+	const f = fixture();
+	try {
+		const { projection } = f.page;
+		const [left, kept] = ["127.0.0.1:1234", "127.0.0.1:5678"].map((address) => {
+			const id = directoryId(address);
+			assert(id != null, "the address names a directory");
+			return { id, address };
+		});
+		const [row] = f.current.intent.directories;
+		f.current.intent.conversations = [];
+		f.current.intent.active = null;
+		f.current.intent.directories = [{ ...row, id: left.id }, { ...row, id: kept.id, home: false }];
+		f.apply();
+		store.showJoinFor(projection, { source: "press", address: named(left.address) });
+		store.editJoin(projection, { address: left.address, room: "workshop" });
+		store.remember(projection, { address: left.address });
+		f.current.intent.directories = [{ ...row, id: left.id }];
+		f.apply();
+		assertEquals(projection.get().remembered.address, left.address);
+		f.current.intent.directories = [];
+		f.apply();
+		assertEquals(store.answers(projection).address.value, "", "typed, named, or remembered");
+		assertEquals(store.answers(projection).room.value, "workshop", "the room typed beside it stays");
 	} finally {
 		f.close();
 	}
@@ -312,7 +365,7 @@ Deno.test("managed discovery establishes directory liveness and ignores stale pu
 	const f = fixture();
 	try {
 		const id = dirId("directory");
-		assertEquals(f.page.projection.get().dirs.get(id)?.reached, false);
+		assertEquals(f.page.projection.get().dirs.get(id)?.session, "connecting");
 		const entry: RoomInfo = {
 			id: "current",
 			name: "garden",
@@ -342,7 +395,7 @@ Deno.test("managed discovery establishes directory liveness and ignores stale pu
 				},
 			},
 		}, false);
-		assertEquals(store.liveRoom(f.page.projection, id, "garden")?.id, "current");
+		assertEquals(f.page.projection.get().dirs.get(id)?.liveRooms.get("garden")?.id, "current");
 	} finally {
 		f.close();
 	}
@@ -491,16 +544,8 @@ Deno.test("managed invitation and archive offers retire when removed from intent
 			durable: false,
 		}];
 		f.apply();
-		assertEquals(f.page.projection.get().invites.map((row) => [row.id, row.label, row.link]), [[
-			"invite",
-			"plans",
-			"",
-		]]);
-		assertEquals(f.page.projection.get().archiveShares.map((row) => [row.id, row.custody, row.copyable]), [[
-			"history",
-			"live",
-			false,
-		]]);
+		assertEquals(f.page.projection.get().invites.map((row) => [row.id, row.label]), [["invite", "plans"]]);
+		assertEquals(f.page.projection.get().archiveShares.map((row) => [row.id, row.custody]), [["history", "live"]]);
 		f.current.intent.invitations = [];
 		f.current.intent.archiveShares = [];
 		f.apply();

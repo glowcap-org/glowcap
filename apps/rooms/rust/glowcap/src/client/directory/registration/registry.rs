@@ -25,12 +25,6 @@ fn live(state: &Weak<RefCell<State>>) -> bool {
 	state.upgrade().is_some_and(|state| !state.borrow().custody.ended())
 }
 impl Registry {
-	pub(super) fn named(&self, directory: &Ref) -> bool {
-		self.0
-			.borrow()
-			.iter()
-			.any(|entry| &entry.directory == directory && entry.claim == policy::Claim::Named && live(&entry.current))
-	}
 	pub(super) fn begin(
 		&self,
 		directory: &Ref,

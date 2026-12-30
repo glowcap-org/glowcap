@@ -324,7 +324,7 @@
 .live-card > .live-note {
 	padding: var(--gap-tight) var(--live-side);
 	line-height: var(--live-line);
-	pointer-events: none;
+	grid-column: 1 / -1;
 }
 .live-note > span {
 	animation: text-in var(--motion-arrive) ease-out;
@@ -415,9 +415,6 @@ button.live-stop[data-busy] > .live-stop-glyph {
    session's chip ends. */
 .live-card[data-form="reading"] {
 	grid-template-columns: minmax(0, 1fr) auto;
-}
-.live-card > .live-note {
-	grid-column: 1 / -1;
 }
 .live-card[data-form="reading"]::after {
 	content: "";

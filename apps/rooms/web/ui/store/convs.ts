@@ -3,47 +3,13 @@
 // A room's identity is its directory and its name. A direct line's is the
 // introduction that opened it. The page reaches these through `store.ts`.
 
-import type { Conv, ConvBase, DirectoryConv, DmConv, RoomConv, SessionConv } from "../conversation.ts";
+import type { Conv, DirectoryConv, DmConv, RoomConv, SessionConv } from "../conversation.ts";
 import type { DirId, DirView } from "../directory.ts";
-import type { WorkspaceRoomBridgeIntent } from "../../../lib/rooms_state.ts";
-import {
-	openRoomPolicy,
-	privateRoomPolicy,
-	roomIsListed,
-	roomPoliciesEqual,
-	type RoomPolicy,
-	roomPreset,
-} from "../room_policy.ts";
-import type { RoomMembershipKind } from "../../../lib/room/membership.ts";
+import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../room_policy.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { isSelf } from "./dirs.ts";
-import { roomAuthorityToken as authorityToken } from "../application.ts";
 
 // ── Conversations ─────────────────────────────────────────────────────────
-/** A room's key is its directory and its name together, because a room name only
- * means anything inside the directory that granted it. Two clients naming one
- * room on one directory mean one room. The same name on another directory is
- * somewhere else entirely.
- *
- * A direct line's key is minted per introduction and never derived from a name,
- * which is why only rooms have a key function. It carries its directory in a
- * field instead, for the same reason: the nickname it reaches is that
- * directory's to grant.
- *
- * The two halves are joined by a NUL, and it is written as an escape and never
- * as a raw byte. A locator may hold any character a URI may and a room name may
- * hold a space, so a separator drawn from that alphabet lets one pair spell
- * another pair's key. The typing timers join their two halves the same way and
- * for the same reason. A raw NUL in the source would make the file binary, and
- * every text tool then skips it without saying so. */
-function roomKey(dir: DirId, name: string): string {
-	return "room:" + dir + "\u0000" + name.toLowerCase();
-}
-
-function publishedRoomKey(dir: DirId, publicationId: string): string {
-	return "room-publication:" + dir + "\u0000" + publicationId;
-}
-
 /** One view per held directory. Recreated when shown. Never a workspace row. */
 function directoryKey(dir: DirId): string {
 	return "directory:" + dir;
@@ -98,21 +64,15 @@ export function getConv(
 
 /** The listed room this tab already holds for `dir` and `name`.
  *
- * A caller with a conversation key names that row. Without one, a name-key and a
- * publication-key are two spellings of the same listed room. Preferring the
- * publication identity keeps a bridge from becoming a second join. Private rooms
+ * A name-key and a publication-key are two spellings of the same listed room.
+ * Preferring the publication identity keeps a bridge from becoming a second join. Private rooms
  * are not found by label: two of them may share one, and only the key tells
  * them apart. */
 export function existingRoom(
 	projection: PageProjection,
 	dir: DirId,
 	name: string,
-	at?: string,
 ): RoomConv | null {
-	if (at != null) {
-		const conv = getConv(projection, at);
-		if (conv?.type === "room") return conv;
-	}
 	const want = name.toLowerCase();
 	let found: RoomConv | null = null;
 	for (const conv of projection.get().convs.values()) {
@@ -127,9 +87,8 @@ export function existingRoom(
 export function convByPersistId(
 	projection: PageProjection,
 	persistId: string,
-	s: Readonly<Pick<State, "convs">> = projection.get(),
 ): SessionConv | null {
-	for (const conversation of s.convs.values()) {
+	for (const conversation of projection.get().convs.values()) {
 		if (conversation.type !== "directory" && conversation.persistId === persistId) return conversation;
 	}
 	return null;
@@ -140,53 +99,22 @@ export function activeConv(projection: PageProjection): Conv | null {
 }
 
 /** The directory a reader means by "here": the one the open conversation is on,
- * or the first this tab holds while the join card is up. */
-export function directoryHere(conv: Conv | null, dirs: ReadonlyMap<DirId, DirView>): DirView | null {
-	if (conv != null) {
-		const directory = dirs.get(conv.dir);
-		if (directory != null) return directory;
-	}
-	for (const directory of dirs.values()) return directory;
-	return null;
+ * or their home directory when none is open. A tab without a home directory
+ * takes the first it holds. */
+export function directoryHere(conv: Conv | null, s: Readonly<Pick<State, "dirs" | "homeDirectory">>): DirView | null {
+	const open = conv == null ? null : s.dirs.get(conv.dir);
+	const home = s.homeDirectory == null ? null : s.dirs.get(s.homeDirectory);
+	return open ?? home ?? s.dirs.values().next().value ?? null;
 }
 
-export function actingDir(
-	projection: PageProjection,
-	s: Readonly<Pick<State, "activeKey" | "convs" | "dirs">> = projection.get(),
-): DirView | null {
-	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s.dirs);
-}
-
-/** Whether any directory has answered at all. The opening screen covers this
- * wait, not one directory's health. */
-export function anyDirSettled(
-	projection: PageProjection,
-	s: Readonly<Pick<State, "dirs">> = projection.get(),
-): boolean {
-	for (const held of s.dirs.values()) {
-		if (held.session !== "connecting") return true;
-	}
-	return false;
-}
-
-/** Replace the fields both kinds of conversation share, keeping the kind's own.
- *
- * The generic is what keeps a room's patch off a direct line, which is the whole
- * reason `Conv` is a union: spreading it directly loses the discriminant, and a
- * cast at each call site would give that enforcement away. */
-export function patch<C extends Conv>(conv: C, fields: Partial<ConvBase>): C {
-	return Object.assign({}, conv, fields);
+export function actingDir(s: Readonly<Pick<State, "activeKey" | "convs" | "dirs" | "homeDirectory">>): DirView | null {
+	return directoryHere(s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null, s);
 }
 
 /** Put a conversation into the map, replacing whatever was there.
  *
  * Whether a room is held is what its policy says, so it is settled here rather
- * than by whoever wrote the room. The two were set together when the room was
- * first seen and only the policy moved afterwards, which left every surface
- * reading `held` (the rail's mark, the topbar, the card, the log, the
- * composer's addressee) drawing the standing the room arrived with. Two
- * writers already move the policy and only one of them would have remembered.
- * Every writer comes through here. */
+ * than by whoever wrote the room. Every writer comes through here. */
 export function put(projection: PageProjection, conv: Conv): void {
 	// Leaving a closing retires its press, even when another device restored the line.
 	if (
@@ -203,190 +131,45 @@ export function put(projection: PageProjection, conv: Conv): void {
 }
 
 interface RoomIdentity {
-	key?: string;
-	persistId?: string;
+	/** The session row this room is drawn from. */
+	persistId: string;
 	publicationId?: string;
-	held?: boolean;
-	/** The room entry link, manager, and moderator this session holds for the
-	 * room, as the Rust checkpoint carries them. These are bearer strings on
-	 * the way in and tokens once stored (`RoomConv.linkToken` and siblings):
-	 * the verb keeps the identity and lets the string go. */
-	link?: string;
-	manager?: string;
-	steward?: string;
 	reconnect?: "manual" | "requested";
-	membership?: RoomConv["membership"];
-	bridgeIntent?: WorkspaceRoomBridgeIntent | null;
 	policy?: RoomPolicy;
-	membershipKind?: RoomMembershipKind;
 }
 
-interface DirectIdentity {
-	persistId?: string;
-	peerRegistrationId: string;
-}
-
-/** Stable local archive identity for one exact directory registration. A
- * deliberate close removes the visible row, but reopening the same live member
- * must query the history it just kept. A new holder receives a new registration
- * id and therefore cannot inherit that record. */
-function directPersistId(dir: DirId, peerRegistrationId: string): string {
-	return `direct:${dir}:${peerRegistrationId}`;
-}
-
-function makeConv(projection: PageProjection, input: NewRoomConv): RoomConv;
-function makeConv(projection: PageProjection, input: NewDmConv): DmConv;
-function makeConv(projection: PageProjection, input: NewConv): Conv {
-	const { dir, id } = input;
-	if (input.type === "room") {
-		const roomIdentity = input.identity;
-		const key = roomIdentity?.key ??
-			(roomIdentity?.publicationId == null
-				? roomKey(dir, id)
-				: publishedRoomKey(dir, roomIdentity.publicationId));
-		const persistId = roomIdentity?.persistId ?? crypto.randomUUID();
-		// Build only the fields the kind owns, so the union stays accurate: a room
-		// gets its membership and a direct line gets its standing.
-		const conv: RoomConv = {
-			id,
-			key,
-			dir,
-			persistId,
-			type: "room",
-			membership: roomIdentity?.membership ?? "joining",
-			membershipIssue: "",
-			earlierHistory: "unasked",
-			grants: new Set(),
-			membershipKind: roomIdentity?.membershipKind ?? "participant",
-			policy: roomIdentity?.policy ?? (roomIdentity?.held === true ? privateRoomPolicy() : openRoomPolicy()),
-			standing: null,
-			standingPending: false,
-			bridgeIssue: "",
-			held: roomIdentity?.held === true,
-			policyHeard: false,
-			...(roomIdentity?.reconnect == null ? {} : { reconnect: roomIdentity.reconnect }),
-			...(roomIdentity?.publicationId != null ? { publicationId: roomIdentity.publicationId } : {}),
-			...(roomIdentity?.link == null ? {} : { linkToken: authorityToken(roomIdentity.link) }),
-			...(roomIdentity?.manager == null ? {} : { managerToken: authorityToken(roomIdentity.manager) }),
-			...(roomIdentity?.steward == null ? {} : { stewardToken: authorityToken(roomIdentity.steward) }),
-			...(roomIdentity != null && Object.hasOwn(roomIdentity, "bridgeIntent")
-				? { bridgeIntent: roomIdentity.bridgeIntent }
-				: {}),
-		};
-		put(projection, conv);
-		return conv;
-	}
-	const directIdentity = input.identity;
-	const key = "dm:" + projection.nextIntroduction();
-	const persistId = directIdentity.persistId ?? directPersistId(dir, directIdentity.peerRegistrationId);
-	const conv: DmConv = {
-		id,
+/** The conversation for a room, made if this tab has none for its session row.
+ * The row names it, because a private room's name is not unique. */
+export function ensureRoom(projection: PageProjection, dir: DirId, name: string, identity: RoomIdentity): RoomConv {
+	const key = "room:" + identity.persistId;
+	const existing = getConv(projection, key);
+	if (existing?.type === "room") return existing;
+	const conv: RoomConv = {
+		id: name,
 		key,
 		dir,
-		persistId,
-		type: "dm",
-		peerRegistrationId: directIdentity.peerRegistrationId,
-		line: "introducing",
+		persistId: identity.persistId,
+		type: "room",
+		membership: "joining",
+		membershipIssue: "",
+		earlierHistory: "unasked",
+		grants: new Set(),
+		membershipKind: "participant",
+		policy: identity.policy ?? openRoomPolicy(),
+		standing: null,
+		standingPending: false,
+		held: false,
+		policyHeard: false,
+		...(identity.reconnect == null ? {} : { reconnect: identity.reconnect }),
+		...(identity.publicationId == null ? {} : { publicationId: identity.publicationId }),
 	};
 	put(projection, conv);
 	return conv;
 }
 
-/** What a new conversation row is built from. The kind carries the identity
- * the kind owns, so the builder narrows the union instead of asserting. */
-type NewRoomConv = { type: "room"; dir: DirId; id: string; identity?: RoomIdentity };
-type NewDmConv = { type: "dm"; dir: DirId; id: string; identity: DirectIdentity };
-type NewConv = NewRoomConv | NewDmConv;
-
-/** The row a room identity already names in this tab, whichever key it wears.
- * A row's key is minted when the room is first seen and never changes, so a
- * publication id resolved later must find the row a link-era join filed under
- * its name. The checkpoint's persistId outranks everything. A publication id
- * then adopts the same-named row that claims no other publication. A row
- * claiming a different publication is a different room, never adopted. */
-function adoptableRoomConv(
-	projection: PageProjection,
-	dir: DirId,
-	name: string,
-	identity: RoomIdentity | undefined,
-): RoomConv | null {
-	const rooms: RoomConv[] = [];
-	for (const conv of projection.get().convs.values()) {
-		if (conv.type === "room" && conv.dir === dir) rooms.push(conv);
-	}
-	if (identity?.persistId != null) {
-		const byPersist = rooms.find((conv) => conv.persistId === identity.persistId);
-		if (byPersist != null) return byPersist;
-	}
-	const lowered = name.toLowerCase();
-	if (identity?.publicationId != null) {
-		return rooms.find((conv) =>
-			!conv.held && conv.id.toLowerCase() === lowered &&
-			(conv.publicationId == null || conv.publicationId === identity.publicationId)
-		) ?? null;
-	}
-	// A name-only identity adopts the one same-named public row whatever
-	// publication it recorded, because the checkpoint keeps one public row per
-	// name. Two candidates are a genuine collision left apart.
-	const named = rooms.filter((conv) => !conv.held && conv.id.toLowerCase() === lowered);
-	return named.length === 1 ? named[0] : null;
-}
-
-/** The conversation for a room, made if this tab has none.
- *
- * `key` is given for a room reached by a reference rather than by name: a
- * private room's label is not unique, so `heldRoomKey` mints its identity the
- * way an introduction mints a direct line's. */
-export function ensureRoom(projection: PageProjection, dir: DirId, name: string, identity?: RoomIdentity): RoomConv {
-	const key = identity?.key ??
-		(identity?.publicationId === undefined ? roomKey(dir, name) : publishedRoomKey(dir, identity.publicationId));
-	const existing = getConv(projection, key) ??
-		(identity?.key == null ? adoptableRoomConv(projection, dir, name, identity) : null);
-	if (existing && existing.type === "room") {
-		const linkToken = identity?.link == null ? undefined : authorityToken(identity.link);
-		const managerToken = identity?.manager == null ? undefined : authorityToken(identity.manager);
-		const stewardToken = identity?.steward == null ? undefined : authorityToken(identity.steward);
-		const linkChanged = identity?.link !== undefined && existing.linkToken !== linkToken;
-		const stewardChanged = stewardToken != null && existing.stewardToken !== stewardToken;
-		const managerChanged = managerToken != null && existing.managerToken !== managerToken;
-		const reconnectChanged = identity?.reconnect !== undefined && existing.reconnect !== identity.reconnect;
-		const membershipKindChanged = identity?.membershipKind != null &&
-			existing.membershipKind !== identity.membershipKind;
-		const policyChanged = identity?.policy != null && !roomPoliciesEqual(existing.policy, identity.policy);
-		const publicationChanged = identity?.publicationId != null &&
-			existing.publicationId !== identity.publicationId;
-		const intentSpecified = identity != null && Object.hasOwn(identity, "bridgeIntent");
-		const intentChanged = intentSpecified &&
-			JSON.stringify(existing.bridgeIntent) !== JSON.stringify(identity?.bridgeIntent);
-		if (
-			linkChanged || managerChanged || stewardChanged || reconnectChanged || membershipKindChanged ||
-			policyChanged || publicationChanged ||
-			intentChanged
-		) {
-			// Authorities are only ever added or replaced here; dropping one is a
-			// retirement with a verb of its own in `rooms.ts`.
-			const next = {
-				...existing,
-				...(linkToken == null ? {} : { linkToken }),
-				...(managerToken == null ? {} : { managerToken }),
-				...(stewardToken == null ? {} : { stewardToken }),
-				...(identity?.reconnect === undefined ? {} : { reconnect: identity.reconnect }),
-				...(identity?.membershipKind == null ? {} : { membershipKind: identity.membershipKind }),
-				...(identity?.policy == null ? {} : { policy: identity.policy }),
-				...(identity?.publicationId == null ? {} : { publicationId: identity.publicationId }),
-				...(intentSpecified ? { bridgeIntent: identity?.bridgeIntent } : {}),
-			};
-			put(projection, next);
-			return next;
-		}
-		return existing;
-	}
-	return makeConv(projection, { type: "room", dir, id: name, identity });
-}
-
 /** The conversation for a held directory, made if this tab has none.
  *
- * It is this tab's view of the directory, not a room and not a checkpoint row.
+ * It is this tab's view of the directory, not a room and not a workspace row.
  * Showing it again reuses the same key. Leaving the directory forgets it. */
 export function ensureDirectory(projection: PageProjection, dir: DirId): DirectoryConv {
 	const key = directoryKey(dir);
@@ -442,11 +225,17 @@ export function restoreDm(
 	closed: boolean,
 ): DmConv | null {
 	if (isSelf(projection, dir, peer)) return null;
-	const conv = makeConv(projection, { type: "dm", dir, id: peer, identity: { persistId, peerRegistrationId } });
-	if (!closed) return conv;
-	const closedConv = { ...conv, line: "closed" as const };
-	put(projection, closedConv);
-	return closedConv;
+	const conv: DmConv = {
+		id: peer,
+		key: "dm:" + projection.nextIntroduction(),
+		dir,
+		persistId,
+		type: "dm",
+		peerRegistrationId,
+		line: closed ? "closed" : "introducing",
+	};
+	put(projection, conv);
+	return conv;
 }
 
 /** Drop a conversation. If it was the one on screen, nothing is on screen now:

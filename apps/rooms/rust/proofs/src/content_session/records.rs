@@ -324,31 +324,49 @@ fn graph(encoded: &records::Encoded<'_, References, i32>) {
 		}))
 		.collect();
 	let fields: Vec<_> = encoded.custody.iter().chain(encoded.effects.iter().flatten()).collect();
+	let restore = |page: usize, coordinate, index| {
+		let page = page
+			.checked_sub(encoded.workspace.len())
+			.map(|page| {
+				if page >= encoded.custody.len() {
+					page - encoded.provenance.len()
+				} else {
+					page
+				}
+			})
+			.and_then(|page| fields.get(page))
+			.ok_or(records::Error::Fields)?;
+		let field = restored(page)
+			.fields
+			.into_iter()
+			.nth(index)
+			.ok_or(records::Error::Fields)?;
+		assert_eq!(field.borrowed().coordinate(), coordinate);
+		Ok(field)
+	};
+	// A reading leaves the provenance unparsed. It answers with the rest of the
+	// same record and refuses the same malformed graphs.
 	let decode = |input: &[records::GraphPage<'_>]| {
-		records::decode_graph(
-			custody::ResourceBinding { resource: 41 },
-			input,
-			|page, coordinate, index| {
-				let page = page
-					.checked_sub(encoded.workspace.len())
-					.map(|page| {
-						if page >= encoded.custody.len() {
-							page - encoded.provenance.len()
-						} else {
-							page
-						}
-					})
-					.and_then(|page| fields.get(page))
-					.ok_or(records::Error::Fields)?;
-				let field = restored(page)
-					.fields
-					.into_iter()
-					.nth(index)
-					.ok_or(records::Error::Fields)?;
-				assert_eq!(field.borrowed().coordinate(), coordinate);
-				Ok(field)
-			},
-		)
+		let whole = records::decode_graph(custody::ResourceBinding { resource: 41 }, input, restore);
+		let reading = records::decode_reading(input, restore);
+		assert_eq!(whole.is_ok(), reading.is_ok());
+		let record = whole?;
+		let reading = reading?;
+		assert_eq!(reading.intent, record.intent);
+		assert_eq!(reading.fence, record.fence);
+		let held = |custody: &custody::Custody<References>| -> Vec<_> {
+			custody.fields().map(|field| field.coordinate()).collect()
+		};
+		assert_eq!(held(&reading.custody), held(&record.custody));
+		let receipts = |effects: &custody::EffectReceipts<References>| -> Vec<_> {
+			effects
+				.as_slice()
+				.iter()
+				.map(|receipt| receipt.operation.clone())
+				.collect()
+		};
+		assert_eq!(receipts(&reading.effects), receipts(&record.effects));
+		Ok::<_, records::Error>(record)
 	};
 	assert!(decode(&input).is_ok());
 	let mut reordered = input.clone();

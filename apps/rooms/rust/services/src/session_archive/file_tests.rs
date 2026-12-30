@@ -1,18 +1,23 @@
 mod capture_tests;
-use super::*;
+use super::{SessionArchive, tests};
 use crate::archive::{
-	Source,
+	Backend, Source,
 	file::{FileArchive, Options},
 	peer::{Config, Transport, run},
 };
-use glowcap::{ConnectOptions, PendingWork, RuntimeConfig, tcp};
+use glowcap::{ConnectOptions, PendingWork, Ref, Runtime, RuntimeConfig, tcp};
 use rooms_application::{
-	archive::{Attachment, Body, ConversationKind, Coordinates, LineState},
+	archive::{Attachment, Body, ConversationKind, Coordinates, Filter, LineState, Record},
 	files::FileDescription,
 };
-use rooms_glowcap::client::{Client, archive::Archive};
-use rooms_runtime::archive::session::MAX_STREAMS;
-use std::time::Duration;
+use rooms_glowcap::client::{Client, archive::Archive, files::File};
+use rooms_platform::HostPlatform;
+use rooms_runtime::archive::session::{Destination, FileRecording, MAX_STREAMS, MetadataReason, Recording};
+use std::{
+	cell::{Cell, RefCell},
+	rc::Rc,
+	time::Duration,
+};
 use tokio::sync::oneshot;
 struct Bytes {
 	description: FileDescription,
@@ -61,12 +66,20 @@ fn record(id: &str, description: &FileDescription) -> Record {
 	)
 	.unwrap()
 }
-fn record_message(owner: &SessionArchive, id: u64, source: File<HostPlatform>) -> Recording {
+/// This session's own history, read the way its content owner reads it.
+fn history(owner: &SessionArchive, runtime: &Runtime) -> Archive<HostPlatform> {
+	Archive::local(
+		runtime.host().clone(),
+		HostPlatform,
+		owner.local_reader(runtime.host(), Filter::default()).unwrap(),
+	)
+}
+fn record_message(owner: &SessionArchive, destination: Destination, id: u64, source: File<HostPlatform>) -> Recording {
 	owner
 		.record_message(
+			destination,
 			&"source".into(),
 			&rooms_application::archive::recording::Message {
-				keep: true,
 				generation: Some(&"generation".into()),
 				kind: ConversationKind::Room,
 				directory: &"directory".into(),
@@ -88,7 +101,7 @@ fn record_message(owner: &SessionArchive, id: u64, source: File<HostPlatform>) -
 		.unwrap()
 }
 #[tokio::test]
-async fn session_archive_files_follow_their_keeper_across_selection() {
+async fn session_archive_files_follow_their_named_destination() {
 	rooms_testing::local_set::run_within(Duration::from_secs(20), scenario()).await;
 }
 async fn scenario() {
@@ -143,7 +156,7 @@ async fn scenario() {
 		.unwrap();
 	let reference = session.enliven(&link).await.unwrap();
 	let client = Client::new(session, HostPlatform);
-	let remote = Rc::new(Archive::new(client.clone(), reference));
+	let remote = Rc::new(Archive::new(client.clone(), reference.clone()));
 	let source = remote.read_all(&Filter::default()).await.unwrap().remove(0);
 	let blob = remote.attachment(&source.record, 0).await.unwrap();
 	let source_file = || {
@@ -176,11 +189,11 @@ async fn scenario() {
 		)
 	};
 	let first: Vec<_> = (201..205)
-		.map(|id| record_message(&metadata, id, large_source()))
+		.map(|id| record_message(&metadata, Destination::Device, id, large_source()))
 		.collect();
 	assert_eq!(metadata.usage().files, 0);
 	assert_eq!(metadata.usage().captures, 0);
-	let second = record_message(&metadata, 205, large_source());
+	let second = record_message(&metadata, Destination::Device, 205, large_source());
 	assert_eq!(metadata.usage().files, 0, "metadata-only work retains no source budget");
 	let metadata_worker = tokio::task::spawn_local(metadata_worker.run());
 	for recording in first {
@@ -193,7 +206,7 @@ async fn scenario() {
 		second.completion.wait().await.unwrap().files,
 		FileRecording::MetadataOnly(MetadataReason::BackendUnsupported)
 	);
-	let records = metadata.read(Filter::default()).unwrap().wait().await.unwrap();
+	let records = history(&metadata, &runtime).read_all(&Filter::default()).await.unwrap();
 	assert_eq!(records.len(), 6);
 	for kept in records
 		.iter()
@@ -216,7 +229,7 @@ async fn scenario() {
 	);
 	let worker = tokio::task::spawn_local(worker.run());
 	assert_eq!(
-		record_message(&owner, 101, source_file())
+		record_message(&owner, Destination::Device, 101, source_file())
 			.completion
 			.wait()
 			.await
@@ -225,14 +238,9 @@ async fn scenario() {
 			.unwrap(),
 		Some(2)
 	);
-	let local = owner.read(Filter::default()).unwrap().wait().await.unwrap();
+	let facade = history(&owner, &runtime);
+	let local = facade.read_all(&Filter::default()).await.unwrap();
 	assert_eq!(local.len(), 2);
-	assert!(matches!(local[0].keeper, Keeper::Local(_)));
-	let facade = Archive::local(
-		runtime.host().clone(),
-		HostPlatform,
-		owner.local_reader(runtime.host(), Filter::default()).unwrap(),
-	);
 	let scoped = facade
 		.narrow(
 			&Filter {
@@ -263,82 +271,10 @@ async fn scenario() {
 		excluded.attachment(&local[0].record, 0).await.is_err(),
 		"attachment metadata cannot bypass scope"
 	);
-	let sources = rooms_glowcap::client::sources::Sources::new(HostPlatform);
-	let forwarded_local = local[0].source(0).await.unwrap().unwrap();
-	assert_eq!(forwarded_local.description(), &description);
-	assert!(local[0].source(1).await.unwrap().is_none());
-	let local_blob = local[0].blob(0).await.unwrap().unwrap();
-	assert_eq!(local_blob.read(0, 1024).await.unwrap(), bytes[..1024]);
-	let local_blob = Rc::new(local_blob);
-	let mut abandoned_read = Box::pin(local_blob.read(0, 1));
-	assert!(
-		core::future::Future::poll(
-			abandoned_read.as_mut(),
-			&mut std::task::Context::from_waker(std::task::Waker::noop())
-		)
-		.is_pending()
-	);
-	let held = owner.usage();
-	assert_eq!(owner.usage().requests, 1);
-	assert!(
-		held.bytes > core::mem::size_of::<rooms_application::archive::blobs::Reader>(),
-		"queued reads retain the reader's address and scope, not just its Arc handle"
-	);
-	drop(abandoned_read);
+	// A recording sent to a held archive reaches only that archive, with its
+	// bytes and its standing.
 	assert_eq!(
-		owner.usage().bytes,
-		held.bytes,
-		"abandonment cannot refund queued reader storage"
-	);
-	reupload(&owner, &client, local_blob.clone(), description.clone(), "101", false).await;
-	owner.select(Some(link.clone())).unwrap().wait().await.unwrap();
-	assert_eq!(
-		shared_blob.read(0, 1024).await.unwrap(),
-		bytes[..1024],
-		"selection cannot retarget a local history reader"
-	);
-	let peer_facet = owner
-		.share(
-			client.session().borrowed(),
-			rooms_application::archive::Facet::new(
-				Filter {
-					conversation: Some("garden".into()),
-					..Default::default()
-				},
-				rooms_application::archive::Access::Read,
-			)
-			.unwrap(),
-		)
-		.unwrap()
-		.wait()
-		.await
-		.unwrap();
-	let peer_facet = Archive::local(runtime.host().clone(), HostPlatform, peer_facet);
-	let peer_shared_blob = peer_facet.attachment(&source.record, 0).await.unwrap();
-	assert_eq!(
-		peer_shared_blob.read(0, 1024).await.unwrap(),
-		bytes[..1024],
-		"peer shares preserve exact attachment custody"
-	);
-	let share = rooms_application::archive::shares::Share::new(
-		"12345678-1234-4234-8234-123456789abc".into(),
-		"Archive".into(),
-		Filter::default(),
-	)
-	.unwrap();
-	let shared_link = owner.issue_share(share.clone()).unwrap().wait().await.unwrap();
-	owner.prepare(shared_link.clone()).unwrap().wait().await.unwrap();
-	owner.select(Some(shared_link)).unwrap().wait().await.unwrap();
-	assert!(
-		owner.shares().unwrap().wait().await.is_err(),
-		"a shared facet became its issuer"
-	);
-	owner.select(Some(link.clone())).unwrap().wait().await.unwrap();
-	assert_eq!(owner.shares().unwrap().wait().await.unwrap()[0].share, share);
-	assert!(owner.revoke_share(share.id().into()).unwrap().wait().await.unwrap());
-	assert!(owner.shares().unwrap().wait().await.unwrap().is_empty());
-	assert_eq!(
-		record_message(&owner, 102, source_file())
+		record_message(&owner, Destination::Held(reference.clone()), 102, source_file())
 			.completion
 			.wait()
 			.await
@@ -347,55 +283,30 @@ async fn scenario() {
 			.unwrap(),
 		Some(3)
 	);
-	let merged = owner.read(Filter::default()).unwrap().wait().await.unwrap();
-	assert_eq!(merged.len(), 4);
-	let copied = merged
-		.iter()
-		.find(|k| k.record.coordinates().id == rooms_application::text::DocumentText::from("102"))
-		.unwrap();
-	assert!(matches!(copied.keeper, Keeper::Peer(_)));
-	remote
-		.put_sources(&sources, &record("102", &description), vec![forwarded_local])
+	assert_eq!(facade.read_all(&Filter::default()).await.unwrap().len(), 2);
+	let copied = remote
+		.read_all(&Filter::default())
 		.await
+		.unwrap()
+		.into_iter()
+		.find(|kept| kept.record.coordinates().id.as_str() == Some("102"))
 		.unwrap();
-	let forwarded_peer = copied.source(0).await.unwrap().unwrap();
-	let retired_local = local[0].source(0).await.unwrap().unwrap();
-	let retired_peer = copied.source(0).await.unwrap().unwrap();
-	let peer_blob = copied.blob(0).await.unwrap().unwrap();
-	reupload(&owner, &client, local_blob.clone(), description.clone(), "102", false).await;
-	owner.select(None).unwrap().wait().await.unwrap();
-	assert!(owner.shares().unwrap().wait().await.is_err());
-	remote
-		.put_sources(&sources, &record("102", &description), vec![forwarded_peer])
-		.await
-		.unwrap();
-	assert_eq!(peer_blob.read(32_000, 8000).await.unwrap(), bytes[32_000..]);
-	assert_eq!(local_blob.read(32_000, 8000).await.unwrap(), bytes[32_000..]);
-	reupload(&owner, &client, local_blob.clone(), description.clone(), "fenced", true).await;
+	let held_blob = remote.attachment(&copied.record, 0).await.unwrap();
+	assert_eq!(held_blob.read(32_000, 8000).await.unwrap(), bytes[32_000..]);
+	reads_pass_an_unfinished_store(&owner, &runtime, source_file(), &shared_blob, &bytes).await;
 	owner.clear_source_when_ready(&"source".into()).await.unwrap();
-	assert!(local_blob.read(0, 1).await.is_err());
-	assert!(
-		remote
-			.put_sources(&sources, &record("erased", &description), vec![retired_local])
-			.await
-			.is_err()
+	assert!(shared_blob.read(0, 1).await.is_err());
+	assert!(facade.read_all(&Filter::default()).await.unwrap().is_empty());
+	assert_eq!(
+		held_blob.read(0, 1024).await.unwrap(),
+		bytes[..1024],
+		"erasing this session's own history leaves an archive held elsewhere alone"
 	);
-	assert_eq!(peer_blob.read(0, 1024).await.unwrap(), bytes[..1024]);
 	let report = owner.close().await.unwrap();
-	assert_eq!(report.cleanup_failures, 0);
-	assert_eq!(report.lost_replies, 1);
-	assert!(peer_blob.read(0, 1).await.is_err());
-	assert!(
-		remote
-			.put_sources(&sources, &record("retired", &description), vec![retired_peer])
-			.await
-			.is_err()
-	);
-	assert!(sources.take_failure().is_none());
-	drop(sources);
+	assert!(facade.read_all(&Filter::default()).await.is_err());
 	assert_eq!(worker.await.unwrap(), report);
-	// Closing this archive owner revoked its views without closing the same
-	// transport retained by the source client, even while those views survive.
+	// Closing this archive owner ended its readers without closing the same
+	// transport retained by the source client, even while those readers survive.
 	assert!(client.session().is_open());
 	assert_eq!(remote.read_all(&Filter::default()).await.unwrap().len(), 3);
 	assert_eq!(blob.read(0, 1024).await.unwrap(), bytes[..1024]);
@@ -463,23 +374,21 @@ async fn scenario() {
 			.unwrap(),
 	);
 	let task = tokio::task::spawn_local(task.run());
-	interrupted.select(Some(link.clone())).unwrap().wait().await.unwrap();
-	let held = interrupted.read(Filter::default()).unwrap().wait().await.unwrap();
+	let held = history(&interrupted, &runtime);
+	assert!(held.read_all(&Filter::default()).await.unwrap().is_empty());
 	task.abort();
 	assert!(task.await.unwrap_err().is_cancelled());
 	assert!(
 		interrupted.close().await.is_err(),
 		"interrupted execution claimed a clean barrier"
 	);
-	assert!(held[0].blob(0).await.is_err());
+	assert!(held.read_all(&Filter::default()).await.is_err());
 	assert!(client.session().is_open());
 	drop(held);
-	capture_tests::run(runtime.clone(), &client, &link, &temp).await;
-	drop(local_blob);
-	drop(peer_blob);
-	drop(local);
-	drop(merged);
+	capture_tests::run(runtime.clone(), &client, &reference, &temp).await;
 	drop(blob);
+	drop(held_blob);
+	drop(reference);
 	drop(remote);
 	client.session().close(PendingWork::Cancel).await.unwrap();
 	runtime.close(PendingWork::Cancel).await.unwrap();
@@ -487,86 +396,40 @@ async fn scenario() {
 	service.await.unwrap().unwrap();
 }
 
-async fn reupload(
+/// A store that has not finished holds only its own recording. A committed
+/// file is still read while an archive elsewhere has yet to take the new one.
+async fn reads_pass_an_unfinished_store(
 	owner: &SessionArchive,
-	client: &Client<HostPlatform>,
-	blob: Rc<ArchivedBlob>,
-	description: FileDescription,
-	id: &str,
-	fence: bool,
+	runtime: &Runtime,
+	source: File<HostPlatform>,
+	committed: &rooms_glowcap::client::archive::Blob<HostPlatform>,
+	bytes: &[u8],
 ) {
-	let tasks = Rc::new(std::cell::RefCell::new(Vec::new()));
-	let workers = tasks.clone();
+	let pending = Rc::new(RefCell::new(None::<glowcap::Resolver>));
+	let deferred = pending.clone();
 	let started = Rc::new(tokio::sync::Notify::new());
-	let arrived = started.clone();
-	let gate = Rc::new(tokio::sync::Notify::new());
-	let released = gate.clone();
-	let source_host = client.session().host();
-	let proxy = client
-		.session()
-		.spawn(move |verb, args| {
-			let verb = verb.ok_or("fixture requires a method")?;
-			let [glowcap::Argument::Integer(offset), glowcap::Argument::Integer(length)] = args else {
-				return Err("read arguments".into());
-			};
-			if verb != "read" || *offset < 0 || *length < 1 {
-				return Err("read range".into());
-			}
-			let (offset, length) = (*offset as u64, *length as usize);
-			let mut answer = source_host.defer_turn().map_err(|e| e.to_string())?;
-			let blob = blob.clone();
-			let gate = released.clone();
-			arrived.notify_one();
-			workers.borrow_mut().push(tokio::task::spawn_local(async move {
-				if fence {
-					gate.notified().await;
-				}
-				// The deadline also unwinds a broken serial implementation, so the
-				// regression reports its cause without leaving a disk job waiting.
-				match tokio::time::timeout(Duration::from_secs(5), blob.read(offset, length)).await {
-					Ok(Ok(bytes)) => answer.fulfill(&glowcap::Argument::Bytes(bytes)).unwrap(),
-					Ok(Err(error)) => answer.break_with(&error.into_refusal()).unwrap(),
-					Err(_) => answer.break_with("local archive source callback deadlocked").unwrap(),
-				}
-			}));
+	let storing = started.clone();
+	let host = runtime.host().clone();
+	let stalled = runtime
+		.host()
+		.spawn(move |_, _| {
+			*deferred.borrow_mut() = Some(host.defer_turn().map_err(|e| e.to_string())?);
+			storing.notify_one();
 			Ok(glowcap::Argument::Void)
 		})
 		.unwrap();
-	let source = File::new(
-		client.clone(),
-		rooms_application::room::attachment::Attachment {
-			description: description.clone(),
-			blob: proxy.clone(),
-		},
-	);
-	let recording = owner.put(record(id, &description), vec![source]).unwrap();
-	let (result, ()) = tokio::join!(recording.wait(), async {
-		if fence {
-			started.notified().await;
-			let revoke = owner.revoke_share("absent-share".into()).unwrap();
-			gate.notify_one();
-			assert!(
-				revoke
-					.wait()
-					.await
-					.unwrap_err()
-					.to_string()
-					.contains("a selected archive peer is required"),
-				"local revocation refuses without an issuer, after fencing admitted callbacks"
-			);
-		}
-	});
-	let tasks = core::mem::take(&mut *tasks.borrow_mut());
-	for task in tasks {
-		task.await.unwrap();
-	}
-	client.session().release(&proxy).unwrap();
-	if fence {
-		assert!(
-			result.unwrap_err().to_string().contains("fenced"),
-			"revocation must refuse callbacks after its admission"
-		);
-	} else {
-		result.expect("a local source must serve committed blob callbacks during ingestion");
-	}
+	let recording = record_message(owner, Destination::Held(stalled), 103, source);
+	started.notified().await;
+	let read = tokio::time::timeout(Duration::from_secs(2), committed.read(0, 1024))
+		.await
+		.expect("a committed file is read while another store is unfinished")
+		.unwrap();
+	assert_eq!(read, bytes[..1024]);
+	pending
+		.borrow_mut()
+		.take()
+		.unwrap()
+		.break_with("the archive refused the file")
+		.unwrap();
+	assert!(recording.completion.wait().await.is_err());
 }

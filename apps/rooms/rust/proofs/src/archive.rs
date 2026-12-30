@@ -1,4 +1,4 @@
-//! Existing TypeScript wire captures plus index/authority invariants, executed
+//! The archive's shared wire rows plus index/authority invariants, executed
 //! unchanged in the host and browser Wasm contract.
 use crate::arguments::{Arg, from_fixture};
 use rooms_application::archive::{

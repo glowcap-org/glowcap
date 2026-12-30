@@ -51,14 +51,6 @@ pub fn read_room_join(text: js_sys::JsString) -> Result<Option<String>, JsValue>
 		.transpose()
 }
 
-#[wasm_bindgen(js_name = roomInviteRefusal)]
-pub fn room_invite_refusal(who: js_sys::JsString, you: js_sys::JsString) -> Result<Option<String>, JsValue> {
-	Ok(rooms_application::slash::interpret::invite_refusal(
-		&input(who)?,
-		&input(you)?,
-	))
-}
-
 fn input(text: js_sys::JsString) -> Result<rooms_application::text::DocumentText, JsValue> {
 	crate::js_text::document(&text, 65_536).map_err(|error| js_sys::Error::new(&error.to_string()).into())
 }
@@ -71,7 +63,7 @@ pub fn room_audience_name(name: js_sys::JsString) -> bool {
 
 #[wasm_bindgen(js_name = prepareComposer)]
 pub fn prepare_composer(raw: js_sys::JsString) -> Result<String, JsValue> {
-	let raw = crate::js_text::scalar(&raw, rooms_application::session::checkpoint::MAX_CHECKPOINT_UNITS)
+	let raw = crate::js_text::scalar(&raw, rooms_application::slash::composer::MAX_SUBMISSION_UNITS)
 		.map_err(|error| js_sys::Error::new(&error.to_string()))?;
 	let submission: rooms_application::slash::composer::Submission =
 		serde_json::from_str(&raw).map_err(|error| js_sys::Error::new(&error.to_string()))?;

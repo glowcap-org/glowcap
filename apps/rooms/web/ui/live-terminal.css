@@ -3,13 +3,17 @@
    it is live-opened.css. */
 
 /* ── A command's record is its terminal, edge to edge, scrolling both ways ── */
-.live-record > .live-scroll:has(> .live-terminal) {
-	padding: 0;
+.live-record > .live-scroll:has(> .record-body > .live-terminal) {
 	overflow: auto;
 	border-top-color: var(--rule);
 	background: var(--paper);
 }
-.live-scroll > .live-missing:has(+ .live-terminal) {
+.record-body:has(> .live-terminal) {
+	width: max-content;
+	min-width: 100%;
+	padding: 0;
+}
+.record-body > .live-missing:has(+ .live-terminal) {
 	position: sticky;
 	left: 0;
 	margin: 0;
@@ -52,7 +56,7 @@
 }
 /* The terminal is as wide as its longest row, so the ring that says it
    takes keys frames the region that shows it, however focus arrived. */
-.live-scroll:has(> .live-type:focus) {
+.live-scroll:has(> .record-body > .live-type:focus) {
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-inset);
 }

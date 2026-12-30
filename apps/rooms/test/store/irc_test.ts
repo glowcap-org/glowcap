@@ -14,7 +14,7 @@ Deno.test("file authority and the bridge’s message policy arrive independently
 	const projection = new store.PageProjection();
 	const row = intent();
 	const dir = dirId(row.directory);
-	const room = store.ensureRoom(projection, dir, row.name);
+	const room = store.ensureRoom(projection, dir, row.name, { persistId: row.name });
 	store.setCarries(projection, room.key, { previews: false, typing: false });
 	const bridged = store.getConv(projection, room.key);
 	assert(bridged?.type === "room" && !bridged.grants.has("files"), "the room started with file access");
@@ -35,14 +35,14 @@ Deno.test("file authority and the bridge’s message policy arrive independently
 	assert(revoked != null && !revoked.grants.has("files"), "the removed files facet remained available");
 	store.forgetConv(projection, room.key);
 	assert(
-		store.ensureRoom(projection, dir, row.name).carries === undefined,
+		store.ensureRoom(projection, dir, row.name, { persistId: row.name }).carries === undefined,
 		"a new conversation inherited the old policy",
 	);
 });
 
 Deno.test("IRC seat changes keep one roster entry until the next roster replaces it", () => {
 	const projection = new store.PageProjection();
-	const room = store.ensureRoom(projection, dirId("irc-seat-state"), "bridge");
+	const room = store.ensureRoom(projection, dirId("irc-seat-state"), "bridge", { persistId: "bridge" });
 	const rosters = new ActivityRosters(projection);
 	const roster = { kind: "roster" as const, names: ["alice", "irc/bo"] };
 	rosters.apply(room.key, roster, false);

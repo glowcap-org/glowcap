@@ -1,14 +1,11 @@
-// A room's moderation authorities and the operations they make possible.
+// A room's capabilities: its link, its access, its manager and its moderators.
 //
-// The application-wide Operations page supplied the useful shape, not this
-// layout: possession is a visible fact, taking a capability is an explicit
-// act, and only operations backed by a capability held are offered.
-// A local room moderator can remove members. An IRC gateway holder can retire
-// one exact bridge it administers. The tab shows only the powers this session
-// actually holds, without treating the broader gateway as room stewardship.
+// Possession is a visible fact, taking a capability is an explicit act, and
+// only what a held capability allows is offered. Removing members and retiring
+// a bridge are in `RoomModeration.tsx`.
 
 import { Link, useLocation, useNavigate } from "react-router";
-import { useRoomBearer } from "../hooks.ts";
+import { useRoomBearer } from "../session_fact.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { opsAddress, paneForCap } from "../ops/panes.ts";
 import { Input } from "../Input.tsx";
@@ -16,6 +13,8 @@ import {
 	bridgeHasNoManagerAfter,
 	bridgeHasNoManagerLead,
 	bridgeHasNoManagerLink,
+	managerLinkPower,
+	moderatorLinkPower,
 	roomAuthorityModerate,
 	roomAuthorityModerateHeld,
 	roomAuthorityModerateNotHeld,
@@ -27,7 +26,6 @@ import {
 	roomCapabilitiesLead,
 	roomCapabilitiesTitle,
 	roomDiscardCapability,
-	roomKeepCapability,
 	roomKeepLink,
 	roomKeepManagement,
 	roomKeepRegistration,
@@ -56,7 +54,6 @@ import {
 	roomManagerSourceOwned,
 	roomManagerTake,
 	roomManagerTakeCommit,
-	roomManagerTakeHint,
 	roomModerationRevokeAll,
 	roomModerationRevokeAllSay,
 	roomModeratorCopy,
@@ -72,7 +69,6 @@ import {
 	roomModeratorRevokedAll,
 	roomModeratorTake,
 	roomModeratorTakeCommit,
-	roomModeratorTakeHint,
 	roomModeratorTaking,
 	roomNameReleaseAsk,
 	roomNameReleased,
@@ -86,7 +82,7 @@ import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../.
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
-import { CopyField } from "../Copy.tsx";
+import { KeptLink } from "../KeptLink.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -95,7 +91,9 @@ import { useCommitments } from "../commitment.tsx";
 import { landsHere } from "../lands_here.ts";
 import { Said } from "../Said.tsx";
 import type { RoomConv } from "../conversation.ts";
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
+import { roomReturning } from "../store/rooms.ts";
 import { roomIsListed } from "../room_policy.ts";
 import { RoomAccessControl } from "./RoomAccess.tsx";
 import { useRoomCapabilityActs } from "../room_capability_acts.ts";
@@ -144,23 +142,21 @@ export function RoomCapabilities(
 	} = useRoomCapabilityActs(conv, authoritySource);
 	// The strings themselves stay out of the store; the card reads each from
 	// the session as it draws, so a copy field shows the current one.
-	const linkBearer = useRoomBearer(conv, "link");
-	const managerBearer = useRoomBearer(conv, "manager");
-	const stewardBearer = useRoomBearer(conv, "steward");
+	const roomLink = useRoomBearer(conv, "link");
+	const managerLink = useRoomBearer(conv, "manager");
+	const moderatorLink = useRoomBearer(conv, "steward");
 	// A view that may not share links says so in each well in place of the
 	// link. Otherwise a room handed over by /invite is held as a live reference
 	// with no link text behind it, so the room link well draws from the string
-	// the session can read, not from the access the row holds, and draws
-	// nothing while that read is on its way.
+	// the session can read, not from the access the row holds. The well has its
+	// full shape while that read is on its way, since most answer with a link.
 	const sharing = useManagedSession().permits("shareCustody");
-	const roomLinkWell = !sharing
-		? conv.linkToken === undefined ? "none" : "held"
-		: linkBearer === undefined && conv.linkToken !== undefined
-		? "reading"
-		: linkBearer == null
-		? "none"
-		: "held";
+	const roomLinkHeld = conv.linkToken != null && (!sharing || !roomLink.none);
 	const notShown = <p className="hint guidance">{linksNotShownHere}</p>;
+	// Rooms goes back into a room by itself, after its link is replaced for one,
+	// so the way back is offered once that has taken too long or cannot work.
+	const returning = !available && roomReturning(conv);
+	const overdue = useProgress(returning, PRESENTATION.connection);
 
 	return (
 		<div className="group" role="group" aria-label={roomCapabilitiesTitle}>
@@ -210,7 +206,7 @@ export function RoomCapabilities(
 								<Field
 									id="convcardManagerTake"
 									label={roomManagerTake}
-									hint={roomManagerTakeHint}
+									hint={managerLinkPower}
 									said={said["take-manager"]}
 								>
 									{(wiring) => (
@@ -268,11 +264,9 @@ export function RoomCapabilities(
 						)
 					: (
 						<>
-							{!sharing
-								? notShown
-								: managerBearer == null
-								? null
-								: <CopyField id="convcardManager" text={managerBearer} label={roomManagerCopy} />}
+							{sharing
+								? <KeptLink link={managerLink} id="convcardManager" label={roomManagerCopy} />
+								: notShown}
 							<p className="hint guidance">{roomManagerHeldHint}</p>
 							{managerToken !== null && (
 								<>
@@ -352,10 +346,10 @@ export function RoomCapabilities(
 					onChange={changePolicy}
 				/>
 			)}
-			{!available && <RoomRecovery conv={conv} blocked={authorityWorking} />}
+			{!available && (!returning || overdue) && <RoomRecovery conv={conv} blocked={authorityWorking} />}
 			<h3 className="well-title overline" id="convcardRoomLinkTitle">{roomLinkTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="convcardRoomLinkTitle">
-				{roomLinkWell === "reading" ? null : roomLinkWell === "none"
+				{!roomLinkHeld
 					? (
 						<>
 							<p className="hint guidance" id="convcardRoomLinkHint">
@@ -389,8 +383,8 @@ export function RoomCapabilities(
 					)
 					: (
 						<>
-							{linkBearer != null
-								? <CopyField id="convcardRoomLink" text={linkBearer} label={roomLinkCopy} />
+							{sharing
+								? <KeptLink link={roomLink} id="convcardRoomLink" label={roomLinkCopy} />
 								: notShown}
 							<p className="hint guidance" id="convcardRoomLinkHint">{roomLinkHeldHint}</p>
 							{canRevoke && roomToken !== null && (
@@ -474,7 +468,7 @@ export function RoomCapabilities(
 						<Field
 							id="convcardStewardTake"
 							label={roomModeratorTake}
-							hint={roomModeratorTakeHint}
+							hint={moderatorLinkPower}
 							said={said["take-steward"]}
 						>
 							{(wiring) => (
@@ -510,11 +504,9 @@ export function RoomCapabilities(
 				{conv.stewardToken !== undefined && (
 					<>
 						<p className="field-label" id="convcardStewardKind">{roomModeratorKind}</p>
-						{!sharing
-							? notShown
-							: stewardBearer == null
-							? null
-							: <CopyField id="convcardSteward" text={stewardBearer} label={roomModeratorCopy} />}
+						{sharing
+							? <KeptLink link={moderatorLink} id="convcardSteward" label={roomModeratorCopy} />
+							: notShown}
 						<p className="hint guidance" id="convcardStewardHint">{roomModeratorHeldHint}</p>
 						{stewardToken !== null && (
 							<>
@@ -523,7 +515,7 @@ export function RoomCapabilities(
 										<Confirm
 											label={roomModeratorDiscard}
 											say={roomModeratorDiscardSay}
-											keep={roomKeepCapability}
+											keep={roomKeepLink}
 											commit={roomDiscardCapability}
 											busy={running === "drop-steward"}
 											onKeep={() => ask(null)}
@@ -540,7 +532,7 @@ export function RoomCapabilities(
 										<Confirm
 											label={roomModerationRevokeAll}
 											say={roomModerationRevokeAllSay}
-											keep={roomKeepCapability}
+											keep={roomKeepLink}
 											commit={roomRevokeModerator}
 											busy={running === "revoke-steward"}
 											onKeep={() => ask(null)}

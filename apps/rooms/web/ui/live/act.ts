@@ -3,20 +3,20 @@
 // reads. It names the object by the link the view's line carries (`place.ts`),
 // never by the link this page follows it through. A reader whose copy holds
 // the object's own control calls that instead (`control.tsx`).
+import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/live.ts";
 import { createContext, useContext, useEffect, useRef } from "react";
-import { distinctNames } from "../../../lib/limits.ts";
+import { distinctNames } from "../../../lib/live/thread.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
 import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
-import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
 import { SurfaceShown, useAsyncAction } from "../async_action.ts";
 import { RoomsSessionContext } from "../controller/session.ts";
-import { useConversationPosting } from "../hooks.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useThreadWord } from "./session_thread.ts";
 import type { ControlPress } from "./control.tsx";
 import { type LivePlace, useLivePlace } from "./place.ts";
+import { useConversationPosting } from "./posting.ts";
 
 /** Inline cards hold an action's follow while they are near the viewport. */
 export const ActAvailable = createContext(true);
@@ -70,16 +70,10 @@ export function askedBy(askers: readonly string[] | undefined, place: LivePlace 
 	return place.seatAuthor != null && (askers?.includes(place.seatAuthor) ?? false);
 }
 
-/** Whether the reader at `place` asked the turn `transcript` records. */
+/** Whether the reader at `place` asked the turn `transcript` records. The head
+ * carries the turn's askers even in a brief copy. */
 export function askedTurn(transcript: Transcript, place: LivePlace | null): boolean {
 	return askedBy(transcript.head.room_askers, place);
-}
-
-/** The head carries the turn's askers even in a brief copy. */
-export function useAsked(transcript: Transcript, enabled: boolean): boolean {
-	const place = useLivePlace();
-	const available = useContext(ActAvailable);
-	return available && enabled && askedTurn(transcript, place);
 }
 
 /** The press that posts `verb` on the view's object as an act, with the body
@@ -135,9 +129,7 @@ export function useAct(
 			target.current = null;
 			return;
 		}
-		if (verb !== "set" || current.current != null) {
-			return await waitForActConfirmation(signal, verb, confirmation?.ms, confirmation?.message);
-		}
+		return await waitForActConfirmation(signal, verb, confirmation?.ms, confirmation?.message);
 	});
 	// The turn stopping withdraws its control. A change of target also ends the
 	// old wait while the view remains mounted. An answer waits on through a break

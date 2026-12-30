@@ -168,13 +168,15 @@ export function Rejoin({ projection, directory, direct, at }: {
 	at: "shown" | "hidden" | "moved";
 }) {
 	const field = useRef<HTMLTextAreaElement>(null);
-	const [conv] = useState(() =>
-		store.ensureRoom(projection, directory, "annex", {
+	const [conv] = useState(() => {
+		const annex = store.ensureRoom(projection, directory, "annex", {
 			persistId: "annex",
-			membership: "unavailable",
 			policy: OPEN_ROOM_POLICY,
-		})
-	);
+		});
+		const room: RoomConv = { ...annex, membership: "unavailable" };
+		store.put(projection, room);
+		return room;
+	});
 	return (
 		<SurfaceScope hidden={at === "hidden"} returnTo="act">
 			<RejoinPress conv={at === "moved" ? direct : conv} field={field} />

@@ -2,8 +2,7 @@
 // draws one view and follows its object at the brief depth while the view is
 // on or near the screen. A change to an object repaints that view alone: the
 // bubble holds only the line's links, which do not change with the object.
-// The opened view is a chunk of its own. Reaching for a line's card starts its download, and once
-// it is here the line holds its closed view so opening shows it at once.
+// The opened view is a chunk of its own, which the first card opened downloads.
 // What the views draw stands in the line's place (`place.ts`). This is a
 // chunk of its own that the first line linking an object loads (`LiveLines.tsx`),
 // and Settings loads it for the bots a workspace keeps, which it draws the same way.
@@ -21,7 +20,6 @@ import type { LiveLinesProps } from "./LiveLines.tsx";
 import { LiveLinesBox } from "./LiveLinesBox.tsx";
 import { LiveLineView } from "./LiveLineView.tsx";
 import { useNearScreen } from "./near_screen.ts";
-import { loadOpened } from "./opened_module.ts";
 import { LivePlaceProvider, useLinePlace } from "./place.ts";
 import { ActAvailable } from "./act.ts";
 
@@ -42,13 +40,8 @@ function Followed(
 	const words = useId();
 	const [open, setOpen] = useState(false);
 	const close = useCallback(() => setOpen(false), []);
-	// Whether the opened view is held, which it is from the first open or
-	// once a reach for the card has loaded it.
+	// Whether the opened view is held, which it is from the first open.
 	const [held, setHeld] = useState(false);
-	const onReach = useCallback(() => {
-		// tolerant: a failed reach leaves the opened view unheld; opening the card holds it, which reports the failure.
-		void loadOpened().then(() => setHeld(true), () => {});
-	}, []);
 	const openFrom = useOpenModal();
 	const onOpen = useCallback((opener: HTMLElement) =>
 		openFrom(opener, () => {
@@ -65,7 +58,6 @@ function Followed(
 					words={words}
 					hasText={hasText}
 					onOpen={onOpen}
-					onReach={onReach}
 					onRetry={retry}
 				/>
 			</ActAvailable>

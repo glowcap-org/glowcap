@@ -65,7 +65,7 @@ const readRail = (tab: Page) =>
 						.map((el) => Math.round(el.getBoundingClientRect().left * 2) / 2),
 				),
 			],
-			said: document.querySelector("#railFilter .rail-filter-count")?.textContent?.trim() ?? "",
+			said: document.querySelector("#railFilter .list-filter-count")?.textContent?.trim() ?? "",
 			// What either list says when the filter is holding rows back.
 			heldRooms: named("#roomList li.empty"),
 			heldDms: named("#dmList li.empty"),

@@ -4,36 +4,115 @@
 // to prove the archive object and the deployable peer answer baseline OCapN
 // that any binding can call, and it lives with the tests that make that claim.
 
-import type { Ref, Session } from "@glowcap/runtime";
+import type { Argument, Ref, Session } from "@glowcap/runtime";
 import { ask, askRef } from "../../../lib/ask.ts";
-import { type Attachment, type AttachmentSource, sendWithAttachments } from "../../../lib/attachment.ts";
+import type { Attachment, AttachmentSource } from "../../../lib/attachment.ts";
+import { sendWithAttachments } from "./files.ts";
 import {
-	ALL_ARCHIVE_RECORDS,
-	ARCHIVE_ATTACHMENT,
-	ARCHIVE_BLOB,
-	ARCHIVE_NARROW,
-	ARCHIVE_PUT,
-	ARCHIVE_PUT_FILES,
-	ARCHIVE_READ,
-	type ArchiveAccess,
-	type ArchiveFilter,
-	archiveFilterRow,
-	type ArchiveLine,
-	archiveMatches,
-	type ArchivePage,
-	type ArchiveRecord,
-	archiveRecordKey,
-	archiveRecordRow,
+	MAX_ARCHIVE_CONTEXT_BYTES,
+	MAX_ARCHIVE_CONVERSATION_BYTES,
 	MAX_ARCHIVE_READ,
-	MAX_ARCHIVE_RECORDS,
-	parseArchiveFilter,
+} from "../../../lib/application_data.ts";
+import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
+import {
+	type ArchiveLine,
+	type ArchiveRecord,
+	boundedString,
+	opaqueId,
 	parseArchiveRecord,
-	type RevisedArchiveRecord,
-	safeRevision,
-} from "../../../lib/archive/protocol.ts";
-import { ARCHIVE_LIST_SHARES, ARCHIVE_REVOKE_SHARE, ARCHIVE_SHARE } from "../../../lib/archive/durable_protocol.ts";
+} from "../../../lib/archive/record.ts";
+import { archiveRecordRow } from "./row.ts";
+import type { ArchiveFilter } from "../../../lib/archive/scope.ts";
 import { parseRoomsSturdyref } from "../../../lib/locator.ts";
-import type { ArchiveDurableShareView } from "../../../lib/archive/facet.ts";
+
+export const ALL_ARCHIVE_RECORDS: ArchiveFilter = {
+	source: null,
+	generation: null,
+	kind: null,
+	conversationKind: null,
+	directory: null,
+	conversation: null,
+	digest: null,
+};
+
+interface RevisedArchiveRecord {
+	readonly revision: number;
+	readonly record: ArchiveRecord;
+}
+
+interface ArchivePage {
+	/** Resume strictly after this revision. */
+	readonly next: number;
+	readonly more: boolean;
+	readonly records: RevisedArchiveRecord[];
+}
+
+function archiveMatches(record: ArchiveRecord, filter: ArchiveFilter): boolean {
+	return (filter.source === null || record.source === filter.source) &&
+		(filter.generation === null || record.generation === filter.generation) &&
+		(filter.kind === null || record.kind === filter.kind) &&
+		(filter.conversationKind === null ||
+			(record.kind === "line" && record.conversationKind === filter.conversationKind)) &&
+		(filter.directory === null || record.directory === filter.directory) &&
+		(filter.conversation === null ||
+			(record.kind === "line" ? record.conversation : record.room) === filter.conversation) &&
+		(filter.digest === null ||
+			(record.kind === "line" &&
+				record.attachments.some((attachment) => attachment.blob === filter.digest)));
+}
+
+function nullableString(raw: unknown, what: string, maxBytes: number): string | null {
+	return raw === null ? null : boundedString(raw, what, maxBytes);
+}
+
+function archiveDigest(raw: unknown, what: string): string | null {
+	if (raw === null) return null;
+	if (typeof raw !== "string" || !/^[0-9a-f]{64}$/.test(raw)) throw new Error(`${what} has an invalid blob digest`);
+	return raw;
+}
+
+function parseArchiveFilter(raw: unknown): ArchiveFilter {
+	if (!Array.isArray(raw) || raw.length !== 7) throw new Error("archive read needs one filter row");
+	const kind = raw[2];
+	if (kind !== null && kind !== "standing" && kind !== "line") throw new Error("archive filter kind is unknown");
+	const conversationKind = raw[3];
+	if (conversationKind !== null && conversationKind !== "room" && conversationKind !== "direct") {
+		throw new Error("archive filter conversation kind is unknown");
+	}
+	return {
+		source: raw[0] === null ? null : opaqueId(raw[0], "archive source filter"),
+		generation: raw[1] === null ? null : opaqueId(raw[1], "archive generation filter"),
+		kind,
+		conversationKind,
+		directory: nullableString(raw[4], "archive directory filter", MAX_ARCHIVE_CONTEXT_BYTES),
+		conversation: nullableString(
+			raw[5],
+			"archive conversation filter",
+			MAX_ARCHIVE_CONVERSATION_BYTES,
+		),
+		digest: archiveDigest(raw[6], "archive digest filter"),
+	};
+}
+
+function archiveFilterRow(filter: ArchiveFilter): Argument[] {
+	return [
+		filter.source,
+		filter.generation,
+		filter.kind,
+		filter.conversationKind,
+		filter.directory,
+		filter.conversation,
+		filter.digest,
+	];
+}
+
+/** A revision or cursor off the wire, as the page's number. */
+function safeRevision(raw: unknown, what: string): number {
+	if (typeof raw !== "bigint" || raw < 0n || raw > BigInt(Number.MAX_SAFE_INTEGER)) {
+		throw new Error(`${what} must be a non-negative safe integer`);
+	}
+	return Number(raw);
+}
 
 export async function issueArchiveShare(
 	session: Session,
@@ -45,7 +124,7 @@ export async function issueArchiveShare(
 	const raw = await ask(
 		session,
 		archive,
-		ARCHIVE_SHARE,
+		"share",
 		[id, label, archiveFilterRow(parseArchiveFilter(archiveFilterRow(filter)))],
 		"the archive did not answer share",
 	);
@@ -57,7 +136,7 @@ export async function issueArchiveShare(
 }
 
 export function revokeArchiveShare(session: Session, archive: Ref, id: string): Promise<boolean> {
-	return ask(session, archive, ARCHIVE_REVOKE_SHARE, [id], "the archive did not answer revokeShare").then((raw) => {
+	return ask(session, archive, "revokeShare", [id], "the archive did not answer revokeShare").then((raw) => {
 		if (typeof raw !== "boolean") throw new Error("the archive answered revokeShare without a boolean");
 		return raw;
 	});
@@ -67,7 +146,7 @@ export async function listArchiveShares(
 	session: Session,
 	archive: Ref,
 ): Promise<ArchiveDurableShareView[]> {
-	const raw = await ask(session, archive, ARCHIVE_LIST_SHARES, [], "the archive did not answer shares");
+	const raw = await ask(session, archive, "shares", [], "the archive did not answer shares");
 	if (!Array.isArray(raw)) throw new Error("the archive answered an invalid share list");
 	return raw.map((entry) => {
 		if (
@@ -90,7 +169,7 @@ export async function putArchive(session: Session, archive: Ref, record: Archive
 	const row = archiveRecordRow(record);
 	parseArchiveRecord(row);
 	return safeRevision(
-		await ask(session, archive, ARCHIVE_PUT, [row], "the archive did not answer put"),
+		await ask(session, archive, "put", [row], "the archive did not answer put"),
 		"archive put revision",
 	);
 }
@@ -108,7 +187,7 @@ export async function putArchiveWithAttachments(
 	const raw = await sendWithAttachments(
 		session,
 		archive,
-		ARCHIVE_PUT_FILES,
+		"putFiles",
 		[archiveRecordRow(submitted)],
 		[...sources],
 	);
@@ -126,7 +205,7 @@ export async function readArchiveAttachment(
 	const raw = await askRef(
 		session,
 		archive,
-		ARCHIVE_ATTACHMENT,
+		"attachment",
 		[archiveRecordRow(record), BigInt(index)],
 		"the archive did not answer attachment",
 		"the archive answered attachment without a capability",
@@ -143,7 +222,7 @@ export async function readArchiveBlob(
 	return await askRef(
 		session,
 		archive,
-		ARCHIVE_BLOB,
+		"blob",
 		[digest],
 		"the archive did not answer blob",
 		"the archive answered blob without a capability",
@@ -166,7 +245,7 @@ export async function readArchive(
 	const raw = await ask(
 		session,
 		archive,
-		ARCHIVE_READ,
+		"read",
 		[archiveFilterRow(checkedFilter), BigInt(after), BigInt(effectiveLimit)],
 		"the archive did not answer read",
 	);
@@ -194,42 +273,17 @@ export async function readArchive(
 	return { next, more: raw[1], records };
 }
 
-/** Read one bounded current account across as many valid wire pages as it
- * needs. A peer may keep appending while this walk runs, so the resident-record
- * ceiling is also the per-walk allocation ceiling, and reaching it with more
- * still promised is a refusal and not an unbounded chase. */
-export async function readAllArchiveRecords(
-	session: Session,
-	archive: Ref,
-	filter: ArchiveFilter = ALL_ARCHIVE_RECORDS,
-): Promise<ArchiveRecord[]> {
-	const latest = new Map<string, RevisedArchiveRecord>();
-	let scanned = 0;
-	let after = 0;
-	let more = true;
-	while (more) {
-		const page = await readArchive(session, archive, filter, after, MAX_ARCHIVE_READ);
-		scanned += page.records.length;
-		if (scanned > MAX_ARCHIVE_RECORDS) throw new Error("the archive exceeds its record ceiling");
-		for (const entry of page.records) latest.set(archiveRecordKey(entry.record), entry);
-		more = page.more;
-		if (more && scanned === MAX_ARCHIVE_RECORDS) throw new Error("the archive exceeds its record ceiling");
-		after = page.next;
-	}
-	return [...latest.values()].sort((a, b) => a.revision - b.revision).map((entry) => entry.record);
-}
-
 export async function narrowArchive(
 	session: Session,
 	archive: Ref,
 	scope: ArchiveFilter,
-	access: ArchiveAccess = "read",
+	access: "read" | "read-write" = "read",
 ): Promise<Ref> {
 	const checked = parseArchiveFilter(archiveFilterRow(scope));
 	return await askRef(
 		session,
 		archive,
-		ARCHIVE_NARROW,
+		"narrow",
 		[archiveFilterRow(checked), access],
 		"the archive did not answer narrow",
 		"the archive answered narrow without a capability",

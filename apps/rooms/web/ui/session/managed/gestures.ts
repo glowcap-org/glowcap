@@ -1,115 +1,94 @@
-// Exhaustive admission policies at the shared command boundary. Equal text is
+// What each command conflicts with at the shared command boundary. Equal text is
 // never an identity for a new post. Mutation conflicts name the exact target.
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../../lib/session_content_data.ts";
 
 type CommandName = keyof typeof SESSION_COMMAND_REQUIREMENTS;
-interface GesturePolicy {
-	presentation: "optimistic" | "indicate";
-	conflict:
-		| "workspace"
-		| "directory"
-		| "conversation"
-		| "line"
-		| "distinct"
-		| "setting"
-		| "peer"
-		| "newRoom"
-		| "archive"
-		| "operator";
-	retry: "originalReceipt";
-	stop: "observe";
-	stale: "originalSelection";
-	failure: "initiator";
-	limit: "effects";
-}
-const indicate = (conflict: GesturePolicy["conflict"]): GesturePolicy => ({
-	presentation: "indicate",
-	conflict,
-	retry: "originalReceipt",
-	stop: "observe",
-	stale: "originalSelection",
-	failure: "initiator",
-	limit: "effects",
-});
-const optimistic = (conflict: GesturePolicy["conflict"]): GesturePolicy => ({
-	...indicate(conflict),
-	presentation: "optimistic",
-});
+type Conflict =
+	| "workspace"
+	| "directory"
+	| "conversation"
+	| "line"
+	| "distinct"
+	| "setting"
+	| "peer"
+	| "newRoom"
+	| "archive"
+	| "operator";
 
 export const GESTURES = {
-	clearWorkspace: indicate("workspace"),
-	setDraft: optimistic("distinct"),
-	select: optimistic("distinct"),
-	acceptInvitation: indicate("conversation"),
-	dismissInvitation: indicate("conversation"),
-	receiveRoomLinkInvitation: indicate("conversation"),
-	setStanding: optimistic("setting"),
-	joinDirectory: indicate("directory"),
-	leaveDirectory: indicate("directory"),
-	setDirectoryNick: indicate("directory"),
-	chooseDirectoryNickname: indicate("directory"),
-	joinRoom: indicate("conversation"),
-	startDirect: indicate("peer"),
-	openDirect: indicate("conversation"),
-	publishPeeredRoom: indicate("conversation"),
-	revokePeeredRoom: indicate("conversation"),
-	replaceOperationsCapabilities: indicate("workspace"),
-	replaceOperationsBundle: indicate("workspace"),
-	leaveConversation: indicate("conversation"),
-	closeDirect: indicate("conversation"),
-	setDirectoryStanding: optimistic("directory"),
-	setRoomProfile: indicate("conversation"),
-	declareBot: indicate("conversation"),
-	setRoomStanding: optimistic("conversation"),
-	setRoomAudience: indicate("conversation"),
-	setEffectiveStanding: optimistic("conversation"),
-	dropRoomModerator: indicate("conversation"),
-	dropRoomManager: indicate("conversation"),
-	submitRoomBridgeForm: indicate("conversation"),
-	setIgnoredNames: optimistic("setting"),
-	setIgnoredName: indicate("setting"),
-	chooseHistoryRetention: indicate("setting"),
-	chooseConnection: indicate("setting"),
-	chooseHomeDirectory: indicate("setting"),
-	selectArchive: indicate("setting"),
-	takeRoomLink: indicate("conversation"),
-	ensureRoomLink: indicate("conversation"),
-	linkRoom: indicate("conversation"),
-	takeRoomModerator: indicate("conversation"),
-	takeRoomManager: indicate("conversation"),
-	recoverRoomManager: indicate("conversation"),
-	openManagedRoom: indicate("newRoom"),
-	enterRoom: indicate("conversation"),
-	offerRoom: indicate("conversation"),
-	shareArchiveHistory: indicate("conversation"),
-	offerDurableArchive: indicate("conversation"),
-	revokeIssuedArchiveShare: indicate("archive"),
-	applyRoomProfile: indicate("conversation"),
-	setRoomSubject: indicate("conversation"),
-	setRoomAway: indicate("conversation"),
-	retireRoomMembership: indicate("conversation"),
-	kickRoomMember: indicate("conversation"),
-	issueRoomModerator: indicate("conversation"),
-	say: optimistic("distinct"),
-	directReady: indicate("conversation"),
-	offerDirectInbox: indicate("conversation"),
-	editLine: optimistic("line"),
-	withdrawLine: optimistic("line"),
-	operator: indicate("operator"),
-	revokeManagedRoomAuthority: indicate("conversation"),
-	unregisterManagedRoom: indicate("conversation"),
-	setManagedRoomPolicy: indicate("conversation"),
-	operations: indicate("distinct"),
-} satisfies Record<CommandName, GesturePolicy>;
+	clearWorkspace: "workspace",
+	setDraft: "distinct",
+	select: "distinct",
+	acceptInvitation: "conversation",
+	dismissInvitation: "conversation",
+	receiveRoomLinkInvitation: "conversation",
+	setStanding: "setting",
+	joinDirectory: "directory",
+	leaveDirectory: "directory",
+	setDirectoryNick: "directory",
+	chooseDirectoryNickname: "directory",
+	joinRoom: "conversation",
+	startDirect: "peer",
+	openDirect: "conversation",
+	publishPeeredRoom: "conversation",
+	revokePeeredRoom: "conversation",
+	replaceOperationsCapabilities: "workspace",
+	replaceOperationsBundle: "workspace",
+	leaveConversation: "conversation",
+	closeDirect: "conversation",
+	setDirectoryStanding: "directory",
+	setRoomProfile: "conversation",
+	declareBot: "conversation",
+	setRoomStanding: "conversation",
+	setRoomAudience: "conversation",
+	setEffectiveStanding: "conversation",
+	dropRoomModerator: "conversation",
+	dropRoomManager: "conversation",
+	submitRoomBridgeForm: "conversation",
+	setIgnoredNames: "setting",
+	setIgnoredName: "setting",
+	chooseHistoryRetention: "setting",
+	chooseConnection: "setting",
+	chooseHomeDirectory: "setting",
+	selectArchive: "setting",
+	takeRoomLink: "conversation",
+	ensureRoomLink: "conversation",
+	linkRoom: "conversation",
+	takeRoomModerator: "conversation",
+	takeRoomManager: "conversation",
+	recoverRoomManager: "conversation",
+	openManagedRoom: "newRoom",
+	enterRoom: "conversation",
+	offerRoom: "conversation",
+	shareArchiveHistory: "conversation",
+	offerDurableArchive: "conversation",
+	revokeIssuedArchiveShare: "archive",
+	applyRoomProfile: "conversation",
+	setRoomSubject: "conversation",
+	setRoomAway: "conversation",
+	retireRoomMembership: "conversation",
+	kickRoomMember: "conversation",
+	issueRoomModerator: "conversation",
+	say: "distinct",
+	directReady: "conversation",
+	offerDirectInbox: "conversation",
+	editLine: "line",
+	withdrawLine: "line",
+	operator: "operator",
+	revokeManagedRoomAuthority: "conversation",
+	unregisterManagedRoom: "conversation",
+	setManagedRoomPolicy: "conversation",
+	operations: "distinct",
+} satisfies Record<CommandName, Conflict>;
 
 export function gestureScope(name: string, args: readonly string[]): string | null {
-	const policy = GESTURES[name as CommandName];
-	if (policy == null || policy.conflict === "distinct") return null;
-	if (policy.conflict === "setting") {
+	const conflict: Conflict | undefined = GESTURES[name as CommandName];
+	if (conflict == null || conflict === "distinct") return null;
+	if (conflict === "setting") {
 		return JSON.stringify(["setting", name === "setIgnoredName" ? "setIgnoredNames" : name]);
 	}
-	const count = policy.conflict === "workspace" ? 0 : ["line", "peer", "newRoom"].includes(policy.conflict) ? 2 : 1;
-	return JSON.stringify([policy.conflict, ...args.slice(0, count)]);
+	const count = conflict === "workspace" ? 0 : ["line", "peer", "newRoom"].includes(conflict) ? 2 : 1;
+	return JSON.stringify([conflict, ...args.slice(0, count)]);
 }
 
 /** Parent retirement conflicts with work using its authority. Independent

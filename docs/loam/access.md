@@ -440,12 +440,17 @@ Managed use endpoints reserve these methods:
 | `derive-managed(sequence, application arguments...)` | A two-item list with separate use and issuer control capabilities, when `decode_managed_derive` is set. |
 | `derive(sequence, application arguments...)` | A CapTP use capability for the same content and resource. |
 | `durable-name()` | The endpoint's secret swiss number, or `NotPublished` when it has no durable name. The Host's locator APIs supply the rest of the sturdyref. |
+| `retire-names(sequence)` | Stops the durable names of the use and control issued at that sequence from answering. `true` when it withdrew one, `false` when they were already gone. |
 
 These methods check the caller's current use permission.
 
 - `derive` returns use alone. `derive-managed` decodes a
   `Service.ManagedIssue` with grant terms and control powers, and returns both
   to the issuer. Its policy limit must fit the child grant.
+- `retire-names` ends lookups by name only. Capabilities already held keep
+  working, and the same request still returns the use and control, now without
+  names. It needs the sharing receipt, so call it while the source keeps that
+  sequence.
 - A use endpoint cannot get its control back. Only the issuing source with the
   same request can. Publish a control separately if it needs its own durable
   name.

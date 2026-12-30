@@ -7,12 +7,8 @@
 
 import type { HostOptions } from "@glowcap/runtime";
 
-export type RoomsHostPosture = "full" | "glowcap-baseline" | "interop";
+export type RoomsHostPosture = "full" | "interop";
 
 export function roomsHostOptions(posture: RoomsHostPosture = "full"): HostOptions {
-	return posture === "full"
-		? { profile: "glowcap", features: "full" }
-		: posture === "glowcap-baseline"
-		? { profile: "glowcap", features: "baseline" }
-		: { profile: "interop", features: "baseline" };
+	return posture === "full" ? { profile: "glowcap", features: "full" } : { profile: "interop", features: "baseline" };
 }

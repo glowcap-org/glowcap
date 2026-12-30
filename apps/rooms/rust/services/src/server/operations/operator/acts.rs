@@ -10,12 +10,18 @@ use glowcap::PendingWork;
 use std::{future::Future, pin::Pin};
 pub(super) type Pending = Pin<Box<dyn Future<Output = Result<(), String>>>>;
 use rooms_application::{
-	room::stewardship::Kind,
+	failure::FailureCode,
+	room::authority::Kind,
 	server::operations::operator::{inventory::Act, verbs},
 };
 
 const MEMBERSHIP_ENDED: &str = "An operator ended this room membership.";
 pub(super) const ROOM_REMOVED: &str = "room-retired: An operator removed this room.";
+
+/// The refusal of an act whose target went before it.
+pub(super) fn gone(what: &str) -> String {
+	FailureCode::AlreadyGone.line(what)
+}
 
 /// Prepare the complete batch without yielding. Immediate acts run now.
 /// Durable acts capture the exact token and wait for writer capacity only
@@ -26,7 +32,7 @@ pub(super) fn prepare(shared: &Shared, store: &Store, connection: u64, act: Act)
 		Act::Disconnect(id) => disconnect(shared, connection, &id),
 		Act::RemoveIrc(id) => {
 			let (shared, store) = (shared.clone(), store.clone());
-			Box::pin(async move { irc::operator::remove(&shared, &store, &id).await })
+			Box::pin(async move { Ok(irc::operator::remove(&shared, &store, &id, false).await?) })
 		}
 		Act::RevokeIrcSteward { publication, token } => {
 			let (shared, store) = (shared.clone(), store.clone());
@@ -41,9 +47,9 @@ pub(super) fn prepare(shared: &Shared, store: &Store, connection: u64, act: Act)
 fn revoke(state: &State, kind: Kind, name: &str) -> Pending {
 	match state.links.swiss(kind, name) {
 		Some(token) => observe(authority::request_revoke(state, kind, token.into())),
-		None => Box::pin(std::future::ready(Err(
-			"that durable authority is no longer present".into()
-		))),
+		None => Box::pin(std::future::ready(Err(gone(
+			"that durable authority is no longer present",
+		)))),
 	}
 }
 fn observe(reply: impl Future<Output = Result<glowcap::Argument, String>> + 'static) -> Pending {
@@ -67,12 +73,12 @@ fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 			if remove_room(state, &id) {
 				Ok(())
 			} else {
-				Err("that room generation is no longer present".into())
+				Err(gone("that room generation is no longer present"))
 			}
 		}
 		Act::RemoveForeign(id) => {
 			if state.foreign.by_id(&id).is_none() {
-				return Err("that room generation is no longer present".into());
+				return Err(gone("that room generation is no longer present"));
 			}
 			super::super::peering::forget(state, &id);
 			state.changed();
@@ -87,7 +93,7 @@ fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 			let release = state
 				.policy
 				.release_offered(&nick, &peer)
-				.ok_or("that retained reference is no longer present")?;
+				.ok_or_else(|| gone("that retained reference is no longer present"))?;
 			for held in release {
 				state.give_back(held.connection, held.capability);
 			}
@@ -98,7 +104,7 @@ fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 			let release = state
 				.policy
 				.release_signaling(&nick)
-				.ok_or("that retained reference is no longer present")?;
+				.ok_or_else(|| gone("that retained reference is no longer present"))?;
 			state.give_back(release.connection, release.capability);
 			state.changed();
 			Ok(())
@@ -107,7 +113,7 @@ fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 			let dropped = state
 				.policy
 				.drop_exchange(&id)
-				.ok_or("that retained reference is no longer present")?;
+				.ok_or_else(|| gone("that retained reference is no longer present"))?;
 			state.reject(dropped);
 			state.changed();
 			Ok(())
@@ -120,18 +126,22 @@ fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 fn disconnect(shared: &Shared, caller: u64, id: &str) -> Pending {
 	let selected = {
 		let state = shared.borrow();
-		state
-			.connection_by_operator_id(id)
-			.filter(|id| *id != caller)
-			.and_then(|id| state.session(id).map(|session| (id, session.borrowed())))
+		let connection = state.connection_by_operator_id(id);
+		if connection == Some(caller) {
+			return Box::pin(std::future::ready(Err("that session is this operator's own".into())));
+		}
+		connection.and_then(|id| state.session(id).map(|session| (id, session.borrowed())))
 	};
 	let shared = shared.clone();
 	Box::pin(async move {
-		let (connection, session) = selected.ok_or("that session is absent or is this operator")?;
+		let (connection, session) = selected.ok_or_else(|| gone("that session is no longer connected"))?;
 		let outcome = session.close(PendingWork::Cancel).await;
 		// Retirement has one idempotent owner, shared with the accept task.
 		if !session.is_open() {
 			shared.borrow_mut().closed(connection);
+			// tolerant: the session is gone, as asked. What is lost is how it
+			// failed on its way out.
+			return Ok(());
 		}
 		match outcome {
 			Ok(()) => Ok(()),
@@ -166,7 +176,7 @@ pub(super) fn revoke_nick(state: &mut State, caller: u64, nick: &str, id: &str) 
 		.registrations()
 		.find(|registration| registration.nick.eq_ignore_ascii_case(nick))
 		.filter(|registration| state.connection_by_operator_id(id) == Some(registration.connection))
-		.ok_or("that nickname claim changed")?;
+		.ok_or_else(|| gone("that session no longer holds this nickname"))?;
 	if held.connection == caller {
 		return Err("that nickname is this operator's own".into());
 	}

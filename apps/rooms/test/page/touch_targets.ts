@@ -9,6 +9,7 @@ import type { Browser, Page } from "playwright";
 import { fail } from "../support/fail.ts";
 import { joinAs } from "../support/join.ts";
 import { waitForFiniteAnimations } from "../support/animations.ts";
+import { sidewaysReach } from "./sideways.ts";
 
 /** Each control whose touch margin covers part of another control's drawn box,
  * within `root`, one line per pair: the margin's owner, then the neighbor. */
@@ -55,14 +56,18 @@ export function coveredNeighbors(tab: Page, root: string): Promise<string[]> {
 					bottom: Math.max(hit.bottom, margin.bottom),
 				};
 			}
-			// A margin an ancestor clips takes no press past the clip.
+			return shown(el, hit);
+		};
+		// What an ancestor clips is neither seen nor pressed: a margin past the
+		// clip, and a row scrolled under the page's head.
+		const shown = (el: HTMLElement, box: Box): Box => {
 			for (let up = el.parentElement; up != null; up = up.parentElement) {
 				const cs = getComputedStyle(up);
 				if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
-					hit = clip(hit, up.getBoundingClientRect());
+					box = clip(box, up.getBoundingClientRect());
 				}
 			}
-			return hit;
+			return box;
 		};
 		const covered: string[] = [];
 		for (const owner of controls) {
@@ -71,7 +76,7 @@ export function coveredNeighbors(tab: Page, root: string): Promise<string[]> {
 			if (inside(hit, drawn)) continue;
 			for (const neighbor of controls) {
 				if (neighbor === owner || neighbor.contains(owner) || owner.contains(neighbor)) continue;
-				const shared = clip(hit, neighbor.getBoundingClientRect());
+				const shared = clip(hit, shown(neighbor, neighbor.getBoundingClientRect()));
 				if (area(shared) <= 1 || inside(shared, drawn)) continue;
 				// Where the two are stacked, the one on top takes the tap, so the
 				// margin covers the neighbor only where a finger there reaches it.
@@ -98,7 +103,9 @@ export function coveredNeighbors(tab: Page, root: string): Promise<string[]> {
 async function coveredOnPhone(tab: Page): Promise<string[]> {
 	const covered: string[] = [];
 	const measure = async (where: string, root: string) => {
-		for (const line of await coveredNeighbors(tab, root)) covered.push(`${where}: ${line}`);
+		for (const line of [...await coveredNeighbors(tab, root), ...await sidewaysReach(tab, root)]) {
+			covered.push(`${where}: ${line}`);
+		}
 	};
 	const listed = ".app.show-list", opened = ".app.members-open";
 	await measure("room", "body");
@@ -164,7 +171,9 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		}
 		await sendByTouch(tab);
 		const covered = await coveredOnPhone(tab);
-		if (covered.length > 0) fail(`a touch margin covers a neighbor's drawn box:\n${covered.join("\n")}`);
+		if (covered.length > 0) {
+			fail(`a phone page has a touch margin over a neighbor, or slides sideways:\n${covered.join("\n")}`);
+		}
 	} finally {
 		await context.close();
 	}

@@ -297,26 +297,40 @@ export async function managedApplication(binding, tab, reopening) {
 				);
 			}
 			await lifecycle(control, "resume", (await control.inspect()).revision);
-			const home = JSON.parse(binding.inspectCapability(await app.publish())).authority;
 			const useLink = await use.publish();
 			const controlLink = await control.publish();
-			if (
-				useLink === controlLink ||
-				[useLink, controlLink].some((link) => JSON.parse(binding.inspectCapability(link)).authority !== home)
-			) {
+			const homeOf = (link) => JSON.parse(binding.inspectCapability(link)).authority;
+			if (useLink === controlLink || homeOf(useLink) !== homeOf(controlLink)) {
 				throw new Error("cold local publication lost its original owner or endpoint role");
 			}
 			if (await use.publish() !== useLink || await control.publish() !== controlLink) {
 				throw new Error("cold local publication did not retain its exact endpoint");
 			}
-			const publishedUse = await app.attachWorkspace(useLink);
+			const own = await app.attachWorkspace(useLink).then(() => null, (error) => error);
+			if (own?.code !== "session-is-own") {
+				throw new Error(`the browser opened its own session as another's: ${JSON.stringify(own)}`);
+			}
 			const publishedControl = await app.attachControl(controlLink);
-			held.push(publishedUse, publishedControl);
-			if (
-				JSON.stringify((await publishedUse.snapshot()).intent) !== JSON.stringify(snapshot.intent) ||
-				(await publishedControl.inspect()).label !== "Saved observer renamed"
-			) {
+			held.push(publishedControl);
+			if ((await publishedControl.inspect()).label !== "Saved observer renamed") {
 				throw new Error("cold local publication selected replacement authority");
+			}
+			const visitor = new binding.RoomsManagedApplication(
+				crypto.randomUUID(),
+				false,
+				() => {},
+				undefined,
+				new URL(".", document.baseURI).href,
+			);
+			try {
+				const visited = await visitor.attachWorkspace(useLink);
+				const { intent } = await visited.snapshot().finally(() => visited.free());
+				if (JSON.stringify(intent) !== JSON.stringify(snapshot.intent)) {
+					throw new Error("another browser opened a different session from a cold published link");
+				}
+			} finally {
+				await visitor.close();
+				visitor.free();
 			}
 			await lifecycle(control, "revoke", (await control.inspect()).revision);
 			refused = false;

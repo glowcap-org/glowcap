@@ -29,7 +29,7 @@ export function cutCall(text: string): [string, string] {
 
 /** A press typing goes through: it runs one call at a time and says why
  * the last one was refused. */
-export interface TypingPress {
+interface TypingPress {
 	run(body: string): Promise<void>;
 	readonly why: string;
 }

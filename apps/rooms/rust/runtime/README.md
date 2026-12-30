@@ -48,9 +48,8 @@ Modules below live under `session::managed` unless another owner is named.
 | `bridge`, `session::bridge_secrets` | Private credential acquisition, witnesses and scoped retention. |
 | `activity`, `changes` | Bounded observations and wake delivery, including terminal executor progress. |
 | `profile` | Composed graph, continuation, reader and production storage budgets. |
-| `archive` | Bounded records, capture queues, scoped readers and backend execution. |
-| `files` | Selected source ownership, leases and immutable delivery plans. |
-| `trace` | The application trace consumer and transport. |
+| `crate::archive` | Bounded records, capture queues, scoped readers and backend execution. |
+| `crate::trace` | The application trace consumer and transport. |
 
 A caller that stops waiting stops watching, but work already admitted keeps
 its owner and runs on. A reply from another peer says whether the call failed

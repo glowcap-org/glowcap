@@ -22,8 +22,8 @@ fn project(draft: Draft) -> String {
 	.to_string()
 }
 #[wasm_bindgen(js_name = operationsBundleDraft)]
-pub fn operations_bundle_draft(raw: js_sys::JsString, pasted: bool) -> Result<String, JsValue> {
-	Draft::parse(&text(raw)?, pasted)
+pub fn operations_bundle_draft(raw: js_sys::JsString) -> Result<String, JsValue> {
+	Draft::parse(&text(raw)?, false)
 		.map(project)
 		.map_err(|error| js_sys::Error::new(&error.to_string()).into())
 }

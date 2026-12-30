@@ -5,7 +5,7 @@
 let asked: MediaQueryList | undefined;
 
 /** Whether this reader asked for less motion. */
-export function lessMotion(): boolean {
+function lessMotion(): boolean {
 	asked ??= globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 	return asked?.matches === true;
 }
@@ -15,6 +15,12 @@ export function lessMotion(): boolean {
  * frames, so the moves started there would all begin when it comes back. */
 export function still(): boolean {
 	return lessMotion() || globalThis.document?.hidden === true;
+}
+
+/** Whether its reader can hardly see `layer` yet. An opening card only rises,
+ * so what it holds takes its place and size at once. */
+export function hardlyShown(layer: Element | null | undefined): boolean {
+	return layer != null && Number(getComputedStyle(layer).opacity) < .5;
 }
 
 /** Something already on the page going to where the page now puts it. */
@@ -60,8 +66,8 @@ export const ARRIVAL = { duration: 160, easing: "ease-out" } as const;
 export const OPEN = { duration: 240, easing: TRAVEL.easing } as const;
 
 /** One new thing coming to its place among others that stand. */
-export function arrive(what: Element, opacity = 0): Animation | undefined {
-	return still() ? undefined : what.animate([{ opacity, translate: "0 var(--motion-rise)", offset: 0 }], ARRIVAL);
+export function arrive(what: Element): Animation | undefined {
+	return still() ? undefined : what.animate([{ opacity: 0, translate: "0 var(--motion-rise)", offset: 0 }], ARRIVAL);
 }
 
 /** A whole part of the page being filled in. Nothing stands around it to

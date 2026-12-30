@@ -220,11 +220,10 @@ impl<P: Platform> Sink for Recording<P> {
 				})
 				.collect();
 			self.archive
-				.record_message_to(
+				.record_message(
 					destination,
 					&self.source,
 					&Message {
-						keep: true,
 						generation: Some(origin.generation.text()),
 						kind: ConversationKind::Direct,
 						directory: origin.directory.text(),
@@ -318,11 +317,10 @@ impl<P: Platform> Sink for Recording<P> {
 				})
 				.collect();
 			self.archive
-				.record_message_to(
+				.record_message(
 					destination,
 					&self.source,
 					&Message {
-						keep: true,
 						generation: Some(&generation),
 						kind,
 						directory: &directory,

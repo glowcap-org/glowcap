@@ -3,7 +3,7 @@
 import type { BridgeFacts, RoomConv } from "./conversation.ts";
 import type { DirId } from "./directory.ts";
 import type { RoomCarries } from "../../lib/room/message.ts";
-import { NO_MEMBERS, NO_TYPERS, type PageProjection, type State } from "./store/projection.ts";
+import { NO_MEMBERS, NO_TYPERS, type PageProjection } from "./store/projection.ts";
 import type { RoomMemberState } from "../../lib/room/presence.ts";
 import { isSubjectEmpty, type Subject } from "../../lib/room/subject.ts";
 import { getConv, put } from "./store/convs.ts";
@@ -112,9 +112,9 @@ export function lastSentFor(projection: PageProjection, key: string | null): str
 
 /** Where this reader stands in one room: the room's own word, or the
  * directory's, or theirs. */
-type StandingState = Readonly<Pick<State, "standing" | "convs" | "dirs">>;
 
-export function standingFor(projection: PageProjection, key: string, s: StandingState = projection.get()): string {
+export function standingFor(projection: PageProjection, key: string): string {
+	const s = projection.get();
 	const conv = getConv(projection, key, s);
 	if (conv?.type !== "room") return s.standing;
 	return conv.standing ?? s.dirs.get(conv.dir)?.standing ?? s.standing;
@@ -122,7 +122,8 @@ export function standingFor(projection: PageProjection, key: string, s: Standing
 
 /** Where this reader stands on one directory, for a room it has not spoken for
  * itself: the directory's own word, or theirs. */
-export function standingOn(projection: PageProjection, dir: DirId, s: StandingState = projection.get()): string {
+export function standingOn(projection: PageProjection, dir: DirId): string {
+	const s = projection.get();
 	return s.dirs.get(dir)?.standing ?? s.standing;
 }
 
@@ -140,17 +141,15 @@ export function setEarlierHistory(
 export function membersOf(
 	projection: PageProjection,
 	key: string | null,
-	s: Readonly<Pick<State, "members">> = projection.get(),
 ): ReadonlyMap<string, RoomMemberState> {
-	return key == null ? NO_MEMBERS : s.members.get(key) ?? NO_MEMBERS;
+	return key == null ? NO_MEMBERS : projection.get().members.get(key) ?? NO_MEMBERS;
 }
 
 export function typersOf(
 	projection: PageProjection,
 	key: string | null,
-	s: Readonly<Pick<State, "typers">> = projection.get(),
 ): ReadonlySet<string> {
-	return key == null ? NO_TYPERS : s.typers.get(key) ?? NO_TYPERS;
+	return key == null ? NO_TYPERS : projection.get().typers.get(key) ?? NO_TYPERS;
 }
 
 export function setTyper(projection: PageProjection, key: string, who: string, typing: boolean): void {

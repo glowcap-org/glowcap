@@ -3,21 +3,20 @@
 
 import { hueOf, initials } from "./member_identity.ts";
 import { presenceTitle } from "../../lib/text/conversation.ts";
+import type { DmConv } from "./conversation.ts";
 
 export type PresenceState = "online" | "away" | "offline";
 
 /** The state a chip wears for a member who is or is not here, with the away
  * word when they gave one. */
-export function presenceState(online: boolean, away: string | null): PresenceState {
+function presenceState(online: boolean, away: string | null): PresenceState {
 	return online ? (away != null ? "away" : "online") : "offline";
 }
 
-export function Avatar(
-	{ name, className }: { name: string; className?: string },
-) {
+export function Avatar({ name }: { name: string }) {
 	return (
 		<span
-			className={className == null ? "avatar-chip" : "avatar-chip " + className}
+			className="avatar-chip"
 			aria-hidden="true"
 			style={{ background: hueOf(name) }}
 		>
@@ -34,17 +33,16 @@ export function Avatar(
  * behind the chip (a colour, never a gradient, because the ring is a
  * box-shadow) so the pip reads as punched out of it. */
 export function PresenceAvatar(
-	{ name, state, reason, className }: {
+	{ name, state, reason }: {
 		name: string;
 		state: PresenceState;
 		/** The away reason, where one was given, said on the pip's title the
 		 * way the roster says it. */
 		reason?: string;
-		className?: string;
 	},
 ) {
 	return (
-		<span className={"avatar-presence " + state + (className == null ? "" : " " + className)}>
+		<span className={"avatar-presence " + state}>
 			<Avatar name={name} />
 			<span
 				className="presence-pip"
@@ -54,4 +52,15 @@ export function PresenceAvatar(
 			/>
 		</span>
 	);
+}
+
+/** The person a direct conversation is with. Their presence shows only while
+ * the conversation is connected: beside one that is not, a dot saying they are
+ * here would read as saying that this conversation reaches them. */
+export function DirectAvatar(
+	{ conv, online, away }: { conv: Pick<DmConv, "id" | "line">; online: boolean; away: string | null },
+) {
+	return conv.line !== "live"
+		? <Avatar name={conv.id} />
+		: <PresenceAvatar name={conv.id} state={presenceState(online, away)} reason={away ?? undefined} />;
 }

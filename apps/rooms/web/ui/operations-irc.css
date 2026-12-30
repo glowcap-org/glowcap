@@ -1,12 +1,4 @@
 /* IRC connection capability cards and their nested channel leases. */
-.irc-connections {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: var(--gap-group);
-}
 .irc-connections-empty p {
 	margin: 0;
 }
@@ -117,9 +109,7 @@
 .irc-channel-list > li:first-child {
 	border-top: 0;
 }
-.irc-channel-list .said {
-	grid-column: 1 / -1;
-}
+.irc-channel-list .said,
 .irc-channel-list .confirm {
 	grid-column: 1 / -1;
 }
@@ -143,16 +133,6 @@
 	font-weight: 700;
 	color: var(--ink-soft);
 }
-@container (max-width: 460px) {
-	/* The label leads its own line when the row is too narrow to seat it beside
-	   the field and the act. */
-	.irc-channel-add {
-		grid-template-columns: minmax(0, 1fr);
-	}
-	.irc-channel-add > label {
-		grid-column: 1 / -1;
-	}
-}
 .irc-connection-actions {
 	display: flex;
 	justify-content: flex-end;
@@ -163,6 +143,11 @@
 	margin-top: 10px;
 }
 @container (max-width: 460px) {
+	/* The label leads its own line when the row is too narrow to seat it beside
+	   the field and the act. */
+	.irc-channel-add {
+		grid-template-columns: minmax(0, 1fr);
+	}
 	.irc-connection {
 		padding: 12px;
 	}

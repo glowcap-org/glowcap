@@ -10,19 +10,17 @@ import {
 } from "../argument_custody.ts";
 import { type Message, readLineChange, readLineId, readPresence, readRoomFacts, roomRecordAt } from "./message.ts";
 import { MEMBERSHIP_ENDED, NOTIFY, ROOM_AUTHORITY_CHANGED, ROOM_POLICY_CHANGED } from "../protocol.ts";
-import { parseRoomPolicy, type RoomPolicy } from "./policy.ts";
+import { parseRoomPolicy } from "./policy.ts";
 import type { RoomAuthorityChange } from "./authority.ts";
 import { lineCost, MAX_LINE, MAX_NICK, nickRefusal } from "../limits.ts";
 
+/** What a room's calls change for this client. A typing flag and a policy
+ * change are checked and answered, and it shows neither. */
 interface RoomInboxReceiver {
-	typing(name: string, on: boolean): void;
-	listed(value: boolean): void;
 	line(message: Message): void;
 	arrived(): void;
 	ended(reason: string): void;
 	authorityChanged(change: RoomAuthorityChange): void;
-	authorityStatus(claimable: boolean): void;
-	policyChanged?(policy: RoomPolicy): void;
 }
 
 export function roomInboxBehavior(session: CapabilityReleaser, receiver: RoomInboxReceiver): Behavior {
@@ -53,16 +51,16 @@ export function roomInboxBehavior(session: CapabilityReleaser, receiver: RoomInb
 				(args[3] !== "manager" && args[3] !== "steward" && args[3] !== "room") ||
 				typeof args[4] !== "string" || args[4] === "" || typeof args[5] !== "boolean"
 			) throw new Error("room-authority-changed notify takes an authority kind, identity, and claimability");
-			receiver.authorityChanged({ kind: args[3], token: args[4], claimable: args[5] });
+			receiver.authorityChanged({ kind: args[3], token: args[4] });
 			return null;
 		}
 		if (args[2] === ROOM_POLICY_CHANGED) {
 			releaseUnclaimedCapabilityArguments(session, args, "room-policy notify takes no capabilities");
-			const policy = parseRoomPolicy(args.slice(3));
-			if (args.length !== 6 || args[0] !== "room" || args[1] !== "" || policy === null) {
+			if (
+				args.length !== 6 || args[0] !== "room" || args[1] !== "" || parseRoomPolicy(args.slice(3)) === null
+			) {
 				throw new Error("room-policy notify takes three policy modes");
 			}
-			receiver.policyChanged?.(policy);
 			return null;
 		}
 		if (args[2] === "typing") {
@@ -75,7 +73,6 @@ export function roomInboxBehavior(session: CapabilityReleaser, receiver: RoomInb
 				args.length !== 5 || args[0] !== "room" || args[1] !== "" || typeof args[3] !== "string" ||
 				nickRefusal(args[3]) !== null || typeof args[4] !== "boolean"
 			) throw new Error("typing notify takes a valid member name and one boolean");
-			receiver.typing(args[3], args[4]);
 			return null;
 		}
 		const from = args[0];
@@ -93,8 +90,6 @@ export function roomInboxBehavior(session: CapabilityReleaser, receiver: RoomInb
 		}
 		const facts = readRoomFacts(args);
 		const presence = readPresence(args);
-		if (facts?.listed != null) receiver.listed(facts.listed);
-		if (facts?.listed != null && typeof args[3] === "boolean") receiver.authorityStatus(args[3]);
 		if (facts?.listed != null && text === "" && presence == null) {
 			releaseUnclaimedCapabilityArguments(
 				session,

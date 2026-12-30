@@ -34,7 +34,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //      name, and joining through that promise uses it.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
-// (serve.ts's room server is the Rust process), and a Playwright Chromium.
+// (rooms-web's room server is the Rust process), and a Playwright Chromium.
 // Run: `zig build rooms-web-routes`.
 
 import { type Browser, chromium, type Page } from "playwright";

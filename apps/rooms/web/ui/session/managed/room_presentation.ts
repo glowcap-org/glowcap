@@ -30,13 +30,15 @@ export function changedRoomPresentation(
 	const grants = resolveRoomGrants(conversation.grants, row);
 	const linkToken = row.access ?? undefined;
 	const managerToken = row.control ?? undefined;
+	const membershipKind = row.seatKind ?? conversation.membershipKind;
 	const audienceChanged = (conversation.audience?.length ?? 0) !== (row.audience?.length ?? 0) ||
 		(row.audience?.some((name, at) => name !== conversation.audience?.[at]) ?? false);
 	if (
 		conversation.id === row.name && conversation.standing === standing &&
 		conversation.standingPending === standingPending && !audienceChanged &&
 		conversation.reconnect === row.reconnect && conversation.linkToken === linkToken &&
-		conversation.managerToken === managerToken && conversation.stewardToken === row.moderator &&
+		conversation.membershipKind === membershipKind && conversation.managerToken === managerToken &&
+		conversation.stewardToken === row.moderator &&
 		conversation.publicationId === row.publication && sameGrants(conversation.grants, grants)
 	) return null;
 	return {
@@ -47,6 +49,7 @@ export function changedRoomPresentation(
 		standingPending,
 		audience: row.audience,
 		reconnect: row.reconnect,
+		membershipKind,
 		linkToken,
 		managerToken,
 		stewardToken: row.moderator,

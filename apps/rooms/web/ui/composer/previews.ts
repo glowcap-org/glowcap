@@ -8,7 +8,7 @@ import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../appl
 
 /** How long the page holds one preview request: the Rooms server's bound on
  * its work, then the page's wait for any answer from that server. */
-export const PREVIEW_DEADLINE_MS = LINK_PREVIEW_FETCH_TIMEOUT_MS + SERVER_ANSWER_TIMEOUT_MS;
+const PREVIEW_DEADLINE_MS = LINK_PREVIEW_FETCH_TIMEOUT_MS + SERVER_ANSWER_TIMEOUT_MS;
 
 /** The preview requests one page holds, at most one per preview attempt. A
  * request is held while its draft holds that preview fetching at that attempt.
@@ -17,7 +17,7 @@ export const PREVIEW_DEADLINE_MS = LINK_PREVIEW_FETCH_TIMEOUT_MS + SERVER_ANSWER
  * the request. A request unanswered at `PREVIEW_DEADLINE_MS` is aborted and
  * settles failed. An answer settles only a request still held,
  * so a failed preview holds none and its retry aborts nothing. */
-export interface DraftPreviewRequests {
+interface DraftPreviewRequests {
 	/** The timer names the server selected when it started. Ignore it if
 	 * the page has since moved to a different server. */
 	load(key: DraftKey, id: number, service: string): void;

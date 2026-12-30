@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { sessionStateFile, sessionStateSaved } from "../../../lib/text/settings_panels.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
+import { saveAs } from "../download.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
@@ -97,10 +98,7 @@ export function SessionDataModal(
 					type: "application/json",
 				});
 				const url = URL.createObjectURL(blob);
-				const link = document.createElement("a");
-				link.href = url;
-				link.download = STATE_FILE;
-				link.click();
+				saveAs(url, STATE_FILE);
 				URL.revokeObjectURL(url);
 				setExported(sessionStateSaved(STATE_FILE));
 				return "";

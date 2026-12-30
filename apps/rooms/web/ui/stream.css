@@ -24,12 +24,10 @@
 	background: color-mix(in srgb, var(--teal) 23%, transparent);
 }
 /* A room row carries one trailing mark, so the leave mark can take its place. A
-   direct row carries several (presence, the lock or a closed label, unread)
+   direct row carries several (the lock or a state badge, unread)
    and dropping the leave mark on top of them drew the two over each other. They
    hang off one group element and step aside together, which is the same gesture
-   the room row makes and leaves one mark where there were several. The group is
-   what makes that true of a mark added later, too: a stylesheet that named the
-   marks one at a time is how the closed label came to sit under the button. */
+   the room row makes and leaves one mark where there were several. */
 #dmList .dm-marks {
 	display: flex;
 	align-items: center;
@@ -66,13 +64,6 @@
 	text-align: center;
 	font-weight: 700;
 }
-#dmList .empty {
-	padding: 6px var(--row-pad);
-	color: var(--ink-soft);
-	font-size: var(--type-ui);
-	cursor: default;
-	text-wrap: pretty;
-}
 /* A conversation whose member is offline recedes by chip, the way the
    reader's own does in the sidebar's foot, so the name keeps its ink.
 
@@ -82,20 +73,12 @@
    row is left out here and does not say the milder of the two states on top
    of the truer one. The line through the name is what tells that one. The
    open conversation is left out too: it is the one being read. */
-#dmList li.off:not(.closed, .here) .avatar-chip {
+#dmList li.off:not(.ended, .here) .avatar-chip {
 	opacity: .55;
 }
-#dmList li.closed .rname {
+#dmList li.ended .rname {
 	text-decoration: line-through;
 	text-decoration-color: color-mix(in srgb, var(--ink-soft) 60%, transparent);
-}
-#dmList .closed-mark {
-	flex: none;
-	padding-inline: var(--gap-line);
-	font-size: var(--type-fine);
-	letter-spacing: .04em;
-	text-transform: uppercase;
-	color: var(--ink-soft);
 }
 
 /* A direct line to a member the room says is reachable, marked with two
@@ -144,7 +127,7 @@
 .provenance .lock {
 	font-size: var(--type-caption);
 }
-/* When the peer is offline there is no live direct line, so drop the lock and
+/* When the peer is offline or the conversation closed there is no live direct line, so drop the lock and
    mute the chip rather than imply a secure connection that is not there. */
 .provenance.offline {
 	color: var(--ink-soft);
@@ -216,15 +199,12 @@
 	.sidebar {
 		--rooms-rail-fade: var(--motion-press);
 		--rooms-rail-hide-delay: var(--rooms-rail-hide-time, var(--motion-open));
-		display: flex;
 		position: absolute;
 		z-index: 2;
 		left: 0;
 		top: 0;
 		width: calc(100% - var(--rail-peek));
 		height: 100%;
-		overflow: hidden;
-		border-right: 1px solid var(--rule);
 		padding-top: env(safe-area-inset-top);
 		transform: translateX(-100%);
 		opacity: 0;
@@ -255,7 +235,6 @@
 	.workspace {
 		/* Phone list header. Safe-area lives on the sidebar, not here, so the
 		   two do not count it twice. */
-		min-height: var(--header-h);
 		padding: calc(10px + var(--accent-line)) calc(var(--rail-pad) + var(--row-pad)) 10px;
 	}
 	/* Both lists pad the button, not the row around it. Padding on the row is
@@ -296,8 +275,7 @@
 	.topbar {
 		--topbar-gap: var(--gap-row);
 		/* Height comes from `--header-total`, which this query already grew. */
-		padding: calc(10px + var(--accent-line) + env(safe-area-inset-top)) calc(var(--rail-pad) +
-			var(--row-pad)) 10px;
+		padding: calc(10px + var(--accent-line) + env(safe-area-inset-top)) var(--page-gutter) 10px;
 	}
 	.app .topbar .rail-toggle-space {
 		inline-size: calc(var(--rail-toggle-size) + var(--topbar-gap) + 2px);
@@ -308,24 +286,14 @@
 	.topbar h1 {
 		flex: 1;
 	}
-	/* Content-sized here, not stretched. Stretched, the chip filled the bar and
-	   carried its mark off to the far right, a whole screen from the name it
-	   belongs to. The heading around it does the filling instead. */
-	.topbar .title-chip {
-		flex: 0 1 auto;
-		min-width: 0;
-	}
 	.topbar .title-about {
 		flex: 1;
-		min-width: 0;
 	}
 	/* A phone's bar keeps its width for the name, and leaving stays in the
 	   card the title opens, as on a touch screen. */
 	.topbar .leave-x {
 		display: none;
 	}
-	/* The roster is a sheet here, and it already travels. An animated transform
-	   would take the transform it slides on. */
 	#roomName {
 		flex: 1;
 		min-width: 0;
@@ -335,9 +303,8 @@
 	}
 	/* Keep the provenance chip, but make it phone-safe. A hard max-width cap (not a
 	   flex-shrink, which a nowrap chip defeats) means it can never push the toolbar
-	   icons off the edge, and it truncates within that cap. The text is also
-	   shortened on mobile in showDmProvenance ("Encrypted" / "Direct" / "Offline"),
-	   so it rarely needs to truncate at all. */
+	   icons off the edge, and it truncates within that cap. Its words
+	   come from `provenanceOf` in Topbar.tsx. */
 	.topbar .provenance {
 		max-width: 46vw;
 		min-width: 0;
@@ -372,7 +339,6 @@
 	}
 	.members {
 		--roster-fade: var(--motion-press);
-		display: flex;
 		position: absolute;
 		left: 0;
 		right: 0;

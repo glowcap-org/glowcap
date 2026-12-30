@@ -36,7 +36,7 @@ export async function run(tab: Page): Promise<void> {
 		standings: document.querySelectorAll("#roomList .rwhere-how, #dmList .rwhere-how").length,
 		colored: document.querySelectorAll("#roomList li[data-dir], #dmList li[data-dir]").length,
 		heads: document.querySelectorAll(".section-head").length,
-		filters: document.querySelectorAll(".rail-filter").length,
+		filters: document.querySelectorAll(".list-filter").length,
 		fields: document.querySelectorAll(".newroom").length,
 		status: document.querySelectorAll("#status").length,
 	}));

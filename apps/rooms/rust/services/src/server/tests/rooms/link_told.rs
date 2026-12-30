@@ -179,7 +179,7 @@ async fn link_posts(client: &Client<HostPlatform>, link: &str) -> bool {
 }
 
 fn token(link: &str) -> String {
-	rooms_glowcap::routes::CheckpointRoutes.authority_token(link).unwrap()
+	rooms_glowcap::routes::authority_token(link).unwrap().unwrap()
 }
 
 /// Run one row and return what its ask answered.

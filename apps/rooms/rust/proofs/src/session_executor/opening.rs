@@ -78,6 +78,7 @@ pub(super) async fn run() {
 							live_capacity: 128,
 							initial_connection: rooms_application::content::session::workspace::Connection::Relay,
 							count_stored: cfg!(target_arch = "wasm32"),
+							publish_original: true,
 						},
 						{
 							let persisted = persisted.clone();
@@ -115,7 +116,7 @@ pub(super) async fn run() {
 				let mut original = None;
 				let mut revision = None;
 				let mut previous_cursor: Option<String> = None;
-				for _ in 0..2 {
+				for publish_original in [true, true, false] {
 					let store = database.open(false, &schemas, limits).await;
 					let host = Host::from_seed([133; 32]).unwrap();
 					let prior = anchor.marker;
@@ -130,6 +131,7 @@ pub(super) async fn run() {
 								live_capacity: 128,
 								initial_connection: rooms_application::content::session::workspace::Connection::Relay,
 								count_stored: cfg!(target_arch = "wasm32"),
+								publish_original,
 							},
 							{
 								let persisted = persisted.clone();
@@ -150,11 +152,13 @@ pub(super) async fn run() {
 					if let Some(prior) = prior {
 						assert_eq!(anchor.marker, Some(prior), "restart advances the existing marker");
 					}
-					let link = opened.publish(&locator).await.unwrap();
-					if let Some(original) = &original {
-						assert_eq!(&link, original, "restart creates no new public branch");
+					let link = opened.publish(&locator).await;
+					if !publish_original {
+						assert!(link.is_err(), "the original access keeps no link");
+					} else if let Some(original) = &original {
+						assert_eq!(&link.unwrap(), original, "restart creates no new public branch");
 					} else {
-						original = Some(link);
+						original = Some(link.unwrap());
 					}
 					let workspace = opened.workspace().unwrap();
 					let activity = workspace.activity_reader().await.unwrap();

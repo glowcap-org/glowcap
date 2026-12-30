@@ -1,6 +1,6 @@
-/* ── How much of the rail you are looking at ──────────────────────────────
-   The rooms heading, which is also what opens the rail's questions, and the
-   panel it opens.
+/* ── How much of a list you are looking at ────────────────────────────────
+   A list's heading, which is also what opens the questions that narrow it, and
+   the panel it opens.
 
    The control is the heading and nothing more: the funnel, the words the
    section is called, and the count once something is hidden. A line of its own
@@ -11,7 +11,7 @@
    question, each given the same room as the one above it, because the
    questions are peers and a panel that gave one of them the width and the
    others a corner would be answering a different question than the one asked. */
-.rail-filter {
+.list-filter {
 	min-width: 0;
 }
 /* The label's own type, taken from the heading it stands in rather than
@@ -20,18 +20,13 @@
 
    What it adds is the funnel after them and the room to be aimed at. That room
    is taken as padding against a matching negative margin, so the line it sits
-   on is no taller and no wider for being pressable: the "+" beside it does not
-   move, the two rails' headings stay level, and the ground the press takes
-   reaches the same left edge a room's pill below it reaches.
+   on is no taller and no wider for being pressable: the "+" beside it in the
+   sidebar does not move, and the ground the press takes reaches the same left
+   edge a row below it reaches.
 
-   The funnel follows the words rather than leading them, so this heading and
-   the direct-message heading start at one left edge. Leading
-   it built the heading like one of the rows under it, sigil then name, but that
-   only worked for this list: a direct line leads with a face rather than a
-   sigil, so following the rule in both places would have set the two headings
-   at two different indents. They are a pair in one column and a reader compares
-   them to each other before comparing either to the rows beneath it. */
-.rail-filter-head {
+   The funnel follows the words, so a list that can be narrowed and one beside
+   it that cannot start at one left edge. */
+.list-filter-head {
 	all: unset;
 	box-sizing: border-box;
 	display: flex;
@@ -45,16 +40,13 @@
 	cursor: pointer;
 	transition: background-color var(--motion-state) ease, color var(--motion-state) ease;
 }
-.rail-filter-head .icon-svg {
-	flex: none;
-}
-.rail-filter-title {
+.list-filter-title {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-/* How much of the rail is on screen, said on the heading once something is
+/* How much of the list is on screen, said on the heading once something is
    hidden and absent while nothing is. It is the one thing on this line that is
    not the section's name, so it takes the teal the rest of the page gives to a
    fact about a state rather than to the state itself.
@@ -64,7 +56,7 @@
    spent to say one thing. Nothing is riding on the colour either: the words
    read "2 of 4", so a reader who cannot tell teal from the ink around it still
    has the whole fact. */
-.rail-filter-count {
+.list-filter-count {
 	flex: none;
 	letter-spacing: 0;
 	text-transform: none;
@@ -72,32 +64,28 @@
 	color: var(--teal-ink);
 }
 @media (hover: hover) {
-	.rail-filter-head:hover {
+	.list-filter-head:hover {
 		background: var(--hover);
 		color: var(--ink);
 	}
 }
-.rail-filter-head:active {
+.list-filter-head:active {
 	background: var(--hover);
 	color: var(--ink);
 }
 /* A finger cannot approach, so where there is no pointer this grows a hit area
    to be tapped by, taken as padding against a negative margin the way the
    button family's own small variants take theirs. The line it sits on is no
-   taller for it, so the "+" beside it does not move and the two rails' headings
-   stay level. */
+   taller for it, so nothing beside it moves. */
 @media (hover: none) {
-	.rail-filter-head {
+	.list-filter-head {
 		padding-block: 8px;
 		margin-block: -8px;
 	}
 }
 /* It rises over the rows it covers, so it floats the way the page's other
-   menus float, and it is as wide as the section it hangs from rather than as
-   the words that opened it. The edges below are measured against the section
-   head, which `Filter.tsx` hands the menu layer as its anchor: measured
-   against the heading, as every other menu is measured against its control,
-   the panel came out the width of "Your rooms" and cut every answer short.
+   menus float. In the sidebar it is as wide as the section it hangs from,
+   whose head `ListFilter.tsx` hands the menu layer as its anchor.
 
    It also says its own type. The heading it hangs from is a label, set at
    eleven pixels in uppercase with letterspacing, and every word in the panel
@@ -118,7 +106,6 @@
 	   job. It stays a rung above the labels, so a question is still larger than
 	   its answers and the two are not separated by weight alone. */
 	--filter-answer: var(--type-caption);
-	animation: rise-in var(--motion-arrive) ease-out;
 	font-size: var(--filter-answer);
 	font-weight: 400;
 	letter-spacing: normal;
@@ -128,6 +115,8 @@
 	top: calc(100% + 2px);
 	left: 0;
 	right: 0;
+	/* Hung from words alone, it is as wide as its questions need. */
+	min-width: 220px;
 	z-index: 8;
 	display: flex;
 	flex-direction: column;
@@ -137,6 +126,23 @@
 	border-radius: var(--radius-well);
 	padding: 8px;
 	box-shadow: var(--shadow);
+	max-height: calc(var(--anchor-space) - 14px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.filter-panel > * {
+	flex: none;
+}
+/* A heading low in the window has its room above it. */
+.menu-layer[data-room-above] .filter-panel {
+	top: auto;
+	bottom: calc(100% + 2px);
+}
+/* A finger takes a taller row than a pointer. */
+@media (hover: none) {
+	.filter-panel {
+		--filter-row-h: var(--hit);
+	}
 }
 /* One question. A grid rather than a flow, so a question whose answers wrap
    onto a second line keeps its label where every other question's label is. */
@@ -147,8 +153,8 @@
 }
 /* What a question is called. Quieter and smaller than the answers under it, at
    the type ramp's smallest rung rather than at a size of its own, and not set as
-   a heading: the rail has two headings and they name its two lists, so a third
-   voice at that weight would read as a third list. The weight is what leads,
+   a heading: headings name lists, so another voice at that weight would read as
+   one more list. The weight is what leads,
    since the size alone is one rung and a name has to win it. */
 .filter-label {
 	font-size: var(--type-tiny);
@@ -186,6 +192,7 @@
    gap showing the ground, because this list is a column and a border cannot
    land anywhere a column does not want one. */
 .filter-choices {
+	--checkbox-size: 17px;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
@@ -222,9 +229,6 @@
 	font-size: var(--filter-answer);
 	color: var(--ink-soft);
 }
-.filter-choices {
-	--checkbox-size: 17px;
-}
 .filter-choices .filter-choice:has(.checkbox:checked) {
 	color: var(--ink);
 }
@@ -241,7 +245,7 @@
 	color: var(--ink);
 }
 /* A directory is named after the address it was reached by, so a long one ends
-   in an ellipsis here rather than running under the edge of the rail. The line
+   in an ellipsis here rather than running under the edge of the panel. The line
    box is taller than the type's own, because an element that clips sideways for
    an ellipsis clips top and bottom too. */
 .filter-choice-said {
@@ -250,6 +254,14 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+/* The wait stands at the row's end, where nothing makes room for it. */
+.filter-wait {
+	margin-inline-start: auto;
+}
+.filter-refused {
+	margin: 0;
+	color: var(--danger);
 }
 .filter-none {
 	font-size: var(--filter-answer);

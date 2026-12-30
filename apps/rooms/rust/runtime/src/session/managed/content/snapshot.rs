@@ -5,7 +5,10 @@ use glowcap::{
 	Argument, Result,
 	loam::{Call, Invocation, ReferenceRequest},
 };
-use rooms_application::content::session::{custody, workspace::Directory};
+use rooms_application::content::session::{
+	custody,
+	workspace::{Directory, Intent},
+};
 
 /// `snapshot` answers `[revision, intent]`. `addressed-snapshot` also answers
 /// one address per directory row, in row order, so a page can show and share
@@ -36,10 +39,7 @@ fn location(record: &MetadataRecord, row: &Directory) -> Option<records::Locatio
 /// store's read-ahead. A row the store cannot read fails the answer like any
 /// other storage read. A row without custody has no address, and
 /// `Intent::validate` keeps that case out of committed records.
-pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
-	if !addressed(input)? {
-		return Ok(Vec::new());
-	}
+pub(super) fn references(record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	record
 		.intent
 		.directories
@@ -55,22 +55,26 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 		.collect()
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
-	let addressed = addressed(input)?;
-	let record = records::metadata(input)?;
-	let revision = i64::try_from(input.content_revision).map_err(|_| refuse("workspace revision exhausted"))?;
-	let intent = serde_json::to_string(&record.intent).map_err(|_| refuse("invalid workspace"))?;
-	let mut reply = vec![Argument::Integer(revision), Argument::String(intent)];
-	if addressed {
-		let addresses = record
-			.intent
-			.directories
-			.as_slice()
-			.iter()
-			.map(|row| Ok(address(call, input, &record, row)?.map_or(Argument::Void, Argument::String)))
-			.collect::<Result<Vec<_>>>()?;
-		reply.push(Argument::List(addresses));
+	if !addressed(input)? {
+		return Ok(Argument::List(described(input, &records::intent(input)?)?));
 	}
+	let record = records::metadata(input)?;
+	let mut reply = described(input, &record.intent)?;
+	let addresses = record
+		.intent
+		.directories
+		.as_slice()
+		.iter()
+		.map(|row| Ok(address(call, input, &record, row)?.map_or(Argument::Void, Argument::String)))
+		.collect::<Result<Vec<_>>>()?;
+	reply.push(Argument::List(addresses));
 	Ok(Argument::List(reply))
+}
+/// The revision and intent both verbs answer with.
+fn described(input: Invocation<'_>, intent: &Intent) -> Result<Vec<Argument>> {
+	let revision = i64::try_from(input.content_revision).map_err(|_| refuse("workspace revision exhausted"))?;
+	let intent = serde_json::to_string(intent).map_err(|_| refuse("invalid workspace"))?;
+	Ok(vec![Argument::Integer(revision), Argument::String(intent)])
 }
 /// The dialed route without the swiss number, or None for a row whose saved
 /// link is local, live, or not a capability. The pages `references` asked for

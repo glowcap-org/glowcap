@@ -180,6 +180,11 @@ export const LOCAL_REFUSALS = {
 		summary: "This connection is no longer in the session. Open its settings again to see what it holds.",
 		retry: "never",
 	},
+	"publication-unreached": {
+		summary:
+			"This directory couldn’t reach the room’s directory, so it isn’t listed. Each directory needs an address the other one can open.",
+		retry: "after-state-change",
+	},
 	"publication-gone": {
 		summary: "This publication is no longer in the session, so there is nothing to revoke.",
 		retry: "never",
@@ -204,7 +209,7 @@ export const LOCAL_REFUSALS = {
 		retry: "never",
 	},
 	"registration-unfinished": {
-		summary: `Registering in this directory didn’t finish. Pick it up from ${sessionChangesName}.`,
+		summary: "This directory didn’t answer in time. Rooms keeps trying, so try again once it is connected.",
 		retry: "after-state-change",
 	},
 	"several-saved": {

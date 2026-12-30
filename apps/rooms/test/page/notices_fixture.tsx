@@ -40,6 +40,7 @@ import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
 import { type BridgedOver, type LeftSave, LeftSaves } from "./left_saves.tsx";
 import { GrowingCard, type Growth } from "./card_growth.tsx";
+import { type GrowingRecord, RecordCard, type ReturnedLog, ReturnedTo } from "./record_end.tsx";
 import { AskedInThread, AskedInWriting, LeaveCard, OpenedTurn, OwnCard } from "./kept_forms.tsx";
 import { DirectCard, LinksCard, Rejoin, RoomCard, SeatedCard } from "./notices_card.tsx";
 
@@ -76,6 +77,9 @@ interface View {
 	question: "in its thread" | "in its view" | "in a view within it" | "reached" | "cut off" | "settled" | null;
 	/** An opened record's card, closed or open, before and after its record. */
 	growth: Growth | null;
+	record: GrowingRecord | null;
+	/** A log whose reader comes back to where they left it. */
+	returned: ReturnedLog | null;
 	/** One control whose card or row goes before its answer. */
 	late: LateControl | null;
 	/** One form to leave while its save runs. */
@@ -113,6 +117,8 @@ export interface NoticesPage {
 	left: number;
 	/** How many times the card was put away for another page. */
 	closed: number;
+	/** The tab Settings opens on. */
+	settingsTab(): string;
 	/** What the message's own controls asked for. */
 	pressed: string[];
 	/** How many times the page left Operations for a conversation. */
@@ -215,7 +221,7 @@ const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobb
 const direct = store.restoreDm(projection, directory, "cy", "registration", "cy", false)!;
 const other = store.restoreDm(projection, directory, "bo", "other", "bo", false)!;
 const where = { name: null, mark: undefined };
-const invite = { id: "den", dir: directory, way: "handed", label: "den", from: "bo", link: "" } as const;
+const invite = { id: "den", dir: directory, label: "den", from: "bo" } as const;
 
 function Rows() {
 	const answer = () => (invitation = Promise.withResolvers<string>()).promise;
@@ -245,7 +251,7 @@ function Acts() {
 	return (
 		<>
 			<button type="button" id="access" onClick={access.createLink}>Access</button>
-			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} />
+			<StandingMenu own={null} effective="" follows="you" about="#lobby" onSay={ask} disabled={false} />
 			<RoomArchiveHistory conv={room} you="ada" />
 			<div id="direct">
 				<DmArchiveHistory conv={direct} shares={[]} />
@@ -309,6 +315,8 @@ function Page() {
 		late: null,
 		left: null,
 		growth: null,
+		record: null,
+		returned: null,
 	});
 	const [forms] = useState(() => new UnsavedForms());
 	const detail = useRoomsState((held) => held.errorDetail);
@@ -356,6 +364,8 @@ function Page() {
 			)}
 			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
 			{view.growth != null && <GrowingCard {...view.growth} />}
+			{view.record != null && <RecordCard {...view.record} />}
+			{view.returned != null && <ReturnedTo {...view.returned} />}
 			{view.left != null && <LeftSaves shown={view.left} room={room} ask={ask} />}
 			<div id="wait">
 				<ActionFeedback action="probe" />
@@ -423,10 +433,13 @@ const page: NoticesPage = {
 	retried: (opened) => retry.resolve(opened),
 	left: 0,
 	closed: 0,
+	settingsTab: () => projection.get().settingsTab,
 	pressed: [],
 	shows: 0,
 	openDirect: (peer, on = directory) =>
-		projection.set({ navigationTarget: peer == null ? null : { kind: "direct", directory: on, peer } }),
+		projection.set({
+			opening: new Map(peer == null ? [] : [[null, { target: { kind: "direct", directory: on, peer } }]]),
+		}),
 	stopped: 0,
 };
 // The operations links read what they are given through the Rust application.

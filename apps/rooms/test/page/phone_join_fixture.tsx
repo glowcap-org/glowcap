@@ -149,7 +149,7 @@ function Page() {
 		[],
 	);
 	const answers = store.answers(projection);
-	const resolved = resolveJoin(answers, state.dirs, state.homeDirectory, at);
+	const resolved = resolveJoin(answers, state.dirs, context, at);
 	const listed = store.railShown(state);
 	return (
 		<>

@@ -4,7 +4,8 @@
 // every character a name could carry.
 
 import { assertEquals } from "@std/assert";
-import { distinctNames, nickRefusal, sameName } from "../lib/limits.ts";
+import { nickRefusal, sameName } from "../lib/limits.ts";
+import { distinctNames } from "../lib/live/thread.ts";
 import { nickRefusal as applicationRefusal } from "../web/ui/limits.ts";
 import { initializeApplication } from "./support/application.ts";
 

@@ -1,23 +1,60 @@
 // The log, for a part of a row that changes size after it is drawn. The
-// stream owns where the log is scrolled and how its rows travel, and does
-// both when a line lands. A row that changes where it stands lands nothing,
-// so it says so here, once before the change is drawn and once after it is
-// laid out. A reader who was at the end stays there, and the rows around the
-// change travel to their places as they do around a line that landed.
-import { Component, type ContextType, createContext } from "react";
+// view that scrolls the log, the conversation or an opened session, owns how
+// its rows travel. A row that changes where it stands says so here, once
+// before the change is drawn and once after it is laid out, and the rows
+// around the change travel to their places as they do around a line that
+// landed. The log of an opened session reads its lines from the store, so it
+// also says here when one lands.
+import { Component, type ContextType, createContext, type RefObject, useCallback, useMemo, useRef } from "react";
+import type { EndScrollActs } from "../end_scroll.ts";
 
-/** What the stream does about a row that changes size where it stands. */
-export interface LogRow {
+/** What the view that scrolls the log does about a change its rows draw. */
+interface LogRow {
 	/** The change is about to be drawn. */
 	changing(): void;
 	/** The change is laid out. */
 	changed(): void;
+	/** A line landed at the log's end, the reader's `own` or somebody else's. */
+	landed(own: boolean): void;
 }
 
-/** The stream's answers. Outside a stream there is no log to keep. */
-export const LogRowContext = createContext<LogRow>({ changing() {}, changed() {} });
+/** The scrolling view's answers. Outside one there is no log to keep. */
+export const LogRowContext = createContext<LogRow>({ changing() {}, changed() {}, landed() {} });
 
-/** Tells the stream that the row it stands in changes size whenever `of`
+/** Sends a view's rows from where they stood, once, to where a change put them.
+ * `stand` reads them before a change, or answers null to leave a change
+ * unmoved, and `travel` sends them. Both keep their identity.
+ *
+ * A row that changes size where it stands draws from its own reading of the
+ * store, so the view may not be in its commit. The reading is taken once
+ * however many rows change together, and it is answered after the commit: by
+ * the view's own effect when that runs, and otherwise before anything is
+ * painted. `stood` takes the reading of a change the view itself draws, and
+ * `answer` runs once its scroll is set. */
+export function useRowTravel<Standing>(
+	{ hold, landed }: EndScrollActs,
+	stand: () => Standing | null,
+	travel: (stood: Standing) => void,
+): { stood: RefObject<Standing | null>; answer: () => void; row: LogRow } {
+	const stood = useRef<Standing | null>(null);
+	const answer = useCallback(() => {
+		const was = stood.current;
+		stood.current = null;
+		if (was == null) return;
+		hold();
+		travel(was);
+	}, [hold, travel]);
+	const row = useMemo<LogRow>(() => ({
+		changing() {
+			stood.current ??= stand();
+		},
+		changed: () => queueMicrotask(answer),
+		landed,
+	}), [answer, stand, landed]);
+	return { stood, answer, row };
+}
+
+/** Tells the scrolling view that the row it stands in changes size whenever `of`
  * does, and once when the row is first drawn. It draws nothing. */
 export class RowChange extends Component<{ of: unknown }> {
 	static override contextType = LogRowContext;

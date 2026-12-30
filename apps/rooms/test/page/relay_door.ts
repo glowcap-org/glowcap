@@ -14,7 +14,7 @@
 import { formatLocatorUri, parseLocator, TRANSPORT_NOISE_RELAY } from "@glowcap/runtime";
 import type { Browser, Page } from "playwright";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
-import { HINT_RENDEZVOUS_RELAY } from "../../lib/doors.ts";
+import { HINT_RENDEZVOUS_RELAY } from "../support/relay_hint.ts";
 import { roomsIdentityDoors, roomsIdentityRoute } from "../support/routes.ts";
 import { memberProfileText } from "../../lib/text/conversation.ts";
 import { routeRelay } from "../../lib/text/directory.ts";

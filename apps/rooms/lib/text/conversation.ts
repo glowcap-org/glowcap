@@ -7,7 +7,7 @@
 
 /** The directory view, which takes commands instead of chat. */
 export const conversationDirectory =
-	"Rooms you join show up in the list. Commands you type here run on this server and their results stay in this view.";
+	"Rooms you join show up in the list. Commands you type here act on this directory, and their results stay in this view.";
 
 /** How far back the messages go, where "unasked" means no earlier history was asked for yet. */
 type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
@@ -15,13 +15,11 @@ type EarlierHistory = "unasked" | "loading" | "shown" | "empty" | "unavailable";
 export function conversationBeginning(earlier: EarlierHistory): string {
 	switch (earlier) {
 		case "loading":
-			return "You’re seeing messages from when you joined. Checking for earlier ones. ";
+			return "You’re seeing messages from when you joined. Checking for saved ones. ";
 		case "shown":
-			return "This conversation includes messages saved before you joined. ";
-		case "empty":
-			return "Nothing was saved before you joined. ";
+			return "This conversation includes your saved messages. ";
 		case "unavailable":
-			return "The room didn’t send earlier messages. ";
+			return "Rooms couldn’t read your saved messages. ";
 		default:
 			return "You’re seeing messages from when you joined. ";
 	}
@@ -52,18 +50,13 @@ export function conversationClosedDirect(nick: string): string {
 	return `The connection to ${nick} ended. Saved messages and your draft remain here. Reconnect checks that the name still belongs to the same person.`;
 }
 
-export const directReconnect = "Reconnect";
 export const directReconnectPart = "reconnect";
-export const directReconnecting = "Reconnecting…";
-export const directPeerUnavailable = "The same person isn’t connected here. You can still read saved messages.";
 export const directNoRegistration = "This conversation has no directory entry to reconnect to.";
 export const directDirectoryUnavailable = "The directory for this conversation is no longer held.";
 
 /** What the address above a conversation reaches. It is not always the
  * conversation. */
 export const reachDirect = "Set up through the server above. The conversation has no address of its own.";
-
-export const reachRoomLink = "The room’s own link. Anyone with it can get in. Not the server address above.";
 
 export const reachRoomHeld =
 	"You’re in for as long as this session lasts. The address above isn’t the room’s. Whoever manages the room can make a permanent link from Links.";
@@ -91,57 +84,17 @@ export function presenceTitle(state: string, reason?: string): string {
 /** The part of the conversation card that loads after its head. */
 export const convBodyPart = "conversation details";
 
-/** The facts on a conversation card. */
-export const factPrivateRoom = "Private room";
-export const factPublicRoom = "Public room";
-export const factModeratedRoom = "Moderated room";
-export const factDirectMessage = "Direct message";
-export const factDirectory = "Directory";
-export const factLineOpen = "Open";
-export const factLineClosed = "Closed";
 export const factLineNotOpen = "Not open yet";
+export const factLineClosed = "Closed";
 export const factDmRelay = "Through the Rooms server, encrypted end to end";
 export const factDmDirect = "Browser to browser, encrypted";
-export const factDirectoryAddress = "Directory address";
 export function factCopyAddressFor(directory: string): string {
 	return `Copy the address for ${directory}`;
 }
-export const factCopyRoomLink = "Copy the room link";
 export const factThisIs = "This is";
 export const factYourName = "Your name";
-export const factIrcChannel = "IRC channel";
-export function factBridgedVia(origin: string): string {
-	return `Bridged via ${origin}`;
-}
-export const factSubject = "Subject";
-export const factSubjectNone = "None set";
-export const factSubjectLink = "Subject link";
-export const factMembersHere = "Members here";
 export const membersTitle = "Members";
 export const directoryConnection = "Connection";
-export const factLine = "Line";
-export const factPath = "Path";
-export function factPeopleHere(count: number): string {
-	return count === 1 ? "1 person" : `${count} people`;
-}
-export const factLineLimit = "Message limit";
-export function factUpToBytes(bytes: number): string {
-	return `Up to ${bytes} bytes`;
-}
-/** What a message can carry here. It shows only when something ordinary is
- * missing, since an ordinary room carries everything. Files depend on this
- * membership. Previews and typing depend on what the room said it keeps. */
-export const factCarries = "Messages here";
-export function factCarriesSaid(files: boolean, previews: boolean, typing: boolean): string {
-	const without: string[] = [];
-	if (!files) without.push("files");
-	if (!previews) without.push("link previews");
-	if (!typing) without.push("typing indicators");
-	const lead = files ? "Text and files" : "Text only";
-	if (without.length === 0) return lead;
-	const list = without.length === 1 ? without[0] : `${without.slice(0, -1).join(", ")} or ${without.at(-1)}`;
-	return `${lead}. No ${list}.`;
-}
 
 /** The title bar over a conversation, and what its controls say aloud. */
 export const titleNoRoomYet = "No room yet";
@@ -152,7 +105,7 @@ export function titleAboutDirectory(name: string): string {
 	return `About ${name}`;
 }
 export function titleLeavePrivateRoom(room: string): string {
-	return `Leave the private room ${room}. You can only return if somebody hands it to you again`;
+	return `Leave the private room ${room}. You’ll need its link or a new invitation to return`;
 }
 export function titleLeaveRoom(room: string): string {
 	return `Leave #${room}`;
@@ -205,7 +158,7 @@ export function rowOpen(named: string): string {
 	return `Open ${named}`;
 }
 export function rowLeave(named: string, inDir: string, held: boolean): string {
-	return `Leave ${named}${inDir}${held ? ". You can only return if somebody hands it to you again" : ""}`;
+	return `Leave ${named}${inDir}${held ? ". You’ll need its link or a new invitation to return" : ""}`;
 }
 export function rowTakingInvitation(from: string, label: string, onDir: string): string {
 	return `Taking up ${from}’s invitation to ${label}${onDir}`;
@@ -240,9 +193,6 @@ export const cannotSendNotInPrivateRoom = "You aren’t in this private room. Re
 export const cannotSendNotInRoom = "You aren’t in this room.";
 export const cannotSendJoining = "Joining this room…";
 
-/** Leaving a conversation from its card. */
-export const leaveDmAsk = "Close this conversation";
-export const leaveRoomAsk = "Leave this room";
 /** Added when leaving drops work this page alone holds. */
 export const leaveDropsUnsent = "What you haven’t sent there goes too.";
 /** Work that went with a conversation closed somewhere else. */
@@ -257,17 +207,6 @@ export const unsentGoneWithAccess =
  * page no longer holds their names. */
 export const unsentGoneInPause =
 	"A conversation ended while your access was paused, and what you hadn’t sent there went with it.";
-export const leaveDmCommit = "Close";
-export const leaveRoomCommit = "Leave";
-export function leaveDmSay(nick: string): string {
-	return `Close the direct message with ${nick}? Its messages go with it. You can start a new one from the room.`;
-}
-export function leavePrivateRoomSay(room: string): string {
-	return `Leave ${room}? You can only return if somebody hands it to you again.`;
-}
-export function leaveRoomSay(named: string): string {
-	return `Leave ${named}? You can come back by its name.`;
-}
 
 /** The directory card. */
 export function directoryRoomsCount(rooms: number): string {
@@ -331,18 +270,9 @@ export function standingWhyLabel(about: string): string {
 	return `Why you stepped away${about === "you" ? "" : `, in ${about}`}`;
 }
 
-/** What a room's mark says, and the three answers the access control
- * offers. */
+/** What a room's mark says. */
 export const markPrivateRoom = "A private room: it isn’t listed, and only people it was handed to are here";
 export const markModeratedRoom = "A moderated room: it is listed, and its name lets people watch but not post";
-export const accessModeratedSaid = "Anyone with the name can come and watch. Only an invitation lets somebody post.";
-export const accessPrivateSaid = "The name gets nobody in. A room link or an invitation still does.";
-export const accessOpenSaid = "Anyone with the name can come in and post.";
-export const accessTitle = "Room access";
-export const accessChange = "Change room access";
-export const accessModerated = "Moderated";
-export const accessPrivate = "Private";
-export const accessOpen = "Open";
 
 /** Delivery state shown on the message it qualifies. */
 export const messageEdited = "edited";
@@ -368,6 +298,8 @@ export function commandRefused(command: string, why: string): string {
 	return `“${command}”: ${why}`;
 }
 export const messageWithdrawn = "Message withdrawn";
+export const messageEdit = "Edit";
+export const messageWithdraw = "Withdraw";
 export const messageNotSent = "Not sent";
 /** A message refused while the reader is in another conversation. */
 export function messageRefusedIn(where: string, why: string): string {

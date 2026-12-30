@@ -36,7 +36,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 //      so a server whose page and `/ui-version` disagree cannot loop it. Text
 //      typed into a form and not saved holds that reload until it is gone.
 //
-// `serve.ts` supervises the room server and respawns it. This remains a
+// `rooms-web` supervises the room server and respawns it. This remains a
 // *reconnect* rather than a restart because the test kills only the room, and
 // the page and its relay stay up throughout.
 //
@@ -89,7 +89,7 @@ const httpPort = await webPort(web);
 
 /** Kill the room server, and only it.
  *
- * It is a child of `serve.ts`, not of this test, so it is selected beneath that
+ * It is a child of `rooms-web`, not of this test, so it is selected beneath that
  * exact parent and by its server entrypoint: the installed executable. The page's own
  * server is left alone: the point is a lost room, not a lost page. */
 async function killRoomServer(): Promise<void> {
@@ -216,7 +216,7 @@ try {
 	holdReconnect = false;
 
 	// ── It comes back by itself ──────────────────────────────────────────
-	// Nobody touches the browser here. `serve.ts` respawns the room, the page
+	// Nobody touches the browser here. `rooms-web` respawns the room, the page
 	// reconnects on its own backoff and re-enters the room it was in.
 	await tab.waitForSelector("#line:not([disabled])", { timeout: 90_000 })
 		.catch(() => fail("the page never reconnected and re-entered its room"));

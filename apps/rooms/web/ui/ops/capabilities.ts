@@ -3,22 +3,15 @@
 // keyed. Its own file beside the panes that draw it.
 
 import type {
-	OperatorCategory,
 	OperatorLinkRow,
-	OperatorReferenceKind,
 	OperatorReferenceRow,
 	OperatorRegistrationRow,
-	OperatorRetireBatch,
 	OperatorRoomRow,
 	OperatorSessionRow,
 	OperatorTroubleRow,
 	StewardshipRow,
-} from "../../../lib/room/client.ts";
-import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-
-/** The operations capabilities the page knows how to hold. Holdings keeps one
- * toggle per capability. The Operations page draws one pane per held one.
- * The order here is the tab order when more than one is held. */
+} from "../../../lib/operator_rows.ts";
+import type { OperatorCategory, OperatorFilter } from "../../../lib/operator_vocabulary.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../application_data.ts";
 
 /** One durable room this tab published into this directory while it holds the
@@ -26,19 +19,20 @@ import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../applicati
  * the pane needs is the words and where the publication stands. */
 interface PeeringPublication {
 	/** The row's handle for revoking, minted by the data layer. */
-	id: string | number;
+	id: string;
 	/** The name the destination lists the room under. */
 	name: string;
 	/** The directory the room lives on, as the address this tab used. */
 	source: string;
-	/** Publishing is in flight, live at the destination, or being revoked. A
-	 * failed publish leaves no row. Its reason lands in the form that asked. */
-	phase: "publishing" | "live" | "revoking" | "failed";
+	/** Publishing is in flight, live at the destination, or `failed` when the
+	 * destination does not list it. The press that published takes a failed one
+	 * back, so its row stays only when that could not finish. */
+	phase: "publishing" | "live" | "failed";
 }
 
 /** What this tab holds while the peering capability is in hand: the durable
  * rooms it has published here, oldest first. Possession is this row being
- * non-null, the same rule as its three siblings. */
+ * non-null. */
 export interface PeeringState {
 	readonly publications: readonly PeeringPublication[];
 }
@@ -57,7 +51,7 @@ export interface PeeringSource {
 
 /** What this session knows about timeline publishing while it holds the
  * trace capability: where it publishes, whether the socket is up, and the
- * endpoint's sentence when that swiss is dead. Unlike its two siblings this
+ * endpoint's sentence when that swiss is dead. Unlike the others this
  * capability is presented to the timeline endpoint rather than fetched on the
  * directory session, so it survives a directory reconnect and dies only by
  * the reader's drop or the endpoint's refusal. */
@@ -77,16 +71,11 @@ export interface TroubleRow {
 	readonly count: number;
 }
 
-/** The gateway's last description. Custody intent separately owns possession. */
-export type IrcGatewayState = BridgeGateway;
-
 /** One bridged room a room operator administers: the connection and lease it
- * belongs to, so the room's moderation surface can retire it, plus the room's
- * own publication so it can match itself against the gateway's leases. */
+ * belongs to, so the room's moderation surface can retire it. */
 export interface AdministeredBridge {
 	readonly connectionId: string;
 	readonly leaseId: string;
-	readonly publicationId: string;
 }
 
 /** One stewardship as the operator pane can act on. The server answers a
@@ -120,27 +109,16 @@ export interface RoomsOperatorState {
 	/** The search these rows and totals answer, empty when the pane is showing
 	 * the whole directory. */
 	readonly search: string;
-	/** An exact retained-reference subtype filter, independent of free text. */
-	readonly referenceKind: OperatorReferenceKind | null;
+	/** What narrows each list beside the search. */
+	readonly filter: OperatorFilter;
 }
 
-export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">;
-
-export interface OperatorForgetPreview {
-	selection: string;
-	rooms: { name: string; label: string }[];
-}
-
-export interface OperatorForgetReceipt {
-	readonly scope: OperatorInventoryScope;
-	readonly answer: OperatorRetireBatch | string | null;
-}
+export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "filter">;
 
 /** Scalar possession projected from the managed workspace's custody intent. */
 export type OpsHeld = Readonly<Record<OperationsCapability, boolean>>;
 
-/** Whether any operations capability is held. This one answer controls its
- * appearance in the head, the modal, and App. */
+/** Whether any operations capability is held, which offers the Operations page. */
 export function anyOpsHeld(held: OpsHeld): boolean {
 	return OPERATIONS_CAPABILITIES.some((cap) => held[cap]);
 }

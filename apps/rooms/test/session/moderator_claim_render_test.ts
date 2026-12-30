@@ -34,7 +34,7 @@ function claimButton(
 ): string | null {
 	const page = new RoomsPage();
 	store.openDir(page.projection, dirId("directory"), "");
-	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "room", key: "room:room" });
+	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "room" });
 	assert(room.type === "room", "fixture room");
 	const grants = new Set(room.grants);
 	if (facts.moderator) grants.add("steward");

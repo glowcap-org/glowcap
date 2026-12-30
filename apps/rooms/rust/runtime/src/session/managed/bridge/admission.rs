@@ -65,7 +65,8 @@ pub(in crate::session::managed) fn references(
 		let [_, _, room] = input.args else {
 			return Err(loam::refusal("bridge reapplication takes operation, base and room"));
 		};
-		let witness = record
+		let provenance = records::provenance(input)?;
+		let witness = provenance
 			.bridges
 			.as_slice()
 			.iter()
@@ -95,7 +96,8 @@ pub(in crate::session::managed) fn references(
 	let mut keys = vec![Coordinate::new(custody::Role::RoomSeat, request.seat)];
 	keys.extend(request.access);
 	if let Some(id) = request.reapply {
-		let witness = record
+		let provenance = records::provenance(input)?;
+		let witness = provenance
 			.bridges
 			.as_slice()
 			.iter()

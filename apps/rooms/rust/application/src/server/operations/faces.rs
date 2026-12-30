@@ -6,10 +6,10 @@
 //! durable key.
 use crate::{
 	directory::creation::RecoveryKey,
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::{
 		links::Authority,
-		rooms::{RoomFace, Rooms},
+		rooms::{RoomFace, RoomKey, Rooms},
 	},
 };
 use alloc::{
@@ -42,7 +42,7 @@ pub struct LinkFace {
 }
 
 pub fn link_face<C: Copy + Ord, R: Clone>(rooms: &Rooms<C, R>, authority: &Authority, name: &str) -> LinkFace {
-	let live = rooms.face(name);
+	let live = live_room(rooms, name);
 	let managed = authority.managed_room(name);
 	let private = match (&live, managed) {
 		(Some(live), _) => !live.listed,
@@ -71,9 +71,10 @@ pub struct StewardshipRow {
 	pub name: String,
 	pub label: String,
 	pub visibility: Visibility,
-	/// The moderator link's generation: every issue or revoke of that link
-	/// advances it.
-	pub generation: u64,
+	/// Which room this is, and as of when. It changes when a link of the room
+	/// is issued or revoked, when the room is opened anew, and when it is
+	/// forgotten and another takes its name.
+	pub version: String,
 	/// The current moderator sturdyref, present exactly while one is issued.
 	pub steward: Option<String>,
 	/// The current manager sturdyref, present exactly while one is issued.
@@ -81,6 +82,8 @@ pub struct StewardshipRow {
 	/// An IRC bridge runs this room. It takes no manager link and cannot be
 	/// forgotten here.
 	pub bridged: bool,
+	/// How many people and bots are in the room now.
+	pub members: u64,
 }
 
 /// Every room with something to steward, sorted by what a reader sees each
@@ -123,11 +126,23 @@ pub fn stewardship_candidates<'a, C: Copy + Ord + 'a, R: Clone + 'a>(
 /// The durable name the operator's verbs act on: a live room's, or one the
 /// authority holds something under, matched the way links fold names. The
 /// list reads the same set, so every row it shows can be acted on.
+///
+/// A room is never found by its label. A room with its own key can be labeled
+/// with the name another room is filed under, and a row's act is for its own
+/// room.
 pub fn owned_name<C: Copy + Ord, R: Clone>(rooms: &Rooms<C, R>, authority: &Authority, asked: &str) -> Option<String> {
-	rooms
-		.face(asked)
+	live_room(rooms, asked)
 		.map(|room| String::from(room.durable_name))
 		.or_else(|| authority.owned_name(asked).map(String::from))
+}
+
+/// The live room filed under `name`. One room's public name can read as the
+/// text of another's key, and the keyed room comes first.
+fn live_room<'a, C: Copy + Ord, R: Clone>(rooms: &'a Rooms<C, R>, name: &str) -> Option<RoomFace<'a>> {
+	RecoveryKey::accepts(name)
+		.then(|| rooms.face_by_key(&RoomKey::managed(name)))
+		.flatten()
+		.or_else(|| rooms.face_by_key(&RoomKey::public(name)))
 }
 
 /// The row `name` answers right now, whether or not the list holds it: the
@@ -139,7 +154,29 @@ pub fn stewardship_row<C: Copy + Ord, R: Clone>(
 	link: impl Fn(Kind, &str) -> Option<String>,
 	name: &str,
 ) -> StewardshipRow {
-	row_of(rooms.face(name).as_ref(), authority, &link, name)
+	row_of(live_room(rooms, name).as_ref(), authority, &link, name)
+}
+
+/// The version of the room link `name` has now. One made after it is revoked
+/// is another.
+pub fn link_version(authority: &Authority, name: &str) -> String {
+	authority.room_link_generation(name).to_string()
+}
+
+/// The version of the room `name` names right now.
+pub fn room_version<C: Copy + Ord, R: Clone>(rooms: &Rooms<C, R>, authority: &Authority, name: &str) -> String {
+	version_of(live_room(rooms, name).as_ref(), authority, name)
+}
+
+fn version_of(live: Option<&RoomFace<'_>>, authority: &Authority, name: &str) -> String {
+	alloc::format!(
+		"{}.{}.{}.{}.{}",
+		live.map_or("", |room| room.entry_id),
+		authority.room_link_generation(name),
+		authority.steward_generation(name),
+		authority.manager_generation(name),
+		authority.managed_room(name).map_or(0, |managed| managed.generation),
+	)
 }
 
 fn row_of(
@@ -173,7 +210,7 @@ fn row_of(
 		name: name.into(),
 		label,
 		visibility,
-		generation: authority.steward_generation(name),
+		version: version_of(live, authority, name),
 		steward: if authority.has_steward(name) {
 			link(Kind::Steward, name)
 		} else {
@@ -185,6 +222,7 @@ fn row_of(
 			None
 		},
 		bridged: false,
+		members: live.map_or(0, |room| room.members as u64),
 	}
 }
 

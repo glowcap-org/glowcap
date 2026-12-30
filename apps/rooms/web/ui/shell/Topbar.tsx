@@ -12,6 +12,7 @@ import { GoesWithPage } from "../commitment.tsx";
 import { RollingCount } from "../RollingCount.tsx";
 import { still, TRAVEL } from "../motion.ts";
 import {
+	factLineClosed,
 	factLineNotOpen,
 	markPrivateRoom,
 	memberOffline,
@@ -28,15 +29,15 @@ import {
 	titleMembersHere,
 	titleNoRoomYet,
 } from "../../../lib/text/conversation.ts";
-import { awayOf, awayWords, type Conv, membersHere } from "../conversation.ts";
+import { awayOf, awayWords, type Conv, type DmConv, membersHere } from "../conversation.ts";
 import type { DirId } from "../directory.ts";
-import { PresenceAvatar, presenceState } from "../Avatar.tsx";
+import { DirectAvatar } from "../Avatar.tsx";
 import { Icon } from "../icons.tsx";
 import { roomMarkGlyph } from "../room_mark.tsx";
 import { roomPreset } from "../room_policy.ts";
 import { IconButton } from "../IconButton.tsx";
 import { panesHeld } from "../ops/panes.ts";
-import { kept, loadOpsPage, useArrived } from "../chunks.ts";
+import { loadOpsPage, useArrived } from "../chunks.ts";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -71,21 +72,20 @@ function titleOf(conv: Conv | null, home: DirId | null): { name: string; said: s
  * header carries no second copy of it. The browser offers only WebRTC and
  * Noise-relay direct lines, so a live one is always encrypted peer to session. A
  * phone has no room for the full phrase. */
-function provenanceOf(conv: Conv, online: boolean, narrow: boolean): string {
+function provenanceOf(conv: DmConv, online: boolean, narrow: boolean): string {
+	if (conv.line === "closed") return factLineClosed;
 	if (!online) return memberOffline;
 	// Not "Introducing…", which claims something is happening, and after an
 	// opening has failed nothing is. This says the state a reader can act on,
 	// and it stays true while the line is being opened.
-	if (conv.type === "dm" && conv.line !== "live") return factLineNotOpen;
+	if (conv.line !== "live") return factLineNotOpen;
 	return narrow ? titleDmEncrypted : titleDmEncryptedLong;
 }
-
-const opsPage = kept(loadOpsPage);
 
 /** The way between Operations panes, which arrives with the Operations page.
  * Until then its place is held, so the bar does not move when it lands. */
 function OpsPlace({ held }: { held: boolean }) {
-	const page = useArrived(opsPage);
+	const page = useArrived(loadOpsPage);
 	if (page == null) return held && <span className="ops-nav" />;
 	return <page.OpsPlace />;
 }
@@ -193,14 +193,8 @@ function TopbarPane(
 		? roomMarkGlyph(roomStanding, 15)
 		: isDirectory
 		? <Icon name="directory" size={15} />
-		: conv
-		? (
-			<PresenceAvatar
-				name={conv.id}
-				state={presenceState(online, away)}
-				reason={away ?? undefined}
-			/>
-		)
+		: conv?.type === "dm"
+		? <DirectAvatar conv={conv} online={online} away={away} />
 		: null;
 	const aboutOpen = isDirectory ? aboutDir : aboutConv;
 	const aboutControls = isDirectory ? "dircardTitle" : "convcardTitle";
@@ -224,13 +218,7 @@ function TopbarPane(
 					{conv === null
 						? (
 							<>
-								<span
-									className={heldRoom ? "hash held-lock" : isRoom ? "hash" : undefined}
-									id="roomSigil"
-									hidden
-								>
-									{sigil}
-								</span>
+								<span id="roomSigil" hidden />
 								<span id="roomName">{title.name}</span>
 							</>
 						)
@@ -283,7 +271,7 @@ function TopbarPane(
 			</h1>
 			<span
 				className={conv?.type === "dm"
-					? (online ? "provenance show" : "provenance show offline")
+					? (online && conv.line !== "closed" ? "provenance show" : "provenance show offline")
 					: "provenance"}
 				id="provenance"
 				role="note"
@@ -310,19 +298,19 @@ function TopbarPane(
 			    controls already. The other two levels are reachable there, from the
 			    foot of the rail and from a directory's card. */
 			}
-			{isRoom && conv !== null && (
+			{isRoom && (
 				<GoesWithPage value>
 					<StandingMenu
 						// Each room's own, so a refusal or a reason typed for one is
 						// never said for the next.
 						key={conv.key}
 						id="roomStanding"
-						own={conv.type === "room" ? conv.standing : null}
+						own={conv.standing}
 						effective={standing}
 						follows={follows}
 						about={roomCalled(conv.id, conv.held)}
 						onSay={(said) => session.setRoomStanding(conv.key, said)}
-						pending={conv.type === "room" && conv.standingPending}
+						pending={conv.standingPending}
 						disabled={!canInteract}
 						undrawn={mobile}
 					/>
@@ -342,10 +330,6 @@ function TopbarPane(
 				mobile={mobile}
 				count={memberCount}
 				room={isRoom && counted ? conv.key : null}
-				// Past two digits the exact number stops being what anyone reads: a
-				// room of 143 and a room of 178 are the same room to a reader. The
-				// roster behind the button keeps the real figure, as does the label
-				// the button answers to.
 				pressed={rosterShown}
 				hidden={!isRoom && (conv !== null || mobile)}
 				onClick={onToggleRoster}
@@ -366,6 +350,10 @@ function MembersControl({ label, mobile, count, room, pressed, hidden, onClick }
 	const control = useRef<HTMLButtonElement>(null);
 	const width = useRef(0);
 	const resizing = useRef<Animation | undefined>(undefined);
+	// Past two digits the exact number stops being what anyone reads: a
+	// room of 143 and a room of 178 are the same room to a reader. The
+	// roster behind the button keeps the real figure, as does the label
+	// the button answers to.
 	const badge = room === null ? "" : count > 99 ? "99+" : String(count);
 	useLayoutEffect(() => {
 		const button = control.current;

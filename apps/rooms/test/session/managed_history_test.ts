@@ -79,7 +79,7 @@ function fixture(read: (filter: { conversation: string }) => Promise<ArchivePage
 			standing: null,
 			draft: "",
 		});
-		return store.ensureRoom(page.projection, dirId("directory"), name, { persistId: id, key: `room:${id}` });
+		return store.ensureRoom(page.projection, dirId("directory"), name, { persistId: id });
 	}
 	function phase(id: string) {
 		const row = store.convByPersistId(page.projection, id);
@@ -230,7 +230,7 @@ for (const outcome of ["success", "refusal"] as const) {
 			if (row.kind !== "room") throw new Error("room fixture");
 			row.name = "replacement room";
 			store.forgetConv(f.page.projection, old.key);
-			store.ensureRoom(f.page.projection, dirId("directory"), row.name, { persistId: row.id, key: old.key });
+			store.ensureRoom(f.page.projection, dirId("directory"), row.name, { persistId: row.id });
 			await f.session.readNow();
 			if (outcome === "refusal") blocked.reject(new Error("old target refused"));
 			else {blocked.resolve({
@@ -344,7 +344,6 @@ Deno.test("managed archive status belongs to the session and requires a successf
 		assertEquals(target(), {
 			kind: "peer",
 			status: "connecting",
-			label: "Archive peer",
 			error: "",
 		});
 		blocked.reject(new Error("archive refused the read"));
@@ -452,7 +451,7 @@ Deno.test("managed history hydrates only changed exact conversations and archive
 			standing: null,
 			draft: "",
 		});
-		store.ensureRoom(page.projection, dirId("directory"), id, { persistId: id, key: id });
+		store.ensureRoom(page.projection, dirId("directory"), id, { persistId: id });
 	}
 	store.openDir(page.projection, dirId("directory"), "");
 	add("first");
@@ -553,6 +552,7 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 	const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 	const { HistorySettings } = await import("../../web/ui/settings/History.tsx");
 	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
+	const { ModalProvider } = await import("../../web/ui/modal.ts");
 	const f = controllerFixture();
 	try {
 		const html = renderToStaticMarkup(h(
@@ -561,12 +561,16 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 			h(
 				RoomsSessionProvider,
 				{ value: f.controller },
-				h(HistorySettings, {
-					canRead: true,
-					canConfigure: false,
-					keepHistory: false,
-					archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
-				}),
+				h(
+					ModalProvider,
+					null,
+					h(HistorySettings, {
+						canRead: true,
+						canConfigure: false,
+						keepHistory: false,
+						archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
+					}),
+				),
 			),
 		));
 		assert(!html.includes("keepHistoryToggle"), "read access cannot change recording policy");

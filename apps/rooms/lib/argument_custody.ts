@@ -35,10 +35,6 @@ export function hasCapability(value: Argument): boolean {
 	return visitCapabilities(value, found);
 }
 
-export function hasCapabilityArguments(args: readonly Argument[]): boolean {
-	return args.some(hasCapability);
-}
-
 /** Release every capability occurrence not explicitly adopted, preserving the
  * primary failure and every cleanup failure in their observed order. */
 export function releaseCapabilityArguments(

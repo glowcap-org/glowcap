@@ -17,7 +17,7 @@ const { ROOMS_FAILURES } = await import("../../lib/failure_data.ts");
 function setup(name: string, service: string | null = "http://rooms.example/") {
 	const projection = new store.PageProjection();
 	projection.set({ server: service == null ? null : { base: service, chosen: false, directory: null } });
-	const room = store.ensureRoom(projection, dirId(`preview-${name}`), name);
+	const room = store.ensureRoom(projection, dirId(`preview-${name}`), name, { persistId: name });
 	store.switchTo(projection, room.key);
 	return { projection, room };
 }

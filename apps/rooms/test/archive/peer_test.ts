@@ -3,17 +3,20 @@
 // sturdyref, and a v1/Syrup client must redeem it after the process restarts.
 
 import { parseSturdyRef } from "@glowcap/runtime";
-import { ALL_ARCHIVE_RECORDS, type ArchiveLine } from "../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../lib/archive/record.ts";
 import {
+	ALL_ARCHIVE_RECORDS,
 	issueArchiveShare,
 	listArchiveShares,
+	narrowArchive,
 	putArchive,
 	putArchiveWithAttachments,
 	readArchive,
 	readArchiveAttachment,
+	readArchiveBlob,
 	revokeArchiveShare,
 } from "../support/archive/client.ts";
-import { fetchBlob } from "../../lib/attachment.ts";
+import { fetchBlob } from "../support/archive/files.ts";
 import { roomsHost } from "../../lib/locator.ts";
 import { roomsAddress } from "../support/sturdyref.ts";
 import { stopOwned } from "../support/children.ts";
@@ -175,6 +178,80 @@ roomsTest("an archive-peer share redeems after restart and stays revoked", async
 		assert(
 			await refused(() => session!.enliven(shareLink)),
 			"restart republished a revoked archive share",
+		);
+	} finally {
+		await session?.close().catch(() => {});
+		await stopOwned(peer);
+		await Deno.remove(directory, { recursive: true });
+	}
+});
+
+roomsTest("an archive peer holds a narrowed reference to its scope", async () => {
+	const directory = await Deno.makeTempDir();
+	const peer = startPeer(directory, nonEphemeralPort());
+	let session: Awaited<ReturnType<typeof dial>> | null = null;
+	try {
+		const root = await readAnnounced(peer, { token: "ROOMS-ARCHIVE-LISTENING", who: "archive peer" });
+		const live = session = await dial(
+			roomsAddress(parseSturdyRef(root, "v1_0").locator),
+			roomsHost(undefined, "interop"),
+		);
+		const archive = await live.enliven(root);
+		const keep = (line: ArchiveLine, text: string) => {
+			const bytes = new TextEncoder().encode(text);
+			const file = { name: "kept.txt", mime: "text/plain" };
+			const attachments = [{ ...file, size: bytes.length, width: 0, height: 0, blob: null }];
+			return putArchiveWithAttachments(live, archive, { ...line, attachments }, [{ ...file, bytes }]);
+		};
+		const elsewhere: ArchiveLine = { ...record(), id: "elsewhere", directory: "ocapn://elsewhere.example" };
+		await keep(record(), "kept here");
+		await keep(elsewhere, "kept elsewhere");
+		const stored = async (id: string) => {
+			const found = (await readArchive(live, archive)).records.find((entry) => entry.record.id === id)?.record;
+			assert(found?.kind === "line", `the archive lost ${id}`);
+			return found;
+		};
+		const here = await stored("restart-line");
+		const foreign = await stored("elsewhere");
+		const digestOf = (line: ArchiveLine) => {
+			const digest = line.attachments[0]?.blob;
+			assert(digest != null, `${line.id} lost its file bytes`);
+			return digest;
+		};
+		const scope = { ...ALL_ARCHIVE_RECORDS, directory: record().directory };
+
+		const reader = await narrowArchive(live, archive, scope);
+		const seen = (await readArchive(live, reader)).records.map((entry) => entry.record.id);
+		assert(seen.join() === "restart-line", "a narrowed reader saw another directory");
+		const blob = await readArchiveBlob(live, reader, digestOf(here));
+		assert(
+			new TextDecoder().decode(await fetchBlob(live, { ...here.attachments[0], blob })) === "kept here",
+			"a narrowed reader could not read its own file",
+		);
+		assert(
+			await refused(() => readArchiveBlob(live, reader, digestOf(foreign))),
+			"a digest reached a file outside the narrowed scope",
+		);
+		assert(
+			await refused(() => readArchiveAttachment(live, reader, foreign, 0)),
+			"a line reached a file outside the narrowed scope",
+		);
+		assert(await refused(() => putArchive(live, reader, record())), "a narrowed reader wrote");
+		assert(
+			await refused(() => narrowArchive(live, reader, ALL_ARCHIVE_RECORDS, "read-write")),
+			"a narrowed reader widened to writing",
+		);
+
+		const writer = await narrowArchive(live, archive, scope, "read-write");
+		await putArchive(live, writer, { ...record(), id: "written" });
+		assert(await refused(() => putArchive(live, writer, elsewhere)), "a narrowed writer left its directory");
+
+		// The reference names the bytes it was given for, so new bytes under the
+		// same line must not arrive through it.
+		await keep({ ...record(), state: "edited" }, "different");
+		assert(
+			await refused(() => fetchBlob(live, { ...here.attachments[0], blob })),
+			"a file reference moved to replacement bytes",
 		);
 	} finally {
 		await session?.close().catch(() => {});

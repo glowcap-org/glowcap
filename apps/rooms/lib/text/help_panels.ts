@@ -34,7 +34,7 @@ export const helpAboutLead: LinkedText = [
 	", so a room can be a link, and whoever holds the link is in.",
 ];
 
-export const helpAbout: readonly { title: string; said: string; link?: HelpLink }[] = [
+export const helpAbout: readonly { title: string; said: string }[] = [
 	{
 		title: "Getting in",
 		said:
@@ -47,7 +47,7 @@ export const helpAbout: readonly { title: string; said: string; link?: HelpLink 
 	{
 		title: "Direct messages",
 		said:
-			"The server doesn’t read messages you send to one person. Depending on your settings they go straight to them, or encrypted through the Rooms server. Room messages it does read.",
+			"A directory server can’t read messages you send to one person. A server that hosts your session or theirs can. Depending on your settings they go straight to them, or encrypted through the Rooms server. Room messages it does read.",
 	},
 	{
 		title: "Names",
@@ -57,7 +57,7 @@ export const helpAbout: readonly { title: string; said: string; link?: HelpLink 
 	{
 		title: "Saved messages",
 		said:
-			"Whether messages are saved is up to whoever runs the server. If they aren’t, they’re gone when it stops.",
+			"Your session saves the messages you see until you turn that off in Settings. A server can also save a room’s recent messages, which is up to whoever runs it.",
 	},
 	{
 		title: "Opening Rooms",
@@ -116,3 +116,5 @@ export const helpSwissAfter =
 export const helpSturdyref = "Sturdyref";
 export const helpSturdyrefSaid =
 	"A locator and swiss number kept for later. Redeeming it asks that peer to honor the name. A room link is one.";
+export const helpBuild = "Build";
+export const helpCopyBuild = "Copy build";

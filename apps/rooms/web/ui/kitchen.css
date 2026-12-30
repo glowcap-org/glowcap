@@ -54,8 +54,7 @@
 	width: min(var(--card-rows), 100%);
 }
 .kitchen-swatch,
-.kitchen-icon,
-.kitchen-person {
+.kitchen-icon {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--gap-tight);
@@ -74,6 +73,8 @@
 	line-height: 1.2;
 }
 .kitchen-person {
+	display: inline-flex;
+	align-items: center;
 	gap: var(--gap-row);
 	color: var(--ink);
 	font-size: var(--type-ui);
@@ -100,11 +101,6 @@
 .kitchen-stack .field,
 .kitchen-stack .join-field {
 	width: 100%;
-}
-/* The samples stand on the card plane the way the surfaces do, so a field or
-   an entry here is the drawing a reader meets in Settings. */
-.kitchen-stack {
-	--field-name-w: 88px;
 }
 .kitchen-viewer {
 	display: flex;
@@ -153,11 +149,6 @@
 	margin: 0;
 }
 .kitchen .hint.room-cap {
-	position: static;
-	inset: auto;
-	opacity: 1;
-	overflow: visible;
-	white-space: normal;
 	font-size: var(--type-fine);
 }
 .kitchen .viewer-failure {

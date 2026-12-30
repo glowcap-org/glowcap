@@ -9,7 +9,7 @@
 import { assert, assertEquals } from "../assert.ts";
 import { closedClean, relink } from "../support/held_access_gestures.ts";
 import { type Page, page } from "../support/held_access_page.ts";
-import { made, prepareShare } from "../support/share_gestures.ts";
+import { made, prepareShare, shownLink } from "../support/share_gestures.ts";
 import { reach } from "../support/share_standings.ts";
 import { settle } from "../support/wait.ts";
 import {
@@ -97,7 +97,8 @@ Deno.test("a share card's lost connection does not stand beside a share the reli
 	const issue = f.management.issue;
 	assertEquals([issue?.phase, issue?.reason], ["committed", ""], "the relink picks the share up");
 	assertEquals(pressRefused(answer, f.management, source(f)), null, "the answer clears");
-	assertEquals(await f.management.publishIssue(), "the access link");
+	await f.management.goOnIssue();
+	assertEquals(shownLink(f), "the access link");
 	await closedClean(f);
 });
 
@@ -116,7 +117,7 @@ Deno.test("a share that moves clears a row answer on its source, and other rows 
 	refusals = rowPressed(refusals, f.management, source(f), sourceAnswer);
 	const answers = () => [rowRefused(refusals, f.management, source(f)), rowRefused(refusals, f.management, row)];
 	assertEquals(answers(), [sourceAnswer.said, rowAnswer.said], "both rows answer");
-	await f.management.submitIssue();
+	await f.management.goOnIssue();
 	assertEquals(answers(), [null, rowAnswer.said], "the share moved, so only its source's answer clears");
 	refusals = rowPressed(refusals, f.management, source(f), null);
 	assertEquals(answers(), [null, rowAnswer.said], "a press on the source that goes through keeps the row's");
@@ -245,7 +246,7 @@ Deno.test("closing a share's card lets go only of a share with nothing left to d
 	// A share whose new access is not saved stays with management.
 	assertEquals(closeFinishes(f.management.issue, false), false, "the card closes and the share stays");
 	await f.management.save(made(f));
-	await f.management.publishIssue();
+	await f.management.goOnIssue();
 	assertEquals(closeFinishes(f.management.issue, true), false, "a press under way closes the card at once");
 	assertEquals(closeFinishes(f.management.issue, false), true, "a finished share is let go as the card closes");
 	const discard = f.management.discardIssue.bind(f.management);

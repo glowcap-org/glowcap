@@ -14,7 +14,6 @@ pub mod irc;
 pub mod irc_bridge;
 #[cfg(feature = "processes")]
 pub mod irc_server;
-pub mod media_files;
 #[cfg(feature = "processes")]
 pub mod server;
 #[cfg(feature = "processes")]

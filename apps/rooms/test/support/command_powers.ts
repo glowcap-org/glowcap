@@ -1,19 +1,14 @@
 import type { CommandPowers } from "../../web/ui/commands/types.ts";
-import {
-	NO_DIRECTORY_TO_GIVE_BACK,
-	NO_LINE_TO_CHANGE,
-	NO_LINE_TO_TAKE_BACK,
-	NOT_ON_A_DIRECTORY,
-} from "../../web/ui/commands/targets.ts";
+import { noDirectoryToGiveBack, noLineToChange, noLineToTakeBack, notOnADirectory } from "../../lib/text/commands.ts";
 
 /** Powers that answer without acting, for running every command to see what it
  * says. Each returns the empty answer held by a fresh window. */
 export const quietCommandPowers: CommandPowers = {
 	say: () => {},
-	joinRoom: () => NOT_ON_A_DIRECTORY,
+	joinRoom: () => notOnADirectory,
 	joinLink: () => null,
 	leaveHere: () => null,
-	directMessage: () => NOT_ON_A_DIRECTORY,
+	directMessage: () => notOnADirectory,
 	you: () => "",
 	setRoomAudience: (_key, names) => Promise.resolve(names),
 	setTheme: () => {},
@@ -21,8 +16,8 @@ export const quietCommandPowers: CommandPowers = {
 	ignore: () => {},
 	unignore: () => false,
 	ignored: () => [],
-	editLast: () => NO_LINE_TO_CHANGE,
-	withdrawLast: () => NO_LINE_TO_TAKE_BACK,
+	editLast: () => noLineToChange,
+	withdrawLast: () => noLineToTakeBack,
 	setSubject: () => null,
 	setAway: () => null,
 	invite: () => null,
@@ -35,6 +30,6 @@ export const quietCommandPowers: CommandPowers = {
 	showRoster: () => {},
 	liveRooms: () => new Map(),
 	roster: () => [],
-	quitDirectory: () => NO_DIRECTORY_TO_GIVE_BACK,
+	quitDirectory: () => noDirectoryToGiveBack,
 	aboutConversation: () => {},
 };

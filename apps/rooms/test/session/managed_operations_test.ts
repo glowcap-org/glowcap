@@ -13,6 +13,7 @@ import {
 	unread,
 } from "../support/managed_link.ts";
 import { settle } from "../support/wait.ts";
+import { browserFailure } from "../support/browser_failure.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import type { OperationsSession } from "../../web/ui/session/managed/operations.ts";
@@ -127,11 +128,11 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		pendingOperations: [],
 		recoverable: [],
 		actions: fakeHandle<ManagedActions>({ pending: [], recoverable: [], cancelledConversations: [] }),
-		openings: fakeHandle<ManagedOpenings>({ destination: null }),
+		openings: fakeHandle<ManagedOpenings>({ underWay: new Map() }),
 		navigation: fakeHandle<ManagedNavigation>({}),
 		drafts: fakeHandle<ManagedDrafts>({ retireAbsent: () => false }),
 	});
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	const projection = new ManagedProjection(page, session, files, () => {}, () => {});
 	const apply = () => {
 		current.revision = String(Number(current.revision) + 1);
@@ -176,7 +177,6 @@ function readingOperations(
 		current,
 		candidateBeforeSending: unread("candidateBeforeSending"),
 		...ownerEntry({ current }),
-		completeOperation: unread("completeOperation"),
 		readBeforeSending: unread("readBeforeSending"),
 		subscribe: unread("subscribe"),
 		actions: { operations: unread("operations"), replace: unread("replace"), run: unread("run") },
@@ -405,15 +405,26 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 	current.intent.operations = [{ kind: "peering", handle: { role: "operations", key: "publisher" } }];
 	const page = new RoomsPage();
 	const sent: [string, string[]][] = [];
+	let phase = "publishing";
+	let unreached = false;
+	const unreachable = browserFailure(-12, "ExporterUnreachable", "peer-unreachable");
 	const door = oneLinkDoor({
 		// No durable address, so the pane governs no directory it can name.
 		custodyRecipe: () => Promise.resolve(null),
+		publicationReady: (lease: string) => {
+			assertEquals(JSON.parse(lease), { role: "publicationLease", key: "exact-lease" });
+			// Until the directory answers, the row says it is still publishing.
+			assertEquals(page.projection.get().peering?.publications.map((row) => row.phase), ["publishing"]);
+			if (unreached) return Promise.reject(unreachable);
+			phase = "live";
+			return Promise.resolve();
+		},
 		peeringSnapshot: () =>
 			Promise.resolve(current.intent.peering.map((row) => ({
 				id: row.id,
 				name: row.name,
 				source: row.directory,
-				phase: "live",
+				phase,
 			}))),
 	});
 	// The projection reads most of the session, so it stands in for the whole class.
@@ -430,7 +441,7 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 		pending: [],
 		pendingOperations: [],
 		recoverable: [],
-		openings: fakeHandle<ManagedOpenings>({ destination: null }),
+		openings: fakeHandle<ManagedOpenings>({ underWay: new Map() }),
 		navigation: fakeHandle<ManagedNavigation>({}),
 		drafts: fakeHandle<ManagedDrafts>({
 			value: (_id: string, text: string) => text,
@@ -469,7 +480,7 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 			oneLink({}),
 		),
 	});
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	try {
 		new ManagedProjection(page, session, files, () => {}, () => {}).apply();
 		const operations = managedOperations(page, session);
@@ -485,6 +496,16 @@ Deno.test("peering publication and revoke update the pane from its held leases",
 			phase: "live",
 		}]);
 		assertEquals(await operations.revokePeeredPublication("publication"), "");
+		assertEquals(page.projection.get().peering?.publications, []);
+
+		// A room the directory can't reach is taken back, and the press says why.
+		phase = "publishing";
+		unreached = true;
+		assertEquals(
+			await operations.publishPeeredRoom(room.key, "annex-here"),
+			refusalText(new LocalRefusal("publication-unreached", { cause: unreachable })),
+		);
+		assertEquals(sent.map(([name]) => name).slice(-2), ["publishPeeredRoom", "revokePeeredRoom"]);
 		assertEquals(page.projection.get().peering?.publications, []);
 	} finally {
 		files.close();

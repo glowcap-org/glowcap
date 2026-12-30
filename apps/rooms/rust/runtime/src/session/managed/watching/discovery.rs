@@ -29,6 +29,29 @@ struct Watching<P: Tasks> {
 	failure: Option<Error>,
 	snapshot: Option<rooms_application::directory::Snapshot>,
 }
+impl<P: Tasks> Entry<P> {
+	fn selected(&self) -> &workspace::DiscoverySelection {
+		match self {
+			Self::Failed { selected, .. } => selected,
+			Self::Watching(watching) => &watching.selected,
+		}
+	}
+}
+/// Each directory a watch can start from, under its ID.
+type Desired<'a> = BTreeMap<&'a str, (&'a workspace::Directory, workspace::DiscoverySelection)>;
+fn desired(intent: &Intent) -> Desired<'_> {
+	intent
+		.directories
+		.as_slice()
+		.iter()
+		.filter_map(|row| {
+			Some((
+				row.id.text().as_str()?,
+				(row, workspace::DiscoverySelection::directory(row)?),
+			))
+		})
+		.collect()
+}
 pub(super) struct Discoveries<P: Tasks>(BTreeMap<String, Entry<P>>);
 impl<P: Tasks> Default for Discoveries<P> {
 	fn default() -> Self {
@@ -36,8 +59,24 @@ impl<P: Tasks> Default for Discoveries<P> {
 	}
 }
 impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
-	pub(super) fn append_status(&self, report: &mut MembershipReport) {
+	/// A watch whose directory `intent` has since changed speaks for nothing
+	/// there, but its own failed cleanup still counts, as it does in
+	/// reconciliation.
+	pub(super) fn append_status(&self, intent: &Intent, report: &mut MembershipReport) {
+		let desired = desired(intent);
 		for (id, entry) in &self.0 {
+			if let Entry::Watching(watching) = entry
+				&& let Some(Err(error)) = watching.watch.retirement_status()
+			{
+				report.failures.push((MembershipTarget::Discovery(id.clone()), error));
+				continue;
+			}
+			if desired
+				.get(id.as_str())
+				.is_none_or(|(_, wanted)| wanted != entry.selected())
+			{
+				continue;
+			}
 			let failure = match entry {
 				Entry::Failed { failure, .. } => failure.clone(),
 				Entry::Watching(watching) => match watching.watch.status() {
@@ -53,6 +92,18 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 			report.failures.push((MembershipTarget::Discovery(id.clone()), failure));
 		}
 	}
+	/// Whether a directory one of the failures in `report` was watched from in
+	/// `then` is reached another way in `now`.
+	pub(super) fn outrun(&self, then: &Intent, now: &Intent, report: &MembershipReport) -> bool {
+		let (then, now) = (desired(then), desired(now));
+		report.failures.iter().any(|(target, _)| {
+			let MembershipTarget::Discovery(id) = target else {
+				return false;
+			};
+			let asked = |rows: &Desired<'_>| rows.get(id.as_str()).map(|(_, selected)| selected.clone());
+			asked(&then) != asked(&now)
+		})
+	}
 	/// Only an explicit outer retry reopens a standing startup refusal. The
 	/// next reconciliation finds the slot vacant and dials the address again.
 	pub(super) fn retry_failed(&mut self) {
@@ -65,17 +116,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 		mut receive: impl FnMut(&MembershipTarget) -> MembershipReceiver,
 	) -> MembershipReport {
 		let mut report = MembershipReport::default();
-		let desired: BTreeMap<_, _> = intent
-			.directories
-			.as_slice()
-			.iter()
-			.filter_map(|row| {
-				Some((
-					row.id.text().as_str()?,
-					(row, workspace::DiscoverySelection::directory(row)?),
-				))
-			})
-			.collect();
+		let desired = desired(intent);
 		loop {
 			let obsolete = self
 				.0
@@ -85,17 +126,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 						.failures
 						.iter()
 						.any(|(target, _)| target == &MembershipTarget::Discovery((*id).clone()))
-						&& match entry {
-							Entry::Failed { selected, .. } => {
-								desired.get(id.as_str()).is_none_or(|(_, wanted)| wanted != selected)
-							}
-							Entry::Watching(watching) => {
-								!watching.watch.is_active()
-									|| desired
-										.get(id.as_str())
-										.is_none_or(|(_, wanted)| wanted != &watching.selected)
-							}
-						}
+						&& (matches!(entry, Entry::Watching(watching) if !watching.watch.is_active())
+							|| desired
+								.get(id.as_str())
+								.is_none_or(|(_, wanted)| wanted != entry.selected()))
 				})
 				.map(|(id, _)| id.clone());
 			let Some(id) = obsolete else { break };
@@ -242,5 +276,74 @@ impl<P: Tasks + Deadline + Clone + 'static> Discoveries<P> {
 		self.0
 			.retain(|_, entry| matches!(entry, Entry::Watching(watching) if watching.watch.is_active()));
 		result
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::session::managed::{
+		InboxOrigin,
+		coordination::tests::{Platform, directory_reached_through},
+		supervision,
+	};
+
+	#[test]
+	fn a_replaced_address_takes_its_refused_watch_with_it() {
+		let (before, after) = (directory_reached_through(1), directory_reached_through(2));
+		let selected = desired(&before).remove("d").unwrap().1;
+		let failure = Error::closed("the old address is gone");
+		let discoveries = Discoveries::<Platform>(BTreeMap::from([("d".into(), Entry::Failed { selected, failure })]));
+		let told = |intent: &Intent| {
+			let mut report = MembershipReport::default();
+			discoveries.append_status(intent, &mut report);
+			report
+		};
+		let failed = told(&before);
+		assert_eq!(
+			failed.failures.len(),
+			1,
+			"the address it was tried at hears its failure"
+		);
+		assert!(told(&after).failures.is_empty(), "the new address hears nothing of it");
+		assert!(!discoveries.outrun(&before, &before, &failed));
+		assert!(discoveries.outrun(&before, &after, &failed));
+	}
+
+	/// Reconciliation reports a watch it could not close on every pass, so the
+	/// earlier report has to agree.
+	#[tokio::test]
+	async fn a_watch_that_failed_to_close_is_still_reported_once_its_address_is_replaced() {
+		rooms_testing::local_set::run(async {
+			let (before, after) = (directory_reached_through(1), directory_reached_through(2));
+			let selected = desired(&before).remove("d").unwrap().1;
+			let host = glowcap::Host::from_seed([225; 32]).unwrap();
+			let source = host.spawn(|_, _| Ok(glowcap::Argument::Void)).unwrap();
+			let budget = Rc::new(supervision::Budget::default());
+			let lifetime = supervision::spawn(&Platform, &budget, "d".into(), None, |mut signals| async move {
+				signals
+					.finished
+					.send_replace(Some(Err(Error::uncertain("cleanup pending"))));
+				let _ = signals.stopping.changed().await;
+				Ok(())
+			});
+			tokio::task::yield_now().await;
+			let discoveries = Discoveries(BTreeMap::from([(
+				"d".into(),
+				Entry::Watching(Watching {
+					watch: DirectoryWatch::over(lifetime, InboxOrigin::closed(source, selected.clone())),
+					selected,
+					receive: Rc::new(RefCell::new(Box::new(|_| Ok(glowcap::Argument::Void)))),
+					snapshot_delivered: true,
+					failure: None,
+					snapshot: None,
+				}),
+			)]));
+			let mut report = MembershipReport::default();
+			discoveries.append_status(&after, &mut report);
+			assert_eq!(report.failures.len(), 1);
+			assert_eq!(report.failures[0].0, MembershipTarget::Discovery("d".into()));
+		})
+		.await;
 	}
 }

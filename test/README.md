@@ -67,12 +67,39 @@ recovery never dispatches the post again. The managed process checks exercise
 text and file settlement after Close.
 [Direct settlement laws](rooms/direct_settlement_laws/LAWS.bend)
 
-### Rooms pending layout passes
+### Rooms scrolling at the end
 
-Replacing or cancelling a pending pass withdraws its earlier callback.
-Firing leaves the pending slot empty. The Deno witness exercises cancellation
-and callback delivery through the actual scheduler interface.
-[Pending pass laws](rooms/pending_pass_laws/LAWS.bend)
+A reader at the end of a conversation is on its new end after any history of
+content that grows or shrinks. Any scroll up leaves the end, and content that
+lands below never moves a reader who left. A scroll down that stops near the
+end is kept there again. The laws hold for every distance that counts as near.
+The page checks exercise the browser's own scrolling, layout and gliding.
+[Scroll end laws](rooms/scroll_end_laws/LAWS.bend)
+
+### Rooms join card
+
+The card is orange exactly when its button says Connect. A connected directory
+is joined, and any other is connected first, except this server's own while the
+server is reached and a home elsewhere that has not failed. The card check runs
+every phase of every kind of directory.
+[Join card laws](rooms/join_card_laws/LAWS.bend)
+
+### Rooms operator batches
+
+Every ticked row is counted once as gone, kept or not reached. Splitting the
+rows into batches changes neither which rows are tried nor where the run stops,
+and the page believes every receipt the directory can give. Rooms travel alone,
+because one sent with others could hide its unfinished cleanup. The Rust and
+page checks each exercise their half.
+[Chosen row laws](rooms/chosen_rows_laws/LAWS.bend)
+
+### Rooms operator filters
+
+An answer that a filter leaves out stays out wherever its term stands. A term
+for another list changes nothing. A filter that spares occupied rooms never
+matches one, so an act on every match cannot reach a room that somebody is in
+when it reads the list.
+[Operator filter laws](rooms/operator_filter_laws/LAWS.bend)
 
 ### Rooms conversation lanes
 

@@ -33,7 +33,6 @@ import {
 import { clearBootDelay, noteBootDelay, noteBootPhase } from "./boot_note.ts";
 import { keepsTyped } from "./page_navigation.ts";
 import { refusePageScaling } from "./gestures.ts";
-import { reserveSelectionForAddress } from "./page_bootstrap.ts";
 import { RoomsPage } from "./page.ts";
 import { bindNetwork, bindTabVisibility, RoomsProjectionProvider } from "./hooks.ts";
 import { dmFrom } from "./dm_transport.ts";
@@ -155,7 +154,7 @@ const root = createRoot(mount, {
  * A session controller is not one of these: it exists only after a choice. */
 function PageSurface({ children, established = false }: { children: ReactNode; established?: boolean }) {
 	useLayoutEffect(() => {
-		if (established) handOffWhenReady(page.projection, "controller-snapshot");
+		if (established) handOffWhenReady(page.projection);
 		else handOffNow();
 	}, [established]);
 	return (
@@ -379,7 +378,8 @@ async function showEstablishedPage(
 	presenting(stopPresenting);
 	noteBootPhase(local ? "rooms" : "session");
 	const establishedUi = loadEstablished();
-	prefetch(() => establishedUi);
+	// tolerant: the await below reports a failure. This only keeps one that comes first from counting as unhandled.
+	establishedUi.catch(() => {});
 	if (pagePath().startsWith("/ops")) prefetch(loadOpsPage);
 	const history = new ManagedHistory(page, managed, report);
 	if (managed.link != null) {
@@ -387,7 +387,7 @@ async function showEstablishedPage(
 		// A link that returns may return to a server with a new build.
 		if (reload != null) managed.onRelink(() => reload.check());
 	}
-	const files = presentationFiles(page.projection, () => history.source);
+	const files = presentationFiles(page.projection);
 	history.bindFiles(files);
 	const projection = new ManagedProjection(
 		page,
@@ -423,9 +423,8 @@ async function showEstablishedPage(
 		files.close();
 		await history.close();
 	});
-	if (pagePath() !== "/") reserveSelectionForAddress(page);
-	const { EstablishedSession, bindEstablishedRouting } = await establishedUi;
-	bindEstablishedRouting(page);
+	const { EstablishedSession, bindRoomsRouting } = await establishedUi;
+	bindRoomsRouting(page);
 	root.render(
 		<StrictMode>
 			<PageSurface established>

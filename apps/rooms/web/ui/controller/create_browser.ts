@@ -4,6 +4,8 @@
 import { refusalText } from "../../../lib/text/failure.ts";
 import * as store from "../store.ts";
 import * as net from "../page_navigation.ts";
+import { addFiles } from "../composer/files.ts";
+import { draftPreviewRequests } from "../composer/previews.ts";
 import { recordWorkspaceChoice, workspaceChosen } from "../workspace_choice.ts";
 import { attachedSessionFailureText } from "../session/attached_failure.ts";
 import type { RoomsPageContext } from "../page.ts";
@@ -28,9 +30,8 @@ export function createRoomsBrowserController(
 		if (pagePath().startsWith("/ops")) queueMicrotask(() => navigate(addressOfActive()));
 	};
 	const projection = page.projection;
-	let sharing: Promise<string> | null = null;
 	let conversationGesture = 0;
-	const previews = net.draftPreviewRequests(projection);
+	const previews = draftPreviewRequests(projection);
 	const managed = async () => {
 		return page.managedSession ?? (await openLocalWorkspace()).session;
 	};
@@ -80,7 +81,6 @@ export function createRoomsBrowserController(
 			}
 			store.showAboutConv(projection, pane, askingLeave);
 		},
-		manageBridgeIdentity: () => store.showAboutConv(projection, "bridge"),
 		closeAboutConversation: () => store.closeAboutConv(projection),
 		showError: (detail) => store.showErrorDetail(projection, detail),
 		closeError: () => store.closeErrorDetail(projection),
@@ -129,7 +129,7 @@ export function createRoomsBrowserController(
 		changeLine: (id, text, draft) => store.startChange(projection, id, text, draft),
 		changeFiles: (id, caption, keeping, draft) => store.startRefile(projection, id, caption, keeping, draft),
 		dropKeptFile: (index, draft) => store.dropKeptFile(projection, index, draft),
-		addFiles: (files, thread) => net.addFiles(page, files, thread),
+		addFiles: (files, thread) => addFiles(page, files, thread),
 		removeFile: (index, thread) => {
 			const key = projection.get().activeKey;
 			store.removeDraftFile(projection, index, key == null ? null : store.draftKey(key, thread));
@@ -141,22 +141,9 @@ export function createRoomsBrowserController(
 		editJoin: (patch) => store.editJoin(projection, patch),
 		attachRoomsSession: async (uri) => {
 			const current = page.controllerSelection.getSnapshot();
-			if ((current.kind === "attached" || current.kind === "hosted") && current.sturdyref === uri) return "";
+			if (current.kind === "attached" && current.sturdyref === uri) return "";
 			return await moveTo(uri, true, false);
 		},
-		shareRoomsSession: () =>
-			sharing ??= (async () => {
-				try {
-					const uri = await (await managed()).request((workspace) => workspace.publish());
-					const local = page.controllerSelection.getSnapshot().kind !== "attached";
-					page.controllerSelection.set({ kind: local ? "hosted" : "attached", sturdyref: uri });
-					return "";
-				} catch (error) {
-					return attachedSessionFailureText(error, serverInUse());
-				}
-			})().finally(() => {
-				sharing = null;
-			}),
 		useLocalRoomsSession: () => selectLocal(true),
 		server: serverInUse,
 		serverHeld: () => page.managedSession != null,

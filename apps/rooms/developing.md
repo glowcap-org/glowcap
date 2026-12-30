@@ -580,7 +580,8 @@ messages, typing, room invitations, or archive shares across the connection,
 whichever side opened it.
 
 A member-owned archive is one more ordinary object, defined in
-`lib/archive/protocol.ts`. `put(record)` inserts or replaces one line or
+`rust/application/src/archive/protocol.rs`. `put(record)` inserts or
+replaces one line or
 standing, keyed by its recorder source, conversation generation, and record id.
 `read(filter, afterRevision, limit)` returns a bounded page.
 `narrow(filter, access)` returns a facet whose scope can only shrink and whose
@@ -622,7 +623,7 @@ The server therefore enforces limits:
 
 | Path | Owns |
 | --- | --- |
-| `rust/application/` | Portable policy: documents, grants, the room protocol, files, the archive, the session, the server |
+| `rust/application/` | Portable policy: documents, the room protocol, files, the archive, the session, the server |
 | `rust/glowcap/` | The Rooms protocol clients over the Rust binding |
 | `rust/runtime/` | Shared execution and its typed failure boundary: session commands, directory supervision, rooms, direct messages, archives |
 | `rust/platform/` | Tokio, entropy, leased storage, listeners, TLS, WebSocket channels, WebRTC signaling through a directory |
@@ -638,10 +639,10 @@ The server therefore enforces limits:
 | `web/vite.config.ts` | Browser bundling and the development server |
 | `web/dev.ts`, `web/dev_bot.ts` | The internal process owner called by `zig build rooms-dev`, and the dev bots it runs |
 | `web/deploy/` | The Compose deployment |
-| `lib/` | The Rooms protocol as TypeScript, for the Deno client, the demos, and the tests |
+| `lib/` | The Rooms protocol as TypeScript, for the browser page, the Deno client, the demos, and the tests |
 | `lib/text/` | Every sentence the page shows a reader |
 | `clients/` | One terminal client per language beside its generated protocol table |
-| `irc/` | The IRC bridge and gateway, and the TypeScript test consumer's line grammar |
+| `irc/` | The IRC guide, and the line grammar the TypeScript tests read |
 | `demos/` | The scripted scenarios |
 | `test/` | The Deno unit tests, the page scenes, and the browser proofs |
 

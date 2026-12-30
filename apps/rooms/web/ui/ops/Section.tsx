@@ -26,12 +26,14 @@ export function SectionTitle(
 
 /** A section a screen reader can find by its title. The title also takes
  * focus when a row that held it leaves (`focus.ts`). */
-export function Section({ id, titleId, wellId, title, count, aside, arrives, ref, children }: {
+export function Section({ id, titleId, wellId, title, heading, count, aside, arrives, ref, children }: {
 	id?: string;
 	titleId?: string;
 	wellId?: string;
 	ref?: Ref<HTMLElement>;
 	title: string;
+	/** A control that stands in for the title and says it. */
+	heading?: ReactNode;
 	count?: number;
 	/** A short fact about every row, at the title's end. */
 	aside?: string;
@@ -41,13 +43,14 @@ export function Section({ id, titleId, wellId, title, count, aside, arrives, ref
 }) {
 	const own = useId();
 	const named = titleId ?? own;
-	const name = <SectionTitle id={named} count={count}>{title}</SectionTitle>;
+	const name = <SectionTitle id={named} count={count}>{heading || title}</SectionTitle>;
 	return (
 		<section
 			ref={ref}
 			className="ops-section"
 			id={id}
-			aria-labelledby={named}
+			aria-label={heading ? title : undefined}
+			aria-labelledby={heading ? undefined : named}
 			data-arrival={arrives ? "fade" : undefined}
 		>
 			{aside

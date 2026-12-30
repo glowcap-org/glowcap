@@ -57,8 +57,22 @@ async fn subscription_retains_original_inputs_and_stable_optional_results_across
 	run().await;
 }
 pub(super) async fn run() {
-	for options in 0..4 {
+	for options in [0, 1, 2, 3, 3 | upstream::LISTED] {
 		run_case(options).await;
+	}
+}
+/// Point `room` at the entrance in `slot`, or at the directory that lists it.
+fn enter(room: &mut session::workspace::Room, options: u8, slot: u64) {
+	let slot = NonZeroU64::new(slot).unwrap();
+	let generation = NonZeroU64::new(1).unwrap();
+	if options & upstream::LISTED == 0 {
+		room.access = Some(custody::FieldKey::new(slot, generation));
+	} else {
+		room.access = None;
+		room.public_entry = Some(session::workspace::PublicEntry {
+			access: custody::FieldKey::new(slot, generation),
+		});
+		room.publication = Some(rooms_application::fields::Text::new("exact-publication".into()).unwrap());
 	}
 }
 async fn post(host: &Host, root: &Ref, id: &str, committed: bool) {
@@ -99,9 +113,9 @@ async fn run_case(options: u8) {
 				limits.pending_bytes = limits.call_bytes * limits.max_operations;
 				limits.ingress_bytes = limits.pending_bytes;
 				limits.max_leases *= limits.max_operations;
-				// Two endpoints for the session, six upstream resources and two
+				// Two endpoints for the session, seven upstream resources and two
 				// independently derived sources exercised by result import.
-				limits.max_references = 2 * (1 + 6 + 2);
+				limits.max_references = 2 * (1 + 7 + 2);
 				limits.max_retentions = 24 + limits.max_references;
 				let mut store = database.open(true, &schemas, limits).await;
 				let policy = rooms_glowcap::policy::descriptor().unwrap();
@@ -122,6 +136,7 @@ async fn run_case(options: u8) {
 					b"files",
 					b"inbox",
 					b"replacement",
+					b"listing",
 				] {
 					resources.push(environment::create(&store, &policy, MEMBER, payload, 2).await);
 				}
@@ -170,10 +185,19 @@ async fn run_case(options: u8) {
 				)
 				.await
 				.unwrap();
+				host.send(&held[6], "configure", &[Argument::Reference(held[0].clone())])
+					.await
+					.unwrap();
+				let listed = options & upstream::LISTED != 0;
 				for (role, slot, reference) in [
 					(custody::Role::RoomAccess, 1, &held[0]),
 					(custody::Role::RoomAccess, 2, &held[5]),
-					(custody::Role::DirectoryAccess, 1, &held[0]),
+					(
+						custody::Role::DirectoryAccess,
+						1,
+						if listed { &held[6] } else { &held[0] },
+					),
+					(custody::Role::DirectoryAccess, 2, &held[5]),
 					(custody::Role::RoomInbox, 1, &held[4]),
 				] {
 					owner
@@ -186,7 +210,7 @@ async fn run_case(options: u8) {
 					panic!("room")
 				};
 				room.moderator = None;
-				room.access = Some(key());
+				enter(room, options, 1);
 				room.inbox = Some(key());
 				owner.replace_workspace(&intent).await.unwrap();
 				let terms = policy
@@ -210,10 +234,7 @@ async fn run_case(options: u8) {
 				let session::workspace::Conversation::Room(room) = &mut intent.conversations.as_mut_slice()[0] else {
 					panic!("room")
 				};
-				room.access = Some(custody::FieldKey::new(
-					NonZeroU64::new(2).unwrap(),
-					NonZeroU64::new(1).unwrap(),
-				));
+				enter(room, options, 2);
 				room.inbox = None;
 				owner.replace_workspace(&intent).await.unwrap();
 				let replacement = serde_json::to_string(&intent).unwrap();
@@ -435,7 +456,7 @@ async fn run_case(options: u8) {
 				let session::workspace::Conversation::Room(room) = &mut intent.conversations.as_mut_slice()[0] else {
 					panic!("room")
 				};
-				room.access = Some(key());
+				enter(room, options, 1);
 				room.inbox = Some(key());
 				owner.replace_workspace(&intent).await.unwrap();
 				let (root_args, root_canonical) = command(&host, &root, "joined-root", 1).await;

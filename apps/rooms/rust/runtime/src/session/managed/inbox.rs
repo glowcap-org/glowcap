@@ -35,6 +35,18 @@ enum Selection {
 	Discovery(DiscoverySelection),
 }
 impl InboxOrigin {
+	/// A callback whose inbox has closed, for a test that needs no delivery.
+	#[cfg(test)]
+	pub(super) fn closed(source: Ref, selected: DiscoverySelection) -> Self {
+		Self(Rc::new(Origin {
+			installed: source.clone(),
+			source,
+			selected: Selection::Discovery(selected),
+			live: std::rc::Weak::new(),
+			recording: RefCell::default(),
+			next_route: Cell::new(0),
+		}))
+	}
 	/// Capture may outlive the installed inbox. Charge its entire shared body
 	/// per capture rather than relying on another owner's continued admission.
 	pub(super) fn retained_bytes(&self) -> usize {

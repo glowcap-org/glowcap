@@ -32,7 +32,7 @@ export class SubmissionRefused extends ReportedFailure {}
 /** An outcome that settled the request, which its holder then frees: a
  * committed or refused request has nothing left to replay, and a conflict is
  * replayed only through re-preparation. */
-export type SettledOutcome = {
+type SettledOutcome = {
 	readonly status: "committed" | "conflict" | "refused";
 	readonly reason?: string;
 	readonly failure?: unknown;
@@ -191,7 +191,7 @@ export function submissionError(
 /** What a submit through a held control came to: the outcome the session
  * answered, or null for a submit that threw and may still have landed, with the
  * failure it says, if any, in its holder's words. */
-export type SubmitAnswer<T extends SubmissionOutcome> = {
+type SubmitAnswer<T extends SubmissionOutcome> = {
 	readonly outcome: T | null;
 	readonly failure: Error | null;
 	readonly reason: string;

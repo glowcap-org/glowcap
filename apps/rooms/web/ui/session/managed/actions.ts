@@ -85,6 +85,7 @@ function roomEnteredAfter(after: Committed, uri: string, staged: string): Promis
 
 export class ManagedActions {
 	readonly #session: ActionSession;
+	readonly #registrationFailures = new Map<string, unknown>();
 	readonly #held: HeldAcquisitions;
 	readonly #link: LinkPort;
 	readonly #gestures = new Map<string, Gesture<unknown>>();
@@ -130,7 +131,20 @@ export class ManagedActions {
 	 * opening. The session refuses an id it does not hold, and every other
 	 * membership keeps waiting for its own retry. */
 	retryMembership(id: string): Promise<void> {
+		this.#registrationFailures.delete(id);
 		return this.#link.over((link) => link.workspace.retryMembership(id));
+	}
+	/** Why directory `id` is not registering, or undefined while it is trying. */
+	registrationFailure(id: string): unknown {
+		return this.#registrationFailures.get(id);
+	}
+	/** Directory `id` stopped registering, or with no `error` is trying again.
+	 * The session reports a retry as under way before it reports how it ended,
+	 * so a failure kept after `retryMembership` is never the one before it. */
+	registrationReported(id: string, error?: unknown): void {
+		if (error == null) this.#registrationFailures.delete(id);
+		else this.#registrationFailures.set(id, error);
+		this.#session.acquisitionChanged();
 	}
 	recoverAcquisition(id: string): Promise<void> {
 		return this.#held.recover(id);
@@ -240,12 +254,10 @@ export class ManagedActions {
 	async direct(
 		directory: string,
 		peer: string,
-		select: boolean,
 		expectedRegistration?: string,
 		opening?: ConversationOpening,
 	): Promise<string | null> {
 		const row = await this.#direct(directory, peer, expectedRegistration, opening);
-		if (select && row != null) await this.#session.navigation.selectAfterCommit(row.id);
 		return row?.id ?? null;
 	}
 	#direct(directory: string, peer: string, registration?: string, opening?: ConversationOpening) {
@@ -320,16 +332,6 @@ export class ManagedActions {
 	async clear(): Promise<void> {
 		await this.run("clearWorkspace");
 	}
-	async post(conversation: string, text: string): Promise<void> {
-		const operation = crypto.randomUUID();
-		await this.#session.press(
-			operation,
-			({ command }) => command("say", [conversation, text], operation),
-			async (command, after) => {
-				await this.acquireLine(conversation, command, after);
-			},
-		);
-	}
 	async acquireLine(
 		conversation: string,
 		command: ManagedOperation,
@@ -346,7 +348,6 @@ export class ManagedActions {
 		snapshot: WorkspaceSnapshot,
 		releases: Coordinate[] = [],
 		imports: { coordinate: Coordinate; uri: string }[] = [],
-		source?: string,
 	): Promise<void> {
 		await this.#held.acquire(
 			managedText.changingSession,
@@ -357,9 +358,8 @@ export class ManagedActions {
 					JSON.stringify(imports),
 					JSON.stringify(releases),
 					JSON.stringify(snapshot.intent),
-					source == null ? undefined : JSON.stringify({ role: "sessionAccess", key: source }),
 				),
-			{ intent: JSON.stringify([snapshot.intent, releases, imports, source]) },
+			{ intent: JSON.stringify([snapshot.intent, releases, imports]) },
 		);
 	}
 	async operations(

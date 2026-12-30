@@ -14,10 +14,9 @@ import { ArchiveSource } from "./history.ts";
 import { conversationIdentity, coordinate, type ReceivedArchive } from "./model.ts";
 import * as store from "../../store.ts";
 import { reconcileSharedArchive } from "../shared_archive_projection.ts";
-import type { ArchiveRecord } from "../../../../lib/archive/protocol.ts";
-import { MAX_ARCHIVE_RECORDS } from "../../../../lib/archive/limits.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { type ManagedReads, revisionReadKey } from "./reads.ts";
+import { outcome } from "./outcome.ts";
 
 function offerIdentity(row: ReceivedArchive): string {
 	return JSON.stringify([
@@ -57,13 +56,13 @@ export function managedArchiveReading(
 	files: AttachedSessionFiles<PresentedFile>,
 ): Reading {
 	const running = new Map<string, Promise<string>>();
-	async function share(
+	const share = (
 		key: string,
 		peer: string | undefined,
 		records: "line" | "standing",
 		durable: boolean,
-	): Promise<string> {
-		try {
+	): Promise<string> =>
+		outcome(async () => {
 			const conversation = store.getConv(page.projection, key);
 			if (conversation == null || conversation.type === "directory") {
 				throw new LocalRefusal("pick-conversation");
@@ -74,7 +73,7 @@ export function managedArchiveReading(
 			const identity = conversationIdentity(original);
 			const recipient = conversation.type === "dm"
 				? conversation.persistId
-				: await session.actions.direct(conversation.dir, peer?.trim() || "", false);
+				: await session.actions.direct(conversation.dir, peer?.trim() || "");
 			// The introduction went through. The share needs its row, which an
 			// unread session does not name.
 			if (recipient == null) throw new LocalRefusal("archive-unsent");
@@ -89,18 +88,14 @@ export function managedArchiveReading(
 				crypto.randomUUID(),
 				sharedHistoryLabel(conversation.id),
 			]);
-			return "";
-		} catch (error) {
-			return refusalText(error);
-		}
-	}
-	async function drop(id: string, identity?: string): Promise<void> {
+		});
+	async function drop(id: string, identity: string): Promise<void> {
 		const snapshot = await session.candidateBeforeSending();
 		const shares = snapshot.intent.archiveShares;
 		if (shares == null) return;
 		const selected = shares.find((row) => row.id === id);
 		if (selected == null) return;
-		if (identity != null && offerIdentity(selected) !== identity) {
+		if (offerIdentity(selected) !== identity) {
 			throw new LocalRefusal("history-offer-changed");
 		}
 		snapshot.intent.archiveShares = shares.filter((row) => row.id !== id);
@@ -132,39 +127,19 @@ export function managedArchiveReading(
 				),
 			);
 			if (!fresh()) throw new LocalRefusal("history-offer-changed");
-			const records: ArchiveRecord[] = [];
-			let after = "0";
-			while (records.length < MAX_ARCHIVE_RECORDS) {
-				const result = await source.read(
-					JSON.stringify({
-						source: null,
-						generation: null,
-						kind: selected.kind === "standing" ? "standing" : "line",
-						conversationKind: selected.kind === "standing" ? null : selected.kind,
-						directory: selected.directory,
-						conversation: selected.conversation,
-						digest: null,
-					}),
-					after,
-				);
-				if (!fresh()) throw new LocalRefusal("history-offer-changed");
-				records.push(...result.records);
-				if (records.length > MAX_ARCHIVE_RECORDS || (result.more && records.length === MAX_ARCHIVE_RECORDS)) {
-					throw new LocalRefusal("history-invalid", {
-						cause: "the archive exceeded its declared record bound",
-					});
-				}
-				if (!result.more) break;
-				if (result.records.length === 0) {
-					throw new LocalRefusal("history-invalid", {
-						cause: "the archive returned an empty continuation page",
-					});
-				}
-				if (BigInt(result.next) <= BigInt(after)) {
-					throw new LocalRefusal("history-invalid", { cause: "the archive cursor did not advance" });
-				}
-				after = result.next;
-			}
+			const records = await source.readAll(
+				JSON.stringify({
+					source: null,
+					generation: null,
+					kind: selected.kind === "standing" ? "standing" : "line",
+					conversationKind: selected.kind === "standing" ? null : selected.kind,
+					directory: selected.directory,
+					conversation: selected.conversation,
+					digest: null,
+				}),
+				fresh,
+				"history-invalid",
+			);
 			if (!fresh()) throw new LocalRefusal("history-offer-changed");
 			const selectedSource = source;
 			reconcileSharedArchive(
@@ -172,8 +147,7 @@ export function managedArchiveReading(
 				receiving.key,
 				records,
 				selected.from,
-				files,
-				(record, index) => selectedSource.file(record, index),
+				{ files, source: (record, index) => selectedSource.file(record, index) },
 			);
 			await drop(id, identity);
 			return "";
@@ -193,14 +167,7 @@ export function managedArchiveReading(
 				revisionReadKey("issuedShares", session.current?.intent.archive, session.current?.revision),
 				() => session.request((workspace) => workspace.issuedArchiveShares()),
 			),
-		revokeIssuedArchiveShare: async (id) => {
-			try {
-				await session.actions.run("revokeIssuedArchiveShare", [id]);
-				return "";
-			} catch (error) {
-				return refusalText(error);
-			}
-		},
+		revokeIssuedArchiveShare: (id) => outcome(() => session.actions.run("revokeIssuedArchiveShare", [id])),
 		readArchiveShare: (id) => {
 			const existing = running.get(id);
 			if (existing != null) return existing;

@@ -14,7 +14,7 @@ export type LinePlace =
 	| { readonly kind: typeof DIRECT_SESSION_PLACE }
 	| { readonly kind: "unreadable" };
 
-export const ACT_VERBS = ["stop", "answer", "set"] as const;
+const ACT_VERBS = ["stop", "answer", "set"] as const;
 
 /** A request to a live object: its share link, a verb, and the verb's
  * argument bytes in lowercase hex. */
@@ -87,20 +87,6 @@ export function placed(place: unknown, act: unknown): { place?: LinePlace; act?:
 	const where = readPlace(place) ??
 		(act != null && act !== "" && does == null ? { kind: "unreadable" as const } : undefined);
 	return { ...(where == null ? {} : { place: where }), ...(does == null ? {} : { act: does }) };
-}
-
-/** A row of a room's history as the seat answers it: the place as text and
- * the act as the text of its JSON list, each empty when the line has none. */
-export function readRowParts(place: unknown, act: unknown): { place?: LinePlace; act?: LineAct } {
-	let parsed = act;
-	if (typeof act === "string" && act !== "") {
-		try {
-			parsed = JSON.parse(act);
-		} catch {
-			// Keep the stated value so a malformed act cannot become a main-stream line.
-		}
-	}
-	return placed(place, parsed);
 }
 
 /** `text` as an act's body is written: its UTF-8 bytes in lowercase hex. */

@@ -1,7 +1,7 @@
 //! Private credential bytes share IndexedDB's transaction owner and tab lease.
 //! A cancelled observer leaves the admitted operation here until readback.
 use super::{Database, Error, Operation, value};
-use rooms_application::documents::{SessionDocument, WriteFailure};
+use rooms_application::documents::{MAX_BRIDGE_SECRETS_BYTES, WriteFailure, bridge_secrets};
 use rooms_runtime::documents::{Completion, Document};
 use wasm_bindgen::JsCast;
 use web_sys::IdbTransactionMode;
@@ -46,9 +46,6 @@ impl Credentials {
 }
 impl Document for Credentials {
 	type Error = Error;
-	fn document(&self) -> SessionDocument {
-		SessionDocument::BridgeSecrets
-	}
 	fn has_pending(&self) -> bool {
 		self.pending.is_some()
 	}
@@ -72,15 +69,13 @@ impl Document for Credentials {
 					let bytes = value::get(&row, "value")?
 						.dyn_into::<js_sys::Uint8Array>()
 						.map_err(|_| Error::Invalid("bridge credentials are not bytes"))?;
-					if bytes.length() as usize > SessionDocument::BridgeSecrets.max_bytes() {
+					if bytes.length() as usize > MAX_BRIDGE_SECRETS_BYTES {
 						return Err(Error::Invalid("bridge credentials exceed their byte ceiling"));
 					}
 					// One bounded copy crosses structured-clone storage into the Rust
 					// document owner. Validate the browser length before allocating.
 					let bytes = bytes.to_vec();
-					SessionDocument::BridgeSecrets
-						.decode(&bytes)
-						.map_err(|_| Error::Invalid("invalid bridge credential document"))?;
+					bridge_secrets(&bytes).map_err(|_| Error::Invalid("invalid bridge credential document"))?;
 					steps.data(|data| {
 						*data = Some(bytes);
 						Ok(())
@@ -95,8 +90,7 @@ impl Document for Credentials {
 	}
 	async fn replace(&mut self, bytes: Vec<u8>) -> Result<(), WriteFailure<Error>> {
 		self.idle().map_err(WriteFailure::Unchanged)?;
-		SessionDocument::BridgeSecrets
-			.decode(&bytes)
+		bridge_secrets(&bytes)
 			.map_err(|_| WriteFailure::Unchanged(Error::Invalid("invalid bridge credential replacement")))?;
 		let key = self.key.clone();
 		let operation = Operation::start(

@@ -9,7 +9,7 @@
 // What the session says that the main chat does not is here: where each turn
 // was asked (`origin.tsx`), what its lines say before anything asked it, and
 // where to ask again once it ended.
-import { type DragEvent, useContext, useMemo } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Thread } from "../../../../lib/live/thread.ts";
 import { logSettingToggled } from "../../../../lib/text/log.ts";
 import { listedCommands } from "./commands.ts";
@@ -23,13 +23,15 @@ import {
 	liveThreadReset,
 	liveThreadTurns,
 } from "../../../../lib/text/live_opened.ts";
-import { CAUGHT_UP, NO_HISTORY } from "../../conversation.ts";
+import { CAUGHT_UP, type Item, NO_HISTORY } from "../../conversation.ts";
 import { draftKey } from "../../store.ts";
+import { carriesFiles } from "../../composer/files.ts";
 import { useRoomsBrowser } from "../../controller/browser.ts";
 import { useRoomsState } from "../../hooks.ts";
 import { roomCalled } from "../../text.ts";
 import type { LogPlace } from "../../log_blocks.ts";
 import { ConversationSettingsContext } from "../../panes/conversation_settings.ts";
+import { LogRowContext, RowChange } from "../../panes/log_row.ts";
 import type { LiveDrawn } from "../kind.ts";
 import { ThreadStatus } from "./ThreadParts.tsx";
 import { useLivePlace } from "../place.ts";
@@ -65,6 +67,17 @@ function threadPlace(thread: Thread, direct: boolean): LogPlace {
 			return { name: setting.name, value: named ?? value };
 		},
 	};
+}
+
+/** `lines` as last drawn while they hold the same items, so a line said
+ * elsewhere in the room is no change to this view. */
+function useSameLines(lines: readonly Item[]): readonly Item[] {
+	const [held, setHeld] = useState(lines);
+	if (held === lines || held.length === lines.length && held.every((line, index) => line === lines[index])) {
+		return held;
+	}
+	setHeld(lines);
+	return lines;
 }
 
 /** The conversation the view stands in and its history. */
@@ -109,6 +122,17 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 	const changing = useRoomsState((state) =>
 		composing == null ? undefined : state.drafts.get(draftKey(composing.conv.key, thread))?.changing
 	);
+	// The lines are read from the store here, so the view that scrolls them is
+	// told of each that lands.
+	const { landed } = useContext(LogRowContext);
+	const lines = useSameLines(useMemo(() => history.filter(shown.shows), [history, shown]));
+	const newest = lines.at(-1);
+	const last = useRef(newest?.id);
+	useLayoutEffect(() => {
+		if (last.current === newest?.id) return;
+		last.current = newest?.id;
+		landed(newest?.kind === "chat" && newest.mine);
+	}, [newest, landed]);
 	if (conv == null || settings == null) {
 		return (
 			<>
@@ -124,23 +148,26 @@ export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 		</p>
 	);
 	return (
-		<Log
-			conv={conv}
-			history={history}
-			unread={CAUGHT_UP}
-			nick={settings.nick}
-			readingEarlier={false}
-			hidden={false}
-			changing={changing}
-			ignored={settings.ignored}
-			place={shown}
-			thread={thread}
-			draftActions={asking}
-			className="thread-log"
-			aside={aside}
-			lead={retained}
-			empty={empty}
-		/>
+		<>
+			<RowChange of={lines} />
+			<Log
+				conv={conv}
+				history={history}
+				unread={CAUGHT_UP}
+				nick={settings.nick}
+				readingEarlier={false}
+				hidden={false}
+				changing={changing}
+				ignored={settings.ignored}
+				place={shown}
+				thread={thread}
+				draftActions={asking}
+				className="thread-log"
+				aside={aside}
+				lead={retained}
+				empty={empty}
+			/>
+		</>
 	);
 }
 
@@ -152,11 +179,6 @@ function useComposing(value: Thread) {
 	if (conv == null || settings == null || value.status !== "open" || conv.type === "directory") return null;
 	if (conv.type === "room" && value.word == null) return null;
 	return { conv, settings, thread: conv.type === "room" ? value.word ?? undefined : undefined };
-}
-
-/** Whether a drag carries files, as the conversation's column asks. */
-function carriesFiles(event: DragEvent): boolean {
-	return event.dataTransfer.types.includes("Files");
 }
 
 /** The conversation's composer, posting into the session's thread in a room

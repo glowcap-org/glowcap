@@ -1,7 +1,6 @@
 // The conversation column: the log, the join card, the jump-to-latest button,
 // and the composer.
 
-import type React from "react";
 import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -25,22 +24,13 @@ import { Icon } from "../icons.tsx";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../motion.ts";
+import { type Left, useEndScroll } from "../end_scroll.ts";
+import { carriesFiles } from "../composer/files.ts";
 import { ScrollMemory } from "../scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { useModalLayerUp } from "../modal.ts";
-import { type LogRow, LogRowContext } from "./log_row.ts";
-import { useLogPlace } from "./log_place.ts";
-import {
-	fadeAppendedMessages,
-	followsLogEnd,
-	type LogStanding,
-	LogStood,
-	readingEnd,
-	stand,
-	travel,
-} from "./log_travel.tsx";
+import { LogRowContext, useRowTravel } from "./log_row.ts";
+import { anyInMain, fadeAppendedMessages, type LogStanding, LogStood, ownPost, stand, travel } from "./log_travel.tsx";
 import { type ConversationPublications, ConversationSettingsContext } from "./conversation_settings.ts";
-import { onNextFrame, PendingPass } from "./pending_pass.ts";
 
 export function Stream(
 	{
@@ -58,7 +48,6 @@ export function Stream(
 		composerAvailability,
 		ignored,
 		mobile,
-		over,
 	}: {
 		canInteract: boolean;
 		conv: Conv | null;
@@ -81,14 +70,11 @@ export function Stream(
 		/** Names this window is not showing, straight through to the log. */
 		ignored: ReadonlySet<string>;
 		mobile: boolean;
-		/** The shell has drawn its list or a sheet over the page on a phone. */
-		over: boolean;
 	},
 ) {
 	const browser = useRoomsBrowser();
 	const accessBlocked = useSessionPaused();
 	const session = useRoomsSession();
-	const layered = useModalLayerUp(mobile);
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
@@ -125,12 +111,6 @@ export function Stream(
 	// The region the log scrolls in, which ends where the
 	// composer's band begins.
 	const region = useRef<HTMLDivElement>(null);
-	// The conversation on screen, read through a ref rather than depended on.
-	// A member coming online replaces it; a typing flag and a composer
-	// keystroke do not. Its readers below measure the scroll region, which forces
-	// layout. Only arriving somewhere new, and a line landing, are worth that.
-	const latest = useRef(conv);
-	latest.current = conv;
 	// Where each recent conversation was left, so coming back returns to the
 	// message being read rather than the bottom. Closed conversations leave the
 	// store, while ScrollMemory keeps this long-lived view bounded independently.
@@ -140,9 +120,6 @@ export function Stream(
 		count: 0,
 		lastId: undefined,
 	});
-	// Where the log's rows stood before the commit that just changed it.
-	const stood = useRef<LogStanding | null>(null);
-	const [showJump, setShowJump] = useState(false);
 	// A read of earlier history says so once it has run long enough to be a
 	// wait, as every other wait on the page does. A read that ends sooner
 	// draws nothing, so the log is not built around a placeholder and then
@@ -153,66 +130,35 @@ export function Stream(
 		conv?.key,
 	);
 
-	// The reader's place in the log and what the page owes them under a layer or a
-	// turn. Its cover effect runs before the one below that answers `stood`.
-	const {
-		pinned,
-		lastTop,
-		reading,
-		scroller,
-		fromEnd,
-		atBottom,
-		owed,
-		coveredNow,
-		coveredOver,
-		toEnd,
-		keepLatestInView,
-	} = useLogPlace({ log, region, mobile, over, layered, latest, seen, positions, stood, setShowJump });
+	// Where the reader is in the log. The conversation heard about is the one
+	// last arrived at, which a scroll told during a switch still belongs to.
+	const heard = useCallback((where: Left | undefined) => {
+		if (seen.current.key != null) positions.current.remember(seen.current.key, where);
+	}, []);
+	const key = conv?.key ?? null;
+	const scroll = useEndScroll(region, logRows, key != null, heard);
+	const { arrive, landed, hold } = scroll.acts;
 
 	// Arriving at a conversation, and every line that lands while you are in one.
 	// Both are the same question, what should be on screen now, so they are one
 	// effect rather than an append path and a switch path that have to agree.
-	const key = conv?.key ?? null;
 	const count = history.length;
-	// The second pass is the arriving conversation's. Declared ahead of the
-	// effect below, its cleanup runs before that effect starts the next pass, so
-	// a switch inside the frame takes the pass back instead of forcing the new
-	// conversation to its end over the position it recalled.
-	const arrival = useRef(new PendingPass(onNextFrame));
 	const logReveal = useRef<Animation | undefined>(undefined);
 	useLayoutEffect(() => {
-		const pass = arrival.current;
-		return () => pass.cancel();
-	}, [key]);
-	useLayoutEffect(() => {
-		const e = scroller();
-		if (!e) return;
-		// Same answer as `keepLatestInView`, because this writes the position
-		// itself: leaving a conversation changes the key exactly as arriving at
-		// one does, and there is nothing here to arrive at.
+		// Leaving a conversation changes the key exactly as arriving at one
+		// does, and there is nothing here to arrive at.
 		if (key === null) {
 			logReveal.current?.cancel();
 			logReveal.current = undefined;
 			seen.current = { key, count, lastId: undefined };
-			pinned.current = true;
-			owed.current = null;
-			setShowJump(false);
 			return;
 		}
 		const last = history[count - 1];
-		if (seen.current.key !== key) {
-			const saved = positions.current.recall(key);
-			// The pin belongs to this conversation, and under a layer the page
-			// is not written, so what it owes is this conversation's. A
-			// conversation left at its end follows the lines that land in it.
-			pinned.current = saved === undefined || readingEnd(fromEnd(e, saved), false);
-			reading.current = null;
-			owed.current = null;
-			if (coveredNow.current) coveredOver.current = null;
-			if (saved === undefined) toEnd(e);
-			else if (coveredNow.current) owed.current = saved;
-			else e.scrollTop = saved;
-			if (saved === undefined) arrival.current.start(() => keepLatestInView(true));
+		const before = seen.current;
+		seen.current = { key, count, lastId: last?.id };
+		if (before.key !== key) {
+			arrive(positions.current.recall(key));
+			landed(false);
 			// The new log fades and rises at its final width. The roster control
 			// is the only action that animates the conversation's width.
 			const lines = log.current;
@@ -226,22 +172,17 @@ export function Stream(
 					{ opacity: 1, translate: "0 0" },
 				], OPEN);
 			}
-		} else {
-			const before = seen.current;
-			if (followsLogEnd(pinned.current, count !== before.count, last)) toEnd(e);
+		} else if (last?.id !== before.lastId) {
 			// A new tail can replace old lines when scrollback is full.
-			if (log.current !== null && last?.id !== before.lastId) {
-				const oldTail = history.findLastIndex((item) => item.id === before.lastId);
-				if (oldTail >= 0 || before.count === 0) fadeAppendedMessages(log.current, history.slice(oldTail + 1));
+			const oldTail = history.findLastIndex((item) => item.id === before.lastId);
+			// A line only a thread shows leaves nothing new below the reader.
+			if (anyInMain(history.slice(oldTail + 1))) landed(ownPost(last));
+			else hold();
+			if (log.current != null && (oldTail >= 0 || before.count === 0)) {
+				fadeAppendedMessages(log.current, history.slice(oldTail + 1));
 			}
 		}
-		seen.current = { key, count, lastId: last?.id };
-		// A reader pinned to the end stays pinned under a layer, which kept the
-		// page from following it.
-		if (!coveredNow.current) pinned.current = atBottom();
-		lastTop.current = e.scrollTop;
-		setShowJump(!pinned.current && count > 0);
-	}, [key, count, history, scroller, atBottom, fromEnd, toEnd, keepLatestInView]);
+	}, [key, count, history, arrive, landed, hold]);
 
 	// What the log is given to draw. Its rows are read before a commit that
 	// replaces one of these values, and before no other.
@@ -250,33 +191,18 @@ export function Stream(
 	// from here. Made once per conversation object so the log keeps its memo.
 	const intro = useMemo(() => conv == null ? null : <ConvIntro conv={conv} />, [conv]);
 
-	// Sends the rows from where they stood, once, to where the log now puts
-	// them. It does nothing unless a reading was taken, and one is taken only
-	// when the log changed.
-	const answer = useCallback(() => {
-		const was = stood.current;
-		stood.current = null;
-		if (was != null && log.current != null) travel(log.current, was);
-	}, []);
+	const { stood, answer, row } = useRowTravel(
+		scroll.acts,
+		// A row that fills in while the conversation is arriving is drawn where it
+		// ends, since the log's own move is on screen.
+		useCallback(() => logReveal.current?.playState === "running" ? null : stand(log.current), []),
+		useCallback((was: LogStanding) => {
+			if (log.current != null) travel(log.current, was);
+		}, []),
+	);
 	// This effect follows the one that writes the scroll position, so `travel`
 	// measures each row where it ends. It runs at every commit.
 	useLayoutEffect(answer);
-
-	// A row that changes size where it stands draws from its own reading of
-	// the store, so this component may not be in its commit. The reading is
-	// taken once however many rows change together, and it is answered after
-	// the commit: by the effect above when that runs, which is after it has
-	// written the scroll position, and otherwise here before anything is
-	// painted.
-	const row = useMemo<LogRow>(() => ({
-		changing() {
-			stood.current ??= stand(log.current);
-		},
-		changed() {
-			keepLatestInView();
-			queueMicrotask(answer);
-		},
-	}), [keepLatestInView, answer]);
 
 	// Dropping a file anywhere over the conversation posts it, which is where a
 	// person aims. The counter is what makes the highlight survive dragging over
@@ -289,7 +215,6 @@ export function Stream(
 	// the same admission the picker uses, which says why in the log.
 	const dropEnabled = composerEnabled && conv?.type !== "directory";
 	const dropInvited = dropEnabled && conversationTakesFiles(conv);
-	const carriesFiles = (e: React.DragEvent): boolean => [...e.dataTransfer.types].includes("Files");
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
 	return (
@@ -374,7 +299,7 @@ export function Stream(
 				   region ends where the composer's band begins, so the last line
 				   stops clear of the field at any height of the band. */
 				}
-				<div className="log-scroll" ref={region}>
+				<div className={conv == null ? "log-scroll" : "log-scroll end-scroll"} ref={region}>
 					<ErrorBoundary part="message log" over={key}>
 						<LogRowContext.Provider value={row}>
 							<Log ref={log} id="log" {...drawn} lead={intro} hidden={conv === null} />
@@ -396,9 +321,9 @@ export function Stream(
 						id="jump"
 						label={latestMessages}
 						name={jumpToLatest}
-						show={showJump}
+						show={conv != null && scroll.behind}
 						stream={log}
-						onJump={() => keepLatestInView(true)}
+						onJump={scroll.acts.toEnd}
 					/>
 					<Composer
 						canInteract={canInteract}
@@ -416,6 +341,11 @@ export function Stream(
 			</div>
 		</ConversationSettingsContext.Provider>
 	);
+}
+
+/** The log, whose children are the rows a reader reads. */
+function logRows(region: HTMLElement): Element | null {
+	return region.firstElementChild;
 }
 
 /** The `/subject` command that sets `subject` again, or null when typing

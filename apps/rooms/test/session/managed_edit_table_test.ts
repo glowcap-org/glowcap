@@ -257,7 +257,8 @@ function says(control: HeldControl, at: string): string | null {
 	if (said === "prepared") return text.unsentEdit;
 	if (at === "uncertain unreached" || at === "uncertain gone") return text.sentUnreached;
 	if (edit.reason !== "") return edit.reason;
-	return said === "committed" && edit.intent.kind !== "revoke" ? text.committedEdit : null;
+	const { kind } = edit.intent;
+	return said === "committed" && (kind === "label" || kind === "policy") ? text.committedEdit : null;
 }
 /** Assert what the card says at `at`, and the revision its next change is
  * prepared at: the one the access holds now, once reached. */

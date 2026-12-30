@@ -24,7 +24,7 @@ import {
 } from "../../lib/text/live.ts";
 import { liveSessionAnswerName, liveSessionOpenName, liveSessionsMore } from "../../lib/text/session_chips.ts";
 import { liveContextTokens, liveSessionSetup } from "../../lib/text/live_opened.ts";
-import { asksReader, parseTranscript } from "../../lib/live/transcript.ts";
+import { parseTranscript } from "../../lib/live/transcript.ts";
 import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
 import type { Conv, Item } from "../../web/ui/conversation.ts";
 import { dirId } from "../../web/ui/directory.ts";
@@ -42,7 +42,7 @@ const { LOST, MoreSessions, SessionChipView, sessionRank, SessionRowFace, sessio
 	"../../web/ui/live/SessionStanding.tsx"
 );
 const { namedSession, sessionWanted } = await import("../../web/ui/live/session_thread.ts");
-const { newestTurns } = await import("../../web/ui/live/ConversationSessions.tsx");
+const { newestTurns } = await import("../../web/ui/live/SessionRow.tsx");
 const { modalCoordinator } = await import("../../web/ui/modal.ts");
 const { ContinuedDirectResult } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
 const { keyOf, parentKey } = await import("../../web/ui/session/managed/following.ts");
@@ -238,23 +238,6 @@ Deno.test("a card that leaves while open hands its opener to the card drawn in i
 	assertEquals(coordinator.nextOpener.current, null, "a control that left the page is not handed on");
 });
 
-Deno.test("a session waits on the reader only for an open request whose control the reader's share kept", () => {
-	const whole = parseTranscript(WHOLE_FULL_SAMPLE);
-	assert(whole != null, "the sample parses");
-	assert(asksReader(whole), "the sample's open request carries its control");
-	const unheld = {
-		...whole,
-		entries: whole.entries.map((entry) =>
-			typeof entry.content === "object" && "request" in entry.content.body
-				? { ...entry, content: { body: { request: { ...entry.content.body.request, control: null } } } }
-				: entry
-		),
-	};
-	assert(!asksReader(unheld), "a share without the request's word is not asked");
-	const settled = { ...whole, entries: whole.entries.map((entry) => ({ ...entry, ended: entry.ended ?? 1 })) };
-	assert(!asksReader(settled), "a request that ended asks nothing");
-});
-
 Deno.test("a recovered direct turn offers Retry and stays openable after its question is answered", async () => {
 	const { ActAvailable } = await import("../../web/ui/live/act.ts");
 	const { ContinuedDirectTurn } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
@@ -343,7 +326,7 @@ function said(id: number, from: string, links: readonly [string, string][]) {
 }
 
 Deno.test("the chip row restores each bot's newest turn from the room or its thread", () => {
-	projection.reset();
+	const projection = new store.PageProjection();
 	const key = "general";
 	const word = "0123456789abcdef0123456789abcdef";
 	const history: Item[] = [
@@ -401,7 +384,7 @@ function rule(css: string, selector: string): string {
 Deno.test("a cut always shows: whole text scrolls in its bound with a fading edge", () => {
 	const controls = source("clamp.css");
 	const whole = rule(controls, ".clamp[data-whole]");
-	assert(whole.includes("max-height: calc(var(--clamp-whole-lines, 10) * 1lh)"), whole);
+	assert(whole.includes("max-height: calc(10 * 1lh)"), whole);
 	assert(whole.includes("overflow-y: auto"), whole);
 	// Only text measured as scrolling draws the edge, so text that fits draws none.
 	assert(
@@ -483,7 +466,7 @@ Deno.test("an opened view's head and plain foot are flat chrome, and a session's
 	// composer's own clear and fade, so the last line rests as far above it.
 	const band = rule(thread, ".live-scroll + .scroll-foot:has(> .live-compose)");
 	assert(band.includes("margin-top: calc(-1 * var(--composer-clear))"), "the lines pass behind the field");
-	const lines = rule(thread, ".live-scroll:has(+ .scroll-foot > .live-compose)");
+	const lines = rule(thread, ".live-scroll:has(+ .scroll-foot > .live-compose) > .record-body");
 	assert(lines.includes("padding-bottom: var(--composer-clear)"), "which stands the composer's clear below them");
 	assert(!thread.includes("--opened-fade"), "with no fade of the session's own");
 	assert(rule(source("composer.css"), ".scroll-foot .composer::before").includes("var(--log-fade-h)"), "one fade");

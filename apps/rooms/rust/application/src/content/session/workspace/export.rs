@@ -46,6 +46,7 @@ impl Intent {
 			match row {
 				Conversation::Room(room) => {
 					room.seat = None;
+					room.seat_kind = None;
 					room.subject = None;
 					room.files = None;
 					room.inbox = None;

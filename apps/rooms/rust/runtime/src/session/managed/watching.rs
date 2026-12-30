@@ -267,8 +267,8 @@ where
 			// Report known losses before waiting on restoration. Otherwise an
 			// unavailable directory can hide a sibling's connection failure.
 			let mut status = MembershipReport::default();
-			self.discovery.append_status(&mut status);
-			self.memberships.append_status(&mut status);
+			self.discovery.append_status(&snapshot.intent, &mut status);
+			self.memberships.append_status(&snapshot.intent, &mut status);
 			if retried || !status.failures.is_empty() {
 				(self.report)(Ok(&status));
 			}
@@ -318,6 +318,16 @@ where
 				} => Some(report),
 			};
 			let Some(report) = outcome else { continue };
+			// A row can change before its notice arrives, and a worker started
+			// from the row before is refused for it. That failure says nothing
+			// about the row now, so read the rows again instead of reporting it.
+			if !report.failures.is_empty()
+				&& let Ok(now) = self.workspace.snapshot().await
+				&& (self.discovery.outrun(&snapshot.intent, &now.intent, &report)
+					|| self.memberships.outrun(&snapshot.intent, &now.intent, &report))
+			{
+				continue;
+			}
 			// A single poll of reconciliation can itself cross the deadline.
 			// Do not publish readiness until the source confirms the view again.
 			let Watch::Active(current) = &self.watch else { return };

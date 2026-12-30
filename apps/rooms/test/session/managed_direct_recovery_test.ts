@@ -17,7 +17,6 @@ import { settle, until, within } from "../support/wait.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { ManagedOperation, ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
 import { RELEASE_ASK_MS } from "../../web/ui/session/managed/release.ts";
-import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
 import { completeResult } from "../../web/ui/session/managed/completion.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import { cannotSendRegistrationEnded } from "../../lib/text/conversation.ts";
@@ -151,7 +150,7 @@ Deno.test("direct reconnect refuses a reused name before introduction", async ()
 		},
 	});
 	const [outcome] = await Promise.allSettled([
-		new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", false, "peer-registration"),
+		new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", "peer-registration"),
 	]);
 	assertEquals(outcome.status, "rejected");
 	if (outcome.status === "rejected") {
@@ -164,7 +163,6 @@ Deno.test("direct reconnect refuses a reused name before introduction", async ()
 Deno.test("direct action returns the adopted conversation identity after reconnect", async () => {
 	const current = saved();
 	let opening = "";
-	const selected: string[] = [];
 	const workspace = {
 		directoryReader: () =>
 			Promise.resolve({ memberRegistration: () => Promise.resolve("peer-registration"), free() {} }),
@@ -186,18 +184,11 @@ Deno.test("direct action returns the adopted conversation identity after reconne
 			introduction(row).opening = opening;
 			return Promise.resolve();
 		},
-		navigation: fakeHandle<ManagedNavigation>({
-			selectAfterCommit: (id: string) => {
-				selected.push(id);
-				return Promise.resolve();
-			},
-		}),
 	});
 	assertEquals(
-		await new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", true, "peer-registration"),
+		await new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", "peer-registration"),
 		"saved",
 	);
-	assertEquals(selected, ["saved"]);
 });
 
 /** The saved row open, introduced under the directory's earlier contact. The

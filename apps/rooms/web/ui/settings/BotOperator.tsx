@@ -5,8 +5,9 @@
 // the other links this tab holds. Each row follows its bot at the brief depth
 // for its name and whether it runs, and opens its list of open turns over
 // Settings in the view a line's card opens.
-import { Suspense, useState, useSyncExternalStore } from "react";
-import { botAddRefused, botForgetRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { botAddRefused, botForgetRefused } from "../../../lib/text/holdings.ts";
+import { Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
 import {
@@ -32,10 +33,12 @@ import { Confirm } from "../Confirm.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { Field } from "../Field.tsx";
 import { addressField } from "../field.ts";
-import { useBotBearer } from "../hooks.ts";
+import { useBotBearer } from "../session_fact.ts";
 import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
 import { Input } from "../Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
+import { useAskAgain } from "../KeptLink.tsx";
+import { ReadRefused } from "../ReadRefused.tsx";
 import { Said } from "../Said.tsx";
 import { BotLinkFailure, forgetBot, saveBot } from "../session/managed/bots.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
@@ -45,28 +48,34 @@ import { BOT_LINK_GROUP } from "./change_groups.ts";
 // most visits to Settings never load. Until its link and that chunk are here,
 // its line holds the card a line's object waits in, so the bot arriving
 // changes nothing around it.
-const KeptBotLine = arriving(async () => ({ default: (await loadLiveLine()).KeptBotLine }));
+const KeptBotLine = arriving(loadLiveLine, (module) => module.KeptBotLine);
 
 /** One bot this workspace keeps, on one line with the act that forgets it. */
 export function KeptBot(
 	{ id, onForget }: { id: string; onForget?: (id: string) => Promise<void> },
 ) {
 	const link = useBotBearer(id);
+	const line = useRef<HTMLDivElement>(null);
+	const again = useAskAgain(link, () => line.current);
 	const { asking, ask, act: forget, question } = useAskedAction(async () => await onForget?.(id), botForgetRefused);
 	return (
 		<li className="entry">
 			<div className="entry-head kept-bot">
-				{link === null ? <p className="hint">{holdingsBotUnavailable}</p> : (
-					<div className="live-line">
-						{link === undefined ? <LiveWaitingCard /> : (
-							<ErrorBoundary part={liveLinePart}>
-								<Suspense fallback={<LiveWaitingCard />}>
-									<KeptBotLine link={link} />
-								</Suspense>
-							</ErrorBoundary>
-						)}
-					</div>
-				)}
+				{link.none
+					? <p className="hint">{holdingsBotUnavailable}</p>
+					: link.refused != null
+					? <ReadRefused why={link.refused} reading={link.reading} again={again} />
+					: (
+						<div className="live-line" ref={line} tabIndex={-1}>
+							{link.value == null ? <LiveWaitingCard /> : (
+								<ErrorBoundary part={liveLinePart}>
+									<Suspense fallback={<LiveWaitingCard />}>
+										<KeptBotLine link={link.value} />
+									</Suspense>
+								</ErrorBoundary>
+							)}
+						</div>
+					)}
 				{onForget && !asking && (
 					<div className="actions">
 						<Button id={`botForgetAsk-${id}`} variant="quiet" onClick={() => ask(true)}>

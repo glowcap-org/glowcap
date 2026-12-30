@@ -20,7 +20,7 @@ import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider } from "../../web/ui/settings/CapabilitySetModel.tsx";
-import { ArchiveHolding } from "../../web/ui/settings/History.tsx";
+import { HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { SessionMoves } from "../../web/ui/settings/SessionMoves.tsx";
@@ -127,9 +127,9 @@ export function LeftSaves({ shown, room, ask }: {
 			toast: outer.toast,
 			attachRoomsSession: answered,
 			closeAboutConversation: () => setClosed((was) => was + 1),
-			controllerSelection: {
-				getSnapshot: () => ({ kind: "remote", hosted: false, sturdyref: LEFT_LINK }),
-			} as unknown as typeof outer.controllerSelection,
+			controllerSelection: fakeHandle<typeof outer.controllerSelection>({
+				getSnapshot: () => ({ kind: "attached", sturdyref: LEFT_LINK }),
+			}),
 		})
 	);
 	const [managed] = useState(() =>
@@ -208,9 +208,16 @@ export function LeftSaves({ shown, room, ask }: {
 				</Card>
 			</CapabilitySetProvider>
 		),
-		peer: () => <ArchiveHolding archiveTarget={{ kind: "owned", status: "connected", error: "" }} />,
+		peer: () => (
+			<HistorySettings
+				canConfigure
+				canRead
+				keepHistory
+				archiveTarget={{ kind: "owned", status: "connected", error: "" }}
+			/>
+		),
 		hold: () => <SessionAccessModal open onClose={() => {}} />,
-		attach: () => <SessionMoves sessionKind="attached" />,
+		attach: () => <SessionMoves attached />,
 		access: () => <Access />,
 	};
 	return (

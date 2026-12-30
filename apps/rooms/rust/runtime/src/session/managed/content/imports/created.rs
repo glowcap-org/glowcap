@@ -96,6 +96,7 @@ impl Request<'_> {
 			|| room.publication.is_some()
 			|| room.inbox.is_some()
 			|| room.seat.is_some()
+			|| room.seat_kind.is_some()
 			|| room.subject.is_some()
 			|| room.files.is_some()
 			|| room.moderator.is_some()

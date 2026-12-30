@@ -1,17 +1,17 @@
 // Present an attributed archive account without acquiring archive authority.
 import * as store from "../store.ts";
 import type { RoomsPageContext } from "../page.ts";
-import { type Item, keptLinks } from "../conversation.ts";
-import { filingOf } from "../../../lib/archive/record_filing.ts";
-import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/protocol.ts";
+import type { Item } from "../conversation.ts";
+import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts";
 import {
 	archivedAttachmentsMatch,
-	archivedAttachmentViews,
-	archivedLinksMatch,
-	archivedPreviewsMatch,
+	archivedLine,
+	archivedWithdrawal,
+	archivedWords,
+	archivedWordsMatch,
 } from "../archive_content.ts";
 import { sharedArchiveDivider, sharedArchiveStanding } from "../../../lib/text/attached.ts";
-import type { AttachedSessionFiles, FileDescription, HeldFile } from "./attached_files.ts";
+import { type ArchivedFiles, archivedFiles, openArchivedPictures } from "./attached_files.ts";
 
 function shortId(value: string): string {
 	return value.slice(0, 8);
@@ -22,8 +22,7 @@ export function reconcileSharedArchive(
 	key: string,
 	records: readonly ArchiveRecord[],
 	from: string,
-	files?: Pick<AttachedSessionFiles<FileDescription>, "holdArchived" | "adoptArchived" | "release">,
-	source?: (record: ArchiveLine, index: number) => HeldFile | null,
+	held: ArchivedFiles | null,
 ): void {
 	const groups = new Map<string, {
 		source: string;
@@ -53,21 +52,15 @@ export function reconcileSharedArchive(
 		const divider = sharedArchiveDivider(from, shortId(group.source), shortId(group.generation), standing);
 		const fresh: ArchiveLine[] = [];
 		const revisions = new Map<number, Partial<Item>>();
+		const shown: Parameters<typeof openArchivedPictures>[2][] = [];
 		for (const record of group.lines) {
 			const current = store.lineByCoordinate(history, record);
 			if (record.state === "withdrawn") {
 				// The account's takedown reaches a line it showed earlier; a line it
 				// never showed stays unshown.
 				if (current != null && current.withdrawn !== true) {
-					files?.release(current.attachments ?? []);
-					revisions.set(current.id, {
-						at: record.at,
-						text: "",
-						withdrawn: true,
-						previewUrls: undefined,
-						links: undefined,
-						attachments: undefined,
-					});
+					held?.files.release(current.attachments ?? []);
+					revisions.set(current.id, archivedWithdrawal(record));
 				}
 				continue;
 			}
@@ -76,36 +69,18 @@ export function reconcileSharedArchive(
 				continue;
 			}
 			const attachmentsChanged = !archivedAttachmentsMatch(current, record);
-			if (
-				current.text !== record.text || current.from !== record.from || current.at !== record.at ||
-				current.order !== record.order || (current.edited === true) !== (record.state === "edited") ||
-				!archivedPreviewsMatch(current.previewUrls, record.previewUrls) ||
-				!archivedLinksMatch(current.links, record.links) || attachmentsChanged ||
-				current.withdrawn === true
-			) {
-				if (attachmentsChanged) files?.release(current.attachments ?? []);
-				const attachments = attachmentsChanged
-					? record.attachments.map((attachment, index) =>
-						files == null
-							? store.attachmentView(page.projection, archivedAttachmentViews([attachment])[0])
-							: files.holdArchived(record, index, source)
-					)
-					: null;
+			if (attachmentsChanged || !archivedWordsMatch(current, record)) {
+				if (attachmentsChanged) held?.files.release(current.attachments ?? []);
+				const attachments = attachmentsChanged ? archivedFiles(page, record, held) : null;
+				if (attachments != null) shown.push({ from: record.from, mine: current.mine === true, attachments });
 				revisions.set(current.id, {
-					from: record.from,
-					at: record.at,
-					order: record.order,
-					text: record.text,
-					edited: record.state === "edited",
-					withdrawn: false,
-					previewUrls: record.previewUrls.length === 0 ? undefined : record.previewUrls,
-					links: keptLinks(record.links),
+					...archivedWords(record),
 					...(attachments == null ? {} : { attachments: attachments.length === 0 ? undefined : attachments }),
 				});
 			}
-			if (!attachmentsChanged && files != null) {
+			if (!attachmentsChanged && held != null) {
 				for (const [index, attachment] of (current.attachments ?? []).entries()) {
-					files.adoptArchived(key, attachment.id, record, index, source);
+					held.files.adoptArchived(key, attachment.id, record, index, held.source);
 				}
 			}
 		}
@@ -114,27 +89,14 @@ export function reconcileSharedArchive(
 			fresh.length > 0 || standing !== "" ||
 			group.lines.some((record) => store.lineByCoordinate(history, record) != null)
 		) {
-			store.insertArchiveLines(
-				page.projection,
-				key,
-				fresh.map((record) => ({
-					from: record.from,
-					text: record.text,
-					mine: false,
-					at: record.at,
-					order: record.order,
-					history: { source: record.source, generation: record.generation, id: record.id },
-					edited: record.state === "edited",
-					previewUrls: record.previewUrls,
-					links: record.links,
-					...filingOf(record),
-					attachments: files == null
-						? archivedAttachmentViews(record.attachments)
-						: record.attachments.map((_attachment, index) => files.holdArchived(record, index, source)),
-				})),
-				divider,
-				group,
-			);
+			const lines = fresh.map((record) => ({
+				...archivedLine(record),
+				mine: false,
+				attachments: archivedFiles(page, record, held),
+			}));
+			store.insertArchiveLines(page.projection, key, lines, divider, group);
+			shown.push(...lines);
 		}
+		for (const line of shown) openArchivedPictures(page, key, line, held);
 	}
 }

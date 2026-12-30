@@ -118,7 +118,7 @@ export function fixture(conversation: ConversationIntent = room(), addresses: (s
 			},
 		},
 	};
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	const projection = new ManagedProjection(
 		page,
 		session as unknown as ManagedRoomsSession,

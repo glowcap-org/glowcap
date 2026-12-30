@@ -23,6 +23,7 @@ import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
 import { useRoomsBrowser } from "./controller/browser.ts";
+import { factPending } from "../../lib/text/controls.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 
 /** How long the reply stands. Long enough to read after the eye comes back to
@@ -74,7 +75,7 @@ function Said({ copied }: { copied: boolean }) {
 }
 
 type CopyButtonProps =
-	& Omit<IconButtonProps, "icon" | "label" | "onClick">
+	& Omit<IconButtonProps, "icon" | "label" | "onClick" | "disabled">
 	& {
 		/** What lands on the clipboard, or null while it is not known yet. */
 		text: string | null;
@@ -83,7 +84,7 @@ type CopyButtonProps =
 	};
 
 /** A control beside the thing it copies. */
-export function CopyButton({ text, label, disabled, ...button }: CopyButtonProps) {
+export function CopyButton({ text, label, ...button }: CopyButtonProps) {
 	const { copied, copy } = useCopy(text);
 	return (
 		<span className="copy">
@@ -92,7 +93,7 @@ export function CopyButton({ text, label, disabled, ...button }: CopyButtonProps
 				icon={copied ? "check" : "copy"}
 				label={label}
 				tone={copied ? "teal" : button.tone}
-				disabled={disabled || text === null}
+				disabled={text === null}
 				onClick={copy}
 			/>
 			<Said copied={copied} />
@@ -144,7 +145,7 @@ export function CopyField({ text, drawn, label, id, compact = true }: CopyFieldP
 			disabled={text === null}
 			onClick={copy}
 		>
-			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? "…"}</span>
+			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? factPending}</span>
 			<span className="copy-field-mark" aria-hidden="true">
 				<Icon name={copied ? "check" : "copy"} size={15} />
 			</span>

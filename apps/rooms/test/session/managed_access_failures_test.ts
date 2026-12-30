@@ -20,7 +20,9 @@ async function fixture(
 		prepareLabel: () => Promise.resolve(request),
 		free() {},
 	};
-	const session = viewer({}, () => {}, { savedControl: () => Promise.resolve(source) });
+	const session = viewer({ prepareSaveControl: () => Promise.resolve(null) }, () => {}, {
+		savedControl: () => Promise.resolve(source),
+	});
 	await session.management.restore(["source"], everyReached);
 	const control = session.management.held[0];
 	assert(control != null && described(control));
@@ -37,7 +39,7 @@ for (const kind of ["issue", "edit"]) {
 				if (kind === "issue") await f.management.prepareIssue(f.control, [], "test", false, 0, noCeilings);
 				else await f.management.prepare(f.control, { kind: "label", label: "test" }, "1");
 				const [outcome] = await Promise.allSettled([
-					kind === "issue" ? f.management.submitIssue() : f.management.submit(f.control),
+					kind === "issue" ? f.management.goOnIssue() : f.management.submit(f.control),
 				]);
 				if (known) {
 					assert(outcome.status === "rejected");
@@ -68,10 +70,14 @@ Deno.test("a committed issuance whose new access fails its first read holds it w
 		() => Promise.resolve(returned),
 		() => fails ? Promise.reject(diagnostic) : Promise.resolve({ available: false }),
 	);
-	const returned = { status: "committed", access: { free() {} }, control: f.issued };
+	const returned = {
+		status: "committed",
+		access: { publish: () => Promise.resolve("the access link"), free() {} },
+		control: f.issued,
+	};
 	try {
 		await f.management.prepareIssue(f.control, [], "test", false, 0, noCeilings);
-		const first = await f.management.submitIssue();
+		const first = await f.management.goOnIssue();
 		assertEquals([first.phase, first.reason], ["committed", ""]);
 		const made = f.management.issued;
 		assert(made != null && made.state.kind !== "reached", "the new access is held unreached");
@@ -80,7 +86,7 @@ Deno.test("a committed issuance whose new access fails its first read holds it w
 		Object.assign(f.control.state.kind === "reached" ? f.control.state.handle : {}, {
 			resumeIssue: () => ({ submitOutcome: () => Promise.resolve(returned), free() {} }),
 		});
-		const recovered = await f.management.submitIssue();
+		const recovered = await f.management.goOnIssue();
 		assertEquals([recovered.phase, recovered.reason], ["committed", ""]);
 		assertEquals(f.management.issued?.state.kind, "reached", "asking again holds it");
 	} finally {
@@ -92,7 +98,7 @@ Deno.test("a session closing during issuance refuses without claiming an uncerta
 	const pending = deferred<unknown>();
 	const f = await fixture(() => pending.promise);
 	await f.management.prepareIssue(f.control, [], "test", false, 0, noCeilings);
-	const submitted = f.management.submitIssue();
+	const submitted = f.management.goOnIssue();
 	// The send starts in its turn, and the session closes while it waits.
 	await settle();
 	f.management.stop();
@@ -172,7 +178,7 @@ for (const phase of ["conflict", "uncertain"]) {
 				if (kind === "issue") await f.management.prepareIssue(f.control, [], "test", false, 0, noCeilings);
 				else await f.management.prepare(f.control, { kind: "label", label: "test" }, "1");
 				const outcome = kind === "issue"
-					? await f.management.submitIssue()
+					? await f.management.goOnIssue()
 					: await f.management.submit(f.control);
 				const html = await card(f, kind);
 				const said = renderToStaticMarkup(h("span", null, "reason" in outcome ? outcome.reason : "")).slice(

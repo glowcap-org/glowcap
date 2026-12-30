@@ -10,14 +10,16 @@ import {
 	capabilitySetRetry,
 	capabilitySetSave,
 	capabilitySetTitle,
-} from "../../../lib/text/settings_panels.ts";
-import { holdingsEditAsControls, holdingsEditAsText } from "../../../lib/text/ops.ts";
+	holdingsEditAsControls,
+	holdingsEditAsText,
+} from "../../../lib/text/holdings.ts";
 import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../IconButton.tsx";
+import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
 import { OPS_CATALOG } from "../ops/catalog.ts";
-import { formatOpsBundle, OPS_BUNDLE_CAPABILITIES, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
+import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
 import { Switch } from "../Switch.tsx";
 import { Said } from "../Said.tsx";
 import { Textarea } from "../Textarea.tsx";
@@ -124,7 +126,7 @@ export function CapabilitySetForm() {
 					)
 					: (
 						<div className="capability-set-controls" role="group" aria-labelledby="opsCapabilitySetLabel">
-							{OPS_BUNDLE_CAPABILITIES.map(({ capability }) => {
+							{OPERATIONS_CAPABILITIES.map((capability) => {
 								const enabled = model.draft.has(capability);
 								const face = OPS_CATALOG[capability];
 								return (
@@ -147,24 +149,27 @@ export function CapabilitySetForm() {
 													)}
 												</span>
 											</div>
-											<Switch
-												id={face.toggleId}
-												checked={enabled}
-												label={capabilitySetInclude(face.short)}
-												aria-labelledby={`opsCapabilitySet-${capability}-label`}
-												aria-describedby={`opsCapabilitySet-${capability}-hint`}
-												disabled={model.busy || !model.loaded}
-												onClick={() => {
-													if (!enabled) {
-														model.edit(capability);
-														return;
-													}
-													const next = new Map(model.draft);
-													next.delete(capability);
-													model.setDraft(next);
-													model.setError("");
-												}}
-											/>
+											{/* A set still being read has no choice to show yet. */}
+											{model.loaded && (
+												<Switch
+													id={face.toggleId}
+													checked={enabled}
+													label={capabilitySetInclude(face.short)}
+													aria-labelledby={`opsCapabilitySet-${capability}-label`}
+													aria-describedby={`opsCapabilitySet-${capability}-hint`}
+													disabled={model.busy}
+													onClick={() => {
+														if (!enabled) {
+															model.edit(capability);
+															return;
+														}
+														const next = new Map(model.draft);
+														next.delete(capability);
+														model.setDraft(next);
+														model.setError("");
+													}}
+												/>
+											)}
 										</div>
 										<p className="hint guidance" id={`opsCapabilitySet-${capability}-hint`}>
 											{face.lead}

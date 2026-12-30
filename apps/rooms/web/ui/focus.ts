@@ -7,7 +7,7 @@
 // it, so a reader taking several rows away stays where they were working, and
 // last to the title over the list.
 
-export interface FocusHome {
+interface FocusHome {
 	readonly opener: Element | null;
 	readonly row: Element | null;
 	readonly beside: Element | null;

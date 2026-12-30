@@ -3,6 +3,7 @@
 import { type ComponentProps, useMemo, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
+import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { Surface } from "../../web/ui/async_action.ts";
 import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
@@ -13,9 +14,13 @@ import { CommitmentPrompt, CommitmentProvider, useChangeGroup, useCommitments } 
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
-import type { DirView } from "../../web/ui/directory.ts";
-import { operatorLinkRemove, operatorLinkRemoveEffect, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import { referencesSweepSubject } from "../../lib/text/ops.ts";
+import type { DirId, DirView } from "../../web/ui/directory.ts";
+import {
+	operatorLinkRemove,
+	operatorLinkRemoveEffect,
+	operatorRevokeAsk,
+	referencesRetiring,
+} from "../../lib/text/operator.ts";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { Deployment } from "../../web/ui/ops/Deployment.tsx";
@@ -32,16 +37,19 @@ import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.t
 import type { EndingListener } from "../../web/ui/session/managed/effects.ts";
 import { SessionRecoveryModal } from "../../web/ui/panes/SessionRecovery.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
-import { ArchiveHolding, HistorySettings } from "../../web/ui/settings/History.tsx";
+import { HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";
 import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
+import { ensureRoom, put } from "../../web/ui/store/convs.ts";
+import { patchDir } from "../../web/ui/store/dirs.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import deploymentReview from "../operator/deployment.json" with { type: "json" };
 import { fakeHandle } from "../support/managed_link.ts";
 import { managedRoom } from "./notices_card.tsx";
+import { Choosing } from "./operator_choice.tsx";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 export type LateControl =
@@ -65,7 +73,8 @@ export type LateControl =
 	| "search"
 	| "bridgeRead"
 	| "sweep"
-	| "question";
+	| "question"
+	| "choice";
 
 type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
 
@@ -105,7 +114,7 @@ function NamedAccess() {
 	);
 }
 
-const peer = { kind: "peer", label: "shelf", status: "connected", error: "" } as const;
+const peer = { kind: "peer", status: "connected", error: "" } as const;
 
 /** The session's data card, which its own Close puts away. */
 function SessionData() {
@@ -163,6 +172,16 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 			/>
 		</RoomsBrowserProvider>
 	);
+}
+
+/** The peering pane beside a room whose link it can publish. */
+function Peering({ projection, dir }: { projection: PageProjection; dir: DirId }) {
+	useState(() => {
+		patchDir(projection, dir, { session: "connected" });
+		const room = ensureRoom(projection, dir, "library", { persistId: "library", policy: OPEN_ROOM_POLICY });
+		put(projection, { ...room, linkToken: "library-link" });
+	});
+	return <PeeringPane state={{ publications: [] }} />;
 }
 
 const noop = () => {};
@@ -226,7 +245,9 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	});
 	return (
 		<RoomsSessionProvider value={session}>
-			<Surface shown={!covered}>{open && <Deployment selection={looks ? null : selection} />}</Surface>
+			<Surface shown={!covered}>
+				{open && <Deployment link="directory" selection={looks ? null : selection} />}
+			</Surface>
 			<button type="button" id="deploymentCover" onClick={() => setCovered((held) => !held)}>Cover</button>
 			<button type="button" id="deploymentLeave" onClick={() => setOpen((shown) => !shown)}>Leave</button>
 			<button type="button" id="deploymentFail" onClick={() => void (failing.current = !failing.current)}>
@@ -290,7 +311,7 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 			operatorActivity: createOperatorActivity(),
 			searchOperator: (_selection, search) =>
 				ask().then(() => {
-					setHeld(search);
+					setHeld(search ?? "");
 					return "";
 				}, (error: Error) => error.message),
 		})
@@ -303,7 +324,6 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 				<OperatorSearch
 					selection="first"
 					search={held}
-					referenceKind={null}
 					lists={lists}
 					onSettled={noop}
 				/>
@@ -317,13 +337,11 @@ function Sweep({ ask }: { ask: () => Promise<void> }) {
 	const [session] = useState(() =>
 		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
 			operatorActivity: createOperatorActivity(),
-			prepareOperatorSweep: () => ({
-				search: "old",
-				referenceKind: null,
-				retireBatch: () =>
-					ask().then(() => ({ retired: 100, remaining: 500, refused: "" }), (error: Error) => error.message),
+			operatorReach: {
+				hold: () => () => ask().then(() => ({ retired: 100, remaining: 500, refused: "" })),
+				selection: () => "first",
 				refresh: () => Promise.resolve(),
-			}),
+			},
 		})
 	);
 	return (
@@ -331,15 +349,13 @@ function Sweep({ ask }: { ask: () => Promise<void> }) {
 			<OperatorActivityProvider>
 				<OperatorSweep
 					category="references"
-					act="Release"
-					past="Released"
-					subject={referencesSweepSubject}
-					effect=""
+					words={referencesRetiring}
 					inventory={fakeHandle<RoomsOperatorState>({
 						selection: "first",
 						search: "old",
-						referenceKind: null,
+						filter: "",
 						totals: { ...fakeHandle<RoomsOperatorState["totals"]>({}), references: 600 },
+						next: { ...fakeHandle<RoomsOperatorState["next"]>({}), references: "more" },
 					})}
 					scopeReady
 				/>
@@ -358,7 +374,7 @@ function BridgeRead({ ask }: { ask: () => Promise<void> }) {
 		<RoomsSessionProvider value={session}>
 			<button type="button" id="seatMoves" onClick={() => setSeat((held) => held + 1)}>Move</button>
 			<BridgeIdentityForm
-				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined, bridgeIssue: "" })}
+				conv={fakeHandle<RoomConv>({ key: "irc", seat: undefined })}
 				connected
 				stateKey={String(seat)}
 			/>
@@ -443,19 +459,14 @@ export function LateControls({ shown, projection, direct, ask }: {
 				onAct={() => ask().then(() => "", (error: Error) => error.message)}
 			/>
 		),
-		peering: () => (
-			<PeeringPane
-				state={{ publications: [] }}
-				sources={[{ key: "plans", room: "plans", directory: "elsewhere" }]}
-			/>
-		),
+		peering: () => <Peering projection={projection} dir={direct.dir} />,
 		accessRow: () => <SessionAccessModal open onClose={nothing} />,
 		accessCard: () => <SessionGrantEditModal control={revoked} open onClose={nothing} />,
 		accessName: () => <NamedAccess />,
 		share: () => <ShareControl control={reachable} />,
 		shareLink: () => <ShareControl control={reachable} />,
 		history: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
-		archive: () => <ArchiveHolding archiveTarget={peer} />,
+		archive: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
 		sessionData: () => <SessionData />,
 		operator: () => (
 			<OperatorActivityProvider>
@@ -468,6 +479,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 		bridgeRead: () => <BridgeRead ask={ask} />,
 		sweep: () => <Sweep ask={ask} />,
 		question: () => <Question ask={ask} />,
+		choice: () => <Choosing ask={ask} />,
 	};
 	return (
 		<MemoryRouter>

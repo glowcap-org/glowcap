@@ -15,33 +15,38 @@
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
 
-import { Suspense, useEffect } from "react";
-import type { DiagnosticRow } from "../../../lib/room/client.ts";
+import { type ReactNode, Suspense, useEffect } from "react";
+import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
+import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
 import { arriving, loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { OpsLoading } from "../Loading.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 import { Section } from "./Section.tsx";
 import { TroubleList } from "./TroubleList.tsx";
 import { DeploymentDoor } from "./DeploymentDoor.tsx";
 import { InspectSection } from "./InspectSection.tsx";
+import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
 import { OpsHead, OpsUnread } from "./Head.tsx";
 import { DEPLOYMENT_PAGE, type OpsPageFace } from "./panes.ts";
 import { useRoomsState } from "../hooks.ts";
-import { opsBrowserTroubleTitle } from "../../../lib/text/ops.ts";
 import {
 	inspectAdmission,
+	inspectLead,
+	operatorLead,
+	opsBrowserTroubleTitle,
 	opsDirectoryHoldingsLoading,
 	opsInspectPane,
 	opsOperatorPane,
 	opsOperatorStateLoading,
 	opsPanePart,
+	opsUnread,
 	opsWorkBudgetsKept,
 } from "../../../lib/text/ops.ts";
 
-const OperatorBody = arriving(() => loadOperatorBody());
-const DiagnosticsPane = arriving(() => loadDiagnosticsPane());
-const Deployment = arriving(() => loadDeployment());
+const OperatorBody = arriving(loadOperatorBody, (module) => module.OperatorBody);
+const DiagnosticsPane = arriving(loadDiagnosticsPane, (module) => module.DiagnosticsPane);
+const Deployment = arriving(loadDeployment, (module) => module.Deployment);
 
 export function OperatorPane(
 	{ page, operatorHeld, operator, inspectHeld, rows, trouble }: {
@@ -63,67 +68,74 @@ export function OperatorPane(
 	const unread = useRoomsState((state) => state.opsRefused.diagnostics != null);
 	const operatorUnread = useRoomsState((state) => state.opsRefused.operator != null);
 	const selection = useRoomsState((state) => state.opsSelections.operator ?? null);
-	// The link the Deployment page reads through. Another link opens it afresh.
+	// The link the deployment is read through. Another link reads it afresh.
 	const reads = useRoomsState((state) => state.opsSelections[operatorHeld ? "operator" : "diagnostics"] ?? null);
 	const wait = operatorHeld ? opsOperatorStateLoading : opsDirectoryHoldingsLoading;
-	// The card names the page that broke, so one over Deployment does not stay
-	// when the reader goes back to the lists.
-	const crash = deployment ? opsPanePart(DEPLOYMENT_PAGE.label) : operatorHeld ? opsOperatorPane : opsInspectPane;
-	// The Deployment page reads its own report, so it waits on no inventory.
-	const drawn = deployment
-		? (operatorHeld || inspectHeld) && <Deployment key={reads} selection={operatorHeld ? selection : null} />
-		: operatorHeld
-		? (operator === null
-			? (
-				<>
-					{operatorUnread
-						? <OpsUnread cap="operator" what={opsOperatorStateLoading} />
-						: <OpsLoading what={opsOperatorStateLoading} />}
-					<DeploymentDoor cap="operator" selection={selection} />
-				</>
-			)
-			: (
-				<>
-					<OperatorBody state={operator} />
-					{inspectHeld && unread && (rows == null
-						? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-						: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
-					{inspectHeld && rows != null && (
-						<InspectSection
-							id="operatorWorkBudgets"
-							{...inspectAdmission}
-							rows={rows.filter((row) => row.kind === "admission")}
-						/>
-					)}
-				</>
-			))
-		: !inspectHeld
-		? null
-		: rows !== null
-		? <DiagnosticsPane rows={rows} />
-		: (
-			<>
-				{unread
-					? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-					: <OpsLoading what={opsDirectoryHoldingsLoading} />}
-				<DeploymentDoor cap="diagnostics" selection={null} />
-			</>
-		);
-	return (
-		<div className="ops-pane">
-			<ErrorBoundary part={crash}>
-				<Suspense fallback={<OpsLoading what={wait} />}>{drawn}</Suspense>
+	const cap = operatorHeld ? "operator" : "diagnostics";
+	if (deployment) {
+		return (operatorHeld || inspectHeld) && (
+			// The card names the page that broke, so one over Deployment does not
+			// stay when the reader goes back to the lists.
+			<ErrorBoundary part={opsPanePart(DEPLOYMENT_PAGE.label)}>
+				<Suspense fallback={<LoadingSurface what={wait} layout="pane" />}>
+					<Deployment key={reads} link={reads} selection={operatorHeld ? selection : null} />
+				</Suspense>
 			</ErrorBoundary>
-			{
-				/* Failures with no reader-facing surface of their own land here
-			   instead of dying in the console. No empty well is drawn: the absence
-			   of a browser failure already says there is nothing to inspect. */
-			}
-			{!deployment && trouble.length > 0 && (
-				<Section title={opsBrowserTroubleTitle} wellId="pageTrouble">
-					<TroubleList rows={trouble} />
-				</Section>
-			)}
-		</div>
+		);
+	}
+	const answered = operatorHeld ? operator !== null : rows !== null;
+	const refused = !answered && (operatorHeld ? operatorUnread : unread);
+	return (
+		<OperatorActivityProvider>
+			<div className="ops-pane">
+				{/* One head and one door stand through every step the lists load in. */}
+				<DirectoryHead cap={cap} status={refused}>
+					{refused ? opsUnread(wait) : operatorHeld ? operatorLead : inspectLead}
+				</DirectoryHead>
+				<DeploymentDoor key={reads} cap={cap} link={reads} />
+				<ErrorBoundary part={operatorHeld ? opsOperatorPane : opsInspectPane}>
+					<Suspense fallback={<LoadingSurface what={wait} layout="pane" />}>
+						{!answered && !refused && <LoadingSurface what={wait} layout="pane" />}
+						{operatorHeld && operator !== null && (
+							<OperatorBody
+								key={operator.selection}
+								state={operator}
+							/>
+						)}
+						{operatorHeld && operator !== null && inspectHeld && unread && (rows == null
+							? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+							: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
+						{operatorHeld && operator !== null && inspectHeld && rows != null && (
+							<InspectSection
+								id="operatorWorkBudgets"
+								{...inspectAdmission}
+								rows={rows.filter((row) => row.kind === "admission")}
+							/>
+						)}
+						{!operatorHeld && rows !== null && <DiagnosticsPane rows={rows} />}
+					</Suspense>
+				</ErrorBoundary>
+				{
+					/* Failures with no reader-facing surface of their own land here
+				   instead of dying in the console. No empty well is drawn: the absence
+				   of a browser failure already says there is nothing to inspect. */
+				}
+				{trouble.length > 0 && (
+					<Section title={opsBrowserTroubleTitle} wellId="pageTrouble">
+						<TroubleList rows={trouble} />
+					</Section>
+				)}
+			</div>
+		</OperatorActivityProvider>
 	);
+}
+
+/** The head over the directory's lists, which a sweep under way holds. */
+function DirectoryHead({ cap, status, children }: {
+	cap: OperationsCapability;
+	status: boolean;
+	children: ReactNode;
+}) {
+	const { sweeping } = useOperatorActivity();
+	return <OpsHead cap={cap} status={status} held={cap === "operator" && sweeping}>{children}</OpsHead>;
 }

@@ -16,8 +16,9 @@ import { RichText } from "../../panes/RichText.tsx";
 import { fmtTime } from "../../text.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { LineFiles } from "../../message/attach.tsx";
-import type { ChatItem } from "../../conversation.ts";
-import { type LivePlace, useLivePlace, useSaidLine } from "../place.ts";
+import { type ChatItem, silencedByIgnore } from "../../conversation.ts";
+import { useRoomsState } from "../../hooks.ts";
+import { type LivePlace, useLivePlace } from "../place.ts";
 import { titleAtBound } from "./title.ts";
 
 /** How an ask stands for the reader at `place`, given who said the line it
@@ -37,6 +38,29 @@ export function askedAs(place: LivePlace | null, said: LineRef | null): { mine: 
 		? place.reader !== "" && !sameName(place.reader, place.poster)
 		: sameName(who, place.reader);
 	return { mine, who: mine ? null : who };
+}
+
+/** The line `ref` names, while the conversation shows it: held by this page, not
+ * taken back and not from someone the reader ignores. A row read back from an
+ * archive, or kept after its room was left, has only its place in the room's
+ * order. A room made again numbers its lines afresh, so `says` tells the line
+ * from another with its number. */
+function useSaidLine(
+	convKey: string,
+	ref: LineRef,
+	room: boolean,
+	says: (line: ChatItem) => boolean,
+): ChatItem | null {
+	return useRoomsState((state) => {
+		const history = state.histories.get(convKey) ?? [];
+		const item = history.findLast((row): row is ChatItem =>
+			row.kind === "chat" && (room ? row.lineId ?? row.order : row.number) === ref.id &&
+			sameName(row.from, ref.from) && says(row)
+		);
+		const shown = item != null && !item.withdrawn && item.withdrawal == null &&
+			!silencedByIgnore(item, state.ignored);
+		return shown ? item : null;
+	});
 }
 
 /** The avatar beside an ask: none for the reader's own, the member's for

@@ -3,11 +3,11 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // headless Chromium loads the shipped page, joins a room, and messages a member
 // privately, the three-party handoff `demo-rooms-dm-iroh` proves, with the
 // browser as the recipient. The browser asks the room to introduce it, redeems
-// the handoff-give by dialing the member through serve.ts's `/relay` iroh path,
+// the handoff-give by dialing the member through rooms-web's `/relay` iroh path,
 // and its message lands on the member's own endpoint, never through the room.
 //
 // The member (Bob) is a host iroh peer in this process, so its inbox is a
-// local array we can assert on. serve.ts runs the room + relay over iroh
+// local array we can assert on. rooms-web runs the room + relay over iroh
 // (`--transport=iroh`), so the relay can dial Bob's iroh node.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives and
@@ -36,7 +36,7 @@ const DM_TEXT = "hi Bob, privately, from a browser";
 const REPLY_TEXT = `got your DM: ${DM_TEXT}`;
 
 const deadline = setTimeout(() => fail("web-dm scenario timed out after 120s"), 120_000);
-// serve.ts hosts the page and an iroh room + relay; its room server picks its own
+// rooms-web hosts the page and an iroh room + relay; its room server picks its own
 // iroh endpoint (no port to pin).
 const front = spawnWeb({
 	args: ["--transport=iroh", "--reachability=direct"],
@@ -81,7 +81,7 @@ void bobAccepting.catch(() => {});
 let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
 let bobDirectory: Directory | null = null;
 try {
-	const roomUri = await roomLocator(httpPort, "serve.ts");
+	const roomUri = await roomLocator(httpPort, "rooms-web");
 
 	await until(() => bobEndpoint.directAddresses.length > 0, "Bob's iroh direct addresses");
 	const bobLocator = bobEndpoint.uri;

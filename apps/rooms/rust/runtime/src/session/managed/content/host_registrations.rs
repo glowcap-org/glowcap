@@ -56,6 +56,7 @@ pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, roo
 			}
 			workspace::Conversation::Room(row) => {
 				changed |= row.seat.is_some() || row.subject.is_some() || row.files.is_some() || row.inbox.is_some();
+				row.seat_kind = None;
 				if let Some(key) = row.seat.take() {
 					record
 						.custody

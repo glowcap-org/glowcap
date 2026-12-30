@@ -37,11 +37,7 @@ import { ModalForm } from "../ModalCard.tsx";
 
 interface CapabilitySetModel {
 	readonly draft: OpsBundleDraft;
-	readonly savedBundle: string;
-	/** The set as it stands in the editor, whichever face is showing. */
-	readonly currentBundle: string;
-	/** The editor holds changes the server has not been told about. Settings
-	 * reads this to ask before closing over them. */
+	/** The editor holds changes the server has not been told about. */
 	readonly dirty: boolean;
 	/** Switches and their capability URIs, or the whole set as text. Held here
 	 * rather than in the form so a tab change does not throw away an edit. */
@@ -108,7 +104,7 @@ type CapabilitySetAction =
 	| { kind: "text"; text: string }
 	| { kind: "draft"; draft: OpsBundleDraft }
 	| { kind: "error"; message: string }
-	| { kind: "edit"; capability: OperationsCapability | null }
+	| { kind: "edit"; capability: OperationsCapability }
 	| { kind: "stopEditing" }
 	| { kind: "saveValue"; capability: OperationsCapability; uri: string }
 	| { kind: "discard" }
@@ -323,8 +319,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		if (!paused && unread.current) void read.current();
 	}, [paused]);
 
-	const currentBundle = bundleShown(state);
-	const dirty = state.loaded && currentBundle !== state.savedBundle;
+	const dirty = state.loaded && bundleShown(state) !== state.savedBundle;
 	const discard = () => {
 		leftBehind.current = committing.current;
 		dispatch({ kind: "discard" });
@@ -363,8 +358,6 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 
 	const model: CapabilitySetModel = {
 		draft: state.draft,
-		savedBundle: state.savedBundle,
-		currentBundle,
 		dirty,
 		mode: state.mode,
 		text: state.text,
@@ -400,25 +393,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
  * the form that opens it, so it stacks over Settings the way the other
  * settings cards do instead of standing in its place. */
 export function CapabilityValueEditor() {
-	const model = useCapabilitySetModel();
-	return (
-		<CapabilityValueModal
-			capability={model.editing}
-			draft={model.draft}
-			onClose={model.stopEditing}
-			onSave={model.saveValue}
-		/>
-	);
-}
-
-function CapabilityValueModal(
-	{ capability, draft, onClose, onSave }: {
-		capability: OperationsCapability | null;
-		draft: OpsBundleDraft;
-		onClose(): void;
-		onSave(capability: OperationsCapability, uri: string): void;
-	},
-) {
+	const { editing: capability, draft, stopEditing, saveValue } = useCapabilitySetModel();
 	const commitments = useCommitments();
 	const open = capability != null;
 	const [showing, setShowing] = useState<OperationsCapability>(capability ?? "listeners");
@@ -444,7 +419,7 @@ function CapabilityValueModal(
 			setWhy("");
 		},
 	});
-	const requestClose = () => commitments.request(onClose, { only: ["settings-capability-value"] });
+	const requestClose = () => commitments.request(stopEditing, { only: ["settings-capability-value"] });
 	useModalDialog(dialog, requestClose, field, open, onExited);
 	if (!held) return null;
 	const face = OPS_CATALOG[showing];
@@ -453,7 +428,7 @@ function CapabilityValueModal(
 			setWhy(capabilitySetUriRefused);
 			return;
 		}
-		onSave(showing, uri);
+		saveValue(showing, uri);
 	};
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="capabilityValueTitle">

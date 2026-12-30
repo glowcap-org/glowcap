@@ -3,9 +3,10 @@
 // directory, a room, and an inbox answer to, and, when the process is started
 // that way, one extra Host publication whose swiss is the inspect capability.
 // There is no schema negotiation and no RPC framework, only object-capability
-// messages over OCapN. Three families with their own speakers live beside this
-// file: handover in `protocol_handover.ts`, IRC bridging in
-// `protocol_irc.ts`, and the operator surface in `protocol_operator.ts`.
+// messages over OCapN. Two families with their own speakers live beside this
+// file: handover in `protocol_handover.ts` and IRC bridging in
+// `protocol_irc.ts`. The operator's verbs are named where the server answers
+// them, in `rust/application/src/server/operations/operator.rs`.
 //
 // The directory is the server's ordinary published capability. A client fetches
 // it by name and eventual-sends it `open` or `enter`, each of which returns a
@@ -94,8 +95,9 @@ export { ENTER } from "./protocol_data.ts";
 export { ENTER_PUBLICATION } from "./protocol_data.ts";
 /** Subscribe to one exact public publication through the held directory.
  * `subscribePublication(id, nick, inbox)` answers the ordinary membership tuple.
- * Retaining the directory and publication is sufficient for cold recovery.
- * A display name never resolves a replacement room. */
+ * A room of another directory answers its own entrance, where the caller subscribes.
+ * Holding the directory and publication is enough for cold recovery. No display
+ * name resolves a replacement room. */
 export { SUBSCRIBE_PUBLICATION } from "./protocol_data.ts";
 export {
 	LIST,
@@ -234,8 +236,7 @@ export {
  * asked before subscribe. */
 export { LISTED, UNLISTED } from "./protocol_data.ts";
 /** The steward's verb: ask a member, by nick, to leave. A steward is
- * handed out by the room manager's `giveSteward` (`protocol_operator.ts`) or
- * by the operator capability, never asked of the room by a nickname. */
+ * handed out by the room manager's `giveSteward` or by the operator capability, never asked of the room by a nickname. */
 export { KICK } from "./protocol_data.ts";
 /** Ask a steward which room publication it governs. The answer is the room's
  * public identity digest, never its bearer swiss number, so a client can prove
@@ -380,7 +381,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
  * `introduce(nick, registrationId, opening)` returns the inbox that registration offered for
  * this caller and opening (see
  * `offerInbox`) as a `desc:handoff-give`: the caller redeems by dialing the
- * member *directly*. The answer waits for that inbox, up to `INTRODUCTION_WAIT_MS`. A
+ * member *directly*. The answer waits for that inbox for a bounded time. A
  * caller that has not registered cannot be introduced at all: the directory reads
  * the asker's name off its registration, never from the message.
  *
@@ -625,7 +626,7 @@ export { MEMBER_REGISTRATION } from "./protocol_data.ts";
  * reciprocal route before any user message is sent.
  * Offering an inbox resolves the original introduction answer without another
  * call or a readiness notice. If the inbox does not arrive within
- * `INTRODUCTION_WAIT_MS`, the directory refuses with `introduction-timed-out`.
+ * the directory's wait, the directory refuses with `introduction-timed-out`.
  *
  * Fresh openings use distinct identities. Introduction transfers the offer out
  * of directory storage. A retired callback cannot be inherited by a later

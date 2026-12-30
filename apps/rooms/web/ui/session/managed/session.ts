@@ -304,7 +304,7 @@ export class ManagedRoomsSession {
 	/** Read the session for a press that has sent nothing yet. A read while
 	 * the link is being replaced waits for the new one as `request` does, and
 	 * ends with the link's refusal when none comes in time. Never after this
-	 * press has sent: use `AfterCommit`. */
+	 * press has sent: use `Committed`. */
 	async readBeforeSending(): Promise<WorkspaceSnapshot> {
 		if (this.#stopped) throw new LocalRefusal("session-closed");
 		await this.#port.ready("session-unread");
@@ -343,10 +343,12 @@ export class ManagedRoomsSession {
 	async candidateNow(): Promise<WorkspaceSnapshot> {
 		return structuredClone(await this.readNow());
 	}
-	/** Acquisition establishes custody. Registration establishes the chosen name.
-	 * Wait on the existing observation owner, retaining the exact original choice. */
-	directoryRegistered(original: DirectoryIntent, signal?: AbortSignal): Promise<void> {
-		return this.whenReady(directoryRegistration(original), "registration-unfinished", signal);
+	/** Wait until `original` registers the exact nickname chosen, or fails to.
+	 * One that already failed is asked for again now. */
+	async directoryRegistered(original: DirectoryIntent, signal?: AbortSignal): Promise<void> {
+		const failure = () => this.actions.registrationFailure(original.id);
+		if (failure() != null && !signal?.aborted) await this.actions.retryMembership(original.id);
+		await this.whenReady(directoryRegistration(original, failure), "registration-unfinished", signal);
 	}
 	/** Observe the existing subscription until the original selection is usable. */
 	async whenReady(
@@ -534,9 +536,8 @@ export class ManagedRoomsSession {
 		operation: string,
 		prepare: () => Promise<ManagedOperation>,
 		then: (command: ManagedOperation, after: Committed) => Promise<T>,
-		signal?: AbortSignal,
 	): Promise<T> {
-		return this.effects.execute<T>(operation, prepare, then, signal);
+		return this.effects.execute<T>(operation, prepare, then);
 	}
 	/** Send one change and finish what follows its commit, over the next link
 	 * when a loss ends it. `prepare` makes the first send, and `then` runs once

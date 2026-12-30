@@ -20,6 +20,8 @@
 //! | `task-checkpoints/handles.json` | task checkpoints keyed by handle and scoped to Rooms access, atomically replaced under `task-checkpoints/lock` |
 //! | `status.json` | what `bot status` reports |
 //! | `context/<conversation>.json` | the ring of recent lines that did not address the bot |
+//! | `direct-context/posts.json` | private posts made during room turns, kept so a later direct reply has its context |
+//! | `thread-words.json` | the publication key of the thread the bot keeps in each room conversation |
 //! | `addressed-context/<conversation>.json` | the ring of recent lines the bot took as requests |
 //! | `work/<conversation>/` | the harness's working directory, with `inbox/<turn>/` holding the files a turn was sent or fetched |
 //! | `inbox-locks/<turn>` | the lock on the turn's inbox, there while `serve` or the turn's `fetch` command holds it |

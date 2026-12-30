@@ -234,6 +234,7 @@ pub async fn join(options: &Options) -> Result<Value, Failure> {
 					public_entry: None,
 					publication: None,
 					seat: None,
+					seat_kind: None,
 					subject: None,
 					files: None,
 					lines: List::default(),

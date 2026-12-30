@@ -1,38 +1,35 @@
 // Render shared operator facts without loading a protocol client or Host.
-import type {
-	OperatorPage,
-	OperatorReferenceKind,
-	snapshotOperator,
-	StewardshipRow,
-} from "../../../lib/room/client.ts";
+import type { OperatorPage, StewardshipRow } from "../../../lib/operator_rows.ts";
+import type { OperatorSnapshot } from "../../../lib/operator_snapshot.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { MAX_OPERATOR_PAGE } from "../../../lib/limits.ts";
-import { OPERATOR_CATEGORIES, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
+import { OPERATOR_CATEGORIES, type OperatorCategory, type OperatorFilter } from "../../../lib/operator_vocabulary.ts";
 
 function viewOf(row: StewardshipRow) {
 	return {
 		name: row.name,
 		label: row.label,
 		visibility: row.visibility,
-		generation: row.generation,
+		version: row.version,
 		stewardLink: row.steward,
 		managerLink: row.manager,
 		bridged: row.bridged,
+		members: row.members,
 	};
 }
 
 export function operatorStateOf(
-	snapshot: Awaited<ReturnType<typeof snapshotOperator>>,
+	snapshot: OperatorSnapshot,
 	selection: string,
-	search = "",
-	referenceKind: OperatorReferenceKind | null = null,
+	search: string,
+	filter: OperatorFilter,
 ): RoomsOperatorState {
 	return {
 		selection,
 		revision: snapshot.revision.toString(),
 		totals: snapshot.totals,
 		search,
-		referenceKind,
+		filter,
 		stewardships: snapshot.stewardships.map(viewOf),
 		links: snapshot.links,
 		registrations: snapshot.registrations,

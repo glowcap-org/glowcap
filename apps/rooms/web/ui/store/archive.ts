@@ -13,9 +13,3 @@ export function patchArchiveShare(
 	if (!shares.some((share) => share.id === id)) return;
 	projection.set({ archiveShares: shares.map((share) => share.id === id ? { ...share, ...patch } : share) });
 }
-
-export function dropArchiveShare(projection: PageProjection, id: string): void {
-	const shares = projection.get().archiveShares;
-	if (!shares.some((share) => share.id === id)) return;
-	projection.set({ archiveShares: shares.filter((share) => share.id !== id) });
-}

@@ -197,7 +197,7 @@ fn typing_renews_a_bounded_lease_and_unchanged_away_is_coalesced() {
 	let relayed = |world: &World, on: bool, now: u64| {
 		!world
 			.rooms
-			.typing_at(&entrance.room, alice, on, now)
+			.typing(&entrance.room, alice, on, now)
 			.unwrap()
 			.tells
 			.is_empty()
@@ -266,7 +266,7 @@ fn a_posted_line_ends_its_authors_typing_without_a_notice() {
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);
 	let alice = world.join(1, &entrance, "Alice").membership;
 	world.join(2, &entrance, "Bob");
-	world.rooms.typing_at(&entrance.room, alice, true, 0).unwrap();
+	world.rooms.typing(&entrance.room, alice, true, 0).unwrap();
 	let (_, posted) = world.rooms.post(&entrance.room, alice, "hello", 100).unwrap();
 	assert!(
 		posted
@@ -282,7 +282,7 @@ fn a_posted_line_ends_its_authors_typing_without_a_notice() {
 	assert!(
 		!world
 			.rooms
-			.typing_at(&entrance.room, alice, true, 102)
+			.typing(&entrance.room, alice, true, 102)
 			.unwrap()
 			.tells
 			.is_empty()

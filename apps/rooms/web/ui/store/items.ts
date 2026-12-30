@@ -22,7 +22,7 @@ import type { Draft, PageProjection, State } from "./projection.ts";
 import { draftConv, getConv } from "./convs.ts";
 import { detachedDraft } from "./drafts.ts";
 import { lineCarried } from "../commands.ts";
-import type { LineLink } from "../../../lib/archive/protocol.ts";
+import type { LineLink } from "../../../lib/archive/record.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
 
 /** Where each line stands in one history, by the three names a line is looked
@@ -102,12 +102,8 @@ function changed(item: Item, fields: Partial<Item>): Item {
 	return next.kind === "chat" && typeof fields.text === "string" ? stamped(next) : next;
 }
 
-export function historyOf(
-	projection: PageProjection,
-	key: string | null,
-	s: Readonly<Pick<State, "histories">> = projection.get(),
-): readonly Item[] {
-	return key == null ? NO_HISTORY : s.histories.get(key) ?? NO_HISTORY;
+export function historyOf(projection: PageProjection, key: string | null): readonly Item[] {
+	return key == null ? NO_HISTORY : projection.get().histories.get(key) ?? NO_HISTORY;
 }
 
 export function unreadOf(
@@ -261,10 +257,9 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	// badge that clears to nothing teaches a reader to stop trusting the badge.
 	// Nor is a line this page shows of its own send (one with a send state),
 	// which the reader made here and has nothing to catch up on.
-	const counts = (item.kind === "chat" || item.kind === "action") &&
-		!silencedByIgnore(item, state.ignored) &&
-		!(item.kind === "chat" && (item.state != null || outOfMain(item.place)));
-	const history = [...historyOf(projection, key, state), item];
+	const counts = item.kind === "chat" && !silencedByIgnore(item, state.ignored) && item.state == null &&
+		!outOfMain(item.place);
+	const history = [...historyOf(projection, key), item];
 	// How much a room says is the room's own choice, and this window's log grew
 	// with it for as long as the tab was open.
 	const gone = trimHistory(history);
@@ -276,8 +271,6 @@ export function deliver(projection: PageProjection, key: string, item: Item): vo
 	const unread = repairUnreadAfterDrop(admittedUnread, history, gone);
 	writeHistory(projection, key, history, unread);
 	projection.letLinesGo(key, gone);
-	const kept = item.kind !== "chat" || item.state == null;
-	if (kept) projection.recordLine(conv, item);
 }
 
 /** Whether `item` is the only copy of what it says: still on its way, or not
@@ -340,7 +333,7 @@ function historyItems(projection: PageProjection, lines: readonly HistoryLine[])
 	});
 }
 
-export function historyCoordinateKey(coordinate: HistoryCoordinate): string {
+function historyCoordinateKey(coordinate: HistoryCoordinate): string {
 	return `${coordinate.source}\u0000${coordinate.generation}\u0000${coordinate.id}`;
 }
 
@@ -360,11 +353,7 @@ function chronologicalOrder(left: Item, right: Item): number {
 	return 0;
 }
 
-/** Change any number of drawn lines from an archive account's current truth,
- * without naming them line changes. An archive re-read revising what it
- * already showed is not the reader editing and must not reach the line
- * recorder: recording it would write somebody's account back into an archive
- * it was read from.
+/** Change any number of drawn lines from an archive account's current truth.
  *
  * One history copy and one store notification however many lines moved, the
  * same contract `updateAttachments` keeps, because a re-read revises lines in
@@ -477,16 +466,10 @@ function count(unread: Unread, at: number): Unread {
 	return { kind: "unread", count: 1, from: unread.kind === "rule-only" ? unread.from : at };
 }
 
-/** Deliver into whatever conversation is on screen, and say whether one was.
- *
- * The answer matters to a caller latching "already said": a truth delivered
- * while the join card is up reaches nobody, and latching it anyway guarantees
- * it is never said at all. */
-export function deliverActive(projection: PageProjection, item: Item): boolean {
+/** Deliver into whatever conversation is on screen, if one is. */
+export function deliverActive(projection: PageProjection, item: Item): void {
 	const key = projection.get().activeKey;
-	if (key == null) return false;
-	deliver(projection, key, item);
-	return true;
+	if (key != null) deliver(projection, key, item);
 }
 
 /** Change one line in place, by id. This is how the data layer moves a message
@@ -502,18 +485,8 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
 	const next = changed(previous, fields);
 	history[at] = next;
 	writeHistory(projection, key, history);
-	// Kept history follows a line's life: a withdrawal or an edit on a chat
-	// line reaches the recorder, so a kept copy cannot outlive a takedown.
-	if (next.kind === "chat") {
-		const change = fields as { withdrawn?: boolean; text?: string };
-		if (change.withdrawn === true) {
-			projection.recordLine(conv, next, "withdrawn");
-			detachDraftsFromLines(projection, key, (line) => line === id);
-		} else if (typeof change.text === "string") projection.recordLine(conv, next, "edited");
-		else if (
-			Object.hasOwn(fields, "state") && previous.kind === "chat" && previous.state != null &&
-			next.state == null
-		) projection.recordLine(conv, next);
+	if (next.kind === "chat" && (fields as Partial<ChatItem>).withdrawn === true) {
+		detachDraftsFromLines(projection, key, (line) => line === id);
 	}
 }
 
@@ -521,7 +494,7 @@ export function updateItem(projection: PageProjection, key: string, id: number, 
  * aside among them. Empty input was the withdrawal intent and is complete. New words or files belong to the
  * reader, so preserve them while removing the stale edit target. Their next
  * submission becomes a new line instead of retrying an impossible mutation. */
-function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): boolean {
+function detachDraftsFromLines(projection: PageProjection, key: string, retired: (id: number) => boolean): void {
 	const draftsState = projection.get().drafts;
 	let drafts: Map<string, Draft> | null = null;
 	for (const [slot, draft] of draftsState) {
@@ -532,9 +505,7 @@ function detachDraftsFromLines(projection: PageProjection, key: string, retired:
 		if (left == null) drafts.delete(slot);
 		else drafts.set(slot, left);
 	}
-	if (drafts == null) return false;
-	projection.set({ drafts });
-	return true;
+	if (drafts != null) projection.set({ drafts });
 }
 
 /** The reader has caught up with this conversation. The unread count clears at
@@ -567,12 +538,6 @@ export function clearHistory(projection: PageProjection, key: string): void {
 	const gone = history.filter((item) => !onlyCopy(item));
 	if (gone.length === 0) return;
 	writeHistory(projection, key, left.length === 0 ? NO_HISTORY : left, CAUGHT_UP);
-	// The third way lines leave the log, through the same door as the other
-	// two: the scrollback trim and a closing conversation both hand what their
-	// departing lines were holding (object URLs, blob capabilities, the
-	// references governing our own lines) to the release seam. Bypassing it
-	// here kept all of that alive until the directory session ended, for a
-	// reader who had just asked for the room to be emptied.
 	projection.letLinesGo(key, gone);
 }
 /** Retire the mutation names granted by one room membership without erasing
@@ -580,7 +545,20 @@ export function clearHistory(projection: PageProjection, key: string): void {
  * old id must not survive to name an unrelated line in the next generation. */
 export function retireRoomLineIds(projection: PageProjection, key: string): void {
 	if (getConv(projection, key)?.type !== "room") return;
-	retireLineIds(projection, key);
+	const current = historyOf(projection, key);
+	let history: Item[] | null = null;
+	const retiredIds = new Set<number>();
+	for (let at = 0; at < current.length; at++) {
+		const item = current[at];
+		if (item.kind !== "chat" || (item.held !== true && item.lineId == null)) continue;
+		history ??= current.slice();
+		const { lineId: _lineId, ...retired } = item;
+		history[at] = { ...retired, held: false };
+		retiredIds.add(item.id);
+	}
+	if (history == null) return;
+	writeHistory(projection, key, history);
+	detachDraftsFromLines(projection, key, (id) => retiredIds.has(id));
 }
 
 /** Put `merged` where `into` stands and drop `gone`, in one history write. */
@@ -600,21 +578,4 @@ export function discardUnsent(projection: PageProjection, key: string, id: numbe
 	writeHistory(projection, key, left, repairUnreadAfterDrop(unreadOf(projection, key), left, [gone]));
 	projection.letLinesGo(key, [gone]);
 	return true;
-}
-
-/** Retire live names and edit authority together, preserving text and drafts. */
-function retireLineIds(projection: PageProjection, key: string): boolean {
-	const current = historyOf(projection, key);
-	let history: Item[] | null = null;
-	const retiredIds = new Set<number>();
-	for (let at = 0; at < current.length; at++) {
-		const item = current[at];
-		if (item.kind !== "chat" || (item.held !== true && item.lineId == null)) continue;
-		history ??= current.slice();
-		const { lineId: _lineId, ...retired } = item;
-		history[at] = { ...retired, held: false };
-		retiredIds.add(item.id);
-	}
-	if (history !== null) writeHistory(projection, key, history);
-	return retiredIds.size > 0 && detachDraftsFromLines(projection, key, (id) => retiredIds.has(id));
 }

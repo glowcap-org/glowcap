@@ -28,8 +28,7 @@ import { useTextArrival } from "./text_arrival.ts";
 // at the whole line rather than at the words on it. So unlike the fourth it is
 // smaller than its surroundings, carries a rectangle at rest to be approached
 // by, and sits what it holds in the middle of the line as one piece, a glyph
-// and its words together. It began as the fourth wearing a class that overrode
-// the font, which is how a family tells you it is missing a case.
+// and its words together.
 //
 // Size is the one other axis, and it is geometry rather than emphasis: a boxed
 // button is `normal` at the in-row height the entries and confirms stand at,

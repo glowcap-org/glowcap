@@ -1,13 +1,16 @@
-// The page's async graphs, named once so a prefetch and the part it is for load
-// the same module. Each function is the one import() for that wait.
+// The page's async graphs, named once so every part that waits for a module
+// asks for the same one. Each function is the one import() for that wait.
+//
+// A part is asked for when the reader opens it. A pointer passing over the way
+// to a part, or focus moving across it, opens nothing and fetches nothing.
 
-import { createElement, type FunctionComponent, use, useEffect, useState, useSyncExternalStore } from "react";
-import type { OperationsCapability } from "./application_data.ts";
+import { createElement, type FunctionComponent, use, useEffect, useSyncExternalStore } from "react";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 
 const failed = new Set<() => void>();
 const lost = new WeakSet<object>();
 const waiting = new Set<() => void>();
+const landings = new Set<() => void>();
 let forgotten = 0;
 
 /** Forget every load that failed, so the part that needed it asks again. A
@@ -31,6 +34,8 @@ export function lostLoad(cause: unknown): boolean {
 export interface Kept<T> {
 	(): Promise<T>;
 	landed(): T | undefined;
+	/** Let the next ask fetch again after a failure. */
+	forget(): void;
 }
 
 /** A load asked for once and kept. A failed one stays the answer until
@@ -38,20 +43,26 @@ export interface Kept<T> {
 export function kept<T>(load: () => Promise<T>): Kept<T> {
 	let held: Promise<T> | null = null;
 	let here: T | undefined;
+	const forget = () => {
+		if (here === undefined) held = null;
+	};
 	const ask = () => {
-		held ??= load().then((value) => {
+		if (held != null) return held;
+		const asked = load().then((value) => {
 			here = value;
+			// What `use` reads to draw a part that is here without waiting.
+			Object.assign(asked, { status: "fulfilled", value });
+			for (const landed of landings) landed();
 			return value;
 		}, (cause: unknown) => {
 			if (typeof cause === "object" && cause !== null) lost.add(cause);
-			failed.add(() => {
-				held = null;
-			});
+			failed.add(forget);
 			throw cause;
 		});
-		return held;
+		held = asked;
+		return asked;
 	};
-	return Object.assign(ask, { landed: () => here });
+	return Object.assign(ask, { landed: () => here, forget });
 }
 
 /** Calls `again` each time the failed loads are forgotten, until the answer
@@ -61,42 +72,38 @@ export function watchForgotten(again: () => void): () => void {
 	return () => waiting.delete(again);
 }
 
-/** What a kept load brought, and null until it arrives. One already here is
- * drawn at once. For a part that leaves its place empty when its download
- * fails because another part's card says so: it asks again when that card's
- * reader does. */
-export function useArrived<T>(part: Kept<T>): T | null {
-	const round = useSyncExternalStore(watchForgotten, () => forgotten);
-	const [here, setHere] = useState<T | null>(() => part.landed() ?? null);
-	useEffect(() => {
-		let wanted = true;
-		// tolerant: the place stays empty, and the card of the part beside it reports the failed download.
-		part().then((value) => wanted && setHere(() => value), () => {});
-		return () => {
-			wanted = false;
-		};
-	}, [part, round]);
-	return here;
+function watchLandings(landed: () => void): () => void {
+	landings.add(landed);
+	return () => landings.delete(landed);
 }
 
-/** A part that arrives with its chunk, drawn under a `Suspense`. React's
- * `lazy()` keeps a failed load for the life of the page. This one is asked
- * for again once its boundary's reader tries again. */
-export function arriving<P extends object>(
-	load: () => Promise<{ default: FunctionComponent<P> }>,
+/** What a kept load brought, and null until it arrives, whoever asked for it.
+ * For a part that leaves its place empty when its download fails: it asks
+ * again when the reader of any failed part does, and when it is next drawn. */
+export function useArrived<T>(part: Kept<T>): T | null {
+	const round = useSyncExternalStore(watchForgotten, () => forgotten);
+	const here = useSyncExternalStore(watchLandings, part.landed);
+	useEffect(() => prefetch(part), [part, round]);
+	return here ?? null;
+}
+
+/** The part `of` a module, which arrives with it and is drawn under a
+ * `Suspense`, or at once when the module is here. React's `lazy()` keeps a
+ * failed load for the life of the page. This one is asked for again once its
+ * boundary's reader tries again. */
+export function arriving<M, P extends object>(
+	load: Kept<M>,
+	of: (module: M) => FunctionComponent<P>,
 ): FunctionComponent<P> {
-	const part = kept(load);
 	return function Arriving(props: P) {
-		return createElement(use(part()).default, props);
+		return createElement(of(use(load())), props);
 	};
 }
 
-/** Hold a download whose failure this call must not explain. Hover prefetch
- * and an abandoned parallel import are not this page's opening. A required
- * load is the one that can stamp the opening screen lost. */
-export function prefetch(load: () => Promise<unknown>): void {
-	// tolerant: a failed prefetch loses only the head start; the load that needs the module reports its own failure.
-	void load().then(() => {}, () => {});
+/** Start a load before the part it is for is drawn. */
+export function prefetch(load: Kept<unknown>): void {
+	// tolerant: a failed prefetch loses only the head start. It is forgotten, so the part fetches again and reports its own failure.
+	load().catch(load.forget);
 }
 
 export function loadSessionSetup(): Promise<typeof import("./panes/SessionSetup.tsx")> {
@@ -115,22 +122,16 @@ export function loadEstablished(): Promise<typeof import("./established.tsx")> {
 	return import("./established.tsx");
 }
 
-export function loadSettingsHoldings() {
-	return import("./settings/Holdings.tsx").then((module) => ({ default: module.Holdings }));
-}
+export const loadSettingsHoldings = kept(() => import("./settings/Holdings.tsx"));
 
 /** The Connection tab, which loads inside the open dialog as its siblings do. */
-export function loadSettingsConnection() {
-	return import("./settings/Connection.tsx").then((module) => ({ default: module.ConnectionSettings }));
-}
+export const loadSettingsConnection = kept(() => import("./settings/Connection.tsx"));
 
-export function loadSettingsSession() {
-	return import("./settings/Session.tsx").then((module) => ({ default: module.SessionSettings }));
-}
+export const loadSettingsSession = kept(() => import("./settings/Session.tsx"));
 
 /** The conversation card's body, which loads inside its open dialog. */
-export function loadConvBody() {
-	return import("./cards/ConvBody.tsx").then((m) => ({ default: m.ConvBody }));
+export function loadConvBody(): Promise<typeof import("./cards/ConvBody.tsx")> {
+	return import("./cards/ConvBody.tsx");
 }
 
 /** What reads the operator's lists, which waits for a session that holds an
@@ -142,81 +143,41 @@ export function loadOperatorReader(): Promise<typeof import("./session/managed/o
 	});
 }
 
-export function loadOpsPage(): Promise<typeof import("./ops/OpsPage.tsx")> {
-	return import("./ops/OpsPage.tsx");
-}
+export const loadOpsPage = kept(() => import("./ops/OpsPage.tsx"));
 
 /** The views of the objects a line links, which wait for the first such line. */
-export function loadLiveLine(): Promise<typeof import("./live/LiveLine.tsx")> {
-	return import("./live/LiveLine.tsx");
-}
+export const loadLiveLine = kept(() => import("./live/LiveLine.tsx"));
 
 /** What Help's tabs say, which loads inside its open dialog. */
-export function loadHelpPanel() {
-	return import("./panes/HelpPanel.tsx").then((m) => ({ default: m.HelpPanel }));
-}
+export const loadHelpPanel = kept(() => import("./panes/HelpPanel.tsx"));
 
-export function loadKitchen(): Promise<typeof import("./KitchenBundle.tsx")> {
-	return import("./KitchenBundle.tsx");
-}
+export const loadKitchen = kept(() => import("./KitchenBundle.tsx"));
 
-export function loadListenersPane() {
-	return import("./ops/Listeners.tsx").then((m) => ({ default: m.ListenersPane }));
-}
+export const loadListenersPane = kept(() => import("./ops/Listeners.tsx"));
 
-export function loadIrcPane() {
-	return import("./ops/Gateway.tsx").then((m) => ({ default: m.GatewayPane }));
-}
+export const loadIrcPane = kept(() => import("./ops/Gateway.tsx"));
 
-export function loadPeeringPane() {
-	return import("./ops/Peering.tsx").then((m) => ({ default: m.PeeringPane }));
-}
+export const loadPeeringPane = kept(() => import("./ops/Peering.tsx"));
 
 /** A conversation's agent session chips, once it holds a bot's turn. */
-export function loadSessionChips() {
-	return import("./live/SessionChips.tsx").then((m) => ({ default: m.SessionChips }));
-}
+export const loadSessionChips = kept(() => import("./live/SessionChips.tsx"));
+
+/** The list of a direct line's sessions, once its reader opens it. */
+export const loadDirectSessions = kept(() => import("./live/DirectConversationSessions.tsx"));
 
 /** A direct line's reconnect, for the two places that offer it. */
-export function loadDirectReconnect(): Promise<typeof import("./panes/DirectReconnect.tsx")> {
-	return import("./panes/DirectReconnect.tsx");
-}
+export const loadDirectReconnect = kept(() => import("./panes/DirectReconnect.tsx"));
 
 /** The opened view of a live object, with the kinds it draws. */
-export function loadLiveOpened() {
-	return import("./live/LiveOpened.tsx");
-}
+export const loadLiveOpened = kept(() => import("./live/LiveOpened.tsx"));
 
-export function loadTracePane() {
-	return import("./ops/Trace.tsx").then((m) => ({ default: m.TracePane }));
-}
+export const loadTracePane = kept(() => import("./ops/Trace.tsx"));
 
-export function loadOperatorBody() {
-	return import("./ops/Operator.tsx").then((m) => ({ default: m.OperatorBody }));
-}
+export const loadOperatorBody = kept(() => import("./ops/Operator.tsx"));
 
-export function loadDeployment() {
-	return import("./ops/Deployment.tsx").then((m) => ({ default: m.Deployment }));
-}
+export const loadDeployment = kept(() => import("./ops/Deployment.tsx"));
 
-export function loadDiagnosticsPane() {
-	return import("./ops/Diagnostics.tsx").then((m) => ({ default: m.DiagnosticsPane }));
-}
+/** How the deployment stands, for the door to it. */
+export const loadDeploymentStanding = kept(() => import("./ops/deployment/Standing.tsx"));
 
-/** The chunk that draws one capability's pane. */
-export function loadOpsPane(cap: OperationsCapability): Promise<unknown> {
-	switch (cap) {
-		case "listeners":
-			return loadListenersPane();
-		case "irc":
-			return loadIrcPane();
-		case "peering":
-			return loadPeeringPane();
-		case "trace":
-			return loadTracePane();
-		case "operator":
-			return loadOperatorBody();
-		case "diagnostics":
-			return loadDiagnosticsPane();
-	}
-}
+export const loadDiagnosticsPane = kept(() => import("./ops/Diagnostics.tsx"));

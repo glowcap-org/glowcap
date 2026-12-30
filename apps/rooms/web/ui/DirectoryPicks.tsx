@@ -23,6 +23,7 @@
 
 import { flushSync } from "react-dom";
 import { useRoomsSession } from "./controller/session.ts";
+import { classNames } from "./classes.ts";
 import { MenuList, MenuRow } from "./Menu.tsx";
 import { directoryName } from "./text.ts";
 import { type DirectoryDestinationContext, thisDirectoryAddress } from "./joining.ts";
@@ -33,6 +34,7 @@ import { anotherAddress } from "../../lib/text/page.ts";
 
 export function DirectoryPicks(
 	{ className, address, dirs, context, onPick, onElsewhere }: {
+		/** The surface's own class, which says where the menu hangs. */
 		className: string;
 		/** The address field these rows are choosing for, which decides which row
 		 * is marked. */
@@ -54,10 +56,11 @@ export function DirectoryPicks(
 	const blank = homeDirectory != null ? homeDirectoryName : context.defaultDirectory != null ? joinAddressHere : null;
 	// The served directory, when an empty address means home and this tab does
 	// not hold it. A server that restarts as a new directory is reached here.
-	const served = context.served != null && !dirs.has(context.served.id) ? context.served : null;
-	const lead = blank != null || served != null;
+	const served = homeDirectory != null && context.served != null && !dirs.has(context.served.id)
+		? context.served
+		: null;
 	return (
-		<MenuList className={className}>
+		<MenuList className={classNames("line-menu", className)}>
 			{blank != null && (
 				<MenuRow className="line-menu-row" first marked={here} onPick={() => onPick("")}>
 					{blank}
@@ -66,7 +69,6 @@ export function DirectoryPicks(
 			{served != null && (
 				<MenuRow
 					className="line-menu-row"
-					first={blank == null}
 					marked={typedAs === served.id}
 					onPick={() => onPick(served.address)}
 				>
@@ -77,14 +79,14 @@ export function DirectoryPicks(
 				<MenuRow
 					key={dir.id}
 					className="line-menu-row"
-					first={!lead && index === 0}
+					first={blank == null && index === 0}
 					marked={typedAs === dir.id}
 					onPick={() => onPick(session.dirAddress(dir.id))}
 				>
 					{directoryName(dir.id, homeDirectory)}
 				</MenuRow>
 			))}
-			<MenuRow className="line-menu-row" first={!lead && others.length === 0} onPick={onElsewhere}>
+			<MenuRow className="line-menu-row" first={blank == null && others.length === 0} onPick={onElsewhere}>
 				{anotherAddress}
 			</MenuRow>
 		</MenuList>

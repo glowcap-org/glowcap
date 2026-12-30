@@ -1,6 +1,5 @@
-// The way into each agent session in a conversation: one chip for each bot
-// whose newest line links a turn, in the field's own row of tools beside its
-// send. The field is one way to talk to a bot, by a line, and the chip the
+// The way into each agent session in a conversation: one chip for each
+// session, in the field's own row of tools beside its send. The field is one way to talk to a bot, by a line, and the chip the
 // other, so both stand where a reader writes, and a turn that works or waits
 // shows beside the newest lines. The chip says whose session it is, how it
 // stands, and how full its context is, and opens the session's own view.
@@ -23,24 +22,24 @@
 // the form (`Composer.tsx`). Events in a session's view climb React's tree, so
 // a session's own send never reaches the conversation's form.
 //
-// The page reaches a session only through a turn: a turn's head links the
-// session it ran in, and the session lists its turns. So a chip follows the
-// bot's newest linked turn whole, since the session is asked for only through
-// the whole copy of the turn it stands beneath (`following.ts`), then the
-// session, and the session's newest turn briefly. While that turn waits, the chip also
-// follows it whole, since only a whole copy holds the request and the lines
+// `session_reading.ts` reaches each session, by its standing link or through
+// the bot's newest turn, and follows the session's newest turn briefly. While
+// that turn waits, the chip also follows it whole, since only a whole copy holds the request and the lines
 // that asked the turn, which say whether this reader may answer it
 // (`transcript/waiting.ts`). Each follow is shared with any view that wants
 // the same object. A session that ended or went away draws no chip, and the
 // menu lists one that lost contact as lost.
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts";
 import { useChipEntrances } from "./chip_entrance.ts";
-import { useConversationPosting, useRoomsProjection } from "../hooks.ts";
+import { useRoomsProjection } from "../hooks.ts";
+import { useConversationPosting } from "./posting.ts";
 import { useOpenModal } from "../modal.ts";
-import { keyOf, selectedFrom, type Wanted } from "../session/managed/following.ts";
+import { keyOf, type Wanted } from "../session/managed/following.ts";
+import { selectedFrom } from "./followed.ts";
 import { sessionWanted } from "./session_thread.ts";
 import { useSessionReading } from "./session_reading.ts";
 import type { StandingSession } from "./SessionRow.tsx";
@@ -354,7 +353,12 @@ export function SessionChips(
 		const held = chipReport(poster);
 		return held == null ? [] : [{ id: poster, poster: links.get(poster)?.poster ?? poster, report: held }];
 	}).sort((a, b) => sessionRank(a.report.standing) - sessionRank(b.report.standing));
-	const unlisted = posters.filter((poster) => !followed.includes(poster) || chipReport(poster) == null);
+	// A session that has yet to report is most often a chip in a moment, so the
+	// menu counts it only once its answer is slow.
+	const slow = useProgress(followed.some((poster) => standingReport(poster) == null), PRESENTATION.connection);
+	const unlisted = posters.filter((poster) =>
+		!followed.includes(poster) || (standingReport(poster) == null ? slow : chipReport(poster) == null)
+	);
 	const order = chips.map(({ id }) => id).join("\n");
 	const [row, setRow] = useState<HTMLDivElement | null>(null);
 	const hidden = useHiddenChips(row, order);

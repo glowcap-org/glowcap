@@ -454,6 +454,15 @@ impl Scenario {
 						unreachable!()
 					};
 					assert!(row.seat.is_some());
+					assert_eq!(
+						row.seat_kind,
+						Some(if options & 16 != 0 {
+							rooms_application::room::policy::MembershipKind::Observer
+						} else {
+							rooms_application::room::policy::MembershipKind::Participant
+						}),
+						"the saved room keeps the kind of seat the room answered with"
+					);
 					assert_eq!(row.subject.is_some(), options & 1 != 0);
 					assert_eq!(row.files.is_some(), options & 2 != 0);
 					let callback = owner

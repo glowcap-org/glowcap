@@ -27,7 +27,7 @@ export function Entry({ row, tag = true, act, children }: {
 	children?: ReactNode;
 }) {
 	return (
-		<li className="entry" data-state={row.state}>
+		<li className="entry">
 			<div className="entry-head" data-one-line={tag || undefined}>
 				<span className="entry-name">{row.title}</span>
 				{tag && <StateTag row={row} />}

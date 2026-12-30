@@ -29,8 +29,8 @@ impl<'de> Deserialize<'de> for Id {
 	}
 }
 
-// Answer names are nonnumeric ASCII keys. Preserve insertion order: durable
-// retry digests include JSON.stringify(checkpoint), not just its abstract map.
+// Answer names are nonnumeric ASCII keys, kept in insertion order the way a
+// JSON object keeps them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answers(Vec<(alloc::string::String, Text<MAX_FORM_VALUE>)>);
 impl Answers {
@@ -79,9 +79,6 @@ impl Answers {
 					.saturating_add(value.text().heap_bytes())
 			},
 		)
-	}
-	pub(crate) fn heap_bytes(&self) -> usize {
-		self.retained_bytes()
 	}
 	pub fn is_empty(&self) -> bool {
 		self.0.is_empty()

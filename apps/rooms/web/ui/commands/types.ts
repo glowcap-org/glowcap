@@ -6,8 +6,8 @@ import type { MemberProfile } from "../../../lib/room/presence.ts";
 import type { Theme } from "../../../lib/view_state.ts";
 import type { Conv } from "../conversation.ts";
 
-/** Where a command's authority comes from. See the header. */
-export type CommandKind = "tab" | "line" | "granted";
+/** Where a command's authority comes from. See `commands.ts`. */
+type CommandKind = "tab" | "line" | "granted";
 
 /** One directory this tab holds, as a command sees it.
  *
@@ -69,7 +69,7 @@ export interface CommandPowers {
 	setTheme(theme: Theme): void;
 	/** Empty this conversation's history in this window only. */
 	clearHere(): void;
-	/** Stop showing lines from somebody, in this window only. */
+	/** Stop showing lines from somebody, in every browser on this session. */
 	ignore(name: string): CommandResult<void>;
 	/** Show them again. False when they were not being ignored. */
 	unignore(name: string): CommandResult<boolean>;
@@ -151,7 +151,7 @@ export type PowersIn = (conv: Conv, keepsPage?: () => boolean) => CommandPowers;
  * post something the ordinary path would have refused. */
 export type CommandOutcome =
 	/** Handled here. Nothing goes to the room. */
-	| { kind: "done"; retires?: "conversation" | "directory"; completion?: Promise<void> }
+	| { kind: "done"; completion?: Promise<void> }
 	/** Send this instead of what was typed. */
 	| { kind: "say"; text: string }
 	/** Send this as an action, the `/me` shape. */

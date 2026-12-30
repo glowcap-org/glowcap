@@ -3,6 +3,7 @@
 import type { ConversationOpening } from "./openings.ts";
 import { mayHaveCommitted, ResultExpired } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+import type { ConversationIntent } from "./model.ts";
 import type { DirId } from "../../directory.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
 import {
@@ -82,15 +83,42 @@ export function savedRoom(session: ManagedRoomsSession, id: DirId, name: string)
 	return saved[0]?.id ?? null;
 }
 
+/** The one room its directory lists under `name`, or undefined. The listing is
+ * read in the link's request, so a connection lost under it is the link's. */
+export async function listedRoom(
+	session: ManagedRoomsSession,
+	directory: string,
+	name: string,
+	signal?: AbortSignal,
+): Promise<RoomInfo | undefined> {
+	const matches = await session.request(async (workspace): Promise<RoomInfo[]> => {
+		const reader = await workspace.directoryReader(directory);
+		try {
+			signal?.throwIfAborted();
+			return await reader.namedRooms(name);
+		} finally {
+			reader.free();
+		}
+	});
+	signal?.throwIfAborted();
+	if (matches.length > 1) throw new LocalRefusal("name-ambiguous");
+	return matches[0];
+}
+
 /** Enter the room `name` its directory lists, making it when nobody has. Settles only
  * once a room is selected: one given up on the way throws what aborted it, so a
- * caller never takes it for a join that landed. */
+ * caller never takes it for a join that landed.
+ *
+ * A directory can list a room another one holds. `peered` says whether a held
+ * conversation may have come in that way, and `already` hears of the conversation that
+ * is in the listed room under another name, which opens in place of a second. */
 export async function enterNamedRoom(
 	session: ManagedRoomsSession,
 	id: DirId,
 	name: string,
 	policy: RoomPolicy,
 	opening: ConversationOpening,
+	{ peered, already }: { peered: (row: ConversationIntent) => boolean; already: (id: string) => void },
 ): Promise<void> {
 	const signal = opening.signal;
 	const selected = (id: string) => opening.select(id);
@@ -104,26 +132,14 @@ export async function enterNamedRoom(
 	if (original != null && original.nick !== "") await session.directoryRegistered(original, signal);
 	signal.throwIfAborted();
 	const read = async () => {
-		// The listing is read in the link's request, so a connection lost
-		// under it is the link's.
-		const matches = await session.request(async (workspace): Promise<RoomInfo[]> => {
-			const reader = await workspace.directoryReader(id);
-			try {
-				signal.throwIfAborted();
-				return await reader.namedRooms(name);
-			} finally {
-				reader.free();
-			}
-		});
-		signal.throwIfAborted();
+		const listed = await listedRoom(session, id, name, signal);
 		const snapshot = await session.readBeforeSending();
 		signal.throwIfAborted();
 		const current = snapshot.intent.directories.find((row) => row.id === id);
 		if (original == null || current?.access !== original.access || current.source !== original.source) {
 			throw new LocalRefusal("directory-changed");
 		}
-		if (matches.length > 1) throw new LocalRefusal("name-ambiguous");
-		return { listed: matches[0], snapshot };
+		return { listed, snapshot };
 	};
 	let found = await read();
 	if (found.listed == null) {
@@ -145,5 +161,12 @@ export async function enterNamedRoom(
 	);
 	if (held != null) return await selected(held.id);
 	if (listed.offers == null) throw new LocalRefusal("needs-invitation");
+	if (listed.kind === "foreign" || snapshot.intent.conversations.some(peered)) {
+		const standing = await session.request((workspace) => workspace.standingInListed(id, listed.id));
+		if (standing != null) {
+			await selected(standing);
+			return already(standing);
+		}
+	}
 	await selected(await session.actions.publicRoom(id, listed.name, listed.id, opening));
 }

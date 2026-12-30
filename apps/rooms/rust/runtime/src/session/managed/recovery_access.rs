@@ -31,7 +31,7 @@ pub(super) fn requirement(input: Invocation<'_>, root: &Ref) -> Result<Requireme
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>, root: &Ref) -> Result<Argument> {
 	requirement(input, root)?;
 	if let Some(route) = read_route(&input.args[1..]) {
-		continuation::installed(&records::metadata(input)?.intent, route)?;
+		continuation::installed(&records::intent(input)?, route)?;
 	}
 	Ok(Argument::Bytes(posting_grant(call)?.to_vec()))
 }

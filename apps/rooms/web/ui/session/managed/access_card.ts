@@ -8,7 +8,7 @@ import type { RoomsManagedControl } from "../../../../../../zig-out/wasm/rooms/r
 import { invariant } from "../../../../lib/invariant.ts";
 import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
 import { accessAnswers as text } from "../../../../lib/text/access_answers.ts";
-import type { ManagedAccess } from "./access.ts";
+import type { ManagedAccess, ShareRequest } from "./access.ts";
 import type { GrantView } from "./access_powers.ts";
 import { rowOffers, type RowOwner, rowShows } from "./access_row.ts";
 import { type EditIntent, type EditState, sentUnconfirmed } from "./edit_state.ts";
@@ -17,7 +17,7 @@ import type { PressRefusal } from "./press_answer.ts";
 import { type PendingIssue, shareStep } from "./share_state.ts";
 
 /** What the card says beside the setting an edit changes. */
-export interface EditAnswer {
+interface EditAnswer {
 	readonly kind: EditIntent["kind"];
 	/** Whether the edit still waits, so its way on shows beside it. */
 	readonly open: boolean;
@@ -118,8 +118,9 @@ function editAnswer(edit: EditState | null, checkAgain: boolean): EditAnswer | n
 	}
 	const committed = edit.outcome === "committed";
 	if (edit.reason !== "") return { kind, open: false, tone: committed ? "warning" : "failure", said: edit.reason };
-	// A committed revoke answers through the card's lead and status tag.
-	if (!committed || kind === "revoke") return null;
+	// A committed pause or resume answers through its switch and the words under
+	// it, and a revoke through the card's lead and status tag.
+	if (!committed || (kind !== "label" && kind !== "policy")) return null;
 	return { kind, open: false, tone: "success", said: text.committedEdit };
 }
 /** What reads a press's answer from the access owner. */
@@ -232,9 +233,6 @@ export function closeFinishes(issue: PendingIssue | null, busy: boolean): boolea
 	const step = issue == null ? null : shareStep(issue).kind;
 	return !busy && (step === "done" || step === "send");
 }
-/** What a share asks for besides its source, as `ManagedAccess.prepareIssue`
- * takes it. */
-type ShareRequest = Parameters<ManagedAccess["prepareIssue"]> extends [unknown, ...infer Terms] ? Terms : never;
 /** The Hold card's press, answered as `ManagedAccess.answerAlone` says: null
  * once the row is saved, the row's failure when it holds one, or the
  * refusal's words. */

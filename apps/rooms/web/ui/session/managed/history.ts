@@ -1,6 +1,6 @@
 // One reader owns the selected archive. File sources retain that exact reader.
 // Changing selection never retargets an already displayed record.
-import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import type { RoomsManagedArchive } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
@@ -9,14 +9,13 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles, HeldFile } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
-import type { ArchiveLine, ArchiveRecord } from "../../../../lib/archive/protocol.ts";
+import type { ArchiveLine, ArchiveRecord } from "../../../../lib/archive/record.ts";
 import { archiveRecordDocument, parseArchiveRecordDocument } from "../../../../lib/archive/record_document.ts";
-import { MAX_ARCHIVE_READ, MAX_ARCHIVE_RECORDS } from "../../../../lib/archive/limits.ts";
+import { MAX_ARCHIVE_READ, MAX_ARCHIVE_RECORDS } from "../../../../lib/application_data.ts";
 import { conversationIdentity, type WorkspaceSnapshot } from "./model.ts";
 import { projectAttachedHistoryRead } from "../history_reconciliation.ts";
 import { convByPersistId, setArchiveTarget, toast } from "../../store.ts";
 import type { ArchiveTargetView } from "../../archive_model.ts";
-import { refusalText } from "../../../../lib/text/failure.ts";
 
 /** One held archive reader. A record crosses from the session as the runtime's
  * document: it is parsed here on its way in and written back as that document
@@ -30,8 +29,35 @@ export class ArchiveSource {
 	release(): void {
 		if (--this.#references === 0) this.#reader.free();
 	}
+	/** Read every record `filter` selects, page by page, stopping early once
+	 * `fresh` says the reader has moved on. The caller asks `fresh` again where
+	 * it uses the records. An archive that breaks its own paging is refused as
+	 * `invalid`. */
+	async readAll(
+		filter: string,
+		fresh: () => boolean,
+		invalid: "archive-invalid" | "history-invalid",
+	): Promise<ArchiveRecord[]> {
+		const records: ArchiveRecord[] = [];
+		for (let after = "0";;) {
+			const page = await this.#read(filter, after);
+			if (!fresh()) return records;
+			records.push(...page.records);
+			if (records.length > MAX_ARCHIVE_RECORDS || (page.more && records.length === MAX_ARCHIVE_RECORDS)) {
+				throw new LocalRefusal(invalid, { cause: "the archive exceeded its declared record bound" });
+			}
+			if (!page.more) return records;
+			if (page.records.length === 0) {
+				throw new LocalRefusal(invalid, { cause: "the archive returned an empty continuation page" });
+			}
+			if (BigInt(page.next) <= BigInt(after)) {
+				throw new LocalRefusal(invalid, { cause: "the archive cursor did not advance" });
+			}
+			after = page.next;
+		}
+	}
 	/** Read one page of the records `filter` selects after the cursor. */
-	async read(filter: string, after: string): Promise<{ next: string; more: boolean; records: ArchiveRecord[] }> {
+	async #read(filter: string, after: string): Promise<{ next: string; more: boolean; records: ArchiveRecord[] }> {
 		const page: { next: string; more: boolean; records: { record: unknown }[] } = await this.#reader.read(
 			filter,
 			after,
@@ -111,9 +137,6 @@ export class ManagedHistory {
 		this.#session = session;
 		this.#report = report;
 	}
-	get source(): ArchiveSource | null {
-		return this.#source;
-	}
 	unavailable(key: string): void {
 		const current = this.#session.current;
 		if (this.#closed || current?.intent.archive !== key || !this.#session.permits("readArchive")) return;
@@ -152,12 +175,11 @@ export class ManagedHistory {
 		]);
 	}
 	#target(snapshot: WorkspaceSnapshot, status: "connecting" | "connected" | "unavailable", error = ""): void {
-		const label = managedText.archivePeer;
 		const target: ArchiveTargetView = snapshot.intent.archive == null
 			? { kind: "owned", status, error }
 			: this.#session.permits("readArchive")
-			? { kind: "peer", status, label, error }
-			: { kind: "peer", status: "denied", label, error: managedText.archiveReadPermission };
+			? { kind: "peer", status, error }
+			: { kind: "peer", status: "denied", error: managedText.archiveReadPermission };
 		setArchiveTarget(this.#page.projection, target);
 	}
 	#changed(): void {
@@ -302,9 +324,7 @@ export class ManagedHistory {
 			for (const row of snapshot.intent.conversations) {
 				const identity = conversationIdentity(row);
 				if (this.#hydrated.get(row.id) === identity) continue;
-				const records: ArchiveRecord[] = [];
-				let after = "0";
-				let stale = false;
+				let records: ArchiveRecord[] = [];
 				const original = convByPersistId(this.#page.projection, row.id);
 				if (original == null) continue;
 				const fresh = () => {
@@ -316,7 +336,7 @@ export class ManagedHistory {
 						identity === conversationIdentity(selected) &&
 						convByPersistId(this.#page.projection, row.id)?.key === original.key;
 				};
-				projectAttachedHistoryRead(this.#page, original.key, { phase: "loading" }, this.#files);
+				projectAttachedHistoryRead(this.#page, original.key, { phase: "loading" });
 				try {
 					const filter = JSON.stringify({
 						source: null,
@@ -334,46 +354,19 @@ export class ManagedHistory {
 					const keepers = new Map<ArchiveRecord, ArchiveSource>();
 					if (device != null) {
 						const view = await source.readTogether(device, filter);
-						if (!fresh()) {
-							this.#dirty = !this.#closed;
-							break;
-						}
 						for (const winner of view) {
 							records.push(winner.record);
 							keepers.set(winner.record, winner.keeper);
 						}
 					} else {
-						while (records.length < MAX_ARCHIVE_RECORDS) {
-							const page = await source.read(filter, after);
-							if (!fresh()) {
-								stale = true;
-								this.#dirty = !this.#closed;
-								break;
-							}
-							records.push(...page.records);
-							if (
-								records.length > MAX_ARCHIVE_RECORDS ||
-								(page.more && records.length === MAX_ARCHIVE_RECORDS)
-							) {
-								throw new LocalRefusal("archive-invalid", {
-									cause: "the archive exceeded its declared record bound",
-								});
-							}
-							if (!page.more) break;
-							if (page.records.length === 0) {
-								throw new LocalRefusal("archive-invalid", {
-									cause: "the archive returned an empty continuation page",
-								});
-							}
-							if (BigInt(page.next) <= BigInt(after)) {
-								throw new LocalRefusal("archive-invalid", {
-									cause: "the archive cursor did not advance",
-								});
-							}
-							after = page.next;
-						}
+						records = await source.readAll(filter, fresh, "archive-invalid");
 					}
-					if (stale) break;
+					// Asked in the turn that marks the row read, so a refresh
+					// that lands before it is never taken for done.
+					if (!fresh()) {
+						this.#dirty = !this.#closed;
+						break;
+					}
 					projectAttachedHistoryRead(
 						this.#page,
 						original.key,
@@ -382,9 +375,11 @@ export class ManagedHistory {
 							records,
 							local: !peer || device != null,
 							peer,
+							held: this.#files == null ? null : {
+								files: this.#files,
+								source: (record, index) => (keepers.get(record) ?? source).file(record, index),
+							},
 						},
-						this.#files,
-						(record, index) => (keepers.get(record) ?? source).file(record, index),
 					);
 					this.#hydrated.set(row.id, identity);
 					verified = true;
@@ -397,7 +392,7 @@ export class ManagedHistory {
 					projectAttachedHistoryRead(this.#page, original.key, {
 						phase: "unavailable",
 						error: refusalText(error),
-					}, this.#files);
+					});
 					this.#target(snapshot, "unavailable", refusalText(error));
 					failures.push(error);
 				}

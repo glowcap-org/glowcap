@@ -10,11 +10,7 @@ import {
 	historyReadRefused,
 	historyShareRefused,
 } from "../../../lib/text/controls.ts";
-import {
-	archiveNeedsPeerAfter,
-	archiveNeedsPeerLead,
-	archiveNeedsPeerLink,
-} from "../../../lib/text/settings_panels.ts";
+import { archiveChoosePeer, archiveNeedsPeer, archivePeerAway } from "../../../lib/text/conversation_card.ts";
 import {
 	archiveDiscardAsk,
 	archiveDiscardCommit,
@@ -50,7 +46,8 @@ import {
 } from "../../../lib/text/archive.ts";
 import type { Conv, RoomConv } from "../conversation.ts";
 import type { ArchiveShareView } from "../archive_model.ts";
-import { useArchiveShareBearer, useConversationMembers, useRoomsState } from "../hooks.ts";
+import { useConversationMembers, useRoomsState } from "../hooks.ts";
+import { useArchiveShareBearer } from "../session_fact.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { Button } from "../Button.tsx";
@@ -58,7 +55,7 @@ import { Submodal } from "../Submodal.tsx";
 import { Icon } from "../icons.tsx";
 import { useOpenModal } from "../modal.ts";
 import { Confirm } from "../Confirm.tsx";
-import { CopyField } from "../Copy.tsx";
+import { KeptLink } from "../KeptLink.tsx";
 import { Said } from "../Said.tsx";
 import { Field } from "../Field.tsx";
 import { identifierField } from "../field.ts";
@@ -146,13 +143,16 @@ function HowLong({ name, once, keeping, canKeep, busy, onChange }: {
 	);
 }
 
-/** What keeping an account lasting takes, with the way to set it up. */
+/** What keeping an account lasting takes, with the way to set it up. A peer
+ * already chosen has nothing left to choose, so it says why it can't. */
 function ArchiveNeedsPeer() {
+	const archive = useRoomsState((state) => state.archiveTarget);
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();
+	if (archive.kind === "peer") return archive.status === "denied" ? archive.error : archivePeerAway;
 	return (
 		<>
-			{archiveNeedsPeerLead} {
+			{archiveNeedsPeer} {
 				/* Settings will not open over this card (`settingsBlocked` in App says
 			    why), so the card goes first, once it has asked about a draft. */
 			}
@@ -165,17 +165,16 @@ function ArchiveNeedsPeer() {
 						browser.openSettings();
 					})}
 			>
-				{archiveNeedsPeerLink}
+				{archiveChoosePeer}
 			</Button>
-			{archiveNeedsPeerAfter}
 		</>
 	);
 }
 
 function ArchiveOfferLink({ id }: { id: string }) {
-	const uri = useArchiveShareBearer(id);
-	return uri == null ? null : <CopyField id={`archiveShareLink-${id}`} text={uri} label={archiveShareCopy} />;
+	return <KeptLink link={useArchiveShareBearer(id)} id={`archiveShareLink-${id}`} label={archiveShareCopy} />;
 }
+
 function IncomingShares({ shares, shown }: { shares: readonly ArchiveShareView[]; shown: boolean }) {
 	if (shares.length === 0) return null;
 	return (
@@ -331,8 +330,8 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 	const dmable = useRoomsState((state) => state.dirs.get(conv.dir)?.dmablePeers);
 	const members = [...roster.keys()].filter((name) => name !== you && dmable?.has(name.toLowerCase()) === true);
 	// A link somebody keeps is a publication the archive peer mints and can
-	// take back on its own. The archive built into this browser has nobody to
-	// mint one, so that answer is closed rather than offered and refused.
+	// take back on its own. The built-in session archive mints none, so that
+	// answer is closed rather than offered and refused.
 	const canKeep = archive.kind === "peer" && archive.status === "connected";
 	const keeping = canKeep && lasting === "kept";
 	const { save: hand, settling } = useFormSave(

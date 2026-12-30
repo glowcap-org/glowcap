@@ -42,6 +42,8 @@ pub(super) struct Publication {
 	pub key: String,
 	pub id: String,
 	pub active: Cell<bool>,
+	/// Its removal is being saved, so it takes no new member.
+	closing: Cell<bool>,
 	pub swiss: RefCell<Option<String>>,
 	steward: RefCell<Option<String>>,
 	authority: RefCell<BridgeAuthority>,

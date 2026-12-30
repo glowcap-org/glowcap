@@ -47,7 +47,7 @@ for (
 			});
 			await session.readNow();
 			const page = new RoomsPage();
-			const files = presentationFiles(page.projection, () => null);
+			const files = presentationFiles(page.projection);
 			const projection = new ManagedProjection(page, session, files, () => {}, () => {});
 			try {
 				projection.apply();

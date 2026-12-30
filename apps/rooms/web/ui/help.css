@@ -1,5 +1,5 @@
-/* Help: the card, its three tabs, and what each tab lays out. Split from
-   settings.css by subject. The modal machinery the card stands on stays there.
+/* Help: the card, its three tabs, and what each tab lays out. The
+   modal machinery the card stands on is in settings.css.
 
    A step wider than Settings, because the Writing tab is a table read across
    one row, source beside result, and at the panel step each half is too
@@ -7,12 +7,6 @@
    other cards with a wide row take. */
 .help-card {
 	width: min(var(--card-rows), 100%);
-}
-/* One Help tab on screen at a time, laid out like the body it sits in. */
-.help-panel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--gap-group);
 }
 /* The one sentence that answers the screen, so it reads at the size the rest
    of the answers do rather than as a caption above them. */
@@ -99,11 +93,6 @@
 }
 .help-keys-title {
 	margin: var(--gap-row) 0 0;
-	font-size: var(--type-fine);
-	font-weight: 600;
-	letter-spacing: .1em;
-	text-transform: uppercase;
-	color: var(--ink-soft);
 }
 .help-keys {
 	list-style: none;
@@ -155,8 +144,6 @@
    development surface earns an easter egg's affordance, not a button's. */
 .secret-door {
 	all: unset;
-	font: inherit;
-	color: inherit;
 	cursor: pointer;
 }
 /* The ring is the base rule's. This only rounds the corners it follows. */

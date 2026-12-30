@@ -1,9 +1,7 @@
 /* The card plane: the ground and well vocabulary a raised card's content
-   stands on. It began as the modal's own planes, and then the Operations page
-   and session setup stood their cards on the same treatment, so the system
-   moved here and surfaces opt in by wearing `card-plane` beside their own
-   card class. Every modal card, the /ops pane and gate cards, and the setup
-   page. One class and one authority: a group, a well, or a choice reads
+   stands on. A surface opts in by wearing `card-plane` beside its own card
+   class: every modal card, the /ops pane and gate cards, and the setup page.
+   One class and one authority: a group, a well, or a choice reads
    identically wherever the plane is worn, and forms.css and entries.css draw
    what stands on it in the same way. */
 
@@ -44,7 +42,9 @@
    so the recess stays readable in light exactly as in dark and a well shares
    the ground's settle toward the floor. */
 .card-plane .well {
-	padding: 12px 14px;
+	--well-inset: 14px;
+	box-sizing: border-box;
+	padding: 12px var(--well-inset);
 	border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
 	border-radius: var(--radius-control);
 	background: color-mix(in srgb, var(--ink) 3%, transparent);
@@ -87,11 +87,6 @@
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--gap-tight);
-}
-/* The connection dot sits on the text's own line rather than on the row's, so
-   it lines up with the word beside it the way it does in the rail's foot. */
-.dirfacts dd .dot {
-	flex: none;
 }
 /* A section's title stands outside its well so a heading cannot be mistaken
    for a row label inside the box. Its type is the shared caption voice,
@@ -186,7 +181,8 @@
 .card-plane .choices > .choice-row {
 	--choice-pad-block: 10px;
 	padding: var(--choice-pad-block) 12px;
-	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
+	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .card-plane .choices > * + * {
 	border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
@@ -205,6 +201,7 @@
 }
 .card-plane .choice {
 	cursor: pointer;
+	transition: opacity var(--motion-state) ease;
 }
 .card-plane .choice-row > .choice {
 	grid-column: 1 / -1;
@@ -228,6 +225,7 @@
 .card-plane .choice:has(input:disabled) {
 	opacity: .55;
 	cursor: not-allowed;
+	transition-delay: var(--wait-shown);
 }
 .card-plane .choice input {
 	margin-top: 3px;
@@ -269,9 +267,6 @@
 .card-plane .said {
 	text-wrap: pretty;
 }
-.card-plane h1,
-.card-plane h2,
-.card-plane h3,
 .card-plane .launch-title,
 .card-plane .entry-name {
 	text-wrap: balance;

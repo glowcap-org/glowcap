@@ -119,26 +119,11 @@ export function keepsRevocation(control: HeldControl): boolean {
 	return !(edit?.phase === "ended" && edit.intent.kind === "revoke" && edit.outcome === "committed");
 }
 
-/** Whether links this control publishes lead to this browser, which people
- * reach through its Rooms server. Only the browser's own control manages a
- * session this browser runs. Every other control publishes at the session it
- * manages, reached as it already is. */
-export const publishesHere = (control: HeldControl): boolean => control.id === OWN_CONTROL;
 /** Whether this page keeps a row for `control` in its own storage. */
 export const saved = (control: HeldControl): boolean => control.storage.kind === "saved";
 /** The label this viewer knows the control's access to have. */
 export function knownLabel(control: HeldControl): string {
 	return (described(control) ? control.state.grant?.label : null) ?? control.committed?.label ?? "";
-}
-/** What a held control is called: its access's label, or what it is. */
-export function controlName(
-	control: HeldControl,
-	names: { readonly held: string; readonly ownControl: string; readonly revokedName: string },
-): string {
-	const known = knownLabel(control);
-	if (known !== "") return known;
-	if (control.id === OWN_CONTROL) return names.ownControl;
-	return !described(control) || control.state.powers.available ? names.held : names.revokedName;
 }
 /** The status this viewer knows the access to have, if any. A control that
  * describes nothing has had its access, or an access above it, revoked. */
@@ -147,10 +132,4 @@ export function knownStatus(control: HeldControl): GrantView["status"] | undefin
 	const { grant, powers } = control.state;
 	if (!powers.available) return "revoked";
 	return grant?.effectiveStatus ?? powers.status;
-}
-/** The permissions this viewer knows the control's access to have. */
-export function knownPermissions(control: HeldControl): readonly RoomsPermission[] {
-	return (described(control) ? control.state.grant?.configured.permissions : null) ??
-		control.committed?.permissions ??
-		[];
 }

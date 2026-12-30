@@ -345,6 +345,12 @@ impl RoomsManagedApplication {
 		};
 		let driver = self.driver.clone();
 		self.driver.submit(uri.len(), move |environment| async move {
+			if environment.serves(&uri)? {
+				return Err(RuntimeError::coded(
+					rooms_application::failure::FailureCode::SessionIsOwn,
+					"the workspace link names this browser",
+				));
+			}
 			let reference = environment.dial_session(&uri, "Workspace connection timed out").await?;
 			let home = PublicationHome::remote(&driver, uri)?;
 			let workspace = served::workspace_at(&environment, &home, reference);
@@ -370,25 +376,6 @@ impl RoomsManagedApplication {
 				.await?;
 			let home = PublicationHome::remote(&driver, uri)?;
 			RoomsManagedControl::new(driver, served::control_at(&environment, &home, reference), home).map(Into::into)
-		})
-	}
-	pub fn publish(&self) -> js_sys::Promise {
-		self.driver.submit(0, move |environment| async move {
-			let owner = owner(&environment)?;
-			let reference = owner.opened.lock().await.access().map_err(RuntimeError::from)?.clone();
-			let link = owner.publish(&environment, &reference).await?;
-			Ok(link.into())
-		})
-	}
-	/// Publish this application's independently held management branch at its
-	/// own relay. Foreign controls are never formatted against this local route.
-	#[wasm_bindgen(js_name = publishManagement)]
-	pub fn publish_management(&self) -> js_sys::Promise {
-		self.driver.submit(0, move |environment| async move {
-			let owner = owner(&environment)?;
-			let reference = owner.opened.lock().await.control().map_err(RuntimeError::from)?.clone();
-			let link = owner.publish(&environment, &reference).await?;
-			Ok(link.into())
 		})
 	}
 	pub fn close(&self) -> js_sys::Promise {

@@ -14,7 +14,7 @@ import { Confirm } from "../Confirm.tsx";
 import { Said } from "../Said.tsx";
 import { dayLabel, fmtTime } from "../text.ts";
 import { dayToday } from "../../../lib/text/directory.ts";
-import { OpsLoading } from "../Loading.tsx";
+import { LoadingSurface } from "../Loading.tsx";
 import { OpsSubpageHead } from "./Subpage.tsx";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { Change } from "./deployment/Change.tsx";
@@ -37,12 +37,14 @@ function checked(at: number): string {
 	return copy.checked(day === dayToday ? time : copy.on(day, time));
 }
 
-export function Deployment({ selection }: {
+export function Deployment({ link, selection }: {
+	/** The directory link the report is read through. */
+	link: string | null;
 	/** The operator link that acts here, or null for a reader who only looks. */
 	selection: string | null;
 }) {
 	const session = useRoomsSession();
-	const watch = useDeploymentReport(selection, READ_MS);
+	const watch = useDeploymentReport(link, READ_MS);
 	const { report, lost, stale } = watch;
 	const { interaction, setInteraction, sayAway } = useInteraction(selection);
 	const pending = interaction != null && "request" in interaction ? interaction : undefined;
@@ -126,7 +128,8 @@ export function Deployment({ selection }: {
 		setInteraction((current) => advance(current, report, stale));
 	}, [report, stale]);
 
-	/** The button that opens the review of one offer, and the review itself. */
+	/** The button that opens the review of one offer, gone while it is open, and
+	 * the review itself. */
 	function repair(node: string, title: string, rows: readonly Row[]) {
 		if (selection === null || !report?.offers[node]) return null;
 		const action = rows.length > 1 ? copy.reviewAll(rows.length) : copy.review;
@@ -138,15 +141,20 @@ export function Deployment({ selection }: {
 		const settings = (row: Row) => <Settings row={{ cells: row.cells, facts: row.facts }} />;
 		return {
 			asker: (
-				<Button
-					variant="quiet"
-					disabled={!enabled || asking}
-					busy={!stale && pending?.node === node && !pending.notice}
-					aria-label={label}
-					onClick={() => setInteraction({ review: { request: report.revision, node } })}
-				>
-					{action}
-				</Button>
+				<>
+					{!asking && (
+						<Button
+							id={`deploymentReview-${node}`}
+							variant="quiet"
+							disabled={!enabled}
+							busy={!stale && pending?.node === node && !pending.notice}
+							aria-label={label}
+							onClick={() => setInteraction({ review: { request: report.revision, node } })}
+						>
+							{action}
+						</Button>
+					)}
+				</>
 			),
 			question: asking && (
 				<Confirm
@@ -243,7 +251,7 @@ export function Deployment({ selection }: {
 				{answer("")}
 			</OpsSubpageHead>
 			<div className="deployment-body">
-				{report === undefined && !lost && <OpsLoading what={copy.report} />}
+				{report === undefined && !lost && <LoadingSurface what={copy.report} layout="pane" />}
 				{report === null && (
 					<div className="group well">
 						<p className="empty">{copy.empty}</p>

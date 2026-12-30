@@ -130,6 +130,7 @@ fn current_attachment_fixtures() {
 			"attachment fixture: {row}"
 		);
 		let received: Vec<_> = read_prefix(&args, 0)
+			.0
 			.into_iter()
 			.map(|file| {
 				let d = &file.description;
@@ -166,7 +167,7 @@ fn attachment_custody() {
 		Arg::Integer(0),
 		Arg::Integer(0),
 	]);
-	let prefix = read_prefix(&args, 1);
+	let (prefix, _) = read_prefix(&args, 1);
 	assert_eq!(prefix.len(), 1);
 	assert_eq!(prefix[0].description.name(), "one.bin");
 	assert!(matches!(read_exact(&args, 1), Err(AttachmentError::MalformedRecord)));
@@ -189,17 +190,17 @@ fn attachment_custody() {
 			Arg::Integer(0),
 		]);
 	}
-	assert_eq!(read_prefix(&args, 0).len(), 8);
+	assert_eq!(read_prefix(&args, 0).0.len(), 8);
 	assert!(matches!(read_exact(&args, 0), Err(AttachmentError::TooManyFiles)));
 	assert!(matches!(
 		read_exact(&args, usize::MAX),
 		Err(AttachmentError::IncompleteRecords)
 	));
 	args.truncate(5);
-	assert!(read_prefix(&args, 0).is_empty());
+	assert!(read_prefix(&args, 0).0.is_empty());
 	assert!(matches!(read_exact(&args, 0), Err(AttachmentError::IncompleteRecords)));
 	args[3] = Arg::Float(0.0);
-	assert!(read_prefix(&args, 0).is_empty());
+	assert!(read_prefix(&args, 0).0.is_empty());
 }
 
 fn line_mutations() {

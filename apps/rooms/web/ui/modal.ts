@@ -30,6 +30,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { noSubscription } from "./hooks.ts";
 
 interface ModalCoordinator {
 	readonly nextOpener: RefObject<HTMLElement | null>;
@@ -130,33 +131,37 @@ export function useTopModalLayer(): HTMLDialogElement | null {
 	return useSyncExternalStore(coordinator.subscribe, coordinator.top, () => null);
 }
 
-/** Whether a modal layer is up, for a caller that only cares `when` it is
- * true: it is not re-rendered by a layer otherwise. */
-export function useModalLayerUp(when: boolean): boolean {
-	const coordinator = useModalCoordinator();
-	return useSyncExternalStore(coordinator.subscribe, () => when && coordinator.top() !== null, () => false);
-}
-
-const unchanging = () => () => {};
-
 /** The end of the document, where a card drawn over the page is placed, or
  * null in a render with no document, which draws the card in place. */
 export function usePageEnd(): HTMLElement | null {
-	return useSyncExternalStore(unchanging, () => document.body, () => null);
+	return useSyncExternalStore(noSubscription, () => document.body, () => null);
+}
+
+/** What a card last held, which it goes on showing while it closes. */
+export function useLast<T>(value: T | null): T | null {
+	const last = useRef(value);
+	if (value != null) last.current = value;
+	return last.current;
 }
 
 /** Keep a modal's tree mounted through its close transition. `retain` keeps it
- * mounted while another dialog has the top layer (Help over Settings). */
-export function useHeldModal(open: boolean, retain = false): {
+ * mounted while another dialog has the top layer (Help over Settings), and
+ * `onLayer` hears whether it is mounted. */
+export function useHeldModal(open: boolean, retain = false, onLayer?: (held: boolean) => void): {
 	held: boolean;
 	onExited: () => void;
 } {
-	const [held, setHeld] = useState(open);
+	const [holding, setHolding] = useState(open);
 	useLayoutEffect(() => {
-		if (open || retain) setHeld(true);
+		if (open || retain) setHolding(true);
 	}, [open, retain]);
-	const onExited = useCallback(() => setHeld(false), []);
-	return { held: open || retain || held, onExited };
+	const onExited = useCallback(() => setHolding(false), []);
+	const held = open || retain || holding;
+	useLayoutEffect(() => {
+		onLayer?.(held);
+		return () => onLayer?.(false);
+	}, [held, onLayer]);
+	return { held, onExited };
 }
 
 export function useModalDialog(

@@ -24,7 +24,7 @@ Deno.test("a directory conversation does not fill a directory's empty rail row",
 	const empty = store.emptyDirs(projection.get());
 	assert(empty.some((dir) => dir.id === other), "a directory with only its view hid its empty row");
 	assert(empty.some((dir) => dir.id === home), "the home directory, empty, had no rail row");
-	store.ensureRoom(projection, other, "lobby");
+	store.ensureRoom(projection, other, "lobby", { persistId: "lobby" });
 	assert(
 		!store.emptyDirs(projection.get()).some((dir) => dir.id === other),
 		"a directory with a room still looked empty",
@@ -79,7 +79,7 @@ Deno.test("the title's close mark asks to leave a room without leaving yet", () 
 	const projection = new store.PageProjection();
 	const directory = dirId("home-dir");
 	store.openDir(projection, directory, "home-dir");
-	const conv = store.ensureRoom(projection, directory, "lobby");
+	const conv = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby" });
 	store.switchTo(projection, conv.key);
 	store.showAboutConv(projection, "bridge", true);
 	assert(projection.get().aboutConv, "asking to leave did not open the conversation card");
@@ -96,8 +96,8 @@ Deno.test("leaving a room does not return to a directory view that was only look
 	store.openDir(projection, directory, "home-dir");
 	projection.set({ homeDirectory: directory });
 	const view = store.ensureDirectory(projection, directory);
-	const lobby = store.ensureRoom(projection, directory, "lobby");
-	const aside = store.ensureRoom(projection, directory, "aside");
+	const lobby = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby" });
+	const aside = store.ensureRoom(projection, directory, "aside", { persistId: "aside" });
 	store.switchTo(projection, view.key);
 	store.switchTo(projection, aside.key);
 	store.forgetConv(projection, aside.key);
@@ -110,8 +110,8 @@ Deno.test("remembering a submission after its conversation left preserves the ne
 	const projection = new store.PageProjection();
 	const directory = dirId("shown-dir");
 	store.openDir(projection, directory, "shown-dir");
-	const keep = store.ensureRoom(projection, directory, "keep");
-	const leave = store.ensureRoom(projection, directory, "leave");
+	const keep = store.ensureRoom(projection, directory, "keep", { persistId: "keep" });
+	const leave = store.ensureRoom(projection, directory, "leave", { persistId: "leave" });
 	store.switchTo(projection, keep.key);
 	store.setDraft(projection, "keep me");
 	store.switchTo(projection, leave.key);
@@ -132,7 +132,7 @@ Deno.test("a room waiting on a directory that is not connected is not joining", 
 	const projection = new store.PageProjection();
 	const away = dirId("away-dir");
 	store.openDir(projection, away, "away-dir");
-	const room = store.ensureRoom(projection, away, "garden");
+	const room = store.ensureRoom(projection, away, "garden", { persistId: "garden" });
 	assert(room.membership === "joining", "a new room was not joining");
 	assert(store.roomJoiningNow(room, projection.get().dirs), "a room on a reachable directory was not joining");
 	store.patchDir(projection, away, { session: "disconnected" });
@@ -146,9 +146,22 @@ Deno.test("leaving a room for the front page closes the card about it", () => {
 	const projection = new store.PageProjection();
 	const directory = dirId("shown-dir");
 	store.openDir(projection, directory, "shown-dir");
-	store.switchTo(projection, store.ensureRoom(projection, directory, "lobby").key);
+	store.switchTo(projection, store.ensureRoom(projection, directory, "lobby", { persistId: "lobby" }).key);
 	projection.set({ aboutConv: true, aboutConvLeave: true });
 	store.clearConv(projection);
 	const { activeKey, aboutConv, aboutConvLeave } = projection.get();
 	assert(activeKey === null && !aboutConv && !aboutConvLeave, "the card outlived the room it was about");
+});
+
+Deno.test("with no conversation open, a room is named in the home directory whichever directory came first", () => {
+	const projection = new store.PageProjection();
+	const [elsewhere, home] = [dirId("elsewhere"), dirId("home")];
+	store.openDir(projection, elsewhere, "127.0.0.1:1");
+	store.openDir(projection, home, "127.0.0.1:2");
+	assert(store.actingDir(projection.get())?.id === elsewhere, "a tab with no home takes the first it holds");
+	projection.set({ homeDirectory: home });
+	assert(store.actingDir(projection.get())?.id === home, "a room would have been named elsewhere");
+	const room = store.ensureRoom(projection, elsewhere, "annex", { persistId: "annex" });
+	store.showConv(projection, room.key);
+	assert(store.actingDir(projection.get())?.id === elsewhere, "the open room's directory comes first");
 });

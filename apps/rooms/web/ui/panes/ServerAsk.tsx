@@ -11,7 +11,7 @@ import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { pageBase } from "../page_base.ts";
 import { joinAddressHolds } from "../route_address.ts";
 import { ServerDialog } from "../settings/ServerDialog.tsx";
-import { JOIN_FORM, SERVER_ASK_GROUP } from "../settings/change_groups.ts";
+import { JOIN_FORM, SERVER_ASK_GROUP, SESSION_ATTACH_GROUP } from "../settings/change_groups.ts";
 import { useRequestReload } from "../settings/request_reload.ts";
 import { sessionOffer } from "../session_offer.ts";
 import * as store from "../store.ts";
@@ -45,7 +45,7 @@ export function ServerAsk() {
 				requestReload(save, {
 					except: [
 						SERVER_ASK_GROUP,
-						...(carriesAttach ? ["settings-session-attach"] : []),
+						...(carriesAttach ? [SESSION_ATTACH_GROUP] : []),
 						...(carriesJoin ? [JOIN_FORM] : []),
 					],
 				})}

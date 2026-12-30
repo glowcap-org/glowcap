@@ -1,4 +1,4 @@
-/* Interface icons (see icons.ts). Stroked paths that take the colour of the
+/* Interface icons (see icons.tsx). Stroked paths that take the colour of the
    control around them, so a button tints on hover without a second asset and
    the toolbar holds still on a system with no emoji font installed. */
 .icon-svg {
@@ -44,7 +44,8 @@
 		background-color var(--motion-state) ease,
 		border-color var(--motion-state) ease,
 		box-shadow var(--motion-state) ease,
-		filter var(--motion-state) ease;
+		filter var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .icon-button[data-size="small"] {
 	width: var(--icon-button-small);
@@ -54,7 +55,6 @@
 .icon-button[data-size="large"] {
 	width: var(--icon-button-large);
 	height: var(--icon-button-large);
-	border-radius: var(--radius-control);
 }
 .icon-button[data-shape="circle"] {
 	border-radius: 50%;
@@ -182,7 +182,9 @@
 	cursor: not-allowed;
 	filter: none;
 	transform: none;
+	transition-delay: var(--wait-shown);
 }
+.icon-button[aria-disabled="true"],
 .icon-button[data-busy] {
 	opacity: .7;
 	cursor: progress;
@@ -203,6 +205,7 @@
 .icon-button::before,
 .button::after,
 .ops-nav-item::before,
+.ops-back::after,
 .switch::before,
 .copy-field::after,
 .clamp-more::after,
@@ -219,6 +222,7 @@
 .live-card[data-form="waiting"]::before,
 .live-progress-mark[data-progress="working"]::after,
 .room-progress::after,
+.filter-wait,
 #roomList .inviterow .room-open[data-busy]::after {
 	content: "";
 	box-sizing: border-box;
@@ -287,10 +291,6 @@
 	gap: var(--gap-tight);
 	color: var(--teal-ink);
 }
-.said[data-kind="success"] > .icon-svg {
-	flex: none;
-}
-/* Two lines where the reply appeared, and the rest where it stands. */
 .said:empty {
 	position: absolute;
 	inline-size: 1px;
@@ -299,6 +299,7 @@
 	padding: 0;
 	clip-path: inset(50%);
 }
+/* Two lines where the reply appeared, and the rest where it stands. */
 .said-clamp {
 	--clamp-lines: 2;
 }
@@ -325,9 +326,14 @@
 	--arrival-opacity: .65;
 	animation: rise-in var(--motion-arrive) var(--ease-travel);
 }
+/* A placeholder for something the reader just asked for. */
+[data-arrival="appear"] {
+	--arrival-opacity: 0;
+	animation: text-in var(--motion-open) ease-out;
+}
 @keyframes text-in {
 	from {
-		opacity: .65;
+		opacity: var(--arrival-opacity, .65);
 	}
 }
 
@@ -418,7 +424,7 @@ html:has(.app) {
 /* Many controls reset with all:unset, which drops the focus ring. Restore a
    clear keyboard-only ring so tabbing through rooms, DMs, and toolbar buttons
    is visible; :focus-visible keeps it off mouse clicks. Inputs keep their own
-   softer :focus ring below.
+   softer :focus ring (forms.css, join.css).
 
    Every focusable shape the app builds is named here, because one it cannot
    reach has to draw its own ring, and a surface that draws its own ring is a
@@ -466,6 +472,7 @@ summary:focus-visible,
 		animation-delay: 0.01ms !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
+		transition-delay: 0.01ms !important;
 	}
 	/* Two exceptions, both of which fade rather than travel, and both of which
 	   would otherwise change between two frames with nothing to show for it.
@@ -557,21 +564,14 @@ summary:focus-visible,
 		transform var(--motion-travel) var(--ease-travel),
 		translate var(--motion-travel) var(--ease-travel);
 }
-.disclosure[open] > summary::after,
-.clamp-more[aria-expanded="true"] > .clamp-chevron {
+.disclosure[open] > summary::after {
 	translate: 0 3px;
 	transform: rotate(225deg);
 }
-/* The clamp's cue is the fold's chevron and turns the same way: down while
-   the rest is held, up once it shows. Opened text can wrap, so the chevron
-   then stays on its first line. */
+/* A row or chip that opens more of itself ends in the fold's chevron. */
 .clamp-chevron {
 	margin-inline: auto 2px;
 	color: var(--ink-soft);
-}
-.clamp-more[aria-expanded="true"] > .clamp-chevron {
-	align-self: start;
-	margin-top: calc(.5lh - 5px);
 }
 .disclosure-said {
 	font-weight: 400;

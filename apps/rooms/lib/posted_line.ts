@@ -2,10 +2,8 @@
 
 import { Ref, type Session } from "@glowcap/runtime";
 import type { Argument } from "@glowcap/runtime";
-import type { AttachmentSource } from "./attachment.ts";
-import { sendWithAttachments } from "./attachment.ts";
 import { ask } from "./ask.ts";
-import { EDIT, REFILE, WITHDRAW } from "./protocol.ts";
+import { EDIT } from "./protocol.ts";
 import { throwAfterReleasingCapabilities } from "./argument_custody.ts";
 
 /** Room replies pair the notification ID with the exact line authority. */
@@ -56,20 +54,5 @@ export class PostedLine {
 
 	async edit(text: string): Promise<void> {
 		await ask(this.#session, this.#ref, EDIT, [text], "the room did not answer changing that line");
-	}
-
-	/** Replace this line's files. `keep` names retained file positions. */
-	async refile(caption: string, keep: number[], sources: AttachmentSource[] = []): Promise<void> {
-		const leading: Argument[] = [caption, ...keep.map((at) => BigInt(at))];
-		if (sources.length === 0) {
-			await ask(this.#session, this.#ref, REFILE, leading, "the line's host did not answer changing its files");
-		} else {
-			await sendWithAttachments(this.#session, this.#ref, REFILE, leading, sources);
-		}
-	}
-
-	/** Take this line back. Saying so twice is not an error. */
-	async withdraw(): Promise<void> {
-		await ask(this.#session, this.#ref, WITHDRAW, [], "the room did not answer taking that line back");
 	}
 }

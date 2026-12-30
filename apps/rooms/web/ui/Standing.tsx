@@ -45,7 +45,7 @@ export function StandingMenu(
 		about,
 		onSay,
 		actions = [],
-		disabled = false,
+		disabled,
 		undrawn = false,
 		pending = false,
 		up,
@@ -73,7 +73,7 @@ export function StandingMenu(
 		/** The card this stands on, whose closing asks about a typed reason. */
 		card?: string | null;
 		/** Draw the standing as a fact without offering mutation. */
-		disabled?: boolean;
+		disabled: boolean;
 		/** The page has no room for this now. What was typed in it is kept. */
 		undrawn?: boolean;
 		/** A change to this standing is still in flight where it is kept, so

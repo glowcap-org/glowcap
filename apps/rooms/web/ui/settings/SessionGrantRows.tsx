@@ -1,5 +1,6 @@
 // The rows of a held control's Manage card. Each reads what the card offers
 // and the edit's answer from `access_card.ts`, and presses through the card.
+import { PRESENTATION, useProgress } from "../presentation.ts";
 import { TextLine } from "../TextLine.tsx";
 import type { ReactNode } from "react";
 import {
@@ -11,7 +12,8 @@ import {
 import type { CardOffers } from "../session/managed/access_card.ts";
 import { grantIdentity, type GrantView, usableGrants } from "../session/managed/access_powers.ts";
 import type { EditIntent } from "../session/managed/edit_state.ts";
-import { type DescribedControl, knownLabel, knownPermissions, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { knownPermissions } from "./control_facts.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { accessLabelFits } from "../../../lib/limits.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
@@ -44,11 +46,13 @@ export function EditAnswer({ control, offers, running, on, act }: RowProps & {
 }) {
 	const answer = offers.answer;
 	if (answer?.kind !== on) return null;
+	// The card is sending this one now, and its control says so.
+	if (offers.edit?.phase === "prepared" && running != null && running !== "discard") return null;
 	if (!answer.open) return <Said kind={answer.tone}>{answer.said}</Said>;
 	const conflict = offers.edit?.phase === "conflict" && control.state.grant != null;
 	const busy = running != null;
 	return (
-		<div className="group session-edit-recovery">
+		<div className="group">
 			<Said kind="warning">{answer.said}</Said>
 			{conflict && on === "label" && <p className="hint">{currentLabel(knownLabel(control))}</p>}
 			{conflict && on === "policy" && (
@@ -207,7 +211,8 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 	setAsking(asking: boolean): void;
 	remove: { busy: boolean; run(): void };
 }) {
-	const removal = offers.removal;
+	// While a press runs, every control on the card waits for it.
+	const removal = running == null ? offers.removal : null;
 	const say = offers.removeUnconfirmed ? `${text.removeUnconfirmedSaid} ${text.removeSaid}` : text.removeSaid;
 	return (
 		<li className="entry">
@@ -252,21 +257,24 @@ export function RemoveRow({ offers, running, ended, asking, setAsking, remove }:
 
 /** The accesses made from this one that can still be used, a page at a
  * time. The list describes them and manages none, so the section appears
- * once it has a row to show or another page to read. A first page that did
- * not land offers Try now (`listingAgain`). */
+ * once it has a row to show, another page to read, or a first read long
+ * enough to notice. A first page that did not land offers Try now
+ * (`listingAgain`). */
 export function DescendantsSection({ descendants, inspect }: {
 	descendants: { rows: GrantView[]; cursor: Uint8Array | null } | null;
 	inspect: { busy: boolean; refused: string | null; again: boolean; run(): void };
 }) {
 	const rows = descendants == null ? [] : usableGrants(descendants.rows);
 	const more = descendants?.cursor ?? null;
-	if (descendants != null && rows.length === 0 && more == null) return null;
+	const slow = useProgress(descendants == null && inspect.busy, PRESENTATION.connection);
+	const nothing = rows.length === 0 && more == null && inspect.refused == null && !inspect.again;
+	if (nothing && !slow) return null;
 	return (
 		<>
 			<h3 className="well-title overline" id="sessionGrantDescendantsTitle">{text.descendantsTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="sessionGrantDescendantsTitle">
 				{descendants == null
-					? inspect.busy && <p className="empty" role="status">{text.loadingDescendants}</p>
+					? slow && <p className="empty" role="status">{text.loadingDescendants}</p>
 					: rows.length > 0 && (
 						<ul className="entries">
 							{rows.map((row) => (
@@ -280,26 +288,15 @@ export function DescendantsSection({ descendants, inspect }: {
 						</ul>
 					)}
 				{rows.length > 0 && <TextLine guidance>{text.descriptive}</TextLine>}
-				{more != null && (
-					<div className="actions">
-						<Button
-							variant="quiet"
-							busy={inspect.busy}
-							onClick={inspect.run}
-						>
-							{text.more}
-						</Button>
-					</div>
-				)}
 				{inspect.refused != null && <Said kind="failure">{inspect.refused}</Said>}
-				{inspect.again && (
+				{(more != null || inspect.again) && (
 					<div className="actions">
 						<Button
 							variant="quiet"
 							busy={inspect.busy}
 							onClick={inspect.run}
 						>
-							{sessionTryNow}
+							{more != null ? text.more : sessionTryNow}
 						</Button>
 					</div>
 				)}

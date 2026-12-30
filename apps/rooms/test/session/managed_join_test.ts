@@ -5,7 +5,7 @@ import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { actionSession, fakeHandle, oneLink, operationOf, timedOutOutcome } from "../support/managed_link.ts";
-import { OPEN_ROOM_POLICY, PRIVATE_ROOM_POLICY } from "../../lib/room/policy.ts";
+import { OPEN_ROOM_POLICY, type RoomPolicy } from "../../lib/room/policy.ts";
 import { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
 import type { WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
@@ -63,7 +63,7 @@ Deno.test("a direct opening makes one call and waits for its inbox or failure", 
 				});
 			},
 		});
-		const work = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", false);
+		const work = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob");
 		const completion = Promise.allSettled([work]);
 		await submitted.promise;
 		assertEquals(openings.length, 1);
@@ -163,7 +163,7 @@ Deno.test("named direct contact reuses the open row of the current registration 
 				return Promise.resolve();
 			},
 		});
-		const direct = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob", false);
+		const direct = new ManagedActions(session, oneLink(workspace)).direct("directory", "bob");
 		if (change === "lookup" || change === "prepare") {
 			await direct.then(() => {
 				throw new Error("replaced registration was reused");
@@ -279,7 +279,8 @@ for (const existing of [true, false]) {
 	});
 }
 
-for (const policy of [OPEN_ROOM_POLICY, PRIVATE_ROOM_POLICY]) {
+const privatePolicy: RoomPolicy = { visibility: "secret", entry: "invite-only", speaking: "moderated" };
+for (const policy of [OPEN_ROOM_POLICY, privatePolicy]) {
 	Deno.test(`managed ${policy.visibility} room acquisition preserves reach and waits for commitment`, async () => {
 		const accepted = snapshot();
 		accepted.intent.directories.push({

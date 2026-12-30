@@ -13,7 +13,7 @@ import { fixture } from "../support/managed_controller.ts";
 import { pressState } from "../support/markup.ts";
 import { DIRECT_UNCERTAIN } from "../../lib/failure_data.ts";
 import { failureSaid, failureSummary } from "../../lib/text/failure.ts";
-import { directReconnect } from "../../lib/text/conversation.ts";
+import { directReconnect } from "../../lib/text/direct_reconnect.ts";
 import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
 import { DirectReconnectView } from "../../web/ui/panes/DirectReconnect.tsx";
 import { useDirectAttempt } from "../../web/ui/panes/DirectReconnectPlaces.tsx";

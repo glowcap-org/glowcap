@@ -25,7 +25,7 @@ import type { LineAside } from "../../panes/Message.tsx";
 
 /** Where a line asked a turn: in the room, in the session, in a direct
  * conversation, or as the agent's own line on a scheduled check-in. */
-export type AskOrigin = "room" | "here" | "direct" | "direct-session" | "schedule";
+type AskOrigin = "room" | "here" | "direct" | "direct-session" | "schedule";
 
 const ICONS: Readonly<Record<AskOrigin, IconName>> = {
 	room: "group",

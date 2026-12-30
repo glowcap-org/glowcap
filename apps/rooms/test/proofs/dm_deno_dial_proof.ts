@@ -1,7 +1,7 @@
 // A Deno peer direct-messages a browser member by cold-dial rendezvous, end
 // to end (ADR-0034). The browser tab opens
 // no listening socket, so it cannot be dialed the ordinary way: it registers
-// its durable identity and a held inbound socket at the relay serve.ts runs,
+// its durable identity and a held inbound socket at the relay rooms-web runs,
 // and, on the default **Fastest** route with a server, is listed under an
 // identity route naming WebRTC and that relay. The Deno peer has no WebRTC,
 // so its Host proves the key over the relay route. The Deno peer, a plain
@@ -26,7 +26,7 @@
 // `/relay?rendezvous=…`.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the built archives
-// (serve.ts's room server and the Deno peer dlopen them), and a Playwright
+// (rooms-web's room server and the Deno peer dlopen them), and a Playwright
 // Chromium (the devcontainer image ships one).
 // Run: `zig build rooms-web-dm-deno`.
 
@@ -81,7 +81,7 @@ const deadline = setTimeout(
 	120_000,
 );
 
-// serve.ts serves the page and runs the room + relay over plain TCP (no
+// rooms-web serves the page and runs the room + relay over plain TCP (no
 // `--transport=iroh`), so the proof needs no cargo.
 const front = spawnWeb({
 	args: ["--transport=tcp", "0"],

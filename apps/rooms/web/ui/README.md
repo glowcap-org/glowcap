@@ -101,13 +101,13 @@ Vite splits the code at the points where a reader is already waiting for somethi
   second wait.
 - Once a session exists, Operations is its own chunk and each page is another. The directory page's shell stays in the
   Operations chunk, so opening it shows one loading shimmer.
-- A live object's opened view, such as a bot turn's full record, is its own chunk, loaded when a reader first points at or
-  focuses a line's card.
+- A live object's opened view, such as a bot turn's full record, is its own chunk, loaded when a reader opens the
+  line's card.
 - The first line with live cards holds the place of each card while its code loads. The waiting cards and their live
   replacements use the same frame.
 - Help's parts catalog is the last chunk.
-- Hovering or focusing the control that opens a chunk starts its download. A failed prefetch stays silent, and opening
-  the surface explains a chunk that is still missing.
+- A chunk downloads when the reader opens the part it draws. Pointing at or focusing a control downloads nothing, and the
+  part shows its loading state until the chunk arrives.
 - If `import()` refuses a required chunk, the opening screen is marked lost. That rejection does not reach the window's
   error handler, so the page handles it directly.
 - While a chunk loads, the page shows the shimmer an Operations page uses while waiting for its first answer.
@@ -118,7 +118,7 @@ The component folders follow visual ownership:
 - `cards/` holds focused subject cards.
 - `panes/` holds the conversation and modal work surfaces.
 - `settings/` holds the settings surface and its sections.
-- `ops/`, `sidebar/`, `composer/`, and `message/` each own a narrower domain.
+- `ops/`, `sidebar/`, `composer/`, `message/`, and `live/` each own a narrower domain.
 - The shared [UI renderers](../../../../ui/) draw the mushroom and the threads beneath the page.
 - Reusable controls and composition helpers stay at this directory's root.
 
@@ -188,9 +188,10 @@ Session setup, the Settings tabs, the room and directory cards, and every Operat
 Settings tabs divide by subject:
 
 - **Connection** holds the directory and server addresses.
-- **Session** holds where the session lives and what it keeps.
-- **Holdings** holds what the session is holding: room links, archive peers and their shares, operations capabilities,
-  the attached-session link, and access grants.
+- **Session** holds where the session lives, whether it keeps messages, which archive keeps them, and the access
+  links to it.
+- **Holdings** holds what the session is holding: room links, shares from an archive peer, bots, operations
+  capabilities, and the attached-session link.
 
 ### Pages under an Operations page
 
@@ -273,8 +274,12 @@ The operator page is built for a directory with more rows than fit on one page.
 - A count is the directory's own number of matches, not the number of rows sent.
 - Every category is the wire row plus the action that retires it where one exists, so search, paging, and bulk retire
   are written once.
-- Bulk retire handles a bounded number of rows per call and counts matching rows that still offer a retire action.
-  A sweep can stop partway without losing progress.
+- A row's box ticks it, and one act retires every ticked row. A tick names the row as it was shown, so a row that has
+  changed since stays. A new search or filter clears the ticks of the lists it changes.
+- A list's heading opens the questions that narrow it. The directory answers them with the search, so they cover rows
+  the page has not loaded. When it has more matches than the page holds, every list but **Rooms and their links** also
+  offers to retire them all.
+- That bulk retire handles a bounded number of rows per call and can stop partway without losing progress.
 
 ## How a form decides its answers
 
@@ -414,11 +419,11 @@ Presentation follows `presentation.ts`:
 | Sending message                                                                          | <!-- value presentation.ts SENDING_DELAY_MS milliseconds -->1 second<!-- /value -->                           |
 | Joining or reconnecting decoration                                                       | <!-- value presentation.ts CONNECTION_DELAY_MS milliseconds -->2 seconds<!-- /value -->                           |
 | Failure, permission change, disabling a conflicting control, releasing a settled control | Immediate                    |
+| Dimming a control another act disabled | <!-- value presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value --> |
 | Supported Stop action                                                                    | Immediate, in reserved space |
 
-A feedback slot may hand off to a confirmed result for the rest of its <!-- value presentation.ts RESULT_MINIMUM_MS milliseconds -->0.5 seconds<!-- /value --> minimum. A surface with no real
-result to show clears its progress at once. Neither the minimum nor a delayed spinner extends the effect, keeps a
-settled control disabled, or postpones a failure.
+Progress clears as soon as its work ends. A delayed spinner never extends the effect, keeps a settled control
+disabled, or postpones a failure.
 
 `useAsyncAction` owns a control's refusal and cancellation signal. Closing a card drops its presentation, while the
 session keeps admitted work and its original receipt. An act that changes something the reader will meet again, such

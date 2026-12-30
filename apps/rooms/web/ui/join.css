@@ -105,6 +105,11 @@
 :is(.join, .modal-card)[data-dir] {
 	--card-stripe-to: var(--dir-mark, var(--teal));
 }
+/* A join card aimed at no directory has no color to show. */
+.join:not([data-dir])::before {
+	--stripe-start: var(--rule);
+	--stripe-end: var(--rule);
+}
 .join-body {
 	flex: none;
 	display: flex;
@@ -112,13 +117,7 @@
 	gap: inherit;
 }
 .join-room-step:not([hidden]) {
-	animation: join-step-in var(--motion-arrive) ease-out backwards;
-}
-@keyframes join-step-in {
-	from {
-		opacity: .55;
-		translate: 0 var(--motion-rise);
-	}
+	animation: line-in var(--motion-arrive) ease-out backwards;
 }
 .join h2 {
 	/* No margin of its own: the card's padding is the space above the title,
@@ -238,9 +237,7 @@
 	outline: none;
 }
 /* An address is pasted, so it is set in the mono the page uses for anything
-   typed or pasted. No size of its own: forms.css holds every field a finger
-   can reach at sixteen so iOS does not zoom into it, and an id here outranks
-   that rule, which is how the card came to zoom on focus. */
+   typed or pasted. */
 .join-field #joinAddressField {
 	font-family: var(--font-mono);
 }
@@ -283,21 +280,8 @@
 /* Held locators, hanging off the directory mark. The same rows a message menu
    uses. The box is this field's, stretched to its width so a long name still
    belongs to the question it fills. */
-.address-picks {
-	animation: rise-in var(--motion-arrive) ease-out;
-	position: absolute;
-	top: calc(100% + 6px);
+.line-menu.address-picks {
 	left: 0;
-	right: 0;
-	z-index: 7;
-	display: flex;
-	flex-direction: column;
-	gap: var(--gap-hair);
-	background: var(--paper-raised);
-	border: 1px solid var(--rule);
-	border-radius: var(--radius-well);
-	padding: 4px;
-	box-shadow: var(--shadow);
 }
 /* The join card's shortcut into the rooms list. Its whole job is revealing a
    list that is off screen, and on desktop the list is already beside the card,

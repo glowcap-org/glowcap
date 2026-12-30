@@ -1,7 +1,7 @@
 //! Generate the browser's read-only mirror from its Rust application owners.
 use rooms_application::{
-	admission, archive, bridge, direct, directory, failure, files, grants, live, open_graph, room, server, session,
-	signaling, slash, web_build, web_front, word,
+	admission, archive, bridge, directory, failure, files, live, open_graph, room, server, signaling, slash, web_build,
+	web_front, word,
 };
 use serde_json::json;
 use std::{fmt::Write, path::Path};
@@ -25,6 +25,21 @@ fn tuple(text: &mut String, name: &str, words: impl IntoIterator<Item = impl AsR
 		let _ = writeln!(text, "\t{},", json!(word.as_ref()));
 	}
 	text.push_str("] as const;\n");
+}
+
+/// The words the operator's lists are filtered by, and what marks a room chosen
+/// only while nobody is in it.
+fn operator_words(text: &mut String) {
+	use server::operations::operator::{ONLY_EMPTY, REFERENCE_KINDS, ReferenceKind, filter};
+	tuple(text, "OPERATOR_VISIBILITIES", filter::VISIBILITIES);
+	tuple(text, "OPERATOR_ROOM_KINDS", filter::ROOM_KINDS);
+	tuple(text, "OPERATOR_OCCUPANCY", filter::OCCUPANCY);
+	tuple(
+		text,
+		"OPERATOR_REFERENCE_KINDS",
+		REFERENCE_KINDS.map(ReferenceKind::name),
+	);
+	let _ = writeln!(text, "export const OPERATOR_ONLY_EMPTY = {};", json!(ONLY_EMPTY));
 }
 
 fn write_property(output: &mut String, name: &str, value: impl std::fmt::Display) {
@@ -103,7 +118,6 @@ fn main() -> Result<(), String> {
 		("MAX_ROOM_AUDIENCE", room::audience::MAX_ROOM_AUDIENCE),
 		("MAX_ROOM", server::rooms::MAX_ROOM),
 		("ROOM_ID_BYTES", server::links::ENTROPY_BYTES),
-		("MAX_DURABLE_ROOM", server::document::MAX_DURABLE_ROOM),
 		("MAX_LINE", room::line::MAX_LINE_BYTES),
 		("MAX_AWAY", room::membership::MAX_AWAY),
 		("MAX_PROFILE_ABOUT", room::profile::MAX_ABOUT),
@@ -121,21 +135,15 @@ fn main() -> Result<(), String> {
 		("MAX_FORM_LABEL", bridge::MAX_FORM_LABEL),
 		("MAX_FORM_HINT", bridge::MAX_FORM_HINT),
 		("MAX_FORM_VALUE", bridge::MAX_FORM_VALUE),
-		("MAX_GATEWAY_JSON", bridge::gateway::MAX_GATEWAY_JSON),
 		("MAX_SEAT_PREFIX", room::inbox::metadata::MAX_SEAT_PREFIX),
 		("MAX_SEAT_BADGE", room::inbox::metadata::MAX_SEAT_BADGE),
 		("MAX_SEAT_SAID", room::inbox::metadata::MAX_SEAT_SAID),
 		("MAX_ROOM_FEATURES", room::carries::MAX_FEATURES),
 		("MAX_ROOM_FEATURE", room::carries::MAX_FEATURE_BYTES),
-		("MAX_NAME_VOUCHERS", server::directory::MAX_NAME_VOUCHERS),
-		("NAME_VOUCHER_BYTES", server::directory::NAME_VOUCHER_BYTES),
-		("MAX_ROSTER_SEEN", session::snapshot::views::MAX_MEMBERS),
-		("MAX_ROOM_MEMBERS", server::rooms::MAX_ROOM_MEMBERS),
+		("MAX_ROSTER_SEEN", server::rooms::MAX_ROSTER_SEEN),
 		("MAX_ROOM_OFFLINE", server::rooms::MAX_ROOM_OFFLINE),
-		("MAX_SESSION_DIRECTORY_ROWS", session::directory::MAX_ROWS),
 		("MAX_DIRECTORY_DISCOVERY_ROWS", directory::MAX_ROWS),
 		("MAX_DIRECTORY_CURSOR", directory::Cursor::MAX_TEXT),
-		("MAX_ROOM_LINKS", server::document::MAX_ROOM_LINKS),
 		(
 			"MAX_TROUBLE_SOURCE_BYTES",
 			server::operations::journal::MAX_SOURCE_BYTES,
@@ -146,26 +154,9 @@ fn main() -> Result<(), String> {
 		),
 		("MAX_OPERATOR_PAGE", server::operations::operator::MAX_PAGE as usize),
 		("MAX_OPERATOR_CURSOR", server::operations::operator::page::MAX_CURSOR),
-		("MAX_OPERATOR_QUERY", server::operations::operator::MAX_QUERY),
 		(
 			"MAX_OPERATOR_RETIRE_BATCH",
 			server::operations::operator::MAX_RETIRE_BATCH as usize,
-		),
-		("MAX_OPERATIONS_ROWS", server::operations::MAX_OPERATIONS_ROWS),
-		(
-			"MAX_OPERATOR_MEMBERS_PER_ROOM",
-			server::operations::operator::MAX_MEMBERS_PER_ROOM,
-		),
-		("MAX_ROOMS_PER_CREATOR", server::rooms::MAX_ROOMS_PER_CREATOR),
-		("MAX_ROOM_INVITATIONS", server::rooms::MAX_ROOM_INVITATIONS),
-		("MAX_PEERED_ROOMS", server::peering::MAX_PEERED_ROOMS),
-		(
-			"MAX_PEERED_ROOMS_PER_SOURCE",
-			server::peering::MAX_PEERED_ROOMS_PER_SOURCE,
-		),
-		(
-			"PEERED_ROOM_READY_TIMEOUT_MS",
-			server::peering::READY_TIMEOUT_MS as usize,
 		),
 		("BLOB_CHUNK", files::CHUNK_BYTES),
 		("MAX_ATTACHMENT_BYTES", files::MAX_FILE_BYTES),
@@ -173,31 +164,14 @@ fn main() -> Result<(), String> {
 		("MAX_MIME", files::MAX_MIME_UNITS),
 		("MAX_IMAGE_DIM", files::MAX_IMAGE_DIMENSION as usize),
 		("MAX_ROOM_ATTACHMENT_BYTES", file_limits.room_bytes),
-		("MAX_ROOM_ATTACHMENTS", file_limits.room_files),
-		("MAX_ARCHIVE_PENDING_ATTACHMENT_BYTES", archive::blobs::MAX_STAGED_BYTES),
-		("MAX_DIRECT_ATTACHMENT_BYTES", files::sources::MAX_BYTES),
-		("MAX_DIRECT_ATTACHMENTS", files::sources::MAX_SOURCES),
 		("MAX_ARCHIVE_CONVERSATION_BYTES", archive::MAX_CONVERSATION_BYTES),
-		("MAX_SERVER_ATTACHMENT_BYTES", file_limits.held_bytes),
-		("MAX_SERVER_PENDING_BYTES", file_limits.pending_bytes),
-		("UPLOAD_IDLE_MS", files::UPLOAD_IDLE_MS as usize),
-		("MAX_BLOB_READERS", files::MAX_BLOB_READERS),
 		("MAX_DM_INBOXES", server::directory::MAX_DM_INBOXES),
-		(
-			"DIRECT_REQUEST_COALESCE_MS",
-			server::directory::DIRECT_REQUEST_COALESCE_MS as usize,
-		),
-		(
-			"DIRECT_CONVERSATION_ROUTE_TIMEOUT_MS",
-			direct::RECIPROCAL_ROUTE_TIMEOUT_MS as usize,
-		),
 		("REQUEST_TIMEOUT_MS", room::authority::REQUEST_TIMEOUT_MS as usize),
 		("CALL_BOUND_MS", room::authority::CALL_BOUND_MS as usize),
 		(
 			"RUNNING_BOUND_MS",
 			rooms_application::content::session::effects::RUNNING_BOUND_MS as usize,
 		),
-		("INTRODUCTION_WAIT_MS", directory::introduction::WAIT_MS as usize),
 		(
 			"INTRODUCTION_TIMEOUT_MS",
 			directory::introduction::REQUEST_TIMEOUT_MS as usize,
@@ -206,37 +180,20 @@ fn main() -> Result<(), String> {
 			"INTRODUCTION_PER_MINUTE",
 			admission::Class::Introduction.default_rate().per_minute() as usize,
 		),
-		("MAX_SIGNAL_EXCHANGES", signaling::MAX_EXCHANGES),
-		("MAX_SIGNAL_CANDIDATE", signaling::MAX_CANDIDATE),
-		("MAX_SIGNAL_ID", signaling::MAX_ID),
 		("SIGNAL_EXCHANGE_TIMEOUT_MS", signaling::TIMEOUT_MS as usize),
 		("SIGNAL_CONNECT_TIMEOUT_MS", signaling::CONNECT_TIMEOUT_MS as usize),
 		("TYPING_IDLE_MS", room::membership::TYPING_IDLE_MS as usize),
 		("TYPING_RENEW_MS", room::membership::TYPING_RENEW_MS as usize),
 		("TYPING_CLEAR_MS", room::membership::TYPING_CLEAR_MS as usize),
-		("MAX_ACTIVE_SESSION_GRANTS", grants::MAX_ACTIVE_GRANTS),
-		("MAX_LIFETIME_SESSION_GRANTS", grants::MAX_LIFETIME_GRANTS),
-		("MAX_SESSION_GRANT_LABEL", grants::MAX_GRANT_LABEL_UNITS),
-		("MAX_SESSION_GRANT_NOTE", grants::MAX_GRANT_NOTE_UNITS),
 		(
 			"MAX_ACCESS_LABEL_BYTES",
 			rooms_application::content::session::MAX_ACCESS_LABEL_BYTES,
 		),
-		("MAX_ACTIVE_ARCHIVE_SHARES", archive::shares::MAX_ACTIVE),
-		("MAX_LIFETIME_ARCHIVE_SHARES", archive::shares::MAX_LIFETIME),
 		("MAX_ARCHIVE_READ", archive::MAX_READ),
 		("MAX_ARCHIVE_RECORDS", archive::MAX_RECORDS),
 		("MAX_ARCHIVE_ID_BYTES", archive::MAX_ID_BYTES),
 		("MAX_ARCHIVE_CONTEXT_BYTES", archive::MAX_CONTEXT_BYTES),
 		("MAX_ARCHIVE_FILING_BYTES", archive::filing::MAX_ENCODED_BYTES),
-		(
-			"MAX_ARCHIVE_BLOB_READS_PER_SESSION",
-			archive::blobs::MAX_READERS_PER_SESSION,
-		),
-		(
-			"MAX_ARCHIVE_FACETS_PER_SESSION",
-			archive::request::MAX_FACETS_PER_SESSION,
-		),
 		("MAX_LINK_PREVIEWS", open_graph::MAX_PREVIEWS),
 		("MAX_LINK_PREVIEW_URL_BYTES", open_graph::MAX_URL_BYTES),
 		("LINK_PREVIEW_FETCH_TIMEOUT_MS", open_graph::FETCH_TIMEOUT_MS as usize),
@@ -246,7 +203,6 @@ fn main() -> Result<(), String> {
 		("MAX_LINE_ACT_BODY_BYTES", room::act::MAX_BODY),
 		("MAX_WORD_BYTES", word::MAX_WORD_BYTES),
 		("MAX_CALL_BYTES", live::hosting::MAX_CALL_BYTES),
-		("MAX_GATEWAY_NAME", bridge::gateway::MAX_NAME),
 		("TRANSFER_STALL_MS", files::transfer::STALL_MS as usize),
 		("TRACE_REFUSED_CLOSE_CODE", server::trace::REFUSED_CLOSE_CODE as usize),
 	] {
@@ -297,6 +253,7 @@ fn main() -> Result<(), String> {
 	}
 	text.push_str("] as const;\n");
 	text.push_str("export type CommandEffectOp = (typeof COMMAND_EFFECT_OPS)[number];\n");
+	operator_words(&mut text);
 	transcript::words(&mut text);
 	terminal::words(&mut text)?;
 	thread::words(&mut text)?;

@@ -10,11 +10,11 @@ import {
 	dmPath,
 	footState,
 	lineCapSaid,
-	peeringSourcesOf,
-	tooLong,
 } from "../web/ui/text.ts";
+import { tooLong } from "../lib/text/directory.ts";
+import { peeringSourcesOf } from "../web/ui/ops/peering_sources.ts";
 import { composerLineRefusal } from "../web/ui/composer/send.ts";
-import { reachDirect, reachPublicRoom, reachRoomHeld, reachRoomLink } from "../lib/text/conversation.ts";
+import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";
 import { lineCost, MAX_LINE } from "../lib/limits.ts";
 import type { Conv } from "../web/ui/conversation.ts";
 import { type DirId, dirId, type DirView } from "../web/ui/directory.ts";
@@ -25,21 +25,14 @@ import { type DirId, dirId, type DirView } from "../web/ui/directory.ts";
 // watched their own standing replaced by whichever directory was reaching a
 // locator, and the line under their name showed an address instead.
 Deno.test("the foot says the reader's standing on a settled connection", () => {
-	assertEquals(footState("connected", "back in ten", true), { said: "back in ten", away: true });
-	assertEquals(footState("connected", "", true), { said: "here", away: false });
+	assertEquals(footState("connected", "back in ten"), { said: "back in ten", away: true });
+	assertEquals(footState("connected", ""), { said: "here", away: false });
 });
 
 Deno.test("the foot says the phase before a connection settles, never an address", () => {
-	assertEquals(footState("connecting", "", true), { said: "connecting…", away: false });
-	assertEquals(footState("reconnecting", "back in ten", true), { said: "reconnecting…", away: false });
-	assertEquals(footState("disconnected", "", true), { said: "not connected", away: false });
-});
-
-Deno.test("with no name granted the foot says the plain connected word", () => {
-	assertEquals(footState("connected", "", false), { said: "connected", away: false });
-	// A standing is the reader's own, so it is said even before a directory
-	// has granted them a name.
-	assertEquals(footState("connected", "away", false), { said: "away", away: true });
+	assertEquals(footState("connecting", ""), { said: "connecting…", away: false });
+	assertEquals(footState("reconnecting", "back in ten"), { said: "reconnecting…", away: false });
+	assertEquals(footState("disconnected", ""), { said: "not connected", away: false });
 });
 
 // How one directory is doing is that directory's own fact, and every surface
@@ -118,10 +111,6 @@ Deno.test("a conversation card says which address the reader is looking at", () 
 	// caught nothing.
 	assertEquals(conversationReach({ type: "room", held: false, id: "lobby" }), reachPublicRoom("#lobby"));
 	assertEquals(conversationReach({ type: "room", held: true, id: "secret" }), reachRoomHeld);
-	assertEquals(
-		conversationReach({ type: "room", held: true, id: "secret", link: "ocapn://peer.tcp/s/swiss" }),
-		reachRoomLink,
-	);
 	assertEquals(conversationReach({ type: "dm" }), reachDirect);
 });
 

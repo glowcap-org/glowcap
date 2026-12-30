@@ -1,5 +1,5 @@
 import { invariant } from "../../../lib/invariant.ts";
-import type { ArchiveCoordinates, LineLink } from "../../../lib/archive/protocol.ts";
+import type { ArchiveCoordinates, LineLink } from "../../../lib/archive/record.ts";
 import { PresenceNarration } from "./presence_narration.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
 import type { RoomFacts } from "../../../lib/room/message.ts";
@@ -54,7 +54,8 @@ import {
 	type SysAudience,
 } from "../conversation.ts";
 import type { DirId } from "../directory.ts";
-import { type AttachedSessionFiles, EARLIER_CONNECTION_BYTES_UNAVAILABLE } from "./attached_files.ts";
+import type { AttachedSessionFiles } from "./attached_files.ts";
+import { earlierConnectionBytesUnavailable } from "../../../lib/text/attached.ts";
 import type { RoomsPageContext } from "../page.ts";
 
 /** What one accepted line event calls for, classified once. The kind carries
@@ -71,6 +72,25 @@ type Disposition =
 	| { readonly kind: "merged"; readonly named: ChatItem; readonly correlated: Item | undefined }
 	| { readonly kind: "replaced"; readonly named: ChatItem; readonly correlated: Item | undefined }
 	| { readonly kind: "arrived" };
+
+/** What a drawn line takes from the event that names it. Its files are the
+ * caller's to keep or replace. */
+function confirmedBy(event: PresentedLine, named: ChatItem, correlated: Item | undefined): Partial<ChatItem> {
+	const settled = settledByCopy(named);
+	return {
+		text: event.text,
+		...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
+		state: settled ? undefined : named.state,
+		unsent: settled ? undefined : named.unsent,
+		correlation: event.lineId != null || event.history != null ? undefined : named.correlation,
+		...(event.history == null ? {} : { history: event.history }),
+		...(event.lineId == null ? {} : { order: event.lineId, lineId: event.lineId }),
+		...(event.editable ? { held: true } : {}),
+		previewUrls: event.previewUrls,
+		links: keptLinks(event.links),
+		...(event.number == null ? {} : { number: event.number }),
+	};
+}
 
 /** Own the synchronous handoff from one accepted session event to either the
  * visible log or file-capability release. Snapshot topology remains in the
@@ -295,19 +315,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				// regroup or remount the bubble by replacing its local time.
 				const { named, correlated } = disposition;
 				const first = this.#givesFirstWords(event, named);
-				store.updateItem(projection, key, named.id, {
-					text: event.text,
-					...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
-					state: settledByCopy(named) ? undefined : named.state,
-					unsent: settledByCopy(named) ? undefined : named.unsent,
-					correlation: event.lineId != null || event.history != null ? undefined : named.correlation,
-					...(event.history == null ? {} : { history: event.history }),
-					...(event.lineId == null ? {} : { order: event.lineId, lineId: event.lineId }),
-					...(event.editable ? { held: true } : {}),
-					previewUrls: event.previewUrls,
-					links: keptLinks(event.links),
-					...(event.number == null ? {} : { number: event.number }),
-				});
+				store.updateItem(projection, key, named.id, confirmedBy(event, named, correlated));
 				if (first) this.#notifyArrival(conversation, mine, event);
 				this.#releaseIncoming(event);
 				return;
@@ -318,19 +326,8 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 				const first = this.#givesFirstWords(event, named);
 				if (attachments.length > 0) this.#files?.release(named.attachments ?? []);
 				store.updateItem(projection, key, named.id, {
-					text: event.text,
-					...(named.state == null && named.lineId == null && correlated == null ? { at: event.at } : {}),
-					state: settledByCopy(named) ? undefined : named.state,
-					unsent: settledByCopy(named) ? undefined : named.unsent,
-					correlation: event.lineId != null || event.history != null ? undefined : named.correlation,
-					...(event.history == null ? {} : { history: event.history }),
-					...(event.lineId == null ? {} : { order: event.lineId }),
-					...(event.lineId == null ? {} : { lineId: event.lineId }),
-					...(event.editable ? { held: true } : {}),
+					...confirmedBy(event, named, correlated),
 					...(attachments.length === 0 ? {} : { attachments }),
-					previewUrls: event.previewUrls,
-					links: keptLinks(event.links),
-					...(event.number == null ? {} : { number: event.number }),
 				});
 				this.#openArrivingImages(key, event, mine, attachments);
 				if (first) this.#notifyArrival(conversation, mine, event);
@@ -398,7 +395,7 @@ export class AttachedLineProjection<F extends FileDescription = FileDescription>
 		const files = this.#files;
 		invariant(files != null, "the attached line projection has no file capability owner");
 		const unavailable = this.#page.projection.get().dirs.get(directory)?.session === "disconnected"
-			? EARLIER_CONNECTION_BYTES_UNAVAILABLE
+			? earlierConnectionBytesUnavailable
 			: undefined;
 		return event.attachments.map((attachment) => files.hold(attachment, unavailable));
 	}

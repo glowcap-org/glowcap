@@ -34,8 +34,8 @@ for (const line of ["introducing", "live", "closed"] as const) {
 		}
 	});
 }
-for (const superseded of [false, true]) {
-	Deno.test(`direct reconnect retains peer identity and respects newer navigation, superseded=${superseded}`, async () => {
+for (const meanwhile of ["stayed", "went elsewhere", "opened another", "stopped", "closed it", "page closed"]) {
+	Deno.test(`a direct reconnect keeps the person's identity and ends only when stopped: ${meanwhile}`, async () => {
 		const f = fixture();
 		store.openDir(f.page.projection, f.id, f.route);
 		const dm = store.restoreDm(f.page.projection, f.id, "bob", "original-registration", "saved", true)!;
@@ -46,17 +46,34 @@ for (const superseded of [false, true]) {
 			entered.resolve();
 			return registered.promise;
 		};
+		let landed = false;
 		session.actions.direct = (...args) => {
-			assertEquals(args.slice(0, 4), [f.id, "bob", false, "original-registration"]);
+			assertEquals(args.slice(0, 3), [f.id, "bob", "original-registration"]);
+			landed = true;
 			return Promise.resolve("saved");
 		};
 		try {
+			store.switchTo(f.page.projection, dm.key);
 			const reconnect = f.controller.recoverDm(dm.key);
 			await entered.promise;
-			if (superseded) session.openings.dismiss();
+			const ended = ["stopped", "closed it", "page closed"].includes(meanwhile);
+			if (meanwhile === "stopped") f.controller.stopReconnect(dm.key);
+			else if (meanwhile === "closed it") await f.controller.closeDm(dm);
+			else if (meanwhile === "page closed") session.openings.stop();
+			else if (meanwhile !== "stayed") {
+				if (meanwhile === "went elsewhere") session.openings.dismiss();
+				else await session.openings.run(() => Promise.resolve());
+				store.switchTo(f.page.projection, store.ensureDirectory(f.page.projection, f.id).key);
+			}
 			registered.resolve();
 			assertEquals(await reconnect, "");
-			assertEquals(f.calls.filter(([name]) => name === "select"), superseded ? [] : [["select", ["saved"]]]);
+			assertEquals(
+				f.calls.filter(([name]) => name === "select"),
+				meanwhile === "stayed" ? [["select", ["saved"]]] : [],
+			);
+			await session.openings.close();
+			assertEquals(landed, !ended);
+			assertEquals(session.openings.underWay.size, 0);
 		} finally {
 			registered.resolve();
 			await session.openings.close();
@@ -464,6 +481,17 @@ Deno.test("managed name join refuses directory authority replaced during its rea
 		f.close();
 	}
 });
+Deno.test("a join that offers its directory as home makes it home", async () => {
+	const f = fixture();
+	f.workspace.directoryRouteHeld = () => Promise.resolve(false);
+	const nick = { kind: "exact", name: "ada" } as const;
+	try {
+		await f.controller.join({ address: f.route, room: "lobby" }, nick, { home: true });
+		assertEquals(f.calls[0], ["directory", f.id, f.route, nick, true]);
+	} finally {
+		f.close();
+	}
+});
 Deno.test("managed name join canceled during its read releases the reader without creating a room", async () => {
 	const cancellation = new AbortController();
 	const f = fixture([], () => cancellation.abort());
@@ -471,7 +499,7 @@ Deno.test("managed name join canceled during its read releases the reader withou
 		const result = await f.controller.join(
 			{ address: "", room: "lobby" },
 			{ kind: "exact", name: "ada" },
-			cancellation.signal,
+			{ signal: cancellation.signal },
 		);
 		assertEquals(result, { ok: false, code: null, text: "" }, "nothing was joined");
 		assertEquals(f.calls, [["directoryReader", f.id], ["freeReader"]]);

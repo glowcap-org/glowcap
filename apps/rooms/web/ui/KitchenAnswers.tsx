@@ -7,14 +7,13 @@ import { Button } from "./Button.tsx";
 import {
 	kitchenBesideControl,
 	kitchenInTheLog,
-	kitchenNotifyMention,
 	kitchenOnThing,
 	kitchenPageNotice,
-	kitchenRetryFailed,
 	kitchenRetryPicture,
 	kitchenTryPictureAgain,
 } from "../../lib/text/kitchen.ts";
-import { viewerLoading } from "../../lib/text/controls.ts";
+import { messageRetry, viewerLoading } from "../../lib/text/controls.ts";
+import { notifyOnMention } from "../../lib/text/settings.ts";
 import { linkPreviewLoading } from "../../lib/text/link_preview.ts";
 import { CrashCard } from "./ErrorBoundary.tsx";
 import { Field } from "./Field.tsx";
@@ -114,7 +113,7 @@ export function KitchenAnswers() {
 				<div className="kitchen-stack">
 					<p className="kitchen-note">A standing condition on a control that stays</p>
 					<Row>
-						<IconButton icon="bell" label={kitchenNotifyMention} aria-pressed="true" />
+						<IconButton icon="bell" label={notifyOnMention} aria-pressed="true" />
 					</Row>
 					<Said kind="warning">
 						Notifications are on here, but this browser is blocking them.
@@ -157,7 +156,7 @@ export function KitchenAnswers() {
 									<span>Not sent</span>
 									<IconButton
 										icon="retry"
-										label={kitchenRetryFailed}
+										label={messageRetry}
 										size="small"
 										variant="ghost"
 										tone="on-accent"

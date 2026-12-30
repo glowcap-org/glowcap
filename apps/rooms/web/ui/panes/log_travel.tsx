@@ -8,21 +8,26 @@
 //
 // Each move adds to whatever move is still running, so lines that land close
 // together carry the rows on and never restart them. A new row is never drawn
-// over the row that is leaving its place, and never past the end of a log
-// that scrolls, where it would lengthen what the log can scroll. A row that
-// grew starts where it stood, and that can be past the end: `overhang` says
-// how far, for whoever reads where the log ends. What a row gained is never
+// over the row that is leaving its place. A row may be drawn past the log's
+// end, where the log clips it (`end_scroll.ts`). What a row gained is never
 // drawn over the row after it either: it is let out as the two part.
 
 import { Component, type RefObject } from "react";
+import { firstEndingFrom } from "../end_scroll.ts";
 import { fillIn, move, pace, still, type Timing } from "../motion.ts";
 import { outOfMain } from "../../../lib/room/thread_line.ts";
 import type { Item } from "../conversation.ts";
 
-/** A main-chat post follows the sender's own new line. A reply filed only
- * in a thread cannot move the main conversation off its reading position. */
-export function followsLogEnd(pinned: boolean, grew: boolean, latest: Item | undefined): boolean {
-	return pinned || (grew && latest?.kind === "chat" && latest.mine && !outOfMain(latest.place));
+/** Whether `latest` is the reader's own post in the main chat, which brings
+ * them to it. A reply filed only in a thread cannot move the main
+ * conversation off its reading position. */
+export function ownPost(latest: Item | undefined): boolean {
+	return latest?.kind === "chat" && latest.mine && !outOfMain(latest.place);
+}
+
+/** Whether any of `items` is drawn in the main chat, and not only in a thread. */
+export function anyInMain(items: readonly Item[]): boolean {
+	return items.some((item) => item.kind !== "chat" || !outOfMain(item.place));
 }
 
 /** One row as it stood, and what each of its parts said. */
@@ -33,49 +38,8 @@ export type LogStanding = ReadonlyMap<Element, Stood>;
 /** The part of the log a reader can see: what the window shows of the region
  * the log stands in. */
 function view(log: Element): { top: number; bottom: number } {
-	const box = (log.parentElement ?? log).getBoundingClientRect();
+	const box = (log.closest(".end-scroll") ?? log.parentElement ?? log).getBoundingClientRect();
 	return { top: Math.max(box.top, 0), bottom: Math.min(box.bottom, globalThis.innerHeight) };
-}
-
-/** The first of `all` that ends at or below `line`. They stand in order down
- * the log, so it is found by halving, and a long log costs no more than a
- * short one. */
-function firstEndingFrom(all: ArrayLike<Element>, line: number): number {
-	let first = 0;
-	let after = all.length;
-	while (first < after) {
-		const middle = (first + after) >> 1;
-		if (all[middle].getBoundingClientRect().bottom < line) first = middle + 1;
-		else after = middle;
-	}
-	return first;
-}
-
-/** Where a reader is in a log: the first thing they can see, and what share
- * of it is above what they see. It is a chat line where the row holds
- * lines, and the row otherwise. A share holds when the text wraps anew at
- * another width, where a distance would not. */
-export type Place = { at: Element; above: number };
-
-/** The reader's place in `log`, or null when no row is in view. */
-export function place(log: Element | null): Place | null {
-	if (log == null) return null;
-	const { top } = view(log);
-	const row = log.children[firstEndingFrom(log.children, top + 1)];
-	if (row == null) return null;
-	const lines = row.querySelectorAll("[data-chat-line]");
-	const at = lines[firstEndingFrom(lines, top + 1)] ?? row;
-	const box = at.getBoundingClientRect();
-	return { at, above: box.height > 0 ? Math.max(0, top - box.top) / box.height : 0 };
-}
-
-/** How far `log` must scroll to put the reader back at `kept`, or null when
- * what they were reading has left the log.
- */
-export function awayFrom(log: Element | null, kept: Place): number | null {
-	if (log == null || !kept.at.isConnected) return null;
-	const box = kept.at.getBoundingClientRect();
-	return box.top + kept.above * box.height - view(log).top;
 }
 
 /** The rows within one screen of what the reader sees, first to last. A row
@@ -134,15 +98,14 @@ type TravelStart = { by: number; covered: number; until: number; under: number }
  *
  * New rows that land together move together. With a row that stood before
  * after them, they move as it does. At the end of the log they move as the
- * row before them does, and start no lower than `end`. The row before them
- * may start farther off than they do, and then it stands over their place:
+ * row before them does. The row before them may start farther off than the
+ * one after, and then it stands over their place:
  * each is covered down to that row's edge, and let out as the edge passes.
  *
  * A row that grew at its end, with a row that stood before after it, starts
  * drawn over that row by what it gained. That much of its bottom is under
  * the row after it, and comes out as the two part. */
-export function planTravel(rows: readonly TravelRow[], screen: number, end: number): TravelStart[] {
-	const room = (row: TravelRow) => Math.max(0, end - row.now.bottom);
+export function planTravel(rows: readonly TravelRow[], screen: number): TravelStart[] {
 	/** How far each row that stood before is drawn from its place as it starts. */
 	const stood = rows.map((row) => {
 		if (row.was == null) return null;
@@ -161,7 +124,7 @@ export function planTravel(rows: readonly TravelRow[], screen: number, end: numb
 		}
 		let next = at;
 		while (next < rows.length && stood[next] == null) next++;
-		const by = stood[next] ?? Math.min(before, room(rows[next - 1]));
+		const by = stood[next] ?? before;
 		const over = before - by;
 		const top = rows[at].now.top;
 		for (; at < next; at++) {
@@ -181,53 +144,6 @@ export function planTravel(rows: readonly TravelRow[], screen: number, end: numb
 /** How far a row is drawn from where the log puts it, by moves still running. */
 function underway(row: Element): number {
 	return row.getAnimations().length === 0 ? 0 : new DOMMatrixReadOnly(getComputedStyle(row).transform).m42;
-}
-
-/** How close to the log's end still counts as reading its newest line. A row
- * drawn farther past the end than this, and counted as log, would read as the
- * reader having left the end. */
-export const NEAR_END = 80;
-
-/** How far from the end a reader can be and stand at it, for a scroll
- * position a fractional pixel short. */
-const AT_END = 2;
-
-/** Whether a reader `remaining` pixels from the log's end is still reading
- * its newest line, given whether their last scroll moved toward older lines.
- * A slow scroll up starts inside `NEAR_END`, and a row that changes under it
- * must not pull it back, so a move toward older lines leaves the end however
- * near it still is. At the end itself nothing leaves it: a log that shrinks
- * under its reader moves the scroll up with it. */
-export function readingEnd(remaining: number, movedUp: boolean): boolean {
-	return remaining <= AT_END || (remaining < NEAR_END && !movedUp);
-}
-
-/** How far the region a log scrolls in reports itself longer than it is. A
- * scroll region counts what is drawn in it, so a row drawn past the region's
- * end lengthens it until the row arrives. Every row in motion is measured: a row
- * can still be past the end when a line lands after it. */
-export function overhang(log: Element | null): number {
-	const last = log?.lastElementChild;
-	if (log == null || last == null) return 0;
-	let farthest = -Infinity;
-	for (const move of log.getAnimations({ subtree: true })) {
-		const row = move.effect instanceof KeyframeEffect ? move.effect.target : null;
-		if (row?.parentElement === log) farthest = Math.max(farthest, row.getBoundingClientRect().bottom);
-	}
-	if (farthest === -Infinity) return 0;
-	const end = endOf(log) + (parseFloat(getComputedStyle(last).marginBottom) || 0);
-	return Math.max(0, Math.floor(farthest - end));
-}
-
-/** The place a new row drawn lower would lengthen what the log can scroll:
- * the end of a log that scrolls, where the log puts the bottom of its last
- * row, whatever move the row is on, and under it the clear the log keeps for
- * the composer's band. The last row's own margin is left as room. */
-function endOf(log: Element): number {
-	const style = getComputedStyle(log);
-	const last = log.lastElementChild;
-	const resting = last == null ? 0 : last.getBoundingClientRect().bottom - underway(last);
-	return resting + (parseFloat(style.paddingBottom) || 0);
 }
 
 /** Fade the new bubbles in place while their rows travel. Existing messages
@@ -256,7 +172,7 @@ export function travel(log: Element, stood: LogStanding): void {
 
 /** The moves that take the rows of `log` from where they stood to where it
  * now puts them: how far the farthest goes, and `run`, which starts them all. */
-export type Planned = { far: number; run: (timing: Timing) => void };
+type Planned = { far: number; run: (timing: Timing) => void };
 
 /** Read the moves of `log`'s rows before any of them starts. Every part of
  * one answer to a change keeps one pace, so a caller that moves more than
@@ -265,14 +181,12 @@ export type Planned = { far: number; run: (timing: Timing) => void };
 export function planned(log: Element, stood: LogStanding): Planned {
 	const { top, bottom } = view(log);
 	const rows = rowsNear(log);
-	const end = endOf(log);
 	const starts = planTravel(
 		rows.map(([row, now]) => {
 			const was = stood.get(row)?.box ?? null;
 			return { was, now, reflows: reflows(row), underway: was == null ? 0 : underway(row) };
 		}),
 		bottom - top,
-		end,
 	);
 	const far = Math.max(0, ...starts.map((start) => Math.max(Math.abs(start.by), start.covered, start.under)));
 	return {

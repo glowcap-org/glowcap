@@ -3,19 +3,22 @@
 import { assert, assertEquals } from "../assert.ts";
 import { settle, until } from "../support/wait.ts";
 import { deferred } from "../support/managed_viewer.ts";
-import { linkedWorkspace, unread } from "../support/managed_link.ts";
+import { fakeHandle, linkedWorkspace, unread } from "../support/managed_link.ts";
 import "../support/match_media.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { browserFailure } from "../support/browser_failure.ts";
-import { fakeHandle } from "../support/managed_link.ts";
 import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
+import { operatorInventorySelectionChanged, operatorRoomUnfinished } from "../../lib/text/operation_answers.ts";
 import {
-	operatorInventorySelectionChanged,
 	operatorSweepFilterRequired,
 	operatorSweepSelectionChanged,
-} from "../../lib/text/operation_answers.ts";
-import { referencesSweepSubject, sweepConfirmation, sweepRefused } from "../../lib/text/ops.ts";
-import { operatorForgetReceiptInvalid } from "../../lib/text/operator.ts";
+	operatorSweepUnsure,
+	referencesRetiring,
+	sweepConfirmation,
+	sweepRefused,
+} from "../../lib/text/operator.ts";
+import { planChoice, planSweep } from "../../web/ui/ops/operator_retiring.ts";
+import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 
@@ -39,7 +42,14 @@ Deno.test("an operator sweep keeps its confirmed selection and refreshes separat
 			run: (name, args) => {
 				batches++;
 				assertEquals(name, "operator");
-				assertEquals(args, [JSON.stringify("held"), "retireMatching", "sessions", "room", "1"]);
+				assertEquals(args, [
+					JSON.stringify("held"),
+					"retireMatching",
+					"sessions",
+					"room",
+					"1",
+					"references:membership",
+				]);
 				return Promise.resolve(receipt);
 			},
 		},
@@ -48,11 +58,10 @@ Deno.test("an operator sweep keeps its confirmed selection and refreshes separat
 	const operations = managedOperations(new RoomsPage(), session);
 	const selection = operationSelection(current.intent, "operator");
 	assert(selection != null, "the test operator is held");
-	const inventory = { selection, search: "room", referenceKind: "line" } as const;
-	const sweep = operations.prepareOperatorSweep("sessions", inventory);
+	const inventory = { selection, search: "room", filter: "references:membership" };
+	const sweep = planSweep(operations.operatorReach, "sessions", inventory);
 	assert(typeof sweep !== "string", "the presented session scope can be confirmed");
-	assertEquals(sweep.referenceKind, null, "the reference filter does not constrain session retirement");
-	assertEquals(await sweep.retireBatch(1), receipt);
+	assertEquals(await sweep.retireBatch(1), { ...receipt, next: "continue" });
 	assertEquals(reads, 0);
 	await sweep.refresh();
 	assertEquals(reads, 1);
@@ -60,7 +69,7 @@ Deno.test("an operator sweep keeps its confirmed selection and refreshes separat
 	assert(notices[0].error === refused, "the late read failure remains a notice");
 	current.intent.operators = ["replacement"];
 	assertEquals(await sweep.retireBatch(1), operatorSweepSelectionChanged);
-	assertEquals(operations.prepareOperatorSweep("sessions", inventory), operatorSweepSelectionChanged);
+	assertEquals(planSweep(operations.operatorReach, "sessions", inventory), operatorSweepSelectionChanged);
 	await sweep.refresh();
 	assertEquals(reads, 1, "no refresh of the replacement operator");
 	assertEquals(batches, 1, "no retirement on the replacement operator");
@@ -73,7 +82,14 @@ Deno.test("operator confirmation and sends use the effective search scope", asyn
 			replace: unread("replace"),
 			run: (name, args) => {
 				assertEquals(name, "operator");
-				assertEquals(args, [JSON.stringify("held"), "retireMatching", "references", "\t\u0085 ", "1", "line"]);
+				assertEquals(args, [
+					JSON.stringify("held"),
+					"retireMatching",
+					"references",
+					"\t\u0085 ",
+					"1",
+					"references:membership",
+				]);
 				return Promise.resolve({ retired: 1, remaining: 0, refused: "" });
 			},
 		},
@@ -82,21 +98,24 @@ Deno.test("operator confirmation and sends use the effective search scope", asyn
 	const operations = managedOperations(new RoomsPage(), session);
 	const selection = operationSelection(current.intent, "operator");
 	assert(selection != null, "the test operator is held");
-	const inventory = { selection, search: "\t\u0085 ", referenceKind: "line" } as const;
-	assertEquals(operations.prepareOperatorSweep("sessions", inventory), operatorSweepFilterRequired);
+	const inventory = { selection, search: "\t\u0085 ", filter: "references:membership" };
+	assertEquals(planSweep(operations.operatorReach, "sessions", inventory), operatorSweepFilterRequired);
 	assertEquals(
-		operations.prepareOperatorSweep("references", { ...inventory, referenceKind: null }),
+		planSweep(operations.operatorReach, "references", { ...inventory, filter: "" }),
 		operatorSweepFilterRequired,
 	);
-	const sweep = operations.prepareOperatorSweep("references", inventory);
+	const sweep = planSweep(operations.operatorReach, "references", inventory);
 	assert(typeof sweep !== "string", "a kind alone can constrain reference retirement");
-	const confirmation = sweepConfirmation(sweep.search, sweep.referenceKind, 1, referencesSweepSubject, "Freed.");
-	assert(confirmation.includes("1 reference matching the kind “Direct messages”"), "the copy names the filter");
-	assert(!confirmation.includes("the search"), "whitespace does not narrow the scope");
-	assertEquals(await sweep.retireBatch(1), { retired: 1, remaining: 0, refused: "" });
+	const confirmation = sweepConfirmation("references", inventory, 1, "Freed.");
+	assert(
+		confirmation.includes("every row your filter keeps, which is 1 right now"),
+		"the copy names the filter",
+	);
+	assert(!confirmation.includes("matching “"), "whitespace does not narrow the scope");
+	assertEquals(await sweep.retireBatch(1), { retired: 1, remaining: 0, refused: "", next: "done" });
 	assertEquals(
-		sweepRefused("One row stayed protected.", "Released", 3, referencesSweepSubject),
-		"One row stayed protected. Released 3 references.",
+		sweepRefused("One row stayed protected.", referencesRetiring, 3, 1),
+		"Released 3 references. 1 left. One row stayed protected.",
 	);
 });
 
@@ -110,8 +129,8 @@ Deno.test("a non-reference sweep refreshes the entire operator filter", async ()
 		custodyRecipe: () => Promise.resolve(null),
 		operationsReader: () =>
 			Promise.resolve({
-				operatorSnapshot: (query: string, kind: unknown) => {
-					filters.push([query, kind]);
+				operatorSnapshot: (query: string, filter: string) => {
+					filters.push([query, filter]);
 					if (refuseRead) {
 						refuseRead = false;
 						return Promise.reject(browserFailure(-12, "Denied", "access-denied"));
@@ -148,34 +167,46 @@ Deno.test("a non-reference sweep refreshes the entire operator filter", async ()
 	assert(selection != null, "the test operator is held");
 	const page = new RoomsPage();
 	const operations = managedOperations(page, session);
-	const sweep = operations.prepareOperatorSweep(
-		"sessions",
-		{ selection, search: "room", referenceKind: "line" },
-	);
+	const sweep = planSweep(operations.operatorReach, "sessions", {
+		selection,
+		search: "room",
+		filter: "references:membership",
+	});
 	assert(typeof sweep !== "string", "the session mutation has a text filter");
-	await operations.searchOperator(selection, "room", "line");
+	await operations.searchOperator(selection, "room", "references:membership");
 	assertEquals(await operations.loadMoreOperator("rooms"), "");
-	assertEquals(pages, [["rooms", "32", "room", null]], "a non-reference page is not narrowed by reference kind");
+	assertEquals(
+		pages,
+		[["rooms", "32", "room", "references:membership"]],
+		"a page is asked for under the whole filter",
+	);
 	assertEquals(operations.operatorActivity.beginSweep(), true);
 	relink();
 	await settle();
-	assertEquals(filters, [["room", "line"]], "relink does not refresh during the sweep");
+	assertEquals(filters, [["room", "references:membership"]], "relink does not refresh during the sweep");
 	await sweep.refresh();
 	operations.operatorActivity.endSweep();
 	await settle();
-	assertEquals(filters, [["room", "line"], ["room", "line"]], "the sweep's final read retains the reference filter");
+	assertEquals(
+		filters,
+		[["room", "references:membership"], ["room", "references:membership"]],
+		"the sweep's final read retains the reference filter",
+	);
 	assertEquals(operations.operatorActivity.beginSweep(), true);
 	current.intent.operators = ["replacement"];
-	assertEquals(await operations.searchOperator(selection, "room", "line"), operatorInventorySelectionChanged);
 	assertEquals(
-		await operations.runOperatorInventoryAction(selection, () => operations.revokeRoomLink("room")),
+		await operations.searchOperator(selection, "room", "references:membership"),
+		operatorInventorySelectionChanged,
+	);
+	assertEquals(
+		await operations.runOperatorInventoryAction(selection, () => operations.revokeRoomLink("room", "1")),
 		operatorInventorySelectionChanged,
 	);
 	assertEquals(sent, [], "the stale inventory cannot send a row action to its replacement");
 	relink();
 	assertEquals(page.projection.get().operator, null, "a relink clears the previous operator's stale inventory");
 	assertEquals(
-		await operations.runOperatorInventoryAction(selection, () => operations.revokeRoomLink("room")),
+		await operations.runOperatorInventoryAction(selection, () => operations.revokeRoomLink("room", "1")),
 		operatorInventorySelectionChanged,
 		"an old rendered action is fenced even after the stale inventory clears",
 	);
@@ -192,76 +223,134 @@ Deno.test("a non-reference sweep refreshes the entire operator filter", async ()
 	assertEquals(page.projection.get().operator?.selection, operationSelection(current.intent, "operator"));
 	assertEquals(
 		filters,
-		[["room", "line"], ["room", "line"], ["", null], ["", null]],
+		[["room", "references:membership"], ["room", "references:membership"], ["", ""], ["", ""]],
 		"the deferred read and its retry both use an unfiltered replacement inventory",
 	);
 });
 
-Deno.test("a confirmed erase retains its partial receipt through deferred refresh", async () => {
-	const result = deferred<unknown>();
-	let reply = result.promise;
-	const link = linkedWorkspace("operator", []);
-	Object.assign(link.workspace, {
-		custodyRecipe: () => Promise.resolve(null),
-		operationsReader: () =>
-			Promise.resolve({
-				operatorSnapshot: () =>
-					Promise.resolve({
-						...Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, []])),
-						revision: "0",
-						next: Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, null])),
-						totals: Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, 0])),
-					}),
-				free() {},
-			}),
-	});
-	let reads = 0;
-	let relink = () => {};
+// The page's half of `test/rooms/chosen_rows_laws`.
+Deno.test("ticked rows go in batches, and one that stays does not stop the rest", async () => {
+	const sent: unknown[] = [];
+	const answers: (() => Promise<unknown>)[] = [];
 	const { session, current } = lossyOperations([], {
-		request: (call) => call(fakeHandle<Parameters<typeof call>[0]>(link.workspace)),
-		requestNow: (call) => {
-			reads += 1;
-			assert(page.projection.get().operatorForgetReceipt?.answer != null, "receipt precedes the final read");
-			return call(fakeHandle<Parameters<typeof call>[0]>(link.workspace));
-		},
-		onRelink: (listener) => {
-			relink = listener;
-			return () => {};
-		},
 		actions: {
 			operations: unread("operations"),
 			replace: unread("replace"),
-			run: () => reply,
+			run: (_name, args) => {
+				sent.push(args?.slice(1));
+				const answer = answers.shift();
+				return (answer ?? unread("an answer"))();
+			},
 		},
 	});
 	current.intent.operators = ["held"];
 	const selection = operationSelection(current.intent, "operator");
-	assert(selection !== null, "the test operator is held");
-	const scope = { selection, search: "garden", referenceKind: null };
+	assert(selection != null, "the test operator is held");
 	const page = new RoomsPage();
 	const operations = managedOperations(page, session);
-	await operations.searchOperator(selection, scope.search);
-	const preview = {
-		selection: "a".repeat(64),
-		rooms: [{ name: "Garden", label: "Garden" }, { name: "Garden Shed", label: "Garden Shed" }],
+	const scope = { selection, search: "", filter: "" };
+	const ticked = [["Garden", "1", "empty"], ["Shed", "4"], ["Pond", "2"]];
+	const ticks = (category: "links" | "stewardships" = "links") => {
+		const plan = planChoice(operations.operatorReach, category, scope, ticked);
+		assert(typeof plan !== "string", "the lists are the selected link's");
+		return plan;
 	};
-	const erasing = operations.forgetMatchingRooms(scope, preview);
-	assertEquals(page.projection.get().operatorForgetReceipt, { scope, answer: null });
-	await operations.refreshOpsCap("operator");
-	relink();
-	const answer = { retired: 1, remaining: 1, refused: "A room changed after confirmation." };
-	result.resolve(answer);
-	await erasing;
-	assertEquals(reads, 1);
-	assertEquals(page.projection.get().operatorForgetReceipt, { scope, answer });
-	assertEquals(page.projection.get().operator?.search, scope.search);
-	for (const invalid of [null, { ...answer, retired: 33 }, { ...answer, remaining: 0 }, { ...answer, refused: "" }]) {
-		reply = Promise.resolve(invalid);
-		await operations.forgetMatchingRooms(scope, preview);
-		assertEquals(page.projection.get().operatorForgetReceipt, { scope, answer: operatorForgetReceiptInvalid });
-		assertEquals(operations.operatorActivity.snapshot().sweeping, false);
+	// The act beside an empty room asks for the same protection as a tick.
+	answers.push(() => Promise.resolve({ retired: 0, remaining: 0, refused: "Someone joined." }));
+	assertEquals(await operations.retireOperatorRoom("stewardships", ticked[0]), "Someone joined.");
+	assertEquals(sent.pop(), ["retireChosen", "stewardships", JSON.stringify([ticked[0]])]);
+	// A room that went is no refusal on its row, and what it left is still said.
+	const kept = "Room history cleanup requires restart.";
+	answers.push(() => Promise.resolve({ retired: 1, remaining: 0, refused: kept }));
+	assertEquals(await operations.retireOperatorRoom("stewardships", ticked[0]), "");
+	assertEquals(page.projection.get().toasts.map(({ text }) => text), [operatorRoomUnfinished(kept)]);
+	sent.pop();
+	const plan = ticks();
+	answers.push(
+		() => Promise.resolve({ retired: 1, remaining: 0, refused: "Shed stays." }),
+		() => Promise.resolve({ retired: 1, remaining: 0, refused: "" }),
+	);
+	assertEquals(await plan.retireBatch(2), { retired: 1, remaining: 2, refused: "Shed stays.", next: "continue" });
+	assertEquals(await plan.retireBatch(2), { retired: 1, remaining: 1, refused: "", next: "done" });
+	assertEquals(sent, [
+		["retireChosen", "links", JSON.stringify(ticked.slice(0, 2))],
+		["retireChosen", "links", JSON.stringify(ticked.slice(2))],
+	]);
+	// A directory that stopped partway would refuse the next batch the same way.
+	answers.push(() => Promise.resolve({ retired: 0, remaining: 2, refused: "Storage is full." }));
+	assertEquals(await ticks().retireBatch(2), {
+		retired: 0,
+		remaining: 3,
+		refused: "Storage is full.",
+		next: "blocked",
+	});
+	// The first room stays, the second goes but its history needs recovery.
+	// The run must report the failure and stop before the third room.
+	const partial = ticks("stewardships");
+	const cleanup = "Room history cleanup requires restart.";
+	answers.push(
+		() => Promise.resolve({ retired: 0, remaining: 0, refused: "Garden changed." }),
+		() => Promise.resolve({ retired: 1, remaining: 0, refused: cleanup }),
+	);
+	assertEquals(await partial.retireBatch(256), {
+		retired: 0,
+		remaining: 3,
+		refused: "Garden changed.",
+		next: "continue",
+	});
+	assertEquals(await partial.retireBatch(256), { retired: 1, remaining: 2, refused: cleanup, next: "blocked" });
+	assertEquals(
+		sent.slice(-2),
+		ticked.slice(0, 2).map((room) => ["retireChosen", "stewardships", JSON.stringify([room])]),
+		"each room travels alone",
+	);
+	// One room cannot go twice, or stay without a reason.
+	const invalid = refusalText(new LocalRefusal("change-unconfirmed"));
+	for (const retired of [2, 0]) {
+		answers.push(() => Promise.resolve({ retired, remaining: 0, refused: "" }));
+		assertEquals(await ticks("stewardships").retireBatch(256), operatorSweepUnsure(invalid));
 	}
-	assertEquals(reads, 1, "malformed receipts do not claim success or refresh the inventory");
+	// An answer that was lost does not say that nothing went.
+	answers.push(() => Promise.reject(new LocalRefusal("receipt-lost")));
+	const lost = refusalText(new LocalRefusal("receipt-lost"));
+	assertEquals(await ticks().retireBatch(2), operatorSweepUnsure(lost));
+	const last = ticks();
+	const before = sent.length;
+	current.intent.operators = ["another"];
+	assertEquals(await last.retireBatch(2), operatorSweepSelectionChanged);
+	assertEquals(planChoice(operations.operatorReach, "stewardships", scope, ticked), operatorSweepSelectionChanged);
+	assertEquals(sent.length, before, "rows ticked under another link are not sent");
+});
+
+Deno.test("a filter and a search each keep the other", async () => {
+	const asked: string[][] = [];
+	const link = linkedWorkspace("operator", []);
+	const every = <T>(value: T) => Object.fromEntries(OPERATOR_CATEGORIES.map((category) => [category, value]));
+	Object.assign(link.workspace, {
+		custodyRecipe: () => Promise.resolve(null),
+		operationsReader: () =>
+			Promise.resolve({
+				operatorSnapshot: (...args: string[]) => {
+					asked.push(args);
+					return Promise.resolve({ ...every([]), revision: "0", next: every(null), totals: every(0) });
+				},
+				free() {},
+			}),
+	});
+	const { session, current } = lossyOperations([], {
+		request: (call) => call(fakeHandle<Parameters<typeof call>[0]>(link.workspace)),
+		requestNow: (call) => call(fakeHandle<Parameters<typeof call>[0]>(link.workspace)),
+	});
+	current.intent.operators = ["held"];
+	const selection = operationSelection(current.intent, "operator");
+	assert(selection != null, "the test operator is held");
+	const operations = managedOperations(new RoomsPage(), session);
+	await Promise.all([
+		operations.searchOperator(selection, "ada"),
+		operations.searchOperator(selection, undefined, "rooms:-listed"),
+	]);
+	await operations.searchOperator(selection, "bo");
+	assertEquals(asked.slice(-2), [["ada", "rooms:-listed"], ["bo", "rooms:-listed"]]);
 });
 
 Deno.test("operator inventory reads and sweeps cannot start over each other", async () => {

@@ -1,6 +1,6 @@
 //! A bounded directory reader over its original managed workspace source.
 use super::*;
-use rooms_application::directory;
+use rooms_application::{directory, room::authority};
 
 pub struct DirectoryReader<D> {
 	caller: Caller<D>,
@@ -82,6 +82,26 @@ impl<D: Deadline> DirectoryReader<D> {
 		}
 		let reply = self.call(directory::NAMED, &[name.into()]).await?;
 		Ok(directory::rooms(&crate::Value(&reply))?)
+	}
+	/// Which room `publication` lists, as its manager identity. The entrance
+	/// read here answers that one question and lets nobody in.
+	pub async fn publication_identity(&self, publication: &str) -> Result<String, Error> {
+		let entrance = self
+			.call(directory::creation::ENTER_PUBLICATION, &[publication.into()])
+			.await?;
+		let Argument::Reference(entrance) = entrance else {
+			return Err(directory::Error::Capability.into());
+		};
+		let reply = self
+			.caller
+			.call(
+				&entrance,
+				authority::MANAGED_IDENTITY,
+				&[],
+				"the listed room did not identify its manager",
+			)
+			.await?;
+		Ok(authority::management_identity(&crate::Value(&reply))?.into())
 	}
 	/// One page of the live rooms. Pass nothing for the first page and the
 	/// page's `next` for the one after it.

@@ -1,22 +1,73 @@
 // Pure projection and comparison of archived line content.
 
-import type { ArchivedAttachment, ArchiveLine, LineLink } from "../../lib/archive/protocol.ts";
-import type { AttachmentView, Item } from "./conversation.ts";
+import type { ArchiveLine, LineLink } from "../../lib/archive/record.ts";
+import type { ArchivedAttachment } from "../../lib/archive/record_attachments.ts";
+import { filingOf } from "../../lib/archive/record_filing.ts";
+import { type AttachmentView, type Item, keptLinks } from "./conversation.ts";
 
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";
 
-export const ARCHIVED_BYTES_UNAVAILABLE = archivedBytesUnavailable;
-
 /** Compare the retained preview order, treating an absent list as empty. */
-export function archivedPreviewsMatch(current: readonly string[] | undefined, next: readonly string[]): boolean {
+function archivedPreviewsMatch(current: readonly string[] | undefined, next: readonly string[]): boolean {
 	return (current?.length ?? 0) === next.length && next.every((url, index) => current?.[index] === url);
 }
 
 /** Compare the retained links in order, treating an absent list as empty. */
-export function archivedLinksMatch(current: readonly LineLink[] | undefined, next: readonly LineLink[]): boolean {
+function archivedLinksMatch(current: readonly LineLink[] | undefined, next: readonly LineLink[]): boolean {
 	const held = current ?? [];
 	return held.length === next.length &&
 		next.every(([kind, link], index) => held[index][0] === kind && held[index][1] === link);
+}
+
+/** Whether a drawn line already says what its archive record says, its files
+ * aside. */
+export function archivedWordsMatch(item: Extract<Item, { kind: "chat" }>, record: ArchiveLine): boolean {
+	return item.from === record.from && item.at === record.at && item.order === record.order &&
+		item.text === record.text && archivedPreviewsMatch(item.previewUrls, record.previewUrls) &&
+		archivedLinksMatch(item.links, record.links) && (item.edited === true) === (record.state === "edited") &&
+		item.withdrawn !== true;
+}
+
+/** A new line as its archive record gives it. Whose it is and its files belong
+ * to the archive it was read from. */
+export function archivedLine(record: ArchiveLine) {
+	return {
+		from: record.from,
+		text: record.text,
+		at: record.at,
+		order: record.order,
+		history: { source: record.source, generation: record.generation, id: record.id },
+		edited: record.state === "edited",
+		previewUrls: record.previewUrls,
+		links: record.links,
+		...filingOf(record),
+	};
+}
+
+/** What a drawn line takes from its archive record, its files aside. */
+export function archivedWords(record: ArchiveLine): Partial<Item> {
+	return {
+		from: record.from,
+		at: record.at,
+		order: record.order,
+		text: record.text,
+		edited: record.state === "edited",
+		withdrawn: false,
+		previewUrls: record.previewUrls.length === 0 ? undefined : record.previewUrls,
+		links: keptLinks(record.links),
+	};
+}
+
+/** What is left of a drawn line whose archive record was withdrawn. */
+export function archivedWithdrawal(record: ArchiveLine): Partial<Item> {
+	return {
+		at: record.at,
+		text: "",
+		withdrawn: true,
+		previewUrls: undefined,
+		links: undefined,
+		attachments: undefined,
+	};
 }
 
 /** Project durable metadata as an explicitly unavailable attachment. The
@@ -29,7 +80,7 @@ export function archivedAttachmentViews(
 		...attachment,
 		...(blob == null ? {} : { archiveDigest: blob }),
 		lost: true,
-		error: ARCHIVED_BYTES_UNAVAILABLE,
+		error: archivedBytesUnavailable,
 	}));
 }
 

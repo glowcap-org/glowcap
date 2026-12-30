@@ -12,25 +12,23 @@
 // arrive out of order are dropped by comparing what was asked with what is in
 // force.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-	operatorCountsAll,
-	operatorCountsMatching,
-	operatorFilteredTo,
+	operatorSearchAll,
 	operatorSearching,
+	operatorSearchMatching,
 	opsSearchClear,
 	opsSearchLabel,
 	opsSearchPlaceholder,
-} from "../../../lib/text/ops.ts";
+} from "../../../lib/text/operator.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
 import { Said } from "../Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import type { OperatorReferenceKind } from "../../../lib/operator.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { useReading } from "./reading.ts";
 import { Input } from "../Input.tsx";
 
 /** How long the pane waits after the last keystroke. Long enough that a
@@ -39,10 +37,9 @@ import { Input } from "../Input.tsx";
 const settleMs = 220;
 
 export function OperatorSearch(
-	{ selection, search, referenceKind, lists, onSettled }: {
+	{ selection, search, lists, onSettled }: {
 		selection: string;
 		search: string;
-		referenceKind: OperatorReferenceKind | null;
 		/** The lists shown. New ones for the search last asked for answer it,
 		 * whoever read them, so its refusal goes. */
 		lists: object;
@@ -53,59 +50,43 @@ export function OperatorSearch(
 ) {
 	const session = useRoomsSession();
 	const [typed, setTyped] = useState(search);
-	const [busy, setBusy] = useState(false);
 	const [why, setWhy] = useState("");
+	const scan = useReading<string>((_, refused) => setWhy(refused));
+	const busy = scan.asked != null;
 	const settled = typed === search && !busy && why === "";
 	// Before the paint, so no frame offers a sweep of rows the box no longer names.
 	useLayoutEffect(() => onSettled(settled), [onSettled, settled]);
 	const { sweeping, reading } = useOperatorActivity();
-	// Another read of these lists (a kind, a page, a refresh) is under way. It
-	// carries the search and kind in force, so what is typed waits for it and
-	// is then asked for within what it brought.
+	// Another read of these lists (a filter, a page, a refresh) is under way. It
+	// carries the search in force, so what is typed waits for it.
 	const held = reading && !busy;
-	const asked = useRef({ selection, search, referenceKind });
-	const generation = useRef(0);
+	const asked = useRef({ selection, search });
 	const field = useRef<HTMLInputElement>(null);
-	const submit = useCallback((wanted: string, kind: OperatorReferenceKind | null) => {
-		void (async () => {
-			const request = ++generation.current;
-			asked.current = { selection, search: wanted, referenceKind: kind };
-			setBusy(true);
-			setWhy("");
-			try {
-				const refused = await session.searchOperator(selection, wanted, kind);
-				if (generation.current === request) setWhy(refused);
-			} catch (error) {
-				if (generation.current === request) setWhy(refusalText(error));
-			} finally {
-				if (generation.current === request) setBusy(false);
-			}
-		})();
-	}, [selection, session]);
+	const submit = (wanted: string) => {
+		asked.current = { selection, search: wanted };
+		setWhy("");
+		void scan.read(wanted, () => session.searchOperator(selection, wanted));
+	};
 	// The search in force is the store's, so a refresh from elsewhere (another
 	// tab retiring rows, this pane's own sweep) cannot leave the box saying
 	// something the rows do not answer.
 	useEffect(() => {
-		const moved = selection !== asked.current.selection || search !== asked.current.search;
-		if (moved || referenceKind !== asked.current.referenceKind) {
-			generation.current += 1;
-			setBusy(false);
-			setWhy("");
-			asked.current = { selection, search, referenceKind };
-			// A kind that arrives leaves what its reader typed meanwhile.
-			if (moved) setTyped(search);
-		}
-	}, [selection, search, referenceKind]);
+		if (selection === asked.current.selection && search === asked.current.search) return;
+		scan.stop();
+		setWhy("");
+		asked.current = { selection, search };
+		setTyped(search);
+	}, [selection, search]);
 	useEffect(() => {
-		if (search === asked.current.search && referenceKind === asked.current.referenceKind) setWhy("");
-	}, [lists, search, referenceKind]);
+		if (search === asked.current.search) setWhy("");
+	}, [lists, search]);
 	useEffect(() => {
 		if (sweeping || held || typed === asked.current.search) return;
 		const timer = setTimeout(() => {
-			if (typed !== asked.current.search) submit(typed, asked.current.referenceKind);
+			if (typed !== asked.current.search) submit(typed);
 		}, settleMs);
 		return () => clearTimeout(timer);
-	}, [sweeping, held, typed, submit]);
+	}, [sweeping, held, typed, selection, session]);
 
 	return (
 		<div className="ops-search">
@@ -129,14 +110,11 @@ export function OperatorSearch(
 							event.key === "Enter" && !event.nativeEvent.isComposing && !busy && !held &&
 							(why !== "" || typed !== search)
 						) {
-							submit(
-								typed,
-								asked.current.referenceKind,
-							);
+							submit(typed);
 						}
 					}}
 				/>
-				{(typed !== "" || referenceKind !== null) && (
+				{typed !== "" && (
 					<Button
 						id="operatorSearchClear"
 						className="ops-search-clear"
@@ -145,7 +123,6 @@ export function OperatorSearch(
 						disabled={sweeping || held}
 						onClick={() => {
 							setTyped("");
-							if (referenceKind !== null) submit("", null);
 							// The button leaves with what it cleared.
 							field.current?.focus();
 						}}
@@ -157,11 +134,9 @@ export function OperatorSearch(
 			<p className="hint" id="operatorSearchSaid" role="status">
 				{busy
 					? operatorSearching
-					: referenceKind !== null
-					? operatorFilteredTo(referenceKind, search)
 					: operatorSearchHasWords(search)
-					? operatorCountsMatching(search)
-					: operatorCountsAll}
+					? operatorSearchMatching(search)
+					: operatorSearchAll}
 			</p>
 			{why !== "" && (
 				<>
@@ -173,7 +148,7 @@ export function OperatorSearch(
 							onClick={() => {
 								// The button goes with the refusal it answers.
 								field.current?.focus();
-								submit(typed, asked.current.referenceKind);
+								submit(typed);
 							}}
 						>
 							{partTryAgain}

@@ -11,6 +11,7 @@ mod listener_changes;
 mod manager_scope;
 mod operator;
 mod operator_close;
+mod operator_issue;
 mod peering;
 mod trace;
 

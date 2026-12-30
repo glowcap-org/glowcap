@@ -21,15 +21,17 @@ export function useComposerFit(
 	const fit = useCallback(() => {
 		const box = field.current;
 		if (!box) return;
+		// Measuring lets the field go to one row for a moment. The band keeps
+		// its height through that, or the log above would be laid out taller
+		// and a reader near its start moved.
+		const around = band.current;
+		if (around) around.style.minHeight = `${around.offsetHeight}px`;
 		box.style.height = "auto";
 		box.style.height = box.scrollHeight + "px";
-	}, [field]);
+		if (around) around.style.minHeight = "";
+	}, [field, band]);
 
-	// The placeholder is content too. A field that cannot be used carries the
-	// reason as its placeholder, and those sentences are longer than any
-	// addressee: left out of this list it is measured once, at whatever the
-	// reason was when the field went quiet, and a later or longer one is cut off
-	// inside a box still sized for the first.
+	// The placeholder is content too: a longer addressee wraps onto more lines.
 	useLayoutEffect(fit, [draft, enabled, placeholder, fit]);
 
 	const fitted = useRef(0);

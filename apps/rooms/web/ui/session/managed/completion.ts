@@ -14,7 +14,6 @@ import { isRetainedCommandIntent } from "./admission.ts";
 import { AcquisitionConflict, MAX_CONFLICT_REPREPARATIONS } from "./acquisition.ts";
 import type { ResultRecipe } from "./result_recipe.ts";
 import { CompletedLine, isLineResult, type LineAdoption, type LineResult } from "./completed_line.ts";
-import { readDirectReceipt } from "./direct_receipt.ts";
 import { releaseReceipt } from "./release.ts";
 import { directReach } from "../../application.ts";
 
@@ -195,7 +194,7 @@ async function completeOnce(
 		}
 		case "startDirect": {
 			// The receipt owns one exact inbox.
-			const receipt = readDirectReceipt(result);
+			const receipt = receiptFields(result, ["inbox"]);
 			const directory = recipe.directory(snapshot, args[0]);
 			if (directory.name == null || directory.inbox == null) {
 				throw new LocalRefusal("target-gone-held");

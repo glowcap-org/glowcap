@@ -209,7 +209,7 @@ export async function stickyBarUnderList(tab: Page): Promise<void> {
 		const rows = document.createElement("div");
 		rows.id = "stickyProofRows";
 		rows.style.cssText = "height:3000px;flex:none";
-		document.querySelector(".log-scroll")!.append(rows);
+		document.querySelector("#log")!.append(rows);
 	});
 	const scrolled = await tab.evaluate(() => {
 		document.querySelector(".log-scroll")!.scrollTo(0, 1500);

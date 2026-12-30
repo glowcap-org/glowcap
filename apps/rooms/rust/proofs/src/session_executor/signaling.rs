@@ -192,9 +192,10 @@ pub(super) async fn run() {
 					.unwrap();
 				registration.ready().await.unwrap();
 				// A workspace change that keeps the selection is answered from this
-				// session. A saved draft is one, and it asks the directory nothing.
+				// session. An ignored name is one, and it asks the directory nothing.
 				let asked = asked_directory.get();
-				for _ in 0..3 {
+				for ignored in ["one", "two", "three"] {
+					intent.ignored = serde_json::from_value(serde_json::json!([ignored])).unwrap();
 					owner.replace_workspace(&intent).await.unwrap();
 					for _ in 0..32 {
 						environment::yield_turn().await;
@@ -208,6 +209,7 @@ pub(super) async fn run() {
 				// Observation failure is not authority loss. The same registration
 				// remains charged until its feeds and source checks recover.
 				platform.refuse_observation.set(true);
+				intent.ignored = Default::default();
 				owner.replace_workspace(&intent).await.unwrap();
 				while !matches!(registration.status(), Some(Err(_))) {
 					environment::yield_turn().await;

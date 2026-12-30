@@ -22,17 +22,11 @@ import type { DraftPreview } from "../link_preview.ts";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ArchiveShareView, ArchiveTargetView } from "../archive_model.ts";
 import type { AttachmentView, Conv, Invitation, Item, Standing, Unread } from "../conversation.ts";
-import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
+import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
+import type { ListenerRow } from "../../../lib/listeners.ts";
 import type { DirId, DirView } from "../directory.ts";
-import type {
-	IrcGatewayState,
-	OperatorForgetReceipt,
-	OpsHeld,
-	PeeringState,
-	RoomsOperatorState,
-	TracePublishState,
-	TroubleRow,
-} from "../ops/capabilities.ts";
+import type { OpsHeld, PeeringState, RoomsOperatorState, TracePublishState, TroubleRow } from "../ops/capabilities.ts";
+import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { MemberRef } from "../member_ref.ts";
 import type { ToastNotice } from "../toast.ts";
@@ -42,12 +36,6 @@ import type { ToastNotice } from "../toast.ts";
 // stylesheet width query a few pixels from it that does not match. This query
 // decides which layout's field a control writes.
 const mobileQuery = matchMedia("(max-width: 820px)");
-
-/** Whether the page is laid out for a phone now. The state's `mobile` says
- * the same once the page has drawn the change. */
-export function phoneLayout(): boolean {
-	return mobileQuery.matches;
-}
 
 /** How a browser's registration at its Rooms server's relay stands. */
 export type RelayReach = "connecting" | "reached" | { away: string };
@@ -63,10 +51,12 @@ export interface RoomsServerView {
 	readonly base: string;
 	/** Whether this device chose it, else the page came from it. */
 	readonly chosen: boolean;
-	/** The directory it hosts, which a blank address names, or null while none
-	 * is known: it is read when the page opens and again when the server is
-	 * first reached. */
+	/** The directory it hosts, which a blank address names. It is read when the
+	 * page opens and again when the server is first reached. */
 	readonly directory: string | null;
+	/** How the last read of the directory ended. A server that answered with no
+	 * directory hosts none. Missing until a read has ended. */
+	readonly directoryRead?: "answered" | "failed";
 }
 
 /** A conversation's unsent composer: what is typed, and what is attached.
@@ -123,9 +113,9 @@ export type HelpTab = "about" | "writing" | "glossary";
 export interface State {
 	/** The conversation on screen, or null while the join card is up. */
 	activeKey: string | null;
-	/** The destination being acquired by the current navigation gesture. */
-	navigationTarget: import("../session/managed/openings.ts").AcquisitionTarget | null;
-	/** Every conversation this tab has open, keyed as `makeConv` describes.
+	/** The openings under way. */
+	opening: import("../session/managed/openings.ts").OpeningsUnderWay;
+	/** Every conversation this tab has open, by its key.
 	 *
 	 * This is also the answer to which rooms we are in. A room conversation is
 	 * made when the room admits us and forgotten when we leave, so membership has
@@ -159,8 +149,7 @@ export interface State {
 	/** The composers with a gesture sent and still waiting behind another. */
 	waitingSends: ReadonlySet<string>;
 	/** Whether the tab is being looked at, and a count that rises each time it is
-	 * returned to. One subscriber writes both. Everything that asks reads here,
-	 * so `document.hidden` is read in exactly one place in the tree (`hooks.ts`). */
+	 * returned to. One subscriber writes both, in `hooks.ts`. */
 	visible: boolean;
 	returns: number;
 	/** Whether the device reports a network. One subscriber writes it, in `hooks.ts`. */
@@ -234,7 +223,7 @@ export interface State {
 	edits: Edits;
 	/** What this browser did last, offered only where no act has an answer.
 	 * Written when a join succeeds, never while one is being typed. The stored
-	 * nickname remains checkpoint/reconnect history. The join form gets its
+	 * nickname is history for reconnecting. The join form gets its
 	 * current automatic offer from the connected directory instead. */
 	remembered: Remembered;
 	theme: Theme;
@@ -262,11 +251,11 @@ export interface State {
 	rosterOpen: boolean;
 	/** Narrow layout: is the roster sheet up? */
 	rosterSheet: boolean;
-	/** Settings dialog: the query-param facts (DM transport, trace URL). */
+	/** Is the Settings dialog open? */
 	settingsOpen: boolean;
 	/** Which Settings panel to show when the dialog mounts. */
 	settingsTab: RoomsSettingsTab;
-	/** The glossary modal, which Settings closes beneath. */
+	/** Is the Help dialog open, over Settings or anything else? */
 	helpOpen: boolean;
 	/** The Help tab on screen, kept across closings the way `settingsTab` is,
 	 * and set outright by a control that opens Help on a tab. */
@@ -274,10 +263,9 @@ export interface State {
 	/** The bridged channels the IRC gateway last listed, or null while this
 	 * tab holds no gateway capability. Same split as its siblings: Rust
 	 * holds the reference, this is only what to draw. */
-	irc: IrcGatewayState | null;
+	irc: BridgeGateway | null;
 	/** Room stewardships reported by the held Rooms operator capability. */
 	operator: RoomsOperatorState | null;
-	operatorForgetReceipt: OperatorForgetReceipt | null;
 	/** The deployment review or request in hand, and the Operator link it was
 	 * made through. */
 	deploymentAsked: { readonly selection: string; readonly at: Interaction } | null;
@@ -377,7 +365,7 @@ export interface State {
 export function initialState(): State {
 	return {
 		activeKey: null,
-		navigationTarget: null,
+		opening: new Map(),
 		standing: "",
 		invites: [],
 		convs: new Map(),
@@ -406,16 +394,9 @@ export function initialState(): State {
 		reaching: { source: "restore", seq: 0 },
 		edits: { seq: 0 },
 		...DEFAULT_ROOMS_VIEW_STATE,
-		// Syrup by default. The dark face is the product's own, not a
-		// concession to a desktop setting, so a reader who has never
-		// touched the switch gets it and the stylesheet agrees with this
-		// line before the bundle has run. Light is one press away and it
-		// is remembered.
 		listScreen: false,
 		rosterSheet: false,
 		settingsOpen: false,
-		// The panel selections survive a reload: a reader working the
-		// Holdings toggles or one operations pane lands back where they were.
 		helpOpen: false,
 		helpTab: "about",
 		keepHistory: true,
@@ -423,7 +404,6 @@ export function initialState(): State {
 		archiveShares: [],
 		irc: null,
 		operator: null,
-		operatorForgetReceipt: null,
 		deploymentAsked: null,
 		deploymentShown: null,
 		opsDirs: {},
@@ -453,8 +433,6 @@ export function initialState(): State {
 	};
 }
 
-type LineRecorder = (conv: Conv, item: Item, change?: "withdrawn" | "edited") => void;
-
 /** One page's non-authoritative presentation. Domain verbs take this instance;
  * React observes `api` through the page's provider. */
 export class PageProjection {
@@ -463,9 +441,7 @@ export class PageProjection {
 	#nextItemId = 0;
 	#nextToastId = 1;
 	#introductions = 0;
-	#heldRooms = 0;
 	#lettingGo: ((key: string, gone: readonly Item[]) => void) | null = null;
-	#lineRecorder: LineRecorder | null = null;
 
 	constructor() {
 		this.api = createStore<State>()(() => initialState());
@@ -505,16 +481,6 @@ export class PageProjection {
 		return this.api.subscribe(listener);
 	}
 
-	/** Empty presentation and presentation counters. Recorder and line-drop
-	 * wiring stay: those are I/O seats, not snapshot fields. */
-	reset(): void {
-		this.#nextItemId = 0;
-		this.#nextToastId = 1;
-		this.#introductions = 0;
-		this.#heldRooms = 0;
-		this.api.setState(initialState(), true);
-	}
-
 	/** Report whether the tab is being looked at.
 	 *
 	 * The count rises on the change to visible, not on every report, so telling
@@ -543,11 +509,7 @@ export class PageProjection {
 	 * picture is drawn from, the capability its bytes come from, the reference
 	 * that governs one of our own. The projection knows when a line stops being
 	 * drawn and nothing about what it was holding. The data layer knows the
-	 * opposite, so it listens here.
-	 *
-	 * Lines leave three ways and only two of them are the log's doing: the
-	 * scrollback passing its far end, a reader emptying a conversation, and a
-	 * conversation being forgotten outright. */
+	 * opposite, so it listens here. */
 	onLinesDropped(hook: (key: string, gone: readonly Item[]) => void): () => void {
 		this.#lettingGo = hook;
 		return () => {
@@ -555,17 +517,9 @@ export class PageProjection {
 		};
 	}
 
-	/** Give `gone` up, from whichever of those three ways it was. */
+	/** Give `gone` up. Every line that leaves a conversation goes through here. */
 	letLinesGo(key: string, gone: readonly Item[]): void {
 		if (gone.length > 0) this.#lettingGo?.(key, gone);
-	}
-
-	setLineRecorder(fn: LineRecorder | null): void {
-		this.#lineRecorder = fn;
-	}
-
-	recordLine(conv: Conv, item: Item, change?: "withdrawn" | "edited"): void {
-		this.#lineRecorder?.(conv, item, change);
 	}
 
 	allocItemId(): number {
@@ -579,11 +533,6 @@ export class PageProjection {
 	nextIntroduction(): number {
 		this.#introductions += 1;
 		return this.#introductions;
-	}
-
-	nextHeldRoom(): string {
-		this.#heldRooms += 1;
-		return "held:" + this.#heldRooms;
 	}
 }
 

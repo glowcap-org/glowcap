@@ -1,21 +1,24 @@
 // The composer's way into the agent sessions in its room or direct conversation.
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
-import { arriving } from "../chunks.ts";
+import { Suspense, useEffect, useReducer, useSyncExternalStore } from "react";
+import { arriving, loadDirectSessions } from "../chunks.ts";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import type { Conv } from "../conversation.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { useRoomsState } from "../hooks.ts";
+import { noSubscription, useRoomsState } from "../hooks.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
 import { SessionRow, type StandingSession } from "./SessionRow.tsx";
 
-const DirectConversationSessions = arriving(() => import("./DirectConversationSessions.tsx"));
-export { newestTurns } from "./SessionRow.tsx";
+const DirectConversationSessions = arriving(loadDirectSessions, (module) => module.default);
 
-const unsubscribe = () => () => {};
 const noStanding: readonly StandingSession[] = [];
+
+/** What each room last answered, so one visited before draws its sessions at
+ * once and not a moment after its lines. The latest rooms to answer are kept. */
+const MAX_ANSWERED = 64;
+const answered = new WeakMap<object, Map<string, readonly StandingSession[]>>();
 
 /** Read through the seat we used to join this room, refreshing on its
  * publication notice, a restored session connection, or a fresh seat. */
@@ -29,10 +32,8 @@ function useStandingSessions(conversation: string) {
 	const seat = room?.seat;
 	const revision = room?.threadPublicationsRevision;
 	const generationOf = () => managed?.link?.generation ?? 0;
-	const generation = useSyncExternalStore(managed?.subscribe ?? unsubscribe, generationOf, generationOf);
-	const [read, setRead] = useState<
-		{ id: string; seat: NonNullable<typeof seat>; generation: number; rows: StandingSession[] }
-	>();
+	const generation = useSyncExternalStore(managed?.subscribe ?? noSubscription, generationOf, generationOf);
+	const [, redraw] = useReducer((answers: number) => answers + 1, 0);
 	useEffect(() => {
 		if (managed == null || id == null || seat == null) return;
 		let current = true;
@@ -43,17 +44,28 @@ function useStandingSessions(conversation: string) {
 		void result.then((encoded) => {
 			if (!current || typeof encoded !== "string") return;
 			// The workspace binding serializes only validated publication rows.
-			const rows: StandingSession[] = JSON.parse(encoded);
-			setRead({ id, seat, generation, rows: rows.filter((row) => row.kind === THREAD_KIND) });
+			const standing: StandingSession[] = JSON.parse(encoded);
+			const last = answered.get(managed) ?? new Map<string, readonly StandingSession[]>();
+			last.delete(id);
+			last.set(id, standing.filter((row) => row.kind === THREAD_KIND));
+			for (const oldest of last.keys()) {
+				if (last.size <= MAX_ANSWERED) break;
+				last.delete(oldest);
+			}
+			answered.set(managed, last);
+			redraw();
 		}).catch(() => {
-			// tolerant: the row draws what this seat last answered, and nothing
+			// tolerant: the row draws what this room last answered, and nothing
 			// before its first answer. The next publication, link or seat reads again.
 		});
 		return () => {
 			current = false;
 		};
 	}, [managed, id, seat, generation, revision]);
-	return read?.id === id && read?.seat === seat && read?.generation === generation ? read?.rows : undefined;
+	// A room's sessions stand through a reconnect, until the new seat answers.
+	// A room this session is no longer in shows none.
+	if (id == null || managed == null || room?.membership === "unavailable") return undefined;
+	return answered.get(managed)?.get(id);
 }
 
 function RoomConversationSessions({ conv, mobile }: { conv: Extract<Conv, { type: "room" }>; mobile: boolean }) {

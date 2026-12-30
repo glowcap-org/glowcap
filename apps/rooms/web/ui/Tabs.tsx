@@ -1,7 +1,7 @@
 // A row of tabs over panels that take turns, with the sliding thumb behind
 // the chosen one.
 //
-// Settings draws this control wherever several panels take turns. The ARIA
+// Settings, Help and the conversation card draw it. The ARIA
 // pattern and keyboard walking live here rather than in each dialog that uses
 // it, so focus and the sliding thumb cannot drift apart.
 //
@@ -26,14 +26,12 @@ export interface TabFace<T extends string> {
 }
 
 export function Tabs<T extends string>(
-	{ id, className, tabs, selected, labelledBy, chosenRef, onSelect }: {
+	{ id, tabs, selected, labelledBy, chosenRef, onSelect }: {
 		/** The tablist's own id, where a proof looks for the bar itself. */
 		id?: string;
-		/** Anything the caller styles the bar by, beyond the shared look. */
-		className?: string;
 		tabs: readonly TabFace<T>[];
-		/** The chosen tab, or null while none of these is the one on screen. */
-		selected: T | null;
+		/** The chosen tab. */
+		selected: T;
 		/** What names the set of tabs, usually the dialog's title. */
 		labelledBy: string;
 		/** The chosen tab's button, for a dialog that opens focus onto it. */
@@ -51,13 +49,11 @@ export function Tabs<T extends string>(
 		chosen.current?.focus();
 	}, [selected, chosen]);
 
-	// -1 while nothing is chosen: the thumb hides on it, and focus enters at
-	// the first tab.
 	const at = tabs.findIndex((tab) => tab.id === selected);
 	return (
 		<div
 			id={id}
-			className={className === undefined ? "tabs" : `tabs ${className}`}
+			className="tabs"
 			data-count={String(tabs.length)}
 			data-thumb={String(at)}
 			role="tablist"
@@ -73,7 +69,7 @@ export function Tabs<T extends string>(
 				else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
 					go(Math.min(tabs.length - 1, at + 1));
 				} else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-					go(Math.max(0, at === -1 ? 0 : at - 1));
+					go(Math.max(0, at - 1));
 				}
 			}}
 		>
@@ -88,7 +84,7 @@ export function Tabs<T extends string>(
 					role="tab"
 					aria-selected={tab.id === selected}
 					aria-controls={tab.id === selected ? tab.panelId : undefined}
-					tabIndex={tab.id === selected || (selected === null && tab === tabs[0]) ? 0 : -1}
+					tabIndex={tab.id === selected ? 0 : -1}
 					onClick={() => onSelect(tab.id)}
 				>
 					{tab.label}

@@ -21,7 +21,7 @@ import { spawnWeb, webAnnouncements, webPort } from "../support/web_front.ts";
 // transport stands open and neither tab holds a signaling failure.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
-// (serve.ts's room server is the Rust process), and a Playwright Chromium
+// (rooms-web's room server is the Rust process), and a Playwright Chromium
 // (the devcontainer image ships one).
 // Run: `zig build rooms-web-dm-fastest`.
 

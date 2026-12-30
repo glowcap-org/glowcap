@@ -10,10 +10,13 @@
 import type { Browser, Page, Route } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
+import { rowsAtRest } from "./log_travel.ts";
 
 const VIDEO = "https://youtu.be/NdU6UdUKaYc?si=v9JTLhkE5if3tpCq";
 const RETRY = "https://writingcooperative.com/a-quick-guide-to-medium-9f61864ab26";
 const REFUSED = "https://refused.example/story";
+/** Answered well, once the message that carries it is on screen. */
+const LATER = "https://later.example/story";
 const BROKEN_IMAGE = "https://image.example/story";
 const LONG_HOST = `https://bank.example.${"a".repeat(40)}.${"b".repeat(40)}.${"c".repeat(40)}.example.org/story`;
 
@@ -69,6 +72,9 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 	let longRequests = 0;
 	let releaseLong = () => {};
 	const longHeld = new Promise<void>((release) => releaseLong = release);
+	let refusedHeld = Promise.resolve();
+	let releaseRefused = () => {};
+	const later = Promise.withResolvers<void>();
 	try {
 		await page.route("**/link-preview/image?*", async (route) => {
 			const target = new URL(route.request().url()).searchParams.get("url");
@@ -108,7 +114,11 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 						images: [{ url: "https://i.example/broken.jpg", width: 640, height: 360 }],
 					}),
 				);
+			} else if (target === LATER) {
+				await later.promise;
+				await answer(route, metadata(target, { title: "A story that came later" }));
 			} else {
+				if (target === REFUSED) await refusedHeld;
 				await answer(route, refusal(), 502);
 			}
 		});
@@ -225,10 +235,22 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		// draws neither an error card nor the wrapper's otherwise empty margin.
 		await page.fill("#line", REFUSED);
 		await failed.waitFor({ timeout: 10_000 });
+		const answered = page.waitForResponse((response) =>
+			response.url().includes("/link-preview?") && response.url().includes(encodeURIComponent(REFUSED))
+		);
+		refusedHeld = new Promise<void>((release) => releaseRefused = release);
 		await page.press("#line", "Enter");
 		const delivered = page.locator(".bubble", { hasText: REFUSED }).last();
 		await delivered.waitFor({ timeout: 10_000 });
-		await delivered.locator(".link-preview-card.loading").waitFor({ state: "detached", timeout: 10_000 });
+		// While it is asked for, a delivered link draws nothing it may take back,
+		// however long the answer takes.
+		await page.waitForTimeout(700);
+		if (await delivered.locator(".link-preview-card").count() !== 0) {
+			fail("a delivered link drew a card before its preview was here");
+		}
+		releaseRefused();
+		await (await answered).finished();
+		await page.evaluate(() => new Promise((next) => requestAnimationFrame(() => setTimeout(next))));
 		if (await delivered.locator(".link-preview-card.failed, .link-preview-retry").count() !== 0) {
 			fail("a delivered link refusal became a persistent error card");
 		}
@@ -236,8 +258,30 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			getComputedStyle(wrapper).display
 		);
 		if (wrapperDisplay !== "none") fail("a refused delivered preview reserved an empty line in the message");
+
+		// A preview that arrives makes its message taller, and the lines above
+		// travel to make room for it once they fill the log.
+		await page.setViewportSize({ width: 1280, height: 420 });
+		await page.fill("#line", LATER);
+		await page.press("#line", "Enter");
+		await page.locator(".bubble", { hasText: LATER }).last().waitFor({ timeout: 10_000 });
+		await rowsAtRest(page, "the link-preview reader");
+		const travelled = page.waitForFunction(
+			(later) => {
+				if (document.querySelector(`#log .link-preview-card.ready a[href="${later}"]`) == null) return null;
+				return [...document.querySelectorAll("#log > *")].some((row) => row.getAnimations().length > 0)
+					? "yes"
+					: "no";
+			},
+			LATER,
+			{ polling: "raf", timeout: 10_000 },
+		);
+		later.resolve();
+		if (await (await travelled).jsonValue() !== "yes") fail("a preview arrived and the lines around it jumped");
 	} finally {
 		releaseLong();
+		releaseRefused();
+		later.resolve();
 		await page.context().close();
 	}
 }

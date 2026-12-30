@@ -2,7 +2,7 @@
 // A reset retires the earlier publication. The existing tab must be able to
 // choose another workspace through local custody without deleting its Store.
 import type { Page } from "playwright";
-import { workspaceOpenHere } from "../../lib/text/session.ts";
+import { workspaceOpenHere } from "../../lib/text/saved_workspaces.ts";
 import { fail } from "../support/fail.ts";
 import { within } from "../support/wait.ts";
 

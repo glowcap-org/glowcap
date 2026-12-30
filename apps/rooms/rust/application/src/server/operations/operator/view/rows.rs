@@ -14,10 +14,11 @@ pub struct Stewardship {
 	pub name: Name,
 	pub label: Field,
 	pub visibility: Visibility,
-	pub generation: SafeInteger,
+	pub version: Name,
 	pub steward: Nullable<Field>,
 	pub manager: Nullable<Field>,
 	pub bridged: bool,
+	pub members: SafeInteger,
 }
 impl Stewardship {
 	/// A link cell is null or a sturdyref, never an empty string.
@@ -39,6 +40,7 @@ pub struct Link {
 	pub name: Name,
 	pub label: Field,
 	pub visibility: Visibility,
+	pub version: Name,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -91,6 +93,7 @@ pub struct Reference {
 	pub room: Field,
 	pub member: Field,
 	pub detail: Name,
+	pub you: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

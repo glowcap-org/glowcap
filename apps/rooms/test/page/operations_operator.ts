@@ -9,10 +9,11 @@ import { namedRoomRow } from "../support/conversation_row.ts";
 import { titleAboutDirectory } from "../../lib/text/conversation.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
 import {
-	operatorForgetMatchingKeep,
+	operatorChoiceTick,
+	operatorFilterOccupied,
+	operatorForgetRetiring,
 	operatorForgetRoom,
 	operatorForgetRoomAsk,
-	operatorForgotMatching,
 	operatorIssueManager,
 	operatorIssueModerator,
 	operatorLinkRemove,
@@ -25,11 +26,11 @@ import {
 	operatorResetSessions,
 	operatorRevokeAsk,
 	operatorRoomLinksOpen,
-	operatorRoomsSweepSubject,
-	operatorRoomsToForget,
-	operatorSweepClose,
+	operatorRoomRemoveAct,
+	operatorSearchAll,
 } from "../../lib/text/operator.ts";
-import { operatorCountsAll, opsRefresh, sweepAction } from "../../lib/text/ops.ts";
+import { opsRefresh } from "../../lib/text/ops.ts";
+import { sessionConfirmKeep } from "../../lib/text/session.ts";
 import { modalClose } from "../../lib/text/controls.ts";
 
 export async function runOperatorScene(tab: Page, operatorSwiss: string): Promise<void> {
@@ -68,17 +69,16 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await arrived.waitFor({ state: "detached", timeout: 30_000 })
 		.catch(() => fail("a member who left stayed on the open operator lists"));
 	await tab.locator("#operatorReferences .ops-kind-head button").first().click();
-	await tab.click("#operatorSweepAsk-references");
-	await tab.locator("#operatorSweepGo-references").waitFor({ timeout: 10_000 });
-	const confirmingAfterClear = await tab.evaluate(async () => {
-		const clear = document.querySelector<HTMLButtonElement>("#operatorSearchClear");
-		if (clear == null) throw new Error("The search clear button is missing");
-		clear.click();
-		await Promise.resolve();
-		return document.getElementById("operatorSweepGo-references") !== null;
-	});
-	if (confirmingAfterClear) fail("clearing the reference filter left its sweep confirmable");
-	await tab.locator("#operatorSearchClear").waitFor({ state: "detached", timeout: 10_000 });
+	await tab.waitForFunction(() => document.querySelectorAll("#operatorReferences .ops-kind-group").length === 1)
+		.catch(() => fail("pressing a kind of reference kept the other kinds"));
+	// At the foot of the window the filter opens upward, where its answers can
+	// be pressed.
+	await tab.locator("#operatorReferencesFilter").evaluate((head) => head.scrollIntoView({ block: "end" }));
+	await tab.click("#operatorReferencesFilter");
+	await tab.click("#operatorReferencesFilterClear");
+	await tab.waitForFunction(() => document.querySelectorAll("#operatorReferences .ops-kind-group").length > 1)
+		.catch(() => fail("clearing the filter did not bring the other kinds back"));
+	await tab.keyboard.press("Escape");
 	const moderationSection = tab.locator("#operatorRoomModeration");
 	const sectionShape = await moderationSection.evaluate((section) => {
 		const title = section.querySelector(":scope > #roomModerationTitle");
@@ -137,8 +137,14 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	const operated = card.locator('[data-part="moderator"]');
 	await operated.waitFor({ timeout: 10_000 });
 	await shot("authority-card-maker-holds-manager", card);
+	// Issuing one link leaves the question about the other where it was.
+	const managed = card.locator('[data-part="manager"]');
+	await managed.getByRole("button", { name: operatorRevokeAsk }).click();
 	await operated.getByRole("button", { name: operatorIssueModerator }).click();
 	await operated.locator(".copy-field").waitFor({ timeout: 10_000 });
+	const standing = managed.getByRole("button", { name: sessionConfirmKeep });
+	if (await standing.count() !== 1) fail("issuing the moderator link closed the question about the manager link");
+	await standing.click();
 	const moderatorLink = await operated.locator(".copy-field-text").textContent();
 	if (moderatorLink === null || !moderatorLink.startsWith("ocapn://")) {
 		fail(`the operator did not expose a copyable moderator sturdyref: "${moderatorLink}"`);
@@ -244,15 +250,18 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 		undefined,
 		{ timeout: 10_000 },
 	).catch(() => fail("a search matching nothing still counted rows"));
-	if (await tab.locator("#operatorSweepAsk-rooms").count() !== 0) {
-		fail("a search matching nothing still offered to retire every match");
+	if (
+		await tab.locator("#operatorRooms :is(.ops-tick, [id^=operatorChoiceAll], [id^=operatorSweepAsk])").count() !==
+			0
+	) {
+		fail("a search matching nothing still offered to retire rows");
 	}
 	await tab.fill("#operatorSearch", "  \u0085 ");
 	await tab.waitForFunction(
 		(text) =>
 			document.querySelector("#operatorSearchSaid")?.textContent === text &&
 			document.querySelector("#operatorRooms .entry") != null,
-		operatorCountsAll,
+		operatorSearchAll,
 		{ timeout: 10_000 },
 	);
 	if (await tab.locator("#operatorSweepAsk-rooms").count() !== 0) {
@@ -291,27 +300,25 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await reissuedLink.getByRole("button", { name: operatorRevokeAsk }).click();
 	await reissuedLink.getByRole("button", { name: operatorLinkRemove }).click();
 	await reissuedLink.waitFor({ state: "detached", timeout: 10_000 });
-	// Retire the room through the search rather than through its own row.
-	await tab.fill("#operatorSearch", "operator-proof");
-	await tab.waitForSelector("#operatorSweepAsk-rooms", { timeout: 10_000 })
-		.catch(() => fail("a search with matches did not offer to retire them"));
-	const roomSweep = sweepAction(operatorSweepClose, operatorRoomsSweepSubject);
-	if (await tab.textContent("#operatorSweepAsk-rooms") !== `${roomSweep}…`) {
-		fail("the sweep label should name the action without promising a match count");
-	}
-	await tab.click("#operatorSweepAsk-rooms");
-	await tab.locator("#operatorSweepGo-rooms").waitFor({ timeout: 10_000 });
-	await draftMustCloseConfirmation(tab, "operatorSweepGo-rooms", "bulk-proof");
-	await fillSettled(tab, "#operatorSearch", "operator-proof");
-	await tab.click("#operatorSweepAsk-rooms");
-	await tab.click("#operatorSweepGo-rooms");
+	// A tick does not outlive the list it was made on. The one row a search
+	// leaves is closed by its own act.
+	const rooms = tab.locator("#operatorRooms");
+	await rooms.getByRole("checkbox", { name: operatorChoiceTick("operator-proof") }).check();
+	await tab.click("#operatorChoiceAsk-rooms");
+	await tab.locator("#operatorChoiceGo-rooms").waitFor({ timeout: 10_000 });
+	await draftMustCloseConfirmation(tab, "operatorChoiceGo-rooms", "operator-proof");
+	const found = rooms.locator(".entry", { hasText: "operator-proof" });
+	if (await found.locator(".ops-tick").count() !== 0) fail("a list of one row offered to tick it");
+	const { action } = operatorRoomRemoveAct("local");
+	await found.getByRole("button", { name: `${action}…` }).click();
+	await found.getByRole("button", { name: action, exact: true }).click();
 	await tab.waitForFunction(
 		() =>
 			document.querySelector("#operatorRooms .ops-section-count") === null &&
 			document.querySelector("#operatorRooms .empty") !== null,
 		undefined,
 		{ timeout: 20_000 },
-	).catch(() => fail("the bulk retire left its matching room owner standing"));
+	).catch(() => fail("closing a room left it standing"));
 	await tab.click("#operatorSearchClear");
 	// The room's maker still holds its manager link, so the room keeps its
 	// row with nobody in it. Forgetting the room from its card is the one act
@@ -325,29 +332,48 @@ export async function runOperatorScene(tab: Page, operatorSwiss: string): Promis
 	await room.waitFor({ state: "detached", timeout: 10_000 });
 	await card.waitFor({ state: "hidden", timeout: 10_000 });
 	await shot("authority-list-forgotten");
-	await fillSettled(tab, "#operatorSearch", "bulk-proof");
+	await moderationSection.getByRole("checkbox", { name: operatorChoiceTick("bulk-proof") }).check();
+	await tab.click("#operatorChoiceAsk-stewardships");
+	await tab.locator("#operatorChoiceGo-stewardships").waitFor({ timeout: 10_000 });
+	await draftMustCloseConfirmation(tab, "operatorChoiceGo-stewardships");
+	// With no search, the list still narrows to rooms a search has no words for.
+	await tab.click("#operatorSearchClear");
 	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({ timeout: 10_000 });
-	await tab.click("#operatorForgetRoomsAsk");
-	await moderationSection.getByRole("list", { name: operatorRoomsToForget })
-		.getByText("bulk-proof", { exact: true }).waitFor({ timeout: 10_000 });
-	await draftMustCloseConfirmation(tab, "operatorForgetRoomsGo");
-	await fillSettled(tab, "#operatorSearch", "bulk-proof");
-	await tab.click("#operatorForgetRoomsAsk");
-	await tab.locator("#operatorForgetRoomsConfirm").getByRole("button", { name: operatorForgetMatchingKeep }).click();
+	if (await moderationSection.locator(".ops-tick input:checked").count() !== 0) {
+		fail("a new search kept rows ticked under the last one");
+	}
+	await tab.click("#operatorChoiceAll-stewardships");
+	await moderationSection.locator(".ops-tick input:checked").first().waitFor({ timeout: 10_000 });
+	const ticks = await moderationSection.locator(".ops-tick").count();
+	if (await moderationSection.locator(".ops-tick input:checked").count() !== ticks) {
+		fail("Select all left a room it could tick");
+	}
+	await tab.click("#operatorChoiceAll-stewardships");
+	// The room holds the member who made it, so a list of empty rooms has not.
+	const occupied = moderationSection.getByRole("checkbox", { name: operatorChoiceTick("bulk-proof") });
+	await tab.click("#operatorRoomModerationFilter");
+	await tab.locator("#operatorRoomModerationFilterPanel").getByText(operatorFilterOccupied, { exact: true }).click();
+	await occupied.waitFor({ state: "detached", timeout: 10_000 })
+		.catch(() => fail("a list of empty rooms kept a room with a member in it"));
+	await shot("authority-list-narrowed");
+	await tab.click("#operatorRoomModerationFilterClear");
+	await tab.keyboard.press("Escape");
+	await occupied.check();
+	await tab.click("#operatorChoiceAsk-stewardships");
+	await tab.locator("#operatorChoice-stewardships").getByRole("button", { name: sessionConfirmKeep, exact: true })
+		.click();
 	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({ timeout: 10_000 });
-	await tab.click("#operatorForgetRoomsAsk");
-	await tab.locator("#operatorForgetRoomsGo").press("Enter");
-	await moderationSection.getByText(operatorForgotMatching(1), { exact: true }).waitFor({ timeout: 20_000 });
-	await tab.waitForFunction(() => document.activeElement?.id === "operatorForgetRoomsResult");
-	await tab.goBack();
-	await tab.locator("#operatorRoomModeration").waitFor({ state: "detached" });
-	await tab.goForward();
-	await moderationSection.getByText(operatorForgotMatching(1), { exact: true }).waitFor({ timeout: 10_000 });
+	await tab.click("#operatorChoiceAsk-stewardships");
+	await tab.locator("#operatorChoiceGo-stewardships").press("Enter");
+	const forgot = moderationSection.getByText(operatorForgetRetiring.done(1), { exact: true });
+	await forgot.waitFor({ timeout: 20_000 });
+	if (!await forgot.evaluate((said) => document.activeElement?.contains(said))) {
+		fail("the answer to forgetting rooms did not take the keyboard focus its question held");
+	}
 	await moderationSection.locator(".entry", { hasText: "bulk-proof" }).waitFor({
 		state: "detached",
 		timeout: 10_000,
 	});
-	await tab.click("#operatorSearchClear");
 
 	// Operator actions are worded, so the narrow content cell must
 	// give them a line of their own instead of letting a long label widen the page.

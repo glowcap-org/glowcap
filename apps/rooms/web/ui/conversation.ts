@@ -3,11 +3,10 @@
 import type { RoomMemberState } from "../../lib/room/presence.ts";
 import type { RoomCarries, RoomFacts } from "../../lib/room/message.ts";
 import type { RoomFeature } from "../../lib/protocol.ts";
-import type { WorkspaceRoomBridgeIntent } from "../../lib/rooms_state.ts";
 import type { RoomMembershipKind } from "../../lib/room/membership.ts";
 import type { RoomPolicy } from "./room_policy.ts";
 import type { DirId } from "./directory.ts";
-import type { ArchiveCoordinates, LineLink } from "../../lib/archive/protocol.ts";
+import type { ArchiveCoordinates, LineLink } from "../../lib/archive/record.ts";
 import type { LineAct, LinePlace } from "../../lib/room/thread_line.ts";
 import type { Subject } from "../../lib/room/subject.ts";
 import type { SvgPicture } from "./svg_picture.ts";
@@ -146,8 +145,7 @@ export type Item =
 		 * its keeper attribution changes after each authoritative archive read. */
 		historyBoundary?: "session";
 		archiveSection?: Pick<ArchiveCoordinates, "source" | "generation">;
-	}
-	| { kind: "action"; id: number; from: string; text: string; at: number };
+	};
 
 export type ChatItem = Extract<Item, { kind: "chat" }>;
 
@@ -178,7 +176,7 @@ export const NO_HISTORY: readonly Item[] = [];
 /** Shared caught-up mark, for the same reason. */
 export const CAUGHT_UP: Unread = { kind: "caught-up" };
 
-export interface ConvBase {
+interface ConvBase {
 	/** What the reader sees: a room's name, or a DM peer's nick. */
 	id: string;
 	/** This tab's map key. Distinct from `id` (display). A room or DM also has a
@@ -256,14 +254,14 @@ export function awayOf(
 	return words.get(dir)?.get(name.toLowerCase()) ?? null;
 }
 
-/** One conversation this tab can show. Session checkpoints say `kind: "direct"`
+/** One conversation this tab can show. The saved workspace says `kind: "direct"`
  * for the same row this union calls `type: "dm"`. A directory conversation is
- * this tab's view of a held directory, not a checkpoint row, and has no
+ * this tab's view of a held directory, not a workspace row, and has no
  * `persistId`: session commands cannot name it. */
 export type Conv =
 	| (ConvBase & {
 		type: "room";
-		/** Durable session / checkpoint id. Session commands name this. */
+		/** The workspace row's id. Session commands name this. */
 		persistId: string;
 		audience?: readonly string[];
 		membership: "joining" | "joined" | "unavailable";
@@ -295,12 +293,11 @@ export type Conv =
 		 * defaults the page started the room with, not the room's word. */
 		policyHeard: boolean;
 		reconnect?: "manual" | "requested";
-		/** Which room entry link, room manager, and room moderator this session
-		 * holds for the room, as the identity the Rust application gives each
-		 * one (`roomAuthorityToken`), never the sturdyref itself.
+		/** The keys the Rust application keeps this session's room entry link,
+		 * room manager, and room moderator under, never the sturdyref itself.
 		 *
-		 * A token says that an authority is held and tells one from another. It
-		 * opens nothing. The bearer string stays in the Rust checkpoint, and a
+		 * A key says that an authority is held and tells one from another. It
+		 * opens nothing. The bearer string stays in the Rust session, and a
 		 * control that copies it asks there at press time (`session/bearer.ts`),
 		 * so a rail row subscribed to this map is never handed a secret it does
 		 * not draw. */
@@ -310,12 +307,10 @@ export type Conv =
 		standing: string | null;
 		/** A standing command still owns this room's mutation scope. */
 		standingPending: boolean;
-		bridgeIntent?: WorkspaceRoomBridgeIntent | null;
-		bridgeIssue: string;
 	})
 	| (ConvBase & {
 		type: "dm";
-		/** Durable session / checkpoint id. Session commands name this. */
+		/** The workspace row's id. Session commands name this. */
 		persistId: string;
 		peerRegistrationId: string;
 		line: DmLine;
@@ -331,7 +326,7 @@ type DmLine = "introducing" | "live" | "closed";
 export type RoomConv = Extract<Conv, { type: "room" }>;
 export type DmConv = Extract<Conv, { type: "dm" }>;
 export type DirectoryConv = Extract<Conv, { type: "directory" }>;
-/** A room or a direct line: the conversations a session checkpoint can name. */
+/** A room or a direct line: the conversations a workspace can name. */
 export type SessionConv = RoomConv | DmConv;
 
 export function isSessionConv(conv: Conv): conv is SessionConv {
@@ -340,14 +335,10 @@ export function isSessionConv(conv: Conv): conv is SessionConv {
 
 export interface Invitation {
 	id: string;
-	/** Handed offers use the arrival session. Durable links use their target authority. */
+	/** The directory the invitation came through. */
 	dir: DirId;
-	locator?: string;
-	nick?: string;
-	way: "handed" | "link";
 	label: string;
 	from: string;
-	link: string;
 }
 
 /** The bridge half of a room's standing facts. */

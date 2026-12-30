@@ -7,7 +7,7 @@
 import { LocalRefusal } from "../../lib/text/failure.ts";
 
 /** The part of `Storage` the page uses. */
-export type StorageArea = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+type StorageArea = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 /** One storage area, read and written so its refusal never throws past the
  * caller. A read answers null when there is nothing or the browser refuses.

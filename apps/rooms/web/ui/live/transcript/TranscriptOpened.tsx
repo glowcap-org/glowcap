@@ -29,7 +29,7 @@ export function TranscriptStatus({ value, call, under, readOnly }: LiveDrawn<Tra
 	const stop = useStop(value, call, readOnly);
 	const within = withinOf(value, under);
 	const word = progressWord(head.progress);
-	const waiting = useWaiting(value, call != null, word === "waiting", readOnly).said;
+	const waiting = useWaiting(value, call != null, word === "waiting", readOnly);
 	return (
 		<LiveStatus
 			beneath={under == null ? null : <StillRunning value={value} under={under} />}

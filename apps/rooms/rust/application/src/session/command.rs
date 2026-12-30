@@ -1,11 +1,11 @@
 //! Borrowed admission and routing for the Rooms session `command` method.
-//! Runtime effects and checkpoint policy validate their own command arguments.
+//! The managed runtime validates each command's own arguments.
 pub mod selection;
 use super::{
-	checkpoint::commands::{self, results},
+	commands::{self, results},
 	state::{OperationId, SafeInteger},
 };
-use crate::{grants::Access, room::ArgumentView};
+use crate::room::ArgumentView;
 use alloc::string::String;
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeSeq};
 
@@ -49,7 +49,7 @@ catalog! { Effect {
 } }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
-	Checkpoint(commands::Command),
+	Workspace(commands::Command),
 	Result(results::Command),
 	Effect(Effect),
 }
@@ -59,7 +59,7 @@ impl Route {
 			T::deserialize(serde::de::value::StrDeserializer::<NameError>::new(name)).ok()
 		}
 		if let Some(command) = parse(name) {
-			return Some(Self::Checkpoint(command));
+			return Some(Self::Workspace(command));
 		}
 		if let Some(command) = parse(name) {
 			// The shared plan builder also accepts linkRoom; the session command
@@ -73,8 +73,6 @@ impl Route {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-	Access,
-	Administration,
 	Arguments,
 	OperationId,
 	Count,
@@ -85,8 +83,6 @@ pub enum Refusal {
 impl core::fmt::Display for Refusal {
 	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
 		f.write_str(match self {
-			Self::Access => "this Rooms session facet cannot issue commands",
-			Self::Administration => "this Rooms session facet cannot administer retained capabilities",
 			Self::Arguments => "session command takes an operation id, base revision, name, and string arguments",
 			Self::OperationId => "invalid session operation id",
 			Self::Count => "session command has too many arguments",
@@ -107,16 +103,6 @@ pub struct Request<'a, A> {
 	material_bytes: usize,
 }
 impl<'a, A: ArgumentView> Request<'a, A> {
-	/// Access comes from the held facet. Parsing borrows delivered values and
-	/// admits no capability arguments. No authority is derived from these strings.
-	pub fn read(access: Access, args: &'a [A]) -> Result<Self, Refusal> {
-		if !matches!(access, Access::Interact | Access::Admin) {
-			return Err(Refusal::Access);
-		}
-		let request = Self::parse(args)?;
-		request.require_administration(access)?;
-		Ok(request)
-	}
 	/// Parse the bounded command grammar without granting authority. Managed
 	/// content declares this route's requirements to the shared access owner.
 	pub fn parse(args: &'a [A]) -> Result<Self, Refusal> {
@@ -132,27 +118,6 @@ impl<'a, A: ArgumentView> Request<'a, A> {
 			.get();
 		let name = args[2].text().ok_or(Refusal::Arguments)?;
 		Self::from_parts(id, base, name, &args[3..])
-	}
-	/// Admit a local command through the same policy as the wire envelope.
-	pub fn new(access: Access, id: &'a str, base: u64, name: &'a str, args: &'a [A]) -> Result<Self, Refusal> {
-		if !matches!(access, Access::Interact | Access::Admin) {
-			return Err(Refusal::Access);
-		}
-		let request = Self::from_parts(id, base, name, args)?;
-		request.require_administration(access)?;
-		Ok(request)
-	}
-	/// Commands that replace operator authority or the selected archive need
-	/// the admin facet, whichever door admitted the request.
-	fn require_administration(&self, access: Access) -> Result<(), Refusal> {
-		if access != Access::Admin
-			&& matches!(
-				self.name,
-				"replaceOperationsCapabilities" | "replaceOperationsBundle" | "selectArchive"
-			) {
-			return Err(Refusal::Administration);
-		}
-		Ok(())
 	}
 	/// Admit borrowed application arguments before constructing a wire envelope.
 	/// This grants no access. The held source owns command authorization.

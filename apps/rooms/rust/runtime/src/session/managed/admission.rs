@@ -9,8 +9,8 @@ use rooms_application::{
 	admission::{Charge, Class, CleanupReserve, Owner, Policy, Profile, Rate, Refusal, Registry, Settings},
 	room::ArgumentView,
 	session::{
-		checkpoint::commands::{Command, results},
 		command::{Effect, Request, Route},
+		commands::{Command, results},
 	},
 };
 
@@ -214,7 +214,7 @@ fn command_class(route: Route) -> Option<Class> {
 			| results::Command::TakeRoomModerator
 			| results::Command::TakeRoomManager => Some(Class::Read),
 		},
-		Route::Checkpoint(command) => match command {
+		Route::Workspace(command) => match command {
 			Command::JoinRoom | Command::JoinDirectory => Some(Class::Join),
 			Command::StartDirect | Command::OpenDirect => Some(Class::Introduction),
 			Command::AcceptInvitation | Command::ReceiveRoomLinkInvitation | Command::PublishPeeredRoom => {
@@ -259,7 +259,7 @@ mod tests {
 	#[test]
 	fn a_direct_opening_pays_once_and_refusal_commits_nothing() {
 		let mut admission = Admission::default();
-		let class = command_class(Route::Checkpoint(Command::StartDirect)).unwrap();
+		let class = command_class(Route::Workspace(Command::StartDirect)).unwrap();
 		assert_eq!(class, Class::Introduction);
 		for _ in 0..class.default_rate().burst() {
 			admission.path_work(&GRANT, &[(class, 1)], 0).unwrap();

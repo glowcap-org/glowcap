@@ -13,6 +13,7 @@ Releases before 0.1.10 are in the
 
 ### Added
 
+- A Loam endpoint that shares access can [withdraw the durable names it issued](docs/loam/access.md#deriving-and-recovering-a-shared-facet) with `retire-names`. The access and its control stay with whoever holds them.
 - A Rooms deployment can [choose room members](apps/rooms/web/deploy/configure.md) by session key, project or harness. The command line and Deployment page show who would join. Update the controller, directory and web app together for the `rooms.review.v2` report.
 - Rooms [tracks the bot projects it creates](apps/rooms/web/deploy/configure.md#decide-what-happens-when-you-omit-a-bot). Omit a managed bot to plan removal or use `configure --unmanage KEY` to keep it. Existing projects stay unmanaged until you adopt them with `configure --adopt KEY`.
 
@@ -45,8 +46,14 @@ Releases before 0.1.10 are in the
 - A Rooms bot can [read a file on an earlier message](docs/rooms/bot-tools.md#can-the-bot-read-a-file-on-an-earlier-message) when a later request needs it. The message can be a recent request the bot took or a recent message that did not address it. Before, it could read only the files of the messages a turn answered.
 - A Rooms bot shows a Claude Code subagent as one step of the turn, named by the subagent's title, whose card holds the task, the subagent's own steps, and its answer. Before, the task and the answer showed as two `raw` steps and the subagent's work did not show. A Pi subagent's card holds its task and its answer, or the error it failed with.
 
+- On the Rooms Operator page you can tick rows and act on all of them at once. The room, link, membership and retained reference lists narrow from their headings, to the private rooms or the empty ones for instance, and **Select all** ticks what is left. The directory does the narrowing, so it covers rows past the first page. A room that was empty when Rooms asked is kept if someone joins before it goes, whether you ticked it or removed it alone. Each room row says how many members are in it.
+
 ### Changed
 
+- A Rooms session no longer rewrites its whole saved record on every change. Sending a direct message writes about a third as much to disk.
+- **Breaking:** sharing a Rooms session from a browser now creates an access you can pause or revoke, with the permissions you choose. In **Settings**, under **Session**, press **Share…**. The link keeps working after you reload the page. Links made with **Share this session** gave full access and could not be revoked, so they stop working when the updated page opens the workspace. Attach those devices again with a new link. Accesses you created under **Session access** keep their links.
+- **Breaking:** ticking rows on the Rooms Operator page replaces **Forget matching rooms**, and `operatorPreviewForgetRooms` and `operatorForgetMatchingRooms` are gone. `operatorRetireChosen` takes the chosen rows. `operatorSnapshot` and `operatorRetireMatching` take a filter such as `references:membership` where they took a reference kind. Update the Rooms server, the session service and the page together.
+- **Breaking:** in the Rooms operator’s rows, a room has a text `version` where it had a `generation` number, and a member count. A room link has a `version`, and a reference says whether it is your own. `giveSteward`, `issueManager` and `forgetRoom` take a row’s `name`, which for a private room is not the name shown. `revokeRoomLink` and `forgetRoom` take an optional `version` after the name and refuse a link or a room made since. Update the Rooms server, the session service and the page together.
 - A Rooms bot's `--deadline` now counts from the agent's last sign of work, which is a step it shows or output from a command it runs, so an agent that keeps working is no longer stopped at 600 seconds and only a silent one is. The line it posts reads `the agent showed no work for <n> seconds`. A turn that shows no transcript has no **Stop**, so it still ends one deadline after it starts.
 - A Rooms bot turn waiting behind a busy shared agent no longer expires in the queue. Its deadline starts once the agent is free, and **Stop** still ends it.
 - A Rooms session's inbox keeps recording when it is full. Its oldest events leave together and a `{"id": <n>, "dropped": <count>}` row counts them, where a full inbox used to stop observing until `session resume --accept-gap`. A reader that matches on rows should expect that shape. A failed write or an unclean shutdown still reports `inbox.gap`.
@@ -109,7 +116,7 @@ Releases before 0.1.10 are in the
 - In Rooms, a room that takes a while to open no longer takes the page from you if you start typing meanwhile. It waits in the sidebar, and a notice says so.
 - In Rooms, Back to the front page a tab started on closes the room and its card, where before the address changed and the room stayed. A reload then stays at the front. A tab that reopens your last room gives it its own address, so Back returns to it. On the published page, the front page link and Operations keep their own addresses.
 - In Rooms, pressing **no rooms yet** under a directory points the join card there and keeps the room name and nickname you had typed.
-- In Rooms, closing a room's card just after changing its links, manager or moderator waits up to a second for the answer, and a refusal in that time keeps the card open. A later one is a notice, and so is one for **Change room access**. If you confirm leaving meanwhile, the button shows that it waits, and you can still stay.
+- In Rooms, closing a room's card just after changing its links, manager or moderator waits up to a second for the answer, and a refusal in that time keeps the card open. A later one is a notice, and so is one for a change to room access. If you confirm leaving meanwhile, the button shows that it waits, and you can still stay.
 - **Retry join** in the Rooms sidebar repeats the join you asked for, with its link, nickname and access. Before, a private room the directory had put off was opened as a listed, open room, and a room link was dropped for a room of the same name. The refused join stays, with its latest reason, until it lands, you dismiss it, or you leave that room or its directory. A private room that may already have been made is not offered again, and neither is a room whose name is taken.
 - In Rooms, a `/join` the directory put off no longer stops you sending messages in the room you typed it in. A room or direct message that fails to open leaves you where you were, and a join that needs a Rooms server comes back after the reload with its nickname and private setting.
 - In Rooms, joining a room with the nickname field left empty keeps the nickname you already hold in that directory. Before, it could register you again and drop you out of every open room for a moment.
@@ -184,6 +191,25 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Rooms opens the pictures and files in history someone shares with you. They were refused before, and a shared picture never finished loading.
+- **Breaking:** several people can join a Rooms room listed from another directory at once, including the person who listed it. Each joins the room’s own directory over their own connection. If you are already in that room, joining the listing opens the conversation you have. Before, a second person joining took the first one’s place. The Peering page reports a listing only once it works, and says so when this directory can’t reach the room’s. Update the servers and everyone’s Rooms sessions together, because an earlier session can’t join a listed room on an updated server.
+- In Rooms, **+** in the sidebar opens a room in your home directory when no conversation is open, such as on an Operations page. Before, it could name another directory you had joined and make a new room there.
+- Rooms spends less time on each message as a session's history of sent lines grows. A read now parses only the saved records it uses.
+- A Rooms deployment can grant a member an operations link when its directory keeps only some of them.
+- **Breaking:** Rooms tells you when you can only read a room and hides the controls that need posting access. A session saved by this version doesn’t open in an earlier one. Back up the Rooms session state before upgrading, and restore that backup if you need to run an older build.
+- In Rooms, turning off **Keep message history** asks before it erases what the session has saved. Emptying a session says that saved messages stay. You choose an archive peer under **Message history** in **Session**, beside the switch for keeping messages, and only if you can change the session. A room’s welcome no longer says the room failed to send messages it was never asked for.
+- Rooms conversations and agent sessions open at their newest line and stay there while pictures, previews and agent output arrive. If you scroll up, the page holds your place.
+- Rooms cards open and close with the same movement whatever their size.
+- The boxes in Rooms settings and on the **Operator** page grow and close smoothly when a question or an answer opens in them. The button that asked is hidden until you answer, and a button moves to its new width when its label changes or its progress mark appears. Pausing or resuming an access no longer flashes a row or a warning on its card while the change is sent.
+- A direct message in the Rooms sidebar whose connection ended shows a refresh arrow while you can reconnect to the same person. It says **closed** only once that person has left for good. The dot beside their picture shows only while the conversation is connected.
+- Reconnecting a direct message in Rooms carries on when you open another conversation, and leaves you where you went. Before, going elsewhere closed it again. **Stop** in the sidebar still ends it.
+- A Rooms sidebar row, message or attached file no longer keeps its buttons showing after you press it and move the pointer away.
+- The Rooms join card offers **Connect** and turns orange for every directory you are not connected to, your home directory included. The directory of the Rooms server you are using needs no Connect step while the page is connected to that server. Before, a home directory that no longer answered looked ready, and joining a room there waited 30 seconds and then said the registration didn’t finish.
+- Connecting again to a directory Rooms already holds says why it failed as soon as the attempt fails, and keeps the nickname you use there.
+- When your home directory isn’t connected, the Rooms join card offers this server’s directory in its place. The card stops filling in the address of a directory you left.
+- Settings and Help tabs in Rooms switch as soon as you press them and show that they are loading. **Unfinished changes** and **Restore room access** appear only when Rooms needs something from you, or is taking a while.
+- The arrow of the **Member type** box in Rooms has the same space around it as in every other box.
+- Links and settings in Rooms cards keep their place while they load. A link or a server directory that could not be read says so and offers **Try again**.
 - A full Rooms session inbox records the count of the events it dropped in the same write that removes them. Before, a write that failed between the two lost the events without a `dropped` row.
 - A Rooms session keeps sending direct messages. It refused every send once it held about 250 lines it had sent, until it closed those conversations. It now forgets the oldest line it sent, which it can no longer edit or withdraw.
 - A Rooms session keeps receiving direct messages for as long as it runs. It refused them after about 320, because every received line held a place until its sender withdrew it. The newest 256 received lines stay open to their senders' edits and withdrawals, and an older line no longer is.
@@ -214,9 +240,10 @@ Releases before 0.1.10 are in the
 - Refreshing the Rooms Operator page keeps every row you loaded with **Load more**.
 - The Rooms Deployment page opens, and the Operator page offers the way to it, while the Operator page's lists are still loading or were refused.
 - After you answer a question in Rooms, keyboard focus returns to the button that asked, and to the row beside it when its row is gone.
-- A bulk act on the Rooms Operator page says how many rows it applies to, names a reference kind by its label, and keeps keyboard focus on **Stop** while it runs.
+- A bulk act on the Rooms Operator page says how many rows it applies to, and keeps keyboard focus on **Stop** while it runs.
 - Loading more rows on the Rooms Operator page during a reread keeps that page.
 - A refusal that arrives after a search took its row off the Rooms Operator page is shown as a notice.
+- Revoking a manager or moderator link on the Rooms Operator page acts on the link the page shows. One issued since then stays, and the page shows it.
 - A part of the Rooms page whose download failed loads when you choose **Try again**. Its card says the download failed in plain words, and the operations links in the top bar and every other part missing that download come back with it.
 - On the Rooms Operator page, a kind of retained reference and a search wait for each other, so neither takes the other off the page. The IRC page marks the connection the gateway says it opened, named as it was first opened. A bridge form keeps each cleared secret's notice until that field is typed in again.
 - A signaling exchange the Rooms Operator page lists among its references shows when it is offered and leaves when it ends. Before, the page learned of either only at its next other change. A thread's publications and an away word in a bridged IRC room no longer make the page read its lists again.
@@ -231,13 +258,11 @@ Releases before 0.1.10 are in the
 - On a narrow phone the Rooms Operations tabs keep their full height when they run on to a second row, so a tap lands on the tab under the finger.
 - A refresh of the Rooms Operator page that cannot read every row you loaded is refused whole and leaves the rows shown as they were.
 - **Load more** on a Rooms Operator list continues after the last row shown while the directory changes, and a list that reaches 8,192 rows says to search in place of Load more.
-- Editing the Rooms Operator search takes the Forget rooms question off the page at once, instead of a moment later.
 - The Rooms Deployment page opens afresh when the link it reads through is replaced.
 - The Rooms operations Refresh keeps keyboard focus when a refused first read succeeds, and a diagnostics link offers the way to Deployment while its rows are loading or refused.
 - Rooms Operator bulk buttons stay in place, switched off, while another bulk act runs, so the page does not move.
 - Rooms Peering names a missing published name instead of switching Publish off, and its "listed here" answer leaves with the room it names.
 - A refused Rooms listener port moves focus to the port, and saving or discarding Holdings keeps keyboard focus.
-- An unreadable answer to forgetting matching rooms says the outcome is unknown and to refresh.
 - A refused Rooms form that cleared a typed secret says so on the secret’s field, whichever of its buttons was pressed.
 - The Rooms Deployment page says when the directory's report is not in a form it reads, without saying the directory returned none.
 - When a Rooms Operations control leaves the page by succeeding (the last **Load more**, a listener's field, the button an issued link replaces), keyboard focus moves to what took its place.
@@ -245,7 +270,6 @@ Releases before 0.1.10 are in the
 - A question on the Rooms Operator page closes when a search takes its row off the page, and cannot be confirmed while a bulk act runs.
 - The Rooms Operator page shows its first load and a refused first read the way the other Operations pages do, and closes rooms under one verb in the row, the bulk act, and the reset.
 - On a phone, a Rooms trouble row puts its source on its own line so the reason keeps the width.
-- Forgetting matching rooms on the Rooms Operator page keeps keyboard focus on the line that says it is running, then on its answer.
 - The Rooms trace link says that room messages reach the timeline from the room server.
 - A relay listener can now turn a partner away without stopping the driver loop with `ProviderContract`. The relay immediately releases connections refused before the first read or write. If a provider reports a pending close, the driver tracks it while other sessions continue. A provider contract violation still stops the loop.
 - The relay stops polling for input while output is blocked. Cancelling a dial or stopping a listener withdraws undelivered events before reporting that cleanup has finished.

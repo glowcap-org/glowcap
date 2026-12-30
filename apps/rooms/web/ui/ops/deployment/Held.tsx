@@ -48,7 +48,7 @@ export interface Seen {
 /** Decided as the report leaves. The page it leaves can be too short to
  * scroll, and would then look the same for a reader waiting at its top. Once
  * the page scrolls again, where it stands says where its reader is. */
-export interface Left {
+interface Left {
 	/** The reader was at the steps. */
 	read: boolean;
 	/** The command that had focus out of view. The short page can bring it into

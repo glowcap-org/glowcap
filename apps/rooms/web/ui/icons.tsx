@@ -12,7 +12,7 @@
 import { Mark } from "./Mark.tsx";
 import { brandName, brandRooms } from "../../lib/text/page.ts";
 
-const paths = {
+export const paths = {
 	moon: <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z" />,
 	sun: (
 		<>
@@ -133,7 +133,6 @@ const paths = {
 			<circle cx="12" cy="12" r="2.7" />
 		</>
 	),
-	arrowDown: <path d="M12 4.6v14.8M6 13.4l6 6 6-6" />,
 	send: (
 		<>
 			<path d="M12 19.4V5" />
@@ -188,8 +187,6 @@ const paths = {
 			<path d="M8 12h8" />
 		</>
 	),
-	// Settings: three sliders. A cog at this size reads as a blob; this stays
-	// a control glyph next to the sun and the bell.
 	// A directory, drawn as the two stacked bars of a rack. At the size the rail
 	// uses it (under a room's sigil, a third of the height of the name beside it)
 	// anything with an interior detail closes up, so this has none: two bars and
@@ -244,6 +241,8 @@ const paths = {
 			<path d="M14.8 14.8 20 20" />
 		</>
 	),
+	// Settings: three sliders. A cog at this size reads as a blob; this stays
+	// a control glyph next to the sun and the bell.
 	gear: (
 		<>
 			<path d="M4 7h16M4 12h16M4 17h16" />
@@ -273,13 +272,6 @@ const paths = {
  * screen a person lands on; `mark-line` is the still line drawing, for a
  * control, where the mark is one glyph among others and should read as one. */
 export type IconName = keyof typeof paths | "mark" | "mark-line";
-
-/** Every glyph, in definition order, including both readings of the mark. */
-export const iconNames: readonly IconName[] = [
-	...(Object.keys(paths) as (keyof typeof paths)[]),
-	"mark",
-	"mark-line",
-];
 
 /** The logotype lockup, "glowcap" beside its small-caps rooms, as one
  * component so every home shares one structure. Every metric lives on the

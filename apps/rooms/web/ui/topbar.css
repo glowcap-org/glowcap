@@ -10,7 +10,7 @@
 	display: flex;
 	align-items: center;
 	gap: var(--topbar-gap);
-	padding: calc(12px + var(--accent-line)) 20px 12px;
+	padding: calc(12px + var(--accent-line)) var(--page-gutter) 12px;
 	border-bottom: 1px solid var(--rule);
 	background: color-mix(in srgb, var(--paper-raised) 70%, transparent);
 	backdrop-filter: blur(var(--frost));
@@ -154,7 +154,8 @@
 	transition: opacity var(--motion-state) ease;
 }
 #roomTitle:hover .leave-x,
-#roomTitle:focus-within .leave-x {
+#roomTitle:has(:focus-visible) .leave-x,
+.leave-x[data-busy] {
 	opacity: 1;
 }
 .topbar h1 .hash {
@@ -304,15 +305,5 @@ a.ops-nav-item:focus-visible {
 	.ops-nav-item {
 		min-height: var(--control-h);
 		padding-inline: 4px;
-	}
-}
-/* On a phone the column below stands nearer the edge than the header's own
-   padding does. The panes reach out to its edges, so the two read as one. */
-@media (max-width: 430px) {
-	.ops-nav {
-		--ops-nav-reach: calc(var(--rail-pad) + var(--row-pad) - 8px);
-		flex-basis: calc(100% + 2 * var(--ops-nav-reach));
-		max-width: none;
-		margin-inline: calc(-1 * var(--ops-nav-reach));
 	}
 }

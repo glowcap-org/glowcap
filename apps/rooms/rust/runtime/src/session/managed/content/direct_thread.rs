@@ -318,7 +318,7 @@ fn receive_update<P: Tasks + Deadline + Clone + 'static>(
 	};
 	let posting_grant =
 		|line: &rooms_application::content::session::outgoing::Origin| line.posting_grant(offer.prompt, &row.id, route);
-	let grant = metadata
+	let grant = records::provenance(input)?
 		.outgoing
 		.as_slice()
 		.iter()

@@ -1,7 +1,7 @@
 // Who is in the room. On a wide screen this is the right-hand column. On a phone
 // it is a sheet that slides up over the conversation. Both are this component.
 //
-// The header's count button reads the same roster, through `rosterOf` below, so
+// The header's count button reads the same members, through `membersHere`, so
 // the number on the button and the list behind it cannot disagree.
 
 import { useLeavePage } from "../commitment.tsx";
@@ -21,7 +21,7 @@ import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { memberDetail, memberIdentity } from "../member_identity.ts";
-import { nothingWhilePaused } from "../text.ts";
+import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useOpenModal } from "../modal.ts";
 import { IconButton } from "../IconButton.tsx";
 import { PresenceAvatar } from "../Avatar.tsx";
@@ -105,10 +105,10 @@ function MemberRowView(
 	const leavePage = useLeavePage();
 	// The line being opened to this member spins on the button that asked for
 	// it. A boolean selector repaints only the row whose answer changes.
-	const opening = useRoomsState((state) =>
-		state.navigationTarget?.kind === "direct" && state.navigationTarget.peer === name &&
-		state.navigationTarget.directory === state.convs.get(conv)?.dir
-	);
+	const opening = useRoomsState((state) => {
+		const target = state.opening.get(null)?.target;
+		return target?.kind === "direct" && target.peer === name && target.directory === state.convs.get(conv)?.dir;
+	});
 	// Away is a third thing to be, and it is about somebody who is here rather
 	// than a way of being absent: the pip says away, and the reason goes beside
 	// the name where it answers the question the pip raises.
@@ -182,7 +182,7 @@ function MemberRowView(
 						tone="teal"
 						onClick={(event) => {
 							event.stopPropagation();
-							browser.manageBridgeIdentity();
+							browser.aboutConversation("bridge");
 						}}
 					/>
 				)

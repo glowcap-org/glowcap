@@ -9,7 +9,7 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./files.ts";
 import { browserDoors, directoryId } from "../../application.ts";
-import { actionRefusal } from "../../async_action.ts";
+import { outcome } from "./outcome.ts";
 import { dirAddress } from "../../page_bootstrap.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { relayAway } from "../../store/projection.ts";
@@ -38,6 +38,7 @@ import {
 } from "../../../../lib/text/failure.ts";
 import { localNetworkBlock } from "../../local_network.ts";
 import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
+import { SESSION_RESTORATION_FAILED } from "../../../../lib/failure_data.ts";
 import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
 import {
 	type AskedRoom,
@@ -92,7 +93,7 @@ const serverNeedOf = (view: FailureView): string => view.detail === serverNeedHo
 async function registeredAfter(
 	after: Pick<ManagedRoomsSession, "current" | "directoryRegistered">,
 	id: DirId,
-	signal?: AbortSignal,
+	signal: AbortSignal | undefined,
 ): Promise<void> {
 	const selected = after.current?.intent.directories.find((row) => row.id === id);
 	if (signal?.aborted) return;
@@ -132,19 +133,19 @@ export function createManagedController(
 		const id = dirId(home.id);
 		return { id, route: projection.get().dirs.get(id)?.address || home.id };
 	};
-	// A newly held directory becomes home only in a session with none, so neither
-	// the served directory nor an offer takes the mark from a chosen one. The
-	// served directory is home by default. On a page with no server, the first
-	// directory reached is, since a blank address and a route that waits on a
-	// directory would otherwise have nowhere to go. Anything else is by request.
+	// A newly held directory becomes home by request, or by default in a session
+	// with none. The default is the served directory, or on a page with no server
+	// the first directory reached, since a blank address and a route that waits
+	// on a directory would otherwise have nowhere to go.
 	const takesHome = (route: string, requested: boolean): boolean =>
-		(requested || route === (served()?.directory ?? route)) &&
-		!(session.current?.intent.directories.some((row) => row.home) ?? false);
+		requested || (route === (served()?.directory ?? route) && homeRow() == null);
 	// A reach refused for want of a Rooms server is not said at all: the page
 	// asks for one, and `resume` names the address the act picks up at after
 	// the reload a chosen server takes, read only then. Any other failure Rooms
 	// cannot name is said by its likeliest cause: the relay while it is not
 	// answering, otherwise whatever the act was reaching for.
+	const reachRefused = (host: string, detail: string): string =>
+		(relayAway(projection.get().relay) ? relayUnreachable : directoryUnreachable)(host, detail);
 	const explainedAs =
 		(otherwise: (view: FailureView) => string) => (error: unknown, resume: Resume): string | null => {
 			const view = failureView(error);
@@ -152,8 +153,11 @@ export function createManagedController(
 				store.askServer(projection, resume?.() ?? null, serverAskFor(serverNeedOf(view)));
 				return null;
 			}
-			if (view.code !== "unexpected") return renderFailure(view);
 			const host = servedHost();
+			// A held directory's saved access fails to restore only when the
+			// directory cannot be reached.
+			if (host != null && view.code === SESSION_RESTORATION_FAILED) return reachRefused(host, view.detail);
+			if (view.code !== "unexpected") return renderFailure(view);
 			return relayAway(projection.get().relay) && host != null
 				? relayUnreachable(host, view.detail)
 				: otherwise(view);
@@ -169,14 +173,12 @@ export function createManagedController(
 	const unreached = async (error: unknown, resume: Resume, address: string): Promise<string | null> => {
 		const view = failureView(error);
 		const host = servedHost();
+		const broke = transportBreak(error) ?? (view.code === SESSION_RESTORATION_FAILED ? view.detail : null);
 		if (host != null) {
 			// A route that broke on the way is said with the server it broke at.
-			if (view.code !== "unexpected" && transportBreak(error) == null) return renderFailure(view);
-			return relayAway(projection.get().relay)
-				? relayUnreachable(host, view.detail)
-				: directoryUnreachable(host, view.detail);
+			if (view.code !== "unexpected" && broke == null) return renderFailure(view);
+			return reachRefused(host, view.detail);
 		}
-		const broke = transportBreak(error);
 		if (view.code !== NO_SERVER && broke == null) return renderFailure(view);
 		// A blank address on a page with no server is refused before any dial
 		// and names no door, so a server is the only way.
@@ -253,10 +255,10 @@ export function createManagedController(
 		});
 	// A verb whose control says its own refusal settles to it, or to nothing
 	// when the work landed or the page asked for a server instead.
-	const answered = (work: Promise<unknown>, resume: Resume = null): Promise<string> =>
+	const answered = (work: Promise<unknown>): Promise<string> =>
 		work.then(() => "", (error: unknown) => {
 			if (gaveUp(error)) return "";
-			return explained(error, resume) ?? "";
+			return explained(error, null) ?? "";
 		});
 	// A direct message needs this browser to have an address of its own.
 	// Browser to browser, it has one with or without a Rooms server. Through
@@ -279,7 +281,7 @@ export function createManagedController(
 		if (!reachableForDm(resume)) return Promise.resolve({ opened: false, said: "" });
 		return session.openings.run(
 			async (opening) => {
-				const id = await session.actions.direct(at, peer, false, undefined, opening);
+				const id = await session.actions.direct(at, peer, undefined, opening);
 				if (id != null) await opening.select(id);
 			},
 			{ kind: "direct", directory: at, peer },
@@ -355,25 +357,18 @@ export function createManagedController(
 			const reroute = address !== "" &&
 				!(await session.request((workspace) => workspace.directoryRouteHeld(id, route)));
 			if (signal?.aborted) return id;
-			const view = projection.get().dirs.get(id);
 			if (reroute) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
 			else if (row.nick !== name || row.nickAllocation !== allocation) {
 				await run("chooseDirectoryNickname", id, name, allocation);
-				// A registration whose outcome is unknown is retried under the
-				// choice just made, so the typed name is the one asked for.
-				if (view != null && store.directoryRegistrationUncertain(view) && !signal?.aborted) {
-					await session.actions.retryMembership(id);
-				}
-			} else if (view?.session === "disconnected") {
-				// The held route and name again for a directory the page shows
-				// disconnected: the session retries its failed registration, such as
-				// one whose outcome is unknown.
-				await session.actions.retryMembership(id);
 			}
 		}
 		if (signal?.aborted) return id;
 		store.openDir(projection, id, route);
 		if (name !== "" && !signal?.aborted) await registeredAfter(session, id, signal);
+		// A directory already held takes home once it answers. One acquired just
+		// now took it then.
+		const held = session.current?.intent.directories.find((row) => row.id === id);
+		if (home && held?.home === false && !signal?.aborted) await run("chooseHomeDirectory", id);
 		return id;
 	}
 	const controller: RoomsSessionController = {
@@ -414,19 +409,31 @@ export function createManagedController(
 			return row != null && row.type !== "directory" ? select(row.persistId) : Promise.resolve();
 		},
 		showConv: (key) => shows(key, act(controller.openConv(key))),
-		closeDm: (row) => run("leaveConversation", row.persistId).then(() => undefined),
+		closeDm: (row) => {
+			session.openings.dismiss(row.key);
+			return run("leaveConversation", row.persistId).then(() => undefined);
+		},
 		endConv: () => {
 			const row = current();
 			if (row?.type === "directory") store.dismissDirectoryView(projection, row.key);
-			return row != null && row.type !== "directory"
-				? answered(run("leaveConversation", row.persistId))
-				: Promise.resolve("");
+			if (row == null || row.type === "directory") return Promise.resolve("");
+			session.openings.dismiss(row.key);
+			return answered(run("leaveConversation", row.persistId));
 		},
-		releaseNick: (id) => actionRefusal(() => run("chooseDirectoryNickname", id, "", "exact").then(() => "")),
-		chooseHomeDirectory: (id) => actionRefusal(() => run("chooseHomeDirectory", id ?? "").then(() => "")),
+		releaseNick: (id) => outcome(() => run("chooseDirectoryNickname", id, "", "exact")),
+		chooseHomeDirectory: (id) =>
+			outcome(async () => {
+				const route = served()?.directory;
+				const held = session.current?.intent.directories.some((row) => row.id === id);
+				// The served directory can be chosen before this session holds it, and
+				// opens as it does in a new session, claiming no nickname.
+				if (id != null && !held && route != null && directoryId(route) === id) {
+					await session.actions.directory(id, route, { kind: "exact", name: "" }, true);
+				} else await run("chooseHomeDirectory", id ?? "");
+			}),
 		dirAddress: dirAddressOf,
 		directoryId,
-		join: (destination: RoomDestination, nick, signal) => {
+		join: (destination: RoomDestination, nick, { home = false, signal } = {}) => {
 			// Where the act picks up after a reload, read from what was typed
 			// rather than the plan, which refuses a link that is not a room's.
 			const asked = { destination, nick };
@@ -450,7 +457,7 @@ export function createManagedController(
 						store.openDir(projection, id, plan.address);
 						return { ok: true };
 					}
-					const id = await reach(plan.address, nick, false, signal);
+					const id = await reach(plan.address, nick, home, signal);
 					signal.throwIfAborted();
 					await namedRoom(id, plan.room, plan.policy, opening, asked);
 					if (!signal.aborted) {
@@ -542,22 +549,27 @@ export function createManagedController(
 					(error) => explained(error, null) ?? "",
 				);
 			}
-			const resume = row?.type === "dm" ? () => dmAddress(row.id) : null;
-			const explain = row?.type === "dm" ? dmExplained(row.id) : explained;
-			if (!reachableForDm(() => resume?.() ?? null)) return Promise.resolve("");
-			return session.openings.run(async (opening) => {
-				if (row?.type !== "dm" || row.peerRegistrationId === "") return directNoRegistration;
-				const { dir, id: peer, peerRegistrationId: registration } = row;
-				const directory = session.current?.intent.directories.find((held) => held.id === dir);
-				if (directory == null) return directDirectoryUnavailable;
-				await session.directoryRegistered(directory, opening.signal);
-				opening.signal.throwIfAborted();
-				const next = await session.actions.direct(dir, peer, false, registration, opening);
-				if (next != null) await opening.select(next);
-				return "";
-			}, row?.type === "dm" ? { kind: "direct", directory: row.dir, peer: row.id, conversation: key } : undefined)
-				.catch((error) => gaveUp(error) ? "" : explain(error, resume) ?? "");
+			if (row?.type !== "dm" || row.peerRegistrationId === "") return Promise.resolve(directNoRegistration);
+			const { dir, id: peer, peerRegistrationId: registration } = row;
+			const resume = () => dmAddress(peer);
+			if (!reachableForDm(resume)) return Promise.resolve("");
+			return session.openings.run(
+				async (opening) => {
+					const directory = session.current?.intent.directories.find((held) => held.id === dir);
+					if (directory == null) return directDirectoryUnavailable;
+					await session.directoryRegistered(directory, opening.signal);
+					opening.signal.throwIfAborted();
+					const next = await session.actions.direct(dir, peer, registration, opening);
+					if (next != null) await opening.select(next);
+					return "";
+				},
+				null,
+				undefined,
+				() => projection.get().activeKey !== key,
+				key,
+			).catch((error) => gaveUp(error) ? "" : dmExplained(peer)(error, resume) ?? "");
 		},
+		stopReconnect: (key) => session.openings.dismiss(key),
 		openFile: (key, id) => files.open(key, id),
 		openViewer: (key, id) => files.openViewer(key, id),
 		stepViewer: (direction) => files.stepViewer(direction),

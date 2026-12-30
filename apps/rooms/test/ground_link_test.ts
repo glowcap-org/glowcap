@@ -5,7 +5,7 @@
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
 const { PageProjection } = await import("../web/ui/store/projection.ts");
-const { forgetDir, openDir, setDirSession } = await import("../web/ui/store/dirs.ts");
+const { forgetDir, openDir, patchDir } = await import("../web/ui/store/dirs.ts");
 const { bindGroundToConnections } = await import("../web/ui/mycelium/link.ts");
 const { dirId } = await import("../web/ui/directory.ts");
 const a = dirId("ocapn://a");
@@ -58,9 +58,9 @@ function watched() {
 Deno.test("a first dial that fails and then connects neither dims nor regrows", () => {
 	const page = watched();
 	openDir(page.projection, a, "ocapn://a");
-	setDirSession(page.projection, a, "disconnected");
+	patchDir(page.projection, a, { session: "disconnected" });
 	assertEquals(page.waiting(), false);
-	setDirSession(page.projection, a, "connected");
+	patchDir(page.projection, a, { session: "connected" });
 	assertEquals(page.calls, []);
 	page.done();
 });
@@ -68,10 +68,10 @@ Deno.test("a first dial that fails and then connects neither dims nor regrows", 
 Deno.test("a blip that returns before the delay shows nothing", () => {
 	const page = watched();
 	openDir(page.projection, a, "ocapn://a");
-	setDirSession(page.projection, a, "connected");
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "connected" });
+	patchDir(page.projection, a, { session: "reconnecting" });
 	assertEquals(page.waiting(), true);
-	setDirSession(page.projection, a, "connected");
+	patchDir(page.projection, a, { session: "connected" });
 	assertEquals(page.waiting(), false);
 	page.elapse();
 	assertEquals(page.calls, []);
@@ -81,13 +81,13 @@ Deno.test("a blip that returns before the delay shows nothing", () => {
 Deno.test("a lost connection dims once the delay runs out, and its return regrows", () => {
 	const page = watched();
 	openDir(page.projection, a, "ocapn://a");
-	setDirSession(page.projection, a, "connected");
-	setDirSession(page.projection, a, "reconnecting");
-	setDirSession(page.projection, a, "disconnected");
+	patchDir(page.projection, a, { session: "connected" });
+	patchDir(page.projection, a, { session: "reconnecting" });
+	patchDir(page.projection, a, { session: "disconnected" });
 	assertEquals(page.calls, []);
 	page.elapse();
 	assertEquals(page.calls, ["dim"]);
-	setDirSession(page.projection, a, "connected");
+	patchDir(page.projection, a, { session: "connected" });
 	assertEquals(page.calls, ["dim", "regrow"]);
 	page.done();
 });
@@ -96,15 +96,15 @@ Deno.test("the threads dim only once every connection is lost", () => {
 	const page = watched();
 	openDir(page.projection, a, "ocapn://a");
 	openDir(page.projection, b, "ocapn://b");
-	setDirSession(page.projection, a, "connected");
-	setDirSession(page.projection, b, "connected");
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "connected" });
+	patchDir(page.projection, b, { session: "connected" });
+	patchDir(page.projection, a, { session: "reconnecting" });
 	assertEquals(page.waiting(), false);
-	setDirSession(page.projection, b, "reconnecting");
+	patchDir(page.projection, b, { session: "reconnecting" });
 	page.elapse();
 	assertEquals(page.calls, ["dim"]);
-	setDirSession(page.projection, b, "connected");
-	setDirSession(page.projection, a, "connected");
+	patchDir(page.projection, b, { session: "connected" });
+	patchDir(page.projection, a, { session: "connected" });
 	assertEquals(page.calls, ["dim", "regrow"]);
 	page.done();
 });
@@ -112,8 +112,8 @@ Deno.test("the threads dim only once every connection is lost", () => {
 Deno.test("forgetting the only lost directory is not a loss", () => {
 	const page = watched();
 	openDir(page.projection, a, "ocapn://a");
-	setDirSession(page.projection, a, "connected");
-	setDirSession(page.projection, a, "reconnecting");
+	patchDir(page.projection, a, { session: "connected" });
+	patchDir(page.projection, a, { session: "reconnecting" });
 	forgetDir(page.projection, a);
 	assertEquals(page.waiting(), false);
 	assertEquals(page.calls, []);

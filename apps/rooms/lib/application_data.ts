@@ -3,7 +3,6 @@ export const MAX_NICK = 32;
 export const MAX_ROOM_AUDIENCE = 32;
 export const MAX_ROOM = 32;
 export const ROOM_ID_BYTES = 16;
-export const MAX_DURABLE_ROOM = 33;
 export const MAX_LINE = 8192;
 export const MAX_AWAY = 120;
 export const MAX_PROFILE_ABOUT = 120;
@@ -21,80 +20,44 @@ export const MAX_FORM_SAID = 240;
 export const MAX_FORM_LABEL = 60;
 export const MAX_FORM_HINT = 120;
 export const MAX_FORM_VALUE = 512;
-export const MAX_GATEWAY_JSON = 262144;
 export const MAX_SEAT_PREFIX = 12;
 export const MAX_SEAT_BADGE = 12;
 export const MAX_SEAT_SAID = 120;
 export const MAX_ROOM_FEATURES = 16;
 export const MAX_ROOM_FEATURE = 16;
-export const MAX_NAME_VOUCHERS = 8;
-export const NAME_VOUCHER_BYTES = 32;
 export const MAX_ROSTER_SEEN = 512;
-export const MAX_ROOM_MEMBERS = 256;
 export const MAX_ROOM_OFFLINE = 256;
-export const MAX_SESSION_DIRECTORY_ROWS = 128;
 export const MAX_DIRECTORY_DISCOVERY_ROWS = 256;
 export const MAX_DIRECTORY_CURSOR = 256;
-export const MAX_ROOM_LINKS = 4096;
 export const MAX_TROUBLE_SOURCE_BYTES = 128;
 export const MAX_TROUBLE_REASON_BYTES = 1024;
 export const MAX_OPERATOR_PAGE = 32;
 export const MAX_OPERATOR_CURSOR = 8192;
-export const MAX_OPERATOR_QUERY = 128;
 export const MAX_OPERATOR_RETIRE_BATCH = 256;
-export const MAX_OPERATIONS_ROWS = 1024;
-export const MAX_OPERATOR_MEMBERS_PER_ROOM = 32;
-export const MAX_ROOMS_PER_CREATOR = 256;
-export const MAX_ROOM_INVITATIONS = 64;
-export const MAX_PEERED_ROOMS = 4096;
-export const MAX_PEERED_ROOMS_PER_SOURCE = 256;
-export const PEERED_ROOM_READY_TIMEOUT_MS = 15000;
 export const BLOB_CHUNK = 65536;
 export const MAX_ATTACHMENT_BYTES = 16777216;
 export const MAX_FILE_NAME = 160;
 export const MAX_MIME = 80;
 export const MAX_IMAGE_DIM = 65535;
 export const MAX_ROOM_ATTACHMENT_BYTES = 67108864;
-export const MAX_ROOM_ATTACHMENTS = 128;
-export const MAX_ARCHIVE_PENDING_ATTACHMENT_BYTES = 67108864;
-export const MAX_DIRECT_ATTACHMENT_BYTES = 67108864;
-export const MAX_DIRECT_ATTACHMENTS = 128;
 export const MAX_ARCHIVE_CONVERSATION_BYTES = 3072;
-export const MAX_SERVER_ATTACHMENT_BYTES = 268435456;
-export const MAX_SERVER_PENDING_BYTES = 67108864;
-export const UPLOAD_IDLE_MS = 30000;
-export const MAX_BLOB_READERS = 256;
 export const MAX_DM_INBOXES = 256;
-export const DIRECT_REQUEST_COALESCE_MS = 1000;
-export const DIRECT_CONVERSATION_ROUTE_TIMEOUT_MS = 15000;
 export const REQUEST_TIMEOUT_MS = 15000;
 export const CALL_BOUND_MS = 30000;
 export const RUNNING_BOUND_MS = 120000;
-export const INTRODUCTION_WAIT_MS = 10000;
 export const INTRODUCTION_TIMEOUT_MS = 25000;
 export const INTRODUCTION_PER_MINUTE = 12;
-export const MAX_SIGNAL_EXCHANGES = 64;
-export const MAX_SIGNAL_CANDIDATE = 4096;
-export const MAX_SIGNAL_ID = 128;
 export const SIGNAL_EXCHANGE_TIMEOUT_MS = 10000;
 export const SIGNAL_CONNECT_TIMEOUT_MS = 5000;
 export const TYPING_IDLE_MS = 4000;
 export const TYPING_RENEW_MS = 10000;
 export const TYPING_CLEAR_MS = 12000;
-export const MAX_ACTIVE_SESSION_GRANTS = 32;
-export const MAX_LIFETIME_SESSION_GRANTS = 256;
-export const MAX_SESSION_GRANT_LABEL = 80;
-export const MAX_SESSION_GRANT_NOTE = 200;
 export const MAX_ACCESS_LABEL_BYTES = 120;
-export const MAX_ACTIVE_ARCHIVE_SHARES = 32;
-export const MAX_LIFETIME_ARCHIVE_SHARES = 256;
 export const MAX_ARCHIVE_READ = 128;
 export const MAX_ARCHIVE_RECORDS = 5000;
 export const MAX_ARCHIVE_ID_BYTES = 128;
 export const MAX_ARCHIVE_CONTEXT_BYTES = 8192;
 export const MAX_ARCHIVE_FILING_BYTES = 4256;
-export const MAX_ARCHIVE_BLOB_READS_PER_SESSION = 512;
-export const MAX_ARCHIVE_FACETS_PER_SESSION = 256;
 export const MAX_LINK_PREVIEWS = 5;
 export const MAX_LINK_PREVIEW_URL_BYTES = 2048;
 export const LINK_PREVIEW_FETCH_TIMEOUT_MS = 10000;
@@ -104,7 +67,6 @@ export const MAX_LINE_LINKS_BYTES = 8258;
 export const MAX_LINE_ACT_BODY_BYTES = 1024;
 export const MAX_WORD_BYTES = 16;
 export const MAX_CALL_BYTES = 4096;
-export const MAX_GATEWAY_NAME = 128;
 export const TRANSFER_STALL_MS = 60000;
 export const TRACE_REFUSED_CLOSE_CODE = 4403;
 export const SUBJECT_LINK_SCHEME = "ocapn://";
@@ -175,6 +137,32 @@ export const COMMAND_EFFECT_OPS = [
 	"kick",
 ] as const;
 export type CommandEffectOp = (typeof COMMAND_EFFECT_OPS)[number];
+export const OPERATOR_VISIBILITIES = [
+	"listed",
+	"private",
+] as const;
+export const OPERATOR_ROOM_KINDS = [
+	"local",
+	"private",
+	"peered",
+	"pending-peered",
+	"irc",
+] as const;
+export const OPERATOR_OCCUPANCY = [
+	"empty",
+	"occupied",
+	"uncounted",
+] as const;
+export const OPERATOR_REFERENCE_KINDS = [
+	"membership",
+	"foreign-room",
+	"pending-peering",
+	"registration",
+	"offered-inbox",
+	"signaling",
+	"signal-exchange",
+] as const;
+export const OPERATOR_ONLY_EMPTY = "empty";
 export const TRANSCRIPT_KIND = "transcript";
 export const TRANSCRIPT_STOP_VERB = "stop";
 export const TRANSCRIPT_ANSWER_VERB = "answer";

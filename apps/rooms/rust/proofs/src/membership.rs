@@ -36,7 +36,7 @@ pub fn run() {
    Notice::Ended(reason)=>events.push(json!(["ended",reason])),
    Notice::Typing{name,on}=>events.push(json!(["typing",name,on])),
    Notice::Policy(policy)=>events.push(json!(["policyChanged",policy])),
-   Notice::Authority{kind,token,claimable}=>events.push(json!(["authorityChanged",{"kind":match kind {rooms_application::room::stewardship::Kind::Room=>"room",rooms_application::room::stewardship::Kind::Manager=>"manager",_=>"steward"},"token":token,"claimable":claimable}])),
+   Notice::Authority{kind,token,claimable}=>events.push(json!(["authorityChanged",{"kind":match kind {rooms_application::room::authority::Kind::Room=>"room",rooms_application::room::authority::Kind::Manager=>"manager",_=>"steward"},"token":token,"claimable":claimable}])),
    Notice::Occupancy{listed,claimable}=>{events.push(json!(["listed",listed]));if let Some(on)=claimable {events.push(json!(["authorityStatus",on]));}events.push(json!(["arrived"]));},
    Notice::Line(message)=>{
     if let Some(listed)=message.facts().and_then(|f|f.listed){events.push(json!(["listed",listed]));if let Some(on)=row["args"][3].as_bool(){events.push(json!(["authorityStatus",on]));}}

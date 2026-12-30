@@ -5,15 +5,14 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/application_data.t
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
 import { type Item, NO_HISTORY } from "../../conversation.ts";
-import { useRoomsState } from "../../hooks.ts";
+import { noSubscription, useRoomsState } from "../../hooks.ts";
 import { type ConversationPublications, ConversationSettingsContext } from "../../panes/conversation_settings.ts";
-import { useManagedSessionOrNull } from "../../session/managed/context.tsx";
+import { useFollowed, useManagedSessionOrNull } from "../../session/managed/context.tsx";
 import { conversationById } from "../../session/managed/conversation_lookup.ts";
 import type { Wanted } from "../../session/managed/following.ts";
 import type { ManagedRoomsSession } from "../../session/managed/session.ts";
 import { LiveChip } from "../LiveChip.tsx";
 import { type LivePlace, LivePlaceProvider, turnLink, useLivePlace } from "../place.ts";
-import { useFollowing } from "../session_thread.ts";
 import type { StandingSession } from "../SessionRow.tsx";
 import { ThreadChip } from "../thread/ThreadParts.tsx";
 
@@ -31,8 +30,6 @@ export interface PublishedSelection {
 	readonly route: PublishedRoute;
 }
 
-const noSubscribe = () => () => {};
-
 export function usePublishedRoute(conversation: string): PublishedRoute | null {
 	const session = useManagedSessionOrNull();
 	const conv = useRoomsState((state) => state.convs.get(conversation));
@@ -49,7 +46,7 @@ export function usePublishedRoute(conversation: string): PublishedRoute | null {
 		}
 		return JSON.stringify([generation, conv.persistId, row.access, row.inbox, row.source]);
 	};
-	const key = useSyncExternalStore(session?.subscribe ?? noSubscribe, keyOfRoute, keyOfRoute);
+	const key = useSyncExternalStore(session?.subscribe ?? noSubscription, keyOfRoute, keyOfRoute);
 	return session == null || key == null ? null : { session, key };
 }
 
@@ -117,7 +114,7 @@ function FollowPublished({ place, publication, onOpen }: {
 	const { link, word } = publication;
 	const wanted = useMemo<Wanted>(() => ({ kind: THREAD_KIND, link, depth: "whole", under: [] }), [link]);
 	const route = usePublishedRoute(place.conv);
-	const followed = useFollowing(wanted);
+	const followed = useFollowed(wanted);
 	const thread = followed?.phase === "following" ? parseThread(followed.copy.state) : null;
 	const history = useRoomsState((state) => state.histories.get(place.conv) ?? NO_HISTORY);
 	if (route == null || thread == null || !sessionListsTurn(thread, word, history, place.line)) return null;

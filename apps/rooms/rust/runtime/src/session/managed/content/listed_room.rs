@@ -21,9 +21,8 @@ impl<'a> Join<'a> {
 		Ok(Self { room, access, source })
 	}
 
-	fn existing<R: custody::References, C>(&self, record: &workspace::Record<R, C>) -> Result<Option<String>> {
-		if !record
-			.intent
+	fn existing(&self, intent: &workspace::Intent) -> Result<Option<String>> {
+		if !intent
 			.directories
 			.as_slice()
 			.iter()
@@ -31,7 +30,7 @@ impl<'a> Join<'a> {
 		{
 			return Err(refuse("the selected directory access is no longer held"));
 		}
-		for row in record.intent.conversations.as_slice() {
+		for row in intent.conversations.as_slice() {
 			if let workspace::Conversation::Room(room) = row
 				&& room.directory == self.room.directory
 				&& room.publication.as_ref() == Some(&self.room.publication)
@@ -58,7 +57,7 @@ impl<'a> Join<'a> {
 
 pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	let join = Join::read(input)?;
-	if join.existing(record)?.is_some() {
+	if join.existing(&record.intent)?.is_some() {
 		return Ok(vec![]);
 	}
 	Ok(vec![ReferenceRequest::Save {
@@ -73,7 +72,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		return Err(refuse("the joining grant must be the invoking grant"));
 	}
 	let mut record = records::decode(input)?;
-	if let Some(id) = join.existing(&record)? {
+	if let Some(id) = join.existing(&record.intent)? {
 		return Ok(id.into());
 	}
 	let coordinate = custody::Coordinate::new(custody::Role::SessionAccess, join.room.source);

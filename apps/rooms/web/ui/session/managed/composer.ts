@@ -1,5 +1,6 @@
 // Submission stays with the initiating draft and conversation through command
 // admission, effect completion and exact result acquisition.
+import { invariant } from "../../../../lib/invariant.ts";
 import { admissionRefusal } from "../../admission_feedback.ts";
 import { editLine } from "./edit.ts";
 import { withdrawLine } from "./withdraw.ts";
@@ -317,6 +318,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			}
 			return;
 		}
+		invariant(plan != null, "every draft that is not an edit was planned");
 		// Draft admission and the command both mutate the same workspace. Finish
 		// this gesture's clear before starting its effect, retaining the plan.
 		let unsaved: { error: unknown } | undefined;
@@ -328,7 +330,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				// What stood over the reader's draft is no part of it, so a draft
 				// that cannot be kept holds nothing back. The composer says why.
 				if (!store.standsOver(draft)) {
-					if (plan?.kind !== "send") {
+					if (plan.kind !== "send") {
 						const returned = giveBack(row, thread, cleared, draft);
 						return sayCommandRefused(row, draft.text, returned, error);
 					}
@@ -338,8 +340,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				}
 			}
 		}
-		const powers = powersIn(row, keepsPage);
-		const prepared = applyComposerPlan(plan ?? planComposerSend(row, draft, powers), row, powers);
+		const prepared = applyComposerPlan(plan, row, powersIn(row, keepsPage));
 		if (prepared.kind === "nothing") return;
 		if (prepared.kind === "refused") {
 			// One refused before it left the composer is still there.
@@ -350,7 +351,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 			// The submitted command owns its draft while it settles. The visible
 			// composer is ready for the next gesture; refusal restores only that
 			// untouched empty draft, never text the reader typed meanwhile.
-			cleared ??= clearSubmission(row, thread, draft, { kind: "command" });
 			try {
 				await prepared.completion;
 			} catch (error) {
@@ -367,7 +367,7 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				const said = unsure ? new LocalRefusal("receipt-lost", { cause: error }) : error;
 				return sayCommandRefused(row, prepared.original, returned || done, said);
 			}
-			store.rememberLastSent(projection, store.draftKey(row.key, thread), prepared.original);
+			store.rememberLastSent(projection, key, prepared.original);
 			return;
 		} else {
 			if (!isSessionConv(row)) return;
@@ -394,7 +394,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 				...(place == null ? {} : { place }),
 				awaitingReceipt: true,
 			});
-			const key = store.draftKey(row.key, thread);
 			return await sendLine(row, thread, place, draft, prepared, item.id, cleared, async () => {
 				if (unsaved != null) throw unsaved.error;
 				refusals.holdToWait(key);
@@ -514,11 +513,11 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 	 * room can match it by that, and afresh when it holds what it was to send.
 	 * It left the composer, so what is typed there now neither holds it back
 	 * nor goes with it. A wait the composer is under holds the line too, and
-	 * one the line meets holds the composer. Says whether it offers either. */
-	function sendFromLog(row: SessionConv, item: ChatItem): boolean {
+	 * one the line meets holds the composer. */
+	function sendFromLog(row: SessionConv, item: ChatItem): void {
 		const { id, again, unsent } = item;
 		const first = sendsAgain(item) ? again : undefined;
-		if (first == null && (unsent == null || !holdsUnsent(item))) return false;
+		if (first == null && (unsent == null || !holdsUnsent(item))) return;
 		const thread = item.place?.kind === "in" ? item.place.word : undefined;
 		const place = store.draftKey(row.key, thread);
 		const send = async () => {
@@ -536,7 +535,6 @@ export function managedComposer(page: RoomsPageContext, session: ManagedRoomsSes
 		} catch (error) {
 			refusals.notice(row, error);
 		}
-		return true;
 	}
 	return {
 		setDraft,

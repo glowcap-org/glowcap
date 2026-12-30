@@ -5,10 +5,9 @@ use tokio::sync::mpsc;
 
 pub trait Request {
 	fn reads_blob(&self) -> bool;
-	fn fences_blob_reads(&self) -> bool;
 }
 pub trait Reads<P> {
-	fn answer(&mut self, pending: P, fenced: bool) -> impl Future<Output = ()>;
+	fn answer(&mut self, pending: P) -> impl Future<Output = ()>;
 }
 pub struct Queue<P> {
 	requests: mpsc::Receiver<P>,
@@ -36,12 +35,10 @@ impl<P> Queue<P> {
 }
 impl<P: Request> Queue<P> {
 	/// Ingestion owns its source waits. Only committed-byte reads may pass it.
-	/// A queued revocation fences all later callbacks until applied.
 	/// Admission must charge P until it is dropped, including while deferred.
 	pub async fn during<T>(&mut self, writing: impl Future<Output = T>, reads: &mut impl Reads<P>) -> T {
 		tokio::pin!(writing);
 		let mut receiving = true;
-		let mut fenced = self.deferred.iter().any(Request::fences_blob_reads);
 		loop {
 			tokio::select! {
 				biased;
@@ -49,9 +46,8 @@ impl<P: Request> Queue<P> {
 				pending = self.requests.recv(), if receiving => {
 					let Some(pending) = pending else { receiving = false; continue; };
 					if pending.reads_blob() {
-						reads.answer(pending, fenced).await;
+						reads.answer(pending).await;
 					} else {
-						fenced |= pending.fences_blob_reads();
 						self.deferred.push_back(pending);
 					}
 				}

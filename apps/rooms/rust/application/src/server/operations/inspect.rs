@@ -7,7 +7,7 @@ use super::{
 	journal::Journal,
 };
 use crate::{
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::{directory::Directory, links::Authority, rooms::Rooms},
 };
 use alloc::{format, string::String, vec::Vec};

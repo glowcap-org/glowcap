@@ -21,7 +21,10 @@ fn failed_adapter_publication_releases_only_its_reservation_without_a_timer() {
 	let usage = world.rooms.files().usage();
 	assert_eq!(usage.pending_files, before.pending_files + 1);
 	assert_eq!(usage.pending_bytes, before.pending_bytes + 3);
-	let (_, mutation) = world.rooms.post_files(&entrance.room, alice, "", 1, 0).unwrap();
+	let (_, mutation) = world
+		.rooms
+		.post_files(&entrance.room, alice, "", Carried::default(), 1, 0, None)
+		.unwrap();
 	assert!(
 		matches!(&mutation.effects.tells[0].notice, Notice::Line { files, .. } if files.len() == 1 && files[0].description().name() == "kept")
 	);
@@ -40,7 +43,10 @@ fn uploads_start_and_renew_from_event_time_after_a_quiet_server() {
 	let description = FileDescription::parse("slow.bin", "", CHUNK_BYTES as u64 + 3, 0, 0).unwrap();
 	let upload = world.rooms.attach(&entrance.room, alice, description, start).unwrap();
 	assert_eq!(world.rooms.next_upload_deadline(), Some(start + UPLOAD_IDLE_MS));
-	let (_, posted) = world.rooms.post_files(&entrance.room, alice, "", 123, start).unwrap();
+	let (_, posted) = world
+		.rooms
+		.post_files(&entrance.room, alice, "", Carried::default(), 123, start, None)
+		.unwrap();
 	assert_eq!(
 		world
 			.rooms
@@ -113,7 +119,15 @@ fn posting_cannot_publish_a_reservation_that_expired_before_timer_delivery() {
 	assert!(
 		world
 			.rooms
-			.post_files(&entrance.room, alice, "", 123, 7 + UPLOAD_IDLE_MS)
+			.post_files(
+				&entrance.room,
+				alice,
+				"",
+				Carried::default(),
+				123,
+				7 + UPLOAD_IDLE_MS,
+				None
+			)
 			.is_err()
 	);
 }

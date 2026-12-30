@@ -14,7 +14,6 @@ pub mod documents;
 pub mod failure;
 pub mod fields;
 pub mod files;
-pub mod grants;
 pub mod host;
 pub mod ice;
 pub mod live;

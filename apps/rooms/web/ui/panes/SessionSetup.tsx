@@ -21,8 +21,8 @@ import { Said } from "../Said.tsx";
 import { ErrorDetail } from "./ErrorDetail.tsx";
 import { actionRefusal } from "../async_action.ts";
 import { linkNeedsServer } from "../application.ts";
+import { separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
 import {
-	separateWorkspace,
 	sessionAdvanced,
 	sessionChangeLabel,
 	sessionConfirmKeep,
@@ -71,6 +71,7 @@ export function SessionSetup(
 	const errorDetail = useRoomsState((state) => state.errorDetail);
 	const unreadable = useRoomsState((state) => state.savedSessionUnreadable);
 	const [capability, setCapability] = useState(initialCapability);
+	const link = capability.trim();
 	const [busy, setBusy] = useState<SetupAct | null>(null);
 	const [{ resumable, pinUnavailable }, setWorkspaceState] = useState({
 		resumable: false,
@@ -91,13 +92,12 @@ export function SessionSetup(
 	const openSeparate = () => {
 		if (running.current != null) return;
 		const address = new URL(location.href);
-		const offered = capability.trim();
-		if (offered !== "") {
-			globalThis.history.replaceState(globalThis.history.state, "", withSessionOffer(address, offered));
+		if (link !== "") {
+			globalThis.history.replaceState(globalThis.history.state, "", withSessionOffer(address, link));
 		}
 		const refused = chooseWorkspace(null);
 		if (refused != null) {
-			if (offered !== "") globalThis.history.replaceState(globalThis.history.state, "", address);
+			if (link !== "") globalThis.history.replaceState(globalThis.history.state, "", address);
 			setError(refusalText(refused));
 		}
 	};
@@ -115,8 +115,7 @@ export function SessionSetup(
 	};
 	const attach = async () => {
 		if (running.current != null || openingBlocked) return;
-		const candidate = capability.trim();
-		const shape = sessionCapabilityRefusal(candidate);
+		const shape = sessionCapabilityRefusal(link);
 		if (shape !== "") {
 			setAttachError(shape);
 			return;
@@ -125,14 +124,14 @@ export function SessionSetup(
 		// The session is reached at the address its link names. A link this
 		// browser cannot open on its own needs a Rooms server, so with none,
 		// choosing one comes first, and saving it comes back here.
-		if (browser.server() == null && linkNeedsServer(candidate)) {
+		if (browser.server() == null && linkNeedsServer(link)) {
 			if (attachButton.current != null) openModalFrom(attachButton.current, () => setChoosing("attach"));
 			return;
 		}
 		running.current = "attach";
 		setBusy("attach");
 		try {
-			setAttachError(await actionRefusal(() => browser.attachRoomsSession(candidate)));
+			setAttachError(await actionRefusal(() => browser.attachRoomsSession(link)));
 		} finally {
 			running.current = null;
 			setBusy(null);
@@ -144,12 +143,11 @@ export function SessionSetup(
 	const held = browser.serverHeld();
 	const serverSaved = () => {
 		if (held) {
-			const kept = capability.trim();
-			if (kept !== "") {
+			if (link !== "") {
 				globalThis.history.replaceState(
 					globalThis.history.state,
 					"",
-					withSessionOffer(new URL(location.href), kept),
+					withSessionOffer(new URL(location.href), link),
 				);
 			}
 			reloadNow();
@@ -194,7 +192,7 @@ export function SessionSetup(
 				<div className="session-setup-choices">
 					{renderSavedWorkspaces?.({
 						disabled: busy != null,
-						primary: capability.trim() === "",
+						primary: link === "",
 						beginDelete: () => {
 							if (running.current != null) return false;
 							running.current = "workspace-delete";
@@ -220,7 +218,7 @@ export function SessionSetup(
 						<Button
 							id="sessionUseLocal"
 							size="large"
-							variant={!resumable && !openingBlocked && capability.trim() === "" ? "primary" : "quiet"}
+							variant={!resumable && !openingBlocked && link === "" ? "primary" : "quiet"}
 							busy={busy === "local"}
 							disabled={busy != null || openingBlocked}
 							aria-describedby={unreadable ? "sessionUnreadableSay" : undefined}
@@ -274,7 +272,7 @@ export function SessionSetup(
 								type="submit"
 								size="large"
 								busy={busy === "attach"}
-								disabled={busy != null || openingBlocked || capability.trim() === ""}
+								disabled={busy != null || openingBlocked || link === ""}
 								aria-describedby={unreadable ? "sessionUnreadableSay" : undefined}
 							>
 								{sessionSharedCommit}

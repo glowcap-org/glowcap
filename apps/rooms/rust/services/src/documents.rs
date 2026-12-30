@@ -1,10 +1,9 @@
 //! Exclusive session-directory custody and cancellable observation of disk work.
-use rooms_application::documents::WriteFailure;
 mod atomic;
 #[cfg(test)]
 mod tests;
 
-use rooms_application::documents::SessionDocument;
+use rooms_application::documents::{WriteFailure, bridge_secrets};
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 
@@ -20,7 +19,6 @@ enum Pending {
 
 pub struct DocumentFile {
 	directory: Arc<Directory>,
-	document: SessionDocument,
 	pending: Option<Pending>,
 }
 
@@ -30,12 +28,8 @@ impl DocumentFile {
 	pub fn bridge_secrets(directory: Arc<Directory>) -> Self {
 		Self {
 			directory,
-			document: SessionDocument::BridgeSecrets,
 			pending: None,
 		}
-	}
-	pub fn document(&self) -> SessionDocument {
-		self.document
 	}
 	pub fn has_pending(&self) -> bool {
 		self.pending.is_some()
@@ -64,9 +58,9 @@ impl DocumentFile {
 	}
 	pub async fn read(&mut self) -> Result<Option<Vec<u8>>, StorageError> {
 		self.require_idle()?;
-		let (directory, document) = (self.directory.clone(), self.document);
+		let directory = self.directory.clone();
 		self.pending = Some(Pending::Read(tokio::task::spawn_blocking(move || {
-			atomic::read(&directory.path().join(filename(document)), document)
+			atomic::read(directory.path())
 		})));
 		match self.finish_pending().await {
 			Some(Completion::Read(result)) => result,
@@ -76,11 +70,9 @@ impl DocumentFile {
 	/// The bounded encoded buffer moves into the disk worker without a copy.
 	pub async fn replace(&mut self, bytes: Vec<u8>) -> Result<(), WriteFailure<StorageError>> {
 		self.require_idle().map_err(WriteFailure::Unchanged)?;
-		self.document
-			.decode(&bytes)
-			.map_err(|e| WriteFailure::Unchanged(e.into()))?;
-		let (directory, document) = (self.directory.clone(), self.document);
-		self.start_write(move || atomic::replace(&directory, document, &bytes));
+		bridge_secrets(&bytes).map_err(|e| WriteFailure::Unchanged(e.into()))?;
+		let directory = self.directory.clone();
+		self.start_write(move || atomic::replace(&directory, &bytes));
 		match self.finish_pending().await {
 			Some(Completion::Write(result)) => result,
 			_ => Err(WriteFailure::Indeterminate(StorageError::Worker(
@@ -93,18 +85,8 @@ impl DocumentFile {
 	}
 }
 
-fn filename(document: SessionDocument) -> &'static str {
-	match document {
-		SessionDocument::Grants => "grants.json",
-		SessionDocument::BridgeSecrets => "bridge-secrets.json",
-	}
-}
-
 impl rooms_runtime::documents::Document for DocumentFile {
 	type Error = StorageError;
-	fn document(&self) -> SessionDocument {
-		self.document()
-	}
 	fn has_pending(&self) -> bool {
 		self.has_pending()
 	}

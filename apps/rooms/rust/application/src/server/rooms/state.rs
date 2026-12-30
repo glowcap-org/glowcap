@@ -186,6 +186,7 @@ impl<C: Copy + PartialEq, R> Room<C, R> {
 			name: &self.name,
 			durable_name: self.durable_name(),
 			listed: self.policy.is_listed(),
+			members: self.members.len(),
 		}
 	}
 	pub fn member_of(&self, connection: C) -> Option<&Member<C, R>> {

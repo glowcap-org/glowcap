@@ -22,5 +22,4 @@ pub struct Local {
 	pub locator: Locator,
 	pub host: Host,
 	pub activity: Rc<managed::Activity<HostPlatform>>,
-	pub archive: Rc<crate::session_archive::SessionArchive>,
 }

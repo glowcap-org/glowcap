@@ -38,6 +38,7 @@ const command: []const []const u8 = &.{
 const batches: []const []const []const u8 = &.{
     &.{
         "apps/rooms/test/peering_client_test.ts",
+        "apps/rooms/test/peering_pane_test.ts",
     },
     // Every pair of share gestures at every call is a batch of its own.
     &.{
@@ -67,7 +68,6 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/server_choice_test.ts",
         "apps/rooms/test/server_probe_test.ts",
         "apps/rooms/test/access_label_test.ts",
-        "apps/rooms/test/pending_pass_test.ts",
         "apps/rooms/test/local_network_test.ts",
         "apps/rooms/test/session_offer_test.ts",
         "apps/rooms/test/page_base_test.ts",
@@ -158,6 +158,7 @@ const batches: []const []const []const u8 = &.{
     },
     &.{
         "apps/rooms/test/session/managed_acquisition_test.ts",
+        "apps/rooms/test/session/managed_named_room_test.ts",
         "apps/rooms/test/session/managed_conflict_exhaustion_test.ts",
         "apps/rooms/test/session/managed_acquisition_outcome_test.ts",
         "apps/rooms/test/session/managed_cancellation_test.ts",
@@ -199,21 +200,18 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/session/archive_thread_replay_test.ts",
     },
     &.{
-        "apps/rooms/test/store/room_access_test.ts",
         "apps/rooms/test/store/irc_test.ts",
         "apps/rooms/test/store/line_identity_test.ts",
         "apps/rooms/test/store/unread_identity_test.ts",
-        "apps/rooms/test/store/line_change_recording_test.ts",
         "apps/rooms/test/store/archive_sections_test.ts",
-        "apps/rooms/test/store/room_identity_test.ts",
+        "apps/rooms/test/store/listed_rooms_test.ts",
         "apps/rooms/test/store/room_policy_pending_test.ts",
         "apps/rooms/test/ops_bundle_test.ts",
         "apps/rooms/test/operator/deployment_test.ts",
+        "apps/rooms/test/operator/choice_test.ts",
         "apps/rooms/test/operator/paging_test.ts",
         "apps/rooms/test/operator/parser_test.ts",
-        "apps/rooms/test/directory_signal_test.ts",
         "apps/rooms/test/directory_registration_test.ts",
-        "apps/rooms/test/standalone_peer_test.ts",
         "apps/rooms/test/attached/line_custody_test.ts",
         "apps/rooms/test/attached/line_first_words_test.ts",
         "apps/rooms/test/attached/line_projection_custody_test.ts",
@@ -229,6 +227,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/room/presence_test.ts",
         "apps/rooms/test/room/client_custody_test.ts",
         "apps/rooms/test/room/message_stream_test.ts",
+        "apps/rooms/test/session_content_test.ts",
         "apps/rooms/test/commands_test.ts",
         "apps/rooms/test/mentions_command_test.ts",
         "apps/rooms/test/opening_handoff_test.ts",
@@ -237,7 +236,6 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/log_test.ts",
         "apps/rooms/test/bounded_waits_test.ts",
         "apps/rooms/test/locator_dial_test.ts",
-        "apps/rooms/test/bind_host_test.ts",
         "apps/rooms/test/proof_child_environment_test.ts",
         "apps/rooms/test/intent_test.ts",
         "apps/rooms/test/rail_filter_test.ts",
@@ -252,16 +250,13 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/reopen_journal_test.ts",
         "apps/rooms/test/protocol_gen_test.ts",
         "apps/rooms/test/dm_inbox_test.ts",
-        "apps/rooms/test/upload_stop_test.ts",
         "apps/rooms/test/async_action_test.ts",
         "apps/rooms/test/commitment_test.ts",
         "apps/rooms/test/history_hold_test.ts",
         "apps/rooms/test/capability_set_test.ts",
         "apps/rooms/test/conv_body_load_test.ts",
         "apps/rooms/test/markup_test.ts",
-        "apps/rooms/test/ice_test.ts",
-        "apps/rooms/test/listener_wire_test.ts",
-        "apps/rooms/test/redeem_routes_test.ts",
+        "apps/rooms/test/introduction_test.ts",
     },
     &.{
         "apps/rooms/test/web/serve_test.ts",
@@ -283,8 +278,6 @@ const batches: []const []const []const u8 = &.{
 };
 
 const archive_files: []const []const u8 = &.{
-    "apps/rooms/test/archive/merge_test.ts",
-    "apps/rooms/test/archive/protocol_test.ts",
     "apps/rooms/test/archive/record_document_test.ts",
     "apps/rooms/test/archive/record_filing_test.ts",
     "apps/rooms/test/archive/wire_test.ts",

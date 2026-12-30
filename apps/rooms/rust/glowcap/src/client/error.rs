@@ -53,7 +53,6 @@ pub enum Error {
 	/// still land.
 	RequestTimedOut(&'static str),
 	Reply(Refusal),
-	Custody(rooms_application::room::stewardship::Error),
 	Membership(rooms_application::room::membership::Error),
 	History(rooms_application::room::history::Error),
 	Transfer(rooms_application::files::transfer::Error),
@@ -117,7 +116,6 @@ impl Error {
 				code: FailureCode::SessionRequestTimedOut,
 				detail: what,
 			}),
-			Self::Custody(error) => error.failure(),
 			_ => None,
 		}
 	}
@@ -380,11 +378,6 @@ impl From<rooms_application::room::membership::Error> for Error {
 		Self::Membership(error)
 	}
 }
-impl From<rooms_application::room::stewardship::Error> for Error {
-	fn from(error: rooms_application::room::stewardship::Error) -> Self {
-		Self::Custody(error)
-	}
-}
 impl From<posted_line::ReplyError> for Error {
 	fn from(error: posted_line::ReplyError) -> Self {
 		Self::PostedLine(error)
@@ -413,7 +406,6 @@ impl core::fmt::Display for Error {
 			Self::Unreached { detail, cause: None } => f.write_str(detail),
 			Self::Timeout(what) | Self::RequestTimedOut(what) => f.write_str(what),
 			Self::Reply(e) => e.fmt(f),
-			Self::Custody(e) => e.fmt(f),
 			Self::Membership(e) => e.fmt(f),
 			Self::Receipt(e) => e.fmt(f),
 			Self::History(e) => e.fmt(f),
@@ -570,12 +562,6 @@ mod tests {
 	/// code selects nothing, so a diagnostic cannot choose a retry class.
 	#[test]
 	fn a_typed_variant_carries_its_code_and_rendered_text_selects_none() {
-		use rooms_application::room::stewardship;
-		assert_eq!(
-			Error::Custody(stewardship::Error::StewardRetired).failure_code(),
-			Some(FailureCode::NotSteward)
-		);
-		assert_eq!(Error::Custody(stewardship::Error::Busy).failure_code(), None);
 		let coded_text = format!("{}: alice", FailureCode::NickTaken.wire());
 		assert_eq!(
 			Error::RefusedObservation(coded_text.clone()).failure_code(),

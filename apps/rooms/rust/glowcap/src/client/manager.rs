@@ -1,8 +1,7 @@
 //! A validated room-manager link. Temporary imported occurrences are released
 //! by the binding's GC guards on success, refusal, timeout and cancellation.
 use super::*;
-use crate::routes::CheckpointRoutes;
-use rooms_application::{room::policy::RoomPolicy, session::checkpoint::commands::CommandRoutes};
+use rooms_application::room::policy::RoomPolicy;
 
 pub struct Manager<'a, D> {
 	client: &'a Client<D>,
@@ -58,8 +57,8 @@ impl<'a, D: Deadline> Manager<'a, D> {
 	pub async fn give_steward(&self) -> Result<StewardGrant, Error> {
 		let reply = self.call(authority::GIVE_STEWARD, &[]).await?;
 		let grant = authority::steward_grant(&reply)?;
-		let token = CheckpointRoutes
-			.authority_token(grant.room_link)
+		let token = crate::routes::authority_token(grant.room_link)
+			.map_err(Error::Binding)?
 			.ok_or(authority::Refusal::Token)?;
 		grant.verify(&token)?;
 		Ok(StewardGrant {

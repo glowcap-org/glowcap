@@ -6,6 +6,25 @@ import { fail } from "../support/fail.ts";
 
 declare const notices: NoticesPage;
 
+/** A card opens by the same distance whatever its size, and never by a share
+ * of it. */
+export async function cardRise(page: Page, show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>) {
+	for (const height of [80, 2000]) {
+		const from = await page.evaluate(async (height) => {
+			notices.show({ growth: { open: true, form: "reading", height } });
+			for (let frame = 0; frame < 30; frame++) {
+				await new Promise(requestAnimationFrame);
+				const move = document.querySelector("dialog[open] .modal-card")?.getAnimations()
+					.find((move) => move instanceof CSSTransition && move.transitionProperty === "transform");
+				if (move != null) return String((move.effect as KeyframeEffect).getKeyframes()[0].transform);
+			}
+			return "no move";
+		}, height);
+		if (from !== "translateY(8px)") fail(`a card holding ${height}px opened from ${from}`);
+		await show({ growth: null });
+	}
+}
+
 export async function cardGrowth(
 	page: Page,
 	show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>,

@@ -7,7 +7,6 @@
 	min-width: 0;
 }
 .rwhere .icon-svg {
-	flex: none;
 	color: var(--dir-mark, currentColor);
 }
 .rwhere-said {

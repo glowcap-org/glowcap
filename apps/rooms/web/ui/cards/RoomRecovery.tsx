@@ -7,16 +7,14 @@ import {
 	recoveryPrivateNeedsLink,
 	recoveryPrivateRetry,
 	recoveryPublicRetry,
-	recoverySpentListed,
-} from "../../../lib/text/settings_panels.ts";
-import {
 	recoveryRejoinByName,
 	recoveryRestoring,
 	recoveryRetrySaved,
+	recoverySpentListed,
 	recoveryUseCurrent,
 	roomRecoveryTitle,
-} from "../../../lib/text/settings_panels.ts";
-import { composerJoinRefused } from "../../../lib/text/controls.ts";
+} from "../../../lib/text/conversation_card.ts";
+import { composerJoinRefused, composerRetryJoining, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useJoinWait } from "../ActionFeedback.tsx";
 import { useFormSave } from "../form_save.ts";
 import { Button } from "../Button.tsx";
@@ -28,7 +26,6 @@ import { roomInvitationEnded, roomJoinUncertain, spentInvitationListed } from ".
 import { useRoomsState } from "../hooks.ts";
 import { useChangeGroup } from "../commitment.tsx";
 import { Said } from "../Said.tsx";
-import { composerRetryJoining, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { Input } from "../Input.tsx";
 
 export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boolean }) {

@@ -26,6 +26,7 @@ impl PublicRoomImport {
 			public_entry: Some(workspace::PublicEntry { access }),
 			publication: Some(self.publication),
 			seat: None,
+			seat_kind: None,
 			subject: None,
 			files: None,
 			lines: List::default(),

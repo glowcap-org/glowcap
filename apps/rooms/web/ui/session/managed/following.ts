@@ -27,7 +27,7 @@ import type { RoomsManagedFollow } from "../../../../../../zig-out/wasm/rooms/ro
 import { type LinkPort, type Stamp, stampOf } from "./link_port.ts";
 
 /** How much of what its share shows a follower asks for. */
-export type Depth = (typeof FOLLOW_DEPTHS)[number];
+type Depth = (typeof FOLLOW_DEPTHS)[number];
 /** Why a follow stopped, as the session says it. */
 export type StopWord = (typeof FOLLOW_STOPS)[number];
 
@@ -73,7 +73,7 @@ export type Followed =
 	| { readonly phase: "refused"; readonly reason: string };
 
 /** Runs `run` at the next animation frame. */
-export type FrameScheduler = (run: () => void) => void;
+type FrameScheduler = (run: () => void) => void;
 /** Runs `run` after `ms` milliseconds, and returns the function that cancels it. */
 export type LaterScheduler = (run: () => void, ms: number) => () => void;
 
@@ -142,19 +142,6 @@ export function keyOf(wanted: Wanted): string {
 		{ number, kind, selected },
 	) => [number, kind, selected?.generation, selected?.token]);
 	return JSON.stringify([wanted.kind, wanted.link, wanted.depth, under]);
-}
-
-/** Keep the parent display bound to a nested object chosen by the reader. */
-export function selectedFrom(wanted: Wanted, selected: DisplayStamp | undefined): Wanted {
-	const last = wanted.under.at(-1);
-	return selected == null || last == null ? wanted : {
-		...wanted,
-		under: [...wanted.under.slice(0, -1), { ...last, selected }],
-	};
-}
-
-export function copyOf(followed: Followed | null): Copy | null {
-	return followed?.phase === "following" || followed?.phase === "stopped" ? followed.copy : null;
 }
 
 /** The key of the copy an object under another is asked through: the whole

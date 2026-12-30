@@ -24,7 +24,7 @@ import {
 	roomModerationTitle,
 	roomUnbridgeSay,
 } from "../../../lib/text/room_authority.ts";
-import { kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
+import { factPending, kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
 import { useState } from "react";
 import { useAskedAction } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
@@ -57,7 +57,6 @@ export function RoomModeration(
 	// The session takes one such change to a room at a time.
 	const [kicking, setKicking] = useState(false);
 	const canRemoveMembers = available && conv.grants.has("steward");
-	if (!canRemoveMembers && administeredBridge === null) return null;
 	const targets = membersToModerate(members, you);
 	return (
 		<div className="group" role="group" aria-label={roomModerationTitle}>
@@ -66,7 +65,9 @@ export function RoomModeration(
 					<h3 className="well-title overline" id="convcardMemberModerationTitle">{moderationMembers}</h3>
 					<div className="group well" role="group" aria-labelledby="convcardMemberModerationTitle">
 						<p className="hint guidance">{moderationKickHint}</p>
-						{targets.length === 0
+						{members.size === 0
+							? <p className="empty">{factPending}</p>
+							: targets.length === 0
 							? <p className="empty">{moderationNobodyElse}</p>
 							: (
 								<ul className="entries">
@@ -110,7 +111,11 @@ function Member({ conv, name, kicking, onKicking }: {
 			<div className="entry-head">
 				<span className="entry-name">{name}</span>
 				<div className="actions">
-					<Button variant="quiet" disabled={asking} onClick={() => ask(true)}>{moderationKickAsk}</Button>
+					{!asking && (
+						<Button id={`convcardKickAsk-${name}`} variant="quiet" onClick={() => ask(true)}>
+							{moderationKickAsk}
+						</Button>
+					)}
 				</div>
 			</div>
 			{asking && (

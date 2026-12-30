@@ -2,7 +2,7 @@
 //! map or scope-to-capability reconstruction enters these requests.
 use super::*;
 use rooms_application::{
-	server::operations::operator::{Category, MAX_QUERY, ReferenceKind, page::MAX_CURSOR, view::PageRows},
+	server::operations::operator::{Category, Filter, MAX_QUERY, filter::MAX_FILTER, page::MAX_CURSOR, view::PageRows},
 	session::operations::mutation::Kind,
 };
 use rooms_glowcap::client::workspace::OperationsReader;
@@ -23,6 +23,21 @@ impl RoomsManagedWorkspace {
 					.map_err(RuntimeError::operator)?,
 			)
 		})
+	}
+	/// Settles once the publication `selected` leases is live, and rejects with
+	/// the reason its directory could not list the room.
+	#[wasm_bindgen(js_name = publicationReady)]
+	pub fn publication_ready(&self, selected: js_sys::JsString) -> js_sys::Promise {
+		optional_text(
+			&self.driver,
+			&self.workspace,
+			selected,
+			"Invalid publication lease",
+			|workspace, selected| async move {
+				let lease = workspace.operations_reader(selected, Some(Kind::Peering)).await?;
+				lease.publication_ready().await.map(|()| None)
+			},
+		)
 	}
 	#[wasm_bindgen(js_name = traceSnapshot)]
 	pub fn trace_snapshot(&self, selected: js_sys::JsString) -> js_sys::Promise {
@@ -187,18 +202,6 @@ pub struct RoomsManagedOperationsReader {
 }
 #[wasm_bindgen]
 impl RoomsManagedOperationsReader {
-	#[wasm_bindgen(js_name = previewForgetRooms)]
-	pub fn preview_forget_rooms(&self, query: js_sys::JsString) -> js_sys::Promise {
-		let query = match scalar(query, MAX_QUERY) {
-			Ok(query) => query,
-			Err(error) => return rejected(error),
-		};
-		let reader = self.reader.clone();
-		self.driver.submit(512, move |_| async move {
-			let preview = reader.preview_forget_rooms(&query).await.map_err(RuntimeError::from)?;
-			json(&serde_json::to_string(&preview).map_err(RuntimeError::invalid_by)?)
-		})
-	}
 	pub fn snapshot(&self) -> js_sys::Promise {
 		let reader = self.reader.clone();
 		self.driver.submit(0, move |_| async move {
@@ -220,16 +223,16 @@ impl RoomsManagedOperationsReader {
 		})
 	}
 	#[wasm_bindgen(js_name = operatorSnapshot)]
-	pub fn operator_snapshot(&self, query: js_sys::JsString, kind: Option<js_sys::JsString>) -> js_sys::Promise {
-		let input = (|| Ok((scalar(query, MAX_QUERY)?, reference_kind(kind)?)))();
-		let (query, kind) = match input {
+	pub fn operator_snapshot(&self, query: js_sys::JsString, filter: js_sys::JsString) -> js_sys::Promise {
+		let input = (|| Ok((scalar(query, MAX_QUERY)?, operator_filter(filter)?)))();
+		let (query, filter) = match input {
 			Ok(value) => value,
 			Err(error) => return rejected(error),
 		};
 		let reader = self.reader.clone();
-		self.driver.submit(512, move |_| async move {
+		self.driver.submit(512 + MAX_FILTER, move |_| async move {
 			let snapshot = reader
-				.operator_snapshot(&query, kind)
+				.operator_snapshot(&query, &filter)
 				.await
 				.map_err(RuntimeError::from)?;
 			json(&serde_json::to_string(&snapshot).map_err(RuntimeError::invalid_by)?)
@@ -262,7 +265,7 @@ impl RoomsManagedOperationsReader {
 		category: js_sys::JsString,
 		cursor: js_sys::JsString,
 		query: js_sys::JsString,
-		kind: Option<js_sys::JsString>,
+		filter: js_sys::JsString,
 	) -> js_sys::Promise {
 		let input = (|| {
 			Ok((
@@ -270,41 +273,39 @@ impl RoomsManagedOperationsReader {
 					.ok_or_else(|| RuntimeError::invalid("Invalid operator category"))?,
 				scalar(cursor, MAX_CURSOR)?,
 				scalar(query, MAX_QUERY)?,
-				reference_kind(kind)?,
+				operator_filter(filter)?,
 			))
 		})();
-		let (category, cursor, query, kind) = match input {
+		let (category, cursor, query, filter) = match input {
 			Ok(value) => value,
 			Err(error) => return rejected(error),
 		};
 		let reader = self.reader.clone();
-		self.driver.submit(512 + cursor.len(), move |_| async move {
-			let page = reader
-				.operator_page(category, &cursor, &query, kind)
-				.await
-				.map_err(RuntimeError::from)?;
-			let rows = match page.rows {
-				PageRows::Stewardships(rows) => serde_json::to_value(rows),
-				PageRows::Links(rows) => serde_json::to_value(rows),
-				PageRows::Registrations(rows) => serde_json::to_value(rows),
-				PageRows::Sessions(rows) => serde_json::to_value(rows),
-				PageRows::Rooms(rows) => serde_json::to_value(rows),
-				PageRows::References(rows) => serde_json::to_value(rows),
-				PageRows::Trouble(rows) => serde_json::to_value(rows),
-			}
-			.map_err(RuntimeError::invalid_by)?;
-			json(
-				&serde_json::json!({"revision":page.revision,"next":page.next,"total":page.total,"rows":rows})
-					.to_string(),
-			)
-		})
+		self.driver
+			.submit(512 + MAX_FILTER + cursor.len(), move |_| async move {
+				let page = reader
+					.operator_page(category, &cursor, &query, &filter)
+					.await
+					.map_err(RuntimeError::from)?;
+				let rows = match page.rows {
+					PageRows::Stewardships(rows) => serde_json::to_value(rows),
+					PageRows::Links(rows) => serde_json::to_value(rows),
+					PageRows::Registrations(rows) => serde_json::to_value(rows),
+					PageRows::Sessions(rows) => serde_json::to_value(rows),
+					PageRows::Rooms(rows) => serde_json::to_value(rows),
+					PageRows::References(rows) => serde_json::to_value(rows),
+					PageRows::Trouble(rows) => serde_json::to_value(rows),
+				}
+				.map_err(RuntimeError::invalid_by)?;
+				json(
+					&serde_json::json!({"revision":page.revision,"next":page.next,"total":page.total,"rows":rows})
+						.to_string(),
+				)
+			})
 	}
 }
-fn reference_kind(raw: Option<js_sys::JsString>) -> Result<Option<ReferenceKind>> {
-	raw.map(|raw| {
-		ReferenceKind::parse(&scalar(raw, 32)?).ok_or_else(|| RuntimeError::invalid("Invalid reference kind"))
-	})
-	.transpose()
+fn operator_filter(raw: js_sys::JsString) -> Result<Filter> {
+	Filter::parse(&scalar(raw, MAX_FILTER)?).ok_or_else(|| RuntimeError::invalid("Invalid operator filter"))
 }
 
 /// One coordinate in and one text or null out, the shape of a workspace read

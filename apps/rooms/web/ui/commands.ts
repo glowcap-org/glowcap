@@ -25,14 +25,15 @@
 //              handle and does not explain itself.
 //   `line`     Travels inside the message text, so any rooms client can send
 //              and read one without a protocol extension. `/me`, `/shrug`.
-//   `granted`  Needs a reference the room hands you. `/edit`, `/subject`,
-//              `/kick`. Holding one is the whole of the permission, which is
-//              why these can also be *given away*: a reference is a thing you
-//              can pass on, so lending somebody the ability to set the subject
-//              costs the room no new concept of a role.
+//   `granted`  Needs a reference the room hands you. `/edit`, `/delete`,
+//              `/subject`, `/kick`. Holding one is the whole of the
+//              permission, which is why these can also be *given away*: a
+//              reference is a thing you can pass on, so lending somebody the
+//              ability to set the subject costs the room no new concept of a
+//              role.
 //
 // Being a granted command says where the authority comes from, not that it has
-// arrived, and three of them hold a real reference.
+// arrived.
 //
 // `/edit` and `/delete` are usually built by asking a server "is this line
 // yours?" and trusting the answer, an identity check standing in for an
@@ -57,16 +58,8 @@
 // the tab holds no handle for that line, and `/edit` there says it has no
 // message it can still change rather than failing strangely.
 
-export type {
-	Command,
-	CommandHere,
-	CommandKind,
-	CommandOutcome,
-	CommandPowers,
-	HeldDirectory,
-} from "./commands/types.ts";
+export type { Command, CommandHere, CommandPowers } from "./commands/types.ts";
 export { held, hereOf, known } from "./commands/catalog.ts";
-export { inviteWhy } from "./commands/targets.ts";
 import { invariant } from "../../lib/invariant.ts";
 import type { Command, CommandPowers } from "./commands/types.ts";
 import type { Conv, LineCarried } from "./conversation.ts";

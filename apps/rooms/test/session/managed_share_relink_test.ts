@@ -17,7 +17,7 @@ import { deferred } from "../support/managed_viewer.ts";
 import { connectionLost, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import type { LocalRefusalKey } from "../../lib/text/local_refusals.ts";
 import { lostForGood, type Page, page, restored, revoked, unreached } from "../support/held_access_page.ts";
-import { made as heldMade } from "../support/share_gestures.ts";
+import { made as heldMade, shownLink } from "../support/share_gestures.ts";
 import { closedClean, refused, relink } from "../support/held_access_gestures.ts";
 import { reach } from "../support/share_standings.ts";
 
@@ -38,7 +38,8 @@ Deno.test("a share the session made before the link broke is picked up over the 
 	const old = ["access 1", "made control 1", "source 1"];
 	assert(old.every((label) => f.ledger.freed(label)), "the access, control, and source before the move are let go");
 	await f.management.save(made);
-	assertEquals(await f.management.publishIssue(), "the access link");
+	await f.management.goOnIssue();
+	assertEquals(shownLink(f), "the access link");
 	await f.management.discardIssue();
 	assertEquals([f.management.issue, f.plan.replays], [null, 1]);
 	await closedClean(f);
@@ -51,7 +52,8 @@ Deno.test("a share saved before the link broke is asked for again, so its link c
 	const issue = f.management.issue;
 	assert(issue?.phase === "committed" && issue.access != null, "the share holds the access the session made again");
 	assertEquals(issue.reason, "");
-	assertEquals(await f.management.publishIssue(), "the access link");
+	await f.management.goOnIssue();
+	assertEquals(shownLink(f), "the access link");
 	await f.management.discardIssue();
 	assertEquals(f.management.issue, null);
 	await closedClean(f);
@@ -62,7 +64,7 @@ Deno.test("a share Rooms could not confirm before the link broke is sent again o
 	await relink(f);
 	assertEquals(f.management.issue?.phase, "uncertain");
 	assertEquals(f.plan.replays, 0, "nothing is sent until the person asks");
-	const retried = await f.management.submitIssue();
+	const retried = await f.management.goOnIssue();
 	assertEquals([retried.phase, f.plan.replays], ["committed", 1]);
 	await closedClean(f);
 });
@@ -72,7 +74,7 @@ Deno.test("a share sent again while its source is being restored waits for the m
 	const restoring = deferred<void>();
 	f.plan.sources.push(() => restoring.promise.then(() => f.source()));
 	await f.breakLink();
-	const again = f.management.submitIssue();
+	const again = f.management.goOnIssue();
 	await settle();
 	assertEquals([f.plan.sends - f.plan.replays, f.plan.replays], [1, 0], "nothing goes out while the source moves");
 	restoring.resolve();
@@ -133,7 +135,7 @@ for (const outcome of unfinishedOutcomes) {
 		await f.management.reachAgain(issue.source);
 		if (outcome === "uncertain") {
 			assertEquals(f.plan.replays, 0, "nothing is sent until the person asks");
-			assertEquals((await f.management.submitIssue()).phase, "committed");
+			assertEquals((await f.management.goOnIssue()).phase, "committed");
 		}
 		assertEquals([f.management.issue?.phase, f.plan.replays, madeHandleName(f)], [
 			"committed",
@@ -237,8 +239,8 @@ Deno.test("a save pressed while the link moves waits for the move, and saves the
 	assertEquals(await saving, null, "the save goes through");
 	assert(f.management.issued === made && handleOf(made) != null, "the share holds the same access again");
 	assertEquals(made.storage.kind, "saved", "and saves it");
-	assert(f.ledger.freed("save 1"), "the save's request is freed");
-	await f.management.publishIssue();
+	assert(f.ledger.freed("save 2"), "the save's request is freed");
+	await f.management.goOnIssue();
 	await f.management.discardIssue();
 	await closedClean(f);
 });
@@ -253,10 +255,10 @@ Deno.test("a save whose answer was lost after its row was written is saved when 
 	f.plan.save = null;
 	await relink(f);
 	await settle();
-	assert(f.ledger.freed("save 1"), "the new link prepares the save again");
+	assert(f.ledger.freed("save 2"), "the new link prepares the save again");
 	await f.management.save(made);
 	assertEquals(made.storage.kind, "saved", "the access is saved");
-	await f.management.publishIssue();
+	await f.management.goOnIssue();
 	await f.management.discardIssue();
 	await closedClean(f);
 });
@@ -271,7 +273,7 @@ Deno.test("a card opened on a share's new access before the link moved edits, sa
 	await f.management.prepare(made, { kind: "label", label: "renamed" }, "1");
 	assertEquals(editSaid(await f.management.submit(made)), "committed");
 	await f.management.save(made);
-	await f.management.publishIssue();
+	await f.management.goOnIssue();
 	await f.management.discardIssue();
 	await f.management.forget(made);
 	assertEquals(
@@ -289,7 +291,8 @@ Deno.test("a share's new access removed once saved stays removed when the link m
 	assertEquals(f.plan.replays, 1, "the share to be asked for again");
 	assertEquals([f.management.issued, f.management.held.length, f.reports], [null, 1, []]);
 	assert(f.ledger.freed("made control 2"), "the access it answers with is let go");
-	assertEquals(await f.management.publishIssue(), "the access link", "its link is still shown");
+	await f.management.goOnIssue();
+	assertEquals(shownLink(f), "the access link", "its link is still shown");
 	await f.management.discardIssue();
 	assertEquals(f.management.issue, null);
 	await closedClean(f);
@@ -306,7 +309,7 @@ async function tryNowAndClose(f: Page) {
 	assert(again === made && handleOf(again) != null, "Try now holds the same access again");
 	assertEquals([f.plan.replays, madeHandleName(f)], [1, "made control 2"]);
 	await f.management.save(again);
-	await f.management.publishIssue();
+	await f.management.goOnIssue();
 	await f.management.discardIssue();
 	assertEquals(f.management.issue, null, "the card closes");
 	await closedClean(f);
@@ -318,7 +321,7 @@ Deno.test("a share's new access cannot be removed before it is saved, and the sh
 	const removed = await refused(() => f.management.forget(made));
 	assertEquals(removed, "local-access-share-made-unsaved");
 	await f.management.save(made);
-	await f.management.publishIssue();
+	await f.management.goOnIssue();
 	await f.management.discardIssue();
 	assertEquals([f.management.issue, f.management.held.includes(made)], [null, true]);
 	await closedClean(f);
@@ -327,7 +330,7 @@ Deno.test("a share's new access cannot be removed before it is saved, and the sh
 Deno.test("a share whose new access loses its connection as it is first read holds it, and Try now asks again", async () => {
 	const f = await reach("prepared");
 	f.plan.read = "lost";
-	await f.management.submitIssue();
+	await f.management.goOnIssue();
 	const issue = f.management.issue;
 	assert(issue != null, "the share stays");
 	assertEquals([issue.phase, issue.reason, f.session.link?.live], ["committed", "", true]);
@@ -345,7 +348,7 @@ Deno.test("a share's new access that loses its connection later is asked for aga
 Deno.test("a share's source that fails its reread for another reason than a lost connection reports it once", async () => {
 	const f = await reach("prepared");
 	f.plan.sourceRead = "transient";
-	await f.management.submitIssue();
+	await f.management.goOnIssue();
 	await settle();
 	assertEquals(f.reports.length, 1, "the failure lands nowhere else, so the notes hear it once");
 	assertEquals(f.management.issue?.phase, "committed");

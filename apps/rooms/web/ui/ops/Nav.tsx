@@ -8,11 +8,10 @@
 
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCommitments } from "../commitment.tsx";
-import { loadOpsPane, prefetch } from "../chunks.ts";
 import { useRoomsState } from "../hooks.ts";
 import { landsHere } from "../lands_here.ts";
 import { opsAddressOf } from "./address.ts";
-import { opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, panesHeld } from "./panes.ts";
+import { opsAddress, opsPlaceOf, panesHeld } from "./panes.ts";
 
 /** The panes this tab holds, or the one pane's name when there is nothing to
  * choose between. */
@@ -29,12 +28,6 @@ export function OpsPlace() {
 	const selected = panes.find((pane) => pane === place?.pane);
 	// The address stands on a page under the selected pane.
 	const below = place?.page !== undefined;
-	// The directory pane lists what reads before what acts, and draws the one
-	// that acts when both are held.
-	const prefetchPane = (pane: OpsPaneFace) => {
-		const cap = paneCapsHeld(pane, held).at(-1);
-		if (cap != null) prefetch(() => loadOpsPane(cap));
-	};
 	return (
 		<nav
 			id="opsNav"
@@ -59,8 +52,6 @@ export function OpsPlace() {
 						press.preventDefault();
 						commitments.request(() => navigate(opsAddress(pane)), { leaving: "page" });
 					}}
-					onPointerEnter={() => prefetchPane(pane)}
-					onFocus={() => prefetchPane(pane)}
 				>
 					{pane.label}
 				</Link>

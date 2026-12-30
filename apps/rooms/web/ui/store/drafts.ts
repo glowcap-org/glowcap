@@ -192,9 +192,10 @@ export function detachedDraft(draft: Draft, retired: (id: number) => boolean): D
 	return standsOver(left) ? left : { ...left, unkept: true };
 }
 
-/** The words of the draft at `key` became the reader's own. With `under`, the
- * session keeps other words of theirs, which these now stand over. */
-export function draftKept(projection: PageProjection, key: string, under = ""): void {
+/** The words of the draft at `key` became the reader's own. Unless
+ * `under` is empty, the session keeps those other words of theirs, which these
+ * now stand over. */
+export function draftKept(projection: PageProjection, key: string, under: string): void {
 	const draft = draftFor(projection, key);
 	const aside = under === "" ? draft.aside : { text: under, files: [], previews: [] };
 	setDraftOn(projection, key, { ...draft, aside, unkept: undefined });
@@ -345,7 +346,7 @@ export function addDraftFiles(projection: PageProjection, files: readonly File[]
 	const draft = draftFor(projection, key);
 	if (key != null) setDraftOn(projection, key, { ...draft, files: [...draft.files, ...files] });
 }
-export function removeDraftFile(projection: PageProjection, index: number, key = projection.get().activeKey) {
+export function removeDraftFile(projection: PageProjection, index: number, key: string | null) {
 	const draft = draftFor(projection, key);
 	if (key != null) setDraftOn(projection, key, { ...draft, files: draft.files.filter((_, at) => at !== index) });
 }

@@ -513,7 +513,11 @@ pub(super) async fn first_directory(view: &View<HostPlatform>) -> String {
 /// was adopted before either adopts. Both must report the open as their own,
 /// name one conversation, and leave its route carrying a line.
 pub(super) async fn open_twice(view: &View<HostPlatform>, directory: &str, operation: &str, peer: &Path) -> String {
-	let Reach::Introduce(introduction) = view.reach_direct(directory, "attached-two").await.unwrap() else {
+	let Reach::Introduce(introduction) = view
+		.reach_direct(&view.snapshot().await.unwrap(), directory, "attached-two")
+		.await
+		.unwrap()
+	else {
 		panic!("the peer was already reached")
 	};
 	let base = view.revision().await.unwrap();
@@ -529,7 +533,10 @@ pub(super) async fn open_twice(view: &View<HostPlatform>, directory: &str, opera
 	let (first, second) = (conversation(first), conversation(second));
 	assert_met();
 	assert_eq!(first, second);
-	let reached = view.reach_direct(directory, "attached-two").await.unwrap();
+	let reached = view
+		.reach_direct(&view.snapshot().await.unwrap(), directory, "attached-two")
+		.await
+		.unwrap();
 	assert_eq!(
 		reached,
 		Reach::Open(first.clone()),
@@ -575,7 +582,11 @@ fn two_callers_of_one_reopen_both_report_it_and_the_route_stays_held() {
 		let holder = host().await;
 		let view = attach(&holder, &one.link).await;
 		let directory = first_directory(&view).await;
-		let Reach::Introduce(introduction) = view.reach_direct(&directory, "attached-two").await.unwrap() else {
+		let Reach::Introduce(introduction) = view
+			.reach_direct(&view.snapshot().await.unwrap(), &directory, "attached-two")
+			.await
+			.unwrap()
+		else {
 			panic!("the peer was already reached")
 		};
 		let base = view.revision().await.unwrap();
@@ -593,7 +604,8 @@ fn two_callers_of_one_reopen_both_report_it_and_the_route_stays_held() {
 		let deadline = Instant::now() + Duration::from_secs(10);
 		// A read the session is too busy to answer is asked again.
 		while !matches!(
-			view.reach_direct(&directory, "attached-two").await,
+			view.reach_direct(&view.snapshot().await.unwrap(), &directory, "attached-two")
+				.await,
 			Ok(Reach::Introduce(_))
 		) {
 			assert!(Instant::now() < deadline, "the closed conversation stayed open");

@@ -1,4 +1,4 @@
-//! Disk captures are independent TypeScript outcomes. Explicit UTF-16 vectors
+//! Archive files opened from fixed captures. Explicit UTF-16 vectors
 //! prevent a lossy decoder and encoder from agreeing on the same damaged text.
 use rooms_application::{
 	archive::{self, Attachment, Body, ConversationKind, Coordinates, Filter, LineState, Record, disk, index::Index},

@@ -1,5 +1,5 @@
 // Copy for managed workspace operation, recovery and access notices.
-import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_places.ts";
+import { historyReadAgain, historyTitle, sessionChangesName, sessionSettingsLocation } from "./session_places.ts";
 
 export const managedSessionText = {
 	browserPreferences: "Browser preferences",
@@ -12,10 +12,10 @@ export const managedSessionText = {
 	workspaceConflict: "The session changed. Check what is selected, then do it again.",
 	acquisitionConflict: "The session changed before access was saved. Check what is selected, then try again.",
 	acquisitionRefused: "The session refused this change, so nothing was saved.",
-	acquisitionUnknown: "Rooms couldn’t tell whether this change was saved. Pick it back up from Unfinished changes.",
+	acquisitionUnknown:
+		`Rooms couldn’t tell whether this change was saved. Pick it back up from ${sessionChangesName}.`,
 	composerBusy: "Two sends are still in progress. Keep this draft and send it when they finish.",
 	archiveOfferMissing: "The original archive offer is no longer held",
-	archivePeer: "Archive peer",
 	archiveUnavailable:
 		`The selected archive peer is unavailable. Messages still reach their recipients. When it returns, choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}.`,
 	archiveReadPermission: "This access doesn’t allow reading the selected archive.",

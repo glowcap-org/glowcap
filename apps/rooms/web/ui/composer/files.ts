@@ -1,9 +1,15 @@
 // File-picker admission and composer feedback; Rust owns the submitted files.
+import type { DragEvent } from "react";
 import * as store from "../store.ts";
 import { MAX_MESSAGE_FILES } from "../limits.ts";
 import type { RoomsPageContext } from "../page.ts";
 import { conversationTakesFiles } from "../conversation.ts";
 import { filesLeftOut, filesNotCarried, tooManyFiles } from "../../../lib/text/attached.ts";
+
+/** Whether a drag carries files. */
+export function carriesFiles(event: DragEvent): boolean {
+	return event.dataTransfer.types.includes("Files");
+}
 
 /** Put files on the draft, whichever way they arrived: the picker, a paste,
  * or a drop. This is the one admission for all three, so a conversation

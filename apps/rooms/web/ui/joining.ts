@@ -14,11 +14,10 @@ import type { RefusedJoin } from "./admission_feedback.ts";
 import { refusedRoomLink } from "../../lib/text/admission.ts";
 import { directoryName } from "./text.ts";
 import { noDirectoryName } from "../../lib/text/directory.ts";
-import { applicationModule, inspectCapability, inspectDirectory } from "./application.ts";
+import { applicationModule, directoryId, inspectCapability, inspectDirectory } from "./application.ts";
 import {
 	openRoomPolicy,
 	policyForRoomPreset,
-	privateRoomPolicy,
 	type RoomPolicy,
 	type RoomPreset,
 	standingOffered,
@@ -58,20 +57,21 @@ export interface DirectoryDestinationContext {
 	/** What an empty address means: the home directory, else the directory of
 	 * the server that served this page. */
 	readonly defaultDirectory: DirectoryDestination | null;
-	/** The served directory when an empty address means another, offered by its
-	 * own address. */
-	readonly served?: DirectoryDestination | null;
+	/** The directory of the server that served this page. */
+	readonly served: DirectoryDestination | null;
+	/** Whether this page has lost that server, or never reached it. */
+	readonly serverAway: boolean;
 }
 
 export function directoryDestinationContext(
 	home: DirectoryDestination | null,
 	servedAddress: string | null,
 	resolve: (address: string) => DirId | null,
+	serverAway = false,
 ): DirectoryDestinationContext {
 	const servedId = servedAddress == null ? null : resolve(servedAddress);
 	const served = servedId == null || servedAddress == null ? null : { id: servedId, address: servedAddress };
-	if (home == null) return { home: null, defaultDirectory: served, served: null };
-	return { home: home.id, defaultDirectory: home, served: served?.id === home.id ? null : served };
+	return { home: home?.id ?? null, defaultDirectory: home ?? served, served, serverAway };
 }
 
 /** Whether typed text is a room link: a sturdyref, told apart by the swissnum
@@ -152,7 +152,6 @@ function submittedRoomName(
 export interface RoomDestination {
 	room: string;
 	address: string;
-	hidden?: boolean;
 	policy?: RoomPolicy;
 }
 
@@ -172,9 +171,9 @@ export function submittedRoomDestination(
 	const linked = typedRoomLink(address, typedRoom);
 	const room = submittedRoomName(linked, typedRoom, roomFrom);
 	if (linked !== null || fixed) {
-		return { room, address: linked?.link ?? address, hidden: false, policy: undefined };
+		return { room, address: linked?.link ?? address };
 	}
-	return { room, address, hidden: roomPreset === "private", policy: policyForRoomPreset(roomPreset) };
+	return { room, address, policy: policyForRoomPreset(roomPreset) };
 }
 
 /** One submitted join, classified before either the local or attached owner
@@ -186,8 +185,8 @@ type JoinDestinationPlan =
 type RoomLinkDestination = Extract<JoinDestinationPlan, { kind: "room-link" }>;
 
 /** Whether a room this join makes would be private. */
-export function asksPrivate({ hidden, policy }: RoomDestination): boolean {
-	return hidden === true || policy?.visibility === "secret";
+export function asksPrivate({ policy }: RoomDestination): boolean {
+	return policy?.visibility === "secret";
 }
 
 export function planJoinDestination(destination: RoomDestination): JoinDestinationPlan {
@@ -197,7 +196,7 @@ export function planJoinDestination(destination: RoomDestination): JoinDestinati
 			kind: "directory",
 			room: destination.room,
 			address: destination.address,
-			policy: destination.policy ?? (destination.hidden === true ? privateRoomPolicy() : openRoomPolicy()),
+			policy: destination.policy ?? openRoomPolicy(),
 		};
 	}
 	const planned = roomLinkDestination(linked.link, linked.label);
@@ -243,75 +242,37 @@ export function thisDirectoryAddress(
 	return value;
 }
 
-/** Where an address field is aimed: the mark that destination wears, and what to
- * call it.
+/** What to call the directory an address field is aimed at.
  *
- * One classification, read by everything that draws the answer. The card's top
- * stripe, the card's opening line, and the rail panel's line are asking the
- * same question about the same field, and asking it separately is how they came
- * to disagree in front of a reader who was typing into one of them. The answer
- * is by identity, `typedAs` is what the text resolves to, so a hinted route
- * and a bare authority are one destination.
- *
- * The field is empty or names this page's own directory, it names another this
- * tab holds, or it names something else. `hereWord` is what the first of those
- * is called in the sentence being written: the rail's line calls it what every
- * row beneath it calls a directory, while the card's line says whose page it is,
- * because the reader is looking at the field that could name another.
- *
- * `dirs` is what this tab holds, passed in because naming a directory takes
- * them and the rest of this module answers without them.
- */
-export function destination(
+ * The card's opening line and the rail panel's line ask the same question about
+ * the same field, so both read this. The answer is by identity, `typedAs` is
+ * what the text resolves to, so a hinted route and a bare authority are one
+ * destination. `hereWord` is what the sentence being written calls the
+ * directory an empty field means. */
+export function destinationName(
 	address: string,
 	typedAs: DirId | null,
-	dirs: ReadonlyMap<DirId, DirView>,
 	context: DirectoryDestinationContext,
 	hereWord: string,
-): { mark: string | undefined; name: string } {
-	// The two arms below answer the ramp's ceiling differently, and the
-	// difference is the point rather than an oversight.
-	//
-	// This page's own directory keeps its mark however many are held, because
-	// `home` is not a slot in the ramp: it is the product's own teal, the one
-	// Settings and this card have always worn, and it is not telling this
-	// directory apart from any other. Asking the ceiling here would take that
-	// teal off the card's field borders, its hash and its private-room prefix
-	// while a single directory is held, which is every ordinary reader. That
-	// repaints the ordinary view to enforce a rule about telling several
-	// directories apart, and there are none to tell apart.
-	//
-	// The arm below does ask it, because there a color really is one directory's
-	// answer against the others, and past the ramp there is no answer to give.
+): string {
 	if (thisDirectoryAddress(address, context, typedAs) === "") {
 		// With no directory of its own, the page has no "here" to name.
-		return context.defaultDirectory != null
-			? { mark: "home", name: hereWord }
-			: { mark: undefined, name: noDirectoryName };
+		return context.defaultDirectory != null ? hereWord : noDirectoryName;
 	}
-	const held = typedAs != null ? dirs.get(typedAs) : undefined;
-	// The mark the rail is showing for that directory, and `unknown` when the
-	// rail is showing none: past the ramp no directory wears a color of its own,
-	// which puts a field aimed at one in the same position as a field aimed at an
-	// address nobody here holds. Falling through to no mark instead would let the
-	// card's stripe take its own fallback, which is the teal this page's own
-	// directory wears, so a card aimed elsewhere would draw itself as home.
-	if (held != null) {
-		return {
-			mark: dirMarkIn(held.id, context.home, dirs) ?? "unknown",
-			name: directoryName(held.id, context.home),
-		};
-	}
-	// Not a directory this tab holds. It may still be a perfectly good address,
-	// so it is named the way any directory is named rather than read back as the
-	// forty characters somebody pasted, and it is marked rather than left
-	// unmarked. "Unknown" is a mark like any other: every part of the card that
-	// colours itself reads one property, and an absence let each of them fall
-	// back to its own answer instead.
-	return {
-		mark: "unknown",
-		name: typedAs != null ? directoryName(typedAs, context.home) : "that directory",
-	};
+	return typedAs != null ? directoryName(typedAs, context.home) : "that directory";
+}
+
+/** The mark the card wears: `unknown` while its act is to connect, and
+ * otherwise the directory's own, or home's teal where the rail shows none.
+ * Absent when the card is aimed at no directory. */
+export function joinMark(
+	act: JoinAct,
+	directory: DirId | null,
+	dirs: ReadonlyMap<DirId, DirView>,
+	context: DirectoryDestinationContext,
+): string | undefined {
+	if (act === "connect") return "unknown";
+	return directory == null ? undefined : dirMarkIn(directory, context.home, dirs) ?? "home";
 }
 
 /** Every field of the card, each with the evidence behind it, and how the
@@ -367,9 +328,9 @@ export function joinRoomOffers(
 }
 
 /** The nickname an empty join field means for the directory it is aimed at.
- * A connected directory supplies its granted name. An unreached destination
- * falls back to the application's guest offer. Presentation and submission
- * share this answer. */
+ * A connected directory supplies its granted name, and any other held one the
+ * name chosen there. A directory with neither gets the application's guest
+ * offer. Presentation and submission share this answer. */
 export function suggestedJoinNick(
 	address: string,
 	dirs: ReadonlyMap<DirId, DirView>,
@@ -383,7 +344,7 @@ export function suggestedJoinNick(
 	// session without a separately identified default.
 	const target = typed === "" ? context.defaultDirectory?.id ?? context.home : directoryOf(typed);
 	const directory = target == null ? undefined : dirs.get(target);
-	return directory?.session === "connected" && directory.nick !== "" ? directory.nick : JOIN_DEFAULT_NICK;
+	return (directory?.session === "connected" && directory.nick) || directory?.requestedNick || JOIN_DEFAULT_NICK;
 }
 
 /** The room identity a join draft names, if its directory can be resolved. */
@@ -435,7 +396,7 @@ function addressAnswer(
 	memory: string,
 	context: DirectoryDestinationContext,
 ): Answer<string> {
-	const here = (value: string) => thisDirectoryAddress(value, context);
+	const here = (value: string) => thisDirectoryAddress(value, context, directoryId(value.trim()));
 	return settle(
 		edited,
 		given === undefined ? undefined : { value: here(given.value), firmness: given.firmness },
@@ -444,10 +405,7 @@ function addressAnswer(
 	);
 }
 
-/** What pressing the card's one button does. Reaching a directory that is
- * already on its way is the same offer as reaching one that is not: the open
- * runs once per directory and a second ask waits on the first, so the card
- * does not need a state for a wait nobody has to sit out. */
+/** What pressing the card's one button does. */
 type JoinAct = "connect" | "create" | "join";
 
 /** What the world says about what the reader asked for.
@@ -480,30 +438,30 @@ function reached(view: DirView | undefined): boolean {
 export function resolveJoin(
 	answers: JoinAnswers,
 	dirs: ReadonlyMap<DirId, DirView>,
-	homeDirectory: DirId | null,
+	context: DirectoryDestinationContext,
 	directoryOf: (address: string) => DirId | null,
 ): JoinResolution {
 	const wanted = answers.room.value.trim();
 	const intended = answers.roomPreset.value;
-	// An empty address names this page's own directory, which the application
-	// opens by itself. Asking a reader who has just arrived to connect that
-	// before they may name a room would be asking them to do the one thing
-	// nobody has to: the first act here has always been to name a room.
 	const typed = answers.address.value.trim();
-	const named = typed !== "";
-	const dir = named ? directoryOf(typed) : homeDirectory;
+	const dir = typed !== "" ? directoryOf(typed) : context.defaultDirectory?.id ?? null;
 	const view = dir == null ? undefined : dirs.get(dir);
 	// A pasted room link carries its own way in. No directory listing decides
 	// anything about it, so neither phase nor standing is in question.
 	if (typedRoomLink(answers.address.value, answers.room.value) !== null) {
 		return { standing: intended, fixed: false, act: "join" };
 	}
-	// Offering to connect is for a directory the reader named and this tab has
-	// not reached. Everywhere else an unreached directory only means there is no
-	// listing to say anything with, which is a reason to claim nothing about the
-	// room, not a reason to stop them naming one.
+	// A room can be named straight away on this server's own directory, which
+	// the join connects on its way, unless the server is away, and on a home
+	// still on its way. Any other directory is connected first, because a room
+	// asked of it would only wait.
 	if (!reached(view)) {
-		return { standing: intended, fixed: false, act: named ? "connect" : "join" };
+		const opens = dir == null
+			? typed === ""
+			: dir === context.served?.id
+			? !context.serverAway
+			: dir === context.home && view?.session !== "disconnected";
+		return { standing: intended, fixed: false, act: opens ? "join" : "connect" };
 	}
 	const existing = wanted === ""
 		? undefined

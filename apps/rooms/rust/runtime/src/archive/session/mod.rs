@@ -1,52 +1,32 @@
 //! Session-owned archive effects are admitted synchronously and executed in
-//! order. A selected unavailable peer never becomes implicit local recording.
+//! order. Every recording names its destination. An unavailable archive never
+//! becomes implicit local recording.
 use crate::{Error, archive::Backend, platform::Platform};
 use glowcap::Runtime;
-use rooms_application::archive::{Filter, Record, index::Page};
+use rooms_application::archive::{Filter, Record, blobs::Reader};
 use rooms_application::text::DocumentText;
 use rooms_glowcap::client::files::File;
-use std::{
-	cell::{Cell, RefCell},
-	rc::Rc,
-	sync::Arc,
-};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
-mod blobs;
 mod destination;
 pub use destination::{Destination, Restore};
 mod capture;
 pub use capture::MAX_STREAMS;
-mod issuer;
 mod share;
 mod shared_blobs;
-mod sources;
-use sources::Sources;
-mod targets;
-pub use blobs::{ArchivedBlob, LocalBlob};
 mod worker;
-/// The share behavior the session service publishes for a share it hands out.
 use share::Work;
-pub use targets::{Blob, Keeper, KeptRecord, Local, Peer};
 pub use worker::Worker;
 pub const MAX_PENDING: usize = 64;
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
-pub struct HistoryView<P: Platform> {
-	pub records: Vec<KeptRecord<P>>,
-	pub local: bool,
-	pub peer: bool,
-}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
 	pub completed: u64,
 	pub refused: u64,
 	pub lost_replies: u64,
-	pub cleanup_failures: u64,
 	pub partial_recordings: u64,
 	pub metadata_only_recordings: u64,
-	/// Why durable share publications were not restored at startup, when they
-	/// were not. The worker keeps serving. The owner decides who hears it.
-	pub restore_failure: Option<String>,
 }
 pub use crate::archive::recording::{FileRecording, MetadataReason, Recorded, Recording, Reply};
 /// Retained archive admission, including captures whose replies were abandoned.
@@ -59,13 +39,9 @@ pub struct Usage {
 }
 pub struct SessionArchive<P: Platform>(Rc<State<P>>);
 struct State<P: Platform> {
-	changes: tokio::sync::broadcast::Sender<rooms_application::archive::change::Change>,
 	hosting: crate::archive::hosting::Budget,
 	platform: P,
 	local_blobs: bool,
-	peer_selected: Cell<bool>,
-	selection_issue: RefCell<Option<String>>,
-	status: watch::Sender<()>,
 	captures: Rc<Cell<usize>>,
 	requests: mpsc::Sender<Pending<P>>,
 	stop: watch::Sender<bool>,
@@ -103,24 +79,11 @@ struct Pending<P: Platform> {
 }
 type Answer<T> = oneshot::Sender<Result<T, Error>>;
 enum Command<P: Platform> {
-	Lend(
-		glowcap::Session,
-		rooms_application::archive::Facet,
-		Answer<glowcap::Ref>,
-	),
-	SharedPage(Work<P>, Filter, u64, usize, glowcap::Resolver),
+	SharedPage(Filter, u64, usize, glowcap::Resolver),
 	SharedReader(shared_blobs::Request<P>),
-	SharedRead(Work<P>, Rc<shared_blobs::Reader<P>>, u64, usize, glowcap::Resolver),
-	BlobReader(String, Answer<rooms_application::archive::blobs::Reader>),
-	ReadBlob(rooms_application::archive::blobs::Reader, u64, usize, Answer<Vec<u8>>),
-	Share(rooms_application::archive::shares::Share, Answer<String>),
-	Revoke(String, Answer<bool>),
-	Shares(Answer<Vec<rooms_glowcap::client::archive::ShareView>>),
-	Select(Option<String>, Answer<()>),
-	Prepare(String, Answer<()>),
-	Put(Record, Vec<File<P>>, Answer<u64>),
+	SharedRead(Rc<Reader>, u64, usize, glowcap::Resolver),
 	Record(
-		Option<Destination>,
+		Destination,
 		Record,
 		String,
 		Option<capture::Capture>,
@@ -128,15 +91,8 @@ enum Command<P: Platform> {
 		Answer<Recorded>,
 	),
 	ClearSource(DocumentText, Answer<()>),
-	Read(Filter, Answer<Vec<KeptRecord<P>>>),
-	Page(Filter, u64, usize, Answer<Page>),
 }
 impl<P: Platform> SessionArchive<P> {
-	/// Subscribe before the first history read. Lag means invalidate all.
-	/// Recording never waits for a view, including one that abandoned its reply.
-	pub fn changes(&self) -> tokio::sync::broadcast::Receiver<rooms_application::archive::change::Change> {
-		self.0.changes.subscribe()
-	}
 	pub fn usage(&self) -> Usage {
 		let budget = self.0.usage.get();
 		Usage {
@@ -152,18 +108,11 @@ impl<P: Platform> SessionArchive<P> {
 	pub fn new<B: Backend>(platform: P, runtime: Rc<Runtime>, backend: B) -> (Self, Worker<B, P>) {
 		let (requests, rx) = mpsc::channel(MAX_PENDING);
 		let (stop, _) = watch::channel(false);
-		let status = watch::channel(()).0;
 		let (finished, done) = watch::channel(None);
 		let local_blobs = backend.retains_blobs();
 		let state = Rc::new(State {
-			// Sixteen scopes, each bounded by archive context limits. A lagging
-			// consumer rereads its account instead of retaining an event backlog.
-			changes: tokio::sync::broadcast::channel(16).0,
 			platform,
 			local_blobs,
-			peer_selected: Cell::new(false),
-			selection_issue: RefCell::new(None),
-			status,
 			captures: Rc::new(Cell::new(0)),
 			requests,
 			stop,
@@ -175,32 +124,6 @@ impl<P: Platform> SessionArchive<P> {
 		let worker = Worker::new(runtime, backend, state.clone(), rx, finished);
 		(Self(state), worker)
 	}
-	pub fn select(&self, link: Option<String>) -> Result<Reply<()>, Error> {
-		let bytes = link.as_ref().map_or(0, String::len);
-		let peer_selected = link.is_some();
-		let reply = self.0.admit(bytes, 0, |reply| Command::Select(link, reply))?;
-		// This is the target of subsequently admitted recordings. Connection
-		// realization remains ordered in the worker and may explicitly refuse.
-		self.0.peer_selected.set(peer_selected);
-		Ok(reply)
-	}
-	pub fn selection_issue(&self) -> Option<String> {
-		self.0.selection_issue.borrow().clone()
-	}
-	pub fn prepare(&self, link: String) -> Result<Reply<()>, Error> {
-		self.0.admit(link.len(), 0, |reply| Command::Prepare(link, reply))
-	}
-	pub fn put(&self, record: Record, sources: Vec<File<P>>) -> Result<Reply<u64>, Error> {
-		if !sources.is_empty() {
-			rooms_application::archive::blobs::validate_sources(
-				&record,
-				sources.iter().map(|s| &s.attachment().description),
-			)
-			.map_err(Error::invalid_by)?;
-		}
-		let (bytes, files) = input_budget(&record, &sources)?;
-		self.0.admit(bytes, files, |reply| Command::Put(record, sources, reply))
-	}
 	/// Admit on the session LocalSet. File capture starts independently of the
 	/// ordered storage queue. Completion reports capture and storage refusal.
 	/// Withdrawals retain no file sources.
@@ -208,46 +131,25 @@ impl<P: Platform> SessionArchive<P> {
 	/// The completion reports why its attachment bytes were omitted.
 	pub fn record_message(
 		&self,
-		source: &rooms_application::text::DocumentText,
-		message: &rooms_application::archive::recording::Message<'_>,
-		sources: Vec<File<P>>,
-	) -> Result<Option<Recording>, Error> {
-		self.record_sources(None, source, message, Sources::Live(sources))
-	}
-	pub fn record_message_to(
-		&self,
 		destination: Destination,
 		source: &DocumentText,
 		message: &rooms_application::archive::recording::Message<'_>,
-		sources: Vec<File<P>>,
+		mut sources: Vec<File<P>>,
 	) -> Result<Option<Recording>, Error> {
-		self.record_sources(Some(destination), source, message, Sources::Live(sources))
-	}
-	pub fn record_files(
-		&self,
-		source: &rooms_application::text::DocumentText,
-		message: &rooms_application::archive::recording::Message<'_>,
-		sources: Vec<crate::files::media_files::FileView>,
-	) -> Result<Option<Recording>, Error> {
-		self.record_sources(None, source, message, Sources::Views(sources))
-	}
-	fn record_sources(
-		&self,
-		destination: Option<Destination>,
-		source: &rooms_application::text::DocumentText,
-		message: &rooms_application::archive::recording::Message<'_>,
-		mut sources: Sources<P>,
-	) -> Result<Option<Recording>, Error> {
-		let Some(record) = rooms_application::archive::recording::message(source, message, sources.descriptions())
-			.map_err(Error::invalid_by)?
+		let Some(record) = rooms_application::archive::recording::message(
+			source,
+			message,
+			sources.iter().map(|file| &file.attachment().description),
+		)
+		.map_err(Error::invalid_by)?
 		else {
 			return Ok(None);
 		};
 		if message.change == rooms_application::room::message::ChangeKind::Withdrawn {
-			sources = Sources::Live(Vec::new());
+			sources = Vec::new();
 		}
 		let coordinates = record.coordinates().clone();
-		let (mut bytes, mut files) = sources.budget(&record)?;
+		let (mut bytes, mut files) = input_budget(&record, &sources)?;
 		let mut retention = if sources.is_empty() {
 			FileRecording::NoFiles
 		} else {
@@ -255,12 +157,7 @@ impl<P: Platform> SessionArchive<P> {
 		};
 		let metadata = if sources.is_empty() {
 			None
-		} else if !(match &destination {
-			Some(Destination::Device) => false,
-			Some(Destination::Held(_) | Destination::Restoring(_)) => true,
-			None => self.0.peer_selected.get(),
-		} || self.0.local_blobs)
-		{
+		} else if matches!(destination, Destination::Device) && !self.0.local_blobs {
 			Some(MetadataReason::BackendUnsupported)
 		} else if files > MAX_FILE_BYTES.saturating_sub(self.0.usage.get().files) {
 			Some(MetadataReason::PendingBytes)
@@ -270,9 +167,9 @@ impl<P: Platform> SessionArchive<P> {
 			None
 		};
 		if let Some(reason) = metadata {
-			sources = Sources::Live(Vec::new());
+			sources = Vec::new();
 			retention = FileRecording::MetadataOnly(reason);
-			(bytes, files) = sources.budget(&record)?;
+			(bytes, files) = input_budget(&record, &sources)?;
 		}
 		if !sources.is_empty() {
 			bytes = bytes.saturating_add(capture::overhead(&sources));
@@ -285,7 +182,7 @@ impl<P: Platform> SessionArchive<P> {
 		let completion = self.0.admit_with_custody(
 			bytes
 				.saturating_add(nick.capacity())
-				.saturating_add(destination.as_ref().map_or(0, Destination::retained_bytes)),
+				.saturating_add(destination.retained_bytes()),
 			files,
 			!sources.is_empty(),
 			None,
@@ -320,36 +217,6 @@ impl<P: Platform> SessionArchive<P> {
 			.wait()
 			.await
 	}
-	pub fn read(&self, filter: Filter) -> Result<Reply<Vec<KeptRecord<P>>>, Error> {
-		filter.validate().map_err(Error::invalid_by)?;
-		self.0
-			.admit(filter.retained_bytes(), 0, |reply| Command::Read(filter, reply))
-	}
-	pub fn read_page(&self, filter: Filter, after: u64, limit: usize) -> Result<Reply<Page>, Error> {
-		filter.validate().map_err(Error::invalid_by)?;
-		if rooms_application::fields::SafeInteger::<false>::new(after).is_none()
-			|| limit == 0
-			|| limit > rooms_application::archive::MAX_READ
-		{
-			return Err(Error::invalid("invalid archive page request"));
-		}
-		self.0.admit(filter.retained_bytes(), 0, |reply| {
-			Command::Page(filter, after, limit, reply)
-		})
-	}
-	pub fn issue_share(&self, share: rooms_application::archive::shares::Share) -> Result<Reply<String>, Error> {
-		self.0.admit(
-			share.filter().retained_bytes() + share.label().heap_bytes() + share.id().len(),
-			0,
-			|answer| Command::Share(share, answer),
-		)
-	}
-	pub fn revoke_share(&self, id: String) -> Result<Reply<bool>, Error> {
-		self.0.admit(id.len(), 0, |answer| Command::Revoke(id, answer))
-	}
-	pub fn shares(&self) -> Result<Reply<Vec<rooms_glowcap::client::archive::ShareView>>, Error> {
-		self.0.admit(0, 0, Command::Shares)
-	}
 	pub async fn close(&self) -> Result<Report, Error> {
 		self.0.stop.send_replace(true);
 		let mut done = self.0.done.clone();
@@ -370,14 +237,6 @@ impl<P: Platform> Drop for SessionArchive<P> {
 }
 
 impl<P: Platform> State<P> {
-	fn admit<T>(
-		&self,
-		bytes: usize,
-		files: usize,
-		make: impl FnOnce(Answer<T>) -> Command<P>,
-	) -> Result<Reply<T>, Error> {
-		self.admit_with_custody(bytes, files, false, None, |answer, _| make(answer))
-	}
 	fn admit_with_custody<T>(
 		&self,
 		bytes: usize,
@@ -459,26 +318,4 @@ fn input_budget<P: Platform>(record: &Record, sources: &Vec<File<P>>) -> Result<
 		|bytes, source| bytes.saturating_add(source.retained_heap_bytes()),
 	);
 	Ok((bytes, files))
-}
-
-impl<P: Platform> crate::archive::recording::Recorder for SessionArchive<P> {
-	fn record(
-		&self,
-		source: &rooms_application::text::DocumentText,
-		message: &rooms_application::archive::recording::Message<'_>,
-		files: crate::archive::recording::Files,
-	) -> Result<Option<Recording>, Error> {
-		use crate::archive::recording::Files;
-		match files {
-			Files::Retained(files) => self.record_files(source, message, files),
-			Files::Received { session, attachments } => {
-				let client = rooms_glowcap::client::Client::new(session, self.0.platform.clone());
-				let files = attachments
-					.into_iter()
-					.map(|file| File::received(client.clone(), file))
-					.collect();
-				self.record_message(source, message, files)
-			}
-		}
-	}
 }

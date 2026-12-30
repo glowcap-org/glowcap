@@ -69,7 +69,7 @@ function fixture(room: Partial<RoomIntent> = {}, operator = true) {
 		pending: [],
 		pendingOperations: [],
 		recoverable: [],
-		openings: fakeHandle<ManagedOpenings>({ destination: null }),
+		openings: fakeHandle<ManagedOpenings>({ underWay: new Map() }),
 		navigation: fakeHandle<ManagedNavigation>({}),
 		drafts: fakeHandle<ManagedDrafts>({
 			value: (_id: string, text: string) => text,
@@ -91,7 +91,7 @@ function fixture(room: Partial<RoomIntent> = {}, operator = true) {
 			oneLink({}),
 		),
 	});
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	new ManagedProjection(page, session, files, () => {}, () => {}).apply();
 	const row = store.convByPersistId(page.projection, "garden");
 	assert(row != null, "the room is shown");

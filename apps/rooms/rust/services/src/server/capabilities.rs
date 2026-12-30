@@ -111,6 +111,7 @@ impl CapabilityQuery {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use rooms_application::server::operations::bundle::Draft;
 
 	#[test]
 	fn an_unknown_timeline_locator_names_its_remedy_and_keeps_every_other_link() {
@@ -144,5 +145,25 @@ mod tests {
 			.unwrap();
 		let line = printed.lines().find(|line| line.starts_with("ROOMS-TRACE")).unwrap();
 		assert!(line.contains("--capabilities=trace"), "{line}");
+	}
+
+	#[test]
+	fn the_printed_list_reads_back_as_the_links_it_holds() {
+		let directory = rooms_testing::scratch::Scratch::create("capability-paste");
+		for name in ["operator", "trace"] {
+			std::fs::write(directory.join(name), "a".repeat(64)).unwrap();
+		}
+		let locator = glowcap::parse_locator("ocapn://directory.id").unwrap();
+		let printed = CapabilityQuery::new(directory.to_path_buf(), locator, TraceLocator::NotRunning)
+			.unwrap()
+			.read()
+			.unwrap();
+		// The page's text form reads the list as an edited set, not a paste.
+		for pasted in [true, false] {
+			let links = Draft::parse(&printed, pasted).unwrap();
+			let ids: Vec<_> = links.entries().map(|(capability, _)| capability.id).collect();
+			assert_eq!(ids, ["operator"], "a line that explains a missing link is no link");
+			assert!(links.ready());
+		}
 	}
 }

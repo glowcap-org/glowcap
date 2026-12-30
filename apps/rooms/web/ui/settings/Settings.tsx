@@ -4,7 +4,7 @@
 // live, the head also offers the Operations page that can use it.
 
 import { memo, Suspense, useRef, useState } from "react";
-import { settingsHoldingsTab } from "../../../lib/text/session_places.ts";
+import { settingsHoldingsTab, settingsSessionTab } from "../../../lib/text/session_places.ts";
 import { connectionChoiceRefused, homeDirectoryRefused } from "../../../lib/text/controls.ts";
 import { useFormSave } from "../form_save.ts";
 import { serverNeedDm } from "../../../lib/text/session.ts";
@@ -26,17 +26,15 @@ import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { LoadingSurface } from "../Loading.tsx";
 import { useRequestReload } from "./request_reload.ts";
 import { useChangeGroup, useCommitments } from "../commitment.tsx";
-import { settingsTitle } from "../../../lib/text/settings.ts";
-import { settingsConnectionTab } from "../../../lib/text/settings.ts";
-import { settingsSessionTab } from "../../../lib/text/session_places.ts";
+import { settingsConnectionTab, settingsTitle } from "../../../lib/text/settings.ts";
 import { ModalCard } from "../ModalCard.tsx";
 import { Surface, useAsyncAction } from "../async_action.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 
-const Holdings = arriving(loadSettingsHoldings);
-const ConnectionSettings = arriving(loadSettingsConnection);
-const SessionSettings = arriving(loadSettingsSession);
+const Holdings = arriving(loadSettingsHoldings, (module) => module.Holdings);
+const ConnectionSettings = arriving(loadSettingsConnection, (module) => module.ConnectionSettings);
+const SessionSettings = arriving(loadSettingsSession, (module) => module.SessionSettings);
 
 interface SettingsProps {
 	open: boolean;
@@ -48,8 +46,7 @@ interface SettingsProps {
 	dir: DirView | null;
 	/** Which operations capabilities this tab holds, which draws the Operations control in the head. */
 	opsHeld: OpsHeld;
-	/** Whether the selected archive keeps message history. The Capabilities switch
-	 * draws it and `session.setKeepHistory` flips it. */
+	/** Whether the selected archive keeps message history. */
 	keepHistory: boolean;
 	/** Where member-owned history is written. */
 	archiveTarget: ArchiveTargetView;
@@ -83,15 +80,9 @@ export const Settings = memo(function Settings(
 });
 
 function SettingsDialog(
-	{ open, retain, onExited, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }:
-		& Omit<
-			SettingsProps,
-			"retain"
-		>
-		& {
-			retain?: boolean;
-			onExited: () => void;
-		},
+	{ open, retain, onExited, theme, notifyOn, dir, opsHeld, keepHistory, archiveTarget, tab }: SettingsProps & {
+		onExited: () => void;
+	},
 ) {
 	const browser = useRoomsBrowser();
 	const commitments = useCommitments();
@@ -118,9 +109,10 @@ function SettingsDialog(
 			panelId: "connectionPanel",
 		},
 	];
-	const [pane, setPane] = useState<RoomsSettingsTab>(
-		tabs.some((candidate) => candidate.id === tab) ? tab : "session",
-	);
+	const [pane, setPane] = useState(tab);
+	// Holdings leaves the bar with the permission it needs. The dialog then stays
+	// on Session, so the permission coming back moves nobody.
+	if (!tabs.some((candidate) => candidate.id === pane)) setPane("session");
 	const [dm, setDm] = useState<DmMode>(savedDm);
 	const serverGate = useServerGate();
 	// One choice runs at a time whichever control asks: a second press, even in
@@ -219,14 +211,8 @@ function SettingsDialog(
 						notifyOn={notifyOn}
 						helpOpen={false}
 						named={open}
-						ops={anyOpsHeld(opsHeld)
-							? {
-								// Operations is its own page, so the control
-								// navigates rather than layering: never pressed.
-								open: false,
-								onOpen: () =>
-									commitments.request(() => browser.openOperations(), { leaving: "everything" }),
-							}
+						onOpenOps={anyOpsHeld(opsHeld)
+							? () => commitments.request(() => browser.openOperations(), { leaving: "everything" })
 							: undefined}
 						closeId={open ? "settingsClose" : undefined}
 						onClose={requestClose}
@@ -246,20 +232,24 @@ function SettingsDialog(
 							aria-labelledby="sessionTab"
 						>
 							<ErrorBoundary part={settingsSessionTab}>
-								<Suspense fallback={<LoadingSurface what={settingsSessionTab} layout="pane" />}>
+								<Suspense
+									fallback={<LoadingSurface what={settingsSessionTab} layout="pane" now />}
+								>
 									<SessionSettings keepHistory={keepHistory} archiveTarget={archiveTarget} />
 								</Suspense>
 							</ErrorBoundary>
 						</div>
 					)}
-					{pane === "holdings" && canAdminister && (
+					{pane === "holdings" && (
 						<div
 							id="holdingsPanel"
 							role="tabpanel"
 							aria-labelledby="holdingsTab"
 						>
 							<ErrorBoundary part={settingsHoldingsTab}>
-								<Suspense fallback={<LoadingSurface what={settingsHoldingsTab} layout="pane" />}>
+								<Suspense
+									fallback={<LoadingSurface what={settingsHoldingsTab} layout="pane" now />}
+								>
 									<Holdings archiveTarget={archiveTarget} />
 								</Suspense>
 							</ErrorBoundary>
@@ -272,7 +262,9 @@ function SettingsDialog(
 							aria-labelledby="connectionTab"
 						>
 							<ErrorBoundary part={settingsConnectionTab}>
-								<Suspense fallback={<LoadingSurface what={settingsConnectionTab} layout="pane" />}>
+								<Suspense
+									fallback={<LoadingSurface what={settingsConnectionTab} layout="pane" now />}
+								>
 									<ConnectionSettings
 										dir={dir}
 										home={{ why: home.why, busy: homeBusy, choose: chooseHome }}

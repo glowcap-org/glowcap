@@ -4,8 +4,8 @@
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
-import { liveAnswerRefused } from "../../lib/text/controls.ts";
 import { refusalText } from "../../lib/text/failure.ts";
+import { liveAnswerRefused } from "../../lib/text/live.ts";
 import {
 	liveAnswerField,
 	liveAnswerSend,

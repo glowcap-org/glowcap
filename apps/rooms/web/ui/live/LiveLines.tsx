@@ -19,7 +19,7 @@ export interface LiveLinesProps {
 	readonly lineThread?: string;
 }
 
-const Drawn = arriving(async () => ({ default: (await loadLiveLine()).LiveLineViews }));
+const Drawn = arriving(loadLiveLine, (module) => module.LiveLineViews);
 
 /** The card an object waits in, once for each link the line will draw, where
  * its view will stand. */

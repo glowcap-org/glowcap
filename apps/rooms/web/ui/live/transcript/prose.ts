@@ -14,7 +14,7 @@ export function outlinedText(entry: TranscriptEntry): string | null {
 }
 
 /** The latest text a step gave the outline, or null when there is none. */
-export function lastSaid(value: Transcript): string | null {
+function lastSaid(value: Transcript): string | null {
 	for (let at = value.entries.length - 1; at >= 0; at--) {
 		const text = outlinedText(value.entries[at]);
 		if (text != null) return text;

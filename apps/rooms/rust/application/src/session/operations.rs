@@ -102,7 +102,6 @@ pub struct Peered {
 pub enum Phase {
 	Publishing,
 	Live,
-	Revoking,
 	Failed,
 }
 

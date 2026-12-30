@@ -8,15 +8,11 @@
 
 import type { Theme } from "../../../lib/view_state.ts";
 import { type AttachmentView, type ViewerDirection } from "../conversation.ts";
-import type { DiagnosticRow, ListenerRow } from "../../../lib/room/client.ts";
+import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
+import type { ListenerRow } from "../../../lib/listeners.ts";
 import type { DirId } from "../directory.ts";
-import type {
-	IrcGatewayState,
-	OperatorForgetReceipt,
-	PeeringState,
-	RoomsOperatorState,
-	TracePublishState,
-} from "../ops/capabilities.ts";
+import type { PeeringState, RoomsOperatorState, TracePublishState } from "../ops/capabilities.ts";
+import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { ToastKind, ToastNotice } from "../toast.ts";
 import type { MemberRef } from "../member_ref.ts";
@@ -201,9 +197,6 @@ export function openSettings(projection: PageProjection): void {
 	projection.set({
 		settingsOpen: true,
 		helpOpen: false,
-		// The last panel the reader chose, not a reset: the store keeps it and
-		// its localStorage twin carries it across reloads.
-		settingsTab: projection.get().settingsTab,
 		aboutDir: null,
 		aboutDirLeave: false,
 		aboutMember: null,
@@ -235,9 +228,7 @@ export function closeSettings(projection: PageProjection): void {
 	}
 }
 
-/** Close Settings beneath the glossary so only one native modal is open. The
- * Settings session stays open so the Settings control stays pressed, and Help's own
- * copy of that title row keeps the Help control on screen, pressed. */
+/** Open Help over whatever is on screen, on `tab` or the one it stood on. */
 export function openHelp(projection: PageProjection, tab?: HelpTab): void {
 	projection.set(tab === undefined ? { helpOpen: true } : { helpOpen: true, helpTab: tab });
 }
@@ -250,8 +241,7 @@ export function setHelpTab(projection: PageProjection, helpTab: HelpTab): void {
 /** Close Help and nothing else. Settings was never closed beneath it, only
  * held back while Help was the top layer, so a reader who came from Settings
  * is back in Settings and a reader who came from the composer is back in the
- * room. Opening Settings here instead put a reader in a screen they had never
- * asked for. */
+ * room. */
 export function closeHelp(projection: PageProjection): void {
 	projection.set({ helpOpen: false });
 }
@@ -267,48 +257,28 @@ export function setOpsPane(projection: PageProjection, opsPane: OperationsCapabi
  * from that archive stands. */
 export function setArchiveTarget(projection: PageProjection, archiveTarget: ArchiveTargetView): void {
 	const standing = projection.get().archiveTarget;
-	const label = (target: ArchiveTargetView) => target.kind === "peer" ? target.label : null;
 	if (
 		standing.kind === archiveTarget.kind && standing.status === archiveTarget.status &&
-		standing.error === archiveTarget.error && label(standing) === label(archiveTarget)
+		standing.error === archiveTarget.error
 	) return;
 	projection.set({ archiveTarget });
 }
 
-/** Replace loaded inventory. Custody intent independently owns possession. */
-function patchOpsRows(projection: PageProjection, patch: {
-	diagnostics?: readonly DiagnosticRow[] | null;
-	listeners?: readonly ListenerRow[] | null;
-	irc?: IrcGatewayState | null;
-	operator?: RoomsOperatorState | null;
-	peering?: PeeringState | null;
-	trace?: TracePublishState | null;
-}): void {
-	projection.set(patch);
-}
-
 export function setDiagnostics(projection: PageProjection, diagnostics: readonly DiagnosticRow[] | null): void {
-	patchOpsRows(projection, { diagnostics });
+	projection.set({ diagnostics });
 }
 
 export function setListeners(projection: PageProjection, listeners: readonly ListenerRow[] | null): void {
-	patchOpsRows(projection, { listeners });
+	projection.set({ listeners });
 }
 
 /** The gateway's loaded connection and lease inventory. */
-export function setIrcGateway(projection: PageProjection, irc: IrcGatewayState | null): void {
-	patchOpsRows(projection, { irc });
+export function setIrcGateway(projection: PageProjection, irc: BridgeGateway | null): void {
+	projection.set({ irc });
 }
 
 export function setRoomsOperator(projection: PageProjection, operator: RoomsOperatorState | null): void {
-	patchOpsRows(projection, { operator });
-}
-
-export function setOperatorForgetReceipt(
-	projection: PageProjection,
-	receipt: OperatorForgetReceipt | null,
-): void {
-	projection.set({ operatorForgetReceipt: receipt });
+	projection.set({ operator });
 }
 
 /** Record the directory one held operations capability governs. */
@@ -333,12 +303,12 @@ export function setOpsRefused(projection: PageProjection, cap: OperationsCapabil
 
 /** Loaded publication state. */
 export function setPeering(projection: PageProjection, peering: PeeringState | null): void {
-	patchOpsRows(projection, { peering });
+	projection.set({ peering });
 }
 
 /** Loaded trace connectivity and publication state. */
 export function setTracePublish(projection: PageProjection, trace: TracePublishState | null): void {
-	patchOpsRows(projection, { trace });
+	projection.set({ trace });
 }
 
 /** Open one posted file full-screen, over everything. */

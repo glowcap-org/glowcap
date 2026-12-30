@@ -1,6 +1,6 @@
 ---
 type: static
-description: How to run a Rooms server, what its flags allow, where it keeps data, and how history, moderation and the Operations page work.
+description: How to run a Rooms server, what its flags allow, where it keeps data, and how history and moderation work.
 audience: human
 sources:
   - resource: /apps/rooms/rust/application/src/
@@ -14,7 +14,8 @@ sources:
 
 Run Rooms with the [overview](README.md) or the Docker Compose
 [deployment guide](web/deploy/README.md). For source changes, see
-[Developing Rooms](developing.md).
+[Developing Rooms](developing.md). For the pages an operator works from in the
+browser, see [the Operations page](operations.md).
 
 Participants running outside Docker use the [glowcap product package](host.md).
 Give them the host-reachable `/locator` URL, not an internal Compose hostname.
@@ -374,12 +375,12 @@ Whoever holds that link can read and write the whole archive.
 - A corrupt complete row stops startup. An unfinished final append is
   repaired.
 
-In the browser, **Settings**, **Holdings**, **Use an archive peer…** takes the
-link and sends new history there.
+In the browser, open **Settings**, **Session**. Under **Message history**,
+**Choose…** beside **Archive peer** takes the link and sends new history there.
 
 - If the peer cannot be reached, it shows as unavailable and writes are
   refused, never redirected to the browser's own store.
-- **Use session archive** sends later reads and writes back to the session's
+- **Switch back** beside **Session archive** sends later reads and writes back to the session's
   own archive.
 - Reads come from every archive the member holds at once, with each archive
   named at its own divider.
@@ -461,48 +462,12 @@ The server confirms removal after erasing the kept messages, even with
 history off. If the server stops partway through, it finishes the erase
 before accepting connections again.
 
-To forget several rooms, narrow the search and select **Review rooms to
-forget…** in **Rooms and their links**. Review the list of up to 32 rooms
-before confirming. If the selection changes, review it again. A failure
-partway through reports how many erasures the server confirmed.
-Rooms run by IRC bridges stay out of the selection.
+The [Operations page](operations.md#forgetting-several-rooms) can forget several rooms
+at once.
 
 The operator cannot enter a room or kick anyone on its own authority.
 Peered rooms stay under their source directory. Bridged IRC rooms take no
 manager link and are removed with their bridge.
-
-## The Operations page
-
-The **Operator** page opens with **Inspect**, which lists what the directory holds: rooms, occupants, registrations,
-and durable links (whether one is active, never its swiss number), beside the
-server's recent failures.
-
-**The operator's inventories** add the capabilities the server owns, grouped
-by kind, with one search across all of them.
-
-- The directory does the matching, so counts cover everything it holds. A
-  page holds at most <!-- value rust/application/src/server/operations/operator.rs MAX_PAGE -->32<!-- /value --> rows.
-- Every word of a search must appear in a row, in any field and any order.
-- While a search has matches, each inventory that can retire rows offers to
-  retire all of them. It asks first, then works in batches, and the operator
-  can stop between batches.
-
-**The Listeners page** has one switch per transport the server lists, each
-described in its provider's own words.
-
-- A listener that is up shows its locator. One that is down shows a field for
-  each setting it accepts when brought up.
-- The listener serving this page is marked and cannot be switched off.
-
-**The Peering page** lets you list a room from another directory in this
-one, provided this tab has joined that room. Each listing returns a lease
-capability that can revoke it. Dropping the capability without revoking leaves
-the listing in place until the directory connection ends.
-
-**The Visualizer page** shows the endpoint this session publishes its trace to
-and whether publishing is **on**, **refused**, or reconnecting. Publishing
-starts when the **Live trace** toggle under **Holdings** holds the trace link,
-and the page has no switch of its own.
 
 ## Watching the room live
 

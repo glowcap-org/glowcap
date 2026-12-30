@@ -255,6 +255,14 @@
 	scrollbar-width: thin;
 	scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
 }
+/* A title that wraps breaks into even lines, set closer than the prose under
+   it, so its lines read as one title. */
+:is(h1, h2, h3, h4) {
+	text-wrap: balance;
+}
+:is(h1, h2) {
+	line-height: 1.25;
+}
 /* Inline code: one chip wherever a sentence names a flag, a verb, or an
    address: the mono a step under the prose, a breath of ink behind it, and
    the corner radius of a small thing. The message bubbles taught this shape.
@@ -340,6 +348,9 @@ pre > code {
 	   icon buttons and control heights the ring stands in, so the ring centers
 	   on a whole pixel in each. An odd side leaves it half a pixel to one side. */
 	--progress-ring: 14px;
+	/* How long a wait stands before it is drawn, as PRESENTATION.busy has it
+	   (presentation.ts). */
+	--wait-shown: .4s;
 	--control-h: 36px;
 	/* The touch-primary height: a single-line field on the card plane, the
 	   button beside one, and a card's own commitment. In-row buttons stay at
@@ -445,6 +456,9 @@ pre > code {
 	--rail-w: 264px;
 	--rail-pad: 12px;
 	--row-pad: 8px;
+	/* What stands between the content cell's edge and its words: the header's,
+	   and the Operations column under it. */
+	--page-gutter: calc(var(--rail-pad) + var(--row-pad));
 	/* Space between a #, lock, or directory mark and the name it labels: the
 	   title chip, the welcome heading, the rails, and the directory card. One
 	   number, because a gutter that only the rail remembered is how those
@@ -488,17 +502,6 @@ pre > code {
 		transparent) 78%, color-mix(in srgb, color-mix(in srgb, var(--paper-raised)
 		80%, var(--raised-foot)) var(--rail-solid), transparent) 94%);
 }
-/* "Syrup": the same warmth turned down to a dark roast, and the face this
-   app wears. One arm, mirroring ui/tokens.css: a page nobody has stamped and
-   a page stamped `dark` are the same page, and `data-theme="light"` is the
-   only thing that turns it off. Guarded like the token pairs, so a browser
-   without `light-dark()` keeps light native controls on its light-locked
-   palette. */
-@supports (color: light-dark(#000, #fff)) {
-	html:not([data-theme="light"]) {
-		color-scheme: dark;
-	}
-}
 * {
 	box-sizing: border-box;
 }
@@ -526,8 +529,6 @@ pre > code {
 			color-mix(in srgb, var(--accent) 22%, var(--paper-raised)),
 			color-mix(in srgb, var(--accent) 32%, var(--paper-raised))
 		);
-	}
-	:root {
 		--dir-mark-1: light-dark(#145200, #6ab759);
 		--dir-mark-2: light-dark(#0269bd, #99c9ff);
 		--dir-mark-3: light-dark(#870b60, #ed81bf);

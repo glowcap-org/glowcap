@@ -40,7 +40,11 @@ const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 const limited = (scope = "join") =>
 	new RoomsError("rate-limited", `retry-after-ms=60000; scope=${scope}; owner=directory`);
 /** `error` as the membership worker reports it against `target`. */
-const reported = (target: { kind: "directory" | "room"; id: string }, error: RoomsError, reason = error.message) => ({
+const reported = (
+	target: { kind: "directory" | "discovery" | "room"; id: string },
+	error: RoomsError,
+	reason = error.message,
+) => ({
 	target,
 	reason,
 	failure: {
@@ -112,6 +116,36 @@ Deno.test("membership snapshots cannot renew expired advice or clear a newer ges
 		if (descriptor == null) Reflect.deleteProperty(performance, "now");
 		else Object.defineProperty(performance, "now", descriptor);
 	}
+});
+Deno.test("a directory's registration failure is told once each time it stops, and again as it resumes", () => {
+	const told: [string, boolean][] = [];
+	const update = membershipStatus(new PageProjection(), () => {}, (id, error) => told.push([id, error != null]));
+	const failed = { failures: [reported({ kind: "directory", id: "directory" }, limited())] };
+	update(failed);
+	update(failed);
+	assertEquals(told, [["directory", true]], "a report that repeats a failure is not another one");
+	update({ failures: [] });
+	update(failed);
+	assertEquals(
+		told,
+		[["directory", true], ["directory", false], ["directory", true]],
+		"a retry that ran and failed is told",
+	);
+});
+Deno.test("a directory asked for no nickname is disconnected by its listing alone", () => {
+	const projection = new PageProjection();
+	const id = dirId("directory");
+	store.openDir(projection, id, "");
+	const update = membershipStatus(projection, () => {});
+	const failed = {
+		failures: [reported({ kind: "discovery", id }, new RoomsError("session-restoration-failed", ""))],
+	};
+	store.patchDir(projection, id, { requestedNick: "ada" });
+	update(failed);
+	assertEquals(projection.get().dirs.get(id)?.session, "connecting", "a nickname's registration says it instead");
+	store.patchDir(projection, id, { requestedNick: "" });
+	update(failed);
+	assertEquals(projection.get().dirs.get(id)?.session, "disconnected");
 });
 Deno.test("a dismissed refusal keeps its cooldown, and another try says it again", () => {
 	const projection = new PageProjection();

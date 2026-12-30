@@ -10,7 +10,7 @@ import type { ProgressWord } from "./Marks.tsx";
 
 /** What a chip shows, which a kind may draw as its line. */
 export function LiveChipFace(
-	{ mark, name, unseen = null, said = null, figure = null, figureTitle }: {
+	{ mark, name, unseen = null, said = null, figure, figureTitle }: {
 		mark: ReactNode;
 		name: string;
 		/** Words said with the name that the chip does not show. */
@@ -18,7 +18,7 @@ export function LiveChipFace(
 		/** How the object stands, when that is worth the room. */
 		said?: string | null;
 		/** A short figure at the chip's end, such as how full a context is. */
-		figure?: string | null;
+		figure: string | null;
 		/** The figure in full, which a pointer over it shows. The short figure
 		 * is not read aloud, so a chip named by its words says it in full. */
 		figureTitle?: string;

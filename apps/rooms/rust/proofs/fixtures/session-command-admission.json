@@ -2,7 +2,6 @@
   "rows": [
     {
       "name": "ordinary",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -23,7 +22,6 @@
     },
     {
       "name": "unicode-controls",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -35,7 +33,7 @@
           "text": "setStanding"
         },
         {
-          "text": "\"\\\b\t\n\f\r\u0000é水😀"
+          "text": "\"\\\b\t\n\f\r\u0000\u00e9\u6c34\ud83d\ude00"
         }
       ],
       "envelope": true,
@@ -44,7 +42,6 @@
     },
     {
       "name": "empty-id",
-      "access": "admin",
       "args": [
         {
           "text": ""
@@ -62,10 +59,9 @@
     },
     {
       "name": "id-limit",
-      "access": "admin",
       "args": [
         {
-          "text": "😀",
+          "text": "\ud83d\ude00",
           "repeat": 64
         },
         {
@@ -81,10 +77,9 @@
     },
     {
       "name": "id-over",
-      "access": "admin",
       "args": [
         {
-          "text": "😀",
+          "text": "\ud83d\ude00",
           "repeat": 65
         },
         {
@@ -100,7 +95,6 @@
     },
     {
       "name": "revision--1",
-      "access": "admin",
       "args": [
         {
           "text": "op"
@@ -118,7 +112,6 @@
     },
     {
       "name": "revision-9007199254740991",
-      "access": "admin",
       "args": [
         {
           "text": "op"
@@ -136,7 +129,6 @@
     },
     {
       "name": "revision-9007199254740992",
-      "access": "admin",
       "args": [
         {
           "text": "op"
@@ -154,7 +146,6 @@
     },
     {
       "name": "revision-170141183460469231731687303715884105727",
-      "access": "admin",
       "args": [
         {
           "text": "op"
@@ -172,7 +163,6 @@
     },
     {
       "name": "float-revision",
-      "access": "admin",
       "args": [
         {
           "text": "op"
@@ -190,7 +180,6 @@
     },
     {
       "name": "missing",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -205,7 +194,6 @@
     },
     {
       "name": "non-string",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -226,7 +214,6 @@
     },
     {
       "name": "count-limit",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -436,7 +423,6 @@
     },
     {
       "name": "count-over",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -649,7 +635,6 @@
     },
     {
       "name": "argument-limit",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -671,7 +656,6 @@
     },
     {
       "name": "argument-over",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -693,7 +677,6 @@
     },
     {
       "name": "astral-limit",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -705,7 +688,7 @@
           "text": "setStanding"
         },
         {
-          "text": "😀",
+          "text": "\ud83d\ude00",
           "repeat": 32768
         }
       ],
@@ -715,7 +698,6 @@
     },
     {
       "name": "astral-over",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -727,7 +709,7 @@
           "text": "setStanding"
         },
         {
-          "text": "😀",
+          "text": "\ud83d\ude00",
           "repeat": 32769
         }
       ],
@@ -737,7 +719,6 @@
     },
     {
       "name": "material-limit",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -787,7 +768,6 @@
     },
     {
       "name": "material-over",
-      "access": "admin",
       "args": [
         {
           "text": "operation"
@@ -834,234 +814,6 @@
       "envelope": false,
       "accepted": false,
       "bytes": 524289
-    },
-    {
-      "name": "access-none",
-      "access": "none",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "setStanding"
-        },
-        {
-          "text": "away"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 22
-    },
-    {
-      "name": "selectArchive-none",
-      "access": "none",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "selectArchive"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 17
-    },
-    {
-      "name": "replaceOperationsCapabilities-none",
-      "access": "none",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "replaceOperationsCapabilities"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 33
-    },
-    {
-      "name": "access-observe",
-      "access": "observe",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "setStanding"
-        },
-        {
-          "text": "away"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 22
-    },
-    {
-      "name": "selectArchive-observe",
-      "access": "observe",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "selectArchive"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 17
-    },
-    {
-      "name": "replaceOperationsCapabilities-observe",
-      "access": "observe",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "replaceOperationsCapabilities"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 33
-    },
-    {
-      "name": "access-interact",
-      "access": "interact",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "setStanding"
-        },
-        {
-          "text": "away"
-        }
-      ],
-      "envelope": true,
-      "accepted": true,
-      "bytes": 22
-    },
-    {
-      "name": "selectArchive-interact",
-      "access": "interact",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "selectArchive"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 17
-    },
-    {
-      "name": "replaceOperationsCapabilities-interact",
-      "access": "interact",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "replaceOperationsCapabilities"
-        }
-      ],
-      "envelope": true,
-      "accepted": false,
-      "bytes": 33
-    },
-    {
-      "name": "access-admin",
-      "access": "admin",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "setStanding"
-        },
-        {
-          "text": "away"
-        }
-      ],
-      "envelope": true,
-      "accepted": true,
-      "bytes": 22
-    },
-    {
-      "name": "selectArchive-admin",
-      "access": "admin",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "selectArchive"
-        }
-      ],
-      "envelope": true,
-      "accepted": true,
-      "bytes": 17
-    },
-    {
-      "name": "replaceOperationsCapabilities-admin",
-      "access": "admin",
-      "args": [
-        {
-          "text": "operation"
-        },
-        {
-          "integer": "0"
-        },
-        {
-          "text": "replaceOperationsCapabilities"
-        }
-      ],
-      "envelope": true,
-      "accepted": true,
-      "bytes": 33
     }
   ]
 }

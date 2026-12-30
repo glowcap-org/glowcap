@@ -1,17 +1,18 @@
 // Issued archive-peer shares: independently revocable Host publications.
 
-import { useEffect, useRef, useState } from "react";
-import type { ArchiveDurableShareView } from "../../../lib/archive/facet.ts";
+import { useMemo, useState } from "react";
+import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
+import { useAnswer } from "../answer.ts";
 import type { ArchiveTargetView } from "../archive_model.ts";
-import { revokeRefused } from "../../../lib/text/controls.ts";
+import { copyNamed, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../late_refusal.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { CopyField } from "../Copy.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { Said } from "../Said.tsx";
-import { refusalText } from "../../../lib/text/failure.ts";
-import { partTryAgain } from "../../../lib/text/page.ts";
+import { useProgress } from "../presentation.ts";
+import { ReadRefused } from "../ReadRefused.tsx";
 import {
 	archiveShareKeep,
 	archiveShareRevoke,
@@ -22,7 +23,7 @@ import {
 	archiveSharesLead,
 	archiveSharesReading,
 	archiveSharesTitle,
-} from "../../../lib/text/settings_panels.ts";
+} from "../../../lib/text/holdings.ts";
 
 /** Whether there is a peer on the other end to ask. */
 function reachesPeer(target: ArchiveTargetView): boolean {
@@ -31,49 +32,27 @@ function reachesPeer(target: ArchiveTargetView): boolean {
 
 export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveTargetView }) {
 	const session = useRoomsSession();
-	/** What the archive last answered, or null before it has. */
-	const [shares, setShares] = useState<readonly ArchiveDurableShareView[] | null>(null);
-	const [unread, setUnread] = useState("");
-	const [revision, setRevision] = useState(0);
-	const [reading, setReading] = useState(false);
-	const generation = useRef(0);
-	const target = useRef(archiveTarget);
-	useEffect(() => {
-		const own = ++generation.current;
-		if (target.current !== archiveTarget) {
-			target.current = archiveTarget;
-			setShares(null);
-			setUnread("");
-		}
-		// On the whole target, not on whether a peer is reached: the list is
-		// that peer's, so leaving one connected peer for another is a new list
-		// even though "reached" never changed. A dependency of only the boolean
-		// kept the first peer's shares up under the second's name.
-		if (reachesPeer(archiveTarget)) {
-			setReading(true);
-			void session.listIssuedArchiveShares().then((rows) => {
-				if (generation.current !== own) return;
-				setShares(rows);
-				setUnread("");
-			}, (error) => {
-				if (generation.current === own) setUnread(refusalText(error));
-			}).finally(() => {
-				if (generation.current === own) setReading(false);
-			});
-		}
-		return () => {
-			generation.current += 1;
-		};
-	}, [session, archiveTarget, revision]);
-	if (!reachesPeer(archiveTarget)) return null;
-	const again = () => setRevision((value) => value + 1);
+	// The question is put to one target and not to whether a peer is reached.
+	// The list is that peer's, so another connected peer has another list.
+	const ask = useMemo(
+		() => reachesPeer(archiveTarget) ? () => session.listIssuedArchiveShares() : null,
+		[session, archiveTarget],
+	);
+	const { value, refused: unread, reading, again } = useAnswer(ask);
+	const slow = useProgress(value == null && unread == null);
+	/** The links revoked here, which are gone before the list is read again. */
+	const [revoked, setRevoked] = useState<readonly string[]>([]);
+	const shares = value?.filter(({ id }) => !revoked.includes(id));
+	if (ask == null) return null;
 	return (
 		<>
 			<h3 className="well-title overline" id="issuedArchiveSharesLegend">{archiveSharesTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="issuedArchiveSharesLegend">
 				<p className="hint guidance">{archiveSharesLead}</p>
-				{shares === null
-					? unread === "" && <p className="empty" role="status">{archiveSharesReading}</p>
+				{shares == null
+					? unread == null && (
+						<p className="empty" role="status" data-quiet={!slow || undefined}>{archiveSharesReading}</p>
+					)
 					: shares.length === 0
 					? <p className="empty">{archiveSharesEmpty}</p>
 					: (
@@ -83,20 +62,15 @@ export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveT
 									key={share.id}
 									share={share}
 									onRevoked={() => {
-										setShares((rows) => rows?.filter((row) => row.id !== share.id) ?? null);
+										setRevoked((ids) => [...ids, share.id]);
 										again();
 									}}
 								/>
 							))}
 						</ul>
 					)}
-				{unread !== "" && (
-					<>
-						<Said id="issuedArchiveSharesUnread" kind="failure">{unread}</Said>
-						<div className="actions">
-							<Button variant="quiet" busy={reading} onClick={again}>{partTryAgain}</Button>
-						</div>
-					</>
+				{unread != null && (
+					<ReadRefused id="issuedArchiveSharesUnread" why={unread} reading={reading} again={again} />
 				)}
 			</div>
 		</>
@@ -116,7 +90,7 @@ function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onR
 			<div className="entry-head">
 				<span className="entry-name">{share.label}</span>
 			</div>
-			<CopyField id={`issuedArchiveShare-${share.id}`} text={share.sturdyref} label={`Copy ${share.label}`} />
+			<CopyField id={`issuedArchiveShare-${share.id}`} text={share.sturdyref} label={copyNamed(share.label)} />
 			{asking
 				? (
 					<Confirm

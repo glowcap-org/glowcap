@@ -5,7 +5,8 @@
 //! two ways: the direct identity reads refuse it with their own sentence, and
 //! the validation of a candidate that names it reports a workspace conflict.
 //! An imported entrance whose manager identity the held seat answers folds onto
-//! that seat's row, and one to another room keeps its own. A foreign observer
+//! that seat's row, and one to another room keeps its own. A manager or
+//! moderator link for another room is refused. A foreign observer
 //! reads the posting identity through the exact live seat's read facade.
 use super::*;
 use rooms_glowcap::client::workspace::Workspace;
@@ -187,6 +188,17 @@ pub(super) async fn run() {
 			};
 			let unproven = workspace.validate_room_authority_imports(&[manager], &unseated).await.unwrap_err().to_string();
 			assert!(unproven.contains("join the room before taking a link"), "an unseated manager import was not refused: {unproven}");
+			let mut links = Vec::new();
+			for governed in ["manager-identity", "room-identity", "another-room"] {
+				let link = server.spawn(move |verb, _| match verb {
+					Some("governs") => Ok(Argument::String(governed.into())),
+					verb => Err(format!("the link fixture has no method {verb:?}")),
+				}).unwrap();
+				client.session().send(&remote_sink, "seat", &[Argument::Reference(link)]).await.unwrap();
+				links.push(handed.borrow().clone().expect("the server handed the link"));
+			}
+			links_govern_this_room(&workspace, &original, &links).await;
+			drop(links);
 			stale_candidate(&workspace, &owner, &original, &seat_target, &reports).await;
 			let mut departed = original.clone();
 			if let rooms_application::content::session::workspace::Conversation::Room(room) = &mut departed.conversations.as_mut_slice()[0] {
@@ -213,6 +225,47 @@ async fn assert_not_held(workspace: &Workspace<Platform>, seat: custody::Coordin
 			text.as_deref()
 				.is_some_and(|text| text.ends_with("the session does not hold that room seat")),
 			"the {read} of an unselected seat read as {outcome:?}"
+		);
+	}
+}
+
+/// A manager or moderator link is taken only for the room it governs. The
+/// links govern this room's manager, this room, and another room.
+async fn links_govern_this_room(workspace: &Workspace<Platform>, original: &Intent, links: &[Ref]) {
+	use rooms_application::{content::session::workspace::Conversation, room::authority::Refusal};
+	let [manager, moderator, foreign] = links else {
+		panic!("the fixture hands over three links")
+	};
+	for (role, own, mismatch) in [
+		(custody::Role::RoomControl, manager, Refusal::ManagerMismatch),
+		(custody::Role::RoomAccess, moderator, Refusal::StewardMismatch),
+	] {
+		let coordinate = requests::coordinate(role, 4);
+		let mut candidate = original.clone();
+		let Conversation::Room(room) = &mut candidate.conversations.as_mut_slice()[0] else {
+			panic!("the fixture holds one room")
+		};
+		match role {
+			custody::Role::RoomControl => room.control = Some(coordinate.key.retag()),
+			_ => room.moderator = Some(coordinate.key.retag()),
+		}
+		let import = |reference: &Ref| rooms_glowcap::client::workspace::Import {
+			coordinate,
+			reference: reference.clone(),
+			uri: None,
+		};
+		workspace
+			.validate_room_authority_imports(&[import(own)], &candidate)
+			.await
+			.unwrap();
+		let refused = workspace
+			.validate_room_authority_imports(&[import(foreign)], &candidate)
+			.await
+			.unwrap_err()
+			.to_string();
+		assert!(
+			refused.contains(&mismatch.to_string()),
+			"a {role:?} link for another room was refused as {refused}"
 		);
 	}
 }

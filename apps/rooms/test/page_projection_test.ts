@@ -17,13 +17,13 @@ Deno.test("two pages do not share drafts, conversations, members, typers, histor
 	const second = new RoomsPage();
 	const directory = dirId("isolation-dir");
 	store.openDir(first.projection, directory, "ocapn://isolation.iroh");
-	const room = store.ensureRoom(first.projection, directory, "general");
+	const room = store.ensureRoom(first.projection, directory, "general", { persistId: "general" });
 	store.switchTo(first.projection, room.key);
 	store.setDraft(first.projection, "only on the first page");
 	new ActivityRosters(first.projection).apply(room.key, { kind: "roster", names: ["ada"] }, false);
 	store.setTyper(first.projection, room.key, "ada", true);
 	store.deliver(first.projection, room.key, store.chatItem(first.projection, "ada", "hello", false));
-	const waiting = store.ensureRoom(first.projection, directory, "side");
+	const waiting = store.ensureRoom(first.projection, directory, "side", { persistId: "side" });
 	store.deliver(first.projection, waiting.key, store.chatItem(first.projection, "ada", "waiting", false));
 
 	assert(second.projection.get().convs.size === 0, "the second page inherited the first page's conversations");

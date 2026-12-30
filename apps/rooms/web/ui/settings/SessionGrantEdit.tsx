@@ -5,13 +5,8 @@
 import { managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useEffect, useState } from "react";
 import type { EditIntent, EditState } from "../session/managed/edit_state.ts";
-import {
-	controlName,
-	type DescribedControl,
-	knownLabel,
-	knownPermissions,
-	OWN_CONTROL,
-} from "../session/managed/held_control.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { controlName, knownPermissions } from "./control_facts.ts";
 import {
 	askListing,
 	cardGestures,
@@ -210,7 +205,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		powers.editCeiling == null && !powers.delegateControl;
 	return (
 		<Submodal
-			title={controlName(control, text)}
+			title={controlName(control)}
 			titleId="sessionGrantEditTitle"
 			className="session-grant-edit-modal"
 			open={open}
@@ -219,7 +214,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 		>
 			<p className="lead guidance">{own ? text.ownEditLead : ended ? text.endedLead : text.editLead}</p>
 			{offers.failure != null && (
-				<div className="group session-edit-recovery">
+				<div className="group">
 					<Said kind="failure">{offers.failure}</Said>
 					{offers.tryNow && (
 						<div className="actions">

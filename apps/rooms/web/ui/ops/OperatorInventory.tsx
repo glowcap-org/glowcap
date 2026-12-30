@@ -1,19 +1,28 @@
 // One list the directory holds, as every operator section draws it: its name
 // and count, what it is, its rows or why there are none, the way to more of
-// them, and the act that retires all a search matches.
+// them, and the acts on many of them at once.
 
 import { type ReactNode, useRef } from "react";
-import type { OperatorCategory } from "../../../lib/room/client.ts";
-import { operatorListFull, operatorLoadMore, operatorNothingMatches } from "../../../lib/text/operator.ts";
-import type { Counted } from "../../../lib/text/ops.ts";
+import {
+	type MatchingWords,
+	operatorListFull,
+	operatorLoadMore,
+	operatorNothingMatches,
+	operatorSearching,
+	type RetiringWords,
+} from "../../../lib/text/operator.ts";
 import { Button } from "../Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useFocusHeir } from "../focus_heir.ts";
+import { ListFilter } from "../ListFilter.tsx";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { MAX_OPERATOR_ROWS } from "./operator_projection.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
-import { narrowed, OPERATOR_CATEGORIES } from "../../../lib/operator_vocabulary.ts";
+import { narrowed, OPERATOR_CATEGORIES, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
+import { type OperatorChoice, OperatorChoiceBar } from "./OperatorChoice.tsx";
+import { type ChoiceCategory, LIST_QUESTIONS } from "./operator_choice.ts";
+import { OperatorRows } from "./OperatorRow.tsx";
 import { OperatorSweep } from "./OperatorSweep.tsx";
 import { Section } from "./Section.tsx";
 
@@ -22,21 +31,10 @@ export interface InventoryWords {
 	readonly lead: string;
 	/** What an empty list says of the whole directory. */
 	readonly empty: string;
-	/** The act on every row a search matches, for a list that has one. */
-	readonly sweep?: {
-		/** The act, in the words of this list: "Release", "Disconnect". */
-		readonly act: string;
-		/** The same act, done: "Released", "Disconnected". */
-		readonly past: string;
-		/** What the rows are, plural: "references", "peer sessions". */
-		readonly subject: Counted;
-		/** What retiring one of these costs, said once in the question. */
-		readonly effect: string;
-	};
 }
 
 export function OperatorInventory(
-	{ id, titleId, wellId, category, words, state, acts, scopeReady, before, after, children }: {
+	{ id, titleId, wellId, category, words, state, acts, scopeReady, choose, children }: {
 		id: string;
 		titleId?: string;
 		wellId?: string;
@@ -46,8 +44,9 @@ export function OperatorInventory(
 		acts: OperatorActs;
 		/** The search box says what these rows answer. */
 		scopeReady: boolean;
-		before?: ReactNode;
-		after?: ReactNode;
+		/** The act on many of these rows, for a list that has one. The directory
+		 * takes some lists by a search as well as by the rows ticked. */
+		choose?: { category: ChoiceCategory; words: RetiringWords | MatchingWords; choice: OperatorChoice };
 		/** The rows, drawn only when there are some. */
 		children: ReactNode;
 	},
@@ -59,10 +58,12 @@ export function OperatorInventory(
 	// last page takes Load more with it, so its reader stays at the list's end.
 	// The title takes focus from a list left empty. A control that leaves a
 	// row still here is that row's to answer for, as a question is.
-	const list = useRef<HTMLDivElement>(null);
+	const list = useRef<OperatorRows>(null);
 	/** The rows of the list, without the lists some rows hold. */
 	const rows = () =>
-		[...list.current?.querySelectorAll("li") ?? []].filter((row) => row.parentElement?.closest("li") == null);
+		[...list.current?.list.current?.querySelectorAll("li") ?? []].filter((row) =>
+			row.parentElement?.closest("li") == null
+		);
 	const kept = useFocusHeir((from: { at: number; row: Element | undefined } | "end") => {
 		if (from !== "end" && from.row?.isConnected) return null;
 		const all = rows();
@@ -83,16 +84,60 @@ export function OperatorInventory(
 		const at = all.findIndex((row) => row.contains(control));
 		return { at, row: all[at] };
 	};
+	const total = state.totals[category];
+	const questions = choose && LIST_QUESTIONS[choose.category];
+	const cut = narrowed(category, { search: "", filter: state.filter });
+	// The heading stays while its reader narrows the list to nothing, and while
+	// they widen it again.
+	const asking = choose?.choice.narrowed(choose.category) ?? false;
+	const narrowing = choose?.choice.narrowing(choose.category);
+	const unread = choose?.choice.unread(choose.category);
+	const full = state[category].length >= MAX_OPERATOR_ROWS;
 	return (
-		<Section id={id} titleId={titleId} wellId={wellId} title={words.title} count={state.totals[category]}>
+		<Section
+			id={id}
+			titleId={titleId}
+			wellId={wellId}
+			title={words.title}
+			count={cut ? undefined : total}
+			heading={choose && questions && (total > 1 || cut || asking) && (
+				<ListFilter
+					id={`${id}Filter`}
+					title={words.title}
+					criteria={questions}
+					answers={choose.choice.answers(choose.category)}
+					count={cut ? String(total) : undefined}
+					disabled={activity.sweeping}
+					reading={narrowing}
+					refused={unread?.narrowed ? unread.why : ""}
+					onAnswers={(answers) => choose.choice.narrow(choose.category, answers)}
+				/>
+			)}
+		>
 			<p className="hint guidance">{words.lead}</p>
-			{before}
+			{choose != null && <OperatorChoiceBar {...choose} state={state} scopeReady={scopeReady} />}
 			{state[category].length === 0
-				? <p className="empty">{narrowed(category, state) ? operatorNothingMatches : words.empty}</p>
-				: <div className="ops-rows" ref={list} {...kept.each(placeOf)}>{children}</div>}
+				? (
+					<p className="empty" data-arrival="fade">
+						{narrowing
+							? operatorSearching
+							: narrowed(category, state)
+							? operatorNothingMatches
+							: words.empty}
+					</p>
+				)
+				: (
+					<OperatorRows
+						ref={list}
+						data-ticks={choose?.choice.offered(choose.category) || undefined}
+						{...kept.each(placeOf)}
+					>
+						{children}
+					</OperatorRows>
+				)}
 			{state.next[category] == null
 				? null
-				: state[category].length >= MAX_OPERATOR_ROWS
+				: full
 				? <p className="hint">{operatorListFull}</p>
 				: (
 					<div {...kept.from("end")}>
@@ -105,7 +150,7 @@ export function OperatorInventory(
 									OPERATOR_CATEGORIES.some((other) =>
 										other !== category && acts.busy(`more:${other}`)
 									)}
-								onClick={() => acts.run(more, () => session.loadMoreOperator(category))}
+								onClick={() => acts.run(more, { request: () => session.loadMoreOperator(category) })}
 							>
 								{operatorLoadMore}
 							</Button>
@@ -113,10 +158,14 @@ export function OperatorInventory(
 						{acts.refusal(more)}
 					</div>
 				)}
-			{words.sweep != null && (
-				<OperatorSweep scopeReady={scopeReady} category={category} {...words.sweep} inventory={state} />
+			{choose != null && "matching" in choose.words && (
+				<OperatorSweep
+					scopeReady={scopeReady && !narrowing}
+					category={category}
+					words={choose.words}
+					inventory={state}
+				/>
 			)}
-			{after}
 		</Section>
 	);
 }

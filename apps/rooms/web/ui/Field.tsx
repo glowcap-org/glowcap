@@ -18,7 +18,7 @@
 //
 // `inline` lays the name to the left of the control for a short list of knobs
 // that would read as a form three times taller stacked. The name column is one
-// width for the whole list, so the fields line up down it (`--field-name-w`).
+// width for the whole list, so the fields line up down it.
 
 import type { ReactNode } from "react";
 import { Said } from "./Said.tsx";
@@ -48,8 +48,8 @@ export function Field(
 		said?: ReactNode;
 		layout?: "stack" | "inline";
 		/** How long an answer this expects, said by the box: a port or a count is
-		 * short, an address is medium, and prose takes the whole line. */
-		width?: "full" | "medium" | "short";
+		 * short and an address is medium. Leave it out to take the whole line. */
+		width?: "medium" | "short";
 		/** The control, given what to wire onto itself. */
 		children: (wiring: FieldWiring) => ReactNode;
 	},
@@ -63,7 +63,7 @@ export function Field(
 		<div
 			className="field-stack"
 			data-layout={layout === "inline" ? "inline" : undefined}
-			data-width={width === undefined || width === "full" ? undefined : width}
+			data-width={width}
 		>
 			<label className="field-label" htmlFor={id}>
 				{label}

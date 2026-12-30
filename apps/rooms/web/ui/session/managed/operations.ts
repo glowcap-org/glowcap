@@ -7,23 +7,20 @@ import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { ManagedActions } from "./actions.ts";
-import type { RoomsOperationsController } from "../../controller/session.ts";
+import type { OperatorReach, RoomsOperationsController } from "../../controller/session.ts";
 import type { OperationsCapability } from "../../application_data.ts";
-import type { OperatorReferenceKind, OperatorRetireBatch } from "../../../../lib/operator.ts";
-import {
-	operatorInventorySelectionChanged,
-	operatorSweepFilterRequired,
-	operatorSweepSelectionChanged,
-} from "../../../../lib/text/operation_answers.ts";
-import { narrowed, type OperatorCategory } from "../../../../lib/operator_vocabulary.ts";
+import { operatorInventorySelectionChanged, operatorRoomUnfinished } from "../../../../lib/text/operation_answers.ts";
+import type { OperatorCategory, OperatorFilter } from "../../../../lib/operator_vocabulary.ts";
 import { loadOperatorReader } from "../../chunks.ts";
-import type { OperatorForgetPreview, OperatorInventoryScope, RoomsOperatorState } from "../../ops/capabilities.ts";
+import type { OperatorInventoryScope, RoomsOperatorState } from "../../ops/capabilities.ts";
 import type { Coordinate, WorkspaceSnapshot } from "./model.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedOperationsReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
+import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { operationCommand, operationHolding, operationSelection, retireConnection } from "./operations_selection.ts";
 import { mayHaveCommitted } from "./operation.ts";
+import { outcome } from "./outcome.ts";
 import { OPS_CATALOG } from "../../ops/catalog.ts";
 import { managedOpsBundle } from "./operations_bundle.ts";
 import { type ManagedReads, privateReadKey, revisionReadKey } from "./reads.ts";
@@ -31,6 +28,7 @@ import { inspectCapability } from "../../application.ts";
 import { type DirId, dirId } from "../../directory.ts";
 import { createOperatorActivity } from "../operator_activity.ts";
 import { operatorAnswers, type OperatorAsk } from "./operator_answers.ts";
+import { retireBatch } from "./operator_batch.ts";
 import { followOperatorLists } from "./operator_live.ts";
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
@@ -51,7 +49,6 @@ export type OperationsSession =
 		| "candidateBeforeSending"
 		| "committed"
 		| "press"
-		| "completeOperation"
 		| "linkEnded"
 		| "linkTells"
 		| "onRelink"
@@ -64,6 +61,8 @@ export type OperationsSession =
 		readonly reads: Pick<ManagedReads, "run">;
 		readonly actions: Pick<ManagedActions, "operations" | "replace" | "run">;
 	};
+
+type PeeringPublication = WorkspaceSnapshot["intent"]["peering"][number];
 
 /** How a pane read reaches the workspace: `request` waits for the link as a
  * first send does, and `requestNow` never waits, for a press that has sent. */
@@ -85,18 +84,13 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	/** The operator read under way, until the newest one ends. */
 	let asking: OperatorAsk | null = null;
 	const answers = operatorAnswers();
-	/** The search a reread of `cap` keeps: the one being asked for, or the one
-	 * shown. */
-	function filterFor(cap: OperationsCapability): Pick<RoomsOperatorState, "search" | "referenceKind"> | null {
+	/** The search and filter a reread of `cap` keeps: those being asked for, or
+	 * those shown. */
+	function filterFor(cap: OperationsCapability): Pick<RoomsOperatorState, "search" | "filter"> | null {
 		if (cap !== "operator") return null;
 		return asking?.selection === operationSelection(session.current?.intent, cap)
 			? asking
 			: visibleOperatorFilter();
-	}
-	function showsOperatorScope(scope: OperatorInventoryScope): boolean {
-		const current = visibleOperatorFilter();
-		return current?.selection === scope.selection && current.search === scope.search &&
-			current.referenceKind === scope.referenceKind;
 	}
 	function staleOperatorInventory(): boolean {
 		return projection.get().operator != null && visibleOperatorFilter() == null;
@@ -109,14 +103,6 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		if (row == null) throw new LocalRefusal("operations-access-missing", { cause: cap });
 		return row;
 	}
-	const outcome = async (work: () => Promise<unknown>): Promise<string> => {
-		try {
-			await work();
-			return "";
-		} catch (error) {
-			return refusalText(error);
-		}
-	};
 	/** An answer applies only while its request is the newest for its
 	 * capability and the held selection has not moved while the read was in
 	 * flight. */
@@ -169,14 +155,14 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	function refreshInventory(
 		cap: OperationsCapability,
 		query = "",
-		kind: OperatorReferenceKind | null = null,
+		filter: OperatorFilter = "",
 		reach: Reach = (call) => session.request(call),
 		answered = false,
 	): Promise<void> {
-		if (cap !== "operator") return readShown(cap, query, kind, reach, answered);
-		const own = readShown(cap, query, kind, reach, answered);
+		if (cap !== "operator") return readShown(cap, query, filter, reach, answered);
+		const own = readShown(cap, query, filter, reach, answered);
 		const selection = operationSelection(session.current?.intent, cap);
-		const answer = answers({ selection, search: query, referenceKind: kind }, own);
+		const answer = answers({ selection, search: query, filter }, own);
 		if (!answered) return own;
 		return answer.then((refused) => {
 			if (refused != null) throw refused.error;
@@ -185,7 +171,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	async function readShown(
 		cap: OperationsCapability,
 		query: string,
-		kind: OperatorReferenceKind | null,
+		filter: OperatorFilter,
 		reach: Reach,
 		answered: boolean,
 		unasked: (() => boolean) | null = null,
@@ -200,9 +186,9 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		const current = () =>
 			refreshApplies(cap, request, selection) && (swept || !operatorActivity.snapshot().sweeping) &&
 			(unasked?.() ?? true);
-		if (cap === "operator") asking = { selection, search: query, referenceKind: kind };
+		if (cap === "operator") asking = { selection, search: query, filter };
 		try {
-			await readInventory(cap, row, selection, current, query, kind, reach);
+			await readInventory(cap, row, selection, current, query, filter, reach);
 			if (current()) store.setOpsRefused(projection, cap, "");
 		} catch (error) {
 			// The link has its own notice, and the next link reads the pane again.
@@ -225,7 +211,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		selection: string | null,
 		current: () => boolean,
 		query: string,
-		kind: OperatorReferenceKind | null,
+		filter: OperatorFilter,
 		reach: Reach,
 	): Promise<void> {
 		if (GOVERNS_A_DIRECTORY.has(cap)) {
@@ -249,7 +235,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			return;
 		}
 		if (cap === "operator") {
-			return readOperatorInventory(row, selection, current, query, kind, reach);
+			return readOperatorInventory(row, selection, current, query, filter, reach);
 		}
 		const snapshot = await read(cap, (reader) => reader.snapshot(), row, reach);
 		if (!current()) return;
@@ -265,11 +251,11 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		selection: string | null,
 		current: () => boolean,
 		query: string,
-		kind: OperatorReferenceKind | null,
+		filter: OperatorFilter,
 		reach?: Reach,
 	): Promise<void> {
-		await (await loadOperatorReader()).readOperatorLists(selection, query, kind, {
-			snapshot: () => read("operator", (reader) => reader.operatorSnapshot(query, kind), row, reach),
+		await (await loadOperatorReader()).readOperatorLists(selection, query, filter, {
+			snapshot: () => read("operator", (reader) => reader.operatorSnapshot(query, filter), row, reach),
 			page: (state, category) => rawPage(state, category, row, reach),
 			current,
 			shown: visibleOperatorFilter,
@@ -306,7 +292,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			const { sweeping, reading } = operatorActivity.snapshot();
 			if (shown == null || sweeping || reading) return;
 			const reach: Reach = (call) => session.request(call);
-			await readShown("operator", shown.search, shown.referenceKind, reach, true, live.followed)
+			await readShown("operator", shown.search, shown.filter, reach, true, live.followed)
 				// tolerant: the read says its own refusal while the lists wait on it.
 				.catch(() => {});
 		},
@@ -325,7 +311,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 					category,
 					state.next[category] ?? "",
 					state.search,
-					category === "references" ? state.referenceKind : null,
+					state.filter,
 				),
 			row,
 			reach,
@@ -334,21 +320,21 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	async function refresh(
 		cap: OperationsCapability,
 		query?: string,
-		kind?: OperatorReferenceKind | null,
+		filter?: OperatorFilter,
 		reach?: Reach,
 		answered?: boolean,
 	): Promise<void> {
-		if (cap !== "operator") return refreshInventory(cap, query, kind, reach, answered);
+		if (cap !== "operator") return refreshInventory(cap, query, filter, reach, answered);
 		if (staleOperatorInventory()) store.setRoomsOperator(projection, null);
 		if (operatorActivity.snapshot().sweeping) {
 			deferredOperatorRefresh = true;
 			return;
 		}
-		await operatorActivity.readInventory(() => refreshInventory(cap, query, kind, reach, answered));
+		await operatorActivity.readInventory(() => refreshInventory(cap, query, filter, reach, answered));
 	}
 	function refreshShownInventory(cap: OperationsCapability): Promise<void> {
 		const operator = filterFor(cap);
-		return refresh(cap, operator?.search, operator?.referenceKind);
+		return refresh(cap, operator?.search, operator?.filter);
 	}
 	function refreshInBackground(cap: OperationsCapability): void {
 		void refreshShownInventory(cap).catch((error: unknown) => {
@@ -372,7 +358,7 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 	 * went through and the pane keeps what it showed. */
 	async function refreshAfter(
 		cap: OperationsCapability,
-		expectedOperator?: Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">,
+		expectedOperator?: OperatorInventoryScope,
 	): Promise<void> {
 		try {
 			await session.committed.readOr<void>(
@@ -385,13 +371,45 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 					const operator = filterFor(cap) ?? expectedOperator;
 					// The sweep owns its final read while its activity is still held.
 					const read = expectedOperator == null ? refresh : refreshInventory;
-					await read(cap, operator?.search, operator?.referenceKind, (call) => reads.requestNow(call));
+					await read(cap, operator?.search, operator?.filter, (call) => reads.requestNow(call));
 				},
 			);
 		} catch (error) {
 			if (!session.linkTells(error)) throw error;
 		}
 	}
+	async function revokePublication(row: PeeringPublication): Promise<void> {
+		await session.actions.run("revokePeeredRoom", [row.id, JSON.stringify(row.lease)]);
+		await refreshAfter("peering");
+	}
+	/** Wait until the directory lists `row`. One it could not list is taken
+	 * back, which frees its name, and the press ends with the reason. A link
+	 * lost here has its own notice, and the next one reads the pane again. */
+	async function listed(row: PeeringPublication): Promise<void> {
+		const lease = JSON.stringify({ role: "publicationLease", key: row.lease });
+		try {
+			await session.requestNow((workspace) => workspace.publicationReady(lease));
+		} catch (error) {
+			if (session.linkTells(error)) return;
+			// tolerant: a row that could not be taken back stays with its own
+			// Revoke, and the reason it was not listed is the one to say.
+			await Promise.allSettled([revokePublication(row).catch(() => refreshAfter("peering"))]);
+			if (roomsErrorIn(error)?.code !== "peer-unreachable") throw error;
+			throw new LocalRefusal("publication-unreached", { cause: error });
+		}
+		await refreshAfter("peering");
+	}
+	const operatorReach: OperatorReach = {
+		hold: () => {
+			const operator = selected("operator");
+			return (batch) => retireBatch(batch, (name, args) => sendOperation("operator", name, args, operator));
+		},
+		selection: () => operationSelection(session.current?.intent, "operator"),
+		refresh: (inventory) =>
+			refreshAfter("operator", inventory).catch((error) =>
+				store.noteTrouble(projection, managedText.operationsInventory, refusalText(error))
+			),
+	};
 	function sendOperation(
 		cap: OperationsCapability,
 		action: string,
@@ -406,12 +424,19 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 			...args,
 		]);
 	}
-	async function operation(cap: OperationsCapability, action: string, args: string[] = []): Promise<unknown> {
+	async function operation(cap: OperationsCapability, action: string, args: string[]): Promise<unknown> {
 		const result = await sendOperation(cap, action, args);
 		await refreshAfter(cap);
 		return result;
 	}
 	const operator = (action: string, args: string[] = []) => outcome(() => operation("operator", action, args));
+	/** Revoke one exact link. A refused one may not be the link that stands, so
+	 * the lists are read again to show the one that does. */
+	async function revokeShown(action: string, args: string[]): Promise<string> {
+		const why = await operator(action, args);
+		if (why !== "") refreshInBackground("operator");
+		return why;
+	}
 	async function connection(id: string, action: string, args: string[] = []): Promise<void> {
 		// A gateway connection ID is comparison data, never a custody key.
 		// Acquire this exact connection for the gesture and retire its selection
@@ -464,54 +489,28 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 		listenerDown: (id) => outcome(() => operation("listeners", "down", [String(id)])),
 		giveRoomStewardship: (name) => operator("giveModerator", [name]),
 		giveRoomManager: (name) => operator("issueManager", [name]),
-		revokeRoomStewardship: (name) => operator("revokeModerator", [name]),
-		revokeRoomManager: (name) => operator("revokeManager", [name]),
-		forgetRoom: (name) => operator("forgetRoom", [name]),
-		previewForgetRooms: async (inventory) => {
-			if (!showsOperatorScope(inventory)) return operatorInventorySelectionChanged;
-			store.setOperatorForgetReceipt(projection, null);
-			try {
-				return await read<OperatorForgetPreview>(
-					"operator",
-					(reader) => reader.previewForgetRooms(inventory.search),
-				);
-			} catch (error) {
-				return refusalText(error);
-			}
+		retireOperatorRoom: async (category, row) => {
+			const answer = await retireBatch(
+				{ category, rows: [row] },
+				(name, args) => operation("operator", name, args),
+			);
+			if (answer.retired === 0 || answer.refused === "") return answer.refused;
+			store.toast(projection, "failure", operatorRoomUnfinished(answer.refused));
+			return "";
 		},
-		forgetMatchingRooms: async (inventory, { selection, rooms }) => {
-			if (!showsOperatorScope(inventory) || !operatorActivity.beginSweep()) return;
-			const { selection: operator, search, referenceKind } = inventory;
-			const scope = { selection: operator, search, referenceKind };
-			store.setOperatorForgetReceipt(projection, { scope, answer: null });
-			try {
-				const answer = await sendOperation("operator", "operatorForgetMatchingRooms", [search, selection])
-					.then(async (reply) => (await loadOperatorReader()).forgetReceiptOf(reply, rooms.length))
-					.catch(refusalText);
-				store.setOperatorForgetReceipt(projection, { scope, answer });
-				if (typeof answer !== "string") {
-					await refreshAfter("operator", scope).catch((error) =>
-						store.noteTrouble(projection, managedText.operationsInventory, refusalText(error))
-					);
-				}
-			} finally {
-				operatorActivity.endSweep();
-			}
-		},
-		revokeRoomLink: (name) => operator("revokeRoomLink", [name]),
-		revokeRoomAuthority: (kind, token) => operator("revokeRoomAuthority", [kind, token]),
+		revokeRoomLink: (name, version) => revokeShown("revokeRoomLink", [name, version]),
+		revokeRoomAuthority: (kind, token) => revokeShown("revokeRoomAuthority", [kind, token]),
 		revokeNick: (nick, id) => operator("revokeNick", [nick, id]),
 		disconnectSession: (id) => operator("disconnectSession", [id]),
-		removeOperatorRoom: (id) => operator("removeRoom", [id]),
 		releaseOperatorReference: (id) => operator("releaseReference", [id]),
 		clearOperatorTrouble: () => operator("clearTrouble"),
 		resetOperatorScope: (scope) => operator("reset", [scope]),
 		followOperator: live.open,
-		searchOperator: (selection, query, kind) => {
+		searchOperator: (selection, search, filter) => {
 			const current = operationSelection(session.current?.intent, "operator");
-			return current != null && current !== selection
-				? Promise.resolve(operatorInventorySelectionChanged)
-				: outcome(() => refresh("operator", query, kind, undefined, true));
+			if (current != null && current !== selection) return Promise.resolve(operatorInventorySelectionChanged);
+			const kept = filterFor("operator");
+			return outcome(() => refresh("operator", search ?? kept?.search, filter ?? kept?.filter, undefined, true));
 		},
 		runOperatorInventoryAction: (selection, request) =>
 			operationSelection(session.current?.intent, "operator") === selection
@@ -530,51 +529,21 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 				() => null,
 				(error) => ({ why: refusalText(error), unanswered: mayHaveCommitted(error) }),
 			),
-		loadMoreOperator: (category) =>
+		loadMoreOperator: (category, onward) =>
 			outcome(() =>
 				operatorActivity.readInventory(async () => {
-					const shown = projection.get().operator;
-					if (
-						shown == null || shown.selection !== operationSelection(session.current?.intent, "operator")
-					) return;
+					const shown = visibleOperatorFilter();
+					if (shown == null) return;
 					await (await loadOperatorReader()).loadOperatorMore(shown, category, moreAsked, {
-						page: () => rawPage(shown, category),
+						page: (state) => rawPage(state, category),
 						shown: () => projection.get().operator,
 						keep: keepOperator,
 						wanted: () => filterFor("operator"),
-						reread: () => refreshInventory("operator", shown.search, shown.referenceKind, undefined, true),
-					});
+						reread: () => refreshInventory("operator", shown.search, shown.filter, undefined, true),
+					}, onward);
 				})
 			),
-		prepareOperatorSweep: (category, inventory) => {
-			const { selection, search, referenceKind } = inventory;
-			const kind = category === "references" ? referenceKind : null;
-			if (!narrowed(category, inventory)) return operatorSweepFilterRequired;
-			const selectedNow = () => operationSelection(session.current?.intent, "operator") === selection;
-			if (!selectedNow()) return operatorSweepSelectionChanged;
-			const operator = selected("operator");
-			return {
-				search,
-				referenceKind: kind,
-				retireBatch: async (limit) => {
-					if (!selectedNow()) return operatorSweepSelectionChanged;
-					try {
-						return await sendOperation("operator", "retireMatching", [
-							category,
-							search,
-							String(limit),
-							...(kind == null ? [] : [kind]),
-						], operator) as OperatorRetireBatch;
-					} catch (error) {
-						return refusalText(error);
-					}
-				},
-				refresh: () =>
-					refreshAfter("operator", inventory).catch((error) =>
-						store.noteTrouble(projection, managedText.operationsInventory, refusalText(error))
-					),
-			};
-		},
+		operatorReach,
 		recoverRoomManager: (key) =>
 			outcome(async () => {
 				const row = store.getConv(projection, key);
@@ -613,7 +582,6 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 					},
 				);
 			}),
-		resumeSessionEffect: (id) => outcome(() => session.completeOperation(id)),
 		publishPeeredRoom: (key, name) =>
 			outcome(async () => {
 				const room = store.getConv(projection, key);
@@ -631,13 +599,16 @@ export function managedOperations(page: RoomsPageContext, session: OperationsSes
 					JSON.stringify(publisher.coordinate),
 				]);
 				await refreshAfter("peering");
+				const row = session.current?.intent.peering.findLast((row) =>
+					row.directory === room.dir && row.name === name
+				);
+				if (row != null) await listed(row);
 			}),
 		revokePeeredPublication: (id) =>
 			outcome(async () => {
-				const row = session.current?.intent.peering.find((row) => row.id === String(id));
+				const row = session.current?.intent.peering.find((row) => row.id === id);
 				if (row == null) throw new LocalRefusal("publication-gone");
-				await session.actions.run("revokePeeredRoom", [row.id, JSON.stringify(row.lease)]);
-				await refreshAfter("peering");
+				await revokePublication(row);
 			}),
 	};
 }

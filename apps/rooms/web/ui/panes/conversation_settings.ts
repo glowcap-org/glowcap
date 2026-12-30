@@ -28,8 +28,8 @@ export interface ConversationSettings {
 	readonly mobile: boolean;
 	readonly Log: typeof Log;
 	readonly Composer: typeof Composer;
-	readonly publications?: ConversationPublications | null;
-	readonly publishSessions?: (value: ConversationPublications | null) => void;
+	readonly publications: ConversationPublications | null;
+	readonly publishSessions: (value: ConversationPublications | null) => void;
 }
 
 export const ConversationSettingsContext = createContext<ConversationSettings | null>(null);

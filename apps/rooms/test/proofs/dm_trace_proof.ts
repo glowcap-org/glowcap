@@ -82,7 +82,7 @@ async function joinAs(
 
 const deadline = setTimeout(() => fail("web-dm-trace scenario timed out after 150s"), 150_000);
 
-// The room server serves the live timeline endpoint; serve.ts passes its own
+// The room server serves the live timeline endpoint; rooms-web passes its own
 // environment to the child and answers `/trace` with the port, which is how each
 // tab finds it without being told.
 const web = spawnWeb({

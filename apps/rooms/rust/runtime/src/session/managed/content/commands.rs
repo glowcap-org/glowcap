@@ -18,8 +18,8 @@ use rooms_application::{
 	fields::{List, Text},
 	room::message::LineId,
 	session::{
-		checkpoint::commands::Command,
 		command::{Effect, Request, Route},
+		commands::Command,
 	},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
@@ -29,15 +29,16 @@ use std::{num::NonZeroU64, rc::Rc};
 /// seat. Only the exact worker's held admission for the current room inbox
 /// can make an otherwise unselected post wait. An arbitrary held receipt,
 /// another conversation, or a failed membership cannot.
-pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: custody::References, C>(
+pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: custody::References>(
 	owner: &State<P>,
 	request: &Request<'_, impl rooms_application::room::ArgumentView>,
-	record: &workspace::Record<R, C>,
+	intent: &workspace::Intent,
+	receipts: &custody::EffectReceipts<R>,
 ) -> bool {
 	if request.route() != Route::Effect(Effect::Say) {
 		return false;
 	}
-	let Some(room) = request.args().next().and_then(|id| record.intent.room(id)) else {
+	let Some(room) = request.args().next().and_then(|id| intent.room(id)) else {
 		return false;
 	};
 	if room.seat.is_some() || !room.requests_membership() {
@@ -46,7 +47,7 @@ pub(super) fn acquiring_post_seat<P: Tasks + Deadline + Clone + 'static, R: cust
 	let (Some(inbox), Some(entrance)) = (room.inbox, room.entrance()) else {
 		return false;
 	};
-	record.effects.as_slice().iter().any(|receipt| {
+	receipts.as_slice().iter().any(|receipt| {
 		let [target, custody::RetainedField::RoomInbox(callback)] = receipt.targets.as_slice() else {
 			return false;
 		};
@@ -89,7 +90,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		.command(call, &request, owner.platform.monotonic_millis())
 		.map_err(super::super::admission::callback_error)?;
 	if local::recognizes(request.route()) {
-		let retention = request.route() == Route::Checkpoint(Command::ChooseHistoryRetention);
+		let retention = request.route() == Route::Workspace(Command::ChooseHistoryRetention);
 		if retention && record.intent.history_erasure.is_some() {
 			return Err(refuse(
 				"history erasure is still pending; recover its original operation",
@@ -103,7 +104,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 				_ => "invalid workspace gesture".to_owned(),
 			})
 		})?;
-		if request.route() == Route::Checkpoint(Command::CloseDirect)
+		if request.route() == Route::Workspace(Command::CloseDirect)
 			&& let Some(id) = request.args().next()
 		{
 			super::super::continuation::close_conversation(&mut record, id);
@@ -161,7 +162,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	let revocation = dispatch.revokes_selected();
 	let offer = dispatch.offers_selected();
 	let coordinates = dispatch.targets(&record.intent).map_err(|_| {
-		if acquiring_post_seat(owner, &request, &record) {
+		if acquiring_post_seat(owner, &request, &record.intent, &record.effects) {
 			crate::session::fault::room_post_waited();
 			return refuse(&FailureCode::RoomJoining.line("the session is acquiring this room's seat"));
 		}

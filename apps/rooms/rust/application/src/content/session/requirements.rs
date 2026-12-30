@@ -5,9 +5,8 @@ use crate::{
 	content::permissions::Permission,
 	room::profile::MemberKind,
 	session::{
-		checkpoint::commands::{Command, results},
 		command::{Effect, Route},
-		verbs::Method,
+		commands::{Command, results},
 	},
 };
 use Permission::*;
@@ -30,12 +29,10 @@ pub enum Target {
 	HeldRoomShare,
 	ExactLeaseRevoke,
 	ConversationPost,
-	ConversationUpload,
 	RoomSubject,
 	RoomModeration,
 	ExactLineEdit,
 	ExactLineWithdraw,
-	RoomBridgeInspection,
 	RoomBridgeSubmission,
 	ExactRoomIssue,
 	SavedRoomRole,
@@ -43,14 +40,10 @@ pub enum Target {
 	RoomPublication,
 	RoomPublicOffer,
 	ArchiveRead,
-	ArchiveFile,
 	ArchiveIssue,
-	ArchiveInspect,
 	ArchiveRevoke,
 	Operator,
 	RoomManagerRecovery,
-	PendingEffect,
-	NestedCommand,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -59,18 +52,11 @@ pub enum Conditional {
 	/// A checked import adds ManageCustody. Existing intent may only select an
 	/// already retained exact field without this extra permission.
 	ImportsAuthority,
-	/// A result containing file bytes adds ReadFile to the session projection.
-	/// The exact upstream file/history scope remains an additional check.
-	ReturnsFiles,
-	/// Replacing attachments requires Upload as well as exact line edit rights.
-	UploadsFiles,
 }
 impl Conditional {
 	pub const fn workspace(self) -> &'static [Permission] {
 		match self {
 			Self::ImportsAuthority => &[ManageCustody],
-			Self::ReturnsFiles => &[ReadFile],
-			Self::UploadsFiles => &[],
 		}
 	}
 }
@@ -94,34 +80,6 @@ const fn required(
 	}
 }
 
-/// None marks retired lifecycle methods, which the new content dispatcher must
-/// refuse. Shared exact use/control methods own their replacements.
-pub const fn method(method: Method) -> Option<Requirements> {
-	use Method::*;
-	use Target::*;
-	Some(match method {
-		Snapshot | AddressedSnapshot | Watch => required(&[ObserveWorkspace], &[], &[]),
-		Command => required(&[InteractWorkspace], &[NestedCommand], &[]),
-		Typing => required(&[InteractWorkspace], &[ConversationPost], &[]),
-		SendFiles => required(&[InteractWorkspace], &[ConversationUpload], &[]),
-		RefileLine => required(&[InteractWorkspace], &[ExactLineEdit], &[Conditional::UploadsFiles]),
-		RoomBridgeForm => required(&[ObserveWorkspace], &[RoomBridgeInspection], &[]),
-		ReadHistory | ReadHistoryView => required(&[History], &[ArchiveRead], &[Conditional::ReturnsFiles]),
-		ArchivedAttachment => required(&[History, ReadFile], &[ArchiveFile], &[]),
-		ReadArchiveShare => required(&[ReadArchive], &[ArchiveRead], &[Conditional::ReturnsFiles]),
-		AdoptWorkspace | ReplaceCheckpoint => required(&[ReplaceWorkspace], &[], &[Conditional::ImportsAuthority]),
-		ResolveEffect | ResumeEffect => required(&[ResolvePending], &[PendingEffect], &[]),
-		OperationsSnapshot | OperatorSnapshot | OperatorPage | OperatorRetire => {
-			required(&[UseOperations], &[Operator], &[])
-		}
-		ShareArchive | OfferDurableArchive => required(&[InteractWorkspace], &[ArchiveIssue], &[]),
-		ListArchiveShares => required(&[InteractWorkspace], &[ArchiveInspect], &[]),
-		RevokeArchiveShare => required(&[InteractWorkspace], &[ArchiveRevoke], &[]),
-		DropArchiveShare => required(&[InteractWorkspace], &[], &[]),
-		Facet | Revoke => return None,
-	})
-}
-
 /// What an access needs to carry a saved introduction of `kind` to its room.
 /// Any access that speaks as the member may carry one that says bot, because
 /// `DeclareBot` lets such an access say so. Every other kind is the owner's.
@@ -138,7 +96,7 @@ pub const fn command(route: Route) -> Option<Requirements> {
 	use Target::*;
 	let (workspace, targets, conditional): (&'static [Permission], &'static [Target], &'static [Conditional]) =
 		match route {
-			Route::Checkpoint(command) => match command {
+			Route::Workspace(command) => match command {
 				Command::SetRoomProfile => (&[ReplaceWorkspace], &[], &[]),
 				Command::ClearWorkspace => (&[ReplaceWorkspace, ManageCustody], &[], &[]),
 				Command::SetDraft

@@ -31,17 +31,18 @@ import {
 import { Link, useNavigate } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { Button } from "../Button.tsx";
 import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
-import { peeringSourcesOf } from "../text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import {
 	arriving,
+	type Kept,
+	loadDiagnosticsPane,
 	loadIrcPane,
 	loadListenersPane,
-	loadOpsPane,
+	loadOperatorBody,
 	loadPeeringPane,
 	loadTracePane,
 	prefetch,
@@ -49,15 +50,24 @@ import {
 import { OPS_CATALOG } from "./catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
 import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, paneForCap, panesHeld } from "./panes.ts";
-import { useSessionPermission } from "../hooks.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { DeferredSurface } from "../Loading.tsx";
 
-const ListenersPane = arriving(() => loadListenersPane());
-const GatewayPane = arriving(() => loadIrcPane());
-const PeeringPane = arriving(() => loadPeeringPane());
-const TracePane = arriving(() => loadTracePane());
+/** The chunk that draws one capability's pane. */
+const PANE_LOADS: Record<OperationsCapability, Kept<unknown>> = {
+	listeners: loadListenersPane,
+	irc: loadIrcPane,
+	peering: loadPeeringPane,
+	trace: loadTracePane,
+	operator: loadOperatorBody,
+	diagnostics: loadDiagnosticsPane,
+};
+
+const ListenersPane = arriving(loadListenersPane, (module) => module.ListenersPane);
+const GatewayPane = arriving(loadIrcPane, (module) => module.GatewayPane);
+const PeeringPane = arriving(loadPeeringPane, (module) => module.PeeringPane);
+const TracePane = arriving(loadTracePane, (module) => module.TracePane);
 
 /** A held pane's body: start its chunk as soon as the address stands here,
  * keep the same sheen whether the wait is the chunk or the first answer, and
@@ -73,7 +83,7 @@ function HeldPane(
 ) {
 	const unread = useRoomsState((state) => state.opsRefused[id] != null);
 	useEffect(() => {
-		prefetch(() => loadOpsPane(id));
+		prefetch(PANE_LOADS[id]);
 	}, [id]);
 	return (
 		<div id={panelId} className="card-plane">
@@ -152,10 +162,6 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 		peering: state.peering,
 		trace: state.trace,
 		trouble: state.trouble,
-		convs: state.convs,
-		homeDirectory: state.homeDirectory,
-		opsDirs: state.opsDirs,
-		dirs: state.dirs,
 	})));
 	const navigate = useNavigate();
 	const held = s.opsHeld;
@@ -217,7 +223,13 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 					</HeldPane>
 				)}
 				{open && pane?.id === "operator" && (
-					<div id="operatorOpsPanel" className="card-plane" data-arrival="fade">
+					<div
+						id="operatorOpsPanel"
+						className="card-plane"
+						data-arrival="fade"
+						// Each page under the pane comes in as a page of its own.
+						key={under?.path ?? "lists"}
+					>
 						<OperatorPane
 							page={under}
 							operatorHeld={held.operator}
@@ -240,10 +252,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 						panelId="peeringOpsPanel"
 						ready={s.peering !== null}
 					>
-						<PeeringPane
-							state={s.peering}
-							sources={peeringSourcesOf(s.convs, s.opsDirs.peering ?? null, s.homeDirectory, s.dirs)}
-						/>
+						<PeeringPane state={s.peering} />
 					</HeldPane>
 				)}
 				{open && pane?.id === "trace" && (

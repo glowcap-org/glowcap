@@ -52,9 +52,6 @@ pub struct Registration<D: Tasks> {
 	claim: policy::Claim,
 }
 impl<D: Deadline + Tasks + Clone + 'static> Directory<D> {
-	pub fn has_named_registration(&self) -> bool {
-		self.client.directory_names.named(&self.reference)
-	}
 	/// Create an independent name owner. Keep and reuse it for replacements on
 	/// this directory connection. The server decides which registration is live.
 	pub fn registration(&self) -> Registration<D> {

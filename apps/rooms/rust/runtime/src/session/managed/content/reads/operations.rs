@@ -2,7 +2,8 @@
 //! selected capability. Mutations remain retained session commands.
 use super::*;
 use rooms_application::{
-	content::session::workspace, server::operations::operator::verbs, session::operations::mutation::Kind,
+	content::session::workspace, protocol_data as protocol, server::operations::operator::verbs,
+	session::operations::mutation::Kind,
 };
 
 fn request(args: &[Argument]) -> Result<(custody::Coordinate, Option<Kind>)> {
@@ -59,19 +60,14 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		.ok_or_else(|| refuse("operations custody is absent"))?;
 	let target = records::reference(&field).resolve(call, input)?;
 	let names: &[&str] = match kind {
-		None => &[
-			verbs::SNAPSHOT,
-			verbs::PREVIEW_FORGET_ROOMS,
-			verbs::DEPLOYMENT,
-			verbs::CHANGED_SINCE,
-		],
+		None => &[verbs::SNAPSHOT, verbs::DEPLOYMENT, verbs::CHANGED_SINCE],
 		Some(Kind::Listeners) => &["list"],
 		Some(Kind::Diagnostics) => &["snapshot", verbs::DEPLOYMENT],
 		Some(Kind::IrcGateway) => &["snapshot"],
 		Some(Kind::IrcConnection) => &["describe"],
 		Some(Kind::Trace) => return Err(refuse("trace inspection uses the session publisher")),
 		Some(Kind::Peering) if coordinate.role == custody::Role::PublicationLease => {
-			&[rooms_application::protocol_data::PUBLICATION_DESCRIBE]
+			&[protocol::PUBLICATION_DESCRIBE, protocol::PUBLICATION_READY]
 		}
 		Some(Kind::Peering) => return Err(refuse("peering inspection requires an exact publication lease")),
 	};

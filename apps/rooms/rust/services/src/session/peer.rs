@@ -396,7 +396,7 @@ async fn assemble(
 	let archive = std::rc::Rc::new(archive);
 	owners.archive = Some(archive.clone());
 	owners.archive_worker = Some(tokio::task::spawn_local(worker.run()));
-	opened.record_to(archive.clone(), source)?;
+	opened.record_to(archive, source)?;
 	if let Some(path) = &config.checkpoint {
 		let bytes = tokio::fs::read(path).await.map_err(|source| Error::Io {
 			what: "read workspace intent",
@@ -438,7 +438,6 @@ async fn assemble(
 		locator: locator.clone(),
 		host,
 		activity: opened.session().activity(),
-		archive,
 	});
 	// A member reaches this peer over WebRTC when both sides can.
 	let route = glowcap::format_locator_uri(&registered)?;

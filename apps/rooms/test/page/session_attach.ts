@@ -4,14 +4,14 @@
 // capability for another session moves this browser to it, and the page
 // reloads onto what that session keeps. Handing over the one it is already
 // holding names no change, so it makes none: no second pair to the peer, and
-// no reload, because a reload is what ends hosting for a tab that is sharing
-// its session with everyone attached to it.
+// no reload, which would drop what the reader has open.
 //
 // Both are proved here so that a bare timeout in the middle of a run says
 // which browser was doing what, and so what the form said when it refused is
 // read where it was shown rather than left on a page nobody looks at again.
 
 import type { Page } from "playwright";
+import { managedAccessText as text } from "../../lib/text/managed_access.ts";
 import { fail } from "../support/fail.ts";
 
 async function openAttachForm(page: Page, capability: string): Promise<void> {
@@ -34,21 +34,25 @@ function attachRefusal(page: Page): Promise<string> {
 		.then((said) => said?.trim() ?? "", () => "");
 }
 
-/** Share the local session this browser keeps, and answer the link others
- * attach with. The page stays hosting until it reloads or closes. */
-export async function shareThroughSettings(page: Page): Promise<string> {
+/** Share the local session this browser keeps, from the Session tab, and
+ * answer the link the new access is reached at. `answers` are the choices to
+ * make instead of the card's own, which only observe. The link works while the
+ * page has the workspace open, and again after a reload. */
+export async function shareThroughSettings(page: Page, answers: readonly string[] = []): Promise<string> {
 	await page.click("#settingsBtn");
 	await page.click("#sessionTab");
-	await page.click("#sessionShareAsk");
-	await page.getByRole("button", { name: "Share this session", exact: true }).click();
-	await page.waitForSelector("#sessionShareAsk", { state: "detached", timeout: 60_000 });
-	await page.getByText("Hosted session", { exact: true }).waitFor({ timeout: 10_000 });
-	await page.getByText("This browser is hosting", { exact: true }).waitFor({ timeout: 10_000 });
-	await page.click("#holdingsTab");
-	await page.waitForSelector("#currentSessionCapability", { timeout: 60_000 });
-	const sturdyref = (await page.textContent("#currentSessionCapability"))?.trim() ?? "";
-	if (sturdyref === "") fail("Share produced no hosted session capability");
-	return sturdyref;
+	await page.click("#sessionShareOpen:not([disabled])");
+	const card = page.locator(".session-issue-modal");
+	for (const answer of answers) await card.getByText(answer, { exact: true }).click();
+	await card.getByRole("button", { name: text.create, exact: true }).click();
+	const field = card.getByRole("button", { name: text.copyAccess, exact: true });
+	await field.waitFor({ timeout: 60_000 })
+		.catch(async () => fail(`Share made no link: ${await card.innerText()}`));
+	const link = (await field.locator(".copy-field-text").textContent())?.trim() ?? "";
+	if (!link.startsWith("ocapn://")) fail(`Share showed something other than a link: ${link}`);
+	await card.getByRole("button", { name: text.done, exact: true }).click();
+	await card.waitFor({ state: "detached" });
+	return link;
 }
 
 /** Move a browser onto the session a capability names. */
@@ -61,6 +65,14 @@ export async function attachThroughSettings(page: Page, capability: string, what
 		fail(`${what} did not come back from attaching through Settings: ${await attachRefusal(page)}`)
 	);
 	await page.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
+}
+
+/** Paste a link the form refuses, and answer what it said. */
+export async function attachRefused(page: Page, capability: string): Promise<string> {
+	await openAttachForm(page, capability);
+	await page.click("#sessionAttachGo");
+	await page.waitForSelector("#sharedSessionCapabilitySaid", { timeout: 60_000 });
+	return await attachRefusal(page);
 }
 
 /** Hand a browser the capability it is already holding, and prove nothing
@@ -87,7 +99,7 @@ export async function reattachThroughSettings(page: Page, capability: string, wh
 	if (refusal !== "") fail(`${what} was refused the capability it is already holding: ${refusal}`);
 	const survived = await page.evaluate(() => (globalThis as unknown as { __attachMark?: number }).__attachMark);
 	if (survived !== mark) {
-		fail(`${what} reloaded over a capability that asked for no change and ended hosting`);
+		fail(`${what} reloaded over a capability that asked for no change`);
 	}
 	// A capability that has been used is not a pending change. Left in the field
 	// it is one, and Settings stops the reader on the way out to ask about work

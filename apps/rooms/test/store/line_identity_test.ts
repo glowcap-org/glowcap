@@ -12,7 +12,7 @@ const projection = new store.PageProjection();
 const { dirId } = await import("../../web/ui/directory.ts");
 
 Deno.test("a retired room generation cannot retarget a reused line number", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "generation");
+	const room = store.ensureRoom(projection, dirId("test-dir"), "generation", { persistId: "generation" });
 	const oldLine = { ...store.chatItem(projection, "alice", "old generation", false), lineId: 1 };
 	store.deliver(projection, room.key, oldLine);
 	store.retireRoomLineIds(projection, room.key);

@@ -127,10 +127,36 @@ async function lifetime(binding) {
 				throw new Error(`server configuration changed advice validation: ${JSON.stringify(invalid)}`);
 			}
 		}
-		for (const method of ["publish", "attachWorkspace", "attachControl"]) {
+		const permissions = ["observeWorkspace"];
+		const root = await standalone.management();
+		const issuing = await root.prepareIssue(
+			(await root.inspect()).revision,
+			JSON.stringify({ ceiling: permissions, configured: permissions }),
+			"Shared without a server",
+			false,
+			0,
+			JSON.stringify({
+				inspect: true,
+				pause: false,
+				resume: false,
+				revoke: false,
+				delegateControl: false,
+				editCeiling: null,
+				issueCeiling: null,
+			}),
+		);
+		const issued = await issuing.submitOutcome();
+		if (issued.status !== "committed") throw new Error(`sharing did not commit: ${JSON.stringify(issued)}`);
+		for (
+			const [holder, method] of [
+				[issued.access, "publish"],
+				[standalone, "attachWorkspace"],
+				[standalone, "attachControl"],
+			]
+		) {
 			let refusal;
 			try {
-				await standalone[method]("ocapn://127.0.0.1%3A1234.tcp/s/held");
+				await holder[method]("ocapn://127.0.0.1%3A1234.tcp/s/held");
 			} catch (error) {
 				refusal = error;
 			}
@@ -142,6 +168,7 @@ async function lifetime(binding) {
 				throw new Error(`${method} lost its server requirement: ${JSON.stringify(refusal)}`);
 			}
 		}
+		for (const handle of [issued.access, issued.control, issuing, root]) handle.free();
 		let unsupported;
 		try {
 			await standalone.attachWorkspace("ocapn://unavailable.unsupported/s/held");

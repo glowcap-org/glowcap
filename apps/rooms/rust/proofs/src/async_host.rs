@@ -128,7 +128,7 @@ async fn run() -> Result<(), String> {
 		Argument::String("callback".into())
 	);
 	assert_eq!(seen.get(), 1);
-	browser_archive::exercise(&client, &accepted, &locator).await;
+	browser_archive::exercise(&client, &accepted).await;
 
 	// A retained remote resolver holds pending work while finite close expires.
 	let (tx, mut rx) = tokio::sync::mpsc::channel(1);

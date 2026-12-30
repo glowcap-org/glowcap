@@ -104,7 +104,7 @@ async function openedWebrtc(sessions: Set<string>, seen: number, what: string): 
 	await until(() => sessions.size > seen, `a new webrtc session on the live timeline after ${what} arrived`, 5_000);
 }
 
-// serve.ts serves the page and runs the room over plain TCP. The DM channel is
+// rooms-web serves the page and runs the room over plain TCP. The DM channel is
 // WebRTC. The browser may reach the process's TCP listener through the web
 // forward, so the process's own dial is the only path that must be WebRTC.
 const peer = startSessionPeer(state, [

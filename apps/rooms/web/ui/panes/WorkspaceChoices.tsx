@@ -10,14 +10,14 @@ import { Choice, Choices } from "../Choices.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { IconButton } from "../IconButton.tsx";
 import { Said } from "../Said.tsx";
+import { type savedWorkspaceOptions } from "../../../lib/text/saved_workspaces.ts";
+import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
-	type savedWorkspaceOptions,
-	sessionConfirmKeep,
 	workspaceDeleteAsk,
 	workspaceDeleteBlocked,
 	workspaceDeleteCommit,
 	workspaceDeleteSay,
-} from "../../../lib/text/session.ts";
+} from "../../../lib/text/workspaces.ts";
 import { deleteWorkspace } from "../saved_workspaces.ts";
 
 type Option = ReturnType<typeof savedWorkspaceOptions>[number];

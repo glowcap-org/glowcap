@@ -274,7 +274,7 @@ export async function run(
 
 	// ── One coming back leaves the other's outage standing ───────────────
 	// This page's own room server is supervised, so taking it down puts the home
-	// directory away and `serve.ts` stands it back up on its own while the second
+	// directory away and `rooms-web` stands it back up on its own while the second
 	// server is still gone. That recovery is the arithmetic a single page-level
 	// value got wrong: the writer that cleared the notice on a successful open
 	// cleared it for every directory, so a directory coming back erased an outage

@@ -9,6 +9,7 @@ use rooms_application::{
 	content::permissions::Permission,
 	content::session::{custody, workspace::DiscoverySelection},
 	directory,
+	room::authority,
 };
 
 fn selection(input: Invocation<'_>) -> Result<DiscoverySelection> {
@@ -59,7 +60,7 @@ pub(super) fn admission_requirement(input: Invocation<'_>) -> Result<Requirement
 /// these coordinates through snapshot. This query carries no custody and
 /// cannot authorize callbacks or substitute another initiating source.
 pub(super) fn selected(input: Invocation<'_>) -> Result<Argument> {
-	Ok(selection(input)?.matches(&records::metadata(input)?.intent).into())
+	Ok(selection(input)?.matches(&records::intent(input)?).into())
 }
 pub(super) fn admission_references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	let location = admission_location(input, record)?;
@@ -136,13 +137,27 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	// ObserveWorkspace admits this viewer's read. The scope below retains that
 	// exact invoking grant and rechecks it on every forwarded call. Directory
 	// workers separately authenticate their initiating source in check-discovery.
+	// A listed room's entrance is read for the identity it answers and for
+	// nothing else, so this viewer can tell which room it is and not enter it.
+	let entrance = [ReadMethod {
+		verb: authority::MANAGED_IDENTITY,
+		results: &[],
+	}];
+	let read = |verb| ReadMethod { verb, results: &[] };
 	let methods = [
-		directory::LIST,
-		directory::NAMED,
-		directory::creation::LOCATION,
-		directory::registration::MEMBER,
-	]
-	.map(|verb| ReadMethod { verb, results: &[] });
-	call.disclose_reads_copying(&target, &[ReadInterface { methods: &methods }], 0)
+		read(directory::LIST),
+		read(directory::NAMED),
+		read(directory::creation::LOCATION),
+		read(directory::registration::MEMBER),
+		ReadMethod {
+			verb: directory::creation::ENTER_PUBLICATION,
+			results: &[1],
+		},
+	];
+	let interfaces = [
+		ReadInterface { methods: &methods },
+		ReadInterface { methods: &entrance },
+	];
+	call.disclose_reads_copying(&target, &interfaces, 0)
 		.map(Argument::Reference)
 }

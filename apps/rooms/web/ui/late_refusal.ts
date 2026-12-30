@@ -39,10 +39,13 @@ export function useAskedAction(
 	return { asking, ask, act, question };
 }
 
-/** The same for a surface that shows its own refusals. Call it with each
- * answer: it raises a refusal only once the surface has gone, or while
- * `shown` is false for one drawn on a card that closes around it. */
-export function useSayLate(shown = true): (why: string, say: (why: string) => string) => void {
+/** The same for a surface that shows its own answers. Call it with each
+ * answer: it raises one only once the surface has gone, or while `shown` is
+ * false for one drawn on a card that closes around it. An answer is a refusal
+ * unless `kind` says it is not. */
+export function useSayLate(
+	shown = true,
+): (answer: string, say: (answer: string) => string, kind?: "failure" | "success") => void {
 	const projection = useRoomsProjection();
 	const surface = useContext(SurfaceShown);
 	const visible = surface && shown;
@@ -53,7 +56,7 @@ export function useSayLate(shown = true): (why: string, say: (why: string) => st
 			drawn.current = false;
 		};
 	}, [visible]);
-	return (why, say) => {
-		if (why !== "" && !drawn.current) toast(projection, "failure", say(why));
+	return (answer, say, kind = "failure") => {
+		if (answer !== "" && !drawn.current) toast(projection, kind, say(answer));
 	};
 }

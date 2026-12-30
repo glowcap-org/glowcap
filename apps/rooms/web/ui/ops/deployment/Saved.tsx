@@ -50,7 +50,7 @@ function Columns({ subjects }: { subjects: readonly Subject[] }) {
 function SubjectRow({ subject, quiet, detail }: { subject: Subject; quiet: boolean; detail: boolean }) {
 	const { row, parts } = subject;
 	return (
-		<li className="entry" data-state={subject.standing.state}>
+		<li className="entry">
 			<Fold className="deployment-row" summary={<Head {...subject} quiet={quiet} />}>
 				{() => (
 					<div className="deployment-values">

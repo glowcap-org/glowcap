@@ -318,7 +318,7 @@ impl DirectReach<'_> {
 		directory: &str,
 	) -> Result<Route, Error> {
 		let (live, turn, ask) = (self.live, self.turn, self.ask);
-		match live.view.reach_direct_from(snapshot, directory, &ask.peer).await {
+		match live.view.reach_direct(snapshot, directory, &ask.peer).await {
 			Ok(Reach::Open(conversation)) => {
 				turn.log(
 					&self.log,

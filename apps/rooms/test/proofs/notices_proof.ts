@@ -26,16 +26,19 @@ import {
 	operationsLinksRefused,
 	pressRefused,
 	profileRefused,
-	publishRefused,
 	roomAccessRefused,
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
-import { archiveNeedsPeerLink, historyKeepLabel } from "../../lib/text/settings_panels.ts";
-import { historyUseSessionArchive, sessionDataClearLocalCommit } from "../../lib/text/session_settings.ts";
+import { archiveChoosePeer } from "../../lib/text/conversation_card.ts";
+import {
+	historyKeepLabel,
+	historySwitchBackRefused,
+	sessionDataClearLocalCommit,
+} from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import { peeringPublish } from "../../lib/text/ops.ts";
+import { peeringPublish, publishRefused } from "../../lib/text/peering.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
 	memberProfileText,
@@ -51,7 +54,9 @@ import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority
 import { scenarioDeadline } from "../support/deadline.ts";
 import { lateDeployment } from "../page/late_deployment.ts";
 import { cardGrowth } from "../page/card_growth.ts";
+import { drawnCards } from "../page/record_end.ts";
 import { openingDirect } from "../page/opening_direct.ts";
+import { operatorChoosing } from "../page/operator_choice.ts";
 import { refusedReads } from "../page/refused_reads.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
@@ -97,9 +102,15 @@ try {
 			if (pathname === "/tokens.css") {
 				return new Response(tokens, { headers: { "content-type": "text/css" } });
 			}
+			if (/^\/[a-z-]+\.css$/.test(pathname)) {
+				const sheet = await Deno.open(`${ROOT}apps/rooms/web/ui${pathname}`);
+				return new Response(sheet.readable, { headers: { "content-type": "text/css" } });
+			}
+			// What a card's size and place are proved on wears the page's own styles.
+			const styles = pathname === "/drawn" ? '<link rel="stylesheet" href="/page.css">' : "";
 			const src = pathname === "/phone" ? "/phone.js" : "/page.js";
 			return new Response(
-				`<!doctype html><link rel="stylesheet" href="/tokens.css"><div id="app"></div><script type="module" src="${src}"></script>`,
+				`<!doctype html><link rel="stylesheet" href="/tokens.css">${styles}<div id="app"></div><script type="module" src="${src}"></script>`,
 				{
 					headers: { "content-type": "text/html" },
 				},
@@ -303,10 +314,12 @@ try {
 	await page.click("#convcardCreateRoomLink");
 	await page.click("#convcardAboutTab");
 	await page.locator("#card").getByRole("button", { name: archiveDoorOpen }).click();
-	await page.getByRole("button", { name: archiveNeedsPeerLink }).click();
+	await page.getByRole("button", { name: archiveChoosePeer }).click();
 	if (await page.evaluate(() => notices.closed) !== 0) fail("the way to Settings closed a card still at work");
 	await refuseActs();
 	await page.waitForFunction(() => notices.closed === 1);
+	const tab = await page.evaluate(() => notices.settingsTab());
+	if (tab !== "session") fail(`the way to an archive peer opened Settings on ${tab}`);
 	// The card goes with a dialog still open on it, and its notice stays.
 	await show({ card: false });
 	const stayed = await texts();
@@ -328,6 +341,7 @@ try {
 	await lateDeployment(page, show, gone);
 	await openingDirect(page, show);
 	await cardGrowth(page, show);
+	await drawnCards(browser, `http://127.0.0.1:${(front.addr as Deno.NetAddr).port}/drawn`);
 	// An answered question is over, so another can be answered while the act the
 	// first one held back is still running.
 	await show({ late: "question" });
@@ -341,6 +355,7 @@ try {
 	}
 	await show({ late: null });
 	await refusedReads(page, show);
+	await operatorChoosing(page, show);
 	// A bridge identity being filled in outlives the seat it was opened for. Its
 	// password does not, and no act leaves one behind.
 	await show({ seated: true });
@@ -400,7 +415,10 @@ try {
 			name: moderationKick,
 			exact: true,
 		});
-	for (const each of await page.getByRole("button", { name: moderationKickAsk }).all()) await each.click();
+	for (const name of ["bo", "cy"]) {
+		await page.locator("#moderation .entry", { hasText: name }).getByRole("button", { name: moderationKickAsk })
+			.click();
+	}
 	await kick("bo").click();
 	if (!await kick("cy").isDisabled()) fail("a second member could be asked to leave while the first was");
 	await refuseActs();
@@ -430,7 +448,15 @@ try {
 	const late: Record<
 		Exclude<
 			LateControl,
-			"room" | "accessName" | "deployment" | "recovery" | "search" | "bridgeRead" | "sweep" | "question"
+			| "room"
+			| "accessName"
+			| "deployment"
+			| "recovery"
+			| "search"
+			| "bridgeRead"
+			| "sweep"
+			| "question"
+			| "choice"
 		>,
 		readonly [presses: readonly string[], said: string]
 	> = {
@@ -438,8 +464,8 @@ try {
 			[`#late button:text-is("${operatorRevokeAsk}")`, `#late button:text-is("${operatorLinkRemove}")`],
 			pressRefused(operatorLinkRemove, "", "plans"),
 		],
-		history: [["#keepHistoryToggle"], pressRefused(historyKeepLabel, "")],
-		archive: [[`text="${historyUseSessionArchive}"`], pressRefused(historyUseSessionArchive, "")],
+		history: [["#keepHistoryToggle", "#historyErase"], pressRefused(historyKeepLabel, "")],
+		archive: [["#sessionArchiveUse"], historySwitchBackRefused("")],
 		sessionData: [["#stateClearAsk", "#stateClear"], pressRefused(sessionDataClearLocalCommit, "")],
 		directory: [["#dircardLeaveAsk", "#dircardLeave"], leaveRefused("directory", "")],
 		direct: [[".dms .room-leave"], closeDmRefused("cy", "")],
@@ -448,7 +474,7 @@ try {
 			profileRefused("lobby", ""),
 		],
 		bridge: [[`text="Link to IRC"`], pressRefused("Link to IRC", "")],
-		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("plans", "")],
+		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("library", "")],
 		accessRow: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		accessCard: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		share: [

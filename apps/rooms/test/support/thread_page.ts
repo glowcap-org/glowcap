@@ -39,7 +39,11 @@ const home = dirId("127.0.0.1:1");
 export const room = ((): RoomConv => {
 	const projection = new PageProjection();
 	try {
-		return { ...ensureRoom(projection, home, "general"), membership: "joined", membershipKind: "participant" };
+		return {
+			...ensureRoom(projection, home, "general", { persistId: "general" }),
+			membership: "joined",
+			membershipKind: "participant",
+		};
 	} finally {
 		projection.dispose();
 	}
@@ -101,6 +105,8 @@ export const HISTORY: readonly Item[] = [
 ];
 
 export const settings: ConversationSettings = {
+	publications: null,
+	publishSessions: () => {},
 	canInteract: true,
 	nick: "ann",
 	liveRooms: new Map(),

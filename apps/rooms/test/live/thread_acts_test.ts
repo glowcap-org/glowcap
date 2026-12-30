@@ -7,9 +7,8 @@ import { createElement as h } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
 import { actBody, actText, type LineAct, readPrepare } from "../../lib/room/thread_line.ts";
-import { liveSettingRefused } from "../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
-import { liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";
+import { liveSettingRefused, liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import { type RoomsSessionController } from "../../web/ui/controller/session.ts";
 import type { Conv } from "../../web/ui/conversation.ts";
@@ -264,7 +263,7 @@ Deno.test("every member's settings stay open in the session's view, and a change
 			acts.push(asked);
 			return Promise.resolve();
 		},
-	});
+	}, () => acts.length > 0);
 	assert(press != null, "a member may change a setting");
 	await press.run('{"id":"model","value":"sonnet"}');
 	assertEquals(acts, [[room.key, act("set", '{"id":"model","value":"sonnet"}'), WORD]]);

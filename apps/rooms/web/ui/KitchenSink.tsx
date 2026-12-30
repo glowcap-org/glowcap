@@ -14,7 +14,7 @@ import { Field } from "./Field.tsx";
 import { WorkingAction } from "./WorkingAction.tsx";
 import { JoinField, JoinPrefix } from "./cards/JoinField.tsx";
 import { CopyButton, CopyField } from "./Copy.tsx";
-import { Icon, iconNames } from "./icons.tsx";
+import { Icon, type IconName, paths } from "./icons.tsx";
 import { IconButton, type IconButtonTone } from "./IconButton.tsx";
 import { Said } from "./Said.tsx";
 import { Switch } from "./Switch.tsx";
@@ -30,6 +30,8 @@ import { Select } from "./Select.tsx";
 const swatches = ["ink", "ink-soft", "paper", "paper-raised", "accent", "teal", "irc", "danger", "warn", "rule"];
 const typeRamp = ["display", "title", "body", "ui", "caption", "tiny"];
 
+/** Every glyph, in definition order, including both readings of the mark. */
+const iconNames = [...Object.keys(paths), "mark", "mark-line"] as IconName[];
 const iconTones: readonly IconButtonTone[] = [
 	"neutral",
 	"accent",
@@ -98,7 +100,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="Buttons"
-				note="Three boxed variants at two sizes. The commitment is amber, the commitment that takes something away is red, and the quiet way out is teal. Normal is the in-row height, large the field height. A wait keeps saying what it is doing and is not a second press. The × beside it stops that wait, the same mark that stops a file send."
+				note="Three boxed variants at three sizes. The commitment is amber, the commitment that takes something away is red, and the quiet way out is teal. Small is the height of the small icon button, normal the in-row height, large the field height. A wait keeps saying what it is doing and is not a second press. The × beside it stops that wait, the same mark that stops a file send."
 			>
 				<Row>
 					<Button>Save</Button>
@@ -163,12 +165,10 @@ export function KitchenSink() {
 					</div>
 					<Field id="kitchenFieldSelect" label="Access">
 						{(wiring) => (
-							<span className="select-wrap">
-								<Select id={wiring.id} defaultValue="interact">
-									<option value="observe">Read only</option>
-									<option value="interact">Can interact</option>
-								</Select>
-							</span>
+							<Select id={wiring.id} defaultValue="interact">
+								<option value="observe">Read only</option>
+								<option value="interact">Can interact</option>
+							</Select>
 						)}
 					</Field>
 					<Field id="kitchenFieldInline" label="port" layout="inline">

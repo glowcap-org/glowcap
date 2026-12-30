@@ -14,10 +14,11 @@ import { useContext, useMemo } from "react";
 import { sameName } from "../../../../lib/limits.ts";
 import { openRequest, parseTranscript, QUESTION, type Transcript } from "../../../../lib/live/transcript.ts";
 import type { Opened, Wanted } from "../../session/managed/following.ts";
-import { useConversationPosting } from "../../hooks.ts";
+import { useConversationPosting } from "../posting.ts";
 import { ActAvailable, askedBy, askersOf } from "../act.ts";
 import { type LivePlace, useLivePlace } from "../place.ts";
-import { useFollowing, useThread } from "../session_thread.ts";
+import { useFollowed } from "../../session/managed/context.tsx";
+import { useThread } from "../session_thread.ts";
 
 /** What a waiting turn waits on: whether its open request is a question,
  * whether the reader's copy holds that request's control, and the members
@@ -51,7 +52,7 @@ export function useTurnRequest(parent: Wanted | null, turn: Opened): Waits | nul
 		() => parent == null ? null : { ...parent, depth: "whole", under: [...parent.under, { number, kind }] },
 		[parent, number, kind],
 	);
-	const followed = useFollowing(wanted);
+	const followed = useFollowed(wanted);
 	if (followed?.phase !== "following") return null;
 	const transcript = parseTranscript(followed.copy.state);
 	return transcript == null ? null : waitsOf(transcript, followed.calls);
@@ -59,7 +60,7 @@ export function useTurnRequest(parent: Wanted | null, turn: Opened): Waits | nul
 
 /** Whether the reader at `place` answers a question, which they do when they
  * asked the turn. */
-export function answersQuestion(waits: Waits, place: LivePlace | null): boolean {
+function answersQuestion(waits: Waits, place: LivePlace | null): boolean {
 	return waits.question && askedBy(waits.roomAskers, place);
 }
 
@@ -82,24 +83,23 @@ export function waitingSaid(waits: Waits | null, place: LivePlace | null, notice
 	return waits.askers.length > 0 ? liveWaitingOnAskers(waits.askers) : liveProgressWords.waiting;
 }
 
-/** How the turn waits, while `waiting`, for this view's reader, in words and
- * whether it waits on them. The whole copy of the turn the view's line links
- * holds the lines that asked it, so it answers when it is the turn that waits.
- * The view’s own copy supplies the request and wait reason while it loads. */
+/** How the turn waits, while `waiting`, for this view's reader, in words. The
+ * whole copy of the turn the view's line links holds the lines that asked it,
+ * so it answers when it is the turn that waits. The view’s own copy supplies
+ * the request and wait reason while it loads. */
 export function useWaiting(
 	transcript: Transcript,
 	calls: boolean,
 	waiting: boolean,
 	readOnly = false,
-): { said: string; onReader: boolean } {
+): string {
 	const place = useLivePlace();
 	const acts = useContext(ActAvailable);
 	const canPost = useConversationPosting(place?.conv);
 	const at = !readOnly && (calls || acts) && (place?.conv == null || canPost) ? place : null;
 	const { turn, turnCalls } = useThread(waiting && !readOnly ? place?.line ?? null : null);
 	const waits = (turn == null ? null : waitsOf(turn, turnCalls)) ?? waitsOf(transcript, calls);
-	const notice = waitingNotice(transcript.entries.at(-1));
-	return { said: waitingSaid(waits, at, notice), onReader: waitsOnReader(waits, at) };
+	return waitingSaid(waits, at, waitingNotice(transcript.entries.at(-1)));
 }
 
 /** A producer's own wait explanation, when the waiting state has no request. */

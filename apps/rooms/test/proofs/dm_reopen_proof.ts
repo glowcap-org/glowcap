@@ -37,7 +37,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // nothing appears on the timeline", which is why it is worth naming.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
-// (serve.ts's room server is the Rust process), and a Playwright Chromium
+// (rooms-web's room server is the Rust process), and a Playwright Chromium
 // (the devcontainer image ships one).
 // Run: `zig build rooms-web-dm-reopen`.
 
@@ -259,7 +259,7 @@ const describe = (timeline: Timeline): string => MODES.map((m) => timeline.held(
 
 const deadline = setTimeout(() => fail("web-dm-reopen timed out after 300s"), 300_000);
 
-// The room server carries the live timeline endpoint, and serve.ts hands its own
+// The room server carries the live timeline endpoint, and rooms-web hands its own
 // environment to it, so each tab finds the endpoint by asking `/trace`.
 const web = spawnWeb({
 	args: ["--transport=tcp", "0"],

@@ -212,7 +212,7 @@ try {
 
 	const httpPort = await webPort(web);
 	const traceRef = await webAnnouncements(web).line("ROOMS-TRACE-LISTENING", "rooms-web");
-	const roomLocator = await servedLocator(httpPort, "serve.ts", WAIT_MS);
+	const roomLocator = await servedLocator(httpPort, "rooms-web", WAIT_MS);
 	const viewer = await watchTimeline(traceRef);
 	closeViewer = viewer.close;
 	const timeline = viewer.seen;

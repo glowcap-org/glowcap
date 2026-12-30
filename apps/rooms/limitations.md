@@ -154,10 +154,7 @@ recovery key until they resolve.
 A room's senders share each reader's unread allowance
 ([Unread messages](#unread-messages)) and
 <!-- value rust/application/src/room/inbox/queue.rs MAX_MESSAGE_BYTES bytes -->2 MiB<!-- /value --> across pending text and unread messages. Receipts keep order and
-match each answer to its send, but a retry is still unsafe. An upload is
-reused without a second read only when its source cannot change, it was
-acknowledged, and the media cache took it. A streaming source or a full cache
-means an ordinary read.
+match each answer to its send, but a retry is still unsafe.
 [ADR-0044](../../docs/decisions/adr/ADR-0044-member-owned-archives.md)
 records the contract and its measured costs.
 
@@ -205,7 +202,8 @@ room that opens behind the cursor shows up on the next walk or in a watch.
 
 ## Peering
 
-Peering lists one room in another directory. The source restores the
+Peering lists one room in another directory. Whoever joins connects to the
+room’s own directory, so both must be able to reach it. The source restores the
 room’s sturdy reference once. The listing lasts until the publisher
 revokes the lease or its directory connection ends. The two directories
 keep separate memberships and grant no general access to each other.

@@ -28,7 +28,7 @@ pub(super) fn selected_requirement(input: Invocation<'_>) -> Result<Requirement>
 	Requirement::new(&[Permission::ObserveWorkspace.key()], &[])
 }
 pub(super) fn selected(input: Invocation<'_>) -> Result<Argument> {
-	Ok(selection(input)?.matches(&records::metadata(input)?.intent).into())
+	Ok(selection(input)?.matches(&records::intent(input)?).into())
 }
 fn locations(record: &MetadataRecord, input: Invocation<'_>) -> Result<[records::Location; 2]> {
 	let selected = selection(input)?;

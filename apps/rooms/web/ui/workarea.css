@@ -17,10 +17,6 @@
 	flex-direction: column;
 }
 /* The topbar that heads this column lives in topbar.css. */
-/* A toggle has to look toggled. The Members button has always carried
-   aria-pressed, so assistive software knew whether the roster was up. Everyone
-   else was told only by the roster itself, which is the one thing the button
-   takes away. */
 .content {
 	/* The rest of the column, and no more: bars above it are sized by their own
 	   content and this takes the remainder. */
@@ -61,9 +57,7 @@
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
-}
-/* The subject bar's height, one line. */
-.stream {
+	/* The subject bar's height, one line. */
 	--subject-h: 30px;
 	/* The column the scrollbar is drawn in. The fade under the composer stops
 	   at its edge, so the thumb has clear air from the top of the conversation
@@ -90,22 +84,29 @@
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	-webkit-overflow-scrolling: touch;
 	display: flex;
 	flex-direction: column;
+}
+/* A region whose newest content is at its end (end_scroll.ts). Its content
+   clips what is drawn past its own end, which is the region's edge for a
+   reader there, so a row travelling to its place never lengthens what the
+   region scrolls. */
+.end-scroll {
+	display: flex;
+	flex-direction: column;
+}
+.end-scroll > :is(#log, .record-body) {
+	flex: 1 0 auto;
+	overflow-y: clip;
 }
 /* The log keeps the composer's clear under its last line, so a resting line
    stops at the band's top edge. */
 #log {
-	flex: 1 0 auto;
 	padding: 16px 0 var(--composer-clear);
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-hair);
 }
-/* Pin messages to the bottom (just above the composer) when a conversation is
-   short, on both desktop and mobile. When it overflows there is no free space so
-   it scrolls normally. */
 /* The log takes focus from the way back to the latest, which hides under
    the keyboard that pressed it, and from a click in it. Only a keyboard sees
    a ring there. */
@@ -116,6 +117,9 @@
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-inset);
 }
+/* Pin messages to the bottom (just above the composer) when a conversation is
+   short, on both desktop and mobile. When it overflows there is no free space so
+   it scrolls normally. */
 #log > :first-child {
 	margin-top: auto;
 }
@@ -174,7 +178,6 @@
 	margin: 0 0 6px;
 	font-size: var(--type-title);
 	color: var(--intro-ink);
-	text-wrap: balance;
 }
 .conv-intro h2:has(.avatar-chip) {
 	gap: var(--avatar-gap);
@@ -219,15 +222,6 @@
 	width: 48%;
 }
 
-/* Each scroll panel keeps its touch scrolling to itself (the body is locked), so
-   flinging the rail or the roster does not rubber-band or chain to anything else.
-   Both rails scroll as one region: the left under its title, the roster in
-   `.members-body`. */
-.sidebar-body,
-.members-body {
-	overscroll-behavior: contain;
-	-webkit-overflow-scrolling: touch;
-}
 .row {
 	--who-line: calc(var(--type-caption) * 1.5);
 	display: flex;

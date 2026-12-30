@@ -10,15 +10,19 @@ import {
 	type WorkspaceSnapshot,
 } from "./model.ts";
 
-/** Registration must finish for the directory and nickname the user chose. */
-export function directoryRegistration(original: DirectoryIntent) {
+/** Registration must finish for the directory and nickname the user chose.
+ * `failure` answers why it is not going to, once it has failed. */
+export function directoryRegistration(original: DirectoryIntent, failure: () => unknown) {
 	return (snapshot: WorkspaceSnapshot | null) => {
 		const row = snapshot?.intent.directories.find((row) => row.id === original.id);
 		if (
 			row == null || row.access !== original.access || row.source !== original.source ||
 			row.nick !== original.nick || row.nickAllocation !== original.nickAllocation
 		) throw new LocalRefusal("registration-changed");
-		return row.name != null && row.assignedNick != null;
+		if (row.name != null && row.assignedNick != null) return true;
+		const ended = failure();
+		if (ended != null) throw ended;
+		return false;
 	};
 }
 

@@ -20,7 +20,7 @@
 
 /// <reference lib="dom" />
 
-import { assert } from "./assert.ts";
+import { assert, assertEquals } from "./assert.ts";
 
 const { initializeApplication } = await import("./support/application.ts");
 await initializeApplication();
@@ -32,14 +32,12 @@ const joinNick = await import("../web/ui/join_nick.ts");
 // the copy turns every wording change into a red test that has caught nothing.
 const text = await import("../lib/text/join.ts");
 const { dirId } = await import("../web/ui/directory.ts");
+const { directoryId } = await import("../web/ui/application.ts");
 const { implied, named, settle } = intent;
 
 const HOME = dirId("ocapn://home.iroh");
 const AWAY = "ocapn://elsewhere.iroh";
-const HOME_CONTEXT: import("../web/ui/joining.ts").DirectoryDestinationContext = {
-	home: HOME,
-	defaultDirectory: { id: HOME, address: HOME },
-};
+const HOME_CONTEXT = joining.directoryDestinationContext({ id: HOME, address: HOME }, null, () => null);
 const NOTHING: import("../web/ui/intent.ts").Remembered = { room: "", address: "", nick: "" };
 
 /** The card, answered. `edits` defaults to the act's own, which is the state
@@ -98,6 +96,20 @@ Deno.test("a link that names a directory is answered there, whatever was used la
 	assert(answers.address.from === "named", "a directory the link named did not read as named");
 });
 
+Deno.test("a remembered address that reaches home another way reads as home", () => {
+	const address = `ocapn://${"ab".repeat(32)}.iroh`;
+	const remembered = `${address}?direct-addresses=127.0.0.1:1`;
+	const home = directoryId(address);
+	assert(home != null, "the sample address names no directory");
+	const answers = joining.joinAnswers(
+		{ source: "restore", seq: 1 },
+		{ seq: 1 },
+		{ ...NOTHING, address: remembered },
+		joining.directoryDestinationContext({ id: home, address }, null, () => null),
+	);
+	assert(answers.address.value === "", "the card offered home back as another directory");
+});
+
 Deno.test("typing the home directory's address keeps it explicit", () => {
 	const answers = card({ source: "press", address: implied("") }, {}, { address: HOME });
 	assert(answers.address.from === "edited", "the typed address lost to the implied directory");
@@ -148,7 +160,7 @@ Deno.test("paired room fields follow the draft destination across multiple direc
 		joining.joinRoomOffers("ocapn://unknown.iroh", "", dirs, HOME_CONTEXT, resolve).length === 0,
 		"an unknown explicit destination claimed home offers",
 	);
-	const attached = { home: null, defaultDirectory: { id: away, address: AWAY } };
+	const attached = joining.directoryDestinationContext(null, AWAY, resolve);
 	assert(
 		joining.joinRoomOffers("", "", dirs, attached, resolve)[0] === "elsewhere",
 		"an attached workspace ignored its default directory",
@@ -171,7 +183,7 @@ Deno.test("an empty nickname means the granted name on the aimed connected direc
 		joining.suggestedJoinNick("", dirs, HOME_CONTEXT, resolve) === "home-name",
 		"an empty home join did not reuse the name home actually granted",
 	);
-	const attached = { home: null, defaultDirectory: { id: away, address: AWAY } };
+	const attached = joining.directoryDestinationContext(null, AWAY, resolve);
 	assert(
 		joining.suggestedJoinNick("", dirs, attached, resolve) === "away-name",
 		"an attached session's empty address ignored its connected default directory",
@@ -189,6 +201,11 @@ Deno.test("an empty nickname means the granted name on the aimed connected direc
 	assert(
 		joining.suggestedJoinNick(AWAY, dirs, HOME_CONTEXT, resolve) === joining.JOIN_DEFAULT_NICK,
 		"a disconnected directory's stale grant was offered as current",
+	);
+	dirs.set(away, { ...directory(away, "", "disconnected"), requestedNick: "chosen-there" });
+	assert(
+		joining.suggestedJoinNick(AWAY, dirs, HOME_CONTEXT, resolve) === "chosen-there",
+		"a disconnected directory lost the name chosen there",
 	);
 	assert(
 		joining.suggestedJoinNick("ocapn://new.iroh", dirs, HOME_CONTEXT, () => null) === joining.JOIN_DEFAULT_NICK,
@@ -256,6 +273,18 @@ Deno.test("room nickname availability uses only live registration or exact roste
 		)
 			.kind === "unknown",
 		"one room's roster claimed knowledge about another room",
+	);
+	assert(
+		joinNick.joinNickAvailability(
+			"alice",
+			{ ...target, link: "ocapn://room.example/s/general" },
+			{ granted: "home-name" },
+			null,
+			conversations,
+			members,
+		)
+			.kind === "unknown",
+		"a pasted link was matched to a room by its name",
 	);
 	assert(
 		joinNick.joinNickAvailability("alice", target, { granted: "home-name" }, null, conversations, new Map())
@@ -455,91 +484,83 @@ Deno.test("the card says what it is for once, and only an address gets to say it
 	);
 });
 
-Deno.test("where an address field is aimed is one answer, whoever is drawing it", () => {
-	// The card's stripe, the card's opening line, and the rail panel's line all
-	// ask this, and asking it three times is how they came to disagree while the
-	// reader was typing into the one field they all answer to.
-	const away = dirId(AWAY);
-	const held = new Map([
-		[HOME, { id: HOME, slot: null }],
-		[away, { id: away, slot: 2 }],
-	]) as unknown as ReadonlyMap<
-		import("../web/ui/directory.ts").DirId,
-		import("../web/ui/directory.ts").DirView
-	>;
-	const aimed = (address: string, typedAs: import("../web/ui/directory.ts").DirId | null) =>
-		joining.destination(address, typedAs, held, HOME_CONTEXT, "this directory");
+type Dirs = ReadonlyMap<import("../web/ui/directory.ts").DirId, import("../web/ui/directory.ts").DirView>;
+type Phase = import("../web/ui/directory.ts").SessionPhase;
+const SERVED = dirId("ocapn://served.iroh");
+const at = (address: string) => address.startsWith("ocapn://") ? dirId(address) : null;
 
-	// The empty field is this page's own directory, and so is an address that
-	// resolves to it however it was written.
-	assert(aimed("", null).name === "this directory", "an empty field was not read as this page's directory");
-	assert(aimed("", null).mark === "home", "this page's directory did not wear its own mark");
-	const resetContext = { home: null, defaultDirectory: { id: HOME, address: HOME } };
-	assert(
-		joining.destination("", null, new Map(), resetContext, "this directory").mark === "home",
-		"an unheld page-default directory did not wear the home mark",
+/** The act and the color the card shows for `address`, with `held` directories
+ * at these phases and their colors in order. */
+function drawn(
+	address: string,
+	held: readonly (readonly [string, Phase])[],
+	{ home = HOME as string | null, served = SERVED as string | null, away = false } = {},
+) {
+	const context = joining.directoryDestinationContext(
+		home === null ? null : { id: dirId(home), address: home },
+		served,
+		at,
+		away,
 	);
-	assert(
-		aimed("ocapn://home.iroh?hint=1", HOME).name === "this directory",
-		"a hinted route to this page's directory was read as somewhere else",
-	);
+	const dirs = new Map(
+		held.map(([id, session], slot) => [id, { id, session, slot, liveRooms: new Map() }]),
+	) as unknown as Dirs;
+	const { act } = joining.resolveJoin(card({ source: "press" }, {}, { address }), dirs, context, at);
+	const aimed = joining.joinNickTarget(address, "", context, at)?.directory ?? null;
+	return { act, mark: joining.joinMark(act, aimed, dirs, context) };
+}
 
-	// One this tab holds is named the way its rows are named, and wears the mark
-	// they wear.
-	assert(aimed(AWAY, away).name === "elsewhere", "a held directory was not named the way its rows name it");
-	assert(aimed(AWAY, away).mark === "2", "a held directory did not wear the mark its rows wear");
-
-	// One it does not hold may still be a perfectly good address, so it is named
-	// rather than read back as the characters somebody pasted; text that is no
-	// address at all has nothing to name.
-	const stranger = dirId("ocapn://stranger.iroh");
-	assert(aimed("ocapn://stranger.iroh", stranger).name === "stranger", "an address in no hand was not named");
-	// It wears a mark all the same, because everything the card colours reads
-	// the one property that mark sets, and an unmarked card let each of those
-	// choose for itself, the stripe choosing the mark this page's own
-	// directory wears.
-	assert(aimed("ocapn://stranger.iroh", stranger).mark === "unknown", "an unheld directory wore no mark");
-	assert(aimed("not an address", null).name === "that directory", "text that names nowhere claimed a destination");
+Deno.test("where an address field is aimed has one name, whoever is saying it", () => {
+	const aimed = (address: string) => joining.destinationName(address, at(address), HOME_CONTEXT, "this directory");
+	assertEquals(aimed(""), "this directory");
+	assertEquals(aimed(HOME), "this directory");
+	assertEquals(aimed(AWAY), "elsewhere");
+	assertEquals(aimed("not an address"), "that directory");
 });
 
-Deno.test("a named directory this tab has not reached is a connect", () => {
-	const none = new Map() as ReadonlyMap<
-		import("../web/ui/directory.ts").DirId,
-		import("../web/ui/directory.ts").DirView
-	>;
-	const away = card({ source: "press" }, {}, { seq: 1, address: AWAY });
-	assert(
-		joining.resolveJoin(away, none, HOME, () => null).act === "connect",
-		"an address this tab has not reached was offered as a join",
-	);
-	assert(
-		joining.resolveJoin(card({ source: "press" }), none, HOME, () => HOME).act === "join",
-		"this page's own directory asked to be connected before a room could be named",
-	);
+// The card's half of `test/rooms/join_card_laws`: every phase of every directory
+// a card can be aimed at.
+Deno.test("a card connects first, in orange, unless its directory is connected or opens on the way", () => {
+	const phases = [null, "connecting", "connected", "reconnecting", "disconnected"] as const;
+	const only = ["connected"];
+	const cases = [
+		{ why: "this server's own", address: SERVED, joins: phases },
+		{ why: "home here", address: "", home: SERVED, joins: phases },
+		{ why: "this server's own, away", address: SERVED, away: true, joins: only },
+		{ why: "home here, away", address: "", home: SERVED, away: true, joins: only },
+		{ why: "home elsewhere", address: "", joins: phases.slice(0, 4) },
+		{ why: "home elsewhere, typed", address: HOME, away: true, joins: phases.slice(0, 4) },
+		{ why: "another", address: AWAY, joins: only },
+		{ why: "no directory", address: "not an address", joins: [] },
+	];
+	for (const { why, address, joins, home = HOME, away } of cases) {
+		const aimed = at(address === "" ? home : address);
+		for (const phase of phases) {
+			const { act, mark } = drawn(address, aimed == null || phase == null ? [] : [[aimed, phase]], {
+				home,
+				away,
+			});
+			const joined = (joins as readonly unknown[]).includes(phase);
+			assertEquals(act, joined ? "join" : "connect", `${why}, ${phase}`);
+			assertEquals(mark === "unknown", !joined, `${why}, ${phase}`);
+		}
+	}
+	// A blank address that means nothing has no color.
+	assertEquals(drawn("", [], { home: null, served: null }), { act: "join", mark: undefined });
 });
 
-Deno.test("past the ramp the join card stops claiming a color the rail is not showing", () => {
-	// Six directories is one more than there are marks, so nothing is marked at
-	// all: a color for five of them beside none for the sixth claims a sameness
-	// that is not there. The card reads that same answer, because a card wearing
-	// a color the rail has put away is naming a distinction nobody can see.
-	const ramp = new Map(
-		[1, 2, 3, 4, 5, 6].map((slot) => {
-			const id = dirId(`ocapn://dir-${slot}.iroh`);
-			return [id, { id, slot }];
-		}),
-	) as unknown as ReadonlyMap<
-		import("../web/ui/directory.ts").DirId,
-		import("../web/ui/directory.ts").DirView
-	>;
-	const crowded = dirId("ocapn://dir-3.iroh");
-	const aimed = joining.destination("ocapn://dir-3.iroh", crowded, ramp, HOME_CONTEXT, "this directory");
-	assert(aimed.name === "dir-3", "a held directory stopped being named when its color went");
-	assert(aimed.mark === "unknown", `the card wore ${JSON.stringify(aimed.mark)} where the rail wears nothing`);
+Deno.test("a failure to connect goes once the card has nothing left to connect", async () => {
+	const { stillAsked } = await import("../web/ui/cards/join_refusal.ts");
+	const asked = { address: "", room: "", nick: "ada" };
+	const failed = { field: "address", text: "The server did not answer.", connecting: true, asked } as const;
+	assert(stillAsked(failed, asked, true), "it stands while the card still asks to connect");
+	assert(!stillAsked(failed, asked, false), "it outlived the connection it said was missing");
+	assert(stillAsked({ ...failed, connecting: undefined }, asked, false), "another address refusal went with it");
+});
 
-	// And within the ramp it still wears the slot the rail wears, so this is a
-	// ceiling rather than the card giving up on color.
-	const few = new Map([...ramp].slice(0, 3)) as typeof ramp;
-	const inRamp = joining.destination("ocapn://dir-3.iroh", crowded, few, HOME_CONTEXT, "this directory");
-	assert(inRamp.mark === "3", `a held directory within the ramp wore ${JSON.stringify(inRamp.mark)}`);
+Deno.test("a connected directory with no color of its own wears home's", () => {
+	const held = [1, 2, 3, 4, 5, 6].map((n) => [dirId(`ocapn://dir-${n}.iroh`), "connected"] as const);
+	assertEquals(drawn("ocapn://dir-3.iroh", held), { act: "join", mark: "home" });
+	assertEquals(drawn("ocapn://dir-3.iroh", held.slice(0, 3)), { act: "join", mark: "2" });
+	assertEquals(drawn(AWAY, [[AWAY, "connected"]], { home: null }), { act: "join", mark: "home" });
 });

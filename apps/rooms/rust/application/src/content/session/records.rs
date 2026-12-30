@@ -13,7 +13,8 @@ use super::{
 };
 use alloc::vec::Vec;
 pub use effects::{decode_effect, encode_effect};
-pub use graph::{GraphPage, decode_graph};
+pub use graph::{GraphPage, Reading, decode_graph, decode_reading};
+pub use provenance::{Private, decode as decode_provenance};
 pub use reservations::check_reservations;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;

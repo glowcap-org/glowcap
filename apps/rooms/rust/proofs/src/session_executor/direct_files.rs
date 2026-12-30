@@ -19,7 +19,7 @@ pub(super) async fn run(host: &Host, owner: &managed::Session<Platform>, line: &
 			// A direct line ends in its tail, which a peer that reads only files
 			// leaves unread.
 			let files = if verb == "dm" {
-				rooms_application::room::attachment::read_prefix(&views, 0)
+				rooms_application::room::attachment::read_prefix(&views, 0).0
 			} else {
 				rooms_application::room::attachment::read_exact(&views, 0).map_err(|error| format!("{error:?}"))?
 			};

@@ -198,7 +198,7 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 	if (frame.form !== "reading") throw new Error("the thread reads");
 	const compose = onPage(frame.reading.opened.compose, at("bo"));
 	const view = onPage(h(LiveOpenedView, { frame, onRetry: () => {} }), at("bo"));
-	const lines = view.indexOf('<div class="live-scroll"');
+	const lines = view.indexOf('<div class="live-scroll end-scroll"');
 	assert(lines >= 0, "the session's lines scroll in a region");
 	assert(
 		view.startsWith('<div class="scroll-foot">', divEnd(view, lines)),
@@ -214,11 +214,10 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 			joinResolution: fakeHandle<JoinResolution>({}),
 			dirs: new Map(),
 			directoryContext: fakeHandle<DirectoryDestinationContext>({}),
-			over: false,
 		}),
 		at("bo"),
 	);
-	const region = page.indexOf('<div class="log-scroll"');
+	const region = page.indexOf('<div class="log-scroll end-scroll"');
 	assert(region >= 0 && page.indexOf('id="log"', region) < divEnd(page, region), "the log scrolls in its region");
 	const band = divEnd(page, region);
 	assert(

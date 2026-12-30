@@ -34,8 +34,6 @@ fn directory_locator(value: &str) -> glowcap::Result<Locator> {
 	}
 }
 
-pub struct CheckpointRoutes;
-
 /// Application-facing address facts. Inspection uses the substrate's locator
 /// parser without creating a Host. None of these strings conveys a live grant.
 pub struct Address {
@@ -252,11 +250,6 @@ pub fn authority_token(value: &str) -> Result<Option<String>> {
 	}
 	Ok((!token.is_empty()).then_some(token))
 }
-impl rooms_application::session::checkpoint::commands::CommandRoutes for CheckpointRoutes {
-	fn authority_token(&self, value: &str) -> Option<String> {
-		authority_token(value).ok().flatten()
-	}
-}
 
 pub fn locator(value: &str) -> Option<Locator> {
 	if value.contains("://") {
@@ -264,9 +257,6 @@ pub fn locator(value: &str) -> Option<Locator> {
 	}
 	let (host, port) = glowcap::designator_host_port(value).ok()?;
 	Some(glowcap::tcp::locator(&host, port))
-}
-fn authority(locator: &Locator) -> Option<String> {
-	peer_uri(locator).ok()
 }
 
 /// Compare a saved grant with a fresh advertisement without changing custody.
@@ -303,18 +293,6 @@ fn peer_uri(locator: &Locator) -> Result<String> {
 		None => (locator.transport.as_str(), locator.designator.as_str()),
 	};
 	Ok(glowcap::format_peer_uri(transport, designator, &Default::default())?)
-}
-impl rooms_application::session::checkpoint::Routes for CheckpointRoutes {
-	fn locator_authority(&self, value: &str) -> Option<String> {
-		authority(&locator(value)?)
-	}
-	fn sturdyref_authority(&self, value: &str) -> Option<String> {
-		let link = glowcap::parse_sturdyref(value, CaptpVersion::V1_0).ok()?;
-		if link.swissnum.is_empty() {
-			return None;
-		}
-		authority(&link.locator)
-	}
 }
 
 #[cfg(test)]

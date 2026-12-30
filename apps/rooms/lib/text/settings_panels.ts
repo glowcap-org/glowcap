@@ -1,44 +1,12 @@
-// What the Settings tabs and the cards they open say: what is kept, what is
-// shared, and how to get a room back. It loads with the tab or card that
-// draws it. `settings.ts` holds what is drawn before one is open.
+// What the Session and Connection tabs say, and the server cards they open. It
+// loads with the tab or card that draws it. `holdings.ts` has the Holdings tab
+// and `settings.ts` holds what is drawn before a tab is open.
 //
 // Mostly operator-adjacent, so these stay precise. The subject is whoever is
 // reading, not the machinery.
 
 import { browserBlocks } from "./failure.ts";
-import { historyReadAgain, historyTitle, sessionSettingsLocation } from "./session_places.ts";
 import { serverModel, serverNeedDm } from "./session.ts";
-
-/** Session message retention and the archive capability it selects. */
-export const historyOffSession =
-	"New messages aren’t saved. They show up in whatever windows are open, and are gone after that.";
-export const historyOnSession = "Messages are saved in this session.";
-/** Said beside the switch, to a reader who can use it. */
-export const historyOnSessionOff = "Turn this off and new ones stop being saved.";
-
-export const historyKeepLabel = "Keep message history";
-export const historyArchivePeerLabel = "Archive peer link";
-export const historyArchivePeerTitle = "Archive peer";
-export const historyBuiltInSession = "Built-in session archive";
-export const historyPeerUnavailable =
-	`That archive can’t be reached. When it returns, choose ${historyReadAgain} under ${historyTitle} in ${sessionSettingsLocation}.`;
-export const historyPeerDurable = "Connected. Its saved link lets this session reconnect on its own.";
-export const historyPeerSaved = "Saved";
-export const historyPeerLead =
-	"A link that can read and write the archive. A new one starts keeping messages from now on, and doesn’t copy what’s already there.";
-
-/** Getting back into a room a saved session remembers. The private case
- * needs care: a name is not enough, and rejoining a public room by name can
- * land somewhere else. */
-export const recoveryPrivateNeedsLink = "This private room needs a current link. The name on its own won’t find it.";
-export const recoveryPrivateRetry = "Retry the saved link for this private room, or paste a current one.";
-export const recoveryLinkRevoked =
-	"The saved link was revoked. Rejoining by name may reach a different room that uses the name now.";
-export const recoveryPublicRetry = "Retry joining this public room by name.";
-/** A spent invitation whose room name the directory lists as open to join. */
-export const recoverySpentListed =
-	"This invitation was already used or has ended. A room with this name is listed, and rejoining by name joins that room. It may not be the one you were invited to.";
-export const recoveryLinkLabel = "Current room link";
 
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";
@@ -80,31 +48,14 @@ export const settingsDmRelayNeedsServer = `${serverNeedDm} This page has none.`;
 export const settingsDmUseFastest = "Switch to Fastest";
 export const settingsDmReload = "Saving reloads this window.";
 
-export const sessionShareLabel = "Share this session";
-export const sessionShareLinkCopy = "Copy the link to this session";
 export const sessionLocalCopyLabel = "Continue with a local session copy";
 export const sessionLeaveLabel = "Leave current Rooms session";
 export const sessionCapabilityLabel = "Session link";
-export const sessionShareSay =
-	"You get a link to this session that opens it anywhere, including from a different Rooms page. Close or reload this page and sharing ends for everyone holding it.";
 export const sessionGoLocalSay =
 	"You work from a copy of the rooms and settings, and the shared session keeps running with your name. Rooms here are read-only until you join under a name of your own. Coming back needs the link again.";
-export const sessionKeepLocal = "Keep it local";
 export const sessionStayAttached = "Stay attached";
 export const sessionContinueLocally = "Continue locally";
-export const sessionAccessTitle = "Session access";
 export const sessionStateFile = "State file";
-export const capabilitySetPlaceholder = "ROOMS-ADMIN-LISTENERS …";
-
-/** Why a keepable link is not on offer, and where to go about it.
- *
- * Three parts because the middle one is a control. The conversation card draws
- * this sentence and the choice it names is in Settings, so the control takes
- * the reader there. */
-export const archiveNeedsPeerLead =
-	"Needs an archive peer to hold it. The archive built into this browser can’t create one. Choose one in";
-export const archiveNeedsPeerLink = sessionSettingsLocation;
-export const archiveNeedsPeerAfter = ".";
 
 /** The Connection tab's headings. Its sentences are the share and direct
  * message entries above. */
@@ -119,6 +70,7 @@ export const serverBlockedByBrowser = "Blocked by this browser";
 export const serverAwayBlocked = (permission: "prompt" | "denied") =>
 	`${browserBlocks(permission)}, then Rooms connects.`;
 export const serverNoDirectory = "None";
+export const serverDirectoryUnread = "The server hasn’t said which directory it serves.";
 export const serverChange = "Change server";
 export const serverChangeLead = `${serverModel} Saving reloads this window, so test the address first.`;
 export const serverChangeName = "Another server";
@@ -151,34 +103,4 @@ export const settingsHomeHintEmpty =
 	"Join a directory, then choose it here, so a room you join without an address opens there.";
 export const dmConnectionTitle = "Direct message connection";
 
-/** Issued archive shares. */
-export const archiveSharesTitle = "Issued archive shares";
-export const archiveSharesLead = "Revoking one stops it working. A link handed over once isn’t affected.";
-export const archiveSharesEmpty = "This archive has shared nothing yet.";
-export const archiveSharesReading = "Reading what this archive has shared…";
-export const archiveShareRevokeAsk = "Revoke…";
-export const archiveShareRevoke = "Revoke";
-export const archiveShareRevokeLabel = (share: string) => `Revoke ${share}`;
-export const archiveShareRevokeSay =
-	"The link stops working for everyone who has it, and the same link can’t be brought back.";
-export const archiveShareKeep = "Keep sharing";
-
-/** The operations capability set. */
-export const capabilitySetTitle = "Operations links";
-export function capabilitySetEditUri(label: string): string {
-	return `Edit ${label} link`;
-}
-export function capabilitySetInclude(label: string): string {
-	return `Include ${label}`;
-}
-export const capabilitySetRetry = "Retry";
-export const capabilitySetDiscard = "Discard";
-export const capabilitySetSave = "Save changes";
-
-/** Restoring a room a saved session remembers. */
-export const roomRecoveryTitle = "Restore room access";
-export const recoveryRestoring = "Restoring room…";
-export const recoveryRetrySaved = "Retry saved link";
-export const recoveryUseCurrent = "Use current link";
-export const recoveryRejoinByName = "Rejoin by name";
 export const sessionStateSaved = (file: string) => `Saved ${file}.`;

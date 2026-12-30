@@ -1,9 +1,5 @@
-// What a directory says about itself, wherever it is being asked.
-//
-// The rail's caption under a room, and Settings' button for the directory that
-// served this page, both open the same card. That split only works if the card
-// is the one authority for the three answers a locator raises and a name cannot
-// settle.
+// What a directory says about itself: the three answers a locator raises and a
+// name cannot settle.
 //
 // The third one is the one people are surprised by. A name here is granted by
 // the directory for the length of a connection and taken back when it ends, so
@@ -14,7 +10,6 @@ import { useManagedSession } from "../session/managed/context.tsx";
 import { dirConnection, directoryDmBlocked } from "../text.ts";
 import {
 	directoryConnection,
-	directoryGrantedNameNote,
 	directoryNameNotGranted,
 	directoryNoNameYet,
 	directoryReachable,
@@ -25,13 +20,8 @@ import {
 	memberDirectMessages,
 } from "../../../lib/text/conversation.ts";
 
-/** Whether anyone can message you on this directory.
- *
- * Being reachable is a registration this directory can refuse, and a refused one
- * leaves this window in every roster looking ordinary while no direct message
- * can arrive. The name and the connection come first because both are needed
- * before the question means anything: no name, nothing to register. No
- * connection, nothing registered.
+/** Whether anyone can message you on this directory, which takes a name it
+ * granted and a connection to it.
  *
  * The person card asks this too, about the reader on the directory it is
  * reading them through. One answer, because two would drift and the drift would
@@ -39,9 +29,7 @@ import {
  * connected. */
 export function dmSaid(dir: DirView) {
 	if (dir.nick === "") return directoryNoNameYet;
-	if (dir.session !== "connected") return directoryDmBlocked(dir.session);
-	if (dir.dmUnreachable === "") return directoryReachable;
-	return <span className="dirfact-why">{dir.dmUnreachable}</span>;
+	return dir.session === "connected" ? directoryReachable : directoryDmBlocked(dir.session);
 }
 
 export function grantedNameSaid(dir: Pick<DirView, "nick"> | null): string {
@@ -66,7 +54,7 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 					    saying. A row on this directory carries the phase, because a
 					    narrow caption line has room for that beside the name it also
 					    has to carry. The sentence is the half that needs a surface of
-					    its own, and this is the surface that caption opens.
+					    its own.
 
 					    It is said at every phase, because the net layer writes these
 					    for a healthy session too, reaching a locator or entering a
@@ -91,11 +79,4 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 			<dd>{rooms === 0 ? directoryRoomsNone : directoryRoomsCount(rooms)}</dd>
 		</dl>
 	);
-}
-
-/** Said wherever a granted name is shown, so the one thing about directories
- * that surprises people is not explained twice in two wordings that can drift
- * apart. */
-export function GrantedNameNote() {
-	return <p className="hint guidance">{directoryGrantedNameNote}</p>;
 }

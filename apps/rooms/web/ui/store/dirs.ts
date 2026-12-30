@@ -2,24 +2,14 @@
 //
 // Split from `store.ts` by subject: a room list, a set of reachable peers,
 // and a connection's health all belong to one directory, and each verb here
-// names the directory it acts on. That is the whole of the change from one
-// directory to several, reporting these without saying which directory is
-// what made holding two of them unspellable.
+// names the directory it acts on.
 
-import type { DirId, DirView, SessionPhase } from "../directory.ts";
+import type { DirId, DirView } from "../directory.ts";
 import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publications.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";
 import type { PageProjection } from "./projection.ts";
-import { REGISTRATION_UNCERTAIN } from "../../../lib/failure_data.ts";
-import { failureSaid } from "../../../lib/text/failure.ts";
 
-/** Whether `dir`'s registration ended with an unknown outcome and waits for
- * the person's Retry connection. The membership report marks it so
- * (`membershipStatus`). */
-export function directoryRegistrationUncertain(dir: DirView): boolean {
-	return dir.session === "disconnected" && dir.statusText === failureSaid(REGISTRATION_UNCERTAIN);
-}
 /** Replace one directory's view, leaving every other directory alone. A patch
  * that changes no field writes nothing, so a snapshot that restates what the
  * store holds does not hand every subscriber a fresh map. */
@@ -59,15 +49,14 @@ export function openDir(projection: PageProjection, dir: DirId, address: string)
 		requestedNick: "",
 		requestedAllocation: "exact",
 		nick: "",
-		reached: false,
 		liveRooms: new Map(),
 		dmablePeers: new Map(),
+		listsAll: true,
 		session: "connecting",
 		// Empty is settled: the foot derives its resting words, and the net
 		// layer writes a sentence here only while an act or failure needs one.
 		statusText: "",
 		transport: "",
-		dmUnreachable: "",
 		standing: null,
 	};
 	dirs.set(dir, view);
@@ -88,10 +77,6 @@ export function forgetDir(projection: PageProjection, dir: DirId): void {
 	projection.set(state.aboutDir === dir ? { dirs, aboutDir: null, aboutDirLeave: false } : { dirs });
 }
 
-export function setDirSession(projection: PageProjection, dir: DirId, session: SessionPhase): void {
-	patchDir(projection, dir, { session });
-}
-
 /** Whether `name` is the name this directory granted this tab.
  *
  * A direct line, an invitation, and an inbox offer are acts toward somebody
@@ -105,10 +90,6 @@ export function isSelf(projection: PageProjection, dir: DirId, name: string): bo
 
 function liveRoomKey(name: string): string {
 	return name.toLowerCase();
-}
-
-export function liveRoom(projection: PageProjection, dir: DirId, name: string): RoomInfo | null {
-	return projection.get().dirs.get(dir)?.liveRooms.get(liveRoomKey(name)) ?? null;
 }
 
 /** Where one exact bridged publication's channel lives, or null for every
@@ -169,19 +150,21 @@ export function setDmable(
 	name: string,
 	registrationId: string,
 	reachable: boolean,
-): boolean {
+): void {
 	const held = projection.get().dirs.get(dir);
-	if (held == null) return true;
+	if (held == null) return;
 	const key = name.toLowerCase();
 	const current = held.dmablePeers.get(key);
-	if (reachable && current?.name === name && current.registrationId === registrationId) return true;
-	if (!reachable && current?.registrationId !== registrationId) return true;
-	if (reachable && current == null && held.dmablePeers.size >= MAX_DIRECTORY_DISCOVERY_ROWS) return false;
+	if (reachable && current?.name === name && current.registrationId === registrationId) return;
+	if (!reachable && current?.registrationId !== registrationId) return;
+	if (reachable && current == null && held.dmablePeers.size >= MAX_DIRECTORY_DISCOVERY_ROWS) {
+		patchDir(projection, dir, { listsAll: false });
+		return;
+	}
 	const dmablePeers = new Map(held.dmablePeers);
 	if (reachable) dmablePeers.set(key, { name, registrationId });
 	else dmablePeers.delete(key);
 	patchDir(projection, dir, { dmablePeers });
-	return true;
 }
 
 export function resetDirectoryDiscovery(
@@ -189,6 +172,7 @@ export function resetDirectoryDiscovery(
 	dir: DirId,
 	rooms: Iterable<RoomInfo>,
 	peers: Iterable<DirectoryMember>,
+	omitted: number,
 ): void {
 	const held = projection.get().dirs.get(dir);
 	if (held == null) return;
@@ -197,5 +181,6 @@ export function resetDirectoryDiscovery(
 	patchDir(projection, dir, {
 		liveRooms: sameRows(held.liveRooms, liveRooms) ? held.liveRooms : liveRooms,
 		dmablePeers: sameRows(held.dmablePeers, dmablePeers) ? held.dmablePeers : dmablePeers,
+		listsAll: omitted === 0,
 	});
 }

@@ -43,7 +43,7 @@ import {
 } from "../../web/ui/live/transcript/PublishedWithin.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { offered, standingRow, SuggestRow, takesRow, useSuggest } from "../../web/ui/Suggest.tsx";
+import { offered, useSuggest } from "../../web/ui/Suggest.tsx";
 import { contextPercent } from "../../web/ui/live/thread/context.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, standing, wholeSample, withHead } from "../../web/ui/live/sample.ts";
@@ -407,41 +407,10 @@ Deno.test("a session's title is its bot and room where its line stands", () => {
 	assertEquals(title(null), "Claude Code");
 });
 
-Deno.test("a command list offers every command at the slash alone and never cuts one, and a row is said as one phrase", () => {
-	const commands = parseThread(THREAD_OPEN_OPERATES)?.commands ?? [];
-	assert(commands.length > 0, "the sample offers commands");
-	const names = commands.map((command) => command.name);
-	assertEquals(offered(names, "", true), [...names].sort(), "the slash alone lists every command");
-	assertEquals(offered(names, "", false), [], "an empty field that names no command offers nothing");
-	const many = Array.from({ length: 12 }, (_, at) => `c${at}`);
-	assertEquals(offered(many, "c", true).length, 12, "a command list is never cut");
-	assertEquals(offered(many, "c", false).length, 8, "other lists keep a handful");
-	const [first] = commands;
-	const row = pageMarkup(
-		createElement(SuggestRow, {
-			id: "o",
-			name: first.name,
-			hint: first.description,
-			sigil: "/",
-			picked: false,
-			onPick: noop,
-			onTake: noop,
-		}),
-	);
-	assert(row.includes(`<span class="complete-hint">${first.description}</span>`), row);
-	assert(row.includes(`aria-label="/${first.name}, ${first.description}"`), "a row is said as one phrase");
-});
-
-Deno.test("a command list stands on its first row, and Enter or Tab takes it, as the composer's own list does", () => {
-	assertEquals(standingRow(-1, 3, true), 0, "a half-typed command is never what Enter sends");
-	assertEquals(standingRow(2, 3, true), 2, "a row walked to stays");
-	assertEquals(standingRow(5, 2, true), 1, "a pick past a list that shrank lands on its last row");
-	assertEquals(standingRow(-1, 0, true), -1, "an empty list stands on nothing");
-	assertEquals(standingRow(-1, 3, false), -1, "a name field picks nothing until the reader walks to it");
-	assert(takesRow("Enter", false, true) && takesRow("Enter", false, false), "Enter takes a row in every list");
-	assert(takesRow("Tab", false, true), "Tab takes a command");
-	assert(!takesRow("Tab", true, true), "Shift+Tab leaves the field");
-	assert(!takesRow("Tab", false, false), "Tab leaves a name field");
+Deno.test("a field finishing a name offers a handful, and nothing before the reader types", () => {
+	const names = Array.from({ length: 12 }, (_, at) => `c${at}`);
+	assertEquals(offered(names, ""), []);
+	assertEquals(offered(names, "c").length, 8);
 });
 
 /** A field finishing "al" from two names, driven within one static render:
@@ -450,7 +419,7 @@ Deno.test("a command list stands on its first row, and Enter or Tab takes it, as
 function suggestPresses(held: boolean): { taken: string[]; markup: string } {
 	const taken: string[] = [];
 	const presses = ["focus", "ArrowDown", "Enter"];
-	const key = (name: string) => ({ key: name, shiftKey: false, preventDefault: noop, stopPropagation: noop });
+	const key = (name: string) => ({ key: name, preventDefault: noop, stopPropagation: noop });
 	function Field() {
 		const suggest = useSuggest({
 			id: "peer",

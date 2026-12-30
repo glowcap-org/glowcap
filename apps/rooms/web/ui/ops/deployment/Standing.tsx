@@ -34,6 +34,6 @@ export function StandingTag({ watch }: { watch: ReportWatch }) {
 	return now && <span className="tag" data-tone={now.tone}>{now.said}</span>;
 }
 
-export function DeploymentStanding({ selection }: { selection: string | null }) {
-	return <StandingTag watch={useDeploymentReport(selection, DOOR_READ_MS)} />;
+export function DeploymentStanding({ link }: { link: string | null }) {
+	return <StandingTag watch={useDeploymentReport(link, DOOR_READ_MS)} />;
 }

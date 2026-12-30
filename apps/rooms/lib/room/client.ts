@@ -20,29 +20,17 @@
 // the directory's lookup key. The entrance is the capability the directory
 // returns, and the subscription answer carries the live membership.
 
-import { Ref, retainCleanupFailures, retainSecondaryFailure } from "@glowcap/runtime";
+import { Ref, retainSecondaryFailure } from "@glowcap/runtime";
 import type { Session } from "@glowcap/runtime";
-import {
-	type Attachment,
-	type AttachmentSource,
-	beginUpload,
-	discardUpload,
-	fetchBlob,
-	fillUpload,
-	postStagedFiles,
-} from "../attachment.ts";
-import { AWAY, HISTORY, LEAVE, POST, SET_SUBJECT, SUBSCRIBE } from "../protocol.ts";
+import { type Attachment } from "../attachment.ts";
+import { LEAVE, POST, SET_SUBJECT, SUBSCRIBE } from "../protocol.ts";
 import { RoomLinks } from "./links.ts";
-import { type LineAct, type LinePlace, readRowParts } from "./thread_line.ts";
-import type { RoomAuthorityChange } from "./authority.ts";
-import { readMembershipAnswer, type RoomMembershipKind } from "./membership.ts";
+import { readMembershipAnswer } from "./membership.ts";
 import { RoomMessageStream } from "./message_stream.ts";
 import { settleCapabilityCleanup } from "../capability_cleanup.ts";
 import { roomInboxBehavior } from "./inbox.ts";
 import { answerWithin } from "../deadline.ts";
 import { REQUEST_TIMEOUT_MS } from "../limits.ts";
-import type { RoomPolicy } from "./policy.ts";
-import { roomPolicy } from "./entrance.ts";
 
 // The client's public names are reachable through this module. This file owns
 // Room, and the exports module owns its sibling clients.
@@ -53,42 +41,20 @@ import { PostedLine, postedLineResult } from "../posted_line.ts";
 import type { Message } from "./message.ts";
 import { type Subject, subjectRefusal } from "./subject.ts";
 
-interface RoomSubscribeOptions {
-	readonly onTyping?: (from: string, on: boolean) => void;
-	readonly voucher?: Uint8Array;
-	readonly onAuthorityChanged?: (room: Room, change: RoomAuthorityChange) => void;
-	readonly onPolicyChanged?: (room: Room, policy: RoomPolicy) => void;
-}
-
-/** One kept line of a room, with where it was said and the act it performs
- * when it has them. */
-export interface HistoryRow {
-	readonly id: number;
-	readonly from: string;
-	readonly text: string;
-	readonly at: number;
-	readonly place?: LinePlace;
-	readonly act?: LineAct;
-}
-
 /** A membership in a chat room. Get one with `Room.subscribe`, read
  * `messages`, call `say`, and `leave` when you are done. */
 export class Room {
 	#session: Session;
 	#room: Ref;
 	#membership: Ref | null = null;
-	#membershipKind: RoomMembershipKind = "participant";
 	#inbox: Ref | null = null;
 	readonly #messageStream: RoomMessageStream;
 	/** The authority to say what the room is about, when it offered one. */
 	#subject: Ref | null = null;
-	/** The authority to put files in this room, when it offered one: what
-	 * `attach` and `postFiles` go to. A room that cannot hold bytes offers
-	 * none, and so does an observer seat. */
+	/** The authority to put files in this room, when it offered one. This client
+	 * posts none, so it holds the reference only to give it back. */
 	#files: Ref | null = null;
 	readonly #links: RoomLinks;
-	/** What subscribe's arrival said about this occupancy, when it said so. */
-	#listed: boolean | undefined;
 	#arrivalSettled = false;
 	#arrivalFailure: Error | null = null;
 	#arrival: Promise<void>;
@@ -120,33 +86,21 @@ export class Room {
 
 	/** Subscribe to a room you already hold a reference to, on an open connection.
 	 * Publishes the inbox, hands the room that capability, and surfaces the
-	 * room's callbacks on `messages`. `onTyping`, if given, fires with each
-	 * other member's ephemeral typing flag and expires nothing. A caller that
-	 * shows a start drops it after `TYPING_CLEAR_MS` with no repeat, and at a
-	 * line from that member or that member leaving, because neither sends an
-	 * off. Those signals never reach `messages`. */
+	 * room's lines on `messages`. */
 	static async subscribe(
 		session: Session,
 		roomRef: Ref,
 		nick: string,
-		options: RoomSubscribeOptions = {},
 	): Promise<Room> {
 		const self = new Room(session, roomRef);
 
 		// The room calls this back with every line; surface it on `messages`. A system
 		// line may carry a structured presence change after its text.
 		const inbox = session.spawn(roomInboxBehavior(session, {
-			typing: (from, on) => options.onTyping?.(from, on),
-			listed: (listed) => self.#listed = listed,
 			line: (message) => self.#messageStream.push(message),
 			arrived: () => self.#arrive(),
 			ended: () => self.#endStream(),
-			authorityChanged: (change) => {
-				self.#links.forget(change);
-				options.onAuthorityChanged?.(self, change);
-			},
-			authorityStatus: () => {},
-			policyChanged: (policy) => options.onPolicyChanged?.(self, policy),
+			authorityChanged: (change) => self.#links.forget(change),
 		}));
 		// The membership owns this local occurrence until leave or replacement.
 		// The room owns the wire occurrence it adopted independently.
@@ -164,20 +118,16 @@ export class Room {
 		// owns it, and the caller may try another room or close the session itself.
 		// The subject facet is optional, and holding one is the question a client asks
 		// instead of inferring authority from a role or protocol version.
-		// The voucher rides only when the caller has one to present. A subscribe
-		// arriving on a connection that is not the name's registrar proves itself
-		// with it, and every other subscribe needs nothing.
 		try {
 			const answer = await askWithCapabilities(
 				session,
 				roomRef,
 				SUBSCRIBE,
-				options.voucher === undefined ? [nick, inbox] : [nick, inbox, options.voucher],
+				[nick, inbox],
 				`the room did not answer ${nick} joining`,
 			);
 			const membership = readMembershipAnswer(session, answer);
 			self.#membership = membership.seat;
-			self.#membershipKind = membership.kind;
 			self.#subject = membership.subject;
 			self.#files = membership.files;
 			await answerWithin(self.#arrival, `the room did not announce ${nick} arriving`, REQUEST_TIMEOUT_MS);
@@ -207,16 +157,10 @@ export class Room {
 	 *
 	 * Asking makes the room durable, which is a cost as well as a feature: the
 	 * server records the room's durable name for good, against a bounded
-	 * registry. Ask for one when an invitation must outlive its sessions. The
-	 * ordinary hand-over is the room itself (`handRoom`), which costs the server
-	 * nothing. A link preserves the room's identity, not its history policy.
+	 * registry. Ask for one when an invitation must outlive its sessions. A link preserves the room's identity, not its history policy.
 	 * Retention is the Rooms operator's choice. */
 	async link(): Promise<string> {
 		return await this.#links.link();
-	}
-
-	policy(): Promise<RoomPolicy> {
-		return roomPolicy(this.#session, this.#room);
 	}
 
 	/** The reference this room is, for handing on.
@@ -226,27 +170,6 @@ export class Room {
 	 * nothing is asked of the room or the directory. */
 	get reference(): Ref {
 		return this.#room;
-	}
-
-	/** Whether this occupancy is a directory name, when subscribe said so.
-	 *
-	 * Undefined against a room that did not state it, such as an older room or
-	 * one that is not this protocol. `/join` of a locator seats from this
-	 * instead of asking a method first. */
-	get listed(): boolean | undefined {
-		return this.#listed;
-	}
-
-	get membershipKind(): RoomMembershipKind {
-		return this.#membershipKind;
-	}
-
-	/** Say this membership has stepped away, or `""` to say it is back.
-	 *
-	 * Nobody hands this over. A member's standing is theirs to state, and the
-	 * room writes it against the membership that called. */
-	async away(reason: string): Promise<void> {
-		await ask(this.#session, this.#membershipRef(), AWAY, [reason], "the membership did not answer stepping away");
 	}
 
 	async takeManager(managerLink: string): Promise<void> {
@@ -276,35 +199,6 @@ export class Room {
 		await ask(this.#session, this.#subject, SET_SUBJECT, args, "the room did not answer setting its subject");
 	}
 
-	/** What the room kept of its own conversation, oldest first, when this
-	 * server keeps history at all. A server that keeps none refuses the optional
-	 * verb. Callers can therefore tell unavailable retention from an enabled
-	 * room whose retained tail is empty. With no word these are the main
-	 * stream's lines. With a thread's word they are that thread's. */
-	async history(word?: string): Promise<HistoryRow[]> {
-		const raw = await ask(
-			this.#session,
-			this.#membershipRef(),
-			HISTORY,
-			word == null ? [] : [word],
-			"the membership did not answer its history",
-		);
-		if (!Array.isArray(raw)) return [];
-		const lines: HistoryRow[] = [];
-		for (const row of raw) {
-			if (!Array.isArray(row)) continue;
-			const from = typeof row[0] === "string" ? row[0] : "";
-			const text = typeof row[1] === "string" ? row[1] : "";
-			const at = typeof row[2] === "bigint" ? Number(row[2]) : typeof row[2] === "number" ? row[2] : 0;
-			const id = typeof row[5] === "bigint" ? Number(row[5]) : typeof row[5] === "number" ? row[5] : 0;
-			// A row without an id is no line.
-			if (from !== "" && Number.isSafeInteger(id) && id > 0) {
-				lines.push({ id, from, text, at, ...readRowParts(row[6], row[7]) });
-			}
-		}
-		return lines;
-	}
-
 	/** Say a line to everyone in the room. */
 	async say(text: string): Promise<PostedLine | null> {
 		const line = await askWithCapabilities(
@@ -318,63 +212,6 @@ export class Room {
 		// taken back. A room may accept the line without granting that authority,
 		// so absence is an explicit result and not a failure.
 		return postedLineResult(this.#session, line);
-	}
-
-	/** Stage a file into the message being written and return the capability
-	 * that holds it: post first, then fill it, or `discard` before posting.
-	 *
-	 * The room holds the bytes, so a posted file stays viewable after this
-	 * client closes, and a client nothing on the network can dial, such as a
-	 * browser tab, can post one at all. */
-	stage(source: AttachmentSource): Promise<Ref> {
-		return beginUpload(this.#session, this.#filesRef(), source);
-	}
-
-	/** Drive an admitted upload. Separate from `stage` so a message can become
-	 * visible before its independently progressing files finish. */
-	upload(
-		upload: Ref,
-		source: AttachmentSource,
-		onProgress?: (sent: number) => void,
-		signal?: AbortSignal,
-	): Promise<void> {
-		return fillUpload(this.#session, upload, source, onProgress, signal);
-	}
-
-	/** Take one staged file back out of the message. */
-	discard(upload: Ref): Promise<unknown> {
-		return discardUpload(this.#session, upload);
-	}
-
-	/** Send everything staged on this connection as one message, captioned
-	 * with `text`, and answer the line it made.
-	 *
-	 * A room that answers with a reference will let this file line be captioned
-	 * again, have its files changed, or be taken back. A room may grant no such
-	 * authority, and absence is returned as `say` returns it. */
-	async postFiles(text = ""): Promise<PostedLine | null> {
-		const line = await postStagedFiles(this.#session, this.#filesRef(), text);
-		return postedLineResult(this.#session, line);
-	}
-
-	/** Stage one file and post it on its own, the shape a terminal client
-	 * wants: there is no composer to hold it in between. */
-	async attach(source: AttachmentSource, text = "", onProgress?: (sent: number) => void): Promise<void> {
-		const upload = await this.stage(source);
-		try {
-			await this.postFiles(text);
-			await this.upload(upload, source, onProgress);
-		} catch (error) {
-			await retainCleanupFailures(error, [async () => {
-				await this.discard(upload);
-			}]);
-			throw error;
-		}
-	}
-
-	/** Pull a posted file's bytes through the capability its line carried. */
-	fetch(attachment: Attachment, onProgress?: (got: number) => void): Promise<Uint8Array> {
-		return fetchBlob(this.#session, attachment, onProgress);
 	}
 
 	/** Give back a file capability this member no longer needs. */
@@ -438,12 +275,6 @@ export class Room {
 	#membershipRef(): Ref {
 		if (this.#membership === null) throw new Error("this room membership has ended");
 		return this.#membership;
-	}
-
-	#filesRef(): Ref {
-		this.#membershipRef();
-		if (this.#files === null) throw new Error("this room does not carry files");
-		return this.#files;
 	}
 
 	#endStream(): void {

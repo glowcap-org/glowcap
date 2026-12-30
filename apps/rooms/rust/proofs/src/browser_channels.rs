@@ -1,7 +1,5 @@
 //! Actual browser APIs under the same Rust Host and Rooms client. The fixture
 //! owns local RTC signaling. It does not exercise production identity binding.
-#[path = "browser_media.rs"]
-mod media_execution;
 use glowcap::{AcceptedTransport, Argument, ChannelDesignator, Host, Locator, PendingWork, Session, browser};
 use rooms_glowcap::client::{Client, directory::Directory, room::Room};
 use std::{io, time::Duration};
@@ -50,11 +48,10 @@ pub async fn rooms_browser_websocket_contract(location: String) {
 			);
 			// Opening grants an entrance; subscribing makes this room live and
 			// discoverable. Keep that membership while testing directory custody.
-			let (room, mut messages) =
+			let (room, messages) =
 				Room::subscribe(directory.client().clone(), first.clone(), "browser", Default::default())
 					.await
 					.unwrap();
-			media_execution::exercise(&room, &mut messages).await;
 			room.leave().await.unwrap();
 			drop((room, messages));
 			drop((first, second, directory));

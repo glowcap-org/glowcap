@@ -8,7 +8,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
 import { MenuLayer, useMenu } from "../Menu.tsx";
-import { tooLong } from "../text.ts";
+import { tooLong } from "../../../lib/text/directory.ts";
 import { identifierField } from "../field.ts";
 import { useSuggest } from "../Suggest.tsx";
 import { Icon } from "../icons.tsx";
@@ -37,7 +37,9 @@ export interface AddField {
 	 * panel only needs the answer. */
 	open: boolean;
 	label: string;
-	placeholder: string;
+	/** What the empty field suggests. A field that chooses access takes it from
+	 * the access instead. */
+	placeholder?: string;
 	max: number;
 	/** What this panel calls the thing being named, for the one message that
 	 * needs it. The message itself is built here, so two panels cannot word the
@@ -131,6 +133,7 @@ export function AddButton({ id, label, open, canAdd, onOpen }: {
 			tone="accent"
 			aria-controls={id}
 			aria-expanded={open && canAdd}
+			data-arrival="fade"
 			hidden={!canAdd}
 			onClick={() => onOpen(!(open && canAdd))}
 		/>
@@ -431,7 +434,7 @@ export function NamePanel(
 					{suggest.list}
 				</MenuLayer>
 			)}
-			{where !== undefined && (picks !== undefined || onElsewhere !== undefined) && (
+			{where !== undefined && (
 				// The same line a room's group carries over it, saying where the room
 				// being named will land rather than where rooms already named live. A
 				// heading reports a directory and opens what is known about it; this
@@ -456,7 +459,7 @@ export function NamePanel(
 					aria-expanded={picks !== undefined ? picking : undefined}
 					// Both halves are said out loud here, because a reader using the
 					// accessible name gets no separator to tell them apart.
-					aria-label={railChangeDirectory(noun.replace(/ name$/, ""), where.name)}
+					aria-label={railChangeDirectory(where.name)}
 					// The field's blur closes this panel, so a press that moved focus
 					// would take its own target away before it landed. Preventing the
 					// pointer's default keeps the caret in the field; it suppresses

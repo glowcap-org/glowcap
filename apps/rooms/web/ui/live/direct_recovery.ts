@@ -7,7 +7,7 @@ export interface DirectRecoveryRead {
 	readonly retry: boolean;
 }
 
-export type DirectRecoveryPhase = "quiet" | "checking" | "pending" | "retry" | "completed";
+type DirectRecoveryPhase = "quiet" | "checking" | "pending" | "retry" | "completed";
 export type DirectRecoveryEvent = DirectRecoveryPhase | "starting";
 
 export interface DirectRecoveryView {

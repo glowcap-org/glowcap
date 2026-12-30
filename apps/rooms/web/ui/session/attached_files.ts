@@ -1,18 +1,19 @@
 import type { Attachment } from "../../../lib/attachment.ts";
-export type FileData = Uint8Array | import("../../../../../zig-out/wasm/rooms/rooms_browser.js").RoomsBrowserFileView;
+type FileData = Uint8Array | import("../../../../../zig-out/wasm/rooms/rooms_browser.js").RoomsBrowserFileView;
 // Live attachment capabilities projected from a durable Rooms session.
 
 import * as store from "../store.ts";
+import { archivedAttachmentViews } from "../archive_content.ts";
 import { blobOf } from "../blob.ts";
-import { isSvg } from "../media.ts";
+import { fetchesOnArrival, isSvg } from "../media.ts";
 import { type HeldSvgPicture, SvgPictures } from "../svg_picture.ts";
-import type { AttachmentView, Item, ViewerDirection } from "../conversation.ts";
+import { type AttachmentView, type Item, silencedFrom, type ViewerDirection } from "../conversation.ts";
+import type { RoomsPageContext } from "../page.ts";
 
-import { ARCHIVED_BYTES_UNAVAILABLE } from "../archive_content.ts";
 import { settleViewCleanup } from "./cleanup.ts";
 import type { PageProjection } from "../store/projection.ts";
 
-import type { ArchiveLine } from "../../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../../lib/archive/record.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 export interface HeldFile {
 	readonly mime: string;
@@ -22,9 +23,7 @@ export interface HeldFile {
 }
 
 import { svgPreviewName } from "../../../lib/text/page.ts";
-import { earlierConnectionBytesUnavailable } from "../../../lib/text/attached.ts";
-
-export const EARLIER_CONNECTION_BYTES_UNAVAILABLE = earlierConnectionBytesUnavailable;
+import { archivedBytesUnavailable, earlierConnectionBytesUnavailable } from "../../../lib/text/attached.ts";
 
 export interface FileDescription {
 	name: string;
@@ -36,7 +35,37 @@ export interface FileDescription {
 export interface FileSources<F extends FileDescription> {
 	fetchAttachment(file: F, progress: (got: number) => void, signal: AbortSignal): Promise<FileData>;
 	releaseAttachment(file: F): void;
-	archiveSource(record: ArchiveLine, index: number): HeldFile | null;
+}
+/** What a history read shows its files with: the page's file owner, and where
+ * one archived record's bytes come from. */
+export interface ArchivedFiles {
+	readonly files: Pick<AttachedSessionFiles<FileDescription>, "holdArchived" | "adoptArchived" | "release" | "open">;
+	readonly source: (record: ArchiveLine, index: number) => HeldFile | null;
+}
+/** The files of one archived line, ready to draw. Without a source for their
+ * bytes each says it can't be opened. */
+export function archivedFiles(
+	page: Pick<RoomsPageContext, "projection">,
+	record: ArchiveLine,
+	held: ArchivedFiles | null,
+): AttachmentView[] {
+	return held == null
+		? archivedAttachmentViews(record.attachments).map((view) => store.attachmentView(page.projection, view))
+		: record.attachments.map((_attachment, index) => held.files.holdArchived(record, index, held.source));
+}
+/** Fetch the pictures of a line history just showed, the ones a live line
+ * would fetch on arrival. The line has to be in the log already. */
+export function openArchivedPictures(
+	page: Pick<RoomsPageContext, "projection">,
+	key: string,
+	line: { readonly from: string; readonly mine: boolean; readonly attachments: readonly AttachmentView[] },
+	held: ArchivedFiles | null,
+): void {
+	if (held == null) return;
+	const silenced = silencedFrom(line.from, line.mine, page.projection.get().ignored);
+	for (const attachment of line.attachments) {
+		if (attachment.lost !== true && fetchesOnArrival(attachment, silenced)) held.files.open(key, attachment.id);
+	}
 }
 export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	readonly #controller: FileSources<F>;
@@ -91,7 +120,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	holdArchived(
 		record: ArchiveLine,
 		index: number,
-		source?: (record: ArchiveLine, index: number) => HeldFile | null,
+		source: ArchivedFiles["source"],
 	): AttachmentView {
 		const attachment = record.attachments[index];
 		const view = store.attachmentView(this.#projection, {
@@ -100,10 +129,10 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			size: attachment.size,
 			width: attachment.width,
 			height: attachment.height,
-			...(attachment.blob == null ? { lost: true, error: ARCHIVED_BYTES_UNAVAILABLE } : {}),
+			...(attachment.blob == null ? { lost: true, error: archivedBytesUnavailable } : {}),
 			...(attachment.blob == null ? {} : { archiveDigest: attachment.blob }),
 		});
-		const file = source == null ? this.#archivedFile(record, index) : source(record, index);
+		const file = source(record, index);
 		if (file != null) this.#files.set(view.id, file);
 		return view;
 	}
@@ -117,10 +146,10 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		id: number,
 		record: ArchiveLine,
 		index: number,
-		source?: (record: ArchiveLine, index: number) => HeldFile | null,
+		source: ArchivedFiles["source"],
 	): void {
 		if (this.#urls.has(id) || this.#files.get(id)?.durable === true) return;
-		const durable = source == null ? this.#archivedFile(record, index) : source(record, index);
+		const durable = source(record, index);
 		if (durable == null) return;
 		const prior = this.#files.get(id);
 		const transferring = this.#transfers.has(id);
@@ -183,7 +212,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		// silent no-op merely because connection cleanup won the race.
 		if (file == null) {
 			store.updateAttachment(this.#projection, key, id, {
-				error: EARLIER_CONNECTION_BYTES_UNAVAILABLE,
+				error: earlierConnectionBytesUnavailable,
 				lost: true,
 			});
 			return;
@@ -303,12 +332,6 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			}
 			this.#progress.clear();
 		});
-	}
-
-	#archivedFile(record: ArchiveLine, index: number): HeldFile | null {
-		const attachment = record.attachments[index];
-		if (attachment.blob == null) return null;
-		return this.#controller.archiveSource(record, index);
 	}
 
 	#release(id: number): void {

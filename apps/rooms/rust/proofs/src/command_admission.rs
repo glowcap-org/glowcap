@@ -1,8 +1,5 @@
 use crate::arguments::Arg;
-use rooms_application::{
-	grants::Access,
-	session::command::{Refusal, Request, Route},
-};
+use rooms_application::session::command::{Refusal, Request, Route};
 use serde_json::Value;
 fn fixture() -> Value {
 	serde_json::from_str(include_str!("../fixtures/session-command-admission.json")).unwrap()
@@ -29,13 +26,7 @@ pub fn run() {
 	let fixture = fixture();
 	for row in fixture["rows"].as_array().unwrap() {
 		let args = arguments(row);
-		let access = match row["access"].as_str().unwrap() {
-			"admin" => Access::Admin,
-			"interact" => Access::Interact,
-			"observe" => Access::Observe,
-			_ => Access::None,
-		};
-		let result = Request::read(access, &args);
+		let result = Request::parse(&args);
 		assert_eq!(
 			result.is_ok(),
 			row["accepted"].as_bool().unwrap(),
@@ -58,14 +49,14 @@ pub fn run() {
 			);
 		}
 	}
-	// Every checkpoint command in the dispatch catalog must be admitted.
-	for expected in rooms_application::session::checkpoint::commands::Command::ALL {
+	// Every workspace command in the dispatch catalog must be admitted.
+	for expected in rooms_application::session::commands::Command::ALL {
 		let value = serde_json::to_value(expected).unwrap();
 		let name = value.as_str().unwrap();
 		let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text(name.into())];
-		let request = Request::read(Access::Admin, &args).unwrap();
-		let Route::Checkpoint(command) = request.route() else {
-			panic!("checkpoint route")
+		let request = Request::parse(&args).unwrap();
+		let Route::Workspace(command) = request.route() else {
+			panic!("workspace route")
 		};
 		assert_eq!(command, *expected);
 	}
@@ -76,10 +67,7 @@ pub fn run() {
 		"takeRoomModerator",
 	] {
 		let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text(name.into())];
-		assert!(matches!(
-			Request::read(Access::Interact, &args).unwrap().route(),
-			Route::Result(_)
-		));
+		assert!(matches!(Request::parse(&args).unwrap().route(), Route::Result(_)));
 	}
 	for name in [
 		"offerRoom",
@@ -96,14 +84,11 @@ pub fn run() {
 		"recoverRoomManager",
 	] {
 		let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text(name.into())];
-		assert!(matches!(
-			Request::read(Access::Interact, &args).unwrap().route(),
-			Route::Effect(_)
-		));
+		assert!(matches!(Request::parse(&args).unwrap().route(), Route::Effect(_)));
 	}
 	for name in ["linkRoom", "unknown"] {
 		let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text(name.into())];
-		assert!(matches!(Request::read(Access::Admin, &args), Err(Refusal::Unknown)));
+		assert!(matches!(Request::parse(&args), Err(Refusal::Unknown)));
 	}
 	let drops = std::rc::Rc::new(std::cell::Cell::new(0));
 	let args = [
@@ -112,7 +97,7 @@ pub fn run() {
 		Arg::Text("say".into()),
 		Arg::List(vec![Arg::Capability(drops.clone())]),
 	];
-	assert!(matches!(Request::read(Access::Admin, &args), Err(Refusal::Arguments)));
+	assert!(matches!(Request::parse(&args), Err(Refusal::Arguments)));
 	assert_eq!(drops.get(), 0);
 	drop(args);
 	assert_eq!(drops.get(), 1);
@@ -148,7 +133,7 @@ fn binding_admission_preserves_integer_kind_and_borrowed_arguments() {
 			Argument::String("hello".into()),
 		];
 		let views: Vec<_> = rooms_glowcap::values(&args).collect();
-		let admitted = Request::read(Access::Interact, &views);
+		let admitted = Request::parse(&views);
 		assert_eq!(admitted.is_ok(), accepted);
 		if let Ok(request) = admitted {
 			let text = request.args().nth(1).unwrap();

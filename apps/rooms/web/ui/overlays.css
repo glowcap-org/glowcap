@@ -226,9 +226,6 @@
 	border-radius: var(--radius-well);
 	background: var(--paper);
 }
-/* The same chip on a line of yours: the tint behind it is the page's paper
-   warmed, so the chip keeps the paper ground and the page's ink it has on
-   anybody else's line, and the row's own neutral action sits on it. */
 .attach-file .glyph {
 	display: flex;
 	color: var(--ink-soft);
@@ -340,7 +337,7 @@
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 .composer-file:hover,
-.composer-file:focus-within {
+.composer-file:has(:focus-visible) {
 	background: color-mix(in srgb, var(--accent) 11%, var(--paper-raised));
 	border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
 }
@@ -371,7 +368,7 @@
 		ease;
 }
 .composer-file:hover .composer-file-remove,
-.composer-file:focus-within .composer-file-remove {
+.composer-file:has(:focus-visible) .composer-file-remove {
 	opacity: 1;
 }
 @media (hover: none) {
@@ -414,10 +411,6 @@
 .standing-said:hover {
 	background: var(--paper-raised);
 	color: var(--ink);
-}
-.standing-said:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
 }
 /* The word itself gives up room before the pip does: the pip is the part that
    reads at a glance, and a long reason is worth truncating to keep it. */
@@ -542,12 +535,6 @@
 	font-size: var(--type-caption);
 	cursor: pointer;
 }
-.standing-say:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
-}
-/* In the rail's foot the whole identity lockup is the trigger. Its shape and
-   seat live with the rail in rails.css. */
 /* In the directory card, a labelled row like the card's other facts. */
 .dircard-standing {
 	display: flex;

@@ -9,23 +9,22 @@
 // label, so the control needs no aria of its own.
 
 import type { ComponentPropsWithRef } from "react";
-import { classNames } from "./classes.ts";
 import { busyChange } from "./presentation.ts";
 
-type CheckboxProps = Omit<ComponentPropsWithRef<"input">, "type" | "children"> & {
+type CheckboxProps = Omit<ComponentPropsWithRef<"input">, "type" | "className" | "children"> & {
 	/** The checkbox's form is in flight. Enter in a checkbox sends its form, so
 	 * a busy one keeps the keyboard and refuses the change, so the mark goes
 	 * back. `busyChange` owns how `busy` and `disabled` combine. */
 	busy?: boolean;
 };
 
-export function Checkbox({ className, busy = false, disabled, onChange, ...input }: CheckboxProps) {
+export function Checkbox({ busy = false, disabled, onChange, ...input }: CheckboxProps) {
 	return (
 		<input
 			{...input}
 			{...busyChange(busy, disabled, onChange)}
 			type="checkbox"
-			className={classNames("checkbox", className)}
+			className="checkbox"
 		/>
 	);
 }

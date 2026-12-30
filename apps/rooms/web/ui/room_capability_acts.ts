@@ -82,7 +82,7 @@ export function useRoomCapabilityActs(
 		run(
 			"policy",
 			() => session.setManagedRoomPolicy(conv.key, policyForRoomPreset(next)),
-			() => browser.toast("success", roomAccessNow(next)),
+			() => sayLate(next, roomAccessNow, "success"),
 		);
 	// Whether each paste field is on screen. One authority for it, because the
 	// same answer decides two things that must agree: whether the field renders,

@@ -3,11 +3,8 @@
 import type { Ref, Session } from "@glowcap/runtime";
 import { ask } from "../ask.ts";
 import { LINK } from "../protocol.ts";
-import { parseRoomsSturdyref } from "../locator.ts";
 import { type RoomAuthorityChange, roomAuthorityToken } from "./authority.ts";
 import { RoomManager } from "./manager.ts";
-
-const swissDecoder = new TextDecoder("utf-8", { fatal: true });
 
 /** The durable authority one room membership has accumulated: the room
  * sturdyref and the manager sturdyref, with the tokens that name them. */
@@ -30,26 +27,22 @@ export class RoomLinks {
 			? await this.#roomAuthority()
 			: await this.#roomAuthorityFromManager(this.#managerLink);
 		this.#roomLink = authority.link;
-		this.#roomToken = authority.swiss;
+		this.#roomToken = authority.token;
 		return authority.link;
 	}
 
-	async #roomAuthorityFromManager(managerLink: string): Promise<{ swiss: string; link: string }> {
+	async #roomAuthorityFromManager(managerLink: string): Promise<{ token: string; link: string }> {
 		const manager = await RoomManager.take(this.#session, this.#room, managerLink);
 		const link = await manager.roomLink();
-		const swiss = swissDecoder.decode(parseRoomsSturdyref(link).swissnum);
-		if (swiss === "") throw new Error("the room manager answered a link with no authority");
-		return { swiss, link };
+		return { token: roomAuthorityToken(link), link };
 	}
 
-	async #roomAuthority(): Promise<{ swiss: string; link: string }> {
+	async #roomAuthority(): Promise<{ token: string; link: string }> {
 		const link = await ask(this.#session, this.#room, LINK, [], "the room did not answer linking itself");
 		if (typeof link !== "string" || link.length === 0) {
 			throw new Error("link() did not return a sturdyref");
 		}
-		const swiss = swissDecoder.decode(parseRoomsSturdyref(link).swissnum);
-		if (swiss === "") throw new Error("the room answered a sturdyref with no authority");
-		return { swiss, link };
+		return { token: roomAuthorityToken(link), link };
 	}
 
 	async takeManager(managerLink: string): Promise<void> {

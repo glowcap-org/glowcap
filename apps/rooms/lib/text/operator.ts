@@ -6,8 +6,13 @@
 // one of a kind, and the sentence under the act says what goes and what
 // stays.
 
-import { managerLinkPower, moderatorLinkPower } from "./room_authority.ts";
-import type { Counted } from "./ops.ts";
+import {
+	filterTerms,
+	type OperatorCategory,
+	type OperatorFilter,
+	type OperatorReferenceKind,
+	operatorSearchHasWords,
+} from "../operator_vocabulary.ts";
 
 /** One reset scope: what it is about, the act, its full name, and its effect. */
 export interface OperatorReset {
@@ -78,64 +83,95 @@ export const operatorProofAuthenticated = "identity proved";
 export const operatorProofSession = "session only";
 export const operatorProofBridge = "through the bridge";
 
-export const operatorForgetReceiptInvalid =
-	"Rooms couldn’t read the directory’s answer, so it can’t say which rooms were forgotten. Refresh to see the list as it stands.";
+/** Ticking rows of a list. */
+export const operatorChoiceAll = "Select all";
+export const operatorChoiceLoading = "Loading the rest…";
+/** The box over a list with some rows ticked, which ticks the rest. */
+export function operatorChoiceRest(count: number): string {
+	return `${count} selected. Select all.`;
+}
+/** The box over a list with every row ticked, which takes every tick away. */
+export function operatorChoiceClear(count: number): string {
+	return `${count} selected. Clear the selection.`;
+}
+export function operatorChosen(count: number): string {
+	return `${count} selected`;
+}
+/** After the list is read again and a row that was ticked is not there as it was. */
+export const operatorChoiceDropped = "The list has changed, so some of your selection was cleared.";
+export function operatorChoiceTick(name: string): string {
+	return `Select ${name}`;
+}
+/** What a list of rooms can be narrowed to, in the words its rows wear. */
+export const operatorFilterKind = "Kind";
+export const operatorFilterListed = "Listed";
+export const operatorFilterLocal = "Local";
+export const operatorFilterPrivate = "Private";
+export const operatorFilterPeered = "Peered";
+export const operatorFilterPending = "Pending";
+export const operatorFilterIrc = "IRC";
+export const operatorFilterMembers = "Members";
+export const operatorFilterEmpty = "Empty";
+export const operatorFilterOccupied = "With members";
+/** A room another directory runs, whose members this one does not count. */
+export const operatorFilterUncounted = "Not known here";
+/** Said in the question when `occupied` of the `count` rooms asked about have
+ * members in them. */
+export function operatorChoiceMembers(occupied: number, count: number): string {
+	if (count === 1) return "It has members in it now.";
+	if (occupied === count) {
+		return count === 2 ? "Both have members in them now." : `All ${count} have members in them now.`;
+	}
+	return occupied === 1
+		? "1 of these rooms has members in it now."
+		: `${occupied} of these rooms have members in them now.`;
+}
 export const operatorLoadMore = "Load more";
 /** Where Load more would stand under a list at the most rows a page shows. */
 export const operatorListFull = "This list is as long as the page shows. Search to find rows beyond it.";
 /** A list with no rows while a search or a kind narrows it. Its own empty
  * sentence speaks for the whole directory, which a search does not show. */
 export const operatorNothingMatches = "Nothing here matches.";
-/** A row's button for an act that asks first. */
-export function asking(act: string): string {
-	return `${act}…`;
-}
-/** The same button's name for a screen reader, which hears it apart from its
- * row. The words on the button lead, so a voice command that says them finds it. */
-export function askingAbout(ask: string, about: string): string {
-	return `${ask} ${about}`;
-}
-export const operatorLead = "What this server holds that you can change, and how it is running.";
-
-/** Room access: the durable entry links. */
-export const operatorLinksTitle = "Room entry links";
 export const operatorLinksLead =
 	"Anyone with one of these links can enter the room. Revoking a link stops every copy of it.";
 export const operatorLinksEmpty = "No durable room entry links are active.";
-export const operatorPrivateRoom = "Private room";
+/** A room by its label. A private room with none is told from the others by
+ * the end of its key. */
+export function operatorRoomNamed(label: string, key: string): string {
+	return label || `Private room (${key.slice(-8)})`;
+}
 export const operatorRemoveAsk = "Remove…";
+export const operatorRevokeAsk = "Revoke…";
 export const operatorLinkRemoveEffect =
 	"Copied links and references already in use stop opening this room. A later link for the same room will be new.";
 export const operatorLinkRemove = "Revoke room entry link";
-export const operatorLinksSweepSubject: Counted = { one: "room entry link", many: "room entry links" };
-export const operatorLinksSweepEffect =
-	"Copied links and references already in use stop opening those rooms. Later links for the same rooms will be new.";
-export const operatorSweepRevoke = "Revoke";
-export const operatorSweepRevoked = "Revoked";
-export const operatorSweepRemove = "Remove";
-export const operatorSweepRemoved = "Removed";
-export const operatorSweepClose = "Close";
-export const operatorSweepClosed = "Closed";
-export const operatorSweepDisconnect = "Disconnect";
-export const operatorSweepDisconnected = "Disconnected";
-export const operatorSweepRelease = "Release";
-export const operatorSweepReleased = "Released";
-
-/** Nickname claims. */
-export const operatorNamesTitle = "Nicknames";
-export const operatorNamesLead =
-	"A registered nickname holds direct-message inboxes and signaling routes on one exact session.";
+export const operatorLinksRetiring: MatchingWords = {
+	ask: operatorRevokeAsk,
+	matching: "Revoke matching room entry links",
+	chosen: (count) => count === 1 ? "Revoke 1 room entry link" : `Revoke ${count} room entry links`,
+	running: (done, left) => `Revoked ${done}, ${left} left`,
+	done: (count) => count === 1 ? "Revoked 1 room entry link." : `Revoked ${count} room entry links.`,
+	effect: (count) =>
+		count === 1
+			? operatorLinkRemoveEffect
+			: "Copied links and references already in use stop opening those rooms. Later links for the same rooms will be new.",
+};
 export const operatorNamesEmpty = "No nicknames are registered.";
 export const operatorYours = "yours";
 export const operatorNickRemoveEffect =
 	"The holder loses this name, its vouchers, inbox offers, and directory-routed reachability.";
 export const operatorNickRemove = "Remove nickname claim";
-export const operatorNamesSweepSubject: Counted = { one: "nickname claim", many: "nickname claims" };
-export const operatorNamesSweepEffect =
-	"Each holder loses that name, its vouchers, inbox offers, and directory-routed reachability.";
-
-/** Peer sessions. */
-export const operatorSessionsTitle = "Peer sessions";
+export const operatorNamesRetiring: MatchingWords = {
+	ask: operatorRemoveAsk,
+	matching: "Remove matching nickname claims",
+	chosen: (count) => count === 1 ? "Remove 1 nickname claim" : `Remove ${count} nickname claims`,
+	running: (done, left) => `Removed ${done}, ${left} left`,
+	done: (count) => count === 1 ? "Removed 1 nickname claim." : `Removed ${count} nickname claims.`,
+	effect: (count) =>
+		count === 1
+			? operatorNickRemoveEffect
+			: "Each holder loses that name, its vouchers, inbox offers, and directory-routed reachability.",
+};
 export const operatorSessionsLead = "Disconnecting someone ends their memberships and names here.";
 export const operatorSessionsEmpty = "No peer sessions are connected.";
 export const operatorUnnamedPeer = "Unnamed peer";
@@ -147,15 +183,22 @@ export const operatorDisconnectAsk = "Disconnect…";
 export const operatorSessionDisconnectEffect =
 	"The connection closes with every membership, publication, import, and export it owns.";
 export const operatorSessionDisconnect = "Disconnect session";
-export const operatorSessionsSweepSubject: Counted = { one: "peer session", many: "peer sessions" };
-export const operatorSessionsSweepEffect =
-	"Those connections close with every membership, publication, import, and export they own.";
+export const operatorSessionsRetiring: MatchingWords = {
+	ask: operatorDisconnectAsk,
+	matching: "Disconnect matching peer sessions",
+	chosen: (count) => count === 1 ? "Disconnect 1 peer session" : `Disconnect ${count} peer sessions`,
+	running: (done, left) => `Disconnected ${done}, ${left} left`,
+	done: (count) => count === 1 ? "Disconnected 1 peer session." : `Disconnected ${count} peer sessions.`,
+	effect: (count) =>
+		count === 1
+			? operatorSessionDisconnectEffect
+			: "Those connections close with every membership, publication, import, and export they own.",
+};
 
 /** Rooms and object capabilities: the application owners. */
 export const operatorRoomsTitle = "Live rooms and connections";
 export const operatorRoomsLead = "Each row is a room or connection the directory can close.";
 export const operatorRoomsEmpty = "No rooms or connections are live.";
-export const operatorUnnamedPrivateRoom = "Unnamed private room";
 /** The act and its effect for one room owner, by kind of owner. */
 export function operatorRoomRemoveAct(kind: string): { action: string; effect: string } {
 	switch (kind) {
@@ -191,18 +234,28 @@ export function operatorRoomFrom(origin: string): string {
 export function operatorRoomRetains(count: number): string {
 	return `holds ${count} live reference${count === 1 ? "" : "s"}`;
 }
-export function operatorRoomWith(members: readonly { nick: string; state: string }[]): string {
-	return `with ${
-		members.map((member) => member.state === "" ? member.nick : `${member.nick} (${member.state})`).join(", ")
-	}`;
+/** Who is in a room. `more` says the server left some members out. */
+export function operatorRoomWith(members: readonly { nick: string; state: string }[], more: boolean): string {
+	const named = members.map((member) => member.state === "" ? member.nick : `${member.nick} (${member.state})`)
+		.join(", ");
+	return more ? `with ${named}, and more` : `with ${named}`;
 }
-export const operatorRoomsSweepSubject: Counted = { one: "room or connection", many: "rooms and connections" };
-export const operatorRoomsSweepEffect = "Each room closes, releasing its memberships and the live references it holds.";
+export const operatorRoomsRetiring: MatchingWords = {
+	ask: "Close…",
+	matching: "Close matching rooms and connections",
+	chosen: (count) => count === 1 ? "Close 1 room or connection" : `Close ${count} rooms and connections`,
+	running: (done, left) => `Closed ${done}, ${left} left`,
+	done: (count) => count === 1 ? "Closed 1 room or connection." : `Closed ${count} rooms and connections.`,
+	effect: (count) =>
+		count === 1
+			? "It closes and releases the memberships and links it holds."
+			: "Each one closes and releases the memberships and links it holds.",
+};
 
 /** Room authority: every room the server owns with its manager and moderator links. */
 export const operatorModerationTitle = "Rooms and their links";
 export const operatorModerationLead =
-	"Every room this server owns, including empty ones, with the links that stand for it. A room an IRC bridge runs has no manager link. Peered rooms stay with their remote source.";
+	"Every room this server owns, including empty ones, with the links that stand for it. A room run by an IRC bridge has no manager link. Remove its bridge to remove the room. Peered rooms stay with their remote source.";
 export const operatorModerationEmpty = "This server owns no rooms.";
 /** The row's tags: which links stand for the room. */
 export const operatorManagerPart = "Manager";
@@ -218,36 +271,30 @@ export function operatorRoomLinksCardTitle(title: string): string {
 export const operatorRoomLinksLead =
 	"Whoever holds a link has its power. Copy one to hand it on, or revoke it to stop every copy.";
 export const operatorManagerLinkTitle = "Manager link";
-export const operatorManagerHeldHint = managerLinkPower;
 export const operatorManagerNoneHint = "No manager link stands for this room. Issue one to copy it.";
 /** Said in place of the manager link on a room an IRC bridge runs. */
 export const operatorBridgedManagerHint = "An IRC bridge runs this room, so it has no manager link.";
 export const operatorModeratorLinkTitle = "Moderator link";
-export const operatorModeratorHeldHint = moderatorLinkPower;
 export const operatorModeratorNoneHint = "No moderator link stands for this room. Issue one to copy it.";
-export const operatorRevokeAsk = "Revoke…";
 /** The one act that removes a room from this server entirely. */
 export const operatorForgetRoomTitle = "Forget the room";
 export const operatorForgetRoomHint =
 	"Forgetting the room removes anyone in it, stops every link to it, drops its subject and kept messages, and frees its name.";
 export const operatorForgetRoomAsk = "Forget room…";
 export const operatorForgetRoom = "Forget room";
-export const operatorPreviewForgetRooms = "Review rooms to forget…";
-/** Names the list that review shows. */
-export const operatorRoomsToForget = "Rooms to forget";
-export const operatorForgetMatchingEmpty = "No matching rooms can be forgotten here.";
-export const operatorForgetMatchingEffect =
-	"This removes members, revokes links, and permanently erases the subjects and messages kept for these rooms.";
-export const operatorForgettingMatching = "Forgetting rooms…";
-export const operatorForgetMatchingKeep = "Keep rooms";
-export function operatorForgetMatching(count: number): string {
-	return `Forget ${count} ${count === 1 ? "room" : "rooms"}`;
-}
-export function operatorForgotMatching(count: number): string {
-	return `Forgot ${count} ${count === 1 ? "room" : "rooms"}.`;
-}
-export function operatorForgetMatchingIncomplete(count: number, reason: string): string {
-	return `Erasure confirmed for ${count} ${count === 1 ? "room" : "rooms"}. ${reason}`;
+export const operatorForgetRetiring: RetiringWords = {
+	ask: "Forget…",
+	chosen: (count) => count === 1 ? "Forget 1 room" : `Forget ${count} rooms`,
+	running: (done, left) => `Forgot ${done}, ${left} left`,
+	done: (count) => count === 1 ? "Forgot 1 room." : `Forgot ${count} rooms.`,
+	effect: (count) =>
+		count === 1
+			? operatorForgetRoomEffect
+			: "Everyone in these rooms is removed, every copy of their links stops working at once, and their subjects and kept messages are gone. The names are free to use again.",
+};
+/** How many members, bots among them, are in a room now. */
+export function operatorRoomMembers(count: number): string {
+	return count === 0 ? "Empty" : count === 1 ? "1 member" : `${count} members`;
 }
 export const operatorForgetRoomEffect =
 	"Everyone in the room is removed, every copy of its links stops working at once, and its subject and kept messages are gone. The name is free to use again.";
@@ -283,3 +330,119 @@ export const operatorResetLead = "This operator connection and its nickname rema
 export function operatorReferenceMember(member: string): string {
 	return `member ${member}`;
 }
+
+export const opsSearchLabel = "Search everything this directory holds";
+export const opsSearchPlaceholder = "Search this directory";
+export const opsSearchClear = "Clear";
+export const opsSweepKeep = "Keep them";
+
+/** Retained references, on the operator page. */
+export const referenceKindLabels: Readonly<Record<OperatorReferenceKind, string>> = {
+	membership: "Room memberships",
+	"foreign-room": "Peered rooms",
+	"pending-peering": "Peerings being set up",
+	registration: "Nickname claims",
+	"offered-inbox": "Offered inboxes",
+	signaling: "Signaling routes",
+	"signal-exchange": "Signaling exchanges",
+};
+export const referencesTitle = "Retained references";
+export const referencesLead =
+	"Live connections this server is holding. Releasing one frees this server’s copy and leaves anyone else’s alone.";
+export const referencesEmpty = "This server holds no independently releasable references.";
+export function referencesShowOnly(label: string): string {
+	return `Show only “${label}”`;
+}
+export const referenceReleaseEffect = "Frees this server’s copy only.";
+export const referenceRelease = "Release this server’s copy";
+export const referenceReleaseAsk = "Release…";
+export const referencesRetiring: MatchingWords = {
+	ask: referenceReleaseAsk,
+	matching: "Release matching references",
+	chosen: (count) => count === 1 ? "Release 1 reference" : `Release ${count} references`,
+	running: (done, left) => `Released ${done}, ${left} left`,
+	done: (count) => count === 1 ? "Released 1 reference." : `Released ${count} references.`,
+	effect: (count) =>
+		count === 1
+			? "Only this server’s copy is released. Whoever else holds one can still use it."
+			: "Only this server’s copies are released. Whoever else holds one can still use it.",
+};
+
+/** The operator search box, and what the lists below it count. */
+export const operatorSearching = "Searching this directory…";
+export const operatorSearchAll = "Search covers everything this directory holds.";
+export function operatorSearchMatching(search: string): string {
+	return `Every list below shows only what matches “${search}”.`;
+}
+
+/** What one list says of an act on many of its rows. */
+export interface RetiringWords {
+	/** The act on the rows ticked, beside how many there are. */
+	readonly ask: string;
+	/** The same act in full. */
+	chosen(count: number): string;
+	/** How many rows are gone, and how many are left. */
+	running(done: number, left: number): string;
+	done(count: number): string;
+	/** What it costs, said once in the question. */
+	effect(count: number): string;
+}
+
+/** The same, for a list whose rows also go by a search. */
+export interface MatchingWords extends RetiringWords {
+	/** The act on every row a search matches. */
+	readonly matching: string;
+}
+
+/** An act over a list, and how far it got. */
+export const sweepStop = "Stop";
+export const sweepStopping = "Stopping…";
+
+/** `count` is how many match as the question is asked. */
+function sweepScope(category: OperatorCategory, { search, filter }: SweepInventory, count: number): string {
+	const searched = operatorSearchHasWords(search);
+	if (filterTerms(filter, category).length === 0) {
+		return `This applies to every row matching “${search}”, which is ${count} right now.`;
+	}
+	return searched
+		? `This applies to every row your filter keeps that matches “${search}”, which is ${count} right now.`
+		: `This applies to every row your filter keeps, which is ${count} right now.`;
+}
+interface SweepInventory {
+	readonly search: string;
+	readonly filter: OperatorFilter;
+}
+export function sweepConfirmation(
+	category: OperatorCategory,
+	inventory: SweepInventory,
+	count: number,
+	effect: string,
+): string {
+	return `${
+		sweepScope(category, inventory, count)
+	} ${effect} Protected rows stay. Rows that start matching while this runs can go too.`;
+}
+export function sweepStopped(words: RetiringWords, retired: number): string {
+	return `Stopped. ${words.done(retired)}`;
+}
+/** For a reader who left the page while rows were still going. */
+export function sweepLeft(words: RetiringWords, retired: number, left: number): string {
+	return `Stopped when you left the page. ${words.done(retired)} ${left} left.`;
+}
+/** `left` rows are still there, refused or not reached. */
+export function sweepKept(firstRefusal: string, left: number): string {
+	return left === 0 ? firstRefusal : `${left} left. ${firstRefusal}`;
+}
+/** All of it at once, for a reader who left the page while rows were going. */
+export function sweepRefused(firstRefusal: string, words: RetiringWords, retired: number, left: number): string {
+	return `${words.done(retired)} ${sweepKept(firstRefusal, left)}`;
+}
+
+export const operatorSweepSelectionChanged =
+	"The operator selection changed. Review the inventory before starting another sweep.";
+export const operatorSweepFilterRequired = "Choose a search or a filter before sweeping.";
+/** For an act whose answer was lost with some rows already gone. */
+export function operatorSweepUnsure(why: string): string {
+	return `${why} Some of the rows may have gone. The list shows what is still here.`;
+}
+export const operatorSweepNoProgress = "Matching rows remain, but the last batch retired none.";

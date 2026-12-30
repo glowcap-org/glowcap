@@ -1,6 +1,5 @@
 {
   "ceilings": {
-    "grants": 131072,
     "bridge-secrets": 786432
   },
   "decoded": [

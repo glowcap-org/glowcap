@@ -3,10 +3,10 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { noSubscription, useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { noteTrouble } from "../store.ts";
 import { managedSessionText as managedText } from "../../../lib/text/managed_session.ts";
-import { useManagedSessionOrNull } from "../session/managed/context.tsx";
+import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { type DirectRoute, observeDirectRoute } from "../session/managed/direct_route.ts";
 import { coordinate } from "../session/managed/model.ts";
 import type { Wanted } from "../session/managed/following.ts";
@@ -18,9 +18,6 @@ import {
 	type DirectRecoveryView,
 	updateDirectRecovery,
 } from "./direct_recovery.ts";
-import { useFollowing } from "./session_thread.ts";
-
-const noSubscribe = () => () => {};
 
 export function useDirectSession(conversation: string | undefined): {
 	route: string;
@@ -34,7 +31,7 @@ export function useDirectSession(conversation: string | undefined): {
 	const visible = useRoomsState((state) => state.visible);
 	const projection = useRoomsProjection();
 	const snapshot = useMemo(() => observeDirectRoute(managed, conversation), [managed, conversation]);
-	const route = useSyncExternalStore(managed?.subscribe ?? noSubscribe, snapshot, snapshot);
+	const route = useSyncExternalStore(managed?.subscribe ?? noSubscription, snapshot, snapshot);
 	const [read, setRead] = useState<{ route: DirectRoute; link: string | null }>();
 	const [continued, setContinued] = useState<DirectRecoveryView>();
 	useLayoutEffect(() => {
@@ -96,7 +93,7 @@ export function useDirectSession(conversation: string | undefined): {
 		() => link == null ? null : { kind: THREAD_KIND, link, depth: "whole", under: [] },
 		[link],
 	);
-	const follow = useFollowing(wanted);
+	const follow = useFollowed(wanted);
 	const ended = follow?.phase === "stopped" && (follow.stopped === "closed" || follow.stopped === "gone");
 	const recovered = continued?.owner === route?.recovery ? continued : undefined;
 	const checking = recovered?.phase === "checking";

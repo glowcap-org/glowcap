@@ -123,7 +123,7 @@ it grows. A transcript is one line that names the work or the step it is
 on, and while it works its latest outlined text stands as the line's words.
 Opening
 it follows the whole record in a modal that stacks, with one drawing for each
-form. A request and a linked object there cannot be pressed.
+form.
 
 The bot turns its agent's work into a transcript with no I/O. The bot's own
 adapter reports every harness's work as the same Agent Client Protocol

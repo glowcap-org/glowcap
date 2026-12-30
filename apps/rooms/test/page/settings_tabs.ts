@@ -1,6 +1,6 @@
 // Settings tab layout checks shared by page-sized browser scenarios.
 
-import type { Page } from "playwright";
+import type { Page, Request } from "playwright";
 import { waitForFiniteAnimations } from "../support/animations.ts";
 import { fail } from "../support/fail.ts";
 import { inkContrast } from "../ink_contrast.ts";
@@ -26,10 +26,9 @@ export async function provePhoneSettingsTabs(page: Page): Promise<void> {
 	) fail(`the Settings tabs do not fit one usable phone row: ${JSON.stringify(shape)}`);
 }
 
-/** The Session card's acts lie as entries: each act on its own line, on the
+/** The Session card's acts lie as entries: a row's acts share one line, the
  * line its subject is named on at desktop width (under it on a phone), and
- * every act on the column's right edge. A row of buttons wrapped raggedly
- * here once, two acts and then an orphan. Its rows are spaced exactly like
+ * end on the column's right edge, so no act wraps off on its own. Its rows are spaced exactly like
  * "Where this browser works": no rule between them, the same gap. */
 export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 	const shown = await page.evaluate(() => document.querySelector('.tabs .tab[aria-selected="true"]')?.id ?? null);
@@ -59,7 +58,8 @@ export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 				);
 				return {
 					acts: acts.length,
-					atEdge: acts.every((act) => Math.abs(act.right - right) <= 1),
+					atEdge: acts.length > 0 && Math.abs(acts.at(-1)!.right - right) <= 1,
+					oneLine: acts.every((act) => Math.abs(act.top - acts[0].top) <= 1),
 					onNameLine: acts.every((act) => act.top < name.bottom && name.top < act.bottom),
 					underName: acts.every((act) => act.top >= name.bottom - 1),
 				};
@@ -73,7 +73,7 @@ export async function proveSessionActsLieAsEntries(page: Page): Promise<void> {
 	}
 	const { rows, spacedLikeMoves } = shape;
 	if (!spacedLikeMoves) fail("the Session card's acts are not spaced like the session moves under it");
-	if (rows.some((row) => row.acts !== 1 || !row.atEdge || !(narrow ? row.underName : row.onNameLine))) {
+	if (rows.some((row) => !row.atEdge || !row.oneLine || !(narrow ? row.underName : row.onNameLine))) {
 		fail(`a Session act left its entry line or the column edge: ${JSON.stringify(rows)}`);
 	}
 }
@@ -126,4 +126,80 @@ export async function proveSelectedTabContrast(page: Page): Promise<void> {
 	if (failures.length > 0) {
 		fail(`the chosen tab does not clear 4.5 to 1 for small text: ${failures.join("; ")}`);
 	}
+}
+
+/** A tab, Help and the parts catalog are each fetched when the reader opens
+ * them. A pointer crossing the way to one on its way elsewhere fetches nothing. */
+export async function proveOpenedPartsFetched(page: Page, open: () => Promise<void>): Promise<void> {
+	const asked: string[] = [];
+	const note = (request: Request) => {
+		const part = /\/(Session|Holdings|Connection|HelpPanel|KitchenBundle|OpsPage)-[\w-]+\.js$/.exec(request.url());
+		if (part != null) asked.push(part[1]);
+	};
+	const fetched = (wanted: string, after: string) => {
+		if (asked.splice(0).join() !== wanted) fail(`${after} did not fetch just ${wanted || "nothing"}`);
+	};
+	const cross = async (what: string) => {
+		const box = await page.locator(what).boundingBox();
+		if (box == null) return fail(`${what} is not on screen to cross`);
+		const middle = box.y + box.height / 2;
+		await page.mouse.move(box.x, middle);
+		await page.mouse.move(box.x + box.width, middle, { steps: 40 });
+	};
+	page.on("request", note);
+	await open();
+	await page.locator("#sessionPanel #currentSessionLegend").waitFor();
+	fetched("Session", "opening Settings on its Session tab");
+	await cross("dialog[open] .tabs");
+	await cross("dialog[open] .settings-toggles");
+	for (const tab of await page.locator("dialog[open] .tabs [role=tab]").all()) await tab.focus();
+	/** Press `what` with its part held back. The press is answered at once, and
+	 * the card stays where it was until the part comes. */
+	const slowly = async (what: string, part: RegExp, waiting: string, there: string) => {
+		const held = Promise.withResolvers<void>();
+		await page.route(part, async (route) => {
+			await held.promise;
+			await route.continue();
+		});
+		const top = async () => (await page.locator("dialog[open] .modal-card").boundingBox())?.y ?? NaN;
+		await waitForFiniteAnimations(page);
+		const stood = await top();
+		await page.click(what);
+		await page.locator(waiting).waitFor({ timeout: 300 })
+			.catch(() => fail(`${what} did not say that its part was being fetched when it was pressed`));
+		const moved = await top() - stood;
+		if (!(Math.abs(moved) < 1)) fail(`the card moved ${moved}px while ${what} was being fetched`);
+		if (await page.locator("dialog[open] [role=tabpanel]").count() > 1) {
+			fail(`the tab the reader left stood under what ${what} opens`);
+		}
+		held.resolve();
+		await page.locator(there).waitFor();
+		await page.unroute(part);
+	};
+	await slowly(
+		"#connectionTab",
+		/\/Connection-[\w-]+\.js$/,
+		"#connectionPanel .ops-loading:not([data-quiet])",
+		"#serverLegend",
+	);
+	fetched("Connection", "crossing the tabs and opening one");
+	await page.click("#helpBtn");
+	await page.click("#helpGlossaryTab");
+	await cross("#glossarySecret");
+	await page.click("#helpAboutTab");
+	fetched("HelpPanel", "reading Help past the way to the parts catalog");
+	await page.click("#helpGlossaryTab");
+	await slowly(
+		"#glossarySecret",
+		/\/KitchenBundle-[\w-]+\.js$/,
+		"dialog[open] .chunk-loading:not([data-quiet])",
+		"#kitchenSink",
+	);
+	fetched("KitchenBundle", "opening the parts catalog");
+	await page.click("#kitchenBack");
+	await page.click("#helpAboutTab");
+	await page.click("#helpClose");
+	await page.click("#sessionTab");
+	await page.locator("#currentSessionLegend").waitFor();
+	page.off("request", note);
 }

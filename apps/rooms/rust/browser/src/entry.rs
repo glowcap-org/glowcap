@@ -3,18 +3,6 @@
 use crate::js_text::{address_text, scalar};
 use wasm_bindgen::prelude::*;
 
-#[wasm_bindgen(js_name = directConversationId)]
-pub fn direct_conversation_id(directory: js_sys::JsString, registration: js_sys::JsString) -> Result<String, JsValue> {
-	let identity = (|| -> Option<_> {
-		let directory = address_text(directory)?;
-		let registration = rooms_application::directory::registration::Id::parse(&address_text(registration)?).ok()?;
-		rooms_application::session::checkpoint::direct_id(&directory, &registration)
-	})();
-	identity
-		.and_then(|id| id.text().as_str().map(str::to_owned))
-		.ok_or_else(|| js_sys::Error::new("Invalid direct conversation identity").into())
-}
-
 /// Which direct rows reach the member holding `registration` through
 /// `directory`, by the application rule the session holds
 /// (`workspace::direct_reach`). `rows` is a JSON array with one entry per
@@ -37,7 +25,7 @@ pub fn direct_reach(
 	let invalid = || JsValue::from(js_sys::Error::new("Invalid direct reach"));
 	let rows = scalar(&rows, custody::MAX_AUTHORITY_BYTES).map_err(|_| invalid())?;
 	let rows: Vec<Option<Row>> = serde_json::from_str(&rows).map_err(|_| invalid())?;
-	if rows.len() > rooms_application::session::checkpoint::MAX_CONVERSATIONS {
+	if rows.len() > rooms_application::content::session::workspace::MAX_CONVERSATIONS {
 		return Err(invalid());
 	}
 	let (Some(directory), Some(registration)) = (address_text(directory), address_text(registration)) else {
@@ -144,5 +132,5 @@ fn inspect(
 
 #[wasm_bindgen(js_name = workspaceConversationLimit)]
 pub fn workspace_conversation_limit() -> usize {
-	rooms_application::session::checkpoint::MAX_CONVERSATIONS
+	rooms_application::content::session::workspace::MAX_CONVERSATIONS
 }

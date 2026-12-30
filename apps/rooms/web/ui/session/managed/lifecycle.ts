@@ -49,7 +49,6 @@ export class OperationLifecycle {
 		};
 	}
 	needsDecision = false;
-	failure: unknown = null;
 	constructor(readonly id: string, readonly changed: () => void) {}
 
 	/** A successful handoff keeps the original intent owned by its caller.
@@ -60,11 +59,9 @@ export class OperationLifecycle {
 		this.owners.add(owner);
 		this.phase = phase;
 		this.needsDecision = false;
-		this.failure = null;
 		let failed = false;
 		const task = new Promise<T>((resolve) => resolve(work())).catch((error: unknown) => {
 			failed = true;
-			this.failure = error;
 			throw error;
 		}).finally(() => {
 			this.owners.delete(owner);
@@ -73,8 +70,7 @@ export class OperationLifecycle {
 		});
 		return task;
 	}
-	orphan(error?: unknown): void {
-		this.failure = error ?? null;
+	orphan(): void {
 		if (this.owners.size === 0) this.needsDecision = true;
 		this.changed();
 	}

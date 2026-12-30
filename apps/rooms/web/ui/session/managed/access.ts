@@ -40,7 +40,7 @@ import { type PendingIssue, type ShareOutcome, shareStep, unfinished } from "./s
 import { TrackedJobs } from "./tracked_jobs.ts";
 
 /** What a share asks for besides its source, as `AccessShare.prepare` takes it. */
-type ShareRequest = Parameters<AccessShare["prepare"]> extends [unknown, ...infer Terms] ? Terms : never;
+export type ShareRequest = Parameters<AccessShare["prepare"]> extends [unknown, ...infer Terms] ? Terms : never;
 
 /** How one held control came through a move onto a new link: reached over
  * it, kept as it was (unreached, or a new access its share moves), or left to
@@ -179,14 +179,6 @@ export class ManagedAccess {
 			if (!this.#holds(source) || !described(source)) throw new LocalRefusal("not-sent");
 			return this.#sharing.prepare(source, ...terms);
 		});
-	}
-	submitIssue(): Promise<ShareOutcome> {
-		this.#checkOpen();
-		return this.#inTurn(() => this.#sharing.submit());
-	}
-	publishIssue(): Promise<string> {
-		this.#checkOpen();
-		return this.#inTurn(() => this.#sharing.publish());
 	}
 	/** Take the share under way as far as it goes now, in one turn: send it, or
 	 * ask for its new access again, then save that access and get its link. A
@@ -593,6 +585,9 @@ export class ManagedAccess {
 	/** Why removing `control` cannot work now, or null when it can. */
 	removal(control: HeldControl): LocalRefusalKey | null {
 		if (control.id === OWN_CONTROL) return "access-own-stays-held";
+		// One that can never be removed says so before anything passing, so its
+		// card does not offer Remove for as long as a change takes.
+		if (keepsRevocation(control)) return "access-issuer-kept";
 		if (this.#editing.submitting(control)) return "access-edit-submitting";
 		// A change never sent, an edit through the access or a share from it,
 		// waits on the person while the access can still be asked. One sent may
@@ -611,7 +606,6 @@ export class ManagedAccess {
 		// A share's new access not yet saved is in no saved row, so removing it
 		// would leave nothing on this page to revoke it from.
 		if (this.#sharing.made === control && !saved(control)) return "access-share-made-unsaved";
-		if (keepsRevocation(control)) return "access-issuer-kept";
 		return null;
 	}
 	/** Whether `control` is the one this page holds under its id. */

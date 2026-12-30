@@ -141,7 +141,7 @@ export async function openOn(
 }
 
 /** What a page shows of the session it opened. */
-export interface OpeningPage {
+interface OpeningPage {
 	readonly projection: PageProjection;
 	readonly controllerSelection: ControllerSelection;
 }

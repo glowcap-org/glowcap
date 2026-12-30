@@ -9,8 +9,8 @@ import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { type ChatItem, type Conv, type Item, type RoomConv, silencedByIgnore } from "../conversation.ts";
-import { useRoomsState } from "../hooks.ts";
+import { type ChatItem, type Conv, type Item, type RoomConv } from "../conversation.ts";
+import { noSubscription, useRoomsState } from "../hooks.ts";
 import type { State } from "../store/projection.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
@@ -39,9 +39,9 @@ export interface LivePlace {
 	readonly thread?: string | null;
 }
 
-/** The place of a line `poster` posted in `conv`, read by `reader`. */
-export function livePlace(poster: string, conv: Conv | undefined, reader = ""): LivePlace {
-	return { poster, room: conv?.type === "room" ? roomCalled(conv.id, conv.held) : null, reader };
+/** The room `conv` is, as its header names it, or null for any other kind. */
+export function roomNameOf(conv: Conv | undefined): string | null {
+	return conv?.type === "room" ? roomCalled(conv.id, conv.held) : null;
 }
 
 /** The nick this reader goes by in the conversation at `convKey`, or "". */
@@ -54,7 +54,7 @@ function readerIn(state: Readonly<State>, convKey: string): string {
  * carrying the link `line`, read by the reader there. The place keeps the
  * link the line carries, whatever link this page follows its object through. */
 export function useLinePlace(poster: string, convKey: string, line: string, lineThread?: string): LivePlace {
-	const room = useRoomsState((state) => livePlace(poster, state.convs.get(convKey)).room);
+	const room = useRoomsState((state) => roomNameOf(state.convs.get(convKey)));
 	const reader = useRoomsState((state) => readerIn(state, convKey));
 	const seatAuthor = useSeatAuthor(convKey);
 	return useMemo(() => ({ poster, room, reader, seatAuthor, conv: convKey, line, lineThread }), [
@@ -78,7 +78,6 @@ interface AuthorRead {
 	author?: string;
 }
 const authors = new WeakMap<Seat, AuthorRead>();
-const noSeatSubscription = () => () => {};
 
 function useSeatAuthor(convKey: string): string | undefined {
 	const session = useManagedSessionOrNull();
@@ -90,7 +89,7 @@ function useSeatAuthor(convKey: string): string | undefined {
 	const author = read?.seat === seat ? read?.author : undefined;
 	const generationOf = () => session?.link?.generation ?? 0;
 	const generation = useSyncExternalStore(
-		seat != null && author == null ? session?.subscribe ?? noSeatSubscription : noSeatSubscription,
+		seat != null && author == null ? session?.subscribe ?? noSubscription : noSubscription,
 		generationOf,
 		generationOf,
 	);
@@ -139,29 +138,6 @@ function lineNamed(history: readonly Item[], ref: LineRef, room: boolean): ChatI
 	);
 }
 
-/** The line `ref` names, while the conversation shows it: held by this page, not
- * taken back and not from someone the reader ignores. A row read back from an
- * archive, or kept after its room was left, has only its place in the room's
- * order. A room made again numbers its lines afresh, so `says` tells the line
- * from another with its number. */
-export function useSaidLine(
-	convKey: string,
-	ref: LineRef,
-	room: boolean,
-	says: (line: ChatItem) => boolean,
-): ChatItem | null {
-	return useRoomsState((state) => {
-		const history = state.histories.get(convKey) ?? [];
-		const item = history.findLast((row): row is ChatItem =>
-			row.kind === "chat" && (room ? row.lineId ?? row.order : row.number) === ref.id &&
-			sameName(row.from, ref.from) && says(row)
-		);
-		const shown = item != null && !item.withdrawn && item.withdrawal == null &&
-			!silencedByIgnore(item, state.ignored);
-		return shown ? item : null;
-	});
-}
-
 /** Resolve the exact public watch. A known line or withdrawal is authoritative.
  * A standing session supplies the posted link when this page has no line. */
 export function turnLink(history: readonly Item[], ref: LineRef, room: boolean, retained?: string): string | undefined {
@@ -170,10 +146,6 @@ export function turnLink(history: readonly Item[], ref: LineRef, room: boolean, 
 	if (item.withdrawn || !sameName(item.from, ref.from)) return undefined;
 	const posted = item.links?.find(([kind]) => kind === TRANSCRIPT_KIND)?.[1];
 	return retained == null || retained === posted ? posted : undefined;
-}
-
-export function useTurnPlace(turn: TurnPlace | null, watchedLink?: string): LivePlace | null {
-	return usePublicTurnPlace(useLivePlace(), turn, watchedLink);
 }
 
 export function usePublicTurnPlace(

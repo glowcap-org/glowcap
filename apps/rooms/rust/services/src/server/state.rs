@@ -11,7 +11,7 @@ use super::{
 use glowcap::{Argument, Host, Locator, Ref, Session};
 use rooms_application::{
 	directory::{Cursor, PublicationKind, RoomInfo, Shape, registration::Id, wire},
-	room::{inbox::NOTIFY, stewardship::Kind},
+	room::{authority::Kind, inbox::NOTIFY},
 	server::{
 		directory::{Directory, Dropped, Effects, Notice as MemberNotice, Route, Tell},
 		links::Authority,

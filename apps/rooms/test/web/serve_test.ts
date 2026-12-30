@@ -9,7 +9,8 @@
 // left to test here. Reachability is checked the way the page reaches the
 // room: a keyed OCapN session established over `/relay`.
 
-import { parseOpsBundle } from "../../web/ui/ops/bundle.ts";
+import "../support/browser_application.ts";
+import { parseOpsBundleDraft } from "../../web/ui/ops/bundle.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { spawnOwned, stopOwned } from "../support/children.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
@@ -17,7 +18,7 @@ import { ROOT, WEB } from "../support/paths.ts";
 import { reachRoomThroughRelay, startWeb, waitForIndex, withWeb } from "./serve_harness.ts";
 import { webPort } from "../support/web_front.ts";
 import { roomLocator, roomPortOf } from "../support/rooms_server.ts";
-import { HINT_RENDEZVOUS_RELAY } from "../../lib/doors.ts";
+import { HINT_RENDEZVOUS_RELAY } from "../support/relay_hint.ts";
 import { roomsIdentityDoors } from "../support/routes.ts";
 import { parseLocator, stringHint, TRANSPORT_ID, TRANSPORT_NOISE_RELAY, TRANSPORT_TCP } from "@glowcap/runtime";
 
@@ -49,7 +50,7 @@ Deno.test("the web supervisor prints one pasteable capability bundle", async () 
 	}
 	const operators = [...output.matchAll(/^ROOMS-OPERATOR (ocapn:\/\/\S+)$/gm)];
 	assertEquals(operators.length, 1);
-	assertEquals(parseOpsBundle(output).get("operator"), operators[0][1]);
+	assertEquals([...parseOpsBundleDraft(operators[0][0])], [["operator", operators[0][1]]]);
 	assert(!output.includes("operator capabilities, paste"), "the supervisor printed a second capability projection");
 });
 

@@ -8,7 +8,7 @@
 // keeps this page's locators and opens that same conversation for the directory
 // that served the page.
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { DirId, DirView } from "../directory.ts";
 import { useRoomsState } from "../hooks.ts";
@@ -18,7 +18,7 @@ import { leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { directoryName } from "../text.ts";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { Confirm } from "../Confirm.tsx";
 import { Button } from "../Button.tsx";
@@ -26,12 +26,13 @@ import { WorkingAction } from "../WorkingAction.tsx";
 import { StandingMenu } from "../Standing.tsx";
 import { CopyField } from "../Copy.tsx";
 import { Icon } from "../icons.tsx";
-import { DirectoryFacts, GrantedNameNote } from "./DirectoryFacts.tsx";
+import { DirectoryFacts } from "./DirectoryFacts.tsx";
 import { Said } from "../Said.tsx";
 import { Surface, useAsyncAction } from "../async_action.ts";
 import {
 	directoryAnd,
 	directoryDirectCount,
+	directoryGrantedNameNote,
 	directoryLeaveAsk,
 	directoryLeaveCommit,
 	directoryLeaveDoor,
@@ -79,19 +80,10 @@ export const DirectoryCard = memo(function DirectoryCard(
 			return { rooms, lines };
 		}),
 	);
-	type View = {
-		dir: DirView;
-		rooms: number;
-		lines: number;
-		mark: string | undefined;
-		standing: string;
-		homeDirectory: DirId | null;
-		canInteract: boolean;
-	};
 	// The whole painted answer shares the card's held lifetime. Retaining only
 	// the directory while occupancy has already zeroed rewrites the card as
 	// it leaves, so the reverse transition would show facts that were never true.
-	const last = useRef<View | null>(
+	const shown = useLast(
 		dir === null ? null : {
 			dir,
 			rooms: occupancy.rooms,
@@ -102,23 +94,7 @@ export const DirectoryCard = memo(function DirectoryCard(
 			canInteract,
 		},
 	);
-	if (dir !== null) {
-		last.current = {
-			dir,
-			rooms: occupancy.rooms,
-			lines: occupancy.lines,
-			mark,
-			standing,
-			homeDirectory,
-			canInteract,
-		};
-	}
-	const shown = last.current;
-	const { held, onExited } = useHeldModal(dir !== null);
-	useLayoutEffect(() => {
-		onLayer(held);
-		return () => onLayer(false);
-	}, [held, onLayer]);
+	const { held, onExited } = useHeldModal(dir !== null, false, onLayer);
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={dir !== null}>
@@ -233,7 +209,7 @@ function DirectoryDialog(
 							label={factCopyAddressFor(name)}
 						/>
 						<DirectoryFacts dir={dir} rooms={rooms} />
-						<GrantedNameNote />
+						<p className="hint guidance">{directoryGrantedNameNote}</p>
 					</div>
 					{
 						/* Where the reader stands on this one directory, in a well of its

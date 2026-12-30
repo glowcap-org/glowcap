@@ -40,7 +40,8 @@
 		transform var(--motion-press) ease,
 		background-color var(--motion-state) ease,
 		border-color var(--motion-state) ease,
-		filter var(--motion-state) ease;
+		filter var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 .button[data-variant="primary"],
 .button[data-variant="danger"],
@@ -128,7 +129,6 @@
 .button[data-variant="link"] {
 	font-size: var(--type-ui);
 	font-weight: 600;
-	line-height: 1.2;
 	color: var(--teal-ink);
 	border-radius: var(--radius-inline);
 	transition: color var(--motion-state) ease;
@@ -151,10 +151,7 @@
    and how wide its mark column is remain the rail's to say. */
 /* A caption spans a whole line, so what is written on it sits in the middle of
    that line as one piece: a glyph and the words it belongs to, together, inset
-   by whatever the line does not need. Both halves are stated because only one
-   of them survives a caption that lays its own contents out, `justify-content`
-   places flex children and does nothing to a grid, which is how the words came
-   to centre while the glyph stayed pinned at the far left.
+   by whatever the line does not need.
 
    And it is drawn at rest. A line with content floating in the middle of it and
    no rectangle underneath reads as a stray caption rather than as something to
@@ -168,15 +165,11 @@
    the same move, toward the ground the page itself is drawn on.
 
    Toward paper and not away from it, because the words have nowhere to give.
-   A row being read is one of the two grounds in the rail with no headroom left,
-   which is why the caption on it already runs at full ink. The first fill tried
-   here mixed ink into the ground and took that row from 4.5 to 1 down to 4.36.
-   A tint moving toward paper cannot do that: the ink is chosen against paper
+   A row being read is one of the two grounds in the rail with no headroom left.
+   A tint moving toward paper costs it nothing: the ink is chosen against paper
    and the row's ground is a tint away from it, so this buys contrast rather
    than spending it, in either appearance. */
 .button[data-variant="caption"] {
-	justify-content: center;
-	text-align: center;
 	font-size: var(--type-fine);
 	/* Taller than the rest of the family, because this is the family's smallest
 	   text and it truncates. An element that clips sideways for an ellipsis
@@ -217,15 +210,6 @@
 		background: color-mix(in srgb, var(--dir-mark, var(--teal)) 14%, var(--caption-plate));
 	}
 }
-/* The words come up to full strength with it. Part of the same state change,
-   the whole line lights rather than only its ground, and it is what pays for
-   the wash: this text is small, and a tint under it at rest strength left the
-   directory colours sitting on 4.5 to 1 exactly, which is a line to stand clear
-   of rather than to land on. */
-.button[data-variant="caption"]:hover:not(:disabled, [aria-disabled="true"]) .rwhere-said,
-.button[data-variant="caption"]:active:not(:disabled, [aria-disabled="true"]) .rwhere-said {
-	opacity: 1;
-}
 /* Answered on a press as well, because a finger never hovers. Same colour, so
    the two pointers learn one thing rather than each their own. */
 .button[data-variant="caption"]:active:not(:disabled, [aria-disabled="true"]) {
@@ -235,25 +219,6 @@
 /* Focus is the one case ink alone will not carry. A keyboard reader has no
    pointer to say where they are, so this keeps the ring the rest of the
    interface uses so the ring does the work, not the ground. */
-/* A word offered as a choice says when it is the one in force. Selected has to
-   differ from hovered in kind rather than in degree, so this is weight as well
-   as ink, hovering brings the teal, and choosing keeps it and leans on it.
-   Held by the family because any word offered this way answers the same
-   question, and a call site that drew its own would be the second of two that
-   drift. */
-.button[aria-pressed="true"] {
-	color: var(--teal-ink);
-	font-weight: 700;
-}
-/* And when it is not. Stated as its own arm rather than left to the variant's
-   resting ink, because a word offered this way has two states a reader has to
-   tell apart at a glance, and teal at 600 against teal at 700 is the same word
-   twice. Quieted rather than struck through: it is still a choice they can
-   make, and it comes back with a press. */
-.button[aria-pressed="false"] {
-	color: var(--ink-soft);
-	font-weight: 600;
-}
 .button[data-variant="link"]:focus-visible,
 .button[data-variant="caption"]:focus-visible {
 	color: var(--teal-ink);
@@ -276,11 +241,17 @@
 }
 /* Refused and in flight read differently. A refused button is barred and
    dimmed. A busy one keeps more of its colour, because it is still the thing
-   you asked for, and its cursor says to wait rather than that you may not. */
+   you asked for, and its cursor says to wait rather than that you may not.
+
+   The button that was pressed answers at once. The ones that wait on it are
+   barred at once but dim only when its progress mark comes, so a quick answer
+   does not blink the rest of the card. */
 .button:disabled {
 	opacity: .45;
 	cursor: not-allowed;
+	transition-delay: var(--wait-shown);
 }
+.button[aria-disabled="true"],
 .button[data-busy] {
 	opacity: .7;
 	cursor: progress;

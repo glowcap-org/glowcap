@@ -22,11 +22,11 @@ class RoomManagerMismatch extends Error {}
 
 export class RoomManager {
 	readonly #session: Session;
-	readonly sturdyref: string;
+	readonly #sturdyref: string;
 
 	private constructor(session: Session, sturdyref: string) {
 		this.#session = session;
-		this.sturdyref = sturdyref;
+		this.#sturdyref = sturdyref;
 	}
 
 	/** Validate before retaining the string. The imported occurrences are only
@@ -48,15 +48,17 @@ export class RoomManager {
 	}
 
 	async roomLink(): Promise<string> {
-		const answer = await this.#call(LINK, []);
-		if (typeof answer !== "string" || answer === "") throw new Error("the room manager named no room link");
-		return answer;
-	}
-
-	async #call(verb: string, args: string[]): Promise<unknown> {
-		const manager = await this.#session.enliven(this.sturdyref);
+		const manager = await this.#session.enliven(this.#sturdyref);
 		try {
-			return await ask(this.#session, manager, verb, args, `the room manager did not answer ${verb}`);
+			const answer = await ask(
+				this.#session,
+				manager,
+				LINK,
+				[],
+				"the room manager did not answer linking its room",
+			);
+			if (typeof answer !== "string" || answer === "") throw new Error("the room manager named no room link");
+			return answer;
 		} finally {
 			this.#session.release(manager);
 		}

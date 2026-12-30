@@ -19,8 +19,7 @@ import {
 	useState,
 } from "react";
 import { TRANSCRIPT_ANSWER_VERB, TRANSCRIPT_DECLINE_VERB } from "../../../../lib/application_data.ts";
-import { liveAnswerRefused, liveDeclineRefused } from "../../../../lib/text/controls.ts";
-import { liveStatusWords } from "../../../../lib/text/live.ts";
+import { liveAnswerRefused, liveDeclineRefused, liveStatusWords } from "../../../../lib/text/live.ts";
 import {
 	liveAnswerField,
 	liveAnswerLabel,

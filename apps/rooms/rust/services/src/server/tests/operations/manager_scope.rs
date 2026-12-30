@@ -3,11 +3,10 @@ use super::*;
 use rooms_application::{
 	directory::creation::RecoveryKey,
 	room::{authority, policy::RoomPolicy},
-	session::checkpoint::commands::CommandRoutes,
 };
 use rooms_glowcap::{
 	client::{Client, directory::Directory},
-	routes::CheckpointRoutes,
+	routes::authority_token,
 };
 use rooms_testing::scratch::Scratch;
 
@@ -42,9 +41,9 @@ async fn scenario() {
 	let grant = session.send(&other, authority::GIVE_STEWARD, &[]).await.unwrap();
 	let steward_uri = grant.as_list().unwrap()[2].as_str().unwrap();
 	let tokens = [
-		CheckpointRoutes.authority_token(&right.room_link).unwrap(),
-		CheckpointRoutes.authority_token(steward_uri).unwrap(),
-		CheckpointRoutes.authority_token(&right.manager_link).unwrap(),
+		authority_token(&right.room_link).unwrap().unwrap(),
+		authority_token(steward_uri).unwrap().unwrap(),
+		authority_token(&right.manager_link).unwrap().unwrap(),
 	];
 	let document = temp.join(rooms_application::server::document::FILE);
 	let original = std::fs::read(&document).unwrap();

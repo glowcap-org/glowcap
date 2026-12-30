@@ -46,7 +46,6 @@ export const roomModerationRevokeAllSay =
 export const roomKeepManagement = "Keep management";
 export const roomKeepRegistration = "Keep registration";
 export const roomKeepLink = "Keep link";
-export const roomKeepCapability = "Keep link";
 export const roomDiscardCapability = "Discard link";
 export const roomReleaseName = "Release registered name";
 export const roomRevokeAuthority = "Revoke room link";
@@ -62,7 +61,6 @@ export function roomAccessNow(preset: string): string {
 	return `Room access is now ${preset}.`;
 }
 export const roomManagementTitle = "Room management";
-export const roomManagerTakeHint = managerLinkPower;
 export const roomManagerTakeCommit = "Take manager link";
 export const roomManagerRecoverHint =
 	"This session also holds the directory operator link, which can recover management for this exact room.";
@@ -99,7 +97,6 @@ export const roomAuthorityModerateViaManager = "Available through the held room 
 export const roomAuthorityModerateNotHeld = "Not held by this session";
 export const roomModeratorIssuing = "Issuing moderator link…";
 export const roomModeratorIssue = "Issue moderator link";
-export const roomModeratorTakeHint = moderatorLinkPower;
 export const roomModeratorTaking = "Taking link…";
 export const roomModeratorTakeCommit = "Take link";
 export const roomModeratorKind = "Room moderator link";
@@ -137,6 +134,8 @@ export function moderationBridgeTitle(badge: string): string {
 	return `${badge} bridge`;
 }
 export const roomBridgeDefault = "Bridge";
+export const roomBridgeNoForm = "This bridge has nothing for you to set up right now.";
+export const roomBridgeAway = "You can set this up once you’re back in the room.";
 export const roomAboutTab = "About";
 export const roomLinksTab = "Links";
 export const roomModerationTab = "Moderation";

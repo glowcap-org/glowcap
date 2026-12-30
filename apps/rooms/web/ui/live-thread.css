@@ -41,10 +41,6 @@
 .live-chip:active {
 	background: var(--hover);
 }
-.live-chip:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
-}
 /* A chip whose newest turn's copy stopped shows the last state known, dimmed
    as that turn's card is, and its ring stands still (live.css). */
 .live-chip[data-dim] > :not(.clamp-chevron),
@@ -300,10 +296,6 @@
 	border-color: var(--field-rule);
 	background: var(--hover);
 }
-.live-setting:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-gap);
-}
 .live-setting[aria-expanded="true"] {
 	border-color: var(--accent);
 }
@@ -380,7 +372,7 @@
    The card grows with its lines, as a turn's record does, until the screen
    holds no more and they scroll. The rows take the dialog's edge, where its
    composer stands too, as the log's rows and field share theirs. */
-.live-scroll:has(> .thread-log) {
+.record-body:has(> .thread-log) {
 	display: flex;
 	flex-direction: column;
 }
@@ -410,9 +402,6 @@
 .row.mine .live-ask-where {
 	margin: 4px var(--bubble-text) 2px 0;
 }
-.live-ask-where > svg {
-	flex: none;
-}
 /* Asks from the session and scheduled check-ins use the accent on the glyph. */
 .live-ask-where:is([data-asked="here"], [data-asked="direct-session"], [data-asked="schedule"]) > svg {
 	color: var(--accent-ink);
@@ -437,7 +426,7 @@
    composer.css): the region keeps the composer's clear at its end, the band
    reaches up over it, and the lines pass under the composer's own fade. So the
    last line rests as far above the field here as it does in the main chat. */
-.live-scroll:has(+ .scroll-foot > .live-compose) {
+.live-scroll:has(+ .scroll-foot > .live-compose) > .record-body {
 	padding-bottom: var(--composer-clear);
 }
 .live-scroll + .scroll-foot:has(> .live-compose) {

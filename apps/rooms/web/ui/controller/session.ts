@@ -4,8 +4,13 @@
 import type { ProfileKind } from "../../../lib/room/presence.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext } from "react";
-import type { OperatorReferenceKind, OperatorResetScope, OperatorRetireBatch } from "../../../lib/operator.ts";
-import type { OperatorForgetPreview, OperatorInventoryScope, RoomsOperatorState } from "../ops/capabilities.ts";
+import type {
+	OperatorCategory,
+	OperatorFilter,
+	OperatorResetScope,
+	OperatorRetireBatch,
+} from "../../../lib/operator_vocabulary.ts";
+import type { OperatorInventoryScope } from "../ops/capabilities.ts";
 import type { OperatorActivity } from "../session/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
@@ -13,7 +18,6 @@ import type { LineAct } from "../../../lib/room/thread_line.ts";
 import type { RoomPolicy } from "../room_policy.ts";
 import type { DirId } from "../directory.ts";
 import type { DmConv, ViewerDirection } from "../conversation.ts";
-import type { OperatorCategory } from "../../../lib/room/client.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { DmMode } from "../dm_transport.ts";
 import type { RoomDestination } from "../joining.ts";
@@ -29,7 +33,7 @@ export interface DeploymentFailure {
 
 /** How a directory is reached. */
 interface ReachOptions {
-	/** Make it the home directory, which counts only for a session with none. */
+	/** Make it the home directory. */
 	home?: boolean;
 	signal?: AbortSignal;
 }
@@ -70,7 +74,8 @@ interface RoomsDirectoryController {
 	/** Leave the open conversation. Answers the refusal, or the empty string. */
 	endConv(): Promise<string>;
 	releaseNick(dir: DirId): Promise<string>;
-	/** Mark one held directory as this session's home directory, or none.
+	/** Mark one directory this session holds, or the one its server hosts, as
+	 * its home directory, or none.
 	 * Answers the refusal, or the empty string. */
 	chooseHomeDirectory(dir: DirId | null): Promise<string>;
 	dirAddress(dir: DirId): string;
@@ -81,7 +86,7 @@ interface RoomsDirectoryController {
 	 * reaches through a Rooms server first asks the page for one when it has
 	 * none, and then answers as nothing happened: the ask is the answer, and
 	 * the act picks up after the reload a chosen server takes. */
-	join(destination: RoomDestination, nick: JoinNicknameIntent, signal?: AbortSignal): Promise<JoinOutcome>;
+	join(destination: RoomDestination, nick: JoinNicknameIntent, options?: ReachOptions): Promise<JoinOutcome>;
 	/** Ask again for a refused join, exactly as it was asked. Settles to whether
 	 * it landed, having said why when it was refused. */
 	retryJoin(join: RefusedJoin): Promise<boolean>;
@@ -98,6 +103,8 @@ export interface RoomsConversationController {
 	/** Reconnect to the exact peer registration. An empty string is success,
 	 * or the page asking for a server. */
 	recoverDm(key: string): Promise<string>;
+	/** Give up a reconnect on its way. */
+	stopReconnect(key: string): void;
 	retry(key: string, id: number): void;
 	withdraw(key: string, id: number): void;
 	mention(who: string, thread?: string, conversation?: string): void;
@@ -139,7 +146,7 @@ export interface RoomsRoomController {
 	bridgeForm(key: string): Promise<BridgeForm | null>;
 	/** Submit one bridge form act for a room. The scope is the bridge's own
 	 * word for how far the answers reach, the bridge judges the answers when
-	 * they are replayed to it, and secrets never enter a checkpoint or the
+	 * they are replayed to it, and secrets never enter the workspace or the
 	 * browser store. Resolves with "" once applied, or the refusal a reader
 	 * can act on. */
 	submitBridgeForm(
@@ -180,7 +187,7 @@ export interface RoomsWorkspaceController {
 	offerDurableArchive(key: string, peer?: string, records?: "line" | "standing"): Promise<string>;
 	readArchiveShare(id: string): Promise<string>;
 	dropArchiveShare(id: string): void;
-	listIssuedArchiveShares(): Promise<readonly import("../../../lib/archive/facet.ts").ArchiveDurableShareView[]>;
+	listIssuedArchiveShares(): Promise<readonly import("../../../lib/archive/handover.ts").ArchiveDurableShareView[]>;
 	revokeIssuedArchiveShare(id: string): Promise<string>;
 }
 
@@ -205,51 +212,49 @@ export interface RoomsOperationsController {
 	listenerDown(id: number): Promise<string>;
 	giveRoomStewardship(name: string): Promise<string>;
 	giveRoomManager(name: string): Promise<string>;
-	revokeRoomStewardship(name: string): Promise<string>;
-	revokeRoomManager(name: string): Promise<string>;
-	/** Remove a room from the server entirely: its members, its links, and its record. */
-	forgetRoom(name: string): Promise<string>;
-	previewForgetRooms(inventory: OperatorInventoryScope): Promise<OperatorForgetPreview | string>;
-	forgetMatchingRooms(
-		inventory: OperatorInventoryScope,
-		preview: OperatorForgetPreview,
-	): Promise<void>;
-	revokeRoomLink(name: string): Promise<string>;
-	/** Retire one exact room-link or moderator generation for every holder. */
+	/** Send the same guarded choice for one room as for several. */
+	retireOperatorRoom(category: "rooms" | "stewardships", row: readonly string[]): Promise<string>;
+	revokeRoomLink(name: string, version: string): Promise<string>;
+	/** Retire one exact room, moderator, or manager link for every holder. */
 	revokeRoomAuthority(kind: RoomAuthorityKind, token: string): Promise<string>;
 	recoverRoomManager(key: string): Promise<string>;
 	revokeNick(nick: string, sessionId: string): Promise<string>;
 	disconnectSession(id: string): Promise<string>;
-	removeOperatorRoom(id: string): Promise<string>;
 	releaseOperatorReference(id: string): Promise<string>;
 	clearOperatorTrouble(): Promise<string>;
-	resumeSessionEffect(id: string): Promise<string>;
 	resetOperatorScope(scope: OperatorResetScope): Promise<string>;
 	deploymentSnapshot(): Promise<unknown>;
 	/** Null once the directory has the request. */
 	requestDeployment(input: string): Promise<DeploymentFailure | null>;
-	loadMoreOperator(category: OperatorCategory): Promise<string>;
+	/** Shows the next page of one list, or every page after it for as long as
+	 * `onward` says to go on. */
+	loadMoreOperator(category: OperatorCategory, onward?: () => boolean): Promise<string>;
 	/** Keeps the operator lists as their directory has them until the answer
 	 * is called. The pane that draws them holds this while it is up. */
 	followOperator(): () => void;
-	/** Read every inventory again through one search, empty for all of them. */
-	searchOperator(selection: string, query: string, referenceKind?: OperatorReferenceKind | null): Promise<string>;
+	/** Read every inventory again through a search and a filter. Whichever is
+	 * left out stays as it was last asked for. */
+	searchOperator(selection: string, search?: string, filter?: OperatorFilter): Promise<string>;
 	/** Dispatch a row action only for the selection that drew that row. */
 	runOperatorInventoryAction(selection: string, request: () => Promise<string>): Promise<string>;
-	/** Pin the inventory's owner and filter before asking for confirmation. */
-	prepareOperatorSweep(
-		category: OperatorCategory,
-		inventory: Pick<RoomsOperatorState, "selection" | "search" | "referenceKind">,
-	): OperatorSweepPlan | string;
+	/** What a run over many operator rows acts through. */
+	operatorReach: OperatorReach;
 	publishPeeredRoom(key: string, name: string): Promise<string>;
-	revokePeeredPublication(id: string | number): Promise<string>;
+	revokePeeredPublication(id: string): Promise<string>;
 }
 
-export interface OperatorSweepPlan {
-	readonly search: string;
-	readonly referenceKind: OperatorReferenceKind | null;
-	retireBatch(limit: number): Promise<OperatorRetireBatch | string>;
-	refresh(): Promise<void>;
+/** The directory takes either exact rows or a bounded pass over a filter. */
+export type OperatorBatch =
+	| { category: Exclude<OperatorCategory, "trouble">; rows: readonly (readonly string[])[] }
+	| { category: OperatorCategory; search: string; limit: number; filter: OperatorFilter };
+
+/** The operator link as a run over its rows needs it. */
+export interface OperatorReach {
+	/** The way to the operator link held now, whatever is held later. */
+	hold(): (batch: OperatorBatch) => Promise<OperatorRetireBatch>;
+	selection(): string | null;
+	/** The one read after a run, while it still holds the lists. */
+	refresh(inventory: OperatorInventoryScope): Promise<void>;
 }
 
 /** UI-facing commands owned by the established local or attached session. */

@@ -10,8 +10,8 @@ use crate::{
 	fields::Text,
 	room::{ArgumentView, place::ThreadWord},
 	session::{
-		checkpoint::commands::{Command, results},
 		command::{Request, Route},
+		commands::{Command, results},
 	},
 };
 use alloc::vec::Vec;
@@ -34,7 +34,7 @@ pub enum Refusal {
 pub fn recognizes(route: Route) -> bool {
 	matches!(
 		route,
-		Route::Checkpoint(
+		Route::Workspace(
 			Command::ClearWorkspace
 				| Command::SetDraft
 				| Command::Select
@@ -95,7 +95,7 @@ pub fn apply<R: References>(
 ) -> Result<(), Refusal> {
 	let args: Vec<_> = request.args().collect();
 	match (request.route(), args.as_slice()) {
-		(Route::Checkpoint(Command::ChooseDirectoryNickname), [id, nick, allocation]) => {
+		(Route::Workspace(Command::ChooseDirectoryNickname), [id, nick, allocation]) => {
 			if !nick.is_empty() && !crate::room::inbox::valid_nick(nick) {
 				return Err(Refusal::Arguments);
 			}
@@ -112,7 +112,7 @@ pub fn apply<R: References>(
 			row.assigned_nick = None;
 		}
 		// One held directory, or none for "", carries the home mark.
-		(Route::Checkpoint(Command::ChooseHomeDirectory), [id]) => {
+		(Route::Workspace(Command::ChooseHomeDirectory), [id]) => {
 			let rows = intent.directories.as_mut_slice();
 			if !id.is_empty() && !rows.iter().any(|row| row.id.text().as_str() == Some(*id)) {
 				return Err(Refusal::Missing);
@@ -121,7 +121,7 @@ pub fn apply<R: References>(
 				row.home = row.id.text().as_str() == Some(*id);
 			}
 		}
-		(Route::Checkpoint(Command::OpenDirect), [raw]) => {
+		(Route::Workspace(Command::OpenDirect), [raw]) => {
 			let mut next: workspace::Direct = crate::fields::json_object(raw).map_err(|_| Refusal::Arguments)?;
 			if next.closed
 				|| next.access.is_none()
@@ -165,7 +165,7 @@ pub fn apply<R: References>(
 			}
 		}
 		(
-			route @ (Route::Checkpoint(
+			route @ (Route::Workspace(
 				Command::SelectArchive | Command::ReplaceOperationsCapabilities | Command::ReplaceOperationsBundle,
 			)
 			| Route::Result(
@@ -176,7 +176,7 @@ pub fn apply<R: References>(
 			_,
 		) => selection::apply(route, &args, intent, custody)?,
 		(
-			Route::Checkpoint(
+			Route::Workspace(
 				command @ (Command::LeaveConversation
 				| Command::LeaveDirectory
 				| Command::DropRoomModerator
@@ -186,7 +186,7 @@ pub fn apply<R: References>(
 		) => {
 			departure::apply(command, &args, intent, custody)?;
 		}
-		(Route::Checkpoint(Command::ClearWorkspace), []) => {
+		(Route::Workspace(Command::ClearWorkspace), []) => {
 			// Move the old topology out once. The canonical coordinate walk
 			// derives retirement at its owner without a page-sized client list.
 			// Saved independent management and admitted erasure survive reset.
@@ -197,7 +197,7 @@ pub fn apply<R: References>(
 			intent.history_erasure = old.history_erasure.take();
 			departure::release(intent, custody, old.coordinates());
 		}
-		(Route::Checkpoint(Command::SetDraft), [id, text]) => {
+		(Route::Workspace(Command::SetDraft), [id, text]) => {
 			let draft = field(text)?;
 			match conversation(intent, id)? {
 				Conversation::Room(row) => row.draft = draft,
@@ -206,7 +206,7 @@ pub fn apply<R: References>(
 		}
 		// A room keeps a draft for each of its threads. A direct conversation
 		// is its own agent's thread, so it keeps only its draft.
-		(Route::Checkpoint(Command::SetDraft), [id, text, word]) => {
+		(Route::Workspace(Command::SetDraft), [id, text, word]) => {
 			let draft = field(text)?;
 			let word = ThreadWord::new(word).map_err(|_| Refusal::Arguments)?;
 			let Conversation::Room(row) = conversation(intent, id)? else {
@@ -215,12 +215,12 @@ pub fn apply<R: References>(
 			row.set_thread_draft(word, draft)
 				.map_err(|_| Refusal::ThreadDraftsFull)?;
 		}
-		(Route::Checkpoint(Command::Select), []) => intent.active = None,
-		(Route::Checkpoint(Command::Select), [id]) => {
+		(Route::Workspace(Command::Select), []) => intent.active = None,
+		(Route::Workspace(Command::Select), [id]) => {
 			let id = conversation(intent, id)?.id().clone();
 			intent.active = Some(id);
 		}
-		(Route::Checkpoint(Command::DismissInvitation), [id]) => {
+		(Route::Workspace(Command::DismissInvitation), [id]) => {
 			let at = intent
 				.invitations
 				.0
@@ -230,8 +230,8 @@ pub fn apply<R: References>(
 			let row = intent.invitations.0.remove(at);
 			departure::release(intent, custody, row.coordinates());
 		}
-		(Route::Checkpoint(Command::SetStanding), [text]) => intent.standing = field(text)?,
-		(Route::Checkpoint(Command::SetDirectoryStanding), [id, rest @ ..]) if rest.len() <= 1 => {
+		(Route::Workspace(Command::SetStanding), [text]) => intent.standing = field(text)?,
+		(Route::Workspace(Command::SetDirectoryStanding), [id, rest @ ..]) if rest.len() <= 1 => {
 			let standing = rest.first().map(|text| field(text)).transpose()?;
 			intent
 				.directories
@@ -241,33 +241,33 @@ pub fn apply<R: References>(
 				.ok_or(Refusal::Missing)?
 				.standing = standing;
 		}
-		(Route::Checkpoint(Command::SetRoomProfile), [id, kind, about]) => {
+		(Route::Workspace(Command::SetRoomProfile), [id, kind, about]) => {
 			let profile = crate::room::profile::MemberProfile::parse(kind, about).ok_or(Refusal::Arguments)?;
 			let Conversation::Room(row) = conversation(intent, id)? else {
 				return Err(Refusal::Missing);
 			};
 			row.profile = profile;
 		}
-		(Route::Checkpoint(Command::DeclareBot), [id]) => {
+		(Route::Workspace(Command::DeclareBot), [id]) => {
 			let Conversation::Room(row) = conversation(intent, id)? else {
 				return Err(Refusal::Missing);
 			};
 			row.profile.declare_bot();
 		}
-		(Route::Checkpoint(Command::SetRoomAudience), [id, names @ ..]) => {
+		(Route::Workspace(Command::SetRoomAudience), [id, names @ ..]) => {
 			let Conversation::Room(room) = conversation(intent, id)? else {
 				return Err(Refusal::Missing);
 			};
 			room.audience = crate::room::audience::Audience::from_names(names).ok_or(Refusal::Arguments)?;
 		}
-		(Route::Checkpoint(Command::SetRoomStanding), [id, rest @ ..]) if rest.len() <= 1 => {
+		(Route::Workspace(Command::SetRoomStanding), [id, rest @ ..]) if rest.len() <= 1 => {
 			let standing = rest.first().map(|text| field(text)).transpose()?;
 			let Conversation::Room(row) = conversation(intent, id)? else {
 				return Err(Refusal::Missing);
 			};
 			row.standing = standing;
 		}
-		(Route::Checkpoint(Command::SetEffectiveStanding), [id, text]) => {
+		(Route::Workspace(Command::SetEffectiveStanding), [id, text]) => {
 			let value = field(text)?;
 			let Conversation::Room(room) = conversation(intent, id)? else {
 				return Err(Refusal::Missing);
@@ -289,10 +289,10 @@ pub fn apply<R: References>(
 				}
 			}
 		}
-		(Route::Checkpoint(Command::SetIgnoredNames), [json]) => {
+		(Route::Workspace(Command::SetIgnoredNames), [json]) => {
 			intent.ignored = serde_json::from_str(json).map_err(|_| Refusal::Arguments)?;
 		}
-		(Route::Checkpoint(Command::SetIgnoredName), [name, toggle]) => {
+		(Route::Workspace(Command::SetIgnoredName), [name, toggle]) => {
 			let name = field::<4096>(name)?.text().lowercase();
 			if enabled(toggle)? {
 				if !intent
@@ -310,8 +310,8 @@ pub fn apply<R: References>(
 				intent.ignored.0.retain(|entry| entry.text().lowercase() != name);
 			}
 		}
-		(Route::Checkpoint(Command::ChooseHistoryRetention), [toggle]) => intent.keep_history = enabled(toggle)?,
-		(Route::Checkpoint(Command::ChooseConnection), [mode]) => {
+		(Route::Workspace(Command::ChooseHistoryRetention), [toggle]) => intent.keep_history = enabled(toggle)?,
+		(Route::Workspace(Command::ChooseConnection), [mode]) => {
 			let connection = match *mode {
 				"fastest" => workspace::Connection::Fastest,
 				"webrtc" => workspace::Connection::Webrtc,
@@ -320,7 +320,7 @@ pub fn apply<R: References>(
 			};
 			intent.connection = connection;
 		}
-		(Route::Checkpoint(Command::CloseDirect), [id]) => {
+		(Route::Workspace(Command::CloseDirect), [id]) => {
 			let Conversation::Direct(row) = conversation(intent, id)? else {
 				return Err(Refusal::Missing);
 			};

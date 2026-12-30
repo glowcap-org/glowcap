@@ -113,7 +113,7 @@ pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 	}
 	if input.verb == "room-author-reader" {
 		if input.delivery == Delivery::Forwarding {
-			if rooms::selection(input.args, &records::metadata(input)?.intent)?.is_none() {
+			if rooms::selection(input.args, &records::intent(input)?)?.is_none() {
 				return Err(refuse("the selected room author reader's seat retired"));
 			}
 		} else {
@@ -239,10 +239,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 			.map(Argument::Reference);
 	}
 	if input.verb == "export-configuration" {
-		let intent = records::metadata(input)?
-			.intent
-			.export_configuration()
-			.map_err(refuse)?;
+		let intent = records::intent(input)?.export_configuration().map_err(refuse)?;
 		let mut coordinates: Vec<_> = intent.coordinates().collect();
 		coordinates.sort_unstable_by_key(|coordinate| {
 			(

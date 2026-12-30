@@ -18,7 +18,7 @@ import {
 	THREAD_MAX_TURNS,
 	THREAD_STATUS_WORDS,
 } from "../application_data.ts";
-import { distinctNames } from "../limits.ts";
+import { sameName } from "../limits.ts";
 import { WORD } from "../room/thread_line.ts";
 import { subjectLinkShaped } from "../room/subject.ts";
 import { type LineRef, LineRefSchema } from "./line_ref.ts";
@@ -63,6 +63,13 @@ const AskedSchema = z.union([
 	}),
 ]);
 
+/** The names without a repeat, each in the spelling it was first heard in. */
+export function distinctNames(names: Iterable<string>): string[] {
+	const heard: string[] = [];
+	for (const name of names) if (!heard.some((held) => sameName(held, name))) heard.push(name);
+	return heard;
+}
+
 /** One turn a thread lists: its transcript, where its ask came from as a
  * word, the members whose lines asked it in the order they first spoke, and
  * the agent's own line that links it when it posted one. */
@@ -100,7 +107,7 @@ type Turn = {
 export type TurnPlace = Pick<Turn, "line" | "actLink">;
 
 /** A thread's state. */
-export const ThreadSchema = z.strictObject({
+const ThreadSchema = z.strictObject({
 	harness: text(THREAD_MAX_HARNESS_BYTES),
 	/** A direct-message agent waiting for the reader to explicitly prepare it. */
 	setup: z.optional(z.boolean()),
@@ -121,7 +128,6 @@ export const ThreadSchema = z.strictObject({
 ));
 
 export type Thread = z.infer<typeof ThreadSchema>;
-export type ThreadTurn = z.infer<typeof TurnSchema>;
 export type ThreadSetting = z.infer<typeof SettingSchema>;
 export type ThreadContext = NonNullable<Thread["context"]>;
 

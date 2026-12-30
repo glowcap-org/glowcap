@@ -58,8 +58,7 @@ export function SessionChipView(
 		onOpen: (opener: HTMLElement) => void;
 	},
 ) {
-	const { progress, asks, context } = standing;
-	const figure = contextFigure(context);
+	const { progress, asks } = standing;
 	return (
 		<LiveChip
 			progress={progress}
@@ -73,9 +72,8 @@ export function SessionChipView(
 				standing={standing}
 				poster={poster}
 				said={standing.setup ? liveSessionSetup : mobile || brief ? null : saidShown(standing)}
-			>
-				{mobile ? null : figure?.figure ?? null}
-			</SessionFace>
+				mobile={mobile}
+			/>
 		</LiveChip>
 	);
 }
@@ -106,21 +104,22 @@ function sessionSpoken(poster: string, room: string | null, standing: SessionSta
 }
 
 function SessionFace(
-	{ standing, poster, said, children }: {
+	{ standing, poster, said, mobile }: {
 		standing: SessionStanding;
 		poster: string;
 		said: string | null;
-		children: string | null;
+		mobile: boolean;
 	},
 ) {
 	const { progress } = standing;
+	const figure = contextFigure(standing.context);
 	return (
 		<LiveChipFace
 			mark={progress == null ? <Icon name="session" size={14} /> : <ProgressMark word={progress} />}
 			name={poster}
 			said={said}
-			figure={children}
-			figureTitle={contextFigure(standing.context)?.title}
+			figure={mobile ? null : figure?.figure ?? null}
+			figureTitle={figure?.title}
 		/>
 	);
 }
@@ -161,16 +160,13 @@ export const LOST: SessionStanding = {
 
 /** The name a menu row says for a session, followed (`standing`) or not. */
 export function sessionRowName(poster: string, room: string | null, standing: SessionStanding | null): string {
-	return standing == null
-		? liveSessionOpenName([liveSessionTitle(poster, room)])
-		: sessionSpoken(poster, room, standing);
+	return sessionSpoken(poster, room, standing ?? UNKNOWN);
 }
 
 /** What a menu row draws of a session, followed (`standing`) or not. */
 export function SessionRowFace(
 	{ poster, standing, mobile }: { poster: string; standing: SessionStanding | null; mobile: boolean },
 ) {
-	const figure = mobile ? null : contextFigure(standing?.context ?? null)?.figure ?? null;
 	return (
 		<span
 			className="live-session-row"
@@ -183,15 +179,14 @@ export function SessionRowFace(
 				standing={standing ?? UNKNOWN}
 				poster={poster}
 				said={standing == null ? null : saidShown(standing)}
-			>
-				{figure}
-			</SessionFace>
+				mobile={mobile}
+			/>
 		</span>
 	);
 }
 
 export interface Listed {
-	readonly id?: string;
+	readonly id: string;
 	readonly poster: string;
 	readonly report: SessionReport | null;
 }
@@ -220,7 +215,7 @@ export function MoreSessions(
 		if (opener == null) return;
 		opener.focus();
 		if (item.report != null) item.report.open(opener);
-		else onFollow(item.id ?? item.poster, opener);
+		else onFollow(item.id, opener);
 	};
 	return (
 		<div className="live-sessions-more" ref={holder}>
@@ -244,7 +239,7 @@ export function MoreSessions(
 							const standing = item.report?.standing ?? null;
 							return (
 								<MenuRow
-									key={item.id ?? item.poster}
+									key={item.id}
 									className="line-menu-row"
 									first={at === 0}
 									label={sessionRowName(item.poster, room, standing)}

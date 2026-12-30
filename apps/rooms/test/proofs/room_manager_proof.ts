@@ -38,6 +38,8 @@ import { reapOwned } from "../support/children.ts";
 import { openRailRoom } from "../support/private_room_page.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
+import { accessModerated, accessPrivate } from "../../lib/text/conversation_card.ts";
+import { roomLinkRevoke, roomRevokeAuthority } from "../../lib/text/room_authority.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 
 const front = spawnWeb({
@@ -78,26 +80,34 @@ try {
 			.catch(() => fail(`${room} drew no manager capability, so there was nothing to press`));
 	};
 
+	const cardText = async () =>
+		((await tab.innerText("dialog.modal").catch(() => "")) ?? "").replace(/\s+/g, " ").slice(0, 320);
+
 	/** Press the act the manager capability is the authority for, and hold the
-	 * page to the room answering it. The answer is a toast the page raises only
-	 * once the room has spoken. A refusal writes into the card instead and
-	 * raises nothing, which is why the wait is for the answer rather than for
-	 * the absence of a complaint. Clear whatever is already on screen first, so
-	 * what arrives is this press being answered and not the last one.
-	 */
-	const changeAccess = async (when: string) => {
+	 * page to the room answering it. The card shows the new access only once the
+	 * room has spoken, and a refusal leaves the old one. */
+	const changeAccess = async (when: string, standing: string) => {
+		await tab.locator("#convcardRoomPolicy").click();
+		await tab.locator("#convcardRoomAccessStanding", { hasText: standing }).waitFor({ timeout: 30_000 })
+			.catch(async () =>
+				fail(`${when}: the room drew a manager capability it could not use: ${await cardText()}`)
+			);
+	};
+
+	/** Revoke the room link, which the page says in a notice over the card, then
+	 * close the card under that notice. */
+	const revokeLink = async (when: string) => {
 		// A toast already on screen goes on its own; dismissing races that, so ask
 		// for an empty tray and let whichever happens first satisfy it.
 		for (let tries = 0; tries < 12; tries += 1) {
 			if (await tab.locator("#toasts .toast").count() === 0) break;
 			await tab.locator("#toasts .toast-dismiss").first().click({ timeout: 2_000 }).catch(() => {});
 		}
-		await tab.getByRole("button", { name: "Change room access" }).click();
+		await tab.click("#convcardRoomLinkRevokeAsk");
+		await tab.getByRole("group", { name: roomLinkRevoke }).getByRole("button", { name: roomRevokeAuthority })
+			.click();
 		await tab.waitForSelector('dialog.modal[open] #toasts .toast[data-kind="success"]', { timeout: 30_000 })
-			.catch(async () => {
-				const card = ((await tab.innerText("dialog.modal").catch(() => "")) ?? "").replace(/\s+/g, " ");
-				fail(`${when}: the room drew a manager capability it could not use: ${card.slice(0, 320)}`);
-			});
+			.catch(async () => fail(`${when}: the revoked room link was not said: ${await cardText()}`));
 		// The notice stays the same element as the card closes under it, so it
 		// keeps its time, and its entrance runs on from where it was instead of
 		// playing again. The verdict is read in the first frame the stack is out
@@ -147,7 +157,8 @@ try {
 	// Calibration. This page just minted this manager, so the act must carry. A
 	// failure here is a proof aimed wrong, not the defect below.
 	await openCapabilities("workshop");
-	await changeAccess("before any reload");
+	await changeAccess("before any reload", accessModerated);
+	await tab.click("#convcardClose");
 
 	// A second managed room, so the reload below is a workspace rejoining its
 	// rooms rather than one room's lucky path. Nothing is pressed in it: one
@@ -193,7 +204,8 @@ try {
 	await openRailRoom(tab, "workshop", true);
 	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
 	await openCapabilities("workshop");
-	await changeAccess("after the reload");
+	await changeAccess("after the reload", accessPrivate);
+	await revokeLink("after the reload");
 
 	console.log(
 		"PASS: a reloaded workspace re-entered the rooms it manages by name and kept its saved " +

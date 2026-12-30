@@ -25,7 +25,7 @@ function isApple(): boolean {
 }
 
 /** How the hint spells the command key. */
-function modifierLabel(apple = isApple()): string {
+function modifierLabel(apple: boolean): string {
 	return apple ? commandKeyApple : commandKeyControl;
 }
 

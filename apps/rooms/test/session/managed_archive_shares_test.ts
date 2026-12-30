@@ -4,7 +4,7 @@ import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { initializeApplication } from "../support/application.ts";
-import type { ArchiveLine } from "../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../lib/archive/record.ts";
 import { archiveRecordDocument } from "../../lib/archive/record_document.ts";
 import type { ReceivedArchive, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { oneLinkDoor } from "../support/managed_link.ts";
@@ -68,7 +68,7 @@ function fixture(read: () => Promise<ArchivePage>) {
 	let candidate: (() => void) | null = null;
 	const opened: string[] = [];
 	const shares: unknown[][] = [];
-	const files = presentationFiles(page.projection, () => null);
+	const files = presentationFiles(page.projection);
 	const session: ArchiveSession = {
 		current,
 		permits: () => true,
@@ -268,7 +268,7 @@ Deno.test("managed room history opens a direct recipient without moving selectio
 		});
 		f.page.projection.set({ activeKey: room.key });
 		assertEquals(await f.reading.shareArchiveHistory(room.key, "bo"), "");
-		assertEquals(f.shares[0], [dirId("directory"), "bo", false]);
+		assertEquals(f.shares[0], [dirId("directory"), "bo"]);
 		assertEquals(f.page.projection.get().activeKey, room.key);
 	} finally {
 		f.close();
@@ -294,7 +294,7 @@ Deno.test("managed room history refuses changed source authority after recipient
 		const sharing = f.reading.shareArchiveHistory(room.key, "bo");
 		source.access = "replacement-room";
 		assert((await sharing).includes("changed"), "the original source must survive recipient acquisition");
-		assertEquals(f.shares, [[dirId("directory"), "bo", false]]);
+		assertEquals(f.shares, [[dirId("directory"), "bo"]]);
 	} finally {
 		f.close();
 	}

@@ -9,7 +9,7 @@ use rooms_application::content::session::{custody, workspace};
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::collections::BTreeMap;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MembershipTarget {
@@ -294,17 +294,18 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 	/// and a failed worker retries in place. Every other membership keeps
 	/// waiting for its own retry. Returns whether the membership is under way
 	/// now. One the worker already asks again by itself counts, so the person
-	/// who pressed meanwhile hears that it runs, and then how it ends.
+	/// who pressed meanwhile hears that it runs, and then how it ends. So does
+	/// one with no worker, as when its directory could not be reached to start
+	/// one: the next reconciliation starts it.
 	pub(super) fn retry(&mut self, id: &str) -> bool {
-		let mut retried = false;
-		for target in [
+		let target = [
 			MembershipTarget::Directory(id.into()),
 			MembershipTarget::Room(id.into()),
 			MembershipTarget::Direct(id.into()),
-		] {
-			retried |= self.retry_target(&target);
-		}
-		retried
+		]
+		.into_iter()
+		.find(|target| self.entries.contains_key(target));
+		target.is_none_or(|target| self.retry_target(&target))
 	}
 	fn retry_target(&mut self, target: &MembershipTarget) -> bool {
 		let Some(entry) = self.entries.get(target) else {
@@ -329,9 +330,23 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 	}
 	/// Sample failures before reconciliation waits on another target's startup.
 	/// Connection loss is already known by the session-owned worker. Restoring
-	/// a sibling must not hide that fact from the embedding.
-	pub(super) fn append_status(&self, report: &mut MembershipReport) {
+	/// a sibling must not hide that fact from the embedding. A worker whose row
+	/// `intent` has since changed speaks for no row there, but its own failed
+	/// cleanup still counts, as it does in reconciliation.
+	pub(super) fn append_status(&self, intent: &workspace::Intent, report: &mut MembershipReport) {
+		let desired = self.desired(intent);
 		for (target, entry) in &self.entries {
+			if let Worker::Running(membership) = &entry.worker
+				&& let Some(result) = membership.retirement_status()
+			{
+				if let Err(error) = result {
+					report.failures.push((target.clone(), error));
+				}
+				continue;
+			}
+			if desired.get(&target.key()).is_none_or(|row| !row.matches(&entry.origin)) {
+				continue;
+			}
 			let membership = match &entry.worker {
 				Worker::Refused(failure) => {
 					report.failures.push((target.clone(), failure.clone()));
@@ -339,12 +354,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 				}
 				Worker::Running(membership) => membership,
 			};
-			if let Some(result) = membership.retirement_status() {
-				if let Err(error) = result {
-					report.failures.push((target.clone(), error));
-				}
-				continue;
-			}
 			match membership.status() {
 				Some(Err(error)) => report.failures.push((target.clone(), error)),
 				Some(Ok(())) => report.ready += 1,
@@ -352,20 +361,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 			}
 		}
 	}
-	/// Pass the latest admitted intent. Every new worker independently checks its
-	/// exact source and selection before installing or dispatching. Cancellation
-	/// of this observer leaves each already-inserted worker in this registry.
-	pub async fn reconcile(
-		&mut self,
-		session: &Session<P>,
-		intent: &workspace::Intent,
-		locator: &str,
-		entropy: &mut dyn crate::entropy::Entropy,
-		mut receive: impl FnMut(&MembershipTarget) -> MembershipReceiver,
-	) -> MembershipReport {
-		let mut report = MembershipReport::default();
-		// One temporary index borrows row identities. Comparing every worker
-		// with every payload row would make each chat update quadratic.
+	/// The rows of `intent` that want a worker. One temporary index borrows row
+	/// identities. Comparing every worker with every payload row would make
+	/// each chat update quadratic.
+	fn desired<'a>(&self, intent: &'a workspace::Intent) -> BTreeMap<(Kind, &'a str), Desired<'a>> {
 		let mut desired = BTreeMap::new();
 		for row in intent.directories.as_slice() {
 			if self.kinds.directories
@@ -394,6 +393,31 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 				desired.insert((Kind::Room, id), Desired::Room(row, directory));
 			}
 		}
+		desired
+	}
+	/// Whether a row one of the failures in `report` was reconciled from in
+	/// `then` asks for another worker in `now`. A worker's own writes to its
+	/// row, such as its callback, change no request.
+	pub(super) fn outrun(&self, then: &workspace::Intent, now: &workspace::Intent, report: &MembershipReport) -> bool {
+		let (then, now) = (self.desired(then), self.desired(now));
+		report.failures.iter().any(|(target, _)| {
+			let asked = |rows: &BTreeMap<_, Desired<'_>>| rows.get(&target.key()).and_then(|row| row.origin().ok());
+			asked(&then) != asked(&now)
+		})
+	}
+	/// Pass the latest admitted intent. Every new worker independently checks its
+	/// exact source and selection before installing or dispatching. Cancellation
+	/// of this observer leaves each already-inserted worker in this registry.
+	pub async fn reconcile(
+		&mut self,
+		session: &Session<P>,
+		intent: &workspace::Intent,
+		locator: &str,
+		entropy: &mut dyn crate::entropy::Entropy,
+		mut receive: impl FnMut(&MembershipTarget) -> MembershipReceiver,
+	) -> MembershipReport {
+		let mut report = MembershipReport::default();
+		let desired = self.desired(intent);
 		// Only one bounded identifier is copied across a retirement await.
 		loop {
 			let obsolete = self

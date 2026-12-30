@@ -1,5 +1,5 @@
 // Keep the session row mounted while its opened record belongs to this conversation.
-import { type ReactNode, Suspense, useContext, useLayoutEffect, useState } from "react";
+import { Suspense, useContext, useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
@@ -8,13 +8,12 @@ import type { Conv } from "../conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import { ConversationSettingsContext } from "../panes/conversation_settings.ts";
 import type { State } from "../store/projection.ts";
-import { livePlace } from "./place.ts";
+import { roomNameOf } from "./place.ts";
 
-const SessionChips = arriving(loadSessionChips);
+const SessionChips = arriving(loadSessionChips, (module) => module.SessionChips);
 
 /** What `newestTurns` read from each history it was given. A history is
- * replaced whole when it changes, so the chips and the roster share one scan
- * of each. */
+ * replaced whole when it changes, so each is scanned once. */
 const scanned = new WeakMap<object, string>();
 
 /** Each poster's newest turn in conversation `convKey`, from its agent lines
@@ -49,11 +48,10 @@ export interface StandingSession {
 }
 
 export function SessionRow(
-	{ conv, mobile, standing, continued }: {
+	{ conv, mobile, standing }: {
 		conv: Conv;
 		mobile: boolean;
 		standing?: readonly StandingSession[];
-		continued?: ReactNode;
 	},
 ) {
 	const rows = useRoomsState((state) => standing != null ? "" : newestTurns(state, conv.key));
@@ -68,23 +66,19 @@ export function SessionRow(
 	useLayoutEffect(() => {
 		setLoaded((last) => available || last === conv.key ? conv.key : null);
 	}, [conv.key, available]);
+	if (!available && loaded !== conv.key) return null;
+	// Loading the chip list must leave an open record and its Escape handler mounted.
 	return (
-		<>
-			{continued}
-			{(available || loaded === conv.key) && (
-				// Loading the chip list must leave an open record and its Escape handler mounted.
-				<ErrorBoundary key={conv.key} part={liveSessionsPart}>
-					<Suspense fallback={null}>
-						<SessionChips
-							rows={rows}
-							standing={standing}
-							conversation={conv.key}
-							room={livePlace("", conv).room}
-							mobile={mobile}
-						/>
-					</Suspense>
-				</ErrorBoundary>
-			)}
-		</>
+		<ErrorBoundary key={conv.key} part={liveSessionsPart}>
+			<Suspense fallback={null}>
+				<SessionChips
+					rows={rows}
+					standing={standing}
+					conversation={conv.key}
+					room={roomNameOf(conv)}
+					mobile={mobile}
+				/>
+			</Suspense>
+		</ErrorBoundary>
 	);
 }

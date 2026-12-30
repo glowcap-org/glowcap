@@ -37,7 +37,7 @@ export async function run(tab: Page): Promise<void> {
 	await waitForPostedLine(tab, text);
 
 	await openCapabilities(tab);
-	await tab.getByRole("button", { name: "Change room access" }).click();
+	await tab.locator("#convcardRoomPolicy").click();
 	await tab.waitForSelector("#convcardUnregisterAsk");
 	await tab.keyboard.press("Escape");
 }

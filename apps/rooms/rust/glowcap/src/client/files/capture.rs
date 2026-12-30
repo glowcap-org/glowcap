@@ -17,20 +17,15 @@ impl Captured {
 		&self.description
 	}
 	pub async fn read<D: Deadline>(source: &File<D>) -> Result<Self, String> {
-		Self::read_with(source.attachment().description.clone(), |offset, length| async move {
-			source.read(offset, length).await.map_err(|error| error.to_string())
-		})
-		.await
-	}
-	pub async fn read_with<F: core::future::Future<Output = Result<Vec<u8>, String>>>(
-		description: FileDescription,
-		mut read: impl FnMut(u64, usize) -> F,
-	) -> Result<Self, String> {
+		let description = source.attachment().description.clone();
 		let mut chunks = Vec::with_capacity(description.size().div_ceil(CHUNK_BYTES));
 		let mut offset = 0;
 		while offset < description.size() {
 			let length = CHUNK_BYTES.min(description.size() - offset);
-			let bytes = read(offset as u64, length).await?;
+			let bytes = source
+				.read(offset as u64, length)
+				.await
+				.map_err(|error| error.to_string())?;
 			if bytes.len() != length {
 				return Err("capture source returned an invalid span".into());
 			}

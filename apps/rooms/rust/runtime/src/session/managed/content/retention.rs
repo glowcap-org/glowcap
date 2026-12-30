@@ -11,8 +11,8 @@ pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, roo
 	if !matches!(input.args, [Argument::Reference(_)]) {
 		return Err(refuse("private retention observation required"));
 	}
-	let record = records::metadata(input)?;
-	let erasure = match record.intent.history_erasure {
+	let intent = records::intent(input)?;
+	let erasure = match intent.history_erasure {
 		Some(operation) => operation
 			.text()
 			.as_str()
@@ -20,10 +20,7 @@ pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, roo
 			.into(),
 		None => Argument::Void,
 	};
-	Ok(Argument::List(vec![
-		Argument::Boolean(record.intent.keep_history),
-		erasure,
-	]))
+	Ok(Argument::List(vec![Argument::Boolean(intent.keep_history), erasure]))
 }
 /// Only the private recording owner acknowledges durable erasure. The marker
 /// and unresolved receipt change together, so startup can repeat erasure after

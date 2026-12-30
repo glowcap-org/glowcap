@@ -1,5 +1,6 @@
 // Directory presentation treats home identity, locator spelling, naming, and color as one coherent destination.
 import "../support/browser_application.ts";
+import "../support/match_media.ts";
 import { assert } from "../assert.ts";
 // How this page names and colors directories, and how an address field treats
 // this directory as the empty destination rather than a second address.
@@ -11,7 +12,7 @@ const { dirId } = types;
 
 Deno.test("empty and this directory's locator are one destination", () => {
 	const home = dirId("ocapn://abc.iroh");
-	const context = { home, defaultDirectory: { id: home, address: home } };
+	const context = joining.directoryDestinationContext({ id: home, address: home }, null, () => null);
 	assert(joining.thisDirectoryAddress("", context) === "", "an empty address was not this directory");
 	assert(
 		joining.thisDirectoryAddress("ocapn://abc.iroh", context, home) === "",
@@ -135,7 +136,37 @@ Deno.test("an empty address means home, and a different served directory is offe
 	assert(held.served?.id === served, "the served directory was not offered beside home");
 	assert(joining.thisDirectoryAddress(served, held, served) === served, "the served address collapsed into home's");
 	const same = joining.directoryDestinationContext({ id: home, address: home }, home, resolve);
-	assert(same.served == null, "home was offered twice");
+	assert(
+		same.defaultDirectory?.id === home && same.served?.id === home,
+		"a home this server hosts was not known as its own",
+	);
 	const fresh = joining.directoryDestinationContext(null, served, resolve);
 	assert(fresh.defaultDirectory?.id === served, "a session with no home did not default to the served directory");
+});
+
+Deno.test("a missing person has left only once their directory's whole list says so", async () => {
+	const { PageProjection } = await import("../../web/ui/store/projection.ts");
+	const dirs = await import("../../web/ui/store/dirs.ts");
+	const { registrationId } = await import("../support/registration.ts");
+	const projection = new PageProjection();
+	const home = dirId("127.0.0.1:1");
+	const [alice, me, later] = [registrationId(1), registrationId(2), registrationId(3)];
+	const reads = () => types.directPeer(projection.get().dirs.get(home), "Alice", alice);
+	const list = (peers: { name: string; registrationId: string }[], omitted = 0) =>
+		dirs.resetDirectoryDiscovery(projection, home, [], peers, omitted);
+	assert(reads() === "unknown", "a directory nobody holds answered for somebody");
+	dirs.openDir(projection, home, "127.0.0.1:1");
+	dirs.patchDir(projection, home, { session: "connected" });
+	assert(reads() === "unknown", "a list not read yet said somebody had left");
+	list([{ name: "alice", registrationId: alice }, { name: "me", registrationId: me }]);
+	assert(reads() === "here", "somebody listed was not here");
+	dirs.patchDir(projection, home, { session: "reconnecting" });
+	assert(reads() === "here", "a directory that dropped took everybody it listed with it");
+	dirs.patchDir(projection, home, { session: "connected" });
+	list([{ name: "me", registrationId: me }], 1);
+	assert(reads() === "unknown", "a list that left rows out said somebody had left");
+	list([{ name: "alice", registrationId: later }, { name: "me", registrationId: me }]);
+	assert(reads() === "left", "a newcomer by the same name was taken for the one who left");
+	dirs.patchDir(projection, home, { session: "reconnecting" });
+	assert(reads() === "unknown", "a directory out of reach said somebody had left");
 });

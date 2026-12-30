@@ -2,9 +2,10 @@
 // The control is the row the reader pressed, so the card never asks which.
 import { TextLine } from "../TextLine.tsx";
 import { accessLabelSaid, issueLead, managedAccessText as text } from "../../../lib/text/managed_access.ts";
-import { useState, useSyncExternalStore } from "react";
-import { useManagedSession } from "../session/managed/context.tsx";
-import { canTryNow, controlName, type DescribedControl } from "../session/managed/held_control.ts";
+import { useState } from "react";
+import { useSessionManagement } from "../session/managed/context.tsx";
+import { canTryNow, type DescribedControl } from "../session/managed/held_control.ts";
+import { controlName, publishesHere } from "./control_facts.ts";
 import { cardAction, type PendingIssue, type ShareTerms } from "../session/managed/share_state.ts";
 import { editableUnder } from "../session/managed/access_powers.ts";
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
@@ -61,8 +62,7 @@ export function SessionIssueModal(
 		onExited?(): void;
 	},
 ) {
-	const { management } = useManagedSession();
-	useSyncExternalStore(management.subscribe, management.getVersion, management.getVersion);
+	const management = useSessionManagement();
 	const commitments = useCommitments();
 	// Finishing releases the share before the dialog leaves. Keep the receipt
 	// visible through the exit instead of drawing a fresh creation form.
@@ -170,7 +170,7 @@ export function SessionIssueModal(
 			onExited={onExited}
 			onClose={() => commitments.request(close, { only: [group] })}
 		>
-			{issue?.phase !== "committed" && <p className="lead guidance">{issueLead(controlName(source, text))}</p>}
+			{issue?.phase !== "committed" && <p className="lead guidance">{issueLead(controlName(source))}</p>}
 			{issue?.phase === "committed"
 				? (
 					<div className="group well">
@@ -179,6 +179,7 @@ export function SessionIssueModal(
 						<TextLine guidance={link != null}>
 							{link != null ? text.copyAccessOnce : text.issueLinkPending}
 						</TextLine>
+						{link != null && publishesHere(source) && <TextLine guidance>{text.issuedHere}</TextLine>}
 						{done && delegable && issue.made.kind === "held" && (
 							<TextLine guidance>{text.manageIssued}</TextLine>
 						)}

@@ -11,4 +11,3 @@ export const helpTabWriting = "Writing";
 export const helpTabGlossary = "Glossary";
 
 export const helpKitchenBack = "Back to the glossary";
-export const helpCopyBuild = "Copy build";

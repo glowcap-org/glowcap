@@ -40,6 +40,27 @@ impl RoomsManagedWorkspace {
 			Ok(RoomsManagedAcquisition { driver, acquisition }.into())
 		})
 	}
+	/// The conversation already in the room `publication` lists, or undefined.
+	#[wasm_bindgen(js_name = standingInListed)]
+	pub fn standing_in_listed(&self, directory: js_sys::JsString, publication: js_sys::JsString) -> js_sys::Promise {
+		let (directory, publication) = match scalar(directory, 1024).and_then(|id| Ok((id, scalar(publication, 128)?)))
+		{
+			Ok(input) => input,
+			Err(error) => return rejected(error),
+		};
+		let workspace = self.workspace.clone();
+		self.driver
+			.submit(directory.len() + publication.len(), move |_| async move {
+				let standing = workspace
+					.standing_in_listed(&directory, &publication)
+					.await
+					.map_err(RuntimeError::from)?;
+				Ok(standing
+					.as_ref()
+					.and_then(|id| id.text().as_str())
+					.map_or(JsValue::UNDEFINED, Into::into))
+			})
+	}
 	#[wasm_bindgen(js_name = directoryReader)]
 	pub fn directory_reader(&self, id: js_sys::JsString) -> js_sys::Promise {
 		let id = match scalar(id, 1024) {

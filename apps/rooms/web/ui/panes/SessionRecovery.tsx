@@ -2,6 +2,7 @@
 // is one retained operation named from its original request, with the one act
 // that moves it on. An unknown upstream outcome stays unknown until the
 // original observation resumes.
+import { useProgress } from "../presentation.ts";
 import { useEffect, useRef, useState } from "react";
 import { useAsyncAction } from "../async_action.ts";
 import { Button } from "../Button.tsx";
@@ -30,6 +31,7 @@ import {
 	recoveryListUnread,
 	recoveryOperationDetails,
 	recoveryPickUp,
+	recoveryReading,
 	recoveryRetryUpdates,
 	recoveryRowHint,
 	recoveryStatus,
@@ -122,6 +124,7 @@ export function SessionRecoveryModal(
 	useModalDialog(dialog, onClose, close, open, onExited);
 	// The rows, read while the card is open and re-read as the session changes.
 	const { rows, changes: items, failure: unread, away } = useOpenChanges(session, open);
+	const slow = useProgress(open && rows == null && unread === "");
 	const busy = recovery.busy ? acting : null;
 	const act = (id: string, kind: "complete" | "acquire" | "release", label: string) =>
 		void recovery.run(id, kind, label);
@@ -170,10 +173,6 @@ export function SessionRecoveryModal(
 			ref={dialog}
 			className="modal"
 			aria-labelledby="sessionRecoveryTitle"
-			onCancel={(event) => {
-				event.preventDefault();
-				onClose();
-			}}
 		>
 			<ModalCard className="session-recovery-modal">
 				<div className="modal-body">
@@ -193,8 +192,8 @@ export function SessionRecoveryModal(
 							? <Said kind="warning">{recoveryListAway}</Said>
 							: <Said kind="failure">{recoveryListUnread(unread)}</Said>
 						: (
-							<p className="lead soft-reveal" data-revealed={rows != null || undefined}>
-								{recoveryLead(items.length)}
+							<p className="lead soft-reveal" data-revealed={rows != null || slow || undefined}>
+								{slow ? recoveryReading : recoveryLead(items.length)}
 							</p>
 						)}
 					{Object.entries(ended).map(([id, end]) => (
@@ -205,6 +204,7 @@ export function SessionRecoveryModal(
 							{items.map((item) => {
 								const move = item.act;
 								const typed = words(item.id);
+								const asked = asking?.id === item.id;
 								return (
 									<li
 										className="entry"
@@ -225,9 +225,9 @@ export function SessionRecoveryModal(
 											>
 												{recoveryStatus[item.state]}
 											</span>
-											{(move != null || item.letGo) && asking?.id !== item.id && (
+											{(move != null || item.letGo) && (
 												<div className="actions">
-													{item.letGo && (
+													{!asked && item.letGo && (
 														<Button
 															variant="quiet"
 															disabled={busy != null}
@@ -241,7 +241,7 @@ export function SessionRecoveryModal(
 															{recoveryLetGoAsk}
 														</Button>
 													)}
-													{move != null && (
+													{!asked && move != null && (
 														<Button
 															variant="quiet"
 															busy={busy === item.id}
@@ -258,7 +258,7 @@ export function SessionRecoveryModal(
 										</div>
 										{typed != null && <p className="hint">{typed}</p>}
 										<p className="hint guidance">{recoveryRowHint[item.state]}</p>
-										{asking?.id === item.id && (
+										{asked && (
 											<Confirm
 												label={recoveryLetGoLabel}
 												say={recoveryLetGoSay[asking.state] +

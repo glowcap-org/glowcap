@@ -1,18 +1,18 @@
 // A tab pins the workspace it has open. The choice on this browser survives
 // the tab and selects the next cold launch. Neither record contains access.
-import { LocalRefusal } from "../../lib/text/failure.ts";
 import { coverForReload, finishCoveredReload } from "./boot.ts";
+import { LocalRefusal } from "../../lib/text/failure.ts";
 import { localArea, type PageStorage, sessionArea } from "./page_storage.ts";
 
-const TAB = "rooms.managed-tab";
-const RESUME = "rooms.resume-workspace";
+export const TAB = "rooms.managed-tab";
+export const RESUME = "rooms.resume-workspace";
 const LAST = "rooms.last-workspace";
-const PREFIX = "rooms.workspace-choice.";
-const DELETING = "rooms.workspace-deleting.";
-const STARTING = "rooms.workspace-starting.";
+export const PREFIX = "rooms.workspace-choice.";
+export const DELETING = "rooms.workspace-deleting.";
+export const STARTING = "rooms.workspace-starting.";
 export const PROFILE_RESET = "rooms.deleted";
 const RESET_SEEN = "rooms.profile-reset-seen";
-const validId = (id: string) => /^[a-zA-Z0-9-]{1,64}$/.test(id);
+export const validId = (id: string) => /^[a-zA-Z0-9-]{1,64}$/.test(id);
 
 export function pinWorkspace(id: string): LocalRefusal | null {
 	if (!validId(id)) return new LocalRefusal("tab-identity-invalid");
@@ -71,7 +71,7 @@ export function tabIdentity(storage: PageStorage = sessionArea): string {
 	return id;
 }
 
-export interface WorkspaceOpening {
+interface WorkspaceOpening {
 	readonly id: string;
 	readonly mode: "existing" | "new" | "retry";
 	readonly profile: string | null;
@@ -120,34 +120,6 @@ export function recordWorkspaceChoice(chosen: boolean): LocalRefusal | null {
 	return id === null ? null : localArea.remove(PREFIX + id);
 }
 
-/** Startup and deletion marks keep private storage reachable even if the
- * corresponding Store was never created or was already erased. */
-export function workspaceMarks() {
-	const saved = new Set<string>();
-	const starting = new Set<string>();
-	const deleting = new Set<string>();
-	for (const key of localArea.keys()) {
-		const prefix = key.startsWith(PREFIX)
-			? PREFIX
-			: key.startsWith(STARTING)
-			? STARTING
-			: key.startsWith(DELETING)
-			? DELETING
-			: null;
-		if (prefix == null) continue;
-		const id = key.slice(prefix.length);
-		if (!validId(id) || localArea.read(key) !== "yes") continue;
-		(prefix === PREFIX ? saved : prefix === STARTING ? starting : deleting).add(id);
-	}
-	return { saved, starting, deleting };
-}
-
-/** Keep a discoverable row through interrupted storage cleanup, including
- * workspaces that did not have a saved choice mark before deletion. */
-export function markWorkspaceDeletion(id: string): LocalRefusal | null {
-	return localArea.write(DELETING + id, "yes");
-}
-
 export function workspaceDeletionPending(id: string): boolean {
 	return localArea.read(DELETING + id) === "yes";
 }
@@ -178,17 +150,6 @@ export function lastWorkspace(): string | null {
 export function coldWorkspace(): string | null {
 	if (sessionArea.read(TAB) !== null) return null;
 	return lastWorkspace();
-}
-
-/** Forget what this browser marked about workspace `id` once its data is
- * gone. The last-opened hint is validated against the remaining choice
- * mark, because another workspace can write the shared hint at any time. */
-export function forgetWorkspaceMarks(id: string): LocalRefusal | null {
-	return sessionArea.removeIf(TAB, id) ??
-		sessionArea.removeIf(RESUME, id) ??
-		localArea.remove(PREFIX + id) ??
-		localArea.remove(STARTING + id) ??
-		localArea.remove(DELETING + id);
 }
 
 /** Remember only a workspace that actually opened, including its saved access. */

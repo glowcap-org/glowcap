@@ -23,9 +23,9 @@ use rooms_application::{
 	protocol_data,
 	room::{
 		ArgumentView,
+		authority::Kind,
 		authority::{self as verbs, room_identity},
 		policy::{MembershipKind, RoomPolicy},
-		stewardship::Kind,
 	},
 	server::{links::Registration, rooms::room_name_refusal},
 };

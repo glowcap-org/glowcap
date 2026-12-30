@@ -1,13 +1,13 @@
 import { spawnWeb, webPort } from "../support/web_front.ts";
 // The rooms browser-peer proof:
 // a wasm browser peer drives the real room-directory capabilities through
-// serve.ts's `/relay` byte pipe, with no C library loaded anywhere in this process.
+// rooms-web's `/relay` byte pipe, with no C library loaded anywhere in this process.
 //
 // This slice retires the one real risk in
 // moving the browser onto the runtime. Like `bindings/ts/web/test/web_peer_test.ts`,
 // it is its own process so the wasm adapter and any host runtime never share a
 // module graph: this process loads ONLY `@glowcap/web`; the room server and
-// serve.ts's relay run as child processes with their own library graphs. If this
+// rooms-web's relay run as child processes with their own library graphs. If this
 // is green, the served-page work that remains (bundle the graph, swap the
 // DOM wiring, delete the JSON bridge) is wiring over a proven mechanism.
 //
@@ -72,7 +72,7 @@ try {
 
 	console.log(
 		"PASS: a wasm browser peer fetched the room directory and listed rooms " +
-			"through serve.ts's /relay byte pipe (no dlopen, no JSON bridge)",
+			"through rooms-web's /relay byte pipe (no dlopen, no JSON bridge)",
 	);
 } finally {
 	clearTimeout(deadline);

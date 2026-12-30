@@ -21,7 +21,7 @@
 import { Link, useNavigate } from "react-router";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
-import { railCreateOrOpenIn, railRoomNameNoun, railRoomNamePlaceholder } from "../../../lib/text/rail.ts";
+import { filterCount, railCreateOrOpenIn, railRoomNameNoun } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLeavePage, usePageHolds } from "../commitment.tsx";
@@ -30,9 +30,11 @@ import { SurfaceScope } from "../Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { implied, named } from "../intent.ts";
 import {
-	destination,
+	destinationName,
 	type DirectoryDestinationContext,
 	type JoinAnswers,
+	joinMark,
+	joinNickTarget,
 	joinRefusalTarget,
 	type JoinResolution,
 	joinRoomOffers,
@@ -46,18 +48,9 @@ import { DirectMessages } from "../sidebar/dms.tsx";
 import { JoinRefusal } from "../sidebar/JoinRefusal.tsx";
 import { YourRooms } from "../sidebar/rooms.tsx";
 import { useRailSelectionMotion } from "../sidebar/selection_motion.ts";
-import { RailFilter } from "../sidebar/Filter.tsx";
-import {
-	askedNothing,
-	dirRow,
-	dmRow,
-	type FilterAnswers,
-	inviteRow,
-	railCriteria,
-	type RailRow,
-	roomRow,
-	rowShows,
-} from "../sidebar/filter.ts";
+import { ListFilter } from "../ListFilter.tsx";
+import { askedNothing, type FilterAnswers, rowShows } from "../list_filter.ts";
+import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from "../sidebar/filter.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../DirectoryPicks.tsx";
 import { Wordmark } from "../icons.tsx";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
@@ -192,18 +185,19 @@ function SidebarPane(
 	// is a second view of it. Not re-derived from the selection: with /ops
 	// standing in the cell nothing is selected and the card is still not up.
 	const linked = cardUp;
-	const aimed = linked
-		? destination(
-			join.address.value,
-			rooms.directoryId(join.address.value.trim()),
-			dirs,
+	const typed = linked ? join.address.value : here;
+	const landing = linked
+		? joinNickTarget(typed, join.room.value, directoryContext, rooms.directoryId)?.directory
+		: here || null;
+	const aimed = {
+		name: destinationName(
+			typed,
+			linked ? rooms.directoryId(typed.trim()) : here,
 			directoryContext,
 			homeDirectoryName,
-		)
-		// The same classification, asked of a directory already in hand rather
-		// than of a field: naming the answer twice is how the panel and the card
-		// came to disagree, and this branch is the copy that was left behind.
-		: destination(here, here, dirs, directoryContext, homeDirectoryName);
+		),
+		mark: joinMark(linked ? joinResolution.act : "join", landing ?? null, dirs, directoryContext),
+	};
 	/** Leave a conversation from its row. One that would drop something typed
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
@@ -264,7 +258,6 @@ function SidebarPane(
 		// whatever this tab holds; a label that named the destination only
 		// sometimes left a listener with less than a reader had.
 		label: railCreateOrOpenIn(aimed.name),
-		placeholder: railRoomNamePlaceholder,
 		max: MAX_ROOM,
 		noun: railRoomNameNoun,
 		canAdd: canInteract,
@@ -407,13 +400,13 @@ function SidebarPane(
 						listId="roomList"
 						field={roomField}
 						heading={(title, head) => (
-							<RailFilter
+							<ListFilter
+								id="railFilter"
 								title={title}
 								anchor={head}
 								criteria={criteria}
 								answers={filter}
-								shown={shown}
-								total={railRows.length}
+								count={filterCount(shown, railRows.length)}
 								onAnswers={setFilter}
 							/>
 						)}

@@ -8,7 +8,6 @@ import type { RoomsSessionController } from "../../web/ui/controller/session.ts"
 import { assert } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const projection = new store.PageProjection();
 const { dirId } = await import("../../web/ui/directory.ts");
 const { Foot } = await import("../../web/ui/sidebar/Foot.tsx");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
@@ -26,9 +25,9 @@ function shellSame(
 }
 
 Deno.test("a line does not replace the shell projection or the open conversation", () => {
-	projection.reset();
-	const open = store.ensureRoom(projection, dirId("test-dir"), "open-room");
-	const other = store.ensureRoom(projection, dirId("test-dir"), "other-room");
+	const projection = new store.PageProjection();
+	const open = store.ensureRoom(projection, dirId("test-dir"), "open-room", { persistId: "open-room" });
+	const other = store.ensureRoom(projection, dirId("test-dir"), "other-room", { persistId: "other-room" });
 	projection.set({ activeKey: open.key });
 	const shell = store.appShellState(projection.get());
 	const active = store.activeConvOf(projection.get());

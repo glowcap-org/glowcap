@@ -15,7 +15,10 @@ await initializeApplication();
 Deno.test("/mentions reports privately and changes only the named room selection", async () => {
 	const mentions = known().find((command) => command.name === "mentions");
 	if (!mentions) fail("the command catalog omitted /mentions");
-	const room = { ...ensureRoom(new PageProjection(), dirId("local"), "test"), audience: ["Saved"] };
+	const room = {
+		...ensureRoom(new PageProjection(), dirId("local"), "test", { persistId: "test" }),
+		audience: ["Saved"],
+	};
 	const said: string[] = [];
 	const writes: string[][] = [];
 	const powers: CommandPowers = {
@@ -48,9 +51,9 @@ Deno.test("/mentions reports privately and changes only the named room selection
 	if (writes.length !== 2) fail("a rejected command changed the saved names");
 });
 
-Deno.test("a partial or newly offline mention selection cannot overwrite the room checkpoint", async () => {
+Deno.test("a partial or newly offline mention selection cannot overwrite the saved mentions", async () => {
 	const projection = new PageProjection();
-	const row = ensureRoom(projection, dirId("local"), "room");
+	const row = ensureRoom(projection, dirId("local"), "room", { persistId: "room" });
 	setRoomMembership(projection, row.key, "joined");
 	const roster = (online: boolean) =>
 		projection.set({
@@ -59,7 +62,7 @@ Deno.test("a partial or newly offline mention selection cannot overwrite the roo
 	roster(true);
 	const written: string[][] = [];
 	const write = (id: string, names: string[], validate: () => void) => {
-		if (id !== row.persistId) fail("wrong room checkpoint");
+		if (id !== row.persistId) fail("wrong room");
 		validate();
 		written.push(names);
 		return Promise.resolve();
@@ -71,7 +74,7 @@ Deno.test("a partial or newly offline mention selection cannot overwrite the roo
 			if (LocalRefusal.is(error, reason)) return;
 			throw error;
 		}
-		fail("an invalid selection reached the room checkpoint");
+		fail("an invalid selection reached the saved mentions");
 	}
 	await setRoomMentions(projection, row.key, ["ana"], write);
 	await refused(setRoomMentions(projection, row.key, ["Bo", "missing"], write), "mentions-offline");

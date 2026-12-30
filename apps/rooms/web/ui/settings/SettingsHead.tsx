@@ -2,14 +2,13 @@
 // the glossary. Help is an icon here rather than a tab, so it can sit pressed
 // the same way the Settings control sits pressed while its layer is up.
 
-import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import type { Theme } from "../../../lib/view_state.ts";
 import { themeToggle } from "../../../lib/text/controls.ts";
 import { IconButton } from "../IconButton.tsx";
 import { ModalHead } from "../ModalHead.tsx";
 import { useOpenModal } from "../modal.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { loadOpsPage, prefetch } from "../chunks.ts";
 import { Said } from "../Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { helpTitle } from "../../../lib/text/help.ts";
@@ -30,8 +29,8 @@ export function SettingsHead(
 		theme,
 		notifyOn,
 		helpOpen,
-		ops,
-		named = true,
+		onOpenOps,
+		named,
 		closeId,
 		closeRef,
 		onClose,
@@ -46,18 +45,15 @@ export function SettingsHead(
 		 * enabled. It leads the toggle row from the left, apart from the
 		 * window toggles, because it opens a layer about the server rather
 		 * than changing something about this window. */
-		ops?: {
-			open: boolean;
-			onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
-		};
+		onOpenOps?: () => void;
 		/** The layer's one dismiss, an X at the row's end like the directory
 		 * card's, so every modal is left the same way. A form's own Cancel
 		 * beside its submit is an action and stays in the form. */
 		closeId?: string;
 		closeRef?: Ref<HTMLButtonElement>;
-		onClose?: () => void;
+		onClose: () => void;
 		/** Stable ids belong to the dialog that is the top layer. */
-		named?: boolean;
+		named: boolean;
 		children?: ReactNode;
 	},
 ) {
@@ -76,17 +72,14 @@ export function SettingsHead(
 				onClose={onClose}
 			/>
 			<div className="settings-toggles">
-				{ops !== undefined && (
+				{onOpenOps != null && (
 					<IconButton
 						id={id("opsBtn")}
 						className="ops-lead"
 						icon="wrench"
 						label={operationsTitle}
-						title={operationsTitle}
-						aria-pressed={ops.open}
-						onPointerEnter={() => prefetch(loadOpsPage)}
-						onFocus={() => prefetch(loadOpsPage)}
-						onClick={ops.onOpen}
+						aria-pressed={false}
+						onClick={onOpenOps}
 					/>
 				)}
 				<IconButton

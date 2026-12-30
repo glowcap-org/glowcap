@@ -46,13 +46,11 @@ export interface LiveLineReading {
 	readonly progress: ProgressWord;
 	/** The step the work is on while it goes on, or null when it names none. */
 	readonly now: LiveStep | null;
-	/** What stands in a line: the card, the words the object gives a line
-	 * that has none of its own, and the words it said last, which a view
-	 * that lists it away from its line reads after the work ends. */
+	/** What stands in a line: the card and the words the object gives a
+	 * line that has none of its own. */
 	readonly line: {
 		readonly card: ReactNode;
 		readonly words: string | null;
-		readonly said: string | null;
 	};
 }
 
@@ -142,8 +140,6 @@ export interface LineParts<Value> {
 	now?(value: Value): LiveStep | null;
 	Line: ComponentType<LiveDrawn<Value>>;
 	words(value: Value): string | null;
-	/** The words it said last, whether or not it still works. A kind that says nothing leaves it out. */
-	said?(value: Value): string | null;
 }
 
 /** What the opened view draws of a kind. */
@@ -187,7 +183,6 @@ function lineReading<Value>(
 		line: {
 			card: createElement(parts.Line, drawn),
 			words: parts.words(value),
-			said: parts.said?.(value) ?? null,
 		},
 	};
 }

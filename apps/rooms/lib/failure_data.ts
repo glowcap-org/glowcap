@@ -43,12 +43,14 @@ export const BLOB_EXPIRED = "blob-expired";
 export const LISTENER_UNSUPPORTED = "listener-unsupported";
 export const LISTENER_SERVING = "listener-serving";
 export const LISTENER_TRANSPORT_HELD = "listener-transport-held";
+export const ALREADY_GONE = "already-gone";
 export const NO_SUCH_LISTENER = "no-such-listener";
 export const NO_ROOM_MANAGERS = "no-room-managers";
 export const SESSION_UNREACHABLE = "session-unreachable";
 export const SESSION_REQUEST_TIMED_OUT = "session-request-timed-out";
 export const SESSION_NOT_REACHED_YET = "session-not-reached-yet";
 export const SESSION_CAPABILITY_GONE = "session-capability-gone";
+export const SESSION_IS_OWN = "session-is-own";
 export const SESSION_RESTORATION_FAILED = "session-restoration-failed";
 export const SAVED_TRANSPORT_UNAVAILABLE = "saved-transport-unavailable";
 export const SESSION_PEER_UNVERIFIED = "session-peer-unverified";
@@ -381,6 +383,13 @@ export const ROOMS_FAILURES = {
 		summary: "This server already has a listener on that transport.",
 		action: "Take that listener down first.",
 	},
+	"already-gone": {
+		subject: "operation",
+		retry: "never",
+		reach: false,
+		summary: "That was already gone.",
+		action: "There is nothing left to do.",
+	},
 	"no-such-listener": {
 		subject: "listener",
 		retry: "after-request-change",
@@ -422,6 +431,13 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "This session link no longer works.",
 		action: "Ask for a current one.",
+	},
+	"session-is-own": {
+		subject: "session-capability",
+		retry: "after-request-change",
+		reach: false,
+		summary: "This link opens the session this browser keeps.",
+		action: "Use it on another device.",
 	},
 	"session-restoration-failed": {
 		subject: "session-capability",

@@ -159,16 +159,11 @@
 	margin: 0.5rem 0 0;
 }
 
-/* A delivered link is already its own fallback. When every optional reader
-   effect is refused, keep the inert wrapper from reserving a blank line in
-   the bubble. */
+/* A delivered link is already its own fallback. Until a preview is here, keep
+   the inert wrapper from reserving a blank line in the bubble. */
 .message-link-previews:not(:has(.link-preview-card)) {
 	display: none;
 	margin: 0;
-}
-
-.message-link-previews .link-preview-card.loading {
-	padding-right: 0.8rem;
 }
 
 @media (max-width: 34rem) {

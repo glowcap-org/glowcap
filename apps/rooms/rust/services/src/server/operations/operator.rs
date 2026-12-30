@@ -5,7 +5,7 @@
 //! live state into it and performs what it names.
 mod acts;
 mod batch;
-mod forget_matching;
+mod chosen;
 
 use super::super::{
 	authority, history, irc, rooms,
@@ -14,7 +14,7 @@ use super::super::{
 use glowcap::{Argument, Session, current_session};
 use rooms_application::{
 	failure::FailureCode,
-	room::stewardship::Kind,
+	room::authority::Kind,
 	server::{
 		document::MAX_DURABLE_ROOM,
 		history::admits_room,
@@ -22,7 +22,8 @@ use rooms_application::{
 			faces,
 			journal::Journal,
 			operator::{
-				self, Category, MAX_PAGE, ResetScope, SnapshotAsk, inventory::View, page, read_snapshot, rows, verbs,
+				self, Category, Filter, ForgetAsk, MAX_PAGE, ResetScope, SnapshotAsk, inventory::View, page,
+				read_snapshot, rows, verbs,
 			},
 		},
 	},
@@ -46,17 +47,21 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 			verbs::REQUEST_DEPLOYMENT => console.request(operator::one_text(&values, "expected a deployment request")?),
 			verbs::SNAPSHOT => snapshot(&shared, connection, &values),
 			verbs::RETIRE_MATCHING => batch::retire_matching(&shared, connection, &values),
-			verbs::PREVIEW_FORGET_ROOMS => forget_matching::preview(&shared.borrow(), &values),
-			verbs::FORGET_MATCHING_ROOMS => forget_matching::execute(&shared, &values),
+			verbs::RETIRE_CHOSEN => chosen::retire(&shared, connection, &values),
 			verbs::CHANGED_SINCE => changed_since(&shared, connection, &values),
 			verbs::REVOKE_ROOM_LINK => {
-				let name = operator::one_text(&values, "revokeRoomLink takes one room name")?;
+				let (name, version) = operator::read_revoke_link(&values)?;
 				let state = shared.borrow();
 				let name = owned_room(&state, &name)?;
+				if let Some(version) = version {
+					link_as_shown(&state, &name, &version)?;
+				}
 				let token = state
 					.links
 					.swiss(Kind::Room, &name)
-					.ok_or_else(|| format!("this server has no room link for \"{name}\""))?
+					.ok_or_else(|| {
+						FailureCode::AlreadyGone.line(format_args!("this server has no room link for \"{name}\""))
+					})?
 					.to_owned();
 				authority::revoke(&state, Kind::Room, token)
 			}
@@ -123,14 +128,10 @@ pub(super) fn behavior(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) 
 				issue(&state, kind, name)
 			}
 			verbs::FORGET_ROOM => {
-				let name = operator::one_text(&values, "forgetting a room takes one durable room name")?;
+				let ask = operator::read_forget(&values)?;
 				let state = shared.borrow();
-				if irc::authority::named(&state, &name).is_some() {
-					return Err(FailureCode::NotSteward
-						.line("An IRC room is run by its bridge. Remove the bridge to forget it."));
-				}
-				let name = forgettable_room(&state, &name)?;
-				forget(&state, name)
+				let ask = forgettable(&state, ask)?;
+				forget(&state, ask)
 			}
 			verbs::GIVE_MANAGER => {
 				let identity = operator::one_text(&values, "giveManager takes one room management identity")?;
@@ -250,10 +251,12 @@ fn revoke(state: &State, kind: Kind, name: &str) -> Result<Argument, String> {
 
 /// Forget `name` entirely: anyone in the live room is removed, every link
 /// the server published for it stops at once, its record goes, and its
-/// name is free. The row answers nothing because there is no row left.
-fn forget(state: &State, name: String) -> Result<Argument, String> {
+/// name is free. The row answers nothing because there is no row left. A
+/// room that is not as `ask` says by then is refused and stays.
+fn forget(state: &State, ask: ForgetAsk) -> Result<Argument, String> {
 	let reserved = history::reserve_worker(state)?;
-	let prepare = prepare_forget(name.clone());
+	let name = ask.name.clone();
+	let prepare = prepare_forget(ask);
 	authority::queue::submit_forget(
 		state.authority_writer.reserve()?,
 		verbs::FORGET_ROOM,
@@ -264,7 +267,7 @@ fn forget(state: &State, name: String) -> Result<Argument, String> {
 }
 
 fn prepare_forget(
-	name: String,
+	ask: ForgetAsk,
 ) -> impl FnOnce(
 	&State,
 ) -> Result<
@@ -275,13 +278,70 @@ fn prepare_forget(
 	String,
 > {
 	move |state| {
-		let key = state
-			.rooms
-			.face(&name)
-			.map(|live| live.key.clone())
-			.unwrap_or_else(|| rooms::durable_key(&name));
-		Ok((state.authority.with_room_forgotten(&name)?, key))
+		let name = &ask.name;
+		let key = forgotten_key(state, name)?;
+		if let Some(version) = &ask.version
+			&& *version != faces::room_version(&state.rooms, &state.authority, name)
+		{
+			return Err("This room changed after you chose it, so it stays. Choose it again to forget it.".into());
+		}
+		if ask.only_empty {
+			nobody_in(state.rooms.face_by_key(&key).map_or(0, |room| room.members))?;
+		}
+		Ok((state.authority.with_room_forgotten(name)?, key))
 	}
+}
+
+/// The one room `name` files its records under. A public room can be named like
+/// a private room's key, and records under that text do not say which of the
+/// two they belong to, so forgetting either is refused.
+fn forgotten_key(state: &State, name: &str) -> Result<rooms_application::server::rooms::RoomKey, String> {
+	let durable = rooms::durable_key(name);
+	let public = rooms_application::server::rooms::RoomKey::public(name);
+	if public == durable || state.rooms.face_by_key(&public).is_none() {
+		return Ok(durable);
+	}
+	if state.authority.owned_name(name).is_some() || state.rooms.face_by_key(&durable).is_some() {
+		return Err("Two rooms share this name, so forgetting one could erase the other.".into());
+	}
+	Ok(public)
+}
+
+/// Whether retirement stopped before or after the change committed.
+pub(in crate::server) enum RetireError {
+	/// The row is not as it was chosen, or was never one to retire. The rows
+	/// after it still go.
+	Refused(String),
+	/// The directory could not do this act, and would fail the next one too.
+	Failed(String),
+	/// The room is gone, but its cleanup failed.
+	Unfinished(String),
+}
+
+impl From<RetireError> for String {
+	fn from(kept: RetireError) -> Self {
+		match kept {
+			RetireError::Refused(reason) | RetireError::Failed(reason) | RetireError::Unfinished(reason) => reason,
+		}
+	}
+}
+
+/// Refuse to revoke a link of `name` made since its row showed `version`.
+fn link_as_shown(state: &State, name: &str, version: &str) -> Result<(), String> {
+	if state.authority.room_link_active(name) && version != faces::link_version(&state.authority, name) {
+		return Err(
+			"This room has a new link since you chose it, so the new one stays. Choose it again to revoke it.".into(),
+		);
+	}
+	Ok(())
+}
+
+/// Refuse an act meant for an empty room on one with `members` in it.
+pub(in crate::server) fn nobody_in(members: usize) -> Result<(), String> {
+	if members > 0 {
+		return Err("Someone joined a room you chose while it was empty, so it stays.".into());
+	}
+	Ok(())
 }
 
 fn retire_forgotten(name: String) -> impl FnOnce(&mut State, &rooms_application::server::rooms::RoomKey) {
@@ -306,6 +366,17 @@ fn owned_room(state: &State, asked: &str) -> Result<String, String> {
 	}
 	faces::owned_name(&state.rooms, &state.authority, asked)
 		.ok_or_else(|| FailureCode::NoSuchRoom.line(format_args!("This server owns no room named \"{asked}\".")))
+}
+
+/// `ask` for the room this server files under its name.
+fn forgettable(state: &State, ask: ForgetAsk) -> Result<ForgetAsk, String> {
+	if irc::authority::named(state, &ask.name).is_some() {
+		return Err(FailureCode::NotSteward.line("An IRC room is run by its bridge. Remove the bridge to forget it."));
+	}
+	Ok(ForgetAsk {
+		name: forgettable_room(state, &ask.name)?,
+		..ask
+	})
 }
 
 /// The durable name Forget acts on: an owned room's, or a name whose kept
@@ -367,22 +438,39 @@ fn sources(
 	state: &State,
 	connection: u64,
 	category: Category,
-	kind: Option<operator::ReferenceKind>,
 ) -> Result<Vec<page::Source<rows::Row, operator::inventory::Act>>, String> {
 	let journal = state.journal.borrow();
-	Ok(view(state, &journal, connection)?.sources(category, kind, &|link, name| state.held_link(link, name, None)))
+	Ok(view(state, &journal, connection)?.sources(category, &|link, name| state.held_link(link, name, None)))
+}
+
+/// Resolve only the references the caller named. A missing row and a
+/// protected registration (present without an act) have different outcomes.
+fn reference_acts(
+	state: &State,
+	caller: u64,
+	selected: impl Fn(&str) -> bool,
+) -> Result<impl Iterator<Item = (String, Option<operator::inventory::Act>)>, String> {
+	let journal = state.journal.borrow();
+	Ok(view(state, &journal, caller)?
+		.references(selected)
+		.into_iter()
+		.filter_map(|source| match source.row {
+			rows::Row::Reference { id, .. } => Some((id, source.retire)),
+			_ => None,
+		}))
 }
 
 fn page_of(
 	view: &View<'_, u64, glowcap::Ref>,
 	state: &State,
 	category: Category,
-	ask: (Option<&page::Key>, u64, &str, Option<operator::ReferenceKind>),
+	ask: (Option<&page::Key>, u64, &str, &Filter),
 ) -> page::Page<rows::Row> {
-	let (after, limit, query, kind) = ask;
+	let (after, limit, query, filter) = ask;
 	page::query_page(
-		view.sources(category, kind, &|link, name| state.held_link(link, name, None))
-			.into_iter(),
+		view.sources(category, &|link, name| state.held_link(link, name, None))
+			.into_iter()
+			.filter(|source| filter.shows(category, &source.row)),
 		query,
 		after,
 		limit,
@@ -396,10 +484,9 @@ fn snapshot(shared: &Shared, connection: u64, values: &[Value<'_>]) -> Result<Ar
 	let view = view(&state, &journal, connection)?;
 	let revision = state.operator.borrow().current();
 	match ask {
-		SnapshotAsk::Whole { query, kind } => {
-			let pages = operator::whole_pages(&query, kind, |category, query, kind| {
-				page_of(&view, &state, category, (None, MAX_PAGE, query, kind))
-			});
+		SnapshotAsk::Whole { query, filter } => {
+			let pages =
+				operator::whole_pages(|category| page_of(&view, &state, category, (None, MAX_PAGE, &query, &filter)));
 			Ok(rows::wire_whole::<rooms_glowcap::Arguments>(revision, &pages))
 		}
 		SnapshotAsk::Page {
@@ -407,9 +494,9 @@ fn snapshot(shared: &Shared, connection: u64, values: &[Value<'_>]) -> Result<Ar
 			after,
 			limit,
 			query,
-			kind,
+			filter,
 		} => {
-			let page = page_of(&view, &state, category, (after.as_ref(), limit, &query, kind));
+			let page = page_of(&view, &state, category, (after.as_ref(), limit, &query, &filter));
 			Ok(rows::wire_page::<rooms_glowcap::Arguments>(revision, &page))
 		}
 	}

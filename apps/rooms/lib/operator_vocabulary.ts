@@ -1,6 +1,8 @@
-/** The bounded operator inventory axes shared by the server, durable session,
- * clients, and UI. Operation verb strings live in protocol_operator.ts. This leaf
- * owns only category and exact reference-kind classification. */
+/** The operator's lists and what narrows them, shared by its clients and the
+ * page. The words a
+ * filter is written in are the directory's (`application_data.ts`). */
+
+import { OPERATOR_REFERENCE_KINDS } from "./application_data.ts";
 
 export const OPERATOR_CATEGORIES = [
 	"stewardships",
@@ -13,37 +15,63 @@ export const OPERATOR_CATEGORIES = [
 ] as const;
 export type OperatorCategory = (typeof OPERATOR_CATEGORIES)[number];
 
-const OPERATOR_REFERENCE_KINDS = [
-	"membership",
-	"line",
-	"upload",
-	"foreign-room",
-	"pending-peering",
-	"registration",
-	"offered-inbox",
-	"signaling",
-	"signal-exchange",
-] as const;
 export type OperatorReferenceKind = (typeof OPERATOR_REFERENCE_KINDS)[number];
+
 export type OperatorResetScope = "links" | "registrations" | "sessions" | "rooms" | "runtime" | "all";
 
-export function isOperatorCategory(value: unknown): value is OperatorCategory {
-	return typeof value === "string" && (OPERATOR_CATEGORIES as readonly string[]).includes(value);
+/** The result of one bulk retire batch. `remaining` counts the rows
+ * it left that could still be retired: the rest that match, or the chosen rows
+ * a failure kept it from reaching. */
+export interface OperatorRetireBatch {
+	retired: number;
+	remaining: number;
+	/** A failure that stopped the batch, otherwise its first row refusal or empty. */
+	refused: string;
 }
 
-export function isOperatorReferenceKind(value: unknown): value is OperatorReferenceKind {
-	return typeof value === "string" && (OPERATOR_REFERENCE_KINDS as readonly string[]).includes(value);
-}
 /** Matches Rust's whitespace-delimited operator query. */
 export function operatorSearchHasWords(search: string): boolean {
 	return /[^\p{White_Space}]/u.test(search);
 }
-/** Whether `category`'s list is cut down by what the reader asked for: the
- * search, or for references the kind. A sweep is offered only over such a
- * list, and an empty one says nothing matched. */
+
+/** What the directory narrows its lists by beside a search: terms parted by
+ * spaces, each for one list. `rooms:irc` keeps only the rows with that tag and
+ * `rooms:-irc` leaves them out. */
+export type OperatorFilter = string;
+
+/** The terms of `filter` for `category`, without its name. */
+export function filterTerms(filter: OperatorFilter, category: OperatorCategory): string[] {
+	const own = `${category}:`;
+	return filter.split(" ").filter((term) => term.startsWith(own)).map((term) => term.slice(own.length));
+}
+
+/** `filter` with `terms` as all it says of `category`. */
+export function withFilterTerms(
+	filter: OperatorFilter,
+	category: OperatorCategory,
+	terms: readonly string[],
+): OperatorFilter {
+	const others = filter.split(" ").filter((term) => term !== "" && !term.startsWith(`${category}:`));
+	return [...others, ...terms.map((term) => `${category}:${term}`)].join(" ");
+}
+
+/** What the reader asked the lists to show. */
+export interface OperatorNarrowing {
+	search: string;
+	filter: OperatorFilter;
+}
+
+/** Whether `one` and `other` narrow `category` the same way. */
+export function sameList(one: OperatorNarrowing, other: OperatorNarrowing, category: OperatorCategory): boolean {
+	return one.search === other.search &&
+		filterTerms(one.filter, category).join() === filterTerms(other.filter, category).join();
+}
+
+/** Whether `category`'s list is cut down by a search or a filter. A sweep is
+ * offered only over such a list, and an empty one says nothing matched. */
 export function narrowed(
 	category: OperatorCategory,
-	{ search, referenceKind }: { search: string; referenceKind: OperatorReferenceKind | null },
+	{ search, filter }: OperatorNarrowing,
 ): boolean {
-	return operatorSearchHasWords(search) || (category === "references" && referenceKind != null);
+	return operatorSearchHasWords(search) || filterTerms(filter, category).length > 0;
 }

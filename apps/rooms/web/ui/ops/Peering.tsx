@@ -12,24 +12,36 @@
 // drawing an empty picker.
 
 import { useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
 	opsPeeringAsLabel,
 	opsPeeringRoomLabel,
 	peeringAsHint,
+	peeringAsPlaceholder,
+	peeringFailed,
+	peeringFrom,
 	peeringLead,
 	peeringListedAs,
 	peeringNothingToPublish,
+	peeringPickRoom,
+	peeringPublish,
 	peeringPublishedEmpty,
 	peeringPublishedTitle,
+	peeringPublishing,
+	peeringPublishingAction,
 	peeringPublishTitle,
 	peeringRevoke,
 	peeringRevokeAsk,
 	peeringRevokeKeep,
 	peeringRevokeLabel,
 	peeringRevokeSay,
-} from "../../../lib/text/ops.ts";
+	peeringSourceOption,
+	publishRefused,
+} from "../../../lib/text/peering.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { fieldRequired, publishRefused, revokeRefused } from "../../../lib/text/controls.ts";
+import { useRoomsState } from "../hooks.ts";
+import { peeringSourcesOf } from "./peering_sources.ts";
+import { fieldRequired, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../late_refusal.ts";
 import { useFormSave } from "../form_save.ts";
 import { useChangeGroup } from "../commitment.tsx";
@@ -39,28 +51,20 @@ import { Field } from "../Field.tsx";
 import { Said } from "../Said.tsx";
 import { identifierField } from "../field.ts";
 import type { PeeringSource, PeeringState } from "./capabilities.ts";
+import { standingParts } from "../standing_parts.ts";
 import { OpsHead } from "./Head.tsx";
 import { Section } from "./Section.tsx";
-import {
-	peeringAsPlaceholder,
-	peeringFrom,
-	peeringPickRoom,
-	peeringPublish,
-	peeringPublishing,
-	peeringPublishingAction,
-	peeringSourceOption,
-} from "../../../lib/text/ops.ts";
 import { Input } from "../Input.tsx";
 import { Select } from "../Select.tsx";
 
-export function PeeringPane(
-	{ state, sources }: {
-		state: PeeringState | null;
-		/** Held durable room entrances on another connected directory, derived
-		 * from the same custody projection the publish command selects. */
-		sources: readonly PeeringSource[];
-	},
-) {
+export function PeeringPane({ state }: { state: PeeringState | null }) {
+	const held = useRoomsState(useShallow((page) => ({
+		convs: page.convs,
+		target: page.opsDirs.peering ?? null,
+		home: page.homeDirectory,
+		dirs: page.dirs,
+	})));
+	const sources = peeringSourcesOf(held.convs, held.target, held.home, held.dirs);
 	const session = useRoomsSession();
 	const [picked, setPicked] = useState("");
 	/** The published name, once the reader has touched it. An untouched field
@@ -100,13 +104,12 @@ export function PeeringPane(
 		settling,
 	});
 
-	// The modal draws one pane per held capability; see the listeners pane.
 	if (state === null) return null;
 
 	const name = named ?? source?.room ?? "";
 
 	return (
-		<div className="ops-pane">
+		<div className="ops-pane" ref={standingParts}>
 			<OpsHead cap="peering">{peeringLead}</OpsHead>
 			<Section title={peeringPublishTitle}>
 				{sources.length === 0 ? <p className="empty">{peeringNothingToPublish}</p> : (
@@ -126,27 +129,25 @@ export function PeeringPane(
 					>
 						<Field id="peeringSource" label={opsPeeringRoomLabel}>
 							{(wiring) => (
-								<span className="select-wrap">
-									<Select
-										id={wiring.id}
-										name="source"
-										value={source?.key ?? ""}
-										disabled={publish.busy}
-										onChange={(event) => {
-											setPicked(event.target.value);
-											setNamed(null);
-											setPublished("");
-											publish.clear();
-										}}
-									>
-										{source === null && <option value="" disabled>{peeringPickRoom}</option>}
-										{sources.map((row) => (
-											<option key={row.key} value={row.key}>
-												{peeringSourceOption(row.room, row.directory)}
-											</option>
-										))}
-									</Select>
-								</span>
+								<Select
+									id={wiring.id}
+									name="source"
+									value={source?.key ?? ""}
+									disabled={publish.busy}
+									onChange={(event) => {
+										setPicked(event.target.value);
+										setNamed(null);
+										setPublished("");
+										publish.clear();
+									}}
+								>
+									{source === null && <option value="" disabled>{peeringPickRoom}</option>}
+									{sources.map((row) => (
+										<option key={row.key} value={row.key}>
+											{peeringSourceOption(row.room, row.directory)}
+										</option>
+									))}
+								</Select>
 							)}
 						</Field>
 						<Field
@@ -186,8 +187,8 @@ export function PeeringPane(
 								{publish.busy ? peeringPublishingAction : peeringPublish}
 							</Button>
 						</div>
-						{/* It stands while the list below holds the room under that name. */}
-						{state.publications.some((row) => row.name === published) && (
+						{/* It stands while the list below shows the room live under that name. */}
+						{state.publications.some((row) => row.name === published && row.phase === "live") && (
 							<Said kind="success">{peeringListedAs(published)}</Said>
 						)}
 					</form>
@@ -213,7 +214,8 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 		() => session.revokePeeredPublication(row.id),
 		(why) => revokeRefused(row.name, why),
 	);
-	const revoking = revoke.busy || row.phase === "revoking";
+	// Nobody came in through a listing that failed, so its Revoke asks nothing.
+	const failed = row.phase === "failed";
 	return (
 		<li className="entry" data-phase={row.phase}>
 			<div className="entry-head">
@@ -228,21 +230,23 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 					? <span className="entry-meta">{peeringPublishing}</span>
 					: (
 						<div className="actions">
-							<Button
-								id={`peeringRevokeAsk-${row.id}`}
-								type="button"
-								variant="quiet"
-								busy={revoking}
-								disabled={asking}
-								aria-label={peeringRevokeLabel(row.name)}
-								onClick={() => ask(true)}
-							>
-								{peeringRevokeAsk}
-							</Button>
+							{!asking && (
+								<Button
+									id={`peeringRevokeAsk-${row.id}`}
+									type="button"
+									variant="quiet"
+									busy={revoke.busy}
+									aria-label={peeringRevokeLabel(row.name)}
+									onClick={() => failed ? void revoke.run() : ask(true)}
+								>
+									{failed ? peeringRevoke : peeringRevokeAsk}
+								</Button>
+							)}
 						</div>
 					)}
 			</div>
 			<p className="entry-meta">{peeringFrom(row.source)}</p>
+			{failed && <Said kind="failure">{peeringFailed}</Said>}
 			{asking && row.phase !== "publishing" && (
 				<Confirm
 					label={peeringRevokeLabel(row.name)}
@@ -251,7 +255,6 @@ function Publication({ row }: { row: PeeringState["publications"][number] }) {
 					commit={peeringRevoke}
 					commitId={`peeringRevoke-${row.id}`}
 					{...question}
-					busy={revoking}
 				/>
 			)}
 			{revoke.why !== "" && <Said id={`peeringRowWhy-${row.id}`} kind="failure">{revoke.why}</Said>}

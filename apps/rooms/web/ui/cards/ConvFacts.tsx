@@ -5,31 +5,27 @@
 // reaches it, and the facts a reader would open the title to check. The
 // directory's name is the door to that directory's conversation. A room shows
 // its held room link below the facts, and a directory shows its address.
-// Durable authority for either kind remains visible in the separate
-// Capabilities tab.
+// Durable authority for either kind remains visible in the separate Links tab.
 
 import { useLeavePage } from "../commitment.tsx";
 import { TextLine } from "../TextLine.tsx";
-import { type Conv, conversationCarries, conversationTakesFiles, membersHere } from "../conversation.ts";
+import { conversationCarries, conversationTakesFiles, membersHere, type SessionConv } from "../conversation.ts";
 import type { DirView } from "../directory.ts";
-import { useConversationMembers, useDirectRoute, useRoomBearer } from "../hooks.ts";
+import { useConversationMembers } from "../hooks.ts";
+import { useDirectRoute, useRoomBearer } from "../session_fact.ts";
 import { conversationReach, dirConnection, dmPath } from "../text.ts";
 import { roomLinkTitle } from "../../../lib/text/room_authority.ts";
 import {
-	directoryConnection,
 	factBridgedVia,
 	factCarries,
 	factCarriesSaid,
-	factCopyAddressFor,
 	factCopyRoomLink,
 	factDirectMessage,
 	factDirectory,
 	factDirectoryAddress,
 	factIrcChannel,
 	factLine,
-	factLineClosed,
 	factLineLimit,
-	factLineNotOpen,
 	factLineOpen,
 	factMembersHere,
 	factModeratedRoom,
@@ -40,13 +36,20 @@ import {
 	factSubject,
 	factSubjectLink,
 	factSubjectNone,
-	factThisIs,
 	factUpToBytes,
+} from "../../../lib/text/conversation_card.ts";
+import {
+	directoryConnection,
+	factCopyAddressFor,
+	factLineClosed,
+	factLineNotOpen,
+	factThisIs,
 	factYourName,
 } from "../../../lib/text/conversation.ts";
 import { grantedNameSaid } from "./DirectoryFacts.tsx";
 import { CopyField } from "../Copy.tsx";
-import { subjectCopyLink } from "../../../lib/text/controls.ts";
+import { KeptLink } from "../KeptLink.tsx";
+import { factPending, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { Button } from "../Button.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -66,7 +69,7 @@ function lineSaid(line: "introducing" | "live" | "closed"): string {
 
 export function ConvFacts(
 	{ conv, dir, directory, bridgeOrigin = null }: {
-		conv: Conv;
+		conv: SessionConv;
 		dir: DirView | null;
 		directory: string;
 		bridgeOrigin?: string | null;
@@ -78,29 +81,20 @@ export function ConvFacts(
 	const roster = useConversationMembers(conv.type === "room" ? conv.key : null);
 	const phase = dir?.session;
 	const connection = dir == null ? null : dirConnection(dir.session, dir.statusText);
-	const here = conv.type === "room" ? membersHere(roster) : 0;
 	const asksLink = conv.type === "room" && conv.held;
-	const bearer = useRoomBearer(asksLink ? conv : null, "link");
+	const roomLink = useRoomBearer(asksLink ? conv : null, "link");
 	// An open line's path is read from its live session when the card opens,
-	// and the row waits for the answer rather than showing the saved choice.
+	// and the row says it is waiting rather than showing the saved choice.
 	const route = useDirectRoute(conv.type === "dm" && conv.line === "live" ? conv : null);
-	// A held room draws its address once the link read answers, rather than the
-	// directory's address first and the room link a moment later.
-	const reading = asksLink && bearer === undefined;
-	const roomLink = bearer ?? undefined;
-	const shared = roomLink ?? (dir === null ? null : rooms.dirAddress(dir.id));
-	const addressKind = roomLink === undefined ? factDirectoryAddress : roomLinkTitle;
-	const addressLabel = roomLink === undefined ? factCopyAddressFor(directory) : factCopyRoomLink;
+	// A held room shows its link, and the directory's address only once the
+	// session has answered that it keeps no text for one.
+	const showsLink = asksLink && !roomLink.none;
 	return (
 		<div className="group well" data-arrival="fade">
 			<dl className="dirfacts">
 				<dt>{factThisIs}</dt>
 				<dd>
-					{conv.type === "room"
-						? roomKind(conv.held, conv.policy)
-						: conv.type === "dm"
-						? factDirectMessage
-						: factDirectory}
+					{conv.type === "room" ? roomKind(conv.held, conv.policy) : factDirectMessage}
 				</dd>
 				<dt>{factDirectory}</dt>
 				<dd>
@@ -148,8 +142,13 @@ export function ConvFacts(
 								</dd>
 							</>
 						)}
-						<dt>{factMembersHere}</dt>
-						<dd>{factPeopleHere(here)}</dd>
+						{/* A room this session is out of says nothing of who is in it. */}
+						{conv.membership !== "unavailable" && (
+							<>
+								<dt>{factMembersHere}</dt>
+								<dd>{roster.size === 0 ? factPending : factPeopleHere(membersHere(roster))}</dd>
+							</>
+						)}
 						{conv.lineBytes !== undefined && (
 							<>
 								<dt>{factLineLimit}</dt>
@@ -182,22 +181,26 @@ export function ConvFacts(
 					<>
 						<dt>{factLine}</dt>
 						<dd>{lineSaid(conv.line)}</dd>
-						{route != null && (
+						{conv.line === "live" && !route.none && (
 							<>
 								<dt>{factPath}</dt>
-								<dd id="convcardPath" data-route={route}>{dmPath(route)}</dd>
+								{route.value != null
+									? <dd id="convcardPath" data-route={route.value}>{dmPath(route.value)}</dd>
+									: <dd>{route.refused ?? factPending}</dd>}
 							</>
 						)}
 					</>
 				)}
 			</dl>
-			{!reading && (
-				<>
-					<p className="field-label" id="convcardUriKind">{addressKind}</p>
-					<CopyField id="convcardShared" text={shared} label={addressLabel} />
-				</>
+			<p className="field-label" id="convcardUriKind">{showsLink ? roomLinkTitle : factDirectoryAddress}</p>
+			{showsLink ? <KeptLink link={roomLink} id="convcardShared" label={factCopyRoomLink} /> : (
+				<CopyField
+					id="convcardShared"
+					text={dir == null ? null : rooms.dirAddress(dir.id)}
+					label={factCopyAddressFor(directory)}
+				/>
 			)}
-			{conv.type !== "directory" && <TextLine guidance id="convcardReach">{conversationReach(conv)}</TextLine>}
+			<TextLine guidance id="convcardReach">{conversationReach(conv)}</TextLine>
 		</div>
 	);
 }

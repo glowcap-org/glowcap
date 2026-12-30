@@ -1,11 +1,10 @@
 {
-  "authority": "apps/rooms/session/archive.ts:DurableRoomsArchive.recordMessage",
+  "authority": "apps/rooms/rust/application/src/archive/recording.rs",
   "cases": [
     {
       "name": "said",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -60,7 +59,6 @@
       "name": "edited",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -115,7 +113,6 @@
       "name": "refiled",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -170,7 +167,6 @@
       "name": "withdrawn",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -222,34 +218,9 @@
       ]
     },
     {
-      "name": "disabled",
-      "inputs": [
-        {
-          "keep": false,
-          "generation": "generation",
-          "kind": "room",
-          "directory": "directory",
-          "conversation": "garden",
-          "nick": "alice",
-          "from": "alice",
-          "text": "hello",
-          "system": false,
-          "line": 1,
-          "change": "said",
-          "files": [],
-          "at": 123
-        }
-      ],
-      "coordinates": [
-        null
-      ],
-      "records": []
-    },
-    {
       "name": "system",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -273,7 +244,6 @@
       "name": "unidentified",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -297,7 +267,6 @@
       "name": "ungenerated",
       "inputs": [
         {
-          "keep": true,
           "generation": null,
           "kind": "room",
           "directory": "directory",
@@ -321,7 +290,6 @@
       "name": "empty",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -345,7 +313,6 @@
       "name": "direct",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "direct",
           "directory": "directory",
@@ -390,7 +357,6 @@
       "name": "other",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -445,7 +411,6 @@
       "name": "noNick",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -490,7 +455,6 @@
       "name": "filesOnly",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -562,7 +526,6 @@
       "name": "safeId",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -617,7 +580,6 @@
       "name": "standing-once",
       "inputs": [
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -632,7 +594,6 @@
           "at": 123
         },
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -647,7 +608,6 @@
           "at": 124
         },
         {
-          "keep": true,
           "generation": "next",
           "kind": "room",
           "directory": "directory",
@@ -662,7 +622,6 @@
           "at": 125
         },
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "directory",
@@ -677,7 +636,6 @@
           "at": 126
         },
         {
-          "keep": true,
           "generation": "generation",
           "kind": "room",
           "directory": "other",

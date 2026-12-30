@@ -12,15 +12,16 @@ import { assert, assertEquals } from "./assert.ts";
 import { fakeHandle } from "./support/managed_link.ts";
 import { attributes, pressState } from "./support/markup.ts";
 import { registrationId } from "./support/registration.ts";
+import { directDirectoryAway, directPeerUnavailable } from "../lib/text/direct_reconnect.ts";
 import type { RoomsBrowserController } from "../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../web/ui/controller/session.ts";
 import type { DmConv } from "../web/ui/conversation.ts";
-import { dirId } from "../web/ui/directory.ts";
+import { dirId, type SessionPhase } from "../web/ui/directory.ts";
 import type { DirectAttempt } from "../web/ui/panes/DirectReconnectPlaces.tsx";
 
 const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { put } = await import("../web/ui/store/convs.ts");
-const { openDir, setDmable } = await import("../web/ui/store/dirs.ts");
+const { openDir, patchDir, setDmable } = await import("../web/ui/store/dirs.ts");
 const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 const { RoomsBrowserProvider } = await import("../web/ui/controller/browser.ts");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
@@ -49,6 +50,7 @@ function page(session: RoomsSessionController) {
 	let direct = conv;
 	const projection = new PageProjection();
 	openDir(projection, home, "127.0.0.1:1");
+	patchDir(projection, home, { session: "connected" });
 	setDmable(projection, home, "alice", peer, true);
 	projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 	// Server rendering reads the page's state as its initial snapshot.
@@ -102,7 +104,8 @@ function page(session: RoomsSessionController) {
 		direct = { ...current, line };
 		put(projection, direct);
 	};
-	return { draw, load, held, setLine, close: () => projection.dispose() };
+	const setDirectory = (session: SessionPhase) => patchDir(projection, home, { session });
+	return { draw, load, held, setLine, setDirectory, close: () => projection.dispose() };
 }
 
 Deno.test("a reconnect pressed in the composer waits in the banner too, and its refusal is said in both", async () => {
@@ -128,6 +131,9 @@ Deno.test("a reconnect pressed in the composer waits in the banner too, and its 
 		const waiting = shown.draw();
 		assertEquals(pressState(waiting, "dmReconnectSend"), "busy", "the press waits where it was made");
 		assertEquals(pressState(waiting, "dmReconnect"), "busy", "and in the banner, which was not pressed");
+		shown.setDirectory("reconnecting");
+		assertEquals(pressState(shown.draw(), "dmReconnect"), "busy", "a press waits for its directory to come back");
+		shown.setDirectory("connected");
 		settle(refusal);
 		await Promise.resolve();
 		await Promise.resolve();
@@ -135,6 +141,20 @@ Deno.test("a reconnect pressed in the composer waits in the banner too, and its 
 		assertEquals(refused.split(refusal).length, 3, `the refusal is said in both places: ${refused}`);
 		assertEquals(pressState(refused, "dmReconnect"), "offered", "and both offer the press again");
 		assertEquals(pressState(refused, "dmReconnectSend"), "offered", refused);
+	} finally {
+		shown.close();
+	}
+});
+
+Deno.test("a closed line whose directory dropped says so, and not that the person has gone", async () => {
+	const shown = page(fakeHandle<RoomsSessionController>({}));
+	try {
+		shown.draw();
+		await shown.load();
+		shown.setDirectory("reconnecting");
+		const away = shown.draw();
+		assert(!away.includes("dmReconnect"), `a dropped directory still offered the press: ${away}`);
+		assert(away.includes(directDirectoryAway) && !away.includes(directPeerUnavailable), away);
 	} finally {
 		shown.close();
 	}

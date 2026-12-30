@@ -23,16 +23,10 @@ const gestures = ["gesturestart", "gesturechange", "gestureend"] as const;
  * The listeners are non-passive, because a passive listener may not refuse the
  * event: the browser would scale anyway, having noted that we asked it not to.
  * Attaching where nothing fires costs nothing, so this does not first ask what
- * engine it is on.
- *
- * Returns the removal for a caller that owns a lifetime. The page's own
- * listeners live as long as the page. */
-export function refusePageScaling(target: EventTarget = document): () => void {
+ * engine it is on. The listeners live as long as the page. */
+export function refusePageScaling(): void {
 	const refuse = (event: Event) => event.preventDefault();
 	for (const name of gestures) {
-		target.addEventListener(name, refuse, { passive: false });
+		document.addEventListener(name, refuse, { passive: false });
 	}
-	return () => {
-		for (const name of gestures) target.removeEventListener(name, refuse);
-	};
 }

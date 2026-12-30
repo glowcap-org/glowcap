@@ -7,7 +7,7 @@
 
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
-import type { ArchiveLine } from "../../lib/archive/protocol.ts";
+import type { ArchiveLine } from "../../lib/archive/record.ts";
 import { archivedBytesUnavailable } from "../../lib/text/attached.ts";
 
 Object.defineProperty(globalThis, "localStorage", {
@@ -55,18 +55,24 @@ Deno.test("re-reading a shared account revises in place and never doubles a line
 	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg-1", "direct-1", false);
 	if (conv == null) throw new Error("the direct conversation was not restored");
 
-	reconcileSharedArchive(page, conv.key, [shared("one", 1, "first"), shared("two", 2, "second")], "alice");
+	reconcileSharedArchive(page, conv.key, [shared("one", 1, "first"), shared("two", 2, "second")], "alice", null);
 	const once = chatRows(page, conv.key);
 	assertEquals(once.map((row) => row.kind), ["chat", "chat", "sys"], "two lines under one divider");
 	assertEquals(once[1].text, "second");
 
 	// The second read of the same account carries an edit, a withdrawal, and a
 	// line the first read predates.
-	reconcileSharedArchive(page, conv.key, [
-		shared("one", 1, "first, reconsidered", { state: "edited" }),
-		shared("two", 2, "", { state: "withdrawn" }),
-		shared("three", 3, "third"),
-	], "alice");
+	reconcileSharedArchive(
+		page,
+		conv.key,
+		[
+			shared("one", 1, "first, reconsidered", { state: "edited" }),
+			shared("two", 2, "", { state: "withdrawn" }),
+			shared("three", 3, "third"),
+		],
+		"alice",
+		null,
+	);
 	const twice = chatRows(page, conv.key);
 	assertEquals(twice.map((row) => row.kind), ["chat", "chat", "chat", "sys"], "no line or divider doubled");
 	assertEquals(twice[0], { kind: "chat", text: "first, reconsidered", edited: true, withdrawn: false });
@@ -75,7 +81,7 @@ Deno.test("re-reading a shared account revises in place and never doubles a line
 
 	// A reader's own live line survives beside the account, unattributed to it.
 	store.deliver(page.projection, conv.key, store.chatItem(page.projection, "me", "live words", true));
-	reconcileSharedArchive(page, conv.key, [shared("three", 3, "third")], "alice");
+	reconcileSharedArchive(page, conv.key, [shared("three", 3, "third")], "alice", null);
 	const afterLive = chatRows(page, conv.key);
 	assertEquals(
 		afterLive.map((row) => row.text),
@@ -94,12 +100,10 @@ Deno.test("re-reading a shared account revises in place and never doubles a line
 	store.forgetConv(page.projection, conv.key);
 });
 
-Deno.test("shared archive rereads refresh file metadata without recording or borrowing byte authority", () => {
+Deno.test("shared archive rereads refresh file metadata without borrowing byte authority", () => {
 	const page = new RoomsPage();
 	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
-	let recorded = 0;
-	page.projection.setLineRecorder(() => recorded++);
 	const first = shared("file", 1, "caption", {
 		state: "edited",
 		attachments: [{ name: "first.txt", mime: "text/plain", size: 1, width: 0, height: 0, blob: "a".repeat(64) }],
@@ -110,7 +114,7 @@ Deno.test("shared archive rereads refresh file metadata without recording or bor
 		return item;
 	};
 	try {
-		reconcileSharedArchive(page, conv.key, [first], "alice");
+		reconcileSharedArchive(page, conv.key, [first], "alice", null);
 		const original = drawn();
 		assertEquals(original.edited, true, "the first read preserves edit state");
 		const replacement = {
@@ -127,7 +131,7 @@ Deno.test("shared archive rereads refresh file metadata without recording or bor
 				blob: "b".repeat(64),
 			}],
 		};
-		reconcileSharedArchive(page, conv.key, [replacement], "alice");
+		reconcileSharedArchive(page, conv.key, [replacement], "alice", null);
 		const changed = drawn();
 		assertEquals(changed.id, original.id);
 		assertEquals([changed.from, changed.at, changed.order, changed.mine], ["bob", 2, 2, false]);
@@ -142,11 +146,10 @@ Deno.test("shared archive rereads refresh file metadata without recording or bor
 			lost: true,
 			error: archivedBytesUnavailable,
 		});
-		reconcileSharedArchive(page, conv.key, [replacement], "alice");
+		reconcileSharedArchive(page, conv.key, [replacement], "alice", null);
 		assertEquals(drawn() === changed, true, "an unchanged shared read does not redraw");
-		reconcileSharedArchive(page, conv.key, [{ ...replacement, attachments: [] }], "alice");
+		reconcileSharedArchive(page, conv.key, [{ ...replacement, attachments: [] }], "alice", null);
 		assertEquals(drawn().attachments, undefined, "removed files leave the view");
-		assertEquals(recorded, 0, "reading a share cannot write it into the reader's archive");
 	} finally {
 		store.forgetConv(page.projection, conv.key);
 	}
@@ -157,8 +160,8 @@ Deno.test("shared sections keep exact identity and chronology as rows and standi
 	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
 	try {
-		reconcileSharedArchive(page, conv.key, [shared("middle", 2, "middle")], "alice");
-		reconcileSharedArchive(page, conv.key, [shared("early", 1, "early"), shared("late", 3, "late")], "alice");
+		reconcileSharedArchive(page, conv.key, [shared("middle", 2, "middle")], "alice", null);
+		reconcileSharedArchive(page, conv.key, [shared("early", 1, "early"), shared("late", 3, "late")], "alice", null);
 		assertEquals(chatRows(page, conv.key).filter((row) => row.kind === "chat").map((row) => row.text), [
 			"early",
 			"middle",
@@ -176,8 +179,8 @@ Deno.test("shared sections keep exact identity and chronology as rows and standi
 			nick: "alice",
 			at: 1,
 		};
-		reconcileSharedArchive(page, conv.key, [standing], "alice");
-		reconcileSharedArchive(page, conv.key, [standing], "alice renamed");
+		reconcileSharedArchive(page, conv.key, [standing], "alice", null);
+		reconcileSharedArchive(page, conv.key, [standing], "alice renamed", null);
 		assertEquals(chatRows(page, conv.key).filter((row) => row.kind === "sys").length, 1);
 		// These recorder identities have identical display abbreviations.
 		reconcileSharedArchive(
@@ -185,9 +188,42 @@ Deno.test("shared sections keep exact identity and chronology as rows and standi
 			conv.key,
 			[shared("other", 4, "other", { source: "alice-source-2" })],
 			"alice renamed",
+			null,
 		);
 		assertEquals(chatRows(page, conv.key).filter((row) => row.kind === "sys").length, 2);
 	} finally {
 		store.forgetConv(page.projection, conv.key);
 	}
+});
+
+Deno.test("a shared account fetches its pictures once they stand in the log, and leaves other files to a press", () => {
+	const page = new RoomsPage();
+	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	if (conv == null) throw new Error("the conversation was not restored");
+	const file = (name: string, mime: string) => ({
+		name,
+		mime,
+		size: 1,
+		width: 1,
+		height: 1,
+		blob: "a".repeat(64),
+	});
+	const opened: (string | undefined)[] = [];
+	const files = {
+		holdArchived: (record: ArchiveLine, index: number) =>
+			store.attachmentView(page.projection, record.attachments[index]),
+		adoptArchived() {},
+		release() {},
+		open(key: string, id: number) {
+			const views = store.historyOf(page.projection, key)
+				.flatMap((item) => item.kind === "chat" ? item.attachments ?? [] : []);
+			opened.push(views.find((view) => view.id === id)?.name);
+		},
+	};
+	const line = shared("files", 1, "", {
+		attachments: [file("cat.png", "image/png"), file("notes.txt", "text/plain")],
+	});
+	reconcileSharedArchive(page, conv.key, [line], "alice", { files, source: () => null });
+	assertEquals(opened, ["cat.png"]);
+	store.forgetConv(page.projection, conv.key);
 });

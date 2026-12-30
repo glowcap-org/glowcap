@@ -35,7 +35,6 @@ const retired_service_identifiers = [_][]const u8{
 
 const runtime_domain_roots = [_][]const u8{
     "session",
-    "files",
     "archive",
     "trace",
 };

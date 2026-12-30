@@ -180,3 +180,33 @@ fn a_reconnecting_minter_is_seated_by_its_own_invitation() {
 	assert!(world.rooms.membership_kind(&entrance.room, seated.membership).is_ok());
 	assert_eq!(world.rooms.member_count(&entrance.room), 1);
 }
+
+/// A forget checks that a room is empty before it saves the removal, so nobody
+/// may join between the two.
+#[test]
+fn a_live_room_seats_nobody_while_it_is_being_forgotten() {
+	let mut world = World::new(false);
+	let entrance = live(&mut world, RoomPolicy::Open);
+	let join = |world: &mut World| {
+		world.rooms.subscribe(
+			2,
+			&entrance,
+			"Bob",
+			"bob-inbox",
+			None,
+			"bob-seat",
+			None,
+			&mut world.directory,
+			unproved,
+			&world.authority,
+			Some(fresh(200)),
+		)
+	};
+	world.rooms.hold_history_delete(entrance.room.clone());
+	let Err(refused) = join(&mut world) else {
+		panic!("a room being forgotten took a member");
+	};
+	assert_eq!(refused.refusal.code, Some(FailureCode::AdmissionBusy));
+	world.rooms.release_history_delete();
+	assert!(join(&mut world).is_ok(), "a removal that failed leaves the room open");
+}

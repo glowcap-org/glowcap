@@ -71,10 +71,15 @@ fn restore(location: records::Location) -> Result<ReferenceRequest> {
 	})
 }
 pub(super) fn references(
-	record: &workspace::Record<records::Metadata, loam::BoundResource>,
+	input: Invocation<'_>,
+	record: &records::Reading,
 	target: Coordinate,
 ) -> Result<Vec<ReferenceRequest>> {
-	let Some(origin) = record
+	if target.role != custody::Role::Line {
+		return Ok(Vec::new());
+	}
+	let provenance = records::provenance(input)?;
+	let Some(origin) = provenance
 		.outgoing
 		.as_slice()
 		.iter()

@@ -12,8 +12,6 @@ import { LiveStatus } from "../LiveStatus.tsx";
 import { LinkedTurns } from "../thread/LinkedTurns.tsx";
 import { BOT_PROGRESS } from "./BotLine.tsx";
 
-function noRetry() {}
-
 /** The view's foot: whether the bot runs. */
 export function BotStatus({ value }: LiveDrawn<Bot>) {
 	return (
@@ -27,7 +25,7 @@ export function BotStatus({ value }: LiveDrawn<Bot>) {
 }
 
 export function BotBody({ value, under }: LiveDrawn<Bot>) {
-	if (value.turns.length === 0) return <LiveNote note={liveBotIdle} retry={false} onRetry={noRetry} />;
+	if (value.turns.length === 0) return <LiveNote note={liveBotIdle} />;
 	if (under == null) return null;
 	return <LinkedTurns turns={value.turns} under={under} heading={liveBotTurns} />;
 }

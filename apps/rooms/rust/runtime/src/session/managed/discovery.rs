@@ -29,8 +29,21 @@ pub struct DirectoryWatch<P: Tasks> {
 	origin: super::InboxOrigin,
 }
 impl<P: Tasks> DirectoryWatch<P> {
+	/// A watch over a worker the test drives.
+	#[cfg(test)]
+	pub(super) fn over(lifetime: Membership<P>, origin: super::InboxOrigin) -> Self {
+		Self {
+			lifetime,
+			snapshot: None,
+			synchronized: watch::Sender::new(false),
+			origin,
+		}
+	}
 	pub fn status(&self) -> Option<Result<()>> {
 		self.lifetime.status()
+	}
+	pub(super) fn retirement_status(&self) -> Option<Result<()>> {
+		self.lifetime.retirement_status()
 	}
 	pub fn origin(&self) -> &super::InboxOrigin {
 		&self.origin

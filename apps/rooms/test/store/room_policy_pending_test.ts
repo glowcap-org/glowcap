@@ -16,7 +16,7 @@ function restored(name: string) {
 	const projection = new store.PageProjection();
 	const dir = dirId("policy-dir");
 	store.openDir(projection, dir, "policy-dir");
-	store.setDirSession(projection, dir, "connected");
+	store.patchDir(projection, dir, { session: "connected" });
 	const room = store.ensureRoom(projection, dir, name, {
 		persistId: "conv-" + name,
 		policy: { visibility: "listed", entry: "open", speaking: "open" },
@@ -46,6 +46,6 @@ Deno.test("an unavailable room ends the wait", () => {
 
 Deno.test("a directory that lost its connection keeps the wait", () => {
 	const { projection, dir } = restored("#far");
-	store.setDirSession(projection, dir, "disconnected");
+	store.patchDir(projection, dir, { session: "disconnected" });
 	assertEquals(store.roomPolicyPending(projection.get(), "#far"), true);
 });

@@ -25,9 +25,9 @@ import {
 	mentionsNeedRoom,
 	nobodyCalled,
 	noDirectoryCalled,
-	noDirectoryHeld,
 	noLongerIgnoring,
 	noSubject,
+	notOnADirectory,
 	subjectIs,
 	thisDirectory,
 	wereNotIgnoring,
@@ -98,7 +98,7 @@ export function applyCommandPlan(
 		case "joinLink":
 			return committed(powers.joinLink(text, plan.extra ?? ""));
 		case "leave":
-			return committed(powers.leaveHere(), "conversation");
+			return committed(powers.leaveHere());
 		case "directMessage":
 			return committed(powers.directMessage(text));
 		case "showMentions":
@@ -170,7 +170,7 @@ export function applyCommandPlan(
 		}
 		case "directories": {
 			const directories = powers.directories();
-			if (directories.length === 0) return { kind: "refused", why: noDirectoryHeld };
+			if (directories.length === 0) return { kind: "refused", why: notOnADirectory };
 			say(
 				directories.map((dir) =>
 					directoryReportLine(
@@ -201,7 +201,7 @@ export function applyCommandPlan(
 			powers.aboutConversation();
 			break;
 		case "quit":
-			return committed(powers.quitDirectory(), "directory");
+			return committed(powers.quitDirectory());
 		case "away":
 			return committed(powers.setAway(text));
 		case "edit":
@@ -243,10 +243,9 @@ function pending(result: Promise<CommandOutcome>): Extract<CommandOutcome, { kin
 		}),
 	};
 }
-function committed(why: CommandResult<string | null>, retires?: "conversation" | "directory"): CommandOutcome {
-	if (why instanceof Promise) return { ...pending(why.then((value) => committed(value))), retires };
-	if (why != null) return { kind: "refused", why };
-	return retires == null ? { kind: "done" } : { kind: "done", retires };
+function committed(why: CommandResult<string | null>): CommandOutcome {
+	if (why instanceof Promise) return pending(why.then(committed));
+	return why == null ? { kind: "done" } : { kind: "refused", why };
 }
 function sayRooms(powers: CommandPowers, whose: string, rooms: ReadonlyMap<string, number | null>): CommandOutcome {
 	if (rooms.size === 0) return { kind: "refused", why: advertisingNoRooms(whose) };
@@ -264,7 +263,7 @@ function pickDirectory(powers: CommandPowers, asked: string): HeldDirectory | st
 	if (hit.length === 1) return hit[0];
 	if (hit.length === 0) {
 		return held.length === 0
-			? noDirectoryHeld
+			? notOnADirectory
 			: noDirectoryCalled(asked, held.map((directory) => directory.name).join(", "));
 	}
 	return directoryNamesMoreThanOne(asked, hit.map((directory) => directory.name).join(", "));

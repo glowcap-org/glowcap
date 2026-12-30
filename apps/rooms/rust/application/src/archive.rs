@@ -28,7 +28,6 @@ impl ShareKind {
 
 pub mod attachment;
 pub mod blobs;
-pub mod change;
 pub mod disk;
 pub mod filing;
 pub mod identity;

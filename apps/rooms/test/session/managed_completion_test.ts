@@ -1,16 +1,14 @@
 // Recompose only refused workspace deltas around the original committed receipt.
-import { operationOf, timedOutOutcome } from "../support/managed_link.ts";
+import { fakeHandle, operationOf, timedOutOutcome } from "../support/managed_link.ts";
 import { failureView, LocalRefusal } from "../../lib/text/failure.ts";
 import { recoveryLetGoAsk } from "../../lib/text/recovery.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
 import { completeResult } from "../../web/ui/session/managed/completion.ts";
-import { readDirectReceipt } from "../../web/ui/session/managed/direct_receipt.ts";
 import { CompletedLine } from "../../web/ui/session/managed/completed_line.ts";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { fakeHandle } from "../support/managed_link.ts";
 
 for (
 	const original of [
@@ -150,11 +148,6 @@ Deno.test("canonical bridge intent completes without acquiring conversation cust
 	}
 });
 
-Deno.test("direct receipt validation borrows the acquired inbox receipt", () => {
-	const receipt = { inbox: "returned-route" };
-	assert(readDirectReceipt(receipt) === receipt, "validation must borrow the original receipt");
-});
-
 for (const receipt of [{}, { inbox: 1 }, { status: "pending" }]) {
 	Deno.test(`malformed direct receipt retains recovery before custody moves: ${JSON.stringify(receipt)}`, async () => {
 		const operation = operationOf("direct", {
@@ -183,7 +176,7 @@ for (const receipt of [{}, { inbox: 1 }, { status: "pending" }]) {
 Deno.test("operator moderator issuance answers the stewardship row and stores nothing", async () => {
 	const current = snapshot();
 	const original = structuredClone(current.intent);
-	const row = ["durable-directory-name", "same label", "private", 3, "returned-moderator", null, false];
+	const row = ["durable-directory-name", "same label", "private", 3, "returned-moderator", null, false, 0];
 	const operation = operationOf("moderator", {
 		result: () => Promise.resolve(row),
 		adopted: () => Promise.resolve(false),

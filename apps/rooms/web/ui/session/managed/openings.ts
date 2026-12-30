@@ -13,15 +13,17 @@ export function gaveUp(error: unknown): boolean {
 	return error instanceof DOMException && error.name === "AbortError";
 }
 
-export type AcquisitionTarget =
+type AcquisitionTarget =
 	| {
 		readonly kind: "direct";
 		readonly directory: string;
 		readonly peer: string;
-		/** The listed conversation being reconnected, when that is what opens. */
-		readonly conversation?: string;
 	}
 	| { readonly kind: "room"; readonly directory: string; readonly name: string };
+
+/** Where each opening goes: the one the page waits to show under null, and a
+ * reconnect under its direct conversation's key. */
+export type OpeningsUnderWay = ReadonlyMap<string | null, { readonly target: AcquisitionTarget | null }>;
 
 /** How many times a dismissed opening's departure is tried, and the first
  * wait between tries, which doubles. */
@@ -174,7 +176,10 @@ export class ConversationOpening {
 }
 
 export class ManagedOpenings {
-	#current: { attempt: ConversationOpening; target: AcquisitionTarget | null } | null = null;
+	/** The opening the page waits to show, under null, and each reconnect under
+	 * the conversation it is for. The reader already has that conversation, so
+	 * looking at another gives up the first and leaves the reconnects running. */
+	#open: ReadonlyMap<string | null, { attempt: ConversationOpening; target: AcquisitionTarget | null }> = new Map();
 	readonly #workers = new Set<Promise<unknown>>();
 	/** Called as an opening starts, or as the command that asks for one is
 	 * submitted, which can wait before it runs. What it returns is called once the
@@ -186,34 +191,39 @@ export class ManagedOpenings {
 		readonly changed: () => void = () => {},
 		readonly report: (error: unknown) => void = (error) => console.error(error),
 	) {}
-	get destination(): AcquisitionTarget | null {
-		return this.#current?.target ?? null;
+	/** What is under way. A new map stands here after every change. */
+	get underWay(): OpeningsUnderWay {
+		return this.#open;
 	}
-	dismiss(): void {
-		this.#current?.attempt.abort();
+	/** Give up the opening the page waits to show, or `reconnect`'s. */
+	dismiss(reconnect: string | null = null): void {
+		this.#open.get(reconnect)?.attempt.abort();
 	}
 	run<T>(
 		work: (attempt: ConversationOpening) => Promise<T>,
 		target: AcquisitionTarget | null = null,
 		cancel?: AbortSignal,
 		keepsPage = this.keepsPage(),
+		reconnect: string | null = null,
 	): Promise<T> {
 		if (this.#stopped) return Promise.reject(new LocalRefusal("session-closed"));
 		if (cancel?.aborted) return Promise.reject(cancel.reason);
 		if (this.#workers.size >= SESSION_CONTENT.limits.effects) {
 			return Promise.reject(new LocalRefusal("busy"));
 		}
-		this.dismiss();
+		this.dismiss(reconnect);
 		const attempt = new ConversationOpening(
 			this.session,
 			() => {
-				if (this.#current?.attempt === attempt) this.#current = null;
+				if (this.#open.get(reconnect)?.attempt === attempt) {
+					this.#open = new Map([...this.#open].filter(([key]) => key !== reconnect));
+				}
 				this.changed();
 			},
 			cancel,
 			keepsPage,
 		);
-		this.#current = { attempt, target };
+		this.#open = new Map(this.#open).set(reconnect, { attempt, target });
 		this.changed();
 		const task = (async () => {
 			try {
@@ -242,7 +252,7 @@ export class ManagedOpenings {
 	}
 	stop(): void {
 		this.#stopped = true;
-		this.dismiss();
+		for (const reconnect of this.#open.keys()) this.dismiss(reconnect);
 	}
 	async close(): Promise<void> {
 		this.stop();

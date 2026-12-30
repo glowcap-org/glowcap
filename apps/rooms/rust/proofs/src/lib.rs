@@ -26,7 +26,6 @@ mod async_host;
 mod authority_client;
 mod binding;
 mod bridge_client;
-mod checkpoint;
 mod command_admission;
 #[cfg(any(
 	all(test, not(target_arch = "wasm32")),
@@ -39,14 +38,11 @@ mod direct_client;
 mod direct_line;
 mod direct_operation;
 mod directory_client;
-mod directory_view;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod disk;
 mod documents;
 mod failures;
 mod files;
-mod grant_protocol;
-mod grants;
 mod host;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod host_files;
@@ -54,13 +50,10 @@ mod inbox_publication;
 mod invitation_client;
 mod membership;
 mod operator_views;
-mod reconciliation;
 mod registration_client;
 mod room;
 mod room_operation;
-mod room_view;
 mod session_capacity;
-mod session_events;
 #[cfg(any(
 	all(test, not(target_arch = "wasm32")),
 	all(target_arch = "wasm32", feature = "async-host")
@@ -77,9 +70,7 @@ mod session_foreign;
 ))]
 mod session_storage;
 mod signaling_client;
-mod snapshot;
 mod sources;
-mod stewardship;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rooms_contract_proof() -> u32 {
@@ -96,30 +87,21 @@ pub extern "C" fn rooms_contract_proof() -> u32 {
 	authority_client::run();
 	bridge_client::run();
 	directory_client::run();
-	directory_view::run();
 	direct_client::run();
 	direct_line::run();
 	direct_operation::run();
 	room_operation::run();
-	room_view::run();
 	registration_client::run();
-	stewardship::run();
 	membership::run();
 	conversation::run();
 	invitation_client::run();
 	inbox_publication::run();
-	grants::run();
-	checkpoint::run();
 	command_admission::run();
 	content_session::run();
 	session_capacity::run();
-	reconciliation::run();
-	snapshot::run();
-	session_events::run();
 	operator_views::run();
 	sources::run();
 	signaling_client::run();
-	grant_protocol::run();
 	documents::run();
 	files::run();
 	failures::run();

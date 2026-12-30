@@ -1,7 +1,7 @@
 // The archive record as the Rust runtime writes it: one JSON document per
 // record, keyed as its disk archive and its browser projection key it.
-// `protocol.ts` owns the wire row the archive verbs carry, and `record.ts`
-// owns the validator behind both. This module owns the document in both directions, so a record
+// `record.ts` owns the validator, which also reads the wire row the archive
+// verbs carry. This module owns the document in both directions, so a record
 // crossing from the wasm session is parsed at that boundary and not trusted
 // across it, and a record handed back for its bytes is written in the form the
 // runtime reads.
@@ -10,7 +10,7 @@ import type { ArchivedAttachment } from "./record_attachments.ts";
 import { type ArchiveLine, type ArchiveRecord, type LineLink, parseArchiveRecord } from "./record.ts";
 import { filingDocument, filingText, parseFiling } from "./record_filing.ts";
 
-export interface ArchivedAttachmentDocument {
+interface ArchivedAttachmentDocument {
 	readonly name: string;
 	readonly mime: string;
 	readonly size: number;
@@ -27,7 +27,7 @@ interface ArchiveDocumentCommon {
 	readonly at: number;
 }
 
-export interface ArchiveStandingDocument extends ArchiveDocumentCommon {
+interface ArchiveStandingDocument extends ArchiveDocumentCommon {
 	readonly kind: "standing";
 	readonly room: string;
 	readonly nick: string;

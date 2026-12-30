@@ -1,7 +1,8 @@
 // What a browser and a pasted link read as doors, and how Rooms sturdyrefs and cleartext profiles parse.
 import { DURABLE_SWISS_ENTROPY_BYTES, formatLocatorUri, parseLocator } from "@glowcap/runtime";
 import { roomsIdentityRoute } from "./support/routes.ts";
-import { BROWSER_OWN_DOORS, HINT_RENDEZVOUS_RELAY } from "../lib/doors.ts";
+import { BROWSER_OWN_DOORS } from "../lib/doors.ts";
+import { HINT_RENDEZVOUS_RELAY } from "./support/relay_hint.ts";
 import { TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
 import { browserDoors, capabilityDoors } from "../web/ui/application.ts";
 import { parseRoomsSturdyref } from "../lib/locator.ts";

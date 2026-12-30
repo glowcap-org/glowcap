@@ -1,5 +1,5 @@
 // Intent names durable field coordinates. Activity describes live facts.
-// Neither projection constructs capabilities or a bearer checkpoint.
+// Neither projection constructs capabilities or holds a bearer string.
 import { invariant } from "../../../../lib/invariant.ts";
 import { RoomsError } from "../../../../lib/error_codes.ts";
 import { conversationById } from "./conversation_lookup.ts";
@@ -8,6 +8,7 @@ import { ROOM_SENDER } from "../../../../lib/protocol_data.ts";
 import { placed } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
+import { directoryId } from "../../application.ts";
 import { type DirId, dirId, type DirView } from "../../directory.ts";
 import { isSessionConv, type Item, type SessionConv } from "../../conversation.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../application_data.ts";
@@ -159,9 +160,8 @@ export class ManagedProjection {
 			}
 		}
 		projection.set({ managedAccess: this.#session.access });
-		if (projection.get().navigationTarget !== this.#session.openings.destination) {
-			projection.set({ navigationTarget: this.#session.openings.destination });
-		}
+		const opening = this.#session.openings.underWay;
+		if (projection.get().opening !== opening) projection.set({ opening });
 		const effects = [...this.#session.recoverable, ...this.#session.actions.recoverable];
 		const previous = projection.get().sessionEffects;
 		if (effects.length !== previous.length || effects.some((id, i) => id !== previous[i])) {
@@ -233,6 +233,7 @@ export class ManagedProjection {
 			if (directories.has(id)) continue;
 			store.forgetDir(projection, id);
 			dropRefusedJoins(projection, id);
+			store.forgetAddress(projection, (address) => directoryId(address) === id);
 		}
 		const homeDirectory = intent.directories.find((row) => row.home)?.id ?? null;
 		if (projection.get().homeDirectory !== homeDirectory) {
@@ -286,7 +287,6 @@ export class ManagedProjection {
 				(row.kind === "room"
 					? store.ensureRoom(projection, id, row.name, {
 						persistId: row.id,
-						key: `room:${row.id}`,
 						publicationId: row.publication,
 						reconnect: row.reconnect,
 					})
@@ -355,10 +355,8 @@ export class ManagedProjection {
 		const invites = intent.invitations.map((row) => ({
 			id: row.id,
 			dir: dirId(row.directory),
-			way: "handed" as const,
 			label: row.label,
 			from: row.from,
-			link: "",
 		}));
 		if (!sameRows(state.invites, invites)) projection.set({ invites });
 		const priorShares = projection.get().archiveShares;
@@ -371,7 +369,6 @@ export class ManagedProjection {
 			kind: row.kind,
 			scopeConversation: row.conversation,
 			custody: row.durable ? "durable" as const : "live" as const,
-			copyable: row.durable,
 			status: sharesById.get(row.id)?.status ?? "offered",
 			error: sharesById.get(row.id)?.error ?? "",
 		}));
@@ -449,7 +446,6 @@ export class ManagedProjection {
 					store.patchDir(projection, directory, {
 						nick: notice.nick ?? "",
 						session: "connected",
-						reached: true,
 						statusText: "",
 						transport: notice.transport ?? "",
 					});
@@ -468,8 +464,9 @@ export class ManagedProjection {
 	#applyDiscoveryNotice(directory: DirId, notice: ActivityNotice): void {
 		const projection = this.#page.projection;
 		if (notice.kind === "discoverySnapshot" && notice.snapshot != null) {
-			store.resetDirectoryDiscovery(projection, directory, notice.snapshot.rooms, notice.snapshot.peers);
-			store.patchDir(projection, directory, { session: "connected", reached: true, statusText: "" });
+			const { rooms, peers, omitted } = notice.snapshot;
+			store.resetDirectoryDiscovery(projection, directory, rooms, peers, omitted);
+			store.patchDir(projection, directory, { session: "connected", statusText: "" });
 			return;
 		}
 		if (notice.kind !== "discoveryChanged" || notice.event == null) return;
@@ -482,7 +479,9 @@ export class ManagedProjection {
 				change.registrationId,
 				change.kind === "registered",
 			);
-		} else if (change.kind !== "truncated" && change.entry != null) {
+		} else if (change.kind === "truncated") {
+			store.patchDir(projection, directory, { listsAll: false });
+		} else if (change.entry != null) {
 			if (change.kind === "closed") store.dropLiveRoom(projection, directory, change.entry);
 			else store.setLiveRoom(projection, directory, change.entry);
 		}
@@ -491,9 +490,6 @@ export class ManagedProjection {
 		const projection = this.#page.projection;
 		const conversation = store.convByPersistId(projection, event.target.id);
 		if (conversation == null) return;
-		if (notice.kind === "ready" && conversation.type === "dm") {
-			return;
-		}
 		if (notice.kind === "ended") {
 			this.#lines.endPresenceMoment(conversation.key);
 			// A room an operator removed says why after its failure code. The page
@@ -594,7 +590,6 @@ export class ManagedProjection {
 
 interface DirectoryConnectionPatch {
 	readonly session?: "connected" | "reconnecting";
-	readonly reached?: true;
 	readonly statusText?: string;
 }
 
@@ -608,7 +603,7 @@ function resolveDirectoryConnectionStatus(
 		row.name == null && held.nick !== "";
 	const registrationArrived = row.name != null && row.assignedNick != null && held.nick !== row.assignedNick;
 	if (registrationArrived) {
-		return { session: "connected", reached: true, statusText: "" };
+		return { session: "connected", statusText: "" };
 	}
 	if (lostRegistration) {
 		return { session: "reconnecting", statusText: managedText.directoryUnavailable };

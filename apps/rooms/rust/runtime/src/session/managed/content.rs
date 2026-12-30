@@ -90,7 +90,7 @@ pub(super) fn refuse_configuration(invalid: workspace::InvalidIntent) -> glowcap
 pub(super) fn text(value: &Argument) -> Result<&str> {
 	value.as_str().ok_or_else(|| refuse("session text argument required"))
 }
-pub(super) type MetadataRecord = workspace::Record<records::Metadata, loam::BoundResource>;
+pub(super) use records::Reading as MetadataRecord;
 impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 	fn declared_requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
 		let owner = self.owner(input.verb)?;
@@ -219,12 +219,9 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"release" => Requirement::new(&[ManageCustody.key(), ReplaceWorkspace.key()], &[]),
 			"acquire-workspace" if private => continuing::acquisition_requirement(),
 			"acquire-workspace" => Requirement::new(&[ManageCustody.key(), ReplaceWorkspace.key()], &[]),
-			"import"
-			| "import-bundle"
-			| "initialize"
-			| "retire-host-registrations"
-			| "settle-effect"
-			| receipts::SETTLEMENT_STATUS => Requirement::new(&[ManageCustody.key()], &[]),
+			"import" | "initialize" | "retire-host-registrations" | "settle-effect" | receipts::SETTLEMENT_STATUS => {
+				Requirement::new(&[ManageCustody.key()], &[])
+			}
 			_ => Err(refuse("unknown session method")),
 		}
 	}
@@ -293,6 +290,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 				Requirement::new(&[requirements::room_profile(kind).key()], &[])
 			}
 			protocol::READ => Requirement::new(&[Permission::ReadFile.key()], &[]),
+			// A received history opens its files through the same reader.
+			rooms_application::archive::blobs::admission::ATTACHMENT
+			| rooms_application::archive::blobs::admission::BLOB => {
+				Requirement::new(&[Permission::ReadArchive.key(), Permission::ReadFile.key()], &[])
+			}
+			rooms_application::archive::protocol::NARROW => Requirement::new(&[Permission::ReadArchive.key()], &[]),
 			protocol::PUBLICATION_DESCRIBE => Requirement::new(&[Permission::UseOperations.key()], &[]),
 			protocol::HISTORY => Requirement::new(&[Permission::History.key()], &[]),
 			// A seat's identity answers travel through the room identity reader,
@@ -509,7 +512,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		if input.verb == "join-listed-room" {
 			return listed_room::invoke(call, input);
 		}
-		if matches!(input.verb, "import" | "import-bundle" | "acquire-workspace") {
+		if matches!(input.verb, "import" | "acquire-workspace") {
 			return acquisition::invoke(call, input, private);
 		}
 		if matches!(
@@ -540,8 +543,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			if !input.args.is_empty() || call.source()? != owner.writer.root()? {
 				return Err(refuse("private session root required for bridge witnesses"));
 			}
-			let record = records::metadata(input)?;
-			return super::bridge::credential_snapshot(&input.bound_resource.id.owner, record.bridges.as_slice());
+			let provenance = records::provenance(input)?;
+			return super::bridge::credential_snapshot(&input.bound_resource.id.owner, provenance.bridges.as_slice());
 		}
 		if input.verb == "resource-key" {
 			if !input.args.is_empty() {

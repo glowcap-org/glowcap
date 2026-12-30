@@ -78,9 +78,6 @@ pub(crate) fn object<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Re
 	}
 	d.deserialize_map(Read(core::marker::PhantomData))
 }
-pub(crate) fn present_object<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Option<T>, D::Error> {
-	object(d).map(Some)
-}
 pub(crate) fn json_object<'de, T: Deserialize<'de>>(raw: &'de str) -> Result<T, serde_json::Error> {
 	let mut reader = serde_json::Deserializer::from_str(raw);
 	let value = object(&mut reader)?;

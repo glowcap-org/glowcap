@@ -77,7 +77,11 @@ fn prove_offer(
 		let answering = attach(&peer, &two.link).await;
 		wait_for_room_seat(&asking, &fixture.room_id(0)).await;
 		let directory = first_directory(&asking).await;
-		let Reach::Introduce(intro) = asking.reach_direct(&directory, "attached-two").await.unwrap() else {
+		let Reach::Introduce(intro) = asking
+			.reach_direct(&asking.snapshot().await.unwrap(), &directory, "attached-two")
+			.await
+			.unwrap()
+		else {
 			panic!("a fresh peer requires introduction");
 		};
 		let Opened::Opened { conversation, .. } = asking.introduce("offer-dm", None, &intro).await.unwrap() else {

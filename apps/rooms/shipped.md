@@ -11,8 +11,8 @@ A host can [restore a saved deployment](web/deploy/configure.md) and let directo
 Rooms is a chat application built on glowcap. The [Rooms page](README.md) is
 the way in, and [operating Rooms](operating.md) covers its grants, services, and limits.
 
-- *Bulk room erasure.* The [Rooms operator](operating.md#operator-capabilities) reviews the exact rooms before
-  confirming. The server checks each room's identity again and finishes a committed erasure after a restart.
+- *Bulk room erasure.* The [Rooms operator](operations.md#forgetting-several-rooms) ticks the rooms and confirms
+  once. The server checks each room's identity again and finishes a committed erasure after a restart.
 - *One implementation.* A single Rust implementation owns room and directory policy, durable authority, the session
   and its recovery, files, archives, operations, peering, IRC, and the bounded CommonMark message rendering. It runs
   as the room server, the session service, the archive service, the web server, and the two IRC edges. In the
@@ -60,8 +60,7 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   setter hosts. A linked subject survives a server restart, and a later member can redeem the link and call the
   object ([proof](rust/services/src/server/tests/rooms/subject_link.rs)). The browser shows the link to copy.
 - *Sending.* A Rust room sender rebuilds its ordered receipt from retained text, and releases rejected requests even
-  after the caller cancels. It reuses acknowledged, immutable upload bytes for local display and recording, while
-  other members still receive the complete message.
+  after the caller cancels.
 - *Pending work.* A user action stays owned until it settles and its result arrives.
   - Shared controls delay progress decoration and announce a delayed wait.
   - Draft sync keeps local text across a room rejoin. A conflicting edit stays visible so the reader can copy it before
@@ -142,5 +141,5 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   Every declared door is open before the server is ready, and `/locator` then names the directory by its key
   with the doors listed, sealed routes first.
 - *Running from a checkout.* The checkout launcher builds the product if it is missing, then runs the complete staged
-  installation without build tools. After editing source, run `glowcap-install` explicitly. The runtime proof exercises
+  installation without build tools. After editing source, run `zig build glowcap-release`. The runtime proof exercises
   this path without a binary override.

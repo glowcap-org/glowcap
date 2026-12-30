@@ -155,7 +155,7 @@ export class ManagedOperation {
 		request: RoomsManagedCommand | RoomsManagedRecoveredEffect,
 		link: Stamp,
 		status?: string,
-		readonly orphan = (_error: unknown) => {},
+		readonly orphan = () => {},
 	) {
 		this.id = id;
 		this.#request = request;
@@ -228,10 +228,10 @@ export class ManagedOperation {
 			throw this.completionError(error, "effect-status");
 		}
 	}
-	completionError(error: unknown, stage: AcquisitionStage, result?: unknown): unknown {
+	completionError(error: unknown, stage: AcquisitionStage): unknown {
 		return !this.#committed || error instanceof ResultExpired || standsAfterCommit(error)
 			? error
-			: new ResultAcquisitionError(result, error, stage);
+			: new ResultAcquisitionError(undefined, error, stage);
 	}
 	async result(): Promise<unknown> {
 		if (this.answered) return null;
@@ -242,7 +242,7 @@ export class ManagedOperation {
 		} catch (error) {
 			if (error instanceof ResultExpired) this.#committed = true;
 			const failure = this.completionError(error, "effect-result");
-			this.orphan(failure);
+			this.orphan();
 			throw failure;
 		}
 	}

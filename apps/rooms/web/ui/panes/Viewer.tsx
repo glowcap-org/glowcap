@@ -22,7 +22,7 @@ import { useRoomsState } from "../hooks.ts";
 import { viewedAttachment } from "../store.ts";
 import { kindOf, pictureOf, presentedKind } from "../media.ts";
 import { saveAs } from "../download.ts";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
 import { ViewerImage } from "./ViewerImage.tsx";
 import { fillIn, still } from "../motion.ts";
 import {
@@ -45,9 +45,7 @@ export const Viewer = memo(function Viewer() {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const closeButton = useRef<HTMLButtonElement>(null);
 	const downloadButton = useRef<HTMLButtonElement>(null);
-	const last = useRef(file);
-	if (file != null) last.current = file;
-	const shown = last.current;
+	const shown = useLast(file);
 	const kind = shown != null ? presentedKind(shown) : "file";
 	const canStep = shown != null && kindOf(shown.mime) === "image";
 	const picture = shown != null && kind === "image" ? pictureOf(shown) : undefined;

@@ -4,7 +4,6 @@ const Ban = @import("../bans.zig").Ban;
 
 const nullish_absence = [_]Ban{.{
     .where = .{ .files = &.{
-        "apps/rooms/lib/operator.ts",
         "apps/rooms/web/ui/ops/Operator.tsx",
     } },
     .kind = .forbid,

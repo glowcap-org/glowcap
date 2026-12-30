@@ -62,10 +62,11 @@ pub(in crate::server) fn row(
 		name: publication.id.clone(),
 		label: bridge.room.name().into(),
 		visibility: Visibility::Listed,
-		generation: authority.generation,
+		version: authority.generation.to_string(),
 		steward,
 		manager: None,
 		bridged: true,
+		members: publication.seats.borrow().len() as u64,
 	})
 }
 

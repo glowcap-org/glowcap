@@ -17,9 +17,8 @@ import { ModalProvider } from "../../web/ui/modal.ts";
 import { CommitmentProvider } from "../../web/ui/commitment.tsx";
 import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
-import { historyKeptBy, historyKeptByOff } from "../../lib/text/session_settings.ts";
+import { historyKeptByPeer } from "../../lib/text/session_settings.ts";
 import { historyReadAgain, historyTitle, sessionSettingsLocation } from "../../lib/text/session_places.ts";
-import { historyPeerUnavailable } from "../../lib/text/settings_panels.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 
 for (
@@ -39,12 +38,16 @@ for (
 				h(
 					RoomsSessionProvider,
 					{ value: f.controller },
-					h(HistorySettings, {
-						canConfigure: false,
-						canRead: true,
-						keepHistory: false,
-						archiveTarget: { kind: "owned", status, error: "" },
-					}),
+					h(
+						ModalProvider,
+						null,
+						h(HistorySettings, {
+							canConfigure: false,
+							canRead: true,
+							keepHistory: false,
+							archiveTarget: { kind: "owned", status, error: "" },
+						}),
+					),
 				),
 			));
 			assertEquals(html.includes("historyReadAgain"), status === "unavailable");
@@ -102,6 +105,7 @@ Deno.test("an attached reader can retry saved history without changing recording
 		assert(html.includes("historyReadAgain"), "read-only attached access needs the recovery action");
 		assert(html.includes("offline"), "the retry control must show the read failure that made it available");
 		assert(!html.includes("keepHistoryToggle"), "read access cannot change shared recording policy");
+		assert(!html.includes("archivePeerOpen"), "read access cannot choose where messages are kept");
 	} finally {
 		f.close();
 		await session.close();
@@ -140,7 +144,6 @@ Deno.test("an archive this access may not read shows its reason and offers no re
 						archiveTarget: {
 							kind: "peer",
 							status: "denied",
-							label: "Archive peer",
 							error: "not permitted here",
 						},
 					}),
@@ -149,20 +152,18 @@ Deno.test("an archive this access may not read shows its reason and offers no re
 		));
 		assert(html.includes("not permitted here"));
 		assert(!html.includes("is unavailable"), "a peer this access may not read is not reported as unreachable");
-		assert(html.includes(historyKeptBy("Archive peer")), "the reader is told who keeps the messages");
-		assert(!html.includes(historyKeptByOff.split(".")[0]), "no advice about a switch this reader is not shown");
+		assert(html.includes(historyKeptByPeer), "the reader is told who keeps the messages");
 		assert(!html.includes("historyReadAgain"), "a retry cannot change what this access permits");
 	} finally {
 		f.close();
 	}
 });
 
-Deno.test("every archive-unavailable sentence names the retry control and where it is", () => {
-	for (const said of [managedSessionText.archiveUnavailable, historyPeerUnavailable]) {
-		assert(said.includes(historyReadAgain));
-		assert(said.includes(historyTitle));
-		assert(said.includes(sessionSettingsLocation));
-	}
+Deno.test("the archive-unavailable notice names the retry control and where it is", () => {
+	const said = managedSessionText.archiveUnavailable;
+	assert(said.includes(historyReadAgain));
+	assert(said.includes(historyTitle));
+	assert(said.includes(sessionSettingsLocation));
 });
 
 Deno.test("a retry's reply leaves the card once a later read changes the status", () => {

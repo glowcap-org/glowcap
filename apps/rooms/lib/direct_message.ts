@@ -20,45 +20,19 @@ import {
 	retainSecondaryFailure,
 	type Session,
 } from "@glowcap/runtime";
-import {
-	type Attachment,
-	attachmentCapabilities,
-	fetchBlob,
-	readAttachments,
-	sendWithAttachments,
-} from "./attachment.ts";
-import type { AttachmentSource } from "./attachment.ts";
-import { DIRECT_READY, DM, HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM, TYPING } from "./protocol.ts";
-import { type ArchiveShareKind, parseArchiveShareKind } from "./archive/handover.ts";
-import { ask } from "./ask.ts";
-import { errorMessage } from "./error_message.ts";
+import { type Attachment, attachmentCapabilities, readAttachments } from "./attachment.ts";
+import { DIRECT_READY, DM } from "./protocol.ts";
+import { askWithCapabilities } from "./ask.ts";
 import type { Directory } from "./directory.ts";
 import { PostedLine } from "./posted_line.ts";
 import { refuseCapabilityArguments, releaseUnexpectedCapabilityArguments } from "./argument_custody.ts";
 import { lineCost, MAX_LINE } from "./limits.ts";
 
 /** The direct protocol accepted on a public inbox or reply route. Messages and
- * reciprocal route delivery are the base contract. Optional sibling verbs
- * return their actual supported outcome. */
+ * reciprocal route delivery are the whole contract. */
 interface DirectMessageReceiver {
 	message(text: string, attachments: Attachment[], session: Session, reply: Ref | null): ReturnType<Behavior>;
 	ready(session: Session, reply: Ref): void | Promise<void>;
-	typing?(on: boolean): void;
-	handRoom?(label: string, room: Ref, session: Session): void | Promise<void>;
-	offerRoom?(label: string, link: string): void | Promise<void>;
-	handArchive?(
-		directory: string,
-		kind: ArchiveShareKind,
-		conversation: string | null,
-		archive: Ref,
-		session: Session,
-	): void | Promise<void>;
-	offerArchive?(
-		directory: string,
-		kind: ArchiveShareKind,
-		conversation: string | null,
-		sturdyref: string,
-	): void | Promise<void>;
 }
 
 /** Parse the direct inbox protocol for a public inbox or a reply route. */
@@ -77,75 +51,6 @@ export function directMessageReceiverBehavior(
 				refuseCapabilityArguments(session(), args, "directReady takes one reply capability");
 			}
 			return Promise.resolve(receiver.ready(session(), args[0])).then(() => null);
-		}
-		if (verb === TYPING) {
-			if (args.length !== 1 || typeof args[0] !== "boolean") {
-				refuseCapabilityArguments(session(), args, "direct typing takes one boolean");
-			}
-			if (receiver.typing == null) throw new Error("direct inbox has no typing receiver");
-			receiver.typing(args[0]);
-			return null;
-		}
-		if (verb === HAND_ROOM) {
-			if (args.length !== 2 || typeof args[0] !== "string" || !(args[1] instanceof Ref)) {
-				refuseCapabilityArguments(session(), args, "a handed room needs a label and room capability");
-			}
-			if (receiver.handRoom == null) {
-				refuseCapabilityArguments(session(), args, "direct inbox cannot receive a handed room");
-			}
-			return Promise.resolve(receiver.handRoom(args[0], args[1], session())).then(() => null);
-		}
-		if (verb === OFFER_ROOM) {
-			if (args.length !== 2 || typeof args[0] !== "string" || typeof args[1] !== "string") {
-				refuseCapabilityArguments(session(), args, "a room-link invitation needs a label and sturdyref");
-			}
-			if (receiver.offerRoom == null) throw new Error("direct inbox cannot receive a room link");
-			return Promise.resolve(receiver.offerRoom(args[0], args[1])).then(() => null);
-		}
-		if (verb === HAND_ARCHIVE) {
-			if (
-				args.length !== 4 || typeof args[0] !== "string" ||
-				!(args[3] instanceof Ref)
-			) {
-				refuseCapabilityArguments(
-					session(),
-					args,
-					"handArchive takes a directory, kind, conversation, and archive capability",
-				);
-			}
-			let kind: ArchiveShareKind;
-			try {
-				kind = parseArchiveShareKind(args[1]);
-			} catch (error) {
-				refuseCapabilityArguments(session(), args, errorMessage(error));
-			}
-			if (args[2] !== null && typeof args[2] !== "string") {
-				refuseCapabilityArguments(
-					session(),
-					args,
-					"handArchive conversation must be a string or null",
-				);
-			}
-			if (receiver.handArchive == null) {
-				refuseCapabilityArguments(session(), args, "direct inbox cannot receive archive history");
-			}
-			return Promise.resolve(receiver.handArchive(args[0], kind, args[2], args[3], session())).then(() => null);
-		}
-		if (verb === OFFER_ARCHIVE) {
-			if (
-				args.length !== 4 || typeof args[0] !== "string" || typeof args[3] !== "string" ||
-				(args[2] !== null && typeof args[2] !== "string")
-			) {
-				refuseCapabilityArguments(
-					session(),
-					args,
-					"offerArchive takes a directory, kind, conversation, and sturdyref",
-				);
-			}
-			if (receiver.offerArchive == null) throw new Error("direct inbox cannot receive a durable archive offer");
-			return Promise.resolve(
-				receiver.offerArchive(args[0], parseArchiveShareKind(args[1]), args[2], args[3]),
-			).then(() => null);
 		}
 		if (verb !== DM) refuseCapabilityArguments(session(), args, `direct inbox has no method ${verb}`);
 		if (typeof args[0] !== "string" || lineCost(args[0]) > MAX_LINE) {
@@ -204,37 +109,19 @@ export class DirectMessage {
 	#ownsSession: boolean;
 	#spent = false;
 	readonly peer: string;
-	readonly peerRegistrationId: string;
-
-	/** Whether the connection this line rides is still open. A line outlives
-	 * the peer that went offline, and every send on it fails. Asking first lets
-	 * a caller re-introduce instead of spending a message to find out. */
-	get live(): boolean {
-		return this.#session.sessionOpen;
-	}
 
 	private constructor(
 		session: Session,
 		dm: Ref,
 		peer: string,
-		peerRegistrationId: string,
 		replyInbox: Ref | null,
 		ownsSession: boolean,
 	) {
 		this.#session = session;
 		this.#dm = dm;
 		this.peer = peer;
-		this.peerRegistrationId = peerRegistrationId;
 		this.#replyInbox = replyInbox;
 		this.#ownsSession = ownsSession;
-	}
-
-	/** Adopt a reply route received by an inbox on an already-owned Host
-	 * session. The route rides that arriving session and closing the line must
-	 * release only the imported capability, never the shared Host session. */
-	static adopt(session: Session, dm: Ref, peer: string, peerRegistrationId: string): DirectMessage {
-		annotateSession(session, { label: peer });
-		return new DirectMessage(session, dm, peer, peerRegistrationId, null, false);
 	}
 
 	/** Give this line back.
@@ -336,7 +223,7 @@ export class DirectMessage {
 			// Count this line onto the connection before handing it over, so a
 			// close knows whether it is the last one out.
 			if (owns) linesOnSession.set(session, (linesOnSession.get(session) ?? 0) + 1);
-			return new DirectMessage(session, dm, peer, registrationId, replyInbox, owns);
+			return new DirectMessage(session, dm, peer, replyInbox, owns);
 		} catch (error) {
 			// The introduction already transferred the imported DM reference and
 			// may have opened a direct session. If constructing this line fails, no
@@ -355,96 +242,17 @@ export class DirectMessage {
 	/** Deliver one direct message to the peer. There is no sender argument (see
 	 * `offerInbox` in `protocol.ts`). Carries the reply inbox when this line has
 	 * one, so the member can answer. */
-	say(text: string): Promise<PostedLine | null> {
-		return this.sendFiles([], text);
-	}
-
-	/** Hand this peer a room, over this line.
-	 *
-	 * The reference is the invitation: it crosses as a handoff and arrives as a
-	 * working reference to the room, with nothing asked of the room or the
-	 * directory and nothing durable created anywhere. The label is what the
-	 * sender calls it. */
-	async handRoom(label: string, room: Ref): Promise<void> {
-		await ask(this.#session, this.#target(), HAND_ROOM, [label, room], "they did not answer being handed a room");
-	}
-
-	/** Hand this peer a read-only archive facet. The pipe is this direct line;
-	 * `kind` and `conversation` name the facet's archive scope, which need not
-	 * be this conversation. */
-	async handArchive(
-		directory: string,
-		kind: ArchiveShareKind,
-		conversation: string | null,
-		archive: Ref,
-	): Promise<void> {
-		await ask(
-			this.#session,
-			this.#target(),
-			HAND_ARCHIVE,
-			[directory, kind, conversation, archive],
-			"they did not answer being handed archive history",
-		);
-	}
-
-	/** Host a short-lived facet on this direct session so its capability can be
-	 * handed to the peer on the same connection. */
-	spawn(behavior: import("@glowcap/runtime").Behavior): Ref {
-		return this.#session.spawn(behavior);
-	}
-
-	/** Offer this peer a room as durable data, over this line.
-	 *
-	 * Two strings: what to call it, and a link (`Room.link`) they can redeem.
-	 * The offer survives every connection under it, which `handRoom` cannot
-	 * say. The price is the durable link it costs. */
-	async offerRoom(label: string, link: string): Promise<void> {
-		await ask(this.#session, this.#target(), OFFER_ROOM, [label, link], "they did not answer being offered a room");
-	}
-
-	/** Offer this peer a durable archive share as data, over this line. */
-	async offerArchive(
-		directory: string,
-		kind: ArchiveShareKind,
-		conversation: string | null,
-		sturdyref: string,
-	): Promise<void> {
-		await ask(
-			this.#session,
-			this.#target(),
-			OFFER_ARCHIVE,
-			[directory, kind, conversation, sturdyref],
-			"they did not answer being offered archive history",
-		);
-	}
-
-	/** Deliver one direct message with files. Each file is a capability hosted
-	 * on this direct session. The receiver pulls bounded chunks through it, so
-	 * this works unchanged over every transport that can carry the DM itself. */
-	async sendFiles(sources: AttachmentSource[], text = ""): Promise<PostedLine | null> {
+	async say(text: string): Promise<PostedLine | null> {
 		const args: Argument[] = this.#replyInbox ? [text, this.#replyInbox] : [text];
-		const line = await sendWithAttachments(this.#session, this.#target(), DM, args, sources);
+		const line = await askWithCapabilities(
+			this.#session,
+			this.#target(),
+			DM,
+			args,
+			"they did not answer the message",
+		);
 		if (line == null) return null;
 		if (line instanceof Ref) return new PostedLine(this.#session, line);
 		return refuseCapabilityArguments(this.#session, [line], "the direct inbox returned an invalid line capability");
-	}
-
-	/** Pull one file received on this line. */
-	fetch(attachment: Attachment, onProgress?: (got: number) => void): Promise<Uint8Array> {
-		return fetchBlob(this.#session, attachment, onProgress);
-	}
-
-	/** Give back a file capability this member no longer needs. */
-	release(attachment: Attachment): void {
-		this.#session.release(attachment.blob);
-	}
-
-	/** Flag whether we are typing to this peer. Said again every
-	 * `TYPING_RENEW_MS` while the member keeps typing, ended by a line with no
-	 * off, and fire-and-forget (`tell`), so a lost flag never blocks a
-	 * keystroke. An inbox that predates the verb breaks the tell silently. */
-	typing(on: boolean): Promise<void> {
-		// best-effort: a lost flag is the whole loss, and a renewal or the expiry repairs it.
-		return this.#session.tell(this.#target(), TYPING, [on]).catch(() => {});
 	}
 }

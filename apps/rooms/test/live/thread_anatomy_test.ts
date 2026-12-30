@@ -61,7 +61,7 @@ const home = dirId("127.0.0.1:1");
 const room = (() => {
 	const projection = new PageProjection();
 	try {
-		return ensureRoom(projection, home, "general");
+		return ensureRoom(projection, home, "general", { persistId: "general" });
 	} finally {
 		projection.dispose();
 	}
@@ -84,6 +84,8 @@ const viewer = fakeHandle<ManagedRoomsSession>({
 });
 
 const settings: ConversationSettings = {
+	publications: null,
+	publishSessions: () => {},
 	canInteract: true,
 	nick: "ann",
 	liveRooms: new Map(),

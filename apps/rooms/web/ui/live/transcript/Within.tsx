@@ -8,11 +8,11 @@
 // ended, or that the view cannot reach now, dims its chip, since what it last
 // said may no longer hold. A record that runs within nothing the view reaches
 // names its producer on the top line beside the dismiss instead.
-import { PROGRESS_OPEN_WORDS } from "../../../../lib/application_data.ts";
 import type { Transcript } from "../../../../lib/live/transcript.ts";
 import type { Opened } from "../../session/managed/following.ts";
 import type { LiveDrawn, LiveUnder } from "../kind.ts";
 import { ClampLabel } from "../../Clamp.tsx";
+import { OPEN_WORDS } from "./Beneath.tsx";
 import { LiveChip } from "../LiveChip.tsx";
 
 /** The object `value` links to when the view can draw its kind. */
@@ -20,8 +20,6 @@ export function withinOf(value: Transcript, under: LiveUnder | null): Opened | n
 	const { within } = value.head;
 	return within != null && under?.draws(within.kind) ? { number: within.reference, kind: within.kind } : null;
 }
-
-const OPEN_WORDS: ReadonlySet<string> = new Set(PROGRESS_OPEN_WORDS);
 
 /** The chip of the object a record runs within, opening it over the record. */
 export function WithinChip({ opened, under }: { opened: Opened; under: LiveUnder }) {

@@ -19,6 +19,31 @@ pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
 /// a timed out request is told apart from a session that went unreached.
 pub const CALL_BOUND_MS: u64 = 2 * REQUEST_TIMEOUT_MS;
 
+/// Which of a room's authorities a link or a notice names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+	Room,
+	Steward,
+	Manager,
+}
+impl Kind {
+	pub fn parse(value: &str) -> Option<Self> {
+		match value {
+			"room" => Some(Self::Room),
+			"steward" => Some(Self::Steward),
+			"manager" => Some(Self::Manager),
+			_ => None,
+		}
+	}
+	pub const fn wire(self) -> &'static str {
+		match self {
+			Self::Room => "room",
+			Self::Steward => "steward",
+			Self::Manager => "manager",
+		}
+	}
+}
+
 pub trait Reply {
 	fn text(&self) -> Option<&str>;
 	fn list_len(&self) -> Option<usize>;
@@ -68,11 +93,8 @@ pub fn room_link(reply: &impl Reply) -> Result<&str, Refusal> {
 pub fn seat_room_identity(reply: &impl Reply) -> Result<&str, Refusal> {
 	reply.text().filter(|v| !v.is_empty()).ok_or(Refusal::RoomIdentity)
 }
-pub fn verify_steward(governed: &impl Reply, room_token: &str) -> Result<(), Refusal> {
-	verify_steward_identity(governed, &room_identity(room_token)?)
-}
 /// A steward's `governs` answer against the room identity it must name.
-pub fn verify_steward_identity(governed: &impl Reply, identity: &str) -> Result<(), Refusal> {
+pub fn verify_steward(governed: &impl Reply, identity: &str) -> Result<(), Refusal> {
 	if governed.text() == Some(identity) {
 		Ok(())
 	} else {

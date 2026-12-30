@@ -2,7 +2,7 @@
 // the explicit moves that replace or export that data owner.
 //
 // Independently held session management remains available to local owners and
-// observers. Archive peers, room authority and operations live under Holdings.
+// observers. Room authority and operations live under Holdings.
 //
 // Attaching a session and replacing stored state open cards of their own. A
 // bearer link needs a line to itself and a sentence about what it hands over.
@@ -13,7 +13,7 @@
 import { useState } from "react";
 import type { ArchiveTargetView } from "../archive_model.ts";
 import { useRoomsController } from "../controller/browser.ts";
-import { CopyField } from "../Copy.tsx";
+import { Button } from "../Button.tsx";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { managedSessionText } from "../../../lib/text/managed_session.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
@@ -24,11 +24,11 @@ import { SessionDataModal } from "./SessionData.tsx";
 import { SessionMoves } from "./SessionMoves.tsx";
 import { SessionAccessModal } from "./SessionAccess.tsx";
 import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { useManagedSession, useSessionManagement } from "../session/managed/context.tsx";
+import { useProgress } from "../presentation.ts";
 import { useOpenChanges } from "../session/managed/open_changes.ts";
-import { SessionShare } from "./SessionShare.tsx";
-import { sharedRoomsSession } from "../../../lib/workspace_view.ts";
-import { sessionShareLinkCopy } from "../../../lib/text/settings_panels.ts";
+import { HeldCard, useAccessDoor } from "./access_door.tsx";
+import { described, OWN_CONTROL } from "../session/managed/held_control.ts";
 import {
 	currentSessionAdmin,
 	currentSessionAttached,
@@ -36,9 +36,6 @@ import {
 	currentSessionAttachedTag,
 	currentSessionExport,
 	currentSessionExportOrReset,
-	currentSessionHosted,
-	currentSessionHostedHint,
-	currentSessionHostedTag,
 	currentSessionInteract,
 	currentSessionLocal,
 	currentSessionLocalHint,
@@ -50,6 +47,7 @@ import {
 	sessionAccessName,
 	sessionChangesAct,
 	sessionDataName,
+	sessionShareAsk,
 } from "../../../lib/text/session_settings.ts";
 import { sessionChangesName } from "../../../lib/text/session_places.ts";
 
@@ -62,9 +60,7 @@ export function SessionSettings(
 	const canManageCustody = useSessionPermission("manageCustody");
 	const accessStatus = useRoomsState((state) => state.managedAccess.status);
 	const controller = useRoomsController();
-	const hosting = controller.kind === "hosted";
-	const shared = sharedRoomsSession(controller);
-	const sharedSession = shared != null;
+	const attached = controller.kind === "attached";
 	const canAdminister = canReplace && canManageCustody;
 	const [dataOpen, setDataOpen] = useState(false);
 	const [accessOpen, setAccessOpen] = useState(false);
@@ -76,8 +72,16 @@ export function SessionSettings(
 	// The list's own rows decide whether it is offered, and a read that failed
 	// is offered too, so the card can say what it could not read.
 	const session = useManagedSession();
+	const management = useSessionManagement();
+	// Everything this browser shares comes from its own access.
+	const own = management.held.find((control) => control.id === OWN_CONTROL && described(control));
+	const sharing = useAccessDoor();
 	const open = useOpenChanges(session, canResolve);
-	const unfinished = open.changes.length > 0 || open.failure !== "";
+	// A change that is only running asks nothing of its reader, and most are
+	// over before a row for them could be read.
+	const asks = open.failure !== "" || open.changes.some((change) => change.act != null || change.letGo);
+	const lasting = useProgress(open.changes.length > 0);
+	const unfinished = asks || lasting;
 	// Read only is what the last arm here means, so a capability carrying nothing
 	// has to be answered before it. While paused, this said the link was read
 	// only, its future state rather than its present one.
@@ -101,43 +105,52 @@ export function SessionSettings(
 					<div className="launch-copy">
 						<p className="launch-title">
 							<span>
-								{hosting
-									? currentSessionHosted
-									: sharedSession
-									? currentSessionAttached
-									: currentSessionLocal}
+								{attached ? currentSessionAttached : currentSessionLocal}
 							</span>
 							<span className="tag">
-								{hosting
-									? currentSessionHostedTag
-									: sharedSession
-									? currentSessionAttachedTag
-									: currentSessionLocalTag}
+								{attached ? currentSessionAttachedTag : currentSessionLocalTag}
 							</span>
 						</p>
 						<p className="hint guidance">
-							{hosting
-								? currentSessionHostedHint
-								: sharedSession
-								? currentSessionAttachedHint(accessSaid)
-								: currentSessionLocalHint}
+							{attached ? currentSessionAttachedHint(accessSaid) : currentSessionLocalHint}
 						</p>
 					</div>
 				</div>
-				{
-					/* The link is the point of sharing, so it belongs here where the
-					   share was made, not only under Holdings with the rest of what
-					   this session holds. */
-				}
-				{hosting && shared != null && (
-					<CopyField
-						id="hostedSessionLink"
-						text={shared.sturdyref}
-						label={sessionShareLinkCopy}
-					/>
-				)}
 				<EntryActs busy={canResolve && open.rows == null && open.failure === ""}>
-					{!sharedSession && <SessionShare />}
+					<li className="entry">
+						<div className="entry-head" data-one-line>
+							<span className="entry-name">{sessionAccessName}</span>
+							<div className="actions">
+								<Button
+									id="sessionAccessOpen"
+									type="button"
+									variant="quiet"
+									onClick={(event) => openModalFrom(event.currentTarget, () => setAccessOpen(true))}
+								>
+									{sessionAccessAct}
+								</Button>
+								{!attached && (
+									<Button
+										id="sessionShareOpen"
+										type="button"
+										disabled={own == null}
+										onClick={(event) => {
+											if (own != null) sharing.go(event, { kind: "issue", control: own });
+										}}
+									>
+										{sessionShareAsk}
+									</Button>
+								)}
+							</div>
+						</div>
+					</li>
+					<EntryAct
+						name={sessionDataName}
+						id="sessionDataOpen"
+						act={canAdminister ? currentSessionExportOrReset : currentSessionExport}
+						onClick={(event) => openModalFrom(event.currentTarget, () => setDataOpen(true))}
+					/>
+					{/* Last, because it waits for a read and would push the others down. */}
 					{canResolve && unfinished && (
 						<EntryAct
 							name={sessionChangesName}
@@ -146,34 +159,31 @@ export function SessionSettings(
 							onClick={(event) => openModalFrom(event.currentTarget, () => setRecoveryOpen(true))}
 						/>
 					)}
-					<EntryAct
-						name={sessionAccessName}
-						id="sessionAccessOpen"
-						act={sessionAccessAct}
-						onClick={(event) => openModalFrom(event.currentTarget, () => setAccessOpen(true))}
-					/>
-					<EntryAct
-						name={sessionDataName}
-						id="sessionDataOpen"
-						act={canAdminister ? currentSessionExportOrReset : currentSessionExport}
-						onClick={(event) => openModalFrom(event.currentTarget, () => setDataOpen(true))}
-					/>
 				</EntryActs>
 			</div>
-			{(!sharedSession || canAdminister || canRead) && (
+			{(!attached || canAdminister || canRead) && (
 				<HistorySettings
-					canConfigure={!sharedSession || canAdminister}
+					canConfigure={!attached || canAdminister}
 					canRead={canRead}
 					keepHistory={keepHistory}
 					archiveTarget={archiveTarget}
 				/>
 			)}
-			<SessionMoves sessionKind={controller.kind === "none" ? "local" : controller.kind} />
+			<SessionMoves attached={attached} />
 			<SessionAccessModal open={accessOpen} onClose={() => setAccessOpen(false)} />
+			{sharing.door != null && sharing.door.kind !== "hold" && (
+				<HeldCard
+					key={sharing.opening}
+					door={sharing.door}
+					open={sharing.open}
+					onClose={sharing.close}
+					onGone={sharing.release}
+				/>
+			)}
 			<SessionRecoveryModal open={recoveryOpen} onClose={() => setRecoveryOpen(false)} dismissWhenEmpty={false} />
 			<SessionDataModal
 				open={dataOpen}
-				sharedSession={sharedSession}
+				sharedSession={attached}
 				canAdminister={canAdminister}
 				onClose={() => setDataOpen(false)}
 			/>

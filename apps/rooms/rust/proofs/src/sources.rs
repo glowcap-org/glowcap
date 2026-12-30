@@ -128,23 +128,14 @@ pub fn run() {
 }
 
 fn receiver_budget() {
-	use rooms_application::files::receiving::{Budget, Usage, selection_fits};
-	let largest = description(MAX_FILE_BYTES);
-	assert!(selection_fits(core::iter::repeat_n(&largest, 4)));
-	assert!(!selection_fits(core::iter::repeat_n(&largest, 5)));
-	let empty = description(0);
-	assert!(selection_fits(core::iter::repeat_n(&empty, 8)));
-	assert!(!selection_fits(core::iter::repeat_n(&empty, 9)));
+	use rooms_application::files::receiving::{Budget, Usage};
 	let budget = Budget::default();
-	assert!(budget.can_admit_many(8, sources::MAX_BYTES, 0, 0));
-	assert!(!budget.can_admit_many(sources::MAX_READS + 1, 0, 0, 0));
-	assert!(!budget.can_admit_many(1, sources::MAX_BYTES + 1, 0, 0));
+	assert!(budget.reserve(sources::MAX_BYTES + 1).is_none());
+	assert_eq!(budget.usage(), Usage::default());
 	let mut held = (0..4)
 		.map(|_| budget.reserve(MAX_FILE_BYTES).unwrap())
 		.collect::<Vec<_>>();
-	assert!(!budget.can_admit(1, 0, 0));
-	assert!(budget.can_admit(1, 1, MAX_FILE_BYTES));
-	assert!(!budget.can_admit(1, 5, MAX_FILE_BYTES));
+	assert!(budget.reserve(1).is_none());
 	for charge in &mut held {
 		charge.captured();
 	}

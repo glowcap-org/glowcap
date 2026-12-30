@@ -11,11 +11,12 @@ import {
 	liveDirectContinuationRetrying,
 	liveDirectContinuationUnconfirmed,
 } from "../../../lib/text/live.ts";
-import { useConversationPosting, useFollowedBy } from "../hooks.ts";
+import { useConversationPosting } from "./posting.ts";
 import { useOpenModal } from "../modal.ts";
 import { useProgress } from "../presentation.ts";
-import { useManagedSessionOrNull } from "../session/managed/context.tsx";
+import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { ActAvailable } from "./act.ts";
+import { unanswered } from "./followed.ts";
 import { followProblem } from "./frame.ts";
 import { HeldView } from "./HeldView.tsx";
 import { LiveNote } from "./LiveNote.tsx";
@@ -67,17 +68,13 @@ export function ContinuedDirectTurn(
 ) {
 	const openFrom = useOpenModal();
 	const managed = useManagedSessionOrNull();
-	const following = managed?.following ?? null;
 	const place = useLinePlace(poster, conversation, link);
 	const acts = useContext(ActAvailable);
 	const canPost = useConversationPosting(conversation);
 	const wanted = useContinuedWatch(link);
-	const followed = useFollowedBy(following, wanted);
+	const followed = useFollowed(wanted);
 	const problem = followProblem(followed);
-	const loading = useProgress(
-		followed == null || followed.phase === "asking" ||
-			(followed.phase === "stopped" && followed.stopped === "opening"),
-	);
+	const loading = useProgress(unanswered(followed));
 	const transcript = followed?.phase === "following" ? parseTranscript(followed.copy.state) : null;
 	const active = transcript != null && !isClosed(transcript.head.progress) ? transcript : null;
 	const progress = active?.head.progress;
@@ -94,13 +91,11 @@ export function ContinuedDirectTurn(
 			{!open && problem != null && (
 				<LiveNote
 					{...problem}
-					onRetry={() => following?.retry(wanted)}
+					onRetry={() => managed?.following.retry(wanted)}
 					spoken
 				/>
 			)}
-			{!open && loading && (
-				<LiveNote note={liveDirectContinuationLoading} retry={false} onRetry={() => {}} spoken />
-			)}
+			{!open && loading && <LiveNote note={liveDirectContinuationLoading} spoken />}
 			{active != null && (
 				<SessionChipView
 					poster={poster}

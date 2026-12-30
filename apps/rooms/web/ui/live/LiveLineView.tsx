@@ -6,7 +6,7 @@
 // object's view, where what the card cuts stands whole (`Clamp.tsx`). The
 // card holds one mark, at its left edge, for how its own work stands. Whether
 // the agent session the work ran in still runs is the session's to say, on
-// its chip beside the send and on the opened view's top line. An object
+// its chip beside the send and on the opened view's status line. An object
 // that is gone draws nothing beside the line's own words, and says it is gone
 // in the card's place when the line has none, so no message stands empty.
 //
@@ -26,15 +26,13 @@ import { LiveWaitingCard } from "./LiveWaiting.tsx";
 import { CardWords } from "./LiveWork.tsx";
 
 export function LiveLineView(
-	{ frame, words, hasText, onOpen, onReach, onRetry }: {
+	{ frame, words, hasText, onOpen, onRetry }: {
 		frame: Frame<LiveLineReading>;
 		/** The id the card gives the words that say how its work stands. */
 		words: string;
 		/** Whether the line has words of its own. */
 		hasText: boolean;
 		onOpen: (opener: HTMLElement) => void;
-		/** A pointer over the card or focus on it, before it is opened. */
-		onReach?: () => void;
 		onRetry: () => void;
 	},
 ) {
@@ -42,7 +40,7 @@ export function LiveLineView(
 		case "gone":
 			return hasText ? null : (
 				<div className="live-card" data-form="note">
-					<LiveNote note={liveGone} retry={false} onRetry={onRetry} />
+					<LiveNote note={liveGone} />
 				</div>
 			);
 		case "waiting":
@@ -73,8 +71,6 @@ export function LiveLineView(
 							aria-label={liveOpenName(frame.reading.title)}
 							aria-describedby={words}
 							onClick={(event) => onOpen(event.currentTarget)}
-							onPointerEnter={onReach}
-							onFocus={onReach}
 						/>
 						<CardWords.Provider value={words}>{frame.reading.line.card}</CardWords.Provider>
 						{frame.note != null && <LiveNote note={frame.note} retry={frame.retry} onRetry={onRetry} />}

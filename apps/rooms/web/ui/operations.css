@@ -12,15 +12,11 @@
 	margin-inline-end: auto;
 }
 
-/* A pane is a column on the card's own gap: the lead and its refresh first,
-   then one well per question. The knob rows in a pane are inline fields
-   (forms.css). This is the one width their name column takes here. */
 /* A pane is its sections, and a section is a title with the well it names.
    The two gaps are not the same number on purpose. A title standing as far
    from the well it belongs to as from the one that ended above it belongs to
    neither. One box around the whole pane would hide that ambiguity. */
 .ops-pane {
-	--field-name-w: 88px;
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-section);
@@ -34,7 +30,7 @@
    title takes none of the tuck a card's wider rows need. */
 .card-plane .ops-section > .well-title,
 .card-plane .ops-section-head > .well-title {
-	margin-block: 0;
+	margin: 0;
 }
 /* The section's name, and at its far end how its rows stand together. */
 .ops-section-head {
@@ -42,9 +38,6 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--gap-row);
-}
-.ops-section-head > .entry-meta {
-	margin-inline-end: 2px;
 }
 .ops-head {
 	display: flex;
@@ -54,16 +47,20 @@
 .ops-head-copy {
 	flex: 1;
 }
-.ops-head .lead {
-	margin: 0;
-	/* A one-word last line reads as a typo. Let the engine balance the break. */
-	text-wrap: pretty;
+/* Centered on the lead's first line, so it adds no height under a short one. */
+.ops-head > .icon-button {
+	margin-block: calc((1.5 * var(--type-body) - var(--icon-button-small)) / 2);
 }
 
-.ops-kind {
+.ops-kind,
+.ops-trouble-count,
+.ops-kind-count {
 	font-size: var(--type-caption);
 	font-weight: 700;
 	color: var(--ink-soft);
+}
+.ops-kind,
+.ops-trouble-count {
 	white-space: nowrap;
 }
 .ops-note {
@@ -133,12 +130,6 @@
 	white-space: normal;
 	overflow-wrap: anywhere;
 }
-.ops-trouble-count {
-	font-size: var(--type-caption);
-	font-weight: 700;
-	color: var(--ink-soft);
-	white-space: nowrap;
-}
 /* A held capability's first answer. The address is already here, so it stands
    in the pane's own rhythm, it wears `ops-pane` for that, instead of
    flashing blank. The traveling sheen is quiet and stops with
@@ -147,6 +138,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-row);
+}
+:is(.ops-loading, .chunk-loading, .empty)[data-quiet] {
+	visibility: hidden;
 }
 .ops-loading-line {
 	display: block;
@@ -197,15 +191,8 @@
 }
 .chunk-loading-page {
 	min-height: 0;
-	overflow: auto;
+	overflow: hidden auto;
 	overscroll-behavior: contain;
-}
-/* It stands outside the surface whose width the panes answer to. A phone gives
-   that surface the whole window, so the window answers for it here. */
-@media (max-width: 430px) {
-	.chunk-loading-page.chunk-loading {
-		width: calc(100% - 16px);
-	}
 }
 .chunk-loading-page .well,
 .chunk-loading-catalog .well {
@@ -227,24 +214,25 @@
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	-webkit-overflow-scrolling: touch;
 	display: flex;
 	flex-direction: column;
 	/* The panes respond to the content cell, not the browser: the members rail
 	   may take a column without changing the viewport. */
 	container-type: inline-size;
 }
-/* One centered column with the header's own padding as its gutter. What stands
-   in for the surface while its code loads takes the same column, so the pane
-   arrives where its placeholder was. */
+/* One centered column, on the page's gutter until it is at its widest. It is as
+   wide as the page and cut at the page's edge, so a touch margin reaching over the
+   gutter cannot make the page slide sideways. What stands in for the surface
+   while its code loads takes the same column, so the pane arrives where its
+   placeholder was. */
 .ops-page-body,
 .chunk-loading-page {
-	width: min(960px, calc(100% - 40px));
-	margin-inline: auto;
 	box-sizing: border-box;
-	padding: var(--gap-section) 0 32px;
+	padding: var(--gap-section) max(var(--page-gutter), calc((100% - 960px) / 2))
+		calc(32px + env(safe-area-inset-bottom));
 }
 .ops-page-body {
+	overflow-x: clip;
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-group);
@@ -270,10 +258,6 @@
 }
 .ops-gate p {
 	margin: 0 0 10px;
-}
-.ops-gate .hint {
-	font-size: var(--type-caption);
-	color: var(--ink-soft);
 }
 .ops-gate > .actions {
 	margin-top: 10px;
@@ -303,9 +287,6 @@
 @container (max-width: 430px) {
 	.ops-card {
 		padding: 12px;
-	}
-	.ops-page-body {
-		width: calc(100% - 16px);
 	}
 }
 
@@ -370,11 +351,14 @@
 /* How many rows a section holds, said in its own title, because that is the
    first thing an operator wants from a page of inventories and the eye is
    already stopping there. */
+.ops-section .well-title {
+	--count-height: 17px;
+}
 .ops-section-count {
 	display: inline-flex;
 	align-items: center;
 	min-width: 18px;
-	height: 17px;
+	height: var(--count-height);
 	margin-inline-start: 7px;
 	padding-inline: 5px;
 	border-radius: var(--radius-pill);
@@ -384,6 +368,16 @@
 	font-weight: 700;
 	letter-spacing: 0;
 	justify-content: center;
+}
+/* A heading that narrows its list says how much of it is shown in place of the
+   count, and is as tall with either. */
+.ops-section .well-title:has(> .list-filter) {
+	display: flex;
+	align-items: center;
+	min-height: var(--count-height);
+}
+.list-filter + .ops-section-count {
+	margin-inline-start: calc(var(--row-pad) + 4px);
 }
 /* What listens for a list's rows leaving draws no box of its own. */
 .ops-rows {
@@ -417,11 +411,6 @@
 .ops-kind-head .button[data-variant="link"] {
 	font-size: inherit;
 	font-weight: inherit;
-}
-.ops-kind-count {
-	font-size: var(--type-caption);
-	font-weight: 700;
-	color: var(--ink-soft);
 }
 
 /* ── The operator's search ──────────────────────────────────────────────── */
@@ -469,7 +458,126 @@
    the control that stops it. */
 .ops-sweep-progress {
 	margin-inline-end: auto;
-	font-size: var(--type-caption);
+	font-size: var(--type-ui);
 	font-weight: 700;
 	color: var(--ink-soft);
+}
+
+/* The column of boxes beside a list's rows. */
+.ops-choice,
+.ops-rows {
+	--tick-column: 28px;
+}
+/* The head of a list whose rows can be ticked: one box over the rows' own
+   boxes, ruled off from them at its foot. It is quiet until a row is ticked.
+   Its line holds one control's height, so the act arrives without moving a
+   row. It stays in reach however far down the list its reader is, stuck a pixel
+   past the edge, which is how `list_bar.ts` tells that it is. */
+.ops-choice {
+	position: sticky;
+	top: -1px;
+	z-index: 2;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--gap-row);
+}
+.ops-choice::after {
+	content: "";
+	position: absolute;
+	inset: auto var(--well-inset) 0;
+	border-bottom: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+	transition: opacity var(--motion-state) ease;
+}
+.ops-choice:empty {
+	display: none;
+}
+/* Out to the well's edges, so rows pass under all of it. */
+.card-plane .ops-choice {
+	margin: -6px calc(-1 * var(--well-inset)) 0;
+	padding: 6px var(--well-inset) 7px;
+	transition: background-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
+}
+.ops-choice-line {
+	display: flex;
+	align-items: center;
+	gap: var(--gap-row);
+	min-height: var(--control-h);
+}
+.ops-choice-line > .check-row {
+	display: grid;
+	grid-template-columns: var(--tick-column) auto;
+	gap: 0;
+	white-space: nowrap;
+	color: var(--ink-soft);
+	transition: color var(--motion-state) ease;
+}
+.ops-choice-line > .check-row:has(:checked) {
+	color: var(--ink);
+	font-weight: 700;
+}
+.ops-choice-line > .actions {
+	margin-inline-start: auto;
+}
+.ops-choice > .confirm {
+	margin-bottom: var(--gap-row);
+}
+/* Rows pass under it, so it takes a solid ground and an edge of its own. In its
+   place it has neither, because the card behind it is no one color. */
+.ops-choice[data-stuck] {
+	background-color: color-mix(in srgb, var(--ink) 3%, var(--paper));
+	box-shadow: 0 1px 0 var(--rule);
+}
+.ops-choice[data-stuck]::after {
+	opacity: 0;
+}
+.ops-rows :is(a, button, input) {
+	scroll-margin-top: var(--list-bar, 0);
+}
+/* Every row keeps the boxes' column, so a row with nothing to tick lines up
+   with the rest, and a row's later lines stay under its name. */
+.ops-rows[data-ticks] .entry {
+	padding-inline-start: var(--tick-column);
+}
+/* The first row stands as far under the line as each row under the rule above
+   it. */
+.ops-choice + .ops-rows .entry:first-child {
+	padding-top: 4px;
+}
+.ops-row-head {
+	position: relative;
+	flex-wrap: nowrap;
+}
+.ops-row-head > .actions {
+	flex: none;
+}
+.ops-tick {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: calc(-1 * var(--tick-column));
+	display: flex;
+	align-items: center;
+	width: max(var(--tick-column), var(--hit));
+	cursor: pointer;
+}
+.ops-row-said,
+.ops-row-facts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--gap-tight) var(--gap-row);
+	min-width: 0;
+}
+.ops-row-said > .entry-name {
+	flex: 0 1 auto;
+}
+.ops-row-said > label.entry-name:not(:has(:disabled)) {
+	cursor: pointer;
+}
+/* A phone has no room for the facts beside the name, so a row is two columns:
+   what it is, name over facts, and the act on it. */
+@media (max-width: 520px) {
+	.ops-row-said {
+		flex-direction: column;
+		align-items: flex-start;
+	}
 }

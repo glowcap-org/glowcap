@@ -639,6 +639,7 @@ impl<P: Deadline + Clone> Source<P> {
 			.filter_map(|(_, destination, old)| old.filter(|old| Some(*old) != *destination))
 			.collect();
 		row.seat = Some(destination.seat);
+		row.seat_kind = Some(acquired.kind);
 		row.subject = destination.subject;
 		row.files = destination.files;
 		releases.retain(|old| !snapshot.intent.coordinates().any(|field| field == *old));

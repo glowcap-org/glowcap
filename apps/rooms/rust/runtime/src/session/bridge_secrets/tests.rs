@@ -1,5 +1,5 @@
 use super::*;
-use crate::documents::VolatileDocument;
+use crate::documents::volatile::VolatileDocument;
 
 struct FailOnceStore {
 	bytes: Option<Vec<u8>>,
@@ -143,9 +143,7 @@ async fn indeterminate_replacement_fences_use_and_preserves_previous_until_readb
 
 #[tokio::test(flavor = "current_thread")]
 async fn staging_is_case_folded_and_a_refused_replacement_restores_custody() {
-	let custody = BridgeSecrets::open(VolatileDocument::new(SessionDocument::BridgeSecrets))
-		.await
-		.unwrap();
+	let custody = BridgeSecrets::open(VolatileDocument::default()).await.unwrap();
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("Libera");
 	let token = custody
@@ -193,9 +191,7 @@ async fn staging_is_case_folded_and_a_refused_replacement_restores_custody() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn recovery_chooses_the_credentials_named_by_the_recovered_checkpoint() {
-	let custody = BridgeSecrets::open(VolatileDocument::new(SessionDocument::BridgeSecrets))
-		.await
-		.unwrap();
+	let custody = BridgeSecrets::open(VolatileDocument::default()).await.unwrap();
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("network");
 	let first = DocumentText::from("first-revision");
@@ -259,9 +255,7 @@ async fn recovery_chooses_the_credentials_named_by_the_recovered_checkpoint() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn recovery_resolves_a_pending_removal_from_checkpoint_presence() {
-	let custody = BridgeSecrets::open(VolatileDocument::new(SessionDocument::BridgeSecrets))
-		.await
-		.unwrap();
+	let custody = BridgeSecrets::open(VolatileDocument::default()).await.unwrap();
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("network");
 	let revision = DocumentText::from("first-revision");
@@ -307,9 +301,7 @@ async fn recovery_resolves_a_pending_removal_from_checkpoint_presence() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn invalid_stage_does_not_disturb_existing_custody() {
-	let custody = BridgeSecrets::open(VolatileDocument::new(SessionDocument::BridgeSecrets))
-		.await
-		.unwrap();
+	let custody = BridgeSecrets::open(VolatileDocument::default()).await.unwrap();
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("network");
 	let token = custody
@@ -382,7 +374,7 @@ async fn corrupt_existing_custody_refuses_startup() {
 		br#"{"version":1,"secrets":[]}"#,
 		br#"{"version":1,"secrets":[{"directory":"ocapn://directory.id","scope":"network","answers":{"password":"held"}}],"pending":[]}"#,
 	] {
-		let mut document = VolatileDocument::new(SessionDocument::BridgeSecrets);
+		let mut document = VolatileDocument::default();
 		Document::replace(&mut document, bytes.to_vec()).await.unwrap();
 		assert!(BridgeSecrets::open(document).await.is_err());
 	}

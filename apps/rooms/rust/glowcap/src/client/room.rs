@@ -1,13 +1,13 @@
 //! Room subscription and membership custody, shared by every platform adapter.
 //! The platform owns deadlines and the cancellable session-close observation.
-use super::{stewardship::Stewardship, *};
+use super::*;
 use crate::Value;
 use rooms_application::room::{
+	authority::Kind,
 	carries::Carries,
 	inbox::{self, Notice},
 	membership::{self, Membership, Seat},
 	policy::{MembershipKind, RoomPolicy},
-	stewardship::Kind,
 	subject::Subject,
 };
 use std::{
@@ -15,7 +15,6 @@ use std::{
 	future::poll_fn,
 	task::{Poll, Waker},
 };
-mod bridge;
 mod conversation;
 pub(super) use conversation::history_lines;
 mod messages;
@@ -63,7 +62,6 @@ struct State {
 struct Inner<D> {
 	client: Client<D>,
 	reference: Ref,
-	stewardship: Stewardship<D>,
 	state: RefCell<State>,
 	messages: messages::Shared,
 	events: RefCell<EventHandler>,
@@ -84,7 +82,6 @@ impl<D: Deadline> Inner<D> {
 			state.inbox = None;
 			(seat, state.arrival.take())
 		};
-		self.stewardship.release();
 		messages::close(&self.messages);
 		if let Some(waker) = waker {
 			waker.wake();
@@ -136,7 +133,6 @@ impl<D: Deadline> Inner<D> {
 				(self.events.borrow_mut())(Event::Ended(reason));
 			}
 			Notice::Authority { kind, token, claimable } => {
-				self.stewardship.forget(kind, token);
 				(self.events.borrow_mut())(Event::Authority { kind, token, claimable });
 			}
 			Notice::Policy(policy) => (self.events.borrow_mut())(Event::Policy(policy)),
@@ -203,7 +199,6 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 			waiter: None,
 		}));
 		let inner = Rc::new(Inner {
-			stewardship: Stewardship::new(client.clone(), reference.clone()),
 			client,
 			reference,
 			state: RefCell::new(State {
@@ -276,9 +271,6 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 			.ok_or(Error::Timeout("the room did not announce arriving"))??;
 		Ok((room, Messages { shared: delivery }))
 	}
-	pub fn stewardship(&self) -> &Stewardship<D> {
-		&self.inner.stewardship
-	}
 	pub fn client(&self) -> &Client<D> {
 		&self.inner.client
 	}
@@ -320,16 +312,6 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 		let state = self.inner.state.borrow();
 		let seat = state.membership.seat()?;
 		Ok(seat.files.clone().ok_or(membership::Error::NoFiles)?)
-	}
-	/// Whether this membership holds the files facet, independently of the
-	/// room's mode: what a composer draws its attach control from.
-	pub fn can_post_files(&self) -> bool {
-		self.inner
-			.state
-			.borrow()
-			.membership
-			.seat()
-			.is_ok_and(|seat| seat.files.is_some())
 	}
 	/// Publish an introduction from this participant seat. An empty profile clears it.
 	pub async fn set_profile(&self, profile: &rooms_application::room::profile::MemberProfile) -> Result<(), Error> {

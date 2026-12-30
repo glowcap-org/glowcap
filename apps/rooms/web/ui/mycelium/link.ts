@@ -7,7 +7,7 @@ import { watchConnections } from "../connection_watch.ts";
 
 /** What the page needs of `Mycelium` (live.ts). Both calls are idempotent:
  * the mycelium owns whether it is dimmed. */
-export interface Ground {
+interface Ground {
 	dim(): void;
 	regrow(): void;
 }
@@ -17,7 +17,7 @@ export interface Ground {
 const DIM_AFTER_MS = 2500;
 
 /** A one-shot timer: call `fire` once, unless the returned cancel comes first. */
-export type Delay = (fire: () => void) => () => void;
+type Delay = (fire: () => void) => () => void;
 
 function after(ms: number): Delay {
 	return (fire) => {

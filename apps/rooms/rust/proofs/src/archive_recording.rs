@@ -33,7 +33,6 @@ fn message(input: &Value) -> Result<Option<Record>, rooms_application::archive::
 	recording::message(
 		&source,
 		&Message {
-			keep: input["keep"].as_bool().unwrap(),
 			generation: generation.as_ref(),
 			kind: if input["kind"] == "room" {
 				ConversationKind::Room
@@ -73,7 +72,6 @@ fn links() {
 		recording::message(
 			&source,
 			&Message {
-				keep: true,
 				generation: Some(&generation),
 				kind: ConversationKind::Direct,
 				directory: &directory,
@@ -108,7 +106,6 @@ fn links() {
 	let bare = recording::message(
 		&source,
 		&Message {
-			keep: true,
 			generation: Some(&generation),
 			kind: ConversationKind::Direct,
 			directory: &directory,
@@ -209,7 +206,7 @@ pub fn run() {
 		let mut invalid = input.clone();
 		invalid[field] = value;
 		assert!(message(&invalid).is_err(), "invalid {field} was retained");
-		invalid["keep"] = false.into();
+		invalid["system"] = true.into();
 		assert!(
 			message(&invalid).unwrap().is_none(),
 			"transient input need not be retained"

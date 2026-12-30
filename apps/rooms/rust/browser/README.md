@@ -69,11 +69,12 @@ reconnect, management and recovery.
 
 `platform::Platform` gives `rooms-runtime` monotonic time from
 `performance.now`, tasks on the page's local executor, and entropy from
-`crypto.getRandomValues`. A tab-hosted session persists its managed workspace,
+`crypto.getRandomValues`. The session a tab keeps persists its managed workspace,
 capability fields, grants and effect receipts in IndexedDB. Live workers and
 callbacks have one document lifetime. A reload restores the graph and starts a
 fresh Host lifetime before exposing access. Preferences and archive records
-retain separate storage owners.
+retain separate storage owners. The original access has no link of its own, so
+each link this session hands out is an access someone can pause or revoke.
 
 `transport::open` composes one glowcap `Runtime` around the application's
 Host. `WebFront::deployment` names the page's own `rooms-web` server and

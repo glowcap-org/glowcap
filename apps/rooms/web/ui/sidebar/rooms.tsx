@@ -8,11 +8,13 @@
 
 import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../conversation.ts";
 import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
-import { dirWhere, nothingWhilePaused } from "../text.ts";
+import { dirWhere } from "../text.ts";
+import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { dirRow, inviteRow, type RailRow, roomRow, unreadCount } from "./filter.ts";
-import { Empty, EmptyDirRow, heldBack, InviteRow, nothingMatches, PendingRow, RoomRow } from "./rows.tsx";
+import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
+import { Empty, EmptyDirRow, InviteRow, PendingRow, RoomRow } from "./rows.tsx";
 import { bridgedOrigin } from "../store.ts";
 import { rowJoiningStatus, rowStopJoining } from "../../../lib/text/conversation.ts";
 import { railReachingDirectory, railRoomsAppearHere } from "../../../lib/text/rail.ts";
@@ -74,7 +76,7 @@ export function YourRooms(
 	},
 ) {
 	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
-	const target = useRoomsState((state) => state.navigationTarget);
+	const target = useRoomsState((state) => state.opening.get(null)?.target ?? null);
 	const browser = useRoomsBrowser();
 	// A typed name is still discovery, even if a saved room has the same name.
 	// Its temporary row cannot claim that conversation's identity before lookup.

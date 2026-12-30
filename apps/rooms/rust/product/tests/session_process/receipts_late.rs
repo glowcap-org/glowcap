@@ -143,7 +143,10 @@ fn late_settled_direct_line(name: &str, retiring: Retiring) {
 		let mut tries = 0;
 		let (conversation, opening) = loop {
 			tries += 1;
-			match view.reach_direct(&directory, "receipts-two").await {
+			match view
+				.reach_direct(&view.snapshot().await.unwrap(), &directory, "receipts-two")
+				.await
+			{
 				Ok(Reach::Introduce(introduction)) => {
 					let base = view.revision().await.unwrap();
 					let operation = format!("late-direct-open-{tries}");

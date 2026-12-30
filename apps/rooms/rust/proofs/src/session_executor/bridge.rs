@@ -29,9 +29,6 @@ struct Stored {
 struct Document(Rc<Stored>, bool);
 impl rooms_runtime::documents::Document for Document {
 	type Error = std::io::Error;
-	fn document(&self) -> rooms_application::documents::SessionDocument {
-		rooms_application::documents::SessionDocument::BridgeSecrets
-	}
 	fn has_pending(&self) -> bool {
 		self.1
 	}

@@ -24,7 +24,6 @@ for (const echoFirst of [true, false]) {
 			releaseAttachment: () => {
 				released++;
 			},
-			archiveSource: () => null,
 		}, page.projection);
 		const projection = new AttachedLineProjection(() => room.key, files, page);
 		const attachment: Attachment = {
@@ -89,7 +88,7 @@ Deno.test("shared archive rereads publish edits and withdrawals as one history r
 	const page = new RoomsPage();
 	const direct = store.restoreDm(page.projection, dirId("directory"), "bob", "registration", "direct", false);
 	if (direct == null) throw new Error("direct conversation missing");
-	const records: import("../../lib/archive/protocol.ts").ArchiveLine[] = Array.from({ length: 32 }, (_, index) => ({
+	const records: import("../../lib/archive/record.ts").ArchiveLine[] = Array.from({ length: 32 }, (_, index) => ({
 		kind: "line",
 		source: "shared-archive",
 		generation: "first",
@@ -108,7 +107,7 @@ Deno.test("shared archive rereads publish edits and withdrawals as one history r
 		attachments: [],
 	}));
 	try {
-		reconcileSharedArchive(page, direct.key, records, "bob");
+		reconcileSharedArchive(page, direct.key, records, "bob", null);
 		const before = store.historyOf(page.projection, direct.key).filter((item) => item.kind === "chat");
 		let writes = 0;
 		const set = page.projection.set.bind(page.projection);
@@ -125,6 +124,7 @@ Deno.test("shared archive rereads publish edits and withdrawals as one history r
 				text: index % 2 === 0 ? "changed" : "",
 			})),
 			"bob",
+			null,
 		);
 		assertEquals(writes, 1);
 		const after = store.historyOf(page.projection, direct.key).filter((item) => item.kind === "chat");
@@ -147,22 +147,28 @@ for (const archiveFirst of [true, false]) {
 		store.deliver(page.projection, direct.key, { ...original, awaitingReceipt: true });
 		const history = { source: "direct-archive", generation: "first", id: "7" };
 		const replay = () =>
-			reconcileSharedArchive(page, direct.key, [{
-				...history,
-				kind: "line",
-				conversationKind: "direct",
-				directory: "directory",
-				conversation: "bob",
-				from: "ada",
-				text: "hello",
-				mine: true,
-				at: 1,
-				order: 7,
-				state: "present",
-				previewUrls: [],
-				links: [],
-				attachments: [],
-			}], "ada");
+			reconcileSharedArchive(
+				page,
+				direct.key,
+				[{
+					...history,
+					kind: "line",
+					conversationKind: "direct",
+					directory: "directory",
+					conversation: "bob",
+					from: "ada",
+					text: "hello",
+					mine: true,
+					at: 1,
+					order: 7,
+					state: "present",
+					previewUrls: [],
+					links: [],
+					attachments: [],
+				}],
+				"ada",
+				null,
+			);
 		try {
 			if (archiveFirst) replay();
 			store.confirmSentLine(page.projection, direct.key, original.id, { id: 7, history, held: false });

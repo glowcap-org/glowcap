@@ -2,6 +2,7 @@
 //! the seat it holds there, or the entrance the same acquisition imports.
 use super::*;
 use rooms_application::room::authority;
+use std::{future::poll_fn, task::Poll};
 
 /// Where a room's identity is asked while its roles are imported.
 enum Standing<'a> {
@@ -74,7 +75,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 					)
 					.await?;
 				let identity = authority::management_identity(&crate::Value(&reply))?.to_owned();
-				self.standing_in(&seated, &identity).await
+				self.standing_in(seated, &identity).await
 			};
 			match standing {
 				Some(index) => {
@@ -121,25 +122,78 @@ impl<D: Deadline + Clone> Workspace<D> {
 		}
 		Ok(())
 	}
+	/// The conversation already standing in the room `publication` lists, or
+	/// none. A directory can list a room another one holds, and that room seats
+	/// one membership per connection, so a second one would end the first. The
+	/// entrance and the held seats answer the same manager identity.
+	pub async fn standing_in_listed(&self, directory: &str, publication: &str) -> Result<Option<workspace::Id>, Error> {
+		let intent = self.snapshot().await?.intent;
+		let seated: Vec<_> = intent
+			.conversations
+			.as_slice()
+			.iter()
+			.enumerate()
+			.filter_map(|(index, row)| match row {
+				workspace::Conversation::Room(room) => room.seat.map(|seat| (index, seat)),
+				_ => None,
+			})
+			.collect();
+		if seated.is_empty() {
+			return Ok(None);
+		}
+		let identity = match self
+			.directory_reader(directory)
+			.await?
+			.publication_identity(publication)
+			.await
+		{
+			Ok(identity) => identity,
+			// No answer came, so entering could end a seat held in that room.
+			Err(error) if error.connection_failed() || matches!(error, Error::RequestTimedOut(_)) => return Err(error),
+			// tolerant: a listed room that does not say which one it is, as a
+			// bridged channel does not, is entered as its own conversation.
+			Err(_) => return Ok(None),
+		};
+		let standing = self.standing_in(seated, &identity).await;
+		Ok(standing.map(|index| intent.conversations.as_slice()[index].id().clone()))
+	}
 	/// The seated row whose seat answers the manager identity `identity`, if
-	/// the session stands in that room.
+	/// the session stands in that room. Every seat is asked at once.
 	async fn standing_in(
 		&self,
-		seated: &[(usize, custody::FieldKey<custody::RoomSeat>)],
+		seated: Vec<(usize, custody::FieldKey<custody::RoomSeat>)>,
 		identity: &str,
 	) -> Option<usize> {
-		for (index, seat) in seated {
-			// tolerant: a seat that does not answer is not the one stood in,
-			// and the staged row keeps its own place.
-			let answered = self
-				.room_management_identity(custody::Coordinate::new(custody::Role::RoomSeat, *seat))
-				.await
-				.ok();
-			if answered.as_deref() == Some(identity) {
-				return Some(*index);
+		let mut asked: Vec<_> = seated
+			.into_iter()
+			.map(|(index, seat)| {
+				Box::pin(async move {
+					// tolerant: a seat that does not answer is not the one stood
+					// in, and the staged row keeps its own place.
+					let answered = self
+						.room_management_identity(custody::Coordinate::new(custody::Role::RoomSeat, seat))
+						.await
+						.ok();
+					(answered.as_deref() == Some(identity)).then_some(index)
+				})
+			})
+			.collect();
+		poll_fn(|cx| {
+			let mut standing = None;
+			asked.retain_mut(|asked| match asked.as_mut().poll(cx) {
+				Poll::Ready(found) => {
+					standing = standing.or(found);
+					false
+				}
+				Poll::Pending => true,
+			});
+			if standing.is_some() || asked.is_empty() {
+				Poll::Ready(standing)
+			} else {
+				Poll::Pending
 			}
-		}
-		None
+		})
+		.await
 	}
 	/// The identity facade over the exact seat `seat` names, or none when the
 	/// session answers that it selects no such seat in a room. It answers the
@@ -300,7 +354,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 						"the moderator did not identify its room",
 					)
 					.await?;
-				authority::verify_steward_identity(&crate::Value(&governed), &identity)?;
+				authority::verify_steward(&crate::Value(&governed), &identity)?;
 			}
 		}
 		Ok(())

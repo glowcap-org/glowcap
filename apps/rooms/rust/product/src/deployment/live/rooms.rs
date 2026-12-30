@@ -227,7 +227,7 @@ pub(super) async fn observe(
 				let inventory = w
 					.operations_reader(op, None)
 					.await?
-					.operator_snapshot(name, None)
+					.operator_snapshot(name, &Default::default())
 					.await?;
 				let exact = inventory
 					.rooms

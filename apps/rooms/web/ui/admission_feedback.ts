@@ -259,8 +259,8 @@ export function joinHeld(
 export function activeRefusal(
 	refusals: ReadonlyMap<string, ActionRefusal>,
 	actions: string | readonly string[],
-	now = performance.now(),
 ): ActionRefusal | undefined {
+	const now = performance.now();
 	const keys = typeof actions === "string" ? [actions] : actions;
 	let result: ActionRefusal | undefined;
 	for (const key of keys) {

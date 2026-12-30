@@ -109,11 +109,68 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 				node.setAttribute("data-proof-copy-motion", JSON.stringify(keys));
 				return animation;
 			};
+			const panel = node.closest("#sessionPanel");
+			new MutationObserver(() => {
+				if (document.getElementById("sessionChangesOpen") != null) node.setAttribute("data-proof-listed", "");
+			}).observe(panel ?? document, { childList: true, subtree: true });
 		});
 		if (!await page.isChecked("#keepHistoryToggle")) {
 			fail("Message history did not start with its remembered choice");
 		}
-		await page.click("#keepHistoryToggle");
+		const box = await page.evaluate(async () => {
+			const toggle = () => document.getElementById("keepHistoryToggle");
+			const well = toggle()!.closest(".well") as HTMLElement;
+			const press = async (asked: boolean) => {
+				(asked ? toggle() : document.getElementById("historyKeep"))!.click();
+				// The switch leaves while its question stands in for it.
+				do await new Promise(requestAnimationFrame); while (toggle() == null !== asked);
+			};
+			const goals: string[] = [];
+			const animate = well.animate;
+			well.animate = (frames, timing) => {
+				goals.push(...(frames as { height?: string[] }).height ?? []);
+				return animate.call(well, frames, timing);
+			};
+			await press(true);
+			const grows = goals.length > 0;
+			// The answer grows out from its label when its progress mark comes.
+			const answer = document.getElementById("historyErase")!;
+			const label = document.createRange();
+			label.selectNodeContents(answer);
+			const stood = { left: label.getBoundingClientRect().left, width: answer.offsetWidth };
+			answer.setAttribute("data-busy", "");
+			await Promise.resolve();
+			const ring = {
+				moves: answer.offsetWidth - stood.width,
+				slips: Math.round(label.getBoundingClientRect().left - stood.left),
+				grows: answer.getAnimations().length > 0,
+			};
+			answer.removeAttribute("data-busy");
+			// The question leaves while the box is on its way to holding it.
+			for (const motion of well.getAnimations()) motion.currentTime = 60;
+			await press(false);
+			// A change that lands on the way starts another move from where this one is.
+			while (well.getAnimations().length > 0) {
+				await Promise.allSettled(well.getAnimations().map((motion) => motion.finished));
+			}
+			const settles = goals.at(-1) === `${well.offsetHeight}px`;
+			const kept = toggle()!.getAttribute("aria-checked") === "true";
+			await press(true);
+			return { grows, ring, settles, kept, goals, height: well.offsetHeight };
+		});
+		if (!box.grows) fail("The box around Message history jumped to the height of its question");
+		if (!box.ring.grows || box.ring.moves !== 0 || box.ring.slips !== 0) {
+			fail(`An answer jumped when its progress mark came: ${JSON.stringify(box.ring)}`);
+		}
+		if (!box.settles) {
+			fail(
+				`The box around Message history jumped at the end of a move it changed on its way: ${
+					JSON.stringify(box)
+				}`,
+			);
+		}
+		if (!box.kept) fail("Message history turned off when its question was answered with keeping it");
+		await page.click("#historyErase");
 		await page.waitForFunction(() =>
 			document.getElementById("keepHistoryToggle")?.getAttribute("aria-checked") === "false"
 		);
@@ -124,7 +181,9 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			stable: node === before,
 			style: getComputedStyle(node).fontStyle,
 			keyframes: node.getAttribute("data-proof-copy-motion") ?? "",
+			listed: node.hasAttribute("data-proof-listed"),
 		}), historyCopy);
+		if (copy.listed) fail("a choice still being saved was listed as an unfinished change");
 		if (
 			!copy.stable || copy.style !== "italic" || !copy.keyframes.includes("opacity") ||
 			copy.keyframes.includes("translate") || copy.keyframes.includes("transform")

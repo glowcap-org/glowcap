@@ -12,13 +12,18 @@ import {
 import { controlInProgress } from "../../lib/text/controls.ts";
 
 const BUSY_DELAY_MS = 400;
-const RESULT_MINIMUM_MS = 500;
 const SENDING_DELAY_MS = 1000;
 const CONNECTION_DELAY_MS = 2000;
+/** How long each kind of wait runs before the page says so. The pressed control
+ * fades at once, so these are about saying more than that it was pressed. */
 export const PRESENTATION = {
+	/** A press or a read. Most answer sooner, and a mark that came and went
+	 * would be one more thing to read. */
 	busy: BUSY_DELAY_MS,
-	feedback: RESULT_MINIMUM_MS,
+	/** A message, whose words already stand in the log. */
 	sending: SENDING_DELAY_MS,
+	/** A connection that comes back by itself, with nothing for its reader to
+	 * do until it does not. */
 	connection: CONNECTION_DELAY_MS,
 } as const;
 interface PresentationClock {
@@ -34,13 +39,11 @@ const clock: PresentationClock = {
 };
 
 /** Tokens fence retired timers. Monotonic time also handles a sleeping tab.
- * Completion clears progress immediately. A surface with a success treatment
- * may keep that treatment for `remaining`, never the old running state. */
+ * Completion clears progress immediately. */
 export class PresentationRun {
 	#token: unknown = null;
 	#generation = 0;
 	#started = 0;
-	#shown: number | null = null;
 	#cancel: (() => void) | null = null;
 	constructor(readonly changed: () => void, readonly time: PresentationClock = clock) {}
 	start(token: unknown, delay: number): void {
@@ -54,7 +57,6 @@ export class PresentationRun {
 			const remaining = delay - (this.time.now() - this.#started);
 			if (remaining > 0) this.#cancel = this.time.later(check, remaining);
 			else {
-				this.#shown ??= this.time.now();
 				this.#cancel = null;
 				this.changed();
 			}
@@ -62,18 +64,12 @@ export class PresentationRun {
 		this.#cancel = this.time.later(check, delay);
 	}
 	visible(token: unknown, delay: number): boolean {
-		const visible = this.#token === token && this.time.now() - this.#started >= delay;
-		if (visible) this.#shown ??= this.time.now();
-		return visible;
-	}
-	get remaining(): number {
-		return this.#shown == null ? 0 : Math.max(0, PRESENTATION.feedback - (this.time.now() - this.#shown));
+		return this.#token === token && this.time.now() - this.#started >= delay;
 	}
 	close(): void {
 		this.#cancel?.();
 		this.#cancel = null;
 		this.#token = null;
-		this.#shown = null;
 	}
 }
 
@@ -111,12 +107,12 @@ export function useWhileRunning<T>(value: T, running: boolean): T {
 
 /** `value` once `typed` has rested, so a heading does not change with every
  * letter of a name. Only wording waits. The act itself never does. */
-export function useAtRest<T>(value: T, typed: unknown, delay: number = PRESENTATION.busy): T {
+export function useAtRest<T>(value: T, typed: unknown): T {
 	const [shown, setShown] = useState(value);
 	useEffect(() => {
-		const timer = setTimeout(() => setShown(value), delay);
+		const timer = setTimeout(() => setShown(value), PRESENTATION.busy);
 		return () => clearTimeout(timer);
-	}, [value, typed, delay]);
+	}, [value, typed]);
 	return shown;
 }
 

@@ -1,7 +1,5 @@
 /* ── Settings ─────────────────────────────────────────────────────────── */
-/* The settings dialog and the modal machinery it stands on. Split from
-   join.css along its own section line. The page.css sheet imports this one
-   immediately after, so every rule keeps its place in the cascade. */
+/* The settings dialog and the modal machinery it stands on. */
 /* Settings: the same card the join form uses, inside a native dialog. Saving
    reloads so the peer opens with the new locator. */
 .modal {
@@ -37,25 +35,12 @@
 }
 
 .modal > .modal-card {
-	transform: var(--modal-rest-shape, translateY(6px) scale(.98));
+	transform: translateY(var(--layer-rise));
 	transition: transform var(--layer-time) var(--ease-travel);
-}
-
-.modal > [data-fit-height] {
-	--modal-rest-shape: translateY(8px) scale(.98, .95);
-	--modal-rest-radius: calc(var(--radius-sheet) + 6px);
-	border-radius: var(--modal-rest-radius);
-	transition:
-		transform var(--layer-time) var(--ease-travel),
-		border-radius var(--layer-time) var(--ease-travel);
 }
 
 .modal[open] > .modal-card {
 	transform: none;
-}
-
-.modal[open] > [data-fit-height] {
-	border-radius: var(--radius-sheet);
 }
 
 @starting-style {
@@ -63,10 +48,7 @@
 		opacity: 0;
 	}
 	.modal[open] > .modal-card {
-		transform: var(--modal-rest-shape, translateY(6px) scale(.98));
-	}
-	.modal[open] > [data-fit-height] {
-		border-radius: var(--modal-rest-radius);
+		transform: translateY(var(--layer-rise));
 	}
 }
 /* Blurring what a layer covers is what makes it read as over the page rather
@@ -76,8 +58,9 @@
    `::after` on the sliding conversation when the rooms list is open.
 
    Coming in they are the whole of the entrance for the ground, and the panel
-   above scales up the last few per cent into place. Small numbers, because
-   the distance is short and a long throw on something you asked for reads as
+   above rises the last few pixels into place. The distance is a length and
+   never a share of the panel, so a tall panel moves exactly as a short one
+   does. It is short, because a long throw on something you asked for reads as
    waiting. Display and overlay stay discrete so a closed dialog can reverse
    that entrance instead of vanishing in the same frame as the press. */
 .modal::backdrop,
@@ -209,6 +192,11 @@ html:has(.app.covered) {
 	box-sizing: border-box;
 	flex: none;
 	max-height: calc(var(--modal-fit-cap) - 2px);
+}
+/* While a tab is being fetched the card keeps the height it had, so its title
+   and tabs stay under the pointer that pressed one. */
+.modal-card[data-fit-height]:has([role="tabpanel"] > .ops-loading, .chunk-loading) {
+	min-height: var(--card-height, 0);
 }
 @media (max-width: 820px) {
 	.modal-card[data-fit-height] {
@@ -390,7 +378,7 @@ html:has(.app.covered) {
 }
 /* A tab can replace its content without changing the card's viewport cap.
    Keep the shell steady and let the new panel's rows settle in place. */
-.modal-card[data-fit-height] > .modal-body > [role="tabpanel"]:not([hidden]) > * {
+.modal-card[data-fit-height] > .modal-body > [role="tabpanel"]:not([hidden]) > :not([data-arrival]) {
 	animation: modal-panel-in var(--motion-arrive) ease-out;
 }
 @keyframes modal-panel-in {
@@ -426,9 +414,6 @@ html:has(.app.covered) {
 }
 .capability-set-row + .capability-set-row {
 	border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
-}
-.capability-set-row .switch-row {
-	min-height: var(--icon-button-small);
 }
 .capability-set-row .field {
 	box-sizing: border-box;

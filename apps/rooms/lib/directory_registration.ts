@@ -6,20 +6,10 @@ import { claimCapabilityWithin } from "./capability_cleanup.ts";
 import { parseRegistrationId } from "./directory_publications.ts";
 import { REQUEST_TIMEOUT_MS } from "./limits.ts";
 import { releaseUnclaimedCapabilityArguments, throwAfterReleasingCapabilities } from "./argument_custody.ts";
-import {
-	DIRECT_REQUESTED,
-	MEMBER_REGISTRATION,
-	NOTIFY,
-	OFFER_INBOX,
-	REGISTER,
-	REQUEST_DIRECT,
-	VOUCHER,
-} from "./protocol.ts";
+import { MEMBER_REGISTRATION, NOTIFY, OFFER_INBOX, REGISTER } from "./protocol.ts";
 
 export interface DirectoryRegisterOptions {
 	onMintInboxFor?: (peer: string, registrationId: string, opening: string) => void;
-	onDirectRequested?: (peer: string, registrationId: string) => void;
-	reconnectVoucher?: Uint8Array;
 }
 
 export class DirectoryRegistration {
@@ -45,7 +35,7 @@ export class DirectoryRegistration {
 		options: DirectoryRegisterOptions = {},
 	): Promise<string> {
 		if (this.#registering) return Promise.reject(new Error("a directory registration is already pending"));
-		const { onMintInboxFor, onDirectRequested, reconnectVoucher } = options;
+		const { onMintInboxFor } = options;
 		let registrationId: string | null = null;
 		const inbox = this.#session.spawn((verb, args) => {
 			releaseUnclaimedCapabilityArguments(
@@ -59,8 +49,6 @@ export class DirectoryRegistration {
 			const id = typeof args[2] === "string" ? args[2] : "";
 			if (event === "mintInboxFor" && peer) {
 				onMintInboxFor?.(peer, parseRegistrationId(id, "mintInboxFor"), parseDirectOpening(args[3]));
-			} else if (event === DIRECT_REQUESTED && peer) {
-				onDirectRequested?.(peer, parseRegistrationId(id, "directRequested"));
 			}
 			return null;
 		});
@@ -74,9 +62,7 @@ export class DirectoryRegistration {
 					sent = this.#session.send(
 						this.#directory,
 						REGISTER,
-						reconnectVoucher === undefined
-							? [nick, locator, inbox]
-							: [nick, locator, inbox, reconnectVoucher],
+						[nick, locator, inbox],
 					);
 				} catch (error) {
 					return retainCleanupFailures(error, [() => this.#session.release(inbox)]).then(() => {
@@ -130,16 +116,6 @@ export class DirectoryRegistration {
 		});
 	}
 
-	async requestDirect(peer: string, registrationId: string): Promise<void> {
-		await ask(
-			this.#session,
-			this.#directory,
-			REQUEST_DIRECT,
-			[peer, registrationId],
-			`the directory did not answer requesting a reciprocal route from "${peer}"`,
-		);
-	}
-
 	async memberRegistration(peer: string): Promise<string> {
 		const registrationId = await ask(
 			this.#session,
@@ -149,21 +125,6 @@ export class DirectoryRegistration {
 			`the directory did not answer resolving the current registration for "${peer}"`,
 		);
 		return parseRegistrationId(registrationId, `memberRegistration("${peer}")`);
-	}
-
-	async nameVoucher(): Promise<Uint8Array | null> {
-		const pending = this.#nameCapability;
-		if (pending == null) return null;
-		const nameCapability = await pending;
-		const voucher = await ask(
-			this.#session,
-			nameCapability,
-			VOUCHER,
-			[],
-			"the directory did not answer minting a name voucher",
-		);
-		if (!(voucher instanceof Uint8Array)) throw new Error("the directory answered an invalid name voucher");
-		return voucher;
 	}
 
 	async offerInbox(forNick: string, registrationId: string, opening: string, inbox: Ref): Promise<void> {

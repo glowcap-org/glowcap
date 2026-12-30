@@ -1,8 +1,9 @@
 // Entering a room as its directory admits it, by name, by making it, or by a
 // link. Every way keeps the wait a directory asked for, files the join that
 // met it, and settles what was said of that join once it lands.
-import { type DirId } from "../../directory.ts";
+import { type DirId, dirId } from "../../directory.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
+import { alreadyInRoom } from "../../../../lib/text/attached.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { nicknameChoice } from "../../join_nick.ts";
 import { askedRoom, roomLinkDestination } from "../../joining.ts";
@@ -19,11 +20,18 @@ import {
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
+import { convByPersistId, deliver, roomPublication, sysItem } from "../../store.ts";
 import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+
+/** Say in conversation `id` that the room just asked for is the one it is in. */
+export function sayAlreadyIn(projection: PageProjection, id: string): void {
+	const key = convByPersistId(projection, id)?.key;
+	if (key != null) deliver(projection, key, sysItem(projection, alreadyInRoom));
+}
 
 export function roomEntries(projection: PageProjection, session: ManagedRoomsSession) {
 	async function pick(id: DirId, name: string, keepsPage?: () => boolean): Promise<void> {
@@ -75,7 +83,18 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 			name,
 			opening,
 			asked,
-			() => enterNamedRoom(session, id, name, policy, opening).catch(givenUp(id, name, policy, opening)),
+			() =>
+				enterNamedRoom(session, id, name, policy, opening, {
+					peered: (row) => {
+						if (row.kind !== "room" || row.publication == null) return false;
+						const listed = roomPublication(
+							projection.get().dirs.get(dirId(row.directory)),
+							row.publication,
+						);
+						return listed == null || listed.kind === "foreign";
+					},
+					already: (held) => sayAlreadyIn(projection, held),
+				}).catch(givenUp(id, name, policy, opening)),
 		);
 	}
 	/** Enter a room as its directory admits it: a wait it asked for is kept, and

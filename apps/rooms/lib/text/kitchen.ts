@@ -5,9 +5,7 @@
 
 export const kitchenPageNotice = "Page notice";
 export const kitchenBesideControl = "Beside the control";
-export const kitchenNotifyMention = "Notify me when I’m mentioned";
 export const kitchenOnThing = "On the thing";
-export const kitchenRetryFailed = "Retry failed message";
 export const kitchenRetryPicture = "Retry the sample picture";
 export const kitchenTryPictureAgain = "Try the sample picture again";
 export const kitchenInTheLog = "In the log";

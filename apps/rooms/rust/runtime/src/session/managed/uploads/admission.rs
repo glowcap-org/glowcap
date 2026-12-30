@@ -67,7 +67,7 @@ pub(in crate::session::managed) fn references(
 			.intent
 			.coordinates(&record.intent)
 			.map_err(|error| refuse(&error.to_string()))?[1];
-		requests.extend(super::super::outgoing::references(record, target)?);
+		requests.extend(super::super::outgoing::references(input, record, target)?);
 	}
 	for files in record.effects.as_slice().iter().filter_map(open_room_batch) {
 		requests.push(restore(records::location(&files))?);

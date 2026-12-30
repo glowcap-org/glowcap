@@ -4,10 +4,10 @@ use super::{
 	ArgumentView,
 	attachment::{self, Attachment, AttachmentArgument},
 	author::Author,
+	authority::Kind,
 	line::MAX_LINE_BYTES,
 	message::LineMarker,
 	policy::RoomPolicy,
-	stewardship::Kind,
 };
 use alloc::string::String;
 pub mod metadata;
@@ -293,7 +293,7 @@ pub fn read_with_author<'a, A: AttachmentArgument>(
 				));
 			}
 			let marker = LineMarker::read(args);
-			let (attachments, extension) = attachment::read_prefix_with_end(args, if marker.is_some() { 4 } else { 2 });
+			let (attachments, extension) = attachment::read_prefix(args, if marker.is_some() { 4 } else { 2 });
 			// Presence and room facts have their own arguments after the text.
 			let tail = if metadata.is_some() {
 				super::tail::Tail::default()

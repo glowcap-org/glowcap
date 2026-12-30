@@ -5,7 +5,8 @@
 
 export const holdingsSetChanged = "The saved links changed. Your unsaved edits are still here.";
 export const holdingsSetSaved = "Links saved.";
-export const operatorSweepSelectionChanged =
-	"The operator selection changed. Review the inventory before starting another sweep.";
 export const operatorInventorySelectionChanged = "The operator selection changed. Refresh the inventory.";
-export const operatorSweepFilterRequired = "Choose a search or a reference kind before sweeping.";
+/** For one room that went, when what was kept of it could not be erased. */
+export function operatorRoomUnfinished(why: string): string {
+	return `The room is gone, but cleaning up after it didn’t finish. ${why}`;
+}

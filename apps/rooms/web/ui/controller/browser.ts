@@ -26,7 +26,6 @@ export interface RoomsBrowserController {
 	showDirectory(dir: DirId): void;
 	aboutMember(about: MemberRef | null): void;
 	aboutConversation(pane?: "about" | "bridge" | "capabilities", askingLeave?: boolean): void;
-	manageBridgeIdentity(): void;
 	closeAboutConversation(): void;
 	showError(detail: { title: string; text: string }): void;
 	closeError(): void;
@@ -69,7 +68,6 @@ export interface RoomsBrowserController {
 		roomPreset?: RoomPreset;
 	}): void;
 	attachRoomsSession(sturdyref: string): Promise<string>;
-	shareRoomsSession(): Promise<string>;
 	useLocalRoomsSession(): Promise<string>;
 	/** The Rooms server a session opened on this page would use: the one this
 	 * device chose, else the one that served the page, else none. */

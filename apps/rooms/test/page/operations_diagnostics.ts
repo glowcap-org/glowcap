@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
 import { takeCapability } from "./capability_set.ts";
-import { inspectLinks, inspectModerators, inspectSessions } from "../../lib/text/ops.ts";
+import { inspectLinks, inspectModerators, inspectSessions } from "../../lib/text/inspect.ts";
 import { opsDiagnosticsLabel } from "../../lib/text/ops_catalog.ts";
 
 /**

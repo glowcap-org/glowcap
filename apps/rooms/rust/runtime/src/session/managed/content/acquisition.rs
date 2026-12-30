@@ -1,4 +1,5 @@
-//! Single and bundle imports share exact custody comparison and one graph commit.
+//! Single imports and workspace acquisitions share exact custody comparison and
+//! one graph commit.
 use super::*;
 
 /// The inner refusal proves absence of a commit. The outer operational Result
@@ -58,7 +59,6 @@ impl<'a> Entry<'a> {
 
 enum Request<'a> {
 	Single(Entry<'a>),
-	Bundle(Vec<Entry<'a>>),
 	Workspace {
 		expected: u64,
 		entries: Vec<Entry<'a>>,
@@ -75,32 +75,27 @@ impl<'a> Request<'a> {
 		if input.verb == "import" {
 			return Entry::read(input.args).map(Self::Single);
 		}
-		let (entries, replacement) = match (input.verb, input.args) {
-			("import-bundle", [Argument::List(entries)]) => (entries, None),
-			(
-				"acquire-workspace",
-				[
-					Argument::Integer(expected),
-					Argument::List(entries),
-					Argument::List(releases),
-					intent,
-				],
-			) => {
-				let expected = u64::try_from(*expected).map_err(|_| refuse("invalid expected workspace revision"))?;
-				let intent = text(intent)?;
-				if releases.len() > session::records::FIELDS_PER_PAGE {
-					return Err(refuse("release bundle exceeds one custody page"));
-				}
-				let releases = releases
-					.iter()
-					.map(|value| {
-						custody::Coordinate::decode(text(value)?).map_err(|_| refuse("invalid release coordinate"))
-					})
-					.collect::<Result<Vec<_>>>()?;
-				(entries, Some((expected, releases, intent)))
-			}
-			_ => return Err(refuse("invalid custody acquisition request")),
+		let (
+			"acquire-workspace",
+			[
+				Argument::Integer(expected),
+				Argument::List(entries),
+				Argument::List(releases),
+				intent,
+			],
+		) = (input.verb, input.args)
+		else {
+			return Err(refuse("invalid custody acquisition request"));
 		};
+		let expected = u64::try_from(*expected).map_err(|_| refuse("invalid expected workspace revision"))?;
+		let intent = text(intent)?;
+		if releases.len() > session::records::FIELDS_PER_PAGE {
+			return Err(refuse("release bundle exceeds one custody page"));
+		}
+		let releases = releases
+			.iter()
+			.map(|value| custody::Coordinate::decode(text(value)?).map_err(|_| refuse("invalid release coordinate")))
+			.collect::<Result<Vec<_>>>()?;
 		if entries.len() > session::records::FIELDS_PER_PAGE {
 			return Err(refuse("import bundle exceeds one custody page"));
 		}
@@ -118,38 +113,35 @@ impl<'a> Request<'a> {
 			}
 			parsed.push(entry);
 		}
-		Ok(match replacement {
-			None => Self::Bundle(parsed),
-			Some((expected, releases, intent)) => {
-				if releases
-					.iter()
-					.any(|release| parsed.iter().any(|entry| entry.coordinate == *release))
-				{
-					return Err(refuse("an acquisition cannot release an imported field"));
-				}
-				Self::Workspace {
-					expected,
-					entries: parsed,
-					releases,
-					intent,
-				}
-			}
+		if releases
+			.iter()
+			.any(|release| parsed.iter().any(|entry| entry.coordinate == *release))
+		{
+			return Err(refuse("an acquisition cannot release an imported field"));
+		}
+		Ok(Self::Workspace {
+			expected,
+			entries: parsed,
+			releases,
+			intent,
 		})
 	}
 	fn entries(&self) -> &[Entry<'a>] {
 		match self {
 			Self::Single(entry) => std::slice::from_ref(entry),
-			Self::Bundle(entries) | Self::Workspace { entries, .. } => entries,
+			Self::Workspace { entries, .. } => entries,
 		}
 	}
 	/// Keep serialized intent borrowed in the ingress union. Only workspace
 	/// admission decodes a candidate. Single imports decode no workspace.
 	/// Neither path adds heap indirection. Preparation and invocation call this
 	/// before requesting saves or changing custody.
-	fn prepare_workspace<R: custody::References, C>(
+	fn prepare_workspace<R: custody::References>(
 		&self,
 		input: Invocation<'_>,
-		record: &workspace::Record<R, C>,
+		current: &workspace::Intent,
+		fence: session::records::Fence,
+		held: &custody::Custody<R>,
 	) -> Result<WorkspacePreparation> {
 		if let Self::Workspace {
 			expected,
@@ -162,15 +154,10 @@ impl<'a> Request<'a> {
 			// A request prepared before the last intent change is stale. Only an
 			// exact replay of it recovers: it cannot install new fields or
 			// replace the intervening intent.
-			if !record.fence.admits(*expected, input.content_revision)
-				&& (intent != record.intent
-					|| self
-						.entries()
-						.iter()
-						.any(|entry| record.custody.get(entry.coordinate).is_none())
-					|| releases
-						.iter()
-						.any(|coordinate| record.custody.get(*coordinate).is_some()))
+			if !fence.admits(*expected, input.content_revision)
+				&& (&intent != current
+					|| self.entries().iter().any(|entry| held.get(entry.coordinate).is_none())
+					|| releases.iter().any(|coordinate| held.get(*coordinate).is_some()))
 			{
 				return Ok(Err(WorkspaceConflict));
 			}
@@ -189,7 +176,10 @@ pub(super) fn references_from(
 	source: Option<&Ref>,
 ) -> Result<Vec<ReferenceRequest>> {
 	let request = Request::read(input)?;
-	if matches!(request.prepare_workspace(input, record)?, Err(WorkspaceConflict)) {
+	if matches!(
+		request.prepare_workspace(input, &record.intent, record.fence, &record.custody)?,
+		Err(WorkspaceConflict)
+	) {
 		return Ok(Vec::new());
 	}
 	let mut references = Vec::with_capacity(request.entries().len() * 2);
@@ -227,7 +217,7 @@ pub(super) fn invoke_from(call: &mut Call<'_>, input: Invocation<'_>, source: Op
 fn invoke_checked(call: &mut Call<'_>, input: Invocation<'_>, source: Option<&Ref>, private: bool) -> Result<Argument> {
 	let request = Request::read(input)?;
 	let mut record = records::decode(input)?;
-	let replacement = request.prepare_workspace(input, &record)?;
+	let replacement = request.prepare_workspace(input, &record.intent, record.fence, &record.custody)?;
 	if matches!(replacement, Err(WorkspaceConflict)) {
 		return Ok("conflict".into());
 	}
