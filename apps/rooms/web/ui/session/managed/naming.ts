@@ -12,6 +12,7 @@ import type { PageProjection } from "../../store/projection.ts";
 import { directoryName } from "../../text.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
+import { directoryById } from "./conversation_lookup.ts";
 
 /** What an act says as it asks: why it needs a name in the directory `where`
  * names, and the act itself. */
@@ -25,7 +26,7 @@ export interface NameFor {
 /** Why directory `id` needs a name from its reader: what it said of the last
  * one, or empty for none given. Null when it needs nothing. */
 function nameWanted(session: ManagedRoomsSession, id: DirId, stopped?: string): string | null {
-	const row = session.current?.intent.directories.find((held) => held.id === id);
+	const row = directoryById(session.current, id);
 	if (row == null) return null;
 	if (row.nick === "") return "";
 	const refused = refusedName(roomsErrorIn(session.actions.registrationFailure(id))?.code ?? stopped);

@@ -1,7 +1,7 @@
 // A refused result candidate can be recomposed. Its receipt and selections stay
 // fixed. Keep scalar witnesses, never a workspace snapshot or capability mirror.
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import { type ConversationIntent, type DirectoryIntent, fieldKey, type WorkspaceSnapshot } from "./model.ts";
 import type { LineAdoption } from "./completed_line.ts";
 
@@ -31,7 +31,7 @@ export class ResultRecipe {
 		this.#targets.set(identity, signature);
 	}
 	directory(snapshot: WorkspaceSnapshot, id: string): DirectoryIntent {
-		const row = snapshot.intent.directories.find((row) => row.id === id);
+		const row = directoryById(snapshot, id);
 		if (row == null) throw new LocalRefusal("directory-gone");
 		this.check(`directory:${id}`, [row.access, row.source]);
 		return row;

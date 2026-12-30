@@ -5,6 +5,7 @@ import type { Door, ManagedRoomsSession } from "./session.ts";
 import type { RoomPolicy } from "../../room_policy.ts";
 import { type ConversationOpening, gaveUp } from "./openings.ts";
 import { fieldKey } from "./model.ts";
+import { directoryById } from "./conversation_lookup.ts";
 
 export async function createManagedRoom(
 	session: Door & Pick<ManagedRoomsSession, "pending">,
@@ -15,9 +16,7 @@ export async function createManagedRoom(
 ): Promise<string> {
 	const signal = opening?.signal;
 	signal?.throwIfAborted();
-	const original = (session.current ?? await session.readBeforeSending()).intent.directories.find((row) =>
-		row.id === directory
-	);
+	const original = directoryById(session.current ?? await session.readBeforeSending(), directory);
 	if (original == null) throw new LocalRefusal("directory-gone");
 	const access = original.access;
 	const source = original.source;
@@ -35,7 +34,7 @@ export async function createManagedRoom(
 		({ command }) =>
 			command("openManagedRoom", args, operation, (snapshot) => {
 				signal?.throwIfAborted();
-				const current = snapshot.intent.directories.find((row) => row.id === directory);
+				const current = directoryById(snapshot, directory);
 				if (current == null || current.access !== access || current.source !== source) {
 					throw new LocalRefusal("directory-changed");
 				}

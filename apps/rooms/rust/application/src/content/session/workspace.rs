@@ -165,8 +165,21 @@ pub enum Reconnect {
 	/// In the room to watch it, off its roster, whatever name the reader has in
 	/// its directory.
 	Watching,
+	/// Watching the room from the seat held there, and asking to be in it under
+	/// the reader's name. Losing that seat leaves the row [`Self::Watching`], so
+	/// a refused join costs nobody the room they were reading.
+	Joining,
 	/// In the room under the reader's name in its directory, when they have one.
 	Requested,
+}
+impl Reconnect {
+	/// The choice once the room grants a seat, `watching` or on its roster.
+	pub fn granted(self, watching: bool) -> Self {
+		match self {
+			Self::Joining if !watching => Self::Requested,
+			choice => choice,
+		}
+	}
 }
 /// How other people's direct lines reach this member: the preference the
 /// member saved, which [`Connection::route`] resolves against the page.

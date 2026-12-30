@@ -51,7 +51,7 @@ Releases before 0.1.10 are in the
 ### Changed
 
 - In Rooms, you can now watch an open or moderated room without a display name. Leave the name blank on the join card and press **Watch room**, or press a listed room in the sidebar. You see its messages and who is in it. Members see how many people are watching, not who. Update the Rooms server, the session service and the page together.
-- In a Rooms room you are watching, **Join** in the message box lets you take part. To go back to watching, press **Watch instead** on the room's card or type `/watch`. Releasing your name leaves you watching the rooms you were in.
+- In a Rooms room you are watching, **Join** in the message box lets you take part. To go back to watching, press **Watch instead** on the room's card or type `/watch`. Releasing your name leaves you watching the rooms you were in. A refused join does too, and you still watch after you reconnect.
 - The Rooms join card asks for a name only to join a private room, take part in one, or make a new one, and it no longer calls you `guest` when the name is blank. For a room you are already in, it offers **Open room**.
 - A closed direct message in Rooms offers **Reconnect** in the message box only, which also says when its directory or the other person is away.
 - A Rooms session no longer rewrites its whole saved record on every change. Sending a direct message writes about a third as much to disk.

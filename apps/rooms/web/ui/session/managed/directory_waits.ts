@@ -5,6 +5,7 @@ import type { PageProjection } from "../../store/projection.ts";
 import * as store from "../../store.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { directoryById } from "./conversation_lookup.ts";
 
 /** Wait for the registration of directory `id` once its row is committed. The
  * row is the one the commit left in the session, so no read waits for a link. */
@@ -13,7 +14,7 @@ export async function registeredAfter(
 	id: DirId,
 	signal: AbortSignal | undefined,
 ): Promise<void> {
-	const selected = after.current?.intent.directories.find((row) => row.id === id);
+	const selected = directoryById(after.current, id);
 	if (signal?.aborted) return;
 	if (selected == null) throw new LocalRefusal("directory-gone");
 	await after.directoryRegistered(selected, signal);

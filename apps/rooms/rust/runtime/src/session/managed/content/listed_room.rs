@@ -88,9 +88,9 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 				_ => None,
 			});
 		if let Some(room) = watched
-			&& room.reconnect != join.room.reconnect
+			&& join.room.reconnect == workspace::Reconnect::Requested
 		{
-			room.reconnect = join.room.reconnect;
+			room.ask_in();
 			records::replace(call, input, &mut record)?;
 		}
 		return Ok(id.into());

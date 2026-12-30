@@ -1,5 +1,5 @@
 // Presentation gestures act through one managed viewer and its exact receipts.
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
@@ -338,7 +338,7 @@ export function createManagedController(
 			throw new LocalRefusal("not-directory");
 		}
 		const nick = nicknameChoice(projection.get().dirs.get(id), asked);
-		const row = session.current?.intent.directories.find((row) => row.id === id);
+		const row = directoryById(session.current, id);
 		if (row == null) await session.actions.directory(id, route, nick, takesHome(route, home), signal);
 		else {
 			// A typed address re-routes a held directory when it is not the route
@@ -359,14 +359,14 @@ export function createManagedController(
 		else if (alone && !signal?.aborted) await directoryAnswered(projection, session, id, signal);
 		// A directory already held takes home once it answers. One acquired just
 		// now took it then.
-		const held = session.current?.intent.directories.find((row) => row.id === id);
+		const held = directoryById(session.current, id);
 		if (home && held?.home === false && !signal?.aborted) await run("chooseHomeDirectory", id);
 		return id;
 	}
 	/** Go by `asked` in directory `id`, which this session holds. */
 	async function goBy(id: DirId, asked: JoinNicknameIntent): Promise<void> {
 		const [name, allocation] = asked.kind === "exact" ? [asked.name, "exact"] : [asked.base, "automatic"];
-		const row = session.current?.intent.directories.find((held) => held.id === id);
+		const row = directoryById(session.current, id);
 		if (row?.nick !== name || row.nickAllocation !== allocation) {
 			await run("chooseDirectoryNickname", id, name, allocation);
 		}
@@ -569,7 +569,7 @@ export function createManagedController(
 			return session.openings.run(
 				async (opening) => {
 					await openingNamed(projection, session, dir, messageAs(peer), opening);
-					const directory = session.current?.intent.directories.find((held) => held.id === dir);
+					const directory = directoryById(session.current, dir);
 					if (directory == null) return directDirectoryUnavailable;
 					await session.directoryRegistered(directory, opening.signal);
 					opening.signal.throwIfAborted();

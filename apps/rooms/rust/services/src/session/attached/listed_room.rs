@@ -64,42 +64,29 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			return Err(Error::Input("a same-name room is already held through another entrance; the selected publication cannot be confirmed".into()));
 		}
 		// A room listed from another directory, on either side, may be one this
-		// session is already in.
+		// session already holds.
 		let elsewhere = |row: &workspace::Conversation| {
 			matches!(row, workspace::Conversation::Room(room)
-				if room.seat.is_some() && room.publication.is_some() && room.directory != directory.id)
+				if room.publication.is_some() && room.directory != directory.id)
 		};
-		if (listing.kind == rooms_application::directory::PublicationKind::Foreign
+		let standing = if (listing.kind == rooms_application::directory::PublicationKind::Foreign
 			|| snapshot.intent.conversations.as_slice().iter().any(elsewhere))
 			&& let Some(publication) = listing.id.text().as_str()
-			&& let Some(standing) = self
-				.settled(
-					self.workspace
-						.standing_in_listed(&keep::text(directory_id)?, publication)
-						.await,
-				)
-				.await?
 		{
-			return keep::text(&standing);
-		}
-		let source = keep::fresh()?;
-		let id = workspace::Id::new(
-			format!("listed:{}:{}", source.slot(), source.generation())
-				.as_str()
-				.into(),
-		)
-		.ok_or(Error::Malformed("invalid public conversation identity"))?;
-		let room = PublicRoomImport {
-			id,
-			directory: directory.id.clone(),
-			name: listing.name.clone(),
-			publication: listing.id.clone(),
-			source,
-			reconnect: workspace::Reconnect::Requested,
+			self.settled(
+				self.workspace
+					.standing_in_listed(&keep::text(directory_id)?, publication)
+					.await,
+			)
+			.await?
+		} else {
+			None
 		};
-		let id = self
-			.settled(self.workspace.join_listed_room(room, directory.access).await)
-			.await?;
+		let held_elsewhere = standing.is_some();
+		let id = match standing {
+			Some(held) => keep::text(&held)?,
+			None => self.enter_listing(directory, listing).await?,
+		};
 		let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(25);
 		let mut pause = std::time::Duration::from_millis(100);
 		loop {
@@ -108,7 +95,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 				.intent
 				.room(&id)
 				.ok_or_else(|| Error::Input("the joined room was removed".into()))?;
-			if !same_listing(room) {
+			if !held_elsewhere && !same_listing(room) {
 				return Err(Error::Input(
 					"the joined conversation no longer holds the requested publication".into(),
 				));
@@ -129,5 +116,30 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			tokio::time::sleep(pause).await;
 			pause = (pause * 2).min(std::time::Duration::from_secs(1));
 		}
+	}
+
+	/// Hold `listing` as a conversation of its own and ask to be in it.
+	async fn enter_listing(
+		&self,
+		directory: &workspace::Directory,
+		listing: &rooms_application::directory::RoomInfo,
+	) -> Result<String, Error> {
+		let source = keep::fresh()?;
+		let id = workspace::Id::new(
+			format!("listed:{}:{}", source.slot(), source.generation())
+				.as_str()
+				.into(),
+		)
+		.ok_or(Error::Malformed("invalid public conversation identity"))?;
+		let room = PublicRoomImport {
+			id,
+			directory: directory.id.clone(),
+			name: listing.name.clone(),
+			publication: listing.id.clone(),
+			source,
+			reconnect: workspace::Reconnect::Requested,
+		};
+		self.settled(self.workspace.join_listed_room(room, directory.access).await)
+			.await
 	}
 }

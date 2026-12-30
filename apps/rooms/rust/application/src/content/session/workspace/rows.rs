@@ -187,10 +187,23 @@ impl Room {
 		self.retire_seat();
 		self.lines = Default::default();
 	}
+	/// Ask to be in the room under the reader's name. A seat that watches it
+	/// goes on watching until the room grants one.
+	pub fn ask_in(&mut self) {
+		let watches = matches!(self.reconnect, Reconnect::Watching | Reconnect::Joining);
+		self.reconnect = if watches && self.seat.is_some() {
+			Reconnect::Joining
+		} else {
+			Reconnect::Requested
+		};
+	}
 	/// Clear the seat this session gave up and what came with it. The lines
 	/// posted from it stay, because the server changes a line for whoever
 	/// holds it, seated or not.
 	pub fn retire_seat(&mut self) {
+		if self.reconnect == Reconnect::Joining {
+			self.reconnect = Reconnect::Watching;
+		}
 		self.seat = None;
 		self.seat_kind = None;
 		self.watching = false;
@@ -262,7 +275,7 @@ impl Room {
 	/// more, or offers as much and is a link, which an invitation's single use
 	/// is not.
 	pub fn enter_through(&mut self, way: WayIn, held: Option<MembershipKind>) {
-		self.reconnect = Reconnect::Requested;
+		self.ask_in();
 		let WayIn { access, offers, link } = way;
 		let takes = match held {
 			None => true,
@@ -377,9 +390,27 @@ mod tests {
 		);
 		reading.access = Some(key(2));
 		reading.enter_through(way(posts, false), Some(reads));
+		assert_eq!((reading.access, reading.reconnect), (Some(key(5)), Reconnect::Joining));
+	}
+
+	#[test]
+	fn a_watcher_who_asks_in_watches_again_once_the_seat_is_lost() {
+		let mut row = room(Some(key(2)), Some(key(3)));
+		row.reconnect = Reconnect::Watching;
+		row.ask_in();
+		row.ask_in();
+		assert_eq!(row.reconnect, Reconnect::Joining);
+		let mut granted = row.clone();
+		granted.reconnect = granted.reconnect.granted(false);
+		granted.retire_connection();
 		assert_eq!(
-			(reading.access, reading.reconnect),
-			(Some(key(5)), Reconnect::Requested)
+			granted.reconnect,
+			Reconnect::Requested,
+			"a granted join is asked for again"
 		);
+		row.retire_connection();
+		assert_eq!(row.reconnect, Reconnect::Watching);
+		row.ask_in();
+		assert_eq!(row.reconnect, Reconnect::Requested, "no seat is left to watch from");
 	}
 }

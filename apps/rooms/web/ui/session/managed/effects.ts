@@ -2,7 +2,7 @@
 // receipts the page restores, resumes, or moves onto a new link.
 import { invariant } from "../../../../lib/invariant.ts";
 import { connectionLost, LocalRefusal } from "../../../../lib/text/failure.ts";
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import type { RoomsManagedCommand, RoomsManagedWorkspace } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { WorkspaceSnapshot } from "./model.ts";
@@ -198,7 +198,7 @@ export class ManagedEffects {
 		let scope = gestureScope(name, args);
 		if (name === "setEffectiveStanding") {
 			const room = conversationById(this.session.current, args[0]);
-			const directory = this.session.current?.intent.directories.find((row) => row.id === room?.directory);
+			const directory = directoryById(this.session.current, room?.directory);
 			scope = room?.kind === "room" && room.standing != null
 				? gestureScope("setRoomStanding", [room.id])
 				: directory?.standing != null

@@ -195,14 +195,15 @@ impl<D: Deadline + Clone> Workspace<D> {
 		let change = self.prepare_acquisition(snapshot.revision, Vec::new(), &[], &intent)?;
 		Ok((change, room))
 	}
-	/// The conversation already standing in the room `publication` lists, or
-	/// none. A directory can list a room another one holds, and that room seats
-	/// one membership per connection, so a second one would end the first. The
-	/// listing answers the identity the held row keeps.
+	/// The conversation this session already holds for the room `publication`
+	/// lists, or none. A directory can list a room another one holds, and that
+	/// room seats one membership per connection, so a second one would end the
+	/// first. The listing answers the identity the held row keeps. A listing
+	/// that claims another room's identity only opens that room's own row, which
+	/// is entered through its own way in.
 	pub async fn standing_in_listed(&self, directory: &str, publication: &str) -> Result<Option<workspace::Id>, Error> {
 		let intent = self.snapshot().await?.intent;
-		let seated = |room: &workspace::Room| room.seat.is_some() && room.identity.is_some();
-		if !rooms(&intent).any(|(_, room)| seated(room)) {
+		if !rooms(&intent).any(|(_, room)| room.identity.is_some()) {
 			return Ok(None);
 		}
 		let identity = match self
@@ -219,7 +220,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 			Err(_) => return Ok(None),
 		};
 		Ok(rooms(&intent)
-			.find(|(_, room)| seated(room) && room.identity.as_ref() == Some(&identity))
+			.find(|(_, room)| room.identity.as_ref() == Some(&identity))
 			.map(|(_, room)| room.id.clone()))
 	}
 	/// What the row's own way in still offers. The seat it gave says so while

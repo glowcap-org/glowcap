@@ -2,7 +2,7 @@
 // Join press, its name typed again, its link pasted again, or its listing on
 // another directory. The session keeps the seat it has until the next one is
 // granted, so a watcher whose join is refused still watches.
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomIntent, WorkspaceSnapshot } from "./model.ts";
 import type { ConversationOpening } from "./openings.ts";
@@ -35,6 +35,15 @@ function isIn(projection: PageProjection, row: RoomIntent, watching: boolean): b
 	return row.seat != null && view?.membership.state === "joined" && (row.watching === true) === watching;
 }
 
+/** What `row` asks for once its reader wants to watch it, or to be on its
+ * roster. A row that watches from a seat keeps it while it asks, and goes back
+ * to watching if that seat is lost first, as `Room::ask_in` has it. */
+export function asking(row: RoomIntent, watching: boolean): RoomIntent["reconnect"] {
+	if (watching) return "watching";
+	const watches = row.reconnect === "watching" || row.reconnect === "joining";
+	return watches && row.seat != null ? "joining" : "requested";
+}
+
 /** Go into the held room `id`, on its roster under the name its directory has
  * for its reader, or `watching`. */
 export async function goInto(
@@ -44,19 +53,20 @@ export async function goInto(
 	watching = false,
 ): Promise<void> {
 	const row = heldRoom(session.current, id);
-	const wanted = watching ? "watching" : "requested";
+	const wanted = asking(row, watching);
 	// A row that asks for the other way in is being changed over, so it is
 	// asked again whatever seat it holds.
 	if (row.reconnect === wanted && isIn(projection, row, watching)) return;
 	const view = shownRoom(projection, id);
 	// A spent invitation admits nobody again, so its room is entered through
 	// the directory's listing of the name.
-	if (view != null && roomInvitationEnded(view)) return await enterListed(session, row, wanted);
+	if (view != null && roomInvitationEnded(view)) return await enterListed(session, row, watching);
 	// The session reports a retried join as under way, which takes down what
 	// the last try said.
 	if (row.reconnect === wanted) return await session.actions.retryMembership(id);
 	const snapshot = await session.candidateBeforeSending();
-	heldRoom(snapshot, id).reconnect = wanted;
+	const next = heldRoom(snapshot, id);
+	next.reconnect = asking(next, watching);
 	await session.actions.replace(snapshot);
 }
 
@@ -65,19 +75,19 @@ export async function goInto(
 async function enterListed(
 	session: ManagedRoomsSession,
 	selected: RoomIntent,
-	wanted: "requested" | "watching",
+	watching: boolean,
 ): Promise<void> {
 	const entry = await listedRoom(session, selected.directory, selected.name);
 	if (entry?.offers == null) throw new LocalRefusal("needs-invitation");
 	const snapshot = await session.candidateBeforeSending();
 	const row = heldRoom(snapshot, selected.id);
-	const directory = snapshot.intent.directories.find((held) => held.id === row.directory);
+	const directory = directoryById(snapshot, row.directory);
 	if (directory == null) throw new LocalRefusal("directory-gone");
 	row.access = null;
 	delete row.accepted;
 	row.publicEntry = { access: directory.access };
 	row.publication = entry.id;
-	row.reconnect = wanted;
+	row.reconnect = asking(row, watching);
 	await session.actions.replace(snapshot);
 }
 

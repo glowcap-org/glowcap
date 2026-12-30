@@ -151,6 +151,7 @@ impl Request<'_> {
 		if next.seat_kind != Some(answered.kind)
 			|| next.identity != Some(answered.identity)
 			|| next.watching != text(nick)?.is_empty()
+			|| next.reconnect != current.reconnect.granted(next.watching)
 			|| next.inbox != current.entering
 			|| next.entering.is_some()
 		{
@@ -159,6 +160,7 @@ impl Request<'_> {
 		next.seat = current.seat;
 		next.seat_kind = current.seat_kind;
 		next.watching = current.watching;
+		next.reconnect = current.reconnect;
 		next.identity.clone_from(&current.identity);
 		next.subject = current.subject;
 		next.files = current.files;

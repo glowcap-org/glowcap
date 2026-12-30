@@ -15,7 +15,7 @@ import { coordinate, fieldKey } from "./model.ts";
 import type { BridgeForm } from "../../../../lib/bridge/form.ts";
 import { ResultRecipe } from "./result_recipe.ts";
 import { setRoomMentions } from "./mentions.ts";
-import { goInto, heldRoom as held } from "./going_in.ts";
+import { asking, goInto, heldRoom as held } from "./going_in.ts";
 
 export function managedRoomActions(page: RoomsPageContext, session: ManagedRoomsSession): RoomsRoomController {
 	const projection = page.projection;
@@ -135,23 +135,23 @@ export function managedRoomActions(page: RoomsPageContext, session: ManagedRooms
 				const view = store.getConv(projection, key);
 				const seen = view?.type === "room" ? view : null;
 				const called = roomCalled(selected.name, seen?.held === true);
-				const wants = uri != null && uri !== "";
+				const joined = seen?.membership.state === "joined";
 				// A room asked for only to watch it is tried again the same way.
-				const watches = !wants && seen?.membership.state !== "joined" && selected.reconnect === "watching";
+				const watches = !uri && !joined && selected.reconnect === "watching";
 				const asks = {
-					lead: seen?.membership.state === "joined" ? nameToPost(called) : nameToJoin(called),
+					lead: joined ? nameToPost(called) : nameToJoin(called),
 					act: joinJoinRoom,
 					stopped: seen == null ? undefined : joinStop(seen),
 				};
 				if (!watches && !await named(projection, session, dirId(selected.directory), asks)) {
 					throw new LocalRefusal("name-needed");
 				}
-				if (!wants) return await goInto(projection, session, selected.id, watches);
+				if (!uri) return await goInto(projection, session, selected.id, watches);
 				const snapshot = await session.candidateBeforeSending();
 				const row = held(snapshot, selected.id);
 				const access = fieldKey();
 				row.access = access;
-				row.reconnect = "requested";
+				row.reconnect = asking(row, false);
 				delete row.accepted;
 				delete row.publicEntry;
 				delete row.publication;

@@ -4,7 +4,7 @@ import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import type { Door } from "./session.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { DirectIntent, WorkspaceSnapshot } from "./model.ts";
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import { directReach } from "../../application.ts";
 
 export async function acquireDirect(
@@ -18,7 +18,7 @@ export async function acquireDirect(
 	signal?.throwIfAborted();
 	const accepted = session.current;
 	const initial = await session.readBeforeSending();
-	const original = (accepted ?? initial).intent.directories.find((row) => row.id === directory);
+	const original = directoryById(accepted ?? initial, directory);
 	if (original?.name == null || original.inbox == null) {
 		throw new LocalRefusal("directory-gone");
 	}
@@ -33,7 +33,7 @@ export async function acquireDirect(
 		throw new LocalRefusal("registration-ended");
 	}
 	const checkOrigin = (snapshot: WorkspaceSnapshot) => {
-		const origin = snapshot.intent.directories.find((row) => row.id === directory);
+		const origin = directoryById(snapshot, directory);
 		if (origin?.name == null || origin.inbox == null) {
 			throw new LocalRefusal("directory-gone");
 		}

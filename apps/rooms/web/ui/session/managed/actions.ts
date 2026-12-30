@@ -1,7 +1,7 @@
 // Page gestures acquire exact receipt occurrences. Rust executes all effects.
 import { invariant } from "../../../../lib/invariant.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
-import { conversationById } from "./conversation_lookup.ts";
+import { conversationById, directoryById } from "./conversation_lookup.ts";
 import type { Committed } from "./committed.ts";
 import type { Door, ManagedRoomsSession } from "./session.ts";
 import type { ManagedOperation } from "./operation.ts";
@@ -206,12 +206,12 @@ export class ManagedActions {
 		const selection = JSON.stringify({ id, directory, name, publication, reconnect, source: fieldKey() });
 		const accepted = this.#session.current;
 		const initial = await this.#session.candidateBeforeSending();
-		const original = (accepted ?? initial).intent.directories.find((row) => row.id === directory);
+		const original = directoryById(accepted ?? initial, directory);
 		if (original == null) throw new LocalRefusal("directory-gone");
 		for (let attempt = 0; attempt < MAX_CONFLICT_REPREPARATIONS; attempt++) {
 			signal?.throwIfAborted();
 			const snapshot = attempt === 0 ? initial : await this.#session.candidateBeforeSending();
-			const current = snapshot.intent.directories.find((row) => row.id === directory);
+			const current = directoryById(snapshot, directory);
 			if (current == null || current.access !== original.access || current.source !== original.source) {
 				throw new LocalRefusal("directory-changed");
 			}

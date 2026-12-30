@@ -18,6 +18,7 @@ import type { PageProjection } from "../../store/projection.ts";
 import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { ROOM_EXISTS, roomsErrorIn } from "../../../../lib/error_codes.ts";
+import { directoryById } from "./conversation_lookup.ts";
 
 /** Make the room `name` and open it. A failure says how far it got: one whose
  * making may have gone through, and one that was made and did not open, are
@@ -131,7 +132,7 @@ export async function enterNamedRoom(
 	},
 ): Promise<void> {
 	const signal = opening.signal;
-	const directory = () => session.current?.intent.directories.find((row) => row.id === id);
+	const directory = () => directoryById(session.current, id);
 	const refused = () => watch && session.actions.registrationFailure(id) != null;
 	// Naming a room is the first act on a directory this tab holds, so the
 	// field is offered while the directory is still connecting or, after a
@@ -155,7 +156,7 @@ export async function enterNamedRoom(
 		const listed = await listedRoom(session, id, name, signal);
 		const snapshot = await session.readBeforeSending();
 		signal.throwIfAborted();
-		const current = snapshot.intent.directories.find((row) => row.id === id);
+		const current = directoryById(snapshot, id);
 		if (original == null || current?.access !== original.access || current.source !== original.source) {
 			throw new LocalRefusal("directory-changed");
 		}

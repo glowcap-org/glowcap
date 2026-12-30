@@ -116,6 +116,7 @@ impl<P: Deadline + Clone> Source<P> {
 		row.seat = Some(destination.seat);
 		row.seat_kind = Some(acquired.kind);
 		row.watching = nick.is_empty();
+		row.reconnect = row.reconnect.granted(row.watching);
 		row.identity = Some(acquired.identity);
 		row.inbox = row.entering.take();
 		row.subject = destination.subject;

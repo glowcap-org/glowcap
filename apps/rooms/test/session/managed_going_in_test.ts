@@ -38,10 +38,16 @@ const cases: {
 		what: "one being watched is joined by asking anew",
 		row: { seat, watching: true, reconnect: "watching" },
 		membership: JOINED,
-		does: ["replace requested"],
+		does: ["replace joining"],
 	},
 	{
 		what: "a refused join from watching is tried again",
+		row: { seat, watching: true, reconnect: "joining" },
+		membership: JOINED,
+		does: ["retry"],
+	},
+	{
+		what: "one held under no name is asked for again as it was",
 		row: { seat, watching: true, reconnect: "requested" },
 		membership: JOINED,
 		does: ["retry"],
