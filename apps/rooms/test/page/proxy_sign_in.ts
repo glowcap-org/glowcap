@@ -3,7 +3,7 @@
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
-import { serverReplyUnavailable, serverSignIn, serverTestAnswers } from "../../lib/text/settings.ts";
+import { serverRedirected, serverSignIn, serverTestAnswers } from "../../lib/text/settings.ts";
 
 export async function proveProxySignIn(browser: Browser, httpPort: number): Promise<void> {
 	const context = await browser.newContext();
@@ -84,8 +84,7 @@ export async function proveSignInFromAnotherPage(browser: Browser, httpPort: num
 				});
 			}
 			const sent = (await request.allHeaders()).cookie?.split("; ").includes(cookie);
-			// The redirect to a login page fails the read in the browser.
-			if (!sent) return route.abort();
+			if (!sent) return route.fulfill({ status: 302, headers: { location: `${server}login` } });
 			cookiesSent += 1;
 			const { pathname, search } = new URL(request.url());
 			await route.fulfill({
@@ -98,7 +97,7 @@ export async function proveSignInFromAnotherPage(browser: Browser, httpPort: num
 		await page.fill("#serverAddress", server);
 		await page.click("#serverTest");
 		const said = page.locator("#serverTestSaid");
-		await said.getByText(serverReplyUnavailable(hosted)).waitFor({ timeout: 15_000 });
+		await said.getByText(serverRedirected.said).waitFor({ timeout: 15_000 });
 		const [signedIn] = await Promise.all([
 			context.waitForEvent("page"),
 			page.getByRole("link", { name: serverSignIn }).click(),

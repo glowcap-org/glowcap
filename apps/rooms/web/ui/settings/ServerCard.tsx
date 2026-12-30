@@ -15,10 +15,9 @@ import { TextLine } from "../TextLine.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { Icon } from "../icons.tsx";
 import { useOpenModal } from "../modal.ts";
-import { serverAddressName, serverReplyTimedOut, serverReplyUnavailable } from "../../../lib/text/settings.ts";
+import { serverAddressName } from "../../../lib/text/settings.ts";
 import {
 	reachServerTitle,
-	serverAwayBlocked,
 	serverBlockedByBrowser,
 	serverChange,
 	serverChangeAct,
@@ -64,7 +63,7 @@ import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { arriving, loadServerChoice } from "../chunks.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
-import { ServerSignIn } from "./ServerSignIn.tsx";
+import { ServerTrouble } from "./ServerTrouble.tsx";
 
 // A page with no server draws the form as part of the tab, which waits for it.
 const ServerChoice = arriving(loadServerChoice, (module) => module.ServerChoice);
@@ -99,6 +98,7 @@ function DirectoryUnread() {
 export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	// The server is fixed for this page's life: choosing another reloads it.
 	const server = useRoomsState((state) => state.server);
+	const projection = useRoomsProjection();
 	const directory = server?.directory ?? null;
 	const requestReload = useRequestReload();
 	const requestSave = (save: () => void) => requestReload(save, { except: [SERVER_ADDRESS_GROUP] });
@@ -127,6 +127,15 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	// only when the probe is slow to answer.
 	const slow = useProgress(away && probed == null, PRESENTATION.connection);
 	const awaySaid = away && (probed != null || slow);
+	// A server that answers, or that serves no directory, can still be a relay
+	// that turned this browser away, which Rooms retries by itself.
+	const trouble = away && cause != null && cause.kind !== "answers" && cause.kind !== "elsewhere" ? cause : null;
+	const check = useAsyncAction(async () => {
+		if (base == null) return;
+		const outcome = await probeOutcome(base);
+		setProbed(outcome);
+		if (outcome.kind === "said" && outcome.said.kind === "answers") await readServedDirectory(projection);
+	});
 	const said = relay == null ? null : phase(relay, cause);
 	return (
 		<>
@@ -162,7 +171,9 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 							{directory == null && server.directoryRead === "answered"
 								? <span className="dirfact-why">{serverNoDirectory}</span>
 								: directory == null && server.directoryRead === "failed"
-								? <DirectoryUnread />
+								? trouble == null
+									? <DirectoryUnread />
+									: <span className="dirfact-why">{serverDirectoryUnread}</span>
 								: (
 									<>
 										<CopyField
@@ -176,20 +187,20 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 						</dd>
 					</dl>
 				)}
-				{awaySaid && server != null && (
-					<Said id="relayAway" kind="warning">
-						{probed?.kind === "refused"
-							? probed.why
-							: cause?.kind === "unavailable"
-							? serverReplyUnavailable(location.origin)
-							: cause?.kind === "blocked"
-							? serverAwayBlocked(cause.permission)
-							: cause?.kind === "timedOut"
-							? serverReplyTimedOut
-							: settingsRelayAway(serverName(server.base))}
-					</Said>
-				)}
-				{awaySaid && server != null && cause?.kind === "unavailable" && <ServerSignIn base={server.base} />}
+				{trouble != null && server != null
+					? (
+						<ServerTrouble
+							id="relayAway"
+							base={server.base}
+							trouble={trouble}
+							retry={{ busy: check.busy, run: () => void check.run() }}
+						/>
+					)
+					: awaySaid && server != null && (
+						<Said id="relayAway" kind="warning">
+							{probed?.kind === "refused" ? probed.why : settingsRelayAway(serverName(server.base))}
+						</Said>
+					)}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (
 					<EntryActs>
 						<EntryRow name={serverManageName}>

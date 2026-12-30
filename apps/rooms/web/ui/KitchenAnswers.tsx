@@ -20,6 +20,7 @@ import { Field } from "./Field.tsx";
 import { Icon } from "./icons.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { useRoomsBrowser } from "./controller/browser.ts";
+import { Refusal } from "./Refusal.tsx";
 import { Said } from "./Said.tsx";
 import { PHASE_SAID } from "./text.ts";
 import { ToastCard } from "./Toast.tsx";
@@ -118,6 +119,19 @@ export function KitchenAnswers() {
 					<Said kind="warning">
 						Notifications are on here, but this browser is blocking them.
 					</Said>
+				</div>
+				<div className="kitchen-stack">
+					<p className="kitchen-note">A failure that brings its own way forward</p>
+					<Refusal
+						kind="warning"
+						said="This server wants you to sign in."
+						next="Sign in on its own page, then come back and try again."
+					>
+						<Button variant="quiet">Try again</Button>
+					</Refusal>
+					<Refusal said="Rooms couldn’t read this link.">
+						<Button variant="quiet">Try again</Button>
+					</Refusal>
 				</div>
 				<div className="kitchen-stack">
 					<p className="kitchen-note">A refusal that arrives after the action</p>

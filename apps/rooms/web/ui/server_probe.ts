@@ -2,12 +2,15 @@
 import * as z from "zod/mini";
 import { refusalText } from "../../lib/text/failure.ts";
 import { applicationModule, applicationProjection } from "./application.ts";
-import { localNetworkBlock, type LocalNetworkRefusal } from "./local_network.ts";
+import { addressSpace, localNetworkBlock, type LocalNetworkRefusal } from "./local_network.ts";
 
 const ServerLocatorReplySchema = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("answers"), directory: z.string() }),
 	z.object({ kind: z.literal("elsewhere") }),
-	z.object({ kind: z.literal("unavailable") }),
+	z.object({ kind: z.literal("refused"), status: z.number() }),
+	z.object({ kind: z.literal("redirected") }),
+	z.object({ kind: z.literal("hidden") }),
+	z.object({ kind: z.literal("unreachable") }),
 	z.object({ kind: z.literal("timedOut") }),
 ]);
 export type ServerLocatorReply = z.infer<typeof ServerLocatorReplySchema>;
@@ -16,10 +19,17 @@ export async function locateRoomsServer(base: string): Promise<ServerLocatorRepl
 	return applicationProjection(reply, ServerLocatorReplySchema, "locator reply");
 }
 
-/** What a server at `base` says to this page before anything is saved, or
- * `blocked`: this browser stands between a page from the public internet and
- * a server on the person's own computer or network until they allow it. */
-export type ServerProbe = ServerLocatorReply | { readonly kind: "blocked"; readonly permission: LocalNetworkRefusal };
+/** What a server at `base` says to this page before anything is saved, or why
+ * this browser let nothing through. `blocked` stands between a page from the
+ * public internet and a server on the person's own computer or network until
+ * they allow it. `insecure` is an `http:` address on a page served over
+ * `https:`. */
+export type ServerProbe =
+	| ServerLocatorReply
+	| { readonly kind: "blocked"; readonly permission: LocalNetworkRefusal }
+	| { readonly kind: "insecure" };
+/** Every answer but the one that names a directory. */
+export type ServerTrouble = Exclude<ServerProbe, { kind: "answers" }>;
 
 /** Report the application’s locator result, with browser permission advice
  * when a failed read crossed into the local network. */
@@ -27,11 +37,16 @@ export async function probeServer(
 	base: string,
 	read = locateRoomsServer,
 	blocked = localNetworkBlock,
+	page = globalThis.location?.protocol,
 ): Promise<ServerProbe> {
 	const reply = await read(base);
-	if (reply.kind !== "unavailable" && reply.kind !== "timedOut") return reply;
-	const permission = await blocked(new URL(base));
-	return permission === "prompt" || permission === "denied" ? { kind: "blocked", permission } : reply;
+	if (reply.kind !== "unreachable" && reply.kind !== "timedOut") return reply;
+	const target = new URL(base);
+	const permission = await blocked(target);
+	if (permission === "prompt" || permission === "denied") return { kind: "blocked", permission };
+	return page === "https:" && target.protocol === "http:" && addressSpace(target.hostname) === "public"
+		? { kind: "insecure" }
+		: reply;
 }
 
 /** What a probe leads to: what the server said, or the refusal text of a probe

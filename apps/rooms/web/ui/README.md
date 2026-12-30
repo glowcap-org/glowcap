@@ -381,6 +381,10 @@ preference:
 
 Logging to the console a failure the reader should see hides it.
 
+A reason whose control is already beside it is a `Said`. A failure that brings its own way forward is a `Refusal`: what
+happened, what to do next, then the acts. Say the cause the page knows, and name each cause apart where the next step
+differs.
+
 Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A press's
 work returns that string, and `useAsyncAction` holds it as the press's `why`, because the controller renders the failure
 and the screen never sees the error. A screen that awaits a verb outside a press settles it with `actionRefusal` in

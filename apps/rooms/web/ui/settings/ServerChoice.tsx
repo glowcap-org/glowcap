@@ -10,12 +10,8 @@ import { useEffect, useRef, useState } from "react";
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import {
 	serverAddressName,
-	serverReplyTimedOut,
-	serverReplyUnavailable,
 	serverTest,
 	serverTestAnswers,
-	serverTestBlocked,
-	serverTestElsewhere,
 	settingsServerExample,
 	settingsServerHint,
 	settingsServerRefused,
@@ -32,7 +28,7 @@ import { refusalText } from "../../../lib/text/failure.ts";
 import { pageBase, servedByRooms } from "../page_base.ts";
 import { useChangeGroup } from "../commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
-import { ServerSignIn } from "./ServerSignIn.tsx";
+import { ServerTrouble } from "./ServerTrouble.tsx";
 
 export type RequestServerSave = (save: () => void) => void;
 
@@ -170,20 +166,10 @@ export function ServerChoice(
 					{serverTest}
 				</Button>
 			</div>
-			{result != null && (
-				<Said id="serverTestSaid" kind={result.kind === "answers" ? "success" : "warning"}>
-					{result.kind === "answers"
-						? serverTestAnswers
-						: result.kind === "elsewhere"
-						? serverTestElsewhere
-						: result.kind === "unavailable"
-						? serverReplyUnavailable(location.origin)
-						: result.kind === "blocked"
-						? serverTestBlocked(result.permission)
-						: serverReplyTimedOut}
-				</Said>
-			)}
-			{result?.kind === "unavailable" && testBase != null && <ServerSignIn base={testBase} />}
+			{result?.kind === "answers"
+				? <Said id="serverTestSaid" kind="success">{serverTestAnswers}</Said>
+				: result != null && testBase != null &&
+					<ServerTrouble id="serverTestSaid" base={testBase} trouble={result} />}
 			<div className="actions" data-fill>
 				{/* One act leads at a time: Save takes the lead once there is a tested change to save. */}
 				<Button

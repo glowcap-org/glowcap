@@ -25,7 +25,7 @@ import { partTryAgain } from "../../../lib/text/page.ts";
 import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../icons.tsx";
-import { Said } from "../Said.tsx";
+import { Refusal } from "../Refusal.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { useReading } from "./reading.ts";
@@ -141,22 +141,19 @@ export function OperatorSearch(
 					: operatorSearchAll}
 			</p>
 			{why !== "" && (
-				<>
-					<Said kind="failure">{why}</Said>
-					<div className="actions">
-						<Button
-							variant="quiet"
-							disabled={sweeping}
-							onClick={() => {
-								// The button goes with the refusal it answers.
-								field.current?.focus();
-								submit(typed);
-							}}
-						>
-							{partTryAgain}
-						</Button>
-					</div>
-				</>
+				<Refusal said={why}>
+					<Button
+						variant="quiet"
+						disabled={sweeping}
+						onClick={() => {
+							// The button goes with the refusal it answers.
+							field.current?.focus();
+							submit(typed);
+						}}
+					>
+						{partTryAgain}
+					</Button>
+				</Refusal>
 			)}
 		</div>
 	);

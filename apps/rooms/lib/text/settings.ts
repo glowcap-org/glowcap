@@ -20,16 +20,65 @@ export const settingsServerRefused =
 /** What the link field takes: the whole link the server prints, not just
  * the secret name inside it. */
 export const capabilityUriLabel = "Link";
-export const serverReplyUnavailable = (origin: string) =>
-	`Couldn’t read the server’s reply. If it requires sign-in, sign in there, then try again. For a public server, check that it allows ${origin}.`;
+/** What stopped this page reading a server, and what to do about it.
+ * `open` names the way to the server's own page, where that can help. */
+export interface ServerTroubleSaid {
+	readonly said: string;
+	readonly next: string;
+	readonly open?: string;
+}
+const serverOpen = "Open server";
 export const serverSignIn = "Open server to sign in";
-export const serverReplyTimedOut = "The server check timed out. Try again.";
-export const serverTestBlocked = (permission: "prompt" | "denied") => `${browserBlocks(permission)}, then test again.`;
+export const serverRedirected: ServerTroubleSaid = {
+	said: "This server wants you to sign in.",
+	next: "Sign in on its own page, then come back and try again. If no sign-in appears, check the address.",
+	open: serverSignIn,
+};
+export const serverHidden = (origin: string): ServerTroubleSaid => ({
+	said: "The server answered, but this page can’t read the answer.",
+	next: `Open the server to see what it says. If it works there, whoever runs it needs to allow ${origin}.`,
+	open: serverOpen,
+});
+export const serverUnreachable = (host: string): ServerTroubleSaid => ({
+	said: `Nothing answered at ${host}.`,
+	next: "Check the address, your connection, and that the server is running.",
+});
+export const serverTimedOut = (host: string): ServerTroubleSaid => ({
+	said: `${host} took too long to answer.`,
+	next: "It may be starting or turned off. Try again in a moment.",
+});
+export const serverRefused = (status: number): ServerTroubleSaid =>
+	status === 401 || status === 403
+		? {
+			said: `The server didn’t let this page in (${status}).`,
+			next: "Open the server to sign in, or ask whoever runs it for access.",
+			open: serverOpen,
+		}
+		: status >= 500
+		? {
+			said: `The server has a problem (${status}).`,
+			next: "It may still be starting. Try again in a moment.",
+		}
+		: {
+			said: `The server answered with an error (${status}).`,
+			next: "Check the address, or open the server to see what it says.",
+			open: serverOpen,
+		};
+export const serverInsecure: ServerTroubleSaid = {
+	said: "This browser won’t let a secure page use an http:// address.",
+	next: "Use the server’s https:// address.",
+};
+export const serverElsewhere: ServerTroubleSaid = {
+	said: "There’s no Rooms directory at this address.",
+	next: "Check the address.",
+};
+export const serverBlocked = (permission: "prompt" | "denied"): ServerTroubleSaid => {
+	const { said, next } = browserBlocks(permission);
+	return { said, next: `${next} try again.` };
+};
 export const serverAddressName = "Address";
 export const serverTest = "Test";
 export const serverTestAnswers = "It answers, and hosts a directory.";
-export const serverTestElsewhere =
-	"The reply contained no Rooms directory. Check the address, or try again if the server is starting.";
 export const operationsTitle = "Operations";
 export const settingsTitle = "Settings";
 export const operationsLoadingNoun = "operations";

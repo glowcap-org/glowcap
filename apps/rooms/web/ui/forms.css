@@ -418,6 +418,30 @@
 	text-wrap: pretty;
 }
 
+/* What went wrong, what to do about it, and the acts that do it, behind one
+   rule in the tone of what happened (`Refusal.tsx`). */
+.refusal {
+	display: grid;
+	gap: var(--gap-tight);
+	min-width: 0;
+	padding: 2px 0 2px 12px;
+	border-inline-start: 2px solid color-mix(in srgb, var(--danger) 65%, var(--rule));
+}
+.refusal[data-kind="warning"] {
+	border-inline-start-color: color-mix(in srgb, var(--warn) 65%, var(--rule));
+}
+.refusal-next {
+	margin: 0;
+	font-size: var(--type-caption);
+	color: var(--ink);
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+.refusal > .actions {
+	margin-top: 4px;
+}
+
 /* ── Small marks ────────────────────────────────────────────────────────── */
 /* A short fact worn as a chip beside a name: who owns a session, what a grant
    may do. A state, never an act, in the teal the plane says "you are here"

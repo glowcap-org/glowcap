@@ -5,7 +5,6 @@
 // Mostly operator-adjacent, so these stay precise. The subject is whoever is
 // reading, not the machinery.
 
-import { browserBlocks } from "./failure.ts";
 import { serverModel, serverNeedDm } from "./session.ts";
 
 export const settingsCopyDirectory = "Copy the directory address";
@@ -67,8 +66,6 @@ export const serverConnected = "Connected";
 export const serverConnecting = "Connecting";
 export const serverNotConnected = "Not connected";
 export const serverBlockedByBrowser = "Blocked by this browser";
-export const serverAwayBlocked = (permission: "prompt" | "denied") =>
-	`${browserBlocks(permission)}, then Rooms connects.`;
 export const serverNoDirectory = "None";
 export const serverDirectoryUnread = "The server hasn’t said which directory it serves.";
 export const serverChange = "Change server";

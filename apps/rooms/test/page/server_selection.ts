@@ -1,7 +1,7 @@
 // Choosing, testing, saving, and removing the Rooms server used by this browser.
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
-import { serverReplyUnavailable, serverTestAnswers } from "../../lib/text/settings.ts";
+import { serverHidden, serverTestAnswers } from "../../lib/text/settings.ts";
 import { serverConnected, serverNotConnected, settingsRelayAway } from "../../lib/text/settings_panels.ts";
 
 export async function proveServerConnection(browser: Browser, httpPort: number): Promise<void> {
@@ -54,7 +54,7 @@ export async function proveServerConnection(browser: Browser, httpPort: number):
 			fail(`the server card did not show the chosen server: ${JSON.stringify(shown)}`);
 		}
 		// The card and Test report that the browser couldn't read the reply.
-		const refusal = serverReplyUnavailable(`http://127.0.0.1:${httpPort}`);
+		const refusal = serverHidden(`http://127.0.0.1:${httpPort}`).said;
 		await open.waitForFunction(
 			(text) => document.querySelector("#relayAway")?.textContent?.includes(text) ?? false,
 			refusal,

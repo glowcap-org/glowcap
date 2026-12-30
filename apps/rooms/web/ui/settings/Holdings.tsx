@@ -6,6 +6,7 @@
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { useCommitments } from "../commitment.tsx";
 import { useEffect, useRef, useState } from "react";
+import { Refusal } from "../Refusal.tsx";
 import { Said } from "../Said.tsx";
 import { Button } from "../Button.tsx";
 import { CopyField } from "../Copy.tsx";
@@ -57,19 +58,16 @@ export function SessionLinkHolding({ shared }: { shared: AttachedRoomsController
 		);
 	}
 	return (
-		<>
-			<Said kind="failure">{holdingsLinkUnread(refusalText(unread.failure))}</Said>
-			<div className="actions">
-				<Button
-					id="currentSessionLinkTryNow"
-					variant="quiet"
-					busy={reread.busy}
-					onClick={() => void reread.run(unread.readAgain)}
-				>
-					{sessionTryNow}
-				</Button>
-			</div>
-		</>
+		<Refusal said={holdingsLinkUnread(refusalText(unread.failure))}>
+			<Button
+				id="currentSessionLinkTryNow"
+				variant="quiet"
+				busy={reread.busy}
+				onClick={() => void reread.run(unread.readAgain)}
+			>
+				{sessionTryNow}
+			</Button>
+		</Refusal>
 	);
 }
 
