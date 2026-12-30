@@ -272,7 +272,7 @@ test "loam LMDB growth refuses invalid sizes and maps nothing for a large limit"
     // The same size changes nothing. A size below the smallest a store
     // opens with, below the pages in use, or not in whole pages is refused.
     try db.resize(before.map_bytes);
-    try std.testing.expectError(error.InvalidLimits, db.resize(before.map_bytes / 2));
+    try std.testing.expectError(error.CapacityBelowUse, db.resize(before.map_bytes / 2));
     try std.testing.expectError(error.InvalidLimits, db.resize(before.map_bytes + 1));
     // The limit must fit a signed file offset, even though nothing is mapped
     // at that size.
@@ -290,7 +290,8 @@ test "loam LMDB growth refuses invalid sizes and maps nothing for a large limit"
     try db.resize(smaller);
     try std.testing.expectEqual(smaller, (try db.inspect()).map_bytes);
     try std.testing.expect(db.sizeAccount().standing().limits.limit <= smaller);
-    try std.testing.expectError(error.InvalidLimits, db.resize(before.high_water_bytes - before.page_bytes));
+    try std.testing.expectError(error.CapacityBelowUse, db.resize(before.high_water_bytes - before.page_bytes));
+    try std.testing.expectEqual(@max(before.high_water_bytes, core.backend.min_capacity_bytes), try db.leastCapacity());
     try db.close();
     db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .open }, .map_bytes = before.map_bytes });
     defer db.close() catch unreachable;

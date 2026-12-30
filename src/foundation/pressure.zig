@@ -1,17 +1,14 @@
 //! A pressure limiter for one limit: a Host's memory or a store's disk. It
-//! counts bytes in three kinds. Kept bytes cannot be dropped at once: live
-//! data, work in flight, and garbage that takes work to free. Spare bytes,
-//! such as a cached copy, can be dropped at once and need no room to drop.
-//! Collecting bytes are what a collection borrows while it frees room and
-//! gives back when it is done.
+//! counts bytes in two kinds. Kept bytes are what the owner holds: live
+//! data, work in flight, and garbage that takes work to free. Collecting
+//! bytes are what a collection borrows while it frees room and gives back
+//! when it is done.
 //!
 //! Each kind has its own room. New work starts only while kept bytes are
 //! below the soft limit, and the request that crosses it lands in the band
 //! below the hard limit, which started work may also use. Work that removes
 //! data may keep bytes up to a higher limit. A collection has the room above
 //! that to itself, so nothing else can take it and it delays nothing else.
-//! Spare bytes fill idle room below the soft limit and are owed back as soon
-//! as kept bytes need it.
 //!
 //! The limiter allocates nothing and reads no clock. It sits beside an
 //! allocator and is asked where work enters. One owner calls it from one

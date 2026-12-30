@@ -166,11 +166,19 @@ test "a store that grows while over its limits takes the larger limits as it emp
 test "limits out of order or below what the store holds are refused and change nothing" {
     try std.testing.expectError(error.InvalidLimits, size.Account.init(.{ .soft = 0, .hard = 1, .removal = 2, .limit = 3 }));
     try std.testing.expectError(error.InvalidLimits, size.Account.init(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }));
-    var account = try holding(130);
-    try std.testing.expectError(error.InvalidLimits, account.setLimits(.{ .soft = 50, .hard = 60, .removal = 129, .limit = 150 }));
-    try std.testing.expectEqual(limits, account.limits);
-    try account.setLimits(.{ .soft = 50, .hard = 60, .removal = 130, .limit = 150 });
     const under = size.Limits.under(1024 * 1024);
     try std.testing.expect(under.soft < under.hard and under.hard < under.removal and under.removal < under.limit);
     try std.testing.expectEqual(@as(u64, 1024 * 1024), under.limit);
+}
+
+test "a resize waits for a collection that has borrowed more than the new limits give one" {
+    var account = try holding(limits.removal);
+    try account.admit(.collects, limits.limit);
+    try std.testing.expectEqual(collection_room, account.limiter.collecting);
+    const tighter: size.Limits = .{ .soft = 100, .hard = 120, .removal = 150, .limit = 160 };
+    try std.testing.expectError(error.Busy, account.resize(tighter));
+    try std.testing.expectEqual(limits, account.limits);
+    account.endCollection();
+    try account.resize(tighter);
+    try std.testing.expectEqual(tighter, account.limits);
 }

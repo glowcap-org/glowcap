@@ -10,49 +10,17 @@ def reaches(+mark: Nat, +level: Nat) -> Bool:
     case 1n+_ 0n: False{}
     case 1n+m 1n+l: reaches(m, l)
 
-# A latch turns on when its level reaches the upper mark, turns off when the
-# level falls to the lower mark, and keeps its state between the two.
-def latch(+was: Bool, +level: Nat, +lower: Nat, +upper: Nat) -> Bool:
-  Bool.or(reaches(upper, level), Bool.and(was, reaches(1n+lower, level)))
-
-law a_latch_is_on_at_or_above_its_upper_mark:
-  for +was: Bool
-  for +lower: Nat
-  for +upper: Nat
+# New work is refused exactly when kept bytes have come up to the soft limit,
+# so refusing ends with the first byte given back below it.
+law new_work_is_refused_at_or_above_the_soft_limit:
+  for +soft: Nat
   for +excess: Nat
-  {latch(was, Nat.add(upper, excess), lower, upper) == True{} : Bool}
+  {reaches(soft, Nat.add(soft, excess)) == True{} : Bool}
 
-law a_latch_is_off_at_or_below_its_lower_mark:
-  for +was: Bool
-  for +level: Nat
+law new_work_is_not_refused_below_the_soft_limit:
+  for +kept: Nat
   for +gap: Nat
-  for +band: Nat
-  {latch(was, level, Nat.add(level, gap), 1n+Nat.add(level, band)) == False{} : Bool}
-
-# Between the marks the level alone decides nothing, so a limiter near the line
-# does not switch on every request.
-law a_latch_keeps_its_state_between_the_marks:
-  for +was: Bool
-  for +lower: Nat
-  for +above: Nat
-  for +below: Nat
-  {latch(was, 1n+Nat.add(lower, above), lower, 1n+Nat.add(1n+Nat.add(lower, above), below)) == was : Bool}
-
-# The latch after a history of levels, each given by its excess over the
-# lower mark.
-def after(excesses: List<&2, Nat>, +was: Bool, +lower: Nat, +upper: Nat) -> Bool:
-  match excesses:
-    case Nil{}: was
-    case +excess <> rest: after(rest, latch(was, 1n+Nat.add(lower, excess), lower, upper), lower, upper)
-
-# Whatever the levels do above the resume point, refusing lasts. Only the
-# owner ends it sooner, by reporting that it is drained or by moving the
-# marks, and the Zig test owns both.
-law refusing_lasts_through_every_history_above_the_lower_mark:
-  for +excesses: List<&2, Nat>
-  for +lower: Nat
-  for +upper: Nat
-  {after(excesses, True{}, lower, upper) == True{} : Bool}
+  {reaches(1n+Nat.add(kept, gap), kept) == False{} : Bool}
 
 # A request fits when the bytes counted in its own room stay within it. Each
 # kind of byte is counted in a room of its own, so no kind takes another's.
@@ -86,7 +54,7 @@ law one_byte_above_the_level_named_still_waits:
   {fits(Nat.add(level, 1n+bytes), 1n+level, 1n+bytes) == False{} : Bool}
 
 # New work no larger than the band fits under the hard limit from anywhere
-# below the soft limit, so only the latch turns it away. Here the soft limit
+# below the soft limit, so only the soft limit turns it away. Here the soft limit
 # is one past `kept` and `gap`, and the band is `bytes` and `slack`.
 law new_work_within_the_band_fits_from_below_the_soft_limit:
   for +kept: Nat

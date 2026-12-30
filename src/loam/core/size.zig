@@ -51,7 +51,7 @@ pub const Limits = struct {
     }
 
     fn marks(self: Limits) error{InvalidLimits}!pressure.Marks {
-        return pressure.Marks.resumingBelowSoft(self.soft, self.hard, self.removal, self.limit) catch error.InvalidLimits;
+        return pressure.Marks.init(self.soft, self.hard, self.removal, self.limit) catch error.InvalidLimits;
     }
 };
 
@@ -114,13 +114,6 @@ pub const Account = struct {
         return .{ .used = self.used(), .limits = self.limits };
     }
 
-    /// Change the limits. Limits out of order, or a `removal` below what the
-    /// store holds, refuse `error.InvalidLimits` and change nothing.
-    pub fn setLimits(self: *Account, limits: Limits) error{InvalidLimits}!void {
-        self.limiter.setMarks(try limits.marks()) catch return error.InvalidLimits;
-        self.limits = limits;
-    }
-
     /// The store holds `measured` bytes as a write transaction begins. A
     /// store that holds more than was counted, as one does when it opens,
     /// is counted as it stands. One that holds more than its hard limit
@@ -137,12 +130,21 @@ pub const Account = struct {
     /// Take new `limits`, as an engine does when its store is resized. A
     /// store that holds more than the new hard limit keeps room above what
     /// it holds, as `observe` gives it, and comes under the new limits as
-    /// it frees. Limits out of order refuse `error.InvalidLimits` and
-    /// change nothing.
-    pub fn resize(self: *Account, limits: Limits) error{InvalidLimits}!void {
-        _ = try limits.marks();
+    /// it frees. An engine refuses a size its rows or file cannot fit
+    /// before it asks. Limits `takes` refuses change nothing.
+    pub fn resize(self: *Account, limits: Limits) error{ InvalidLimits, Busy }!void {
+        try self.takes(limits);
         self.limits = limits;
         self.hold(self.limiter.kept);
+    }
+
+    /// Whether `resize` takes `limits`. Limits out of order refuse
+    /// `error.InvalidLimits`. A collection that has borrowed more than the
+    /// limits give one refuses `error.Busy`, which clears when its cycle
+    /// ends. An engine asks before it changes its own capacity.
+    pub fn takes(self: *const Account, limits: Limits) error{ InvalidLimits, Busy }!void {
+        const marks = try limits.marks();
+        if (self.limiter.collecting > marks.collectionRoom()) return error.Busy;
     }
 
     /// Count `kept` bytes under the limits. Bytes past the hard limit move
@@ -168,8 +170,8 @@ pub const Account = struct {
         // larger.
         const declared_ceiling = self.limits.removal - (self.limits.removal - self.limits.hard + 1) / 2;
         const answer: pressure.Answer = switch (kind) {
-            // An add is new work: it waits on the latch, which holds from
-            // the soft limit until the store is back under it. It waits
+            // An add is new work: it waits from the soft limit until the
+            // store is back under it. It waits
             // even when the engine has room for it in pages it already
             // holds, so a full store answers the same on every engine.
             .adds => self.limiter.admit(.new, growth),
@@ -194,7 +196,7 @@ pub const Account = struct {
     /// the room above for the adds, revokes and deletes that room is for.
     fn admitCollection(self: *Account, growth: u64) pressure.Answer {
         const limiter = &self.limiter;
-        const shared = @min(growth, (limiter.marks.soft - 1) -| (limiter.kept + limiter.spare));
+        const shared = @min(growth, (limiter.marks.soft - 1) -| limiter.kept);
         const answer = limiter.admitCollecting(growth - shared);
         if (answer != .yes) return answer;
         // The room below the soft limit holds the shared bytes.

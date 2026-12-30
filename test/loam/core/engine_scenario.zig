@@ -60,7 +60,7 @@ fn filledStoreStillFrees(comptime f: type, engine: anytype) !void {
     try f.commit(&store, engine);
     const base = account.used();
     const kib = 1024;
-    try account.setLimits(.{ .soft = base + 128 * kib, .hard = base + 192 * kib, .removal = base + 224 * kib, .limit = base + 320 * kib });
+    try account.resize(.{ .soft = base + 128 * kib, .hard = base + 192 * kib, .removal = base + 224 * kib, .limit = base + 320 * kib });
 
     const payload: [256]u8 = @splat(0x5a);
     var last: core.ObjectId = root;
@@ -85,7 +85,7 @@ fn filledStoreStillFrees(comptime f: type, engine: anytype) !void {
     try std.testing.expect(full <= base + 192 * kib);
     // The soft limit is lowered well under what the store holds, so every
     // add from here is refused whatever pages the engine has freed.
-    try account.setLimits(.{ .soft = base + 64 * kib, .hard = base + 192 * kib, .removal = base + 224 * kib, .limit = base + 320 * kib });
+    try account.resize(.{ .soft = base + 64 * kib, .hard = base + 192 * kib, .removal = base + 224 * kib, .limit = base + 320 * kib });
     const objects = store.metadata.objects;
 
     // A smaller record in place of a larger one removes bytes.
@@ -121,7 +121,7 @@ fn filledStoreStillFrees(comptime f: type, engine: anytype) !void {
     try store.putCopying(f.record(try store.allocateId(), &payload), null);
     try f.commit(&store, engine);
     try std.testing.expect(account.used() < base + 64 * kib);
-    try account.setLimits(configured);
+    try account.resize(configured);
 }
 
 /// A collection writes a mark for each record it keeps. A store with room
@@ -155,10 +155,10 @@ fn storeWithRoomCollectsManyRecords(comptime f: type, engine: anytype) !void {
     const base = account.used();
     const kib = 1024;
     // The collection's own room is smaller than the marks it writes.
-    try account.setLimits(.{ .soft = base + 256 * kib, .hard = base + 320 * kib, .removal = base + 384 * kib, .limit = base + 385 * kib });
+    try account.resize(.{ .soft = base + 256 * kib, .hard = base + 320 * kib, .removal = base + 384 * kib, .limit = base + 385 * kib });
     try f.collect(&store, engine);
     try std.testing.expect(store.metadata.objects < objects and store.metadata.objects >= 192);
-    try account.setLimits(configured);
+    try account.resize(configured);
 }
 
 /// Every read the engine says it admits can be open at once, and one more is

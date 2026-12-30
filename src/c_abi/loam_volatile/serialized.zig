@@ -54,6 +54,12 @@ pub const Serialized = struct {
         return self.engine.lookup(request);
     }
 
+    pub fn leastCapacity(self: *Serialized) !usize {
+        self.lock.lock();
+        defer self.lock.unlock();
+        return self.engine.leastCapacity();
+    }
+
     pub fn resize(self: *Serialized, capacity_bytes: usize) !void {
         self.lock.lock();
         defer self.lock.unlock();

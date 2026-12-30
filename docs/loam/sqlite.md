@@ -127,8 +127,9 @@ and collect, as [When a store fills](store.md#when-a-store-fills) describes.
 
 `Sqlite.resize(new_capacity_bytes)` sets the capacity to a whole number of
 pages between engine operations, larger or smaller, and refuses while a
-transaction is open. It refuses a capacity below the file's size, so compact
-first to shrink further. The new capacity lasts until close. The next open
+transaction is open. It refuses a capacity below the file's size with
+`error.CapacityBelowUse`, and `Sqlite.leastCapacity` gives the least it takes.
+Compact first to shrink further. The new capacity lasts until close. The next open
 names its own, so record the size your storage budget allows and open with
 it.
 

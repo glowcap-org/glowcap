@@ -209,21 +209,35 @@ pub const Sqlite = struct {
         return self.statistics();
     }
 
+    /// The least capacity `resize` takes now: the file's size, and no less
+    /// than the smallest a store opens with. Compacting lowers it.
+    pub fn leastCapacity(self: *Sqlite) !usize {
+        return leastFor(try self.inspect());
+    }
+
+    fn leastFor(current: Statistics) usize {
+        return @max(current.file_bytes, core.backend.min_capacity_bytes);
+    }
+
     /// Set the capacity between engine operations, larger or smaller, to
-    /// a whole number of pages. A capacity below the file's size or below
-    /// the smallest a store opens with refuses `error.InvalidLimits` and
-    /// changes nothing, and an open transaction refuses `error.Busy`. The
-    /// new capacity lasts until close, and the next open names its own.
+    /// a whole number of pages. A capacity below `leastCapacity` refuses
+    /// `error.CapacityBelowUse`, one not in whole pages or past the
+    /// engine's page count refuses `error.InvalidLimits`, and both change
+    /// nothing. An open transaction refuses `error.Busy`. The new capacity
+    /// lasts until close, and the next open names its own.
     pub fn resize(self: *Sqlite, capacity_bytes: usize) !void {
         try self.admission.beginMaintenance();
         defer self.admission.endMaintenance();
         const current = try self.statistics();
-        if (capacity_bytes < @max(current.file_bytes, core.backend.min_capacity_bytes) or capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
+        if (capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
+        if (capacity_bytes < leastFor(current)) return error.CapacityBelowUse;
         if (capacity_bytes == current.capacity_bytes) return;
+        const limits = sizeLimits(capacity_bytes);
+        try self.size.takes(limits);
         try setCapacity(self.writer.db, capacity_bytes);
         self.capacity_limit_bytes = capacity_bytes;
-        // The limits of a file no smaller than a store opens with are in order.
-        self.size.resize(sizeLimits(capacity_bytes)) catch unreachable;
+        // The account took these limits before the file's capacity changed.
+        self.size.resize(limits) catch unreachable;
     }
 
     /// Rewrite the file without its free pages, in place, while no engine

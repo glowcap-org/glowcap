@@ -104,4 +104,5 @@ refused, and the number of writes refused.
 The size can change while the store runs. `resize` on a Zig engine,
 `glowcap_loam_sqlite_resize` and its siblings in C, and `Store::resize` in
 Rust set it larger or smaller. A size below what the store holds is refused
-and changes nothing, so the number in use is the least you can set.
+and changes nothing. The refusal names its cause and the least size the
+store takes, which for a disk store is its file's size until it is compacted.

@@ -34,7 +34,7 @@ test "loam SQLite engine refuses a write past its capacity and accepts it after 
     try std.testing.expectEqual(mebibyte, (try db.inspect()).capacity_bytes);
 
     try db.resize(mebibyte);
-    try std.testing.expectError(error.InvalidLimits, db.resize(mebibyte / 2));
+    try std.testing.expectError(error.CapacityBelowUse, db.resize(mebibyte / 2));
     try std.testing.expectError(error.InvalidLimits, db.resize(4 * mebibyte + 1));
     try db.resize(4 * mebibyte);
     try putOne(&db, "big", big);
@@ -44,7 +44,8 @@ test "loam SQLite engine refuses a write past its capacity and accepts it after 
     try std.testing.expectEqual(sqlite.page_bytes, grown.page_bytes);
     // The store shrinks to a capacity that still holds its file, and no
     // further.
-    try std.testing.expectError(error.InvalidLimits, db.resize(mebibyte));
+    try std.testing.expectError(error.CapacityBelowUse, db.resize(mebibyte));
+    try db.resize(try db.leastCapacity());
     try db.resize(3 * mebibyte);
     try std.testing.expectEqual(3 * mebibyte, (try db.inspect()).capacity_bytes);
     try std.testing.expect(db.sizeAccount().standing().limits.limit <= 3 * mebibyte);

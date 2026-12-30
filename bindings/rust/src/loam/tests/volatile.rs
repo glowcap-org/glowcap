@@ -20,7 +20,8 @@ async fn volatile_store_restores_a_created_resource_and_serves_its_content() {
 				// A resize moves the limit from the next commit, and one
 				// below what the store holds changes nothing.
 				assert_eq!(store.size().unwrap().unwrap().limit, 8 * 1024 * 1024);
-				assert!(store.resize(1).is_err());
+				let refused = store.resize(1).unwrap_err();
+				assert!(refused.to_string().contains("the store needs"), "{refused}");
 				store.resize(16 * 1024 * 1024).unwrap();
 				store.collect(4).unwrap();
 				assert_eq!(store.size().unwrap().unwrap().limit, 16 * 1024 * 1024);

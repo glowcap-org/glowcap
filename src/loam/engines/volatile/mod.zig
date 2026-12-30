@@ -50,16 +50,31 @@ pub const Volatile = struct {
         return &self.size;
     }
 
-    /// Change the size limit. Limits out of order, or a `removal` below what
-    /// the rows hold, refuse `error.InvalidLimits` and change nothing.
-    pub fn setLimits(self: *Volatile, limits: Limits) error{InvalidLimits}!void {
+    /// Change the size limit. Limits out of order refuse
+    /// `error.InvalidLimits`, a `removal` below what the rows hold refuses
+    /// `error.CapacityBelowUse`, and a collection that has borrowed more
+    /// than the limits give one refuses `error.Busy`. A refusal changes
+    /// nothing.
+    pub fn setLimits(self: *Volatile, limits: Limits) error{ InvalidLimits, CapacityBelowUse, Busy }!void {
+        if (limits.removal < self.stored) return error.CapacityBelowUse;
         self.size.observe(self.stored);
-        try self.size.setLimits(limits);
+        try self.size.resize(limits);
+    }
+
+    /// The least size `resize` takes now: the smallest whose removal limit
+    /// holds the rows.
+    pub fn leastCapacity(self: *const Volatile) usize {
+        // A removal limit is fifteen sixteenths of a size, rounded up, so
+        // the first size that holds the rows is at most two bytes past this.
+        var least = self.stored +| self.stored / 15;
+        while (Limits.under(least).removal < self.stored) least += 1;
+        return @intCast(least);
     }
 
     /// Set the most the store holds, larger or smaller: `setLimits` with
-    /// `Limits.under(max_bytes)`, as `init` divides a size.
-    pub fn resize(self: *Volatile, max_bytes: usize) error{InvalidLimits}!void {
+    /// `Limits.under(max_bytes)`, as `init` divides a size. A size below
+    /// `leastCapacity` refuses `error.CapacityBelowUse` and changes nothing.
+    pub fn resize(self: *Volatile, max_bytes: usize) error{ InvalidLimits, CapacityBelowUse, Busy }!void {
         return self.setLimits(.under(max_bytes));
     }
 

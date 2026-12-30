@@ -46,10 +46,9 @@ pub const Allocator = struct {
         };
 
         /// The marks these limits mean. Memory has no collection, so nothing
-        /// sits above `limit`. Nothing an allocator holds takes work to
-        /// free, so new work resumes as soon as use is under the soft limit.
+        /// sits above `limit`.
         fn marks(self: Limits) error{MarksOutOfOrder}!limiter.Marks {
-            return .resumingBelowSoft(self.soft, self.hard, self.limit, self.limit);
+            return .init(self.soft, self.hard, self.limit, self.limit);
         }
     };
 
@@ -96,7 +95,7 @@ pub const Allocator = struct {
 
     /// Whether new work is refused: `soft` bytes or more are allocated.
     pub fn refusesNew(self: *const Allocator) bool {
-        return self.limiter.refusing;
+        return self.limiter.refusing();
     }
 
     /// The limits in force, or null for an allocator that only counts.
