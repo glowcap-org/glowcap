@@ -89,3 +89,11 @@ law a_delete_can_use_its_whole_share_when_it_fits:
   for +proposed: Nat
   for +extra: Nat
   {available(Nat.add(borrowed, Nat.add(proposed, extra)), borrowed, proposed) == proposed : Nat}
+
+# The engine tests kept bytes. Callers compare total bytes against the
+# reported threshold, including the collector's loan on both sides.
+law reported_refusal_agrees_with_admission_during_collection:
+  for +borrowed: Nat
+  for +soft: Nat
+  for +kept: Nat
+  {Nat.is_le(Nat.add(borrowed, soft), Nat.add(borrowed, kept)) == Nat.is_le(soft, kept) : Bool}

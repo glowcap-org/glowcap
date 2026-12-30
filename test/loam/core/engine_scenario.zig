@@ -357,7 +357,11 @@ fn recoversAfterUnknownCommit(comptime f: type, engine: anytype) !void {
     try store.completeWrite(ticket, .unknown);
     try store.resolve(ticket, try engine.recover(try store.recoveryBatch()));
     const committed = store.size orelse return error.MissingRecoveredSize;
-    try std.testing.expect(committed.used > 0);
+    {
+        var snapshot = try engine.beginWrite();
+        defer snapshot.abort();
+        try expectEqual(try snapshot.usedBytes(), committed.used);
+    }
     try expectEqual(committed.nearFull(), store.near_full);
     try expectEqual(meta.objects + 1, store.metadata.objects);
 

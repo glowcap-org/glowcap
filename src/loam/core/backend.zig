@@ -220,3 +220,12 @@ pub fn lookup(engine: anytype, request: names.Lookup) names.Result {
 pub fn recover(batch: transaction.Batch, txn: anytype, standing: ?size.Standing) !transaction.Resolution {
     return batch.resolve(.{ .metadata = try metadata(txn), .size = standing });
 }
+
+/// Both the receipt and the engine's fresh byte count become authoritative
+/// only after the durability barrier succeeds.
+pub fn settleRecovery(account: *size.Account, result: transaction.Resolution, measured: u64) transaction.Resolution {
+    account.settle(result == .committed);
+    if (result == .unchanged) return .unchanged;
+    account.observe(measured);
+    return .{ .committed = .{ .metadata = result.committed.metadata, .size = account.standing() } };
+}

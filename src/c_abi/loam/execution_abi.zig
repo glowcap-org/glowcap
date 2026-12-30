@@ -111,9 +111,10 @@ pub fn glowcap_loam_store_size(raw: ?*c.GlowcapLoamStore, out_used: ?*u64, out_s
     inline for (.{ used, soft, limit, refused }) |out| out.* = 0;
     const owner = owners.store(raw) catch |err| return refusal.code(err);
     refused.* = owner.value.refused_for_room;
-    const size = owner.size.standing() orelse owner.value.size orelse return shared.GLOWCAP_OK;
+    const supplied = if (owner.backend_owned) null else owner.size.standing();
+    const size = supplied orelse owner.value.size orelse return shared.GLOWCAP_OK;
     used.* = size.used;
-    soft.* = size.limits.soft;
+    soft.* = size.soft;
     limit.* = size.limits.limit;
     return shared.GLOWCAP_OK;
 }

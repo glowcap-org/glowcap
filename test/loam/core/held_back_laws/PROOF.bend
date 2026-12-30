@@ -68,3 +68,8 @@ def L.a_delete_can_use_its_whole_share_when_it_fits(borrowed, proposed, extra):
         case 1n+p:
           %L.a_delete_can_use_its_whole_share_when_it_fits(0n, p, extra) : {1n+Nat.min(Nat.add(p, extra), p) == 1n+_ : Nat}
           {==}
+
+def L.reported_refusal_agrees_with_admission_during_collection(borrowed, soft, kept):
+  match borrowed:
+    case 0n: {==}
+    case 1n+rest: L.reported_refusal_agrees_with_admission_during_collection(rest, soft, kept)

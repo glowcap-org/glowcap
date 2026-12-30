@@ -67,17 +67,20 @@ pub const Limits = struct {
 pub const Standing = struct {
     used: u64,
     limits: Limits,
+    /// The limiter tests kept bytes. Include the collection's loan to
+    /// express that same threshold in total bytes, like `used`.
+    soft: u64,
 
     /// The store holds enough that one more batch of the size the limits
     /// keep room for could reach the soft limit. A collection that starts
     /// here gives room back before an add is refused.
     pub fn nearFull(self: Standing) bool {
-        return self.used >= self.limits.soft -| (self.limits.hard - self.limits.soft);
+        return self.used >= self.soft -| (self.limits.hard - self.limits.soft);
     }
 
     /// A batch that adds data is refused.
     pub fn addsRefused(self: Standing) bool {
-        return self.used >= self.limits.soft;
+        return self.used >= self.soft;
     }
 };
 
@@ -140,7 +143,7 @@ pub const Account = struct {
     /// A recovery read that finds a receipt also recovers its charge.
     pub fn proposed(self: *const Account) Standing {
         const pending = self.pending orelse return self.standing();
-        return .{ .used = pending.limiter.total(), .limits = self.limits };
+        return self.standingFor(&pending.limiter);
     }
 
     /// Settle before releasing the writer. An uncertain write leaves
@@ -172,7 +175,11 @@ pub const Account = struct {
     /// Where the store stands now, for whoever reads it off the engine's
     /// thread.
     pub fn standing(self: *const Account) Standing {
-        return .{ .used = self.used(), .limits = self.limits };
+        return self.standingFor(&self.limiter);
+    }
+
+    fn standingFor(self: *const Account, limiter: *const pressure.Limiter) Standing {
+        return .{ .used = limiter.total(), .limits = self.limits, .soft = limiter.marks.soft +| limiter.collecting };
     }
 
     /// The store holds `measured` bytes as a write transaction begins. A

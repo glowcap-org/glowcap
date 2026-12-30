@@ -96,7 +96,7 @@ Releases before 0.1.10 are in the
 ### Changed
 
 - Zig callers set a running Host's wait with `try host.setMemoryPatience(ms)` and its floor with `try host.setMemorySessionFloor(bytes)`. Both follow the same thread and callback rules as changing the memory limit.
-- Zig storage adapters now pass a `Committed` receipt to `Batch.resolve`. Include the size from the recovery snapshot when the engine measures it. A recovered commit can start collection just like an ordinary commit.
+- Zig storage adapters now pass a `Committed` receipt to `Batch.resolve`. Include the size from the recovery snapshot when the engine measures it. Use `Account.standing()` to report the add threshold in total bytes, including space borrowed by collection. A recovered commit can start collection just like an ordinary commit.
 - Custom Zig storage engines now expose `sizeAccount()` on the write transaction. Settle the charge under the writer lock on commit or refusal. For an uncertain write keep the charge pending until recovery verifies the original ticket and reads the receipt.
 
 - In Rooms, you can now watch an open or moderated room without a display name. Leave the name blank on the join card and press **Watch room**, or press a listed room in the sidebar. You see its messages and who is in it. Members see how many people are watching, not who. Update the Rooms server, the session service and the page together.

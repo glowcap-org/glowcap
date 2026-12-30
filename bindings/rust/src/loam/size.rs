@@ -48,10 +48,10 @@ impl Store {
 
 impl Store {
 	/// Set the engine's capacity while the store runs, larger or smaller. A
-	/// capacity below what the store holds or below 1 MiB is refused with
-	/// the least capacity the store takes in the error's detail. One a disk
-	/// engine cannot hold as whole pages is refused too. Neither changes
-	/// anything. A shrink that leaves a running collection less room than
+	/// capacity below what the store holds is refused with the minimum
+	/// in the error's detail. Disk engines also require at least 1 MiB
+	/// and a whole number of pages. A refused resize leaves the current
+	/// capacity in place. A shrink that leaves a running collection less room than
 	/// it has borrowed is refused until the collection finishes. A
 	/// disk engine refuses `WouldBlock` while one of its transactions is
 	/// open, so try again. [`Store::size`] reports the new limit from the

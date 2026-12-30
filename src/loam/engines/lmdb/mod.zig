@@ -296,11 +296,12 @@ pub const Lmdb = struct {
         // A failed sync can leave a complete receipt only in the OS cache.
         // Flush it successfully before upgrading observation to durability.
         try check(c.mdb_env_sync(self.env, 1));
-        const resolution = try core.backend.recover(batch, &kv, .{ .used = c.loam_lmdb_held_bytes(txn.?), .limits = self.size.limits });
+        const measured = c.loam_lmdb_held_bytes(txn.?);
+        const resolution = try core.backend.recover(batch, &kv, null);
         self.dbi = dbi;
-        self.size.settle(resolution == .committed);
+        const settled = core.backend.settleRecovery(&self.size, resolution, measured);
         self.admission.recovered();
-        return resolution;
+        return settled;
     }
 
     /// The read transactions open at once, one per reader table slot. One

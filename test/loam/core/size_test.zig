@@ -69,6 +69,20 @@ test "each kind still has room after the kind before it has taken all it can" {
     try account.admit(.adds, limits.soft);
 }
 
+test "a store reports refusal exactly when a zero-growth add cannot start, including collection loans" {
+    for (0..limits.limit + 1) |kept| {
+        for (0..collection_room + 1) |debt| {
+            var account = try holding(kept);
+            try account.admit(.collects, kept + debt);
+            const at = account.standing();
+            const refused = if (account.admit(.adds, at.used)) |_| false else |err| switch (err) {
+                error.StorageCapacity => true,
+            };
+            try std.testing.expectEqual(refused, at.addsRefused());
+        }
+    }
+}
+
 test "a collection uses the room free below the soft limit before its own, and leaves every other kind its room" {
     var account = try holding(0);
     try account.admit(.adds, limits.soft - 5);

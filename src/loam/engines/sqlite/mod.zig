@@ -144,14 +144,15 @@ pub const Sqlite = struct {
         }
         try self.writer.beginTransaction();
         errdefer if (!self.writer.rollBack()) self.admission.fence();
-        const resolution = try core.backend.recover(batch, &self.writer, .{ .used = try self.writer.usedPages() * page_bytes, .limits = self.size.limits });
+        const measured = try self.writer.usedPages() * page_bytes;
+        const resolution = try core.backend.recover(batch, &self.writer, null);
         if (!self.writer.rollBack()) return error.ReopenRequired;
         // Observation may come from a complete but unsynced WAL frame. A full
         // checkpoint flushes the WAL and database before reporting durability.
         if (try connection.readInt(self.writer.db, "PRAGMA wal_checkpoint(FULL)") != 0) return error.Busy;
-        self.size.settle(resolution == .committed);
+        const settled = core.backend.settleRecovery(&self.size, resolution, measured);
         self.admission.recovered();
-        return resolution;
+        return settled;
     }
 
     /// Open/configure connections without claiming or changing store metadata.
