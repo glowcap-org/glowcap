@@ -336,7 +336,7 @@ fn a_bridge_room_codes_a_refused_name_as_the_directory_does() {
 	let room = room();
 	for (nick, code) in [
 		("room", FailureCode::NickNotAllowed),
-		("", FailureCode::NickNotAllowed),
+		("", FailureCode::NickNeeded),
 		("Eve\u{202e}", FailureCode::NickNotAllowed),
 		(&*"n".repeat(crate::room::inbox::MAX_NICK + 1), FailureCode::NickTooLong),
 	] {
@@ -400,4 +400,19 @@ fn a_named_post_speaks_to_the_channel_once_and_names_its_line_to_its_poster_alon
 	assert_eq!(answers(&again, 1), own);
 	assert!(answers(&again, 2).is_empty());
 	assert!(room.repeated(1, named("other words")).is_err());
+	// A name the channel may have heard outlasts the poster's settled ones.
+	fn ask(operation: &str) -> Asked<'_> {
+		Asked {
+			text: "again",
+			operation: Some(operation),
+		}
+	}
+	let uncertain = "f".repeat(32);
+	room.prepare_post(1, ask(&uncertain)).unwrap();
+	for at in 0..200 {
+		let operation = format!("{at:032x}");
+		let post = room.prepare_post(1, ask(&operation)).unwrap();
+		room.commit_post(&post);
+	}
+	assert!(room.repeated(1, ask(&uncertain)).is_err());
 }

@@ -11,6 +11,9 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import { sayAlreadyIn } from "./entering.ts";
+import { openingNamed } from "./naming.ts";
+import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
+import { managedSessionText } from "../../../../lib/text/managed_session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { type ConversationOpening, gaveUp } from "./openings.ts";
 import type { CommandPowers } from "../../commands.ts";
@@ -145,18 +148,21 @@ export function managedCommandPowers(
 					sayAlreadyIn(projection, held);
 					return null;
 				}
-				const rows = session.current?.intent.directories ?? [];
-				const row = rows.find((row) => row.id === destination.directory);
-				const current = rows.find((row) => row.id === directory());
-				const nick = row?.nick ?? current?.nick ?? JOIN_DEFAULT_NICK;
-				const asked: AskedJoin = {
-					destination: { address: link, room: name },
-					nick: row?.nickAllocation === "exact"
-						? { kind: "exact", name: nick }
-						: { kind: "automatic", base: nick },
-				};
+				const { directory: id, label } = destination;
 				await session.openings.run(
 					async (opening) => {
+						const asks = { lead: nameToJoin(label || managedSessionText.sharedRoom), act: joinJoinRoom };
+						await openingNamed(projection, session, id, asks, opening);
+						// Read after the question, whose answer names the reader here.
+						const rows = session.current?.intent.directories ?? [];
+						const row = rows.find((row) => row.id === id);
+						const nick = row?.nick || rows.find((row) => row.id === directory())?.nick || JOIN_DEFAULT_NICK;
+						const asked: AskedJoin = {
+							destination: { address: link, room: name },
+							nick: row?.nickAllocation === "exact"
+								? { kind: "exact", name: nick }
+								: { kind: "automatic", base: nick },
+						};
 						await enterByLink(asked, row?.home ?? false, opening);
 					},
 					null,

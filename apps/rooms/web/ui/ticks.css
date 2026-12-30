@@ -15,10 +15,11 @@
    boxes, ruled off from them at its foot. It is quiet until a row is ticked.
    Its line holds one control's height, so the act arrives without moving a
    row. It stays in reach however far down the list its reader is, stuck a pixel
-   past the edge, which is how `list_bar.ts` tells that it is. */
+   past the edge, which is how `list_bar.ts` tells that it is. A sticky box is
+   held inside its scroller's padding, so the head goes that much further. */
 .tick-bar {
 	position: sticky;
-	top: -1px;
+	top: calc(-1px - var(--scroller-pad, 0px));
 	z-index: 2;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -42,6 +43,7 @@
 }
 .tick-line {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--gap-row);
 	min-height: var(--control-h);
@@ -50,7 +52,6 @@
 	display: grid;
 	grid-template-columns: var(--tick-column) auto;
 	gap: 0;
-	white-space: nowrap;
 	color: var(--ink-soft);
 	transition: color var(--motion-state) ease;
 }

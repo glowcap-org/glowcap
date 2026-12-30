@@ -27,6 +27,7 @@ const MAX_SAFE: u64 = crate::fields::MAX_SAFE_INTEGER;
 const STEWARD_DOMAIN: &str = "steward\0";
 const MANAGER_DOMAIN: &str = "manager\0";
 const MANAGED_ROOM_DOMAIN: &str = "managed-room\0";
+const BRIDGED_ROOM_DOMAIN: &str = "bridged-room\0";
 const ROOM_GENERATION_DOMAIN: &str = "room-generation\0";
 const PROVED_PEER_DOMAIN: &str = "proved-peer\0";
 
@@ -465,6 +466,11 @@ impl Authority {
 	pub fn manager_identity(&self, name: &str) -> String {
 		let entropy = self.entropy_for(&format!("{MANAGED_ROOM_DOMAIN}{}", fold(name)));
 		lower_hex(&entropy)
+	}
+	/// The correlator a bridged room answers where a managed one answers its
+	/// manager's. It has no manager, so no manager link ever matches this.
+	pub fn bridge_identity(&self, publication: &str) -> String {
+		lower_hex(&self.entropy_for(&format!("{BRIDGED_ROOM_DOMAIN}{publication}")))
 	}
 }
 

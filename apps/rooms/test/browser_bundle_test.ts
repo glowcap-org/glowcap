@@ -59,8 +59,8 @@ const MAX_SESSION_SETUP_BYTES = 8_000;
  * neither words another page owns nor a second download can ride along unseen. */
 const MAX_OPENED_GZIP_BYTES: Readonly<Record<string, { chunks: readonly string[]; gzip: number }>> = {
 	"Operations, listeners": { chunks: ["OpsPage-", "Listeners-"], gzip: 9_600 },
-	"Operations, IRC": { chunks: ["OpsPage-", "Gateway-"], gzip: 12_700 },
-	"Operations, peering": { chunks: ["OpsPage-", "Peering-"], gzip: 9_100 },
+	"Operations, IRC": { chunks: ["OpsPage-", "Gateway-"], gzip: 12_900 },
+	"Operations, peering": { chunks: ["OpsPage-", "Peering-"], gzip: 9_400 },
 	"Operations, trace": { chunks: ["OpsPage-", "Trace-"], gzip: 7_800 },
 	"Operations, diagnostics": { chunks: ["OpsPage-", "Diagnostics-", "Standing-"], gzip: 15_200 },
 	"Operations, operator": { chunks: ["OpsPage-", "Operator-", "Standing-", "operator_reader-"], gzip: 32_500 },

@@ -65,8 +65,9 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 	const session = useManagedSession();
 	const projection = useRoomsProjection();
 	const convs = useRoomsState((state) => state.convs);
-	/** `row` is the change whose row asks, or null when the ticked ones do. */
-	const [asking, setAsking] = useState<{ row: string | null; of: Asked } | null>(null);
+	/** `row` is the change whose row asks, or null when the ticked ones do, of
+	 * which `rest` cannot be let go. */
+	const [asking, setAsking] = useState<{ row: string | null; of: Asked; rest: number } | null>(null);
 	/** Null until the reader ticks something. */
 	const [ticks, setTicks] = useState<ReadonlySet<string> | null>(null);
 	const conversation = (id: string) => {
@@ -101,25 +102,29 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 		if (!original[3].every((arg): arg is string => typeof arg === "string")) return null;
 		return recoveryWords(original[2], original[3]);
 	};
-	/** What letting `of` go costs, a line for each way they stand. `count` were
-	 * ticked, and the rest of them stay. */
-	const letGoSaid = (of: Asked, count: number) => {
+	/** What letting `of` go costs, a line for each way they stand, and that the
+	 * `rest` ticked with them stay. */
+	const letGoSaid = (of: Asked, rest: number) => {
 		const [only] = of.values();
+		const one = of.size === 1;
 		const sends = [...of.keys()].filter(isSend);
-		const said = of.size === 1 ? [recoveryLetGoSay[only]] : LET_GO_STATES.flatMap((state) => {
+		const said = one ? [recoveryLetGoSay[only]] : LET_GO_STATES.flatMap((state) => {
 			const here = [...of.values()].filter((held) => held === state).length;
 			return here === 0 ? [] : [recoveryLetGoMany[state](here)];
 		});
-		if (sends.some((id) => sentLineShown(projection, id))) said.push(recoveryLetGoSends);
-		if (sends.some((id) => !sentLineShown(projection, id))) said.push(recoveryLetGoSendsUnshown);
-		if (count > of.size) said.push(recoveryLetGoRest(count - of.size));
+		if (sends.some((id) => sentLineShown(projection, id))) said.push(one ? recoveryLetGoSend : recoveryLetGoSends);
+		if (sends.some((id) => !sentLineShown(projection, id))) {
+			said.push(one ? recoveryLetGoSendUnshown : recoveryLetGoSendsUnshown);
+		}
+		if (rest > 0) said.push(recoveryLetGoRest(rest));
 		return said;
 	};
 	const actable = items.filter((item) => item.act != null || letGoState(item) != null);
 	const chosen = actable.filter(({ id }) => ticks?.has(id));
 	const every = chosen.length > 0 && chosen.length === actable.length;
-	const moves = chosen.filter((item) => item.act != null);
-	const goes = new Map(chosen.flatMap((item) => {
+	const still = chosen.filter(({ id }) => !acting.has(id));
+	const moves = still.filter((item) => item.act != null);
+	const goes = new Map(still.flatMap((item) => {
 		const state = letGoState(item);
 		return state == null ? [] : [[item.id, state] as const];
 	}));
@@ -137,7 +142,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 		if (act != null) void run(id, act, subject(id));
 	};
 	const askedOfChosen = asking?.row === null ? asking.of : null;
-	const [cost, ...costs] = askedOfChosen == null ? [] : letGoSaid(askedOfChosen, chosen.length);
+	const [cost, ...costs] = asking?.row === null ? letGoSaid(asking.of, asking.rest) : [];
 	return (
 		<div className="group well">
 			{offered && (
@@ -146,7 +151,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 						id="recoveryChooseAll"
 						count={chosen.length}
 						every={every}
-						disabled={actable.length === 0}
+						busy={actable.length === 0}
 						onPress={() => choose(new Set(every ? [] : actable.map(({ id }) => id)))}
 					>
 						{askedOfChosen == null && goes.size > 0 && (
@@ -154,7 +159,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 								id="recoveryLetGoChosen"
 								variant="quiet"
 								aria-label={askingAct(recoveryLetGoOf(goes.size))}
-								onClick={() => setAsking({ row: null, of: goes })}
+								onClick={() => setAsking({ row: null, of: goes, rest: still.length - goes.size })}
 							>
 								{recoveryLetGoAsk}
 							</Button>
@@ -178,7 +183,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 							keep={recoveryKeep}
 							commit={recoveryLetGoOf(askedOfChosen.size)}
 							onKeep={() => setAsking(null)}
-							onOpenerGone={onLeft}
+							onOpenerGone={() => document.getElementById("recoveryChooseAll")?.focus()}
 							onCommit={() => {
 								setAsking(null);
 								for (const id of askedOfChosen.keys()) void letGo(id);
@@ -194,7 +199,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 					{items.map((item) => {
 						const lets = letGoState(item);
 						const typed = words(item.id);
-						const asked = asking?.row === item.id ? asking.of.get(item.id) : null;
+						const asked = asking?.row === item.id ? asking.of : null;
 						const doing = acting.get(item.id);
 						return (
 							<li
@@ -242,6 +247,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 														setAsking({
 															row: item.id,
 															of: new Map([[item.id, lets]]),
+															rest: 0,
 														})}
 												>
 													{recoveryLetGoAsk}
@@ -265,14 +271,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 								{asked != null && (
 									<Confirm
 										label={recoveryLetGoLabel}
-										say={recoveryLetGoSay[asked] +
-											(isSend(item.id)
-												? ` ${
-													sentLineShown(projection, item.id)
-														? recoveryLetGoSend
-														: recoveryLetGoSendUnshown
-												}`
-												: "")}
+										say={letGoSaid(asked, 0).join(" ")}
 										keep={recoveryKeep}
 										commit={recoveryLetGo}
 										busy={doing === "release"}

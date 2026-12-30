@@ -1,5 +1,6 @@
 //! Shared source sequencing and field aliases survive aggregate reconciliation.
 use super::*;
+use rooms_application::failure::FailureCode;
 use rooms_glowcap::client::workspace::Workspace;
 
 pub(super) async fn run(
@@ -226,6 +227,50 @@ async fn registration_precedes_seat(
 	);
 	assert_eq!(report.ready, 1);
 	assert_eq!(joins.get(), prior + 1, "the room joins once, under the registration");
+	// A name given back leaves nothing to join with, and the refusal says so
+	// and stands until the person chooses another.
+	let mut nameless = workspace.snapshot().await.unwrap().intent;
+	let directory = &mut nameless.directories.as_mut_slice()[0];
+	(directory.name, directory.assigned_nick) = (None, None);
+	directory.nick = rooms_application::fields::Text::new("".into()).unwrap();
+	owner.replace_workspace(&nameless).await.unwrap();
+	let nameless = workspace.snapshot().await.unwrap().intent;
+	for _ in 0..2 {
+		let report = rooms
+			.reconcile(owner, &nameless, "ocapn://member.id", &mut entropy, |_| {
+				Box::new(|_| panic!("a room with no name to join under hears nothing"))
+			})
+			.await;
+		assert_eq!(report.ready, 0);
+		let [(managed::MembershipTarget::Room(_), failure)] = report.failures.as_slice() else {
+			panic!("a nameless join was not refused once: {:?}", report.failures)
+		};
+		assert!(
+			matches!(
+				failure,
+				rooms_runtime::Error::Coded {
+					code: FailureCode::NickNeeded,
+					..
+				}
+			),
+			"{failure:?}"
+		);
+		assert!(failure.standing_retry().is_some());
+		assert_eq!(joins.get(), prior + 1);
+	}
+	let mut renamed = workspace.snapshot().await.unwrap().intent;
+	let directory = &mut renamed.directories.as_mut_slice()[0];
+	directory.nick = original.directories.as_slice()[0].nick.clone();
+	directory.name = Some(registration.key.retag());
+	owner.replace_workspace(&renamed).await.unwrap();
+	let renamed = workspace.snapshot().await.unwrap().intent;
+	let report = rooms
+		.reconcile(owner, &renamed, "ocapn://member.id", &mut entropy, |_| {
+			Box::new(|_| Ok(Argument::Void))
+		})
+		.await;
+	assert!(report.failures.is_empty(), "renamed: {:?}", report.failures);
+	assert_eq!(joins.get(), prior + 2, "a chosen name joins the room by itself");
 	rooms.close().await.unwrap();
 	let mut restored = workspace.snapshot().await.unwrap().intent;
 	let directory = &mut restored.directories.as_mut_slice()[0];

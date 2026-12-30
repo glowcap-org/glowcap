@@ -12,19 +12,26 @@ import { IconButton } from "./IconButton.tsx";
 export function WorkingAction(
 	{ busy, stopLabel, onStop, stopId, children, ...button }: ButtonProps & {
 		stopLabel: string;
-		onStop: () => void;
+		/** Absent while there is no way to stop it. */
+		onStop: (() => void) | undefined;
 		stopId?: string;
 	},
 ) {
+	const stoppable = busy === true && onStop != null;
 	return (
 		<div className="working-action">
 			<Button {...button} busy={busy}>
 				{children}
 			</Button>
-			<span className="working-stop soft-reveal" data-rise data-revealed={busy || undefined} inert={!busy}>
+			<span
+				className="working-stop soft-reveal"
+				data-rise
+				data-revealed={stoppable || undefined}
+				inert={!stoppable}
+			>
 				<IconButton
 					id={stopId}
-					disabled={!busy}
+					disabled={!stoppable}
 					icon="close"
 					label={stopLabel}
 					size="small"
@@ -35,7 +42,7 @@ export function WorkingAction(
 						if (document.activeElement === stop) {
 							stop.closest(".working-action")?.querySelector<HTMLButtonElement>("button.button")?.focus();
 						}
-						onStop();
+						onStop?.();
 					}}
 				/>
 			</span>

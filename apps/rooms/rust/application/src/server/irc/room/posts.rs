@@ -7,8 +7,9 @@ use crate::room::{ArgumentView, correlation, place::Place, post};
 use alloc::collections::BTreeSet;
 
 /// How many named posts the room remembers for each poster: as many as one
-/// session waits on at once. A poster's oldest name leaves first, for their own
-/// later posts alone, and a post under a name that left is a new line.
+/// session waits on at once. One more pushes out the poster's oldest name the
+/// channel heard, or their oldest when it heard none. A post under a name that
+/// left is a new line.
 const MAX_NAMED: usize = crate::content::session::custody::MAX_EFFECTS;
 
 /// Each poster's latest named posts, under their folded nick.
@@ -109,7 +110,8 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		if let Some(operation) = asked.operation {
 			let posts = self.names_of(&from);
 			if posts.len() == MAX_NAMED {
-				posts.pop_front();
+				let settled = posts.iter().position(|named| named.heard);
+				posts.remove(settled.unwrap_or(0));
 			}
 			posts.push_back(Named {
 				operation: operation.into(),

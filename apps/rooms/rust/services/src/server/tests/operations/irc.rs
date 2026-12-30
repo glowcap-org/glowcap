@@ -1,4 +1,5 @@
 //! Exercise the gateway through the same Config/run path as rooms-server.
+mod listed_elsewhere;
 mod operator;
 mod peer;
 mod returning;
@@ -234,12 +235,13 @@ async fn scenario() {
 			.to_string()
 			.contains("already in use")
 	);
-	assert!(
-		irc.wire.borrow()[before..]
-			.iter()
-			.any(|(nick, verb, _)| nick == "bob" && verb == "NICK"),
-		"prior identity was not restored before answering the failed change"
-	);
+	// Nobody posts, so only the restoration can link the prior identity again.
+	while !irc.wire.borrow()[before..]
+		.iter()
+		.any(|(nick, verb, _)| nick == "bob" && verb == "JOIN")
+	{
+		tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+	}
 	session
 		.send(&memberships[1], "post", &["restored sibling".into()])
 		.await

@@ -176,7 +176,8 @@ html:has(.app.covered) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-group);
-	padding: 28px;
+	--scroller-pad: 28px;
+	padding: var(--scroller-pad);
 }
 .modal-body > * {
 	flex: none;

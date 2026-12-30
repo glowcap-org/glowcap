@@ -135,3 +135,16 @@ export function roomFieldLabel(kind: RoomPreset): string {
 export function roomNamePlaceholder(kind: RoomPreset): string {
 	return kind === "private" ? "private room name" : kind === "moderated" ? "moderated room name" : "open room name";
 }
+
+/** The question an act asks when its directory has no name for the reader. */
+export const nameAskTitle = "Choose a name";
+export const nameAskStop = "Stop waiting for this name";
+export const nameAskAccept = "Accept invitation";
+export const nameAskMessage = "Open message";
+export const nameToJoin = (room: string) => (where: string): string => `You need a name in ${where} to join ${room}.`;
+export const nameToCreate = (room: string) => (where: string): string =>
+	`You need a name in ${where} to create ${room}.`;
+export const nameToAccept = (room: string) => (where: string): string =>
+	`You need a name in ${where} to accept the invitation to ${room}.`;
+export const nameToMessage = (peer: string) => (where: string): string =>
+	`You need a name in ${where} to message ${peer}.`;

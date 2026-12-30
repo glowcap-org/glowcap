@@ -107,9 +107,14 @@ pub fn apply<R: References>(
 				.iter_mut()
 				.find(|row| row.id.text().as_str() == Some(*id))
 				.ok_or(Refusal::Missing)?;
+			let seated = workspace::RoomNickname::from_directory(row);
 			row.nick = Text::new((*nick).into()).ok_or(Refusal::Capacity)?;
 			row.nick_allocation = allocation;
 			row.assigned_nick = None;
+			if !seated.matches_directory(row) {
+				let directory = row.id.clone();
+				departure::retire_seats(intent, custody, &directory);
+			}
 		}
 		// One held directory, or none for "", carries the home mark.
 		(Route::Workspace(Command::ChooseHomeDirectory), [id]) => {

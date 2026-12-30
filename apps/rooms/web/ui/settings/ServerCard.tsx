@@ -63,8 +63,11 @@ import { Confirm } from "../Confirm.tsx";
 import { relayAway, type RelayReach } from "../store/projection.ts";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
-import { ServerChoice } from "./ServerChoice.tsx";
+import { arriving, loadServerChoice } from "../chunks.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
+
+// A page with no server draws the form as part of the tab, which waits for it.
+const ServerChoice = arriving(loadServerChoice, (module) => module.ServerChoice);
 
 /** The registration's phase as a chip, with the known browser permission. */
 function phase(

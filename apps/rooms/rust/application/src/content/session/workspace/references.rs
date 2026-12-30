@@ -83,15 +83,34 @@ impl Intent {
 	/// payload and dies in this callback, while old intent backing moves intact.
 	/// Aliases selected by the candidate and unselected independent imports stay.
 	/// Receipts own separate occurrences and are never consulted or released here.
+	/// A directory renamed under the registration it holds takes its rooms' seats
+	/// with it, as choosing a nickname does (`local::departure::retire_seats`).
 	pub fn replace_configuration_retiring<R: References>(
 		&mut self,
-		next: Self,
+		mut next: Self,
 		custody: &mut Custody<R>,
 	) -> Result<(), super::InvalidIntent> {
 		self.check_configuration(&next)?;
 		next.validate(custody)?;
 		if *self == next {
 			return Ok(());
+		}
+		for row in next.directories.as_slice() {
+			let renamed = self.directories.as_slice().iter().any(|held| {
+				held.id == row.id
+					&& held.name == row.name
+					&& !super::RoomNickname::from_directory(held).matches_directory(row)
+			});
+			if !renamed {
+				continue;
+			}
+			for conversation in next.conversations.as_mut_slice() {
+				if let Conversation::Room(room) = conversation
+					&& room.directory == row.id
+				{
+					room.retire_seat();
+				}
+			}
 		}
 		let order = |coordinate: &Coordinate| {
 			(

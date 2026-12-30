@@ -38,7 +38,7 @@ import {
 } from "../../lib/text/session_settings.ts";
 import { managedAccessText } from "../../lib/text/managed_access.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
-import { peeringPublish, publishRefused } from "../../lib/text/peering.ts";
+import { publishRefused } from "../../lib/text/peering.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
 	memberProfileText,
@@ -373,7 +373,7 @@ try {
 	await password.and(page.locator(":enabled")).waitFor();
 	await typed("in the next seat,", "");
 	await password.fill("secret");
-	await page.locator("#seated").getByRole("button", { name: "Check" }).click();
+	await page.click("#convcardBridgeAct-cancel");
 	await typed("after another act,", "");
 	await refuseActs();
 	await show({ seated: false });
@@ -476,7 +476,7 @@ try {
 			profileRefused("lobby", ""),
 		],
 		bridge: [[`text="Link to IRC"`], pressRefused("Link to IRC", "")],
-		peering: [[`#late button:text-is("${peeringPublish}")`], publishRefused("library", "")],
+		peering: [["#peeringPublish"], publishRefused("library", "")],
 		accessRow: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		accessCard: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
 		share: [

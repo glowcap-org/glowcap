@@ -82,10 +82,15 @@ the password is stored.
 
 In a bridged room, the directory's server holds the IRC nickname and login each
 member chose in memory, so a reloaded page returns as the same person on IRC.
-It never writes them to disk. Disconnecting from IRC, leaving the last room on
-that network, or closing the network forgets them, and so does a server
-restart. The server keeps the 256 latest choices. A connection that proves no
-key, such as plain TCP, has nothing kept and starts again under its Rooms name.
+It never writes them to disk. Disconnecting from IRC forgets the login, and the
+server remembers that the member stays off.
+
+Restarting the server or closing the network forgets all of it. The server
+keeps the <!-- value rust/application/src/server/irc/gateway/kept.rs MAX_KEPT -->256<!-- /value --> choices used most recently.
+A member whose choice is gone is linked again under their Rooms name, even one
+who had disconnected.
+A connection that proves no key, such as plain TCP, has nothing kept and starts
+again under its Rooms name.
 
 ## Attachments and shares
 
@@ -146,7 +151,9 @@ is the exception while the room still holds its line: the room answers a
 message sent again under the same operation ID with that line and adds no
 second one. The room stops holding a line when it is taken back or erased,
 when newer lines push it out of the room's recent lines, and when the room
-server restarts.
+server restarts. A room bridged to IRC keeps no lines, so it remembers only
+your last
+<!-- value rust/application/src/content/session/custody.rs MAX_EFFECTS -->8<!-- /value --> messages there.
 
 A room message the page shows as **Not confirmed** offers **Send again**
 once the session no longer holds its first request. Sent again after the

@@ -77,10 +77,12 @@ pub enum InvalidNick {
 	ControlOrDirection,
 }
 impl InvalidNick {
-	/// The failure code a peer reads: a name over the bound is too long, and
-	/// every other refused name is not allowed.
+	/// The failure code a peer reads. A missing name is told apart from one
+	/// that was refused, so a page can ask for the first and explain the
+	/// second.
 	pub const fn code(&self) -> crate::failure::FailureCode {
 		match self {
+			Self::Empty => crate::failure::FailureCode::NickNeeded,
 			Self::TooLong => crate::failure::FailureCode::NickTooLong,
 			_ => crate::failure::FailureCode::NickNotAllowed,
 		}

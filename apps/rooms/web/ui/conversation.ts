@@ -266,6 +266,9 @@ export type Conv =
 		audience?: readonly string[];
 		membership: "joining" | "joined" | "unavailable";
 		membershipIssue: string;
+		/** Set while the join ended for a reason no wait clears, so its reader
+		 * acts next: the failure's code, or "" for one without a code. */
+		joinStopped?: string;
 		/** The workspace coordinate stays with this exact joined seat. */
 		seat?: { readonly key: string };
 		threadPublicationsRevision?: number;
@@ -354,6 +357,12 @@ export function conversationCarries(conv: Conv | null, feature: RoomFeature): bo
 	if (feature === "profiles") return conv.type === "room" && conv.carries?.profiles === true;
 	if (conv.type === "dm") return true;
 	return conv.carries === undefined || conv.carries[feature];
+}
+
+/** Whether direct line `conv` takes nothing until its reader reconnects it: it
+ * closed, or its opening has an unknown outcome. */
+export function directNeedsReconnect(conv: DmConv): boolean {
+	return conv.line === "closed" || conv.openingUncertain === true;
 }
 
 /** Whether this conversation takes files: a direct line always does, and a

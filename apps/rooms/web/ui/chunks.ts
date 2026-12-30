@@ -171,6 +171,15 @@ export const loadDirectSessions = kept(() => import("./live/DirectConversationSe
 /** A direct line's reconnect, for the two places that offer it. */
 export const loadDirectReconnect = kept(() => import("./panes/DirectReconnect.tsx"));
 
+/** The form that writes an introduction, once its reader asks to edit it. */
+export const loadIntroductionForm = kept(() => import("./cards/IntroductionForm.tsx"));
+
+/** The form that chooses a name, for an act that needs one. */
+export const loadNameForm = kept(() => import("./panes/NameForm.tsx"));
+
+/** The form that chooses a Rooms server, in the dialog that asks for one. */
+export const loadServerChoice = kept(() => import("./settings/ServerChoice.tsx"));
+
 /** The opened view of a live object, with the kinds it draws. */
 export const loadLiveOpened = kept(() => import("./live/LiveOpened.tsx"));
 

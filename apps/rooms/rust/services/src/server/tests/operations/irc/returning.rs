@@ -7,13 +7,13 @@ use rooms_platform::serving::{TcpProfile, Transport};
 use rooms_testing::scratch::Scratch;
 use std::time::Duration;
 
-async fn arrive(session: &Session) -> Ref {
+async fn arrive(session: &Session, name: &str) -> Ref {
 	let directory = session.fetch("directory").await.unwrap();
 	let room = cap(session.send(&directory, "enter", &["net/#a".into()]).await.unwrap());
 	let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
 	member(
 		session
-			.send(&room, "subscribe", &["alice".into(), inbox.into()])
+			.send(&room, "subscribe", &[name.into(), inbox.into()])
 			.await
 			.unwrap(),
 	)
@@ -25,6 +25,19 @@ async fn submit(session: &Session, seat: &Ref, action: &str, answers: &str) {
 		.await
 		.unwrap();
 	assert_eq!(answer, Argument::Void);
+}
+
+/// Ask for a nick IRC never answers for, then cancel.
+async fn cancelled(irc: &mut peer::Peer, session: &Session, seat: &Ref) {
+	let answers = r#"{"nick":"taken"}"#;
+	let linking = session.send(seat, "submitBridgeForm", &["link".into(), answers.into()]);
+	let cancelling = async {
+		irc.attempted.recv().await.unwrap();
+		submit(session, seat, "cancel", "{}").await;
+	};
+	let (linked, ()) = tokio::join!(linking, cancelling);
+	assert!(linked.unwrap_err().to_string().contains("cancelled"));
+	irc.reject.notify_one();
 }
 
 #[tokio::test]
@@ -44,21 +57,8 @@ async fn a_reloaded_page_keeps_the_irc_identity_its_member_chose() {
 		let connect = || runtime.connect(&locator, ConnectOptions::default());
 
 		let session = connect().await.unwrap();
-		let gateway = session.fetch(&running.capabilities[0].swiss).await.unwrap();
-		let choice = serde_json::json!({
-			"name": "net", "host": "127.0.0.1", "port": irc.port.to_string(),
-			"nick": "feed", "realname": "Rooms bridge bot; admin: fixture-admin", "tls": "off"
-		});
-		session
-			.send(&gateway, "openConnection", &[choice.to_string().into()])
-			.await
-			.unwrap();
-		let network = cap(session.send(&gateway, "connection", &["net".into()]).await.unwrap());
-		session
-			.send(&network, "addLease", &[r#"{"channel":"a","permission":"on"}"#.into()])
-			.await
-			.unwrap();
-		let seat = arrive(&session).await;
+		irc.bridge(&session, &running.capabilities[0].swiss).await;
+		let seat = arrive(&session, "alice").await;
 		submit(&session, &seat, "link", r#"{"nick":"bob"}"#).await;
 		let named = [
 			"sent once".into(),
@@ -67,23 +67,46 @@ async fn a_reloaded_page_keeps_the_irc_identity_its_member_chose() {
 		];
 		session.send(&seat, "postCorrelated", &named).await.unwrap();
 		assert_eq!(irc.heard.recv().await.unwrap().1[1], "sent once");
+		// A page that closes in good order leaves its rooms first.
+		session.send(&seat, "leave", &[]).await.unwrap();
 		session.close(PendingWork::Cancel).await.unwrap();
 
 		let session = connect().await.unwrap();
-		let seat = arrive(&session).await;
+		let seat = arrive(&session, "alice").await;
 		// A page that lost the answer asks again, and the channel hears nothing.
 		session.send(&seat, "postCorrelated", &named).await.unwrap();
 		session.send(&seat, "post", &["back again".into()]).await.unwrap();
 		let (nick, heard) = irc.heard.recv().await.unwrap();
 		assert_eq!((nick.as_str(), heard[1].as_str()), ("bob", "back again"));
+		// Cancelling a link still being made puts back the one it replaced.
+		cancelled(&mut irc, &session, &seat).await;
+		session.send(&seat, "post", &["still bob".into()]).await.unwrap();
+		assert_eq!(irc.heard.recv().await.unwrap().0, "bob");
 		submit(&session, &seat, "disconnect", "{}").await;
+		// With nothing to put back, it leaves the member off IRC.
+		cancelled(&mut irc, &session, &seat).await;
 		session.close(PendingWork::Cancel).await.unwrap();
 
 		let session = connect().await.unwrap();
-		let seat = arrive(&session).await;
+		let seat = arrive(&session, "alice").await;
 		let refused = session.send(&seat, "post", &["not to IRC".into()]).await.unwrap_err();
 		assert!(refused.to_string().contains("Rooms only"), "{refused}");
 		session.close(PendingWork::Cancel).await.unwrap();
+
+		// A link that began by itself can be cancelled too. That ends this one
+		// attempt, so this other member's next page links again.
+		let runtime = self::runtime().await;
+		for _ in 0..2 {
+			let session = runtime.connect(&locator, ConnectOptions::default()).await.unwrap();
+			let seat = arrive(&session, "taken").await;
+			irc.attempted.recv().await.unwrap();
+			submit(&session, &seat, "cancel", "{}").await;
+			irc.reject.notify_one();
+			let refused = session.send(&seat, "post", &["not to IRC".into()]).await.unwrap_err();
+			assert!(refused.to_string().contains("Rooms only"), "{refused}");
+			session.close(PendingWork::Cancel).await.unwrap();
+		}
+		runtime.close(PendingWork::Cancel).await.unwrap();
 
 		running.stop.send(()).unwrap();
 		running.task.await.unwrap().unwrap();

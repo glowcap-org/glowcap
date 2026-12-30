@@ -83,6 +83,9 @@ export async function severalChanges(
 	await card.getByRole("heading", { name: recoveryTitle(1) }).waitFor()
 		.catch(() => fail("a change that waits for its answer held back the others"));
 	if (await rows.getAttribute("data-operation") !== "stuck") fail("the wrong change stayed");
+	if (await ask.count() > 0) fail("a change being let go was offered to be let go again");
+	await page.waitForFunction(() => document.activeElement?.id === "recoveryChooseAll")
+		.catch(() => fail("letting several changes go lost the keyboard's place"));
 	await page.evaluate((why) => notices.refuseActs(why), WHY);
 	await rows.getByText(WHY).waitFor();
 	await chosen(1);

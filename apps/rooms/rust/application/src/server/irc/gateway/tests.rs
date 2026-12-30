@@ -75,12 +75,12 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 	gateway
 		.subscribe_reader(&one, 99, "observer", 0, crate::room::policy::MembershipKind::Observer)
 		.unwrap();
-	assert!(gateway.seat_reader(&one, 99, "observer", 99, None).is_none());
+	gateway.seat_reader(&one, 99, "observer", 99, None);
+	assert!(gateway.seat(&one, 99).is_none());
 	assert!(gateway.identity(99, "net").is_none());
-	assert_eq!(gateway.seat_reader(&one, 7, "web alice", 7, None), Some(true));
+	gateway.seat_reader(&one, 7, "web alice", 7, None);
 	assert_eq!(gateway.seat(&one, 7).unwrap().phase, Phase::Connecting);
-	assert!(gateway.seat_reader(&one, 7, "web alice", 7, None).is_none());
-	assert_eq!(gateway.seat_reader(&two, 7, "web alice", 8, None), Some(true));
+	gateway.seat_reader(&two, 7, "web alice", 8, None);
 	let identity = gateway.identity(7, "net").unwrap();
 	assert_eq!(identity.incarnation, 7);
 	assert!(identity.irc_nick.starts_with("rooms-"));
@@ -92,7 +92,7 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 	assert_eq!(gateway.retire_seat(&one, 7), Some(false));
 	assert_eq!(gateway.retire_seat(&two, 7), Some(true));
 	assert!(gateway.identity(7, "net").is_none());
-	assert_eq!(gateway.seat_reader(&two, 7, "web alice", 77, None), Some(true));
+	gateway.seat_reader(&two, 7, "web alice", 77, None);
 	assert_eq!(gateway.identity(7, "net").unwrap().incarnation, 77);
 	gateway.retire_seat(&two, 7);
 	gateway.identity_mut(7, "net");
@@ -158,13 +158,6 @@ fn a_chosen_identity_returns_only_with_the_proved_member_and_the_same_network() 
 	gateway.part_bridge(&one);
 	stand(&mut gateway);
 	assert_eq!(arrive(&mut gateway, 6, Some("key")).irc_nick, "alice6");
-	// Leaving the last room on the network ends the choice.
-	gateway.keep_identity(6, "net", "key");
-	gateway.left(6, "net", "key");
-	assert!(gateway.kept.get("key", "net").is_some(), "still seated there");
-	gateway.retire_seat(&one, 6);
-	gateway.left(6, "net", "key");
-	assert!(gateway.kept.get("key", "net").is_none());
 }
 
 #[test]
@@ -178,6 +171,6 @@ fn the_oldest_kept_choice_makes_room_for_a_new_one() {
 	for at in 0..=kept::MAX_KEPT {
 		kept.put(&alloc::format!("m{at}"), "net", choice.clone());
 	}
-	assert!(kept.get("m0", "net").is_none());
-	assert!(kept.get("m1", "NET").is_some());
+	assert!(kept.recall("m0", "net").is_none());
+	assert!(kept.recall("m1", "NET").is_some());
 }

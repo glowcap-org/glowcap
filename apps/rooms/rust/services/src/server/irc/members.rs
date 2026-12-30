@@ -9,6 +9,7 @@ use glowcap::Argument;
 use rooms_application::{
 	bridge,
 	room::{
+		authority::{MANAGED_IDENTITY, ROOM_IDENTITY, room_identity},
 		membership::{AWAY, LEAVE},
 		policy::MembershipKind,
 		post::Shape,
@@ -154,22 +155,28 @@ pub(super) fn start(state: &mut State, publication: Rc<Publication>, seat: Rc<Se
 			outcome = membership(&shared, &publication, &seat) => outcome,
 		};
 		if let Err(reason) = outcome {
-			let state = shared.borrow();
-			if valid(&state, &publication, &seat).is_ok() {
-				let effects = state
-					.irc
-					.core
-					.borrow()
-					.bridge(&publication.key)
-					.map(|bridge| bridge.room.note_to(seat.connection, &reason));
-				if let Some(effects) = effects
-					&& let Err(reason) = apply(&state, &publication.key, effects)
-				{
-					trouble(&state, "reporting IRC membership failure", reason);
-				}
-			}
+			note(&shared.borrow(), &publication, &seat, &reason);
 		}
 	});
+}
+/// Say in the room why a link its member did not ask for just now failed. One
+/// who took themself off IRC meanwhile is not told that it ended.
+fn note(state: &State, publication: &Rc<Publication>, seat: &Rc<Seat>, reason: &str) {
+	if valid(state, publication, seat).is_err() {
+		return;
+	}
+	let effects = {
+		let core = state.irc.core.borrow();
+		core.seat(&publication.key, seat.connection)
+			.filter(|held| held.phase != Phase::Rooms)
+			.and_then(|_| core.bridge(&publication.key))
+			.map(|bridge| bridge.room.note_to(seat.connection, reason))
+	};
+	if let Some(effects) = effects
+		&& let Err(reason) = apply(state, &publication.key, effects)
+	{
+		trouble(state, "reporting IRC membership failure", reason);
+	}
 }
 async fn membership(shared: &Shared, publication: &Rc<Publication>, seat: &Rc<Seat>) -> Result<Membership, String> {
 	match identity::ensure(shared, publication, seat).await {
@@ -418,13 +425,19 @@ pub(super) fn behavior(
 		match verb {
 			rooms_application::room::invitation::MINT => invitation::mint(&shared, &publication, seat.kind, args),
 			KIND if args.is_empty() => Ok(seat.kind.as_str().into()),
+			// A seat says which room it is in, as an ordinary room's does.
+			MANAGED_IDENTITY if args.is_empty() => {
+				Ok(shared.borrow().authority.bridge_identity(&publication.id).into())
+			}
+			ROOM_IDENTITY if args.is_empty() => {
+				room_identity(publication.swiss.borrow().as_deref().ok_or_else(retired)?)
+					.map(Argument::from)
+					.map_err(|e| e.to_string())
+			}
 			LEAVE if args.is_empty() => {
-				let mut state = shared.borrow_mut();
-				let network = identity::network(&state, &publication)?;
-				retire(&mut state, &publication, seat.connection, None);
-				if let Some(member) = state.claimant(seat.connection) {
-					state.irc.core.borrow_mut().left(seat.connection, &network, member);
-				}
+				// A page that closes leaves too, so leaving forgets nothing the
+				// member chose. Disconnecting from IRC does.
+				retire(&mut shared.borrow_mut(), &publication, seat.connection, None);
 				Ok(Argument::Void)
 			}
 			AWAY => {
@@ -466,14 +479,15 @@ pub(super) fn behavior(
 					.ok_or_else(retired)?
 					.choice
 					.tls;
-				let replacement = match action.as_str() {
-					seat::LINK_ACTION => Some(seat::read_identity(&answers, tls)?),
-					seat::DISCONNECT_ACTION => None,
+				let asked = match action.as_str() {
+					seat::LINK_ACTION => identity::Asked::Link(seat::read_identity(&answers, tls)?),
+					seat::CANCEL_ACTION => identity::Asked::Cancel,
+					seat::DISCONNECT_ACTION => identity::Asked::Disconnect,
 					_ => return Err(format!("this bridge form has no action {action}")),
 				};
 				let (shared, publication, seat) = (shared.clone(), publication.clone(), seat.clone());
 				super::super::answer::later(&state, work, bridge::SUBMIT, async move {
-					identity::change(&shared, &publication, &seat, replacement)
+					identity::change(&shared, &publication, &seat, asked)
 						.await
 						.map(|()| Argument::Void)
 				})
@@ -489,7 +503,8 @@ pub(super) fn behavior(
 					.identity(seat.connection, &network.choice.network)
 					.and_then(|identity| identity.sasl.as_ref())
 					.map(|login| login.account.as_str());
-				seat::identity_form(&view, account, &network.choice.endpoint(), network.choice.tls)
+				let linking = identity::stoppable(&state, seat.connection, &network.choice.network);
+				seat::identity_form(&view, linking, account, &network.choice.endpoint(), network.choice.tls)
 					.map_err(|e| e.to_string())?
 					.encode()
 					.map(Argument::from)

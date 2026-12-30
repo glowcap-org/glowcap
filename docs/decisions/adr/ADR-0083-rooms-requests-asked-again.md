@@ -77,8 +77,11 @@ A name belongs to the first line it named. A line has one name.
 ### Bridged rooms
 
 A room bridged to IRC keeps no lines, so it keeps each poster's latest names
-apart from them, as many as one session waits on at once. IRC acknowledges no
-message, so three answers replace two:
+apart from them, as many as one session waits on at once. A name the channel
+heard makes room before one it may not have. A repeat is matched by the
+poster's nickname and the post's random name. Someone who takes over the
+nickname would have to know that random name, and the answer gives no power
+to edit the line. IRC acknowledges no message, so three answers replace two:
 
 - IRC never got the post. The room lets go of the name, and the same post may
   be sent again.
@@ -117,6 +120,9 @@ post against the sender's message allowance.
 
 - `apps/rooms/rust/application/src/server/rooms/tests/named_posts.rs` holds
   the table of who is answered, and a test for each way a name ends or stays.
+- `a_named_post_speaks_to_the_channel_once_and_names_its_line_to_its_poster_alone`
+  in `apps/rooms/rust/application/src/server/irc/room/tests.rs` repeats a post
+  in a bridged room.
 - `a_spent_invitation_answers_only_the_seat_it_admitted` in
   `apps/rooms/rust/application/src/server/rooms/tests/invitations.rs` holds
   the table of who passes a spent invitation.

@@ -74,6 +74,9 @@ interface RoomsDirectoryController {
 	/** Leave the open conversation. Answers the refusal, or the empty string. */
 	endConv(): Promise<string>;
 	releaseNick(dir: DirId): Promise<string>;
+	/** Go by a name in a directory this session holds. Settles once the
+	 * directory has registered it, to the refusal or the empty string. */
+	takeName(dir: DirId, nick: JoinNicknameIntent, signal?: AbortSignal): Promise<string>;
 	/** Mark one directory this session holds, or the one its server hosts, as
 	 * its home directory, or none.
 	 * Answers the refusal, or the empty string. */

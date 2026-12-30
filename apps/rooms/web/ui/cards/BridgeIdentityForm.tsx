@@ -9,12 +9,7 @@
 // fetching the declaration and routing a submission to the session.
 
 import { LoadingSurface } from "../Loading.tsx";
-import {
-	roomBridgeAway,
-	roomBridgeDefault,
-	roomBridgeNoForm,
-	roomBridgeSaved,
-} from "../../../lib/text/room_authority.ts";
+import { roomBridgeAway, roomBridgeName, roomBridgeNoForm } from "../../../lib/text/room_authority.ts";
 import { useCallback } from "react";
 import { useAnswer } from "../answer.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -46,7 +41,7 @@ export function BridgeIdentityForm(
 		const none = form === null && <p className="empty">{connected ? roomBridgeNoForm : roomBridgeAway}</p>;
 		return unread || none
 			? <div className="group well">{unread || none}</div>
-			: <LoadingSurface what={conv.bridge?.badge ?? roomBridgeDefault} layout="pane" />;
+			: <LoadingSurface what={roomBridgeName(conv.bridge)} layout="pane" />;
 	}
 	return (
 		<div className="group well" role="group" aria-label={form.title}>
@@ -59,7 +54,7 @@ export function BridgeIdentityForm(
 						</span>
 					)}
 				</p>
-				<p className="hint" id="convcardBridgeState">{form.said}</p>
+				<p className="hint" id="convcardBridgeState" role="status">{form.said}</p>
 			</div>
 			<BridgeFormView
 				form={form}
@@ -67,7 +62,6 @@ export function BridgeIdentityForm(
 				idPrefix="convcardBridge"
 				group="bridge-identity"
 				connected={connected}
-				done={roomBridgeSaved}
 				onAct={(action, answers, secrets) =>
 					session.submitBridgeForm(conv.key, form.scope, action, answers, secrets)}
 			/>

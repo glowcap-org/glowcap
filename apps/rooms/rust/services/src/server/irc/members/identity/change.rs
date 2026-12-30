@@ -1,145 +1,227 @@
 //! An admitted identity change belongs to one network incarnation, not to
-//! whichever channel happened to receive the form. Surviving siblings restore
-//! the prior identity after either synchronous opening or registration failure.
+//! whichever channel happened to receive the form. One that fails is answered
+//! at once, and the prior identity then links again as it does when a member
+//! arrives. The member can stop a link they are still waiting for.
 use super::*;
+use rooms_application::server::irc::{gateway::Identity as Claimed, registration::SaslPlain};
+use tokio::sync::oneshot;
 
-fn current(state: &State, connection: u64, network: &str, incarnation: u64) -> bool {
+/// One member's identity on one network, as a change that holds its gate found
+/// it. Nothing is changed once that identity has ended.
+struct Change<'a> {
+	shared: &'a Shared,
+	connection: u64,
+	network: String,
+	incarnation: u64,
+}
+/// What a member asks of their identity on one network.
+pub(in crate::server::irc::members) enum Asked {
+	/// Link as this identity.
+	Link(seat::Identity),
+	/// Stop the link being made. A change puts back the identity it replaced,
+	/// and a link that began by itself waits to be asked for. Nothing the
+	/// member chose is forgotten, and a link already made stays.
+	Cancel,
+	/// Leave IRC until the member links again, and forget the login.
+	Disconnect,
+}
+fn ended() -> String {
+	"this IRC identity ended".into()
+}
+impl Change<'_> {
+	/// Hold the identity as `nick`, `sasl` and `enabled` say it should be.
+	fn hold(&self, state: &State, nick: &str, sasl: Option<SaslPlain>, enabled: bool) -> Result<(), String> {
+		let mut core = state.irc.core.borrow_mut();
+		let claimed = core
+			.identity_mut(self.connection, &self.network)
+			.filter(|claimed| claimed.incarnation == self.incarnation)
+			.ok_or_else(ended)?;
+		claimed.irc_nick = nick.into();
+		claimed.sasl = sasl;
+		claimed.enabled = enabled;
+		Ok(())
+	}
+	fn current(&self, state: &State) -> bool {
+		state
+			.irc
+			.core
+			.borrow()
+			.identity(self.connection, &self.network)
+			.is_some_and(|claimed| claimed.incarnation == self.incarnation)
+	}
+	/// The change took effect, so it is what a returning member finds.
+	fn keep(&self, state: &State) {
+		if let Some(member) = state.claimant(self.connection) {
+			state
+				.irc
+				.core
+				.borrow_mut()
+				.keep_identity(self.connection, &self.network, member);
+		}
+	}
+	fn detach(&self) -> Option<Rc<Identity>> {
+		detach(&mut self.shared.borrow_mut(), self.connection, &self.network)
+	}
+	async fn close(&self, old: Option<Rc<Identity>>, closing: &str) {
+		if let Some(old) = old
+			&& let Err(reason) = old.member.close().await
+		{
+			trouble(&self.shared.borrow(), closing, reason);
+		}
+	}
+	/// Take the member off IRC as `held`, which links again when they ask. The
+	/// room says so before the connection closes, so its end is no news to it.
+	/// Answers the connection to close.
+	fn leave(&self, state: &mut State, held: Claimed) -> Result<Option<Rc<Identity>>, String> {
+		let nick = held.irc_nick;
+		self.hold(state, &nick, held.sasl, false)?;
+		let old = detach(state, self.connection, &self.network);
+		show_all(state, self.connection, &self.network, Phase::Rooms, Some(&nick));
+		Ok(old)
+	}
+	async fn rest(&self, held: Claimed) -> Result<(), String> {
+		let old = self.leave(&mut self.shared.borrow_mut(), held)?;
+		self.close(old, "closing the prior IRC identity").await;
+		Ok(())
+	}
+	/// Link again as `prior`, the way a member who arrives is linked. That says
+	/// in the room why it failed, and can be cancelled on its own.
+	async fn restore(&self, prior: Claimed) {
+		self.close(self.detach(), "closing the failed IRC identity").await;
+		let mut state = self.shared.borrow_mut();
+		if self.hold(&state, &prior.irc_nick, prior.sasl, true).is_err() {
+			return;
+		}
+		show_all(
+			&state,
+			self.connection,
+			&self.network,
+			Phase::Connecting,
+			Some(&prior.irc_nick),
+		);
+		for (publication, seat) in seats(&state, self.connection, &self.network) {
+			start(&mut state, publication, seat);
+		}
+	}
+	/// Link as the identity now held, until `stopped` hears the member stop it.
+	async fn link(&self, stopped: oneshot::Receiver<()>) -> Result<(), String> {
+		let opened = {
+			let mut state = self.shared.borrow_mut();
+			let next = seats(&state, self.connection, &self.network).into_iter().next();
+			match next {
+				Some((publication, seat)) => open(&mut state, &publication, &seat),
+				None => Err("this IRC identity has no remaining participant".into()),
+			}
+		};
+		let linked = match opened {
+			Ok(identity) => tokio::select! {
+				biased;
+				joined = join_all(self.shared, self.connection, &self.network, identity) => joined,
+				Ok(()) = stopped => Err("this IRC link was cancelled".into()),
+			},
+			Err(reason) => Err(reason),
+		};
+		stop(&mut self.shared.borrow_mut(), self.connection, &self.network);
+		linked
+	}
+	/// Hear the member stop the link about to be made.
+	fn stoppable(&self, state: &mut State) -> oneshot::Receiver<()> {
+		let (stop, stopped) = oneshot::channel();
+		state.irc.linking.retain(|_, stop| !stop.is_closed());
+		state.irc.linking.insert((self.connection, self.network.clone()), stop);
+		stopped
+	}
+}
+/// Whether this member has a link still being made that they can stop.
+pub(in crate::server::irc::members) fn stoppable(state: &State, connection: u64, network: &str) -> bool {
+	let changing = state
+		.irc
+		.linking
+		.get(&(connection, network.into()))
+		.is_some_and(|stop| !stop.is_closed());
+	changing || status(state, connection, network) == Some(Status::Starting)
+}
+/// How far the member's connection to the network has come. One that has only
+/// started is on IRC nowhere, so ending it takes nothing away.
+fn status(state: &State, connection: u64, network: &str) -> Option<Status> {
+	let identity = state.irc.identities.get(&(connection, network.into()))?;
+	Some(identity.member.changes().borrow().clone())
+}
+/// Stop the change this member is waiting for. Answers whether there was one.
+fn stop(state: &mut State, connection: u64, network: &str) -> bool {
 	state
 		.irc
-		.core
-		.borrow()
-		.identity(connection, network)
-		.is_some_and(|identity| identity.incarnation == incarnation)
-}
-/// The change took effect, so it is what a returning member finds.
-fn keep(state: &State, connection: u64, network: &str) {
-	if let Some(member) = state.claimant(connection) {
-		state.irc.core.borrow_mut().keep_identity(connection, network, member);
-	}
-}
-fn open_current(state: &mut State, connection: u64, network: &str, incarnation: u64) -> Result<Rc<Identity>, String> {
-	if !current(state, connection, network, incarnation) {
-		return Err("this IRC identity ended".into());
-	}
-	let (publication, seat) = seats(state, connection, network)
-		.into_iter()
-		.next()
-		.ok_or("this IRC identity has no remaining participant")?;
-	open(state, &publication, &seat)
+		.linking
+		.remove(&(connection, network.into()))
+		.is_some_and(|stop| stop.send(()).is_ok())
 }
 
+/// Do what the member `asked`. A change that fails or is cancelled is answered,
+/// and then they link again as they were.
 pub(in crate::server::irc::members) async fn change(
 	shared: &Shared,
 	publication: &Rc<Publication>,
 	seat: &Rc<Seat>,
-	replacement: Option<seat::Identity>,
+	asked: Asked,
 ) -> Result<(), String> {
 	let (network, gate) = {
 		let mut state = shared.borrow_mut();
 		valid(&state, publication, seat)?;
 		let network = network(&state, publication)?;
+		if matches!(asked, Asked::Cancel) && stop(&mut state, seat.connection, &network) {
+			return Ok(());
+		}
 		let gate = gate(&mut state, seat.connection, &network);
 		(network, gate)
 	};
 	let _held = gate.lock_owned().await;
-	let (prior, old) = {
-		let mut state = shared.borrow_mut();
+	let (change, prior) = {
+		let state = shared.borrow();
 		valid(&state, publication, seat)?;
-		let prior = state
-			.irc
-			.core
-			.borrow()
-			.identity(seat.connection, &network)
-			.ok_or("this IRC identity ended")?
-			.clone();
-		let old = detach(&mut state, seat.connection, &network);
-		(prior, old)
+		let core = state.irc.core.borrow();
+		let prior: Claimed = core.identity(seat.connection, &network).ok_or_else(ended)?.clone();
+		let change = Change {
+			shared,
+			connection: seat.connection,
+			network,
+			incarnation: prior.incarnation,
+		};
+		(change, prior)
 	};
-	if let Some(old) = old
-		&& let Err(reason) = old.member.close().await
-	{
-		trouble(&shared.borrow(), "closing the prior IRC identity", reason);
-	}
-	let opened = {
-		let mut state = shared.borrow_mut();
-		if !current(&state, seat.connection, &network, prior.incarnation) {
-			return Err("this IRC identity ended".into());
+	let replacement = match asked {
+		Asked::Link(replacement) => replacement,
+		Asked::Cancel => {
+			let status = status(&shared.borrow(), change.connection, &change.network);
+			return match status {
+				Some(Status::Starting) => change.rest(prior).await,
+				Some(Status::Registered(nick)) => Err(format!("you are already on IRC as {nick}")),
+				Some(Status::Ended(_)) | None => Ok(()),
+			};
 		}
-		{
-			let mut core = state.irc.core.borrow_mut();
-			let claimed = core
-				.identity_mut(seat.connection, &network)
-				.ok_or("this IRC identity ended")?;
-			claimed.enabled = replacement.is_some();
-			claimed.sasl = replacement.as_ref().and_then(|replacement| replacement.sasl.clone());
-			if let Some(replacement) = &replacement {
-				claimed.irc_nick = replacement.nick.clone();
-			}
-		}
-		if replacement.is_none() {
-			show_all(&state, seat.connection, &network, Phase::Rooms, Some(&prior.irc_nick));
-			keep(&state, seat.connection, &network);
+		Asked::Disconnect => {
+			// Kept before the connection closes, because the member may be gone
+			// by the time it has.
+			let old = {
+				let mut state = shared.borrow_mut();
+				let old = change.leave(&mut state, Claimed { sasl: None, ..prior })?;
+				change.keep(&state);
+				old
+			};
+			change.close(old, "closing the prior IRC identity").await;
 			return Ok(());
 		}
-		open_current(&mut state, seat.connection, &network, prior.incarnation)
 	};
-	let result = match opened {
-		Ok(identity) => join_all(shared, seat.connection, &network, identity).await,
-		Err(reason) => Err(reason),
-	};
-	let Err(reason) = result else {
-		let state = shared.borrow();
-		if !current(&state, seat.connection, &network, prior.incarnation) {
-			return Err("this IRC identity ended".into());
-		}
-		keep(&state, seat.connection, &network);
-		return Ok(());
-	};
-	let failed = {
-		let mut state = shared.borrow_mut();
-		if !current(&state, seat.connection, &network, prior.incarnation) {
-			return Err(reason);
-		}
-		detach(&mut state, seat.connection, &network)
-	};
-	if let Some(failed) = failed
-		&& let Err(cleanup) = failed.member.close().await
-	{
-		trouble(&shared.borrow(), "closing the failed IRC identity", cleanup);
+	let stopped = change.stoppable(&mut shared.borrow_mut());
+	change.close(change.detach(), "closing the prior IRC identity").await;
+	change.hold(&shared.borrow(), &replacement.nick, replacement.sasl, true)?;
+	let linked = change.link(stopped).await;
+	if !change.current(&shared.borrow()) {
+		return linked.and_then(|()| Err(ended()));
 	}
-	let restored = {
-		let mut state = shared.borrow_mut();
-		if !current(&state, seat.connection, &network, prior.incarnation) {
-			return Err(reason);
-		}
-		{
-			let mut core = state.irc.core.borrow_mut();
-			let claimed = core
-				.identity_mut(seat.connection, &network)
-				.ok_or("this IRC identity ended")?;
-			claimed.irc_nick = prior.irc_nick.clone();
-			claimed.sasl = prior.sasl;
-			claimed.enabled = prior.enabled;
-		}
-		if !prior.enabled {
-			show_all(&state, seat.connection, &network, Phase::Rooms, Some(&prior.irc_nick));
-			return Err(reason);
-		}
-		open_current(&mut state, seat.connection, &network, prior.incarnation)
-	};
-	let rollback = match restored {
-		Ok(identity) => join_all(shared, seat.connection, &network, identity).await,
-		Err(rollback) => {
-			let state = shared.borrow();
-			if current(&state, seat.connection, &network, prior.incarnation) {
-				show_all(&state, seat.connection, &network, Phase::Failed, Some(&prior.irc_nick));
-			}
-			Err(rollback)
-		}
-	};
-	if let Err(rollback) = rollback {
-		trouble(&shared.borrow(), "restoring the prior IRC identity", rollback.clone());
-		return Err(format!("{reason}; restoring the prior IRC identity failed: {rollback}"));
+	match linked {
+		Ok(()) => change.keep(&shared.borrow()),
+		Err(_) if prior.enabled => change.restore(prior).await,
+		Err(_) => change.rest(prior).await?,
 	}
-	Err(reason)
+	linked
 }

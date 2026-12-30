@@ -20,7 +20,7 @@ import type { ArchiveTargetView } from "../archive_model.ts";
 import { presentedKind } from "../media.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 import type { OpenOrigin } from "../session/managed/open.ts";
-import { type HelpTab, type PageProjection, type RoomsServerView, type State } from "./projection.ts";
+import { type HelpTab, type NameAsk, type PageProjection, type RoomsServerView, type State } from "./projection.ts";
 import { forgetConv, getConv, nextStandingKey } from "./convs.ts";
 import { markRead } from "./items.ts";
 
@@ -73,6 +73,29 @@ export function serverOrAsk(
 
 export function dismissServerAsk(projection: PageProjection): void {
 	if (projection.get().serverAsk != null) projection.set({ serverAsk: null });
+}
+
+/** Ask for a name on behalf of an act that needs one in a directory. Answers
+ * whether one was taken. The act giving up through `signal` takes the question
+ * away, and so does another act's question. */
+export function askName(
+	projection: PageProjection,
+	ask: Omit<NameAsk, "named" | "dismissed">,
+	signal?: AbortSignal,
+): Promise<boolean> {
+	projection.get().nameAsk?.dismissed();
+	return new Promise((resolve) => {
+		const end = (taken: boolean) => {
+			signal?.removeEventListener("abort", dismissed);
+			if (projection.get().nameAsk === mine) projection.set({ nameAsk: null });
+			resolve(taken);
+		};
+		const dismissed = () => end(false);
+		const mine: NameAsk = { ...ask, named: () => end(true), dismissed };
+		projection.set({ nameAsk: mine });
+		signal?.addEventListener("abort", dismissed, { once: true });
+		if (signal?.aborted) dismissed();
+	});
 }
 
 /** Take one notice off, by the id it was given. Unknown ids are a no-op so a

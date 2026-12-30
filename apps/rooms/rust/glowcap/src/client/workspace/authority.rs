@@ -150,8 +150,8 @@ impl<D: Deadline + Clone> Workspace<D> {
 			Ok(identity) => identity,
 			// No answer came, so entering could end a seat held in that room.
 			Err(error) if error.connection_failed() || matches!(error, Error::RequestTimedOut(_)) => return Err(error),
-			// tolerant: a listed room that does not say which one it is, as a
-			// bridged channel does not, is entered as its own conversation.
+			// tolerant: a listed room that cannot name itself is entered as
+			// its own conversation.
 			Err(_) => return Ok(None),
 		};
 		let standing = self.standing_in(seated, &identity).await;

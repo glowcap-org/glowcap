@@ -9,9 +9,9 @@
 // and a button whose label changes comes to its new width.
 //
 // A surface asks for this. A message log, an agent's record and the join steps
-// move by rules of their own, and so do the rows of a list that is
-// ticked (`MovingRows.tsx`). There this moves only the answers of a question, and
-// only along their line. The head of that list keeps its place while the rows
+// move by rules of their own, and so do the rows of a list that is ticked
+// (`MovingRows.tsx`). There this moves only the answers of a question, and only
+// along their line. The head of that list keeps its place while the rows
 // scroll, so a place it had before a scroll is not one it moves from.
 
 import { arrive, hardlyShown, OPEN, still } from "./motion.ts";

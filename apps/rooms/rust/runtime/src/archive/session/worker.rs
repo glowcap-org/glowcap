@@ -64,20 +64,22 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 	}
 	/// A line can change while its files are still arriving. Each recording in
 	/// flight stores the change, so bytes that land late never bring back text
-	/// its author replaced or withdrew. Files the change dropped are not waited for.
-	fn supersede(&mut self, changed: &Record) {
-		for capture in self
-			.capturing
-			.values_mut()
-			.filter(|capture| capture.record.coordinates() == changed.coordinates())
-		{
-			let changed = changed.clone().prepare_put(Some(&capture.record));
+	/// its author replaced or withdrew. Files the change dropped are not waited
+	/// for. Answers the change with the files it keeps, so it still lists them
+	/// if their bytes never land.
+	fn supersede(&mut self, mut changed: Record) -> Record {
+		for capture in self.capturing.values_mut() {
+			if capture.record.coordinates() != changed.coordinates() {
+				continue;
+			}
+			changed = changed.prepare_put(Some(&capture.record));
 			if !changed.keeps_files_of(&capture.record) {
 				capture.files = FileRecording::NoFiles;
 				capture.abort.abort();
 			}
-			capture.record = changed;
+			capture.record = changed.clone();
 		}
+		changed
 	}
 	pub async fn run(mut self) -> Report {
 		let mut stop = self.state.stop.subscribe();
@@ -142,7 +144,7 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 					complete(answer, result, &mut report);
 				}
 				Command::Record(destination, record, nick, capture, files, answer) => {
-					self.supersede(&record);
+					let record = self.supersede(record);
 					match capture {
 						None => {
 							let result = match self.writer(destination).await {

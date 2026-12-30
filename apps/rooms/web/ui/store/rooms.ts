@@ -13,26 +13,27 @@ import { getConv, put } from "./convs.ts";
 import type { DirId, DirView, SessionPhase } from "../directory.ts";
 import { retireRoomLineIds } from "./items.ts";
 import type { RoomPolicy } from "../room_policy.ts";
-import { INVITATION_ENDED, JOIN_UNCERTAIN } from "../../../lib/failure_data.ts";
-import { failureSaid } from "../../../lib/text/failure.ts";
+import { INVITATION_ENDED, NO_SUCH_ROOM, ROOM_RETIRED } from "../../../lib/failure_data.ts";
 
-/** Whether `conv`'s join ended with an unknown outcome and waits for the
- * person's Retry joining. The membership report marks it so
- * (`membershipStatus`), whatever the room's privacy, link, or seat. */
-export function roomJoinUncertain(conv: RoomConv): boolean {
-	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(JOIN_UNCERTAIN);
+/** Whether `conv`'s join ended and waits for the person's Retry joining. The
+ * membership report marks it so (`membershipStatus`). A spent invitation is
+ * not retried, nor is a private room that is gone from where it was, which
+ * needs a new link. */
+export function roomJoinStopped(conv: RoomConv): boolean {
+	const gone = conv.joinStopped === NO_SUCH_ROOM || conv.joinStopped === ROOM_RETIRED;
+	return conv.joinStopped != null && conv.joinStopped !== INVITATION_ENDED &&
+		!(gone && conv.held && conv.linkToken == null);
 }
 /** Whether `conv`'s join was refused because its invitation was spent, so
  * only a new invitation or link can bring it back. The membership report
  * marks it so (`membershipStatus`). */
 export function roomInvitationEnded(conv: RoomConv): boolean {
-	return conv.membership === "unavailable" && conv.membershipIssue === failureSaid(INVITATION_ENDED);
+	return conv.joinStopped === INVITATION_ENDED;
 }
 /** Whether Rooms is going back into `conv` by itself, with nothing for its
  * reader to do. */
 export function roomReturning(conv: RoomConv): boolean {
-	return conv.reconnect === "requested" && conv.membership !== "joined" && !roomJoinUncertain(conv) &&
-		!roomInvitationEnded(conv);
+	return conv.reconnect === "requested" && conv.membership !== "joined" && conv.joinStopped == null;
 }
 /** Whether a room whose invitation was spent can be entered by name instead:
  * its directory lists a room of that name that anyone may join. Only the
@@ -51,6 +52,12 @@ export function roomJoiningNow(conv: RoomConv, dirs: ReadonlyMap<DirId, DirView>
 /** The same rule for a row that holds its directory's phase already. */
 export function roomJoiningOn(conv: RoomConv, phase: SessionPhase | undefined): boolean {
 	return conv.membership === "joining" && phase !== "disconnected";
+}
+
+/** Mark the join of room `key` ended, for the failure `code` or for one that
+ * has none, with `said` as the words its reader sees. */
+export function stopRoomJoin(projection: PageProjection, key: string, code: string, said: string): void {
+	settleMembership(projection, key, { membership: "unavailable", membershipIssue: said, joinStopped: code });
 }
 
 export function setRoomPolicy(projection: PageProjection, key: string, policy: RoomPolicy): void {
@@ -85,7 +92,27 @@ export function setRoomMembership(
 ): void {
 	const conv = getConv(projection, key);
 	if (conv?.type !== "room" || (conv.membership === membership && conv.membershipIssue === issue)) return;
-	if (membership !== "joined") {
+	settleMembership(projection, key, {
+		membership,
+		membershipIssue: membership === "unavailable" ? issue : "",
+		seat: membership === "joined" && seat != null ? { key: seat } : undefined,
+	});
+}
+
+/** Put room `key` where `next` says, dropping what only its last membership
+ * held. */
+function settleMembership(
+	projection: PageProjection,
+	key: string,
+	next: Pick<RoomConv, "membership" | "membershipIssue" | "joinStopped" | "seat">,
+): void {
+	const conv = getConv(projection, key);
+	if (conv?.type !== "room") return;
+	if (
+		conv.membership === next.membership && conv.membershipIssue === next.membershipIssue &&
+		conv.joinStopped === next.joinStopped
+	) return;
+	if (next.membership !== "joined") {
 		retireRoomLineIds(projection, key);
 		// A roster belongs to the membership that heard it. An ended one leaves
 		// the row and pane with nobody to count.
@@ -96,10 +123,5 @@ export function setRoomMembership(
 			projection.set({ members: rosters });
 		}
 	}
-	put(projection, {
-		...conv,
-		membership,
-		membershipIssue: membership === "unavailable" ? issue : "",
-		seat: membership === "joined" && seat != null ? { key: seat } : undefined,
-	});
+	put(projection, { ...conv, joinStopped: undefined, seat: undefined, ...next });
 }

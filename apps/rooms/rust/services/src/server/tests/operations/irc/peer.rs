@@ -1,6 +1,8 @@
 //! A small IRC server for the service scenarios. It registers any nick but
 //! "taken", which it refuses once the scenario says so, and reports each
 //! message it is sent.
+use super::cap;
+use glowcap::Session;
 use std::{cell::RefCell, rc::Rc};
 use tokio::{
 	io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -22,6 +24,23 @@ pub(super) struct Peer {
 }
 
 impl Peer {
+	/// Bridge this server's `#a` as `net/#a` through the gateway `swiss` opens.
+	pub async fn bridge(&self, session: &Session, swiss: &str) {
+		let gateway = session.fetch(swiss).await.unwrap();
+		let choice = serde_json::json!({
+			"name": "net", "host": "127.0.0.1", "port": self.port.to_string(),
+			"nick": "feed", "realname": "Rooms bridge bot; admin: fixture-admin", "tls": "off"
+		});
+		session
+			.send(&gateway, "openConnection", &[choice.to_string().into()])
+			.await
+			.unwrap();
+		let network = cap(session.send(&gateway, "connection", &["net".into()]).await.unwrap());
+		session
+			.send(&network, "addLease", &[r#"{"channel":"a","permission":"on"}"#.into()])
+			.await
+			.unwrap();
+	}
 	pub async fn stop(self) {
 		self.stop.send(()).unwrap();
 		self.task.await.unwrap();

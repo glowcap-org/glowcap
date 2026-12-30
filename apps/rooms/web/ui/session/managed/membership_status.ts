@@ -12,15 +12,13 @@ import {
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { projectedError, roomsErrorIn } from "../../../../lib/error_codes.ts";
-import {
-	DIRECT_UNCERTAIN,
-	INVITATION_ENDED,
-	JOIN_UNCERTAIN,
-	REGISTRATION_UNCERTAIN,
-} from "../../../../lib/failure_data.ts";
+import { DIRECT_UNCERTAIN, REGISTRATION_UNCERTAIN } from "../../../../lib/failure_data.ts";
 import { failureSaid, refusalText } from "../../../../lib/text/failure.ts";
+import { refusedName } from "./naming.ts";
 
-type Failure = { target: { kind: string; id: string }; reason: string; failure?: unknown };
+/** `stands` says no wait clears the failure: the session tries again only once
+ * something it names changes, or when it is asked to. */
+type Failure = { target: { kind: string; id: string }; reason: string; stands?: boolean; failure?: unknown };
 type MembershipStatus = { failures?: readonly Failure[]; sourceFailure?: string };
 
 /** Whether two refusals are one wait, which another room can be shown under. */
@@ -46,8 +44,8 @@ export function membershipStatus(
 	let previous = new Map<string, string>();
 	let feedback = new Map<string, ActionRefusal>();
 	let sourceFailure: string | undefined;
-	// Rooms whose join waits for the person, with the words each shows.
-	let waiting = new Map<string, string>();
+	// Rooms whose join waits for the person.
+	let stopped = new Set<string>();
 	let unopened = new Set<string>();
 	return (state) => {
 		if (state.sourceFailure != null && state.sourceFailure !== sourceFailure) {
@@ -59,7 +57,7 @@ export function membershipStatus(
 		if (sourceFailure != null && !state.failures?.length) return;
 		const current = new Map<string, string>();
 		const nextFeedback = new Map<string, ActionRefusal>();
-		const nextWaiting = new Map<string, string>();
+		const nextStopped = new Set<string>();
 		const nextUnopened = new Set<string>();
 		for (const failure of state.failures ?? []) {
 			const key = `${failure.target.kind}:${failure.target.id}`;
@@ -91,15 +89,22 @@ export function membershipStatus(
 				}
 			}
 			const code = roomsErrorIn(error)?.code;
-			if (failure.target.kind === "room" && (code === JOIN_UNCERTAIN || code === INVITATION_ENDED)) {
-				// A join whose outcome is unknown, or whose invitation was spent,
-				// waits for the person, so the room says so instead of showing a
-				// join under way.
-				const room = store.convByPersistId(projection, failure.target.id);
-				if (room?.type === "room") {
-					const said = failureSaid(code);
-					nextWaiting.set(room.key, said);
-					store.setRoomMembership(projection, room.key, "unavailable", said);
+			if (failure.stands === true) {
+				// A join that no wait can finish is over, so the room says why
+				// instead of showing one under way. A directory that refused its
+				// reader's name lets them into none of its rooms.
+				const refusedBy = failure.target.kind === "directory" && refusedName(code) != null
+					? dirId(failure.target.id)
+					: null;
+				for (const room of projection.get().convs.values()) {
+					if (room.type !== "room") continue;
+					const over = refusedBy == null
+						? failure.target.kind === "room" && room.persistId === failure.target.id
+						: room.dir === refusedBy && room.reconnect === "requested" && room.membership !== "joined";
+					if (!over) continue;
+					nextStopped.add(room.key);
+					const said = code == null ? refusalText(error) : failureSaid(code);
+					store.stopRoomJoin(projection, room.key, code ?? "", said);
 				}
 			}
 			if (failure.target.kind === "direct" && code === DIRECT_UNCERTAIN) {
@@ -118,13 +123,15 @@ export function membershipStatus(
 			// whether it answers.
 			const listing = failure.target.kind === "discovery" &&
 				projection.get().dirs.get(id)?.requestedNick === "";
+			// Any other failure is said as the directory being out of reach.
+			const known = code === REGISTRATION_UNCERTAIN ? code : refusedName(code);
 			if (listing || (registering && projection.get().dirs.has(id))) {
 				store.patchDir(projection, id, {
 					session: "disconnected",
 					statusText: refusal != null
 						? refusalText(refusal)
-						: code === REGISTRATION_UNCERTAIN
-						? failureSaid(code)
+						: known != null
+						? failureSaid(known)
 						: text.directoryUnavailable,
 				});
 			}
@@ -133,12 +140,12 @@ export function membershipStatus(
 			if (key.startsWith("directory:") && !current.has(key)) registration(key.slice("directory:".length));
 		}
 		previous = current;
-		for (const [key, said] of waiting) {
+		for (const key of stopped) {
 			const room = store.getConv(projection, key);
-			const shown = room?.type === "room" && room.membership === "unavailable" && room.membershipIssue === said;
-			if (nextWaiting.get(key) !== said && shown) store.setRoomMembership(projection, key, "joining");
+			const waits = room?.type === "room" && room.joinStopped != null;
+			if (waits && !nextStopped.has(key)) store.setRoomMembership(projection, key, "joining");
 		}
-		waiting = nextWaiting;
+		stopped = nextStopped;
 		for (const key of unopened) {
 			const line = store.getConv(projection, key);
 			if (!nextUnopened.has(key) && line?.type === "dm" && line.openingUncertain === true) {

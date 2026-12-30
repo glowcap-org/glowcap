@@ -254,7 +254,25 @@
 	cursor: not-allowed;
 }
 .composer-input {
+	display: grid;
+	grid-template-rows: minmax(0, 1fr);
 	width: 100%;
+	overflow: clip;
+	transition:
+		grid-template-rows var(--motion-travel) var(--ease-travel),
+		margin-bottom var(--motion-travel) var(--ease-travel);
+}
+/* With nothing to do but press, the empty field folds onto the row of controls
+   and takes the gap between them along. The field shows at once as it unfolds,
+   so it can take the keyboard from the press. */
+.composer-input[data-folded] {
+	grid-template-rows: minmax(0, 0fr);
+	margin-bottom: calc(-1 * var(--gap-line));
+	visibility: hidden;
+	transition:
+		grid-template-rows var(--motion-travel) var(--ease-travel),
+		margin-bottom var(--motion-travel) var(--ease-travel),
+		visibility 0s var(--motion-travel);
 }
 .draft-sync {
 	display: flex;

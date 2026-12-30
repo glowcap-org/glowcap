@@ -7,7 +7,7 @@ export const NO_SERVER = "no-server";
 export const REQUEST_TOO_LARGE = "request-too-large";
 export const NICK_TAKEN = "nick-taken";
 export const IRC_NICK_TAKEN = "irc-nick-taken";
-export const IRC_NICK_OWNED = "irc-nick-owned";
+export const IRC_NICK_CHANGED = "irc-nick-changed";
 export const IRC_LOGIN_REFUSED = "irc-login-refused";
 export const NO_SUCH_ROOM = "no-such-room";
 export const INVITATION_ENDED = "invitation-ended";
@@ -37,6 +37,7 @@ export const WORKSPACE_REVISION_CHANGED = "workspace-revision-changed";
 export const WORKSPACE_ALREADY_OPEN = "workspace-already-open";
 export const ROOM_RETIRED = "room-retired";
 export const NICK_TOO_LONG = "nick-too-long";
+export const NICK_NEEDED = "nick-needed";
 export const NICK_NOT_ALLOWED = "nick-not-allowed";
 export const NOT_YOUR_LOCATOR = "not-your-locator";
 export const BAD_ATTACHMENT = "bad-attachment";
@@ -124,7 +125,7 @@ export const ROOMS_FAILURES = {
 		subject: "nickname",
 		retry: "after-request-change",
 		reach: false,
-		summary: "That name is taken in this room.",
+		summary: "Somebody already has that name.",
 		action: "Pick another.",
 	},
 	"irc-nick-taken": {
@@ -134,12 +135,12 @@ export const ROOMS_FAILURES = {
 		summary: "That nickname is in use on IRC right now.",
 		action: "Pick another. One IRC account can be online under several nicknames.",
 	},
-	"irc-nick-owned": {
+	"irc-nick-changed": {
 		subject: "nickname",
 		retry: "after-request-change",
 		reach: false,
-		summary: "That nickname belongs to a registered IRC account.",
-		action: "Log in to that account, or pick another nickname.",
+		summary: "IRC gave you a different nickname than the one you chose.",
+		action: "Pick another, or log in if that one is registered to you.",
 	},
 	"irc-login-refused": {
 		subject: "nickname",
@@ -343,6 +344,13 @@ export const ROOMS_FAILURES = {
 		reach: false,
 		summary: "That name is too long.",
 		action: null,
+	},
+	"nick-needed": {
+		subject: "nickname",
+		retry: "after-request-change",
+		reach: false,
+		summary: "You need a name here first.",
+		action: "Choose one, then try again.",
 	},
 	"nick-not-allowed": {
 		subject: "nickname",

@@ -191,10 +191,15 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
-- You can post in a bridged IRC room from the Rooms page again, and linking or disconnecting your IRC identity no longer reports a failure and an unfinished change when it worked. Restart the Rooms server to get both. Sending a message again reaches the channel once.
+- You can post in a bridged IRC room from the Rooms page again, and linking or disconnecting your IRC identity no longer reports a failure and an unfinished change when it worked. Restart the Rooms server to get both. Sending one of your last eight messages again does not post it twice.
 - In a bridged room where you are disconnected from IRC, the message box says you can read but not post. Its button opens the form that links you.
-- Rooms keeps the IRC nickname you choose when you reload the page. The server remembers it, with your IRC login, until you disconnect from IRC, leave the network's last room, or the server restarts. Before, a reload linked you again under your Rooms name.
-- The IRC form says why a change was refused, such as a nickname already in use, and keeps saying it until you change something. It shows when a change worked, and a badge beside its title shows whether you are linked.
+- Rooms keeps the IRC nickname you choose when you reload the page. The server remembers it with your IRC login until it restarts or its connection to that network is closed, and disconnecting from IRC forgets the login. Before, a reload linked you again under your Rooms name.
+- The IRC form says why a change was refused, such as a nickname already in use, and keeps saying it until you change something. A badge beside its title shows whether you are linked. You can stop a link that is taking too long, and the IRC identity you had comes back.
+- In Rooms, pressing **Join** without a name in that directory asks for one where you are, then joins. Creating a room, accepting an invitation, and opening a direct message ask the same way. Before, the join never finished.
+- Releasing your name in a Rooms directory leaves its rooms, and each one offers **Join**, also after you reload the page. Once you choose a name again, the rooms you were in join again. Before, a room went back to a message box whose every message failed, or stayed on **Joining…** after a reload.
+- A Rooms join that cannot go on says why and stops waiting.
+- In Rooms, the message box gets shorter while all you can do there is press **Join**, **Reconnect**, or link to IRC. Words you had already typed stay in view.
+- A bridged IRC room can be joined from another Rooms server again, by its link or through peering. Restart both servers to get this.
 - **Unfinished changes** in Rooms has a checkbox on each change and one that selects them all, so you can settle several at once.
 - In Rooms, changing the words of a message keeps its files in your message history. Before, the saved copy could lose them.
 - In Rooms, a message withdrawn or edited while its file was still being saved stays that way in your message history. Before, the saved copy could return to its first words.

@@ -1,7 +1,6 @@
 // What a half-written form does when its card closes or its connection breaks:
 // a card asks before it drops typed words and never over an untouched form, and
 // an answer to an agent is still in its field once the agent can be reached.
-import { roomBridgeSaved } from "../../lib/text/room_authority.ts";
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { memberProfileText } from "../../lib/text/conversation.ts";
@@ -101,7 +100,8 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	await keep.click().catch(waiting("closing dropped bridge details unasked"));
 	if (await nick.inputValue() !== "typed-nick") fail("staying lost the bridge details");
 	const seated = page.locator("#seated");
-	await seated.getByRole("button", { name: "Link" }).click();
+	const sendLink = seated.locator("#convcardBridgeAct-link");
+	await sendLink.click();
 	await page.evaluate(() => notices.refuseActs("the name is taken"));
 	await seated.getByText("the name is taken").waitFor().catch(waiting("a refused bridge form said nothing"));
 	// The bridge puts the earlier identity back after a refusal, and declares
@@ -120,15 +120,33 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	if (await seated.getByText("the name is taken").count() > 0) {
 		fail("a bridge form kept a refusal over changed details");
 	}
-	await seated.getByRole("button", { name: "Link" }).click();
+	// The bridge's way out stops a send under way from its own button, and the
+	// refusal that follows is what was asked for.
+	const cancel = seated.getByRole("button", { name: "Cancel link", exact: true });
+	await sendLink.click();
+	await seated.locator("#convcardBridgeStop:enabled").waitFor()
+		.catch(waiting("a bridge form being sent offered no way to stop it"));
+	if (await cancel.count() !== 1) fail("a bridge form being sent drew its way out twice");
+	await cancel.click();
+	await page.evaluate(() => notices.landLastAct());
+	await page.waitForFunction(() => document.querySelector("#convcardBridgeStop:enabled") == null)
+		.catch(waiting("a stopped bridge form kept waiting"));
+	await page.evaluate(() => notices.refuseActs("this link was cancelled"));
+	await seated.locator("#convcardBridgeAct-cancel").waitFor()
+		.catch(waiting("a stopped bridge form did not offer its acts again"));
+	if (await page.getByText("this link was cancelled").count() > 0) {
+		fail("stopping a bridge form was reported as a failure");
+	}
+	if (await nick.inputValue() !== "another-nick") fail("stopping a bridge form lost its details");
+	await sendLink.click();
 	await page.evaluate(() => notices.landActs());
-	await seated.getByText(roomBridgeSaved).waitFor().catch(waiting("a taken bridge form said nothing"));
+	await seated.locator("#convcardBridgeAct-cancel").waitFor().catch(waiting("a taken bridge form kept waiting"));
 	await close();
 	await closed.waitFor().catch(waiting("bridge details already taken asked before closing"));
 	await show({ seated: false });
 	await show({ seated: true });
 	await nick.fill("another-nick");
-	await seated.getByRole("button", { name: "Link" }).click();
+	await sendLink.click();
 	await close();
 	await page.evaluate(() => notices.landActs());
 	await closed.waitFor().catch(waiting("bridge details that were taken held their card"));

@@ -33,6 +33,7 @@ import { RailToggle } from "./RailToggle.tsx";
 import { SurfaceScope } from "../Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
 import { SessionEffectNotice } from "../panes/SessionEffectNotice.tsx";
+import { NameAsk } from "../panes/NameAsk.tsx";
 import { ServerAsk } from "../panes/ServerAsk.tsx";
 import { SessionLinkNotice } from "../panes/SessionLinkNotice.tsx";
 import { SessionPausedNotice } from "../panes/SessionPausedNotice.tsx";
@@ -56,7 +57,7 @@ import { directoryName, dirWhere, roomCalled } from "../text.ts";
 import { arriving, loadOpsPage } from "../chunks.ts";
 import { LoadingSurface, OneWait } from "../Loading.tsx";
 import { directoryDestinationContext, resolveJoin } from "../joining.ts";
-import { roomBridgeDefault } from "../../../lib/text/room_authority.ts";
+import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
 import { operationsLoadingNoun, operationsTitle } from "../../../lib/text/settings.ts";
 
@@ -397,7 +398,7 @@ export function App() {
 		: conv?.type === "room" && conv.membership === "joined" && conv.membershipKind === "observer"
 		? (conv.bridge === undefined ? cannotSendObserver : cannotSendBridgeReadOnly(conv.bridge.badge))
 		: conv?.type === "room" && offBridge
-		? cannotSendOffBridge(conv.bridge?.badge ?? roomBridgeDefault)
+		? cannotSendOffBridge(roomBridgeName(conv.bridge))
 		: conv?.type !== "room" || conv.membership === "joined"
 		? ""
 		: conv.membership === "unavailable"
@@ -493,6 +494,7 @@ export function App() {
 					<SessionLinkNotice />
 					<SessionEffectNotice />
 					<ServerAsk />
+					<NameAsk />
 					<div
 						className={noMembers ? "content no-members" : "content"}
 						id="content"

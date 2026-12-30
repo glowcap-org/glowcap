@@ -195,8 +195,8 @@ export function Composer(
 	// button's job.
 	const coarse = useCoarsePointer();
 	const join = useComposerReconnect(conv, nick, canInteract, field);
-	const directWhy = useDirectAttempt(conv).why;
-	const refused = directWhy || join.why;
+	const direct = useDirectAttempt(conv);
+	const refused = direct.why || join.why;
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
@@ -303,6 +303,10 @@ export function Composer(
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
 	const unavailable = refused || availability || (!enabled && conv ? PHASE_SAID[phase] : "");
 	const placeholder = enabled ? addressee : "";
+	// An empty field gives its row up while all there is to do here is press. A
+	// connection Rooms restores by itself keeps it, so a drop moves nothing.
+	const folded = !enabled && !interrupts && draft === "" &&
+		(join.waits || direct.offered);
 	useComposerFit({ field, band: bar, draft, enabled, placeholder });
 
 	return (
@@ -389,7 +393,7 @@ export function Composer(
 					/>
 					{join.wait}
 					<ActionFeedback action={sendKey} />
-					<div className="composer-input">
+					<div className="composer-input" data-folded={folded || undefined}>
 						<textarea
 							id={id("line")}
 							ref={field}

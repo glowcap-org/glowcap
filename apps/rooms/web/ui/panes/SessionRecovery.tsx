@@ -4,6 +4,7 @@
 import { useProgress } from "../presentation.ts";
 import { Suspense, useEffect, useRef } from "react";
 import { Button } from "../Button.tsx";
+import { focusUnplaced } from "../focus.ts";
 import { ModalHead } from "../ModalHead.tsx";
 import { Said } from "../Said.tsx";
 import { useHeldModal, useModalDialog } from "../modal.ts";
@@ -51,8 +52,13 @@ export function SessionRecoveryModal(
 	useEffect(() => {
 		if (open && empty && dismissWhenEmpty) onClose();
 	}, [open, empty, dismissWhenEmpty, onClose]);
-	if (!held) return null;
 	const leave = () => close.current?.focus({ preventScroll: true });
+	// The last row went and what became of it is still said, so the card stays.
+	const spent = open && rows != null && items.length === 0;
+	useEffect(() => {
+		if (spent && focusUnplaced()) leave();
+	}, [spent]);
+	if (!held) return null;
 	return (
 		<dialog
 			ref={dialog}

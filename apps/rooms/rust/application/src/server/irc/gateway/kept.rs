@@ -5,7 +5,7 @@
 use super::super::{model::network_key, registration::SaslPlain};
 use alloc::{collections::VecDeque, string::String};
 
-/// Choices one server keeps. The oldest is forgotten to make room.
+/// Choices one server keeps. The one longest unused is forgotten to make room.
 pub const MAX_KEPT: usize = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,12 +26,16 @@ struct Entry {
 pub(super) struct Kept(VecDeque<Entry>);
 
 impl Kept {
-	pub fn get(&self, member: &str, network: &str) -> Option<&Choice> {
+	/// What `member` chose here, which counts as using it.
+	pub fn recall(&mut self, member: &str, network: &str) -> Option<&Choice> {
 		let network = network_key(network);
-		self.0
+		let at = self
+			.0
 			.iter()
-			.find(|entry| entry.member == member && entry.network == network)
-			.map(|entry| &entry.choice)
+			.position(|entry| entry.member == member && entry.network == network)?;
+		let entry = self.0.remove(at)?;
+		self.0.push_back(entry);
+		self.0.back().map(|entry| &entry.choice)
 	}
 	pub fn put(&mut self, member: &str, network: &str, choice: Choice) {
 		self.forget(member, network);
@@ -44,7 +48,7 @@ impl Kept {
 			choice,
 		});
 	}
-	pub fn forget(&mut self, member: &str, network: &str) {
+	fn forget(&mut self, member: &str, network: &str) {
 		let network = network_key(network);
 		self.0
 			.retain(|entry| entry.member != member || entry.network != network);

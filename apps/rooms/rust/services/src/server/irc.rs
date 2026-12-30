@@ -28,7 +28,7 @@ use std::{
 	rc::Rc,
 	sync::{Arc, Weak},
 };
-use tokio::sync::{Mutex, OnceCell, watch};
+use tokio::sync::{Mutex, OnceCell, oneshot, watch};
 
 type Core = Gateway<u64, Ref>;
 pub(super) struct Network {
@@ -57,6 +57,8 @@ pub(super) struct Runtime {
 	pub publications: BTreeMap<String, Rc<Publication>>,
 	gates: BTreeMap<String, Weak<Mutex<()>>>,
 	identity_gates: BTreeMap<(u64, String), Weak<Mutex<()>>>,
+	/// What stops the link one member is still making on a network.
+	linking: BTreeMap<(u64, String), oneshot::Sender<()>>,
 	trust: Rc<OnceCell<Tls>>,
 	identities: BTreeMap<(u64, String), Rc<members::Identity>>,
 	pub tasks: tokio::task::JoinSet<()>,

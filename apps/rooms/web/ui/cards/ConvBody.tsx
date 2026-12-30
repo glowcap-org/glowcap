@@ -40,7 +40,7 @@ import {
 	leaveRoomSay,
 } from "../../../lib/text/conversation_card.ts";
 import { directoryLeaveKeep, leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
-import { roomAboutTab, roomBridgeDefault, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
+import { roomAboutTab, roomBridgeName, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
 
 function leaveAsk(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmAsk : leaveRoomAsk;
@@ -165,7 +165,7 @@ function RoomCardBody(
 	const ownSeat = seated !== undefined || (canInteract && chosen === "bridge" && lastSeat.current?.key === conv.key)
 		? lastSeat.current?.seat
 		: undefined;
-	const bridge = ownSeat == null ? null : bridgeTab(conv.bridge?.badge ?? roomBridgeDefault);
+	const bridge = ownSeat == null ? null : bridgeTab(roomBridgeName(conv.bridge));
 	const tabs: TabFace<RoomPane>[] = [
 		ABOUT_TAB,
 		...(canInteract ? [CAPABILITIES_TAB] : []),

@@ -1,5 +1,7 @@
 // The acts on unfinished changes, and what each one met. Every change is its
 // own: one that waits for a reply holds back no other, so several run at once.
+// Access being taken in goes in turn, because each one is saved over the last
+// and one that keeps losing that race is given up.
 
 import { useEffect, useRef, useState } from "react";
 import { invariant } from "../../../lib/invariant.ts";
@@ -44,8 +46,14 @@ export function useRecoveryActs(session: ManagedRoomsSession, open: boolean) {
 		};
 	}, [session]);
 
+	const lastTaken = useRef<Promise<void>>(Promise.resolve());
+	const takeInTurn = (id: string): Promise<void> => {
+		const taken = lastTaken.current.then(() => session.actions.recoverAcquisition(id));
+		lastTaken.current = taken.catch(() => {}); // tolerant: the act itself reports it.
+		return taken;
+	};
 	const perform = async (id: string, act: RecoveryAct): Promise<void> => {
-		if (act === "acquire") return await session.actions.recoverAcquisition(id);
+		if (act === "acquire") return await takeInTurn(id);
 		if (act === "complete") return await session.completeOperation(id);
 		// A receipt whose result was already adopted is kept: the workspace
 		// holds what it made, so a sent line is confirmed, not marked unsent.
@@ -82,7 +90,12 @@ export function useRecoveryActs(session: ManagedRoomsSession, open: boolean) {
 				return true;
 			} catch (error) {
 				const why = refusalText(error);
-				if (shown.current) setSaid((prior) => ({ ...prior, [id]: why }));
+				// A refusal that settled the change takes its row, so it is said
+				// over the list.
+				const gone = act === "acquire" && ![...session.actions.pending, ...session.pending].includes(id);
+				if (shown.current && gone) {
+					setEnded((prior) => ({ ...prior, [id]: { words: recoveryEnded(label, why), committed: false } }));
+				} else if (shown.current) setSaid((prior) => ({ ...prior, [id]: why }));
 				sayLate(why, (words) => recoveryEnded(label, words));
 				return false;
 			} finally {

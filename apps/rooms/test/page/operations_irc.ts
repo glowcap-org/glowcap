@@ -321,9 +321,66 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await connection.getByRole("button", { name: "Close connection…" }).click();
 	await connection.getByRole("button", { name: "Close connection", exact: true }).click();
 	await connection.waitFor({ state: "detached", timeout: 10_000 });
+	await stopsLinking(tab);
 	await tab.click("#settingsBtn");
 	await tab.waitForSelector("#settingsTitle");
 	await tab.click("#holdingsTab");
 	await tab.waitForSelector("#holdingsPanel", { state: "attached" });
 	await removeCapability(tab, "#opsIrcToggle");
+}
+
+/** Linking to an IRC server that takes the connection and never answers can be
+ * stopped, and leaves the form as it was. */
+async function stopsLinking(tab: Page): Promise<void> {
+	const silent = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+	const taken: Deno.Conn[] = [];
+	const taking = (async () => {
+		for await (const conn of silent) taken.push(conn);
+	})();
+	await tab.fill("#gatewayConnection-name", "hushnet");
+	await tab.fill("#gatewayConnection-host", "127.0.0.1");
+	await tab.fill("#gatewayConnection-port", String(silent.addr.port));
+	await tab.fill("#gatewayConnection-nick", "proofbot");
+	await tab.fill("#gatewayConnection-realname", "Rooms proof bridge bot; admin: fixture-admin");
+	await tab.click("#gatewayConnection-tls");
+	await tab.click("#gatewayConnectionAct-open");
+	const connection = tab.locator('.irc-connection[data-network="hushnet"]');
+	await connection.locator('.irc-channel-add input[type="text"]').fill("#quiet");
+	await connection.getByLabel("The channel's operators permit this bridge").check();
+	await connection.locator('.irc-channel-add button:has-text("Join")').click();
+	const channel = connection.locator('.irc-channel-list li:has-text("#quiet")');
+	await channel.getByRole("button", { name: "Open room" }).click();
+	await tab.waitForFunction(() => decodeURIComponent(location.pathname) === "/room/hushnet/#quiet");
+	await tab.click("#roomAbout");
+	await tab.click("#convcardBridgeTab");
+	// The link that began with the join takes nothing away when it stops, so it
+	// is cancelled without a question.
+	await tab.click("#convcardBridgeAct-cancel");
+	const off = () =>
+		tab.waitForFunction(() =>
+			document.getElementById("convcardBridgeState")?.textContent?.includes("Rooms only. ") === true &&
+			document.querySelector("#convcardBridgePanel form")?.getAttribute("aria-busy") === "false"
+		);
+	await off().catch(() => fail("cancelling did not stop the link that began by itself"));
+	await tab.fill("#convcardBridge-nick", "patient");
+	await tab.click("#convcardBridgeAct-link");
+	const stop = tab.locator("#convcardBridgeStop:enabled");
+	await stop.waitFor({ timeout: 10_000 }).catch(() => fail("a link under way offered no way to stop it"));
+	if (await tab.locator("#convcardBridgePanel form .actions > button:disabled").count() !== 0) {
+		fail("a link under way left a disabled button beside its own");
+	}
+	await stop.click();
+	await off().catch(() => fail("stopping a link did not give the form back"));
+	if (await tab.inputValue("#convcardBridge-nick") !== "patient") fail("stopping a link lost the typed nick");
+	await tab.click("#convcardClose");
+	await tab.click("#settingsUnsavedDiscard");
+	await tab.click("#settingsBtn");
+	await tab.waitForSelector("#settingsTitle");
+	await tab.click("#opsBtn");
+	await connection.getByRole("button", { name: "Close connection…" }).click();
+	await connection.getByRole("button", { name: "Close connection", exact: true }).click();
+	await connection.waitFor({ state: "detached", timeout: 10_000 });
+	silent.close();
+	await taking;
+	for (const conn of taken) conn.close();
 }

@@ -221,6 +221,19 @@ pub struct Action {
 		skip_serializing_if = "Option::is_none"
 	)]
 	pub confirm: Option<Confirm>,
+	/// The action that stops this one while it runs.
+	#[serde(
+		default,
+		deserialize_with = "crate::fields::present",
+		skip_serializing_if = "Option::is_none"
+	)]
+	pub stop: Option<Stop>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stop {
+	pub id: Id,
+	pub label: Text<MAX_FORM_LABEL, true>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -311,7 +324,16 @@ impl Action {
 			tone,
 			remembered,
 			confirm,
+			stop: None,
 		})
+	}
+	/// Name the action that stops this one while it runs.
+	pub fn stopped_by(mut self, id: &str, label: &str) -> Result<Self, Error> {
+		self.stop = Some(Stop {
+			id: Id::new(id.into()).ok_or(Error::Form)?,
+			label: Text::new(label.into()).ok_or(Error::Form)?,
+		});
+		Ok(self)
 	}
 }
 impl Confirm {

@@ -6,7 +6,7 @@
 // change that answered can be saved, so a server that turns this page away is
 // found before it is kept, not after.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import {
 	serverAddressName,
@@ -64,6 +64,10 @@ export function ServerChoice(
 			setWhy("");
 		},
 	});
+	const field = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		if (framed) field.current?.focus();
+	}, []);
 	const [why, setWhy] = useState("");
 	const [served] = useState(servedByRooms);
 	const [tested, setTested] = useState<Tested | null>(null);
@@ -125,13 +129,13 @@ export function ServerChoice(
 				>
 					{(wiring) => (
 						<Input
+							ref={field}
 							id={wiring.id}
 							{...addressField}
 							value={typed}
 							aria-describedby={wiring.describedBy}
 							aria-invalid={wiring.invalid}
 							placeholder={served ? pageBase().href : settingsServerExample}
-							autoFocus={framed}
 							onChange={(event) => {
 								setTyped(event.currentTarget.value);
 								setWhy("");

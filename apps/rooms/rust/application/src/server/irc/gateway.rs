@@ -326,26 +326,17 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 	/// Seat one reader who just subscribed, and state the phase the room shows
 	/// now. When the connection holds no identity for the network, it takes the
 	/// one its proved `member` last chose, else one under the Rooms name.
-	/// Answers whether the identity is enabled, so the caller opens it. Such a
-	/// seat is linking from the start, because Rooms only is what a member who
-	/// disconnected is.
-	pub fn seat_reader(
-		&mut self,
-		key: &str,
-		connection: C,
-		nick: &str,
-		incarnation: u64,
-		member: Option<&str>,
-	) -> Option<bool> {
-		let bridge = self.bridges.get(key)?;
-		if bridge.room.membership_kind(connection).ok()? != crate::room::policy::MembershipKind::Participant {
-			return None;
-		}
-		if self.seat(key, connection).is_some() {
-			return None;
+	/// An enabled seat is linking from the start, because Rooms only is what a
+	/// member who disconnected is.
+	pub fn seat_reader(&mut self, key: &str, connection: C, nick: &str, incarnation: u64, member: Option<&str>) {
+		let Some(bridge) = self.bridges.get(key) else { return };
+		if bridge.room.membership_kind(connection) != Ok(crate::room::policy::MembershipKind::Participant)
+			|| self.seat(key, connection).is_some()
+		{
+			return;
 		}
 		let network = bridge.network.clone();
-		let kept = member.and_then(|member| self.kept.get(member, &network));
+		let kept = member.and_then(|member| self.kept.recall(member, &network));
 		let identity = self
 			.identities
 			.entry(connection)
@@ -376,7 +367,6 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 				live_nick,
 			},
 		);
-		Some(enabled)
 	}
 	/// Keep the identity this connection now holds for the proved `member`'s
 	/// next one. Called once a change they asked for has taken effect.
@@ -390,13 +380,6 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 			sasl: identity.sasl.clone(),
 		};
 		self.kept.put(member, network, choice);
-	}
-	/// `member` left a room by choice. Leaving the last one on a network ends
-	/// the identity they chose there.
-	pub fn left(&mut self, connection: C, network: &str, member: &str) {
-		if self.identity(connection, network).is_none() {
-			self.kept.forget(member, network);
-		}
 	}
 	/// A seat's phase or nick changed. Answers whether anything did.
 	pub fn show_seat(&mut self, key: &str, connection: C, phase: Phase, nick: Option<&str>) -> bool {

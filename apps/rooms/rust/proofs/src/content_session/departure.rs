@@ -137,6 +137,7 @@ pub fn run() {
 	local::retire_publication(&mut revoked, &mut revoked_custody, lease).unwrap();
 	assert!(revoked_custody.room_access(key(1, 1)).is_none());
 	assert_eq!(revoked.validate(&revoked_custody), Ok(()));
+	a_changed_nickname_ends_its_seats(&initial);
 	// Membership retirement clears every exact seat alias, preserving unrelated
 	// room authority and shared fields still selected by a different membership.
 	let mut retiring = initial.clone();
@@ -470,5 +471,56 @@ fn bot_rows_are_distinct() {
 		raw["bots"] = rows;
 		let intent = workspace::Intent::decode(&raw.to_string()).unwrap();
 		assert_eq!(intent.validate(&fields), Err(workspace::InvalidIntent::Duplicate));
+	}
+}
+/// Choosing the nickname a directory already has keeps its rooms' seats. Any
+/// other choice, or none, ends them, and leaves each room its way back in and
+/// the lines posted there. A replacement that renames the directory, as a room
+/// link does, ends the same ones.
+fn a_changed_nickname_ends_its_seats(initial: &workspace::Intent) {
+	let held = initial.directories.as_slice()[0]
+		.nick
+		.text()
+		.as_str()
+		.unwrap()
+		.to_owned();
+	for (nick, seated) in [(held.as_str(), true), ("another", false), ("", false)] {
+		let mut intent = initial.clone();
+		let mut fields = populate(&intent);
+		apply(
+			&mut intent,
+			&mut fields,
+			"chooseDirectoryNickname",
+			&["directory", nick, "exact"],
+		)
+		.unwrap();
+		assert_eq!(intent.validate(&fields), Ok(()));
+		assert_eq!(fields.room_seat(key(2, 3)).is_some(), seated, "{nick:?}");
+		let mut renamed = initial.clone();
+		let row = &mut renamed.directories.as_mut_slice()[0];
+		let chosen = &intent.directories.as_slice()[0];
+		(row.nick, row.nick_allocation, row.assigned_nick) = (chosen.nick.clone(), chosen.nick_allocation, None);
+		let mut replaced = initial.clone();
+		let mut kept = populate(&replaced);
+		replaced.replace_configuration_retiring(renamed, &mut kept).unwrap();
+		assert_eq!(replaced, intent, "{nick:?}");
+		assert_eq!(kept.len(), fields.len(), "{nick:?}");
+		assert!(fields.line(key(10, 11)).is_some(), "{nick:?}");
+		assert!(fields.room_control(key(8, 9)).is_some());
+		for (row, was) in intent
+			.conversations
+			.as_slice()
+			.iter()
+			.zip(initial.conversations.as_slice())
+		{
+			let (workspace::Conversation::Room(row), workspace::Conversation::Room(was)) = (row, was) else {
+				continue;
+			};
+			assert_eq!(row.seat, was.seat.filter(|_| seated));
+			assert_eq!(
+				(row.access, row.control, row.reconnect, &row.lines),
+				(was.access, was.control, was.reconnect, &was.lines)
+			);
+		}
 	}
 }

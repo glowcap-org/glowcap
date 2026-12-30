@@ -125,6 +125,9 @@ const BridgeActionSchema = z.strictObject({
 		keep: Label,
 		commit: Label,
 	})),
+	/** The act that stops this one while it runs, for one that can be stopped.
+	 * It takes effect once the form also declares that act. */
+	stop: z.optional(z.strictObject({ id: FormId, label: Label })),
 });
 
 export const BridgeFormSchema = z.strictObject({

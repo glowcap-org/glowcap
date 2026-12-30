@@ -58,13 +58,14 @@ export function TickAll({ id, count, every, clears = every, reading, disabled, b
 	onPress(): void;
 	children?: ReactNode;
 }) {
-	// The acts leave with the ticks, and a stop with the read it stops, so the
-	// box takes the focus either one held.
-	const drawn = useRef(false);
+	// An act leaves once it is pressed or the ticks go, and a stop with the read
+	// it stops, so the box takes the focus either one held.
+	const held = useRef(false);
 	useEffect(() => {
-		if (drawn.current && focusUnplaced()) document.getElementById(id)?.focus({ preventScroll: true });
-		drawn.current = true;
-	}, [count > 0, reading]);
+		if (!held.current || !focusUnplaced()) return;
+		held.current = false;
+		document.getElementById(id)?.focus({ preventScroll: true });
+	});
 	return (
 		<div className="tick-line" data-arrival="fade">
 			<label className="check-row">
@@ -82,7 +83,15 @@ export function TickAll({ id, count, every, clears = every, reading, disabled, b
 				<span role="status">{reading ?? (count > 0 ? ticksChosen(count) : ticksAll)}</span>
 			</label>
 			{(reading != null || count > 0) && (
-				<div className="actions" data-arrival="fade" key={reading == null ? "acts" : "stop"}>{children}</div>
+				<div
+					className="actions"
+					data-arrival="fade"
+					key={reading == null ? "acts" : "stop"}
+					onFocus={() => held.current = true}
+					onBlur={() => held.current = false}
+				>
+					{children}
+				</div>
 			)}
 		</div>
 	);
