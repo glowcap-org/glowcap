@@ -4,6 +4,7 @@ const std = @import("std");
 const syrup = @import("syrup");
 const syntax = syrup.RecordSyntax;
 
+pub const checksum = @import("checksum.zig").checksum;
 pub const StoreId = enum(u128) { _ };
 pub const ObjectId = struct {
     store: StoreId,
@@ -259,36 +260,3 @@ pub fn findSchema(schemas: []const Schema, id: u64, version: u32) Error!Schema {
     for (schemas) |schema| if (schema.id == id and schema.version == version) return schema;
     return error.UnsupportedSchema;
 }
-
-/// CRC-32/ISO-HDLC for Loam records and metadata. Process four bytes
-/// together so their table reads can overlap. The final zero to three
-/// bytes use the same one-byte column.
-pub fn checksum(bytes: []const u8) u32 {
-    var crc: u32 = 0xffffffff;
-    var rest = bytes;
-    while (rest.len >= 4) : (rest = rest[4..]) {
-        const word = std.mem.readInt(u32, rest[0..4], .little) ^ crc;
-        crc = columns[3][@as(u8, @truncate(word))] ^
-            columns[2][@as(u8, @truncate(word >> 8))] ^
-            columns[1][@as(u8, @truncate(word >> 16))] ^
-            columns[0][word >> 24];
-    }
-    for (rest) |byte| crc = columns[0][@as(u8, @truncate(crc ^ byte))] ^ (crc >> 8);
-    return ~crc;
-}
-
-// Column n gives one byte's contribution when n more bytes follow.
-// XOR with the all-zero checksum cancels the initial and final masks.
-const columns = blk: {
-    @setEvalBranchQuota(100_000);
-    var table: [4][256]u32 = undefined;
-    for (&table, 1..) |*column, len| {
-        var bytes: [4]u8 = @splat(0);
-        const zero = std.hash.Crc32.hash(bytes[0..len]);
-        for (column, 0..) |*value, byte| {
-            bytes[0] = @intCast(byte);
-            value.* = std.hash.Crc32.hash(bytes[0..len]) ^ zero;
-        }
-    }
-    break :blk table;
-};

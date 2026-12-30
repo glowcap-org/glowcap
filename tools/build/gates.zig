@@ -191,6 +191,7 @@ pub fn register(ctx: Context) Registered {
     // iterating. Every gate leaves it unset and compiles the whole suite.
     const test_layer = b.option([]const u8, "test-layer", "Compile only these comma-separated test layers (engine, driver, net, ...)");
     const test_layers = b.addOptions();
+    test_layers.addOption(bool, "memcheck", false);
     var selected_layers: std.ArrayList([]const u8) = .empty;
     if (test_layer) |list| {
         var it = std.mem.tokenizeScalar(u8, list, ',');
@@ -229,8 +230,8 @@ pub fn register(ctx: Context) Registered {
     // SHA-256 instructions the machine's own target enables, and Debug keeps
     // Zig's valgrind client requests on, so every `undefined` byte is one the
     // checker tracks. The I/O layers stay out because the checker does not
-    // follow io_uring, and Loam stays out until its tests need no LMDB
-    // process. `-Dtest-filter` narrows this suite as it does `test`.
+    // follow io_uring. Loam contributes just its checksum test, which
+    // needs no storage engine. `-Dtest-filter` narrows this suite as it does `test`.
     const memcheck_target = b.resolveTargetQuery(.{ .cpu_model = .baseline });
     const memcheck_mods = graphFromTable(b, memcheck_target, .debug, &layer_table, false);
     const memcheck_mod = b.createModule(.{
@@ -243,6 +244,7 @@ pub fn register(ctx: Context) Registered {
     frame_identity.addFixtures(b, memcheck_mod, memcheck_target, .debug);
     memcheck_mod.addImport("syrup", memcheck_mods[layerIndex("syrup")]);
     const memcheck_layers = b.addOptions();
+    memcheck_layers.addOption(bool, "memcheck", true);
     memcheck_layers.addOption([]const []const u8, "layers", &.{ "foundation", "crypto", "sealed", "model", "codec", "session", "engine", "actors" });
     memcheck_mod.addOptions("test_layers", memcheck_layers);
     // LLVM on every host: Zig's own x86_64 backend probes a large frame's
