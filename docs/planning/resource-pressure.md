@@ -74,7 +74,7 @@ Other ways this could go, and why not:
 Under pressure something has to give. glowcap gives in a fixed order, and
 an application moves the points with a few numbers.
 
-1. New sessions are refused. This is step 4 below.
+1. New sessions are refused. This is step 3 above.
 2. New calls wait, so they are served late.
 3. After memory patience, the session that holds the most is ended.
 
@@ -158,6 +158,7 @@ is the page for someone using them.
   commit deletes each page it leaves out, and the receipt and the
   history record that their full windows push out, so a call that
   writes a page for each one it drops leaves the store no larger.
+  Example chapter 09 keeps such a window over plain records.
 - The rules that are deterministic are proved for every input: what a
   release seat charges, the turns waiting sessions take, when a store's
   own collection is due, and what a windowed append leaves.
@@ -204,12 +205,7 @@ pages, which are a Rooms feature of their own.
    netlayers to carry how much the page will take. The small container
    run says whether a page reaches that bound in practice, which decides
    whether this is built.
-3. **An example of a windowed log.** A content graph is where a large
-   log lives, one page per stretch of lines. A call that writes a page
-   and leaves the oldest one out commits in a full store, and a Rust
-   test makes hundreds of them there. What is left is a program in
-   `examples/` that fills a small store and keeps appending.
-4. **Rooms uses it.** Each Rooms service limits its Host to a share of
+3. **Rooms uses it.** Each Rooms service limits its Host to a share of
    its container at start. Rooms keeps its lists inside the pages of one
    content graph and trims them itself, so they need no move. What is
    left is a proof that a session whose store is full still trims, a
@@ -217,9 +213,9 @@ pages, which are a Rooms feature of their own.
    move the limits under it while the service runs, show where it
    stands, and show the reason a refusal carries.
 
-5. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
+4. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
    its address space. No proof runs a tab to that limit.
-6. **The browser store's size policy moves to Zig.** When the store reads
+5. **The browser store's size policy moves to Zig.** When the store reads
    its origin's quota again is decided in the Rust binding. It moves with
    the rest of the browser store's driver, which is
    [its own roadmap item](../roadmap.md#what-starts-next).

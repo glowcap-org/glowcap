@@ -9,6 +9,7 @@ sources:
   - resource: /src/loam/core/schedule.zig
   - resource: /src/c_abi/loam/supplied_size.zig
   - resource: /examples/zig/08_two_limits.zig
+  - resource: /examples/zig/09_log_window.zig
   - resource: /bench/memory_limit_bench.zig
 ---
 
@@ -18,7 +19,8 @@ A program gives glowcap two numbers: how much memory its Host may hold, and
 how large each store may grow. With both set, a Host never allocates past its
 number and a full store still reads, deletes, revokes and collects.
 [Chapter 08](../examples/zig/08_two_limits.zig) sets the two numbers and
-writes nothing else about pressure.
+writes nothing else about pressure. [Chapter 09](../examples/zig/09_log_window.zig)
+keeps a log taking lines in a store that is full.
 
 ## The memory number
 
