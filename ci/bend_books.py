@@ -268,6 +268,7 @@ INPUTS = (
     "test/foundation/handle_table_test.zig",
     "test/driver/core_host/memory_limit_test.zig",
     "test/foundation/pressure/allocator_test.zig",
+    "test/foundation/pressure/heap_pair_test.zig",
     "test/foundation/pressure/heap_test.zig",
     "test/foundation/pressure/limiter_cases_test.zig",
     "test/foundation/pressure/limiter_range_test.zig",

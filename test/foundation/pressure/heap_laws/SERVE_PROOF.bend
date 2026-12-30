@@ -1221,3 +1221,20 @@ def S.no_block_is_taken_twice(header, size, blocks, one, two):
   +there = S.found_at(S.Exact{size}, blocks)
   two_places_when(Nat.is_eq(here, there), after, here, there, size, {==},
     S.a_block_taken_was_kept_at_its_size(size, after, two), S.a_block_taken_is_in_use(header, size, blocks, one))
+
+def S.a_heap_that_places_two_requests_serves_both(shape, size, reach, exact, picks, next_size, next_reach, next_exact,
+    next_picks, heap):
+  +first : S.Step = S.Small{size, reach, exact, picks}
+  +served : S.Heap = S.after(S.step(shape, first, heap))
+  +one : Bool = S.said(S.places_small(shape, size, reach, exact, heap))
+  +two : Bool = S.said(S.places_small(shape, next_size, next_reach, next_exact, served))
+  +does : Bool = Bool.not(S.refused(S.step(shape, first, heap)))
+  +then : Bool = Bool.not(S.refused(S.step(shape, S.Small{next_size, next_reach, next_exact, next_picks}, served)))
+  Equal.trans(Bool, Bool.and(one, two), Bool.and(does, two), Bool.and(does, then),
+    Equal.cong(Bool, Bool, x => Bool.and(x, two), one, does,
+      S.a_heap_says_whether_it_would_serve_a_small_request(shape, size, reach, exact, picks, heap)),
+    Equal.cong(Bool, Bool, x => Bool.and(does, x), two, then,
+      S.a_heap_says_whether_it_would_serve_a_small_request(shape, next_size, next_reach, next_exact, next_picks, served)))
+
+def S.two_places_asked_of_one_heap_can_be_one_place():
+  {==}

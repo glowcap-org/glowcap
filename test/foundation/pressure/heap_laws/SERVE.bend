@@ -544,6 +544,38 @@ law a_heap_says_whether_it_serves_a_small_request:
   {refused(step(shape, Small{size, reach, exact, picks}, heap_of(places_small(shape, size, reach, exact, heap)))) ==
     Bool.not(said(places_small(shape, size, reach, exact, heap))) : Bool}
 
+# An owner that needs two blocks asks about the second of the heap that has
+# served the first, so one place is never counted for both.
+def places_both(+shape: Shape, +size: Nat, +reach: Nat, +exact: Bool, +picks: List<&2, Pick>, +next_size: Nat,
+    +next_reach: Nat, +next_exact: Bool, +heap: Heap) -> Bool:
+  Bool.and(said(places_small(shape, size, reach, exact, heap)),
+    said(places_small(shape, next_size, next_reach, next_exact,
+      after(step(shape, Small{size, reach, exact, picks}, heap)))))
+
+law a_heap_that_places_two_requests_serves_both:
+  for +shape: Shape
+  for +size: Nat
+  for +reach: Nat
+  for +exact: Bool
+  for +picks: List<&2, Pick>
+  for +next_size: Nat
+  for +next_reach: Nat
+  for +next_exact: Bool
+  for +next_picks: List<&2, Pick>
+  for +heap: Heap
+  {places_both(shape, size, reach, exact, picks, next_size, next_reach, next_exact, heap) ==
+    Bool.and(Bool.not(refused(step(shape, Small{size, reach, exact, picks}, heap))),
+      Bool.not(refused(step(shape, Small{next_size, next_reach, next_exact, next_picks},
+        after(step(shape, Small{size, reach, exact, picks}, heap)))))) : Bool}
+
+# Asking about each of the heap as it stands is not that answer. A heap with
+# room for one pool has a place for either of two blocks and not for both.
+law two_places_asked_of_one_heap_can_be_one_place:
+  {[said(places_small(small_heap(), 7n, 7n, True{}, start(small_heap(), 12n))),
+    refused(step(small_heap(), Small{7n, 7n, True{}, Nil{}},
+      after(step(small_heap(), Small{7n, 7n, True{}, Nil{}}, start(small_heap(), 12n)))))] ==
+   [True{}, True{}] : List<&2, Bool>}
+
 def places_large(+pool: Nat, +len: Nat, +books: H.Books) -> Bool:
   Nat.is_le(len, Nat.add(Nat.sub(H.top(books), H.held(pool, books)), Nat.mul(H.empties(books), pool)))
 

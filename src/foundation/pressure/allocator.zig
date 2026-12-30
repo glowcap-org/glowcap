@@ -145,6 +145,13 @@ pub const Allocator = struct {
         return heap.Heap.places(self.child, len);
     }
 
+    /// Whether an allocation of `first` bytes and then one of `second`
+    /// both have a place in the child now (`Heap.placesBoth`). The count is
+    /// not asked, and does not move.
+    pub fn placesBoth(self: *const Allocator, first: usize, second: usize) bool {
+        return heap.Heap.placesBoth(self.child, first, second);
+    }
+
     /// The limits in force, or null for an allocator that only counts.
     pub fn limitsNow(self: *const Allocator) ?Limits {
         const marks = self.limiter.marks;

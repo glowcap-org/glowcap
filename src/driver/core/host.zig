@@ -305,6 +305,7 @@ pub const Host = struct {
     pub const memoryDueMs = host_memory.dueMs;
     pub const memoryBandFor = host_memory.memoryBandFor;
     pub const servingRoomFor = host_memory.servingRoomFor;
+    pub const servingFits = host_memory.servingFits;
     pub const sessionHeldBytes = host_memory.sessionHeldBytes;
     pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;
     pub const default_max_sessions = host_configuration.default_max_sessions;

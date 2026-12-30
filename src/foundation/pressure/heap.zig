@@ -231,6 +231,16 @@ pub const Heap = struct {
         return pool_bytes <= (self.ceiling -| self.held) + self.empty_bytes;
     }
 
+    /// Whether an allocation of `first` bytes and then one of `second`
+    /// both have a place now. The first is allocated and freed to ask about
+    /// the second, so one place is never counted for both.
+    pub fn placesBoth(held: std.mem.Allocator, first: usize, second: usize) bool {
+        if (held.vtable != &vtable) return true;
+        const trial = held.rawAlloc(first, .of(usize), @returnAddress()) orelse return false;
+        defer held.rawFree(trial[0..first], .of(usize), @returnAddress());
+        return places(held, second);
+    }
+
     /// Lend the block `memory` that `held` allocated, when `held` is a
     /// heap's allocator, and return the allocator that frees it from here
     /// on. Its holder frees it once, on any thread, and may do so after the

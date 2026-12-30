@@ -123,6 +123,7 @@ comptime {
         _ = @import("foundation/id_test.zig");
         _ = @import("foundation/id_issuer_test.zig");
         _ = @import("foundation/pressure/allocator_test.zig");
+        _ = @import("foundation/pressure/heap_pair_test.zig");
         _ = @import("foundation/pressure/heap_test.zig");
         _ = @import("foundation/pressure/limiter_cases_test.zig");
         _ = @import("foundation/pressure/limiter_range_test.zig");

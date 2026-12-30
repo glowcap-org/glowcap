@@ -91,6 +91,7 @@ test {
     _ = @import("core_host/session_cap_test.zig");
     _ = @import("core_host/memory_limit_test.zig");
     _ = @import("core_host/memory_floor_test.zig");
+    _ = @import("core_host/memory_place_test.zig");
     _ = @import("core_host/memory_held_test.zig");
     _ = @import("core_host/memory_serving_test.zig");
     _ = @import("core_host/memory_storm_test.zig");

@@ -295,7 +295,8 @@ class ranges, large blocks and lent blocks.
 A heap held to a ceiling takes no pool past it in any history, and holds no
 more than its recent peak and the empty pools it keeps. A freed block the
 heap keeps is taken only at its size, never twice, and costs no refusal. An
-allocation has a place exactly when the heap serves it, and no pool is
+allocation has a place exactly when the heap serves it, two have places
+exactly when the heap serves one and then the other, and no pool is
 taken while one is empty. A block costs no less than its bytes, and the
 room a limit keeps holds two frames and a head in pools of their own at
 every frame cap and in every order.

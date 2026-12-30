@@ -55,11 +55,11 @@ pub fn servingRoomFor(max_frame_bytes: usize, frame_bytes: usize) u64 {
 /// Whether a Host that holds what `memory` counts can copy a frame of
 /// `frame_bytes` and then, with `frees` bytes given back, hold that copy
 /// beside a reply as large as a frame without passing its hard limit, and
-/// has a place for each of the two.
+/// has a place for the reply once the copy has its own.
 pub fn servingFits(memory: *const Allocator, max_frame_bytes: usize, frame_bytes: usize, frees: usize) bool {
     const limits = memory.limitsNow() orelse return true;
     if ((memory.allocated() -| frees) +| servingRoomFor(max_frame_bytes, frame_bytes) > limits.hard) return false;
-    return memory.places(frame_bytes) and memory.places(max_frame_bytes);
+    return memory.placesBoth(frame_bytes, max_frame_bytes);
 }
 
 /// The limits for a Host that may never allocate more than `limit` bytes,
