@@ -133,16 +133,17 @@ require_literal "${dir}/hooks/initialize.sh" 'glowcap_devcontainer_host_cache_la
 require_literal "${dir}/hooks/post-create.sh" 'glowcap_devcontainer_host_home_bind_rows' "hooks/post-create.sh checks every host-home bind"
 require_literal "${dir}/hooks/post-create.sh" 'test/zig-cache-filesystem.py' "hooks/post-create.sh proves the Zig cache filesystem supports atomic response files"
 expected_host_mounts=0
-owned_dir_block="$(sed -n '/^sudo chown -R vscode:vscode /p' "${dir}/hooks/post-create.sh")"
+# The shared host paths belong to the host user, so the hook takes ownership of
+# Racket's directory alone.
+if [[ "$(grep 'chown' "${dir}/hooks/post-create.sh" | grep -e '-R')" != "sudo chown -R vscode:vscode \"\${PLTUSERHOME}\"" ]]; then
+    echo "post-create.sh: only PLTUSERHOME may be recursively owned by the container" >&2
+    exit 1
+fi
 while IFS=: read -r host_relative host_target; do
     expected_host_mounts=$((expected_host_mounts + 1))
     require_literal "${devcontainer_json}" "source=\${localEnv:HOME}/${host_relative},target=${host_target},type=bind" "devcontainer.json shared host-home mount"
     if grep -qE "^[[:space:]]*target: ${host_target}[[:space:]]*$" "${compose_file}"; then
         echo "docker-compose.yml: ${host_target} must come from the shared host bind in devcontainer.json" >&2
-        exit 1
-    fi
-    if grep -Fq "${host_target}" <<< "${owned_dir_block}"; then
-        echo "post-create.sh: shared host path must not be recursively owned by the container: ${host_target}" >&2
         exit 1
     fi
 done <<< "$(glowcap_devcontainer_host_home_bind_rows)"

@@ -100,7 +100,7 @@ glowcap_pins_refresh_hashes() {
             local key platform hash
             while read -r key platform; do
                 hash="$(jq -r --arg v "${version}" --arg p "${platform}" \
-                    'if .master.version == $v then .master[$p].shasum else .[$v][$p].shasum end // empty' <<< "${index}")"
+                    '.[$v][$p].shasum // empty' <<< "${index}")"
                 if [[ -z "${hash}" ]]; then
                     echo "update-pins: zig index has no ${platform} for ${version}" >&2
                     return 1

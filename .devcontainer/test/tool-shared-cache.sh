@@ -68,7 +68,6 @@ trap cleanup EXIT
 mkdir -p "${fixture}"
 cp -R "${dir}/tools" "${fixture}/tools"
 cp "${dir}/pins.sh" "${fixture}/pins.sh"
-cp "${dir}/lib/update-pins-deps.sh" "${fixture}/update-pins-deps.sh"
 cat >> "${fixture}/pins.sh" <<'PINS'
 STUB_VERSION="1.2.0"
 PINS
@@ -82,13 +81,6 @@ glowcap_pins_query_version() {
     printf '%s\n' "${STUB_LATEST_STUB:-}"
 }
 REG
-cat >> "${fixture}/update-pins-deps.sh" <<'QRY'
-
-# Stub release channel for the lock proof; validation stays real.
-glowcap_pins_query_version() {
-    printf '%s\n' "${STUB_LATEST_STUB:-}"
-}
-QRY
 cat > "${fixture}/tools/lib/stub.sh" <<'DRV'
 glowcap_tools_stub_download() {
     local version="$1" install_dir="$2" i=0
@@ -133,7 +125,6 @@ run_container() {
         -v "${repo_root}/.devcontainer/bin/tools.sh:/workspaces/glowcap/.devcontainer/bin/tools.sh:ro" \
         -v "${fixture}/pins.sh:/workspaces/glowcap/.devcontainer/pins.sh:ro" \
         -v "${repo_root}/.devcontainer/checksums.sh:/workspaces/glowcap/.devcontainer/checksums.sh:ro" \
-        -v "${fixture}/update-pins-deps.sh:/workspaces/glowcap/.devcontainer/lib/update-pins-deps.sh:ro" \
         -v "${fixture}/tools:/workspaces/glowcap/.devcontainer/tools:ro" \
         -v "${volume}:/home/vscode/.cache/glowcap" \
         "${image}" sleep infinity >/dev/null || {

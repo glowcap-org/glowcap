@@ -11,7 +11,7 @@ the repository. This does not reach a registry or GitHub runners.
 import json
 import unittest
 
-from workflows import jobs, run, step, text, workflow
+from workflows import jobs, load, run, step, text, workflow
 
 PUBLISH = ".github/workflows/publish.yml"
 RELEASE = ".github/workflows/release.yml"
@@ -57,6 +57,8 @@ class PublishWorkflow(unittest.TestCase):
         publish = workflow(PUBLISH)
         found = publish["jobs"]
         self.assertEqual(set(found), {"contract", *REGISTRY_JOBS, *UNPRIVILEGED})
+        environments = load("tools/release-publishers.py").ENVIRONMENTS
+        self.assertEqual(set(environments), set(REGISTRY_JOBS.values()), "the setup guide makes every environment")
         self.assertEqual(publish["permissions"], {"contents": "read"})
         self.assertIn("workflow_dispatch", publish["on"])
         for name, environment in REGISTRY_JOBS.items():

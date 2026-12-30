@@ -283,7 +283,7 @@ class PolicyTest(unittest.TestCase):
         for checkout in checkouts:
             self.assertIs(checkout["with"]["persist-credentials"], False)
 
-    def test_every_job_restores_the_same_zig_packages(self):
+    def test_every_linux_job_restores_the_same_zig_packages(self):
         restores = [found["with"] for _, _, found in every_step() if found.get("name") == "Restore Linux Zig packages"]
         self.assertGreater(len(restores), 2)
         for restore in restores:

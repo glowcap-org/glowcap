@@ -28,7 +28,7 @@ directories into every worktree:
 Download caches use the same bind pattern so they are findable on either side of
 the container: host `~/.cache/glowcap` is container
 `/home/vscode/.cache/glowcap`. `tool/` is shared downloads, `cargo/` is
-`CARGO_HOME`, and `installed/` holds the managed tools (the AI harnesses) the
+`CARGO_HOME`, and `installed/` holds the managed tools the
 checkout's dispatcher maintains. A `LAYOUT` file sits at the root of that
 directory. Zig's local objects and extracted packages use a per-worktree Docker
 volume, so their atomic-file behavior comes from the Docker daemon. The

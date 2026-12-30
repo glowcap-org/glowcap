@@ -105,9 +105,9 @@ RUN bash "${GLOWCAP_DEVCONTAINER_DIR}/image/zig.sh" \
  && bash "${GLOWCAP_DEVCONTAINER_DIR}/image/racket-goblins.sh" \
  && bash "${GLOWCAP_DEVCONTAINER_DIR}/image/tool-links.sh"
 
-# Managed tools (the AI harnesses) are not image content: the image links
+# Managed tools (.devcontainer/tools) are not image content: the image links
 # the checkout's dispatcher onto PATH and downloads nothing. First use fills
-# the shared host cache through .devcontainer/tools, and a harness update
+# the shared host cache through that dispatcher, and a tool update
 # never rebuilds this image.
 # Browser application builds use the compiler matching the locked library.
 # Keep this layer separate so application lock changes do not reinstall the

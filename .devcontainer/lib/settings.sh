@@ -147,16 +147,6 @@ glowcap_devcontainer_tools_platform() {
 # lists would drift, and the drift would show up as a test that passes on a host
 # and fails in a devcontainer.
 glowcap_devcontainer_compose_variables() {
-    cat <<'EOF'
-GLOWCAP_WORKTREE
-GLOWCAP_CHECKOUT_DIR
-GLOWCAP_GIT_COMMON_DIR
-GLOWCAP_ROOMS_WEB_HOST_PORT
-GLOWCAP_ROOMS_CAPTP_HOST_PORT
-GLOWCAP_ROOMS_RELAY_HOST_PORT
-GLOWCAP_ROOMS_TRACE_HOST_PORT
-GLOWCAP_OCAPNVIZ_HOST_PORT
-GLOWCAP_DOCS_HOST_PORT
-EGRESS_NET
-EOF
+    printf '%s\n' GLOWCAP_WORKTREE GLOWCAP_CHECKOUT_DIR GLOWCAP_GIT_COMMON_DIR EGRESS_NET
+    glowcap_devcontainer_port_rows | cut -d: -f1
 }

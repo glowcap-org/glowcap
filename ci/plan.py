@@ -114,8 +114,9 @@ def changed_paths(event, cwd):
             return None
     elif "before" in event:
         # A push to dev validates everything main lacks. A run that failed or
-        # was replaced by a newer push leaves its commits to the next run.
-        base = "refs/remotes/origin/main"
+        # was replaced by a newer push leaves its commits to the next run. Once
+        # main has the commit, a rerun can no longer tell what it held.
+        return paths_between("refs/remotes/origin/main", "HEAD", cwd) or None
     else:
         return None
     return paths_between(base, "HEAD", cwd)

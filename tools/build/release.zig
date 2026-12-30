@@ -155,7 +155,7 @@ const archive_script = transaction.begin ++
     \\(cd "$stage/tree"; if command -v sha256sum >/dev/null 2>&1; then sha256sum "$name"; else shasum -a 256 "$name"; fi) > "$stage/tree/SHA256SUMS"
     \\
 ++ transaction.commit ++
-    \\echo "c-sdk-pack: $output/$name"
+    \\echo "packed $output/$name"
 ;
 
 fn archive(b: *std.Build, target: std.Build.ResolvedTarget, version: std.SemanticVersion, name: []const u8, source: []const u8, output: []const u8) struct { run: *std.Build.Step.Run, path: std.Build.LazyPath } {

@@ -610,8 +610,7 @@ def main(argv=None):
     require(re.fullmatch(r"[1-9][0-9]*", run_id) is not None, "invalid GITHUB_RUN_ID")
     if args.mode == "prepared-state":
         artifact_id = prepared_state(repository, tag, run_id)
-        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-            output.write(f"artifact_id={artifact_id}\n")
+        write_output(artifact_id=artifact_id)
         print(f"Prepared release artifact: {artifact_id or 'not yet saved'}")
         return
     if args.mode in ("assemble", "racket-package", "seal-prepared", "verify-prepared", "bundles"):

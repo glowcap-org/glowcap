@@ -212,7 +212,7 @@ glowcap_tools_intercept_verb() {
 glowcap_tools_default_version_newer() {
     local a="$1" b="$2"
     [[ "${a}" != "${b}" ]] || return 1
-    [[ "$(LC_ALL=C printf '%s\n%s\n' "${a}" "${b}" | sort -V | tail -n 1)" == "${a}" ]]
+    [[ "$(printf '%s\n%s\n' "${a}" "${b}" | LC_ALL=C sort -V | tail -n 1)" == "${a}" ]]
 }
 
 glowcap_tools_default_argv_prefix() {

@@ -183,6 +183,18 @@ class ReleaseNotes(unittest.TestCase):
                 self.assertEqual(step(release, name)["with"]["subject-digest"], subject)
                 self.assertIs(step(release, name)["with"]["push-to-registry"], True)
 
+    def test_the_workflows_publish_the_image_the_page_names(self):
+        project = "https://github.com/glowcap-org/glowcap"
+        with tempfile.TemporaryDirectory() as temporary:
+            page = self.render(temporary, facts(repository=project, run=f"{project}/actions/runs/123"))
+        images = set()
+        for path in (".github/workflows/release.yml", ".github/workflows/release-host.yml"):
+            for job in jobs(path).values():
+                images.add(job.get("env", {}).get("IMAGE"))
+                images.update(found.get("with", {}).get("subject-name") for found in job.get("steps", ()))
+        [image] = images - {None}
+        self.assertIn(f"oci://{image}@{IMAGE_DIGEST}", page)
+
     def test_refuses_facts_that_would_mislead_a_reader(self):
         complete = facts()
         for label, release, digest in (

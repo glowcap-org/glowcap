@@ -7,7 +7,7 @@
 //! way the cargo, deno, and racket sibling steps reach for their tool at run
 //! time. The hermetic `check` graph never imports it. What does ride `check`
 //! is the snippet-staleness check, the Zig and TypeScript snippet checks,
-//! and the site output checker's own tests. `addSiteZigExampleCompile` is the
+//! and the tests of the site output checker and the published videos. `addSiteZigExampleCompile` is the
 //! one compile recipe every transport's Zig snippet uses.
 
 const std = @import("std");

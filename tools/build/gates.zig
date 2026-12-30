@@ -134,9 +134,6 @@ pub fn register(ctx: Context) Registered {
     });
     tests_mod.addImport("glowcap", lib_mod);
     frame_identity.addFixtures(b, tests_mod, target, optimize);
-    // Completion deadline arithmetic is implementation authority, not a
-    // supported `net` namespace. Focused tests import that leaf directly so
-    // evidence never forces a consumer-root re-export.
     // The C ABI layers are not on the public `glowcap` namespace (a Zig
     // consumer has no use for them), so their test suites import the layer
     // modules directly.
@@ -210,6 +207,9 @@ pub fn register(ctx: Context) Registered {
     });
 
     const run_tests = execution.addZigTest(b, tests, .unit_test);
+    // Completion deadline arithmetic is implementation authority, not a
+    // supported `net` namespace. Focused tests import that leaf directly so
+    // evidence never forces a consumer-root re-export.
     const completion_deadlines_tests_mod = b.createModule(.{
         .root_source_file = b.path("test/net/completion_loop_deadlines_test.zig"),
         .target = target,

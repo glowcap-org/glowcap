@@ -14,15 +14,14 @@
 #
 # The volume is `glowcap-dev-<worktree>-zig-work`, mounted in this worktree's
 # container only, so no other worktree's cache is reachable. The cache root is
-# GLOWCAP_CACHE_DIR, else the parent of ZIG_LOCAL_CACHE_DIR, as build-lease
-# reads it. GLOWCAP_BUILD_LEASE_FILE selects the lease file (default
+# the parent of ZIG_LOCAL_CACHE_DIR, as build-lease reads it. GLOWCAP_BUILD_LEASE_FILE selects the lease file (default
 # .local/glowcap-build.lock under the current directory). Exit codes: 0 done,
 # 1 no cache volume or a removal failed, 2 invalid usage, 75 a build holds the
 # lease or a service of this worktree runs. Needs bash 3.2, python3 (for
 # build-lease and service-group.py), and POSIX du and find.
 set -euo pipefail
 
-cache_root=${GLOWCAP_CACHE_DIR:-${ZIG_LOCAL_CACHE_DIR:+${ZIG_LOCAL_CACHE_DIR%/zig-local}}}
+cache_root=${ZIG_LOCAL_CACHE_DIR:+${ZIG_LOCAL_CACHE_DIR%/zig-local}}
 # Set by `prune` for the two steps it runs under its locks.
 leased_marker=GLOWCAP_CACHE_PRUNE_LEASED
 

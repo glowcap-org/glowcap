@@ -46,8 +46,6 @@ pub fn register(b: *std.Build) void {
     for ([_][]const u8{ "ci", "tools", "tools/build", "tools/gen" }) |directory| {
         const in_project = std.mem.eql(u8, directory, "ci");
         for (pythonTests(b, directory)) |name| {
-            // `timeout-runner-test`, below, owns this one.
-            if (std.mem.eql(u8, name, "run_with_timeout_test.py")) continue;
             const unittest = [_][]const u8{ "python3", "-m", "unittest", "discover", "-s", directory, "-p", name };
             const contracts = execution.addSystemCommand(b, .{ .deterministic = 30 }, if (in_project)
                 &([_][]const u8{ "uv", "run", "--project", "ci", "--locked" } ++ unittest)

@@ -484,7 +484,7 @@ pull-request bypass does not apply to pushes or to `main`.
 
 Four checks watch the posture without being asked. The `workflows` job of
 the check workflow audits every workflow and action file with
-[zizmor](https://docs.zizmor.sh) on each push and pull request, and
+[zizmor](https://docs.zizmor.sh) on each push to `dev` and pull request, and
 `.github/zizmor.yml` records a finding a design answers with its reason. The
 `dependencies` job reviews every pull request's dependency changes against the
 advisory database and fails on a known vulnerability at any severity. The

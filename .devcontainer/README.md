@@ -239,7 +239,8 @@ A tool run through `docker exec` writes files as the container's user, so a
 the front, or chown the touched paths back afterward.
 
 The front reads `GLOWCAP_DEV_WORKDIR` itself, on the host, to choose the
-checkout to mount: `GLOWCAP_DEV_WORKDIR=... glowcap-dev ...`. A host-side
+directory in the container where the command runs:
+`GLOWCAP_DEV_WORKDIR=... glowcap-dev ...`. A host-side
 prefix on any other variable stops at the front, so pass it through `--env`.
 
 Cargo is configured for build speed:

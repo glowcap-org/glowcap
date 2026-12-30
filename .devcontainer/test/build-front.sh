@@ -526,7 +526,7 @@ grep -F "command is not executable" "${lease_output}" >/dev/null
 cache_dir="${scratch}/cache-volume"
 mkdir "${cache_dir}"
 lease_status=0
-if GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+if GLOWCAP_BUILD_LEASE_FILE="${lease_file}" ZIG_LOCAL_CACHE_DIR="${cache_dir}/zig-local" \
     GLOWCAP_CACHE_FREE_BYTES=$((3 * 1024 * 1024 * 1024)) \
     "${lease_runner}" true >"${lease_output}" 2>&1; then
     echo "test/build-front: build lease started on a cache volume under its floor" >&2
@@ -541,7 +541,7 @@ if grep -F "another build owns" "${lease_output}" >/dev/null; then
     echo "test/build-front: a full cache volume read as a busy lease" >&2
     exit 1
 fi
-GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+GLOWCAP_BUILD_LEASE_FILE="${lease_file}" ZIG_LOCAL_CACHE_DIR="${cache_dir}/zig-local" \
     GLOWCAP_CACHE_FREE_BYTES=$((21 * 1024 * 1024 * 1024)) "${lease_runner}" true
 
 # A lease file that cannot be opened reports its own error, not a busy lease.
@@ -557,7 +557,7 @@ grep -F "cannot acquire" "${lease_output}" >/dev/null
 
 # The one command that frees space may start under the floor, and the option
 # means nothing without a command.
-GLOWCAP_BUILD_LEASE_FILE="${lease_file}" GLOWCAP_CACHE_DIR="${cache_dir}" \
+GLOWCAP_BUILD_LEASE_FILE="${lease_file}" ZIG_LOCAL_CACHE_DIR="${cache_dir}/zig-local" \
     GLOWCAP_CACHE_FREE_BYTES=$((3 * 1024 * 1024 * 1024)) \
     "${lease_runner}" --ignore-free-space-floor true
 lease_status=0

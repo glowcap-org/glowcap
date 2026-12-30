@@ -118,7 +118,8 @@ more than half their deadline warn, locally too.
 While the image is prepared, one Linux job checks out the pinned submodules,
 hands them to the run's other jobs, and fills the Zig package cache on a miss.
 The two `build.zig.zon` files name that cache, and a miss starts from the last
-one saved, so only a new package reaches its host.
+one saved, so only a new package reaches its host. Old packages stay in the
+cache until someone deletes it with `gh cache delete`.
 The groups then start from the same sources even when their Cargo or Deno
 dependencies differ. Each runner still checks the submodule pins and asks Zig
 to fetch any missing packages.

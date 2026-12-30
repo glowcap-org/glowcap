@@ -37,7 +37,7 @@ glowcap_pins_lean_for_bend() {
 # SHA-256 of a GitHub release asset: the API digest when published, else the
 # asset itself, downloaded and hashed.
 glowcap_pins_github_asset_sha256() {
-    local repo="$1" tag="$2" asset="$3" digest tmp
+    local repo="$1" tag="$2" asset="$3" digest
     digest="$(glowcap_pins_fetch "https://api.github.com/repos/${repo}/releases/tags/${tag}" \
         | jq -r --arg n "${asset}" '.assets[] | select(.name == $n) | .digest')"
     case "${digest}" in
@@ -46,10 +46,7 @@ glowcap_pins_github_asset_sha256() {
             return 0
             ;;
     esac
-    tmp="$(mktemp -t glowcap-update-pins-XXXXXX)"
-    glowcap_pins_fetch --output "${tmp}" "https://github.com/${repo}/releases/download/${tag}/${asset}"
-    sha256sum "${tmp}" | cut -d' ' -f1
-    rm -f "${tmp}"
+    glowcap_pins_url_sha256 "https://github.com/${repo}/releases/download/${tag}/${asset}"
 }
 
 # The digest of a Docker Hub tag's multi-architecture index, which is the form a
@@ -68,11 +65,15 @@ glowcap_pins_docker_hub_index_digest() {
 }
 
 # SHA-256 of a download that publishes no hash of its own: fetch it and hash
-# what arrived.
+# what arrived. Command substitution turns errexit off, so a failed fetch
+# returns here, before the empty file is hashed.
 glowcap_pins_url_sha256() {
     local url="$1" tmp
-    tmp="$(mktemp -t glowcap-update-pins-XXXXXX)"
-    glowcap_pins_fetch --output "${tmp}" "${url}"
+    tmp="$(mktemp -t glowcap-update-pins-XXXXXX)" || return 1
+    if ! glowcap_pins_fetch --output "${tmp}" "${url}"; then
+        rm -f "${tmp}"
+        return 1
+    fi
     sha256sum "${tmp}" | cut -d' ' -f1
     rm -f "${tmp}"
 }
@@ -304,7 +305,7 @@ EOF
         goblins)
             cat <<'EOF'
 goblins is conformance authority, not a pin bump:
-  1. Update GOBLINS_VERSION / GOBLINS_REVISION / GOBLINS_SOURCE in pins.sh.
+  1. Update GOBLINS_VERSION and GOBLINS_REVISION in pins.sh.
   2. Move the conformance/spritely-goblins/upstream submodule to the same
      revision.
   3. Rebuild, then prove it: zig build check-external.

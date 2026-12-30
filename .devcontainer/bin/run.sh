@@ -6,7 +6,7 @@
 # builds share one checkout lease. Called by ./glowcap and the work skill.
 set -euo pipefail
 
-user=${GLOWCAP_DEV_USER:-vscode}
+user=vscode
 
 source_path=${BASH_SOURCE[0]}
 while [[ -L "${source_path}" ]]; do
