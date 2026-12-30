@@ -307,8 +307,9 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
         // and the session waits.
         const full = limit.allocated();
         try limit.setLimits(.{ .soft = 1, .hard = full + 1, .limit = full + 2 });
-        try std.testing.expectError(error.OutOfMemory, kept.b.takeOutbound());
-        try std.testing.expect(kept.b.room.awaits_room and kept.b.room.waited != .no);
+        // A second refusal of the same frame joins the wait the first began.
+        for (0..2) |_| try std.testing.expectError(error.OutOfMemory, kept.b.takeOutbound());
+        try std.testing.expect(kept.b.room.awaits_room and kept.b.room.wait == .buffer_since);
         try std.testing.expect(server.progressMemory(1_000) > 0);
 
         // The Host still refuses new work, and the frame now fits and leaves.
@@ -320,7 +321,7 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
             frame.deinit();
         }
         try std.testing.expect(left != 0);
-        try std.testing.expect(kept.b.room.waited == .no);
+        try std.testing.expectEqual(.idle, kept.b.room.wait);
 
         // Nothing waits, so the patience that would have run out ends no one.
         _ = server.progressMemory(1_000 + patience_ms);
@@ -332,6 +333,27 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
         try server.setMemoryLimits(fixture.roomy);
     }
     try std.testing.expectEqual(0, limit.allocated());
+}
+
+// Each step of a wait, held to the table the wait laws prove
+// (`test/driver/memory_wait_laws/LAWS.bend`).
+test "a session's wait takes the steps of the wait laws" {
+    const Wait = driver.core.HostSession.Wait;
+    const waits = [_]Wait{ .idle, .buffer_since, .buffer_through, .input_since, .input_through };
+    const input_refused = [_]Wait{ .input_since, .input_since, .input_through, .input_since, .input_through };
+    const buffer_refused = [_]Wait{ .buffer_since, .buffer_since, .buffer_through, .input_since, .input_through };
+    const buffer_made = [_]Wait{ .idle, .idle, .idle, .input_since, .input_through };
+    const measured = [_]Wait{ .idle, .buffer_through, .buffer_through, .input_through, .input_through };
+    const restarted = [_]Wait{ .idle, .buffer_since, .idle, .input_since, .idle };
+    const due = [_]bool{ false, false, true, false, true };
+    for (waits, input_refused, buffer_refused, buffer_made, measured, restarted, due) |wait, refused, again, made, later, after, is_due| {
+        try std.testing.expectEqual(refused, wait.inputRefused());
+        try std.testing.expectEqual(again, wait.bufferRefused());
+        try std.testing.expectEqual(made, wait.bufferMade());
+        try std.testing.expectEqual(later, wait.measured());
+        try std.testing.expectEqual(after, wait.restarted());
+        try std.testing.expectEqual(is_due, wait.isDue());
+    }
 }
 
 test "no session is ended when input the Host holds can be read as its wait runs out" {

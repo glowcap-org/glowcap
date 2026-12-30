@@ -345,7 +345,12 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
 /// Put the read scratch back in place when a wire kept the last one. Memory
 /// too short for it leaves the read in the resident for the retry.
 fn reserveScratch(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
-    if (self.resident_read_scratch.len != 0) return true;
+    // Another wire's read may have made the scratch this one waited for. An
+    // unattended wire still waits for the bytes it parks (`feedChunk`).
+    if (self.resident_read_scratch.len != 0) {
+        if (wire.attended) wire.session.bufferMade();
+        return true;
+    }
     self.resident_read_scratch = self.allocator.alloc(u8, scratchBytes(self.resident_read_bytes)) catch |err| {
         if (!held_input.holdForMemory(self, wire, err)) return err;
         // The session waits for this buffer as it does for a refused feed.
@@ -353,7 +358,7 @@ fn reserveScratch(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
         wire.link.read_deferred = true;
         return false;
     };
-    wire.session.bufferMade();
+    if (wire.attended) wire.session.bufferMade();
     return true;
 }
 

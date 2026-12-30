@@ -480,3 +480,23 @@ test "a wire whose write fails and whose partner stays silent closes at the tran
     try std.testing.expect(wire.closed);
     try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
 }
+
+test "a wire whose write fails closes the connection lost when its read fails under a finish" {
+    const rig = try Rig.create(std.testing.allocator, 60);
+    defer rig.destroy();
+    const wire = try rig.holdBehindRefusedWrite();
+    rig.resident.write_fails = true;
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    // A read that fails under a finish costs a session nothing by itself.
+    // This one already lost a write, and that is what its close reports.
+    try rig.runtime.beginSessionClose(rig.session, .{ .finish = .unbounded });
+    rig.resident.read_result = -1;
+    rig.resident.offer(&.{});
+    rig.resident.signal_closed = true;
+    var rounds: usize = 0;
+    while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
+    try std.testing.expect(wire.closed);
+    try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
+}

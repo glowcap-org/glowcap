@@ -212,7 +212,7 @@ test "a wire held at the memory limit closes at the end of stream deadline once 
         rig.resident.offer(rig.packets.items);
         for (0..3) |_| _ = try rig.step();
         try std.testing.expect(rig.wire().memory_retry_due_ms != null);
-        try std.testing.expectEqual(.through, rig.wire().session.room.waited);
+        try std.testing.expect(rig.wire().session.room.wait.isDue());
         // The partner leaves, and the limit stays.
         rig.endStream();
         for (0..4) |_| {
@@ -247,7 +247,7 @@ test "a runtime ends the session whose input stays refused for as long as its Ho
     try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
     rig.resident.offer(rig.packets.items);
     for (0..3) |_| _ = try rig.step();
-    try std.testing.expectEqual(.through, rig.wire().session.room.waited);
+    try std.testing.expect(rig.wire().session.room.wait.isDue());
 
     // The limit stays. Until the wait has passed the runtime keeps the wire.
     for (0..3) |_| {

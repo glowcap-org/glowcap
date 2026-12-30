@@ -458,9 +458,9 @@ test "a partner's release is served at the hard limit while its call is held" {
         try std.testing.expect(opened.pair.b.feed_tail.isActive());
         try expectEqual(@as(usize, 0), opened.pair.b.served.queuedOutboundBytes());
         // The held call is a wait the Host measures, whoever resumes it.
-        try expectEqual(.since, opened.pair.b.room.waited);
+        try expectEqual(.input_since, opened.pair.b.room.wait);
         try expectError(error.OutOfMemory, opened.pair.b.resumeFeed());
-        try expectEqual(.since, opened.pair.b.room.waited);
+        try expectEqual(.input_since, opened.pair.b.room.wait);
 
         // Bytes that arrive behind the held call are refused before any of
         // them is copied, though started work has room for them.

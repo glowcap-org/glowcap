@@ -39,17 +39,7 @@ const sealed = @import("sealed");
 /// drains and feeds what it reads through `Host.feedTransportPacket` (never
 /// the `Served` directly, so the host's action pump always runs).
 pub const HostSession = struct {
-    /// How long a session's input has been refused for memory, as far as
-    /// the Host has measured it.
-    pub const Waited = enum(u2) {
-        /// Nothing of this session's is refused.
-        no,
-        /// Refused, and the Host's clock has not been read since.
-        since,
-        /// Refused when the clock was last read, so the wait being measured
-        /// includes it and ends a session when it runs out.
-        through,
-    };
+    pub const Wait = @import("session/wait.zig").Wait;
     host: *Host,
     peer_handle: engine.PeerHandle,
     served: Served,
@@ -125,13 +115,9 @@ pub const HostSession = struct {
         /// out this session's flush when it is offered again
         /// (`host/memory.zig`, `heldCanResume`).
         awaits_room: bool = false,
-        /// Whether memory has refused this session's input since one of
-        /// its frames was read, and for how long (`host/memory.zig`,
-        /// `progressMemory`).
-        waited: Waited = .no,
-        /// The wait began with a buffer the Host could not allocate, and
-        /// ends when that buffer is made (`host/memory.zig`, `bufferMade`).
-        buffer_wait: bool = false,
+        /// What of this session's memory has refused, and for how long
+        /// (`host/memory.zig`, `progressMemory`).
+        wait: Wait = .idle,
         _: u2 = 0,
     } = .{},
     flow: packed struct(u8) {

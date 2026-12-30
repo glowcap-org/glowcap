@@ -180,6 +180,28 @@ test "a pressured session holds a whole frame in its tail and resumes it once th
     try std.testing.expectEqual(@as(usize, 0), session.feed_tail.len);
 }
 
+test "dropping an empty queue asks for no flush, though the session still holds input" {
+    const allocator = std.testing.allocator;
+    var held: PressuredPair = .{ .client = undefined, .server = undefined };
+    try held.open(allocator);
+    defer held.deinit(allocator);
+    const session = held.pair.b;
+
+    // The held frame waits for the queue, and the first drop relieves it,
+    // so its wake hands out the flush.
+    session.flow.feed_resume_pending = true;
+    session.dropQueuedOutput();
+    var flushes: usize = 0;
+    while (try held.server.nextAction()) |_| flushes += 1;
+    try std.testing.expect(flushes != 0);
+
+    // Nothing is queued now, so a second drop relieves nothing. A flush for
+    // it would drop again, and the drain that ran it would never end.
+    try std.testing.expect(session.flow.feed_resume_pending and session.inboundResumable());
+    session.dropQueuedOutput();
+    try std.testing.expectEqual(null, try held.server.nextAction());
+}
+
 test "a pressured session with nothing held resumes as a no-op" {
     const allocator = std.testing.allocator;
     var held: PressuredPair = .{ .client = undefined, .server = undefined };

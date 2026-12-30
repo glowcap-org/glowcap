@@ -119,8 +119,8 @@ pub const Allocator = struct {
     }
 
     /// Forget the allocation the hard limit refused. The owner calls
-    /// this when no work waits for memory, so a request nobody will repeat
-    /// refuses no new work.
+    /// this when no work waits for memory or the work that waited is gone,
+    /// so a request nobody will repeat refuses no new work.
     pub fn forgetUnmet(self: *Allocator) void {
         self.unmet = 0;
     }

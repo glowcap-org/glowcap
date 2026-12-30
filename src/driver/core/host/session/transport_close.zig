@@ -187,13 +187,16 @@ pub fn recordDiscard(session: *HostSession, verdict: Verdict) void {
 /// (`discardsOutput`).
 pub fn dropQueuedOutput(session: *HostSession) void {
     var owed = false;
-    while (session.served.port.peer.takeEncoded()) |taken| {
+    var dropped = false;
+    while (session.served.port.peer.takeEncoded()) |taken| : (dropped = true) {
         owed = owed or taken.owed;
         var frame = taken.frame;
         frame.deinit();
     }
     if (owed) session.unowed_taken = 0;
-    session.wakePressured();
+    // An empty queue relieved nothing, and a wake for it would hand the
+    // session this drop again.
+    if (dropped) session.wakePressured();
 }
 
 /// Whether the end of `session`'s transport discards output it committed to

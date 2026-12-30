@@ -474,11 +474,22 @@ session offered first is the last one the next pass offers. Zig reads the
 order of four sessions from the Host's flush actions.
 [Memory turn laws](driver/memory_turn_laws/LAWS.bend)
 
+A session waits for memory when the Host's limit refuses its input, or a
+buffer the Host needs to move its bytes. Bend proves that a wait for a buffer
+ends when the buffer is made, however often it was refused first, that a
+frame read ends every wait, and that refused input still waits when a buffer
+is made. It proves that a wait refused again is not started over and runs
+out, that no wait runs out within one patience, and that held input always
+has a time to be offered again. Zig holds each step of the Host's wait to
+the table the laws prove, and drives a sealed frame through a refused
+buffer.
+[Memory wait laws](driver/memory_wait_laws/LAWS.bend)
+
 A write can be lost because the partner closed first, while the abort the
 partner sent is still waiting to be read. Bend proves that an abort behind
 any number of lost writes ends the session, and that a wire which lost a
-write ends at its stream end or its close time. Zig drives one wire down
-each of the three paths.
+write reports it whether it closes at its stream end, at its close time or
+at a failed read. Zig drives one wire down each of the four paths.
 [Lost write laws](driver/lost_write_laws/LAWS.bend)
 
 ### Driver dial plans

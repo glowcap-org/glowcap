@@ -17,6 +17,7 @@ const admission = @import("admission.zig");
 const host_pump = @import("pump.zig");
 const vocab = @import("../vocab.zig");
 const stream_feed = @import("session/stream_feed.zig");
+const held_input = @import("session/held_input.zig");
 
 const Host = host_mod.Host;
 const Allocator = foundation.pressure.Allocator;
@@ -186,8 +187,7 @@ pub fn refused(session: *host_mod.HostSession) void {
     // A session that ended in this try gives its memory back, and with
     // no limit refusing there is no session to end.
     if (!session.canServeInput() or refusing(session.host) == null) return;
-    session.room.buffer_wait = false;
-    if (session.room.waited == .no) session.room.waited = .since;
+    session.room.wait = session.room.wait.inputRefused();
     session.host.memory_state.waits = true;
 }
 
@@ -197,16 +197,20 @@ pub fn refused(session: *host_mod.HostSession) void {
 /// frame need be read for that. A wait already running for refused input
 /// stays that input's.
 pub fn bufferRefused(session: *host_mod.HostSession) void {
-    const starts = session.room.waited == .no;
-    refused(session);
-    session.room.buffer_wait = starts and session.room.waited != .no;
+    if (!session.canServeInput() or refusing(session.host) == null) return;
+    session.room.wait = session.room.wait.bufferRefused();
+    session.host.memory_state.waits = true;
+}
+
+/// Whether `session` waits for memory, so an allocation the limit refused
+/// may be its own.
+pub fn waitsForRoom(session: *const host_mod.HostSession) bool {
+    return session.room.awaits_room or session.room.wait != .idle;
 }
 
 /// The buffer `bufferRefused` waited for was made, so its wait is over.
 pub fn bufferMade(session: *host_mod.HostSession) void {
-    if (!session.room.buffer_wait) return;
-    session.room.buffer_wait = false;
-    session.room.waited = .no;
+    session.room.wait = session.room.wait.bufferMade();
 }
 
 /// `session` holds input or queued output the limit refused, with no
@@ -277,25 +281,25 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         const room = &session.*.room;
         // A session that has ended waits for nothing.
         const live = session.*.canServeInput();
-        if (!still or !live) room.waited = .no;
-        // Input the Host holds itself may not be offered again before its
-        // wait is measured. Its being held is its wait.
+        if (!still or !live) room.wait = .idle;
+        // Work the Host holds itself may not be offered again before its
+        // wait is measured. Its being held is its wait: for the frame the
+        // session holds, or else for the buffer its output needs.
         if (live and room.awaits_room) {
             held = true;
-            if (still and room.waited == .no) room.waited = .since;
+            if (still and room.wait == .idle)
+                room.wait = if (held_input.hasCompleteStreamInput(session.*)) room.wait.inputRefused() else room.wait.bufferRefused();
         }
-        switch (room.waited) {
-            .no => {},
-            .since => waits = true,
-            .through => host.memory_state.end = .due,
-        }
+        if (room.wait.isDue()) {
+            host.memory_state.end = .due;
+        } else if (room.wait != .idle) waits = true;
     }
     // Input refused during the wait that ran out joins the next one, which
     // is measured from here when no session is to be ended for this one.
     if (waits and host.memory_state.end == .no) {
         sessions = host.sessions.valueIterator();
         while (sessions.next()) |session| {
-            if (session.*.room.waited == .since) session.*.room.waited = .through;
+            session.*.room.wait = session.*.room.wait.measured();
         }
     }
     host.memory_state.waits = waits or held or host.memory_state.end != .no;
@@ -352,9 +356,10 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
     var later_waits = false;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        still_waits = still_waits or (session.*.room.waited == .through and session.*.canServeInput());
-        later_waits = later_waits or (session.*.room.waited == .since and session.*.canServeInput());
-        session.*.room.waited = if (session.*.room.waited == .since) .since else .no;
+        const wait = session.*.room.wait;
+        still_waits = still_waits or (wait.isDue() and session.*.canServeInput());
+        later_waits = later_waits or (wait != .idle and !wait.isDue() and session.*.canServeInput());
+        session.*.room.wait = wait.restarted();
         holds_input = holds_input or (session.*.room.awaits_room and session.*.canServeInput());
         if (refuses == null or host.memory_state.ended != null) continue;
         const held = sessionHeldBytes(session.*);
@@ -372,6 +377,7 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
     if (!session.canServeInput()) return;
     host.memory_state.ended = session;
     host.memory_state.counts.sessions_ended +%= 1;
+    const waited = waitsForRoom(session);
     {
         const freeing = memory.beginFreeing();
         defer freeing.end();
@@ -379,7 +385,7 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
     }
     // The session that asked for rows may be the one ended. Any other asks
     // again at its next offer.
-    memory.forgetUnmet();
+    if (waited) memory.forgetUnmet();
     if (session.lifecyclePhase() == .cancel_pending) host_pump.finishCancellation(host, session);
 }
 

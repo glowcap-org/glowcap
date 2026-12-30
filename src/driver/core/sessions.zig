@@ -604,9 +604,10 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
 /// the session afterwards.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     if (self.memory_state.ended == session) self.memory_state.ended = null;
-    // What the session held is back, so a call that waits for its rows is
-    // asked again before the Host goes on refusing for it.
-    if (self.memory) |memory| memory.forgetUnmet();
+    // The allocation the limit refused may be one this session waited for,
+    // which nobody will ask for again. Another that waits asks again at its
+    // next offer.
+    if (host_memory.waitsForRoom(session)) if (self.memory) |memory| memory.forgetUnmet();
     if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {
