@@ -29,17 +29,24 @@ pub fn main(init: std.process.Init) !void {
     const Engine = @import("loam/tasks.zig").Engine;
     var engine: ?Engine = null;
     var cpu: ?u32 = null;
+    var disk_fill: ?[:0]const u8 = null;
     var args = std.process.Args.Iterator.init(init.minimal.args);
     _ = args.next();
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--smoke")) smoke = true else if (std.mem.eql(u8, arg, "--references-only")) references_only = true else if (std.mem.eql(u8, arg, "--managed-only")) managed_only = true else if (std.mem.eql(u8, arg, "--foreign-only")) foreign_only = true else if (std.mem.eql(u8, arg, "--collection-only")) collection_only = true else if (std.mem.eql(u8, arg, "--ordinary-only")) ordinary_only = true else if (std.mem.eql(u8, arg, "--tasks-only")) tasks_only = true else if (std.mem.eql(u8, arg, "--scale-only")) scale_only = true else if (std.mem.startsWith(u8, arg, "--engine=") and engine == null) {
             engine = std.meta.stringToEnum(Engine, arg["--engine=".len..]) orelse return error.InvalidArguments;
+        } else if (std.mem.startsWith(u8, arg, "--disk-fill=") and disk_fill == null) {
+            disk_fill = arg["--disk-fill=".len..];
         } else if (std.mem.startsWith(u8, arg, "--cpu=") and cpu == null) {
             cpu = try std.fmt.parseInt(u32, arg["--cpu=".len..], 10);
         } else return error.InvalidArguments;
     }
     var report: std.ArrayList(u8) = .empty;
     defer report.deinit(init.gpa);
+    // A store of two gigabytes in the directory named, on whatever disk holds it.
+    if (disk_fill) |dir| return switch (engine orelse .lmdb) {
+        inline else => |known| @import("loam/disk_fill.zig").run(known, init, &report, dir, 2 << 30),
+    };
     if (@as(u8, @intFromBool(references_only)) + @intFromBool(managed_only) + @intFromBool(foreign_only) + @intFromBool(collection_only) + @intFromBool(ordinary_only) + @intFromBool(tasks_only) + @intFromBool(scale_only) > 1) return error.InvalidArguments;
     // Only the Tasks workload runs on a chosen engine. The others measure
     // LMDB's own pages and map.

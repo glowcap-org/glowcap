@@ -26,6 +26,7 @@ pub const Lmdb = struct {
     directory: [std.Io.Dir.max_path_bytes:0]u8,
     capacity_limit_bytes: usize,
     size: core.size.Account,
+    disk: custody.DiskBound = .{},
     dbi: c_uint,
     lock: custody.owner_lock.Held,
     /// LMDB's reader table, which holds at least `Options.max_readers` and
@@ -314,8 +315,19 @@ pub const Lmdb = struct {
         errdefer self.writer_idle.store(true, .release);
         try self.admission.checkOpen();
         var txn: ?*c.Txn = null;
+        try self.followDisk();
         try check(c.mdb_txn_begin(self.env, null, 0, &txn));
         return .{ .owner = self, .kv = .{ .txn = txn.?, .dbi = self.dbi } };
+    }
+
+    /// Hold the store to the smaller of its map and what its disk can
+    /// hold: the pages the file has used plus the room the disk has left.
+    /// One `fstatvfs` a write, beside statistics LMDB answers from memory.
+    fn followDisk(self: *Lmdb) !void {
+        const stat = try self.statistics();
+        const capacity = self.disk.capacity(self.capacity_limit_bytes, leastFor(stat), try self.lock.room(), stat.page_bytes) orelse return;
+        // The size is at least the smallest a store opens with, so its limits are in order.
+        self.size.follow(sizeLimits(capacity, stat.page_bytes)) catch unreachable;
     }
 
     pub const ReadTransaction = struct {

@@ -192,16 +192,14 @@ An application's own behavior is never the proof. The steps are in
 priority order and land on one pull request, except the Rooms settings
 pages, which are a Rooms feature of their own.
 
-1. **Fill the disk.** A container with a 512 MB disk runs a store until
-   the disk is full, and the limits guide records what a write is told.
-2. **A page that can make its sender wait.** A browser gives a page no
+1. **A page that can make its sender wait.** A browser gives a page no
    way to stop a WebSocket or a data channel, so a page that stops
    reading ends its connection at 1 MiB where every other netlayer makes
    the sender wait. Slowing that sender needs the relay and data channel
    netlayers to carry how much the page will take. The small container
    run says whether a page reaches that bound in practice, which decides
    whether this is built.
-3. **Rooms uses it.** Each Rooms service limits its Host to a share of
+2. **Rooms uses it.** Each Rooms service limits its Host to a share of
    its container at start. Rooms keeps its lists inside the pages of one
    content graph and trims them itself, so they need no move. A Rooms
    test fills a session's store and then makes twice the changes the
@@ -210,13 +208,13 @@ pages, which are a Rooms feature of their own.
    move the limits under it while the service runs, show where it
    stands, and show the reason a refusal carries.
 
-4. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
+3. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
    its address space. No proof runs a tab to that limit.
-5. **The browser store's size policy moves to Zig.** When the store reads
+4. **The browser store's size policy moves to Zig.** When the store reads
    its origin's quota again is decided in the Rust binding. It moves with
    the rest of the browser store's driver, which is
    [its own roadmap item](../roadmap.md#what-starts-next).
-6. **The ending side closes without a reset.** The Host sends a session
+5. **The ending side closes without a reset.** The Host sends a session
    it ends an abort that names the reason, and then closes the connection.
    A connection closed with input still unread is reset. A glowcap partner
    whose write fails still reads what arrived first, and Linux keeps those

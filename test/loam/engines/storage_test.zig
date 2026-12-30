@@ -289,3 +289,21 @@ fn completion(pending: *fixture.Engine.WriteTransaction, next: core.Metadata) co
         .unknown => .unknown,
     };
 }
+
+test "loam engine holds a store to its disk only while the disk has less room than its size" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try fixture.open(tmp.path, .create, @fromBackingInt(41));
+    defer db.close() catch unreachable;
+    // The disk under the test directory has room for the fixture's size.
+    try std.testing.expect(!db.disk.bound);
+    var bound: @TypeOf(db.disk) = .{};
+    const mib = 1024 * 1024;
+    try std.testing.expectEqual(@as(?usize, null), bound.capacity(64 * mib, 8 * mib, 64 * mib, 4096));
+    // The file plus the disk's room in whole pages is less than the size.
+    try std.testing.expectEqual(@as(?usize, 8 * mib + 4096), bound.capacity(64 * mib, 8 * mib, 4096 + 100, 4096));
+    try std.testing.expectEqual(@as(?usize, 8 * mib), bound.capacity(64 * mib, 8 * mib, 0, 4096));
+    // Room again: the given size comes back once, then nothing changes.
+    try std.testing.expectEqual(@as(?usize, 64 * mib), bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096));
+    try std.testing.expectEqual(@as(?usize, null), bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096));
+}

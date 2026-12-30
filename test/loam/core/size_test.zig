@@ -171,6 +171,21 @@ test "limits out of order or below what the store holds are refused and change n
     try std.testing.expectEqual(@as(u64, 1024 * 1024), under.limit);
 }
 
+test "an account follows new limits, and keeps the ones it has while a collection has borrowed past them" {
+    var account = try holding(limits.removal);
+    try account.follow(limits);
+    try std.testing.expectEqual(limits, account.limits);
+    try account.admit(.collects, limits.limit);
+    const tighter: size.Limits = .{ .soft = 100, .hard = 120, .removal = 150, .limit = 160 };
+    try account.follow(tighter);
+    try std.testing.expectEqual(limits, account.limits);
+    account.endCollection();
+    try account.follow(tighter);
+    try std.testing.expectEqual(tighter, account.limits);
+    try std.testing.expectError(error.InvalidLimits, account.follow(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }));
+    try std.testing.expectEqual(tighter, account.limits);
+}
+
 test "a resize waits for a collection that has borrowed more than the new limits give one" {
     var account = try holding(limits.removal);
     try account.admit(.collects, limits.limit);

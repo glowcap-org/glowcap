@@ -99,23 +99,26 @@ allocated from a heap of its own.
 
 | Share | Memory patience | Quiet calls answered | Slowest quiet call | Sessions ended | Sessions refused | Most the container held |
 | --- | --- | --- | --- | --- | --- | --- |
-| 25% | 2 s | 135 | 1.8 s | 18 | 86 | 22 MB |
-| 50% | 250 ms | 148 | 249 ms | 111 | 5 | 41 MB |
-| 50% | 2 s | 141 | 2.0 s | 17 | 197 | 38 MB |
-| 50% | 8 s | 116 | 1 ms | 3 | 34 | 39 MB |
-| 60% | 2 s | 127 | 3.7 s | 17 | 88 | 45 MB |
-| 75% | 2 s | 148 | 1 ms | 17 | 4 | 55 MB |
+| 25% | 2 s | 141 | 1 ms | 17 | 278 | 22 MB |
+| 50% | 250 ms | 148 | 2 ms | 109 | 4 | 38 MB |
+| 50% | 2 s | 148 | 1 ms | 17 | 86 | 38 MB |
+| 50% | 8 s | 86 | 8.0 s | 3 | 2 | 37 MB |
+| 60% | 2 s | 127 | 3.8 s | 17 | 118 | 44 MB |
+| 75% | 2 s | 148 | 1 ms | 18 | 6 | 54 MB |
 
 Half of the quiet partner's calls were answered in under a millisecond in
 every run. A call that arrives while the Host is at its soft limit is held
-with the rest, so the slowest waited about one memory patience, and nearly
-two in one run. A partner that opens while the Host is there is refused
-and tries again, which is why the longest patience answered the fewest
-calls. The heap held less than the Host's limit throughout, and no
-session of the quiet partner was lost. A short patience ends more flooding
-sessions, and a long one lets them wait. The container held five to seven
-megabytes more than the limit, which is the rest of the process, so leave
-that much room beside the Host.
+with the rest until the Host is under it. Each memory patience that runs
+out ends one session, and input that arrives during a wait joins the next
+one, so a held call can wait nearly two patiences. A partner that opens
+while the Host is there is refused and tries again.
+
+The heap held less than the Host's limit throughout, and no session of the
+quiet partner was lost. Every flooding session the Host ended read the
+abort that says why. A short patience ends more flooding sessions, and a
+long one lets them wait. The container held four to five megabytes more
+than the limit, which is the rest of the process, so leave that much room
+beside the Host.
 
 ## The allocator under a limit
 
@@ -180,6 +183,15 @@ and collection run in.
 | --- | --- | --- |
 | A write that adds data is refused | `error.StorageCapacity` in Zig, `GLOWCAP_LOAM_ERR_FULL` in C. The store is unchanged. | Delete records, or wait for collection and write again. |
 | A delete or a revoke on a full store | It commits. | Nothing. |
+
+A disk engine also holds the store to its disk. Before each write it reads
+the room the disk has left, and a store whose size is larger than its file
+plus that room takes the smaller figure as its size. So a store larger than
+its disk refuses adds the same way, before a commit meets a full disk, and
+`Store.size` reports the size in force. On each disk engine a store of 2 GB
+on a 512 MB disk refused adds once it held three quarters of the disk, kept
+reading, committed deletes, and took adds again once the deletes had made
+room (`zig build bench-loam -- --disk-fill=<directory>`).
 
 A store collects on its own when its engine reports it near full, and again
 when a write is refused. The storage worker the program already drives runs

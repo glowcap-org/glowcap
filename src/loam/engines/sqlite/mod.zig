@@ -38,6 +38,7 @@ pub const Sqlite = struct {
     directory: [std.Io.Dir.max_path_bytes:0]u8,
     capacity_limit_bytes: usize,
     size: core.size.Account,
+    disk: custody.DiskBound = .{},
     reader_limit: u32,
     writer: Writer,
     readers: [max_readers_limit]Reader,
@@ -299,8 +300,24 @@ pub const Sqlite = struct {
         // The prior writer may have fenced after our retain but before it
         // released this connection. Acquiring the slot must observe that fence.
         try self.admission.checkOpen();
+        try self.followDisk();
         try self.writer.beginTransaction();
         return .{ .owner = self };
+    }
+
+    /// Hold the store to the smaller of its capacity and what its disk can
+    /// hold: the file's size plus the room the disk has left, less a log's
+    /// worth. One `fstatvfs` a write, and the file's page count only when
+    /// the disk has less room than the capacity could ask of it.
+    fn followDisk(self: *Sqlite) !void {
+        const room = (try self.lock.room()) -| log_bytes;
+        const given = self.capacity_limit_bytes;
+        // The file holds at least what the account counts, so a disk with
+        // room past that for the whole capacity needs no page count.
+        const file_bytes = if (self.size.used() +| room < given) leastFor(try self.statistics()) else given;
+        const capacity = self.disk.capacity(given, file_bytes, room, page_bytes) orelse return;
+        // The size is at least the smallest a store opens with, so its limits are in order.
+        self.size.follow(sizeLimits(capacity)) catch unreachable;
     }
 
     pub const ReadTransaction = struct {

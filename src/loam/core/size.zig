@@ -15,6 +15,7 @@
 //! limit and then room at the top which nothing else uses. So a store that
 //! adds have filled still revokes, one that revokes have filled still
 //! deletes, and one that deletes have filled still collects.
+const std = @import("std");
 const pressure = @import("foundation").pressure;
 
 /// A store's size limit, in bytes of its engine's measure.
@@ -136,6 +137,18 @@ pub const Account = struct {
         try self.takes(limits);
         self.limits = limits;
         self.hold(self.limiter.kept);
+    }
+
+    /// Hold the store to `limits` when they differ from the ones it has,
+    /// as a disk engine does before each write for the room its disk has
+    /// left. A collection that has borrowed more than they give keeps the
+    /// limits it has until its cycle ends.
+    pub fn follow(self: *Account, limits: Limits) error{InvalidLimits}!void {
+        if (std.meta.eql(limits, self.limits)) return;
+        self.resize(limits) catch |err| switch (err) {
+            error.Busy => {},
+            error.InvalidLimits => return error.InvalidLimits,
+        };
     }
 
     /// Whether `resize` takes `limits`. Limits out of order refuse

@@ -14,6 +14,15 @@ pub const Held = struct {
     /// reported after the descriptors are closed, so nothing stays held, and
     /// a later release finds nothing to close. An engine whose close reported
     /// the refusal can retry close without touching a reused descriptor.
+    /// The bytes the directory's filesystem can still take. An engine holds
+    /// its store to its file plus this, so a store larger than its disk
+    /// refuses an add before a commit meets a full disk.
+    pub fn room(self: *const Held) !usize {
+        var bytes: u64 = 0;
+        if (loam_owner_lock_room(self.directory, &bytes) != 0) return error.StorageFailure;
+        return @intCast(@min(bytes, std.math.maxInt(usize)));
+    }
+
     pub fn release(self: *Held) !void {
         if (self.lock < 0) return;
         const rc = loam_owner_lock_release(self.lock);
@@ -42,6 +51,7 @@ pub fn acquire(path: [:0]const u8, canonical: *[std.Io.Dir.max_path_bytes:0]u8) 
 }
 
 extern "c" fn loam_owner_lock_canonical_path(path: [*:0]const u8, result: [*]u8, capacity: usize) c_int;
+extern "c" fn loam_owner_lock_room(directory: c_int, bytes: *u64) c_int;
 extern "c" fn loam_owner_lock_directory(path: [*:0]const u8) c_int;
 extern "c" fn loam_owner_lock_acquire(directory: c_int) c_int;
 extern "c" fn loam_owner_lock_release(fd: c_int) c_int;
