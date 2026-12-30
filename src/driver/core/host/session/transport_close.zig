@@ -182,6 +182,20 @@ pub fn recordDiscard(session: *HostSession, verdict: Verdict) void {
     if (verdict.truncated) ended.fail(session, error.TruncatedFrame);
 }
 
+/// Drop every frame queued for a transport that lost a write. A dropped
+/// frame the partner was owed counts as output that did not leave
+/// (`discardsOutput`).
+pub fn dropQueuedOutput(session: *HostSession) void {
+    var owed = false;
+    while (session.served.port.peer.takeEncoded()) |taken| {
+        owed = owed or taken.owed;
+        var frame = taken.frame;
+        frame.deinit();
+    }
+    if (owed) session.unowed_taken = 0;
+    session.wakePressured();
+}
+
 /// Whether the end of `session`'s transport discards output it committed to
 /// send. `taken` counts the frames the caller took and has not finished
 /// writing, which the session no longer counts. A session that has

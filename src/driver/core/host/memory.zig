@@ -186,8 +186,27 @@ pub fn refused(session: *host_mod.HostSession) void {
     // A session that ended in this try gives its memory back, and with
     // no limit refusing there is no session to end.
     if (!session.canServeInput() or refusing(session.host) == null) return;
+    session.room.buffer_wait = false;
     if (session.room.waited == .no) session.room.waited = .since;
     session.host.memory_state.waits = true;
+}
+
+/// A buffer the Host needs to move `session`'s bytes was refused for memory:
+/// the wire form of a sealed frame, or its runtime's buffer for a read. The
+/// wait this starts ends when the buffer is made (`bufferMade`), since no
+/// frame need be read for that. A wait already running for refused input
+/// stays that input's.
+pub fn bufferRefused(session: *host_mod.HostSession) void {
+    const starts = session.room.waited == .no;
+    refused(session);
+    session.room.buffer_wait = starts and session.room.waited != .no;
+}
+
+/// The buffer `bufferRefused` waited for was made, so its wait is over.
+pub fn bufferMade(session: *host_mod.HostSession) void {
+    if (!session.room.buffer_wait) return;
+    session.room.buffer_wait = false;
+    session.room.waited = .no;
 }
 
 /// `session` holds input or queued output the limit refused, with no
@@ -204,7 +223,10 @@ pub fn holdForRoom(session: *host_mod.HostSession) void {
 /// wire form. An allocator that fails under no limit has no room to wait
 /// for, so that session is not held and the taker sees the failure.
 pub fn holdOutboundForRoom(session: *host_mod.HostSession) void {
-    if (refusing(session.host) != null) holdForRoom(session);
+    if (refusing(session.host) == null) return;
+    session.room.awaits_room = true;
+    session.host.memory_state.held = true;
+    bufferRefused(session);
 }
 
 /// Give the Host the time, on the embedder's monotonic clock, and return
@@ -512,11 +534,12 @@ pub fn heldCanResume(host: *const Host) bool {
     return host.memory_state.held and (host.memory_state.offer == .due or refusing(host) == null);
 }
 
-/// How long until input the Host holds is offered again while the limit
-/// refuses: `-1` when none waits that way, and zero when an action drain is
-/// due now.
+/// How long until input the Host holds is offered again: `-1` when none
+/// waits that way, and zero when an action drain is due now. Input held
+/// after the limit stopped refusing keeps the pace, so it is never left
+/// without a time.
 fn offerWaitMs(host: *Host, now_ms: i64) i64 {
-    if (!host.memory_state.held or refusing(host) == null) {
+    if (!host.memory_state.held) {
         host.memory_state.offer = .untimed;
         return -1;
     }
@@ -533,10 +556,14 @@ fn offerWaitMs(host: *Host, now_ms: i64) i64 {
     return 0;
 }
 
-/// The nearest time `progressMemory` has work, on the embedder's clock.
-pub fn dueMs(host: *const Host) ?i64 {
+/// The nearest time `progressMemory` has work, on the embedder's clock,
+/// which reads `now_ms`. An offer or a session's end that is due waits only
+/// for an action drain, so its time is now.
+pub fn dueMs(host: *const Host, now_ms: i64) ?i64 {
+    if (host.memory_state.end != .no) return now_ms;
     const offer_ms: ?i64 = switch (host.memory_state.offer) {
-        .untimed, .due => null,
+        .untimed => null,
+        .due => now_ms,
         .at => |due_ms| due_ms,
     };
     const patience_ms = patienceDueMs(host) orelse return offer_ms;

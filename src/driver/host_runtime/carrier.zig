@@ -11,7 +11,6 @@ const runtime = @import("../host_runtime.zig");
 
 const HostRuntime = runtime.HostRuntime;
 const Internal = runtime.Internal;
-const actions = @import("actions.zig");
 const pending_state = @import("pending.zig");
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 const Wire = HostRuntime.Wire;
@@ -246,7 +245,8 @@ pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
 /// is the session's.
 pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed) return;
-    const verdict = closeVerdict(wire, .read_failed);
+    // A wire that lost a write closes for that, whatever its read met since.
+    const verdict = closeVerdict(wire, if (wire.link.write_failed) .write_failed else .read_failed);
     if (verdict.end == .clean) return endWire(self, wire, @errorName(err));
     closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(lostWriteOr(wire, err)));
 }
@@ -271,7 +271,7 @@ pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) v
     armEndOfStreamDeadline(self, wire);
     // The queue can reach no one, and a session at its waterline would
     // refuse the read this wire stays open for.
-    actions.dropQueued(wire) catch |failed| return closeWire(self, wire, failed);
+    wire.session.dropQueuedOutput();
     Internal.listHeldInput(self, wire);
 }
 

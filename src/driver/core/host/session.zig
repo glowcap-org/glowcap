@@ -129,7 +129,10 @@ pub const HostSession = struct {
         /// its frames was read, and for how long (`host/memory.zig`,
         /// `progressMemory`).
         waited: Waited = .no,
-        _: u3 = 0,
+        /// The wait began with a buffer the Host could not allocate, and
+        /// ends when that buffer is made (`host/memory.zig`, `bufferMade`).
+        buffer_wait: bool = false,
+        _: u2 = 0,
     } = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
@@ -262,7 +265,10 @@ pub const HostSession = struct {
             host_memory.holdOutboundForRoom(self);
             return err;
         };
-        if (handshake) |wire| return wire;
+        if (handshake) |wire| {
+            host_memory.bufferMade(self);
+            return wire;
+        }
         if (!channel.isOpen()) return null;
         const gpa = self.host.allocator;
         const frame_len = self.served.port.peer.nextEncodedLen() orelse return null;
@@ -278,6 +284,7 @@ pub const HostSession = struct {
                 return error.OutOfMemory;
             };
         };
+        host_memory.bufferMade(self);
         var frame = self.takeEncoded().?;
         self.wakePressured();
         self.traceOutboundFrame(&frame);
@@ -312,7 +319,7 @@ pub const HostSession = struct {
     /// held included (`Served.FedProgress.held`). Held stream input gets its
     /// `.flush` again. A drain reports no relief of its own
     /// (`Peer.latchOutboundRelief`), so this is its wake.
-    fn wakePressured(self: *HostSession) void {
+    pub fn wakePressured(self: *HostSession) void {
         const peer = self.served.port.peer;
         if (peer.outboundSaturated()) return;
         if (self.pressureCleared() or peer.hasEvent())
@@ -506,16 +513,14 @@ pub const HostSession = struct {
     pub const owesDrive = @import("session/transport_close.zig").owesDrive;
     pub const owesOutput = @import("session/transport_close.zig").owesOutput;
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;
+    pub const dropQueuedOutput = @import("session/transport_close.zig").dropQueuedOutput;
     pub const TransportVerdict = @import("session/transport_close.zig").Verdict;
     pub const transportVerdict = @import("session/transport_close.zig").transportVerdict;
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
 
-    /// This session's input was refused for memory before the Host saw it,
-    /// so its wait for room starts as a refused feed's does.
-    pub fn refusedForMemory(self: *HostSession) void {
-        host_memory.refused(self);
-    }
+    pub const bufferRefused = host_memory.bufferRefused;
+    pub const bufferMade = host_memory.bufferMade;
 
     /// Whether held input can still reach the application. The Host shell may
     /// remain active long enough to flush a closed Peer's abort.

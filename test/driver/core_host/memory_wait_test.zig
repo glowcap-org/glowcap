@@ -283,6 +283,57 @@ test "input the Host holds itself keeps its wait when another session is ended" 
     try std.testing.expectEqual(0, limit.allocated());
 }
 
+test "a sealed frame the Host had no memory to seal ends its wait when it leaves" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xd5);
+    const seed_b: [32]u8 = @splat(0xd6);
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xd7, options());
+        defer a.deinit();
+        var server = try Host.initLimited(&limit, seed_b, @splat(0xd8), options());
+        defer server.deinit();
+        const kept = try sealed_pair.openSealedPair(allocator, &a, seed_a, &server, seed_b, null, null);
+        // The server owes its partner an answer.
+        _ = try a.fetch(kept.a, "nothing");
+        while (try kept.a.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            try server.feedBytes(kept.b, frame.bytes());
+        }
+        while (try server.nextAction()) |_| {}
+
+        // No byte is left for the frame's wire form, so the take is refused
+        // and the session waits.
+        const full = limit.allocated();
+        try limit.setLimits(.{ .soft = 1, .hard = full + 1, .limit = full + 2 });
+        try std.testing.expectError(error.OutOfMemory, kept.b.takeOutbound());
+        try std.testing.expect(kept.b.room.awaits_room and kept.b.room.waited != .no);
+        try std.testing.expect(server.progressMemory(1_000) > 0);
+
+        // The Host still refuses new work, and the frame now fits and leaves.
+        try limit.setLimits(.{ .soft = 1, .hard = full + fixture.band, .limit = full + 2 * fixture.band });
+        while (try server.nextAction()) |_| {}
+        var left: usize = 0;
+        while (try kept.b.takeOutbound()) |taken| : (left += 1) {
+            var frame = taken;
+            frame.deinit();
+        }
+        try std.testing.expect(left != 0);
+        try std.testing.expect(kept.b.room.waited == .no);
+
+        // Nothing waits, so the patience that would have run out ends no one.
+        _ = server.progressMemory(1_000 + patience_ms);
+        while (try server.nextAction()) |_| {}
+        _ = server.progressMemory(1_001 + patience_ms);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(kept.b.sessionOpen());
+        try std.testing.expectEqual(@as(u64, 0), server.memoryStanding().counts.sessions_ended);
+        try server.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
 test "no session is ended when input the Host holds can be read as its wait runs out" {
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0xb5);

@@ -348,9 +348,12 @@ fn reserveScratch(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
     if (self.resident_read_scratch.len != 0) return true;
     self.resident_read_scratch = self.allocator.alloc(u8, scratchBytes(self.resident_read_bytes)) catch |err| {
         if (!held_input.holdForMemory(self, wire, err)) return err;
+        // The session waits for this buffer as it does for a refused feed.
+        wire.session.bufferRefused();
         wire.link.read_deferred = true;
         return false;
     };
+    wire.session.bufferMade();
     return true;
 }
 
@@ -436,8 +439,12 @@ const Fed = enum {
 /// the wire, because the bytes after it would land on a stream with a hole.
 fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !Fed {
     if (!wire.attended) {
-        wire.link.park(self.allocator, wire.session.wire_framing, chunk) catch |err|
-            return if (held_input.holdForMemory(self, wire, err)) .held else err;
+        wire.link.park(self.allocator, wire.session.wire_framing, chunk) catch |err| {
+            if (!held_input.holdForMemory(self, wire, err)) return err;
+            wire.session.bufferRefused();
+            return .held;
+        };
+        wire.session.bufferMade();
         return .taken;
     }
     self.core.feedTransportPacket(wire.session, chunk) catch |err| {

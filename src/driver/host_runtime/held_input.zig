@@ -113,9 +113,6 @@ pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
     if (err != error.OutOfMemory or wire.closed or !wire.session.canServeInput()) return false;
     if (wire.link.resident_closed) carrier.armEndOfStreamDeadline(self, wire);
     wire.memory_retry_due_ms = self.nowMs() +| host_runtime.memory_retry_ms;
-    // The runtime's own buffer was refused before the core saw a byte, and
-    // the session waits for room as one whose feed was refused does.
-    wire.session.refusedForMemory();
     return true;
 }
 

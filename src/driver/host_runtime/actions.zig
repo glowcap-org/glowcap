@@ -38,7 +38,7 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
     const rl = &wire.link;
     // A wire whose transport lost a write stays open only to read, and what
     // its session queues since is dropped as the queue was then.
-    if (rl.write_failed) return dropQueued(wire);
+    if (rl.write_failed) return wire.session.dropQueuedOutput();
     const resident = self.residents.items[rl.index].resident;
     // One batch per drain: the resident sends what this drain staged at once.
     defer resident.flushWrites(rl.conn);
@@ -66,15 +66,6 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
 /// and the Host hands the session its flush once there is room
 /// (`Host.wakeHeld`), so the limit fails no write. An allocator that fails
 /// under no limit has no room to wait for, and its failure is returned.
-/// Drop every frame `wire`'s session has queued. The frame a lost write
-/// held stays, and the close counts it as output that did not leave.
-pub fn dropQueued(wire: *Wire) !void {
-    while (try takeQueued(wire)) |outbound| {
-        var frame = outbound.payload;
-        frame.deinit();
-    }
-}
-
 fn takeQueued(wire: *Wire) !?driver_core.HostSession.TransportOutbound {
     return wire.session.takeTransportOutbound() catch |err| {
         if (err == error.OutOfMemory and wire.session.room.awaits_room) return null;
